@@ -5,6 +5,7 @@ const Project = @import("Project.zig");
 const Record = @import("Record.zig");
 const Catalog = @import("Catalog.zig");
 const fts = @import("index.zig");
+const retrieval = @import("retrieval.zig");
 const Str = []const u8;
 
 const usage =
@@ -15,12 +16,13 @@ const usage =
     \\  ls | ready | doctor
     \\  show ID | resume ID
     \\  search QUERY
+    \\  context [QUERY] [--file PATH] [--max-bytes N]
     \\  append ID --section HEADING --stdin [--revision HASH]
     \\  close ID [--revision HASH]
     \\
 ;
 
-const Command = enum { help, init, new, ls, ready, search, doctor, show, @"resume", append, close };
+const Command = enum { help, init, new, ls, ready, search, context, doctor, show, @"resume", append, close };
 
 const Args = struct {
     items: []Str,
@@ -208,6 +210,25 @@ fn run(arena: mem.Allocator, io: Io, args: *Args, out: Output) !void {
                 try out.writer.print("{s}  {s}\n", .{ match.record.id, match.record.title });
                 for (match.lines) |line| try out.writer.print("  {d}: {s}\n", .{ line.number, line.text });
             }
+        },
+        .context => {
+            const file = try args.option("--file");
+            const limit = std.fmt.parseInt(usize, try args.option("--max-bytes") orelse "8000", 10) catch return error.InvalidInput;
+            const query = if (args.items.len == 0 and file != null) null else try args.one();
+            const result = try retrieval.retrieve(project, query, file, limit);
+            if (out.json) return out.result(result);
+            for (result.matches) |match| {
+                const s = match.record;
+                try out.writer.print("{s}  {s}  {s}\nMatched {s}\n{s}\n", .{
+                    s.id, s.status orelse @tagName(s.type), s.title, try mem.join(arena, ", ", match.reasons), s.path,
+                });
+                for (match.passages) |passage| {
+                    if (passage.heading.len != 0) try out.writer.print("{s}\n", .{passage.heading});
+                    try out.writer.print("  {s}\n", .{passage.text});
+                }
+                try out.writer.writeByte('\n');
+            }
+            if (result.omitted != 0) try out.writer.print("Omitted {d} passages.\n", .{result.omitted});
         },
         .doctor => {
             try args.done();

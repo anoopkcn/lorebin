@@ -109,3 +109,19 @@ echo 'external change' >>.lorebin/records/$task/RECORD.md
 echo corrupt >.lorebin/cache/index.sqlite
 "$bin" show "$task" >/dev/null
 "$bin" search external | grep -q "$task"
+
+test -z "$("$bin" context unrelated)"
+"$bin" context 'uv reinstalls torch' --file src/envbuild.zig --json >context
+jq -e --arg task "$task" '
+    .result.matches[0] | .record.id == $task and .record.status == "CLOSED"
+    and (.passages | any(.text | contains("Pinning failed")))
+    and (.passages | any(.text | contains("metadata-only wheels")))' context >/dev/null
+mv .lorebin/cache old-cache
+"$bin" context 'uv reinstalls torch' --file src/envbuild.zig --json >rebuilt
+cmp context rebuilt
+"$bin" context --file src/envbuild.zig --max-bytes 1 --json |
+    jq -e '.result | .matches == [] and .omitted > 0' >/dev/null
+old=$("$bin" new "Old deployment rules" --type decision)
+new=$("$bin" new "Current policy" --type decision --supersedes "$old")
+"$bin" context deployment --json | jq -e --arg new "$new" --arg old "$old" '
+    [.result.matches[].record.id] == [$new, $old]' >/dev/null
