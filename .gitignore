@@ -2,3 +2,4 @@ DESIGN.md
 
 .zig-cache/
 zig-out/
+tests/zenv/.lorebin/cache/
