@@ -82,13 +82,11 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str) !Record {
     if (kind == null) return invalid(path, line_no, "missing TYPE");
     if (kind == .task and status == null) return invalid(path, line_no, "missing STATUS");
 
-    var hash: [32]u8 = undefined;
-    std.crypto.hash.Blake3.hash(text, &hash, .{});
     return .{
         .summary = .{
             .id = id,
             .path = path,
-            .revision = try arena.dupe(u8, &std.fmt.bytesToHex(hash, .lower)),
+            .revision = try revision(arena, text),
             .title = title.?,
             .type = kind.?,
             .status = status,
@@ -98,6 +96,13 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str) !Record {
         .links = links.items,
         .body_start = body_start,
     };
+}
+
+/// Hashes the exact bytes read from a record or source file.
+pub fn revision(arena: mem.Allocator, text: Str) !Str {
+    var hash: [32]u8 = undefined;
+    std.crypto.hash.Blake3.hash(text, &hash, .{});
+    return arena.dupe(u8, &std.fmt.bytesToHex(hash, .lower));
 }
 
 /// Returns the first property with the given name, or null when absent.

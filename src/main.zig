@@ -6,6 +6,7 @@ const Record = @import("Record.zig");
 const Catalog = @import("Catalog.zig");
 const fts = @import("index.zig");
 const retrieval = @import("retrieval.zig");
+const source = @import("source.zig");
 const Str = []const u8;
 
 const usage =
@@ -17,12 +18,14 @@ const usage =
     \\  show ID | resume ID
     \\  search QUERY
     \\  context [QUERY] [--file PATH] [--max-bytes N]
+    \\  ref ID
+    \\  todo [--file PATH [--line N] [--revision HASH]] [--apply]
     \\  append ID --section HEADING --stdin [--revision HASH]
     \\  close ID [--revision HASH]
     \\
 ;
 
-const Command = enum { help, init, new, ls, ready, search, context, doctor, show, @"resume", append, close };
+const Command = enum { help, init, new, ls, ready, search, context, ref, todo, doctor, show, @"resume", append, close };
 
 const Args = struct {
     items: []Str,
@@ -229,6 +232,25 @@ fn run(arena: mem.Allocator, io: Io, args: *Args, out: Output) !void {
                 try out.writer.writeByte('\n');
             }
             if (result.omitted != 0) try out.writer.print("Omitted {d} passages.\n", .{result.omitted});
+        },
+        .ref, .todo => {
+            const request: source.Scan = if (cmd == .ref) .{
+                .ref = try project.resolve(try args.one()),
+            } else blk: {
+                const file = try args.option("--file");
+                const line = if (try args.option("--line")) |n| std.fmt.parseInt(usize, n, 10) catch return error.InvalidInput else null;
+                const revision = try args.option("--revision");
+                const apply = args.flag("--apply");
+                try args.done();
+                if (line == 0 or (file == null and (line != null or revision != null))) return error.InvalidInput;
+                break :blk .{ .todo = .{ .file = file, .line = line, .revision = revision, .apply = apply } };
+            };
+            const hits = try source.scan(project, request);
+            if (out.json) return out.result(hits);
+            for (hits) |hit| {
+                if (hit.id) |id| try out.writer.print("{s}  ", .{id});
+                try out.writer.print("{s}:{d}: {s}\n", .{ hit.path, hit.line, hit.text });
+            }
         },
         .doctor => {
             try args.done();

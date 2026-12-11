@@ -102,8 +102,8 @@ ln -s "$tmp/tasks" .lorebin/records/20000101-1234567890
 mkdir .lorebin/records/20000101-1234567891
 ln -s "$tmp/tasks/legacy" .lorebin/records/20000101-1234567891/RECORD.md
 test -z "$("$bin" search unrelated)"
-"$bin" search 'uv reinstalls torch' --json >before
-jq -e --arg id "$task" '.result[0] | .record.id == $id and (.lines | length > 1)' before >/dev/null
+"$bin" search 'uv reinstalls torch' --json >"$tmp/before"
+jq -e --arg id "$task" '.result[0] | .record.id == $id and (.lines | length > 1)' "$tmp/before" >/dev/null
 echo 'external change' >>.lorebin/records/$task/RECORD.md
 "$bin" search external | grep -q "$task"
 echo corrupt >.lorebin/cache/index.sqlite
@@ -111,17 +111,42 @@ echo corrupt >.lorebin/cache/index.sqlite
 "$bin" search external | grep -q "$task"
 
 test -z "$("$bin" context unrelated)"
-"$bin" context 'uv reinstalls torch' --file src/envbuild.zig --json >context
+"$bin" context 'uv reinstalls torch' --file src/envbuild.zig --json >"$tmp/context"
 jq -e --arg task "$task" '
     .result.matches[0] | .record.id == $task and .record.status == "CLOSED"
     and (.passages | any(.text | contains("Pinning failed")))
-    and (.passages | any(.text | contains("metadata-only wheels")))' context >/dev/null
-mv .lorebin/cache old-cache
-"$bin" context 'uv reinstalls torch' --file src/envbuild.zig --json >rebuilt
-cmp context rebuilt
+    and (.passages | any(.text | contains("metadata-only wheels")))' "$tmp/context" >/dev/null
+mv .lorebin/cache "$tmp/old-cache"
+"$bin" context 'uv reinstalls torch' --file src/envbuild.zig --json >"$tmp/rebuilt"
+cmp "$tmp/context" "$tmp/rebuilt"
 "$bin" context --file src/envbuild.zig --max-bytes 1 --json |
     jq -e '.result | .matches == [] and .omitted > 0' >/dev/null
 old=$("$bin" new "Old deployment rules" --type decision)
 new=$("$bin" new "Current policy" --type decision --supersedes "$old")
 "$bin" context deployment --json | jq -e --arg new "$new" --arg old "$old" '
     [.result.matches[].record.id] == [$new, $old]' >/dev/null
+
+mkdir src
+echo "// TASK($task)" >src/ref.zig
+"$bin" ref r3nw8 --json | jq -e '
+    [.result[].path] == [".lorebin/records/20261211-k7mx4p9q2v/RECORD.md", "src/ref.zig"]' >/dev/null
+echo '// TODO: ignore this' >tasks/legacy
+ln -s "$tmp/zenv/tasks/legacy" src/link
+cat >src/work.zig <<'EOF2'
+// TODO: Check ABI
+const enabled = true; // TODO enable on CI
+const example = "// TODO: Leave this string alone.";
+EOF2
+cp src/work.zig "$tmp/original"
+"$bin" todo --json >"$tmp/preview"
+jq -e '[.result[].text] == ["Check ABI", "enable on CI"]' "$tmp/preview" >/dev/null
+cmp src/work.zig "$tmp/original"
+rev=$(jq -r '.result[0].revision' "$tmp/preview")
+"$bin" todo --file src/work.zig --line 1 --apply --revision "$rev" --json >"$tmp/applied"
+created=$(jq -r '.result[0].id' "$tmp/applied")
+grep -q "^# Check ABI$" ".lorebin/records/$created/RECORD.md"
+sed "1s/TODO/TASK($created)/" "$tmp/original" >"$tmp/expected"
+cmp src/work.zig "$tmp/expected"
+expect_error 5 todo --apply --file src/work.zig --revision "$rev"
+"$bin" todo --file src/work.zig --apply >/dev/null
+test -z "$("$bin" todo --apply)"
