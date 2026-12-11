@@ -2,11 +2,20 @@ const std = @import("std");
 
 /// Builds the CLI and its tests for the selected target.
 pub fn build(b: *std.Build) void {
+    const target = b.standardTargetOptions(.{});
+    const optimize = b.standardOptimizeOption(.{});
+    const sqlite = b.addTranslateC(.{
+        .root_source_file = b.path("src/sqlite.h"),
+        .target = target,
+        .optimize = optimize,
+    });
     const mod = b.createModule(.{
         .root_source_file = b.path("src/main.zig"),
-        .target = b.standardTargetOptions(.{}),
-        .optimize = b.standardOptimizeOption(.{}),
+        .target = target,
+        .optimize = optimize,
     });
+    mod.addImport("sqlite", sqlite.createModule());
+    mod.linkSystemLibrary("sqlite3", .{});
     const exe = b.addExecutable(.{ .name = "lorebin", .root_module = mod });
     b.installArtifact(exe);
 

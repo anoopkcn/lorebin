@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 bin=$(realpath "$1")
+fixture=$(realpath tests/zenv)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
@@ -90,3 +91,21 @@ code=0
 "$bin" doctor --json >issues || code=$?
 test "$code" = 2
 jq -e '[.result[].reason] | sort == ["dependency cycle", "missing target"]' issues >/dev/null
+
+cp -R "$fixture" zenv
+cd zenv
+mkdir tasks
+task=20261030-r3nw8v2bk5
+echo "unrelated $task" >tasks/legacy
+echo unrelated >.lorebin/records/$task/log.txt
+ln -s "$tmp/tasks" .lorebin/records/20000101-1234567890
+mkdir .lorebin/records/20000101-1234567891
+ln -s "$tmp/tasks/legacy" .lorebin/records/20000101-1234567891/RECORD.md
+test -z "$("$bin" search unrelated)"
+"$bin" search 'uv reinstalls torch' --json >before
+jq -e --arg id "$task" '.result[0] | .record.id == $id and (.lines | length > 1)' before >/dev/null
+echo 'external change' >>.lorebin/records/$task/RECORD.md
+"$bin" search external | grep -q "$task"
+echo corrupt >.lorebin/cache/index.sqlite
+"$bin" show "$task" >/dev/null
+"$bin" search external | grep -q "$task"

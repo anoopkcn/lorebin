@@ -4,6 +4,7 @@ const Io = std.Io;
 const Project = @import("Project.zig");
 const Record = @import("Record.zig");
 const Catalog = @import("Catalog.zig");
+const fts = @import("index.zig");
 const Str = []const u8;
 
 const usage =
@@ -13,12 +14,13 @@ const usage =
     \\            [--depends-on ID] [--source ID] [--supersedes ID]
     \\  ls | ready | doctor
     \\  show ID | resume ID
+    \\  search QUERY
     \\  append ID --section HEADING --stdin [--revision HASH]
     \\  close ID [--revision HASH]
     \\
 ;
 
-const Command = enum { help, init, new, ls, ready, doctor, show, @"resume", append, close };
+const Command = enum { help, init, new, ls, ready, search, doctor, show, @"resume", append, close };
 
 const Args = struct {
     items: []Str,
@@ -196,6 +198,16 @@ fn run(arena: mem.Allocator, io: Io, args: *Args, out: Output) !void {
                 if (out.json) try list.append(arena, s) else try out.writer.print("{s}  {s}\n", .{ s.id, s.title });
             }
             if (out.json) try out.result(list.items);
+        },
+        .search => {
+            const query = try args.one();
+            const catalog = try Catalog.load(project);
+            const matches = try fts.search(project, catalog, query);
+            if (out.json) return out.result(matches);
+            for (matches) |match| {
+                try out.writer.print("{s}  {s}\n", .{ match.record.id, match.record.title });
+                for (match.lines) |line| try out.writer.print("  {d}: {s}\n", .{ line.number, line.text });
+            }
         },
         .doctor => {
             try args.done();
