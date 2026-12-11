@@ -1,1 +1,4 @@
 DESIGN.md
+
+.zig-cache/
+zig-out/

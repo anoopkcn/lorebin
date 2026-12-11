@@ -1,0 +1,159 @@
+//! Directory handles anchor every operation to the selected project.
+const Project = @This();
+const std = @import("std");
+const Io = std.Io;
+const Dir = Io.Dir;
+const mem = std.mem;
+const Record = @import("Record.zig");
+const Str = []const u8;
+const alphabet = "0123456789abcdefghjkmnpqrstvwxyz";
+
+arena: mem.Allocator,
+io: Io,
+root: Dir,
+meta: Dir,
+records: Dir,
+
+/// Opens the nearest project or the exact requested root. Initialization never walks up.
+pub fn open(arena: mem.Allocator, io: Io, selected: ?Str, create: bool) !Project {
+    var path: Str = try Dir.cwd().realPathFileAlloc(io, selected orelse ".", arena);
+    while (true) {
+        const root = try Dir.openDirAbsolute(io, path, .{ .iterate = true });
+        errdefer root.close(io);
+        if (create) try root.createDirPath(io, ".lorebin");
+        const meta = root.openDir(io, ".lorebin", .{ .follow_symlinks = false }) catch |err| switch (err) {
+            error.FileNotFound => {
+                if (selected != null) return error.NoProject;
+                path = Dir.path.dirname(path) orelse return error.NoProject;
+                root.close(io);
+                continue;
+            },
+            else => return err,
+        };
+        errdefer meta.close(io);
+        if (create) {
+            try meta.createDirPath(io, "records");
+            meta.writeFile(io, .{
+                .sub_path = ".gitignore",
+                .data = "/cache/\n",
+                .flags = .{ .exclusive = true },
+            }) catch |err| if (err != error.PathAlreadyExists) return err;
+        }
+        return .{
+            .arena = arena,
+            .io = io,
+            .root = root,
+            .meta = meta,
+            .records = try meta.openDir(io, "records", .{ .iterate = true, .follow_symlinks = false }),
+        };
+    }
+}
+
+/// Releases the project directories.
+pub fn close(p: Project) void {
+    Dir.closeMany(p.io, &.{ p.records, p.meta, p.root });
+}
+
+fn newId(arena: mem.Allocator, io: Io) !Str {
+    const now: std.time.epoch.EpochSeconds = .{ .secs = @intCast(Io.Timestamp.now(io, .real).toSeconds()) };
+    const year = now.getEpochDay().calculateYearDay();
+    const date = year.calculateMonthDay();
+    var suffix: [10]u8 = undefined;
+    try io.randomSecure(&suffix);
+    for (&suffix) |*c| c.* = alphabet[c.* & 31];
+    return std.fmt.allocPrint(arena, "{d:0>4}{d:0>2}{d:0>2}-{s}", .{
+        year.year, date.month.numeric(), date.day_index + 1, suffix,
+    });
+}
+
+fn reserve(records: Dir, arena: mem.Allocator, io: Io, first: Str) !Str {
+    var id = first;
+    while (true) {
+        records.createDir(io, id, .default_dir) catch |err| switch (err) {
+            error.PathAlreadyExists => {
+                id = try newId(arena, io);
+                continue;
+            },
+            else => return err,
+        };
+        return id;
+    }
+}
+
+/// Publishes a new record under an exclusively reserved ID.
+pub fn createRecord(p: Project, text: Str) !Record {
+    const id = try reserve(p.records, p.arena, p.io, try newId(p.arena, p.io));
+    errdefer p.records.deleteDir(p.io, id) catch {};
+    const record = try Record.parse(p.arena, id, text);
+    const dir = try p.records.openDir(p.io, id, .{ .follow_symlinks = false });
+    defer dir.close(p.io);
+    var file = try dir.createFileAtomic(p.io, "RECORD.md", .{});
+    defer file.deinit(p.io);
+    try file.file.writeStreamingAll(p.io, text);
+    try file.link(p.io);
+    return record;
+}
+
+fn isId(name: Str) bool {
+    return name.len == 19 and name[8] == '-' and
+        mem.findNone(u8, name[0..8], "0123456789") == null and
+        mem.findNone(u8, name[9..], alphabet) == null;
+}
+
+fn byId(_: void, a: Str, b: Str) bool {
+    return mem.lessThan(u8, a, b);
+}
+
+/// Lists record directories in a stable order, ignoring attachments and symlinks.
+pub fn ids(p: Project) ![]const Str {
+    var list: std.ArrayList(Str) = .empty;
+    var it = p.records.iterate();
+    while (try it.next(p.io)) |entry| {
+        if (entry.kind == .directory and isId(entry.name))
+            try list.append(p.arena, try p.arena.dupe(u8, entry.name));
+    }
+    mem.sort(Str, list.items, {}, byId);
+    return list.items;
+}
+
+/// Resolves suffixes across all statuses and reports every ambiguous match.
+pub fn resolve(p: Project, ref: Str) !Str {
+    if (isId(ref)) return ref;
+    if (ref.len == 0 or mem.findNone(u8, ref, alphabet) != null) return error.InvalidInput;
+    var match: ?Str = null;
+    var ambiguous = false;
+    for (try p.ids()) |id| {
+        if (!mem.startsWith(u8, id[9..], ref)) continue;
+        if (match) |first| {
+            if (!ambiguous) std.debug.print("ambiguous reference '{s}':\n{s}\n", .{ ref, first });
+            std.debug.print("{s}\n", .{id});
+            ambiguous = true;
+        } else match = id;
+    }
+    if (ambiguous) return error.Ambiguous;
+    return match orelse error.MissingRecord;
+}
+
+/// Reads a resolved ID directly from disk, even when the cache is unavailable.
+pub fn read(p: Project, id: Str) !Record {
+    const dir = try p.records.openDir(p.io, id, .{ .follow_symlinks = false });
+    defer dir.close(p.io);
+    const file = try dir.openFile(p.io, "RECORD.md", .{ .follow_symlinks = false });
+    defer file.close(p.io);
+    var reader = file.reader(p.io, &.{});
+    return Record.parse(p.arena, id, try reader.interface.allocRemaining(p.arena, .unlimited));
+}
+
+test "an occupied ID is left intact and creation retries with fresh randomness" {
+    const testing = std.testing;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = testing.io;
+    const id = try newId(testing.allocator, io);
+    defer testing.allocator.free(id);
+    try tmp.dir.createDir(io, id, .default_dir);
+    const other = try reserve(tmp.dir, testing.allocator, io, id);
+    defer testing.allocator.free(other);
+    try testing.expect(isId(other) and !mem.eql(u8, id, other));
+    try tmp.dir.access(io, id, .{});
+}
