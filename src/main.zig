@@ -1,4 +1,5 @@
 const std = @import("std");
+const version = @import("options").version;
 const mem = std.mem;
 const Io = std.Io;
 const Project = @import("Project.zig");
@@ -11,6 +12,7 @@ const Str = []const u8;
 
 const usage =
     \\Usage: lorebin [--root DIR] [--json] COMMAND
+    \\  version | --version
     \\  init
     \\  new TITLE [--type task|note|decision] [--tag TAG] [--file PATH]
     \\            [--depends-on ID] [--source ID] [--supersedes ID]
@@ -25,7 +27,7 @@ const usage =
     \\
 ;
 
-const Command = enum { help, init, new, ls, ready, search, context, ref, todo, doctor, show, @"resume", append, close };
+const Command = enum { help, version, @"--version", init, new, ls, ready, search, context, ref, todo, doctor, show, @"resume", append, close };
 
 const Args = struct {
     values: std.ArrayList(Str),
@@ -127,11 +129,16 @@ fn run(arena: mem.Allocator, io: Io, args: *Args, out: Output) !void {
         if (out.json) return out.result(usage);
         return out.writer.writeAll(usage);
     }
+    if (cmd == .version or cmd == .@"--version") {
+        try args.done();
+        if (out.json) return out.result(version);
+        return out.writer.writeAll("lorebin " ++ version ++ "\n");
+    }
     if (cmd == .init) try args.done();
     const project = try Project.open(arena, io, root, cmd == .init);
     defer project.close();
     switch (cmd) {
-        .help => unreachable,
+        .help, .version, .@"--version" => unreachable,
         .init => {
             if (out.json) return out.result(.{ .path = ".lorebin/records" });
             try out.writer.writeAll("Initialized .lorebin/records/\n");

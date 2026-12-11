@@ -14,6 +14,9 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
     });
+    const options = b.addOptions();
+    options.addOption([]const u8, "version", @import("build.zig.zon").version);
+    mod.addOptions("options", options);
     mod.addImport("sqlite", sqlite.createModule());
     mod.linkSystemLibrary("sqlite3", .{});
     const exe = b.addExecutable(.{ .name = "lorebin", .root_module = mod });

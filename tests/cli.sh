@@ -15,6 +15,9 @@ expect_error() {
     test ! -s out
 }
 
+version=$("$bin" --version --json | jq -er .result)
+test "$("$bin" version)" = "lorebin $version"
+
 mkdir -p tasks sub
 echo untouched >tasks/legacy
 expect_error 3 ls
