@@ -19,12 +19,12 @@ mkdir -p tasks sub
 echo untouched >tasks/legacy
 expect_error 3 ls
 grep -q 'lorebin init' err
-"$bin" init
+"$bin" init >/dev/null
 test -z "$("$bin" ls)"
 test "$(cat tasks/legacy)" = untouched
 id=$("$bin" new "Check versions" --tag bug)
 note=$("$bin" new "Evidence" --type note)
-"$bin" init
+"$bin" init >/dev/null
 test "$(cd sub && "$bin" ls)" = "$id  Check versions"
 expect_error 3 --root sub ls
 "$bin" show "${note#*-}" --json | jq -e --arg id "$note" '.version == 1 and .result.record.id == $id' >/dev/null
@@ -108,7 +108,7 @@ echo 'external change' >>.lorebin/records/$task/RECORD.md
 "$bin" search external | grep -q "$task"
 echo corrupt >.lorebin/cache/index.sqlite
 "$bin" show "$task" >/dev/null
-"$bin" search external | grep -q "$task"
+"$bin" search external 2>err | grep -q "$task"
 
 test -z "$("$bin" context unrelated)"
 "$bin" context 'uv reinstalls torch' --file src/envbuild.zig --json >"$tmp/context"
@@ -150,3 +150,17 @@ cmp src/work.zig "$tmp/expected"
 expect_error 5 todo --apply --file src/work.zig --revision "$rev"
 "$bin" todo --file src/work.zig --apply >/dev/null
 test -z "$("$bin" todo --apply)"
+
+other=20261031-r3nw8v2bk5
+mkdir ".lorebin/records/$other"
+record=.lorebin/records/$other/RECORD.md
+printf '# Different task\n\n- TYPE: task\n- STATUS: OPEN\n' >"$record"
+expect_error 4 close r3nw8
+grep -q "$task" err
+grep -q "$other" err
+grep -q 'STATUS: OPEN' "$record"
+printf '\n<<<<<<< HEAD\nBranch A\n=======\nBranch B\n>>>>>>> topic\n' >>"$record"
+expect_error 4 search Different
+grep -q "duplicate ID $other" err
+expect_error 4 close "$other"
+grep -q 'STATUS: OPEN' "$record"

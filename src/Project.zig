@@ -61,7 +61,7 @@ fn newId(arena: mem.Allocator, io: Io) !Str {
     var suffix: [10]u8 = undefined;
     try io.randomSecure(&suffix);
     for (&suffix) |*c| c.* = alphabet[c.* & 31];
-    return std.fmt.allocPrint(arena, "{d:0>4}{d:0>2}{d:0>2}-{s}", .{
+    return arena.print("{d:0>4}{d:0>2}{d:0>2}-{s}", .{
         year.year, date.month.numeric(), date.day_index + 1, suffix,
     });
 }
@@ -81,17 +81,23 @@ fn reserve(records: Dir, arena: mem.Allocator, io: Io, first: Str) !Str {
 }
 
 /// Publishes a new record under an exclusively reserved ID.
-pub fn createRecord(p: Project, text: Str) !Record {
+pub fn createRecord(p: Project, title: Str, kind: Record.Kind, properties: Str) !Record.Summary {
+    const status: Str = if (kind == .task) "- STATUS: OPEN\n" else "";
+    const text = try p.arena.print("# {s}\n\n- TYPE: {t}\n{s}{s}", .{ title, kind, status, properties });
     const id = try reserve(p.records, p.arena, p.io, try newId(p.arena, p.io));
     errdefer p.records.deleteDir(p.io, id) catch {};
-    const record = try Record.parse(p.arena, id, text);
     const dir = try p.records.openDir(p.io, id, .{ .follow_symlinks = false });
     defer dir.close(p.io);
-    var file = try dir.createFileAtomic(p.io, "RECORD.md", .{});
+    return p.save(dir, id, text, false);
+}
+
+fn save(p: Project, dir: Dir, id: Str, text: Str, replace: bool) !Record.Summary {
+    const record = try Record.parse(p.arena, id, text);
+    var file = try dir.createFileAtomic(p.io, "RECORD.md", .{ .replace = replace });
     defer file.deinit(p.io);
     try file.file.writeStreamingAll(p.io, text);
-    try file.link(p.io);
-    return record;
+    if (replace) try file.replace(p.io) else try file.link(p.io);
+    return record.summary;
 }
 
 fn isId(name: Str) bool {
@@ -104,12 +110,12 @@ fn byId(_: void, a: Str, b: Str) bool {
     return mem.lessThan(u8, a, b);
 }
 
-/// Lists record directories in a stable order, ignoring attachments and symlinks.
-pub fn ids(p: Project) ![]const Str {
+/// Lists record directories matching a suffix prefix, in full ID order.
+pub fn ids(p: Project, prefix: Str) ![]const Str {
     var list: std.ArrayList(Str) = .empty;
     var it = p.records.iterate();
     while (try it.next(p.io)) |entry| {
-        if (entry.kind == .directory and isId(entry.name))
+        if (entry.kind == .directory and isId(entry.name) and mem.startsWith(u8, entry.name[9..], prefix))
             try list.append(p.arena, try p.arena.dupe(u8, entry.name));
     }
     mem.sort(Str, list.items, {}, byId);
@@ -120,18 +126,15 @@ pub fn ids(p: Project) ![]const Str {
 pub fn resolve(p: Project, ref: Str) !Str {
     if (isId(ref)) return ref;
     if (ref.len == 0 or mem.findNone(u8, ref, alphabet) != null) return error.InvalidInput;
-    var match: ?Str = null;
-    var ambiguous = false;
-    for (try p.ids()) |id| {
-        if (!mem.startsWith(u8, id[9..], ref)) continue;
-        if (match) |first| {
-            if (!ambiguous) std.debug.print("ambiguous reference '{s}':\n{s}\n", .{ ref, first });
-            std.debug.print("{s}\n", .{id});
-            ambiguous = true;
-        } else match = id;
+    const matches = try p.ids(ref);
+    switch (matches.len) {
+        0 => return error.MissingRecord,
+        1 => return matches[0],
+        else => {
+            std.debug.print("ambiguous reference '{s}':\n{s}\n", .{ ref, try mem.join(p.arena, "\n", matches) });
+            return error.Ambiguous;
+        },
     }
-    if (ambiguous) return error.Ambiguous;
-    return match orelse error.MissingRecord;
 }
 
 /// Reads a resolved ID directly from disk, even when the cache is unavailable.
@@ -160,12 +163,7 @@ pub fn update(p: Project, id: Str, revision: ?Str, edit: Record.Edit) !Record.Su
         if (!mem.eql(u8, record.summary.revision, expected)) return error.StaleRevision;
     }
     const text = try record.edited(p.arena, edit);
-    const updated = try Record.parse(p.arena, id, text);
-    var file = try dir.createFileAtomic(p.io, "RECORD.md", .{ .replace = true });
-    defer file.deinit(p.io);
-    try file.file.writeStreamingAll(p.io, text);
-    try file.replace(p.io);
-    return updated.summary;
+    return p.save(dir, id, text, true);
 }
 
 test "an occupied ID is left intact and creation retries with fresh randomness" {

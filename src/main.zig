@@ -28,42 +28,30 @@ const usage =
 const Command = enum { help, init, new, ls, ready, search, context, ref, todo, doctor, show, @"resume", append, close };
 
 const Args = struct {
-    items: []Str,
+    values: std.ArrayList(Str),
 
-    fn take(args: *Args, index: usize) Str {
-        const value = args.items[index];
-        mem.copyForwards(Str, args.items[index .. args.items.len - 1], args.items[index + 1 ..]);
-        args.items.len -= 1;
-        return value;
-    }
-
-    fn flag(args: *Args, name: Str) bool {
-        for (args.items, 0..) |arg, i| {
-            if (mem.eql(u8, arg, name)) {
-                _ = args.take(i);
-                return true;
-            }
-        }
-        return false;
-    }
-
-    fn option(args: *Args, name: Str) !?Str {
-        for (args.items, 0..) |arg, i| {
+    fn remove(args: *Args, name: Str) ?usize {
+        for (args.values.items, 0..) |arg, i| {
             if (!mem.eql(u8, arg, name)) continue;
-            if (i + 1 == args.items.len) return error.InvalidInput;
-            _ = args.take(i);
-            return try singleLine(args.take(i));
+            _ = args.values.orderedRemove(i);
+            return i;
         }
         return null;
     }
 
+    fn option(args: *Args, name: Str) !?Str {
+        const i = args.remove(name) orelse return null;
+        if (i == args.values.items.len) return error.InvalidInput;
+        return try singleLine(args.values.orderedRemove(i));
+    }
+
     fn one(args: Args) !Str {
-        if (args.items.len != 1 or mem.startsWith(u8, args.items[0], "--")) return error.InvalidInput;
-        return singleLine(args.items[0]);
+        if (args.values.items.len != 1 or mem.startsWith(u8, args.values.items[0], "--")) return error.InvalidInput;
+        return singleLine(args.values.items[0]);
     }
 
     fn done(args: Args) !void {
-        if (args.items.len != 0) return error.InvalidInput;
+        if (args.values.items.len != 0) return error.InvalidInput;
     }
 };
 
@@ -92,11 +80,11 @@ const Output = struct {
 pub fn main(init: std.process.Init) !u8 {
     const arena = init.arena.allocator();
     const argv = try init.minimal.args.toSlice(arena);
-    var args: Args = .{ .items = try arena.alloc(Str, argv.len - 1) };
-    for (argv[1..], args.items) |arg, *dest| dest.* = arg;
+    var args: Args = .{ .values = .fromOwnedSlice(try arena.alloc(Str, argv.len - 1)) };
+    for (argv[1..], args.values.items) |arg, *dest| dest.* = arg;
     var buffer: [4096]u8 = undefined;
     var stdout = Io.File.stdout().writer(init.io, &buffer);
-    const out: Output = .{ .writer = &stdout.interface, .json = args.flag("--json") };
+    const out: Output = .{ .writer = &stdout.interface, .json = args.remove("--json") != null };
     run(arena, init.io, &args, out) catch |err| switch (err) {
         error.InvalidInput => {
             std.debug.print("Invalid arguments. Run 'lorebin help' for usage.\n", .{});
@@ -131,10 +119,10 @@ pub fn main(init: std.process.Init) !u8 {
 
 fn run(arena: mem.Allocator, io: Io, args: *Args, out: Output) !void {
     const root = try args.option("--root");
-    const cmd = if (args.items.len == 0 or args.flag("--help") or args.flag("-h"))
+    const cmd = if (args.values.items.len == 0 or args.remove("--help") != null or args.remove("-h") != null)
         Command.help
     else
-        std.meta.stringToEnum(Command, args.take(0)) orelse return error.InvalidInput;
+        std.meta.stringToEnum(Command, args.values.orderedRemove(0)) orelse return error.InvalidInput;
     if (cmd == .help) {
         if (out.json) return out.result(usage);
         return out.writer.writeAll(usage);
@@ -150,7 +138,6 @@ fn run(arena: mem.Allocator, io: Io, args: *Args, out: Output) !void {
         },
         .new => {
             const kind = std.meta.stringToEnum(Record.Kind, try args.option("--type") orelse "task") orelse return error.InvalidInput;
-            var text = Io.Writer.Allocating.init(arena);
             var properties = Io.Writer.Allocating.init(arena);
             const Field = struct { flag: Str, key: Str, link: bool = false };
             for ([_]Field{
@@ -168,16 +155,13 @@ fn run(arena: mem.Allocator, io: Io, args: *Args, out: Output) !void {
                 }
                 if (!first) try properties.writer.writeByte('\n');
             }
-            try text.writer.print("# {s}\n\n- TYPE: {t}\n", .{ try args.one(), kind });
-            if (kind == .task) try text.writer.writeAll("- STATUS: OPEN\n");
-            try text.writer.writeAll(properties.written());
-            try out.saved((try project.createRecord(text.written())).summary);
+            try out.saved(try project.createRecord(try args.one(), kind, properties.written()));
         },
         .append, .close => {
             const revision = try args.option("--revision");
             const edit: Record.Edit = if (cmd == .close) .close else blk: {
                 const section = try args.option("--section") orelse return error.InvalidInput;
-                if (!args.flag("--stdin")) return error.InvalidInput;
+                if (args.remove("--stdin") == null) return error.InvalidInput;
                 var reader = Io.File.stdin().readerStreaming(io, &.{});
                 break :blk .{ .append = .{
                     .section = section,
@@ -217,7 +201,7 @@ fn run(arena: mem.Allocator, io: Io, args: *Args, out: Output) !void {
         .context => {
             const file = try args.option("--file");
             const limit = std.fmt.parseInt(usize, try args.option("--max-bytes") orelse "8000", 10) catch return error.InvalidInput;
-            const query = if (args.items.len == 0 and file != null) null else try args.one();
+            const query = if (args.values.items.len == 0 and file != null) null else try args.one();
             const result = try retrieval.retrieve(project, query, file, limit);
             if (out.json) return out.result(result);
             for (result.matches) |match| {
@@ -240,7 +224,7 @@ fn run(arena: mem.Allocator, io: Io, args: *Args, out: Output) !void {
                 const file = try args.option("--file");
                 const line = if (try args.option("--line")) |n| std.fmt.parseInt(usize, n, 10) catch return error.InvalidInput else null;
                 const revision = try args.option("--revision");
-                const apply = args.flag("--apply");
+                const apply = args.remove("--apply") != null;
                 try args.done();
                 if (line == 0 or (file == null and (line != null or revision != null))) return error.InvalidInput;
                 break :blk .{ .todo = .{ .file = file, .line = line, .revision = revision, .apply = apply } };
@@ -278,7 +262,7 @@ fn printResume(catalog: Catalog, record: Record, out: Output) !void {
     var progress: ?Str = null;
     var verification: ?Str = null;
     var next: ?Str = null;
-    for (try record.sections(catalog.arena)) |section| {
+    for (record.sections) |section| {
         const text = mem.trim(u8, section.text, " \n\t\r");
         if (text.len == 0) continue;
         var parts = mem.splitSequence(u8, section.heading, " (");
@@ -293,7 +277,7 @@ fn printResume(catalog: Catalog, record: Record, out: Output) !void {
             if (std.ascii.eqlIgnoreCase(heading, label)) progress = text;
         }
     }
-    const verified = record.property("VERIFIED");
+    const verified = record.verified;
     if (out.json) return out.result(.{
         .record = record.summary,
         .objective = objective,

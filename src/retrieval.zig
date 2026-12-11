@@ -68,7 +68,7 @@ pub fn retrieve(project: Project, query: ?Str, file: ?Str, limit: usize) !Result
     }
     if (file) |path| {
         for (records.values(), candidates) |record, *candidate| {
-            var paths = mem.splitScalar(u8, record.property("FILES") orelse continue, ',');
+            var paths = mem.splitScalar(u8, record.files orelse continue, ',');
             while (paths.next()) |item| {
                 if (!mem.eql(u8, path, mem.trim(u8, item, " \t"))) continue;
                 if (candidate.priority != .reference) candidate.priority = .file;
@@ -104,7 +104,7 @@ pub fn retrieve(project: Project, query: ?Str, file: ?Str, limit: usize) !Result
         if (candidate.priority == .none) break;
         const record = records.get(candidate.id).?;
         var passages: std.ArrayList(Passage) = .empty;
-        for (try record.sections(arena)) |section| {
+        for (record.sections) |section| {
             const heading = section.heading;
             const key = std.ascii.startsWithIgnoreCase(heading, "Findings") or
                 std.ascii.startsWithIgnoreCase(heading, "Resolution") or

@@ -12,7 +12,7 @@ records: std.StringArrayHashMapUnmanaged(Record) = .empty,
 /// Reads only regular records, skipping symlinks and directories with no published file.
 pub fn load(project: Project) !Catalog {
     var catalog: Catalog = .{ .arena = project.arena };
-    for (try project.ids()) |id| {
+    for (try project.ids("")) |id| {
         const record = project.read(id) catch |err| switch (err) {
             error.FileNotFound, error.SymLinkLoop => continue,
             else => return err,

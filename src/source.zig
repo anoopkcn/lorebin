@@ -101,11 +101,11 @@ pub fn scan(project: Project, request: Scan) ![]const Hit {
                     const marker = todoMarker(line) orelse continue;
                     hit.text = marker.title;
                     if (apply) {
-                        const markdown = try arena.print("# {s}\n\n- TYPE: task\n- STATUS: OPEN\n- FILES: {s}\n", .{ hit.text, path });
-                        const record = try project.createRecord(markdown);
-                        hit.id = record.summary.id;
+                        const properties = try arena.print("- FILES: {s}\n", .{path});
+                        const task = try project.createRecord(hit.text, .task, properties);
+                        hit.id = task.id;
                         const offset = @intFromPtr(line.ptr) - @intFromPtr(text.ptr) + marker.at;
-                        try updated.writer.print("{s}TASK({s})", .{ text[start..offset], record.summary.id });
+                        try updated.writer.print("{s}TASK({s})", .{ text[start..offset], task.id });
                         start = offset + 4;
                     }
                 },
