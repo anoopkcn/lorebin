@@ -138,10 +138,34 @@ pub fn resolve(p: Project, ref: Str) !Str {
 pub fn read(p: Project, id: Str) !Record {
     const dir = try p.records.openDir(p.io, id, .{ .follow_symlinks = false });
     defer dir.close(p.io);
+    return p.readFrom(dir, id);
+}
+
+fn readFrom(p: Project, dir: Dir, id: Str) !Record {
     const file = try dir.openFile(p.io, "RECORD.md", .{ .follow_symlinks = false });
     defer file.close(p.io);
     var reader = file.reader(p.io, &.{});
     return Record.parse(p.arena, id, try reader.interface.allocRemaining(p.arena, .unlimited));
+}
+
+/// Checks the caller's revision under a lock and commits the edit with one rename.
+pub fn update(p: Project, id: Str, revision: ?Str, edit: Record.Edit) !Record.Summary {
+    // The directory stays locked even as the file's inode changes.
+    const lock = try p.records.openFile(p.io, id, .{ .lock = .exclusive, .follow_symlinks = false });
+    defer lock.close(p.io);
+    const dir = try p.records.openDir(p.io, id, .{ .follow_symlinks = false });
+    defer dir.close(p.io);
+    const record = try p.readFrom(dir, id);
+    if (revision) |expected| {
+        if (!mem.eql(u8, record.summary.revision, expected)) return error.StaleRevision;
+    }
+    const text = try record.edited(p.arena, edit);
+    const updated = try Record.parse(p.arena, id, text);
+    var file = try dir.createFileAtomic(p.io, "RECORD.md", .{ .replace = true });
+    defer file.deinit(p.io);
+    try file.file.writeStreamingAll(p.io, text);
+    try file.replace(p.io);
+    return updated.summary;
 }
 
 test "an occupied ID is left intact and creation retries with fresh randomness" {

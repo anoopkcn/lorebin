@@ -27,3 +27,48 @@ note=$("$bin" new "Evidence" --type note)
 test "$(cd sub && "$bin" ls)" = "$id  Check versions"
 expect_error 3 --root sub ls
 "$bin" show "${note#*-}" --json | jq -e --arg id "$note" '.version == 1 and .result.record.id == $id' >/dev/null
+
+file=.lorebin/records/$id/RECORD.md
+cat >"$file" <<'MARKDOWN'
+# Check versions
+
+- TYPE: task
+<!-- A manual edit -->
+- STATUS:   OPEN  <!-- leave me -->
+- CUSTOM: keep
+- VERIFIED: 2026-10-30
+
+## Findings
+
+```md
+## Next step
+- STATUS: OPEN
+```
+
+## Next step
+
+Try a wheel.
+
+## References
+
+[Log](run.txt)
+MARKDOWN
+revision=$("$bin" show "$id" --json | jq -r .result.record.revision)
+sed 's/   OPEN/   CLOSED/' "$file" >expected
+"$bin" close "$id" --revision "$revision" >/dev/null
+expect_error 5 append "$id" --revision "$revision" --section Findings --stdin <<EOF2
+stale
+EOF2
+cmp expected "$file"
+echo 'Check CUDA.' | "$bin" append "$id" --section 'Next step' --stdin >/dev/null
+sed '/^Try a wheel\./a\
+\
+Check CUDA.
+' expected >appended
+cmp appended "$file"
+
+printf '# Broken\n\n- TYPE: task\n- STATUS: OPEN\n- STATUS: CLOSED\n' >"$file"
+cp "$file" expected
+expect_error 2 close "$id"
+grep -q "$file:5: duplicate STATUS" err
+cmp expected "$file"

@@ -11,10 +11,12 @@ const usage =
     \\  new TITLE [--type task|note|decision] [--tag TAG]
     \\  ls
     \\  show ID
+    \\  append ID --section HEADING --stdin [--revision HASH]
+    \\  close ID [--revision HASH]
     \\
 ;
 
-const Command = enum { help, init, new, ls, show };
+const Command = enum { help, init, new, ls, show, append, close };
 
 const Args = struct {
     items: []Str,
@@ -71,7 +73,7 @@ const Output = struct {
         try out.writer.writeByte('\n');
     }
 
-    fn created(out: Output, summary: Record.Summary) !void {
+    fn saved(out: Output, summary: Record.Summary) !void {
         if (out.json) return out.result(summary);
         try out.writer.print("{s}\n", .{summary.id});
     }
@@ -101,6 +103,10 @@ pub fn main(init: std.process.Init) !u8 {
             return 3;
         },
         error.Ambiguous => return 4,
+        error.StaleRevision => {
+            std.debug.print("Revision changed. Read the record again before updating it.\n", .{});
+            return 5;
+        },
         else => {
             std.debug.print("lorebin: {t}\n", .{err});
             return 1;
@@ -136,7 +142,21 @@ fn run(arena: mem.Allocator, io: Io, args: *Args, out: Output) !void {
             try text.writer.print("# {s}\n\n- TYPE: {t}\n", .{ try args.one(), kind });
             if (kind == .task) try text.writer.writeAll("- STATUS: OPEN\n");
             if (tag) |t| try text.writer.print("- TAGS: {s}\n", .{t});
-            try out.created((try project.createRecord(text.written())).summary);
+            try out.saved((try project.createRecord(text.written())).summary);
+        },
+        .append, .close => {
+            const revision = try args.option("--revision");
+            const edit: Record.Edit = if (cmd == .close) .close else blk: {
+                const section = try args.option("--section") orelse return error.InvalidInput;
+                if (!args.flag("--stdin")) return error.InvalidInput;
+                var reader = Io.File.stdin().readerStreaming(io, &.{});
+                break :blk .{ .append = .{
+                    .section = section,
+                    .text = try reader.interface.allocRemaining(arena, .unlimited),
+                } };
+            };
+            const id = try project.resolve(try args.one());
+            try out.saved(try project.update(id, revision, edit));
         },
         .show => {
             const record = try project.read(try project.resolve(try args.one()));
