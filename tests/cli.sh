@@ -72,3 +72,21 @@ cp "$file" expected
 expect_error 2 close "$id"
 grep -q "$file:5: duplicate STATUS" err
 cmp expected "$file"
+
+cp appended "$file"
+first=$("$bin" new "Build a wheel")
+second=$("$bin" new "Try it" --depends-on "${first#*-}" --source "$id")
+test "$("$bin" ready)" = "$first  Build a wheel"
+echo 'Verified on JURECA.' | "$bin" append "$second" --section "Verification (2026-10-30)" --stdin >/dev/null
+echo 'Test on JUPITER.' | "$bin" append "$second" --section 'Next step' --stdin >/dev/null
+"$bin" resume "$second" --json | jq -e --arg dep "$first" '
+    .result | .unresolved == [$dep] and .verification == "Verified on JURECA."
+    and .next_step == "Test on JUPITER." and .progress == null' >/dev/null
+"$bin" close "$first" >/dev/null
+test "$("$bin" ready)" = "$second  Try it"
+"$bin" doctor
+printf '%s\n' "- DEPENDS-ON: $second" "- SOURCE: 20000101-0000000000" >>".lorebin/records/$first/RECORD.md"
+code=0
+"$bin" doctor --json >issues || code=$?
+test "$code" = 2
+jq -e '[.result[].reason] | sort == ["dependency cycle", "missing target"]' issues >/dev/null

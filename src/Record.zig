@@ -19,9 +19,17 @@ pub const Summary = struct {
 
 const Property = struct { key: Str, value: Str, line: usize };
 
+/// A durable reference to another record, with its source line for diagnostics.
+pub const Link = struct {
+    kind: enum { @"DEPENDS-ON", SOURCE, SUPERSEDES },
+    target: Str,
+    line: usize,
+};
+
 summary: Summary,
 text: Str,
 properties: []const Property,
+links: []const Link,
 body_start: usize,
 
 /// Reports malformed headers at the offending line. All slices live in the command arena.
@@ -31,6 +39,7 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str) !Record {
     var kind: ?Kind = null;
     var status: ?Str = null;
     var properties: std.ArrayList(Property) = .empty;
+    var links: std.ArrayList(Link) = .empty;
     var lines = mem.splitScalar(u8, text, '\n');
     var line_no: usize = 0;
     var comment = false;
@@ -60,6 +69,11 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str) !Record {
             if (status != null) return invalid(path, line_no, "duplicate STATUS");
             if (value.len == 0) return invalid(path, line_no, "empty STATUS");
             status = value;
+        } else if (std.meta.stringToEnum(@FieldType(Link, "kind"), key)) |relation| {
+            var targets = mem.tokenizeAny(u8, value, ", \t");
+            while (targets.next()) |target| {
+                try links.append(arena, .{ .kind = relation, .target = target, .line = line_no });
+            }
         }
         try properties.append(arena, .{ .key = key, .value = value, .line = line_no });
         body_start = lines.index orelse text.len;
@@ -81,8 +95,17 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str) !Record {
         },
         .text = text,
         .properties = properties.items,
+        .links = links.items,
         .body_start = body_start,
     };
+}
+
+/// Returns the first property with the given name, or null when absent.
+pub fn property(record: Record, key: Str) ?Str {
+    for (record.properties) |prop| {
+        if (mem.eql(u8, prop.key, key)) return prop.value;
+    }
+    return null;
 }
 
 /// A heading and the original bytes up to the next heading. The preamble has level zero.

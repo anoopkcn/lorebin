@@ -3,20 +3,22 @@ const mem = std.mem;
 const Io = std.Io;
 const Project = @import("Project.zig");
 const Record = @import("Record.zig");
+const Catalog = @import("Catalog.zig");
 const Str = []const u8;
 
 const usage =
     \\Usage: lorebin [--root DIR] [--json] COMMAND
     \\  init
-    \\  new TITLE [--type task|note|decision] [--tag TAG]
-    \\  ls
-    \\  show ID
+    \\  new TITLE [--type task|note|decision] [--tag TAG] [--file PATH]
+    \\            [--depends-on ID] [--source ID] [--supersedes ID]
+    \\  ls | ready | doctor
+    \\  show ID | resume ID
     \\  append ID --section HEADING --stdin [--revision HASH]
     \\  close ID [--revision HASH]
     \\
 ;
 
-const Command = enum { help, init, new, ls, show, append, close };
+const Command = enum { help, init, new, ls, ready, doctor, show, @"resume", append, close };
 
 const Args = struct {
     items: []Str,
@@ -94,6 +96,10 @@ pub fn main(init: std.process.Init) !u8 {
             return 2;
         },
         error.InvalidRecord => return 2,
+        error.BrokenLinks => {
+            try out.writer.flush();
+            return 2;
+        },
         error.NoProject => {
             std.debug.print("No Lorebin project found. Run 'lorebin init'.\n", .{});
             return 3;
@@ -138,10 +144,26 @@ fn run(arena: mem.Allocator, io: Io, args: *Args, out: Output) !void {
         .new => {
             const kind = std.meta.stringToEnum(Record.Kind, try args.option("--type") orelse "task") orelse return error.InvalidInput;
             var text = Io.Writer.Allocating.init(arena);
-            const tag = try args.option("--tag");
+            var properties = Io.Writer.Allocating.init(arena);
+            const Field = struct { flag: Str, key: Str, link: bool = false };
+            for ([_]Field{
+                .{ .flag = "--tag", .key = "TAGS" },
+                .{ .flag = "--file", .key = "FILES" },
+                .{ .flag = "--depends-on", .key = "DEPENDS-ON", .link = true },
+                .{ .flag = "--source", .key = "SOURCE", .link = true },
+                .{ .flag = "--supersedes", .key = "SUPERSEDES", .link = true },
+            }) |field| {
+                var first = true;
+                while (try args.option(field.flag)) |value| {
+                    if (first) try properties.writer.print("- {s}: ", .{field.key}) else try properties.writer.writeAll(", ");
+                    try properties.writer.writeAll(if (field.link) try project.resolve(value) else value);
+                    first = false;
+                }
+                if (!first) try properties.writer.writeByte('\n');
+            }
             try text.writer.print("# {s}\n\n- TYPE: {t}\n", .{ try args.one(), kind });
             if (kind == .task) try text.writer.writeAll("- STATUS: OPEN\n");
-            if (tag) |t| try text.writer.print("- TAGS: {s}\n", .{t});
+            try text.writer.writeAll(properties.written());
             try out.saved((try project.createRecord(text.written())).summary);
         },
         .append, .close => {
@@ -163,17 +185,83 @@ fn run(arena: mem.Allocator, io: Io, args: *Args, out: Output) !void {
             if (out.json) return out.result(.{ .record = record.summary, .text = record.text });
             try out.writer.print("{s}  revision {s}\n{s}", .{ record.summary.id, record.summary.revision, record.text });
         },
-        .ls => {
+        .ls, .ready => {
             try args.done();
+            const catalog = try Catalog.load(project);
             var list: std.ArrayList(Record.Summary) = .empty;
-            for (try project.ids()) |id| {
-                const s = (try project.read(id)).summary;
+            for (catalog.records.values()) |record| {
+                const s = record.summary;
                 if (s.type != .task or !mem.eql(u8, s.status.?, "OPEN")) continue;
-                if (out.json) try list.append(arena, s) else try out.writer.print("{s}  {s}\n", .{ id, s.title });
+                if (cmd == .ready and (try catalog.unresolved(record)).len != 0) continue;
+                if (out.json) try list.append(arena, s) else try out.writer.print("{s}  {s}\n", .{ s.id, s.title });
             }
             if (out.json) try out.result(list.items);
         },
+        .doctor => {
+            try args.done();
+            const catalog = try Catalog.load(project);
+            const issues = try catalog.problems();
+            if (out.json) {
+                try out.result(issues);
+            } else for (issues) |issue| {
+                try out.writer.print("{s}:{d}: {s} {s}\n", .{ issue.path, issue.line, issue.reason, issue.target });
+            }
+            if (issues.len != 0) return error.BrokenLinks;
+        },
+        .@"resume" => {
+            const id = try project.resolve(try args.one());
+            const catalog = try Catalog.load(project);
+            const record = catalog.records.get(id) orelse return error.MissingRecord;
+            try printResume(catalog, record, out);
+        },
     }
+}
+
+fn printResume(catalog: Catalog, record: Record, out: Output) !void {
+    const unresolved = try catalog.unresolved(record);
+    var objective = record.summary.title;
+    var progress: ?Str = null;
+    var verification: ?Str = null;
+    var next: ?Str = null;
+    for (try record.sections(catalog.arena)) |section| {
+        const text = mem.trim(u8, section.text, " \n\t\r");
+        if (text.len == 0) continue;
+        var parts = mem.splitSequence(u8, section.heading, " (");
+        const heading = parts.first();
+        if (std.ascii.eqlIgnoreCase(heading, "Objective")) {
+            objective = text;
+        } else if (std.ascii.eqlIgnoreCase(heading, "Next step")) {
+            next = text;
+        } else if (std.ascii.eqlIgnoreCase(heading, "Verification")) {
+            verification = text;
+        } else for ([_]Str{ "Progress", "Attempts", "Findings", "Resolution" }) |label| {
+            if (std.ascii.eqlIgnoreCase(heading, label)) progress = text;
+        }
+    }
+    const verified = record.property("VERIFIED");
+    if (out.json) return out.result(.{
+        .record = record.summary,
+        .objective = objective,
+        .progress = progress,
+        .verification = verification,
+        .verified = verified,
+        .unresolved = unresolved,
+        .next_step = next,
+    });
+    const missing = "Not recorded";
+    try out.writer.print(
+        \\{s}  {s}
+        \\Objective: {s}
+        \\Latest progress: {s}
+        \\Verification: {s}
+        \\Verified: {s}
+        \\Unresolved dependencies: {s}
+        \\Next step: {s}
+        \\
+    , .{
+        record.summary.id,           record.summary.title,    objective,                                                                          progress orelse missing,
+        verification orelse missing, verified orelse missing, if (unresolved.len == 0) "None" else try mem.join(catalog.arena, ", ", unresolved), next orelse missing,
+    });
 }
 
 test {
