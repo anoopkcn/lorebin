@@ -1,101 +1,131 @@
 # Lorebin
 
-Lorebin is an offline command-line tool for developers and coding agents who share tasks, notes and decisions in Git. Each record is a Markdown file that you can edit directly. Search includes closed work so you can find earlier attempts and the evidence behind a fix.
+Lorebin is an offline command-line tool for tracking tasks, notes and decisions. It saves each record as a Markdown file in your project so you can edit it, share it through Git and search it later.
 
-## Build and try the example
+## Create your first task
 
-The build needs Zig and the SQLite development headers and library with FTS5 enabled. The tests also use a POSIX shell, `realpath` and `jq`. This project was tested with Zig 0.17.1 on macOS.
+If you don't have the `lorebin` command yet, [build Lorebin from source](#build-lorebin-from-source).
 
-```sh
-zig build
-zig build test
-zig-out/bin/lorebin --root tests/zenv context "uv reinstalls torch" --file src/envbuild.zig
-```
-
-The example finds the closed task `20261030-r3nw8v2bk5`. Its findings explain why pinning the version failed on JURECA. The resolution describes the metadata-only wheels. The result includes a path to the original record and a linked note.
-
-## Start a project
-
-Put `zig-out/bin` on your `PATH` or use the full path to the executable. Run these commands in the directory where you want to track work.
+From your project directory, initialize Lorebin, create a task and list open tasks.
 
 ```sh
 lorebin init
-id=$(lorebin new "Check module versions" --file src/envbuild.zig --tag bug)
-printf '%s\n' 'The package index lacks the module build.' |
-    lorebin append "$id" --section Findings --stdin
-printf '%s\n' 'Try a local wheel on JURECA.' |
-    lorebin append "$id" --section 'Next step' --stdin
-lorebin resume "$id"
-lorebin new "Check the package index before pinning" --type note --source "$id"
-lorebin close "$id"
-lorebin search "module versions"
+lorebin new "Fix broken links in the README" --file README.md
+lorebin ls
 ```
 
-Lorebin uses the closest ancestor with a `.lorebin/` directory. Pass `--root DIR` to use only that directory. Initialization always uses the selected directory or the current directory. Lorebin ignores legacy `tasks/` directories.
+`lorebin new` prints an ID. Here is how the task appears in `lorebin ls`.
 
-Commit `.lorebin/records/` and any attachments you want to share. Initialization creates `.lorebin/.gitignore` to exclude `cache/` if the ignore file does not exist. If you have your own ignore file, make sure it excludes that directory.
+```text
+20261211-k7mx4p9q2v  Fix broken links in the README
+```
 
-## Write and link records
+To read the task, use its full ID or a short ID. In the examples below, **replace `k7mx` with the first four characters after the dash in your ID**. If several records match, use more characters.
 
-Each record lives at `.lorebin/records/<ID>/RECORD.md`. The ID combines the UTC creation date with ten random characters. Commands that take an ID also accept a unique prefix of its random suffix, such as `r3nw`. Use the full ID in Markdown and in source references such as `TASK(20261030-r3nw8v2bk5)`.
+```sh
+lorebin show k7mx
+```
+
+## Pick up where you left off
+
+Open `.lorebin/records/<ID>/RECORD.md` in your editor, using the full ID. Keep the title and properties at the top. Below them, write what you found and what to do next.
 
 ```markdown
-# Check the package index before pinning
+# Fix broken links in the README
 
-- TYPE: note
-- SOURCE: 20261030-r3nw8v2bk5
-- FILES: src/envbuild.zig
-- TAGS: uv, modules
-- VERIFIED: 2026-10-30
+- TYPE: task
+- STATUS: OPEN
+- FILES: README.md
 
-The package index did not offer the exact build supplied by EasyBuild.
+## Findings
+
+The installation guide moved to `docs/install.md`.
+
+## Next step
+
+Update the link and check it in the rendered README.
 ```
 
-Use a `#` title followed by a property list. The required `TYPE` is `task`, `note` or `decision`. Tasks also require `STATUS` and start as `OPEN`. Use `VERIFIED` for the date of the last check. Editing a record leaves that date alone.
+Run `lorebin resume k7mx` to see your progress, verification results, unfinished dependencies and next step.
 
-You can repeat `--tag`, `--file`, `--depends-on`, `--source` and `--supersedes` when creating a record. Lorebin writes comma-separated values and expands abbreviated references to full IDs. Use project-relative paths for files.
+You can also write from the terminal. This command adds a verification result and creates the section if needed.
 
-| Command | What it does |
+```sh
+echo "The updated link opens the installation guide." | lorebin append k7mx --section Verification --stdin
+```
+
+Run `lorebin close k7mx` when you're done. Closed tasks stay searchable.
+
+## Find past work
+
+Use `search` to find lines that match any of your words.
+
+```sh
+lorebin search "installation guide"
+```
+
+Use `context` to read relevant passages together. Give it a project-relative file path, a few words or both.
+
+```sh
+lorebin context --file README.md
+lorebin context "broken links" --file README.md
+```
+
+Lorebin puts exact references and matching file paths ahead of text matches. Each result explains why it matched and points to the original Markdown file.
+
+## Organize and share records
+
+Use a note for reusable instructions and a decision to explain a choice. The `--source` option links a record to the work behind it.
+
+```sh
+lorebin new "How to check documentation links" --type note --source k7mx
+lorebin new "Use relative links in project docs" --type decision
+```
+
+| To do this | Run this command |
 |---|---|
-| `ls` | Lists open tasks. |
-| `ready` | Lists open tasks whose `DEPENDS-ON` targets are all closed tasks. |
-| `show ID` | Reads the Markdown and revision directly from disk. |
-| `resume ID` | Shows the objective, latest progress, verification, unresolved dependencies and next step. |
-| `append ID --section NAME --stdin` | Appends to the last matching heading or creates a new section. |
-| `close ID` | Changes the task status to `CLOSED`. |
-| `doctor` | Reports missing targets, invalid dependencies and dependency cycles. |
-| `ref ID` | Lists incoming references in records and source files. |
+| List tasks you can start now | `lorebin ready` |
+| Record a task dependency | `lorebin new "Publish the docs" --depends-on k7mx` |
+| Find records and source files that mention a task | `lorebin ref k7mx` |
+| Check for broken links between records and dependency cycles | `lorebin doctor` |
+| See all commands and options | `lorebin help` |
 
-For a handoff, use headings such as `## Findings`, `## Resolution`, `## Verification` and `## Next step`. A heading can include a date in parentheses. The last progress section in file order wins. The title serves as the objective unless you add an `Objective` section. Missing fields are explicit in text and use `null` in JSON.
+Use `--tag bug` to label a record. When a new decision replaces an old one, add `--supersedes ID` to `lorebin new`. Use full IDs in handwritten links and source comments such as `TASK(20261211-k7mx4p9q2v)`.
 
-## Search and retrieve evidence
+Commit `.lorebin/records/` and `.lorebin/.gitignore` to share your work. Put attachments beside `RECORD.md` and link to them with relative paths. Leave `.lorebin/cache/` out of Git.
 
-`search QUERY` finds records matching any of the supplied terms and prints matching lines. `context [QUERY] [--file PATH]` ranks exact references and file matches ahead of text matches. It includes linked evidence and favors a replacement linked through `SUPERSEDES`. The default `--max-bytes 8000` counts heading and passage bytes. Result metadata and formatting are outside this budget. Lorebin omits whole passages and reports how many it skipped.
+You can run Lorebin from any subdirectory of your project. Use `lorebin --root ../other-project ls` to list tasks in another project.
 
-These commands refresh `.lorebin/cache/index.sqlite` from local record contents. Missing or corrupt indexes are rebuilt automatically. You can still use `show` if SQLite cannot write the cache. Attachments and source files stay out of the index.
+## Turn a TODO comment into a task
 
-## Convert TODO comments
+Preview the comments in a source file first. The scanner can mistake examples or multiline strings for comments.
 
 ```sh
-lorebin todo --file src/envbuild.zig
-lorebin todo --file src/envbuild.zig --line 42 --apply
+lorebin todo --file src/main.zig
 ```
 
-Preview the matches before applying them. Without a file or line selector, `--apply` converts all recognized TODOs in the project. The scanner uses line-based rules for comment markers such as `// TODO:` and `# TODO:`. It can misread examples and multiline strings. It skips existing `TASK(...)` references, symbolic links, binary files and directories named `.git`, `.lorebin`, `tasks`, `.zig-cache`, `zig-out` or `node_modules`.
-
-Lorebin creates each task before replacing the marker in the source file. If the source write fails, the task remains available. Check the created records before retrying.
-
-## Use revisions and JSON
-
-Every command accepts `--json`. Standard output contains a JSON object with `version` set to `1` and a command-specific `result`. Diagnostics go to standard error. Use a revision to reject a write when the file changed after you read it.
+To convert one comment, use its line number from the preview.
 
 ```sh
-revision=$(lorebin show "$id" --json | jq -r .result.record.revision)
-printf '%s\n' 'The wheel passed the JURECA check.' |
-    lorebin append "$id" --section Verification --stdin --revision "$revision"
+lorebin todo --file src/main.zig --line 42 --apply
 ```
 
-`close` also accepts `--revision`. For `todo --apply --file PATH`, use the source revision from the preview. Lorebin serializes its own edits and replaces files atomically. An external editor can still save during a Lorebin edit.
+**`lorebin todo --apply` without a file or line converts every recognized TODO in the project.** Lorebin creates each task before replacing `TODO` with `TASK(<ID>)`. If a source edit fails, check `lorebin ls` before retrying.
+
+## Use Lorebin in scripts
+
+Add `--json` to any command. Standard output contains a JSON object with a schema `version` and a command-specific `result`. Diagnostics go to standard error.
+
+To avoid overwriting someone else's edits, pass the revision you read to `append` or `close`. This example uses `jq` to extract it.
+
+```sh
+revision=$(lorebin show k7mx --json | jq -r .result.record.revision)
+lorebin close k7mx --revision "$revision"
+```
+
+If the file changed, Lorebin rejects the write. Read the record again before retrying. For `todo --apply --file PATH`, use the source revision from the preview.
+
+`context --max-bytes N` limits headings and passages to `N` bytes (default 8000). Lorebin reports how many passages it skipped. Metadata and formatting are outside this limit.
 
 | Exit code | Meaning |
 |---|---|
@@ -105,3 +135,29 @@ printf '%s\n' 'The wheel passed the JURECA check.' |
 | `3` | Missing project, path or record |
 | `4` | Ambiguous ID or unresolved merge conflict |
 | `5` | Stale revision |
+
+## Build Lorebin from source
+
+You need Zig 0.17.1 and the SQLite development headers and library with FTS5 enabled. Run these commands from the Lorebin repository to build the executable and make it available in your current shell.
+
+```sh
+zig build
+export PATH="$PWD/zig-out/bin:$PATH"
+lorebin version
+```
+
+For future sessions, copy `zig-out/bin/lorebin` to a directory on your `PATH`.
+
+## Run the tests
+
+The tests use a POSIX shell, `realpath` and `jq`. Run them from the Lorebin repository.
+
+```sh
+zig build test
+```
+
+You can also try the sample project without initializing a new one. The first result should be a closed task that explains why pinning a package version failed and how the team fixed it.
+
+```sh
+lorebin --root tests/zenv context "uv reinstalls torch" --file src/envbuild.zig
+```
