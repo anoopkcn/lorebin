@@ -1,6 +1,8 @@
 const std = @import("std");
 const mem = std.mem;
 const Record = @import("Record.zig");
+const metadata = @import("metadata.zig");
+const preview = @import("preview.zig");
 const ContextQuery = @import("ContextQuery.zig");
 const Str = []const u8;
 
@@ -9,7 +11,10 @@ pub const Candidate = struct {
     files: []const Str,
     tags: []const Str,
     links: []const Record.Link,
-    record: *const Record,
+    source: union(enum) {
+        loaded: *const Record,
+        pending: struct { doc: i64, estimate: preview.Estimate },
+    },
     priority: ContextQuery.MatchPriority = .none,
     score: usize = 0,
     shared_fields: usize = 0,
@@ -25,7 +30,7 @@ pub const Candidate = struct {
             .files = record.files,
             .tags = record.tags,
             .links = record.links,
-            .record = record,
+            .source = .{ .loaded = record },
         };
     }
 
@@ -56,7 +61,12 @@ fn shared(left: []const Str, right: []const Str, skip: ?Str) ?Str {
 
 pub const Candidates = std.StringArrayHashMapUnmanaged(Candidate);
 
-pub fn assemble(arena: mem.Allocator, entries: Candidates, file: ?Str, limit: usize) !Result {
+pub const Reader = struct {
+    rows: metadata.Rows,
+    scorer: *ContextQuery.Scorer,
+};
+
+pub fn assemble(arena: mem.Allocator, entries: Candidates, file: ?Str, limit: usize, reader: ?Reader) !Result {
     const candidates = entries.values();
     var anchor: ?*Candidate = null;
     for (candidates) |*candidate| {
@@ -131,7 +141,24 @@ pub fn assemble(arena: mem.Allocator, entries: Candidates, file: ?Str, limit: us
     for (order) |candidate| {
         if (candidate.priority == .none) break;
         const text_only = candidate.matched_text and (candidate.priority == .text or candidate.priority == .exact);
-        const record = candidate.record;
+        const record = switch (candidate.source) {
+            .loaded => |record| record.*,
+            .pending => |pending| blk: {
+                const stats = if (text_only) pending.estimate.filtered else pending.estimate.all;
+                if (stats.minimum > remaining) {
+                    omitted += stats.count;
+                    continue;
+                }
+                const source = reader.?;
+                const record = try source.rows.read(arena, pending.doc, false);
+                const hit = try source.scorer.score(record);
+                candidate.locations = hit.locations;
+                var reasons = hit.reasons;
+                try reasons.appendSlice(arena, candidate.reasons.items);
+                candidate.reasons = reasons;
+                break :blk record;
+            },
+        };
         choices.clearRetainingCapacity();
         for (record.sections) |section| {
             const heading = section.heading;

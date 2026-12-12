@@ -21,6 +21,7 @@ const retrieval = @import("retrieval.zig");
 const Result = retrieval.Result;
 const schema_version: c_int = 7;
 pub const max_stamp_len = 128;
+const min_staged_hits = 128;
 
 pub const Cached = struct { stamp: ?Str, revision: Str, text: Str };
 
@@ -72,7 +73,7 @@ pub fn search(project: Project, query: Query) !Result {
         for (catalog.records.values()) |*record| {
             try entries.putNoClobber(project.arena, record.summary.id, .loaded(record));
         }
-        return retrieval.assemble(project.arena, entries, query.file, query.limit);
+        return retrieval.assemble(project.arena, entries, query.file, query.limit, null);
     };
 }
 
@@ -155,14 +156,25 @@ fn matches(db: *sql.sqlite3, project: Project, request: Query) !Result {
         defer _ = sql.sqlite3_finalize(links);
         break :blk try step(links);
     };
-    const text_hits =
-        \\WITH RECURSIVE hits(doc) AS (
-        \\  SELECT rowid FROM docs WHERE docs MATCH ?
-        \\)
-    ;
-    const direct = text_hits ++
+    const expression = try query.expression();
+    const staged = blk: {
+        if (query.terms.items.len != 1 or query.terms.items[0].stem == null) break :blk false;
+        const probe = try prepare(db, "SELECT 1 FROM docs WHERE docs MATCH ? LIMIT 1 OFFSET ?");
+        defer _ = sql.sqlite3_finalize(probe);
+        try bind(probe, 1, expression);
+        try check(sql.sqlite3_bind_int(probe, 2, min_staged_hits - 1));
+        break :blk try step(probe);
+    };
+    if (staged) try check(fts.xCreateFunction.?(fts, "preview", null, preview.rank, null));
+    const hits_sql = if (staged)
+        \\SELECT docs.rowid, s.id, preview(docs, r.spans, r.markdown, ?3)
+        \\FROM docs CROSS JOIN stamps s ON docs.rowid = s.doc LEFT JOIN records r ON s.doc = r.doc
+        \\WHERE docs MATCH ?1
+    else
+        "SELECT rowid, NULL, NULL FROM docs WHERE docs MATCH ?1";
+    const direct =
         \\, direct(doc) AS (
-        \\  SELECT doc FROM hits UNION SELECT doc FROM files WHERE path = ?
+        \\  SELECT doc FROM hits UNION SELECT doc FROM files WHERE path = ?2
         \\)
     ;
     const related = direct ++
@@ -177,27 +189,42 @@ fn matches(db: *sql.sqlite3, project: Project, request: Query) !Result {
         \\  UNION SELECT s.doc FROM replacements r CROSS JOIN links l ON l.doc = r.doc
         \\    CROSS JOIN stamps s ON s.id = l.target WHERE l.kind = 'SUPERSEDES'
         \\)
-        \\SELECT w.doc, w.doc IN hits FROM wanted w CROSS JOIN stamps s ON s.doc = w.doc ORDER BY s.id
+        \\SELECT w.doc, h.doc IS NOT NULL, h.id, h.estimate FROM wanted w CROSS JOIN stamps s ON s.doc = w.doc
+        \\LEFT JOIN hits h ON h.doc = w.doc ORDER BY s.id
     ;
-    const stmt = try prepare(db, if (has_links)
-        related
-    else if (request.file != null)
-        direct ++ " SELECT doc, doc IN hits FROM direct"
-    else
-        text_hits ++ " SELECT doc, 1 FROM hits");
+    const with_file = direct ++ " SELECT d.doc, h.doc IS NOT NULL, h.id, h.estimate FROM direct d LEFT JOIN hits h ON d.doc = h.doc";
+    const text_only = " SELECT doc, 1, id, estimate FROM hits";
+    const selection = if (has_links) related else if (request.file != null) with_file else text_only;
+    const statement = try arena.printSentinel("WITH RECURSIVE hits(doc, id, estimate) AS ({s}){s}", .{ hits_sql, selection }, 0);
+    const stmt = try prepare(db, statement);
     defer _ = sql.sqlite3_finalize(stmt);
-    try bind(stmt, 1, try query.expression());
+    try bind(stmt, 1, expression);
     if (request.file) |file| try bind(stmt, 2, file);
+    if (staged) try bind(stmt, 3, query.terms.items[0].raw);
     const reader = try metadata.Rows.init(db, metadata.selects);
     defer reader.deinit();
     var entries: retrieval.Candidates = .empty;
     var to_score: std.ArrayList(*const Record) = .empty;
     while (try step(stmt)) {
         const doc = sql.sqlite3_column_int64(stmt, 0);
-        const record = try arena.create(Record);
-        record.* = try reader.read(arena, doc, has_links);
-        if (sql.sqlite3_column_int(stmt, 1) != 0) try to_score.append(arena, record);
-        try entries.putNoClobber(arena, record.summary.id, .loaded(record));
+        if (sql.sqlite3_column_blob(stmt, 3)) |ptr| {
+            const estimate = @as(*align(1) const preview.Estimate, @ptrCast(ptr)).*;
+            const id = try arena.dupe(u8, try column(stmt, 2));
+            try entries.putNoClobber(arena, id, .{
+                .id = id,
+                .source = .{ .pending = .{ .doc = doc, .estimate = estimate } },
+                .files = try reader.strings(arena, .files, doc),
+                .tags = try reader.strings(arena, .tags, doc),
+                .links = try reader.links(arena, doc, has_links),
+                .score = estimate.score,
+                .priority = if (estimate.exact != 0) .exact else .text,
+            });
+        } else {
+            const record = try arena.create(Record);
+            record.* = try reader.read(arena, doc, has_links);
+            if (sql.sqlite3_column_int(stmt, 1) != 0) try to_score.append(arena, record);
+            try entries.putNoClobber(arena, record.summary.id, .loaded(record));
+        }
     }
     const hits = try scorer.scoreAll(project.io, fts, to_score.items);
     for (hits) |hit| {
@@ -207,7 +234,7 @@ fn matches(db: *sql.sqlite3, project: Project, request: Query) !Result {
         candidate.locations = hit.locations;
         candidate.reasons = hit.reasons;
     }
-    return retrieval.assemble(arena, entries, request.file, request.limit);
+    return retrieval.assemble(arena, entries, request.file, request.limit, .{ .rows = reader, .scorer = &scorer });
 }
 
 fn readCache(arena: mem.Allocator, path: [:0]const u8, ids: []const Str) !?Cache {

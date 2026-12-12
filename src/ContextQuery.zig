@@ -269,7 +269,7 @@ pub const Scorer = struct {
         for (records, hits) |record, *hit| hit.* = try s.score(record.*);
     }
 
-    fn score(s: *Scorer, record: Record) !Hit {
+    pub fn score(s: *Scorer, record: Record) !Hit {
         const arena = s.query.arena;
         var hit = Hit{ .id = record.summary.id };
         for (s.best) |*best| {

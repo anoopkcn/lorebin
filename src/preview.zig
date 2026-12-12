@@ -1,6 +1,7 @@
 const std = @import("std");
 const mem = std.mem;
 const ascii = std.ascii;
+const sql = @import("sqlite");
 const Record = @import("Record.zig");
 const ContextQuery = @import("ContextQuery.zig");
 const Weight = ContextQuery.Weight;
@@ -59,4 +60,78 @@ pub fn layout(arena: mem.Allocator, record: Record) !?Str {
         previous = span.end;
     }
     return mem.sliceAsBytes(spans.items);
+}
+
+const Stats = extern struct {
+    count: u32 = 0,
+    minimum: u32 = std.math.maxInt(u32),
+
+    fn add(stats: *Stats, size: u32) void {
+        stats.count += 1;
+        stats.minimum = @min(stats.minimum, size);
+    }
+};
+
+pub const Estimate = extern struct {
+    all: Stats = .{},
+    filtered: Stats = .{},
+    score: u32 = 0,
+    exact: u32 = 0,
+};
+
+fn bytes(value: ?*sql.sqlite3_value) ?Str {
+    const ptr: [*]const u8 = @ptrCast(sql.sqlite3_value_blob(value) orelse return null);
+    return ptr[0..@intCast(sql.sqlite3_value_bytes(value))];
+}
+
+pub fn rank(api: [*c]const sql.Fts5ExtensionApi, fts: ?*sql.Fts5Context, ctx: ?*sql.sqlite3_context, n: c_int, args: [*c]?*sql.sqlite3_value) callconv(.c) void {
+    if (n != 3) return;
+    const data = bytes(args[0]) orelse return;
+    if (data.len % @sizeOf(Span) != 0) return;
+    const spans = mem.bytesAsSlice(Span, data);
+    const text = bytes(args[1]) orelse return;
+    const term = bytes(args[2]) orelse return;
+
+    var iter: sql.Fts5PhraseIter = undefined;
+    var col: c_int = undefined;
+    var position: c_int = undefined;
+    if (api.*.xPhraseFirst.?(fts, 0, &iter, &col, &position) != sql.SQLITE_OK) return;
+    var result: Estimate = .{};
+    var best: ContextQuery.Evidence = .{};
+    var heading_hit = false;
+    var title_size: u32 = 0;
+    var previous: u32 = 0;
+    var ordinal: u32 = 0;
+    for (spans) |span| {
+        if (span.end < previous or span.end > text.len) return;
+        if (span.weight == Weight.title) title_size = span.end - previous;
+        const hit = col == 0 and position < span.tokens;
+        var cursor = previous;
+        while (col == 0 and position < span.tokens) : (api.*.xPhraseNext.?(fts, &iter, &col, &position)) {
+            if (best.exact and best.weight >= 2 * @as(usize, span.weight)) continue;
+            while (ordinal <= position) : (ordinal += 1) {
+                while (cursor < span.end and !ascii.isAlphanumeric(text[cursor])) cursor += 1;
+                const start = cursor;
+                while (cursor < span.end and ascii.isAlphanumeric(text[cursor])) cursor += 1;
+                if (start == cursor) return;
+                if (ordinal == position) best.consider(term, text[start..cursor], "", span.weight);
+            }
+        }
+        if (span.size == 0) {
+            heading_hit = hit;
+        } else {
+            result.all.add(span.size);
+            if (hit or heading_hit or span.always != 0) result.filtered.add(span.size);
+        }
+        ordinal = span.tokens;
+        previous = span.end;
+    }
+    if (col >= 0 or title_size == 0) return;
+    result.score = @intCast(best.weight);
+    result.exact = @intFromBool(best.exact);
+    if (result.all.count == 0) result.all.add(title_size);
+    if (result.filtered.count == 0) result.filtered.add(title_size);
+    const ptr = sql.sqlite3_malloc(@sizeOf(Estimate)) orelse return sql.sqlite3_result_error_nomem(ctx);
+    @as(*Estimate, @ptrCast(@alignCast(ptr))).* = result;
+    sql.sqlite3_result_blob(ctx, ptr, @sizeOf(Estimate), sql.sqlite3_free);
 }

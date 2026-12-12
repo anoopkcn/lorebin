@@ -65,10 +65,24 @@ pub const Rows = struct {
         return stmt;
     }
 
-    fn strings(rows: Rows, arena: std.mem.Allocator, table: Table, doc: i64) ![]const Str {
+    pub fn strings(rows: Rows, arena: std.mem.Allocator, table: Table, doc: i64) ![]const Str {
         const stmt = try rows.select(table, doc);
         var list: std.ArrayList(Str) = .empty;
         while (try sqlite.step(stmt)) try list.append(arena, try text(arena, stmt, 0));
+        return list.items;
+    }
+
+    pub fn links(rows: Rows, arena: std.mem.Allocator, doc: i64, has_links: bool) ![]const Record.Link {
+        if (!has_links) return &.{};
+        const edges = try rows.select(.links, doc);
+        var list: std.ArrayList(Record.Link) = .empty;
+        while (try sqlite.step(edges)) {
+            try list.append(arena, .{
+                .kind = std.meta.stringToEnum(@FieldType(Record.Link, "kind"), try sqlite.column(edges, 0)) orelse return error.CorruptIndex,
+                .target = try text(arena, edges, 1),
+                .line = try number(edges, 2),
+            });
+        }
         return list.items;
     }
 
@@ -92,17 +106,6 @@ pub const Rows = struct {
         }
         if (sections.items.len == 0) return error.CorruptIndex;
 
-        var links: std.ArrayList(Record.Link) = .empty;
-        if (has_links) {
-            const edges = try rows.select(.links, doc);
-            while (try sqlite.step(edges)) {
-                try links.append(arena, .{
-                    .kind = std.meta.stringToEnum(@FieldType(Record.Link, "kind"), try sqlite.column(edges, 0)) orelse return error.CorruptIndex,
-                    .target = try text(arena, edges, 1),
-                    .line = try number(edges, 2),
-                });
-            }
-        }
         const id = try text(arena, row, 0);
         return .{
             .summary = .{
@@ -118,7 +121,7 @@ pub const Rows = struct {
             .sections = sections.items,
             .files = try rows.strings(arena, .files, doc),
             .tags = try rows.strings(arena, .tags, doc),
-            .links = links.items,
+            .links = try rows.links(arena, doc, has_links),
         };
     }
 };
