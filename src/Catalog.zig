@@ -25,12 +25,12 @@ pub fn load(project: Project) !Catalog {
     const slots = try arena.alloc(Slot, ids.len);
     @memset(slots, .pending);
     var loader: Loader = .{ .project = project, .ids = ids, .now = now, .slots = slots };
-    const tasks = @min(std.Thread.getCpuCount() catch 1, @max(1, (ids.len + records_per_task - 1) / records_per_task));
+    const tasks = @min(max_tasks, @max(1, (ids.len + records_per_task - 1) / records_per_task));
     // Reading the cache takes about as long as checking the files, so other tasks check them
     // meanwhile and this one joins in afterwards. Without a free thread, the tasks that run
     // take every record.
     var checking: Io.Group = .init;
-    for (1..@min(tasks, max_checkers + 1)) |_| checking.concurrent(io, Loader.check, .{&loader}) catch break;
+    for (1..tasks) |_| checking.concurrent(io, Loader.check, .{&loader}) catch break;
     const cache = if (ids.len >= min_cached) index.cached(project, ids) else null;
     loader.check();
     try checking.await(io);
@@ -64,9 +64,10 @@ pub fn load(project: Project) !Catalog {
 
 /// Starting SQLite takes over a millisecond, more than the cache saves in a smaller project.
 const min_cached = 256;
-/// Stat calls slow SQLite's file reads in the kernel. With more threads checking files than this,
-/// the cache read takes longer than the checks it overlaps (TASK(20261212-26a6f78731)).
-const max_checkers = 4;
+/// Tasks per load, the calling one included. Reading stops scaling at four threads on APFS, stat
+/// calls beyond that slow SQLite's reads, and a JSC login node gives each user only 20 CPUs'
+/// worth of time however many it shows (TASK(20261212-2gtmjjcn2b)).
+const max_tasks = 4;
 /// One task per this many records, so a small project starts few threads.
 const records_per_task = 64;
 

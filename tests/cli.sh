@@ -62,15 +62,16 @@ mkdir -p clone/.lorebin/records/20000101-1234567892/RECORD.md
 "$bin" --root clone ls >/dev/null
 expect_error 3 --root clone show 20000101-1234567892
 # A record that cannot be checked fails the listing with an error, even after readable ones.
-if [ "$(id -u)" != 0 ]; then
-    mkdir clone/.lorebin/records/29991231-0000000000
-    printf '# Last\n\n- TYPE: note\n' >clone/.lorebin/records/29991231-0000000000/RECORD.md
-    chmod 000 clone/.lorebin/records/29991231-0000000000
+# Skipped where mode 000 does not block reading the record: as root, or on GPFS, which lets the owner through.
+mkdir clone/.lorebin/records/29991231-0000000000
+printf '# Last\n\n- TYPE: note\n' >clone/.lorebin/records/29991231-0000000000/RECORD.md
+chmod 000 clone/.lorebin/records/29991231-0000000000
+if ! cat clone/.lorebin/records/29991231-0000000000/RECORD.md >/dev/null 2>&1; then
     expect_error 1 --root clone ls
     grep -q AccessDenied err
-    chmod 755 clone/.lorebin/records/29991231-0000000000
-    rm -r clone/.lorebin/records/29991231-0000000000
 fi
+chmod 755 clone/.lorebin/records/29991231-0000000000
+rm -r clone/.lorebin/records/29991231-0000000000
 
 mkdir -p tasks sub
 echo untouched >tasks/legacy
