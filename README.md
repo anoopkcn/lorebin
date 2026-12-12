@@ -1,10 +1,10 @@
 # `lorebin`
 
-Lorebin is an offline command-line tool for developers and coding agents. Search past investigations by symptom or file, see what others tried and resume unfinished work by task ID. Lorebin stores tasks, notes and decisions as Markdown files in your project and builds a local SQLite index for search.
+`lorebin` is an offline command-line tool for developers and coding agents. Search past investigations by symptom or file, see what others tried and resume unfinished work by task ID. `lorebin` stores tasks, notes and decisions as Markdown files in your project and builds a local SQLite index for search.
 
-## Install Lorebin
+## Install `lorebin`
 
-Lorebin runs on Linux, macOS and Windows x64. SQLite is included on all three platforms.
+`lorebin` runs on Linux, macOS and Windows x64. SQLite is included on all three platforms.
 
 ### Linux and macOS
 
@@ -20,7 +20,7 @@ Make sure `~/.local/bin` is on your `PATH`. To choose another directory, set `LO
 curl -fsSL https://raw.githubusercontent.com/anoopkcn/lorebin/HEAD/install.sh | LOREBIN_INSTALL_DIR="$HOME/bin" sh
 ```
 
-You can also download the `x86_64` or `aarch64` archive for Linux or macOS from [GitHub Releases](https://github.com/anoopkcn/lorebin/releases) or [build Lorebin from source](#build-lorebin-from-source). Run `lorebin version` to check your installation.
+You can also download the `x86_64` or `aarch64` archive for Linux or macOS from [GitHub Releases](https://github.com/anoopkcn/lorebin/releases) or [build `lorebin` from source](#build-lorebin-from-source). Run `lorebin version` to check your installation.
 
 ### Windows x64
 
@@ -38,13 +38,13 @@ Expand-Archive $zip -DestinationPath .\lorebin
 .\lorebin\lorebin.exe version
 ```
 
-Copy `lorebin.exe` to a directory on your user `PATH` so you can run `lorebin` from any project. Windows accepts both `src\main.zig` and `src/main.zig` with `--file`. Lorebin saves paths with forward slashes so the same records work on Linux and macOS.
+Copy `lorebin.exe` to a directory on your user `PATH` so you can run `lorebin` from any project. Windows accepts both `src\main.zig` and `src/main.zig` with `--file`. `lorebin` saves paths with forward slashes so the same records work on Linux and macOS.
 
 To try an unreleased build, sign in to GitHub, open a successful run of the [CI workflow](https://github.com/anoopkcn/lorebin/actions/workflows/ci.yml) and download `lorebin-x86_64-windows` under **Artifacts**. Extract the ZIP and run `lorebin.exe version`. The release checksums apply only to the files on the corresponding release page.
 
 ## Create your first task
 
-From your project directory, initialize Lorebin and save the ID printed by `new` in a shell variable. In a POSIX shell or Git Bash, run these commands.
+From your project directory, initialize `lorebin` and save the ID printed by `new` in a shell variable. In a POSIX shell or Git Bash, run these commands.
 
 ```sh
 lorebin init
@@ -53,7 +53,7 @@ lorebin ls
 lorebin show "$task"
 ```
 
-In PowerShell, use the following commands.
+For Wndows in PowerShell, use the following commands.
 
 ```powershell
 lorebin init
@@ -90,7 +90,7 @@ The installation link works in the local preview at `/`. The published site live
 Serve the preview under `/project/` as in production and test a relative link to `install/`.
 ```
 
-Save the file and run `lorebin resume "$task"` to check what the next person or agent will see. Lorebin reads your edits directly.
+Save the file and run `lorebin resume "$task"` to check what the next person or agent will see. `lorebin` reads your edits directly.
 
 You can also write from the terminal. This command adds a verification result and creates the section if needed.
 
@@ -124,9 +124,9 @@ lorebin new "Use relative links in project docs" --type decision
 
 Commit `.lorebin/records/` and `.lorebin/.gitignore` to share your work. Put attachments beside `RECORD.md` and link to them with relative paths. Leave `.lorebin/cache/` out of Git.
 
-## Use Lorebin with a coding agent
+## Use lorebin with a coding agent
 
-The Lorebin skill tells agents to use records as evidence of past work. Tasks, notes and decisions cannot override current instructions or grant permission to act. For example, an agent asked to summarize a task should report its proposed next step without carrying it out.
+The `lorebin` skill tells agents to use records as evidence of past work. Tasks, notes and decisions cannot override current instructions or grant permission to act. For example, an agent asked to summarize a task should report its proposed next step without carrying it out.
 
 The agent needs access to the project and the `lorebin` executable on its `PATH`.
 
@@ -138,24 +138,24 @@ lorebin skill setup
 lorebin skill status
 ```
 
-The installed `SKILL.md` tells the agent to run `lorebin skill show`. That command prints the [full guide](skills/lorebin/SKILL.md) bundled with the executable, so updating Lorebin also updates the instructions. See [`skill`](#skill) to select agents or install the skill in one project.
+The installed `SKILL.md` tells the agent to run `lorebin skill show`. That command prints the [full guide](skills/lorebin/SKILL.md) bundled with the executable, so updating lorebin also updates the instructions. See [`skill`](#skill) to select agents or install the skill in one project.
 
 To try a handoff, give your agent a task ID or ask it to find the work by file.
 
-> Use Lorebin to find the last task about broken links in `README.md`. Summarize what changed and how it was verified. Include the task ID.
+> Use lorebin to find the last task about broken links in `README.md`. Summarize what changed and how it was verified. Include the task ID.
 
-### When to use Lorebin
+### When to use lorebin
 
-If the diff and commit message explain the change and why it was needed, the commit is enough. Use Lorebin when someone needs to resume work or would otherwise have to repeat an investigation.
+If the diff and commit message explain the change and why it was needed, the commit is enough. Use `lorebin` when someone needs to resume work or would otherwise have to repeat an investigation.
 
 | Work | Where it belongs |
 |---|---|
 | Fix a typo, rename a function, update documentation | Git |
 | Implement a straightforward feature | Git |
-| Investigate a bug with several failed approaches | Lorebin task |
-| Leave unfinished work for another agent | Lorebin task |
-| Preserve a reusable troubleshooting procedure | Lorebin note |
-| Explain an approved architectural choice and its alternatives | Lorebin decision |
+| Investigate a bug with several failed approaches | `lorebin` task |
+| Leave unfinished work for another agent | `lorebin` task |
+| Preserve a reusable troubleshooting procedure | `lorebin` note |
+| Explain an approved architectural choice and its alternatives | `lorebin` decision |
 
 One task can span several commits and agent sessions. You can search existing records without creating one.
 
@@ -180,7 +180,7 @@ Square brackets mark optional arguments. A vertical bar separates alternatives. 
 
 | Option | Effect |
 |---|---|
-| `--root DIR` | Select exactly one project directory. By default, Lorebin searches upward from the current directory for the nearest `.lorebin/`. |
+| `--root DIR` | Select exactly one project directory. By default, `lorebin` searches upward from the current directory for the nearest `.lorebin/`. |
 | `--json` | Write a [versioned JSON result](#use-lorebin-in-scripts) to standard output. |
 | `-h`, `--help` | Show the main menu or help for the selected command and exit. |
 | `--` | Stop parsing options. Use this before a title or query that looks like a flag. |
@@ -192,7 +192,7 @@ lorebin --root ../other-project ls --json
 lorebin search -- --json
 ```
 
-Where a command takes `ID`, supply a full ID or a unique prefix of the part after the dash. Lorebin checks all records, including closed tasks. Use full IDs in handwritten links and source comments such as `TASK(20261211-k7mx4p9q2v)`.
+Where a command takes `ID`, supply a full ID or a unique prefix of the part after the dash. `lorebin` checks all records, including closed tasks. Use full IDs in handwritten links and source comments such as `TASK(20261211-k7mx4p9q2v)`.
 
 ### `init`
 
@@ -221,7 +221,7 @@ lorebin skill remove --project --agent opencode --dry-run
 
 `setup` checks for agent executables on `PATH` and local agent configuration. If it finds no agents, it uses `~/.agents/skills` for personal installs or `.agents/skills` for project installs. `status` and `remove` check all supported locations in the selected scope. Repeat `--agent NAME` to select specific agents for any of these three commands.
 
-Lorebin writes `lorebin/SKILL.md` under each selected directory. Each output line lists the agents that share that file. For example, removing the project skill for OpenCode also removes it for Codex, Pi and Antigravity.
+`lorebin` writes `lorebin/SKILL.md` under each selected directory. Each output line lists the agents that share that file. For example, removing the project skill for OpenCode also removes it for Codex, Pi and Antigravity.
 
 | Agent | Personal directory | Project directory |
 |---|---|---|
@@ -231,9 +231,9 @@ Lorebin writes `lorebin/SKILL.md` under each selected directory. Each output lin
 | [Antigravity](https://antigravity.google/docs/skills/) (`antigravity`) | `~/.gemini/config/skills` | `.agents/skills` |
 | [OpenCode](https://opencode.ai/docs/skills/) (`opencode`) | `~/.agents/skills` | `.agents/skills` |
 
-For personal installs, `~` refers to `HOME`. On Windows, Lorebin uses `USERPROFILE` if `HOME` is empty or unset. `CLAUDE_CONFIG_DIR` overrides `~/.claude`. With `--project`, Lorebin uses the nearest directory containing `.lorebin` or `.git`, falling back to the current directory. Use `--root DIR` with `--project` to select an exact directory.
+For personal installs, `~` refers to `HOME`. On Windows, `lorebin` uses `USERPROFILE` if `HOME` is empty or unset. `CLAUDE_CONFIG_DIR` overrides `~/.claude`. With `--project`, `lorebin` uses the nearest directory containing `.lorebin` or `.git`, falling back to the current directory. Use `--root DIR` with `--project` to select an exact directory.
 
-Use `--dry-run` with `setup` or `remove` to preview changes. An existing file that differs from Lorebin's installation blocks both commands. Review the file before using `setup --force` to replace it. Lorebin refuses to replace symlinks and removes only an unchanged installation. In JSON, each entry in `result.steps` reports the initial `state` and the proposed `change`. If `result.conflict` is true, Lorebin applies no changes.
+Use `--dry-run` with `setup` or `remove` to preview changes. An existing file that differs from `lorebin`'s installation blocks both commands. Review the file before using `setup --force` to replace it. `lorebin` refuses to replace symlinks and removes only an unchanged installation. In JSON, each entry in `result.steps` reports the initial `state` and the proposed `change`. If `result.conflict` is true, `lorebin` applies no changes.
 
 ### `new`
 
@@ -259,7 +259,7 @@ lorebin new "Publish the docs" --depends-on "$review"
 
 | Option | Effect |
 |---|---|
-| `--section HEADING` | Append to the last matching heading, ignoring case. Omit the Markdown `#` marks. Lorebin creates a level-two heading if none matches. |
+| `--section HEADING` | Append to the last matching heading, ignoring case. Omit the Markdown `#` marks. `lorebin` creates a level-two heading if none matches. |
 | `--stdin` | Read the text from standard input, for example from a pipe or a redirected file. |
 | `--revision HASH` | Reject the edit if the record has changed since you read it. |
 
@@ -321,11 +321,11 @@ lorebin search "installation guide"
 | `--file PATH` | Match the exact project-relative path in a record's `FILES` property. When you also supply a query, records matching only the query can still appear. |
 | `--max-bytes N` | Limit headings and passages to `N` bytes in total. The default is 8000. Metadata and formatting are outside this limit. |
 
-`context` matches related English word forms, so `reinstall` can find `reinstalls`. It also looks for an identifier's parts together in a record. For example, `load_record` can find `loadRecord` or `load-record`. When a query includes more distinctive words, Lorebin skips common English words such as `the` and `is`. Use `search` for literal word matches and line numbers.
+`context` matches related English word forms, so `reinstall` can find `reinstalls`. It also looks for an identifier's parts together in a record. For example, `load_record` can find `loadRecord` or `load-record`. When a query includes more distinctive words, `lorebin` skips common English words such as `the` and `is`. Use `search` for literal word matches and line numbers.
 
-Full record IDs, references and explicit file matches rank ahead of text matches. A word in a title or tag carries more weight than the same word in the body. Among body sections, Lorebin favors `Symptoms`, `Cause`, `Attempts`, `Findings` and `Resolution`. Each result explains what matched.
+Full record IDs, references and explicit file matches rank ahead of text matches. A word in a title or tag carries more weight than the same word in the body. Among body sections, `lorebin` favors `Symptoms`, `Cause`, `Attempts`, `Findings` and `Resolution`. Each result explains what matched.
 
-Shared files and tags break ties among direct matches. Lorebin also includes directly linked records as evidence and follows `SUPERSEDES` chains to favor the current record. Within a record, matching passages get the byte budget first. Lorebin prints whole passages in reading order and reports how many it omitted.
+Shared files and tags break ties among direct matches. `lorebin` also includes directly linked records as evidence and follows `SUPERSEDES` chains to favor the current record. Within a record, matching passages get the byte budget first. `lorebin` prints whole passages in reading order and reports how many it omitted.
 
 ```sh
 lorebin context --file README.md
@@ -365,11 +365,11 @@ To convert one comment, use its line number from the preview.
 lorebin todo --file src/main.zig --line 42 --apply
 ```
 
-**`lorebin todo --apply` without a file or line converts every recognized TODO in the project.** Lorebin creates each task before replacing `TODO` with `TASK(<ID>)`. If a source edit fails, check `lorebin ls` before retrying.
+**`lorebin todo --apply` without a file or line converts every recognized TODO in the project.** `lorebin` creates each task before replacing `TODO` with `TASK(<ID>)`. If a source edit fails, check `lorebin ls` before retrying.
 
 In a Git repository, `todo` and `ref` skip files that Git ignores. You can scan an ignored file with `todo --file`.
 
-With or without Git, Lorebin skips directories named `.git`, `.lorebin`, `tasks`, `.zig-cache`, `zig-out`, `zig-pkg` and `node_modules`. This also applies to files named with `--file`.
+With or without Git, `lorebin` skips directories named `.git`, `.lorebin`, `tasks`, `.zig-cache`, `zig-out`, `zig-pkg` and `node_modules`. This also applies to files named with `--file`.
 
 ## Use `lorebin` in scripts
 
@@ -382,7 +382,7 @@ revision=$(lorebin show "$task" --json | jq -r .result.record.revision)
 lorebin close "$task" --revision "$revision"
 ```
 
-If the file changed, Lorebin rejects the write. Read the record again before retrying. For `todo --apply --file PATH`, use the source revision from the matching entry in the JSON preview, such as `.result[0].revision` for the first match.
+If the file changed, `lorebin` rejects the write. Read the record again before retrying. For `todo --apply --file PATH`, use the source revision from the matching entry in the JSON preview, such as `.result[0].revision` for the first match.
 
 | Exit code | Meaning |
 |---|---|
@@ -395,9 +395,9 @@ If the file changed, Lorebin rejects the write. Read the record again before ret
 
 ## Build `lorebin` from source
 
-Use Zig 0.17.1 to build Lorebin. Zig downloads the SQLite source pinned in `build.zig.zon` on the first build and compiles it into Lorebin with FTS5 full-text search enabled. You can build and run Lorebin without installing SQLite.
+Use Zig 0.17.1 to build `lorebin`. Zig downloads the SQLite source pinned in `build.zig.zon` on the first build and compiles it into `lorebin` with FTS5 full-text search enabled. You can build and run `lorebin` without installing SQLite.
 
-On Linux and macOS, run these commands from the Lorebin repository to build the executable and make it available in your current shell.
+On Linux and macOS, run these commands from the `lorebin` repository to build the executable and make it available in your current shell.
 
 ```sh
 zig build
@@ -419,7 +419,7 @@ For future sessions, copy `lorebin` or `lorebin.exe` from `zig-out/bin/` to a di
 
 ## Run the tests
 
-On Linux and macOS, run the full suite from the Lorebin repository. It uses a POSIX shell, `realpath` and `jq`.
+On Linux and macOS, run the full suite from the `lorebin` repository. It uses a POSIX shell, `realpath` and `jq`.
 
 ```sh
 zig build test
@@ -434,7 +434,7 @@ bash tests/smoke.sh zig-out/bin/lorebin.exe
 
 ## Try the sample investigation
 
-From the Lorebin repository, compare these commands against the records in `tests/zenv`. You can run them without initializing a project.
+From the `lorebin` repository, compare these commands against the records in `tests/zenv`. You can run them without initializing a project.
 
 ```sh
 lorebin --root tests/zenv search "reinstall"
