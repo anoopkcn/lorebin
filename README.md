@@ -203,6 +203,16 @@ Run `lorebin project info` to see the current checkout's path and project ID, su
 
 Keep the same ID across clones, linked worktrees and forks that contribute upstream. To manage a fork as an independent project, run `lorebin project fork` in its checkout. This assigns a new ID and saves the previous one in `.lorebin/forked-from`. Commit both files. Existing record IDs and links stay intact.
 
+Lorebin registers checkouts with a project ID as you use them. The registry tracks the directory containing the records, so using a checkout after a rename updates its path. If Lorebin cannot identify the same directory after a move, it registers a new location and lists the old one as unavailable.
+
+| Command | Effect |
+|---|---|
+| `lorebin project list` | List registered paths and their availability. |
+| `lorebin project discover DIR` | Register projects in or below `DIR`, skipping `.git`, symlinks and projects without IDs. |
+| `lorebin project forget DIR` | Remove a path from the registry. Files stay in place. Using the checkout again registers it again. |
+
+The registry lives in `$XDG_DATA_HOME/lorebin/registry.sqlite`. By default, Lorebin uses `~/.local/share` on macOS and Linux and `%LOCALAPPDATA%` on Windows. Local record commands still work if the registry is unavailable.
+
 ### `help`
 
 `lorebin help`, `lorebin -h`, `lorebin --help` and `lorebin` with no arguments show the same menu, with commands grouped by purpose.

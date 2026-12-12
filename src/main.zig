@@ -3,6 +3,7 @@ const version = @import("options").version;
 const mem = std.mem;
 const Io = std.Io;
 const Project = @import("Project.zig");
+const Registry = @import("Registry.zig");
 const Record = @import("Record.zig");
 const Catalog = @import("Catalog.zig");
 const index = @import("index.zig");
@@ -30,10 +31,10 @@ const Args = struct {
         return .{ .values = values, .flag_end = flag_end orelse values.items.len };
     }
 
-    fn command(args: *Args) !?Command {
+    fn command(args: *Args, comptime T: type) !?T {
         if (args.values.items.len == 0) return null;
         if (args.flag_end > 0) args.flag_end -= 1;
-        return std.meta.stringToEnum(Command, args.values.orderedRemove(0)) orelse error.InvalidInput;
+        return std.meta.stringToEnum(T, args.values.orderedRemove(0)) orelse error.InvalidInput;
     }
 
     fn remove(args: *Args, name: Str) ?usize {
@@ -179,15 +180,33 @@ fn runSkill(init: std.process.Init, args: *Args, root: ?Str, out: Output, show_h
     if (report.conflict) return error.SkillConflict;
 }
 
-const ProjectAction = enum { info, upgrade, fork };
+const ProjectAction = enum { info, upgrade, fork, list, discover, forget };
 
 fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output, show_help: bool) !void {
-    if (args.values.items.len == 0) return out.text(help.command(.project));
-    const action = std.meta.stringToEnum(ProjectAction, try args.one()) orelse return error.InvalidInput;
+    const action = try args.command(ProjectAction) orelse return out.text(help.command(.project));
     if (show_help) return out.text(help.command(.project));
+    if (action == .list or action == .discover or action == .forget) {
+        if (root != null) return error.InvalidInput;
+        const registry = try Registry.open(init);
+        defer registry.close();
+        if (action == .forget) {
+            const path = try registry.forget(try args.one());
+            if (out.json) return out.result(.{ .path = path });
+            return out.writer.print("Forgot {s}\n", .{path});
+        }
+        if (action == .list) try args.done();
+        const entries = if (action == .list) try registry.list() else try registry.discover(try args.one());
+        if (out.json) return out.result(entries);
+        for (entries) |e| {
+            try out.writer.print("{s}  {s}{s}\n", .{ e.id, e.path, if (e.available) "" else " (unavailable)" });
+        }
+        return;
+    }
+    try args.done();
     var project = try Project.open(init.arena.allocator(), init.io, root, false);
     defer project.close();
     if (action != .info) try project.assignId(action == .fork);
+    Registry.remember(init, project);
     const parent = try project.readProjectId("forked-from");
     if (out.json) return out.result(.{ .id = project.id, .path = project.path, .forked_from = parent });
     try out.writer.print("{s}  {s}\n", .{ project.id orelse "No project ID", project.path });
@@ -200,9 +219,9 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     const root = try args.option("--root");
     const out: Output = .{ .writer = writer, .json = args.remove("--json") != null };
     const help_flag = args.flag("-h", "--help");
-    const cmd = try args.command() orelse return out.text(help.overview);
+    const cmd = try args.command(Command) orelse return out.text(help.overview);
     if (help_flag or cmd == .help) {
-        const topic = if (help_flag) cmd else try args.command() orelse return out.text(help.overview);
+        const topic = if (help_flag) cmd else try args.command(Command) orelse return out.text(help.overview);
         if (topic == .skill) return runSkill(init, args, root, out, true);
         if (topic == .project) return runProject(init, args, root, out, true);
         if (!help_flag) try args.done();
@@ -218,6 +237,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     if (cmd == .init) try args.done();
     const project = try Project.open(arena, io, root, cmd == .init);
     defer project.close();
+    Registry.remember(init, project);
     switch (cmd) {
         .help, .version, .@"--version", .skill, .project => unreachable,
         .init => {

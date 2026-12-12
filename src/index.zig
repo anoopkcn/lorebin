@@ -280,18 +280,11 @@ fn write(path: [:0]const u8, loader: *Catalog.Loader) !void {
 }
 
 fn begin(db: *?*sql.sqlite3, path: [:0]const u8, read_only: bool) !bool {
-    const flags = if (read_only)
-        sql.SQLITE_OPEN_READONLY | sql.SQLITE_OPEN_NOFOLLOW
-    else
-        sql.SQLITE_OPEN_READWRITE | sql.SQLITE_OPEN_CREATE | sql.SQLITE_OPEN_NOFOLLOW;
-    const open_rc = sql.sqlite3_open_v2(path, db, flags, null);
-    if (read_only and open_rc == sql.SQLITE_CANTOPEN) return false;
-    try check(open_rc);
-    try check(sql.sqlite3_busy_timeout(db.*, 5000));
+    if (!try sqlite.open(db, path, read_only)) return false;
     try check(sql.sqlite3_exec(db.*, if (read_only)
-        "PRAGMA trusted_schema = OFF; BEGIN;"
+        "BEGIN;"
     else
-        "PRAGMA trusted_schema = OFF; PRAGMA synchronous = NORMAL; BEGIN IMMEDIATE;", null, null, null));
+        "PRAGMA synchronous = NORMAL; BEGIN IMMEDIATE;", null, null, null));
 
     const ver = blk: {
         const s = try prepare(db.*.?, "PRAGMA user_version");

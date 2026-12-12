@@ -6,6 +6,8 @@ trap 'rm -rf "$tmp"' EXIT
 
 (
     cd "$tmp"
+    export XDG_DATA_HOME="$tmp/data"
+    case "$bin" in *.exe) export XDG_DATA_HOME="$(cygpath -w "$tmp/data")" ;; esac
     set -x
     "$bin" init
     id=$("$bin" new "Check record writes")

@@ -5,6 +5,7 @@ fixture=$(realpath tests/zenv)
 tmp=$(mktemp -d)
 trap 'chmod -R u+rwx "$tmp" 2>/dev/null || true; rm -rf "$tmp"' EXIT
 cd "$tmp"
+export XDG_DATA_HOME="$tmp/data"
 
 expect_error() {
     expected=$1
@@ -34,6 +35,41 @@ printf 'existing\nlorebin %s\n' "$version" | cmp - appended.txt
 { sleep 0.2; "$bin" version 2>pipe.err || true; } | true
 test ! -s pipe.err
 rm appended.txt pipe.err
+
+mkdir projects
+(
+    cd projects
+    export XDG_DATA_HOME="$tmp/registry"
+    git init -q upstream
+    "$bin" --root upstream init >/dev/null
+    project=$(cat upstream/.lorebin/id)
+    echo "$project" | grep -Eq '^p-[0-9]{8}-[0-9a-hjkmnp-tv-z]{10}$'
+    task=$("$bin" --root upstream new "Shared task")
+    git -C upstream add .lorebin
+    git -C upstream -c user.name=Tester -c user.email=test@example.org -c commit.gpgsign=false commit -qm "Share project"
+    git clone -q upstream clone
+    git -C upstream worktree add -q -b topic ../topic
+    mkdir -p legacy/.lorebin
+    ln -s upstream alias
+    "$bin" project discover . --json | jq -e --arg id "$project" '
+        .result | length == 3 and all(.id == $id)' >/dev/null
+    test ! -e legacy/.lorebin/id
+    test -z "$(git -C clone status --porcelain)"
+    mv clone moved
+    "$bin" --root moved show "$task" >/dev/null
+    "$bin" project list --json | jq -e '
+        .result | length == 3 and all(.available) and any(.path | endswith("/moved"))' >/dev/null
+    "$bin" --root moved project fork --json | jq -e --arg id "$project" '
+        .result.id != $id and .result.forked_from == $id' >/dev/null
+    "$bin" --root moved show "$task" >/dev/null
+    mv moved offline
+    "$bin" project list --json | jq -e --arg id "$project" '
+        .result | length == 3 and any(.id != $id and (.available | not))' >/dev/null
+    "$bin" project forget "$tmp/projects/moved" >/dev/null
+    "$bin" project forget topic >/dev/null
+    test -f topic/.lorebin/id
+    "$bin" project list --json | jq -e '.result | length == 1' >/dev/null
+)
 
 mkdir -p clone/.lorebin
 test -z "$("$bin" --root clone ls)"
@@ -107,7 +143,6 @@ expect_error 3 ls
 grep -q 'lorebin init' err
 "$bin" init >/dev/null
 project=$(cat .lorebin/id)
-echo "$project" | grep -Eq '^p-[0-9]{8}-[0-9a-hjkmnp-tv-z]{10}$'
 test -z "$("$bin" ls)"
 test "$(cat tasks/legacy)" = untouched
 id=$("$bin" new "Check versions" --tag bug)
@@ -117,7 +152,6 @@ grep -q 'only tasks can be closed' err
 expect_error 3 new "Broken link" --depends-on 20000101-0000000000
 "$bin" init >/dev/null
 test "$project" = "$(cat .lorebin/id)"
-"$bin" project fork --json | jq -e --arg id "$project" '.result.id != $id and .result.forked_from == $id' >/dev/null
 test "$(cd sub && "$bin" ls)" = "$id  Check versions"
 expect_error 3 --root sub ls
 "$bin" show "${note#*-}" --json | jq -e --arg id "$note" '.version == 1 and .result.record.id == $id' >/dev/null

@@ -36,7 +36,7 @@ pub const overview =
     \\
     \\Setup and help:
     \\  init     Initialize a Lorebin project
-    \\  project  Manage project identity
+    \\  project  Manage project IDs and registered checkouts
     \\  skill    Manage the Lorebin skill for coding agents
     \\  version  Print the installed version
     \\  help     Show help for a command
@@ -70,9 +70,12 @@ pub fn command(cmd: Command) Str {
         .init => page("Create .lorebin/ with a project ID and preserve existing records.", "init", "Use 'lorebin project upgrade' to add an ID to an existing project."),
         .project => page("Manage the project ID shared by checkouts.", "project [command]",
             \\Commands:
-            \\  info     Show the project ID, checkout path and fork origin
-            \\  upgrade  Assign an ID if this project has none
-            \\  fork     Assign an independent ID and save the previous ID
+            \\  info          Show the project ID, checkout path and fork origin
+            \\  upgrade       Assign an ID if this project has none
+            \\  fork          Assign an independent ID and save the previous ID
+            \\  list          List registered checkouts, including unavailable ones
+            \\  discover DIR  Register projects in or below DIR
+            \\  forget DIR    Remove DIR from the registry without deleting files
             \\
             \\Commit .lorebin/id and, after a fork, .lorebin/forked-from.
         ),
