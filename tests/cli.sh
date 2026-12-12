@@ -63,6 +63,7 @@ test -f many/.lorebin/cache/index.sqlite
     .result | .omitted == 0 and
     [.matches[].record.title] == [range(100;400) | "Task \(.)"] and
     all(.matches[]; .reasons == ["stem tasks -> Task (title)"])' >/dev/null
+printf '\n<!-- tasks --> ## Notes\n\nNo.\n\nTest.\n' >>many/.lorebin/records/20261201-0000000100/RECORD.md
 printf '\n## Details\n\nTasks.\n\nUnrelated.\n' >>many/.lorebin/records/20261201-0000000399/RECORD.md
 printf '\n## Findings\n\nA long passage about tasks.\n\nAnother passage.\n' >>many/.lorebin/records/20261201-0000000398/RECORD.md
 "$bin" --root many search tasks --max-bytes 13 --json | jq -e '

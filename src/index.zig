@@ -16,9 +16,10 @@ const step = sqlite.step;
 const bind = sqlite.bind;
 const column = sqlite.column;
 const optionalColumn = sqlite.optionalColumn;
+const preview = @import("preview.zig");
 const retrieval = @import("retrieval.zig");
 const Result = retrieval.Result;
-const schema_version: c_int = 6;
+const schema_version: c_int = 7;
 pub const max_stamp_len = 128;
 
 pub const Cached = struct { stamp: ?Str, revision: Str, text: Str };
@@ -280,7 +281,7 @@ fn begin(db: *?*sql.sqlite3, path: [:0]const u8, read_only: bool) !bool {
     try check(sql.sqlite3_exec(db.*, std.fmt.comptimePrint(
         \\CREATE VIRTUAL TABLE docs USING fts5(markdown, id, parts, tokenize='porter', content='', contentless_delete=1);
         \\CREATE TABLE stamps(doc INTEGER PRIMARY KEY, id TEXT UNIQUE, revision TEXT, stamp TEXT);
-        \\CREATE TABLE records(doc INTEGER PRIMARY KEY, title TEXT, kind TEXT, status TEXT, verified TEXT, markdown TEXT);
+        \\CREATE TABLE records(doc INTEGER PRIMARY KEY, title TEXT, kind TEXT, status TEXT, verified TEXT, markdown TEXT, spans BLOB);
         \\CREATE TABLE sections(doc INTEGER, position INTEGER, heading TEXT, level INTEGER, start INTEGER, body INTEGER, end INTEGER, PRIMARY KEY(doc, position)) WITHOUT ROWID;
         \\CREATE TABLE files(doc INTEGER, position INTEGER, path TEXT, PRIMARY KEY(doc, position)) WITHOUT ROWID;
         \\CREATE INDEX files_path ON files(path, doc);
@@ -410,8 +411,9 @@ fn applyChanges(db: *sql.sqlite3, loader: *Catalog.Loader, changes: Changes) !vo
             const record = item.record orelse try Record.parse(arena, loader.ids[i], item.text, item.revision);
             try sqlite.run(insert_stamp, .{ record.summary.id, record.summary.revision, item.stamp });
             const doc = sql.sqlite3_last_insert_rowid(db);
-            try sqlite.run(insert_doc, .{ doc, record.text, record.summary.id, try ContextQuery.identifierParts(arena, record.text) });
-            try fields.insert(doc, record);
+            const parts = try ContextQuery.identifierParts(arena, record.text);
+            try sqlite.run(insert_doc, .{ doc, record.text, record.summary.id, parts });
+            try fields.insert(doc, record, if (parts.len == 0) try preview.layout(arena, record) else null);
         }
     }
 }
@@ -436,7 +438,7 @@ test "search rebuilds incompatible schema and serves warm queries read-only" {
     try testing.expect(cached(project, &.{}).?.extra);
 
     const db_path = try indexPath(project, false);
-    for ([_][:0]const u8{ "DROP TABLE records; PRAGMA user_version = 5", "DROP TABLE records; PRAGMA user_version = 0" }) |version| {
+    for ([_][:0]const u8{ "DROP TABLE records; PRAGMA user_version = 6", "DROP TABLE records; PRAGMA user_version = 0" }) |version| {
         var db: ?*sql.sqlite3 = null;
         try check(sql.sqlite3_open_v2(db_path, &db, sql.SQLITE_OPEN_READWRITE, null));
         try check(sql.sqlite3_exec(db, version, null, null, null));

@@ -9,7 +9,7 @@ const Table = enum { records, sections, files, tags, links };
 const Queries = std.EnumArray(Table, [:0]const u8);
 
 pub const inserts = Queries.init(.{
-    .records = "INSERT INTO records VALUES (?,?,?,?,?,?)",
+    .records = "INSERT INTO records VALUES (?,?,?,?,?,?,?)",
     .sections = "INSERT INTO sections VALUES (?,?,?,?,?,?,?)",
     .files = "INSERT INTO files VALUES (?,?,?)",
     .tags = "INSERT INTO tags VALUES (?,?,?)",
@@ -42,9 +42,13 @@ pub const Rows = struct {
         for (rows.statements.values) |stmt| _ = sql.sqlite3_finalize(stmt);
     }
 
-    pub fn insert(rows: Rows, doc: i64, record: Record) !void {
+    pub fn insert(rows: Rows, doc: i64, record: Record, spans: ?Str) !void {
         const s = record.summary;
-        try sqlite.run(rows.statements.get(.records), .{ doc, s.title, @tagName(s.type), s.status, record.verified, record.text });
+        const stmt = rows.statements.get(.records);
+        if (spans) |data| {
+            try sqlite.check(sql.sqlite3_bind_blob(stmt, 7, data.ptr, @intCast(data.len), null));
+        } else try sqlite.check(sql.sqlite3_bind_null(stmt, 7));
+        try sqlite.run(stmt, .{ doc, s.title, @tagName(s.type), s.status, record.verified, record.text });
         for (record.sections, 0..) |section, i| {
             const body = @intFromPtr(section.text.ptr) - @intFromPtr(record.text.ptr);
             try sqlite.run(rows.statements.get(.sections), .{ doc, i, section.heading, section.level, section.start, body, body + section.text.len });
