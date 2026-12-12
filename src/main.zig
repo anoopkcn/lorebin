@@ -158,10 +158,8 @@ fn flush(stdout: *Io.File.Writer) !bool {
     return true;
 }
 
-fn runSkill(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
-    if (args.values.items.len == 0) return out.text(help.command(.skill));
-    if (args.values.items.len == 1 and mem.eql(u8, args.values.items[0], "show")) return out.text(skill.guide);
-
+fn runSkill(init: std.process.Init, args: *Args, root: ?Str, out: Output, show_help: bool) !void {
+    const arg_count = args.values.items.len;
     var options: skill.Options = .{ .root = root };
     options.project = args.remove("--project") != null;
     options.dry_run = args.remove("--dry-run") != null;
@@ -169,7 +167,12 @@ fn runSkill(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void 
     while (try args.option("--agent")) |name| {
         options.agents.insert(std.meta.stringToEnum(skill.Agent, name) orelse return error.InvalidInput);
     }
-    const action = std.meta.stringToEnum(skill.Action, try args.one()) orelse return error.InvalidInput;
+    if (args.values.items.len == 0 and (show_help or arg_count == 0)) return out.text(help.command(.skill));
+    const name = try args.one();
+    if (mem.eql(u8, name, "show") and (show_help or arg_count == 1))
+        return out.text(if (show_help) help.skill_show else skill.guide);
+    const action = std.meta.stringToEnum(skill.Action, name) orelse return error.InvalidInput;
+    if (show_help) return out.text(help.skillAction(action));
     if ((root != null and !options.project) or (options.force and action != .setup) or
         (options.dry_run and action == .status)) return error.InvalidInput;
 
@@ -187,6 +190,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     const cmd = try args.command() orelse return out.text(help.overview);
     if (help_flag or cmd == .help) {
         const topic = if (help_flag) cmd else try args.command() orelse return out.text(help.overview);
+        if (topic == .skill) return runSkill(init, args, root, out, true);
         if (!help_flag) try args.done();
         return out.text(help.command(topic));
     }
@@ -195,7 +199,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         if (out.json) return out.result(version);
         return out.writer.writeAll("lorebin " ++ version ++ "\n");
     }
-    if (cmd == .skill) return runSkill(init, args, root, out);
+    if (cmd == .skill) return runSkill(init, args, root, out, false);
     if (cmd == .init) try args.done();
     const project = try Project.open(arena, io, root, cmd == .init);
     defer project.close();

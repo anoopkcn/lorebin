@@ -169,7 +169,7 @@ Where a command takes `ID`, supply a full ID or a unique prefix of the part afte
 
 `lorebin help`, `lorebin -h`, `lorebin --help` and `lorebin` with no arguments show the same menu, with commands grouped by purpose.
 
-Use `lorebin help ls` or `lorebin ls --help` to see how to use `ls` and what each option does. Help works outside a project and exits without running the command.
+Use `lorebin help ls` or `lorebin ls --help` to see how to use `ls` and what each option does. For a subcommand, use `lorebin help skill setup` or `lorebin skill setup -h`. Help works outside a project and exits without running the command.
 
 ### `version`
 

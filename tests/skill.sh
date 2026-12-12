@@ -29,6 +29,13 @@ expect_conflict() {
     jq -e '.result.conflict and any(.result.steps[]; .change == "conflict")' out >/dev/null
 }
 
+setup_help=$("$bin" help skill setup)
+printf '%s\n' "$setup_help" | grep -q -- '--force'
+test "$("$bin" skill --project setup --agent codex -h)" = "$setup_help"
+test ! -e .agents
+"$bin" skill show --help | grep -q '^  lorebin skill show '
+expect_invalid unknown --help
+
 "$bin" skill show | cmp - "$guide"
 "$bin" skill show --json | jq -j '.result' | cmp - "$guide"
 

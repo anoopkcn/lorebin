@@ -1,3 +1,4 @@
+const skill = @import("skill.zig");
 const Str = []const u8;
 
 /// Top-level commands accepted by the CLI and its help menu.
@@ -61,9 +62,11 @@ const revision = "      --revision HASH    Reject the edit if the record has cha
 /// Returns the help page for a command, including its global options.
 pub fn command(cmd: Command) Str {
     return switch (cmd) {
-        .help => page("Show the command menu or help for a specific command.", "help [command]",
-            \\Example:
+        .help => page("Show the command menu or help for a specific command.", "help [command] [subcommand]",
+            \\Examples:
             \\  lorebin help ls
+            \\  lorebin help skill setup
+            \\  lorebin skill setup --help
         ),
         .version, .@"--version" => page("Print the installed version.", "version", "Alias: lorebin --version"),
         .init => page("Create .lorebin/ in the current directory and preserve existing records.", "init", "Use --root DIR to initialize another existing directory."),
@@ -142,9 +145,27 @@ pub fn command(cmd: Command) Str {
             \\  remove  Remove skill files installed by Lorebin
             \\  show    Print the guide that agents read
             \\
-            \\Use --agent NAME and --project with setup, status or remove.
-            \\Use --dry-run with setup or remove, and --force with setup.
-            \\Agents: codex, claude, pi, antigravity, opencode
+            \\Run 'lorebin help skill [command]' for details.
         ),
+    };
+}
+
+pub const skill_show = page("Print the guide that agents read.", "skill show", "You can read the guide without installing the skill.");
+
+const agent_options =
+    \\Options:
+    \\      --agent NAME  Select an agent (repeatable)
+    \\      --project     Use the project directory (required with --root)
+;
+const agents = "\n\nAgents: codex, claude, pi, antigravity, opencode";
+const dry_run = "\n      --dry-run     Preview changes without writing files";
+
+/// Returns the options supported by the selected skill action.
+pub fn skillAction(action: skill.Action) Str {
+    return switch (action) {
+        .setup => page("Install the skill for detected or selected agents.", "skill setup", agent_options ++ dry_run ++
+            "\n      --force       Replace a conflicting skill file" ++ agents),
+        .status => page("Check installed skill files for all or selected agents.", "skill status", agent_options ++ agents),
+        .remove => page("Remove unchanged skill files installed by Lorebin.", "skill remove", agent_options ++ dry_run ++ agents),
     };
 }
