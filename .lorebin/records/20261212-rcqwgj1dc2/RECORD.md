@@ -1,0 +1,24 @@
+# Phase 4 - Enable directional connections and control search scope
+
+- TYPE: task
+- STATUS: OPEN
+- DEPENDS-ON: 20261212-rcqvjgppke
+- SOURCE: 20261212-hwx56xdvtx, 20261212-r93z3bcsam
+
+## Objective
+
+Let users control which projects contribute evidence automatically and choose a different search scope for one command.
+
+## Acceptance criteria
+
+- Git can carry suggested connections. Only connections explicitly enabled by the local user grant access. Connections are directional and follow one hop by default. Explicit transitive searches respect a depth limit.
+- `context` includes directly connected projects by default. `search` stays local unless the caller selects another scope. Support `search --connected`, `search --global`, and both `--local` and `--project` for either command.
+- `ls`, `ready` and `resume` stay local. Each lookup stays inside its selected project root.
+
+## Verification
+
+Run `zig build test`. In isolated projects A, B and C, suggest a connection from A to B, then enable it locally and connect B to C. Check each scope, the reverse direction, depth limits and a cycle. Verify that cloning A alone does not activate the connection.
+
+## Next step
+
+Write a table of expected project IDs for each query scope in the three-project fixture. Use it to test scope selection before invoking the phase 3 search code.
