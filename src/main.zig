@@ -608,5 +608,6 @@ test {
     _ = Record;
     _ = Catalog;
     _ = index;
+    _ = retrieval;
     _ = source;
 }

@@ -53,6 +53,11 @@ pub const Candidate = struct {
 };
 
 const Passage = struct { heading: Str, text: Str };
+const Choice = struct {
+    passage: Passage,
+    priority: ContextQuery.Locations.Priority,
+    fits: bool = false,
+};
 const Match = struct {
     project: ?*const Origin,
     record: Record.Summary,
@@ -100,7 +105,7 @@ pub fn merge(arena: mem.Allocator, groups: []const Group, limit: usize) !Result 
     return assemble(arena, .{ .order = order.items, .omitted = omitted }, limit);
 }
 
-pub fn rank(arena: mem.Allocator, entries: Candidates, file: ?Str, limit: usize, reader: ?Reader) !Ranked {
+pub fn rank(arena: mem.Allocator, entries: Candidates, file: ?Str, limit: usize, reader: ?Reader, single: bool) !Ranked {
     const candidates = entries.values();
     var anchor: ?*Candidate = null;
     for (candidates) |*candidate| {
@@ -168,6 +173,8 @@ pub fn rank(arena: mem.Allocator, entries: Candidates, file: ?Str, limit: usize,
         if (candidate.priority != .none) order.appendAssumeCapacity(candidate);
     }
     mem.sort(*Candidate, order.items, {}, Candidate.before);
+    const Priority = ContextQuery.Locations.Priority;
+    var choices: std.ArrayList(Choice) = .empty;
     var max_remaining = limit;
     var omitted: usize = 0;
     var count: usize = 0;
@@ -179,7 +186,6 @@ pub fn rank(arena: mem.Allocator, entries: Candidates, file: ?Str, limit: usize,
                 omitted += stats.count;
                 continue;
             }
-            max_remaining = @max(max_remaining - stats.minimum, stats.minimum - 1);
             const record = try arena.create(Record);
             record.* = try reader.?.rows.read(arena, candidate.source.pending.doc, false);
             const hit = try reader.?.scorer.score(record.*);
@@ -189,37 +195,59 @@ pub fn rank(arena: mem.Allocator, entries: Candidates, file: ?Str, limit: usize,
             candidate.reasons = reasons;
             candidate.source = .{ .loaded = record };
         }
+        try collectChoices(arena, candidate, &choices);
+        var any_fits = false;
+        for ([_]Priority{ .word, .part, .other }) |wanted| {
+            for (choices.items) |choice| {
+                if (choice.priority != wanted) continue;
+                const size = choice.passage.heading.len + choice.passage.text.len;
+                if (size > max_remaining) continue;
+                any_fits = true;
+                max_remaining = if (single)
+                    max_remaining - size
+                else
+                    @max(max_remaining - size, size -| 1);
+            }
+        }
+        if (!any_fits) {
+            omitted += choices.items.len;
+            continue;
+        }
         order.items[count] = candidate;
         count += 1;
     }
     return .{ .order = order.items[0..count], .omitted = omitted };
 }
 
+fn collectChoices(arena: mem.Allocator, candidate: *const Candidate, choices: *std.ArrayList(Choice)) !void {
+    const text_only = candidate.textOnly();
+    const record = candidate.source.loaded;
+    choices.clearRetainingCapacity();
+    for (record.sections) |section| {
+        const heading = section.heading;
+        const key = ContextQuery.keyHeading(heading);
+        var paragraphs = section.paragraphs();
+        while (paragraphs.next()) |text| {
+            const priority = candidate.locations.priority(heading, text);
+            if (text_only and !key and heading.len != 0 and priority == .other) continue;
+            try choices.append(arena, .{ .passage = .{ .heading = heading, .text = text }, .priority = priority });
+        }
+    }
+    if (choices.items.len == 0) try choices.append(arena, .{
+        .passage = .{ .heading = "", .text = record.summary.title },
+        .priority = .other,
+    });
+}
+
 pub fn assemble(arena: mem.Allocator, ranked: Ranked, limit: usize) !Result {
     const Priority = ContextQuery.Locations.Priority;
-    const Choice = struct { passage: Passage, priority: Priority, fits: bool = false };
     var choices: std.ArrayList(Choice) = .empty;
     var matches: std.ArrayList(Match) = .empty;
     var remaining = limit;
     var omitted = ranked.omitted;
     for (ranked.order) |candidate| {
-        const text_only = candidate.textOnly();
         const record = candidate.source.loaded;
-        choices.clearRetainingCapacity();
-        for (record.sections) |section| {
-            const heading = section.heading;
-            const key = ContextQuery.keyHeading(heading);
-            var paragraphs = section.paragraphs();
-            while (paragraphs.next()) |text| {
-                const priority = candidate.locations.priority(heading, text);
-                if (text_only and !key and heading.len != 0 and priority == .other) continue;
-                try choices.append(arena, .{ .passage = .{ .heading = heading, .text = text }, .priority = priority });
-            }
-        }
-        if (choices.items.len == 0) try choices.append(arena, .{
-            .passage = .{ .heading = "", .text = record.summary.title },
-            .priority = .other,
-        });
+        try collectChoices(arena, candidate, &choices);
         for ([_]Priority{ .word, .part, .other }) |wanted| {
             for (choices.items) |*choice| {
                 if (choice.priority != wanted) continue;
@@ -242,4 +270,56 @@ pub fn assemble(arena: mem.Allocator, ranked: Ranked, limit: usize) !Result {
         });
     }
     return .{ .matches = matches.items, .omitted = omitted };
+}
+
+test "per-passage budget bounds match unpruned ranking across limits" {
+    const testing = std.testing;
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const alloc = arena_state.allocator();
+
+    const docs = [_]struct { id: Str, text: Str }{
+        .{ .id = "20261201-0000000001", .text = "# Alpha\n\n- TYPE: note\n\n## Findings\n\nOk.\n\nA much longer passage about cache behavior.\n\n## Resolution\n\nFixed cache invalidation.\n" },
+        .{ .id = "20261201-0000000002", .text = "# Beta\n\n- TYPE: note\n\n## Findings\n\nMedium length note.\n\nShort.\n" },
+        .{ .id = "20261201-0000000003", .text = "# Gamma\n\n- TYPE: note\n\n## Findings\n\nTiny.\n\nAnother medium paragraph here.\n" },
+        .{ .id = "20261201-0000000004", .text = "# Delta\n\n- TYPE: note\n\n## Findings\n\nOne.\n" },
+    };
+    var records: [docs.len]Record = undefined;
+    for (docs, &records) |doc, *out| out.* = try Record.parse(alloc, doc.id, doc.text, null);
+
+    const build = struct {
+        fn entries(a: mem.Allocator, recs: []const Record, scores: []const usize) !Candidates {
+            var map: Candidates = .empty;
+            for (recs, scores) |*rec, score| {
+                var c = Candidate.loaded(rec);
+                c.priority = .exact;
+                c.score = score;
+                if (mem.find(u8, rec.text, "longer")) |pos|
+                    try c.locations.words.append(a, @intFromPtr(rec.text.ptr) + pos);
+                try map.putNoClobber(a, rec.summary.id, c);
+            }
+            return map;
+        }
+    }.entries;
+
+    const scores_a = [_]usize{ 16, 16, 8, 4 };
+    const scores_b = [_]usize{ 16, 12, 8, 2 };
+    const origin_a: Origin = .{ .id = "p-20261201-aaaaaaaaaa", .root = "/a", .local = true };
+    const origin_b: Origin = .{ .id = "p-20261201-bbbbbbbbbb", .root = "/b", .local = false };
+
+    for (0..180) |limit| {
+        const single_pruned = try assemble(alloc, try rank(alloc, try build(alloc, &records, &scores_a), null, limit, null, true), limit);
+        const single_full = try assemble(alloc, try rank(alloc, try build(alloc, &records, &scores_a), null, std.math.maxInt(usize), null, true), limit);
+        try testing.expectEqualDeep(single_full, single_pruned);
+
+        const groups_pruned = [_]Group{
+            .{ .project = origin_a, .ranked = try rank(alloc, try build(alloc, &records, &scores_a), null, limit, null, false) },
+            .{ .project = origin_b, .ranked = try rank(alloc, try build(alloc, &records, &scores_b), null, limit, null, false) },
+        };
+        const groups_full = [_]Group{
+            .{ .project = origin_a, .ranked = try rank(alloc, try build(alloc, &records, &scores_a), null, std.math.maxInt(usize), null, false) },
+            .{ .project = origin_b, .ranked = try rank(alloc, try build(alloc, &records, &scores_b), null, std.math.maxInt(usize), null, false) },
+        };
+        try testing.expectEqualDeep(try merge(alloc, &groups_full, limit), try merge(alloc, &groups_pruned, limit));
+    }
 }
