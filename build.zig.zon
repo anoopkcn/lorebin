@@ -3,5 +3,11 @@
     .fingerprint = 0xf2547301d29adb34,
     .version = "0.1.0",
     .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        .sqlite = .{
+            .url = "https://sqlite.org/2026/sqlite-autoconf-3550000.tar.gz",
+            .hash = "N-V-__8AAO-YygBFgwRAcpxN-_iJL8tKhxAkI-a62VlS2HTE",
+        },
+    },
     .paths = .{ "build.zig", "build.zig.zon", "src", "tests", "README.md", "LICENSE" },
 }

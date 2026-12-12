@@ -2,4 +2,5 @@ DESIGN.md
 
 .zig-cache/
 zig-out/
+zig-pkg/
 tests/zenv/.lorebin/cache/

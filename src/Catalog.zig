@@ -62,7 +62,7 @@ pub fn load(project: Project) !Catalog {
     return catalog;
 }
 
-/// Starting SQLite takes over a millisecond, more than the cache saves in a smaller project.
+/// For small projects, opening the index can cost more than reading the files (TASK(20261212-1sdwjjmkpa)).
 const min_cached = 256;
 /// Tasks per load, the calling one included. Reading stops scaling at four threads on APFS, stat
 /// calls beyond that slow SQLite's reads, and a JSC login node gives each user only 20 CPUs'

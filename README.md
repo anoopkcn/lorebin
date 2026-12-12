@@ -155,7 +155,9 @@ If the file changed, Lorebin rejects the write. Read the record again before ret
 
 ## Build Lorebin from source
 
-You need Zig 0.17.1 and the SQLite development headers and library with FTS5 enabled. Run these commands from the Lorebin repository to build the executable and make it available in your current shell.
+Use Zig 0.17.1 to build Lorebin. Zig downloads the SQLite source pinned in `build.zig.zon` on the first build and compiles it into Lorebin with FTS5 full-text search enabled. You can build and run Lorebin without installing SQLite.
+
+Run these commands from the Lorebin repository to build the executable and make it available in your current shell.
 
 ```sh
 zig build
@@ -163,7 +165,7 @@ export PATH="$PWD/zig-out/bin:$PATH"
 lorebin version
 ```
 
-For future sessions, copy `zig-out/bin/lorebin` to a directory on your `PATH`.
+For future sessions, copy `zig-out/bin/lorebin` to a directory on your `PATH`. To prepare for an offline build, run `zig build --fetch` while connected and keep the downloaded sources in `zig-pkg/`.
 
 ## Run the tests
 
