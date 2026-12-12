@@ -9,6 +9,11 @@ for arch in aarch64 x86_64; do
         grep -Fq "  $archive" "$releases/SHA256SUMS"
     done
 done
+archive=lorebin-x86_64-windows.zip
+unzip -tq "$releases/$archive"
+test "$(unzip -Z1 "$releases/$archive" | LC_ALL=C sort)" = "$(printf 'LICENSE\nlorebin.exe')"
+unzip -p "$releases/$archive" LICENSE | cmp - LICENSE
+grep -Fq "  $archive" "$releases/SHA256SUMS"
 (cd "$releases" && shasum -a 256 -c SHA256SUMS)
 
 tmp=$(mktemp -d)

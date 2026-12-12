@@ -36,3 +36,12 @@ jobs:
       - name: Test record writes and search
         shell: bash
         run: bash tests/smoke.sh zig-out/bin/lorebin.exe
+      - name: Include the license with the executable
+        run: Copy-Item LICENSE zig-out/bin/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lorebin-x86_64-windows
+          path: |
+            zig-out/bin/lorebin.exe
+            zig-out/bin/LICENSE
+          if-no-files-found: error

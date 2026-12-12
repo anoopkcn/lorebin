@@ -18,22 +18,30 @@ pub fn build(b: *std.Build) void {
         tests.dependOn(&cli.step);
     }
 
-    const release = b.step("release", "Pack Linux and macOS binaries in zig-out/releases");
+    const release = b.step("release", "Pack Linux, macOS and Windows binaries in zig-out/releases");
     for ([_]std.Target.Query{
         .{ .cpu_arch = .x86_64, .os_tag = .linux, .abi = .musl },
         .{ .cpu_arch = .aarch64, .os_tag = .linux, .abi = .musl },
         .{ .cpu_arch = .x86_64, .os_tag = .macos },
         .{ .cpu_arch = .aarch64, .os_tag = .macos },
+        .{ .cpu_arch = .x86_64, .os_tag = .windows, .abi = .gnu },
     }) |query| {
         const platform = b.resolveTargetQuery(query);
         const binary = addLorebin(b, platform, .ReleaseSafe, true);
-        const name = b.fmt("lorebin-{t}-{t}.tar.gz", .{ platform.result.cpu.arch, platform.result.os.tag });
-        const tar = b.addSystemCommand(&.{ "tar", "-czf" });
-        const archive = tar.addOutputFileArg(name);
-        tar.addFileInput(b.path("LICENSE"));
-        tar.addArgs(&.{ "LICENSE", "-C" });
-        tar.addDirectoryArg(binary.getEmittedBinDirectory());
-        tar.addArg("lorebin");
+        const windows = platform.result.os.tag == .windows;
+        const ext = if (windows) "zip" else "tar.gz";
+        const name = b.fmt("lorebin-{t}-{t}.{s}", .{ platform.result.cpu.arch, platform.result.os.tag, ext });
+        const pack = if (windows) b.addSystemCommand(&.{ "zip", "-qj" }) else b.addSystemCommand(&.{ "tar", "-czf" });
+        const archive = pack.addOutputFileArg(name);
+        pack.addFileInput(b.path("LICENSE"));
+        pack.addArg("LICENSE");
+        if (windows) {
+            pack.addFileArg(binary.getEmittedBin());
+        } else {
+            pack.addArg("-C");
+            pack.addDirectoryArg(binary.getEmittedBinDirectory());
+            pack.addArg("lorebin");
+        }
         release.dependOn(&b.addInstallFileWithDir(archive, .{ .custom = "releases" }, name).step);
     }
 }

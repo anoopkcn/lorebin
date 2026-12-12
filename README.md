@@ -24,17 +24,23 @@ You can also download the `x86_64` or `aarch64` archive for Linux or macOS from 
 
 ### Windows x64
 
-Windows support starts with Lorebin `0.3.0`. Build from source with Git and Zig 0.17.1 on your `PATH`. In PowerShell, run these commands to build `lorebin.exe` and make it available in the current session.
+Starting with version `0.3.0`, download `lorebin-x86_64-windows.zip` and `SHA256SUMS` from the same [GitHub release](https://github.com/anoopkcn/lorebin/releases). The ZIP contains `lorebin.exe` and `LICENSE`.
+
+Open PowerShell in the download directory. These commands check the ZIP against the release checksum, extract it and print the installed version.
 
 ```powershell
-git clone https://github.com/anoopkcn/lorebin.git
-Set-Location lorebin
-zig build -Dtarget=x86_64-windows-gnu -Doptimize=ReleaseSafe
-$env:Path = "$PWD\zig-out\bin;$env:Path"
-lorebin version
+$zip = "lorebin-x86_64-windows.zip"
+$hash = (Get-FileHash $zip -Algorithm SHA256).Hash
+if ((Get-Content .\SHA256SUMS) -notcontains "$hash  $zip") {
+    throw "SHA-256 mismatch for $zip"
+}
+Expand-Archive $zip -DestinationPath .\lorebin
+.\lorebin\lorebin.exe version
 ```
 
-For future sessions, copy `zig-out\bin\lorebin.exe` to a directory on your user `PATH`. Windows accepts both `src\main.zig` and `src/main.zig` with `--file`. Lorebin saves paths with forward slashes so the same records work on Linux and macOS.
+Copy `lorebin.exe` to a directory on your user `PATH` so you can run `lorebin` from any project. Windows accepts both `src\main.zig` and `src/main.zig` with `--file`. Lorebin saves paths with forward slashes so the same records work on Linux and macOS.
+
+To try an unreleased build, sign in to GitHub, open a successful run of the [CI workflow](https://github.com/anoopkcn/lorebin/actions/workflows/ci.yml) and download `lorebin-x86_64-windows` under **Artifacts**. Extract the ZIP and run `lorebin.exe version`. The release checksums apply only to the files on the corresponding release page.
 
 ## Create your first task
 
@@ -391,7 +397,7 @@ If the file changed, Lorebin rejects the write. Read the record again before ret
 
 Use Zig 0.17.1 to build Lorebin. Zig downloads the SQLite source pinned in `build.zig.zon` on the first build and compiles it into Lorebin with FTS5 full-text search enabled. You can build and run Lorebin without installing SQLite.
 
-On Windows, follow the [PowerShell build instructions](#windows-x64). On Linux and macOS, run these commands from the Lorebin repository to build the executable and make it available in your current shell.
+On Linux and macOS, run these commands from the Lorebin repository to build the executable and make it available in your current shell.
 
 ```sh
 zig build
@@ -399,7 +405,17 @@ export PATH="$PWD/zig-out/bin:$PATH"
 lorebin version
 ```
 
-For future sessions, copy `zig-out/bin/lorebin` to a directory on your `PATH`. To prepare for an offline build, run `zig build --fetch` while connected and keep the downloaded sources in `zig-pkg/`.
+On Windows x64, run these commands in PowerShell with Git and Zig on your `PATH`.
+
+```powershell
+git clone https://github.com/anoopkcn/lorebin.git
+Set-Location lorebin
+zig build -Dtarget=x86_64-windows-gnu -Doptimize=ReleaseSafe
+$env:Path = "$PWD\zig-out\bin;$env:Path"
+lorebin version
+```
+
+For future sessions, copy `lorebin` or `lorebin.exe` from `zig-out/bin/` to a directory on your `PATH`. To prepare for an offline build, run `zig build --fetch` while connected and keep the downloaded sources in `zig-pkg/`.
 
 ## Run the tests
 
@@ -430,6 +446,6 @@ The literal search returns no lines. The first `context` result matches `reinsta
 
 ## Package a release
 
-Run `zig build release` to build four archives for Linux and macOS in `zig-out/releases/`. Each archive contains the `lorebin` executable and the license. The Linux binaries link statically against musl. Windows x64 currently requires a [source build](#windows-x64).
+Run `zig build release` with `tar` and `zip` on your `PATH`. It creates five archives in `zig-out/releases/`. Linux and macOS each get `x86_64` and `aarch64` tarballs. Windows x64 gets `lorebin-x86_64-windows.zip`. Each archive contains the executable and the license. The Linux binaries link statically against musl.
 
-To publish a release, set `.version` in `build.zig.zon`, commit the change and push a matching tag such as `v0.1.0`. The [release workflow](.github/workflows/release.yml) checks the version, runs the tests and verifies the installer against the new archives. It then publishes the archives and `SHA256SUMS` on GitHub Releases.
+To publish a release, set `.version` in `build.zig.zon`, commit the change and push a matching tag such as `v0.3.0`. The [release workflow](.github/workflows/release.yml) checks the version, runs the tests and verifies the installer on Linux. It extracts the Windows ZIP on a Windows runner, checks the version and runs the smoke test. Once the checks pass, it publishes all five archives and `SHA256SUMS` on GitHub Releases.
