@@ -30,6 +30,18 @@ test -z "$("$bin" --root clone ls)"
 "$bin" --root clone new -- "--json flag" >/dev/null
 "$bin" --root clone search -- --json | grep -q -- '--json flag'
 expect_error 3 --root --json ls
+# A record larger than the 64 KiB read buffer is read whole.
+big=$("$bin" --root clone new "Large record")
+{
+    printf '\n## Findings\n\n'
+    awk 'BEGIN { for (i = 0; i < 2000; i++) print "Padding that pushes the record past the read buffer." }'
+    echo 'The tailmarker ends it.'
+} >>"clone/.lorebin/records/$big/RECORD.md"
+"$bin" --root clone search tailmarker | grep -q "$big"
+# A RECORD.md that is a directory is skipped, not a failure of every listing.
+mkdir -p clone/.lorebin/records/20000101-1234567892/RECORD.md
+"$bin" --root clone ls >/dev/null
+expect_error 3 --root clone show 20000101-1234567892
 
 mkdir -p tasks sub
 echo untouched >tasks/legacy

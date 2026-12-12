@@ -149,7 +149,7 @@ fn hasRecord(records: Dir, io: Io, id: Str) !bool {
     return stat.kind == .file;
 }
 
-/// Lists record directories matching a suffix prefix, in full ID order.
+/// Lists record directories matching a suffix prefix, in full ID order. Symlinks are left out.
 pub fn ids(p: Project, prefix: Str) ![]const Str {
     const records = p.records orelse return &.{};
     var list: std.ArrayList(Str) = .empty;
@@ -189,8 +189,37 @@ pub fn read(p: Project, id: Str) !Record {
     defer dir.close(p.io);
     const file = try dir.openFile(p.io, "RECORD.md", .{ .follow_symlinks = false });
     defer file.close(p.io);
-    var reader = file.reader(p.io, &.{});
-    return Record.parse(p.arena, id, try reader.interface.allocRemaining(p.arena, .unlimited));
+    var buffer: [read_buffer_len]u8 = undefined;
+    return Record.parse(p.arena, id, try readAll(p.arena, p.io, file, &buffer));
+}
+
+/// Large enough for nearly every record to take one read and one copy.
+pub const read_buffer_len = 64 * 1024;
+
+/// Reads an ID that `ids` just listed, with one open of `ID/RECORD.md`. Opening the directory
+/// separately would double the cost; `ids` lists only real directories, never symlinks.
+pub fn readListed(p: Project, id: Str, buffer: *[read_buffer_len]u8) !Record {
+    const records = p.records orelse return error.MissingRecord;
+    var path: [32]u8 = undefined;
+    const file = try records.openFile(p.io, try std.fmt.bufPrint(&path, "{s}/RECORD.md", .{id}), .{ .follow_symlinks = false });
+    defer file.close(p.io);
+    return Record.parse(p.arena, id, try readAll(p.arena, p.io, file, buffer));
+}
+
+/// Reads to the end of `file` through `buffer`, so a small file costs no size check or regrowth.
+fn readAll(arena: mem.Allocator, io: Io, file: Io.File, buffer: []u8) ![]u8 {
+    var len: usize = 0;
+    while (len < buffer.len) {
+        len += file.readStreaming(io, &.{buffer[len..]}) catch |err| switch (err) {
+            error.EndOfStream => return arena.dupe(u8, buffer[0..len]),
+            else => |e| return e,
+        };
+    }
+    var list: std.ArrayList(u8) = try .initCapacity(arena, 2 * buffer.len);
+    list.appendSliceAssumeCapacity(buffer);
+    var reader = file.readerStreaming(io, &.{});
+    try reader.interface.appendRemaining(arena, &list, .unlimited);
+    return list.items;
 }
 
 /// Checks the caller's revision under a lock and commits the edit with one rename.
@@ -204,8 +233,8 @@ pub fn update(p: Project, id: Str, revision: ?Str, edit: Record.Edit) !Record.Su
     const file = try dir.openFile(p.io, "RECORD.md", .{ .follow_symlinks = false });
     defer file.close(p.io);
     const stat = try file.stat(p.io);
-    var reader = file.reader(p.io, &.{});
-    const record = try Record.parse(p.arena, id, try reader.interface.allocRemaining(p.arena, .unlimited));
+    var buffer: [read_buffer_len]u8 = undefined;
+    const record = try Record.parse(p.arena, id, try readAll(p.arena, p.io, file, &buffer));
     if (revision) |expected| {
         if (!mem.eql(u8, record.summary.revision, expected)) return error.StaleRevision;
     }

@@ -1,6 +1,7 @@
 //! A snapshot of local records in ID order, shared by task and retrieval commands.
 const Catalog = @This();
 const std = @import("std");
+const Io = std.Io;
 const mem = std.mem;
 const Record = @import("Record.zig");
 const Project = @import("Project.zig");
@@ -10,19 +11,61 @@ arena: mem.Allocator,
 records: std.StringArrayHashMapUnmanaged(Record) = .empty,
 
 /// Reads only regular records, skipping symlinks and directories with no published file.
+/// Opening files dominates the cost, so the reads are spread across CPUs.
 pub fn load(project: Project) !Catalog {
     var catalog: Catalog = .{ .arena = project.arena };
-    const all = try project.ids("");
-    try catalog.records.ensureTotalCapacity(project.arena, all.len);
-    for (all) |id| {
-        const record = project.read(id) catch |err| switch (err) {
-            error.FileNotFound, error.NotDir, error.SymLinkLoop, error.IsDir => continue,
-            else => return err,
-        };
-        catalog.records.putAssumeCapacityNoClobber(id, record);
-    }
+    const ids = try project.ids("");
+    const slots = try project.arena.alloc(Slot, ids.len);
+    @memset(slots, .pending);
+    var loader: Loader = .{ .project = project, .ids = ids, .slots = slots };
+    const tasks = @min(std.Thread.getCpuCount() catch 1, @max(1, (ids.len + records_per_task - 1) / records_per_task));
+    var group: Io.Group = .init;
+    // Without a free thread, the tasks that run take every record.
+    for (1..tasks) |_| group.concurrent(project.io, Loader.work, .{&loader}) catch break;
+    loader.work();
+    try group.await(project.io);
+    try catalog.records.ensureTotalCapacity(project.arena, ids.len);
+    for (ids, slots) |id, slot| switch (slot) {
+        .record => |record| catalog.records.putAssumeCapacityNoClobber(id, record),
+        .missing => {},
+        .failed => |err| return err,
+        // Tasks claim IDs in order and finish every claim, so a failure precedes any unclaimed slot.
+        .pending => unreachable,
+    };
     return catalog;
 }
+
+/// One task per this many records, so a small project starts few threads.
+const records_per_task = 64;
+const ReadError = @typeInfo(@typeInfo(@TypeOf(Project.readListed)).@"fn".return_type.?).error_union.error_set;
+const Slot = union(enum) { pending, missing, record: Record, failed: ReadError };
+
+/// What the tasks that load the catalog share.
+const Loader = struct {
+    project: Project,
+    ids: []const Str,
+    /// One result per ID, written only by the task that claimed it.
+    slots: []Slot,
+    next: std.atomic.Value(usize) = .init(0),
+    failed: std.atomic.Value(bool) = .init(false),
+
+    fn work(loader: *Loader) void {
+        var buffer: [Project.read_buffer_len]u8 = undefined;
+        while (!loader.failed.load(.monotonic)) {
+            const i = loader.next.fetchAdd(1, .monotonic);
+            if (i >= loader.ids.len) return;
+            loader.slots[i] = if (loader.project.readListed(loader.ids[i], &buffer)) |record|
+                .{ .record = record }
+            else |err| switch (err) {
+                error.FileNotFound, error.NotDir, error.SymLinkLoop, error.IsDir => .missing,
+                else => |e| blk: {
+                    loader.failed.store(true, .monotonic);
+                    break :blk .{ .failed = e };
+                },
+            };
+        }
+    }
+};
 
 /// Lists dependencies without a closed task, including dangling references.
 pub fn unresolved(catalog: Catalog, record: Record) ![]const Str {
