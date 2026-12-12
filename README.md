@@ -1,8 +1,8 @@
 # `lorebin`
 
-`lorebin` is an offline command-line tool for tracking tasks, notes and decisions. It saves each record as a Markdown file in your project so you can edit it, share it through Git and search it later.
+Lorebin is an offline CLI for tracking tasks, notes and decisions in your project. Each record is a Markdown file you can edit and share through Git. You and your coding agent can look up an earlier fix by symptom or file, then resume the work from the same task ID.
 
-Start with [installation](#install-lorebin) or [your first task](#create-your-first-task), jump to the [command reference](#command-reference) or look up [JSON output and exit codes](#use-lorebin-in-scripts).
+[Install Lorebin](#install-lorebin) | [Create a task](#create-your-first-task) | [Find earlier work](#find-earlier-work) | [Set up a coding agent](#use-lorebin-with-a-coding-agent) | [Command reference](#command-reference) | [JSON and exit codes](#use-lorebin-in-scripts)
 
 ## Install Lorebin
 
@@ -20,27 +20,26 @@ curl -fsSL https://raw.githubusercontent.com/anoopkcn/lorebin/HEAD/install.sh | 
 
 You can also download the `x86_64` or `aarch64` archive for your system from [GitHub Releases](https://github.com/anoopkcn/lorebin/releases) or [build Lorebin from source](#build-lorebin-from-source). The binaries include SQLite.
 
+Run `lorebin version` to check your installation. Version `0.2.0` adds the `skill` commands and lets `context` match related English word forms and identifiers written in different naming styles.
+
 ## Create your first task
 
-From your project directory, initialize Lorebin, create a task and list open tasks.
+From your project directory, initialize Lorebin and create a task. Save the ID printed by `new` in a shell variable so you can use it in the following examples.
 
 ```sh
 lorebin init
-lorebin new "Fix broken links in the README" --file README.md
+task=$(lorebin new "Fix broken links in the README" --file README.md)
 lorebin ls
+lorebin show "$task"
 ```
 
-`lorebin new` prints an ID. Here is how the task appears in `lorebin ls`.
+The output of `lorebin ls` looks like this. Your ID will differ.
 
 ```text
 20261211-k7mx4p9q2v  Fix broken links in the README
 ```
 
-To read the task, use its full ID or a short ID. In the examples below, **replace `k7mx` with the first four characters after the dash in your ID**. If several records match, use more characters.
-
-```sh
-lorebin show k7mx
-```
+In a new shell, run `lorebin ls` to find the ID again. You can use a unique prefix of the part after the dash, such as `lorebin show k7mx` for the example above.
 
 ## Pick up where you left off
 
@@ -62,22 +61,36 @@ The installation guide moved to `docs/install.md`.
 Update the link and check it in the rendered README.
 ```
 
-Run `lorebin resume k7mx` to see your progress, verification results, unfinished dependencies and next step.
+Save the file and run `lorebin resume "$task"` to check what the next person or agent will see. Lorebin reads your edits directly.
 
 You can also write from the terminal. This command adds a verification result and creates the section if needed.
 
 ```sh
-echo "The updated link opens the installation guide." | lorebin append k7mx --section Verification --stdin
+echo "The updated link opens the installation guide." | lorebin append "$task" --section Verification --stdin
 ```
 
-Remove completed instructions from `Next step` before running `lorebin close k7mx`. Closed tasks stay searchable.
+Remove completed instructions from `Next step` before running `lorebin close "$task"`. Closed tasks stay searchable.
+
+## Find earlier work
+
+Use `search` when you remember a word from a record and want the matching lines. Use `context` when you remember the symptom or the file you were working on.
+
+```sh
+lorebin search "installation"
+lorebin context "broken link"
+lorebin context --file README.md
+```
+
+In the example above, `context` matches `link` to `links` in the task title. It shows the matching passages, explains why it selected the record and includes evidence from linked records. If you supply both a query and a file, records matching either can appear.
+
+Retrieval runs locally with SQLite FTS5. It needs no embedding model or network connection. [Try the sample investigation](#try-the-sample-investigation) to see how a failed attempt and its resolution appear together.
 
 ## Organize and share records
 
 Use a note for reusable instructions and a decision to explain an approved choice. The `--source` option links a record to the work behind it.
 
 ```sh
-lorebin new "How to check documentation links" --type note --source k7mx
+lorebin new "How to check documentation links" --type note --source "$task"
 lorebin new "Use relative links in project docs" --type decision
 ```
 
@@ -85,7 +98,9 @@ Commit `.lorebin/records/` and `.lorebin/.gitignore` to share your work. Put att
 
 ## Use Lorebin with a coding agent
 
-Run `lorebin skill setup` to teach your coding agent how to find earlier investigations, write searchable records and hand off unfinished work. The agent needs access to the project and `lorebin` on its `PATH`.
+Lorebin provides one skill for Codex, Claude Code, Pi, Antigravity and Hermes. The agent needs access to the project and `lorebin` on its `PATH`. No MCP server is required.
+
+Preview the personal installation paths, install the skill for detected agents and check the result.
 
 ```sh
 lorebin skill setup --dry-run
@@ -94,6 +109,10 @@ lorebin skill status
 ```
 
 The installed `SKILL.md` tells the agent to run `lorebin skill show`. That command prints the [full guide](skills/lorebin/SKILL.md) bundled with the executable, so updating Lorebin also updates the instructions. See [`skill`](#skill) to select agents or install the skill in one project.
+
+To try a handoff, give your agent a task ID or ask it to find the work by file.
+
+> Use Lorebin to find the last task about broken links in `README.md`. Summarize what changed and how it was verified. Include the task ID.
 
 ## Command reference
 
@@ -152,9 +171,9 @@ lorebin skill status --project --json
 lorebin skill remove --project --agent hermes --dry-run
 ```
 
-`setup` checks for agent executables on `PATH` and local agent configuration. If it finds no agents, it uses the shared `~/.agents/skills` directory. `status` and `remove` check all supported locations in the selected scope. Repeat `--agent NAME` to select specific agents for any of these three commands.
+`setup` checks for agent executables on `PATH` and local agent configuration. If it finds no agents, it uses `~/.agents/skills` for personal installs or `.agents/skills` for project installs. `status` and `remove` check all supported locations in the selected scope. Repeat `--agent NAME` to select specific agents for any of these three commands.
 
-Lorebin writes `lorebin/SKILL.md` under each selected directory. Agents that share a directory share the same file. Removing it affects every agent listed on that line, even when you select just one.
+Lorebin writes `lorebin/SKILL.md` under each selected directory. Each output line lists the agents that share that file. For example, removing the project skill for Hermes also removes it for Codex, Pi and Antigravity.
 
 | Agent | Personal directory | Project directory |
 |---|---|---|
@@ -308,11 +327,11 @@ With or without Git, Lorebin skips directories named `.git`, `.lorebin`, `tasks`
 
 Add `--json` to any command. Standard output contains a JSON object with a schema `version` and a command-specific `result`. Diagnostics go to standard error.
 
-To avoid overwriting someone else's edits, pass the revision you read to `append` or `close`. This example uses `jq` to extract it.
+To avoid overwriting someone else's edits, pass the revision you read to `append` or `close`. This example uses `jq` to extract the revision. Set `task` to the ID of the open task you want to close.
 
 ```sh
-revision=$(lorebin show k7mx --json | jq -r .result.record.revision)
-lorebin close k7mx --revision "$revision"
+revision=$(lorebin show "$task" --json | jq -r .result.record.revision)
+lorebin close "$task" --revision "$revision"
 ```
 
 If the file changed, Lorebin rejects the write. Read the record again before retrying. For `todo --apply --file PATH`, use the source revision from the matching entry in the JSON preview, such as `.result[0].revision` for the first match.
@@ -348,11 +367,17 @@ The tests use a POSIX shell, `realpath` and `jq`. Run them from the Lorebin repo
 zig build test
 ```
 
-You can also try the sample project without initializing a new one. The first result should be a closed task that explains why pinning a package version failed and how the team fixed it.
+## Try the sample investigation
+
+From the Lorebin repository, compare these commands against the records in `tests/zenv`. You can run them without initializing a project.
 
 ```sh
-lorebin --root tests/zenv context "uv reinstalls torch" --file src/envbuild.zig
+lorebin --root tests/zenv search "reinstall"
+lorebin --root tests/zenv context "reinstall" --max-bytes 300
+lorebin --root tests/zenv resume r3nw
 ```
+
+The literal search returns no lines. The first `context` result matches `reinstall` to `reinstalls` in a closed task's title. Its findings explain why pinning the version failed. The resolution describes the workaround. Use `resume` with the short ID `r3nw` to read the handoff summary.
 
 ## Package a release
 
