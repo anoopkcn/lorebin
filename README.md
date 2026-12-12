@@ -24,7 +24,7 @@ You can also download the `x86_64` or `aarch64` archive for Linux or macOS from 
 
 ### Windows x64
 
-Starting with version `0.3.0`, download `lorebin-x86_64-windows.zip` and `SHA256SUMS` from the same [GitHub release](https://github.com/anoopkcn/lorebin/releases). The ZIP contains `lorebin.exe` and `LICENSE`.
+Starting with version `0.3.1`, download `lorebin-x86_64-windows.zip` and `SHA256SUMS` from the same [GitHub release](https://github.com/anoopkcn/lorebin/releases). The ZIP contains `lorebin.exe` and `LICENSE`.
 
 Open PowerShell in the download directory. These commands check the ZIP against the release checksum, extract it and print the installed version.
 
