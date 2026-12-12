@@ -15,6 +15,9 @@ const usage =
     \\Usage: lorebin [--root DIR] [--json] COMMAND
     \\  version | --version
     \\  skill show
+    \\  skill setup|status|remove [--agent NAME]... [--project]
+    \\      Agents: codex, claude, pi, antigravity, hermes
+    \\      Use --dry-run with setup or remove, and --force with setup.
     \\  init
     \\  new TITLE [--type task|note|decision] [--tag TAG] [--file PATH]
     \\            [--depends-on ID] [--source ID] [--supersedes ID]
@@ -116,7 +119,7 @@ pub fn main(init: std.process.Init) !u8 {
     var buffer: [4096]u8 = undefined;
     // Positional writes would start at offset 0 and overwrite a file opened with `>>`.
     var stdout = Io.File.stdout().writerStreaming(init.io, &buffer);
-    run(arena, init.io, &args, &stdout.interface) catch |err| switch (err) {
+    run(init, &args, &stdout.interface) catch |err| switch (err) {
         error.InvalidInput => {
             std.debug.print("Invalid arguments. Run 'lorebin help' for usage.\n", .{});
             return 2;
@@ -135,6 +138,11 @@ pub fn main(init: std.process.Init) !u8 {
             return 3;
         },
         error.Ambiguous => return 4,
+        error.SkillConflict => {
+            _ = try flush(&stdout);
+            std.debug.print("Skill conflict. Review the reported paths before trying again.\n", .{});
+            return 4;
+        },
         error.GitFailed => {
             std.debug.print("Git could not list the project's files, so Lorebin cannot tell which ones Git ignores.\n", .{});
             return 1;
@@ -161,7 +169,30 @@ fn flush(stdout: *Io.File.Writer) !bool {
     return true;
 }
 
-fn run(arena: mem.Allocator, io: Io, args: *Args, writer: *Io.Writer) !void {
+fn runSkill(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
+    if (args.values.items.len == 1 and mem.eql(u8, args.values.items[0], "show")) {
+        if (out.json) return out.result(skill.guide);
+        return out.writer.writeAll(skill.guide);
+    }
+    var options: skill.Options = .{ .root = root };
+    options.project = args.remove("--project") != null;
+    options.dry_run = args.remove("--dry-run") != null;
+    options.force = args.remove("--force") != null;
+    while (try args.option("--agent")) |name| {
+        options.agents.insert(std.meta.stringToEnum(skill.Agent, name) orelse return error.InvalidInput);
+    }
+    const action = std.meta.stringToEnum(skill.Action, try args.one()) orelse return error.InvalidInput;
+    if ((root != null and !options.project) or (options.force and action != .setup) or
+        (options.dry_run and action == .status)) return error.InvalidInput;
+
+    const report = try skill.manage(init, action, options);
+    if (out.json) try out.result(report) else try report.print(out.writer);
+    if (report.conflict) return error.SkillConflict;
+}
+
+fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
+    const arena = init.arena.allocator();
+    const io = init.io;
     const root = try args.option("--root");
     const out: Output = .{ .writer = writer, .json = args.remove("--json") != null };
     const cmd = if (args.values.items.len == 0 or args.flag("-h", "--help"))
@@ -179,11 +210,7 @@ fn run(arena: mem.Allocator, io: Io, args: *Args, writer: *Io.Writer) !void {
         if (out.json) return out.result(version);
         return out.writer.writeAll("lorebin " ++ version ++ "\n");
     }
-    if (cmd == .skill) {
-        if (!mem.eql(u8, try args.one(), "show")) return error.InvalidInput;
-        if (out.json) return out.result(skill.guide);
-        return out.writer.writeAll(skill.guide);
-    }
+    if (cmd == .skill) return runSkill(init, args, root, out);
     if (cmd == .init) try args.done();
     const project = try Project.open(arena, io, root, cmd == .init);
     defer project.close();

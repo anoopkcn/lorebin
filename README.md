@@ -85,15 +85,22 @@ Commit `.lorebin/records/` and `.lorebin/.gitignore` to share your work. Put att
 
 ## Use Lorebin with a coding agent
 
-Give your agent the [Lorebin skill](skills/lorebin/SKILL.md) or copy the `skills/lorebin/` directory into its skills directory. The skill uses the same CLI to find earlier investigations, write searchable records and hand off unfinished work. The agent needs access to the project and the `lorebin` executable.
+Run `lorebin skill setup` to teach your coding agent how to find earlier investigations, write searchable records and hand off unfinished work. The agent needs access to the project and `lorebin` on its `PATH`.
 
-Run `lorebin skill show` to print the full guide bundled with the executable. This command works outside a Lorebin project. Use `--json` to read the guide as a string in `result`.
+```sh
+lorebin skill setup --dry-run
+lorebin skill setup
+lorebin skill status
+```
+
+The installed `SKILL.md` tells the agent to run `lorebin skill show`. That command prints the [full guide](skills/lorebin/SKILL.md) bundled with the executable, so updating Lorebin also updates the instructions. See [`skill`](#skill) to select agents or install the skill in one project.
 
 ## Command reference
 
 | What you want to do | Commands |
 |---|---|
 | Set up a project or check the CLI | [`init`](#init), [`help`](#help), [`version`](#version) |
+| Manage the coding agent skill | [`skill`](#skill) |
 | Create and update records | [`new`](#new), [`append`](#append), [`close`](#close), [`todo`](#todo) |
 | Browse and resume work | [`ls`](#ls), [`ready`](#ready), [`show`](#show), [`resume`](#resume) |
 | Find evidence and check links | [`search`](#search), [`context`](#context), [`ref`](#ref), [`doctor`](#doctor) |
@@ -133,6 +140,33 @@ Where a command takes `ID`, supply a full ID or a unique prefix of the part afte
 ### `version`
 
 `lorebin version` and `lorebin --version` print the installed CLI version. Neither requires a project.
+
+### `skill`
+
+You can run every `skill` command before `lorebin init`. Use `skill show` to read the guide without installing anything.
+
+```sh
+lorebin skill setup --agent codex --agent claude
+lorebin skill setup --project --agent hermes
+lorebin skill status --project --json
+lorebin skill remove --project --agent hermes --dry-run
+```
+
+`setup` checks for agent executables on `PATH` and local agent configuration. If it finds no agents, it uses the shared `~/.agents/skills` directory. `status` and `remove` check all supported locations in the selected scope. Repeat `--agent NAME` to select specific agents for any of these three commands.
+
+Lorebin writes `lorebin/SKILL.md` under each selected directory. Agents that share a directory share the same file. Removing it affects every agent listed on that line, even when you select just one.
+
+| Agent | Personal directory | Project directory |
+|---|---|---|
+| [Codex](https://developers.openai.com/codex/skills/) (`codex`) | `~/.agents/skills` | `.agents/skills` |
+| [Claude Code](https://code.claude.com/docs/en/skills) (`claude`) | `~/.claude/skills` | `.claude/skills` |
+| [Pi](https://github.com/badlogic/pi-mono/blob/main/packages/coding-agent/docs/skills.md) (`pi`) | `~/.agents/skills` | `.agents/skills` |
+| [Antigravity](https://antigravity.google/docs/skills/) (`antigravity`) | `~/.gemini/config/skills` | `.agents/skills` |
+| [Hermes](https://hermes-agent.nousresearch.com/docs/user-guide/features/skills) (`hermes`) | `~/.hermes/skills` | `.agents/skills` |
+
+For personal installs, `CLAUDE_CONFIG_DIR` overrides `~/.claude` and `HERMES_HOME` overrides `~/.hermes`. With `--project`, Lorebin uses the nearest directory containing `.lorebin` or `.git`, falling back to the current directory. Use `--root DIR` with `--project` to select an exact directory. Hermes loads project skills at the Git root once you trust the repository with `hermes skills trust`.
+
+Use `--dry-run` with `setup` or `remove` to preview changes. An existing file that differs from Lorebin's installation blocks both commands. Review the file before using `setup --force` to replace it. Lorebin refuses to replace symlinks and removes only an unchanged installation. In JSON, each entry in `result.steps` reports the initial `state` and the proposed `change`. If `result.conflict` is true, Lorebin applies no changes.
 
 ### `new`
 
@@ -289,7 +323,7 @@ If the file changed, Lorebin rejects the write. Read the record again before ret
 | `1` | I/O, index or other runtime failure |
 | `2` | Invalid arguments, malformed records or problems found by `doctor` |
 | `3` | Missing project, path or record |
-| `4` | Ambiguous ID or unresolved merge conflict |
+| `4` | Ambiguous ID, unresolved merge conflict or skill installation conflict |
 | `5` | Stale revision |
 
 ## Build `lorebin` from source
