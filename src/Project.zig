@@ -59,12 +59,23 @@ pub fn close(p: Project) void {
 }
 
 fn newId(arena: mem.Allocator, io: Io) !Str {
-    const now: std.time.epoch.EpochSeconds = .{ .secs = @intCast(Io.Timestamp.now(io, .real).toSeconds()) };
-    const year = now.getEpochDay().calculateYearDay();
+    var random: [6]u8 = undefined;
+    try io.randomSecure(&random);
+    return formatId(arena, @intCast(Io.Timestamp.now(io, .real).toMilliseconds()), random);
+}
+
+/// Formats the UTC date, four characters for the time of day and six random characters.
+/// The time counts 2^20 steps of about 82 ms, so IDs from one day sort by creation time.
+fn formatId(arena: mem.Allocator, ms: u64, random: [6]u8) !Str {
+    const ms_per_day = std.time.ms_per_day;
+    const day: std.time.epoch.EpochSeconds = .{ .secs = ms / 1000 };
+    const year = day.getEpochDay().calculateYearDay();
     const date = year.calculateMonthDay();
+    const step = ms % ms_per_day * (1 << 20) / ms_per_day;
     var suffix: [10]u8 = undefined;
-    try io.randomSecure(&suffix);
-    for (&suffix) |*c| c.* = alphabet[c.* & 31];
+    // The alphabet is in ASCII order, so the characters sort like the numbers they encode.
+    for (suffix[0..4], 0..) |*c, i| c.* = alphabet[(step >> @intCast(15 - 5 * i)) & 31];
+    for (suffix[4..], random) |*c, r| c.* = alphabet[r & 31];
     return arena.print("{d:0>4}{d:0>2}{d:0>2}-{s}", .{
         year.year, date.month.numeric(), date.day_index + 1, suffix,
     });
@@ -200,6 +211,27 @@ pub fn update(p: Project, id: Str, revision: ?Str, edit: Record.Edit) !Record.Su
     }
     const text = try record.edited(p.arena, edit);
     return p.save(dir, id, text, stat.permissions);
+}
+
+test "IDs from one day sort by creation time" {
+    const testing = std.testing;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const midnight: u64 = 1796947200000; // 2026-12-11T00:00:00Z
+    const high: [6]u8 = @splat(31);
+    const low: [6]u8 = @splat(0);
+    try testing.expectEqualStrings("20261211-0000000000", try formatId(alloc, midnight, low));
+    try testing.expectEqualStrings("20261211-zzzzzzzzzz", try formatId(alloc, midnight + std.time.ms_per_day - 1, high));
+    try testing.expectEqualStrings("20261212-0000000000", try formatId(alloc, midnight + std.time.ms_per_day, low));
+    // Random characters never outweigh a later time step.
+    var previous = try formatId(alloc, midnight, high);
+    var ms = midnight + 83;
+    while (ms < midnight + std.time.ms_per_day) : (ms += 83 * 997) {
+        const id = try formatId(alloc, ms, low);
+        try testing.expect(isId(id) and mem.lessThan(u8, previous, id));
+        previous = try formatId(alloc, ms, high);
+    }
 }
 
 test "an occupied ID is left intact and creation retries with fresh randomness" {
