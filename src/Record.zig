@@ -29,7 +29,7 @@ pub const Link = struct {
 
 summary: Summary,
 text: Str,
-files: ?Str,
+files: []const Str,
 verified: ?Str,
 sections: []const Section,
 links: []const Link,
@@ -37,10 +37,12 @@ links: []const Link,
 /// Reports malformed headers at the offending line. All slices live in the command arena.
 pub fn parse(arena: mem.Allocator, id: Str, text: Str) !Record {
     const path = try arena.print(".lorebin/records/{s}/RECORD.md", .{id});
+    if (mem.findScalar(u8, text, 0) != null) return invalid(path, 1, "NUL byte in record");
     var title: ?Str = null;
     var kind: ?Kind = null;
     var status: ?Str = null;
-    var files: ?Str = null;
+    var status_line: usize = 1;
+    var files: std.ArrayList(Str) = .empty;
     var verified: ?Str = null;
     var sections: std.ArrayList(Section) = .empty;
     var current: Section = .{ .heading = "", .level = 0, .start = 0 };
@@ -51,29 +53,48 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str) !Record {
     var comment = false;
     var fence: Str = "";
     var header = true;
+    var saw_property = false;
     var header_line: usize = 1;
     while (lines.index) |offset| {
         const raw = lines.next().?;
         line_no += 1;
-        const line = mem.trim(u8, raw, " \t\r");
+        var line = mem.trim(u8, raw, " \t\r");
         if (fence.len != 0) {
             if (mem.startsWith(u8, line, fence) and mem.trim(u8, line, fence[0..1]).len == 0) fence = "";
             continue;
         }
-        if (comment or mem.startsWith(u8, line, "<!--")) {
-            comment = mem.find(u8, line, "-->") == null;
+        if (comment) {
+            const close = mem.find(u8, line, "-->") orelse continue;
+            comment = false;
+            line = mem.trimStart(u8, line[close + 3 ..], " \t");
+            if (line.len == 0) continue;
+        } else if (line.len == 0) {
+            if (saw_property) header = false;
             continue;
         }
+        if (mem.startsWith(u8, line, "<!--")) {
+            while (mem.startsWith(u8, line, "<!--")) {
+                const close = mem.findPos(u8, line, 4, "-->") orelse {
+                    comment = true;
+                    line = "";
+                    break;
+                };
+                line = mem.trimStart(u8, line[close + 3 ..], " \t");
+            }
+            if (line.len == 0) continue;
+        }
         if (mem.startsWith(u8, line, "```") or mem.startsWith(u8, line, "~~~")) {
-            if (title != null) header = false;
-            fence = line[0 .. line.len - mem.trimStart(u8, line, line[0..1]).len];
-            continue;
+            const len = line.len - mem.trimStart(u8, line, line[0..1]).len;
+            if (line[0] != '`' or mem.findScalar(u8, line[len..], '`') == null) {
+                if (title != null) header = false;
+                fence = line[0..len];
+                continue;
+            }
         }
         if (mem.startsWith(u8, raw, "<<<<<<< ")) {
             std.debug.print("{s}:{d}: unresolved merge, possible duplicate ID {s}\n", .{ path, line_no, id });
             return error.Ambiguous;
         }
-        if (line.len == 0) continue;
         if (title == null) {
             if (mem.startsWith(u8, line, "# ")) {
                 title = mem.trimStart(u8, line[2..], " \t");
@@ -99,6 +120,7 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str) !Record {
         }
         const key = mem.trim(u8, line[2..colon.?], " \t");
         const end = mem.findPos(u8, line, colon.? + 1, "<!--") orelse line.len;
+        if (end < line.len and mem.findPos(u8, line, end + 4, "-->") == null) comment = true;
         const value = mem.trim(u8, line[colon.? + 1 .. end], " \t");
         if (mem.eql(u8, key, "TYPE")) {
             if (kind != null) return invalid(path, line_no, "duplicate TYPE");
@@ -107,16 +129,22 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str) !Record {
             if (status != null) return invalid(path, line_no, "duplicate STATUS");
             if (value.len == 0) return invalid(path, line_no, "empty STATUS");
             status = value;
+            status_line = line_no;
         } else if (mem.eql(u8, key, "VERIFIED")) {
             verified = value;
         } else if (mem.eql(u8, key, "FILES")) {
-            files = value;
+            var paths = mem.splitScalar(u8, value, ',');
+            while (paths.next()) |item| {
+                const trimmed = mem.trim(u8, item, " \t");
+                if (trimmed.len != 0) try files.append(arena, trimmed);
+            }
         } else if (std.meta.stringToEnum(@FieldType(Link, "kind"), key)) |relation| {
             var targets = mem.tokenizeAny(u8, value, ", \t");
             while (targets.next()) |target| {
                 try links.append(arena, .{ .kind = relation, .target = target, .line = line_no });
             }
         }
+        saw_property = true;
         header_line = line_no;
         content_start = lines.index orelse text.len;
     }
@@ -124,7 +152,11 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str) !Record {
     try sections.append(arena, current);
     if (title == null) return invalid(path, 1, "missing title");
     if (kind == null) return invalid(path, header_line, "missing TYPE");
-    if (kind == .task and status == null) return invalid(path, header_line, "missing STATUS");
+    if (kind == .task) {
+        const value = status orelse return invalid(path, header_line, "missing STATUS");
+        if (!mem.eql(u8, value, "OPEN") and !mem.eql(u8, value, "CLOSED"))
+            return invalid(path, status_line, "invalid STATUS");
+    }
 
     return .{
         .summary = .{
@@ -137,7 +169,7 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str) !Record {
         },
         .text = text,
         .verified = verified,
-        .files = files,
+        .files = files.items,
         .sections = sections.items,
         .links = links.items,
     };
@@ -171,7 +203,7 @@ pub fn edited(record: Record, arena: mem.Allocator, edit: Edit) !Str {
             var at = text.len;
             var level: ?usize = null;
             for (record.sections) |section| {
-                if (mem.eql(u8, section.heading, addition.section)) {
+                if (std.ascii.eqlIgnoreCase(section.heading, addition.section)) {
                     level = section.level;
                     at = text.len;
                 } else if (level != null and section.level <= level.? and at == text.len) {
@@ -180,8 +212,12 @@ pub fn edited(record: Record, arena: mem.Allocator, edit: Edit) !Str {
             }
             const header = if (level == null) try mem.concat(arena, u8, &.{ "## ", addition.section, newline, newline }) else "";
             const prefix = mem.trimEnd(u8, text[0..at], "\r\n");
-            const content = mem.trimEnd(u8, addition.text, "\r\n");
+            var content = mem.trimEnd(u8, addition.text, "\r\n");
             if (content.len == 0) return error.InvalidInput;
+            if (newline.len == 2) {
+                const lf = try mem.replaceOwned(u8, arena, content, "\r\n", "\n");
+                content = try mem.replaceOwned(u8, arena, lf, "\n", "\r\n");
+            }
             const tail = if (prefix.len == text.len) newline else text[prefix.len..];
             return mem.concat(arena, u8, &.{ prefix, newline, newline, header, content, tail });
         },
@@ -191,4 +227,39 @@ pub fn edited(record: Record, arena: mem.Allocator, edit: Edit) !Str {
 fn invalid(path: Str, line: usize, reason: Str) error{InvalidRecord} {
     std.debug.print("{s}:{d}: {s}\n", .{ path, line, reason });
     return error.InvalidRecord;
+}
+
+test "parse keeps preamble bullets, multi-line header comments, inline backticks and strict status" {
+    const testing = std.testing;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+
+    const doc =
+        "# Title\n\n" ++
+        "- TYPE: task\n" ++
+        "- STATUS: OPEN <!-- multi\n" ++
+        "line -->\n" ++
+        "- FILES: a.zig\n" ++
+        "- FILES: b.zig, c.zig\n\n" ++
+        "- Symptom: crash\n" ++
+        "- FILES: body.zig\n\n" ++
+        "## Findings\n\n" ++
+        "```foo``` is inline.\n\n" ++
+        "## Next step\n\n" ++
+        "Ship it.\n";
+    const rec = try parse(alloc, "20261212-aaaaaaaaaa", doc);
+    try testing.expectEqual(@as(usize, 3), rec.files.len);
+    try testing.expectEqualStrings("a.zig", rec.files[0]);
+    try testing.expectEqualStrings("c.zig", rec.files[2]);
+    try testing.expect(mem.find(u8, rec.sections[0].text, "- Symptom: crash") != null);
+    try testing.expectEqual(@as(usize, 3), rec.sections.len);
+    try testing.expectEqualStrings("Next step", rec.sections[2].heading);
+
+    try testing.expectError(error.InvalidRecord, parse(alloc, "20261212-aaaaaaaaaa", "# T\n\n- TYPE: task\n- STATUS: open\n"));
+    try testing.expectError(error.InvalidRecord, parse(alloc, "20261212-aaaaaaaaaa", "# T\n\n- TYPE: task\n- STATUS: OPEN\n\x00"));
+
+    const crlf = try parse(alloc, "20261212-aaaaaaaaaa", "# T\r\n\r\n- TYPE: task\r\n- STATUS: OPEN\r\n\r\n## Findings\r\n\r\nOne.\r\n");
+    const updated = try crlf.edited(alloc, .{ .append = .{ .section = "findings", .text = "Two.\n\nThree.\n" } });
+    try testing.expectEqualStrings("# T\r\n\r\n- TYPE: task\r\n- STATUS: OPEN\r\n\r\n## Findings\r\n\r\nOne.\r\n\r\nTwo.\r\n\r\nThree.\r\n", updated);
 }

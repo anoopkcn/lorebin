@@ -265,29 +265,42 @@ fn run(arena: mem.Allocator, io: Io, args: *Args, out: Output) !void {
 
 fn printResume(catalog: Catalog, record: Record, out: Output) !void {
     const unresolved = try catalog.unresolved(record);
-    var objective = record.summary.title;
+    var objective: ?Str = null;
     var progress: ?Str = null;
     var verification: ?Str = null;
     var next: ?Str = null;
-    for (record.sections) |section| {
-        const text = mem.trim(u8, section.text, " \n\t\r");
-        if (text.len == 0) continue;
+    for (record.sections, 0..) |section, i| {
+        if (section.level == 0) continue;
         var parts = mem.splitSequence(u8, section.heading, " (");
         const heading = parts.first();
-        if (std.ascii.eqlIgnoreCase(heading, "Objective")) {
-            objective = text;
-        } else if (std.ascii.eqlIgnoreCase(heading, "Next step")) {
-            next = text;
-        } else if (std.ascii.eqlIgnoreCase(heading, "Verification")) {
-            verification = text;
-        } else for ([_]Str{ "Progress", "Attempts", "Findings", "Resolution" }) |label| {
-            if (std.ascii.eqlIgnoreCase(heading, label)) progress = text;
+        const slot: *?Str = if (std.ascii.eqlIgnoreCase(heading, "Objective"))
+            &objective
+        else if (std.ascii.eqlIgnoreCase(heading, "Next step"))
+            &next
+        else if (std.ascii.eqlIgnoreCase(heading, "Verification"))
+            &verification
+        else if (std.ascii.eqlIgnoreCase(heading, "Progress") or
+            std.ascii.eqlIgnoreCase(heading, "Attempts") or
+            std.ascii.eqlIgnoreCase(heading, "Findings") or
+            std.ascii.eqlIgnoreCase(heading, "Resolution"))
+            &progress
+        else
+            continue;
+        var end = record.text.len;
+        for (record.sections[i + 1 ..]) |later| {
+            if (later.level <= section.level) {
+                end = later.start;
+                break;
+            }
         }
+        const body_start = @intFromPtr(section.text.ptr) - @intFromPtr(record.text.ptr);
+        const text = mem.trim(u8, record.text[body_start..end], " \n\t\r");
+        if (text.len != 0) slot.* = text;
     }
     const verified = record.verified;
     if (out.json) return out.result(.{
         .record = record.summary,
-        .objective = objective,
+        .objective = objective orelse record.summary.title,
         .progress = progress,
         .verification = verification,
         .verified = verified,
@@ -305,8 +318,8 @@ fn printResume(catalog: Catalog, record: Record, out: Output) !void {
         \\Next step: {s}
         \\
     , .{
-        record.summary.id,           record.summary.title,    objective,                                                                          progress orelse missing,
-        verification orelse missing, verified orelse missing, if (unresolved.len == 0) "None" else try mem.join(catalog.arena, ", ", unresolved), next orelse missing,
+        record.summary.id,                record.summary.title,    objective orelse record.summary.title,                                             progress orelse missing,
+        verification orelse missing,      verified orelse missing, if (unresolved.len == 0) "None" else try mem.join(catalog.arena, ", ", unresolved), next orelse missing,
     });
 }
 

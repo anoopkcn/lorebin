@@ -82,10 +82,10 @@ first=$("$bin" new "Build a wheel")
 second=$("$bin" new "Try it" --depends-on "${first#*-}" --source "$id")
 test "$("$bin" ready)" = "$first  Build a wheel"
 echo 'Verified on JURECA.' | "$bin" append "$second" --section "Verification (2026-10-30)" --stdin >/dev/null
-echo 'Test on JUPITER.' | "$bin" append "$second" --section 'Next step' --stdin >/dev/null
+printf '### On JUPITER\n\nTest on JUPITER.\n' | "$bin" append "$second" --section 'Next step' --stdin >/dev/null
 "$bin" resume "$second" --json | jq -e --arg dep "$first" '
     .result | .unresolved == [$dep] and .verification == "Verified on JURECA."
-    and .next_step == "Test on JUPITER." and .progress == null' >/dev/null
+    and (.next_step | contains("Test on JUPITER.")) and .progress == null' >/dev/null
 "$bin" close "$first" >/dev/null
 test "$("$bin" ready)" = "$second  Try it"
 "$bin" doctor

@@ -68,9 +68,8 @@ pub fn retrieve(project: Project, query: ?Str, file: ?Str, limit: usize) !Result
     }
     if (file) |path| {
         for (records.values(), candidates) |record, *candidate| {
-            var paths = mem.splitScalar(u8, record.files orelse continue, ',');
-            while (paths.next()) |item| {
-                if (!mem.eql(u8, path, mem.trim(u8, item, " \t"))) continue;
+            for (record.files) |item| {
+                if (!mem.eql(u8, path, item)) continue;
                 if (candidate.priority != .reference) candidate.priority = .file;
                 try candidate.reasons.append(arena, try arena.print("file {s}", .{path}));
                 break;
