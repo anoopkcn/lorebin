@@ -196,14 +196,23 @@ pub fn read(p: Project, id: Str) !Record {
 /// Large enough for nearly every record to take one read and one copy.
 pub const read_buffer_len = 64 * 1024;
 
-/// Reads an ID that `ids` just listed, with one open of `ID/RECORD.md`. Opening the directory
-/// separately would double the cost; `ids` lists only real directories, never symlinks.
-pub fn readListed(p: Project, id: Str, buffer: *[read_buffer_len]u8) !Record {
+// The functions below take an ID that `ids` just listed and reach `ID/RECORD.md` in one call.
+// Opening the directory separately would double the cost; `ids` lists only real directories.
+
+/// Returns the metadata of a listed record's file, not following a symlinked file.
+pub fn statListed(p: Project, id: Str) !Io.File.Stat {
+    const records = p.records orelse return error.MissingRecord;
+    var path: [32]u8 = undefined;
+    return records.statFile(p.io, try std.fmt.bufPrint(&path, "{s}/RECORD.md", .{id}), .{ .follow_symlinks = false });
+}
+
+/// Reads the text of a listed record, refusing a symlinked file.
+pub fn readListed(p: Project, id: Str, buffer: *[read_buffer_len]u8) ![]u8 {
     const records = p.records orelse return error.MissingRecord;
     var path: [32]u8 = undefined;
     const file = try records.openFile(p.io, try std.fmt.bufPrint(&path, "{s}/RECORD.md", .{id}), .{ .follow_symlinks = false });
     defer file.close(p.io);
-    return Record.parse(p.arena, id, try readAll(p.arena, p.io, file, buffer));
+    return readAll(p.arena, p.io, file, buffer);
 }
 
 /// Reads to the end of `file` through `buffer`, so a small file costs no size check or regrowth.

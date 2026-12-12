@@ -38,6 +38,25 @@ big=$("$bin" --root clone new "Large record")
     echo 'The tailmarker ends it.'
 } >>"clone/.lorebin/records/$big/RECORD.md"
 "$bin" --root clone search tailmarker | grep -q "$big"
+# From 256 records on, listings read unchanged records from the index and see every edit.
+mkdir -p many/.lorebin/records
+i=100
+while [ "$i" -lt 400 ]; do
+    mkdir "many/.lorebin/records/20261201-0000000$i"
+    printf '# Task %s\n\n- TYPE: task\n- STATUS: OPEN\n' "$i" >"many/.lorebin/records/20261201-0000000$i/RECORD.md"
+    i=$((i + 1))
+done
+"$bin" --root many ls >many.before
+test -f many/.lorebin/cache/index.sqlite
+"$bin" --root many ls | cmp - many.before
+printf '# Edited %s\n\n- TYPE: task\n- STATUS: OPEN\n' 123 >many/.lorebin/records/20261201-0000000123/RECORD.md
+rm -r many/.lorebin/records/20261201-0000000124
+"$bin" --root many ls >many.after
+grep -q '^20261201-0000000123  Edited 123$' many.after
+test -z "$(grep 20261201-0000000124 many.after)"
+test "$(grep -c . many.after)" = 299
+"$bin" --root many search Edited | grep -q 20261201-0000000123
+rm -rf many many.before many.after
 # A RECORD.md that is a directory is skipped, not a failure of every listing.
 mkdir -p clone/.lorebin/records/20000101-1234567892/RECORD.md
 "$bin" --root clone ls >/dev/null
