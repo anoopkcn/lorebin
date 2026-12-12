@@ -62,6 +62,10 @@ pub fn store(loader: *Catalog.Loader) !void {
 pub const Query = struct { text: ?Str = null, file: ?Str = null, limit: usize = 8000 };
 
 pub fn search(project: Project, query: Query) !Result {
+    return retrieval.assemble(project.arena, try collect(project, query), query.limit);
+}
+
+pub fn collect(project: Project, query: Query) !retrieval.Ranked {
     return execute(project, query) catch |err| {
         if (query.text != null) return err;
         switch (err) {
@@ -73,11 +77,11 @@ pub fn search(project: Project, query: Query) !Result {
         for (catalog.records.values()) |*record| {
             try entries.putNoClobber(project.arena, record.summary.id, .loaded(record));
         }
-        return retrieval.assemble(project.arena, entries, query.file, query.limit, null);
+        return retrieval.rank(project.arena, entries, query.file, query.limit, null);
     };
 }
 
-fn execute(project: Project, query: Query) !Result {
+fn execute(project: Project, query: Query) !retrieval.Ranked {
     const path = try indexPath(project, true);
     var loader = try Catalog.scan(project, .search);
     for (0..2) |attempt| {
@@ -115,7 +119,7 @@ fn removeIndex(project: Project) !void {
     }
 }
 
-fn tryQuery(path: [:0]const u8, loader: *Catalog.Loader, query: Query, read_only: bool) !?Result {
+fn tryQuery(path: [:0]const u8, loader: *Catalog.Loader, query: Query, read_only: bool) !?retrieval.Ranked {
     var db: ?*sql.sqlite3 = null;
     defer _ = sql.sqlite3_close(db);
     errdefer if (db != null) {
@@ -132,7 +136,7 @@ fn tryQuery(path: [:0]const u8, loader: *Catalog.Loader, query: Query, read_only
     return hits;
 }
 
-fn matches(db: *sql.sqlite3, project: Project, request: Query) !Result {
+fn matches(db: *sql.sqlite3, project: Project, request: Query) !retrieval.Ranked {
     const arena = project.arena;
     const query = try ContextQuery.parse(arena, request.text orelse "");
     for (query.terms.items) |*term| {
@@ -234,7 +238,7 @@ fn matches(db: *sql.sqlite3, project: Project, request: Query) !Result {
         candidate.locations = hit.locations;
         candidate.reasons = hit.reasons;
     }
-    return retrieval.assemble(arena, entries, request.file, request.limit, .{ .rows = reader, .scorer = &scorer });
+    return retrieval.rank(arena, entries, request.file, request.limit, .{ .rows = reader, .scorer = &scorer });
 }
 
 fn readCache(arena: mem.Allocator, path: [:0]const u8, ids: []const Str) !?Cache {
@@ -494,7 +498,7 @@ test "search loads only changed files" {
     var scan = try Catalog.scan(project, .search);
     scan.now = later;
     const warm = (try tryQuery(path_db, &scan, .{ .text = "marker" }, true)).?;
-    try testing.expectEqual(@as(usize, 2), warm.matches.len);
+    try testing.expectEqual(@as(usize, 2), warm.order.len);
     for (scan.slots) |slot| try testing.expect(slot == .checked);
 
     const path = try alloc.print("{s}/RECORD.md", .{one.id});
@@ -504,7 +508,7 @@ test "search loads only changed files" {
     try testing.expect(try tryQuery(path_db, &scan, .{ .text = "longer" }, true) == null);
     for (scan.ids, scan.slots) |id, slot|
         try testing.expect(if (mem.eql(u8, id, one.id)) slot == .loaded else slot == .checked);
-    try testing.expectEqualStrings(one.id, (try tryQuery(path_db, &scan, .{ .text = "longer" }, false)).?.matches[0].record.id);
+    try testing.expectEqualStrings(one.id, (try tryQuery(path_db, &scan, .{ .text = "longer" }, false)).?.order[0].id);
 }
 
 test "search restores indexed fields and follows only relevant links" {
@@ -539,7 +543,7 @@ test "search restores indexed fields and follows only relevant links" {
     loader.now.nanoseconds = 0;
     const warm = (try tryQuery(db_path, &loader, .{ .file = "build.zig" }, true)).?;
     for (loader.slots) |slot| try testing.expect(slot.loaded.record == null);
-    try testing.expectEqualStrings(task.id, warm.matches[0].record.id);
+    try testing.expectEqualStrings(task.id, warm.order[0].id);
     try testing.expectEqualStrings(task.id, (try search(project, .{ .text = "evidence" })).matches[1].record.id);
 
     const edited = try alloc.print("# New title\n\n- TYPE: note\n- SOURCE: {s}\n- FILES: next.zig\n- TAGS: new\n", .{related.id});

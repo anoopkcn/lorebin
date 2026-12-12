@@ -34,6 +34,10 @@ pub const Candidate = struct {
         };
     }
 
+    fn textOnly(c: Candidate) bool {
+        return c.matched_text and (c.priority == .text or c.priority == .exact);
+    }
+
     fn before(_: void, a: *const Candidate, b: *const Candidate) bool {
         if (a.priority != b.priority) return @backingInt(a.priority) < @backingInt(b.priority);
         if (a.superseded != b.superseded) return !a.superseded;
@@ -66,7 +70,12 @@ pub const Reader = struct {
     scorer: *ContextQuery.Scorer,
 };
 
-pub fn assemble(arena: mem.Allocator, entries: Candidates, file: ?Str, limit: usize, reader: ?Reader) !Result {
+pub const Ranked = struct {
+    order: []*Candidate,
+    omitted: usize,
+};
+
+pub fn rank(arena: mem.Allocator, entries: Candidates, file: ?Str, limit: usize, reader: ?Reader) !Ranked {
     const candidates = entries.values();
     var anchor: ?*Candidate = null;
     for (candidates) |*candidate| {
@@ -129,36 +138,48 @@ pub fn assemble(arena: mem.Allocator, entries: Candidates, file: ?Str, limit: us
             try target.reasons.append(arena, try arena.print("linked from {s}", .{source.id}));
         }
     }
-    const order = try arena.alloc(*Candidate, candidates.len);
-    for (candidates, order) |*candidate, *entry| entry.* = candidate;
-    mem.sort(*Candidate, order, {}, Candidate.before);
+    var order: std.ArrayList(*Candidate) = try .initCapacity(arena, candidates.len);
+    for (candidates) |*candidate| {
+        if (candidate.priority != .none) order.appendAssumeCapacity(candidate);
+    }
+    mem.sort(*Candidate, order.items, {}, Candidate.before);
+    var max_remaining = limit;
+    var omitted: usize = 0;
+    var count: usize = 0;
+    for (order.items) |candidate| {
+        if (candidate.source == .pending) {
+            const estimate = candidate.source.pending.estimate;
+            const stats = if (candidate.textOnly()) estimate.filtered else estimate.all;
+            if (stats.minimum > max_remaining) {
+                omitted += stats.count;
+                continue;
+            }
+            max_remaining = @max(max_remaining - stats.minimum, stats.minimum - 1);
+            const record = try arena.create(Record);
+            record.* = try reader.?.rows.read(arena, candidate.source.pending.doc, false);
+            const hit = try reader.?.scorer.score(record.*);
+            candidate.locations = hit.locations;
+            var reasons = hit.reasons;
+            try reasons.appendSlice(arena, candidate.reasons.items);
+            candidate.reasons = reasons;
+            candidate.source = .{ .loaded = record };
+        }
+        order.items[count] = candidate;
+        count += 1;
+    }
+    return .{ .order = order.items[0..count], .omitted = omitted };
+}
+
+pub fn assemble(arena: mem.Allocator, ranked: Ranked, limit: usize) !Result {
     const Priority = ContextQuery.Locations.Priority;
     const Choice = struct { passage: Passage, priority: Priority, fits: bool = false };
     var choices: std.ArrayList(Choice) = .empty;
     var matches: std.ArrayList(Match) = .empty;
     var remaining = limit;
-    var omitted: usize = 0;
-    for (order) |candidate| {
-        if (candidate.priority == .none) break;
-        const text_only = candidate.matched_text and (candidate.priority == .text or candidate.priority == .exact);
-        const record = switch (candidate.source) {
-            .loaded => |record| record.*,
-            .pending => |pending| blk: {
-                const stats = if (text_only) pending.estimate.filtered else pending.estimate.all;
-                if (stats.minimum > remaining) {
-                    omitted += stats.count;
-                    continue;
-                }
-                const source = reader.?;
-                const record = try source.rows.read(arena, pending.doc, false);
-                const hit = try source.scorer.score(record);
-                candidate.locations = hit.locations;
-                var reasons = hit.reasons;
-                try reasons.appendSlice(arena, candidate.reasons.items);
-                candidate.reasons = reasons;
-                break :blk record;
-            },
-        };
+    var omitted = ranked.omitted;
+    for (ranked.order) |candidate| {
+        const text_only = candidate.textOnly();
+        const record = candidate.source.loaded;
         choices.clearRetainingCapacity();
         for (record.sections) |section| {
             const heading = section.heading;
