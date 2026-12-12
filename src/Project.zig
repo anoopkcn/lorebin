@@ -205,10 +205,14 @@ pub const read_buffer_len = 64 * 1024;
 // The functions below take an ID that `ids` just listed and reach `ID/RECORD.md` in one call.
 // Opening the directory separately would double the cost; `ids` lists only real directories.
 
-/// Returns the metadata of a listed record's file, not following a symlinked file.
-pub fn statListed(p: Project, id: Str) !Io.File.Stat {
+/// Returns the metadata of a listed record's regular file, or null if absent or non-regular.
+pub fn statListed(p: Project, id: Str) !?Io.File.Stat {
     var path: [32]u8 = undefined;
-    return p.records.?.statFile(p.io, std.fmt.bufPrint(&path, "{s}/RECORD.md", .{id}) catch unreachable, .{ .follow_symlinks = false });
+    const stat = p.records.?.statFile(p.io, std.fmt.bufPrint(&path, "{s}/RECORD.md", .{id}) catch unreachable, .{ .follow_symlinks = false }) catch |err| switch (err) {
+        error.FileNotFound, error.NotDir, error.SymLinkLoop => return null,
+        else => |e| return e,
+    };
+    return if (stat.kind == .file) stat else null;
 }
 
 /// Reads the text of a listed record, refusing a symlinked file.

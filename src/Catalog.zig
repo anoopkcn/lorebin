@@ -73,20 +73,11 @@ const records_per_task = 64;
 
 /// A record and whether its index row already matches it, stamp included.
 const Loaded = struct { record: Record, stamp: ?Str, current: bool };
-const LoadError = ErrorSet(checkFile) || ErrorSet(loadRecord);
+const LoadError = ErrorSet(Project.statListed) || ErrorSet(loadRecord);
 const Slot = union(enum) { pending, missing, checked: Io.File.Stat, loaded: Loaded, failed: LoadError };
 
 fn ErrorSet(comptime function: anytype) type {
     return @typeInfo(@typeInfo(@TypeOf(function)).@"fn".return_type.?).error_union.error_set;
-}
-
-/// Returns null when the ID has no regular `RECORD.md`.
-fn checkFile(project: Project, id: Str) !?Io.File.Stat {
-    const stat = project.statListed(id) catch |err| switch (err) {
-        error.FileNotFound, error.NotDir, error.SymLinkLoop => return null,
-        else => |e| return e,
-    };
-    return if (stat.kind == .file) stat else null;
 }
 
 /// Parses a checked record from its cached text when the stamps match, or else from disk.
@@ -123,7 +114,7 @@ const Loader = struct {
 
     fn check(loader: *Loader) void {
         while (loader.claim()) |i| {
-            loader.slots[i] = if (checkFile(loader.project, loader.ids[i])) |checked|
+            loader.slots[i] = if (loader.project.statListed(loader.ids[i])) |checked|
                 if (checked) |stat| .{ .checked = stat } else .missing
             else |err|
                 loader.fail(err);
@@ -205,12 +196,6 @@ fn visit(catalog: Catalog, i: usize, kind: LinkKind, marks: []Visit, issues: *st
     marks[i] = .finished;
 }
 
-/// Runs both passes for one record, as `load` does.
-fn loadAt(project: Project, id: Str, row: ?index.Cached, now: Io.Timestamp, buffer: *[Project.read_buffer_len]u8) !?Loaded {
-    const stat = (try checkFile(project, id)) orelse return null;
-    return loadRecord(project, id, stat, now, row, buffer);
-}
-
 test "a record comes from the cache only while its file keeps the cached stamp" {
     const testing = std.testing;
     var tmp = testing.tmpDir(.{});
@@ -226,10 +211,11 @@ test "a record comes from the cache only while its file keeps the cached stamp" 
     // Ten seconds from now, the file has settled and its stamp is trusted.
     const later: Io.Timestamp = .{ .nanoseconds = Io.Timestamp.now(io, .real).nanoseconds + 10 * std.time.ns_per_s };
 
-    const first = (try loadAt(project, id, null, later, &buffer)).?;
+    const initial = (try project.statListed(id)).?;
+    const first = (try loadRecord(project, id, initial, later, null, &buffer)).?;
     try testing.expect(first.stamp != null and !first.current);
     const row: index.Cached = .{ .stamp = first.stamp, .revision = "old", .text = "# From the cache\n\n- TYPE: note\n" };
-    const cached = (try loadAt(project, id, row, later, &buffer)).?;
+    const cached = (try loadRecord(project, id, initial, later, row, &buffer)).?;
     try testing.expectEqualStrings("From the cache", cached.record.summary.title);
     try testing.expectEqualStrings("old", cached.record.summary.revision);
     try testing.expect(cached.current);
@@ -237,12 +223,13 @@ test "a record comes from the cache only while its file keeps the cached stamp" 
     // Rewriting the file in place keeps its inode but changes its size and timestamps.
     const path = try arena.print("{s}/RECORD.md", .{id});
     try project.records.?.writeFile(io, .{ .sub_path = path, .data = "# Edited on disk\n\n- TYPE: note\n" });
-    const edited = (try loadAt(project, id, row, later, &buffer)).?;
+    const updated = (try project.statListed(id)).?;
+    const edited = (try loadRecord(project, id, updated, later, row, &buffer)).?;
     try testing.expectEqualStrings("Edited on disk", edited.record.summary.title);
     try testing.expect(!edited.current);
 
     // Now, the file is too recent to trust, so it is read even when the cached stamp is also null.
-    const racy = (try loadAt(project, id, .{ .stamp = null, .revision = "old", .text = row.text }, Io.Timestamp.now(io, .real), &buffer)).?;
+    const racy = (try loadRecord(project, id, updated, Io.Timestamp.now(io, .real), .{ .stamp = null, .revision = "old", .text = row.text }, &buffer)).?;
     try testing.expect(racy.stamp == null);
     try testing.expectEqualStrings("Edited on disk", racy.record.summary.title);
 }
