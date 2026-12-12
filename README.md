@@ -152,20 +152,22 @@ echo "Check the installation guide." | lorebin append "$review" --section "Next 
 
 ### `ls`
 
-`lorebin ls [-a | -c] [--type TYPE]` lists records in ID order. By default it lists open tasks, including blocked ones.
+`lorebin ls [-a | -c] [--type TYPE] [-r]` lists records in ID order. By default it lists open tasks, including blocked ones.
 
-| Option | What it lists |
+| Option | Effect |
 |---|---|
 | `-a`, `--all` | All records, with the task status or record type between the ID and title. |
 | `-c`, `--closed` | Closed tasks only. |
 | `--type task` | Open tasks by default. Add `-a` for both open and closed tasks or `-c` for closed tasks. |
 | `--type note` | Notes only. |
 | `--type decision` | Decisions only, including superseded decisions. |
+| `-r`, `--reverse` | Reverse ID order so the most recent records appear first. |
 
 You cannot combine `-c` with `-a`, `--type note` or `--type decision`.
 
 ```sh
 lorebin ls -a --type task
+lorebin ls -a -r
 lorebin ls --type note
 ```
 

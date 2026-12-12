@@ -144,6 +144,7 @@ test "$("$bin" ls --type note)" = "$note  Evidence"
 "$bin" ls -a --type task --json | jq -e '.result | map(.status) | sort == ["CLOSED","OPEN","OPEN"]' >/dev/null
 expect_error 2 ls -a --closed
 expect_error 2 ls --closed --type note
+expect_error 2 ready -r
 test "$("$bin" ready)" = "$first  Build a wheel"
 echo 'Verified on JURECA.' | "$bin" append "$second" --section "Verification (2026-10-30)" --stdin >/dev/null
 printf '### On JUPITER\n\nTest on JUPITER.\n' | "$bin" append "$second" --section 'Next step' --stdin >/dev/null
@@ -250,6 +251,10 @@ printf '# Interim policy\n\n- TYPE: decision\n- SUPERSEDES: %s\n' "$old" >".lore
 printf '# Current policy\n\n- TYPE: decision\n- SUPERSEDES: %s\n\n## Policy\n\nUse containers.\n' "$mid" >".lorebin/records/$new/RECORD.md"
 printf '%s\n' CLOSED DECISION NOTE DECISION DECISION >labels
 "$bin" ls -a | awk '{print $2}' | cmp - labels
+printf '%s\n' "$mid" "$new" 20261211-k7mx4p9q2v "$old" "$task" >"$tmp/reversed"
+"$bin" ls -a -r | awk '{print $1}' | cmp - "$tmp/reversed"
+"$bin" ls --type decision --reverse --json | jq -e --arg old "$old" --arg mid "$mid" --arg new "$new" '
+    [.result[].id] == [$mid, $new, $old]' >/dev/null
 "$bin" context deployment --json | jq -e --arg new "$new" --arg mid "$mid" --arg old "$old" '
     [.result.matches[].record.id] == [$new, $old, $mid]
     and (.result.matches[0].passages | any(.text == "Use containers."))' >/dev/null

@@ -16,7 +16,7 @@ const usage =
     \\  init
     \\  new TITLE [--type task|note|decision] [--tag TAG] [--file PATH]
     \\            [--depends-on ID] [--source ID] [--supersedes ID]
-    \\  ls [-a|--all | -c|--closed] [--type task|note|decision]
+    \\  ls [-a|--all | -c|--closed] [--type task|note|decision] [-r|--reverse]
     \\  ready | doctor
     \\  show ID | resume ID
     \\  search QUERY
@@ -231,10 +231,13 @@ fn run(arena: mem.Allocator, io: Io, args: *Args, writer: *Io.Writer) !void {
             const all = cmd == .ls and args.flag("-a", "--all");
             const by_status = !all and (kind orelse .task) == .task;
             const closed = cmd == .ls and by_status and args.flag("-c", "--closed");
+            const reverse = cmd == .ls and args.flag("-r", "--reverse");
             try args.done();
             const catalog = try Catalog.load(project);
+            const values = catalog.records.values();
             var list: std.ArrayList(Record.Summary) = .empty;
-            records: for (catalog.records.values()) |record| {
+            records: for (0..values.len) |i| {
+                const record = values[if (reverse) values.len - 1 - i else i];
                 const s = record.summary;
                 if (by_status) {
                     if (!record.taskHasStatus(if (closed) "CLOSED" else "OPEN")) continue;
