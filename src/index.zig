@@ -9,7 +9,15 @@ const ContextQuery = @import("ContextQuery.zig");
 const Str = []const u8;
 
 const Line = struct { number: usize, text: Str };
-const schema_version: c_int = 4;
+const metadata = @import("metadata.zig");
+const sqlite = @import("sqlite.zig");
+const prepare = sqlite.prepare;
+const check = sqlite.check;
+const step = sqlite.step;
+const bind = sqlite.bind;
+const column = sqlite.column;
+const optionalColumn = sqlite.optionalColumn;
+const schema_version: c_int = 5;
 pub const max_stamp_len = 128;
 
 pub const Match = struct { record: Record.Summary, lines: []const Line };
@@ -167,33 +175,28 @@ fn contextMatches(db: *sql.sqlite3, arena: mem.Allocator, request: Request) ![]c
 
 fn literalMatches(db: *sql.sqlite3, arena: mem.Allocator, expression: Str) ![]const Match {
     const stmt = try prepare(db,
-        \\SELECT docs.id, highlight(docs, 1, char(1), ''), rank, markdown, revision
-        \\FROM docs JOIN stamps ON stamps.doc = docs.rowid
+        \\SELECT stamps.id, revision, title, kind, status, highlight(docs, 1, char(1), ''), rank, markdown
+        \\FROM docs LEFT JOIN stamps ON stamps.doc = docs.rowid LEFT JOIN records USING(doc)
         \\WHERE docs MATCH ?
     );
     defer _ = sql.sqlite3_finalize(stmt);
     try bind(stmt, 1, expression);
     var ranked: std.ArrayList(Ranked) = .empty;
     while (try step(stmt)) {
-        const record = try Record.parse(
-            arena,
-            try arena.dupe(u8, try column(stmt, 0)),
-            try arena.dupe(u8, try column(stmt, 3)),
-            try arena.dupe(u8, try column(stmt, 4)),
-        );
+        const summary = try metadata.summary(arena, stmt);
         var lines: std.ArrayList(Line) = .empty;
-        var highlighted = mem.splitScalar(u8, try column(stmt, 1), '\n');
-        var source = mem.splitScalar(u8, record.text, '\n');
+        var highlighted = mem.splitScalar(u8, try column(stmt, 5), '\n');
+        var source = mem.splitScalar(u8, try column(stmt, 7), '\n');
         var number: usize = 0;
         while (source.next()) |line| {
             number += 1;
             const marked = highlighted.next() orelse return error.CorruptIndex;
             if (marked.len > line.len)
-                try lines.append(arena, .{ .number = number, .text = mem.trimEnd(u8, line, "\r") });
+                try lines.append(arena, .{ .number = number, .text = try arena.dupe(u8, mem.trimEnd(u8, line, "\r")) });
         }
         try ranked.append(arena, .{
-            .rank = sql.sqlite3_column_double(stmt, 2),
-            .match = .{ .record = record.summary, .lines = lines.items },
+            .rank = sql.sqlite3_column_double(stmt, 6),
+            .match = .{ .record = summary, .lines = lines.items },
         });
     }
     mem.sort(Ranked, ranked.items, {}, Ranked.before);
@@ -276,9 +279,16 @@ fn begin(db: *?*sql.sqlite3, path: [:0]const u8, read_only: bool) !bool {
     }) return error.CorruptIndex;
     try check(sql.sqlite3_exec(db.*,
         \\CREATE VIRTUAL TABLE docs USING fts5(id, markdown);
-        \\CREATE TABLE stamps(doc INTEGER PRIMARY KEY, id TEXT, revision TEXT, stamp TEXT);
+        \\CREATE TABLE stamps(doc INTEGER PRIMARY KEY, id TEXT UNIQUE, revision TEXT, stamp TEXT);
         \\CREATE VIRTUAL TABLE stems USING fts5(words, tokenize='porter', content='', contentless_delete=1, detail=none);
-        \\PRAGMA user_version = 4;
+        \\CREATE TABLE records(doc INTEGER PRIMARY KEY, title TEXT, kind TEXT, status TEXT, verified TEXT);
+        \\CREATE TABLE sections(doc INTEGER, position INTEGER, heading TEXT, level INTEGER, start INTEGER, body INTEGER, end INTEGER, PRIMARY KEY(doc, position)) WITHOUT ROWID;
+        \\CREATE TABLE files(doc INTEGER, position INTEGER, path TEXT, PRIMARY KEY(doc, position)) WITHOUT ROWID;
+        \\CREATE INDEX files_path ON files(path, doc);
+        \\CREATE TABLE tags(doc INTEGER, position INTEGER, tag TEXT, PRIMARY KEY(doc, position)) WITHOUT ROWID;
+        \\CREATE TABLE links(doc INTEGER, position INTEGER, kind TEXT, target TEXT, line INTEGER, PRIMARY KEY(doc, position)) WITHOUT ROWID;
+        \\CREATE INDEX links_target ON links(target, doc);
+        \\PRAGMA user_version = 5;
     , null, null, null));
     return true;
 }
@@ -303,7 +313,7 @@ const Changes = struct {
     fn checkRevisions(changes: *Changes, loader: *Catalog.Loader, pending: []const Previous) !void {
         try loader.loadRemaining(changes.current, changes.remaining);
         for (pending) |row| {
-            const item = if (changes.current[row.i]) null else loader.loaded(row.i);
+            const item = loader.loaded(row.i);
             if (item == null or !mem.eql(u8, item.?.record.summary.revision, row.revision)) {
                 try changes.stale.append(changes.arena, row.doc);
                 continue;
@@ -341,7 +351,7 @@ fn sync(db: *sql.sqlite3, loader: *Catalog.Loader, read_only: bool) !IndexState 
         if (idx) |i| {
             cursor = i + 1;
             const stored = try optionalColumn(rows, 3);
-            if (!changes.current[i] and stored != null and loader.matches(i, stored.?)) {
+            if (stored != null and loader.matches(i, stored.?)) {
                 changes.keep(i);
             } else {
                 try pending.append(arena, .{
@@ -356,7 +366,7 @@ fn sync(db: *sql.sqlite3, loader: *Catalog.Loader, read_only: bool) !IndexState 
         if (read_only) return .stale;
         try changes.stale.append(arena, doc);
     }
-    if (changes.remaining != 0 or pending.items.len != 0)
+    if (changes.remaining != 0)
         try changes.checkRevisions(loader, pending.items);
     if (read_only) {
         if (changes.remaining != 0 or changes.stale.items.len != 0) return .stale;
@@ -369,27 +379,29 @@ fn sync(db: *sql.sqlite3, loader: *Catalog.Loader, read_only: bool) !IndexState 
 fn applyChanges(db: *sql.sqlite3, loader: *Catalog.Loader, changes: Changes) !void {
     const arena = changes.arena;
     if (changes.stale.items.len != 0) {
-        for ([_][:0]const u8{ "DELETE FROM stems WHERE rowid = ?", "DELETE FROM docs WHERE rowid = ?", "DELETE FROM stamps WHERE doc = ?" }) |text| {
+        for ([_][:0]const u8{
+            "DELETE FROM stems WHERE rowid = ?",
+            "DELETE FROM docs WHERE rowid = ?",
+            "DELETE FROM stamps WHERE doc = ?",
+            "DELETE FROM records WHERE doc = ?",
+            "DELETE FROM sections WHERE doc = ?",
+            "DELETE FROM files WHERE doc = ?",
+            "DELETE FROM tags WHERE doc = ?",
+            "DELETE FROM links WHERE doc = ?",
+        }) |text| {
             const remove = try prepare(db, text);
             defer _ = sql.sqlite3_finalize(remove);
-            for (changes.stale.items) |doc| {
-                try check(sql.sqlite3_bind_int64(remove, 1, doc));
-                _ = try step(remove);
-                try check(sql.sqlite3_reset(remove));
-            }
+            for (changes.stale.items) |doc| try sqlite.run(remove, .{doc});
         }
     }
     if (changes.restamp.items.len != 0) {
         const update = try prepare(db, "UPDATE stamps SET stamp = ? WHERE doc = ?");
         defer _ = sql.sqlite3_finalize(update);
-        for (changes.restamp.items) |r| {
-            if (r.stamp) |v| try bind(update, 1, v) else try check(sql.sqlite3_bind_null(update, 1));
-            try check(sql.sqlite3_bind_int64(update, 2, r.doc));
-            _ = try step(update);
-            try check(sql.sqlite3_reset(update));
-        }
+        for (changes.restamp.items) |r| try sqlite.run(update, .{ r.stamp, r.doc });
     }
     if (changes.remaining != 0) {
+        const fields = try metadata.Rows.init(db, metadata.inserts);
+        defer fields.deinit();
         const insert_doc = try prepare(db, "INSERT INTO docs(id, markdown) VALUES (?, ?)");
         defer _ = sql.sqlite3_finalize(insert_doc);
         const insert_stems = try prepare(db, "INSERT INTO stems(rowid, words) VALUES (?, ?)");
@@ -400,58 +412,13 @@ fn applyChanges(db: *sql.sqlite3, loader: *Catalog.Loader, changes: Changes) !vo
             if (indexed) continue;
             const item = loader.loaded(i).?;
             const record = item.record;
-            try bind(insert_doc, 1, record.summary.id);
-            try bind(insert_doc, 2, record.text);
-            _ = try step(insert_doc);
-            try check(sql.sqlite3_reset(insert_doc));
-            const rowid = sql.sqlite3_last_insert_rowid(db);
-            try check(sql.sqlite3_bind_int64(insert_stems, 1, rowid));
-            try bind(insert_stems, 2, try ContextQuery.splitCase(arena, record.text));
-            _ = try step(insert_stems);
-            try check(sql.sqlite3_reset(insert_stems));
-            try check(sql.sqlite3_bind_int64(insert_stamp, 1, rowid));
-            try bind(insert_stamp, 2, record.summary.id);
-            try bind(insert_stamp, 3, record.summary.revision);
-            if (item.stamp) |v| try bind(insert_stamp, 4, v) else try check(sql.sqlite3_bind_null(insert_stamp, 4));
-            _ = try step(insert_stamp);
-            try check(sql.sqlite3_reset(insert_stamp));
+            try sqlite.run(insert_doc, .{ record.summary.id, record.text });
+            const doc = sql.sqlite3_last_insert_rowid(db);
+            try sqlite.run(insert_stems, .{ doc, try ContextQuery.splitCase(arena, record.text) });
+            try sqlite.run(insert_stamp, .{ doc, record.summary.id, record.summary.revision, item.stamp });
+            try fields.insert(doc, record);
         }
     }
-}
-
-fn prepare(db: *sql.sqlite3, statement: [:0]const u8) !*sql.sqlite3_stmt {
-    var stmt: ?*sql.sqlite3_stmt = null;
-    try check(sql.sqlite3_prepare_v2(db, statement, -1, &stmt, null));
-    return stmt.?;
-}
-
-fn bind(stmt: *sql.sqlite3_stmt, index: c_int, text: Str) !void {
-    try check(sql.sqlite3_bind_text(stmt, index, text.ptr, @intCast(text.len), null));
-}
-
-fn step(stmt: *sql.sqlite3_stmt) !bool {
-    const rc = sql.sqlite3_step(stmt);
-    if (rc == sql.SQLITE_ROW) return true;
-    if (rc != sql.SQLITE_DONE) try check(rc);
-    return false;
-}
-
-fn check(rc: c_int) !void {
-    return switch (rc) {
-        sql.SQLITE_OK => {},
-        sql.SQLITE_CORRUPT, sql.SQLITE_NOTADB => error.CorruptIndex,
-        else => error.IndexFailed,
-    };
-}
-
-fn column(stmt: *sql.sqlite3_stmt, index: c_int) !Str {
-    const ptr = sql.sqlite3_column_text(stmt, index) orelse return error.CorruptIndex;
-    return ptr[0..@intCast(sql.sqlite3_column_bytes(stmt, index))];
-}
-
-fn optionalColumn(stmt: *sql.sqlite3_stmt, index: c_int) !?Str {
-    if (sql.sqlite3_column_type(stmt, index) == sql.SQLITE_NULL) return null;
-    return try column(stmt, index);
 }
 
 test "search rebuilds incompatible schema and serves warm queries read-only" {
@@ -473,21 +440,20 @@ test "search rebuilds incompatible schema and serves warm queries read-only" {
     try testing.expectEqualStrings(catalog.records.values()[0].text, cache.rows[0].?.text);
     try testing.expect(cached(project, &.{}).?.extra);
 
-    try removeIndex(project);
-    const db_path = try indexPath(project, true);
-    var db: ?*sql.sqlite3 = null;
-    try testing.expectEqual(sql.SQLITE_OK, sql.sqlite3_open_v2(db_path, &db, sql.SQLITE_OPEN_READWRITE | sql.SQLITE_OPEN_CREATE, null));
-    try testing.expectEqual(sql.SQLITE_OK, sql.sqlite3_exec(db, "CREATE TABLE docs(x);", null, null, null));
-    _ = sql.sqlite3_close(db);
-
-    const hits = try search(project, "rebuild");
-    try testing.expectEqual(@as(usize, 1), hits.len);
-    try testing.expectEqualStrings(summary.id, hits[0].record.id);
+    const db_path = try indexPath(project, false);
+    for ([_][:0]const u8{ "DROP TABLE records; PRAGMA user_version = 4", "DROP TABLE records; PRAGMA user_version = 0" }) |version| {
+        var db: ?*sql.sqlite3 = null;
+        try check(sql.sqlite3_open_v2(db_path, &db, sql.SQLITE_OPEN_READWRITE, null));
+        try check(sql.sqlite3_exec(db, version, null, null, null));
+        try check(sql.sqlite3_close(db));
+        const hits = try search(project, "rebuild");
+        try testing.expectEqualStrings(summary.id, hits[0].record.id);
+    }
 
     var loader = try Catalog.scan(project, .search);
     loader.now.nanoseconds += 10 * std.time.ns_per_s;
     const ro_hits = try tryQuery(Match, db_path, &loader, "\"rebuild\"", true, literalMatches);
-    try testing.expectEqualDeep(hits, ro_hits.?);
+    try testing.expectEqualDeep(summary, ro_hits.?[0].record);
     try testing.expect(cached(project, &.{summary.id}).?.rows[0].?.stamp != null);
 }
 

@@ -1,0 +1,49 @@
+const sql = @import("sqlite");
+const Str = []const u8;
+
+pub fn prepare(db: *sql.sqlite3, statement: [:0]const u8) !*sql.sqlite3_stmt {
+    var stmt: ?*sql.sqlite3_stmt = null;
+    try check(sql.sqlite3_prepare_v2(db, statement, -1, &stmt, null));
+    return stmt.?;
+}
+
+pub fn bind(stmt: *sql.sqlite3_stmt, index: c_int, text: Str) !void {
+    try check(sql.sqlite3_bind_text(stmt, index, text.ptr, @intCast(text.len), null));
+}
+
+pub fn run(stmt: *sql.sqlite3_stmt, values: anytype) !void {
+    inline for (values, 1..) |value, i| {
+        switch (@typeInfo(@TypeOf(value))) {
+            .int => try check(sql.sqlite3_bind_int64(stmt, i, @intCast(value))),
+            .optional => if (value) |s| try bind(stmt, i, s) else try check(sql.sqlite3_bind_null(stmt, i)),
+            else => try bind(stmt, i, value),
+        }
+    }
+    _ = try step(stmt);
+    try check(sql.sqlite3_reset(stmt));
+}
+
+pub fn step(stmt: *sql.sqlite3_stmt) !bool {
+    const rc = sql.sqlite3_step(stmt);
+    if (rc == sql.SQLITE_ROW) return true;
+    if (rc != sql.SQLITE_DONE) try check(rc);
+    return false;
+}
+
+pub fn check(rc: c_int) !void {
+    return switch (rc) {
+        sql.SQLITE_OK => {},
+        sql.SQLITE_CORRUPT, sql.SQLITE_NOTADB => error.CorruptIndex,
+        else => error.IndexFailed,
+    };
+}
+
+pub fn column(stmt: *sql.sqlite3_stmt, index: c_int) !Str {
+    const ptr = sql.sqlite3_column_text(stmt, index) orelse return error.CorruptIndex;
+    return ptr[0..@intCast(sql.sqlite3_column_bytes(stmt, index))];
+}
+
+pub fn optionalColumn(stmt: *sql.sqlite3_stmt, index: c_int) !?Str {
+    if (sql.sqlite3_column_type(stmt, index) == sql.SQLITE_NULL) return null;
+    return try column(stmt, index);
+}
