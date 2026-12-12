@@ -79,9 +79,12 @@ pub fn command(cmd: Command) Str {
             \\  forget DIR    Remove DIR from the registry without deleting files
             \\
             \\Connections from this checkout:
-            \\  connections    List suggested and locally enabled projects
-            \\  connect ID     Enable a connection to ID locally
-            \\  disconnect ID  Disable the connection to ID locally
+            \\  connections      List suggested and locally enabled projects
+            \\  connect ID       Enable a connection to ID locally
+            \\  disconnect ID    Disable the connection to ID locally
+            \\  scope            Show the default search scope
+            \\  scope connected  Include direct connections in ordinary searches
+            \\  scope local      Restore local search as the default
             \\
             \\To suggest connections in Git, list one ID per line in .lorebin/connections.
             \\Use a full project ID such as p-20261212-k7mx4p9q2v.
@@ -141,7 +144,7 @@ pub fn command(cmd: Command) Str {
         ),
         .search => page("Find ranked passages using a query, a file or both.", "search [QUERY]",
             \\Options:
-            \\      --local         Search only the current checkout (default)
+            \\      --local         Search only the current checkout
             \\      --connected     Include this checkout's enabled connections
             \\      --depth N       Follow up to N hops with --connected (default 1)
             \\      --project ID    Search a named project (repeatable)
@@ -149,7 +152,8 @@ pub fn command(cmd: Command) Str {
             \\      --file PATH     Match a project-relative path in a record's FILES
             \\      --max-bytes N   Share N bytes across headings and passages (default 8000)
             \\
-            \\Choose one scope. See 'lorebin project list' for project IDs.
+            \\Choose one scope or use the default shown by 'lorebin project scope'.
+            \\See 'lorebin project list' for project IDs.
             \\
             \\Examples:
             \\  lorebin search -- --json

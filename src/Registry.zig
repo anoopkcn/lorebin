@@ -20,7 +20,7 @@ pub const Checkout = struct {
     preferred: ?bool = null,
 };
 
-pub fn open(init: std.process.Init) !Registry {
+pub fn open(init: std.process.Init, current: ?Project) !Registry {
     const arena = init.arena.allocator();
     const env = init.environ_map;
     const data = env.get("XDG_DATA_HOME") orelse "";
@@ -48,6 +48,10 @@ pub fn open(init: std.process.Init) !Registry {
         \\  stamp TEXT REFERENCES checkouts ON DELETE CASCADE, source TEXT, target TEXT,
         \\  PRIMARY KEY (stamp, source, target)
         \\);
+        \\CREATE TABLE IF NOT EXISTS connected_search (
+        \\  stamp TEXT REFERENCES checkouts ON DELETE CASCADE, id TEXT,
+        \\  PRIMARY KEY (stamp, id)
+        \\);
         \\CREATE VIEW IF NOT EXISTS locations AS
         \\  SELECT id, path, stamp, p.id IS NOT NULL AS preferred
         \\  FROM checkouts LEFT JOIN preferences p USING(id, stamp)
@@ -55,7 +59,11 @@ pub fn open(init: std.process.Init) !Registry {
         \\  SELECT p.id, path, stamp, 1
         \\  FROM preferences p JOIN checkouts c USING(stamp) WHERE p.id != c.id;
     , null, null, null));
-    return .{ .arena = arena, .io = init.io, .db = db.? };
+    const r: Registry = .{ .arena = arena, .io = init.io, .db = db.? };
+    if (current) |p| {
+        if (p.id != null) _ = try r.register(p);
+    }
+    return r;
 }
 
 pub fn close(r: Registry) void {
@@ -92,11 +100,12 @@ fn register(r: Registry, p: Project) !Str {
     return key;
 }
 
-pub fn remember(init: std.process.Init, project: Project) void {
-    if (project.id == null) return;
-    const r = open(init) catch |err| return std.debug.print("Could not open the project registry: {t}\n", .{err});
-    defer r.close();
-    _ = r.register(project) catch |err| std.debug.print("Could not register {s}: {t}\n", .{ project.path, err });
+pub fn openLocal(init: std.process.Init, project: Project) ?Registry {
+    if (project.id == null) return null;
+    return open(init, project) catch |err| {
+        std.debug.print("Could not register {s}: {t}\n", .{ project.path, err });
+        return null;
+    };
 }
 
 pub fn prefer(r: Registry, p: Project) !void {
@@ -113,7 +122,21 @@ pub fn setConnection(r: Registry, p: Project, target: Str, enabled: bool) !void 
     else
         "DELETE FROM connections WHERE stamp = ? AND source = ? AND target = ?");
     defer _ = sql.sqlite3_finalize(stmt);
-    try sqlite.run(stmt, .{ try r.register(p), p.id.?, target });
+    try sqlite.run(stmt, .{ try stamp(p), p.id.?, target });
+}
+
+pub const Scope = enum { local, connected };
+
+pub fn searchScope(r: Registry, p: Project, update: ?Scope) !Scope {
+    const stmt = try sqlite.prepare(r.db, if (update) |scope| switch (scope) {
+        .local => "DELETE FROM connected_search WHERE stamp = ? AND id = ?",
+        .connected => "INSERT OR IGNORE INTO connected_search VALUES (?, ?)",
+    } else "SELECT 1 FROM connected_search WHERE stamp = ? AND id = ?");
+    defer _ = sql.sqlite3_finalize(stmt);
+    try sqlite.bind(stmt, 1, try stamp(p));
+    try sqlite.bind(stmt, 2, p.id.?);
+    const enabled = try sqlite.step(stmt);
+    return update orelse if (enabled) .connected else .local;
 }
 
 pub fn projectIds(r: Registry, source: ?Project) ![]const Str {
@@ -123,7 +146,7 @@ pub fn projectIds(r: Registry, source: ?Project) ![]const Str {
         "SELECT DISTINCT id FROM locations ORDER BY id");
     defer _ = sql.sqlite3_finalize(stmt);
     if (source) |p| {
-        try sqlite.bind(stmt, 1, try r.register(p));
+        try sqlite.bind(stmt, 1, try stamp(p));
         try sqlite.bind(stmt, 2, p.id.?);
     }
     var targets: std.ArrayList(Str) = .empty;

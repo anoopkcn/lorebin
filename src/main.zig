@@ -192,7 +192,7 @@ fn runSkill(init: std.process.Init, args: *Args, root: ?Str, out: Output, show_h
     if (report.conflict) return error.SkillConflict;
 }
 
-const ProjectAction = enum { info, upgrade, fork, list, discover, prefer, forget, connections, connect, disconnect };
+const ProjectAction = enum { info, upgrade, fork, list, discover, prefer, forget, connections, connect, disconnect, scope };
 
 fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output, show_help: bool) !void {
     const action = try args.command(ProjectAction) orelse return out.text(help.command(.project));
@@ -208,42 +208,52 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output, show
             defer project.close();
             if (id == null or mem.eql(u8, project.id orelse "", id.?)) {
                 if (action != .info) try project.assignId(action == .fork);
-                Registry.remember(init, project);
+                if (Registry.openLocal(init, project)) |r| r.close();
                 return out.projectInfo(project);
             }
             if (root != null) return error.ProjectUnavailable;
         } else |err| if (err != error.NoProject or root != null or id == null) return err;
-        const registry = try Registry.open(init);
+        const registry = try Registry.open(init, null);
         defer registry.close();
         const project = try registry.resolve(id.?);
         defer project.close();
         return out.projectInfo(project);
     }
 
-    if (root != null and action != .connections and action != .connect and action != .disconnect) return error.InvalidInput;
-    const registry = try Registry.open(init);
+    if (action == .connections or action == .connect or action == .disconnect or action == .scope) {
+        const project = try Project.open(arena, init.io, root, false);
+        defer project.close();
+        const id = project.id orelse return error.LegacyProject;
+        const registry = try Registry.open(init, project);
+        defer registry.close();
+        if (action == .scope) {
+            const update = try args.command(Registry.Scope);
+            try args.done();
+            const scope = try registry.searchScope(project, update);
+            if (out.json) return out.result(.{ .scope = scope });
+            return out.writer.print("{t}\n", .{scope});
+        }
+        if (action == .connections) {
+            try args.done();
+            const suggested = try project.suggestedConnections();
+            const enabled = try registry.projectIds(project);
+            if (out.json) return out.result(.{ .suggested = suggested, .enabled = enabled });
+            for (suggested) |target| try out.writer.print("{s}  suggested\n", .{target});
+            for (enabled) |target| try out.writer.print("{s}  enabled\n", .{target});
+            return;
+        }
+        const target = try args.one();
+        if (!Project.isProjectId(target) or mem.eql(u8, id, target)) return error.InvalidInput;
+        const enabled = action == .connect;
+        try registry.setConnection(project, target, enabled);
+        if (out.json) return out.result(.{ .target = target, .enabled = enabled });
+        return out.writer.print("{s}  {s}\n", .{ target, if (enabled) "enabled" else "disabled" });
+    }
+
+    if (root != null) return error.InvalidInput;
+    const registry = try Registry.open(init, null);
     defer registry.close();
     switch (action) {
-        .connections, .connect, .disconnect => {
-            const project = try Project.open(arena, init.io, root, false);
-            defer project.close();
-            const id = project.id orelse return error.LegacyProject;
-            if (action == .connections) {
-                try args.done();
-                const suggested = try project.suggestedConnections();
-                const enabled = try registry.projectIds(project);
-                if (out.json) return out.result(.{ .suggested = suggested, .enabled = enabled });
-                for (suggested) |target| try out.writer.print("{s}  suggested\n", .{target});
-                for (enabled) |target| try out.writer.print("{s}  enabled\n", .{target});
-                return;
-            }
-            const target = try args.one();
-            if (!Project.isProjectId(target) or mem.eql(u8, id, target)) return error.InvalidInput;
-            const enabled = action == .connect;
-            try registry.setConnection(project, target, enabled);
-            if (out.json) return out.result(.{ .target = target, .enabled = enabled });
-            try out.writer.print("{s}  {s}\n", .{ target, if (enabled) "enabled" else "disabled" });
-        },
         .prefer => {
             const project = try Project.open(arena, init.io, try args.one(), false);
             defer project.close();
@@ -265,7 +275,7 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output, show
                 });
             }
         },
-        .info, .upgrade, .fork => unreachable,
+        else => unreachable,
     }
 }
 
@@ -298,12 +308,16 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
     const current = Project.open(arena, init.io, root, false) catch |err|
         if (err == error.NoProject and (scope == .global or scope == .projects) and root == null) null else return err;
     defer if (current) |p| p.close();
-    if (scope != .connected) {
-        if (current) |p| Registry.remember(init, p);
+    const opened = if (scope == null or scope == .local)
+        Registry.openLocal(init, current.?)
+    else
+        try Registry.open(init, current);
+    defer if (opened) |r| r.close();
+    if (scope == null) {
+        scope = if (opened != null and try opened.?.searchScope(current.?, null) == .connected) .connected else .local;
     }
-    const result = if (scope == null or scope == .local) try index.search(current.?, query) else blk: {
-        const registry = try Registry.open(init);
-        defer registry.close();
+    const result = if (scope == .local) try index.search(current.?, query) else blk: {
+        const registry = opened.?;
         var groups: std.ArrayList(retrieval.Group) = .empty;
         if (scope == .connected) {
             try selected.put(arena, current.?.id orelse return error.LegacyProject, depth);
@@ -385,7 +399,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     if (cmd == .init) try args.done();
     const project = try Project.open(arena, io, root, cmd == .init);
     defer project.close();
-    Registry.remember(init, project);
+    if (Registry.openLocal(init, project)) |r| r.close();
     switch (cmd) {
         .help, .version, .@"--version", .skill, .project, .search => unreachable,
         .init => {

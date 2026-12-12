@@ -1,9 +1,11 @@
 # Phase 4 - Enable directional connections and control search scope
 
 - TYPE: task
-- STATUS: OPEN
+- STATUS: CLOSED
 - DEPENDS-ON: 20261212-rcqvjgppke
-- SOURCE: 20261212-hwx56xdvtx, 20261212-r93z3bcsam
+- SOURCE: 20261212-hwx56xdvtx, 20261212-r93z3bcsam, 20261212-xxxptmgmjz, 20261212-w78zj7y8hy
+- FILES: src/Project.zig, src/Registry.zig, src/main.zig, src/help.zig, tests/cli.sh, README.md
+- VERIFIED: 2026-12-13
 
 ## Objective
 
@@ -15,13 +17,22 @@ Let users control which projects contribute evidence automatically and choose a 
 - The [unified search command](../20261212-w78zj7y8hy/RECORD.md) supports `--local`, `--project` and `--global` as of [Phase 3](../20261212-rcqvjgppke/RECORD.md). Add `--connected` and settle how automatic retrieval should work now that the separate `context` command is gone.
 - `ls`, `ready` and `resume` stay local. Each lookup stays inside its selected project root.
 
+## Resolution
+
+Ordinary searches start local. Run `project scope connected` to include direct connections automatically in this checkout. An explicit scope overrides that choice for one search. Run `project scope local` to restore the default without disabling the connections.
+
+Only `project connections` reads the suggested IDs in `.lorebin/connections`. The registry keys enabled connections and the default search scope by source checkout and project ID. A new clone or independent fork starts with neither. The target project ID resolves to the selected checkout at query time.
+
+The search visits projects in breadth-first order. The first path to each project is the shortest, so later routes cannot reduce its remaining depth. Each selected checkout contributes to the same ranking and passage budget as in Phase 3.
+
 ## Search scopes
 
 The fixture has three registered projects. Each has one matching record. A connects to B and B connects to C. Each matching project should appear once.
 
 | Checkout | Search options | Expected projects |
 |---|---|---|
-| A | No options | A |
+| A | No options with the initial default | A |
+| A | No options after `project scope connected` | A, B |
 | A | `--local` | A |
 | A | `--connected` | A, B |
 | A | `--connected --depth 2` | A, B, C |
@@ -33,8 +44,8 @@ The fixture has three registered projects. Each has one matching record. A conne
 
 ## Verification
 
-Run `zig build test`. In isolated projects A, B and C, suggest a connection from A to B, then enable it locally and connect B to C. Check each scope, the reverse direction, depth limits and a cycle. Verify that cloning A alone does not activate the connection.
+On macOS, `zig build test`, `zig build test -Doptimize=ReleaseSafe` and `sh tests/smoke.sh zig-out/bin/lorebin` passed. The CLI fixture checked the scope table, a cycle, a missing intermediate checkout and a preferred checkout with different permissions. A Git clone received the suggested ID and no access. With automatic connected search enabled, `ls`, `ready` and `resume` stayed local.
 
-## Next step
+In a separate five-project cycle, depths 1, 2, 3 and 4 returned 2, 3, 4 and 5 distinct projects. A second route reached the fourth project in two hops. A depth of 100000 still returned five projects.
 
-Let users opt into direct connections for ordinary searches in a checkout. Verify that explicit scopes override the setting and that other record commands stay local.
+With a registry created by the Phase 3 build, local, named and global searches returned byte-identical JSON before and after the upgrade. Forgetting the source checkout cleared its scope and connections. A local search still worked when the registry directory was unavailable. The Linux and Windows x86_64 builds cross-compiled. I did not run them on those platforms.

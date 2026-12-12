@@ -126,7 +126,7 @@ mkdir connections
     mkdir b c
     for dir in a b c; do
         "$bin" --root "$dir" init >/dev/null
-        "$bin" --root "$dir" new "Quartz in $dir" >/dev/null
+        "$bin" --root "$dir" new "Quartz in $dir" >"$dir.task"
     done
     a=$(cat a/.lorebin/id)
     b=$(cat b/.lorebin/id)
@@ -151,6 +151,15 @@ mkdir connections
     check_scope a "$a $b $c" --connected --depth 2
     check_scope b "$b $c" --connected
     check_scope c "$c" --connected
+    "$bin" --root a project scope connected >/dev/null
+    check_scope a "$a $b"
+    check_scope a "$a" --local
+    check_scope a "$c" --project "$c"
+    check_scope a "$a $b $c" --global
+    for command in ls ready; do
+        "$bin" --root a "$command" --json | jq -e --arg task "$(cat a.task)" '.result | map(.id) == [$task]' >/dev/null
+    done
+    expect_error 3 --root a resume "$(cat b.task)"
     expect_error 2 --root a search quartz --connected --global
     expect_error 2 --root a search quartz --connected --depth 0
     expect_error 2 --root a search quartz --depth 2
@@ -162,9 +171,12 @@ mkdir connections
     "$bin" project forget alternate >/dev/null
     test -z "$(git -C a status --porcelain)"
     git clone -q a copy
+    test "$("$bin" --root copy project scope)" = local
     "$bin" --root copy project connections --json | jq -e --arg b "$b" '
         .result | .suggested == [$b] and .enabled == []' >/dev/null
     check_scope copy "$a" --connected
+    "$bin" --root a project scope local >/dev/null
+    check_scope a "$a"
     mv b offline
     check_scope a "$a" --connected --depth 2 2>err
     grep -q "$b" err

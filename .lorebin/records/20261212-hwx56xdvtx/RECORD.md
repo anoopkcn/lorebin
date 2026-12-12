@@ -42,9 +42,11 @@ The [structured SQLite index](../20261212-s52bj20s8w/RECORD.md) lets both retrie
 
 [Phase 3](../20261212-rcqvjgppke/RECORD.md) added global and named project searches. On macOS, one selective query over 20 projects with 200 records each took 10.35 ms compared with 53.38 ms for separate searches. The combined ranking shares one passage budget.
 
+[Phase 4](../20261212-rcqwgj1dc2/RECORD.md) added directional connections. Use `project connect ID` to enable a target locally and `project scope connected` to include direct connections in ordinary searches. A single query can follow more hops with `search --connected --depth N`.
+
 ## Next step
 
-Implement [directional connections](../20261212-rcqwgj1dc2/RECORD.md) using the existing search scopes and checkout selection.
+Implement [cross-project sources and provenance](../20261212-rcqwpdh60z/RECORD.md). Start with examples of local and qualified record IDs in the link parser.
 
 ## Inbox and outbox
 
