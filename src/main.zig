@@ -9,31 +9,9 @@ const fts = @import("index.zig");
 const retrieval = @import("retrieval.zig");
 const source = @import("source.zig");
 const skill = @import("skill.zig");
+const help = @import("help.zig");
+const Command = help.Command;
 const Str = []const u8;
-
-const usage =
-    \\Usage: lorebin [--root DIR] [--json] COMMAND
-    \\  version | --version
-    \\  skill show
-    \\  skill setup|status|remove [--agent NAME]... [--project]
-    \\      Agents: codex, claude, pi, antigravity, opencode
-    \\      Use --dry-run with setup or remove, and --force with setup.
-    \\  init
-    \\  new TITLE [--type task|note|decision] [--tag TAG] [--file PATH]
-    \\            [--depends-on ID] [--source ID] [--supersedes ID]
-    \\  ls [-a|--all | -c|--closed] [--type task|note|decision] [-r|--reverse]
-    \\  ready | doctor
-    \\  show ID | resume ID
-    \\  search QUERY
-    \\  context [QUERY] [--file PATH] [--max-bytes N]
-    \\  ref ID
-    \\  todo [--file PATH [--line N] [--revision HASH]] [--apply]
-    \\  append ID --section HEADING --stdin [--revision HASH]
-    \\  close ID [--revision HASH]
-    \\
-;
-
-const Command = enum { help, version, @"--version", skill, init, new, ls, ready, search, context, ref, todo, doctor, show, @"resume", append, close };
 
 const Args = struct {
     values: std.ArrayList(Str),
@@ -51,6 +29,12 @@ const Args = struct {
             values.appendAssumeCapacity(arg);
         }
         return .{ .values = values, .flag_end = flag_end orelse values.items.len };
+    }
+
+    fn command(args: *Args) !?Command {
+        if (args.values.items.len == 0) return null;
+        if (args.flag_end > 0) args.flag_end -= 1;
+        return std.meta.stringToEnum(Command, args.values.orderedRemove(0)) orelse error.InvalidInput;
     }
 
     fn remove(args: *Args, name: Str) ?usize {
@@ -103,6 +87,11 @@ const Output = struct {
     fn result(out: Output, value: anytype) !void {
         try std.json.Stringify.value(.{ .version = 1, .result = value }, .{}, out.writer);
         try out.writer.writeByte('\n');
+    }
+
+    fn text(out: Output, value: Str) !void {
+        if (out.json) return out.result(value);
+        return out.writer.writeAll(value);
     }
 
     fn saved(out: Output, summary: Record.Summary) !void {
@@ -170,10 +159,9 @@ fn flush(stdout: *Io.File.Writer) !bool {
 }
 
 fn runSkill(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
-    if (args.values.items.len == 1 and mem.eql(u8, args.values.items[0], "show")) {
-        if (out.json) return out.result(skill.guide);
-        return out.writer.writeAll(skill.guide);
-    }
+    if (args.values.items.len == 0) return out.text(help.command(.skill));
+    if (args.values.items.len == 1 and mem.eql(u8, args.values.items[0], "show")) return out.text(skill.guide);
+
     var options: skill.Options = .{ .root = root };
     options.project = args.remove("--project") != null;
     options.dry_run = args.remove("--dry-run") != null;
@@ -195,15 +183,12 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     const io = init.io;
     const root = try args.option("--root");
     const out: Output = .{ .writer = writer, .json = args.remove("--json") != null };
-    const cmd = if (args.values.items.len == 0 or args.flag("-h", "--help"))
-        Command.help
-    else blk: {
-        if (args.flag_end > 0) args.flag_end -= 1;
-        break :blk std.meta.stringToEnum(Command, args.values.orderedRemove(0)) orelse return error.InvalidInput;
-    };
-    if (cmd == .help) {
-        if (out.json) return out.result(usage);
-        return out.writer.writeAll(usage);
+    const help_flag = args.flag("-h", "--help");
+    const cmd = try args.command() orelse return out.text(help.overview);
+    if (help_flag or cmd == .help) {
+        const topic = if (help_flag) cmd else try args.command() orelse return out.text(help.overview);
+        if (!help_flag) try args.done();
+        return out.text(help.command(topic));
     }
     if (cmd == .version or cmd == .@"--version") {
         try args.done();

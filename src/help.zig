@@ -1,0 +1,150 @@
+const Str = []const u8;
+
+/// Top-level commands accepted by the CLI and its help menu.
+pub const Command = enum { help, version, @"--version", skill, init, new, ls, ready, search, context, ref, todo, doctor, show, @"resume", append, close };
+
+const global_options =
+    \\      --root DIR  Use this directory as the project root
+    \\      --json      Print the result as JSON
+    \\  -h, --help      Show help for this command
+    \\      --          Treat the remaining arguments as literal values
+    \\
+;
+
+pub const overview =
+    \\Track tasks, notes and decisions in your project's Markdown files.
+    \\
+    \\Usage:
+    \\  lorebin [command] [flags]
+    \\
+    \\Common commands:
+    \\  new      Create a task, note or decision
+    \\  ls       List open tasks, including blocked ones
+    \\  ready    List tasks you can start
+    \\  show     Read a record and its revision
+    \\  resume   Review progress, dependencies and the next step
+    \\
+    \\Updates:
+    \\  append   Add text to a record section
+    \\  close    Mark a task as closed
+    \\  todo     Preview or convert TODO comments into tasks
+    \\
+    \\Search and links:
+    \\  search   Find matching words and line numbers
+    \\  context  Rank passages by query or file
+    \\  ref      Find an ID in records and source files
+    \\  doctor   Check record links and dependency cycles
+    \\
+    \\Setup and help:
+    \\  init     Initialize a Lorebin project
+    \\  skill    Manage the Lorebin skill for coding agents
+    \\  version  Print the installed version
+    \\  help     Show help for a command
+    \\
+    \\Options:
+    \\
+++ global_options ++
+    \\      --version   Print the installed version
+    \\
+    \\Run 'lorebin help [command]' for details, for example 'lorebin help ls'.
+    \\
+;
+
+fn page(comptime summary: Str, comptime usage: Str, comptime details: Str) Str {
+    return summary ++ "\n\nUsage:\n  lorebin " ++ usage ++ " [flags]\n\n" ++
+        details ++ "\n\nGlobal options:\n" ++ global_options;
+}
+
+const id_hint = "Use the full ID or a unique prefix of the part after the dash.";
+const revision = "      --revision HASH    Reject the edit if the record has changed";
+
+/// Returns the help page for a command, including its global options.
+pub fn command(cmd: Command) Str {
+    return switch (cmd) {
+        .help => page("Show the command menu or help for a specific command.", "help [command]",
+            \\Example:
+            \\  lorebin help ls
+        ),
+        .version, .@"--version" => page("Print the installed version.", "version", "Alias: lorebin --version"),
+        .init => page("Create .lorebin/ in the current directory and preserve existing records.", "init", "Use --root DIR to initialize another existing directory."),
+        .new => page("Create a record and print its ID. Tasks start open.", "new TITLE",
+            \\Options:
+            \\      --type TYPE       Choose task (default), note or decision
+            \\      --tag TAG         Add a label
+            \\      --file PATH       Associate a project-relative file with the record
+            \\      --depends-on ID   Block this task until the named task closes
+            \\      --source ID       Cite a supporting record
+            \\      --supersedes ID   Mark an earlier record as superseded
+            \\
+            \\You can repeat each option above except --type.
+            \\
+            \\Examples:
+            \\  lorebin new "Review the docs" --tag docs --file README.md
+            \\  lorebin new "Release checklist" --type note
+        ),
+        .ls => page("List open tasks in ID order, including blocked tasks.", "ls",
+            \\Options:
+            \\  -a, --all         Include closed tasks, notes and decisions
+            \\  -c, --closed      List only closed tasks
+            \\      --type TYPE   Filter by task, note or decision
+            \\  -r, --reverse     Show the newest records first
+            \\
+            \\You cannot combine --closed with --all, --type note or --type decision.
+            \\
+            \\Examples:
+            \\  lorebin ls -a -r
+            \\  lorebin ls --type note
+        ),
+        .ready => page("List open tasks whose dependencies are all closed tasks.", "ready", "Use 'lorebin ls' to include blocked tasks."),
+        .show => page("Print the full ID, revision hash and Markdown record.", "show ID", id_hint),
+        .@"resume" => page("Show the objective, progress, verification, blockers and next step.", "resume ID", id_hint),
+        .append => page("Add text from standard input to a record and print its ID.", "append ID --section HEADING --stdin",
+            \\Options:
+            \\      --section HEADING  Use the last matching heading or create it
+            \\      --stdin            Read the text from standard input
+            \\
+        ++ revision ++ "\n\n" ++ id_hint),
+        .close => page("Mark a task as closed and print its ID.", "close ID", "Options:\n" ++ revision ++ "\n\n" ++ id_hint),
+        .todo => page("Preview source comments that can become tasks.", "todo",
+            \\Options:
+            \\      --file PATH       Scan one project-relative source file
+            \\      --line N          Select line N, starting at 1 (requires --file)
+            \\      --revision HASH   Check the file revision on write (requires --file)
+            \\      --apply           Create tasks and replace TODO markers with task IDs
+            \\
+            \\Without --file, --apply converts every recognized TODO in the project.
+            \\Check the preview before applying changes.
+            \\
+            \\Examples:
+            \\  lorebin todo --file src/main.zig
+            \\  lorebin todo --file src/main.zig --line 42 --apply
+        ),
+        .search => page("Find lines matching any query word and print their line numbers.", "search QUERY",
+            \\Examples:
+            \\  lorebin search "installation guide"
+            \\  lorebin search -- --json
+        ),
+        .context => page("Find ranked passages using a query, a file or both.", "context [QUERY]",
+            \\Options:
+            \\      --file PATH     Match a project-relative path in a record's FILES
+            \\      --max-bytes N   Limit headings and passages to N bytes (default 8000)
+            \\
+            \\Examples:
+            \\  lorebin context --file README.md
+            \\  lorebin context "broken links" --file README.md --max-bytes 2000
+        ),
+        .ref => page("Find lines in records and source files that mention the full ID.", "ref ID", id_hint),
+        .doctor => page("Check for missing links, invalid dependencies and cycles.", "doctor", "Exit with code 2 if any problems are found."),
+        .skill => page("Manage the Lorebin skill for coding agents.", "skill [command]",
+            \\Commands:
+            \\  setup   Install the skill for detected or selected agents
+            \\  status  Check installed skill files
+            \\  remove  Remove skill files installed by Lorebin
+            \\  show    Print the guide that agents read
+            \\
+            \\Use --agent NAME and --project with setup, status or remove.
+            \\Use --dry-run with setup or remove, and --force with setup.
+            \\Agents: codex, claude, pi, antigravity, opencode
+        ),
+    };
+}

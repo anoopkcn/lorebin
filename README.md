@@ -149,7 +149,7 @@ Square brackets mark optional arguments. A vertical bar separates alternatives. 
 |---|---|
 | `--root DIR` | Select exactly one project directory. By default, Lorebin searches upward from the current directory for the nearest `.lorebin/`. |
 | `--json` | Write a [versioned JSON result](#use-lorebin-in-scripts) to standard output. |
-| `-h`, `--help` | Show the command summary and exit. |
+| `-h`, `--help` | Show the main menu or help for the selected command and exit. |
 | `--` | Stop parsing options. Use this before a title or query that looks like a flag. |
 
 The first command lists open tasks in another project as JSON. The second searches the current project for the query `--json`.
@@ -167,7 +167,9 @@ Where a command takes `ID`, supply a full ID or a unique prefix of the part afte
 
 ### `help`
 
-`lorebin help`, `lorebin -h`, `lorebin --help` and `lorebin` with no arguments print the same command summary. You can run them outside a project.
+`lorebin help`, `lorebin -h`, `lorebin --help` and `lorebin` with no arguments show the same menu, with commands grouped by purpose.
+
+Use `lorebin help ls` or `lorebin ls --help` to see how to use `ls` and what each option does. Help works outside a project and exits without running the command.
 
 ### `version`
 
@@ -175,7 +177,7 @@ Where a command takes `ID`, supply a full ID or a unique prefix of the part afte
 
 ### `skill`
 
-You can run every `skill` command before `lorebin init`. Use `skill show` to read the guide without installing anything.
+Run `lorebin skill` to list the subcommands or `lorebin skill show` to read the guide without installing anything. Every `skill` command works before `lorebin init`.
 
 ```sh
 lorebin skill setup --agent codex --agent claude

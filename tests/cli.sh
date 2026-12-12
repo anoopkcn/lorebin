@@ -15,6 +15,17 @@ expect_error() {
     test ! -s out
 }
 
+# Help must work outside a project and exit before running the command.
+menu=$("$bin" help)
+test "$("$bin")" = "$menu"
+test "$("$bin" --help)" = "$menu"
+test "$("$bin" skill)" = "$("$bin" help skill)"
+test "$("$bin" init -h)" = "$("$bin" help init)"
+test ! -e .lorebin
+"$bin" --root missing ls -a --help --json | jq -e '.result | contains("--reverse")' >/dev/null
+expect_error 2 help unknown
+expect_error 2 help ls extra
+
 version=$("$bin" --version --json | jq -er .result)
 test "$("$bin" version)" = "lorebin $version"
 echo existing >appended.txt
@@ -29,6 +40,8 @@ mkdir -p clone/.lorebin
 test -z "$("$bin" --root clone ls)"
 "$bin" --root clone new -- "--json flag" >/dev/null
 "$bin" --root clone search -- --json | grep -q -- '--json flag'
+literal=$("$bin" --root clone new -- --help)
+"$bin" --root clone show "$literal" | grep -q '^# --help$'
 expect_error 3 --root --json ls
 # A record larger than the 64 KiB read buffer is read whole.
 big=$("$bin" --root clone new "Large record")
