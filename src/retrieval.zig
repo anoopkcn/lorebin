@@ -186,7 +186,7 @@ pub fn retrieve(project: Project, query: ?Str, file: ?Str, limit: usize) !Result
         // Spend the budget on passages that mention a query term first, but print in reading order.
         const fits = try arena.alloc(bool, passages.items.len);
         @memset(fits, false);
-        for ([_]Priority{ .word, .other }) |wanted| {
+        for ([_]Priority{ .word, .part, .other }) |wanted| {
             for (passages.items, priorities.items, fits) |passage, priority, *fit| {
                 if (priority != wanted) continue;
                 const size = passage.heading.len + passage.text.len;

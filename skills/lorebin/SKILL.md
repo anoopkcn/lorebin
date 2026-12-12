@@ -15,7 +15,7 @@ For a question about past work, look up the evidence and answer without creating
 - To pick up work, use `lorebin ready` for unblocked tasks and `lorebin ls` to include blocked ones. Check for an existing task before creating one.
 - Before changing a file, run `lorebin context --file PATH` with its project-relative path. Closed tasks often explain why an earlier approach failed.
 
-Search with a few distinctive words from the symptom, error or component. If the results are weak, try a different phrasing, a specific identifier or the file alone. Use `search` for matching lines and `context` for ranked passages and linked evidence. Combining a query and a file can return matches for either.
+Use `context` for ranked passages and linked evidence. It matches English word forms and can find `loadRecord` from `load_record`. Start with a few distinctive words from the symptom, error or component. If results are weak, try a different description or the file alone. Combining a query and a file can return matches for either. Use `search` for literal word matches and line numbers.
 
 ```sh
 lorebin search "torch"

@@ -124,7 +124,8 @@ fn save(p: Project, dir: Dir, id: Str, text: Str, permissions: ?Io.File.Permissi
     return record.summary;
 }
 
-fn isId(name: Str) bool {
+/// Checks the full record ID format without looking up the record.
+pub fn isId(name: Str) bool {
     return name.len == 19 and name[8] == '-' and
         mem.findNone(u8, name[0..8], "0123456789") == null and
         mem.findNone(u8, name[9..], alphabet) == null;

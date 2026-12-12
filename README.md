@@ -218,7 +218,7 @@ lorebin search "installation guide"
 | `--file PATH` | Match the exact project-relative path in a record's `FILES` property. When you also supply a query, records matching only the query can still appear. |
 | `--max-bytes N` | Limit headings and passages to `N` bytes in total. The default is 8000. Metadata and formatting are outside this limit. |
 
-`context` matches related English word forms, so `reinstall` can find `reinstalls`. When a query includes more distinctive words, Lorebin skips common English words such as `the` and `is`. Use `search` for literal word matches and line numbers.
+`context` matches related English word forms, so `reinstall` can find `reinstalls`. It also looks for an identifier's parts together in a record. For example, `load_record` can find `loadRecord` or `load-record`. When a query includes more distinctive words, Lorebin skips common English words such as `the` and `is`. Use `search` for literal word matches and line numbers.
 
 Full record IDs, references and explicit file matches rank ahead of text matches. A word in a title or tag carries more weight than the same word in the body. Among body sections, Lorebin favors `Symptoms`, `Cause`, `Attempts`, `Findings` and `Resolution`. Each result explains what matched.
 

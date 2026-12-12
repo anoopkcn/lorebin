@@ -205,8 +205,19 @@ mkdir -p retrieval/.lorebin
 
     parser=$("$bin" new "Inspect the parser")
     echo 'Earlier finding.' | "$bin" append "$parser" --section Findings --stdin >/dev/null
-    printf 'Retries failed.\n' |
+    printf 'Retries failed.\n\nUse HTTPServer, dependency_list and write-buffer.\n' |
         "$bin" append "$parser" --section Details --stdin >/dev/null
+    audit=$("$bin" new "Dependency audit")
+    for query in http_server dependencyList writeBuffer; do
+        "$bin" context "$query" --json | jq -e --arg id "$parser" '
+            .result.matches | map(.record.id) == [$id] and
+            (.[0].passages | any(.text | contains("HTTPServer")))' >/dev/null
+    done
+    "$bin" context "audit dependencyList" --json | jq -e --arg id "$audit" '
+        .result.matches[] | select(.record.id == $id) | .reasons == ["term audit (title)"]' >/dev/null
+    printf 'A server.\n\nHTTPServer.\n' | "$bin" append "$parser" --section Details --stdin >/dev/null
+    "$bin" context HTTPServer --max-bytes 18 --json | jq -e '
+        [.result.matches[].passages[].text] == ["HTTPServer."]' >/dev/null
     test -z "$("$bin" search retry)"
     "$bin" context retry --max-bytes 24 --json | jq -e '
         .result | .omitted == 1 and [.matches[].passages[].text] == ["Retries failed."]

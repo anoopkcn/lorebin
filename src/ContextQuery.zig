@@ -4,19 +4,21 @@ const std = @import("std");
 const mem = std.mem;
 const ascii = std.ascii;
 const sql = @import("sqlite");
+const Project = @import("Project.zig");
 const Record = @import("Record.zig");
 const Str = []const u8;
 
 const Term = struct {
     raw: Str,
     stem: ?Str = null,
+    part: bool = false,
     reference: bool = false,
 };
 
 arena: mem.Allocator,
 terms: std.ArrayList(Term) = .empty,
 
-/// Collects distinct words, keeping paths, IDs and versions intact.
+/// Collects distinct words and identifier parts, keeping paths, IDs and versions intact.
 pub fn parse(arena: mem.Allocator, text: Str) !Query {
     var q: Query = .{ .arena = arena };
     var words = mem.tokenizeAny(u8, text, " \t");
@@ -29,9 +31,17 @@ pub fn parse(arena: mem.Allocator, text: Str) !Query {
         const raw = trimWord(word);
         if (raw.len == 0 or (has_keyword and common(raw))) continue;
         for (q.terms.items) |term| {
-            if (ascii.eqlIgnoreCase(term.raw, raw)) continue :next_word;
+            if (!term.part and ascii.eqlIgnoreCase(term.raw, raw)) continue :next_word;
         }
         try q.terms.append(arena, .{ .raw = raw });
+        if (raw[0] == '-' or Project.isId(raw)) continue;
+        for (raw) |c| {
+            if (!ascii.isAlphanumeric(c) and c != '_' and c != '-') continue :next_word;
+        }
+        var parts = mem.tokenizeAny(u8, try splitCase(arena, raw), " _-");
+        while (parts.next()) |part| {
+            if (part.len != raw.len) try q.terms.append(arena, .{ .raw = part, .part = true });
+        }
     }
     return q;
 }
@@ -68,12 +78,17 @@ pub fn splitCase(arena: mem.Allocator, text: Str) !Str {
     return result.items;
 }
 
-/// Quotes query terms for the FTS5 MATCH expression.
+/// Quotes original terms for literal search and requires every part of a split identifier.
 pub fn expression(q: Query, stems: bool) !Str {
     var out = std.Io.Writer.Allocating.init(q.arena);
-    for (q.terms.items) |term| {
-        if (stems and term.stem == null) continue;
-        if (out.written().len != 0) try out.writer.writeAll(" OR ");
+    for (q.terms.items, 0..) |term, i| {
+        if (stems) {
+            if (term.stem == null) continue;
+        } else if (term.part) continue;
+        if (out.written().len != 0) {
+            const same_group = term.part and q.terms.items[i - 1].part;
+            try out.writer.writeAll(if (same_group) " AND " else " OR ");
+        }
         try out.writer.print("\"{s}\"", .{try mem.replaceOwned(u8, q.arena, term.raw, "\"", "\"\"")});
     }
     return out.written();
@@ -82,12 +97,14 @@ pub fn expression(q: Query, stems: bool) !Str {
 /// Sorted byte locations let each passage find its hits without rescanning the record.
 pub const Locations = struct {
     /// Order for spending the passage budget.
-    pub const Priority = enum { word, other };
+    pub const Priority = enum { word, part, other };
     words: std.ArrayList(usize) = .empty,
+    parts: std.ArrayList(usize) = .empty,
 
-    /// Give matching passages the first share of the byte budget.
+    /// Whole terms and their stems take precedence over individual identifier parts.
     pub fn priority(loc: Locations, heading: Str, text: Str) Priority {
         if (contains(loc.words.items, text) or contains(loc.words.items, heading)) return .word;
+        if (contains(loc.parts.items, text) or contains(loc.parts.items, heading)) return .part;
         return .other;
     }
 
@@ -240,8 +257,21 @@ pub const Scorer = struct {
             try s.fieldText(section.text, if (weight == 4) section.heading else "body", weight);
         }
         const terms = s.query.terms.items;
-        for (terms, s.best) |term, best| {
-            try hit.locations.words.appendSlice(arena, best.positions.items);
+        var complete = false;
+        for (terms, s.best, 0..) |term, best, i| {
+            // A different query word can admit a record with only half an identifier.
+            if (term.part) {
+                if (!terms[i - 1].part) {
+                    complete = true;
+                    for (terms[i..], s.best[i..]) |part, evidence| {
+                        if (!part.part) break;
+                        if (evidence.weight == 0) complete = false;
+                    }
+                }
+                if (!complete) continue;
+            }
+            const positions = if (term.part) &hit.locations.parts else &hit.locations.words;
+            try positions.appendSlice(arena, best.positions.items);
             if (term.reference and (best.weight != 0 or mem.eql(u8, term.raw, hit.id))) {
                 hit.reference = true;
                 if (mem.eql(u8, term.raw, hit.id)) hit.own_id = true;
@@ -249,8 +279,10 @@ pub const Scorer = struct {
                 continue;
             }
             if (best.weight == 0) continue;
-            hit.score += best.weight;
-            const reason = if (best.exact)
+            hit.score += if (term.part) best.weight / 2 else best.weight;
+            const reason = if (term.part and best.exact)
+                try arena.print("identifier part {s} ({s})", .{ term.raw, best.field })
+            else if (best.exact)
                 try arena.print("term {s} ({s})", .{ term.raw, best.field })
             else
                 try arena.print("stem {s} -> {s} ({s})", .{ term.raw, best.word, best.field });
@@ -258,6 +290,7 @@ pub const Scorer = struct {
         }
         if (hit.reasons.items.len == 0) try hit.reasons.append(arena, "full-text match");
         mem.sort(usize, hit.locations.words.items, {}, std.sort.asc(usize));
+        mem.sort(usize, hit.locations.parts.items, {}, std.sort.asc(usize));
         return hit;
     }
 };
