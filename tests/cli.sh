@@ -167,13 +167,15 @@ cp src/work.zig "$tmp/original"
 jq -e '[.result[].text] == ["Check ABI", "enable on CI"]' "$tmp/preview" >/dev/null
 cmp src/work.zig "$tmp/original"
 rev=$(jq -r '.result[0].revision' "$tmp/preview")
-"$bin" todo --file src/work.zig --line 1 --apply --revision "$rev" --json >"$tmp/applied"
+"$bin" todo --file ./src/work.zig --line 1 --apply --revision "$rev" --json >"$tmp/applied"
 created=$(jq -r '.result[0].id' "$tmp/applied")
+next_rev=$(jq -r '.result[0].revision' "$tmp/applied")
 grep -q "^# Check ABI$" ".lorebin/records/$created/RECORD.md"
 sed "1s/TODO/TASK($created)/" "$tmp/original" >"$tmp/expected"
 cmp src/work.zig "$tmp/expected"
 expect_error 5 todo --apply --file src/work.zig --revision "$rev"
-"$bin" todo --file src/work.zig --apply >/dev/null
+expect_error 3 todo --file src/missing.zig
+"$bin" todo --file src/work.zig --apply --revision "$next_rev" >/dev/null
 test -z "$("$bin" todo --apply)"
 
 other=20261031-r3nw8v2bk5

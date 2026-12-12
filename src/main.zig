@@ -327,4 +327,5 @@ test {
     _ = Project;
     _ = Record;
     _ = fts;
+    _ = source;
 }
