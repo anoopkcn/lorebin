@@ -131,12 +131,8 @@ pub fn main(init: std.process.Init) !u8 {
             std.debug.print("Revision changed. Read the record again before updating it.\n", .{});
             return 5;
         },
-        error.WriteFailed => {
-            if (stdout.err) |e| if (e == error.BrokenPipe) return 1;
-            std.debug.print("lorebin: {t}\n", .{err});
-            return 1;
-        },
         else => {
+            if (err == error.WriteFailed) if (stdout.err) |e| if (e == error.BrokenPipe) return 1;
             std.debug.print("lorebin: {t}\n", .{err});
             return 1;
         },

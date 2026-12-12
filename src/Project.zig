@@ -140,12 +140,10 @@ fn hasRecord(records: Dir, io: Io, id: Str) !bool {
         else => return err,
     };
     defer dir.close(io);
-    const file = dir.openFile(io, "RECORD.md", .{ .follow_symlinks = false }) catch |err| switch (err) {
-        error.FileNotFound, error.NotDir, error.SymLinkLoop, error.IsDir => return false,
+    const stat = dir.statFile(io, "RECORD.md", .{ .follow_symlinks = false }) catch |err| switch (err) {
+        error.FileNotFound, error.NotDir, error.SymLinkLoop => return false,
         else => return err,
     };
-    defer file.close(io);
-    const stat = try file.stat(io);
     return stat.kind == .file;
 }
 
@@ -171,7 +169,7 @@ pub fn ids(p: Project, prefix: Str) ![]const Str {
 
 /// Resolves full IDs and unique suffixes across all statuses, reporting ambiguous matches.
 pub fn resolve(p: Project, ref: Str) !Str {
-    const valid_suffix = ref.len != 0 and mem.findNone(u8, ref, alphabet) == null;
+    const valid_suffix = ref.len != 0 and ref.len <= 10 and mem.findNone(u8, ref, alphabet) == null;
     if (!isId(ref) and !valid_suffix) return error.InvalidInput;
     const records = p.records orelse return error.MissingRecord;
     if (isId(ref)) return if (try hasRecord(records, p.io, ref)) ref else error.MissingRecord;
@@ -209,16 +207,14 @@ pub const read_buffer_len = 64 * 1024;
 
 /// Returns the metadata of a listed record's file, not following a symlinked file.
 pub fn statListed(p: Project, id: Str) !Io.File.Stat {
-    const records = p.records orelse return error.MissingRecord;
     var path: [32]u8 = undefined;
-    return records.statFile(p.io, try std.fmt.bufPrint(&path, "{s}/RECORD.md", .{id}), .{ .follow_symlinks = false });
+    return p.records.?.statFile(p.io, std.fmt.bufPrint(&path, "{s}/RECORD.md", .{id}) catch unreachable, .{ .follow_symlinks = false });
 }
 
 /// Reads the text of a listed record, refusing a symlinked file.
 pub fn readListed(p: Project, id: Str, buffer: *[read_buffer_len]u8) ![]u8 {
-    const records = p.records orelse return error.MissingRecord;
     var path: [32]u8 = undefined;
-    const file = try records.openFile(p.io, try std.fmt.bufPrint(&path, "{s}/RECORD.md", .{id}), .{ .follow_symlinks = false });
+    const file = try p.records.?.openFile(p.io, std.fmt.bufPrint(&path, "{s}/RECORD.md", .{id}) catch unreachable, .{ .follow_symlinks = false });
     defer file.close(p.io);
     return readAll(p.arena, p.io, file, buffer);
 }

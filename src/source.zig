@@ -53,15 +53,14 @@ fn visibleFiles(project: Project) !?Visible {
         std.debug.print("{s}", .{result.stderr});
         return error.GitFailed;
     }
+    if (Dir.path.sep != '/') mem.replaceScalar(u8, result.stdout, '/', Dir.path.sep);
     var visible: Visible = .{};
     var entries = mem.splitScalar(u8, result.stdout, 0);
     while (entries.next()) |entry| {
         // Untracked nested repositories end in a slash. Like submodules, their files are not listed.
-        if (entry.len == 0 or entry[entry.len - 1] == '/') continue;
-        const file = try arena.dupe(u8, entry);
-        if (Dir.path.sep != '/') mem.replaceScalar(u8, file, '/', Dir.path.sep);
-        try visible.files.put(arena, file, {});
-        var dir = Dir.path.dirname(file);
+        if (entry.len == 0 or entry[entry.len - 1] == Dir.path.sep) continue;
+        try visible.files.put(arena, entry, {});
+        var dir = Dir.path.dirname(entry);
         while (dir) |d| : (dir = Dir.path.dirname(d)) {
             if ((try visible.dirs.getOrPut(arena, d)).found_existing) break;
         }
@@ -77,7 +76,6 @@ pub fn scan(project: Project, request: Scan) ![]const Hit {
     var hits: std.ArrayList(Hit) = .empty;
     if (request == .ref) {
         const catalog = try Catalog.load(project);
-        if (!catalog.records.contains(request.ref)) return error.MissingRecord;
         for (catalog.records.values()) |record| {
             if (mem.find(u8, record.text, request.ref) == null) continue;
             var lines = mem.splitScalar(u8, record.text, '\n');
@@ -136,7 +134,7 @@ pub fn scan(project: Project, request: Scan) ![]const Hit {
         }
         const file = try entry.dir.openFile(io, entry.basename, .{ .follow_symlinks = false });
         defer file.close(io);
-        var reader = file.reader(io, &read_buf);
+        var reader = file.readerStreaming(io, &read_buf);
         const head = reader.interface.peekGreedy(1) catch |err| switch (err) {
             error.EndOfStream => "",
             else => return err,
@@ -145,8 +143,8 @@ pub fn scan(project: Project, request: Scan) ![]const Hit {
         file_buf.clearRetainingCapacity();
         _ = try reader.interface.streamRemaining(&file_buf.writer);
         const text = file_buf.written();
-        if (mem.findScalar(u8, text, 0) != null or !std.unicode.utf8ValidateSlice(text)) continue;
         if (selected == null and mem.find(u8, text, if (request == .ref) request.ref else "TODO") == null) continue;
+        if (mem.findScalar(u8, text, 0) != null or !std.unicode.utf8ValidateSlice(text)) continue;
         var revision: ?Str = null;
         if (apply) {
             if (request.todo.revision) |expected| {
@@ -220,6 +218,7 @@ pub fn scan(project: Project, request: Scan) ![]const Hit {
 }
 
 fn todoMarker(line: Str, path: Str) ?struct { at: usize, len: usize, title: Str } {
+    var pos: ?usize = mem.find(u8, line, "TODO") orelse return null;
     if (mem.find(u8, line, "TASK(") != null) return null;
     const ext = std.Io.Dir.path.extension(path);
     const allow_hash = !std.ascii.eqlIgnoreCase(ext, ".md") and !std.ascii.eqlIgnoreCase(ext, ".markdown");
@@ -230,8 +229,7 @@ fn todoMarker(line: Str, path: Str) ?struct { at: usize, len: usize, title: Str 
         if (std.ascii.eqlIgnoreCase(ext, e)) break true;
     } else false;
 
-    var pos: usize = 0;
-    while (mem.findPos(u8, line, pos, "TODO")) |at| : (pos = at + 4) {
+    while (pos) |at| : (pos = mem.findPos(u8, line, at + 4, "TODO")) {
         const prefix = mem.trimEnd(u8, line[0..at], " \t");
         const comment: Str = if (mem.endsWith(u8, prefix, "//!"))
             "//!"
