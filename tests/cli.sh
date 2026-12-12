@@ -3,7 +3,7 @@ set -eu
 bin=$(realpath "$1")
 fixture=$(realpath tests/zenv)
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+trap 'chmod -R u+w "$tmp" 2>/dev/null || true; rm -rf "$tmp"' EXIT
 cd "$tmp"
 
 expect_error() {
@@ -124,10 +124,26 @@ mv .lorebin/cache "$tmp/old-cache"
 cmp "$tmp/context" "$tmp/rebuilt"
 "$bin" context --file src/envbuild.zig --max-bytes 1 --json |
     jq -e '.result | .matches == [] and .omitted > 0' >/dev/null
-old=$("$bin" new "Old deployment rules" --type decision)
-new=$("$bin" new "Current policy" --type decision --supersedes "$old")
-"$bin" context deployment --json | jq -e --arg new "$new" --arg old "$old" '
-    [.result.matches[].record.id] == [$new, $old]' >/dev/null
+rm -rf .lorebin/cache
+chmod 555 .lorebin
+"$bin" context --file src/envbuild.zig --json | jq -e '.result.matches | length > 0' >/dev/null
+chmod 755 .lorebin
+old=20261211-aaaaaaaaaa
+mid=20261211-zzzzzzzzzz
+new=20261211-mmmmmmmmmm
+mkdir -p ".lorebin/records/$old" ".lorebin/records/$mid" ".lorebin/records/$new"
+printf '# Old deployment rules\n\n- TYPE: decision\n' >".lorebin/records/$old/RECORD.md"
+printf '# Interim policy\n\n- TYPE: decision\n- SUPERSEDES: %s\n' "$old" >".lorebin/records/$mid/RECORD.md"
+printf '# Current policy\n\n- TYPE: decision\n- SUPERSEDES: %s\n\n## Policy\n\nUse containers.\n' "$mid" >".lorebin/records/$new/RECORD.md"
+"$bin" context deployment --json | jq -e --arg new "$new" --arg mid "$mid" --arg old "$old" '
+    [.result.matches[].record.id] == [$new, $old, $mid]
+    and (.result.matches[0].passages | any(.text == "Use containers."))' >/dev/null
+printf -- '- SUPERSEDES: %s\n' "$new" >>".lorebin/records/$old/RECORD.md"
+code=0
+"$bin" doctor --json >"$tmp/sup-issues" || code=$?
+test "$code" = 2
+jq -e '[.result[].reason] == ["supersedes cycle"]' "$tmp/sup-issues" >/dev/null
+rm -rf ".lorebin/records/$old" ".lorebin/records/$mid" ".lorebin/records/$new"
 
 mkdir src
 echo "// TASK($task)" >src/ref.zig

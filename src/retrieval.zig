@@ -12,6 +12,8 @@ const Candidate = struct {
     priority: enum { reference, file, text, linked, none } = .none,
     rank: usize = std.math.maxInt(usize),
     superseded: bool = false,
+    direct: bool = false,
+    matched_text: bool = false,
     reasons: std.ArrayList(Str) = .empty,
 
     fn before(_: void, a: Candidate, b: Candidate) bool {
@@ -19,10 +21,6 @@ const Candidate = struct {
         if (a.superseded != b.superseded) return !a.superseded;
         if (a.rank != b.rank) return a.rank < b.rank;
         return mem.lessThan(u8, a.id, b.id);
-    }
-
-    fn direct(c: Candidate) bool {
-        return c.priority != .none and c.priority != .linked;
     }
 };
 
@@ -42,15 +40,22 @@ pub fn retrieve(project: Project, query: ?Str, file: ?Str, limit: usize) !Result
     const candidates = try arena.alloc(Candidate, records.count());
     for (records.keys(), candidates) |id, *candidate| candidate.* = .{ .id = id };
 
-    const hits = try index.search(project, catalog, query orelse file.?);
+    var query_terms: std.ArrayList(Str) = .empty;
     if (query) |q| {
-        for (hits, 0..) |hit, rank| {
+        var it = mem.tokenizeAny(u8, q, " \t");
+        while (it.next()) |term| {
+            for (query_terms.items) |seen| {
+                if (std.ascii.eqlIgnoreCase(seen, term)) break;
+            } else try query_terms.append(arena, term);
+        }
+        for (try index.search(project, catalog, q), 0..) |hit, rank| {
             const i = records.getIndex(hit.record.id).?;
             const candidate = &candidates[i];
             candidate.rank = rank;
             candidate.priority = .text;
-            var terms = mem.tokenizeAny(u8, q, " \t");
-            while (terms.next()) |term| {
+            candidate.direct = true;
+            candidate.matched_text = true;
+            for (query_terms.items) |term| {
                 if (!mem.eql(u8, candidate.id, term)) {
                     for (hit.lines) |line| {
                         if (std.ascii.findIgnoreCase(line.text, term) != null) break;
@@ -71,24 +76,40 @@ pub fn retrieve(project: Project, query: ?Str, file: ?Str, limit: usize) !Result
             for (record.files) |item| {
                 if (!mem.eql(u8, path, item)) continue;
                 if (candidate.priority != .reference) candidate.priority = .file;
+                candidate.direct = true;
                 try candidate.reasons.append(arena, try arena.print("file {s}", .{path}));
                 break;
             }
         }
     }
 
-    // Follow one hop in either direction. A replacement inherits the old record's relevance.
+    // Propagate relevance along SUPERSEDES chains regardless of ID order, then expand one hop.
+    var changed = true;
+    while (changed) {
+        changed = false;
+        for (records.values(), candidates) |record, *source| {
+            for (record.links) |link| {
+                if (link.kind != .SUPERSEDES) continue;
+                const target = &candidates[records.getIndex(link.target) orelse continue];
+                if (source == target) continue;
+                if (source.priority != .none or target.priority != .none) target.superseded = true;
+                const better = @backingInt(target.priority) < @backingInt(source.priority) or
+                    (target.priority == source.priority and target.rank < source.rank);
+                if (better) {
+                    source.priority = target.priority;
+                    source.rank = target.rank;
+                    changed = true;
+                }
+            }
+        }
+    }
     for (records.values(), candidates) |record, *source| {
         for (record.links) |link| {
             const target = &candidates[records.getIndex(link.target) orelse continue];
-            if (!source.direct() and !target.direct()) continue;
-            if (link.kind == .SUPERSEDES) {
-                if (Candidate.before({}, target.*, source.*)) {
-                    source.priority = target.priority;
-                    source.rank = target.rank;
-                }
-                target.superseded = true;
-            }
+            if (source == target) continue;
+            const relevant = source.direct or target.direct or
+                (link.kind == .SUPERSEDES and (source.priority != .none or target.priority != .none));
+            if (!relevant) continue;
             if (source.priority == .none) source.priority = .linked;
             if (target.priority == .none) target.priority = .linked;
             try source.reasons.append(arena, try arena.print("{t} {s}", .{ link.kind, target.id }));
@@ -108,17 +129,39 @@ pub fn retrieve(project: Project, query: ?Str, file: ?Str, limit: usize) !Result
             const key = std.ascii.startsWithIgnoreCase(heading, "Findings") or
                 std.ascii.startsWithIgnoreCase(heading, "Resolution") or
                 std.ascii.startsWithIgnoreCase(heading, "Attempts");
-            var paragraphs = mem.splitSequence(u8, section.text, if (mem.find(u8, section.text, "\r\n") != null) "\r\n\r\n" else "\n\n");
-            while (paragraphs.next()) |raw| {
-                const text = mem.trim(u8, raw, " \t\r\n");
-                if (text.len == 0) continue;
-                if (!key and candidate.priority == .text and heading.len != 0) {
-                    var words = mem.tokenizeAny(u8, query.?, " \t");
-                    while (words.next()) |word| {
-                        if (std.ascii.findIgnoreCase(text, word) != null or std.ascii.findIgnoreCase(heading, word) != null) break;
-                    } else continue;
+            var lines = mem.splitScalar(u8, section.text, '\n');
+            var para_start: usize = 0;
+            var fence: Str = "";
+            while (true) {
+                const offset = lines.index orelse section.text.len;
+                const raw = lines.next();
+                if (raw) |r| {
+                    const trimmed = mem.trim(u8, r, " \t\r");
+                    if (fence.len != 0) {
+                        if (mem.startsWith(u8, trimmed, fence) and mem.trim(u8, trimmed, fence[0..1]).len == 0) fence = "";
+                        continue;
+                    }
+                    if (mem.startsWith(u8, trimmed, "```") or mem.startsWith(u8, trimmed, "~~~")) {
+                        const len = trimmed.len - mem.trimStart(u8, trimmed, trimmed[0..1]).len;
+                        if (trimmed[0] != '`' or mem.findScalar(u8, trimmed[len..], '`') == null) {
+                            fence = trimmed[0..len];
+                            continue;
+                        }
+                    }
+                    if (trimmed.len != 0) continue;
                 }
-                try passages.append(arena, .{ .heading = heading, .text = text });
+                const text = mem.trim(u8, section.text[para_start..offset], " \t\r\n");
+                para_start = lines.index orelse section.text.len;
+                if (text.len != 0) {
+                    const keep = key or !candidate.matched_text or candidate.priority != .text or heading.len == 0 or blk: {
+                        for (query_terms.items) |word| {
+                            if (std.ascii.findIgnoreCase(text, word) != null or std.ascii.findIgnoreCase(heading, word) != null) break :blk true;
+                        }
+                        break :blk false;
+                    };
+                    if (keep) try passages.append(arena, .{ .heading = heading, .text = text });
+                }
+                if (raw == null) break;
             }
         }
         if (passages.items.len == 0) try passages.append(arena, .{ .heading = "", .text = record.summary.title });

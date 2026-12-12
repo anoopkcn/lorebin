@@ -31,39 +31,44 @@ pub fn unresolved(catalog: Catalog, record: Record) ![]const Str {
             const s = target.summary;
             if (s.type == .task and mem.eql(u8, s.status.?, "CLOSED")) continue;
         }
-        try ids.append(catalog.arena, link.target);
+        for (ids.items) |seen| {
+            if (mem.eql(u8, seen, link.target)) break;
+        } else try ids.append(catalog.arena, link.target);
     }
     return ids.items;
 }
 
 const Problem = struct { path: Str, line: usize, reason: Str, target: Str };
 const Visit = enum { unseen, visiting, finished };
+const LinkKind = @FieldType(Record.Link, "kind");
 
-/// Reports dangling references and each dependency edge that closes a cycle.
+/// Reports dangling references and each dependency or supersedes edge that closes a cycle.
 pub fn problems(catalog: Catalog) ![]const Problem {
     var issues: std.ArrayList(Problem) = .empty;
     const marks = try catalog.arena.alloc(Visit, catalog.records.count());
-    @memset(marks, .unseen);
-    for (marks, 0..) |mark, i| {
-        if (mark == .unseen) try catalog.visit(i, marks, &issues);
+    for ([_]LinkKind{ .@"DEPENDS-ON", .SUPERSEDES }) |kind| {
+        @memset(marks, .unseen);
+        for (marks, 0..) |mark, i| {
+            if (mark == .unseen) try catalog.visit(i, kind, marks, &issues);
+        }
     }
     return issues.items;
 }
 
-fn visit(catalog: Catalog, i: usize, marks: []Visit, issues: *std.ArrayList(Problem)) !void {
+fn visit(catalog: Catalog, i: usize, kind: LinkKind, marks: []Visit, issues: *std.ArrayList(Problem)) !void {
     marks[i] = .visiting;
     const record = catalog.records.values()[i];
     for (record.links) |link| {
         const reason: Str = if (catalog.records.getIndex(link.target)) |j| blk: {
-            if (link.kind != .@"DEPENDS-ON") continue;
-            if (catalog.records.values()[j].summary.type != .task) break :blk "dependency is not a task";
+            if (link.kind != kind) continue;
+            if (kind == .@"DEPENDS-ON" and catalog.records.values()[j].summary.type != .task) break :blk "dependency is not a task";
             switch (marks[j]) {
-                .visiting => break :blk "dependency cycle",
-                .unseen => try catalog.visit(j, marks, issues),
+                .visiting => break :blk if (kind == .SUPERSEDES) "supersedes cycle" else "dependency cycle",
+                .unseen => try catalog.visit(j, kind, marks, issues),
                 .finished => {},
             }
             continue;
-        } else "missing target";
+        } else if (kind == .@"DEPENDS-ON") "missing target" else continue;
         try issues.append(catalog.arena, .{
             .path = record.summary.path,
             .line = link.line,
