@@ -3,11 +3,13 @@ const Query = @This();
 const std = @import("std");
 const mem = std.mem;
 const ascii = std.ascii;
+const sql = @import("sqlite");
 const Record = @import("Record.zig");
 const Str = []const u8;
 
 const Term = struct {
     raw: Str,
+    stem: ?Str = null,
     reference: bool = false,
 };
 
@@ -18,8 +20,14 @@ terms: std.ArrayList(Term) = .empty,
 pub fn parse(arena: mem.Allocator, text: Str) !Query {
     var q: Query = .{ .arena = arena };
     var words = mem.tokenizeAny(u8, text, " \t");
+    var has_keyword = false;
+    while (words.next()) |word| {
+        if (!common(trimWord(word))) has_keyword = true;
+    }
+    words.reset();
     next_word: while (words.next()) |word| {
-        const raw = word;
+        const raw = trimWord(word);
+        if (raw.len == 0 or (has_keyword and common(raw))) continue;
         for (q.terms.items) |term| {
             if (ascii.eqlIgnoreCase(term.raw, raw)) continue :next_word;
         }
@@ -28,10 +36,43 @@ pub fn parse(arena: mem.Allocator, text: Str) !Query {
     return q;
 }
 
+fn trimWord(word: Str) Str {
+    return mem.trimEnd(u8, mem.trim(u8, word, "`'\"()[]{},;!?"), ".:");
+}
+
+fn common(word: Str) bool {
+    var words = mem.tokenizeScalar(u8, "a an the and or of for to from on in with is are was were am be been being do does did have has had why how what when where which who can could would should i my it this that these those", ' ');
+    while (words.next()) |w| if (ascii.eqlIgnoreCase(word, w)) return true;
+    return false;
+}
+
+// Split both loadRecord and HTTPServer without breaking the acronym into letters.
+fn boundary(text: Str, i: usize) bool {
+    return ascii.isUpper(text[i]) and (ascii.isLower(text[i - 1]) or
+        (ascii.isUpper(text[i - 1]) and i + 1 < text.len and ascii.isLower(text[i + 1])));
+}
+
+/// Adds case boundaries for the context index. FTS5 already separates underscores and hyphens.
+pub fn splitCase(arena: mem.Allocator, text: Str) !Str {
+    var result: std.ArrayList(u8) = .empty;
+    var start: usize = 0;
+    if (text.len == 0) return text;
+    for (1..text.len) |i| {
+        if (!boundary(text, i)) continue;
+        try result.appendSlice(arena, text[start..i]);
+        try result.append(arena, ' ');
+        start = i;
+    }
+    if (start == 0) return text;
+    try result.appendSlice(arena, text[start..]);
+    return result.items;
+}
+
 /// Quotes query terms for the FTS5 MATCH expression.
-pub fn expression(q: Query) !Str {
+pub fn expression(q: Query, stems: bool) !Str {
     var out = std.Io.Writer.Allocating.init(q.arena);
     for (q.terms.items) |term| {
+        if (stems and term.stem == null) continue;
         if (out.written().len != 0) try out.writer.writeAll(" OR ");
         try out.writer.print("\"{s}\"", .{try mem.replaceOwned(u8, q.arena, term.raw, "\"", "\"\"")});
     }
@@ -73,29 +114,81 @@ pub const Hit = struct {
 
 const Evidence = struct {
     weight: usize = 0,
+    word: Str = "",
+    exact: bool = false,
     field: Str = "",
     positions: std.ArrayList(usize) = .empty,
 };
 
-/// Tracks the strongest field and the locations of each matching word.
+/// Uses the same SQLite Porter tokenizer for scoring as for candidate selection.
 pub const Scorer = struct {
+    module: sql.fts5_tokenizer,
+    tokenizer: ?*sql.Fts5Tokenizer = null,
     query: Query,
     best: []Evidence,
     field: Str = "",
     weight: usize = 0,
+    text: Str = "",
+    collecting: ?*Term = null,
 
-    /// Allocates reusable storage for the evidence from one record.
-    pub fn init(q: Query) !Scorer {
-        const best = try q.arena.alloc(Evidence, q.terms.items.len);
-        @memset(best, .{});
-        return .{ .query = q, .best = best };
+    /// Prepares the query stems once per database connection.
+    pub fn init(q: Query, api: *sql.fts5_api) !Scorer {
+        var ctx: ?*anyopaque = null;
+        var scorer: Scorer = .{
+            .module = undefined,
+            .query = q,
+            .best = try q.arena.alloc(Evidence, q.terms.items.len),
+        };
+        @memset(scorer.best, .{});
+        if (api.xFindTokenizer.?(api, "porter", &ctx, &scorer.module) != sql.SQLITE_OK or
+            scorer.module.xCreate.?(ctx, null, 0, &scorer.tokenizer) != sql.SQLITE_OK) return error.IndexFailed;
+        errdefer scorer.deinit();
+        for (q.terms.items) |*term| {
+            scorer.collecting = term;
+            try scorer.scan(term.raw);
+        }
+        scorer.collecting = null;
+        return scorer;
+    }
+
+    /// Releases the tokenizer before its database connection closes.
+    pub fn deinit(s: *Scorer) void {
+        s.module.xDelete.?(s.tokenizer);
+    }
+
+    fn scan(s: *Scorer, text: Str) !void {
+        if (text.len == 0) return;
+        s.text = text;
+        const rc = s.module.xTokenize.?(s.tokenizer, s, sql.FTS5_TOKENIZE_DOCUMENT, text.ptr, @intCast(text.len), token);
+        if (rc == sql.SQLITE_NOMEM) return error.OutOfMemory;
+        if (rc != sql.SQLITE_OK) return error.IndexFailed;
+    }
+
+    fn token(ctx: ?*anyopaque, _: c_int, ptr: [*c]const u8, len: c_int, begin: c_int, end: c_int) callconv(.c) c_int {
+        const s: *Scorer = @ptrCast(@alignCast(ctx.?));
+        const stem = ptr[0..@intCast(len)];
+        const word = s.text[@intCast(begin)..@intCast(end)];
+        if (s.collecting) |term| {
+            if (word.len == term.raw.len)
+                term.stem = s.query.arena.dupe(u8, stem) catch return sql.SQLITE_NOMEM;
+        } else {
+            for (s.query.terms.items, 0..) |term, i| {
+                if (!mem.eql(u8, term.stem orelse continue, stem)) continue;
+                s.observe(i, word) catch return sql.SQLITE_NOMEM;
+            }
+        }
+        return sql.SQLITE_OK;
     }
 
     fn observe(s: *Scorer, i: usize, word: Str) !void {
-        const weight = s.weight;
+        const term = s.query.terms.items[i];
+        const exact = ascii.eqlIgnoreCase(term.raw, word);
+        const weight = if (exact) s.weight * 2 else s.weight;
         const best = &s.best[i];
         if (weight > best.weight) {
             best.weight = weight;
+            best.word = word;
+            best.exact = exact;
             best.field = s.field;
         }
         try best.positions.append(s.query.arena, @intFromPtr(word.ptr));
@@ -105,7 +198,17 @@ pub const Scorer = struct {
         if (text.len == 0) return;
         s.field = field;
         s.weight = weight;
+        var start: usize = 0;
+        for (1..text.len) |i| {
+            if (!boundary(text, i)) continue;
+            try s.scan(text[start..i]);
+            start = i;
+        }
+        try s.scan(text[start..]);
+        const has_case = start != 0;
+        // Splitting loses whole identifiers. The literal index also keeps paths and versions.
         for (s.query.terms.items, 0..) |term, i| {
+            if (term.stem != null and !has_case) continue;
             var rest = text;
             while (ascii.findIgnoreCase(rest, term.raw)) |pos| {
                 const end = pos + term.raw.len;
@@ -147,7 +250,10 @@ pub const Scorer = struct {
             }
             if (best.weight == 0) continue;
             hit.score += best.weight;
-            const reason = try arena.print("term {s} ({s})", .{ term.raw, best.field });
+            const reason = if (best.exact)
+                try arena.print("term {s} ({s})", .{ term.raw, best.field })
+            else
+                try arena.print("stem {s} -> {s} ({s})", .{ term.raw, best.word, best.field });
             try hit.reasons.append(arena, reason);
         }
         if (hit.reasons.items.len == 0) try hit.reasons.append(arena, "full-text match");

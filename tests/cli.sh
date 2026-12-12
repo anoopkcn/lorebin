@@ -192,7 +192,7 @@ mkdir -p retrieval/.lorebin
     related=$("$bin" new "Archive script" --file src/a.zig --tag releases)
     echo 'Verify the checksum.' | "$bin" append "$related" --section Guide --stdin >/dev/null
     "$bin" new "Unrelated" --tag releases --file src/a.zig >/dev/null
-    "$bin" context checksum --json | jq -e --arg a "$title" --arg b "$tagged" \
+    "$bin" context "why is the checksum" --json | jq -e --arg a "$title" --arg b "$tagged" \
         --arg c "$symptoms" --arg d "$related" --arg e "$prose" '
         .result.matches | map(.record.id) == [$a,$b,$c,$d,$e]
         and (.[3].reasons | any(startswith("shared tag releases with ")))
@@ -201,6 +201,24 @@ mkdir -p retrieval/.lorebin
         jq -e --arg id "$prose" '.result.matches[0].record.id == $id' >/dev/null
     "$bin" context "$title" --file src/b.zig --json |
         jq -e --arg id "$title" '.result.matches[0].record.id == $id' >/dev/null
+    test -z "$("$bin" context 'why is the glacier melting?')"
+
+    parser=$("$bin" new "Inspect the parser")
+    echo 'Earlier finding.' | "$bin" append "$parser" --section Findings --stdin >/dev/null
+    printf 'Retries failed.\n' |
+        "$bin" append "$parser" --section Details --stdin >/dev/null
+    test -z "$("$bin" search retry)"
+    "$bin" context retry --max-bytes 24 --json | jq -e '
+        .result | .omitted == 1 and [.matches[].passages[].text] == ["Retries failed."]
+        and (.matches[0].reasons | any(startswith("stem retry -> Retries")))' >/dev/null
+    "$bin" context retry --json >before
+    mv .lorebin/cache old-cache
+    "$bin" context retry --json | cmp - before
+    printf '# Edited\n\n- TYPE: note\n\nExports succeeded.\n' >".lorebin/records/$parser/RECORD.md"
+    test -z "$("$bin" context retry)"
+    "$bin" context export | grep -q "$parser"
+    mv ".lorebin/records/$parser" removed
+    test -z "$("$bin" context export)"
 )
 
 mkdir -p repo/.lorebin repo/nested/.lorebin
@@ -247,6 +265,11 @@ test ! -s err
 chmod 444 .lorebin/cache/index.sqlite
 chmod 555 .lorebin/cache
 "$bin" search external | grep -q "$task"
+test -z "$("$bin" search reinstall)"
+"$bin" context reinstall --json | jq -e --arg id "$task" '
+    .result.matches | map(.record.id) == [$id, "20261211-k7mx4p9q2v"]
+    and (.[0].reasons | any(. == "stem reinstall -> reinstalls (title)"))
+    and (.[1].reasons | any(. == ("SOURCE " + $id)))' >/dev/null
 "$bin" context '2.9.1+cu128' | grep -q 'term 2.9.1+cu128'
 chmod 755 .lorebin/cache
 chmod 644 .lorebin/cache/index.sqlite

@@ -10,7 +10,7 @@ const ContextQuery = @import("ContextQuery.zig");
 const Str = []const u8;
 
 const Line = struct { number: usize, text: Str };
-const schema_version: c_int = 3;
+const schema_version: c_int = 4;
 pub const max_stamp_len = 128;
 
 /// One ranked record with its matching source lines.
@@ -136,10 +136,24 @@ fn contextMatches(db: *sql.sqlite3, catalog: Catalog, text: Str) ![]const Contex
     const query = try ContextQuery.parse(catalog.arena, text);
     if (query.terms.items.len == 0) return &.{};
     for (query.terms.items) |*term| term.reference = catalog.records.contains(term.raw);
-    var scorer = try ContextQuery.Scorer.init(query);
-    const stmt = try prepare(db, "SELECT id FROM docs WHERE docs MATCH ?");
+    var api: ?*sql.fts5_api = null;
+    const get_api = try prepare(db, "SELECT fts5(?)");
+    defer _ = sql.sqlite3_finalize(get_api);
+    try check(sql.sqlite3_bind_pointer(get_api, 1, @ptrCast(&api), "fts5_api_ptr", null));
+    _ = try step(get_api);
+    var scorer = try ContextQuery.Scorer.init(query, api orelse return error.IndexFailed);
+    defer scorer.deinit();
+
+    const stems = try query.expression(true);
+    const stmt = try prepare(db, if (stems.len == 0)
+        "SELECT id FROM docs WHERE docs MATCH ?"
+    else
+        \\SELECT id FROM docs WHERE docs MATCH ?
+        \\UNION SELECT id FROM stamps WHERE doc IN (SELECT rowid FROM stems WHERE stems MATCH ?)
+    );
     defer _ = sql.sqlite3_finalize(stmt);
-    try bind(stmt, 1, try query.expression());
+    try bind(stmt, 1, try query.expression(false));
+    if (stems.len != 0) try bind(stmt, 2, stems);
     var hits: std.ArrayList(ContextQuery.Hit) = .empty;
     while (try step(stmt)) {
         const record = catalog.records.get(try column(stmt, 0)) orelse return error.CorruptIndex;
@@ -253,7 +267,8 @@ fn begin(db: *?*sql.sqlite3, path: [:0]const u8, read_only: bool) !bool {
     try check(sql.sqlite3_exec(db.*,
         \\CREATE VIRTUAL TABLE docs USING fts5(id, markdown);
         \\CREATE TABLE stamps(doc INTEGER PRIMARY KEY, id TEXT, revision TEXT, stamp TEXT);
-        \\PRAGMA user_version = 3;
+        \\CREATE VIRTUAL TABLE stems USING fts5(words, tokenize='porter', content='', contentless_delete=1, detail=none);
+        \\PRAGMA user_version = 4;
     , null, null, null));
     return true;
 }
@@ -296,7 +311,7 @@ fn sync(db: *sql.sqlite3, catalog: Catalog, read_only: bool) !bool {
     if (read_only) return matched == values.len;
     if (stale.items.len != 0) {
         // A prepared statement runs only the first of several, so each table gets its own.
-        for ([_][:0]const u8{ "DELETE FROM docs WHERE rowid = ?", "DELETE FROM stamps WHERE doc = ?" }) |text| {
+        for ([_][:0]const u8{ "DELETE FROM stems WHERE rowid = ?", "DELETE FROM docs WHERE rowid = ?", "DELETE FROM stamps WHERE doc = ?" }) |text| {
             const remove = try prepare(db, text);
             defer _ = sql.sqlite3_finalize(remove);
             for (stale.items) |doc| {
@@ -319,6 +334,8 @@ fn sync(db: *sql.sqlite3, catalog: Catalog, read_only: bool) !bool {
     if (matched != values.len) {
         const insert_doc = try prepare(db, "INSERT INTO docs(id, markdown) VALUES (?, ?)");
         defer _ = sql.sqlite3_finalize(insert_doc);
+        const insert_stems = try prepare(db, "INSERT INTO stems(rowid, words) VALUES (?, ?)");
+        defer _ = sql.sqlite3_finalize(insert_stems);
         const insert_stamp = try prepare(db, "INSERT INTO stamps(doc, id, revision, stamp) VALUES (?, ?, ?, ?)");
         defer _ = sql.sqlite3_finalize(insert_stamp);
         for (values, catalog.stamps, current) |record, record_stamp, indexed| {
@@ -327,7 +344,12 @@ fn sync(db: *sql.sqlite3, catalog: Catalog, read_only: bool) !bool {
             try bind(insert_doc, 2, record.text);
             _ = try step(insert_doc);
             try check(sql.sqlite3_reset(insert_doc));
-            try check(sql.sqlite3_bind_int64(insert_stamp, 1, sql.sqlite3_last_insert_rowid(db)));
+            const rowid = sql.sqlite3_last_insert_rowid(db);
+            try check(sql.sqlite3_bind_int64(insert_stems, 1, rowid));
+            try bind(insert_stems, 2, try ContextQuery.splitCase(arena, record.text));
+            _ = try step(insert_stems);
+            try check(sql.sqlite3_reset(insert_stems));
+            try check(sql.sqlite3_bind_int64(insert_stamp, 1, rowid));
             try bind(insert_stamp, 2, record.summary.id);
             try bind(insert_stamp, 3, record.summary.revision);
             if (record_stamp) |v| try bind(insert_stamp, 4, v) else try check(sql.sqlite3_bind_null(insert_stamp, 4));

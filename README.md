@@ -218,6 +218,8 @@ lorebin search "installation guide"
 | `--file PATH` | Match the exact project-relative path in a record's `FILES` property. When you also supply a query, records matching only the query can still appear. |
 | `--max-bytes N` | Limit headings and passages to `N` bytes in total. The default is 8000. Metadata and formatting are outside this limit. |
 
+`context` matches related English word forms, so `reinstall` can find `reinstalls`. When a query includes more distinctive words, Lorebin skips common English words such as `the` and `is`. Use `search` for literal word matches and line numbers.
+
 Full record IDs, references and explicit file matches rank ahead of text matches. A word in a title or tag carries more weight than the same word in the body. Among body sections, Lorebin favors `Symptoms`, `Cause`, `Attempts`, `Findings` and `Resolution`. Each result explains what matched.
 
 Shared files and tags break ties among direct matches. Lorebin also includes directly linked records as evidence and follows `SUPERSEDES` chains to favor the current record. Within a record, matching passages get the byte budget first. Lorebin prints whole passages in reading order and reports how many it omitted.
@@ -226,6 +228,8 @@ Shared files and tags break ties among direct matches. Lorebin also includes dir
 lorebin context --file README.md
 lorebin context "broken links" --file README.md --max-bytes 2000
 ```
+
+Retrieval runs offline using SQLite. The index can match word forms but cannot infer arbitrary synonyms. When writing a task, include the symptom in words someone might search for before they know the cause.
 
 ### `ref`
 
