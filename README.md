@@ -316,7 +316,7 @@ If you used `lorebin context`, replace the command name with `lorebin search`. T
 
 `search` matches related English word forms, so `reinstall` can find `reinstalls`. It also looks for an identifier's parts together in a record. For example, `load_record` can find `loadRecord` or `load-record`. When a query includes more distinctive words, `lorebin` skips common English words such as `the` and `is`.
 
-Full record IDs, references and explicit file matches rank ahead of text matches. A word in a title or tag carries more weight than the same word in the body. Among body sections, `lorebin` favors `Symptoms`, `Cause`, `Attempts`, `Findings` and `Resolution`. Each result explains what matched.
+Full record IDs, references and explicit file matches rank ahead of text matches. Among text matches, an exact word ranks ahead of a match based only on stemming. A word in a title or tag carries more weight than the same word in the body. Among body sections, `lorebin` favors `Symptoms`, `Cause`, `Attempts`, `Findings` and `Resolution`. Each result explains what matched.
 
 Shared files and tags break ties among direct matches. `lorebin` also includes directly linked records as evidence and follows `SUPERSEDES` chains to favor the current record. Within a record, matching passages get the byte budget first. `lorebin` prints whole passages in reading order and reports how many it omitted.
 

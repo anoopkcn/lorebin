@@ -197,14 +197,16 @@ mkdir -p retrieval/.lorebin
     tagged=$("$bin" new "Validate downloads" --tag checksum)
     symptoms=$("$bin" new "Bug report")
     echo 'The checksum differs.' | "$bin" append "$symptoms" --section Symptoms --stdin >/dev/null
-    prose=$("$bin" new "Archive guide" --file src/b.zig)
+    stem=$("$bin" new "Archive checksums")
+    prose=$("$bin" new "Verify checksums" --file src/b.zig)
     echo 'Check the checksum.' | "$bin" append "$prose" --section Guide --stdin >/dev/null
     related=$("$bin" new "Archive script" --file src/a.zig --tag releases)
     echo 'Verify the checksum.' | "$bin" append "$related" --section Guide --stdin >/dev/null
     "$bin" new "Unrelated" --tag releases --file src/a.zig >/dev/null
     "$bin" search "why is the checksum" --json | jq -e --arg a "$title" --arg b "$tagged" \
-        --arg c "$symptoms" --arg d "$related" --arg e "$prose" '
-        .result.matches | map(.record.id) == [$a,$b,$c,$d,$e]
+        --arg c "$symptoms" --arg d "$related" --arg e "$prose" --arg f "$stem" '
+        .result.matches | map(.record.id) == [$a,$b,$c,$d,$e,$f]
+        and .[4].reasons == ["term checksum (body)"]
         and (.[3].reasons | any(startswith("shared tag releases with ")))
         and (.[3].reasons | any(startswith("shared file src/a.zig with ")))' >/dev/null
     "$bin" search checksum --file src/b.zig --json |

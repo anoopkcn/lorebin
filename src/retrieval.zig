@@ -8,7 +8,7 @@ const Str = []const u8;
 
 const Candidate = struct {
     id: Str,
-    priority: enum { id, reference, file, text, linked, none } = .none,
+    priority: ContextQuery.MatchPriority = .none,
     score: usize = 0,
     shared_fields: usize = 0,
     locations: ContextQuery.Locations = .{},
@@ -53,7 +53,7 @@ pub fn retrieve(project: Project, query: ?Str, file: ?Str, limit: usize) !Result
         const candidate = &candidates[records.getIndex(hit.id).?];
         candidate.score = hit.score;
         candidate.locations = hit.locations;
-        candidate.priority = if (hit.own_id) .id else if (hit.reference) .reference else .text;
+        candidate.priority = hit.priority;
         candidate.direct = true;
         candidate.matched_text = true;
         candidate.reasons = hit.reasons;
@@ -129,6 +129,7 @@ pub fn retrieve(project: Project, query: ?Str, file: ?Str, limit: usize) !Result
     for (candidates) |candidate| {
         if (candidate.priority == .none) break;
         const record = records.get(candidate.id).?;
+        const text_only = candidate.matched_text and (candidate.priority == .text or candidate.priority == .exact);
         const Priority = ContextQuery.Locations.Priority;
         var passages: std.ArrayList(Passage) = .empty;
         var priorities: std.ArrayList(Priority) = .empty;
@@ -151,9 +152,7 @@ pub fn retrieve(project: Project, query: ?Str, file: ?Str, limit: usize) !Result
                 if (text.len != 0) {
                     const passage: Passage = .{ .heading = heading, .text = text };
                     const priority = candidate.locations.priority(heading, text);
-                    const keep = key or !candidate.matched_text or candidate.priority != .text or
-                        heading.len == 0 or priority != .other;
-                    if (keep) {
+                    if (!text_only or key or heading.len == 0 or priority != .other) {
                         try passages.append(arena, passage);
                         try priorities.append(arena, priority);
                     }

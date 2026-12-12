@@ -112,11 +112,12 @@ pub const Locations = struct {
     }
 };
 
+pub const MatchPriority = enum { id, reference, file, exact, text, linked, none };
+
 pub const Hit = struct {
     id: Str,
     score: usize = 0,
-    reference: bool = false,
-    own_id: bool = false,
+    priority: MatchPriority = .text,
     reasons: std.ArrayList(Str) = .empty,
     locations: Locations = .{},
 };
@@ -195,7 +196,8 @@ pub const Scorer = struct {
         const exact = ascii.eqlIgnoreCase(term.raw, word);
         const weight = if (exact) s.weight * 2 else s.weight;
         const best = &s.best[i];
-        if (weight > best.weight) {
+        const better = if (exact == best.exact) weight > best.weight else exact;
+        if (better) {
             best.weight = weight;
             best.word = word;
             best.exact = exact;
@@ -261,6 +263,7 @@ pub const Scorer = struct {
         var hit = Hit{ .id = record.summary.id };
         for (s.best) |*best| {
             best.weight = 0;
+            best.exact = false;
             best.positions.clearRetainingCapacity();
         }
 
@@ -289,13 +292,14 @@ pub const Scorer = struct {
             }
             const positions = if (term.part) &hit.locations.parts else &hit.locations.words;
             try positions.appendSlice(arena, best.positions.items);
-            if (term.reference and (best.weight != 0 or mem.eql(u8, term.raw, hit.id))) {
-                hit.reference = true;
-                if (mem.eql(u8, term.raw, hit.id)) hit.own_id = true;
+            const own_id = term.reference and mem.eql(u8, term.raw, hit.id);
+            if (best.weight == 0 and !own_id) continue;
+            if (term.reference) {
+                if (hit.priority != .id) hit.priority = if (own_id) .id else .reference;
                 try hit.reasons.append(arena, try arena.print("reference {s}", .{term.raw}));
                 continue;
             }
-            if (best.weight == 0) continue;
+            if (!term.part and best.exact and hit.priority == .text) hit.priority = .exact;
             hit.score += if (term.part) best.weight / 2 else best.weight;
             const reason = if (term.part and best.exact)
                 try arena.print("identifier part {s} ({s})", .{ term.raw, best.field })
