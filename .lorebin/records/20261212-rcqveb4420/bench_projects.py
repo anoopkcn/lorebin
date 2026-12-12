@@ -16,8 +16,10 @@ spec.loader.exec_module(bench)
 def measure(binary, roots, case, run):
     total = 0
     results = []
-    command = "context" if case == "context" else "search"
-    term = f"probe{run:06d}" if case == "edited" else bench.RARE
+    command = "context" if case in ("context", "broad") else "search"
+    term = "cache" if case == "broad" else bench.RARE
+    if case == "edited":
+        term = f"probe{run:06d}"
     for root in roots:
         if case == "missing":
             (root / ".lorebin/cache/index.sqlite").unlink()
@@ -46,7 +48,7 @@ def compare(work, binaries, count, size, runs):
     for binary, roots in zip(binaries, groups):
         for root in roots:
             bench.check(bench.run(binary, root, "search", bench.RARE, "--json")[1], expected[root])
-    for case in ("search", "context", "missing", "edited"):
+    for case in ("search", "context", "broad", "missing", "edited"):
         samples = [[], []]
         for run in range(runs):
             outputs = []

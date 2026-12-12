@@ -58,6 +58,10 @@ done
 "$bin" --root many ls >many.before
 test -f many/.lorebin/cache/index.sqlite
 "$bin" --root many ls | cmp - many.before
+"$bin" --root many context tasks --json | jq -e '
+    .result | .omitted == 0 and
+    [.matches[].record.title] == [range(100;400) | "Task \(.)"] and
+    all(.matches[]; .reasons == ["stem tasks -> Task (title)"])' >/dev/null
 printf '# Edited %s\n\n- TYPE: task\n- STATUS: OPEN\n' 123 >many/.lorebin/records/20261201-0000000123/RECORD.md
 rm -r many/.lorebin/records/20261201-0000000124
 "$bin" --root many ls >many.after

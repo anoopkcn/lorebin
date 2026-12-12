@@ -36,6 +36,8 @@ The version calls estimate the cost of launching one process per project. The Py
 
 The [structured SQLite index](../20261212-s52bj20s8w/RECORD.md) lets both retrieval commands reuse unchanged records without parsing Markdown. A five-hit `context` query over 10,000 records took 15.58 ms compared with 22.68 ms in the phase 1 build. The larger index took longer to rebuild, and a query matching almost every record was slower.
 
+[Parallel scoring](../20261212-vt9yhmp8yn/RECORD.md) reduced the median for a query matching 9,666 of 10,000 records from 112.90 ms to 66.11 ms. A multi-project implementation should account for the workers already used within each project.
+
 ## Next step
 
 Implement [project IDs and registration](../20261212-rcqvbc1rya/RECORD.md) following the [approved design](../20261212-r93z3bcsam/RECORD.md). The policy for multiple checkouts remains open.

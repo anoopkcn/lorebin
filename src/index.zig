@@ -150,17 +150,17 @@ fn tryQuery(path: [:0]const u8, loader: *Catalog.Loader, query: Query, read_only
     if (!try begin(&db, path, read_only)) return null;
     const state = try sync(db.?, loader, read_only);
     if (state == .stale) return null;
-    const arena = loader.project.arena;
     const hits: Result = switch (query) {
-        .search => |expression| .{ .search = try literalMatches(db.?, arena, expression) },
-        .context => |request| .{ .context = try contextMatches(db.?, arena, request) },
+        .search => |expression| .{ .search = try literalMatches(db.?, loader.project.arena, expression) },
+        .context => |request| .{ .context = try contextMatches(db.?, loader.project, request) },
     };
     try check(sql.sqlite3_exec(db, "COMMIT", null, null, null));
     if (state == .restamp) write(path, loader) catch {};
     return hits;
 }
 
-fn contextMatches(db: *sql.sqlite3, arena: mem.Allocator, request: Request) !Context {
+fn contextMatches(db: *sql.sqlite3, project: Project, request: Request) !Context {
+    const arena = project.arena;
     const query = try ContextQuery.parse(arena, request.text orelse "");
     for (query.terms.items) |*term| {
         if (!Project.isId(term.raw)) continue;
@@ -174,7 +174,8 @@ fn contextMatches(db: *sql.sqlite3, arena: mem.Allocator, request: Request) !Con
     defer _ = sql.sqlite3_finalize(get_api);
     try check(sql.sqlite3_bind_pointer(get_api, 1, @ptrCast(&api), "fts5_api_ptr", null));
     _ = try step(get_api);
-    var scorer = try ContextQuery.Scorer.init(query, api orelse return error.IndexFailed);
+    const fts = api orelse return error.IndexFailed;
+    var scorer = try ContextQuery.Scorer.init(query, fts);
     defer scorer.deinit();
 
     const has_links = blk: {
@@ -220,13 +221,13 @@ fn contextMatches(db: *sql.sqlite3, arena: mem.Allocator, request: Request) !Con
     const reader = try metadata.Rows.init(db, metadata.selects);
     defer reader.deinit();
     var result: Context = .{};
-    var hits: std.ArrayList(ContextQuery.Hit) = .empty;
+    var indices: std.ArrayList(usize) = .empty;
     while (try step(stmt)) {
         const record = try reader.read(arena, sql.sqlite3_column_int64(stmt, 0), has_links);
-        try result.records.put(arena, record.summary.id, record);
-        if (sql.sqlite3_column_int(stmt, 1) != 0) try hits.append(arena, try scorer.score(record));
+        if (sql.sqlite3_column_int(stmt, 1) != 0) try indices.append(arena, result.records.count());
+        try result.records.putNoClobber(arena, record.summary.id, record);
     }
-    result.hits = hits.items;
+    result.hits = try scorer.scoreAll(project.io, fts, result.records.values(), indices.items);
     return result;
 }
 
