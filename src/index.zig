@@ -9,7 +9,8 @@ const Record = @import("Record.zig");
 const Str = []const u8;
 
 const Line = struct { number: usize, text: Str };
-const schema_version: c_int = 2;
+const schema_version: c_int = 3;
+pub const max_stamp_len = 128;
 
 /// One ranked record with its matching source lines.
 pub const Match = struct { record: Record.Summary, lines: []const Line };
@@ -26,10 +27,12 @@ const racy_ns = 2 * std.time.ns_per_s;
 /// Formats file metadata that changes whenever the content can have changed. Returns null while
 /// the file is younger than `racy_ns` at `now`, since a second write within one timestamp tick
 /// could keep every field; Git treats such "racily clean" files the same way.
-pub fn stamp(arena: mem.Allocator, stat: Io.File.Stat, now: Io.Timestamp) !?Str {
+pub fn stamp(buf: *[max_stamp_len]u8, stat: Io.File.Stat, now: Io.Timestamp) ?Str {
     const settled = now.nanoseconds - racy_ns;
     if (stat.mtime.nanoseconds >= settled or stat.ctime.nanoseconds >= settled) return null;
-    return try arena.print("{d}-{d}-{d}-{d}", .{ stat.inode, stat.size, stat.mtime.nanoseconds, stat.ctime.nanoseconds });
+    return std.fmt.bufPrint(buf, "{d}-{d}-{d}-{d}", .{
+        stat.inode, stat.size, stat.mtime.nanoseconds, stat.ctime.nanoseconds,
+    }) catch unreachable;
 }
 
 /// Compares stamps, where null means not yet trusted.
@@ -119,7 +122,7 @@ fn tryQuery(path: [:0]const u8, catalog: Catalog, expression: Str, read_only: bo
     if (!try begin(&db, path, read_only)) return null;
     if (!try sync(db.?, catalog, read_only)) return null;
     const stmt = try prepare(db.?,
-        \\SELECT id, highlight(docs, 2, char(1), '') FROM docs
+        \\SELECT id, highlight(docs, 1, char(1), '') FROM docs
         \\WHERE docs MATCH ? ORDER BY rank, id
     );
     defer _ = sql.sqlite3_finalize(stmt);
@@ -152,13 +155,19 @@ fn readCache(arena: mem.Allocator, path: [:0]const u8, ids: []const Str) !?Cache
     const rows = try arena.alloc(?Cached, ids.len);
     @memset(rows, null);
     var extra = false;
-    const stmt = try prepare(db.?, "SELECT d.id, s.stamp, d.revision, d.markdown FROM docs d LEFT JOIN stamps s ON s.doc = d.rowid");
+    const stmt = try prepare(db.?, "SELECT d.id, s.stamp, s.revision, d.markdown FROM docs d LEFT JOIN stamps s ON s.doc = d.rowid");
     defer _ = sql.sqlite3_finalize(stmt);
+    var cursor: usize = 0;
     while (try step(stmt)) {
-        const i = std.sort.binarySearch(Str, ids, try column(stmt, 0), orderIds) orelse {
-            extra = true;
-            continue;
-        };
+        const id = try column(stmt, 0);
+        const i = if (cursor < ids.len and mem.eql(u8, ids[cursor], id))
+            cursor
+        else
+            std.sort.binarySearch(Str, ids, id, orderIds) orelse {
+                extra = true;
+                continue;
+            };
+        cursor = i + 1;
         if (rows[i] != null) {
             extra = true;
             continue;
@@ -215,9 +224,9 @@ fn begin(db: *?*sql.sqlite3, path: [:0]const u8, read_only: bool) !bool {
     };
     if (ver != 0 or has_tables) return error.CorruptIndex;
     try check(sql.sqlite3_exec(db.*,
-        \\CREATE VIRTUAL TABLE docs USING fts5(id, revision UNINDEXED, markdown);
-        \\CREATE TABLE stamps(doc INTEGER PRIMARY KEY, stamp TEXT);
-        \\PRAGMA user_version = 2;
+        \\CREATE VIRTUAL TABLE docs USING fts5(id, markdown);
+        \\CREATE TABLE stamps(doc INTEGER PRIMARY KEY, id TEXT, revision TEXT, stamp TEXT);
+        \\PRAGMA user_version = 3;
     , null, null, null));
     return true;
 }
@@ -227,20 +236,29 @@ fn begin(db: *?*sql.sqlite3, path: [:0]const u8, read_only: bool) !bool {
 /// reindex the record. Returns false in read-only mode when rows need updates.
 fn sync(db: *sql.sqlite3, catalog: Catalog, read_only: bool) !bool {
     const arena = catalog.arena;
-    const current = try arena.alloc(bool, catalog.records.count());
+    const keys = catalog.records.keys();
+    const values = catalog.records.values();
+    const current = try arena.alloc(bool, values.len);
     @memset(current, false);
     var matched: usize = 0;
-    var last_doc: i64 = 0;
     var stale: std.ArrayList(i64) = .empty;
     var restamp: std.ArrayList(struct { doc: i64, stamp: ?Str }) = .empty;
-    const rows = try prepare(db, "SELECT d.rowid, d.id, d.revision, s.stamp FROM docs d LEFT JOIN stamps s ON s.doc = d.rowid");
+    const rows = try prepare(db, if (read_only)
+        "SELECT doc, id, revision FROM stamps"
+    else
+        "SELECT doc, id, revision, stamp FROM stamps");
     defer _ = sql.sqlite3_finalize(rows);
+    var cursor: usize = 0;
     while (try step(rows)) {
         const doc = sql.sqlite3_column_int64(rows, 0);
-        last_doc = @max(last_doc, doc);
-        if (catalog.records.getIndex(try column(rows, 1))) |i| {
-            const revision = catalog.records.values()[i].summary.revision;
-            if (!current[i] and mem.eql(u8, revision, try column(rows, 2))) {
+        const id = try column(rows, 1);
+        const idx = if (cursor < keys.len and mem.eql(u8, keys[cursor], id))
+            cursor
+        else
+            catalog.records.getIndex(id);
+        if (idx) |i| {
+            cursor = i + 1;
+            if (!current[i] and mem.eql(u8, values[i].summary.revision, try column(rows, 2))) {
                 current[i] = true;
                 matched += 1;
                 if (!read_only and !sameStamp(try optionalColumn(rows, 3), catalog.stamps[i]))
@@ -251,7 +269,7 @@ fn sync(db: *sql.sqlite3, catalog: Catalog, read_only: bool) !bool {
         if (read_only) return false;
         try stale.append(arena, doc);
     }
-    if (read_only) return matched == catalog.records.count();
+    if (read_only) return matched == values.len;
     if (stale.items.len != 0) {
         // A prepared statement runs only the first of several, so each table gets its own.
         for ([_][:0]const u8{ "DELETE FROM docs WHERE rowid = ?", "DELETE FROM stamps WHERE doc = ?" }) |text| {
@@ -264,32 +282,36 @@ fn sync(db: *sql.sqlite3, catalog: Catalog, read_only: bool) !bool {
             }
         }
     }
-    const set_stamp = try prepare(db, "INSERT OR REPLACE INTO stamps VALUES (?, ?)");
-    defer _ = sql.sqlite3_finalize(set_stamp);
-    for (restamp.items) |r| try setStamp(set_stamp, r.doc, r.stamp);
-    if (matched != catalog.records.count()) {
-        const insert = try prepare(db, "INSERT INTO docs(rowid, id, revision, markdown) VALUES (?, ?, ?, ?)");
-        defer _ = sql.sqlite3_finalize(insert);
-        for (catalog.records.values(), catalog.stamps, current) |record, record_stamp, indexed| {
+    if (restamp.items.len != 0) {
+        const update = try prepare(db, "UPDATE stamps SET stamp = ? WHERE doc = ?");
+        defer _ = sql.sqlite3_finalize(update);
+        for (restamp.items) |r| {
+            if (r.stamp) |v| try bind(update, 1, v) else try check(sql.sqlite3_bind_null(update, 1));
+            try check(sql.sqlite3_bind_int64(update, 2, r.doc));
+            _ = try step(update);
+            try check(sql.sqlite3_reset(update));
+        }
+    }
+    if (matched != values.len) {
+        const insert_doc = try prepare(db, "INSERT INTO docs(id, markdown) VALUES (?, ?)");
+        defer _ = sql.sqlite3_finalize(insert_doc);
+        const insert_stamp = try prepare(db, "INSERT INTO stamps(doc, id, revision, stamp) VALUES (?, ?, ?, ?)");
+        defer _ = sql.sqlite3_finalize(insert_stamp);
+        for (values, catalog.stamps, current) |record, record_stamp, indexed| {
             if (indexed) continue;
-            last_doc += 1;
-            try check(sql.sqlite3_bind_int64(insert, 1, last_doc));
-            try bind(insert, 2, record.summary.id);
-            try bind(insert, 3, record.summary.revision);
-            try bind(insert, 4, record.text);
-            _ = try step(insert);
-            try check(sql.sqlite3_reset(insert));
-            try setStamp(set_stamp, last_doc, record_stamp);
+            try bind(insert_doc, 1, record.summary.id);
+            try bind(insert_doc, 2, record.text);
+            _ = try step(insert_doc);
+            try check(sql.sqlite3_reset(insert_doc));
+            try check(sql.sqlite3_bind_int64(insert_stamp, 1, sql.sqlite3_last_insert_rowid(db)));
+            try bind(insert_stamp, 2, record.summary.id);
+            try bind(insert_stamp, 3, record.summary.revision);
+            if (record_stamp) |v| try bind(insert_stamp, 4, v) else try check(sql.sqlite3_bind_null(insert_stamp, 4));
+            _ = try step(insert_stamp);
+            try check(sql.sqlite3_reset(insert_stamp));
         }
     }
     return true;
-}
-
-fn setStamp(stmt: *sql.sqlite3_stmt, doc: i64, value: ?Str) !void {
-    try check(sql.sqlite3_bind_int64(stmt, 1, doc));
-    if (value) |v| try bind(stmt, 2, v) else try check(sql.sqlite3_bind_null(stmt, 2));
-    _ = try step(stmt);
-    try check(sql.sqlite3_reset(stmt));
 }
 
 fn prepare(db: *sql.sqlite3, statement: [:0]const u8) !*sql.sqlite3_stmt {

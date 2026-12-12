@@ -92,16 +92,19 @@ fn checkFile(project: Project, id: Str) !?Io.File.Stat {
 /// Parses a checked record from its cached text when the stamps match, or else from disk.
 /// Returns null when the file disappeared after the check.
 fn loadRecord(project: Project, id: Str, stat: Io.File.Stat, now: Io.Timestamp, row: ?index.Cached, buffer: *[Project.read_buffer_len]u8) !?Loaded {
-    const stamp = try index.stamp(project.arena, stat, now);
-    const text = if (row != null and stamp != null and index.sameStamp(row.?.stamp, stamp))
+    var stamp_buf: [index.max_stamp_len]u8 = undefined;
+    const raw_stamp = index.stamp(&stamp_buf, stat, now);
+    const hit = row != null and raw_stamp != null and index.sameStamp(row.?.stamp, raw_stamp);
+    const text = if (hit)
         row.?.text
     else
         project.readListed(id, buffer) catch |err| switch (err) {
             error.FileNotFound, error.NotDir, error.SymLinkLoop, error.IsDir => return null,
             else => |e| return e,
         };
-    const record = try Record.parse(project.arena, id, text);
-    const current = if (row) |r| mem.eql(u8, r.revision, record.summary.revision) and index.sameStamp(r.stamp, stamp) else false;
+    const record = try Record.parse(project.arena, id, text, if (hit) row.?.revision else null);
+    const stamp = if (hit) row.?.stamp else if (raw_stamp) |s| try project.arena.dupe(u8, s) else null;
+    const current = hit or (if (row) |r| mem.eql(u8, r.revision, record.summary.revision) and index.sameStamp(r.stamp, stamp) else false);
     return .{ .record = record, .stamp = stamp, .current = current };
 }
 
@@ -240,7 +243,10 @@ test "a record comes from the cache only while its file keeps the cached stamp" 
     const first = (try loadAt(project, id, null, later, &buffer)).?;
     try testing.expect(first.stamp != null and !first.current);
     const row: index.Cached = .{ .stamp = first.stamp, .revision = "old", .text = "# From the cache\n\n- TYPE: note\n" };
-    try testing.expectEqualStrings("From the cache", (try loadAt(project, id, row, later, &buffer)).?.record.summary.title);
+    const cached = (try loadAt(project, id, row, later, &buffer)).?;
+    try testing.expectEqualStrings("From the cache", cached.record.summary.title);
+    try testing.expectEqualStrings("old", cached.record.summary.revision);
+    try testing.expect(cached.current);
 
     // Rewriting the file in place keeps its inode but changes its size and timestamps.
     const path = try arena.print("{s}/RECORD.md", .{id});

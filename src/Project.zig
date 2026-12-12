@@ -112,7 +112,7 @@ pub fn createRecord(p: Project, title: Str, kind: Record.Kind, properties: Str) 
 }
 
 fn save(p: Project, dir: Dir, id: Str, text: Str, permissions: ?Io.File.Permissions) !Record.Summary {
-    const record = try Record.parse(p.arena, id, text);
+    const record = try Record.parse(p.arena, id, text, null);
     var file = try dir.createFileAtomic(
         p.io,
         "RECORD.md",
@@ -196,7 +196,7 @@ pub fn read(p: Project, id: Str) !Record {
     const file = try dir.openFile(p.io, "RECORD.md", .{ .follow_symlinks = false });
     defer file.close(p.io);
     var buffer: [read_buffer_len]u8 = undefined;
-    return Record.parse(p.arena, id, try readAll(p.arena, p.io, file, &buffer));
+    return Record.parse(p.arena, id, try readAll(p.arena, p.io, file, &buffer), null);
 }
 
 /// Large enough for nearly every record to take one read and one copy.
@@ -247,7 +247,7 @@ pub fn update(p: Project, id: Str, revision: ?Str, edit: Record.Edit) !Record.Su
     defer file.close(p.io);
     const stat = try file.stat(p.io);
     var buffer: [read_buffer_len]u8 = undefined;
-    const record = try Record.parse(p.arena, id, try readAll(p.arena, p.io, file, &buffer));
+    const record = try Record.parse(p.arena, id, try readAll(p.arena, p.io, file, &buffer), null);
     if (revision) |expected| {
         if (!mem.eql(u8, record.summary.revision, expected)) return error.StaleRevision;
     }

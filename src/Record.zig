@@ -35,8 +35,9 @@ sections: []const Section,
 links: []const Link,
 
 /// Reports malformed headers at the offending line. All slices live in the command arena.
-pub fn parse(arena: mem.Allocator, id: Str, text: Str) !Record {
-    const path = try arena.print(".lorebin/records/{s}/RECORD.md", .{id});
+/// When `known_revision` is supplied (e.g. from a validated cache row), hashing is skipped.
+pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Record {
+    const path = try mem.concat(arena, u8, &.{ ".lorebin/records/", id, "/RECORD.md" });
     if (mem.findScalar(u8, text, 0) != null) return invalid(path, 1, "NUL byte in record");
     var title: ?Str = null;
     var kind: ?Kind = null;
@@ -162,7 +163,7 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str) !Record {
         .summary = .{
             .id = id,
             .path = path,
-            .revision = try revision(arena, text),
+            .revision = known_revision orelse try revision(arena, text),
             .title = title.?,
             .type = kind.?,
             .status = status,
@@ -250,7 +251,7 @@ test "parse keeps preamble bullets, multi-line header comments, inline backticks
         "```foo``` is inline.\n\n" ++
         "## Next step\n\n" ++
         "Ship it.\n";
-    const rec = try parse(alloc, "20261212-aaaaaaaaaa", doc);
+    const rec = try parse(alloc, "20261212-aaaaaaaaaa", doc, null);
     try testing.expect(rec.verified == null);
     try testing.expectEqual(@as(usize, 3), rec.files.len);
     try testing.expectEqualStrings("a.zig", rec.files[0]);
@@ -259,14 +260,14 @@ test "parse keeps preamble bullets, multi-line header comments, inline backticks
     try testing.expectEqual(@as(usize, 3), rec.sections.len);
     try testing.expectEqualStrings("Next step", rec.sections[2].heading);
 
-    try testing.expectError(error.InvalidRecord, parse(alloc, "20261212-aaaaaaaaaa", "# T\n\n- TYPE: task\n- STATUS: open\n"));
-    try testing.expectError(error.InvalidRecord, parse(alloc, "20261212-aaaaaaaaaa", "# T\n\n- TYPE: task\n- STATUS: OPEN\n\x00"));
+    try testing.expectError(error.InvalidRecord, parse(alloc, "20261212-aaaaaaaaaa", "# T\n\n- TYPE: task\n- STATUS: open\n", null));
+    try testing.expectError(error.InvalidRecord, parse(alloc, "20261212-aaaaaaaaaa", "# T\n\n- TYPE: task\n- STATUS: OPEN\n\x00", null));
 
-    const crlf = try parse(alloc, "20261212-aaaaaaaaaa", "# T\r\n\r\n- TYPE: task\r\n- STATUS: OPEN\r\n\r\n## Findings\r\n\r\nOne.\r\n");
+    const crlf = try parse(alloc, "20261212-aaaaaaaaaa", "# T\r\n\r\n- TYPE: task\r\n- STATUS: OPEN\r\n\r\n## Findings\r\n\r\nOne.\r\n", null);
     const updated = try crlf.edited(alloc, .{ .append = .{ .section = "findings", .text = "Two.\n\nThree.\n" } });
     try testing.expectEqualStrings("# T\r\n\r\n- TYPE: task\r\n- STATUS: OPEN\r\n\r\n## Findings\r\n\r\nOne.\r\n\r\nTwo.\r\n\r\nThree.\r\n", updated);
 
-    const lf = try parse(alloc, "20261212-aaaaaaaaaa", "# T\n\n- TYPE: task\n- STATUS: OPEN\n\n## Findings\n\nOne.\n");
+    const lf = try parse(alloc, "20261212-aaaaaaaaaa", "# T\n\n- TYPE: task\n- STATUS: OPEN\n\n## Findings\n\nOne.\n", null);
     const lf_updated = try lf.edited(alloc, .{ .append = .{ .section = "findings", .text = "Two.\r\nThree.\r\n" } });
     try testing.expectEqualStrings("# T\n\n- TYPE: task\n- STATUS: OPEN\n\n## Findings\n\nOne.\n\nTwo.\nThree.\n", lf_updated);
 }
