@@ -1,6 +1,6 @@
-# Lorebin
+# `lorebin`
 
-Lorebin is an offline command-line tool for tracking tasks, notes and decisions. It saves each record as a Markdown file in your project so you can edit it, share it through Git and search it later.
+`lorebin` is an offline command-line tool for tracking tasks, notes and decisions. It saves each record as a Markdown file in your project so you can edit it, share it through Git and search it later.
 
 Start with [your first task](#create-your-first-task), jump to the [command reference](#command-reference) or look up [JSON output and exit codes](#use-lorebin-in-scripts).
 
@@ -242,7 +242,7 @@ In a Git repository, `todo` and `ref` skip files that Git ignores. You can scan 
 
 With or without Git, Lorebin skips directories named `.git`, `.lorebin`, `tasks`, `.zig-cache`, `zig-out`, `zig-pkg` and `node_modules`. This also applies to files named with `--file`.
 
-## Use Lorebin in scripts
+## Use `lorebin` in scripts
 
 Add `--json` to any command. Standard output contains a JSON object with a schema `version` and a command-specific `result`. Diagnostics go to standard error.
 
@@ -264,7 +264,7 @@ If the file changed, Lorebin rejects the write. Read the record again before ret
 | `4` | Ambiguous ID or unresolved merge conflict |
 | `5` | Stale revision |
 
-## Build Lorebin from source
+## Build `lorebin` from source
 
 Use Zig 0.17.1 to build Lorebin. Zig downloads the SQLite source pinned in `build.zig.zon` on the first build and compiles it into Lorebin with FTS5 full-text search enabled. You can build and run Lorebin without installing SQLite.
 
