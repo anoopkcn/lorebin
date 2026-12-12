@@ -265,8 +265,9 @@ test "$code" = 2
 jq -e '[.result[].reason] == ["supersedes cycle"]' "$tmp/sup-issues" >/dev/null
 rm -rf ".lorebin/records/$old" ".lorebin/records/$mid" ".lorebin/records/$new"
 
-mkdir src
+mkdir -p src zig-pkg/sqlite
 echo "// TASK($task)" >src/ref.zig
+printf '// TASK(%s)\n// TODO: Leave the dependency alone\n' "$task" >zig-pkg/sqlite/sqlite3.c
 "$bin" ref r3nw8 --json | jq -e '
     [.result[].path] == [".lorebin/records/20261211-k7mx4p9q2v/RECORD.md", "src/ref.zig"]' >/dev/null
 echo '// TODO: ignore this' >tasks/legacy
@@ -289,6 +290,7 @@ sed "1s/TODO/TASK($created)/" "$tmp/original" >"$tmp/expected"
 cmp src/work.zig "$tmp/expected"
 expect_error 5 todo --apply --file src/work.zig --revision "$rev"
 expect_error 3 todo --file src/missing.zig
+expect_error 3 todo --file zig-pkg/sqlite/sqlite3.c
 "$bin" todo --file src/work.zig --apply --revision "$next_rev" >/dev/null
 test -z "$("$bin" todo --apply)"
 

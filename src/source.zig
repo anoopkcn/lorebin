@@ -119,7 +119,7 @@ pub fn scan(project: Project, request: Scan) ![]const Hit {
             if (visible) |v| {
                 if (!v.dirs.contains(entry.path)) continue;
             }
-            for ([_]Str{ ".git", ".lorebin", "tasks", ".zig-cache", "zig-out", "node_modules" }) |skip| {
+            for ([_]Str{ ".git", ".lorebin", "tasks", ".zig-cache", "zig-out", "zig-pkg", "node_modules" }) |skip| {
                 if (mem.eql(u8, entry.basename, skip)) break;
             } else try walker.enter(io, entry);
             continue;
