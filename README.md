@@ -83,6 +83,10 @@ lorebin new "Use relative links in project docs" --type decision
 
 Commit `.lorebin/records/` and `.lorebin/.gitignore` to share your work. Put attachments beside `RECORD.md` and link to them with relative paths. Leave `.lorebin/cache/` out of Git.
 
+## Use Lorebin with a coding agent
+
+Give your agent the [Lorebin skill](skills/lorebin/SKILL.md) or copy the `skills/lorebin/` directory into its skills directory. The skill uses the same CLI to find earlier investigations, write searchable records and hand off unfinished work. The agent needs access to the project and the `lorebin` executable.
+
 ## Command reference
 
 | What you want to do | Commands |
