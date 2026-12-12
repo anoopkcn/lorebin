@@ -140,12 +140,14 @@ fn stamp(p: Project) !Str {
     }
 }
 
+const register_sql =
+    \\INSERT INTO checkouts(id, stamp, path) VALUES (?, ?, ?)
+    \\ON CONFLICT(stamp) DO UPDATE SET id = excluded.id, path = excluded.path
+    \\WHERE id != excluded.id OR path != excluded.path
+;
+
 fn register(r: Registry, p: Project, key: Str) !void {
-    const stmt = try sqlite.prepare(r.db,
-        \\INSERT INTO checkouts(id, stamp, path) VALUES (?, ?, ?)
-        \\ON CONFLICT(stamp) DO UPDATE SET id = excluded.id, path = excluded.path
-        \\WHERE id != excluded.id OR path != excluded.path
-    );
+    const stmt = try sqlite.prepare(r.db, register_sql);
     defer _ = sql.sqlite3_finalize(stmt);
     try sqlite.run(stmt, .{ p.id.?, key, p.path });
 }
@@ -204,14 +206,19 @@ pub fn projectIds(r: Registry, source: ?Project) ![]const Str {
 
 pub fn forget(r: Registry, dir: Str) !Str {
     const cwd = Dir.cwd();
-    const path = cwd.realPathFileAlloc(r.io, dir, r.arena) catch |err| switch (err) {
-        error.FileNotFound => blk: {
-            const parent = Dir.path.dirname(dir) orelse ".";
-            const base = cwd.realPathFileAlloc(r.io, parent, r.arena) catch
-                break :blk try Dir.path.resolveAlloc(r.arena, &.{ try cwd.realPathFileAlloc(r.io, ".", r.arena), dir });
-            break :blk try Dir.path.join(r.arena, &.{ base, Dir.path.basename(dir) });
-        },
-        else => return err,
+    const resolved = if (Dir.path.isAbsolute(dir))
+        try Dir.path.resolveAlloc(r.arena, &.{dir})
+    else
+        try Dir.path.resolveAlloc(r.arena, &.{ try cwd.realPathFileAlloc(r.io, ".", r.arena), dir });
+    var probe: Str = resolved;
+    const path = while (true) {
+        if (cwd.realPathFileAlloc(r.io, probe, r.arena)) |base| {
+            const tail = mem.trimStart(u8, resolved[probe.len..], Dir.path.sep_str);
+            break if (tail.len == 0) base else try Dir.path.join(r.arena, &.{ base, tail });
+        } else |err| switch (err) {
+            error.FileNotFound, error.NotDir, error.AccessDenied, error.SymLinkLoop => probe = Dir.path.dirname(probe) orelse break resolved,
+            else => return err,
+        }
     };
     const stmt = try sqlite.prepare(r.db, "DELETE FROM checkouts WHERE path = ?");
     defer _ = sql.sqlite3_finalize(stmt);
@@ -221,7 +228,8 @@ pub fn forget(r: Registry, dir: Str) !Str {
 }
 
 fn checkout(r: Registry, id: Str, path: Str, key: Str) !?Project {
-    const p = Project.open(r.arena, r.io, path, false) catch return null;
+    const p = Project.open(r.arena, r.io, path, false) catch |err|
+        if (err == error.OutOfMemory) return err else return null;
     errdefer p.close();
     if (mem.eql(u8, p.id orelse "", id) and mem.eql(u8, try stamp(p), key)) return p;
     p.close();
@@ -276,24 +284,57 @@ pub fn list(r: Registry) ![]const Checkout {
     return found.items;
 }
 
+const Discovered = struct {
+    id: Str,
+    key: Str,
+    path: Str,
+
+    fn before(_: void, a: Discovered, b: Discovered) bool {
+        const order = mem.order(u8, a.id, b.id);
+        return order == .lt or (order == .eq and mem.lessThan(u8, a.path, b.path));
+    }
+};
+
 pub fn discover(r: Registry, path: Str) ![]const Checkout {
     const root = try Dir.cwd().openDir(r.io, path, .{ .iterate = true });
     defer root.close(r.io);
     var walker = try root.walkSelectively(r.arena);
     defer walker.deinit();
-    var found: std.ArrayList(Checkout) = .empty;
+    var entries: std.ArrayList(Discovered) = .empty;
     while (try walker.next(r.io)) |entry| {
-        if (entry.kind != .directory or mem.eql(u8, entry.basename, ".git")) continue;
+        if (entry.kind != .directory) continue;
         if (!mem.eql(u8, entry.basename, ".lorebin")) {
-            try walker.enter(r.io, entry);
+            for ([_]Str{ ".git", ".zig-cache", "zig-out", "zig-pkg", "node_modules" }) |skip| {
+                if (mem.eql(u8, entry.basename, skip)) break;
+            } else walker.enter(r.io, entry) catch |err| switch (err) {
+                error.OutOfMemory => return err,
+                else => std.debug.print("Skipping {s}: {t}\n", .{ entry.path, err }),
+            };
             continue;
         }
         const dir = try entry.dir.realPathFileAlloc(r.io, ".", r.arena);
-        const p = try Project.open(r.arena, r.io, dir, false);
+        const p = Project.open(r.arena, r.io, dir, false) catch |err| switch (err) {
+            error.OutOfMemory => return err,
+            else => {
+                if (err != error.InvalidRecord) std.debug.print("Skipping {s}: {t}\n", .{ dir, err });
+                continue;
+            },
+        };
         defer p.close();
         const id = p.id orelse continue;
-        try r.register(p, try stamp(p));
-        try found.append(r.arena, .{ .id = id, .path = dir });
+        try entries.append(r.arena, .{ .id = id, .key = try stamp(p), .path = dir });
     }
-    return found.items;
+    mem.sort(Discovered, entries.items, {}, Discovered.before);
+    const found = try r.arena.alloc(Checkout, entries.items.len);
+    if (entries.items.len == 0) return found;
+    try sqlite.check(sql.sqlite3_exec(r.db, "BEGIN IMMEDIATE;", null, null, null));
+    errdefer _ = sql.sqlite3_exec(r.db, "ROLLBACK;", null, null, null);
+    const stmt = try sqlite.prepare(r.db, register_sql);
+    defer _ = sql.sqlite3_finalize(stmt);
+    for (entries.items, found) |e, *out| {
+        try sqlite.run(stmt, .{ e.id, e.key, e.path });
+        out.* = .{ .id = e.id, .path = e.path };
+    }
+    try sqlite.check(sql.sqlite3_exec(r.db, "COMMIT;", null, null, null));
+    return found;
 }

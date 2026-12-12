@@ -208,7 +208,7 @@ Lorebin registers checkouts with a project ID as you use them. The registry trac
 | Command | Effect |
 |---|---|
 | `lorebin project list` | List registered paths and their availability. |
-| `lorebin project discover DIR` | Register projects in or below `DIR`, skipping `.git`, symlinks and projects without IDs. |
+| `lorebin project discover DIR` | Register projects in or below `DIR`, skipping `.git`, build caches, symlinks and projects without IDs. |
 | `lorebin project prefer DIR` | Choose the checkout for lookups from another project. |
 | `lorebin project info ID` | Resolve a full project ID and print the selected checkout. |
 | `lorebin project forget DIR` | Remove a path, its preference, outgoing connections and default search scope from the registry. Files stay in place. Using the checkout again registers it again. |

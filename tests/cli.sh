@@ -49,10 +49,13 @@ mkdir projects
     git -C upstream -c user.name=Tester -c user.email=test@example.org -c commit.gpgsign=false commit -qm "Share project"
     git clone -q upstream clone
     git -C upstream worktree add -q -b topic ../topic
-    mkdir -p legacy/.lorebin
+    mkdir -p legacy/.lorebin locked
+    chmod 000 locked
     ln -s upstream alias
-    "$bin" project discover . --json | jq -e --arg id "$project" '
+    "$bin" project discover . --json 2>/dev/null | jq -e --arg id "$project" '
         .result | length == 3 and all(.id == $id)' >/dev/null
+    chmod 755 locked
+    rmdir locked
     test ! -e legacy/.lorebin/id
     test -z "$(git -C clone status --porcelain)"
     expect_error 4 project info "$project"
@@ -76,6 +79,10 @@ mkdir projects
         and any(.id != $id and .available and (.preferred | not))' >/dev/null
     mv moved offline
     "$bin" project forget "$tmp/projects/moved" >/dev/null
+    mkdir -p vanished/sub
+    "$bin" --root vanished/sub init >/dev/null
+    rm -rf vanished
+    "$bin" project forget "$tmp/projects/vanished/sub" >/dev/null
     "$bin" project forget topic >/dev/null
     test -f topic/.lorebin/id
     "$bin" project info "$project" --json | jq -e '.result.path | endswith("/upstream")' >/dev/null
