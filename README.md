@@ -2,11 +2,25 @@
 
 `lorebin` is an offline command-line tool for tracking tasks, notes and decisions. It saves each record as a Markdown file in your project so you can edit it, share it through Git and search it later.
 
-Start with [your first task](#create-your-first-task), jump to the [command reference](#command-reference) or look up [JSON output and exit codes](#use-lorebin-in-scripts).
+Start with [installation](#install-lorebin) or [your first task](#create-your-first-task), jump to the [command reference](#command-reference) or look up [JSON output and exit codes](#use-lorebin-in-scripts).
+
+## Install Lorebin
+
+On Linux and macOS, run this command to install or update `lorebin` in `~/.local/bin`. The installer downloads the latest release for your CPU, checks its SHA-256 checksum and runs `lorebin version` before replacing an existing copy.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/anoopkcn/lorebin/HEAD/install.sh | sh
+```
+
+Make sure `~/.local/bin` is on your `PATH`. To choose another directory, set `LOREBIN_INSTALL_DIR` when you run the installer.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/anoopkcn/lorebin/HEAD/install.sh | LOREBIN_INSTALL_DIR="$HOME/bin" sh
+```
+
+You can also download the `x86_64` or `aarch64` archive for your system from [GitHub Releases](https://github.com/anoopkcn/lorebin/releases) or [build Lorebin from source](#build-lorebin-from-source). The binaries include SQLite.
 
 ## Create your first task
-
-If you don't have the `lorebin` command yet, [build Lorebin from source](#build-lorebin-from-source).
 
 From your project directory, initialize Lorebin, create a task and list open tasks.
 
@@ -293,3 +307,9 @@ You can also try the sample project without initializing a new one. The first re
 ```sh
 lorebin --root tests/zenv context "uv reinstalls torch" --file src/envbuild.zig
 ```
+
+## Package a release
+
+Run `zig build release` to build four archives in `zig-out/releases/`. Each archive contains the `lorebin` executable and the license. The Linux binaries link statically against musl.
+
+To publish a release, set `.version` in `build.zig.zon`, commit the change and push a matching tag such as `v0.1.0`. The [release workflow](.github/workflows/release.yml) checks the version, runs the tests and verifies the installer against the new archives. It then publishes the archives and `SHA256SUMS` on GitHub Releases.
