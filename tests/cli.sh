@@ -125,6 +125,32 @@ mkdir search
     expect_error 2 search argon --local --global
 )
 
+mkdir references
+(
+    cd references
+    export XDG_DATA_HOME="$tmp/references-data"
+    mkdir peer
+    "$bin" --root peer init >/dev/null
+    peer=$(cat peer/.lorebin/id)
+    id=${peer#p-}
+    target="$peer/$id"
+    record=".lorebin/records/$id/RECORD.md"
+    for dir in local peer; do
+        mkdir -p "$dir/.lorebin/records/$id"
+        printf '# Evidence in %s\n\n- TYPE: note\n' "$dir" >"$dir/$record"
+    done
+    printf '%s\n%s\n%s and %s\n' "$target" "../$id/RECORD.md" "$target" "$id" >local/refs.txt
+    "$bin" --root local ref "$target" --json | jq -e '.result | map(.line) == [1,3]' >/dev/null
+    test ! -e local/.lorebin/id
+    "$bin" --root local project upgrade >/dev/null
+    "$bin" --root local ref "${id#*-}" --json | jq -e '.result | map(.line) == [2,3]' >/dev/null
+    expect_error 2 --root local ref "$peer/${id#*-}"
+    mv peer moved
+    expect_error 3 --root local ref "$target"
+    grep -q 'Project unavailable' err
+    "$bin" --root local ref "$id" >/dev/null
+)
+
 mkdir connections
 (
     cd connections

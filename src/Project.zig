@@ -74,6 +74,14 @@ pub fn isProjectId(id: Str) bool {
     return mem.startsWith(u8, id, "p-") and isId(id[2..]);
 }
 
+pub fn qualified(value: Str) ?struct { project: Str, id: Str } {
+    const slash = mem.findScalar(u8, value, '/') orelse return null;
+    const project = value[0..slash];
+    const id = value[slash + 1 ..];
+    if (!isProjectId(project) or !isId(id)) return null;
+    return .{ .project = project, .id = id };
+}
+
 pub fn suggestedConnections(p: Project) ![]const Str {
     const file = p.meta.openFile(p.io, "connections", .{ .follow_symlinks = false }) catch |err| switch (err) {
         error.FileNotFound => return &.{},
@@ -184,7 +192,9 @@ fn byId(_: void, a: Str, b: Str) bool {
     return mem.lessThan(u8, a, b);
 }
 
-fn hasRecord(records: Dir, io: Io, id: Str) !bool {
+pub fn hasRecord(p: Project, id: Str) !bool {
+    const records = p.records orelse return false;
+    const io = p.io;
     const dir = records.openDir(io, id, .{ .follow_symlinks = false }) catch |err| switch (err) {
         error.FileNotFound, error.NotDir, error.SymLinkLoop => return false,
         else => return err,
@@ -216,13 +226,11 @@ pub fn ids(p: Project, prefix: Str) ![]const Str {
 }
 
 pub fn resolve(p: Project, ref: Str) !Str {
-    const valid_suffix = ref.len != 0 and ref.len <= 10 and mem.findNone(u8, ref, alphabet) == null;
-    if (!isId(ref) and !valid_suffix) return error.InvalidInput;
-    const records = p.records orelse return error.MissingRecord;
-    if (isId(ref)) return if (try hasRecord(records, p.io, ref)) ref else error.MissingRecord;
+    if (isId(ref)) return if (try p.hasRecord(ref)) ref else error.MissingRecord;
+    if (ref.len == 0 or ref.len > 10 or mem.findNone(u8, ref, alphabet) != null) return error.InvalidInput;
     var matches: std.ArrayList(Str) = .empty;
     for (try p.ids(ref)) |id| {
-        if (try hasRecord(records, p.io, id)) try matches.append(p.arena, id);
+        if (try p.hasRecord(id)) try matches.append(p.arena, id);
     }
     switch (matches.items.len) {
         0 => return error.MissingRecord,

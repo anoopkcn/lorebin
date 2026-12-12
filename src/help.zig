@@ -162,7 +162,11 @@ pub fn command(cmd: Command) Str {
             \\  lorebin search "broken links" --connected --depth 2
             \\  lorebin search "broken links" --global
         ),
-        .ref => page("Find lines in records and source files that mention the full ID.", "ref ID", id_hint),
+        .ref => page("Find references in the current checkout's records and source files.", "ref ID",
+            \\For a local record, use the full ID or a unique prefix after the dash.
+            \\Use PROJECT/ID with both full IDs to find qualified mentions.
+            \\Lorebin checks that the target exists in the selected checkout.
+        ),
         .doctor => page("Check for missing links, invalid dependencies and cycles.", "doctor", "Exit with code 2 if any problems are found."),
         .skill => page("Manage the Lorebin skill for coding agents.", "skill [command]",
             \\Commands:

@@ -59,6 +59,19 @@ fn visibleFiles(project: Project) !?Visible {
     return visible;
 }
 
+fn mentions(line: Str, ref: Str) bool {
+    var start: usize = 0;
+    while (mem.findPos(u8, line, start, ref)) |at| {
+        if (mem.startsWith(u8, ref, "p-")) return true;
+        start = at + ref.len;
+        if (mem.endsWith(u8, line[0..at], "p-")) continue;
+        const prefix_len = "p-".len + ref.len + "/".len;
+        if (at >= prefix_len and line[at - 1] == '/' and Project.isProjectId(line[at - prefix_len .. at - 1])) continue;
+        return true;
+    }
+    return false;
+}
+
 pub fn scan(project: Project, request: Scan) ![]const Hit {
     const arena = project.arena;
     const io = project.io;
@@ -71,7 +84,7 @@ pub fn scan(project: Project, request: Scan) ![]const Hit {
             var number: usize = 0;
             while (lines.next()) |line| {
                 number += 1;
-                if (mem.find(u8, line, request.ref) == null) continue;
+                if (!mentions(line, request.ref)) continue;
                 try hits.append(arena, .{
                     .id = record.summary.id,
                     .path = record.summary.path,
@@ -150,7 +163,7 @@ pub fn scan(project: Project, request: Scan) ![]const Hit {
             var hit_id: ?Str = null;
             const marker = switch (request) {
                 .ref => |id| blk: {
-                    if (mem.find(u8, line, id) == null) continue;
+                    if (!mentions(line, id)) continue;
                     break :blk null;
                 },
                 .todo => |todo| blk: {

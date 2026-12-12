@@ -154,6 +154,33 @@ pub fn openLocal(init: std.process.Init, project: Project) ?Registry {
     };
 }
 
+pub const References = struct {
+    init: std.process.Init,
+    local: Project,
+    registry: ?Registry,
+
+    pub fn external(refs: *References, id: Str) !Project {
+        if (refs.registry == null and refs.local.id == null)
+            refs.registry = open(refs.init, null, false) catch |err| {
+                if (err == error.OutOfMemory) return err;
+                std.debug.print("Could not open the project registry: {t}\n", .{err});
+                return error.ProjectUnavailable;
+            };
+        const registry = refs.registry orelse return error.ProjectUnavailable;
+        return registry.resolve(id);
+    }
+
+    pub fn resolveTarget(refs: *References, value: Str) !Str {
+        const target = Project.qualified(value) orelse return refs.local.resolve(value);
+        errdefer std.debug.print("Could not resolve {s}.\n", .{value});
+        const here = mem.eql(u8, refs.local.id orelse "", target.project);
+        const project = if (here) refs.local else try refs.external(target.project);
+        defer if (!here) project.close();
+        if (!try project.hasRecord(target.id)) return error.MissingRecord;
+        return value;
+    }
+};
+
 pub fn prefer(r: Registry, p: Project) !void {
     const stmt = try sqlite.prepare(r.db, "INSERT OR REPLACE INTO preferences VALUES (?, ?)");
     defer _ = sql.sqlite3_finalize(stmt);

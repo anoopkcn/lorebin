@@ -411,7 +411,8 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     if (cmd == .init) try args.done();
     const project = try Project.open(arena, io, root, cmd == .init);
     defer project.close();
-    if (Registry.openLocal(init, project)) |r| r.close();
+    var refs: Registry.References = .{ .init = init, .local = project, .registry = Registry.openLocal(init, project) };
+    defer if (refs.registry) |r| r.close();
     switch (cmd) {
         .help, .version, .@"--version", .skill, .project, .search => unreachable,
         .init => {
@@ -498,7 +499,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         },
         .ref, .todo => {
             const request: source.Scan = if (cmd == .ref) .{
-                .ref = try project.resolve(try args.one()),
+                .ref = try refs.resolveTarget(try args.one()),
             } else blk: {
                 const file = try args.option("--file");
                 const line = if (try args.option("--line")) |n| std.fmt.parseInt(usize, n, 10) catch return error.InvalidInput else null;

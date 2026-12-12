@@ -398,6 +398,8 @@ The index can match word forms but cannot infer arbitrary synonyms. When writing
 
 `lorebin ref ID` finds lines in records and source files that mention the full ID. Each result gives the path, line number and matching text. Source files follow the [same exclusions as TODO scans](#todo).
 
+Use `lorebin ref p-20261212-k7mx4p9q2v/20261030-r3nw8v2bk5` to find citations of another project's record. Lorebin checks that the target exists in the selected checkout, then scans the current checkout for the full qualified reference. A local lookup such as `lorebin ref r3nw8` skips qualified references, even when both projects have the same record ID.
+
 ### `doctor`
 
 `lorebin doctor` checks for missing link targets, dependencies on non-task records and cycles in `DEPENDS-ON` or `SUPERSEDES` links. It prints nothing in text mode when the checks pass. If it finds link problems, it reports them and exits with code `2`.
