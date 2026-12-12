@@ -12,7 +12,7 @@ Let users control which projects contribute evidence automatically and choose a 
 ## Acceptance criteria
 
 - Git can carry suggested connections. Only connections explicitly enabled by the local user grant access. Connections are directional and follow one hop by default. Explicit transitive searches respect a depth limit.
-- `context` includes directly connected projects by default. `search` stays local unless the caller selects another scope. Support `search --connected`, `search --global`, and both `--local` and `--project` for either command.
+- The [unified search command](../20261212-w78zj7y8hy/RECORD.md) supports `--local`, `--project` and `--global` as of [Phase 3](../20261212-rcqvjgppke/RECORD.md). Add `--connected` and settle how automatic retrieval should work now that the separate `context` command is gone.
 - `ls`, `ready` and `resume` stay local. Each lookup stays inside its selected project root.
 
 ## Verification
