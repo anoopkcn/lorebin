@@ -8,11 +8,13 @@ const Catalog = @import("Catalog.zig");
 const fts = @import("index.zig");
 const retrieval = @import("retrieval.zig");
 const source = @import("source.zig");
+const skill = @import("skill.zig");
 const Str = []const u8;
 
 const usage =
     \\Usage: lorebin [--root DIR] [--json] COMMAND
     \\  version | --version
+    \\  skill show
     \\  init
     \\  new TITLE [--type task|note|decision] [--tag TAG] [--file PATH]
     \\            [--depends-on ID] [--source ID] [--supersedes ID]
@@ -28,7 +30,7 @@ const usage =
     \\
 ;
 
-const Command = enum { help, version, @"--version", init, new, ls, ready, search, context, ref, todo, doctor, show, @"resume", append, close };
+const Command = enum { help, version, @"--version", skill, init, new, ls, ready, search, context, ref, todo, doctor, show, @"resume", append, close };
 
 const Args = struct {
     values: std.ArrayList(Str),
@@ -177,11 +179,16 @@ fn run(arena: mem.Allocator, io: Io, args: *Args, writer: *Io.Writer) !void {
         if (out.json) return out.result(version);
         return out.writer.writeAll("lorebin " ++ version ++ "\n");
     }
+    if (cmd == .skill) {
+        if (!mem.eql(u8, try args.one(), "show")) return error.InvalidInput;
+        if (out.json) return out.result(skill.guide);
+        return out.writer.writeAll(skill.guide);
+    }
     if (cmd == .init) try args.done();
     const project = try Project.open(arena, io, root, cmd == .init);
     defer project.close();
     switch (cmd) {
-        .help, .version, .@"--version" => unreachable,
+        .help, .version, .@"--version", .skill => unreachable,
         .init => {
             if (out.json) return out.result(.{ .path = ".lorebin/records" });
             try out.writer.writeAll("Initialized .lorebin/records/\n");

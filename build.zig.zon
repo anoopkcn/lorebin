@@ -9,5 +9,5 @@
             .hash = "N-V-__8AAO-YygBFgwRAcpxN-_iJL8tKhxAkI-a62VlS2HTE",
         },
     },
-    .paths = .{ "build.zig", "build.zig.zon", "src", "tests", "README.md", "LICENSE" },
+    .paths = .{ "build.zig", "build.zig.zon", "src", "skills", "tests", "README.md", "LICENSE" },
 }

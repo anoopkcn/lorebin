@@ -33,6 +33,7 @@ export LOREBIN_INSTALL_DIR="$tmp/test bin"
 bin="$LOREBIN_INSTALL_DIR/lorebin"
 sh install.sh
 test "$("$bin" version)" = "lorebin ${1#v}"
+"$bin" skill show | cmp - skills/lorebin/SKILL.md
 
 echo previous > "$bin"
 if corrupt=yes sh install.sh 2>"$tmp/error"; then

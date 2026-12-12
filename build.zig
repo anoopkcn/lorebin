@@ -13,9 +13,11 @@ pub fn build(b: *std.Build) void {
 
     const tests = b.step("test", "Run unit and CLI tests");
     tests.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = exe.root_module })).step);
-    const cli = b.addSystemCommand(&.{ "sh", "tests/cli.sh" });
-    cli.addArtifactArg(exe);
-    tests.dependOn(&cli.step);
+    for ([_][]const u8{ "tests/cli.sh", "tests/skill.sh" }) |script| {
+        const cli = b.addSystemCommand(&.{ "sh", script });
+        cli.addArtifactArg(exe);
+        tests.dependOn(&cli.step);
+    }
 
     const release = b.step("release", "Pack Linux and macOS binaries in zig-out/releases");
     for ([_]std.Target.Query{
@@ -58,6 +60,7 @@ fn addLorebin(
     const options = b.addOptions();
     options.addOption([]const u8, "version", @import("build.zig.zon").version);
     mod.addOptions("options", options);
+    mod.addAnonymousImport("skill.md", .{ .root_source_file = b.path("skills/lorebin/SKILL.md") });
     mod.addImport("sqlite", bindings.createModule());
     mod.addCSourceFile(.{
         .file = sqlite.path("sqlite3.c"),
