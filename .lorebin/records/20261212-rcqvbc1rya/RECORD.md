@@ -1,7 +1,7 @@
 # Phase 2 - Add persistent project IDs and a local registry
 
 - TYPE: task
-- STATUS: OPEN
+- STATUS: CLOSED
 - SOURCE: 20261212-hwx56xdvtx, 20261212-r93z3bcsam, 20261212-xxxptmgmjz
 
 ## Objective
@@ -16,10 +16,14 @@ Give each project a stable identity and let Lorebin locate it after a move witho
 - Local commands always use the selected root. External lookups use the preferred or only available checkout. Report ambiguity and a missing preference separately.
 - A contributing fork keeps its ID. An explicit fork operation changes the project ID, preserves the previous ID as provenance and leaves record IDs intact.
 
+## Resolution
+
+New projects share `.lorebin/id` through Git. Use `project upgrade` to add an ID to an existing project and `project fork` to start an independent one. The local SQLite registry identifies a checkout by its metadata directory. A move that changes the directory's filesystem identity registers a new location.
+
+Use `project info ID` to check the selection from outside the project. A matching local root takes precedence. For external reads, `Registry.resolve` returns the preferred or only available checkout. It reports an unavailable preference even when another checkout with the same ID occupies the old path. Local record commands remain usable when the registry cannot open.
+
 ## Verification
 
-Run `zig build test` with CLI fixtures using an isolated user data directory. Exercise initialization, legacy reads, upgrade, discovery, rename, move and registry removal. Compare Git status before and after read commands.
+On macOS arm64 with Zig 0.17.1, the Debug and ReleaseSafe suites and the smoke test passed. The CLI fixture covers discovery, a linked worktree, divergent clones, preference loss, path reuse, a move, a fork and removal. The x86_64 Linux and Windows binaries cross-compiled. I did not run them.
 
-## Next step
-
-Trace project initialization and discovery in `src/Project.zig` and `src/main.zig`. Add fixtures for a new project and a legacy project that only has records.
+With isolated user data, 20 concurrent registrations retained all 20 checkouts and 10 concurrent upgrades produced one ID. Git status in a legacy project matched before and after `ls`, `project info` and `search`. With a file blocking the registry directory, `show` reported a warning and returned the requested record.

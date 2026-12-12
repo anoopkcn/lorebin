@@ -63,11 +63,15 @@ pub fn readProjectId(p: Project, name: Str) !?Str {
     var buf: [24]u8 = undefined;
     const bytes = buf[0..try file.readPositionalAll(p.io, &buf, 0)];
     const id = mem.trimEnd(u8, bytes, "\r\n");
-    if (bytes.len == buf.len or !mem.startsWith(u8, id, "p-") or !isId(id[2..])) {
+    if (bytes.len == buf.len or !isProjectId(id)) {
         std.debug.print("Invalid project ID in {s}/.lorebin/{s}.\n", .{ p.path, name });
         return error.InvalidRecord;
     }
     return try p.arena.dupe(u8, id);
+}
+
+pub fn isProjectId(id: Str) bool {
+    return mem.startsWith(u8, id, "p-") and isId(id[2..]);
 }
 
 pub fn assignId(p: *Project, fork: bool) !void {

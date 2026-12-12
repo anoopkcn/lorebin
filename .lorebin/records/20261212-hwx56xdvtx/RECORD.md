@@ -38,9 +38,11 @@ The [structured SQLite index](../20261212-s52bj20s8w/RECORD.md) lets both retrie
 
 [Parallel scoring](../20261212-vt9yhmp8yn/RECORD.md) reduced the median for a query matching 9,666 of 10,000 records from 112.90 ms to 66.11 ms. A multi-project implementation should account for the workers already used within each project.
 
+[Phase 2](../20261212-rcqvbc1rya/RECORD.md) added persistent project IDs and a local registry. The [checkout decision](../20261212-xxxptmgmjz/RECORD.md) selects one checkout per project. Use `project info ID` to inspect the choice.
+
 ## Next step
 
-Implement [project IDs and registration](../20261212-rcqvbc1rya/RECORD.md) following the [approved design](../20261212-r93z3bcsam/RECORD.md) and [checkout decision](../20261212-xxxptmgmjz/RECORD.md).
+Implement [multi-project search](../20261212-rcqvjgppke/RECORD.md). Merge ranked candidates from the selected checkouts before applying the shared passage budget.
 
 ## Inbox and outbox
 

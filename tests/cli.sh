@@ -55,20 +55,30 @@ mkdir projects
         .result | length == 3 and all(.id == $id)' >/dev/null
     test ! -e legacy/.lorebin/id
     test -z "$(git -C clone status --porcelain)"
+    expect_error 4 project info "$project"
+    grep -q '/topic$' err
+    "$bin" project prefer clone >/dev/null
+    (cd topic && "$bin" project info "$project" --json) | jq -e '.result.path | endswith("/topic")' >/dev/null
     mv clone moved
+    git clone -q upstream clone
+    "$bin" --root clone close "$task" >/dev/null
+    expect_error 3 project info "$project"
+    grep -q 'Preferred checkout unavailable' err
     "$bin" --root moved show "$task" >/dev/null
-    "$bin" project list --json | jq -e '
-        .result | length == 3 and all(.available) and any(.path | endswith("/moved"))' >/dev/null
+    "$bin" project info "$project" --json | jq -e '.result.path | endswith("/moved")' >/dev/null
+    "$bin" project forget clone >/dev/null
+    "$bin" --root upstream ls | grep -q "$task"
     "$bin" --root moved project fork --json | jq -e --arg id "$project" '
         .result.id != $id and .result.forked_from == $id' >/dev/null
     "$bin" --root moved show "$task" >/dev/null
-    mv moved offline
     "$bin" project list --json | jq -e --arg id "$project" '
-        .result | length == 3 and any(.id != $id and (.available | not))' >/dev/null
+        .result | any(.id == $id and .preferred and (.available | not))
+        and any(.id != $id and .available and (.preferred | not))' >/dev/null
+    mv moved offline
     "$bin" project forget "$tmp/projects/moved" >/dev/null
     "$bin" project forget topic >/dev/null
     test -f topic/.lorebin/id
-    "$bin" project list --json | jq -e '.result | length == 1' >/dev/null
+    "$bin" project info "$project" --json | jq -e '.result.path | endswith("/upstream")' >/dev/null
 )
 
 mkdir -p clone/.lorebin

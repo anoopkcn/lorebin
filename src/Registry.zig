@@ -17,16 +17,19 @@ pub const Checkout = struct {
     id: Str,
     path: Str,
     available: bool = true,
+    preferred: ?bool = null,
 };
 
 pub fn open(init: std.process.Init) !Registry {
     const arena = init.arena.allocator();
     const env = init.environ_map;
-    const base = env.get("XDG_DATA_HOME") orelse if (builtin.os.tag == .windows) env.get("LOCALAPPDATA") else null;
-    const path = if (base != null and Dir.path.isAbsolute(base.?))
-        try Dir.path.join(arena, &.{ base.?, "lorebin" })
+    const data = env.get("XDG_DATA_HOME") orelse "";
+    const base = if (Dir.path.isAbsolute(data)) data else if (builtin.os.tag == .windows)
+        env.get("LOCALAPPDATA") orelse return error.MissingHome
     else
-        try Dir.path.join(arena, &.{ env.get("HOME") orelse return error.MissingHome, ".local/share/lorebin" });
+        try Dir.path.join(arena, &.{ env.get("HOME") orelse return error.MissingHome, ".local/share" });
+    if (!Dir.path.isAbsolute(base)) return error.MissingHome;
+    const path = try Dir.path.join(arena, &.{ base, "lorebin" });
     try Dir.cwd().createDirPath(init.io, path);
     const dir = try Dir.cwd().realPathFileAlloc(init.io, path, arena);
     const file = try arena.printSentinel("{s}/registry.sqlite", .{dir}, 0);
@@ -34,9 +37,19 @@ pub fn open(init: std.process.Init) !Registry {
     errdefer _ = sql.sqlite3_close(db);
     _ = try sqlite.open(&db, file, false);
     try sqlite.check(sql.sqlite3_exec(db,
+        \\PRAGMA foreign_keys = ON;
         \\CREATE TABLE IF NOT EXISTS checkouts (
         \\  id TEXT, stamp TEXT PRIMARY KEY, path TEXT
         \\);
+        \\CREATE TABLE IF NOT EXISTS preferences (
+        \\  id TEXT PRIMARY KEY, stamp TEXT REFERENCES checkouts ON DELETE CASCADE
+        \\);
+        \\CREATE VIEW IF NOT EXISTS locations AS
+        \\  SELECT id, path, stamp, p.id IS NOT NULL AS preferred
+        \\  FROM checkouts LEFT JOIN preferences p USING(id, stamp)
+        \\  UNION ALL
+        \\  SELECT p.id, path, stamp, 1
+        \\  FROM preferences p JOIN checkouts c USING(stamp) WHERE p.id != c.id;
     , null, null, null));
     return .{ .arena = arena, .io = init.io, .db = db.? };
 }
@@ -56,27 +69,38 @@ fn stamp(p: Project) !Str {
             const linux = std.os.linux;
             var st: linux.Statx = undefined;
             if (linux.statx(p.meta.handle, "", linux.AT.EMPTY_PATH, .{ .INO = true, .BTIME = true }, &st) != 0) return error.StatFailed;
+            if (!st.mask.BTIME) return p.arena.print("{d}:{d}:{d}:{d}", .{ st.dev_major, st.dev_minor, st.ino, (try p.root.stat(p.io)).inode });
             return p.arena.print("{d}:{d}:{d}:{d}:{d}", .{ st.dev_major, st.dev_minor, st.ino, st.btime.sec, st.btime.nsec });
         },
         else => return p.arena.print("{s}:{d}:{d}", .{ Dir.path.diskDesignator(p.path), (try p.root.stat(p.io)).inode, (try p.meta.stat(p.io)).inode }),
     }
 }
 
-pub fn register(r: Registry, p: Project) !void {
+fn register(r: Registry, p: Project) !Str {
+    const key = try stamp(p);
     const stmt = try sqlite.prepare(r.db,
         \\INSERT INTO checkouts(id, stamp, path) VALUES (?, ?, ?)
         \\ON CONFLICT(stamp) DO UPDATE SET id = excluded.id, path = excluded.path
         \\WHERE id != excluded.id OR path != excluded.path
     );
     defer _ = sql.sqlite3_finalize(stmt);
-    try sqlite.run(stmt, .{ p.id.?, try stamp(p), p.path });
+    try sqlite.run(stmt, .{ p.id.?, key, p.path });
+    return key;
 }
 
 pub fn remember(init: std.process.Init, project: Project) void {
     if (project.id == null) return;
     const r = open(init) catch |err| return std.debug.print("Could not open the project registry: {t}\n", .{err});
     defer r.close();
-    r.register(project) catch |err| std.debug.print("Could not register {s}: {t}\n", .{ project.path, err });
+    _ = r.register(project) catch |err| std.debug.print("Could not register {s}: {t}\n", .{ project.path, err });
+}
+
+pub fn prefer(r: Registry, p: Project) !void {
+    const id = p.id orelse return error.LegacyProject;
+    const key = try r.register(p);
+    const stmt = try sqlite.prepare(r.db, "INSERT OR REPLACE INTO preferences VALUES (?, ?)");
+    defer _ = sql.sqlite3_finalize(stmt);
+    try sqlite.run(stmt, .{ id, key });
 }
 
 pub fn forget(r: Registry, dir: Str) !Str {
@@ -97,18 +121,58 @@ pub fn forget(r: Registry, dir: Str) !Str {
     return path;
 }
 
+fn checkout(r: Registry, id: Str, path: Str, key: Str) !?Project {
+    const p = Project.open(r.arena, r.io, path, false) catch return null;
+    errdefer p.close();
+    if (mem.eql(u8, p.id orelse "", id) and mem.eql(u8, try stamp(p), key)) return p;
+    p.close();
+    return null;
+}
+
+pub fn resolve(r: Registry, id: Str) !Project {
+    const stmt = try sqlite.prepare(r.db,
+        \\SELECT path, stamp, preferred FROM locations WHERE id = ? ORDER BY preferred DESC, path
+    );
+    defer _ = sql.sqlite3_finalize(stmt);
+    try sqlite.bind(stmt, 1, id);
+    var selected: ?Project = null;
+    errdefer if (selected) |p| p.close();
+    var ambiguous = false;
+    while (try sqlite.step(stmt)) {
+        const path = try sqlite.column(stmt, 0);
+        const candidate = try r.checkout(id, path, try sqlite.column(stmt, 1));
+        if (sql.sqlite3_column_int(stmt, 2) != 0) {
+            if (candidate) |p| return p;
+            std.debug.print("Preferred checkout unavailable: {s}\n", .{path});
+            return error.ProjectUnavailable;
+        }
+        const p = candidate orelse continue;
+        if (selected) |first| {
+            if (!ambiguous) std.debug.print("Ambiguous project {s}. Use 'lorebin project prefer DIR'.\n{s}\n", .{ id, first.path });
+            std.debug.print("{s}\n", .{p.path});
+            ambiguous = true;
+            p.close();
+        } else selected = p;
+    }
+    if (ambiguous) return error.Ambiguous;
+    return selected orelse error.ProjectUnavailable;
+}
+
 pub fn list(r: Registry) ![]const Checkout {
-    const stmt = try sqlite.prepare(r.db, "SELECT id, path, stamp FROM checkouts ORDER BY id, path");
+    const stmt = try sqlite.prepare(r.db, "SELECT id, path, stamp, preferred FROM locations ORDER BY id, path, preferred DESC");
     defer _ = sql.sqlite3_finalize(stmt);
     var found: std.ArrayList(Checkout) = .empty;
     while (try sqlite.step(stmt)) {
         const id = try r.arena.dupe(u8, try sqlite.column(stmt, 0));
         const path = try r.arena.dupe(u8, try sqlite.column(stmt, 1));
-        const available = if (Project.open(r.arena, r.io, path, false)) |p| blk: {
-            defer p.close();
-            break :blk mem.eql(u8, p.id orelse "", id) and mem.eql(u8, try stamp(p), try sqlite.column(stmt, 2));
-        } else |_| false;
-        try found.append(r.arena, .{ .id = id, .path = path, .available = available });
+        const project = try r.checkout(id, path, try sqlite.column(stmt, 2));
+        if (project) |p| p.close();
+        try found.append(r.arena, .{
+            .id = id,
+            .path = path,
+            .available = project != null,
+            .preferred = sql.sqlite3_column_int(stmt, 3) != 0,
+        });
     }
     return found.items;
 }
@@ -129,7 +193,7 @@ pub fn discover(r: Registry, path: Str) ![]const Checkout {
         const p = try Project.open(r.arena, r.io, dir, false);
         defer p.close();
         const id = p.id orelse continue;
-        try r.register(p);
+        _ = try r.register(p);
         try found.append(r.arena, .{ .id = id, .path = dir });
     }
     return found.items;

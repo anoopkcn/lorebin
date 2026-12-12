@@ -103,6 +103,13 @@ const Output = struct {
         if (out.json) return out.result(summary);
         try out.writer.print("{s}\n", .{summary.id});
     }
+
+    fn projectInfo(out: Output, project: Project) !void {
+        const parent = try project.readProjectId("forked-from");
+        if (out.json) return out.result(.{ .id = project.id, .path = project.path, .forked_from = parent });
+        try out.writer.print("{s}  {s}\n", .{ project.id orelse "No project ID", project.path });
+        if (parent) |id| try out.writer.print("Forked from {s}\n", .{id});
+    }
 };
 
 pub fn main(init: std.process.Init) !u8 {
@@ -125,6 +132,10 @@ pub fn main(init: std.process.Init) !u8 {
             error.BrokenLinks => break :blk 2,
             error.NoProject => {
                 std.debug.print("No Lorebin project found. Run 'lorebin init'.\n", .{});
+                return 3;
+            },
+            error.ProjectUnavailable => {
+                std.debug.print("Project unavailable. Check 'lorebin project list' or choose a checkout with 'lorebin project prefer DIR'.\n", .{});
                 return 3;
             },
             error.MissingRecord, error.FileNotFound => {
@@ -180,37 +191,61 @@ fn runSkill(init: std.process.Init, args: *Args, root: ?Str, out: Output, show_h
     if (report.conflict) return error.SkillConflict;
 }
 
-const ProjectAction = enum { info, upgrade, fork, list, discover, forget };
+const ProjectAction = enum { info, upgrade, fork, list, discover, prefer, forget };
 
 fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output, show_help: bool) !void {
     const action = try args.command(ProjectAction) orelse return out.text(help.command(.project));
     if (show_help) return out.text(help.command(.project));
-    if (action == .list or action == .discover or action == .forget) {
-        if (root != null) return error.InvalidInput;
+    const arena = init.arena.allocator();
+    if (action == .info or action == .upgrade or action == .fork) {
+        const id = if (action == .info and args.values.items.len != 0) try args.one() else null;
+        if (id) |value| {
+            if (!Project.isProjectId(value)) return error.InvalidInput;
+        } else try args.done();
+        if (Project.open(arena, init.io, root, false)) |local| {
+            var project = local;
+            defer project.close();
+            if (id == null or mem.eql(u8, project.id orelse "", id.?)) {
+                if (action != .info) try project.assignId(action == .fork);
+                Registry.remember(init, project);
+                return out.projectInfo(project);
+            }
+            if (root != null) return error.ProjectUnavailable;
+        } else |err| if (err != error.NoProject or root != null or id == null) return err;
         const registry = try Registry.open(init);
         defer registry.close();
-        if (action == .forget) {
+        const project = try registry.resolve(id.?);
+        defer project.close();
+        return out.projectInfo(project);
+    }
+
+    if (root != null) return error.InvalidInput;
+    const registry = try Registry.open(init);
+    defer registry.close();
+    switch (action) {
+        .prefer => {
+            const project = try Project.open(arena, init.io, try args.one(), false);
+            defer project.close();
+            try registry.prefer(project);
+            return out.projectInfo(project);
+        },
+        .forget => {
             const path = try registry.forget(try args.one());
             if (out.json) return out.result(.{ .path = path });
             return out.writer.print("Forgot {s}\n", .{path});
-        }
-        if (action == .list) try args.done();
-        const entries = if (action == .list) try registry.list() else try registry.discover(try args.one());
-        if (out.json) return out.result(entries);
-        for (entries) |e| {
-            try out.writer.print("{s}  {s}{s}\n", .{ e.id, e.path, if (e.available) "" else " (unavailable)" });
-        }
-        return;
+        },
+        .list, .discover => {
+            if (action == .list) try args.done();
+            const entries = if (action == .list) try registry.list() else try registry.discover(try args.one());
+            if (out.json) return out.result(entries);
+            for (entries) |e| {
+                try out.writer.print("{s}  {s}{s}{s}\n", .{
+                    e.id, e.path, if (e.preferred orelse false) " (preferred)" else "", if (e.available) "" else " (unavailable)",
+                });
+            }
+        },
+        .info, .upgrade, .fork => unreachable,
     }
-    try args.done();
-    var project = try Project.open(init.arena.allocator(), init.io, root, false);
-    defer project.close();
-    if (action != .info) try project.assignId(action == .fork);
-    Registry.remember(init, project);
-    const parent = try project.readProjectId("forked-from");
-    if (out.json) return out.result(.{ .id = project.id, .path = project.path, .forked_from = parent });
-    try out.writer.print("{s}  {s}\n", .{ project.id orelse "No project ID", project.path });
-    if (parent) |id| try out.writer.print("Forked from {s}\n", .{id});
 }
 
 fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {

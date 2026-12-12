@@ -70,13 +70,15 @@ pub fn command(cmd: Command) Str {
         .init => page("Create .lorebin/ with a project ID and preserve existing records.", "init", "Use 'lorebin project upgrade' to add an ID to an existing project."),
         .project => page("Manage the project ID shared by checkouts.", "project [command]",
             \\Commands:
-            \\  info          Show the project ID, checkout path and fork origin
+            \\  info [ID]     Show the current checkout or resolve a project ID
             \\  upgrade       Assign an ID if this project has none
             \\  fork          Assign an independent ID and save the previous ID
             \\  list          List registered checkouts, including unavailable ones
             \\  discover DIR  Register projects in or below DIR
+            \\  prefer DIR    Choose the checkout for external reads
             \\  forget DIR    Remove DIR from the registry without deleting files
             \\
+            \\Use a full project ID such as p-20261212-k7mx4p9q2v.
             \\Commit .lorebin/id and, after a fork, .lorebin/forked-from.
         ),
         .new => page("Create a record and print its ID. Tasks start open.", "new TITLE",

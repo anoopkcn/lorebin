@@ -191,7 +191,7 @@ lorebin --root ../other-project ls --json
 lorebin search -- --json
 ```
 
-Where a command takes `ID`, supply a full ID or a unique prefix of the part after the dash. `lorebin` checks all records, including closed tasks. Use full IDs in handwritten links and source comments such as `TASK(20261211-k7mx4p9q2v)`.
+For a record ID, supply a full ID or a unique prefix of the part after the dash. `lorebin` checks all records, including closed tasks. Use full IDs in handwritten links and source comments such as `TASK(20261211-k7mx4p9q2v)`.
 
 ### `init`
 
@@ -203,13 +203,19 @@ Run `lorebin project info` to see the current checkout's path and project ID, su
 
 Keep the same ID across clones, linked worktrees and forks that contribute upstream. To manage a fork as an independent project, run `lorebin project fork` in its checkout. This assigns a new ID and saves the previous one in `.lorebin/forked-from`. Commit both files. Existing record IDs and links stay intact.
 
-Lorebin registers checkouts with a project ID as you use them. The registry tracks the directory containing the records, so using a checkout after a rename updates its path. If Lorebin cannot identify the same directory after a move, it registers a new location and lists the old one as unavailable.
+Lorebin registers checkouts with a project ID as you use them. The registry tracks the filesystem identity of `.lorebin/`, so using a checkout after a rename updates its path. If a move changes that identity, as a copy to another disk might, Lorebin registers a new location and lists the old one as unavailable.
 
 | Command | Effect |
 |---|---|
 | `lorebin project list` | List registered paths and their availability. |
 | `lorebin project discover DIR` | Register projects in or below `DIR`, skipping `.git`, symlinks and projects without IDs. |
-| `lorebin project forget DIR` | Remove a path from the registry. Files stay in place. Using the checkout again registers it again. |
+| `lorebin project prefer DIR` | Choose the checkout for lookups from another project. |
+| `lorebin project info ID` | Resolve a full project ID and print the selected checkout. |
+| `lorebin project forget DIR` | Remove a path and its preference from the registry. Files stay in place. Using the checkout again registers it again. |
+
+Inside a checkout, commands use that checkout. An explicit `--root DIR` selects exactly that directory for `info`, `upgrade` and `fork`. From elsewhere, `project info ID` uses the preferred checkout or the only available one. If several are available without a preference, Lorebin lists the choices and exits with code `4`.
+
+If a preferred checkout disappears or becomes an independent fork, lookups for the original project exit with code `3`. Use the moved checkout to register its new path, select a different checkout with `project prefer` or remove the old registration with `project forget`. Opening another clone never changes your preference.
 
 The registry lives in `$XDG_DATA_HOME/lorebin/registry.sqlite`. By default, Lorebin uses `~/.local/share` on macOS and Linux and `%LOCALAPPDATA%` on Windows. Local record commands still work if the registry is unavailable.
 
