@@ -1,10 +1,8 @@
 # `lorebin`
 
-Lorebin is an offline CLI for finding past investigations and handing off unfinished work. You and your coding agent can search by symptom or file, see what others tried and resume a task by ID. The records are Markdown files you can edit and share through Git.
+Lorebin is an offline CLI for `note`, `task` and `decision` use it for finding past investigations and handing off unfinished work. You and your coding agent can search by symptom or file, see what others tried and resume a task by ID. The records are Markdown files for you and a per project sqlite database for agents.
 
-[Install Lorebin](#install-lorebin) | [Create a task](#create-your-first-task) | [Find earlier work](#find-earlier-work) | [Set up a coding agent](#use-lorebin-with-a-coding-agent) | [Command reference](#command-reference) | [JSON and exit codes](#use-lorebin-in-scripts)
-
-## Install Lorebin
+## Install lorebin
 
 On Linux and macOS, run this command to install or update `lorebin` in `~/.local/bin`. The installer downloads the latest release for your CPU, checks its SHA-256 checksum and runs `lorebin version` before replacing an existing copy.
 
@@ -81,9 +79,8 @@ lorebin context "broken link"
 lorebin context --file README.md
 ```
 
-In the example above, `context` matches `link` to `links` in the task title. It shows the matching passages, explains why it selected the record and includes evidence from linked records. If you supply both a query and a file, records matching either can appear.
+Retrieval runs locally with SQLite FTS5. In the example above, `context` uses [porter stemming algorithm](https://www.sqlite.org/fts5.html#porter_tokenizer). It shows the matching passages, explains why it selected the record and includes evidence from linked records. If you supply both a query and a file, records matching either can appear.
 
-Retrieval runs locally with SQLite FTS5. It needs no embedding model or network connection. [Try the sample investigation](#try-the-sample-investigation) to see how a failed attempt and its resolution appear together.
 
 ## Organize and share records
 
@@ -98,7 +95,7 @@ Commit `.lorebin/records/` and `.lorebin/.gitignore` to share your work. Put att
 
 ## Use Lorebin with a coding agent
 
-Lorebin provides one skill for Codex, Claude Code, Pi, Antigravity and OpenCode. The agent needs access to the project and `lorebin` on its `PATH`. No MCP server is required.
+Lorebin provides one skill for coding agents. The agent needs access to the project and `lorebin` binary on its `PATH`.
 
 Preview the personal installation paths, install the skill for detected agents and check the result.
 
@@ -108,7 +105,7 @@ lorebin skill setup
 lorebin skill status
 ```
 
-The installed `SKILL.md` tells the agent to run `lorebin skill show`. That command prints the [full guide](skills/lorebin/SKILL.md) bundled with the executable, so updating Lorebin also updates the instructions. See [`skill`](#skill) to select agents or install the skill in one project.
+The installed `SKILL.md` tells the agent to run `lorebin skill show`. That command prints the [full guide](skills/lorebin/SKILL.md) bundled with the executable, so updating lorebin also updates the instructions. See [`skill`](#skill) to select agents or install the skill in one project.
 
 To try a handoff, give your agent a task ID or ask it to find the work by file.
 
