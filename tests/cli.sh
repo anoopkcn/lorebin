@@ -66,6 +66,25 @@ test -z "$(grep 20261201-0000000124 many.after)"
 test "$(grep -c . many.after)" = 299
 "$bin" --root many search Edited | grep -q 20261201-0000000123
 rm -rf many many.before many.after
+for command in search context; do
+    root="fresh-$command"
+    records="$root/.lorebin/records"
+    first=20261201-0000000001
+    second=20261201-0000000002
+    mkdir -p "$records/$first"
+    printf '# Copper\n\n- TYPE: note\n' >"$records/$first/RECORD.md"
+    "$bin" --root "$root" "$command" copper | grep -q "$first"
+    printf '# Silver\n\n- TYPE: note\n' >"$records/$first/RECORD.md"
+    "$bin" --root "$root" "$command" silver | grep -q "$first"
+    "$bin" --root "$root" "$command" copper >fresh.missing
+    test ! -s fresh.missing
+    mkdir "$records/$second"
+    printf '# Copper\n\n- TYPE: note\n' >"$records/$second/RECORD.md"
+    "$bin" --root "$root" "$command" copper | grep -q "$second"
+    rm "$records/$second/RECORD.md"
+    "$bin" --root "$root" "$command" copper >fresh.missing
+    test ! -s fresh.missing
+done
 mkdir -p clone/.lorebin/records/20000101-1234567892/RECORD.md
 "$bin" --root clone ls >/dev/null
 expect_error 3 --root clone show 20000101-1234567892
