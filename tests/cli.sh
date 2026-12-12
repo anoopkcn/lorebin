@@ -17,6 +17,13 @@ expect_error() {
 
 version=$("$bin" --version --json | jq -er .result)
 test "$("$bin" version)" = "lorebin $version"
+echo existing >appended.txt
+"$bin" version >>appended.txt
+printf 'existing\nlorebin %s\n' "$version" | cmp - appended.txt
+# The sleep lets the reader exit first. Either way, a closed pipe must not print a trace.
+{ sleep 0.2; "$bin" version 2>pipe.err || true; } | true
+test ! -s pipe.err
+rm appended.txt pipe.err
 
 mkdir -p clone/.lorebin
 test -z "$("$bin" --root clone ls)"

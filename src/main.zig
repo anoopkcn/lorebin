@@ -102,7 +102,8 @@ pub fn main(init: std.process.Init) !u8 {
     const argv = try init.minimal.args.toSlice(arena);
     var args = try Args.init(arena, argv);
     var buffer: [4096]u8 = undefined;
-    var stdout = Io.File.stdout().writer(init.io, &buffer);
+    // Positional writes would start at offset 0 and overwrite a file opened with `>>`.
+    var stdout = Io.File.stdout().writerStreaming(init.io, &buffer);
     run(arena, init.io, &args, &stdout.interface) catch |err| switch (err) {
         error.InvalidInput => {
             std.debug.print("Invalid arguments. Run 'lorebin help' for usage.\n", .{});
@@ -110,7 +111,7 @@ pub fn main(init: std.process.Init) !u8 {
         },
         error.InvalidRecord => return 2,
         error.BrokenLinks => {
-            try stdout.interface.flush();
+            _ = try flush(&stdout);
             return 2;
         },
         error.NoProject => {
@@ -130,13 +131,26 @@ pub fn main(init: std.process.Init) !u8 {
             std.debug.print("Revision changed. Read the record again before updating it.\n", .{});
             return 5;
         },
+        error.WriteFailed => {
+            if (stdout.err) |e| if (e == error.BrokenPipe) return 1;
+            std.debug.print("lorebin: {t}\n", .{err});
+            return 1;
+        },
         else => {
             std.debug.print("lorebin: {t}\n", .{err});
             return 1;
         },
     };
-    try stdout.interface.flush();
-    return 0;
+    return if (try flush(&stdout)) 0 else 1;
+}
+
+/// Flushes standard output. Returns false when the reader closed the pipe, as in `lorebin ls | head -1`.
+fn flush(stdout: *Io.File.Writer) !bool {
+    stdout.interface.flush() catch |err| {
+        if (stdout.err) |e| if (e == error.BrokenPipe) return false;
+        return err;
+    };
+    return true;
 }
 
 fn run(arena: mem.Allocator, io: Io, args: *Args, writer: *Io.Writer) !void {
