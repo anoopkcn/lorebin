@@ -12,7 +12,7 @@ const stub = guide[0..header_end] ++
     "\n<!-- Managed by lorebin skill setup. -->\n\nRun `lorebin skill show` and follow the instructions it prints.\n";
 
 /// Names accepted by --agent.
-pub const Agent = enum { codex, claude, pi, antigravity, hermes, opencode };
+pub const Agent = enum { codex, claude, pi, antigravity, opencode };
 /// Operations on the installed skill files.
 pub const Action = enum { setup, status, remove };
 /// An empty selection enables detection for setup and lists every location otherwise.
@@ -34,10 +34,9 @@ const personal = [_]Location{
     .{ .agents = &.{ .codex, .pi, .opencode }, .directory = ".agents" },
     .{ .agents = &.{.claude}, .directory = ".claude", .override = "CLAUDE_CONFIG_DIR" },
     .{ .agents = &.{.antigravity}, .directory = ".gemini/config" },
-    .{ .agents = &.{.hermes}, .directory = ".hermes", .override = "HERMES_HOME" },
 };
 const project = [_]Location{
-    .{ .agents = &.{ .codex, .pi, .antigravity, .hermes, .opencode }, .directory = ".agents" },
+    .{ .agents = &.{ .codex, .pi, .antigravity, .opencode }, .directory = ".agents" },
     .{ .agents = &.{.claude}, .directory = ".claude" },
 };
 
@@ -100,7 +99,6 @@ fn detected(init: std.process.Init, home: ?Str, agent: Agent) !bool {
         .claude => "CLAUDE_CONFIG_DIR",
         .pi => "PI_CODING_AGENT_DIR",
         .antigravity => null,
-        .hermes => "HERMES_HOME",
         .opencode => "OPENCODE_CONFIG_DIR",
     };
     if (variable) |key| if (setting(env, key) != null) return true;
@@ -109,7 +107,6 @@ fn detected(init: std.process.Init, home: ?Str, agent: Agent) !bool {
         .claude => &.{".claude"},
         .pi => &.{".pi/agent"},
         .antigravity => &.{ ".gemini/antigravity", ".gemini/antigravity-cli", ".gemini/config" },
-        .hermes => &.{".hermes"},
         .opencode => &.{ ".config/opencode", ".local/share/opencode" },
     };
     if (home) |base| for (dirs) |dir| {
