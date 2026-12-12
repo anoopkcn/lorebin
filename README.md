@@ -2,6 +2,8 @@
 
 Lorebin is an offline command-line tool for tracking tasks, notes and decisions. It saves each record as a Markdown file in your project so you can edit it, share it through Git and search it later.
 
+Start with [your first task](#create-your-first-task), jump to the [command reference](#command-reference) or look up [JSON output and exit codes](#use-lorebin-in-scripts).
+
 ## Create your first task
 
 If you don't have the `lorebin` command yet, [build Lorebin from source](#build-lorebin-from-source).
@@ -54,66 +56,175 @@ You can also write from the terminal. This command adds a verification result an
 echo "The updated link opens the installation guide." | lorebin append k7mx --section Verification --stdin
 ```
 
-Run `lorebin close k7mx` when you're done. Closed tasks stay searchable.
-
-## Find past work
-
-Use `lorebin ls` to browse records in ID order.
-
-| What to list | Command |
-|---|---|
-| Open tasks, including blocked tasks | `lorebin ls` |
-| Closed tasks | `lorebin ls -c` or `lorebin ls --closed` |
-| All tasks, notes and decisions | `lorebin ls -a` or `lorebin ls --all` |
-| Open and closed tasks only | `lorebin ls -a --type task` |
-| Notes | `lorebin ls --type note` |
-| Decisions | `lorebin ls --type decision` |
-
-With `-a`, each row shows the task status (`OPEN` or `CLOSED`) or record type (`NOTE` or `DECISION`) between the ID and title.
-
-`--type task` lists open tasks by default. Only tasks can be closed, so `-c` cannot be combined with `--type note` or `--type decision`.
-
-Use `search` to find lines that match any of your words.
-
-```sh
-lorebin search "installation guide"
-```
-
-Use `context` to read relevant passages together. Give it a project-relative file path, a few words or both.
-
-```sh
-lorebin context --file README.md
-lorebin context "broken links" --file README.md
-```
-
-Lorebin puts exact references and matching file paths ahead of text matches. Each result explains why it matched and points to the original Markdown file.
+Remove completed instructions from `Next step` before running `lorebin close k7mx`. Closed tasks stay searchable.
 
 ## Organize and share records
 
-Use a note for reusable instructions and a decision to explain a choice. The `--source` option links a record to the work behind it.
+Use a note for reusable instructions and a decision to explain an approved choice. The `--source` option links a record to the work behind it.
 
 ```sh
 lorebin new "How to check documentation links" --type note --source k7mx
 lorebin new "Use relative links in project docs" --type decision
 ```
 
-| To do this | Run this command |
-|---|---|
-| List tasks you can start now | `lorebin ready` |
-| Record a task dependency | `lorebin new "Publish the docs" --depends-on k7mx` |
-| Find records and source files that mention a task | `lorebin ref k7mx` |
-| Check for broken links between records and dependency cycles | `lorebin doctor` |
-| See all commands and options | `lorebin help` |
-
-Use `--tag bug` to label a record. When a new decision replaces an old one, add `--supersedes ID` to `lorebin new`. Use full IDs in handwritten links and source comments such as `TASK(20261211-k7mx4p9q2v)`.
-
 Commit `.lorebin/records/` and `.lorebin/.gitignore` to share your work. Put attachments beside `RECORD.md` and link to them with relative paths. Leave `.lorebin/cache/` out of Git.
 
-You can run Lorebin from any subdirectory of your project. Use `lorebin --root ../other-project ls` to list tasks in another project.
+## Command reference
 
-## Turn a TODO comment into a task
+| What you want to do | Commands |
+|---|---|
+| Set up a project or check the CLI | [`init`](#init), [`help`](#help), [`version`](#version) |
+| Create and update records | [`new`](#new), [`append`](#append), [`close`](#close), [`todo`](#todo) |
+| Browse and resume work | [`ls`](#ls), [`ready`](#ready), [`show`](#show), [`resume`](#resume) |
+| Find evidence and check links | [`search`](#search), [`context`](#context), [`ref`](#ref), [`doctor`](#doctor) |
 
-Preview the comments in a source file first. The scanner can mistake examples or multiline strings for comments.
+```text
+lorebin [--root DIR] [--json] COMMAND [OPTIONS]
+```
+
+Square brackets mark optional arguments. A vertical bar separates alternatives. Replace uppercase names such as `DIR` and `ID` with your own values. Quote titles, headings and queries that contain spaces.
+
+### Global options
+
+| Option | Effect |
+|---|---|
+| `--root DIR` | Select exactly one project directory. By default, Lorebin searches upward from the current directory for the nearest `.lorebin/`. |
+| `--json` | Write a [versioned JSON result](#use-lorebin-in-scripts) to standard output. |
+| `-h`, `--help` | Show the command summary and exit. |
+| `--` | Stop parsing options. Use this before a title or query that looks like a flag. |
+
+The first command lists open tasks in another project as JSON. The second searches the current project for the query `--json`.
+
+```sh
+lorebin --root ../other-project ls --json
+lorebin search -- --json
+```
+
+Where a command takes `ID`, supply a full ID or a unique prefix of the part after the dash. Lorebin checks all records, including closed tasks. Use full IDs in handwritten links and source comments such as `TASK(20261211-k7mx4p9q2v)`.
+
+### `init`
+
+`lorebin init` creates `.lorebin/records/` and `.lorebin/.gitignore` in the current directory. Use `lorebin --root DIR init` to initialize another existing directory. Running it again preserves existing records and the existing ignore file.
+
+### `help`
+
+`lorebin help`, `lorebin -h`, `lorebin --help` and `lorebin` with no arguments print the same command summary. You can run them outside a project.
+
+### `version`
+
+`lorebin version` and `lorebin --version` print the installed CLI version. Neither requires a project.
+
+### `new`
+
+`lorebin new TITLE [OPTIONS]` creates a record and prints its full ID. Tasks start open. You can repeat any option in this table except `--type`.
+
+| Option | Effect |
+|---|---|
+| `--type TYPE` | Create a `task` (the default), `note` or `decision`. |
+| `--tag TAG` | Add a label such as `bug`. |
+| `--file PATH` | Associate a project-relative path with the record for `context --file`. |
+| `--depends-on ID` | Keep this task out of `ready` until the referenced task closes. |
+| `--source ID` | Cite a supporting record, such as the task behind a note. |
+| `--supersedes ID` | Mark this record as the replacement for an earlier one. This affects the order of `context` results. |
+
+```sh
+review=$(lorebin new "Review the docs" --tag docs --file README.md --file docs/install.md)
+lorebin new "Publish the docs" --depends-on "$review"
+```
+
+### `append`
+
+`lorebin append ID --section HEADING --stdin [--revision HASH]` adds text to a record and prints its ID. Both `--section` and `--stdin` are required.
+
+| Option | Effect |
+|---|---|
+| `--section HEADING` | Append to the last matching heading, ignoring case. Omit the Markdown `#` marks. Lorebin creates a level-two heading if none matches. |
+| `--stdin` | Read the text from standard input, for example from a pipe or a redirected file. |
+| `--revision HASH` | Reject the edit if the record has changed since you read it. |
+
+```sh
+echo "Check the installation guide." | lorebin append "$review" --section "Next step" --stdin
+```
+
+### `close`
+
+`lorebin close ID [--revision HASH]` changes only the task status to `CLOSED` and prints the ID. Use `--revision HASH` to [check for intervening edits](#use-lorebin-in-scripts). Only tasks can be closed.
+
+### `ls`
+
+`lorebin ls [-a | -c] [--type TYPE]` lists records in ID order. By default it lists open tasks, including blocked ones.
+
+| Option | What it lists |
+|---|---|
+| `-a`, `--all` | All records, with the task status or record type between the ID and title. |
+| `-c`, `--closed` | Closed tasks only. |
+| `--type task` | Open tasks by default. Add `-a` for both open and closed tasks or `-c` for closed tasks. |
+| `--type note` | Notes only. |
+| `--type decision` | Decisions only, including superseded decisions. |
+
+You cannot combine `-c` with `-a`, `--type note` or `--type decision`.
+
+```sh
+lorebin ls -a --type task
+lorebin ls --type note
+```
+
+### `ready`
+
+`lorebin ready` lists open tasks you can start. A task stays blocked if any dependency is missing, is still open or refers to a record other than a task.
+
+### `show`
+
+`lorebin show ID` prints the full ID, current revision hash and complete Markdown record. Use `--json` to read the revision from `.result.record.revision` and the Markdown from `.result.text`.
+
+### `resume`
+
+`lorebin resume ID` summarizes the objective, latest progress, verification, unresolved dependencies and next step. It uses the title when the `Objective` section is missing. The last nonempty `Attempts`, `Findings`, `Progress` or `Resolution` section supplies the progress summary. Use `Verification` and `Next step` for the other handoff details. The optional `VERIFIED` property supplies the date of the check.
+
+### `search`
+
+`lorebin search QUERY` finds records matching any of the query words across all record types and statuses. Results include full IDs, titles, line numbers and matching lines.
+
+```sh
+lorebin search "installation guide"
+```
+
+### `context`
+
+`lorebin context [QUERY] [--file PATH] [--max-bytes N]` returns ranked passages, their source paths and the reasons for each match. Supply a query, a file or both.
+
+| Option | Effect |
+|---|---|
+| `--file PATH` | Match the exact project-relative path in a record's `FILES` property. When you also supply a query, records matching only the query can still appear. |
+| `--max-bytes N` | Limit headings and passages to `N` bytes in total. The default is 8000. Metadata and formatting are outside this limit. |
+
+Exact references and file matches rank ahead of text matches. Within each record, passages mentioning query terms get priority. Lorebin keeps whole passages in reading order and reports how many it omitted.
+
+```sh
+lorebin context --file README.md
+lorebin context "broken links" --file README.md --max-bytes 2000
+```
+
+### `ref`
+
+`lorebin ref ID` finds lines in records and source files that mention the full ID. Each result gives the path, line number and matching text. Source files follow the [same exclusions as TODO scans](#todo).
+
+### `doctor`
+
+`lorebin doctor` checks for missing link targets, dependencies on non-task records and cycles in `DEPENDS-ON` or `SUPERSEDES` links. It prints nothing in text mode when the checks pass. If it finds link problems, it reports them and exits with code `2`.
+
+### `todo`
+
+`lorebin todo [--file PATH [--line N] [--revision HASH]] [--apply]` previews source comments that can become tasks. The scanner can mistake examples or multiline strings for comments.
+
+| Option | Effect |
+|---|---|
+| `--file PATH` | Limit the scan to one project-relative source file. |
+| `--line N` | Select one line, starting at line 1. This requires `--file`. |
+| `--revision HASH` | When applying changes, reject the write if the source file has changed since the preview. This requires `--file`. |
+| `--apply` | Create tasks and replace the selected `TODO` markers with `TASK(<ID>)`. |
+
+Check the preview before applying changes.
 
 ```sh
 lorebin todo --file src/main.zig
@@ -142,9 +253,7 @@ revision=$(lorebin show k7mx --json | jq -r .result.record.revision)
 lorebin close k7mx --revision "$revision"
 ```
 
-If the file changed, Lorebin rejects the write. Read the record again before retrying. For `todo --apply --file PATH`, use the source revision from the preview.
-
-`context --max-bytes N` limits headings and passages to `N` bytes (default 8000). Within each record, passages that mention a search term get the budget first, and the kept passages stay in reading order. Lorebin reports how many passages it skipped. Metadata and formatting are outside this limit.
+If the file changed, Lorebin rejects the write. Read the record again before retrying. For `todo --apply --file PATH`, use the source revision from the matching entry in the JSON preview, such as `.result[0].revision` for the first match.
 
 | Exit code | Meaning |
 |---|---|
