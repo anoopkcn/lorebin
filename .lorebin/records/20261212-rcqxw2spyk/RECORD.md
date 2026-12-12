@@ -1,12 +1,12 @@
 # Investigate project identity across clones, worktrees and forks
 
 - TYPE: task
-- STATUS: OPEN
+- STATUS: CLOSED
 - SOURCE: 20261212-hwx56xdvtx, 20261212-r93z3bcsam
 
 ## Objective
 
-Determine how Lorebin should resolve a shared project ID when several checkouts exist and when a fork should acquire an independent identity. No checkout preference or fork policy has been approved.
+Determine how Lorebin should resolve a shared project ID when several checkouts exist and when a fork should acquire an independent identity.
 
 ## Acceptance criteria
 
@@ -16,8 +16,10 @@ Determine how Lorebin should resolve a shared project ID when several checkouts 
 
 ## Verification
 
-Use temporary Git repositories with a shared project ID and divergent Markdown records. Record which checkouts each proposed policy would read or modify, including when a previously registered path disappears. Distinguish observed Git behavior from proposed Lorebin behavior.
+At `3e37701`, two temporary clones, a linked worktree and a clone of a separate bare fork shared a manually committed project ID and the same Git commit. After local edits, `show` reported four different revisions for one task and the same revision for an untouched note. Closing the task in the second clone left it open in the worktree. A new record appeared only in the worktree where I created it.
 
-## Next step
+Moving the second clone preserved its ID and closed task. Its old path failed until I put the fork there. That path then returned the open task despite matching both the project ID and Git commit. The CLI only read individual roots in this experiment.
 
-Create two clones and a linked worktree from a temporary project. Edit the same record differently in each and use the example to compare lookup and acceptance policies with the [registry task](../20261212-rcqvbc1rya/RECORD.md).
+## Resolution
+
+The [checkout decision](../20261212-xxxptmgmjz/RECORD.md) selects one checkout per project for external reads. The [registry task](../20261212-rcqvbc1rya/RECORD.md) implements selection and explicit fork identities.

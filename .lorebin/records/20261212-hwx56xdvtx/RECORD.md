@@ -40,7 +40,7 @@ The [structured SQLite index](../20261212-s52bj20s8w/RECORD.md) lets both retrie
 
 ## Next step
 
-Implement [project IDs and registration](../20261212-rcqvbc1rya/RECORD.md) following the [approved design](../20261212-r93z3bcsam/RECORD.md). The policy for multiple checkouts remains open.
+Implement [project IDs and registration](../20261212-rcqvbc1rya/RECORD.md) following the [approved design](../20261212-r93z3bcsam/RECORD.md) and [checkout decision](../20261212-xxxptmgmjz/RECORD.md).
 
 ## Inbox and outbox
 
@@ -52,7 +52,6 @@ Suggestions stay on the machine where they were created and survive checkout mov
 
 ## Open questions
 
-- The [checkout investigation](../20261212-rcqxw2spyk/RECORD.md) covers multiple clones and worktrees that share a project ID. When should a fork get its own identity?
 - The [inbox and outbox task](../20261212-rcqw0g4v0y/RECORD.md) tracks withdrawal, duplicate detection, dismissal reasons and retention of reviewed suggestions.
 
 ## Implementation order

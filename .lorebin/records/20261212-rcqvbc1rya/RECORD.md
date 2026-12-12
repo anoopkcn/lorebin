@@ -2,7 +2,7 @@
 
 - TYPE: task
 - STATUS: OPEN
-- SOURCE: 20261212-hwx56xdvtx, 20261212-r93z3bcsam
+- SOURCE: 20261212-hwx56xdvtx, 20261212-r93z3bcsam, 20261212-xxxptmgmjz
 
 ## Objective
 
@@ -13,7 +13,8 @@ Give each project a stable identity and let Lorebin locate it after a move witho
 - New projects receive a persistent `p-<HUID>` in `.lorebin/id`. Repeating initialization preserves the ID.
 - An explicit upgrade adds an ID to an existing project. Reading a legacy project leaves its working tree clean.
 - Lorebin registers projects on use and supports explicit discovery and removal of local registry entries. Moving a checkout updates its location without changing its ID or existing record IDs.
-- The [checkout investigation](../20261212-rcqxw2spyk/RECORD.md) tracks the unresolved policy for multiple locations and forks.
+- Local commands always use the selected root. External lookups use the preferred or only available checkout. Report ambiguity and a missing preference separately.
+- A contributing fork keeps its ID. An explicit fork operation changes the project ID, preserves the previous ID as provenance and leaves record IDs intact.
 
 ## Verification
 
