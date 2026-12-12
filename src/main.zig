@@ -16,7 +16,7 @@ const usage =
     \\  version | --version
     \\  skill show
     \\  skill setup|status|remove [--agent NAME]... [--project]
-    \\      Agents: codex, claude, pi, antigravity, hermes
+    \\      Agents: codex, claude, pi, antigravity, hermes, opencode
     \\      Use --dry-run with setup or remove, and --force with setup.
     \\  init
     \\  new TITLE [--type task|note|decision] [--tag TAG] [--file PATH]

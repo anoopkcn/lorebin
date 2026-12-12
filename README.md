@@ -98,7 +98,7 @@ Commit `.lorebin/records/` and `.lorebin/.gitignore` to share your work. Put att
 
 ## Use Lorebin with a coding agent
 
-Lorebin provides one skill for Codex, Claude Code, Pi, Antigravity and Hermes. The agent needs access to the project and `lorebin` on its `PATH`. No MCP server is required.
+Lorebin provides one skill for Codex, Claude Code, Pi, Antigravity, Hermes and OpenCode. The agent needs access to the project and `lorebin` on its `PATH`. No MCP server is required.
 
 Preview the personal installation paths, install the skill for detected agents and check the result.
 
@@ -173,7 +173,7 @@ lorebin skill remove --project --agent hermes --dry-run
 
 `setup` checks for agent executables on `PATH` and local agent configuration. If it finds no agents, it uses `~/.agents/skills` for personal installs or `.agents/skills` for project installs. `status` and `remove` check all supported locations in the selected scope. Repeat `--agent NAME` to select specific agents for any of these three commands.
 
-Lorebin writes `lorebin/SKILL.md` under each selected directory. Each output line lists the agents that share that file. For example, removing the project skill for Hermes also removes it for Codex, Pi and Antigravity.
+Lorebin writes `lorebin/SKILL.md` under each selected directory. Each output line lists the agents that share that file. For example, removing the project skill for Hermes also removes it for Codex, Pi, Antigravity and OpenCode.
 
 | Agent | Personal directory | Project directory |
 |---|---|---|
@@ -182,6 +182,7 @@ Lorebin writes `lorebin/SKILL.md` under each selected directory. Each output lin
 | [Pi](https://github.com/badlogic/pi-mono/blob/main/packages/coding-agent/docs/skills.md) (`pi`) | `~/.agents/skills` | `.agents/skills` |
 | [Antigravity](https://antigravity.google/docs/skills/) (`antigravity`) | `~/.gemini/config/skills` | `.agents/skills` |
 | [Hermes](https://hermes-agent.nousresearch.com/docs/user-guide/features/skills) (`hermes`) | `~/.hermes/skills` | `.agents/skills` |
+| [OpenCode](https://opencode.ai/docs/skills/) (`opencode`) | `~/.agents/skills` | `.agents/skills` |
 
 For personal installs, `CLAUDE_CONFIG_DIR` overrides `~/.claude` and `HERMES_HOME` overrides `~/.hermes`. With `--project`, Lorebin uses the nearest directory containing `.lorebin` or `.git`, falling back to the current directory. Use `--root DIR` with `--project` to select an exact directory. Hermes loads project skills at the Git root once you trust the repository with `hermes skills trust`.
 

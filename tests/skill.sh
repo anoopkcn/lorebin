@@ -6,7 +6,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
 export HOME="$tmp/home"
-unset CODEX_HOME CLAUDE_CONFIG_DIR PI_CODING_AGENT_DIR HERMES_HOME
+unset CODEX_HOME CLAUDE_CONFIG_DIR PI_CODING_AGENT_DIR HERMES_HOME OPENCODE_CONFIG_DIR
 mkdir "$HOME" bin
 
 expect_invalid() {
@@ -34,9 +34,9 @@ expect_conflict() {
 
 # Control detection without running any installed agent or touching a real profile.
 PATH="$tmp/bin" "$bin" skill setup --dry-run --json | jq -e '
-    .version == 1 and .result.dry_run and [.result.steps[].agents] == [["codex","pi"]]' >/dev/null
+    .version == 1 and .result.dry_run and [.result.steps[].agents] == [["codex","pi","opencode"]]' >/dev/null
 test ! -e "$HOME/.agents"
-for agent in pi claude agy hermes; do
+for agent in opencode claude agy hermes; do
     touch "bin/$agent"
     chmod +x "bin/$agent"
 done
@@ -49,10 +49,10 @@ cmp "$shared" "$HOME/.gemini/config/skills/lorebin/SKILL.md"
 cmp "$shared" "$hermes"
 grep -q '^name: lorebin$' "$shared"
 grep -q 'lorebin skill show' "$shared"
-"$bin" skill setup --agent codex --agent pi --json | jq -e '
+"$bin" skill setup --agent codex --agent pi --agent opencode --json | jq -e '
     [.result.steps[].change] == ["none"]' >/dev/null
 "$bin" skill status --json | jq -e 'all(.result.steps[]; .state == "managed")' >/dev/null
-"$bin" skill remove --agent pi --dry-run | grep -q 'codex,pi  would remove'
+"$bin" skill remove --agent opencode --dry-run | grep -q 'codex,pi,opencode  would remove'
 test -f "$shared"
 
 # A local edit blocks the whole operation, even if the managed marker remains.
@@ -79,8 +79,8 @@ test ! -e "$hermes"
 
 mkdir -p repo/src
 touch repo/.git
-(cd repo/src && unset HOME && "$bin" skill setup --project --agent hermes --agent claude --json) |
-    jq -e '[.result.steps[].agents] == [["codex","pi","antigravity","hermes"],["claude"]]' >/dev/null
+(cd repo/src && unset HOME && "$bin" skill setup --project --agent opencode --agent claude --json) |
+    jq -e '[.result.steps[].agents] == [["codex","pi","antigravity","hermes","opencode"],["claude"]]' >/dev/null
 cmp repo/.agents/skills/lorebin/SKILL.md repo/.claude/skills/lorebin/SKILL.md
 test ! -e repo/.lorebin
 "$bin" --root repo skill remove --project --agent antigravity >/dev/null
