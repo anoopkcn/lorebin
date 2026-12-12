@@ -127,7 +127,7 @@ lorebin close k7mx --revision "$revision"
 
 If the file changed, Lorebin rejects the write. Read the record again before retrying. For `todo --apply --file PATH`, use the source revision from the preview.
 
-`context --max-bytes N` limits headings and passages to `N` bytes (default 8000). Lorebin reports how many passages it skipped. Metadata and formatting are outside this limit.
+`context --max-bytes N` limits headings and passages to `N` bytes (default 8000). Within each record, passages that mention a search term get the budget first, and the kept passages stay in reading order. Lorebin reports how many passages it skipped. Metadata and formatting are outside this limit.
 
 | Exit code | Meaning |
 |---|---|
