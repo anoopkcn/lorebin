@@ -112,6 +112,12 @@ echo 'external change' >>.lorebin/records/$task/RECORD.md
 echo corrupt >.lorebin/cache/index.sqlite
 "$bin" show "$task" >/dev/null
 "$bin" search external 2>err | grep -q "$task"
+test ! -s err
+chmod 444 .lorebin/cache/index.sqlite
+chmod 555 .lorebin/cache
+"$bin" search external | grep -q "$task"
+chmod 755 .lorebin/cache
+chmod 644 .lorebin/cache/index.sqlite
 
 test -z "$("$bin" context unrelated)"
 "$bin" context 'uv reinstalls torch' --file src/envbuild.zig --json >"$tmp/context"

@@ -326,4 +326,5 @@ fn printResume(catalog: Catalog, record: Record, out: Output) !void {
 test {
     _ = Project;
     _ = Record;
+    _ = fts;
 }
