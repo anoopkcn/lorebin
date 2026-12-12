@@ -231,7 +231,7 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output, show
             if (action == .connections) {
                 try args.done();
                 const suggested = try project.suggestedConnections();
-                const enabled = try registry.connections(project);
+                const enabled = try registry.projectIds(project);
                 if (out.json) return out.result(.{ .suggested = suggested, .enabled = enabled });
                 for (suggested) |target| try out.writer.print("{s}  suggested\n", .{target});
                 for (enabled) |target| try out.writer.print("{s}  enabled\n", .{target});
@@ -271,15 +271,24 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output, show
 
 fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
     const arena = init.arena.allocator();
-    const global = args.remove("--global") != null;
-    const local = args.remove("--local") != null;
-    var selected: std.StringArrayHashMapUnmanaged(void) = .empty;
+    var selected: std.StringArrayHashMapUnmanaged(usize) = .empty;
     while (try args.option("--project")) |id| {
         if (!Project.isProjectId(id)) return error.InvalidInput;
-        try selected.put(arena, id, {});
+        try selected.put(arena, id, 0);
     }
-    const scoped = global or selected.count() != 0;
-    if ((local and scoped) or (global and selected.count() != 0)) return error.InvalidInput;
+    var scope: ?enum { local, connected, global, projects } = if (selected.count() != 0) .projects else null;
+    inline for (.{ .local, .connected, .global }) |option| {
+        if (args.remove("--" ++ @tagName(option)) != null) {
+            if (scope != null) return error.InvalidInput;
+            scope = option;
+        }
+    }
+    var depth: usize = 1;
+    if (try args.option("--depth")) |value| {
+        if (scope != .connected) return error.InvalidInput;
+        depth = std.fmt.parseInt(usize, value, 10) catch return error.InvalidInput;
+        if (depth == 0) return error.InvalidInput;
+    }
     const file = if (try args.option("--file")) |path| try recordPath(arena, path) else null;
     const query: index.Query = .{
         .file = file,
@@ -287,19 +296,25 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
         .text = if (args.values.items.len == 0 and file != null) null else try args.one(),
     };
     const current = Project.open(arena, init.io, root, false) catch |err|
-        if (err == error.NoProject and scoped and root == null) null else return err;
+        if (err == error.NoProject and (scope == .global or scope == .projects) and root == null) null else return err;
     defer if (current) |p| p.close();
-    if (current) |p| Registry.remember(init, p);
-    const result = if (!scoped) try index.search(current.?, query) else blk: {
+    if (scope != .connected) {
+        if (current) |p| Registry.remember(init, p);
+    }
+    const result = if (scope == null or scope == .local) try index.search(current.?, query) else blk: {
         const registry = try Registry.open(init);
         defer registry.close();
         var groups: std.ArrayList(retrieval.Group) = .empty;
-        if (global) {
-            if (current) |p| try selected.put(arena, p.id orelse "", {});
-            try registry.includeAll(&selected);
+        if (scope == .connected) {
+            try selected.put(arena, current.?.id orelse return error.LegacyProject, depth);
+        } else if (scope == .global) {
+            if (current) |p| try selected.put(arena, p.id orelse "", 0);
+            for (try registry.projectIds(null)) |id| try selected.put(arena, id, 0);
         }
         var failed: ?anyerror = null;
-        for (selected.keys()) |id| {
+        var i: usize = 0;
+        while (i < selected.count()) : (i += 1) {
+            const id = selected.keys()[i];
             const here = current != null and mem.eql(u8, current.?.id orelse "", id);
             const project = if (here) current.? else registry.resolve(id) catch |err| {
                 if (err != error.Ambiguous and err != error.ProjectUnavailable) return err;
@@ -308,6 +323,13 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
                 continue;
             };
             defer if (!here) project.close();
+            const remaining = selected.values()[i];
+            if (remaining > 0) {
+                for (try registry.projectIds(project)) |target| {
+                    const entry = try selected.getOrPut(arena, target);
+                    if (!entry.found_existing) entry.value_ptr.* = remaining - 1;
+                }
+            }
             const ranked = index.collect(project, query) catch |err| {
                 if (err == error.OutOfMemory) return err;
                 std.debug.print("Skipping {s} ({s}): {t}\n", .{ id, project.path, err });

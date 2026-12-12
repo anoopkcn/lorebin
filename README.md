@@ -348,6 +348,8 @@ If you used `lorebin context`, replace the command name with `lorebin search`. T
 | Option | Effect |
 |---|---|
 | `--local` | Search only the current checkout. This is the default. |
+| `--connected` | Search the current checkout and its [enabled connections](#connections). |
+| `--depth N` | With `--connected`, follow up to `N` connections in sequence. The default is one. Use a positive integer. |
 | `--project ID` | Search only the named project. Repeat this option to select several full project IDs from `lorebin project list`. |
 | `--global` | Search the current checkout and all registered projects. |
 | `--file PATH` | Match the exact project-relative path in a record's `FILES` property. When you also supply a query, records matching only the query can still appear. |
@@ -355,7 +357,9 @@ If you used `lorebin context`, replace the command name with `lorebin search`. T
 
 Choose one search scope. Both `--project` and `--global` work outside a checkout. Lorebin searches each project once, using the current checkout for its own project and the [checkout preference](#project) for other projects. If a project is unavailable or ambiguous, Lorebin reports it on standard error and returns results from the remaining projects.
 
-With either option, each match shows its project ID and checkout root. JSON includes these as `project.id` and `project.root`, alongside `project.local` and the project-relative `record.path`. A legacy checkout has a null project ID. The default local output stays unchanged.
+If A connects to B and B connects to C, running `lorebin search quartz --connected` in A searches A and B. Add `--depth 2` to include C through the selected checkout of B. If Lorebin cannot resolve B, it skips that route to C. A cycle never causes a second search of the same project.
+
+With `--connected`, `--project` or `--global`, each match shows its project ID and checkout root. JSON includes these as `project.id` and `project.root`, alongside `project.local` and the project-relative `record.path`. A legacy checkout has a null project ID. The default local output stays unchanged.
 
 `search` matches related English word forms, so `reinstall` can find `reinstalls`. It also looks for an identifier's parts together in a record. For example, `load_record` can find `loadRecord` or `load-record`. When a query includes more distinctive words, `lorebin` skips common English words such as `the` and `is`.
 

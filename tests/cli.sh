@@ -128,16 +128,46 @@ mkdir connections
         "$bin" --root "$dir" init >/dev/null
         "$bin" --root "$dir" new "Quartz in $dir" >/dev/null
     done
+    a=$(cat a/.lorebin/id)
     b=$(cat b/.lorebin/id)
     c=$(cat c/.lorebin/id)
+    check_scope() {
+        checkout=$1
+        expected=$2
+        shift 2
+        "$bin" --root "$checkout" search quartz --json "$@" |
+            jq -e --arg here "$(cat "$checkout/.lorebin/id")" --arg expected "$expected" '
+                .result.matches | map(.project.id // $here) | sort == ($expected | split(" ") | sort)' >/dev/null
+    }
+
     echo "$b" >a/.lorebin/connections
     git -C a add .lorebin
     git -C a -c user.name=Tester -c user.email=test@example.org -c commit.gpgsign=false commit -qm "Suggest B"
+    check_scope a "$a" --connected
     "$bin" --root a project connect "$b" >/dev/null
+    "$bin" --root b project connect "$c" >/dev/null
+    check_scope a "$a"
+    check_scope a "$a $b" --connected
+    check_scope a "$a $b $c" --connected --depth 2
+    check_scope b "$b $c" --connected
+    check_scope c "$c" --connected
+    expect_error 2 --root a search quartz --connected --global
+    expect_error 2 --root a search quartz --connected --depth 0
+    expect_error 2 --root a search quartz --depth 2
+    "$bin" --root c project connect "$a" >/dev/null
+    check_scope a "$a $b $c" --connected --depth 10
+    cp -R b alternate
+    "$bin" project prefer alternate >/dev/null
+    check_scope a "$a $b" --connected --depth 2
+    "$bin" project forget alternate >/dev/null
     test -z "$(git -C a status --porcelain)"
     git clone -q a copy
     "$bin" --root copy project connections --json | jq -e --arg b "$b" '
         .result | .suggested == [$b] and .enabled == []' >/dev/null
+    check_scope copy "$a" --connected
+    mv b offline
+    check_scope a "$a" --connected --depth 2 2>err
+    grep -q "$b" err
     mv a moved
     "$bin" --root moved project connections --json | jq -e --arg b "$b" '.result.enabled == [$b]' >/dev/null
     "$bin" --root moved project disconnect "$b" >/dev/null

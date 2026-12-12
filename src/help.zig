@@ -142,6 +142,8 @@ pub fn command(cmd: Command) Str {
         .search => page("Find ranked passages using a query, a file or both.", "search [QUERY]",
             \\Options:
             \\      --local         Search only the current checkout (default)
+            \\      --connected     Include this checkout's enabled connections
+            \\      --depth N       Follow up to N hops with --connected (default 1)
             \\      --project ID    Search a named project (repeatable)
             \\      --global        Search the current and all registered projects
             \\      --file PATH     Match a project-relative path in a record's FILES
@@ -153,6 +155,7 @@ pub fn command(cmd: Command) Str {
             \\  lorebin search -- --json
             \\  lorebin search --file README.md
             \\  lorebin search "broken links" --file README.md --max-bytes 2000
+            \\  lorebin search "broken links" --connected --depth 2
             \\  lorebin search "broken links" --global
         ),
         .ref => page("Find lines in records and source files that mention the full ID.", "ref ID", id_hint),
