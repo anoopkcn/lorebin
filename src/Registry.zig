@@ -66,8 +66,14 @@ pub fn open(init: std.process.Init, current: ?Project, writable: bool) !Registry
         if (Dir.cwd().realPathFileAlloc(init.io, path, arena)) |dir| {
             const file = try arena.printSentinel("{s}/registry.sqlite", .{dir}, 0);
             if (try sqlite.open(&ro, file, true) and try sqlite.userVersion(ro.?) == schema_version) {
-                if (key == null or try isRegistered(ro.?, current.?, key.?))
-                    return .{ .arena = arena, .io = init.io, .db = ro.? };
+                if (key == null or blk: {
+                    const stmt = try sqlite.prepare(ro.?, "SELECT 1 FROM checkouts WHERE stamp = ? AND id = ? AND path = ?");
+                    defer _ = sql.sqlite3_finalize(stmt);
+                    try sqlite.bind(stmt, 1, key.?);
+                    try sqlite.bind(stmt, 2, current.?.id.?);
+                    try sqlite.bind(stmt, 3, current.?.path);
+                    break :blk try sqlite.step(stmt);
+                }) return .{ .arena = arena, .io = init.io, .db = ro.? };
             } else {
                 _ = sql.sqlite3_close(ro);
                 ro = null;
@@ -96,26 +102,20 @@ fn openWritable(arena: mem.Allocator, io: Io, path: Str, current: ?Project, key:
     _ = try sqlite.open(&db, file, false);
     try sqlite.check(sql.sqlite3_exec(db, "PRAGMA foreign_keys = ON;", null, null, null));
     const ver = try sqlite.userVersion(db.?);
-    const r: Registry = .{ .arena = arena, .io = io, .db = db.? };
     if (ver != schema_version or key != null) {
         try sqlite.check(sql.sqlite3_exec(db, "BEGIN IMMEDIATE;", null, null, null));
         if (ver != schema_version) {
             if (ver != 0) return error.CorruptIndex;
             try sqlite.check(sql.sqlite3_exec(db, schema, null, null, null));
         }
-        if (key) |k| try r.register(current.?, k);
+        if (key) |k| {
+            const stmt = try sqlite.prepare(db.?, register_sql);
+            defer _ = sql.sqlite3_finalize(stmt);
+            try sqlite.run(stmt, .{ current.?.id.?, k, current.?.path });
+        }
         try sqlite.check(sql.sqlite3_exec(db, "COMMIT;", null, null, null));
     }
-    return r;
-}
-
-fn isRegistered(db: *sql.sqlite3, p: Project, key: Str) !bool {
-    const stmt = try sqlite.prepare(db, "SELECT 1 FROM checkouts WHERE stamp = ? AND id = ? AND path = ?");
-    defer _ = sql.sqlite3_finalize(stmt);
-    try sqlite.bind(stmt, 1, key);
-    try sqlite.bind(stmt, 2, p.id.?);
-    try sqlite.bind(stmt, 3, p.path);
-    return sqlite.step(stmt);
+    return .{ .arena = arena, .io = io, .db = db.? };
 }
 
 pub fn close(r: Registry) void {
@@ -145,12 +145,6 @@ const register_sql =
     \\ON CONFLICT(stamp) DO UPDATE SET id = excluded.id, path = excluded.path
     \\WHERE id != excluded.id OR path != excluded.path
 ;
-
-fn register(r: Registry, p: Project, key: Str) !void {
-    const stmt = try sqlite.prepare(r.db, register_sql);
-    defer _ = sql.sqlite3_finalize(stmt);
-    try sqlite.run(stmt, .{ p.id.?, key, p.path });
-}
 
 pub fn openLocal(init: std.process.Init, project: Project) ?Registry {
     if (project.id == null) return null;

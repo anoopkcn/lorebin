@@ -173,7 +173,6 @@ pub fn rank(arena: mem.Allocator, entries: Candidates, file: ?Str, limit: usize,
         if (candidate.priority != .none) order.appendAssumeCapacity(candidate);
     }
     mem.sort(*Candidate, order.items, {}, Candidate.before);
-    const Priority = ContextQuery.Locations.Priority;
     var choices: std.ArrayList(Choice) = .empty;
     var max_remaining = limit;
     var omitted: usize = 0;
@@ -195,21 +194,7 @@ pub fn rank(arena: mem.Allocator, entries: Candidates, file: ?Str, limit: usize,
             candidate.reasons = reasons;
             candidate.source = .{ .loaded = record };
         }
-        try collectChoices(arena, candidate, &choices);
-        var any_fits = false;
-        for ([_]Priority{ .word, .part, .other }) |wanted| {
-            for (choices.items) |choice| {
-                if (choice.priority != wanted) continue;
-                const size = choice.passage.heading.len + choice.passage.text.len;
-                if (size > max_remaining) continue;
-                any_fits = true;
-                max_remaining = if (single)
-                    max_remaining - size
-                else
-                    @max(max_remaining - size, size -| 1);
-            }
-        }
-        if (!any_fits) {
+        if (!try fitChoices(arena, candidate, &choices, &max_remaining, single)) {
             omitted += choices.items.len;
             continue;
         }
@@ -219,7 +204,7 @@ pub fn rank(arena: mem.Allocator, entries: Candidates, file: ?Str, limit: usize,
     return .{ .order = order.items[0..count], .omitted = omitted };
 }
 
-fn collectChoices(arena: mem.Allocator, candidate: *const Candidate, choices: *std.ArrayList(Choice)) !void {
+fn fitChoices(arena: mem.Allocator, candidate: *const Candidate, choices: *std.ArrayList(Choice), remaining: *usize, exact: bool) !bool {
     const text_only = candidate.textOnly();
     const record = candidate.source.loaded;
     choices.clearRetainingCapacity();
@@ -237,26 +222,28 @@ fn collectChoices(arena: mem.Allocator, candidate: *const Candidate, choices: *s
         .passage = .{ .heading = "", .text = record.summary.title },
         .priority = .other,
     });
+    var any = false;
+    for ([_]ContextQuery.Locations.Priority{ .word, .part, .other }) |wanted| {
+        for (choices.items) |*choice| {
+            if (choice.priority != wanted) continue;
+            const size = choice.passage.heading.len + choice.passage.text.len;
+            if (size > remaining.*) continue;
+            remaining.* = if (exact) remaining.* - size else @max(remaining.* - size, size -| 1);
+            choice.fits = true;
+            any = true;
+        }
+    }
+    return any;
 }
 
 pub fn assemble(arena: mem.Allocator, ranked: Ranked, limit: usize) !Result {
-    const Priority = ContextQuery.Locations.Priority;
     var choices: std.ArrayList(Choice) = .empty;
     var matches: std.ArrayList(Match) = .empty;
     var remaining = limit;
     var omitted = ranked.omitted;
     for (ranked.order) |candidate| {
         const record = candidate.source.loaded;
-        try collectChoices(arena, candidate, &choices);
-        for ([_]Priority{ .word, .part, .other }) |wanted| {
-            for (choices.items) |*choice| {
-                if (choice.priority != wanted) continue;
-                const size = choice.passage.heading.len + choice.passage.text.len;
-                if (size > remaining) continue;
-                remaining -= size;
-                choice.fits = true;
-            }
-        }
+        _ = try fitChoices(arena, candidate, &choices, &remaining, true);
         var passages: std.ArrayList(Passage) = .empty;
         for (choices.items) |choice| {
             if (choice.fits) try passages.append(arena, choice.passage);
