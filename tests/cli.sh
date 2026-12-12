@@ -3,7 +3,7 @@ set -eu
 bin=$(realpath "$1")
 fixture=$(realpath tests/zenv)
 tmp=$(mktemp -d)
-trap 'chmod -R u+w "$tmp" 2>/dev/null || true; rm -rf "$tmp"' EXIT
+trap 'chmod -R u+rwx "$tmp" 2>/dev/null || true; rm -rf "$tmp"' EXIT
 cd "$tmp"
 
 expect_error() {
@@ -61,6 +61,16 @@ rm -rf many many.before many.after
 mkdir -p clone/.lorebin/records/20000101-1234567892/RECORD.md
 "$bin" --root clone ls >/dev/null
 expect_error 3 --root clone show 20000101-1234567892
+# A record that cannot be checked fails the listing with an error, even after readable ones.
+if [ "$(id -u)" != 0 ]; then
+    mkdir clone/.lorebin/records/29991231-0000000000
+    printf '# Last\n\n- TYPE: note\n' >clone/.lorebin/records/29991231-0000000000/RECORD.md
+    chmod 000 clone/.lorebin/records/29991231-0000000000
+    expect_error 1 --root clone ls
+    grep -q AccessDenied err
+    chmod 755 clone/.lorebin/records/29991231-0000000000
+    rm -r clone/.lorebin/records/29991231-0000000000
+fi
 
 mkdir -p tasks sub
 echo untouched >tasks/legacy

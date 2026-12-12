@@ -153,10 +153,17 @@ fn hasRecord(records: Dir, io: Io, id: Str) !bool {
 pub fn ids(p: Project, prefix: Str) ![]const Str {
     const records = p.records orelse return &.{};
     var list: std.ArrayList(Str) = .empty;
-    var it = records.iterate();
-    while (try it.next(p.io)) |entry| {
-        if (entry.kind == .directory and isId(entry.name) and mem.startsWith(u8, entry.name[9..], prefix))
-            try list.append(p.arena, try p.arena.dupe(u8, entry.name));
+    // `iterate` reads about 40 entries per system call; this buffer takes over a thousand.
+    var buffer: [64 * 1024]u8 align(@alignOf(usize)) = undefined;
+    var reader: Dir.Reader = .init(records, &buffer);
+    var entries: [256]Dir.Entry = undefined;
+    while (true) {
+        const n = try reader.read(p.io, &entries);
+        if (n == 0 and reader.state == .finished) break;
+        for (entries[0..n]) |entry| {
+            if (entry.kind == .directory and isId(entry.name) and mem.startsWith(u8, entry.name[9..], prefix))
+                try list.append(p.arena, try p.arena.dupe(u8, entry.name));
+        }
     }
     mem.sort(Str, list.items, {}, byId);
     return list.items;
