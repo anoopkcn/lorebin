@@ -68,14 +68,23 @@ def run(binary: str, root: Path, *args: str) -> tuple[float, str]:
     return elapsed, proc.stdout
 
 
+def ranked_command(binary):
+    legacy = subprocess.run([binary, "help", "context"], capture_output=True)
+    return "context" if legacy.returncode == 0 else "search"
+
+
 def check(stdout: str, expected: set[str]) -> None:
     result = json.loads(stdout)["result"]
-    ids = {m["record"]["id"] for m in result}
+    matches = result["matches"] if isinstance(result, dict) else result
+    ids = {m["record"]["id"] for m in matches}
     if ids != expected:
         raise SystemExit(f"unexpected IDs: {sorted(ids ^ expected)}")
-    for m in result:
-        if not m["lines"] or not all(RARE in line["text"] for line in m["lines"]):
-            raise SystemExit(f"bad excerpt for {m['record']['id']}: {m['lines']}")
+    for m in matches:
+        if "lines" in m:
+            if not m["lines"] or not all(RARE in line["text"] for line in m["lines"]):
+                raise SystemExit(f"bad excerpt for {m['record']['id']}: {m['lines']}")
+        elif not any(RARE in p["text"] for p in m["passages"]):
+            raise SystemExit(f"missing passage for {m['record']['id']}")
 
 
 def main() -> None:

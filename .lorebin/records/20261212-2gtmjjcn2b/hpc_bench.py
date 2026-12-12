@@ -36,7 +36,9 @@ def run(command: list[str], root: Path, *args: str) -> tuple[float, str]:
 
 
 def expect_found(name: str, command: list[str], root: Path, query: str, rid: str) -> None:
-    found = {m["record"]["id"] for m in json.loads(run(command, root, "search", query, "--json")[1])["result"]}
+    result = json.loads(run(command, root, "search", query, "--json")[1])["result"]
+    matches = result["matches"] if isinstance(result, dict) else result
+    found = {m["record"]["id"] for m in matches}
     if found != {rid}:
         raise SystemExit(f"{name}: search {query} found {sorted(found)}, expected {rid}")
 

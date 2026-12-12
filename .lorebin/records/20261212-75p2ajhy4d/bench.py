@@ -52,9 +52,9 @@ def generate(root, enriched):
         (folder / "RECORD.md").write_text(f"# {title}\n\n- TYPE: note\n\n{body}\n")
 
 
-def measure(binary, root):
+def measure(binary, root, command):
     def query(q):
-        output = subprocess.check_output([binary, "--root", root, "context", q, "--json"])
+        output = subprocess.check_output([binary, "--root", root, command, q, "--json"])
         return [m["record"]["id"] for m in json.loads(output)["result"]["matches"]]
 
     top, unrelated, times = 0, 0, []
@@ -76,13 +76,12 @@ def measure(binary, root):
           "unrelated", unrelated, "median ms", round(statistics.median(times), 3))
 
 
-def measure_large(binary, root):
-    generate_large = runpy.run_path(".lorebin/records/20261211-kzsqjw6nyw/bench.py")["generate"]
-    generate_large(root, 1000)
+def measure_large(binary, root, search):
+    bench["generate"](root, 1000)
     # Lorebin rereads files written within the last two seconds.
     time.sleep(2.1)
     for query in ("zircon", "cache"):
-        command = [binary, "--root", root, "context", query, "--json"]
+        command = [binary, "--root", root, search, query, "--json"]
         expected = subprocess.check_output(command)
         times = []
         for _ in range(11):
@@ -94,13 +93,13 @@ def measure_large(binary, root):
         print(binary, query, "index", index.stat().st_size, "bytes, median ms", round(statistics.median(times), 3))
 
 
-for enriched in (False, True):
-    print("Enriched", enriched)
-    for binary in sys.argv[1:]:
+bench = runpy.run_path(".lorebin/records/20261211-kzsqjw6nyw/bench.py")
+for binary in sys.argv[1:]:
+    command = bench["ranked_command"](binary)
+    for enriched in (False, True):
+        print("Enriched", enriched)
         with tempfile.TemporaryDirectory() as work:
             generate(Path(work), enriched)
-            measure(binary, Path(work))
-
-for binary in sys.argv[1:]:
+            measure(binary, Path(work), command)
     with tempfile.TemporaryDirectory() as work:
-        measure_large(binary, Path(work))
+        measure_large(binary, Path(work), command)
