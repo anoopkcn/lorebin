@@ -58,6 +58,16 @@ Run `lorebin close k7mx` when you're done. Closed tasks stay searchable.
 
 ## Find past work
 
+Use `lorebin ls` to browse records in ID order.
+
+| What to list | Command |
+|---|---|
+| Open tasks, including blocked tasks | `lorebin ls` |
+| Closed tasks | `lorebin ls -c` or `lorebin ls --closed` |
+| All tasks, notes and decisions | `lorebin ls -a` or `lorebin ls --all` |
+
+With `-a`, each row shows the task status (`OPEN` or `CLOSED`) or record type (`NOTE` or `DECISION`) between the ID and title.
+
 Use `search` to find lines that match any of your words.
 
 ```sh

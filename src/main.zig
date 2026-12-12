@@ -16,7 +16,8 @@ const usage =
     \\  init
     \\  new TITLE [--type task|note|decision] [--tag TAG] [--file PATH]
     \\            [--depends-on ID] [--source ID] [--supersedes ID]
-    \\  ls | ready | doctor
+    \\  ls [-a|--all | -c|--closed]
+    \\  ready | doctor
     \\  show ID | resume ID
     \\  search QUERY
     \\  context [QUERY] [--file PATH] [--max-bytes N]
@@ -55,6 +56,10 @@ const Args = struct {
             return i;
         }
         return null;
+    }
+
+    fn flag(args: *Args, short: Str, long: Str) bool {
+        return args.remove(short) != null or args.remove(long) != null;
     }
 
     fn option(args: *Args, name: Str) !?Str {
@@ -152,7 +157,7 @@ fn flush(stdout: *Io.File.Writer) !bool {
 fn run(arena: mem.Allocator, io: Io, args: *Args, writer: *Io.Writer) !void {
     const root = try args.option("--root");
     const out: Output = .{ .writer = writer, .json = args.remove("--json") != null };
-    const cmd = if (args.values.items.len == 0 or args.remove("--help") != null or args.remove("-h") != null)
+    const cmd = if (args.values.items.len == 0 or args.flag("-h", "--help"))
         Command.help
     else blk: {
         if (args.flag_end > 0) args.flag_end -= 1;
@@ -217,14 +222,29 @@ fn run(arena: mem.Allocator, io: Io, args: *Args, writer: *Io.Writer) !void {
             try out.writer.print("{s}  revision {s}\n{s}", .{ record.summary.id, record.summary.revision, record.text });
         },
         .ls, .ready => {
+            const all = cmd == .ls and args.flag("-a", "--all");
+            const closed = cmd == .ls and !all and args.flag("-c", "--closed");
             try args.done();
             const catalog = try Catalog.load(project);
             var list: std.ArrayList(Record.Summary) = .empty;
-            for (catalog.records.values()) |record| {
+            records: for (catalog.records.values()) |record| {
                 const s = record.summary;
-                if (s.type != .task or !mem.eql(u8, s.status.?, "OPEN")) continue;
-                if (cmd == .ready and (try catalog.unresolved(record)).len != 0) continue;
-                if (out.json) try list.append(arena, s) else try out.writer.print("{s}  {s}\n", .{ s.id, s.title });
+                if (!all and !record.taskHasStatus(if (closed) "CLOSED" else "OPEN")) continue;
+                if (cmd == .ready) for (record.links) |link| {
+                    if (link.kind != .@"DEPENDS-ON") continue;
+                    const target = catalog.records.get(link.target) orelse continue :records;
+                    if (!target.taskHasStatus("CLOSED")) continue :records;
+                };
+                if (out.json) {
+                    try list.append(arena, s);
+                } else if (all) {
+                    const label = switch (s.type) {
+                        .task => s.status.?,
+                        .note => "NOTE",
+                        .decision => "DECISION",
+                    };
+                    try out.writer.print("{s}  {s:<8}  {s}\n", .{ s.id, label, s.title });
+                } else try out.writer.print("{s}  {s}\n", .{ s.id, s.title });
             }
             if (out.json) try out.result(list.items);
         },
@@ -294,8 +314,7 @@ fn run(arena: mem.Allocator, io: Io, args: *Args, writer: *Io.Writer) !void {
             for (record.links) |link| {
                 if (link.kind != .@"DEPENDS-ON") continue;
                 if (project.read(link.target)) |target| {
-                    const s = target.summary;
-                    if (s.type == .task and mem.eql(u8, s.status.?, "CLOSED")) continue;
+                    if (target.taskHasStatus("CLOSED")) continue;
                 } else |err| switch (err) {
                     error.FileNotFound, error.NotDir, error.SymLinkLoop, error.IsDir, error.MissingRecord => {},
                     else => return err,
@@ -363,8 +382,8 @@ fn printResume(arena: mem.Allocator, record: Record, unresolved: []const Str, ou
         \\Next step: {s}
         \\
     , .{
-        record.summary.id,                record.summary.title,    objective orelse record.summary.title,                                      progress orelse missing,
-        verification orelse missing,      verified orelse missing, if (unresolved.len == 0) "None" else try mem.join(arena, ", ", unresolved), next orelse missing,
+        record.summary.id,           record.summary.title,    objective orelse record.summary.title,                                      progress orelse missing,
+        verification orelse missing, verified orelse missing, if (unresolved.len == 0) "None" else try mem.join(arena, ", ", unresolved), next orelse missing,
     });
 }
 

@@ -125,7 +125,8 @@ const Loader = struct {
         while (loader.claim()) |i| {
             loader.slots[i] = if (checkFile(loader.project, loader.ids[i])) |checked|
                 if (checked) |stat| .{ .checked = stat } else .missing
-            else |err| loader.fail(err);
+            else |err|
+                loader.fail(err);
         }
     }
 
@@ -139,7 +140,8 @@ const Loader = struct {
             const row = if (loader.rows) |rows| rows[i] else null;
             loader.slots[i] = if (loadRecord(loader.project, loader.ids[i], stat, loader.now, row, &buffer)) |loaded|
                 if (loaded) |l| .{ .loaded = l } else .missing
-            else |err| loader.fail(err);
+            else |err|
+                loader.fail(err);
         }
     }
 
@@ -161,22 +163,6 @@ const Loader = struct {
         unreachable;
     }
 };
-
-/// Lists dependencies without a closed task, including dangling references.
-pub fn unresolved(catalog: Catalog, record: Record) ![]const Str {
-    var ids: std.ArrayList(Str) = .empty;
-    for (record.links) |link| {
-        if (link.kind != .@"DEPENDS-ON") continue;
-        if (catalog.records.get(link.target)) |target| {
-            const s = target.summary;
-            if (s.type == .task and mem.eql(u8, s.status.?, "CLOSED")) continue;
-        }
-        for (ids.items) |seen| {
-            if (mem.eql(u8, seen, link.target)) break;
-        } else try ids.append(catalog.arena, link.target);
-    }
-    return ids.items;
-}
 
 const Problem = struct { path: Str, line: usize, reason: Str, target: Str };
 const Visit = enum { unseen, visiting, finished };

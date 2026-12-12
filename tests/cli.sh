@@ -138,6 +138,9 @@ cmp expected "$file"
 cp appended "$file"
 first=$("$bin" new "Build a wheel")
 second=$("$bin" new "Try it" --depends-on "${first#*-}" --source "$id")
+test "$("$bin" ls -c)" = "$id  Check versions"
+"$bin" ls --all --json | jq -e '.result | map(.status // .type) | sort == ["CLOSED","OPEN","OPEN","note"]' >/dev/null
+expect_error 2 ls -a --closed
 test "$("$bin" ready)" = "$first  Build a wheel"
 echo 'Verified on JURECA.' | "$bin" append "$second" --section "Verification (2026-10-30)" --stdin >/dev/null
 printf '### On JUPITER\n\nTest on JUPITER.\n' | "$bin" append "$second" --section 'Next step' --stdin >/dev/null
@@ -242,6 +245,8 @@ mkdir -p ".lorebin/records/$old" ".lorebin/records/$mid" ".lorebin/records/$new"
 printf '# Old deployment rules\n\n- TYPE: decision\n' >".lorebin/records/$old/RECORD.md"
 printf '# Interim policy\n\n- TYPE: decision\n- SUPERSEDES: %s\n' "$old" >".lorebin/records/$mid/RECORD.md"
 printf '# Current policy\n\n- TYPE: decision\n- SUPERSEDES: %s\n\n## Policy\n\nUse containers.\n' "$mid" >".lorebin/records/$new/RECORD.md"
+printf '%s\n' CLOSED DECISION NOTE DECISION DECISION >labels
+"$bin" ls -a | awk '{print $2}' | cmp - labels
 "$bin" context deployment --json | jq -e --arg new "$new" --arg mid "$mid" --arg old "$old" '
     [.result.matches[].record.id] == [$new, $old, $mid]
     and (.result.matches[0].passages | any(.text == "Use containers."))' >/dev/null

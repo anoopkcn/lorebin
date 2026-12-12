@@ -176,6 +176,11 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
     };
 }
 
+/// Matches only tasks, even when a note or decision has its own STATUS.
+pub fn taskHasStatus(record: Record, status: Str) bool {
+    return record.summary.type == .task and mem.eql(u8, record.summary.status.?, status);
+}
+
 /// Hashes the exact bytes read from a record or source file.
 pub fn revision(arena: mem.Allocator, text: Str) !Str {
     var hash: [32]u8 = undefined;
