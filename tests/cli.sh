@@ -104,6 +104,19 @@ code=0
 test "$code" = 2
 jq -e '[.result[].reason] | sort == ["dependency cycle", "missing target"]' issues >/dev/null
 
+mkdir -p budget/.lorebin
+(
+    cd budget
+    found=$("$bin" new "Find the cause of the failure" --file src/main.zig)
+    echo 'An early observation.' | "$bin" append "$found" --section Findings --stdin >/dev/null
+    echo 'The cache was stale.' | "$bin" append "$found" --section Resolution --stdin >/dev/null
+    "$bin" context stale --file src/main.zig --max-bytes 32 --json | jq -e '
+        .result | .omitted == 1 and [.matches[].passages[].text] == ["The cache was stale."]' >/dev/null
+    "$bin" context stale --file src/main.zig --max-bytes 80 --json | jq -e '
+        .result | .omitted == 0
+        and [.matches[].passages[].text] == ["An early observation.", "The cache was stale."]' >/dev/null
+)
+
 cp -R "$fixture" zenv
 cd zenv
 mkdir tasks

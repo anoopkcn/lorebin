@@ -24,7 +24,18 @@ const Candidate = struct {
     }
 };
 
-const Passage = struct { heading: Str, text: Str };
+const Passage = struct {
+    heading: Str,
+    text: Str,
+
+    fn mentions(passage: Passage, terms: []const Str) bool {
+        for (terms) |term| {
+            if (std.ascii.findIgnoreCase(passage.text, term) != null or
+                std.ascii.findIgnoreCase(passage.heading, term) != null) return true;
+        }
+        return false;
+    }
+};
 const Match = struct {
     record: Record.Summary,
     reasons: []const Str,
@@ -153,26 +164,33 @@ pub fn retrieve(project: Project, query: ?Str, file: ?Str, limit: usize) !Result
                 const text = mem.trim(u8, section.text[para_start..offset], " \t\r\n");
                 para_start = lines.index orelse section.text.len;
                 if (text.len != 0) {
-                    const keep = key or !candidate.matched_text or candidate.priority != .text or heading.len == 0 or blk: {
-                        for (query_terms.items) |word| {
-                            if (std.ascii.findIgnoreCase(text, word) != null or std.ascii.findIgnoreCase(heading, word) != null) break :blk true;
-                        }
-                        break :blk false;
-                    };
-                    if (keep) try passages.append(arena, .{ .heading = heading, .text = text });
+                    const passage: Passage = .{ .heading = heading, .text = text };
+                    const keep = key or !candidate.matched_text or candidate.priority != .text or
+                        heading.len == 0 or passage.mentions(query_terms.items);
+                    if (keep) try passages.append(arena, passage);
                 }
                 if (raw == null) break;
             }
         }
         if (passages.items.len == 0) try passages.append(arena, .{ .heading = "", .text = record.summary.title });
+        // Spend the budget on passages that mention a query term first, but print in reading order.
+        const fits = try arena.alloc(bool, passages.items.len);
+        @memset(fits, false);
+        for ([_]bool{ true, false }) |matching| {
+            for (passages.items, fits) |passage, *fit| {
+                if (passage.mentions(query_terms.items) != matching) continue;
+                const size = passage.heading.len + passage.text.len;
+                if (size > remaining) continue;
+                remaining -= size;
+                fit.* = true;
+            }
+        }
         var kept: usize = 0;
-        for (passages.items) |passage| {
-            const size = passage.heading.len + passage.text.len;
-            if (size > remaining) {
+        for (passages.items, fits) |passage, fit| {
+            if (!fit) {
                 omitted += 1;
                 continue;
             }
-            remaining -= size;
             passages.items[kept] = passage;
             kept += 1;
         }
