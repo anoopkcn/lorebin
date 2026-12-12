@@ -158,6 +158,12 @@ pub fn resolve(r: Registry, id: Str) !Project {
     return selected orelse error.ProjectUnavailable;
 }
 
+pub fn includeAll(r: Registry, ids: *std.StringArrayHashMapUnmanaged(void)) !void {
+    const stmt = try sqlite.prepare(r.db, "SELECT DISTINCT id FROM locations ORDER BY id");
+    defer _ = sql.sqlite3_finalize(stmt);
+    while (try sqlite.step(stmt)) try ids.put(r.arena, try r.arena.dupe(u8, try sqlite.column(stmt, 0)), {});
+}
+
 pub fn list(r: Registry) ![]const Checkout {
     const stmt = try sqlite.prepare(r.db, "SELECT id, path, stamp, preferred FROM locations ORDER BY id, path, preferred DESC");
     defer _ = sql.sqlite3_finalize(stmt);

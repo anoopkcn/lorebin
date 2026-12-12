@@ -179,7 +179,7 @@ Square brackets mark optional arguments. A vertical bar separates alternatives. 
 
 | Option | Effect |
 |---|---|
-| `--root DIR` | Select exactly one project directory. By default, `lorebin` searches upward from the current directory for the nearest `.lorebin/`. |
+| `--root DIR` | Use this directory as the current checkout. By default, `lorebin` searches upward from the current directory for the nearest `.lorebin/`. |
 | `--json` | Write a [versioned JSON result](#use-lorebin-in-scripts) to standard output. |
 | `-h`, `--help` | Show the main menu or help for the selected command and exit. |
 | `--` | Stop parsing options. Use this before a title or query that looks like a flag. |
@@ -327,24 +327,33 @@ lorebin ls --type note
 
 ### `search`
 
-`lorebin search [QUERY] [--file PATH] [--max-bytes N]` returns ranked passages, their source paths and the reasons for each match. Supply a query, a file or both. The results include tasks, notes and decisions, including closed tasks.
+`lorebin search` returns ranked passages, their source paths and the reasons for each match. Supply a query, a file or both. The results include tasks, notes and decisions, including closed tasks.
 
 If you used `lorebin context`, replace the command name with `lorebin search`. The options and ranked output stay the same. Scripts that used the old line-based `search --json` output should read `.result.matches[].passages` for the text and `.result.omitted` for the number of passages that did not fit.
 
 | Option | Effect |
 |---|---|
+| `--local` | Search only the current checkout. This is the default. |
+| `--project ID` | Search only the named project. Repeat this option to select several full project IDs from `lorebin project list`. |
+| `--global` | Search the current checkout and all registered projects. |
 | `--file PATH` | Match the exact project-relative path in a record's `FILES` property. When you also supply a query, records matching only the query can still appear. |
-| `--max-bytes N` | Limit headings and passages to `N` bytes in total. The default is 8000. Metadata and formatting are outside this limit. |
+| `--max-bytes N` | Share `N` bytes across all selected projects' headings and passages. The default is 8000. Metadata and formatting are outside this limit. |
+
+Choose one search scope. Both `--project` and `--global` work outside a checkout. Lorebin searches each project once, using the current checkout for its own project and the [checkout preference](#project) for other projects. If a project is unavailable or ambiguous, Lorebin reports it on standard error and returns results from the remaining projects.
+
+With either option, each match shows its project ID and checkout root. JSON includes these as `project.id` and `project.root`, alongside `project.local` and the project-relative `record.path`. A legacy checkout has a null project ID. The default local output stays unchanged.
 
 `search` matches related English word forms, so `reinstall` can find `reinstalls`. It also looks for an identifier's parts together in a record. For example, `load_record` can find `loadRecord` or `load-record`. When a query includes more distinctive words, `lorebin` skips common English words such as `the` and `is`.
 
 Full record IDs, references and explicit file matches rank ahead of text matches. Among text matches, an exact word ranks ahead of a match based only on stemming. A word in a title or tag carries more weight than the same word in the body. Among body sections, `lorebin` favors `Symptoms`, `Cause`, `Attempts`, `Findings` and `Resolution`. Each result explains what matched.
 
-Shared files and tags break ties among direct matches. `lorebin` also includes directly linked records as evidence and follows `SUPERSEDES` chains to favor the current record. Within a record, matching passages get the byte budget first. `lorebin` prints whole passages in reading order and reports how many it omitted.
+When scores tie, local matches come first. Shared files, tags and record links affect ranking within each project. `lorebin` includes directly linked records as evidence and follows `SUPERSEDES` chains to favor the current record. Within a record, matching passages get the byte budget first. `lorebin` prints whole passages in reading order and reports how many it omitted.
 
 ```sh
 lorebin search --file README.md
 lorebin search "broken links" --file README.md --max-bytes 2000
+lorebin search "broken links" --global --max-bytes 2000
+lorebin search "broken links" --project p-20261212-k7mx4p9q2v --project p-20261212-3wetb0ccfs
 ```
 
 Each search checks file metadata so edits made in a text editor or through Git appear on the next query. Once the SQLite index is current, `search` can skip parsing unchanged Markdown. The first query after an index format change rebuilds the cache from your records.

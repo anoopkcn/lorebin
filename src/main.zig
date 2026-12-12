@@ -7,6 +7,7 @@ const Registry = @import("Registry.zig");
 const Record = @import("Record.zig");
 const Catalog = @import("Catalog.zig");
 const index = @import("index.zig");
+const retrieval = @import("retrieval.zig");
 const source = @import("source.zig");
 const skill = @import("skill.zig");
 const help = @import("help.zig");
@@ -248,6 +249,75 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output, show
     }
 }
 
+fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
+    const arena = init.arena.allocator();
+    const global = args.remove("--global") != null;
+    const local = args.remove("--local") != null;
+    var selected: std.StringArrayHashMapUnmanaged(void) = .empty;
+    while (try args.option("--project")) |id| {
+        if (!Project.isProjectId(id)) return error.InvalidInput;
+        try selected.put(arena, id, {});
+    }
+    const scoped = global or selected.count() != 0;
+    if ((local and scoped) or (global and selected.count() != 0)) return error.InvalidInput;
+    const file = if (try args.option("--file")) |path| try recordPath(arena, path) else null;
+    const query: index.Query = .{
+        .file = file,
+        .limit = std.fmt.parseInt(usize, try args.option("--max-bytes") orelse "8000", 10) catch return error.InvalidInput,
+        .text = if (args.values.items.len == 0 and file != null) null else try args.one(),
+    };
+    const current = Project.open(arena, init.io, root, false) catch |err|
+        if (err == error.NoProject and scoped and root == null) null else return err;
+    defer if (current) |p| p.close();
+    if (current) |p| Registry.remember(init, p);
+    const result = if (!scoped) try index.search(current.?, query) else blk: {
+        const registry = try Registry.open(init);
+        defer registry.close();
+        var groups: std.ArrayList(retrieval.Group) = .empty;
+        if (global) {
+            if (current) |p| try selected.put(arena, p.id orelse "", {});
+            try registry.includeAll(&selected);
+        }
+        var failed: ?anyerror = null;
+        for (selected.keys()) |id| {
+            const here = current != null and mem.eql(u8, current.?.id orelse "", id);
+            const project = if (here) current.? else registry.resolve(id) catch |err| {
+                if (err != error.Ambiguous and err != error.ProjectUnavailable) return err;
+                if (err == error.ProjectUnavailable) std.debug.print("Skipping unavailable project {s}.\n", .{id});
+                failed = err;
+                continue;
+            };
+            defer if (!here) project.close();
+            const ranked = index.collect(project, query) catch |err| {
+                if (err == error.OutOfMemory) return err;
+                std.debug.print("Skipping {s} ({s}): {t}\n", .{ id, project.path, err });
+                failed = err;
+                continue;
+            };
+            try groups.append(arena, .{
+                .project = .{ .id = project.id, .root = project.path, .local = here },
+                .ranked = ranked,
+            });
+        }
+        if (groups.items.len == 0) if (failed) |err| return err;
+        break :blk try retrieval.merge(arena, groups.items, query.limit);
+    };
+    if (out.json) return out.result(result);
+    for (result.matches) |match| {
+        if (match.project) |p| try out.writer.print("{s}  {s}\n", .{ p.id orelse "local", p.root });
+        const s = match.record;
+        try out.writer.print("{s}  {s}  {s}\nMatched {s}\n{s}\n", .{
+            s.id, s.status orelse @tagName(s.type), s.title, try mem.join(arena, ", ", match.reasons), s.path,
+        });
+        for (match.passages) |passage| {
+            if (passage.heading.len != 0) try out.writer.print("{s}\n", .{passage.heading});
+            try out.writer.print("  {s}\n", .{passage.text});
+        }
+        try out.writer.writeByte('\n');
+    }
+    if (result.omitted != 0) try out.writer.print("Omitted {d} passages.\n", .{result.omitted});
+}
+
 fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     const arena = init.arena.allocator();
     const io = init.io;
@@ -269,12 +339,13 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     }
     if (cmd == .skill) return runSkill(init, args, root, out, false);
     if (cmd == .project) return runProject(init, args, root, out, false);
+    if (cmd == .search) return runSearch(init, args, root, out);
     if (cmd == .init) try args.done();
     const project = try Project.open(arena, io, root, cmd == .init);
     defer project.close();
     Registry.remember(init, project);
     switch (cmd) {
-        .help, .version, .@"--version", .skill, .project => unreachable,
+        .help, .version, .@"--version", .skill, .project, .search => unreachable,
         .init => {
             if (out.json) return out.result(.{ .path = ".lorebin/records" });
             try out.writer.writeAll("Initialized .lorebin/records/\n");
@@ -356,25 +427,6 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
                 } else try out.writer.print("{s}  {s}\n", .{ s.id, s.title });
             }
             if (out.json) try out.result(list.items);
-        },
-        .search => {
-            const file = if (try args.option("--file")) |path| try recordPath(arena, path) else null;
-            const limit = std.fmt.parseInt(usize, try args.option("--max-bytes") orelse "8000", 10) catch return error.InvalidInput;
-            const query = if (args.values.items.len == 0 and file != null) null else try args.one();
-            const result = try index.search(project, .{ .text = query, .file = file, .limit = limit });
-            if (out.json) return out.result(result);
-            for (result.matches) |match| {
-                const s = match.record;
-                try out.writer.print("{s}  {s}  {s}\nMatched {s}\n{s}\n", .{
-                    s.id, s.status orelse @tagName(s.type), s.title, try mem.join(arena, ", ", match.reasons), s.path,
-                });
-                for (match.passages) |passage| {
-                    if (passage.heading.len != 0) try out.writer.print("{s}\n", .{passage.heading});
-                    try out.writer.print("  {s}\n", .{passage.text});
-                }
-                try out.writer.writeByte('\n');
-            }
-            if (result.omitted != 0) try out.writer.print("Omitted {d} passages.\n", .{result.omitted});
         },
         .ref, .todo => {
             const request: source.Scan = if (cmd == .ref) .{

@@ -81,6 +81,43 @@ mkdir projects
     "$bin" project info "$project" --json | jq -e '.result.path | endswith("/upstream")' >/dev/null
 )
 
+mkdir search
+(
+    cd search
+    export XDG_DATA_HOME="$tmp/search-data"
+    record=.lorebin/records/20261201-0000000000
+    for dir in peer local remote; do
+        mkdir "$dir"
+        "$bin" --root "$dir" init >/dev/null
+        mkdir "$dir/$record"
+        printf '# %s\n\n- TYPE: note\n- FILES: src/a.zig\n\n## Findings\n\nozone found\n\nozone\n' "$dir" >"$dir/$record/RECORD.md"
+    done
+    printf '# ozone\n\n- TYPE: note\n- FILES: src/a.zig\n' >"remote/$record/RECORD.md"
+    peer=$(cat peer/.lorebin/id)
+    here=$(cat local/.lorebin/id)
+    remote=$(cat remote/.lorebin/id)
+    cp -R local other
+    "$bin" project prefer other >/dev/null
+    "$bin" --root local search ozone --global --json | jq -e --arg a "$here" --arg b "$remote" --arg c "$peer" '
+        .result.matches | map(.project.id) == [$b,$a,$c]
+        and (.[1].project.local and (.[1].project.root | endswith("/local")))
+        and all(.record.path == ".lorebin/records/20261201-0000000000/RECORD.md")' >/dev/null
+    "$bin" --root local search ozone --global --max-bytes 18 --json | jq -e '
+        .result | .omitted == 3 and [.matches[].record.title] == ["ozone","local"]
+        and .matches[1].passages == [{"heading":"Findings","text":"ozone"}]' >/dev/null
+    "$bin" search --project "$peer" --project "$remote" --project "$peer" --file src/a.zig --json |
+        jq -e --arg b "$remote" --arg c "$peer" '.result.matches | map(.project.id) | sort == ([$b,$c] | sort)' >/dev/null
+    sed 's/ozone/argon/' "peer/$record/RECORD.md" >edited
+    cat edited >"peer/$record/RECORD.md"
+    mv remote offline
+    "$bin" --root local search argon --global >matches 2>err
+    grep -q "$remote" err
+    grep -q "$peer" matches
+    grep -q "$record/RECORD.md" matches
+    expect_error 3 search argon --project "$remote"
+    expect_error 2 search argon --local --global
+)
+
 mkdir -p clone/.lorebin
 test -z "$("$bin" --root clone ls)"
 "$bin" --root clone project info --json | jq -e '.result.id == null' >/dev/null

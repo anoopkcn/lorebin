@@ -6,8 +6,11 @@ const preview = @import("preview.zig");
 const ContextQuery = @import("ContextQuery.zig");
 const Str = []const u8;
 
+pub const Origin = struct { id: ?Str, root: Str, local: bool };
+
 pub const Candidate = struct {
     id: Str,
+    project: ?*const Origin = null,
     files: []const Str,
     tags: []const Str,
     links: []const Record.Link,
@@ -42,16 +45,24 @@ pub const Candidate = struct {
         if (a.priority != b.priority) return @backingInt(a.priority) < @backingInt(b.priority);
         if (a.superseded != b.superseded) return !a.superseded;
         if (a.score != b.score) return a.score > b.score;
+        if (a.project != b.project and a.project.?.local != b.project.?.local) return a.project.?.local;
         if (a.shared_fields != b.shared_fields) return a.shared_fields > b.shared_fields;
+        if (a.project != b.project) return mem.lessThan(u8, a.project.?.id.?, b.project.?.id.?);
         return mem.lessThan(u8, a.id, b.id);
     }
 };
 
 const Passage = struct { heading: Str, text: Str };
 const Match = struct {
+    project: ?*const Origin,
     record: Record.Summary,
     reasons: []const Str,
     passages: []const Passage,
+
+    pub fn jsonStringify(m: Match, writer: *std.json.Stringify) !void {
+        if (m.project) |p| return writer.write(.{ .project = p, .record = m.record, .reasons = m.reasons, .passages = m.passages });
+        return writer.write(.{ .record = m.record, .reasons = m.reasons, .passages = m.passages });
+    }
 };
 pub const Result = struct { matches: []const Match, omitted: usize };
 
@@ -74,6 +85,20 @@ pub const Ranked = struct {
     order: []*Candidate,
     omitted: usize,
 };
+
+pub const Group = struct { project: Origin, ranked: Ranked };
+
+pub fn merge(arena: mem.Allocator, groups: []const Group, limit: usize) !Result {
+    var order: std.ArrayList(*Candidate) = .empty;
+    var omitted: usize = 0;
+    for (groups) |*group| {
+        for (group.ranked.order) |candidate| candidate.project = &group.project;
+        try order.appendSlice(arena, group.ranked.order);
+        omitted += group.ranked.omitted;
+    }
+    if (groups.len > 1) mem.sort(*Candidate, order.items, {}, Candidate.before);
+    return assemble(arena, .{ .order = order.items, .omitted = omitted }, limit);
+}
 
 pub fn rank(arena: mem.Allocator, entries: Candidates, file: ?Str, limit: usize, reader: ?Reader) !Ranked {
     const candidates = entries.values();
@@ -210,6 +235,7 @@ pub fn assemble(arena: mem.Allocator, ranked: Ranked, limit: usize) !Result {
         }
         omitted += choices.items.len - passages.items.len;
         if (passages.items.len != 0) try matches.append(arena, .{
+            .project = candidate.project,
             .record = record.summary,
             .reasons = candidate.reasons.items,
             .passages = passages.items,
