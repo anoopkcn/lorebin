@@ -16,7 +16,7 @@ const step = sqlite.step;
 const bind = sqlite.bind;
 const column = sqlite.column;
 const optionalColumn = sqlite.optionalColumn;
-const schema_version: c_int = 5;
+const schema_version: c_int = 6;
 pub const max_stamp_len = 128;
 
 pub const Cached = struct { stamp: ?Str, revision: Str, text: Str };
@@ -154,7 +154,6 @@ fn matches(db: *sql.sqlite3, project: Project, request: Query) !Result {
     const text_hits =
         \\WITH RECURSIVE hits(doc) AS (
         \\  SELECT rowid FROM docs WHERE docs MATCH ?
-        \\  UNION SELECT rowid FROM stems WHERE stems MATCH ?
         \\)
     ;
     const direct = text_hits ++
@@ -183,9 +182,8 @@ fn matches(db: *sql.sqlite3, project: Project, request: Query) !Result {
     else
         text_hits ++ " SELECT doc, 1 FROM hits");
     defer _ = sql.sqlite3_finalize(stmt);
-    try bind(stmt, 1, try query.expression(false));
-    try bind(stmt, 2, try query.expression(true));
-    if (request.file) |file| try bind(stmt, 3, file);
+    try bind(stmt, 1, try query.expression());
+    if (request.file) |file| try bind(stmt, 2, file);
     const reader = try metadata.Rows.init(db, metadata.selects);
     defer reader.deinit();
     var result: Result = .{};
@@ -206,7 +204,7 @@ fn readCache(arena: mem.Allocator, path: [:0]const u8, ids: []const Str) !?Cache
     const rows = try arena.alloc(?Cached, ids.len);
     @memset(rows, null);
     var extra = false;
-    const stmt = try prepare(db.?, "SELECT d.id, s.stamp, s.revision, d.markdown FROM docs d LEFT JOIN stamps s ON s.doc = d.rowid");
+    const stmt = try prepare(db.?, "SELECT id, stamp, revision, markdown FROM stamps LEFT JOIN records USING(doc)");
     defer _ = sql.sqlite3_finalize(stmt);
     var cursor: usize = 0;
     while (try step(stmt)) {
@@ -219,10 +217,6 @@ fn readCache(arena: mem.Allocator, path: [:0]const u8, ids: []const Str) !?Cache
                 continue;
             };
         cursor = i + 1;
-        if (rows[i] != null) {
-            extra = true;
-            continue;
-        }
         rows[i] = .{
             .stamp = if (try optionalColumn(stmt, 1)) |s| try arena.dupe(u8, s) else null,
             .revision = try arena.dupe(u8, try column(stmt, 2)),
@@ -271,19 +265,18 @@ fn begin(db: *?*sql.sqlite3, path: [:0]const u8, read_only: bool) !bool {
         defer _ = sql.sqlite3_finalize(s);
         break :blk try step(s);
     }) return error.CorruptIndex;
-    try check(sql.sqlite3_exec(db.*,
-        \\CREATE VIRTUAL TABLE docs USING fts5(id, markdown);
+    try check(sql.sqlite3_exec(db.*, std.fmt.comptimePrint(
+        \\CREATE VIRTUAL TABLE docs USING fts5(markdown, id, parts, tokenize='porter', content='', contentless_delete=1);
         \\CREATE TABLE stamps(doc INTEGER PRIMARY KEY, id TEXT UNIQUE, revision TEXT, stamp TEXT);
-        \\CREATE VIRTUAL TABLE stems USING fts5(words, tokenize='porter', content='', contentless_delete=1, detail=none);
-        \\CREATE TABLE records(doc INTEGER PRIMARY KEY, title TEXT, kind TEXT, status TEXT, verified TEXT);
+        \\CREATE TABLE records(doc INTEGER PRIMARY KEY, title TEXT, kind TEXT, status TEXT, verified TEXT, markdown TEXT);
         \\CREATE TABLE sections(doc INTEGER, position INTEGER, heading TEXT, level INTEGER, start INTEGER, body INTEGER, end INTEGER, PRIMARY KEY(doc, position)) WITHOUT ROWID;
         \\CREATE TABLE files(doc INTEGER, position INTEGER, path TEXT, PRIMARY KEY(doc, position)) WITHOUT ROWID;
         \\CREATE INDEX files_path ON files(path, doc);
         \\CREATE TABLE tags(doc INTEGER, position INTEGER, tag TEXT, PRIMARY KEY(doc, position)) WITHOUT ROWID;
         \\CREATE TABLE links(doc INTEGER, position INTEGER, kind TEXT, target TEXT, line INTEGER, PRIMARY KEY(doc, position)) WITHOUT ROWID;
         \\CREATE INDEX links_target ON links(target, doc);
-        \\PRAGMA user_version = 5;
-    , null, null, null));
+        \\PRAGMA user_version = {d};
+    , .{schema_version}), null, null, null));
     return true;
 }
 
@@ -374,7 +367,6 @@ fn applyChanges(db: *sql.sqlite3, loader: *Catalog.Loader, changes: Changes) !vo
     const arena = changes.arena;
     if (changes.stale.items.len != 0) {
         for ([_][:0]const u8{
-            "DELETE FROM stems WHERE rowid = ?",
             "DELETE FROM docs WHERE rowid = ?",
             "DELETE FROM stamps WHERE doc = ?",
             "DELETE FROM records WHERE doc = ?",
@@ -396,20 +388,17 @@ fn applyChanges(db: *sql.sqlite3, loader: *Catalog.Loader, changes: Changes) !vo
     if (changes.remaining != 0) {
         const fields = try metadata.Rows.init(db, metadata.inserts);
         defer fields.deinit();
-        const insert_doc = try prepare(db, "INSERT INTO docs(id, markdown) VALUES (?, ?)");
-        defer _ = sql.sqlite3_finalize(insert_doc);
-        const insert_stems = try prepare(db, "INSERT INTO stems(rowid, words) VALUES (?, ?)");
-        defer _ = sql.sqlite3_finalize(insert_stems);
-        const insert_stamp = try prepare(db, "INSERT INTO stamps(doc, id, revision, stamp) VALUES (?, ?, ?, ?)");
+        const insert_stamp = try prepare(db, "INSERT INTO stamps(id, revision, stamp) VALUES (?, ?, ?)");
         defer _ = sql.sqlite3_finalize(insert_stamp);
+        const insert_doc = try prepare(db, "INSERT INTO docs(rowid, markdown, id, parts) VALUES (?, ?, ?, ?)");
+        defer _ = sql.sqlite3_finalize(insert_doc);
         for (changes.current, 0..) |indexed, i| {
             if (indexed) continue;
             const item = loader.loaded(i).?;
             const record = item.record orelse try Record.parse(arena, loader.ids[i], item.text, item.revision);
-            try sqlite.run(insert_doc, .{ record.summary.id, record.text });
+            try sqlite.run(insert_stamp, .{ record.summary.id, record.summary.revision, item.stamp });
             const doc = sql.sqlite3_last_insert_rowid(db);
-            try sqlite.run(insert_stems, .{ doc, try ContextQuery.splitCase(arena, record.text) });
-            try sqlite.run(insert_stamp, .{ doc, record.summary.id, record.summary.revision, item.stamp });
+            try sqlite.run(insert_doc, .{ doc, record.text, record.summary.id, try ContextQuery.identifierParts(arena, record.text) });
             try fields.insert(doc, record);
         }
     }
@@ -435,7 +424,7 @@ test "search rebuilds incompatible schema and serves warm queries read-only" {
     try testing.expect(cached(project, &.{}).?.extra);
 
     const db_path = try indexPath(project, false);
-    for ([_][:0]const u8{ "DROP TABLE records; PRAGMA user_version = 4", "DROP TABLE records; PRAGMA user_version = 0" }) |version| {
+    for ([_][:0]const u8{ "DROP TABLE records; PRAGMA user_version = 5", "DROP TABLE records; PRAGMA user_version = 0" }) |version| {
         var db: ?*sql.sqlite3 = null;
         try check(sql.sqlite3_open_v2(db_path, &db, sql.SQLITE_OPEN_READWRITE, null));
         try check(sql.sqlite3_exec(db, version, null, null, null));

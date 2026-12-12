@@ -9,7 +9,7 @@ const Table = enum { records, sections, files, tags, links };
 const Queries = std.EnumArray(Table, [:0]const u8);
 
 pub const inserts = Queries.init(.{
-    .records = "INSERT INTO records VALUES (?,?,?,?,?)",
+    .records = "INSERT INTO records VALUES (?,?,?,?,?,?)",
     .sections = "INSERT INTO sections VALUES (?,?,?,?,?,?,?)",
     .files = "INSERT INTO files VALUES (?,?,?)",
     .tags = "INSERT INTO tags VALUES (?,?,?)",
@@ -17,7 +17,7 @@ pub const inserts = Queries.init(.{
 });
 
 pub const selects = Queries.init(.{
-    .records = "SELECT stamps.id, revision, title, kind, status, verified, markdown FROM stamps JOIN records USING(doc) JOIN docs ON docs.rowid = doc WHERE doc = ?",
+    .records = "SELECT stamps.id, revision, title, kind, status, verified, markdown FROM stamps JOIN records USING(doc) WHERE doc = ?",
     .sections = "SELECT heading, level, start, body, end FROM sections WHERE doc = ? ORDER BY position",
     .files = "SELECT path FROM files WHERE doc = ? ORDER BY position",
     .tags = "SELECT tag FROM tags WHERE doc = ? ORDER BY position",
@@ -44,7 +44,7 @@ pub const Rows = struct {
 
     pub fn insert(rows: Rows, doc: i64, record: Record) !void {
         const s = record.summary;
-        try sqlite.run(rows.statements.get(.records), .{ doc, s.title, @tagName(s.type), s.status, record.verified });
+        try sqlite.run(rows.statements.get(.records), .{ doc, s.title, @tagName(s.type), s.status, record.verified, record.text });
         for (record.sections, 0..) |section, i| {
             const body = @intFromPtr(section.text.ptr) - @intFromPtr(record.text.ptr);
             try sqlite.run(rows.statements.get(.sections), .{ doc, i, section.heading, section.level, section.start, body, body + section.text.len });

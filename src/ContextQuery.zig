@@ -36,7 +36,8 @@ pub fn parse(arena: mem.Allocator, text: Str) !Query {
         for (raw) |c| {
             if (!ascii.isAlphanumeric(c) and c != '_' and c != '-') continue :next_word;
         }
-        var parts = mem.tokenizeAny(u8, try splitCase(arena, raw), " _-");
+        const split = try identifierParts(arena, raw);
+        var parts = mem.tokenizeAny(u8, if (split.len == 0) raw else split, " _-");
         while (parts.next()) |part| {
             if (part.len != raw.len) try q.terms.append(arena, .{ .raw = part, .part = true });
         }
@@ -59,31 +60,31 @@ fn boundary(text: Str, i: usize) bool {
         (ascii.isUpper(text[i - 1]) and i + 1 < text.len and ascii.isLower(text[i + 1])));
 }
 
-pub fn splitCase(arena: mem.Allocator, text: Str) !Str {
-    var result: std.ArrayList(u8) = .empty;
-    var start: usize = 0;
-    if (text.len == 0) return text;
-    for (1..text.len) |i| {
+pub fn identifierParts(arena: mem.Allocator, text: Str) !Str {
+    var parts: std.ArrayList(u8) = .empty;
+    var i: usize = 1;
+    while (i < text.len) : (i += 1) {
         if (!boundary(text, i)) continue;
-        try result.appendSlice(arena, text[start..i]);
-        try result.append(arena, ' ');
-        start = i;
+        var start = i - 1;
+        while (start > 0 and !ascii.isWhitespace(text[start - 1])) start -= 1;
+        try parts.appendSlice(arena, text[start..i]);
+        while (i < text.len and !ascii.isWhitespace(text[i])) : (i += 1) {
+            if (boundary(text, i)) try parts.append(arena, ' ');
+            try parts.append(arena, text[i]);
+        }
+        try parts.append(arena, ' ');
     }
-    if (start == 0) return text;
-    try result.appendSlice(arena, text[start..]);
-    return result.items;
+    return parts.items;
 }
 
-pub fn expression(q: Query, stems: bool) !Str {
+pub fn expression(q: Query) !Str {
     var out = std.Io.Writer.Allocating.init(q.arena);
     for (q.terms.items, 0..) |term, i| {
-        if (stems) {
-            if (term.stem == null) continue;
-        } else if (term.part) continue;
-        if (out.written().len != 0) {
+        if (i != 0) {
             const same_group = term.part and q.terms.items[i - 1].part;
             try out.writer.writeAll(if (same_group) " AND " else " OR ");
         }
+        if (term.stem == null) try out.writer.writeAll("{markdown id} : ");
         try out.writer.print("\"{s}\"", .{try mem.replaceOwned(u8, q.arena, term.raw, "\"", "\"\"")});
     }
     return if (out.written().len == 0) "\"\"" else out.written();
