@@ -44,13 +44,13 @@ pub fn sameStamp(a: ?Str, b: ?Str) bool {
 /// Reads the cached rows of the listed IDs without writing anything. Returns null when the index
 /// is missing, has another schema or cannot be read: the cache only saves work.
 pub fn cached(project: Project, ids: []const Str) ?Cache {
-    const path = (indexPath(project, false) catch return null) orelse return null;
+    const path = indexPath(project, false) catch return null;
     return readCache(project.arena, path, ids) catch null;
 }
 
 /// Brings the index and its stamps up to date with the catalog, rebuilding it once if corrupt.
 pub fn store(project: Project, catalog: Catalog) !void {
-    const path = (try indexPath(project, true)).?;
+    const path = try indexPath(project, true);
     write(path, catalog) catch |err| switch (err) {
         error.CorruptIndex => {
             try removeIndex(project);
@@ -70,7 +70,7 @@ pub fn search(project: Project, catalog: Catalog, query: Str) ![]const Match {
         try expression.writer.print("\"{s}\"", .{try mem.replaceOwned(u8, arena, word, "\"", "\"\"")});
     }
 
-    const path = (try indexPath(project, true)).?;
+    const path = try indexPath(project, true);
     return queryIndex(path, catalog, expression.written()) catch |err| switch (err) {
         error.CorruptIndex => {
             try removeIndex(project);
@@ -83,15 +83,11 @@ pub fn search(project: Project, catalog: Catalog, query: Str) ![]const Match {
     };
 }
 
-/// Returns the absolute index path, or null when the cache directory is missing and not created.
-fn indexPath(project: Project, create: bool) !?[:0]const u8 {
-    const cache = project.meta.openDir(project.io, "cache", .{ .follow_symlinks = false }) catch |err| switch (err) {
-        error.FileNotFound => blk: {
-            if (!create) return null;
-            try project.meta.createDirPath(project.io, "cache");
-            break :blk try project.meta.openDir(project.io, "cache", .{ .follow_symlinks = false });
-        },
-        else => return err,
+fn indexPath(project: Project, create: bool) ![:0]const u8 {
+    const cache = project.meta.openDir(project.io, "cache", .{ .follow_symlinks = false }) catch |err| blk: {
+        if (!create or err != error.FileNotFound) return err;
+        try project.meta.createDirPath(project.io, "cache");
+        break :blk try project.meta.openDir(project.io, "cache", .{ .follow_symlinks = false });
     };
     defer cache.close(project.io);
     const dir = try cache.realPathFileAlloc(project.io, ".", project.arena);
@@ -243,10 +239,7 @@ fn sync(db: *sql.sqlite3, catalog: Catalog, read_only: bool) !bool {
     var matched: usize = 0;
     var stale: std.ArrayList(i64) = .empty;
     var restamp: std.ArrayList(struct { doc: i64, stamp: ?Str }) = .empty;
-    const rows = try prepare(db, if (read_only)
-        "SELECT doc, id, revision FROM stamps"
-    else
-        "SELECT doc, id, revision, stamp FROM stamps");
+    const rows = try prepare(db, "SELECT doc, id, revision, stamp FROM stamps");
     defer _ = sql.sqlite3_finalize(rows);
     var cursor: usize = 0;
     while (try step(rows)) {

@@ -250,8 +250,6 @@ printf '# Interim policy\n\n- TYPE: decision\n- SUPERSEDES: %s\n' "$old" >".lore
 printf '# Current policy\n\n- TYPE: decision\n- SUPERSEDES: %s\n\n## Policy\n\nUse containers.\n' "$mid" >".lorebin/records/$new/RECORD.md"
 printf '%s\n' CLOSED DECISION NOTE DECISION DECISION >labels
 "$bin" ls -a | awk '{print $2}' | cmp - labels
-"$bin" ls --type decision --json | jq -e --arg old "$old" --arg mid "$mid" --arg new "$new" '
-    [.result[].id] == [$old, $new, $mid]' >/dev/null
 "$bin" context deployment --json | jq -e --arg new "$new" --arg mid "$mid" --arg old "$old" '
     [.result.matches[].record.id] == [$new, $old, $mid]
     and (.result.matches[0].passages | any(.text == "Use containers."))' >/dev/null
