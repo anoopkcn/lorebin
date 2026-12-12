@@ -12,7 +12,7 @@ arena: mem.Allocator,
 io: Io,
 root: Dir,
 meta: Dir,
-records: Dir,
+records: ?Dir,
 
 /// Opens the nearest project or the exact requested root. Initialization never walks up.
 pub fn open(arena: mem.Allocator, io: Io, selected: ?Str, create: bool) !Project {
@@ -44,14 +44,18 @@ pub fn open(arena: mem.Allocator, io: Io, selected: ?Str, create: bool) !Project
             .io = io,
             .root = root,
             .meta = meta,
-            .records = try meta.openDir(io, "records", .{ .iterate = true, .follow_symlinks = false }),
+            .records = meta.openDir(io, "records", .{ .iterate = true, .follow_symlinks = false }) catch |err| switch (err) {
+                error.FileNotFound => null,
+                else => return err,
+            },
         };
     }
 }
 
 /// Releases the project directories.
 pub fn close(p: Project) void {
-    Dir.closeMany(p.io, &.{ p.records, p.meta, p.root });
+    if (p.records) |records| records.close(p.io);
+    Dir.closeMany(p.io, &.{ p.meta, p.root });
 }
 
 fn newId(arena: mem.Allocator, io: Io) !Str {
@@ -84,19 +88,28 @@ fn reserve(records: Dir, arena: mem.Allocator, io: Io, first: Str) !Str {
 pub fn createRecord(p: Project, title: Str, kind: Record.Kind, properties: Str) !Record.Summary {
     const status: Str = if (kind == .task) "- STATUS: OPEN\n" else "";
     const text = try p.arena.print("# {s}\n\n- TYPE: {t}\n{s}{s}", .{ title, kind, status, properties });
-    const id = try reserve(p.records, p.arena, p.io, try newId(p.arena, p.io));
-    errdefer p.records.deleteDir(p.io, id) catch {};
-    const dir = try p.records.openDir(p.io, id, .{ .follow_symlinks = false });
+    const records = p.records orelse blk: {
+        try p.meta.createDirPath(p.io, "records");
+        break :blk try p.meta.openDir(p.io, "records", .{ .iterate = true, .follow_symlinks = false });
+    };
+    defer if (p.records == null) records.close(p.io);
+    const id = try reserve(records, p.arena, p.io, try newId(p.arena, p.io));
+    errdefer records.deleteDir(p.io, id) catch {};
+    const dir = try records.openDir(p.io, id, .{ .follow_symlinks = false });
     defer dir.close(p.io);
-    return p.save(dir, id, text, false);
+    return p.save(dir, id, text, null);
 }
 
-fn save(p: Project, dir: Dir, id: Str, text: Str, replace: bool) !Record.Summary {
+fn save(p: Project, dir: Dir, id: Str, text: Str, permissions: ?Io.File.Permissions) !Record.Summary {
     const record = try Record.parse(p.arena, id, text);
-    var file = try dir.createFileAtomic(p.io, "RECORD.md", .{ .replace = replace });
+    var file = try dir.createFileAtomic(
+        p.io,
+        "RECORD.md",
+        if (permissions) |perms| .{ .replace = true, .permissions = perms } else .{ .replace = false },
+    );
     defer file.deinit(p.io);
     try file.file.writeStreamingAll(p.io, text);
-    if (replace) try file.replace(p.io) else try file.link(p.io);
+    if (permissions != null) try file.replace(p.io) else try file.link(p.io);
     return record.summary;
 }
 
@@ -110,10 +123,26 @@ fn byId(_: void, a: Str, b: Str) bool {
     return mem.lessThan(u8, a, b);
 }
 
+fn hasRecord(records: Dir, io: Io, id: Str) !bool {
+    const dir = records.openDir(io, id, .{ .follow_symlinks = false }) catch |err| switch (err) {
+        error.FileNotFound, error.NotDir, error.SymLinkLoop => return false,
+        else => return err,
+    };
+    defer dir.close(io);
+    const file = dir.openFile(io, "RECORD.md", .{ .follow_symlinks = false }) catch |err| switch (err) {
+        error.FileNotFound, error.NotDir, error.SymLinkLoop, error.IsDir => return false,
+        else => return err,
+    };
+    defer file.close(io);
+    const stat = try file.stat(io);
+    return stat.kind == .file;
+}
+
 /// Lists record directories matching a suffix prefix, in full ID order.
 pub fn ids(p: Project, prefix: Str) ![]const Str {
+    const records = p.records orelse return &.{};
     var list: std.ArrayList(Str) = .empty;
-    var it = p.records.iterate();
+    var it = records.iterate();
     while (try it.next(p.io)) |entry| {
         if (entry.kind == .directory and isId(entry.name) and mem.startsWith(u8, entry.name[9..], prefix))
             try list.append(p.arena, try p.arena.dupe(u8, entry.name));
@@ -122,16 +151,21 @@ pub fn ids(p: Project, prefix: Str) ![]const Str {
     return list.items;
 }
 
-/// Resolves suffixes across all statuses and reports every ambiguous match.
+/// Resolves full IDs and unique suffixes across all statuses, reporting ambiguous matches.
 pub fn resolve(p: Project, ref: Str) !Str {
-    if (isId(ref)) return ref;
-    if (ref.len == 0 or mem.findNone(u8, ref, alphabet) != null) return error.InvalidInput;
-    const matches = try p.ids(ref);
-    switch (matches.len) {
+    const valid_suffix = ref.len != 0 and mem.findNone(u8, ref, alphabet) == null;
+    if (!isId(ref) and !valid_suffix) return error.InvalidInput;
+    const records = p.records orelse return error.MissingRecord;
+    if (isId(ref)) return if (try hasRecord(records, p.io, ref)) ref else error.MissingRecord;
+    var matches: std.ArrayList(Str) = .empty;
+    for (try p.ids(ref)) |id| {
+        if (try hasRecord(records, p.io, id)) try matches.append(p.arena, id);
+    }
+    switch (matches.items.len) {
         0 => return error.MissingRecord,
-        1 => return matches[0],
+        1 => return matches.items[0],
         else => {
-            std.debug.print("ambiguous reference '{s}':\n{s}\n", .{ ref, try mem.join(p.arena, "\n", matches) });
+            std.debug.print("ambiguous reference '{s}':\n{s}\n", .{ ref, try mem.join(p.arena, "\n", matches.items) });
             return error.Ambiguous;
         },
     }
@@ -139,12 +173,9 @@ pub fn resolve(p: Project, ref: Str) !Str {
 
 /// Reads a resolved ID directly from disk, even when the cache is unavailable.
 pub fn read(p: Project, id: Str) !Record {
-    const dir = try p.records.openDir(p.io, id, .{ .follow_symlinks = false });
+    const records = p.records orelse return error.MissingRecord;
+    const dir = try records.openDir(p.io, id, .{ .follow_symlinks = false });
     defer dir.close(p.io);
-    return p.readFrom(dir, id);
-}
-
-fn readFrom(p: Project, dir: Dir, id: Str) !Record {
     const file = try dir.openFile(p.io, "RECORD.md", .{ .follow_symlinks = false });
     defer file.close(p.io);
     var reader = file.reader(p.io, &.{});
@@ -153,17 +184,22 @@ fn readFrom(p: Project, dir: Dir, id: Str) !Record {
 
 /// Checks the caller's revision under a lock and commits the edit with one rename.
 pub fn update(p: Project, id: Str, revision: ?Str, edit: Record.Edit) !Record.Summary {
+    const records = p.records orelse return error.MissingRecord;
     // The directory stays locked even as the file's inode changes.
-    const lock = try p.records.openFile(p.io, id, .{ .lock = .exclusive, .follow_symlinks = false });
+    const lock = try records.openFile(p.io, id, .{ .lock = .exclusive, .follow_symlinks = false });
     defer lock.close(p.io);
-    const dir = try p.records.openDir(p.io, id, .{ .follow_symlinks = false });
+    const dir = try records.openDir(p.io, id, .{ .follow_symlinks = false });
     defer dir.close(p.io);
-    const record = try p.readFrom(dir, id);
+    const file = try dir.openFile(p.io, "RECORD.md", .{ .follow_symlinks = false });
+    defer file.close(p.io);
+    const stat = try file.stat(p.io);
+    var reader = file.reader(p.io, &.{});
+    const record = try Record.parse(p.arena, id, try reader.interface.allocRemaining(p.arena, .unlimited));
     if (revision) |expected| {
         if (!mem.eql(u8, record.summary.revision, expected)) return error.StaleRevision;
     }
     const text = try record.edited(p.arena, edit);
-    return p.save(dir, id, text, true);
+    return p.save(dir, id, text, stat.permissions);
 }
 
 test "an occupied ID is left intact and creation retries with fresh randomness" {

@@ -193,7 +193,10 @@ pub fn edited(record: Record, arena: mem.Allocator, edit: Edit) !Str {
     const text = record.text;
     switch (edit) {
         .close => {
-            if (record.summary.type != .task) return error.InvalidInput;
+            if (record.summary.type != .task) {
+                std.debug.print("{s}: only tasks can be closed\n", .{record.summary.path});
+                return error.InvalidRecord;
+            }
             const status = record.summary.status.?;
             const start = @intFromPtr(status.ptr) - @intFromPtr(text.ptr);
             return mem.concat(arena, u8, &.{ text[0..start], "CLOSED", text[start + status.len ..] });

@@ -18,6 +18,12 @@ expect_error() {
 version=$("$bin" --version --json | jq -er .result)
 test "$("$bin" version)" = "lorebin $version"
 
+mkdir -p clone/.lorebin
+test -z "$("$bin" --root clone ls)"
+"$bin" --root clone new -- "--json flag" >/dev/null
+"$bin" --root clone search -- --json | grep -q -- '--json flag'
+expect_error 3 --root --json ls
+
 mkdir -p tasks sub
 echo untouched >tasks/legacy
 expect_error 3 ls
@@ -27,6 +33,9 @@ test -z "$("$bin" ls)"
 test "$(cat tasks/legacy)" = untouched
 id=$("$bin" new "Check versions" --tag bug)
 note=$("$bin" new "Evidence" --type note)
+expect_error 2 close "$note"
+grep -q 'only tasks can be closed' err
+expect_error 3 new "Broken link" --depends-on 20000101-0000000000
 "$bin" init >/dev/null
 test "$(cd sub && "$bin" ls)" = "$id  Check versions"
 expect_error 3 --root sub ls
@@ -104,6 +113,8 @@ echo unrelated >.lorebin/records/$task/log.txt
 ln -s "$tmp/tasks" .lorebin/records/20000101-1234567890
 mkdir .lorebin/records/20000101-1234567891
 ln -s "$tmp/tasks/legacy" .lorebin/records/20000101-1234567891/RECORD.md
+expect_error 3 show 20000101-1234567890
+expect_error 3 show 20000101-1234567891
 test -z "$("$bin" search unrelated)"
 "$bin" search 'uv reinstalls torch' --json >"$tmp/before"
 jq -e --arg id "$task" '.result[0] | .record.id == $id and (.lines | length > 1)' "$tmp/before" >/dev/null
@@ -189,5 +200,6 @@ grep -q 'STATUS: OPEN' "$record"
 printf '\n<<<<<<< HEAD\nBranch A\n=======\nBranch B\n>>>>>>> topic\n' >>"$record"
 expect_error 4 search Different
 grep -q "duplicate ID $other" err
+"$bin" resume "$task" >/dev/null
 expect_error 4 close "$other"
 grep -q 'STATUS: OPEN' "$record"

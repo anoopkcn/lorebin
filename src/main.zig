@@ -31,11 +31,27 @@ const Command = enum { help, version, @"--version", init, new, ls, ready, search
 
 const Args = struct {
     values: std.ArrayList(Str),
+    flag_end: usize,
+
+    fn init(arena: mem.Allocator, argv: []const [:0]const u8) !Args {
+        var values: std.ArrayList(Str) = .empty;
+        try values.ensureTotalCapacity(arena, argv.len - 1);
+        var flag_end: ?usize = null;
+        for (argv[1..]) |arg| {
+            if (flag_end == null and mem.eql(u8, arg, "--")) {
+                flag_end = values.items.len;
+                continue;
+            }
+            values.appendAssumeCapacity(arg);
+        }
+        return .{ .values = values, .flag_end = flag_end orelse values.items.len };
+    }
 
     fn remove(args: *Args, name: Str) ?usize {
-        for (args.values.items, 0..) |arg, i| {
+        for (args.values.items[0..args.flag_end], 0..) |arg, i| {
             if (!mem.eql(u8, arg, name)) continue;
             _ = args.values.orderedRemove(i);
+            args.flag_end -= 1;
             return i;
         }
         return null;
@@ -43,12 +59,14 @@ const Args = struct {
 
     fn option(args: *Args, name: Str) !?Str {
         const i = args.remove(name) orelse return null;
-        if (i == args.values.items.len) return error.InvalidInput;
+        if (i >= args.flag_end) return error.InvalidInput;
+        args.flag_end -= 1;
         return try singleLine(args.values.orderedRemove(i));
     }
 
     fn one(args: Args) !Str {
-        if (args.values.items.len != 1 or mem.startsWith(u8, args.values.items[0], "--")) return error.InvalidInput;
+        if (args.values.items.len != 1 or (args.flag_end > 0 and mem.startsWith(u8, args.values.items[0], "--")))
+            return error.InvalidInput;
         return singleLine(args.values.items[0]);
     }
 
@@ -82,19 +100,17 @@ const Output = struct {
 pub fn main(init: std.process.Init) !u8 {
     const arena = init.arena.allocator();
     const argv = try init.minimal.args.toSlice(arena);
-    var args: Args = .{ .values = .fromOwnedSlice(try arena.alloc(Str, argv.len - 1)) };
-    for (argv[1..], args.values.items) |arg, *dest| dest.* = arg;
+    var args = try Args.init(arena, argv);
     var buffer: [4096]u8 = undefined;
     var stdout = Io.File.stdout().writer(init.io, &buffer);
-    const out: Output = .{ .writer = &stdout.interface, .json = args.remove("--json") != null };
-    run(arena, init.io, &args, out) catch |err| switch (err) {
+    run(arena, init.io, &args, &stdout.interface) catch |err| switch (err) {
         error.InvalidInput => {
             std.debug.print("Invalid arguments. Run 'lorebin help' for usage.\n", .{});
             return 2;
         },
         error.InvalidRecord => return 2,
         error.BrokenLinks => {
-            try out.writer.flush();
+            try stdout.interface.flush();
             return 2;
         },
         error.NoProject => {
@@ -115,16 +131,19 @@ pub fn main(init: std.process.Init) !u8 {
             return 1;
         },
     };
-    try out.writer.flush();
+    try stdout.interface.flush();
     return 0;
 }
 
-fn run(arena: mem.Allocator, io: Io, args: *Args, out: Output) !void {
+fn run(arena: mem.Allocator, io: Io, args: *Args, writer: *Io.Writer) !void {
     const root = try args.option("--root");
+    const out: Output = .{ .writer = writer, .json = args.remove("--json") != null };
     const cmd = if (args.values.items.len == 0 or args.remove("--help") != null or args.remove("-h") != null)
         Command.help
-    else
-        std.meta.stringToEnum(Command, args.values.orderedRemove(0)) orelse return error.InvalidInput;
+    else blk: {
+        if (args.flag_end > 0) args.flag_end -= 1;
+        break :blk std.meta.stringToEnum(Command, args.values.orderedRemove(0)) orelse return error.InvalidInput;
+    };
     if (cmd == .help) {
         if (out.json) return out.result(usage);
         return out.writer.writeAll(usage);
@@ -166,16 +185,16 @@ fn run(arena: mem.Allocator, io: Io, args: *Args, out: Output) !void {
         },
         .append, .close => {
             const revision = try args.option("--revision");
+            const section = if (cmd == .append) try args.option("--section") orelse return error.InvalidInput else null;
+            if (cmd == .append and args.remove("--stdin") == null) return error.InvalidInput;
+            const id = try project.resolve(try args.one());
             const edit: Record.Edit = if (cmd == .close) .close else blk: {
-                const section = try args.option("--section") orelse return error.InvalidInput;
-                if (args.remove("--stdin") == null) return error.InvalidInput;
                 var reader = Io.File.stdin().readerStreaming(io, &.{});
                 break :blk .{ .append = .{
-                    .section = section,
+                    .section = section.?,
                     .text = try reader.interface.allocRemaining(arena, .unlimited),
                 } };
             };
-            const id = try project.resolve(try args.one());
             try out.saved(try project.update(id, revision, edit));
         },
         .show => {
@@ -256,15 +275,27 @@ fn run(arena: mem.Allocator, io: Io, args: *Args, out: Output) !void {
         },
         .@"resume" => {
             const id = try project.resolve(try args.one());
-            const catalog = try Catalog.load(project);
-            const record = catalog.records.get(id) orelse return error.MissingRecord;
-            try printResume(catalog, record, out);
+            const record = try project.read(id);
+            var unresolved: std.ArrayList(Str) = .empty;
+            for (record.links) |link| {
+                if (link.kind != .@"DEPENDS-ON") continue;
+                if (project.read(link.target)) |target| {
+                    const s = target.summary;
+                    if (s.type == .task and mem.eql(u8, s.status.?, "CLOSED")) continue;
+                } else |err| switch (err) {
+                    error.FileNotFound, error.NotDir, error.SymLinkLoop, error.IsDir, error.MissingRecord => {},
+                    else => return err,
+                }
+                for (unresolved.items) |seen| {
+                    if (mem.eql(u8, seen, link.target)) break;
+                } else try unresolved.append(arena, link.target);
+            }
+            try printResume(arena, record, unresolved.items, out);
         },
     }
 }
 
-fn printResume(catalog: Catalog, record: Record, out: Output) !void {
-    const unresolved = try catalog.unresolved(record);
+fn printResume(arena: mem.Allocator, record: Record, unresolved: []const Str, out: Output) !void {
     var objective: ?Str = null;
     var progress: ?Str = null;
     var verification: ?Str = null;
@@ -318,8 +349,8 @@ fn printResume(catalog: Catalog, record: Record, out: Output) !void {
         \\Next step: {s}
         \\
     , .{
-        record.summary.id,                record.summary.title,    objective orelse record.summary.title,                                             progress orelse missing,
-        verification orelse missing,      verified orelse missing, if (unresolved.len == 0) "None" else try mem.join(catalog.arena, ", ", unresolved), next orelse missing,
+        record.summary.id,                record.summary.title,    objective orelse record.summary.title,                                      progress orelse missing,
+        verification orelse missing,      verified orelse missing, if (unresolved.len == 0) "None" else try mem.join(arena, ", ", unresolved), next orelse missing,
     });
 }
 
