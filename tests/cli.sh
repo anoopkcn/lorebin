@@ -37,6 +37,12 @@ rm appended.txt pipe.err
 
 mkdir -p clone/.lorebin
 test -z "$("$bin" --root clone ls)"
+"$bin" --root clone project info --json | jq -e '.result.id == null' >/dev/null
+test ! -e clone/.lorebin/id
+expect_error 2 --root clone project fork
+"$bin" --root clone project upgrade >/dev/null
+legacy=$(cat clone/.lorebin/id)
+"$bin" --root clone project upgrade --json | jq -e --arg id "$legacy" '.result.id == $id' >/dev/null
 "$bin" --root clone new -- "--json flag" >/dev/null
 "$bin" --root clone search -- --json | grep -q -- '--json flag'
 literal=$("$bin" --root clone new -- --help)
@@ -100,6 +106,8 @@ echo untouched >tasks/legacy
 expect_error 3 ls
 grep -q 'lorebin init' err
 "$bin" init >/dev/null
+project=$(cat .lorebin/id)
+echo "$project" | grep -Eq '^p-[0-9]{8}-[0-9a-hjkmnp-tv-z]{10}$'
 test -z "$("$bin" ls)"
 test "$(cat tasks/legacy)" = untouched
 id=$("$bin" new "Check versions" --tag bug)
@@ -108,6 +116,8 @@ expect_error 2 close "$note"
 grep -q 'only tasks can be closed' err
 expect_error 3 new "Broken link" --depends-on 20000101-0000000000
 "$bin" init >/dev/null
+test "$project" = "$(cat .lorebin/id)"
+"$bin" project fork --json | jq -e --arg id "$project" '.result.id != $id and .result.forked_from == $id' >/dev/null
 test "$(cd sub && "$bin" ls)" = "$id  Check versions"
 expect_error 3 --root sub ls
 "$bin" show "${note#*-}" --json | jq -e --arg id "$note" '.version == 1 and .result.record.id == $id' >/dev/null

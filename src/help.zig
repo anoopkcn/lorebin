@@ -1,7 +1,7 @@
 const skill = @import("skill.zig");
 const Str = []const u8;
 
-pub const Command = enum { help, version, @"--version", skill, init, new, ls, ready, search, ref, todo, doctor, show, @"resume", append, close };
+pub const Command = enum { help, version, @"--version", skill, init, project, new, ls, ready, search, ref, todo, doctor, show, @"resume", append, close };
 
 const global_options =
     \\      --root DIR  Use this directory as the project root
@@ -36,6 +36,7 @@ pub const overview =
     \\
     \\Setup and help:
     \\  init     Initialize a Lorebin project
+    \\  project  Manage project identity
     \\  skill    Manage the Lorebin skill for coding agents
     \\  version  Print the installed version
     \\  help     Show help for a command
@@ -66,7 +67,15 @@ pub fn command(cmd: Command) Str {
             \\  lorebin skill setup --help
         ),
         .version, .@"--version" => page("Print the installed version.", "version", "Alias: lorebin --version"),
-        .init => page("Create .lorebin/ in the current directory and preserve existing records.", "init", "Use --root DIR to initialize another existing directory."),
+        .init => page("Create .lorebin/ with a project ID and preserve existing records.", "init", "Use 'lorebin project upgrade' to add an ID to an existing project."),
+        .project => page("Manage the project ID shared by checkouts.", "project [command]",
+            \\Commands:
+            \\  info     Show the project ID, checkout path and fork origin
+            \\  upgrade  Assign an ID if this project has none
+            \\  fork     Assign an independent ID and save the previous ID
+            \\
+            \\Commit .lorebin/id and, after a fork, .lorebin/forked-from.
+        ),
         .new => page("Create a record and print its ID. Tasks start open.", "new TITLE",
             \\Options:
             \\      --type TYPE       Choose task (default), note or decision

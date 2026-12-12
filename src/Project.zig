@@ -9,16 +9,18 @@ const alphabet = "0123456789abcdefghjkmnpqrstvwxyz";
 
 arena: mem.Allocator,
 io: Io,
+path: Str,
+id: ?Str = null,
 root: Dir,
 meta: Dir,
-records: ?Dir,
+records: ?Dir = null,
 
 pub fn open(arena: mem.Allocator, io: Io, selected: ?Str, create: bool) !Project {
     var path: Str = try Dir.cwd().realPathFileAlloc(io, selected orelse ".", arena);
     while (true) {
         const root = try Dir.openDirAbsolute(io, path, .{ .iterate = true });
         errdefer root.close(io);
-        if (create) try root.createDirPath(io, ".lorebin");
+        const fresh = create and try root.createDirPathStatus(io, ".lorebin", .default_dir) == .created;
         const meta = root.openDir(io, ".lorebin", .{ .follow_symlinks = false }) catch |err| switch (err) {
             error.FileNotFound => {
                 if (selected != null) return error.NoProject;
@@ -37,22 +39,48 @@ pub fn open(arena: mem.Allocator, io: Io, selected: ?Str, create: bool) !Project
                 .flags = .{ .exclusive = true },
             }) catch |err| if (err != error.PathAlreadyExists) return err;
         }
-        return .{
-            .arena = arena,
-            .io = io,
-            .root = root,
-            .meta = meta,
-            .records = meta.openDir(io, "records", .{ .iterate = true, .follow_symlinks = false }) catch |err| switch (err) {
-                error.FileNotFound => null,
-                else => return err,
-            },
+        var project: Project = .{ .arena = arena, .io = io, .path = path, .root = root, .meta = meta };
+        if (fresh) try project.assignId(false) else project.id = try project.readProjectId("id");
+        project.records = meta.openDir(io, "records", .{ .iterate = true, .follow_symlinks = false }) catch |err| switch (err) {
+            error.FileNotFound => null,
+            else => return err,
         };
+        return project;
     }
 }
 
 pub fn close(p: Project) void {
     if (p.records) |records| records.close(p.io);
     Dir.closeMany(p.io, &.{ p.meta, p.root });
+}
+
+pub fn readProjectId(p: Project, name: Str) !?Str {
+    const file = p.meta.openFile(p.io, name, .{ .follow_symlinks = false }) catch |err| switch (err) {
+        error.FileNotFound => return null,
+        else => return err,
+    };
+    defer file.close(p.io);
+    var buf: [24]u8 = undefined;
+    const bytes = buf[0..try file.readPositionalAll(p.io, &buf, 0)];
+    const id = mem.trimEnd(u8, bytes, "\r\n");
+    if (bytes.len == buf.len or !mem.startsWith(u8, id, "p-") or !isId(id[2..])) {
+        std.debug.print("Invalid project ID in {s}/.lorebin/{s}.\n", .{ p.path, name });
+        return error.InvalidRecord;
+    }
+    return try p.arena.dupe(u8, id);
+}
+
+pub fn assignId(p: *Project, fork: bool) !void {
+    const lock = try p.lockWrite(null);
+    defer lock.close(p.io);
+    p.id = try p.readProjectId("id");
+    if (fork) {
+        const parent = p.id orelse return error.LegacyProject;
+        try writeAtomic(p.io, p.meta, "forked-from", try p.arena.print("{s}\n", .{parent}), .default_file);
+    } else if (p.id != null) return;
+    const id = try p.arena.print("p-{s}\n", .{try newId(p.arena, p.io)});
+    try writeAtomic(p.io, p.meta, "id", id, if (fork) .default_file else null);
+    p.id = id[0 .. id.len - 1];
 }
 
 fn newId(arena: mem.Allocator, io: Io) !Str {
@@ -103,15 +131,19 @@ pub fn createRecord(p: Project, title: Str, kind: Record.Kind, properties: Str) 
 
 fn save(p: Project, dir: Dir, id: Str, text: Str, permissions: ?Io.File.Permissions) !Record.Summary {
     const record = try Record.parse(p.arena, id, text, null);
+    try writeAtomic(p.io, dir, "RECORD.md", text, permissions);
+    return record.summary;
+}
+
+fn writeAtomic(io: Io, dir: Dir, name: Str, text: Str, permissions: ?Io.File.Permissions) !void {
     var file = try dir.createFileAtomic(
-        p.io,
-        "RECORD.md",
+        io,
+        name,
         if (permissions) |perms| .{ .replace = true, .permissions = perms } else .{ .replace = false },
     );
-    defer file.deinit(p.io);
-    try file.file.writeStreamingAll(p.io, text);
-    if (permissions != null) try file.replace(p.io) else try file.link(p.io);
-    return record.summary;
+    defer file.deinit(io);
+    try file.file.writeStreamingAll(io, text);
+    if (permissions != null) try file.replace(io) else try file.link(io);
 }
 
 pub fn isId(name: Str) bool {

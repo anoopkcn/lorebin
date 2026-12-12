@@ -117,6 +117,10 @@ pub fn main(init: std.process.Init) !u8 {
                 return 2;
             },
             error.InvalidRecord => return 2,
+            error.LegacyProject => {
+                std.debug.print("This project has no ID. Run 'lorebin project upgrade'.\n", .{});
+                return 2;
+            },
             error.BrokenLinks => break :blk 2,
             error.NoProject => {
                 std.debug.print("No Lorebin project found. Run 'lorebin init'.\n", .{});
@@ -175,6 +179,21 @@ fn runSkill(init: std.process.Init, args: *Args, root: ?Str, out: Output, show_h
     if (report.conflict) return error.SkillConflict;
 }
 
+const ProjectAction = enum { info, upgrade, fork };
+
+fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output, show_help: bool) !void {
+    if (args.values.items.len == 0) return out.text(help.command(.project));
+    const action = std.meta.stringToEnum(ProjectAction, try args.one()) orelse return error.InvalidInput;
+    if (show_help) return out.text(help.command(.project));
+    var project = try Project.open(init.arena.allocator(), init.io, root, false);
+    defer project.close();
+    if (action != .info) try project.assignId(action == .fork);
+    const parent = try project.readProjectId("forked-from");
+    if (out.json) return out.result(.{ .id = project.id, .path = project.path, .forked_from = parent });
+    try out.writer.print("{s}  {s}\n", .{ project.id orelse "No project ID", project.path });
+    if (parent) |id| try out.writer.print("Forked from {s}\n", .{id});
+}
+
 fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     const arena = init.arena.allocator();
     const io = init.io;
@@ -185,6 +204,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     if (help_flag or cmd == .help) {
         const topic = if (help_flag) cmd else try args.command() orelse return out.text(help.overview);
         if (topic == .skill) return runSkill(init, args, root, out, true);
+        if (topic == .project) return runProject(init, args, root, out, true);
         if (!help_flag) try args.done();
         return out.text(help.command(topic));
     }
@@ -194,11 +214,12 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         return out.writer.writeAll("lorebin " ++ version ++ "\n");
     }
     if (cmd == .skill) return runSkill(init, args, root, out, false);
+    if (cmd == .project) return runProject(init, args, root, out, false);
     if (cmd == .init) try args.done();
     const project = try Project.open(arena, io, root, cmd == .init);
     defer project.close();
     switch (cmd) {
-        .help, .version, .@"--version", .skill => unreachable,
+        .help, .version, .@"--version", .skill, .project => unreachable,
         .init => {
             if (out.json) return out.result(.{ .path = ".lorebin/records" });
             try out.writer.writeAll("Initialized .lorebin/records/\n");

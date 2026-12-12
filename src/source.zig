@@ -32,7 +32,7 @@ fn visibleFiles(project: Project) !?Visible {
     const arena = project.arena;
     const io = project.io;
     const Dir = std.Io.Dir;
-    var path: Str = try project.root.realPathFileAlloc(io, ".", arena);
+    var path = project.path;
     while (true) {
         if (Dir.accessAbsolute(io, try Dir.path.join(arena, &.{ path, ".git" }), .{})) |_| break else |_| {}
         path = Dir.path.dirname(path) orelse return null;

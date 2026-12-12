@@ -121,7 +121,7 @@ lorebin new "How to check documentation links" --type note --source "$task"
 lorebin new "Use relative links in project docs" --type decision
 ```
 
-Commit `.lorebin/records/` and `.lorebin/.gitignore` to share your work. Put attachments beside `RECORD.md` and link to them with relative paths. Leave `.lorebin/cache/` out of Git.
+Commit `.lorebin/id`, `.lorebin/records/` and `.lorebin/.gitignore` to share your work. Put attachments beside `RECORD.md` and link to them with relative paths. Leave `.lorebin/cache/` out of Git.
 
 ## Use lorebin with a coding agent
 
@@ -163,7 +163,7 @@ One task can span several commits and agent sessions. You can search existing re
 
 | What you want to do | Commands |
 |---|---|
-| Set up a project or check the CLI | [`init`](#init), [`help`](#help), [`version`](#version) |
+| Set up a project or check the CLI | [`init`](#init), [`project`](#project), [`help`](#help), [`version`](#version) |
 | Manage the coding agent skill | [`skill`](#skill) |
 | Create and update records | [`new`](#new), [`append`](#append), [`close`](#close), [`todo`](#todo) |
 | Browse and resume work | [`ls`](#ls), [`ready`](#ready), [`show`](#show), [`resume`](#resume) |
@@ -195,7 +195,13 @@ Where a command takes `ID`, supply a full ID or a unique prefix of the part afte
 
 ### `init`
 
-`lorebin init` creates `.lorebin/records/` and `.lorebin/.gitignore` in the current directory. Use `lorebin --root DIR init` to initialize another existing directory. Running it again preserves existing records and the existing ignore file.
+`lorebin init` creates `.lorebin/records/` and `.lorebin/.gitignore` in the current directory. New projects also get a project ID in `.lorebin/id`. Use `lorebin --root DIR init` to initialize another existing directory. Running it again preserves the ID, records and ignore file.
+
+### `project`
+
+Run `lorebin project info` to see the current checkout's path and project ID, such as `p-20261212-k7mx4p9q2v`. Older projects work without an ID. To add one, run `lorebin project upgrade` once and commit `.lorebin/id` so other checkouts share it.
+
+Keep the same ID across clones, linked worktrees and forks that contribute upstream. To manage a fork as an independent project, run `lorebin project fork` in its checkout. This assigns a new ID and saves the previous one in `.lorebin/forked-from`. Commit both files. Existing record IDs and links stay intact.
 
 ### `help`
 
