@@ -180,6 +180,29 @@ mkdir -p budget/.lorebin
         and [.matches[].passages[].text] == ["An early observation.", "The cache was stale."]' >/dev/null
 )
 
+mkdir -p retrieval/.lorebin
+(
+    cd retrieval
+    title=$("$bin" new "Checksum error" --file src/a.zig --tag releases)
+    tagged=$("$bin" new "Validate downloads" --tag checksum)
+    symptoms=$("$bin" new "Bug report")
+    echo 'The checksum differs.' | "$bin" append "$symptoms" --section Symptoms --stdin >/dev/null
+    prose=$("$bin" new "Archive guide" --file src/b.zig)
+    echo 'Check the checksum.' | "$bin" append "$prose" --section Guide --stdin >/dev/null
+    related=$("$bin" new "Archive script" --file src/a.zig --tag releases)
+    echo 'Verify the checksum.' | "$bin" append "$related" --section Guide --stdin >/dev/null
+    "$bin" new "Unrelated" --tag releases --file src/a.zig >/dev/null
+    "$bin" context checksum --json | jq -e --arg a "$title" --arg b "$tagged" \
+        --arg c "$symptoms" --arg d "$related" --arg e "$prose" '
+        .result.matches | map(.record.id) == [$a,$b,$c,$d,$e]
+        and (.[3].reasons | any(startswith("shared tag releases with ")))
+        and (.[3].reasons | any(startswith("shared file src/a.zig with ")))' >/dev/null
+    "$bin" context checksum --file src/b.zig --json |
+        jq -e --arg id "$prose" '.result.matches[0].record.id == $id' >/dev/null
+    "$bin" context "$title" --file src/b.zig --json |
+        jq -e --arg id "$title" '.result.matches[0].record.id == $id' >/dev/null
+)
+
 mkdir -p repo/.lorebin repo/nested/.lorebin
 (
     cd repo
@@ -224,6 +247,7 @@ test ! -s err
 chmod 444 .lorebin/cache/index.sqlite
 chmod 555 .lorebin/cache
 "$bin" search external | grep -q "$task"
+"$bin" context '2.9.1+cu128' | grep -q 'term 2.9.1+cu128'
 chmod 755 .lorebin/cache
 chmod 644 .lorebin/cache/index.sqlite
 

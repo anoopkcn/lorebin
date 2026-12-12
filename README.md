@@ -218,7 +218,9 @@ lorebin search "installation guide"
 | `--file PATH` | Match the exact project-relative path in a record's `FILES` property. When you also supply a query, records matching only the query can still appear. |
 | `--max-bytes N` | Limit headings and passages to `N` bytes in total. The default is 8000. Metadata and formatting are outside this limit. |
 
-Exact references and file matches rank ahead of text matches. Within each record, passages mentioning query terms get priority. Lorebin keeps whole passages in reading order and reports how many it omitted.
+Full record IDs, references and explicit file matches rank ahead of text matches. A word in a title or tag carries more weight than the same word in the body. Among body sections, Lorebin favors `Symptoms`, `Cause`, `Attempts`, `Findings` and `Resolution`. Each result explains what matched.
+
+Shared files and tags break ties among direct matches. Lorebin also includes directly linked records as evidence and follows `SUPERSEDES` chains to favor the current record. Within a record, matching passages get the byte budget first. Lorebin prints whole passages in reading order and reports how many it omitted.
 
 ```sh
 lorebin context --file README.md

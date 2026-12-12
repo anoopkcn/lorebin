@@ -6,6 +6,7 @@ const sql = @import("sqlite");
 const Project = @import("Project.zig");
 const Catalog = @import("Catalog.zig");
 const Record = @import("Record.zig");
+const ContextQuery = @import("ContextQuery.zig");
 const Str = []const u8;
 
 const Line = struct { number: usize, text: Str };
@@ -70,17 +71,31 @@ pub fn search(project: Project, catalog: Catalog, query: Str) ![]const Match {
         try expression.writer.print("\"{s}\"", .{try mem.replaceOwned(u8, arena, word, "\"", "\"\"")});
     }
 
+    return execute(Match, project, catalog, expression.written(), literalMatches);
+}
+
+/// Retrieves ranked evidence separately from literal line matches.
+pub fn context(project: Project, catalog: Catalog, query: Str) ![]const ContextQuery.Hit {
+    return execute(ContextQuery.Hit, project, catalog, query, contextMatches);
+}
+
+fn execute(comptime T: type, project: Project, catalog: Catalog, query: Str, comptime run: anytype) ![]const T {
     const path = try indexPath(project, true);
-    return queryIndex(path, catalog, expression.written()) catch |err| switch (err) {
-        error.CorruptIndex => {
-            try removeIndex(project);
-            return queryIndex(path, catalog, expression.written()) catch |retry_err| {
-                if (retry_err == error.CorruptIndex) std.debug.print("SQLite index {s}: corrupt index\n", .{path});
-                return retry_err;
+    for (0..2) |attempt| {
+        for ([_]bool{ true, false }) |read_only| {
+            const result = tryQuery(T, path, catalog, query, read_only, run) catch |err| {
+                if (err != error.CorruptIndex) return err;
+                if (attempt == 1) {
+                    std.debug.print("SQLite index {s}: corrupt index\n", .{path});
+                    return err;
+                }
+                try removeIndex(project);
+                break;
             };
-        },
-        else => return err,
-    };
+            if (result) |hits| return hits;
+        }
+    }
+    unreachable;
 }
 
 fn indexPath(project: Project, create: bool) ![:0]const u8 {
@@ -102,12 +117,7 @@ fn removeIndex(project: Project) !void {
     }
 }
 
-fn queryIndex(path: [:0]const u8, catalog: Catalog, expression: Str) ![]const Match {
-    if (try tryQuery(path, catalog, expression, true)) |matches| return matches;
-    return (try tryQuery(path, catalog, expression, false)).?;
-}
-
-fn tryQuery(path: [:0]const u8, catalog: Catalog, expression: Str, read_only: bool) !?[]const Match {
+fn tryQuery(comptime T: type, path: [:0]const u8, catalog: Catalog, expression: Str, read_only: bool, comptime run: anytype) !?[]const T {
     var db: ?*sql.sqlite3 = null;
     defer _ = sql.sqlite3_close(db);
     errdefer if (db != null) {
@@ -117,7 +127,29 @@ fn tryQuery(path: [:0]const u8, catalog: Catalog, expression: Str, read_only: bo
     };
     if (!try begin(&db, path, read_only)) return null;
     if (!try sync(db.?, catalog, read_only)) return null;
-    const stmt = try prepare(db.?,
+    const hits = try run(db.?, catalog, expression);
+    try check(sql.sqlite3_exec(db, "COMMIT", null, null, null));
+    return hits;
+}
+
+fn contextMatches(db: *sql.sqlite3, catalog: Catalog, text: Str) ![]const ContextQuery.Hit {
+    const query = try ContextQuery.parse(catalog.arena, text);
+    if (query.terms.items.len == 0) return &.{};
+    for (query.terms.items) |*term| term.reference = catalog.records.contains(term.raw);
+    var scorer = try ContextQuery.Scorer.init(query);
+    const stmt = try prepare(db, "SELECT id FROM docs WHERE docs MATCH ?");
+    defer _ = sql.sqlite3_finalize(stmt);
+    try bind(stmt, 1, try query.expression());
+    var hits: std.ArrayList(ContextQuery.Hit) = .empty;
+    while (try step(stmt)) {
+        const record = catalog.records.get(try column(stmt, 0)) orelse return error.CorruptIndex;
+        try hits.append(catalog.arena, try scorer.score(record));
+    }
+    return hits.items;
+}
+
+fn literalMatches(db: *sql.sqlite3, catalog: Catalog, expression: Str) ![]const Match {
+    const stmt = try prepare(db,
         \\SELECT id, highlight(docs, 1, char(1), '') FROM docs
         \\WHERE docs MATCH ? ORDER BY rank, id
     );
@@ -140,7 +172,6 @@ fn tryQuery(path: [:0]const u8, catalog: Catalog, expression: Str, read_only: bo
         }
         try matches.append(catalog.arena, .{ .record = record.summary, .lines = lines.items });
     }
-    try check(sql.sqlite3_exec(db, "COMMIT", null, null, null));
     return matches.items;
 }
 
@@ -374,7 +405,7 @@ test "search rebuilds incompatible schema and serves warm queries read-only" {
     try testing.expectEqual(@as(usize, 1), hits.len);
     try testing.expectEqualStrings(summary.id, hits[0].record.id);
 
-    const ro_hits = try tryQuery(db_path, catalog, "\"rebuild\"", true);
+    const ro_hits = try tryQuery(Match, db_path, catalog, "\"rebuild\"", true, literalMatches);
     try testing.expect(ro_hits != null);
     try testing.expectEqual(@as(usize, 1), ro_hits.?.len);
 }

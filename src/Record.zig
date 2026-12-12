@@ -30,6 +30,7 @@ pub const Link = struct {
 summary: Summary,
 text: Str,
 files: []const Str,
+tags: []const Str,
 verified: ?Str,
 sections: []const Section,
 links: []const Link,
@@ -44,6 +45,7 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
     var status: ?Str = null;
     var status_line: usize = 1;
     var files: std.ArrayList(Str) = .empty;
+    var tags: std.ArrayList(Str) = .empty;
     var verified: ?Str = null;
     var sections: std.ArrayList(Section) = .empty;
     var current: Section = .{ .heading = "", .level = 0, .start = 0 };
@@ -133,11 +135,12 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
             status_line = line_no;
         } else if (mem.eql(u8, key, "VERIFIED")) {
             if (value.len != 0) verified = value;
-        } else if (mem.eql(u8, key, "FILES")) {
-            var paths = mem.splitScalar(u8, value, ',');
-            while (paths.next()) |item| {
+        } else if (mem.eql(u8, key, "FILES") or mem.eql(u8, key, "TAGS")) {
+            const list = if (mem.eql(u8, key, "FILES")) &files else &tags;
+            var items = mem.splitScalar(u8, value, ',');
+            while (items.next()) |item| {
                 const trimmed = mem.trim(u8, item, " \t");
-                if (trimmed.len != 0) try files.append(arena, trimmed);
+                if (trimmed.len != 0) try list.append(arena, trimmed);
             }
         } else if (std.meta.stringToEnum(@FieldType(Link, "kind"), key)) |relation| {
             var targets = mem.tokenizeAny(u8, value, ", \t");
@@ -171,6 +174,7 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
         .text = text,
         .verified = verified,
         .files = files.items,
+        .tags = tags.items,
         .sections = sections.items,
         .links = links.items,
     };
