@@ -16,6 +16,8 @@ const step = sqlite.step;
 const bind = sqlite.bind;
 const column = sqlite.column;
 const optionalColumn = sqlite.optionalColumn;
+const retrieval = @import("retrieval.zig");
+const Result = retrieval.Result;
 const schema_version: c_int = 6;
 pub const max_stamp_len = 128;
 
@@ -55,20 +57,21 @@ pub fn store(loader: *Catalog.Loader) !void {
     };
 }
 
-pub const Result = struct {
-    records: std.StringArrayHashMapUnmanaged(Record) = .empty,
-    hits: []const ContextQuery.Hit = &.{},
-};
+pub const Query = struct { text: ?Str = null, file: ?Str = null, limit: usize = 8000 };
 
-const Query = struct { text: ?Str = null, file: ?Str = null };
-
-pub fn search(project: Project, query: ?Str, file: ?Str) !Result {
-    return execute(project, .{ .text = query, .file = file }) catch |err| {
-        if (query != null) return err;
+pub fn search(project: Project, query: Query) !Result {
+    return execute(project, query) catch |err| {
+        if (query.text != null) return err;
         switch (err) {
             error.OutOfMemory, error.InvalidRecord, error.Ambiguous => return err,
-            else => return .{ .records = (try Catalog.load(project)).records },
+            else => {},
         }
+        const catalog = try Catalog.load(project);
+        var entries: retrieval.Candidates = .empty;
+        for (catalog.records.values()) |*record| {
+            try entries.putNoClobber(project.arena, record.summary.id, .loaded(record));
+        }
+        return retrieval.assemble(project.arena, entries, query.file, query.limit);
     };
 }
 
@@ -186,15 +189,24 @@ fn matches(db: *sql.sqlite3, project: Project, request: Query) !Result {
     if (request.file) |file| try bind(stmt, 2, file);
     const reader = try metadata.Rows.init(db, metadata.selects);
     defer reader.deinit();
-    var result: Result = .{};
-    var indices: std.ArrayList(usize) = .empty;
+    var entries: retrieval.Candidates = .empty;
+    var to_score: std.ArrayList(*const Record) = .empty;
     while (try step(stmt)) {
-        const record = try reader.read(arena, sql.sqlite3_column_int64(stmt, 0), has_links);
-        if (sql.sqlite3_column_int(stmt, 1) != 0) try indices.append(arena, result.records.count());
-        try result.records.putNoClobber(arena, record.summary.id, record);
+        const doc = sql.sqlite3_column_int64(stmt, 0);
+        const record = try arena.create(Record);
+        record.* = try reader.read(arena, doc, has_links);
+        if (sql.sqlite3_column_int(stmt, 1) != 0) try to_score.append(arena, record);
+        try entries.putNoClobber(arena, record.summary.id, .loaded(record));
     }
-    result.hits = try scorer.scoreAll(project.io, fts, result.records.values(), indices.items);
-    return result;
+    const hits = try scorer.scoreAll(project.io, fts, to_score.items);
+    for (hits) |hit| {
+        const candidate = entries.getPtr(hit.id).?;
+        candidate.score = hit.score;
+        candidate.priority = hit.priority;
+        candidate.locations = hit.locations;
+        candidate.reasons = hit.reasons;
+    }
+    return retrieval.assemble(arena, entries, request.file, request.limit);
 }
 
 fn readCache(arena: mem.Allocator, path: [:0]const u8, ids: []const Str) !?Cache {
@@ -429,8 +441,8 @@ test "search rebuilds incompatible schema and serves warm queries read-only" {
         try check(sql.sqlite3_open_v2(db_path, &db, sql.SQLITE_OPEN_READWRITE, null));
         try check(sql.sqlite3_exec(db, version, null, null, null));
         try check(sql.sqlite3_close(db));
-        const result = try search(project, "rebuild", null);
-        try testing.expectEqualStrings(summary.id, result.hits[0].id);
+        const result = try search(project, .{ .text = "rebuild" });
+        try testing.expectEqualStrings(summary.id, result.matches[0].record.id);
     }
 
     var loader = try Catalog.scan(project, .search);
@@ -460,7 +472,7 @@ test "search loads only changed files" {
     var scan = try Catalog.scan(project, .search);
     scan.now = later;
     const warm = (try tryQuery(path_db, &scan, .{ .text = "marker" }, true)).?;
-    try testing.expectEqual(@as(usize, 2), warm.hits.len);
+    try testing.expectEqual(@as(usize, 2), warm.matches.len);
     for (scan.slots) |slot| try testing.expect(slot == .checked);
 
     const path = try alloc.print("{s}/RECORD.md", .{one.id});
@@ -470,7 +482,7 @@ test "search loads only changed files" {
     try testing.expect(try tryQuery(path_db, &scan, .{ .text = "longer" }, true) == null);
     for (scan.ids, scan.slots) |id, slot|
         try testing.expect(if (mem.eql(u8, id, one.id)) slot == .loaded else slot == .checked);
-    try testing.expectEqualStrings(one.id, (try tryQuery(path_db, &scan, .{ .text = "longer" }, false)).?.hits[0].id);
+    try testing.expectEqualStrings(one.id, (try tryQuery(path_db, &scan, .{ .text = "longer" }, false)).?.matches[0].record.id);
 }
 
 test "search restores indexed fields and follows only relevant links" {
@@ -494,34 +506,33 @@ test "search restores indexed fields and follows only relevant links" {
         .{original.id},
     );
     try project.records.?.writeFile(io, .{ .sub_path = path, .data = markdown });
-    const parsed = try project.read(task.id);
-    const cold = try search(project, "wheels", null);
-    try testing.expectEqualDeep(parsed, cold.records.get(task.id).?);
-    try testing.expect(cold.records.contains(original.id));
-    try testing.expect(!cold.records.contains(related.id));
+    const cold = try search(project, .{ .text = "wheels" });
+    try testing.expectEqual(2, cold.matches.len);
+    try testing.expectEqualDeep((try project.read(task.id)).summary, cold.matches[0].record);
+    try testing.expectEqualStrings("Use local wheels.", cold.matches[0].passages[1].text);
+    try testing.expectEqualStrings(original.id, cold.matches[1].record.id);
 
     const db_path = try indexPath(project, false);
     var loader = try Catalog.scan(project, .search);
     loader.now.nanoseconds = 0;
     const warm = (try tryQuery(db_path, &loader, .{ .file = "build.zig" }, true)).?;
     for (loader.slots) |slot| try testing.expect(slot.loaded.record == null);
-    try testing.expect(warm.records.contains(task.id));
-    try testing.expectEqual(@as(usize, 0), warm.hits.len);
-    try testing.expect((try search(project, "evidence", null)).records.contains(task.id));
+    try testing.expectEqualStrings(task.id, warm.matches[0].record.id);
+    try testing.expectEqualStrings(task.id, (try search(project, .{ .text = "evidence" })).matches[1].record.id);
 
     const edited = try alloc.print("# New title\n\n- TYPE: note\n- SOURCE: {s}\n- FILES: next.zig\n- TAGS: new\n", .{related.id});
     try project.records.?.writeFile(io, .{ .sub_path = path, .data = edited });
-    try testing.expectEqual(@as(usize, 0), (try search(project, "wheels", "build.zig")).records.count());
-    const changed = try search(project, null, "next.zig");
-    try testing.expectEqualDeep(try project.read(task.id), changed.records.get(task.id).?);
-    try testing.expect(!changed.records.contains(original.id));
-    try testing.expect(changed.records.contains(related.id));
+    try testing.expectEqual(0, (try search(project, .{ .text = "wheels", .file = "build.zig" })).matches.len);
+    const changed = try search(project, .{ .file = "next.zig" });
+    try testing.expectEqual(2, changed.matches.len);
+    try testing.expectEqualDeep((try project.read(task.id)).summary, changed.matches[0].record);
+    try testing.expectEqualStrings(related.id, changed.matches[1].record.id);
     var db: ?*sql.sqlite3 = null;
     try check(sql.sqlite3_open_v2(db_path, &db, sql.SQLITE_OPEN_READWRITE, null));
     try check(sql.sqlite3_exec(db, "UPDATE sections SET end = 999999", null, null, null));
     try check(sql.sqlite3_close(db));
-    try testing.expectEqualDeep(changed.records.get(task.id).?, (try search(project, "title", null)).records.get(task.id).?);
+    try testing.expectEqualDeep(changed.matches[0].record, (try search(project, .{ .text = "title" })).matches[0].record);
 
     try project.records.?.deleteTree(io, task.id);
-    try testing.expectEqual(@as(usize, 1), (try search(project, "background", "next.zig")).records.count());
+    try testing.expectEqual(@as(usize, 1), (try search(project, .{ .text = "background", .file = "next.zig" })).matches.len);
 }

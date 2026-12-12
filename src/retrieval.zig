@@ -1,13 +1,15 @@
 const std = @import("std");
 const mem = std.mem;
 const Record = @import("Record.zig");
-const Project = @import("Project.zig");
-const index = @import("index.zig");
 const ContextQuery = @import("ContextQuery.zig");
 const Str = []const u8;
 
-const Candidate = struct {
+pub const Candidate = struct {
     id: Str,
+    files: []const Str,
+    tags: []const Str,
+    links: []const Record.Link,
+    record: *const Record,
     priority: ContextQuery.MatchPriority = .none,
     score: usize = 0,
     shared_fields: usize = 0,
@@ -17,7 +19,17 @@ const Candidate = struct {
     matched_text: bool = false,
     reasons: std.ArrayList(Str) = .empty,
 
-    fn before(_: void, a: Candidate, b: Candidate) bool {
+    pub fn loaded(record: *const Record) Candidate {
+        return .{
+            .id = record.summary.id,
+            .files = record.files,
+            .tags = record.tags,
+            .links = record.links,
+            .record = record,
+        };
+    }
+
+    fn before(_: void, a: *const Candidate, b: *const Candidate) bool {
         if (a.priority != b.priority) return @backingInt(a.priority) < @backingInt(b.priority);
         if (a.superseded != b.superseded) return !a.superseded;
         if (a.score != b.score) return a.score > b.score;
@@ -32,7 +44,7 @@ const Match = struct {
     reasons: []const Str,
     passages: []const Passage,
 };
-const Result = struct { matches: []const Match, omitted: usize };
+pub const Result = struct { matches: []const Match, omitted: usize };
 
 fn shared(left: []const Str, right: []const Str, skip: ?Str) ?Str {
     for (left) |item| {
@@ -42,61 +54,46 @@ fn shared(left: []const Str, right: []const Str, skip: ?Str) ?Str {
     return null;
 }
 
-pub fn retrieve(project: Project, query: ?Str, file: ?Str, limit: usize) !Result {
-    const arena = project.arena;
-    const catalog = try index.search(project, query, file);
-    const records = catalog.records;
-    const candidates = try arena.alloc(Candidate, records.count());
-    for (records.keys(), candidates) |id, *candidate| candidate.* = .{ .id = id };
+pub const Candidates = std.StringArrayHashMapUnmanaged(Candidate);
 
-    for (catalog.hits) |hit| {
-        const candidate = &candidates[records.getIndex(hit.id).?];
-        candidate.score = hit.score;
-        candidate.locations = hit.locations;
-        candidate.priority = hit.priority;
-        candidate.direct = true;
-        candidate.matched_text = true;
-        candidate.reasons = hit.reasons;
-    }
-    if (file) |path| {
-        for (records.values(), candidates) |record, *candidate| {
-            for (record.files) |item| {
+pub fn assemble(arena: mem.Allocator, entries: Candidates, file: ?Str, limit: usize) !Result {
+    const candidates = entries.values();
+    var anchor: ?*Candidate = null;
+    for (candidates) |*candidate| {
+        candidate.matched_text = candidate.priority != .none;
+        if (file) |path| {
+            for (candidate.files) |item| {
                 if (!mem.eql(u8, path, item)) continue;
                 if (candidate.priority != .reference and candidate.priority != .id) candidate.priority = .file;
-                candidate.direct = true;
                 try candidate.reasons.append(arena, try arena.print("file {s}", .{path}));
                 break;
             }
         }
+        candidate.direct = candidate.priority != .none;
+        if (candidate.matched_text and (anchor == null or Candidate.before({}, candidate, anchor.?))) anchor = candidate;
     }
-
-    var anchor: ?usize = null;
-    for (candidates, 0..) |candidate, i| {
-        if (candidate.matched_text and (anchor == null or Candidate.before({}, candidate, candidates[anchor.?]))) anchor = i;
-    }
-    if (anchor) |i| {
-        const first = records.values()[i];
-        for (records.values(), candidates) |record, *candidate| {
-            if (!candidate.direct or candidate == &candidates[i]) continue;
-            if (shared(first.files, record.files, file)) |path| {
+    if (anchor) |first| {
+        for (candidates) |*candidate| {
+            if (!candidate.direct or candidate == first) continue;
+            if (shared(first.files, candidate.files, file)) |path| {
                 candidate.shared_fields += 1;
-                try candidate.reasons.append(arena, try arena.print("shared file {s} with {s}", .{ path, first.summary.id }));
+                try candidate.reasons.append(arena, try arena.print("shared file {s} with {s}", .{ path, first.id }));
             }
-            if (shared(first.tags, record.tags, null)) |tag| {
+            if (shared(first.tags, candidate.tags, null)) |tag| {
                 candidate.shared_fields += 1;
-                try candidate.reasons.append(arena, try arena.print("shared tag {s} with {s}", .{ tag, first.summary.id }));
+                try candidate.reasons.append(arena, try arena.print("shared tag {s} with {s}", .{ tag, first.id }));
             }
         }
-        candidates[i].shared_fields = 2;
+        first.shared_fields = 2;
     }
 
     var changed = true;
     while (changed) {
         changed = false;
-        for (records.values(), candidates) |record, *source| {
-            for (record.links) |link| {
+        for (candidates) |*source| {
+            for (source.links) |link| {
                 if (link.kind != .SUPERSEDES) continue;
-                const target = &candidates[records.getIndex(link.target) orelse continue];
+                const target = entries.getPtr(link.target) orelse continue;
                 if (source == target) continue;
                 if (source.priority != .none or target.priority != .none) target.superseded = true;
                 const better = @backingInt(target.priority) < @backingInt(source.priority) or
@@ -109,9 +106,9 @@ pub fn retrieve(project: Project, query: ?Str, file: ?Str, limit: usize) !Result
             }
         }
     }
-    for (records.values(), candidates) |record, *source| {
-        for (record.links) |link| {
-            const target = &candidates[records.getIndex(link.target) orelse continue];
+    for (candidates) |*source| {
+        for (source.links) |link| {
+            const target = entries.getPtr(link.target) orelse continue;
             if (source == target) continue;
             const relevant = source.direct or target.direct or
                 (link.kind == .SUPERSEDES and source.priority != .none and source.priority != .linked);
@@ -122,17 +119,19 @@ pub fn retrieve(project: Project, query: ?Str, file: ?Str, limit: usize) !Result
             try target.reasons.append(arena, try arena.print("linked from {s}", .{source.id}));
         }
     }
-    mem.sort(Candidate, candidates, {}, Candidate.before);
+    const order = try arena.alloc(*Candidate, candidates.len);
+    for (candidates, order) |*candidate, *entry| entry.* = candidate;
+    mem.sort(*Candidate, order, {}, Candidate.before);
     const Priority = ContextQuery.Locations.Priority;
     const Choice = struct { passage: Passage, priority: Priority, fits: bool = false };
     var choices: std.ArrayList(Choice) = .empty;
     var matches: std.ArrayList(Match) = .empty;
     var remaining = limit;
     var omitted: usize = 0;
-    for (candidates) |candidate| {
+    for (order) |candidate| {
         if (candidate.priority == .none) break;
-        const record = records.get(candidate.id).?;
         const text_only = candidate.matched_text and (candidate.priority == .text or candidate.priority == .exact);
+        const record = candidate.record;
         choices.clearRetainingCapacity();
         for (record.sections) |section| {
             const heading = section.heading;

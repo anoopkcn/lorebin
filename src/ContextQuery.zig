@@ -242,10 +242,10 @@ pub const Scorer = struct {
         }
     }
 
-    pub fn scoreAll(s: *Scorer, io: std.Io, api: *sql.fts5_api, records: []const Record, indices: []const usize) ![]const Hit {
-        const hits = try s.query.arena.alloc(Hit, indices.len);
+    pub fn scoreAll(s: *Scorer, io: std.Io, api: *sql.fts5_api, records: []const *const Record) ![]const Hit {
+        const hits = try s.query.arena.alloc(Hit, records.len);
         const max_workers = 4;
-        const count = @min(max_workers, @max(1, indices.len / 64));
+        const count = @min(max_workers, @max(1, records.len / 64));
         var workers: [max_workers - 1]Scorer = undefined;
         var tasks: [max_workers - 1]std.Io.Future(ScoreError!void) = undefined;
         var started: usize = 0;
@@ -253,20 +253,20 @@ pub const Scorer = struct {
         errdefer for (tasks[0..started]) |*task| task.cancel(io) catch {};
         var start: usize = 0;
         while (started + 1 < count) : (started += 1) {
-            const end = indices.len * (started + 1) / count;
+            const end = records.len * (started + 1) / count;
             workers[started] = try initWorker(s.query, api);
-            tasks[started] = io.async(scoreRange, .{ &workers[started], records, indices[start..end], hits[start..end] });
+            tasks[started] = io.async(scoreRange, .{ &workers[started], records[start..end], hits[start..end] });
             start = end;
         }
-        try s.scoreRange(records, indices[start..], hits[start..]);
+        try s.scoreRange(records[start..], hits[start..]);
         for (tasks[0..started]) |*task| try task.await(io);
         return hits;
     }
 
     const ScoreError = error{ OutOfMemory, IndexFailed };
 
-    fn scoreRange(s: *Scorer, records: []const Record, indices: []const usize, hits: []Hit) ScoreError!void {
-        for (indices, hits) |index, *hit| hit.* = try s.score(records[index]);
+    fn scoreRange(s: *Scorer, records: []const *const Record, hits: []Hit) ScoreError!void {
+        for (records, hits) |record, *hit| hit.* = try s.score(record.*);
     }
 
     fn score(s: *Scorer, record: Record) !Hit {
