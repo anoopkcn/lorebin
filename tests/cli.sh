@@ -152,10 +152,16 @@ mkdir connections
     check_scope b "$b $c" --connected
     check_scope c "$c" --connected
     "$bin" --root a project scope connected >/dev/null
-    check_scope a "$a $b"
+    chmod 444 "$XDG_DATA_HOME/lorebin/registry.sqlite"
+    chmod 555 "$XDG_DATA_HOME/lorebin"
+    check_scope a "$a $b" 2>err
+    test ! -s err
+    check_scope a "$a $b $c" --global 2>err
+    test ! -s err
+    chmod 755 "$XDG_DATA_HOME/lorebin"
+    chmod 644 "$XDG_DATA_HOME/lorebin/registry.sqlite"
     check_scope a "$a" --local
     check_scope a "$c" --project "$c"
-    check_scope a "$a $b $c" --global
     for command in ls ready; do
         "$bin" --root a "$command" --json | jq -e --arg task "$(cat a.task)" '.result | map(.id) == [$task]' >/dev/null
     done

@@ -290,11 +290,7 @@ fn begin(db: *?*sql.sqlite3, path: [:0]const u8, read_only: bool) !bool {
     else
         "PRAGMA synchronous = NORMAL; BEGIN IMMEDIATE;", null, null, null));
 
-    const ver = blk: {
-        const s = try prepare(db.*.?, "PRAGMA user_version");
-        defer _ = sql.sqlite3_finalize(s);
-        break :blk if (try step(s)) sql.sqlite3_column_int(s, 0) else 0;
-    };
+    const ver = try sqlite.userVersion(db.*.?);
     if (ver == schema_version) return true;
     if (read_only) return false;
     if (ver != 0 or blk: {

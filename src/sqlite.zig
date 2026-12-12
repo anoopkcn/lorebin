@@ -40,6 +40,12 @@ pub fn step(stmt: *sql.sqlite3_stmt) !bool {
     return false;
 }
 
+pub fn userVersion(db: *sql.sqlite3) !c_int {
+    const stmt = try prepare(db, "PRAGMA user_version");
+    defer _ = sql.sqlite3_finalize(stmt);
+    return if (try step(stmt)) sql.sqlite3_column_int(stmt, 0) else 0;
+}
+
 pub fn check(rc: c_int) !void {
     return switch (rc) {
         sql.SQLITE_OK => {},

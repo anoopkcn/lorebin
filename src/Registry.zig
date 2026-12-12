@@ -20,7 +20,35 @@ pub const Checkout = struct {
     preferred: ?bool = null,
 };
 
-pub fn open(init: std.process.Init, current: ?Project) !Registry {
+const schema_version: c_int = 1;
+const schema = std.fmt.comptimePrint(
+    \\CREATE TABLE IF NOT EXISTS checkouts (
+    \\  id TEXT, stamp TEXT PRIMARY KEY, path TEXT
+    \\);
+    \\CREATE INDEX IF NOT EXISTS checkouts_id ON checkouts(id);
+    \\CREATE INDEX IF NOT EXISTS checkouts_path ON checkouts(path);
+    \\CREATE TABLE IF NOT EXISTS preferences (
+    \\  id TEXT PRIMARY KEY, stamp TEXT REFERENCES checkouts ON DELETE CASCADE
+    \\);
+    \\CREATE INDEX IF NOT EXISTS preferences_stamp ON preferences(stamp);
+    \\CREATE TABLE IF NOT EXISTS connections (
+    \\  stamp TEXT REFERENCES checkouts ON DELETE CASCADE, source TEXT, target TEXT,
+    \\  PRIMARY KEY (stamp, source, target)
+    \\);
+    \\CREATE TABLE IF NOT EXISTS connected_search (
+    \\  stamp TEXT REFERENCES checkouts ON DELETE CASCADE, id TEXT,
+    \\  PRIMARY KEY (stamp, id)
+    \\);
+    \\CREATE VIEW IF NOT EXISTS locations AS
+    \\  SELECT id, path, stamp, p.id IS NOT NULL AS preferred
+    \\  FROM checkouts LEFT JOIN preferences p USING(id, stamp)
+    \\  UNION ALL
+    \\  SELECT p.id, path, stamp, 1
+    \\  FROM preferences p JOIN checkouts c USING(stamp) WHERE p.id != c.id;
+    \\PRAGMA user_version = {d};
+, .{schema_version});
+
+pub fn open(init: std.process.Init, current: ?Project, writable: bool) !Registry {
     const arena = init.arena.allocator();
     const env = init.environ_map;
     const data = env.get("XDG_DATA_HOME") orelse "";
@@ -30,40 +58,64 @@ pub fn open(init: std.process.Init, current: ?Project) !Registry {
         try Dir.path.join(arena, &.{ env.get("HOME") orelse return error.MissingHome, ".local/share" });
     if (!Dir.path.isAbsolute(base)) return error.MissingHome;
     const path = try Dir.path.join(arena, &.{ base, "lorebin" });
-    try Dir.cwd().createDirPath(init.io, path);
-    const dir = try Dir.cwd().realPathFileAlloc(init.io, path, arena);
+    const key = if (current) |p| if (p.id != null) try stamp(p) else null else null;
+
+    var ro: ?*sql.sqlite3 = null;
+    errdefer _ = sql.sqlite3_close(ro);
+    if (!writable) {
+        if (Dir.cwd().realPathFileAlloc(init.io, path, arena)) |dir| {
+            const file = try arena.printSentinel("{s}/registry.sqlite", .{dir}, 0);
+            if (try sqlite.open(&ro, file, true) and try sqlite.userVersion(ro.?) == schema_version) {
+                if (key == null or try isRegistered(ro.?, current.?, key.?))
+                    return .{ .arena = arena, .io = init.io, .db = ro.? };
+            } else {
+                _ = sql.sqlite3_close(ro);
+                ro = null;
+            }
+        } else |err| switch (err) {
+            error.FileNotFound, error.NotDir => {},
+            else => return err,
+        }
+    }
+
+    const r = openWritable(arena, init.io, path, current, key) catch |err| {
+        const db = ro orelse return err;
+        std.debug.print("Could not register {s}: {t}\n", .{ current.?.path, err });
+        return .{ .arena = arena, .io = init.io, .db = db };
+    };
+    _ = sql.sqlite3_close(ro);
+    return r;
+}
+
+fn openWritable(arena: mem.Allocator, io: Io, path: Str, current: ?Project, key: ?Str) !Registry {
+    try Dir.cwd().createDirPath(io, path);
+    const dir = try Dir.cwd().realPathFileAlloc(io, path, arena);
     const file = try arena.printSentinel("{s}/registry.sqlite", .{dir}, 0);
     var db: ?*sql.sqlite3 = null;
     errdefer _ = sql.sqlite3_close(db);
     _ = try sqlite.open(&db, file, false);
-    try sqlite.check(sql.sqlite3_exec(db,
-        \\PRAGMA foreign_keys = ON;
-        \\CREATE TABLE IF NOT EXISTS checkouts (
-        \\  id TEXT, stamp TEXT PRIMARY KEY, path TEXT
-        \\);
-        \\CREATE TABLE IF NOT EXISTS preferences (
-        \\  id TEXT PRIMARY KEY, stamp TEXT REFERENCES checkouts ON DELETE CASCADE
-        \\);
-        \\CREATE TABLE IF NOT EXISTS connections (
-        \\  stamp TEXT REFERENCES checkouts ON DELETE CASCADE, source TEXT, target TEXT,
-        \\  PRIMARY KEY (stamp, source, target)
-        \\);
-        \\CREATE TABLE IF NOT EXISTS connected_search (
-        \\  stamp TEXT REFERENCES checkouts ON DELETE CASCADE, id TEXT,
-        \\  PRIMARY KEY (stamp, id)
-        \\);
-        \\CREATE VIEW IF NOT EXISTS locations AS
-        \\  SELECT id, path, stamp, p.id IS NOT NULL AS preferred
-        \\  FROM checkouts LEFT JOIN preferences p USING(id, stamp)
-        \\  UNION ALL
-        \\  SELECT p.id, path, stamp, 1
-        \\  FROM preferences p JOIN checkouts c USING(stamp) WHERE p.id != c.id;
-    , null, null, null));
-    const r: Registry = .{ .arena = arena, .io = init.io, .db = db.? };
-    if (current) |p| {
-        if (p.id != null) _ = try r.register(p);
+    try sqlite.check(sql.sqlite3_exec(db, "PRAGMA foreign_keys = ON;", null, null, null));
+    const ver = try sqlite.userVersion(db.?);
+    const r: Registry = .{ .arena = arena, .io = io, .db = db.? };
+    if (ver != schema_version or key != null) {
+        try sqlite.check(sql.sqlite3_exec(db, "BEGIN IMMEDIATE;", null, null, null));
+        if (ver != schema_version) {
+            if (ver != 0) return error.CorruptIndex;
+            try sqlite.check(sql.sqlite3_exec(db, schema, null, null, null));
+        }
+        if (key) |k| try r.register(current.?, k);
+        try sqlite.check(sql.sqlite3_exec(db, "COMMIT;", null, null, null));
     }
     return r;
+}
+
+fn isRegistered(db: *sql.sqlite3, p: Project, key: Str) !bool {
+    const stmt = try sqlite.prepare(db, "SELECT 1 FROM checkouts WHERE stamp = ? AND id = ? AND path = ?");
+    defer _ = sql.sqlite3_finalize(stmt);
+    try sqlite.bind(stmt, 1, key);
+    try sqlite.bind(stmt, 2, p.id.?);
+    try sqlite.bind(stmt, 3, p.path);
+    return sqlite.step(stmt);
 }
 
 pub fn close(r: Registry) void {
@@ -88,8 +140,7 @@ fn stamp(p: Project) !Str {
     }
 }
 
-fn register(r: Registry, p: Project) !Str {
-    const key = try stamp(p);
+fn register(r: Registry, p: Project, key: Str) !void {
     const stmt = try sqlite.prepare(r.db,
         \\INSERT INTO checkouts(id, stamp, path) VALUES (?, ?, ?)
         \\ON CONFLICT(stamp) DO UPDATE SET id = excluded.id, path = excluded.path
@@ -97,23 +148,20 @@ fn register(r: Registry, p: Project) !Str {
     );
     defer _ = sql.sqlite3_finalize(stmt);
     try sqlite.run(stmt, .{ p.id.?, key, p.path });
-    return key;
 }
 
 pub fn openLocal(init: std.process.Init, project: Project) ?Registry {
     if (project.id == null) return null;
-    return open(init, project) catch |err| {
+    return open(init, project, false) catch |err| {
         std.debug.print("Could not register {s}: {t}\n", .{ project.path, err });
         return null;
     };
 }
 
 pub fn prefer(r: Registry, p: Project) !void {
-    const id = p.id orelse return error.LegacyProject;
-    const key = try r.register(p);
     const stmt = try sqlite.prepare(r.db, "INSERT OR REPLACE INTO preferences VALUES (?, ?)");
     defer _ = sql.sqlite3_finalize(stmt);
-    try sqlite.run(stmt, .{ id, key });
+    try sqlite.run(stmt, .{ p.id.?, try stamp(p) });
 }
 
 pub fn setConnection(r: Registry, p: Project, target: Str, enabled: bool) !void {
@@ -244,7 +292,7 @@ pub fn discover(r: Registry, path: Str) ![]const Checkout {
         const p = try Project.open(r.arena, r.io, dir, false);
         defer p.close();
         const id = p.id orelse continue;
-        _ = try r.register(p);
+        try r.register(p, try stamp(p));
         try found.append(r.arena, .{ .id = id, .path = dir });
     }
     return found.items;
