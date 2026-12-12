@@ -1,7 +1,6 @@
 const skill = @import("skill.zig");
 const Str = []const u8;
 
-/// Top-level commands accepted by the CLI and its help menu.
 pub const Command = enum { help, version, @"--version", skill, init, new, ls, ready, search, context, ref, todo, doctor, show, @"resume", append, close };
 
 const global_options =
@@ -59,7 +58,6 @@ fn page(comptime summary: Str, comptime usage: Str, comptime details: Str) Str {
 const id_hint = "Use the full ID or a unique prefix of the part after the dash.";
 const revision = "      --revision HASH    Reject the edit if the record has changed";
 
-/// Returns the help page for a command, including its global options.
 pub fn command(cmd: Command) Str {
     return switch (cmd) {
         .help => page("Show the command menu or help for a specific command.", "help [command] [subcommand]",
@@ -160,7 +158,6 @@ const agent_options =
 const agents = "\n\nAgents: codex, claude, pi, antigravity, opencode";
 const dry_run = "\n      --dry-run     Preview changes without writing files";
 
-/// Returns the options supported by the selected skill action.
 pub fn skillAction(action: skill.Action) Str {
     return switch (action) {
         .setup => page("Install the skill for detected or selected agents.", "skill setup", agent_options ++ dry_run ++

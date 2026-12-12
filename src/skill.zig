@@ -1,4 +1,3 @@
-//! Install a small pointer to the guide so upgrades take effect with the binary.
 const std = @import("std");
 const Io = std.Io;
 const Dir = Io.Dir;
@@ -11,11 +10,8 @@ const header_end = (mem.find(u8, guide, "\n---\n") orelse @compileError("Missing
 const stub = guide[0..header_end] ++
     "\n<!-- Managed by lorebin skill setup. -->\n\nRun `lorebin skill show` and follow the instructions it prints.\n";
 
-/// Names accepted by --agent.
 pub const Agent = enum { codex, claude, pi, antigravity, opencode };
-/// Operations on the installed skill files.
 pub const Action = enum { setup, status, remove };
-/// An empty selection enables detection for setup and lists every location otherwise.
 pub const Options = struct {
     root: ?Str,
     project: bool = false,
@@ -68,7 +64,6 @@ const Report = struct {
     conflict: bool,
     steps: []const Step,
 
-    /// Lists every agent that shares a path and flags plans that cannot be applied.
     pub fn print(report: Report, writer: *Io.Writer) !void {
         if (report.conflict) try writer.writeAll("No changes made.\n") else if (report.dry_run) try writer.writeAll("Dry run.\n");
         for (report.steps) |step| {
@@ -132,7 +127,6 @@ fn projectRoot(arena: mem.Allocator, io: Io, root: ?Str) !Str {
     }
 }
 
-/// Checks all selected locations before applying any changes. Filesystem failures propagate.
 pub fn manage(init: std.process.Init, action: Action, options: Options) !Report {
     const arena = init.arena.allocator();
     const home = setting(init.environ_map, "HOME");
@@ -155,7 +149,6 @@ pub fn manage(init: std.process.Init, action: Action, options: Options) !Report 
         const custom = if (loc.override) |key| setting(init.environ_map, key) else null;
         const config = custom orelse try Dir.path.join(arena, &.{ base orelse return error.MissingHome, loc.directory });
         const path = try Dir.path.join(arena, &.{ config, skill_path });
-        // Profile overrides can point more than one agent at the same file.
         for (steps.items) |*step| {
             if (mem.eql(u8, step.path, path)) {
                 step.agents = try mem.concat(arena, Agent, &.{ step.agents, loc.agents });
@@ -214,7 +207,6 @@ fn inspect(io: Io, dir: Dir) !State {
 const skill_path = "skills/lorebin/SKILL.md";
 
 fn openConfig(io: Io, base: ?Str, config: Str, create: bool) !Dir {
-    // Walk from the project or home directory so a symlink cannot redirect a write.
     const root = mem.trimEnd(u8, base orelse "", "/");
     const tail = mem.cutPrefix(u8, config, root) orelse "";
     if (base != null and mem.startsWith(u8, tail, "/")) {
@@ -228,7 +220,6 @@ fn openConfig(io: Io, base: ?Str, config: Str, create: bool) !Dir {
         }
         return dir;
     }
-    // An explicit profile directory can live outside HOME.
     if (create) try Dir.cwd().createDirPath(io, config);
     return Dir.cwd().openDir(io, config, .{ .follow_symlinks = false });
 }

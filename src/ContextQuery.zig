@@ -1,4 +1,3 @@
-//! Keep the indexed words, ranking evidence and selected excerpts in agreement.
 const Query = @This();
 const std = @import("std");
 const mem = std.mem;
@@ -18,7 +17,6 @@ const Term = struct {
 arena: mem.Allocator,
 terms: std.ArrayList(Term) = .empty,
 
-/// Collects distinct words and identifier parts, keeping paths, IDs and versions intact.
 pub fn parse(arena: mem.Allocator, text: Str) !Query {
     var q: Query = .{ .arena = arena };
     var words = mem.tokenizeAny(u8, text, " \t");
@@ -56,13 +54,11 @@ fn common(word: Str) bool {
     return false;
 }
 
-// Split both loadRecord and HTTPServer without breaking the acronym into letters.
 fn boundary(text: Str, i: usize) bool {
     return ascii.isUpper(text[i]) and (ascii.isLower(text[i - 1]) or
         (ascii.isUpper(text[i - 1]) and i + 1 < text.len and ascii.isLower(text[i + 1])));
 }
 
-/// Adds case boundaries for the context index. FTS5 already separates underscores and hyphens.
 pub fn splitCase(arena: mem.Allocator, text: Str) !Str {
     var result: std.ArrayList(u8) = .empty;
     var start: usize = 0;
@@ -78,7 +74,6 @@ pub fn splitCase(arena: mem.Allocator, text: Str) !Str {
     return result.items;
 }
 
-/// Quotes original terms for literal search and requires every part of a split identifier.
 pub fn expression(q: Query, stems: bool) !Str {
     var out = std.Io.Writer.Allocating.init(q.arena);
     for (q.terms.items, 0..) |term, i| {
@@ -94,14 +89,11 @@ pub fn expression(q: Query, stems: bool) !Str {
     return out.written();
 }
 
-/// Sorted byte locations let each passage find its hits without rescanning the record.
 pub const Locations = struct {
-    /// Order for spending the passage budget.
     pub const Priority = enum { word, part, other };
     words: std.ArrayList(usize) = .empty,
     parts: std.ArrayList(usize) = .empty,
 
-    /// Whole terms and their stems take precedence over individual identifier parts.
     pub fn priority(loc: Locations, heading: Str, text: Str) Priority {
         if (contains(loc.words.items, text) or contains(loc.words.items, heading)) return .word;
         if (contains(loc.parts.items, text) or contains(loc.parts.items, heading)) return .part;
@@ -119,7 +111,6 @@ pub const Locations = struct {
     }
 };
 
-/// Evidence from the original Markdown used for ranking and passage selection.
 pub const Hit = struct {
     id: Str,
     score: usize = 0,
@@ -137,7 +128,6 @@ const Evidence = struct {
     positions: std.ArrayList(usize) = .empty,
 };
 
-/// Uses the same SQLite Porter tokenizer for scoring as for candidate selection.
 pub const Scorer = struct {
     module: sql.fts5_tokenizer,
     tokenizer: ?*sql.Fts5Tokenizer = null,
@@ -148,7 +138,6 @@ pub const Scorer = struct {
     text: Str = "",
     collecting: ?*Term = null,
 
-    /// Prepares the query stems once per database connection.
     pub fn init(q: Query, api: *sql.fts5_api) !Scorer {
         var ctx: ?*anyopaque = null;
         var scorer: Scorer = .{
@@ -168,7 +157,6 @@ pub const Scorer = struct {
         return scorer;
     }
 
-    /// Releases the tokenizer before its database connection closes.
     pub fn deinit(s: *Scorer) void {
         s.module.xDelete.?(s.tokenizer);
     }
@@ -223,7 +211,6 @@ pub const Scorer = struct {
         }
         try s.scan(text[start..]);
         const has_case = start != 0;
-        // Splitting loses whole identifiers. The literal index also keeps paths and versions.
         for (s.query.terms.items, 0..) |term, i| {
             if (term.stem != null and !has_case) continue;
             var rest = text;
@@ -237,7 +224,6 @@ pub const Scorer = struct {
         }
     }
 
-    /// Counts each query term once at its strongest location, regardless of repetition.
     pub fn score(s: *Scorer, record: Record) !Hit {
         const arena = s.query.arena;
         var hit = Hit{ .id = record.summary.id };
@@ -259,7 +245,6 @@ pub const Scorer = struct {
         const terms = s.query.terms.items;
         var complete = false;
         for (terms, s.best, 0..) |term, best, i| {
-            // A different query word can admit a record with only half an identifier.
             if (term.part) {
                 if (!terms[i - 1].part) {
                     complete = true;
@@ -295,7 +280,6 @@ pub const Scorer = struct {
     }
 };
 
-/// These sections explain the symptom, investigation and outcome even on a title-only hit.
 pub fn keyHeading(heading: Str) bool {
     for ([_]Str{ "Symptoms", "Cause", "Attempts", "Findings", "Resolution" }) |key| {
         if (ascii.startsWithIgnoreCase(heading, key)) return true;

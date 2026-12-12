@@ -100,13 +100,11 @@ const Output = struct {
     }
 };
 
-/// Runs one noninteractive command and maps failures to stable exit codes.
 pub fn main(init: std.process.Init) !u8 {
     const arena = init.arena.allocator();
     const argv = try init.minimal.args.toSlice(arena);
     var args = try Args.init(arena, argv);
     var buffer: [4096]u8 = undefined;
-    // Positional writes would start at offset 0 and overwrite a file opened with `>>`.
     var stdout = Io.File.stdout().writerStreaming(init.io, &buffer);
     run(init, &args, &stdout.interface) catch |err| switch (err) {
         error.InvalidInput => {
@@ -149,7 +147,6 @@ pub fn main(init: std.process.Init) !u8 {
     return if (try flush(&stdout)) 0 else 1;
 }
 
-/// Flushes standard output. Returns false when the reader closed the pipe, as in `lorebin ls | head -1`.
 fn flush(stdout: *Io.File.Writer) !bool {
     stdout.interface.flush() catch |err| {
         if (stdout.err) |e| if (e == error.BrokenPipe) return false;

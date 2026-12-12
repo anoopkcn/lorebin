@@ -13,7 +13,6 @@ done
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-# Serve the local archives through the installer's normal download path.
 cat > "$tmp/curl" <<'CURL'
 #!/bin/sh
 set -eu

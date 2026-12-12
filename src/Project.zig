@@ -1,4 +1,3 @@
-//! Directory handles anchor every operation to the selected project.
 const Project = @This();
 const std = @import("std");
 const Io = std.Io;
@@ -14,7 +13,6 @@ root: Dir,
 meta: Dir,
 records: ?Dir,
 
-/// Opens the nearest project or the exact requested root. Initialization never walks up.
 pub fn open(arena: mem.Allocator, io: Io, selected: ?Str, create: bool) !Project {
     var path: Str = try Dir.cwd().realPathFileAlloc(io, selected orelse ".", arena);
     while (true) {
@@ -52,7 +50,6 @@ pub fn open(arena: mem.Allocator, io: Io, selected: ?Str, create: bool) !Project
     }
 }
 
-/// Releases the project directories.
 pub fn close(p: Project) void {
     if (p.records) |records| records.close(p.io);
     Dir.closeMany(p.io, &.{ p.meta, p.root });
@@ -64,8 +61,6 @@ fn newId(arena: mem.Allocator, io: Io) !Str {
     return formatId(arena, @intCast(Io.Timestamp.now(io, .real).toMilliseconds()), random);
 }
 
-/// Formats the UTC date, four characters for the time of day and six random characters.
-/// The time counts 2^20 steps of about 82 ms, so IDs from one day sort by creation time.
 fn formatId(arena: mem.Allocator, ms: u64, random: [6]u8) !Str {
     const ms_per_day = std.time.ms_per_day;
     const day: std.time.epoch.EpochSeconds = .{ .secs = ms / 1000 };
@@ -73,7 +68,6 @@ fn formatId(arena: mem.Allocator, ms: u64, random: [6]u8) !Str {
     const date = year.calculateMonthDay();
     const step = ms % ms_per_day * (1 << 20) / ms_per_day;
     var suffix: [10]u8 = undefined;
-    // The alphabet is in ASCII order, so the characters sort like the numbers they encode.
     for (suffix[0..4], 0..) |*c, i| c.* = alphabet[(step >> @intCast(15 - 5 * i)) & 31];
     for (suffix[4..], random) |*c, r| c.* = alphabet[r & 31];
     return arena.print("{d:0>4}{d:0>2}{d:0>2}-{s}", .{
@@ -95,7 +89,6 @@ fn reserve(records: Dir, arena: mem.Allocator, io: Io, first: Str) !Str {
     }
 }
 
-/// Publishes a new record under an exclusively reserved ID.
 pub fn createRecord(p: Project, title: Str, kind: Record.Kind, properties: Str) !Record.Summary {
     const status: Str = if (kind == .task) "- STATUS: OPEN\n" else "";
     const text = try p.arena.print("# {s}\n\n- TYPE: {t}\n{s}{s}", .{ title, kind, status, properties });
@@ -124,7 +117,6 @@ fn save(p: Project, dir: Dir, id: Str, text: Str, permissions: ?Io.File.Permissi
     return record.summary;
 }
 
-/// Checks the full record ID format without looking up the record.
 pub fn isId(name: Str) bool {
     return name.len == 19 and name[8] == '-' and
         mem.findNone(u8, name[0..8], "0123456789") == null and
@@ -148,11 +140,9 @@ fn hasRecord(records: Dir, io: Io, id: Str) !bool {
     return stat.kind == .file;
 }
 
-/// Lists record directories matching a suffix prefix, in full ID order. Symlinks are left out.
 pub fn ids(p: Project, prefix: Str) ![]const Str {
     const records = p.records orelse return &.{};
     var list: std.ArrayList(Str) = .empty;
-    // `iterate` reads about 40 entries per system call; this buffer takes over a thousand.
     var buffer: [64 * 1024]u8 align(@alignOf(usize)) = undefined;
     var reader: Dir.Reader = .init(records, &buffer);
     var entries: [256]Dir.Entry = undefined;
@@ -168,7 +158,6 @@ pub fn ids(p: Project, prefix: Str) ![]const Str {
     return list.items;
 }
 
-/// Resolves full IDs and unique suffixes across all statuses, reporting ambiguous matches.
 pub fn resolve(p: Project, ref: Str) !Str {
     const valid_suffix = ref.len != 0 and ref.len <= 10 and mem.findNone(u8, ref, alphabet) == null;
     if (!isId(ref) and !valid_suffix) return error.InvalidInput;
@@ -188,7 +177,6 @@ pub fn resolve(p: Project, ref: Str) !Str {
     }
 }
 
-/// Reads a resolved ID directly from disk, even when the cache is unavailable.
 pub fn read(p: Project, id: Str) !Record {
     if (!isId(id)) return error.MissingRecord;
     const records = p.records orelse return error.MissingRecord;
@@ -200,13 +188,8 @@ pub fn read(p: Project, id: Str) !Record {
     return Record.parse(p.arena, id, try readAll(p.arena, p.io, file, &buffer), null);
 }
 
-/// Large enough for nearly every record to take one read and one copy.
 pub const read_buffer_len = 64 * 1024;
 
-// The functions below take an ID that `ids` just listed and reach `ID/RECORD.md` in one call.
-// Opening the directory separately would double the cost; `ids` lists only real directories.
-
-/// Returns the metadata of a listed record's regular file, or null if absent or non-regular.
 pub fn statListed(p: Project, id: Str) !?Io.File.Stat {
     var path: [32]u8 = undefined;
     const stat = p.records.?.statFile(p.io, std.fmt.bufPrint(&path, "{s}/RECORD.md", .{id}) catch unreachable, .{ .follow_symlinks = false }) catch |err| switch (err) {
@@ -216,7 +199,6 @@ pub fn statListed(p: Project, id: Str) !?Io.File.Stat {
     return if (stat.kind == .file) stat else null;
 }
 
-/// Reads the text of a listed record, refusing a symlinked file.
 pub fn readListed(p: Project, id: Str, buffer: *[read_buffer_len]u8) ![]u8 {
     var path: [32]u8 = undefined;
     const file = try p.records.?.openFile(p.io, std.fmt.bufPrint(&path, "{s}/RECORD.md", .{id}) catch unreachable, .{ .follow_symlinks = false });
@@ -224,7 +206,6 @@ pub fn readListed(p: Project, id: Str, buffer: *[read_buffer_len]u8) ![]u8 {
     return readAll(p.arena, p.io, file, buffer);
 }
 
-/// Reads to the end of `file` through `buffer`, so a small file costs no size check or regrowth.
 fn readAll(arena: mem.Allocator, io: Io, file: Io.File, buffer: []u8) ![]u8 {
     var len: usize = 0;
     while (len < buffer.len) {
@@ -240,10 +221,8 @@ fn readAll(arena: mem.Allocator, io: Io, file: Io.File, buffer: []u8) ![]u8 {
     return list.items;
 }
 
-/// Checks the caller's revision under a lock and commits the edit with one rename.
 pub fn update(p: Project, id: Str, revision: ?Str, edit: Record.Edit) !Record.Summary {
     const records = p.records orelse return error.MissingRecord;
-    // The directory stays locked even as the file's inode changes.
     const lock = try records.openFile(p.io, id, .{ .lock = .exclusive, .follow_symlinks = false });
     defer lock.close(p.io);
     const dir = try records.openDir(p.io, id, .{ .follow_symlinks = false });
@@ -265,13 +244,12 @@ test "IDs from one day sort by creation time" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const alloc = arena.allocator();
-    const midnight: u64 = 1796947200000; // 2026-12-11T00:00:00Z
+    const midnight: u64 = 1796947200000;
     const high: [6]u8 = @splat(31);
     const low: [6]u8 = @splat(0);
     try testing.expectEqualStrings("20261211-0000000000", try formatId(alloc, midnight, low));
     try testing.expectEqualStrings("20261211-zzzzzzzzzz", try formatId(alloc, midnight + std.time.ms_per_day - 1, high));
     try testing.expectEqualStrings("20261212-0000000000", try formatId(alloc, midnight + std.time.ms_per_day, low));
-    // Random characters never outweigh a later time step.
     var previous = try formatId(alloc, midnight, high);
     var ms = midnight + 83;
     while (ms < midnight + std.time.ms_per_day) : (ms += 83 * 997) {

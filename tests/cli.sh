@@ -15,7 +15,6 @@ expect_error() {
     test ! -s out
 }
 
-# Help must work outside a project and exit before running the command.
 menu=$("$bin" help)
 test "$("$bin")" = "$menu"
 test "$("$bin" --help)" = "$menu"
@@ -31,7 +30,6 @@ test "$("$bin" version)" = "lorebin $version"
 echo existing >appended.txt
 "$bin" version >>appended.txt
 printf 'existing\nlorebin %s\n' "$version" | cmp - appended.txt
-# The sleep lets the reader exit first. Either way, a closed pipe must not print a trace.
 { sleep 0.2; "$bin" version 2>pipe.err || true; } | true
 test ! -s pipe.err
 rm appended.txt pipe.err
@@ -43,7 +41,6 @@ test -z "$("$bin" --root clone ls)"
 literal=$("$bin" --root clone new -- --help)
 "$bin" --root clone show "$literal" | grep -q '^# --help$'
 expect_error 3 --root --json ls
-# A record larger than the 64 KiB read buffer is read whole.
 big=$("$bin" --root clone new "Large record")
 {
     printf '\n## Findings\n\n'
@@ -51,7 +48,6 @@ big=$("$bin" --root clone new "Large record")
     echo 'The tailmarker ends it.'
 } >>"clone/.lorebin/records/$big/RECORD.md"
 "$bin" --root clone search tailmarker | grep -q "$big"
-# From 256 records on, listings read unchanged records from the index and see every edit.
 mkdir -p many/.lorebin/records
 i=100
 while [ "$i" -lt 400 ]; do
@@ -70,12 +66,9 @@ test -z "$(grep 20261201-0000000124 many.after)"
 test "$(grep -c . many.after)" = 299
 "$bin" --root many search Edited | grep -q 20261201-0000000123
 rm -rf many many.before many.after
-# A RECORD.md that is a directory is skipped, not a failure of every listing.
 mkdir -p clone/.lorebin/records/20000101-1234567892/RECORD.md
 "$bin" --root clone ls >/dev/null
 expect_error 3 --root clone show 20000101-1234567892
-# A record that cannot be checked fails the listing with an error, even after readable ones.
-# Skipped where mode 000 does not block reading the record: as root, or on GPFS, which lets the owner through.
 mkdir clone/.lorebin/records/29991231-0000000000
 printf '# Last\n\n- TYPE: note\n' >clone/.lorebin/records/29991231-0000000000/RECORD.md
 chmod 000 clone/.lorebin/records/29991231-0000000000
@@ -164,7 +157,6 @@ printf '### On JUPITER\n\nTest on JUPITER.\n' | "$bin" append "$second" --sectio
 "$bin" resume "$second" --json | jq -e --arg dep "$first" '
     .result | .unresolved == [$dep] and .verification == "Verified on JURECA."
     and (.next_step | contains("Test on JUPITER.")) and .progress == null' >/dev/null
-# A DEPENDS-ON target that escapes .lorebin/records/ stays unresolved instead of reading outside.
 mkdir -p "$tmp/outside"
 printf '# Outside\n\n- TYPE: task\n- STATUS: CLOSED\n' >"$tmp/outside/RECORD.md"
 outside_task=$("$bin" new "Traversal check")
@@ -329,7 +321,6 @@ printf '%s\n' "$mid" "$new" 20261211-k7mx4p9q2v "$old" "$task" >"$tmp/reversed"
 "$bin" context deployment --json | jq -e --arg new "$new" --arg mid "$mid" --arg old "$old" '
     [.result.matches[].record.id] == [$new, $old, $mid]
     and (.result.matches[0].passages | any(.text == "Use containers."))' >/dev/null
-# Matching the newest decision expands only one hop to its direct target, regardless of ID order.
 "$bin" context containers --json | jq -e --arg new "$new" --arg mid "$mid" '
     [.result.matches[].record.id] == [$new, $mid]' >/dev/null
 printf -- '- SUPERSEDES: %s\n' "$new" >>".lorebin/records/$old/RECORD.md"

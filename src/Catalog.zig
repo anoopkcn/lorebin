@@ -1,4 +1,3 @@
-//! A snapshot of local records in ID order, shared by task and retrieval commands.
 const Catalog = @This();
 const std = @import("std");
 const Io = std.Io;
@@ -10,25 +9,17 @@ const Str = []const u8;
 
 arena: mem.Allocator,
 records: std.StringArrayHashMapUnmanaged(Record) = .empty,
-/// The stamp of each record's file, in the order of `records`; null while it is too recent to trust.
 stamps: []const ?Str,
 
-/// Reads only regular records, skipping symlinks and directories with no published file.
-/// Files are checked across CPUs. From `min_cached` records on, a file that still has the stamp
-/// the index cached it under is not read again, and the index is updated when anything changed.
 pub fn load(project: Project) !Catalog {
     const arena = project.arena;
     const io = project.io;
-    // Taken before any stat, so a stamp is trusted only if the file was settled by then.
     const now = Io.Timestamp.now(io, .real);
     const ids = try project.ids("");
     const slots = try arena.alloc(Slot, ids.len);
     @memset(slots, .pending);
     var loader: Loader = .{ .project = project, .ids = ids, .now = now, .slots = slots };
     const tasks = @min(max_tasks, @max(1, (ids.len + records_per_task - 1) / records_per_task));
-    // Reading the cache takes about as long as checking the files, so other tasks check them
-    // meanwhile and this one joins in afterwards. Without a free thread, the tasks that run
-    // take every record.
     var checking: Io.Group = .init;
     for (1..tasks) |_| checking.concurrent(io, Loader.check, .{&loader}) catch break;
     const cache = if (ids.len >= min_cached) index.cached(project, ids) else null;
@@ -57,21 +48,14 @@ pub fn load(project: Project) !Catalog {
         .pending, .checked, .failed => unreachable,
     };
     catalog.stamps = stamps[0..catalog.records.count()];
-    // The cache only saves work, so a read-only or busy index is no reason to fail.
     if (ids.len >= min_cached and !current) index.store(project, catalog) catch {};
     return catalog;
 }
 
-/// For small projects, opening the index can cost more than reading the files (TASK(20261212-1sdwjjmkpa)).
 const min_cached = 256;
-/// Tasks per load, the calling one included. Reading stops scaling at four threads on APFS, stat
-/// calls beyond that slow SQLite's reads, and a JSC login node gives each user only 20 CPUs'
-/// worth of time however many it shows (TASK(20261212-2gtmjjcn2b)).
 const max_tasks = 4;
-/// One task per this many records, so a small project starts few threads.
 const records_per_task = 64;
 
-/// A record and whether its index row already matches it, stamp included.
 const Loaded = struct { record: Record, stamp: ?Str, current: bool };
 const LoadError = ErrorSet(Project.statListed) || ErrorSet(loadRecord);
 const Slot = union(enum) { pending, missing, checked: Io.File.Stat, loaded: Loaded, failed: LoadError };
@@ -80,8 +64,6 @@ fn ErrorSet(comptime function: anytype) type {
     return @typeInfo(@typeInfo(@TypeOf(function)).@"fn".return_type.?).error_union.error_set;
 }
 
-/// Parses a checked record from its cached text when the stamps match, or else from disk.
-/// Returns null when the file disappeared after the check.
 fn loadRecord(project: Project, id: Str, stat: Io.File.Stat, now: Io.Timestamp, row: ?index.Cached, buffer: *[Project.read_buffer_len]u8) !?Loaded {
     var stamp_buf: [index.max_stamp_len]u8 = undefined;
     const raw_stamp = index.stamp(&stamp_buf, stat, now);
@@ -99,15 +81,11 @@ fn loadRecord(project: Project, id: Str, stat: Io.File.Stat, now: Io.Timestamp, 
     return .{ .record = record, .stamp = stamp, .current = current };
 }
 
-/// What the tasks that load the catalog share. They check every file in a first pass, then
-/// load every checked record in a second, once the cached rows are known.
 const Loader = struct {
     project: Project,
     ids: []const Str,
     now: Io.Timestamp,
-    /// The index row of each ID, set between the passes when the index could be read.
     rows: ?[]const ?index.Cached = null,
-    /// One result per ID, written only by the task that claimed it in the current pass.
     slots: []Slot,
     next: std.atomic.Value(usize) = .init(0),
     failed: std.atomic.Value(bool) = .init(false),
@@ -147,8 +125,6 @@ const Loader = struct {
         return .{ .failed = err };
     }
 
-    /// A pass claims IDs in order and finishes every claim, so the first failure in ID order
-    /// does not depend on which task met it.
     fn firstError(loader: *const Loader) LoadError {
         for (loader.slots) |slot| if (slot == .failed) return slot.failed;
         unreachable;
@@ -159,7 +135,6 @@ const Problem = struct { path: Str, line: usize, reason: Str, target: Str };
 const Visit = enum { unseen, visiting, finished };
 const LinkKind = @FieldType(Record.Link, "kind");
 
-/// Reports dangling references and each dependency or supersedes edge that closes a cycle.
 pub fn problems(catalog: Catalog) ![]const Problem {
     var issues: std.ArrayList(Problem) = .empty;
     const marks = try catalog.arena.alloc(Visit, catalog.records.count());
@@ -208,7 +183,6 @@ test "a record comes from the cache only while its file keeps the cached stamp" 
     defer project.close();
     const id = (try project.createRecord("On disk", .note, "")).id;
     var buffer: [Project.read_buffer_len]u8 = undefined;
-    // Ten seconds from now, the file has settled and its stamp is trusted.
     const later: Io.Timestamp = .{ .nanoseconds = Io.Timestamp.now(io, .real).nanoseconds + 10 * std.time.ns_per_s };
 
     const initial = (try project.statListed(id)).?;
@@ -220,7 +194,6 @@ test "a record comes from the cache only while its file keeps the cached stamp" 
     try testing.expectEqualStrings("old", cached.record.summary.revision);
     try testing.expect(cached.current);
 
-    // Rewriting the file in place keeps its inode but changes its size and timestamps.
     const path = try arena.print("{s}/RECORD.md", .{id});
     try project.records.?.writeFile(io, .{ .sub_path = path, .data = "# Edited on disk\n\n- TYPE: note\n" });
     const updated = (try project.statListed(id)).?;
@@ -228,7 +201,6 @@ test "a record comes from the cache only while its file keeps the cached stamp" 
     try testing.expectEqualStrings("Edited on disk", edited.record.summary.title);
     try testing.expect(!edited.current);
 
-    // Now, the file is too recent to trust, so it is read even when the cached stamp is also null.
     const racy = (try loadRecord(project, id, updated, Io.Timestamp.now(io, .real), .{ .stamp = null, .revision = "old", .text = row.text }, &buffer)).?;
     try testing.expect(racy.stamp == null);
     try testing.expectEqualStrings("Edited on disk", racy.record.summary.title);

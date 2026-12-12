@@ -1,4 +1,3 @@
-//! SQLite is a disposable full-text index that also caches record text. Return lines from the Markdown snapshot.
 const std = @import("std");
 const Io = std.Io;
 const mem = std.mem;
@@ -13,21 +12,14 @@ const Line = struct { number: usize, text: Str };
 const schema_version: c_int = 4;
 pub const max_stamp_len = 128;
 
-/// One ranked record with its matching source lines.
 pub const Match = struct { record: Record.Summary, lines: []const Line };
 
-/// A record's text as the index holds it, with the stamp of the file it was read from.
 pub const Cached = struct { stamp: ?Str, revision: Str, text: Str };
 
-/// Cached rows by position in the listed IDs, and whether the index also holds other rows.
 pub const Cache = struct { rows: []const ?Cached, extra: bool };
 
-/// Timestamps younger than this cannot tell a later write apart on every filesystem.
 const racy_ns = 2 * std.time.ns_per_s;
 
-/// Formats file metadata that changes whenever the content can have changed. Returns null while
-/// the file is younger than `racy_ns` at `now`, since a second write within one timestamp tick
-/// could keep every field; Git treats such "racily clean" files the same way.
 pub fn stamp(buf: *[max_stamp_len]u8, stat: Io.File.Stat, now: Io.Timestamp) ?Str {
     const settled = now.nanoseconds - racy_ns;
     if (stat.mtime.nanoseconds >= settled or stat.ctime.nanoseconds >= settled) return null;
@@ -36,20 +28,16 @@ pub fn stamp(buf: *[max_stamp_len]u8, stat: Io.File.Stat, now: Io.Timestamp) ?St
     }) catch unreachable;
 }
 
-/// Compares stamps, where null means not yet trusted.
 pub fn sameStamp(a: ?Str, b: ?Str) bool {
     if (a == null or b == null) return a == null and b == null;
     return mem.eql(u8, a.?, b.?);
 }
 
-/// Reads the cached rows of the listed IDs without writing anything. Returns null when the index
-/// is missing, has another schema or cannot be read: the cache only saves work.
 pub fn cached(project: Project, ids: []const Str) ?Cache {
     const path = indexPath(project, false) catch return null;
     return readCache(project.arena, path, ids) catch null;
 }
 
-/// Brings the index and its stamps up to date with the catalog, rebuilding it once if corrupt.
 pub fn store(project: Project, catalog: Catalog) !void {
     const path = try indexPath(project, true);
     write(path, catalog) catch |err| switch (err) {
@@ -61,7 +49,6 @@ pub fn store(project: Project, catalog: Catalog) !void {
     };
 }
 
-/// Searches literal terms and retries once with a fresh index after corruption.
 pub fn search(project: Project, catalog: Catalog, query: Str) ![]const Match {
     const arena = project.arena;
     var expression = std.Io.Writer.Allocating.init(arena);
@@ -74,7 +61,6 @@ pub fn search(project: Project, catalog: Catalog, query: Str) ![]const Match {
     return execute(Match, project, catalog, expression.written(), literalMatches);
 }
 
-/// Retrieves ranked evidence separately from literal line matches.
 pub fn context(project: Project, catalog: Catalog, query: Str) ![]const ContextQuery.Hit {
     return execute(ContextQuery.Hit, project, catalog, query, contextMatches);
 }
@@ -174,7 +160,6 @@ fn literalMatches(db: *sql.sqlite3, catalog: Catalog, expression: Str) ![]const 
         const id = try column(stmt, 0);
         const record = catalog.records.get(id) orelse return error.CorruptIndex;
         var lines: std.ArrayList(Line) = .empty;
-        // Highlight adds a byte at each token hit. Keep the unmodified source line.
         var highlighted = mem.splitScalar(u8, try column(stmt, 1), '\n');
         var source = mem.splitScalar(u8, record.text, '\n');
         var number: usize = 0;
@@ -235,8 +220,6 @@ fn write(path: [:0]const u8, catalog: Catalog) !void {
     try check(sql.sqlite3_exec(db, "COMMIT", null, null, null));
 }
 
-/// Opens the index and starts a transaction, creating the schema when writing. Returns false
-/// when reading an index that is missing or has another schema. The caller closes `db`.
 fn begin(db: *?*sql.sqlite3, path: [:0]const u8, read_only: bool) !bool {
     const flags = if (read_only)
         sql.SQLITE_OPEN_READONLY | sql.SQLITE_OPEN_NOFOLLOW
@@ -273,9 +256,6 @@ fn begin(db: *?*sql.sqlite3, path: [:0]const u8, read_only: bool) !bool {
     return true;
 }
 
-/// Matches index rows to the catalog. A search needs only equal revisions; a write also
-/// updates stamps, which live outside the full-text table so that changing one does not
-/// reindex the record. Returns false in read-only mode when rows need updates.
 fn sync(db: *sql.sqlite3, catalog: Catalog, read_only: bool) !bool {
     const arena = catalog.arena;
     const keys = catalog.records.keys();
@@ -310,7 +290,6 @@ fn sync(db: *sql.sqlite3, catalog: Catalog, read_only: bool) !bool {
     }
     if (read_only) return matched == values.len;
     if (stale.items.len != 0) {
-        // A prepared statement runs only the first of several, so each table gets its own.
         for ([_][:0]const u8{ "DELETE FROM stems WHERE rowid = ?", "DELETE FROM docs WHERE rowid = ?", "DELETE FROM stamps WHERE doc = ?" }) |text| {
             const remove = try prepare(db, text);
             defer _ = sql.sqlite3_finalize(remove);
@@ -367,7 +346,6 @@ fn prepare(db: *sql.sqlite3, statement: [:0]const u8) !*sql.sqlite3_stmt {
 }
 
 fn bind(stmt: *sql.sqlite3_stmt, index: c_int, text: Str) !void {
-    // All bindings borrow arena strings that outlive the statement.
     try check(sql.sqlite3_bind_text(stmt, index, text.ptr, @intCast(text.len), null));
 }
 
@@ -409,7 +387,6 @@ test "search rebuilds incompatible schema and serves warm queries read-only" {
     const summary = try project.createRecord("Schema rebuild check", .task, "");
     const catalog = try Catalog.load(project);
 
-    // A just-written file gets no trusted stamp yet.
     try store(project, catalog);
     const cache = cached(project, &.{summary.id}).?;
     try testing.expect(!cache.extra and cache.rows[0].?.stamp == null);

@@ -1,4 +1,3 @@
-//! Rank whole records before selecting passages so related evidence stays together.
 const std = @import("std");
 const mem = std.mem;
 const Record = @import("Record.zig");
@@ -44,7 +43,6 @@ fn shared(left: []const Str, right: []const Str, skip: ?Str) ?Str {
     return null;
 }
 
-/// Returns whole passages within the byte budget and counts the passages left out.
 pub fn retrieve(project: Project, query: ?Str, file: ?Str, limit: usize) !Result {
     const arena = project.arena;
     const catalog = try Catalog.load(project);
@@ -75,7 +73,6 @@ pub fn retrieve(project: Project, query: ?Str, file: ?Str, limit: usize) !Result
         }
     }
 
-    // Shared metadata can break ties among hits, but cannot pull a whole tag into the results.
     var anchor: ?usize = null;
     for (candidates, 0..) |candidate, i| {
         if (candidate.matched_text and (anchor == null or Candidate.before({}, candidate, candidates[anchor.?]))) anchor = i;
@@ -93,11 +90,9 @@ pub fn retrieve(project: Project, query: ?Str, file: ?Str, limit: usize) !Result
                 try candidate.reasons.append(arena, try arena.print("shared tag {s} with {s}", .{ tag, first.summary.id }));
             }
         }
-        // Keep the original best match ahead of its peers.
         candidates[i].shared_fields = 2;
     }
 
-    // Propagate relevance along SUPERSEDES chains regardless of ID order, then expand one hop.
     var changed = true;
     while (changed) {
         changed = false;
@@ -183,7 +178,6 @@ pub fn retrieve(project: Project, query: ?Str, file: ?Str, limit: usize) !Result
             try passages.append(arena, .{ .heading = "", .text = record.summary.title });
             try priorities.append(arena, .other);
         }
-        // Spend the budget on passages that mention a query term first, but print in reading order.
         const fits = try arena.alloc(bool, passages.items.len);
         @memset(fits, false);
         for ([_]Priority{ .word, .part, .other }) |wanted| {

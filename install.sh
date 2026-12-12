@@ -23,7 +23,6 @@ main() {
     url=https://github.com/anoopkcn/lorebin/releases/latest/download
     mkdir -p "$dir"
     [ ! -d "$dir/lorebin" ] || fail "$dir/lorebin is a directory."
-    # Stage beside the destination so the final rename is atomic.
     tmp=$(mktemp -d "$dir/.lorebin.XXXXXX")
     trap 'rm -rf "$tmp"' EXIT
     trap 'exit 130' INT
@@ -51,5 +50,4 @@ main() {
     esac
 }
 
-# A truncated download of this script must not start the installation.
 main

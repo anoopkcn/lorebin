@@ -39,7 +39,6 @@ expect_invalid unknown --help
 "$bin" skill show | cmp - "$guide"
 "$bin" skill show --json | jq -j '.result' | cmp - "$guide"
 
-# Control detection without running any installed agent or touching a real profile.
 PATH="$tmp/bin" "$bin" skill setup --dry-run --json | jq -e '
     .version == 1 and .result.dry_run and [.result.steps[].agents] == [["codex","pi","opencode"]]' >/dev/null
 test ! -e "$HOME/.agents"
@@ -61,7 +60,6 @@ grep -q 'lorebin skill show' "$shared"
 "$bin" skill remove --agent opencode --dry-run | grep -q 'codex,pi,opencode  would remove'
 test -f "$shared"
 
-# A local edit blocks the whole operation, even if the managed marker remains.
 echo changed >>"$claude"
 expect_conflict remove
 test -f "$shared"
@@ -93,7 +91,6 @@ test ! -e repo/.lorebin
 test ! -e repo/.agents/skills/lorebin
 test -f repo/.claude/skills/lorebin/SKILL.md
 
-# Neither --force nor remove may follow symlinks in a checkout.
 ln -s "$CLAUDE_CONFIG_DIR/skills/lorebin" repo/.agents/skills/lorebin
 expect_conflict setup --project --root repo --agent codex --force
 expect_conflict remove --project --root repo

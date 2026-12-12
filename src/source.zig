@@ -1,4 +1,3 @@
-//! Source references and TODOs share one project-bounded walk.
 const std = @import("std");
 const mem = std.mem;
 const Project = @import("Project.zig");
@@ -6,7 +5,6 @@ const Catalog = @import("Catalog.zig");
 const Record = @import("Record.zig");
 const Str = []const u8;
 
-/// Select either incoming references or TODO comments to preview or convert.
 pub const Scan = union(enum) {
     ref: Str,
     todo: struct { file: ?Str, line: ?usize, revision: ?Str, apply: bool },
@@ -28,14 +26,11 @@ const Hit = struct {
     }
 };
 
-/// Files and their parent directories that Git lists for the project root.
 const Visible = struct {
     files: std.StringHashMapUnmanaged(void) = .empty,
     dirs: std.StringHashMapUnmanaged(void) = .empty,
 };
 
-/// Lists the tracked and untracked files Git does not ignore, or returns null outside a Git work tree.
-/// Fails with error.GitFailed when the project is in a work tree but Git cannot list it.
 fn visibleFiles(project: Project) !?Visible {
     const arena = project.arena;
     const io = project.io;
@@ -57,7 +52,6 @@ fn visibleFiles(project: Project) !?Visible {
     var visible: Visible = .{};
     var entries = mem.splitScalar(u8, result.stdout, 0);
     while (entries.next()) |entry| {
-        // Untracked nested repositories end in a slash. Like submodules, their files are not listed.
         if (entry.len == 0 or entry[entry.len - 1] == Dir.path.sep) continue;
         try visible.files.put(arena, entry, {});
         var dir = Dir.path.dirname(entry);
@@ -68,8 +62,6 @@ fn visibleFiles(project: Project) !?Visible {
     return visible;
 }
 
-/// Finds incoming links or TODOs in files Git does not ignore.
-/// Each applied task exists before its marker is published.
 pub fn scan(project: Project, request: Scan) ![]const Hit {
     const arena = project.arena;
     const io = project.io;
@@ -103,12 +95,10 @@ pub fn scan(project: Project, request: Scan) ![]const Hit {
         break :blk path;
     } else null;
     var matched_selected = false;
-    // A file named with --file is scanned even when Git ignores it.
     const visible = if (selected == null) try visibleFiles(project) else null;
     var file_buf = std.Io.Writer.Allocating.init(std.heap.page_allocator);
     defer file_buf.deinit();
     var read_buf: [8192]u8 = undefined;
-    // Two conversions must never create separate tasks for the same marker.
     const lock = if (apply) try project.meta.openFile(io, ".", .{ .lock = .exclusive }) else null;
     defer if (lock) |dir| dir.close(io);
     while (try walker.next(io)) |entry| {
@@ -245,7 +235,6 @@ fn todoMarker(line: Str, path: Str) ?struct { at: usize, len: usize, title: Str 
             ";"
         else
             continue;
-        // Exclude comment examples inside single-line string literals.
         const before = prefix[0 .. prefix.len - comment.len];
         var quote: ?u8 = null;
         var escaped = false;

@@ -1,6 +1,5 @@
 const std = @import("std");
 
-/// Builds the CLI and tests for the selected target or packages all release targets.
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});

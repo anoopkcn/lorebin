@@ -1,13 +1,10 @@
-//! A record borrows its title and properties from the original Markdown.
 const Record = @This();
 const std = @import("std");
 const mem = std.mem;
 const Str = []const u8;
 
-/// The three kinds of records supported by the CLI.
 pub const Kind = enum { task, note, decision };
 
-/// Identifies the file and revision behind a result.
 pub const Summary = struct {
     id: Str,
     path: Str,
@@ -17,10 +14,8 @@ pub const Summary = struct {
     status: ?Str,
 };
 
-/// A heading and the original bytes up to the next heading. The preamble has level zero.
 pub const Section = struct { heading: Str, level: usize, start: usize, text: Str = "" };
 
-/// A durable reference to another record, with its source line for diagnostics.
 pub const Link = struct {
     kind: enum { @"DEPENDS-ON", SOURCE, SUPERSEDES },
     target: Str,
@@ -35,8 +30,6 @@ verified: ?Str,
 sections: []const Section,
 links: []const Link,
 
-/// Reports malformed headers at the offending line. All slices live in the command arena.
-/// When `known_revision` is supplied (e.g. from a validated cache row), hashing is skipped.
 pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Record {
     const path = try mem.concat(arena, u8, &.{ ".lorebin/records/", id, "/RECORD.md" });
     if (mem.findScalar(u8, text, 0) != null) return invalid(path, 1, "NUL byte in record");
@@ -180,25 +173,21 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
     };
 }
 
-/// Matches only tasks, even when a note or decision has its own STATUS.
 pub fn taskHasStatus(record: Record, status: Str) bool {
     return record.summary.type == .task and mem.eql(u8, record.summary.status.?, status);
 }
 
-/// Hashes the exact bytes read from a record or source file.
 pub fn revision(arena: mem.Allocator, text: Str) !Str {
     var hash: [32]u8 = undefined;
     std.crypto.hash.Blake3.hash(text, &hash, .{});
     return arena.dupe(u8, &std.fmt.bytesToHex(hash, .lower));
 }
 
-/// A targeted change to a task status or a named section.
 pub const Edit = union(enum) {
     close,
     append: struct { section: Str, text: Str },
 };
 
-/// Splices the edit into the original bytes, rejecting close on non-tasks.
 pub fn edited(record: Record, arena: mem.Allocator, edit: Edit) !Str {
     const text = record.text;
     switch (edit) {
