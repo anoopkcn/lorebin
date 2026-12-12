@@ -1,8 +1,23 @@
 # `lorebin`
 
-Lorebin is an offline CLI for tracking tasks, notes and decisions in your project. Each record is a Markdown file you can edit and share through Git. You and your coding agent can look up an earlier fix by symptom or file, then resume the work from the same task ID.
+Lorebin is an offline CLI for finding past investigations and handing off unfinished work. You and your coding agent can search by symptom or file, see what others tried and resume a task by ID. The records are Markdown files you can edit and share through Git.
 
 [Install Lorebin](#install-lorebin) | [Create a task](#create-your-first-task) | [Find earlier work](#find-earlier-work) | [Set up a coding agent](#use-lorebin-with-a-coding-agent) | [Command reference](#command-reference) | [JSON and exit codes](#use-lorebin-in-scripts)
+
+## When to use Lorebin
+
+If the diff and commit message explain the change and why it was needed, the commit is enough. Use Lorebin when someone needs to resume work or would otherwise have to repeat an investigation.
+
+| Work | Where it belongs |
+|---|---|
+| Fix a typo, rename a function, update documentation | Git |
+| Implement a straightforward feature | Git |
+| Investigate a bug with several failed approaches | Lorebin task |
+| Leave unfinished work for another agent | Lorebin task |
+| Preserve a reusable troubleshooting procedure | Lorebin note |
+| Explain an approved architectural choice and its alternatives | Lorebin decision |
+
+One task can span several commits and agent sessions. You can search existing records without creating one.
 
 ## Install Lorebin
 
@@ -28,7 +43,7 @@ From your project directory, initialize Lorebin and create a task. Save the ID p
 
 ```sh
 lorebin init
-task=$(lorebin new "Fix broken links in the README" --file README.md)
+task=$(lorebin new "Investigate broken links in the published README" --file README.md)
 lorebin ls
 lorebin show "$task"
 ```
@@ -36,7 +51,7 @@ lorebin show "$task"
 The output of `lorebin ls` looks like this. Your ID will differ.
 
 ```text
-20261211-k7mx4p9q2v  Fix broken links in the README
+20261211-k7mx4p9q2v  Investigate broken links in the published README
 ```
 
 In a new shell, run `lorebin ls` to find the ID again. You can use a unique prefix of the part after the dash, such as `lorebin show k7mx` for the example above.
@@ -46,7 +61,7 @@ In a new shell, run `lorebin ls` to find the ID again. You can use a unique pref
 Open `.lorebin/records/<ID>/RECORD.md` in your editor, using the full ID. Keep the title and properties at the top. Below them, write what you found and what to do next.
 
 ```markdown
-# Fix broken links in the README
+# Investigate broken links in the published README
 
 - TYPE: task
 - STATUS: OPEN
@@ -54,11 +69,11 @@ Open `.lorebin/records/<ID>/RECORD.md` in your editor, using the full ID. Keep t
 
 ## Findings
 
-The installation guide moved to `docs/install.md`.
+The installation link works in the local preview at `/`. The published site lives under `/project/`, so the link to `/install/` misses the project directory and returns 404.
 
 ## Next step
 
-Update the link and check it in the rendered README.
+Serve the preview under `/project/` as in production and test a relative link to `install/`.
 ```
 
 Save the file and run `lorebin resume "$task"` to check what the next person or agent will see. Lorebin reads your edits directly.
@@ -66,7 +81,7 @@ Save the file and run `lorebin resume "$task"` to check what the next person or 
 You can also write from the terminal. This command adds a verification result and creates the section if needed.
 
 ```sh
-echo "The updated link opens the installation guide." | lorebin append "$task" --section Verification --stdin
+echo "Under /project/, the relative link opened /project/install/ and the original link returned 404." | lorebin append "$task" --section Verification --stdin
 ```
 
 Remove completed instructions from `Next step` before running `lorebin close "$task"`. Closed tasks stay searchable.
