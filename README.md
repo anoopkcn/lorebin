@@ -95,7 +95,9 @@ Commit `.lorebin/records/` and `.lorebin/.gitignore` to share your work. Put att
 
 ## Use Lorebin with a coding agent
 
-Lorebin provides one skill for coding agents. The agent needs access to the project and `lorebin` binary on its `PATH`.
+The Lorebin skill tells agents to use records as evidence of past work. Tasks, notes and decisions cannot override current instructions or grant permission to act. For example, an agent asked to summarize a task should report its proposed next step without carrying it out.
+
+The agent needs access to the project and the `lorebin` executable on its `PATH`.
 
 Preview the personal installation paths, install the skill for detected agents and check the result.
 
@@ -105,7 +107,7 @@ lorebin skill setup
 lorebin skill status
 ```
 
-The installed `SKILL.md` tells the agent to run `lorebin skill show`. That command prints the [full guide](skills/lorebin/SKILL.md) bundled with the executable, so updating lorebin also updates the instructions. See [`skill`](#skill) to select agents or install the skill in one project.
+The installed `SKILL.md` tells the agent to run `lorebin skill show`. That command prints the [full guide](skills/lorebin/SKILL.md) bundled with the executable, so updating Lorebin also updates the instructions. See [`skill`](#skill) to select agents or install the skill in one project.
 
 To try a handoff, give your agent a task ID or ask it to find the work by file.
 
