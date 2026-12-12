@@ -140,7 +140,10 @@ first=$("$bin" new "Build a wheel")
 second=$("$bin" new "Try it" --depends-on "${first#*-}" --source "$id")
 test "$("$bin" ls -c)" = "$id  Check versions"
 "$bin" ls --all --json | jq -e '.result | map(.status // .type) | sort == ["CLOSED","OPEN","OPEN","note"]' >/dev/null
+test "$("$bin" ls --type note)" = "$note  Evidence"
+"$bin" ls -a --type task --json | jq -e '.result | map(.status) | sort == ["CLOSED","OPEN","OPEN"]' >/dev/null
 expect_error 2 ls -a --closed
+expect_error 2 ls --closed --type note
 test "$("$bin" ready)" = "$first  Build a wheel"
 echo 'Verified on JURECA.' | "$bin" append "$second" --section "Verification (2026-10-30)" --stdin >/dev/null
 printf '### On JUPITER\n\nTest on JUPITER.\n' | "$bin" append "$second" --section 'Next step' --stdin >/dev/null
@@ -247,6 +250,8 @@ printf '# Interim policy\n\n- TYPE: decision\n- SUPERSEDES: %s\n' "$old" >".lore
 printf '# Current policy\n\n- TYPE: decision\n- SUPERSEDES: %s\n\n## Policy\n\nUse containers.\n' "$mid" >".lorebin/records/$new/RECORD.md"
 printf '%s\n' CLOSED DECISION NOTE DECISION DECISION >labels
 "$bin" ls -a | awk '{print $2}' | cmp - labels
+"$bin" ls --type decision --json | jq -e --arg old "$old" --arg mid "$mid" --arg new "$new" '
+    [.result[].id] == [$old, $new, $mid]' >/dev/null
 "$bin" context deployment --json | jq -e --arg new "$new" --arg mid "$mid" --arg old "$old" '
     [.result.matches[].record.id] == [$new, $old, $mid]
     and (.result.matches[0].passages | any(.text == "Use containers."))' >/dev/null

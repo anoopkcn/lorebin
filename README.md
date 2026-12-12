@@ -65,8 +65,13 @@ Use `lorebin ls` to browse records in ID order.
 | Open tasks, including blocked tasks | `lorebin ls` |
 | Closed tasks | `lorebin ls -c` or `lorebin ls --closed` |
 | All tasks, notes and decisions | `lorebin ls -a` or `lorebin ls --all` |
+| Open and closed tasks only | `lorebin ls -a --type task` |
+| Notes | `lorebin ls --type note` |
+| Decisions | `lorebin ls --type decision` |
 
 With `-a`, each row shows the task status (`OPEN` or `CLOSED`) or record type (`NOTE` or `DECISION`) between the ID and title.
+
+`--type task` lists open tasks by default. Only tasks can be closed, so `-c` cannot be combined with `--type note` or `--type decision`.
 
 Use `search` to find lines that match any of your words.
 

@@ -16,7 +16,7 @@ const usage =
     \\  init
     \\  new TITLE [--type task|note|decision] [--tag TAG] [--file PATH]
     \\            [--depends-on ID] [--source ID] [--supersedes ID]
-    \\  ls [-a|--all | -c|--closed]
+    \\  ls [-a|--all | -c|--closed] [--type task|note|decision]
     \\  ready | doctor
     \\  show ID | resume ID
     \\  search QUERY
@@ -67,6 +67,11 @@ const Args = struct {
         if (i >= args.flag_end) return error.InvalidInput;
         args.flag_end -= 1;
         return try singleLine(args.values.orderedRemove(i));
+    }
+
+    fn recordType(args: *Args) !?Record.Kind {
+        const name = try args.option("--type") orelse return null;
+        return std.meta.stringToEnum(Record.Kind, name) orelse error.InvalidInput;
     }
 
     fn one(args: Args) !Str {
@@ -182,7 +187,7 @@ fn run(arena: mem.Allocator, io: Io, args: *Args, writer: *Io.Writer) !void {
             try out.writer.writeAll("Initialized .lorebin/records/\n");
         },
         .new => {
-            const kind = std.meta.stringToEnum(Record.Kind, try args.option("--type") orelse "task") orelse return error.InvalidInput;
+            const kind = try args.recordType() orelse .task;
             var properties = Io.Writer.Allocating.init(arena);
             const Field = struct { flag: Str, key: Str, link: bool = false };
             for ([_]Field{
@@ -222,14 +227,18 @@ fn run(arena: mem.Allocator, io: Io, args: *Args, writer: *Io.Writer) !void {
             try out.writer.print("{s}  revision {s}\n{s}", .{ record.summary.id, record.summary.revision, record.text });
         },
         .ls, .ready => {
+            const kind = if (cmd == .ls) try args.recordType() else null;
             const all = cmd == .ls and args.flag("-a", "--all");
-            const closed = cmd == .ls and !all and args.flag("-c", "--closed");
+            const by_status = !all and (kind orelse .task) == .task;
+            const closed = cmd == .ls and by_status and args.flag("-c", "--closed");
             try args.done();
             const catalog = try Catalog.load(project);
             var list: std.ArrayList(Record.Summary) = .empty;
             records: for (catalog.records.values()) |record| {
                 const s = record.summary;
-                if (!all and !record.taskHasStatus(if (closed) "CLOSED" else "OPEN")) continue;
+                if (by_status) {
+                    if (!record.taskHasStatus(if (closed) "CLOSED" else "OPEN")) continue;
+                } else if (kind != null and s.type != kind) continue;
                 if (cmd == .ready) for (record.links) |link| {
                     if (link.kind != .@"DEPENDS-ON") continue;
                     const target = catalog.records.get(link.target) orelse continue :records;
