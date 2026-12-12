@@ -28,7 +28,49 @@ const Hit = struct {
     }
 };
 
-/// Finds incoming links or TODOs. Each applied task exists before its marker is published.
+/// Files and their parent directories that Git lists for the project root.
+const Visible = struct {
+    files: std.StringHashMapUnmanaged(void) = .empty,
+    dirs: std.StringHashMapUnmanaged(void) = .empty,
+};
+
+/// Lists the tracked and untracked files Git does not ignore, or returns null outside a Git work tree.
+/// Fails with error.GitFailed when the project is in a work tree but Git cannot list it.
+fn visibleFiles(project: Project) !?Visible {
+    const arena = project.arena;
+    const io = project.io;
+    const Dir = std.Io.Dir;
+    var path: Str = try project.root.realPathFileAlloc(io, ".", arena);
+    while (true) {
+        if (Dir.accessAbsolute(io, try Dir.path.join(arena, &.{ path, ".git" }), .{})) |_| break else |_| {}
+        path = Dir.path.dirname(path) orelse return null;
+    }
+    const result = std.process.run(arena, io, .{
+        .argv = &.{ "git", "ls-files", "-z", "--cached", "--others", "--exclude-standard" },
+        .cwd = .{ .dir = project.root },
+    }) catch return error.GitFailed;
+    if (!result.term.success()) {
+        std.debug.print("{s}", .{result.stderr});
+        return error.GitFailed;
+    }
+    var visible: Visible = .{};
+    var entries = mem.splitScalar(u8, result.stdout, 0);
+    while (entries.next()) |entry| {
+        // Untracked nested repositories end in a slash. Like submodules, their files are not listed.
+        if (entry.len == 0 or entry[entry.len - 1] == '/') continue;
+        const file = try arena.dupe(u8, entry);
+        if (Dir.path.sep != '/') mem.replaceScalar(u8, file, '/', Dir.path.sep);
+        try visible.files.put(arena, file, {});
+        var dir = Dir.path.dirname(file);
+        while (dir) |d| : (dir = Dir.path.dirname(d)) {
+            if ((try visible.dirs.getOrPut(arena, d)).found_existing) break;
+        }
+    }
+    return visible;
+}
+
+/// Finds incoming links or TODOs in files Git does not ignore.
+/// Each applied task exists before its marker is published.
 pub fn scan(project: Project, request: Scan) ![]const Hit {
     const arena = project.arena;
     const io = project.io;
@@ -63,6 +105,8 @@ pub fn scan(project: Project, request: Scan) ![]const Hit {
         break :blk path;
     } else null;
     var matched_selected = false;
+    // A file named with --file is scanned even when Git ignores it.
+    const visible = if (selected == null) try visibleFiles(project) else null;
     var file_buf = std.Io.Writer.Allocating.init(std.heap.page_allocator);
     defer file_buf.deinit();
     var read_buf: [8192]u8 = undefined;
@@ -74,12 +118,18 @@ pub fn scan(project: Project, request: Scan) ![]const Hit {
             if (selected) |path| {
                 if (path.len <= entry.path.len or !mem.startsWith(u8, path, entry.path) or path[entry.path.len] != std.Io.Dir.path.sep) continue;
             }
+            if (visible) |v| {
+                if (!v.dirs.contains(entry.path)) continue;
+            }
             for ([_]Str{ ".git", ".lorebin", "tasks", ".zig-cache", "zig-out", "node_modules" }) |skip| {
                 if (mem.eql(u8, entry.basename, skip)) break;
             } else try walker.enter(io, entry);
             continue;
         }
         if (entry.kind != .file) continue;
+        if (visible) |v| {
+            if (!v.files.contains(entry.path)) continue;
+        }
         if (selected) |path| {
             if (!mem.eql(u8, path, entry.path)) continue;
             matched_selected = true;

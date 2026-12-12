@@ -117,6 +117,27 @@ mkdir -p budget/.lorebin
         and [.matches[].passages[].text] == ["An early observation.", "The cache was stale."]' >/dev/null
 )
 
+mkdir -p repo/.lorebin repo/nested/.lorebin
+(
+    cd repo
+    git init -q
+    echo 'scratch/' >.gitignore
+    for dir in . nested; do
+        mkdir "$dir/scratch" "$dir/src"
+        echo '// TODO: Local scratch example' >"$dir/scratch/demo.zig"
+        echo '// TODO: Visible example' >"$dir/src/visible.zig"
+    done
+    cp scratch/demo.zig ../ignored.orig
+    (cd nested && "$bin" todo --json) | jq -e '[.result[].path] == ["src/visible.zig"]' >/dev/null
+    visible='[.result[].path] == ["nested/src/visible.zig", "src/visible.zig"]'
+    "$bin" todo --json | jq -e "$visible" >/dev/null
+    "$bin" todo --apply --json | jq -e "$visible" >/dev/null
+    grep -q '^// TASK(' src/visible.zig
+    cmp scratch/demo.zig ../ignored.orig
+    cmp nested/scratch/demo.zig ../ignored.orig
+    "$bin" todo --file scratch/demo.zig --json | jq -e '[.result[].path] == ["scratch/demo.zig"]' >/dev/null
+)
+
 cp -R "$fixture" zenv
 cd zenv
 mkdir tasks

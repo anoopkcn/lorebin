@@ -122,6 +122,10 @@ pub fn main(init: std.process.Init) !u8 {
             return 3;
         },
         error.Ambiguous => return 4,
+        error.GitFailed => {
+            std.debug.print("Git could not list the project's files, so Lorebin cannot tell which ones Git ignores.\n", .{});
+            return 1;
+        },
         error.StaleRevision => {
             std.debug.print("Revision changed. Read the record again before updating it.\n", .{});
             return 5;

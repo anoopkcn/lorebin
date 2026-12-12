@@ -112,6 +112,8 @@ lorebin todo --file src/main.zig --line 42 --apply
 
 **`lorebin todo --apply` without a file or line converts every recognized TODO in the project.** Lorebin creates each task before replacing `TODO` with `TASK(<ID>)`. If a source edit fails, check `lorebin ls` before retrying.
 
+In a Git repository, `todo` and `ref` skip the files Git ignores, so private notes and generated code stay untouched. A file you name with `--file` is scanned even when Git ignores it. In either case, Lorebin skips directories named `.git`, `.lorebin`, `tasks`, `.zig-cache`, `zig-out` and `node_modules`.
+
 ## Use Lorebin in scripts
 
 Add `--json` to any command. Standard output contains a JSON object with a schema `version` and a command-specific `result`. Diagnostics go to standard error.
