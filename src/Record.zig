@@ -56,7 +56,7 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
         line_no += 1;
         var line = mem.trim(u8, raw, " \t\r");
         if (fence.len != 0) {
-            if (mem.startsWith(u8, line, fence) and mem.trim(u8, line, fence[0..1]).len == 0) fence = "";
+            _ = fenceLine(&fence, line);
             continue;
         }
         if (comment) {
@@ -68,24 +68,18 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
             if (saw_property) header = false;
             continue;
         }
-        if (mem.startsWith(u8, line, "<!--")) {
-            while (mem.startsWith(u8, line, "<!--")) {
-                const close = mem.findPos(u8, line, 4, "-->") orelse {
-                    comment = true;
-                    line = "";
-                    break;
-                };
-                line = mem.trimStart(u8, line[close + 3 ..], " \t");
-            }
-            if (line.len == 0) continue;
+        while (mem.startsWith(u8, line, "<!--")) {
+            const close = mem.findPos(u8, line, 4, "-->") orelse {
+                comment = true;
+                line = "";
+                break;
+            };
+            line = mem.trimStart(u8, line[close + 3 ..], " \t");
         }
-        if (mem.startsWith(u8, line, "```") or mem.startsWith(u8, line, "~~~")) {
-            const len = line.len - mem.trimStart(u8, line, line[0..1]).len;
-            if (line[0] != '`' or mem.findScalar(u8, line[len..], '`') == null) {
-                if (title != null) header = false;
-                fence = line[0..len];
-                continue;
-            }
+        if (line.len == 0) continue;
+        if (fenceLine(&fence, line)) {
+            if (title != null) header = false;
+            continue;
         }
         if (mem.startsWith(u8, raw, "<<<<<<< ")) {
             std.debug.print("{s}:{d}: unresolved merge, possible duplicate ID {s}\n", .{ path, line_no, id });
@@ -171,6 +165,18 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
         .sections = sections.items,
         .links = links.items,
     };
+}
+
+pub fn fenceLine(fence: *Str, line: Str) bool {
+    if (fence.len != 0) {
+        if (mem.startsWith(u8, line, fence.*) and mem.trim(u8, line, fence.*[0..1]).len == 0) fence.* = "";
+        return true;
+    }
+    if (!mem.startsWith(u8, line, "```") and !mem.startsWith(u8, line, "~~~")) return false;
+    const len = line.len - mem.trimStart(u8, line, line[0..1]).len;
+    if (line[0] == '`' and mem.findScalar(u8, line[len..], '`') != null) return false;
+    fence.* = line[0..len];
+    return true;
 }
 
 pub fn taskHasStatus(record: Record, status: Str) bool {

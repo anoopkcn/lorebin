@@ -146,17 +146,7 @@ pub fn retrieve(project: Project, query: ?Str, file: ?Str, limit: usize) !Result
                 const raw = lines.next();
                 if (raw) |r| {
                     const trimmed = mem.trim(u8, r, " \t\r");
-                    if (fence.len != 0) {
-                        if (mem.startsWith(u8, trimmed, fence) and mem.trim(u8, trimmed, fence[0..1]).len == 0) fence = "";
-                        continue;
-                    }
-                    if (mem.startsWith(u8, trimmed, "```") or mem.startsWith(u8, trimmed, "~~~")) {
-                        const len = trimmed.len - mem.trimStart(u8, trimmed, trimmed[0..1]).len;
-                        if (trimmed[0] != '`' or mem.findScalar(u8, trimmed[len..], '`') == null) {
-                            fence = trimmed[0..len];
-                            continue;
-                        }
-                    }
+                    if (Record.fenceLine(&fence, trimmed)) continue;
                     if (trimmed.len != 0) continue;
                 }
                 const text = mem.trim(u8, section.text[para_start..offset], " \t\r\n");
