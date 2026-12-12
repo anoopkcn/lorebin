@@ -23,3 +23,16 @@ jobs:
         run: zig build test
       - name: Build Lorebin
         run: zig build
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+      - name: Build Lorebin for Windows x64
+        run: zig build -Dtarget=x86_64-windows-gnu -Doptimize=ReleaseSafe
+      - name: Test record writes and search
+        shell: bash
+        run: bash tests/smoke.sh zig-out/bin/lorebin.exe

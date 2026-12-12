@@ -221,9 +221,24 @@ fn readAll(arena: mem.Allocator, io: Io, file: Io.File, buffer: []u8) ![]u8 {
     return list.items;
 }
 
+pub fn lockWrite(p: Project, id: ?Str) !Io.File {
+    if (@import("builtin").os.tag != .windows) {
+        const dir = if (id != null) p.records.? else p.meta;
+        return dir.openFile(p.io, id orelse ".", .{ .lock = .exclusive, .follow_symlinks = false });
+    }
+
+    const cache = try p.meta.createDirPathOpen(p.io, "cache", .{ .open_options = .{ .follow_symlinks = false } });
+    defer cache.close(p.io);
+    const name = try p.arena.print("{s}.lock", .{id orelse "todo"});
+    return cache.createFile(p.io, name, .{ .exclusive = true, .lock = .exclusive }) catch |err| switch (err) {
+        error.PathAlreadyExists => cache.openFile(p.io, name, .{ .follow_symlinks = false, .lock = .exclusive }),
+        else => return err,
+    };
+}
+
 pub fn update(p: Project, id: Str, revision: ?Str, edit: Record.Edit) !Record.Summary {
     const records = p.records orelse return error.MissingRecord;
-    const lock = try records.openFile(p.io, id, .{ .lock = .exclusive, .follow_symlinks = false });
+    const lock = try p.lockWrite(id);
     defer lock.close(p.io);
     const dir = try records.openDir(p.io, id, .{ .follow_symlinks = false });
     defer dir.close(p.io);

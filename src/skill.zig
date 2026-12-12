@@ -4,6 +4,9 @@ const Dir = Io.Dir;
 const mem = std.mem;
 const Str = []const u8;
 const Env = std.process.Environ.Map;
+const windows = @import("builtin").os.tag == .windows;
+const separators = if (windows) "/\\" else "/";
+const skill_path = [_]Str{ "skills", "lorebin", "SKILL.md" };
 
 pub const guide: Str = @embedFile("skill.md");
 const header_end = (mem.find(u8, guide, "\n---\n") orelse @compileError("Missing skill front matter")) + "\n---\n".len;
@@ -107,10 +110,20 @@ fn detected(init: std.process.Init, home: ?Str, agent: Agent) !bool {
     if (home) |base| for (dirs) |dir| {
         if (exists(init.io, try Dir.path.join(arena, &.{ base, dir }), false)) return true;
     };
-    var paths = mem.tokenizeScalar(u8, env.get("PATH") orelse "", ':');
+    var paths = mem.tokenizeScalar(u8, env.get("PATH") orelse "", Dir.path.delimiter);
     while (paths.next()) |path| {
-        if (exists(init.io, try Dir.path.join(arena, &.{ path, @tagName(agent) }), true)) return true;
-        if (agent == .antigravity and exists(init.io, try Dir.path.join(arena, &.{ path, "agy" }), true)) return true;
+        if (try onPath(init, path, @tagName(agent))) return true;
+        if (agent == .antigravity and try onPath(init, path, "agy")) return true;
+    }
+    return false;
+}
+
+fn onPath(init: std.process.Init, path: Str, name: Str) !bool {
+    const arena = init.arena.allocator();
+    const base = try Dir.path.join(arena, &.{ path, name });
+    if (!windows) return exists(init.io, base, true);
+    for ([_]Str{ ".exe", ".cmd", ".bat", ".com" }) |ext| {
+        if (exists(init.io, try mem.concat(arena, u8, &.{ base, ext }), false)) return true;
     }
     return false;
 }
@@ -129,7 +142,7 @@ fn projectRoot(arena: mem.Allocator, io: Io, root: ?Str) !Str {
 
 pub fn manage(init: std.process.Init, action: Action, options: Options) !Report {
     const arena = init.arena.allocator();
-    const home = setting(init.environ_map, "HOME");
+    const home = setting(init.environ_map, "HOME") orelse if (windows) setting(init.environ_map, "USERPROFILE") else null;
     const base = if (options.project) try projectRoot(arena, init.io, options.root) else home;
     var agents = options.agents;
     if (agents.count() == 0) {
@@ -148,7 +161,7 @@ pub fn manage(init: std.process.Init, action: Action, options: Options) !Report 
         if (agents.intersectWith(.initMany(loc.agents)).count() == 0) continue;
         const custom = if (loc.override) |key| setting(init.environ_map, key) else null;
         const config = custom orelse try Dir.path.join(arena, &.{ base orelse return error.MissingHome, loc.directory });
-        const path = try Dir.path.join(arena, &.{ config, skill_path });
+        const path = try Dir.path.join(arena, &([_]Str{config} ++ skill_path));
         for (steps.items) |*step| {
             if (mem.eql(u8, step.path, path)) {
                 step.agents = try mem.concat(arena, Agent, &.{ step.agents, loc.agents });
@@ -204,15 +217,13 @@ fn inspect(io: Io, dir: Dir) !State {
     return if (mem.eql(u8, buf[0..n], stub)) .managed else .unmanaged;
 }
 
-const skill_path = "skills/lorebin/SKILL.md";
-
 fn openConfig(io: Io, base: ?Str, config: Str, create: bool) !Dir {
-    const root = mem.trimEnd(u8, base orelse "", "/");
+    const root = mem.trimEnd(u8, base orelse "", separators);
     const tail = mem.cutPrefix(u8, config, root) orelse "";
-    if (base != null and mem.startsWith(u8, tail, "/")) {
+    if (base != null and tail.len != 0 and Dir.path.isSep(tail[0])) {
         var dir = try Dir.cwd().openDir(io, base.?, .{});
         errdefer dir.close(io);
-        var parts = mem.tokenizeScalar(u8, tail, '/');
+        var parts = mem.tokenizeAny(u8, tail, separators);
         while (parts.next()) |part| {
             const next = try child(io, dir, part, create);
             dir.close(io);
@@ -226,7 +237,9 @@ fn openConfig(io: Io, base: ?Str, config: Str, create: bool) !Dir {
 
 fn visit(io: Io, base: ?Str, path: Str, change: Change) !State {
     const create = change == .install;
-    const config = try openConfig(io, base, mem.cutSuffix(u8, path, "/" ++ skill_path).?, create);
+    var config_path = path;
+    for (skill_path) |_| config_path = Dir.path.dirname(config_path) orelse return error.BadPathName;
+    const config = try openConfig(io, base, config_path, create);
     defer config.close(io);
     const parent = try child(io, config, "skills", create);
     defer parent.close(io);

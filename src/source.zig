@@ -91,7 +91,9 @@ pub fn scan(project: Project, request: Scan) ![]const Hit {
     const apply = request == .todo and request.todo.apply;
     const selected: ?Str = if (request == .todo and request.todo.file != null) blk: {
         var path = request.todo.file.?;
-        while (mem.startsWith(u8, path, "./")) path = path[2..];
+        const sep = std.Io.Dir.path.sep_str;
+        if (std.Io.Dir.path.sep != '/') path = try mem.replaceOwned(u8, arena, path, "/", sep);
+        while (mem.startsWith(u8, path, "." ++ sep)) path = path[2..];
         break :blk path;
     } else null;
     var matched_selected = false;
@@ -99,8 +101,8 @@ pub fn scan(project: Project, request: Scan) ![]const Hit {
     var file_buf = std.Io.Writer.Allocating.init(std.heap.page_allocator);
     defer file_buf.deinit();
     var read_buf: [8192]u8 = undefined;
-    const lock = if (apply) try project.meta.openFile(io, ".", .{ .lock = .exclusive }) else null;
-    defer if (lock) |dir| dir.close(io);
+    const lock = if (apply) try project.lockWrite(null) else null;
+    defer if (lock) |file| file.close(io);
     while (try walker.next(io)) |entry| {
         if (entry.kind == .directory) {
             if (selected) |path| {
@@ -164,6 +166,7 @@ pub fn scan(project: Project, request: Scan) ![]const Hit {
             };
             const p = path orelse blk: {
                 const duped = try arena.dupe(u8, entry.path);
+                if (std.Io.Dir.path.sep != '/') mem.replaceScalar(u8, duped, std.Io.Dir.path.sep, '/');
                 path = duped;
                 break :blk duped;
             };

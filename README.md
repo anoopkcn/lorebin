@@ -376,10 +376,17 @@ For future sessions, copy `zig-out/bin/lorebin` to a directory on your `PATH`. T
 
 ## Run the tests
 
-The tests use a POSIX shell, `realpath` and `jq`. Run them from the Lorebin repository.
+On Linux and macOS, run the full suite from the Lorebin repository. It uses a POSIX shell, `realpath` and `jq`.
 
 ```sh
 zig build test
+```
+
+On Windows x64, run the CI smoke test from Git Bash. It checks record updates, search, concurrent writes, file paths and project skill installation in a temporary directory.
+
+```sh
+zig build -Dtarget=x86_64-windows-gnu -Doptimize=ReleaseSafe
+bash tests/smoke.sh zig-out/bin/lorebin.exe
 ```
 
 ## Try the sample investigation

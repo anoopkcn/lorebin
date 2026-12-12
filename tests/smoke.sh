@@ -1,0 +1,57 @@
+#!/bin/sh
+set -eu
+bin=$(realpath "$1")
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+(
+    cd "$tmp"
+    set -x
+    "$bin" init
+    id=$("$bin" new "Check record writes")
+    file=".lorebin/records/$id/RECORD.md"
+    grep -Fxq -- '- STATUS: OPEN' "$file"
+
+    echo 'Found the smokeprobe marker.' | "$bin" append "$id" --section Findings --stdin
+    grep -Fxq 'Found the smokeprobe marker.' "$file"
+    "$bin" close "$id"
+    grep -Fxq -- '- STATUS: CLOSED' "$file"
+
+    "$bin" search smokeprobe >matches
+    grep -Fxq "$id  Check record writes" matches
+    grep -Fq 'Found the smokeprobe marker.' matches
+
+    echo 'First writer.' | "$bin" append "$id" --section Findings --stdin &
+    first=$!
+    echo 'Second writer.' | "$bin" append "$id" --section Findings --stdin
+    wait "$first"
+    grep -Fxq 'First writer.' "$file"
+    grep -Fxq 'Second writer.' "$file"
+
+    mkdir src
+    echo '// TODO: Check concurrent conversion' >src/sample.zig
+    "$bin" todo --file src/sample.zig --apply &
+    first=$!
+    "$bin" todo --file src/sample.zig --apply
+    wait "$first"
+    open=$("$bin" ls)
+    task=${open%% *}
+    test "$open" = "$task  Check concurrent conversion"
+    grep -Fq "TASK($task)" src/sample.zig
+    grep -Fxq -- '- FILES: src/sample.zig' ".lorebin/records/$task/RECORD.md"
+
+    case "$bin" in
+        *.exe)
+            "$bin" context --file 'src\sample.zig' >context
+            grep -Fq "$task" context
+            other=$("$bin" new "Check path separators" --file 'src\other.zig')
+            grep -Fxq -- '- FILES: src/other.zig' ".lorebin/records/$other/RECORD.md"
+            "$bin" todo --file 'src\sample.zig'
+            ;;
+    esac
+
+    "$bin" skill setup --agent codex --project
+    test -f .agents/skills/lorebin/SKILL.md
+    "$bin" skill remove --agent codex --project
+    test ! -f .agents/skills/lorebin/SKILL.md
+)

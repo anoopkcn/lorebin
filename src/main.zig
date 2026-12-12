@@ -74,6 +74,11 @@ const Args = struct {
     }
 };
 
+fn recordPath(arena: mem.Allocator, path: Str) !Str {
+    if (Io.Dir.path.sep == '/') return path;
+    return mem.replaceOwned(u8, arena, path, Io.Dir.path.sep_str, "/");
+}
+
 fn singleLine(s: Str) !Str {
     const trimmed = mem.trim(u8, s, " \t");
     if (trimmed.len == 0 or mem.findAny(u8, s, "\r\n") != null) return error.InvalidInput;
@@ -209,18 +214,22 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         .new => {
             const kind = try args.recordType() orelse .task;
             var properties = Io.Writer.Allocating.init(arena);
-            const Field = struct { flag: Str, key: Str, link: bool = false };
+            const Field = struct { flag: Str, key: Str, kind: enum { tag, file, link } };
             for ([_]Field{
-                .{ .flag = "--tag", .key = "TAGS" },
-                .{ .flag = "--file", .key = "FILES" },
-                .{ .flag = "--depends-on", .key = "DEPENDS-ON", .link = true },
-                .{ .flag = "--source", .key = "SOURCE", .link = true },
-                .{ .flag = "--supersedes", .key = "SUPERSEDES", .link = true },
+                .{ .flag = "--tag", .key = "TAGS", .kind = .tag },
+                .{ .flag = "--file", .key = "FILES", .kind = .file },
+                .{ .flag = "--depends-on", .key = "DEPENDS-ON", .kind = .link },
+                .{ .flag = "--source", .key = "SOURCE", .kind = .link },
+                .{ .flag = "--supersedes", .key = "SUPERSEDES", .kind = .link },
             }) |field| {
                 var first = true;
                 while (try args.option(field.flag)) |value| {
                     if (first) try properties.writer.print("- {s}: ", .{field.key}) else try properties.writer.writeAll(", ");
-                    try properties.writer.writeAll(if (field.link) try project.resolve(value) else value);
+                    try properties.writer.writeAll(switch (field.kind) {
+                        .tag => value,
+                        .file => try recordPath(arena, value),
+                        .link => try project.resolve(value),
+                    });
                     first = false;
                 }
                 if (!first) try properties.writer.writeByte('\n');
@@ -291,7 +300,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             }
         },
         .context => {
-            const file = try args.option("--file");
+            const file = if (try args.option("--file")) |path| try recordPath(arena, path) else null;
             const limit = std.fmt.parseInt(usize, try args.option("--max-bytes") orelse "8000", 10) catch return error.InvalidInput;
             const query = if (args.values.items.len == 0 and file != null) null else try args.one();
             const result = try retrieval.retrieve(project, query, file, limit);
