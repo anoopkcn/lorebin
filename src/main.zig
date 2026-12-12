@@ -284,8 +284,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         },
         .search => {
             const query = try args.one();
-            const catalog = try Catalog.load(project);
-            const matches = try fts.search(project, catalog, query);
+            const matches = try fts.search(project, query);
             if (out.json) return out.result(matches);
             for (matches) |match| {
                 try out.writer.print("{s}  {s}\n", .{ match.record.id, match.record.title });

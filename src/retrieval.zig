@@ -45,13 +45,14 @@ fn shared(left: []const Str, right: []const Str, skip: ?Str) ?Str {
 
 pub fn retrieve(project: Project, query: ?Str, file: ?Str, limit: usize) !Result {
     const arena = project.arena;
-    const catalog = try Catalog.load(project);
+    var loader = try Catalog.scan(project, .context);
+    const catalog = try loader.finish();
     const records = catalog.records;
     const candidates = try arena.alloc(Candidate, records.count());
     for (records.keys(), candidates) |id, *candidate| candidate.* = .{ .id = id };
 
     if (query) |q| {
-        for (try index.context(project, catalog, q)) |hit| {
+        for (try index.context(&loader, catalog, q)) |hit| {
             const candidate = &candidates[records.getIndex(hit.id).?];
             candidate.score = hit.score;
             candidate.locations = hit.locations;

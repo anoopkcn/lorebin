@@ -30,9 +30,13 @@ On macOS arm64 at `11f3301`, I measured sequential searches of warm, unchanged p
 
 The version calls estimate the cost of launching one process per project. The Python probe opened each database with SQLite 3.54.0 and ran the literal search query with highlighting. It returned the expected IDs but skipped freshness checks, record parsing and JSON output. These timings do not predict the speed of a complete multi-project search. In both groups, the probe missed a new word appended to a Markdown record until a normal search refreshed the index.
 
+## Progress
+
+[Phase 1](../20261212-rcqveb4420/RECORD.md) reduced the median time for 20 sequential searches of 200 records each from 71.82 ms to 49.97 ms on macOS. Literal searches still check all file metadata. The CLI continues to query one project per invocation.
+
 ## Next step
 
-Follow the [approved design](../20261212-r93z3bcsam/RECORD.md). Start with [retrieval benchmarks](../20261212-rcqveb4420/RECORD.md) and [project registration](../20261212-rcqvbc1rya/RECORD.md). These phases can proceed independently while the checkout policy is under investigation.
+Implement [project IDs and registration](../20261212-rcqvbc1rya/RECORD.md) following the [approved design](../20261212-r93z3bcsam/RECORD.md). The policy for multiple checkouts remains open.
 
 ## Inbox and outbox
 

@@ -9,9 +9,13 @@ const Str = []const u8;
 
 arena: mem.Allocator,
 records: std.StringArrayHashMapUnmanaged(Record) = .empty,
-stamps: []const ?Str,
 
 pub fn load(project: Project) !Catalog {
+    var loader = try scan(project, .catalog);
+    return loader.finish();
+}
+
+pub fn scan(project: Project, mode: enum { catalog, context, search }) !Loader {
     const arena = project.arena;
     const io = project.io;
     const now = Io.Timestamp.now(io, .real);
@@ -19,42 +23,23 @@ pub fn load(project: Project) !Catalog {
     const slots = try arena.alloc(Slot, ids.len);
     @memset(slots, .missing);
     var loader: Loader = .{ .project = project, .ids = ids, .now = now, .slots = slots };
-    const tasks = @min(max_tasks, @max(1, (ids.len + records_per_task - 1) / records_per_task));
     var checking: Io.Group = .init;
-    for (1..tasks) |_| checking.concurrent(io, Loader.check, .{&loader}) catch break;
-    const cache = if (ids.len >= min_cached) index.cached(project, ids) else null;
+    for (1..taskCount(ids.len)) |_| checking.concurrent(io, Loader.check, .{&loader}) catch break;
+    if (mode == .context or (mode == .catalog and ids.len >= min_cached))
+        loader.cache = index.cached(project, ids);
     loader.check();
     try checking.await(io);
     try loader.checkError();
-    loader.rows = if (cache) |c| c.rows else null;
-    loader.next = .init(0);
-    var loading: Io.Group = .init;
-    for (1..tasks) |_| loading.concurrent(io, Loader.load, .{&loader}) catch break;
-    loader.load();
-    try loading.await(io);
-    try loader.checkError();
-
-    var catalog: Catalog = .{ .arena = arena, .stamps = &.{} };
-    try catalog.records.ensureTotalCapacity(arena, ids.len);
-    const stamps = try arena.alloc(?Str, ids.len);
-    var current = cache != null and !cache.?.extra;
-    for (ids, slots, 0..) |id, slot, i| switch (slot) {
-        .loaded => |loaded| {
-            stamps[catalog.records.count()] = loaded.stamp;
-            catalog.records.putAssumeCapacityNoClobber(id, loaded.record);
-            current = current and loaded.current;
-        },
-        .missing => current = current and cache.?.rows[i] == null,
-        .checked, .failed => unreachable,
-    };
-    catalog.stamps = stamps[0..catalog.records.count()];
-    if (ids.len >= min_cached and !current) index.store(project, catalog) catch {};
-    return catalog;
+    return loader;
 }
 
 const min_cached = 256;
 const max_tasks = 4;
 const records_per_task = 64;
+
+fn taskCount(count: usize) usize {
+    return @min(max_tasks, @max(1, (count + records_per_task - 1) / records_per_task));
+}
 
 const Loaded = struct { record: Record, stamp: ?Str, current: bool };
 const Slot = union(enum) { missing, checked: Io.File.Stat, loaded: Loaded, failed: anyerror };
@@ -76,14 +61,65 @@ fn loadRecord(project: Project, id: Str, stat: Io.File.Stat, now: Io.Timestamp, 
     return .{ .record = record, .stamp = stamp, .current = current };
 }
 
-const Loader = struct {
+pub const Loader = struct {
     project: Project,
     ids: []const Str,
     now: Io.Timestamp,
-    rows: ?[]const ?index.Cached = null,
+    cache: ?index.Cache = null,
     slots: []Slot,
     next: std.atomic.Value(usize) = .init(0),
     failed: std.atomic.Value(bool) = .init(false),
+
+    pub fn matches(loader: *const Loader, i: usize, cached_stamp: Str) bool {
+        var buf: [index.max_stamp_len]u8 = undefined;
+        const actual = switch (loader.slots[i]) {
+            .checked => |stat| index.stamp(&buf, stat, loader.now),
+            .loaded => |item| item.stamp,
+            .missing => null,
+            .failed => unreachable,
+        };
+        return mem.eql(u8, actual orelse return false, cached_stamp);
+    }
+
+    pub fn loaded(loader: *const Loader, i: usize) ?Loaded {
+        return switch (loader.slots[i]) {
+            .loaded => |item| item,
+            .missing => null,
+            else => unreachable,
+        };
+    }
+
+    pub fn loadRemaining(loader: *Loader, skip: ?[]const bool, count: usize) !void {
+        const io = loader.project.io;
+        loader.next = .init(0);
+        var loading: Io.Group = .init;
+        for (1..taskCount(count)) |_| loading.concurrent(io, Loader.load, .{ loader, skip }) catch break;
+        loader.load(skip);
+        try loading.await(io);
+        try loader.checkError();
+    }
+
+    pub fn finish(loader: *Loader) !Catalog {
+        const project = loader.project;
+        const arena = project.arena;
+        const ids = loader.ids;
+        const cache = loader.cache;
+        try loader.loadRemaining(null, ids.len);
+
+        var catalog: Catalog = .{ .arena = arena };
+        try catalog.records.ensureTotalCapacity(arena, ids.len);
+        var current = cache != null and !cache.?.extra;
+        for (ids, loader.slots, 0..) |id, slot, i| switch (slot) {
+            .loaded => |item| {
+                catalog.records.putAssumeCapacityNoClobber(id, item.record);
+                current = current and item.current;
+            },
+            .missing => current = current and cache.?.rows[i] == null,
+            .checked, .failed => unreachable,
+        };
+        if ((cache != null or ids.len >= min_cached) and !current) index.store(loader) catch {};
+        return catalog;
+    }
 
     fn check(loader: *Loader) void {
         while (loader.claim()) |i| {
@@ -94,16 +130,17 @@ const Loader = struct {
         }
     }
 
-    fn load(loader: *Loader) void {
+    fn load(loader: *Loader, skip: ?[]const bool) void {
         var buffer: [Project.read_buffer_len]u8 = undefined;
         while (loader.claim()) |i| {
+            if (skip) |current| if (current[i]) continue;
             const stat = switch (loader.slots[i]) {
                 .checked => |stat| stat,
                 else => continue,
             };
-            const row = if (loader.rows) |rows| rows[i] else null;
-            loader.slots[i] = if (loadRecord(loader.project, loader.ids[i], stat, loader.now, row, &buffer)) |loaded|
-                if (loaded) |l| .{ .loaded = l } else .missing
+            const row = if (loader.cache) |cache| cache.rows[i] else null;
+            loader.slots[i] = if (loadRecord(loader.project, loader.ids[i], stat, loader.now, row, &buffer)) |item|
+                if (item) |l| .{ .loaded = l } else .missing
             else |err|
                 loader.fail(err);
         }
