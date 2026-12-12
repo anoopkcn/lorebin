@@ -4,21 +4,6 @@ Lorebin is an offline CLI for finding past investigations and handing off unfini
 
 [Install Lorebin](#install-lorebin) | [Create a task](#create-your-first-task) | [Find earlier work](#find-earlier-work) | [Set up a coding agent](#use-lorebin-with-a-coding-agent) | [Command reference](#command-reference) | [JSON and exit codes](#use-lorebin-in-scripts)
 
-## When to use Lorebin
-
-If the diff and commit message explain the change and why it was needed, the commit is enough. Use Lorebin when someone needs to resume work or would otherwise have to repeat an investigation.
-
-| Work | Where it belongs |
-|---|---|
-| Fix a typo, rename a function, update documentation | Git |
-| Implement a straightforward feature | Git |
-| Investigate a bug with several failed approaches | Lorebin task |
-| Leave unfinished work for another agent | Lorebin task |
-| Preserve a reusable troubleshooting procedure | Lorebin note |
-| Explain an approved architectural choice and its alternatives | Lorebin decision |
-
-One task can span several commits and agent sessions. You can search existing records without creating one.
-
 ## Install Lorebin
 
 On Linux and macOS, run this command to install or update `lorebin` in `~/.local/bin`. The installer downloads the latest release for your CPU, checks its SHA-256 checksum and runs `lorebin version` before replacing an existing copy.
@@ -128,6 +113,22 @@ The installed `SKILL.md` tells the agent to run `lorebin skill show`. That comma
 To try a handoff, give your agent a task ID or ask it to find the work by file.
 
 > Use Lorebin to find the last task about broken links in `README.md`. Summarize what changed and how it was verified. Include the task ID.
+
+### When to use Lorebin
+
+If the diff and commit message explain the change and why it was needed, the commit is enough. Use Lorebin when someone needs to resume work or would otherwise have to repeat an investigation.
+
+| Work | Where it belongs |
+|---|---|
+| Fix a typo, rename a function, update documentation | Git |
+| Implement a straightforward feature | Git |
+| Investigate a bug with several failed approaches | Lorebin task |
+| Leave unfinished work for another agent | Lorebin task |
+| Preserve a reusable troubleshooting procedure | Lorebin note |
+| Explain an approved architectural choice and its alternatives | Lorebin decision |
+
+One task can span several commits and agent sessions. You can search existing records without creating one.
+
 
 ## Command reference
 
