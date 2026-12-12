@@ -63,6 +63,16 @@ test -f many/.lorebin/cache/index.sqlite
     .result | .omitted == 0 and
     [.matches[].record.title] == [range(100;400) | "Task \(.)"] and
     all(.matches[]; .reasons == ["stem tasks -> Task (title)"])' >/dev/null
+printf '\n## Details\n\nTasks.\n\nUnrelated.\n' >>many/.lorebin/records/20261201-0000000399/RECORD.md
+printf '\n## Findings\n\nA long passage about tasks.\n\nAnother passage.\n' >>many/.lorebin/records/20261201-0000000398/RECORD.md
+"$bin" --root many search tasks --max-bytes 13 --json | jq -e '
+    .result | .omitted == 300 and [.matches[].record.title] == ["Task 399"]
+    and .matches[0].reasons == ["term tasks (body)"]' >/dev/null
+printf '\n## Tasks\n\n```\nFirst\n\nSecond\n```\n\nLast.\n' >>many/.lorebin/records/20261201-0000000397/RECORD.md
+printf -- '- SOURCE: 20261201-0000000399\n- FILES: src/a.zig\n' >>many/.lorebin/records/20261201-0000000396/RECORD.md
+printf '\n## Notes\n\nUse loadRecord for tasks.\n' >>many/.lorebin/records/20261201-0000000395/RECORD.md
+"$bin" --root many search tasks --file src/a.zig --max-bytes 98 --json >ranked
+"$bin" --root many search "tasks nonexistentword" --file src/a.zig --max-bytes 98 --json | cmp - ranked
 printf '# Edited %s\n\n- TYPE: task\n- STATUS: OPEN\n' 123 >many/.lorebin/records/20261201-0000000123/RECORD.md
 rm -r many/.lorebin/records/20261201-0000000124
 "$bin" --root many ls >many.after

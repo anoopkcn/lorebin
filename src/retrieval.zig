@@ -123,6 +123,9 @@ pub fn retrieve(project: Project, query: ?Str, file: ?Str, limit: usize) !Result
         }
     }
     mem.sort(Candidate, candidates, {}, Candidate.before);
+    const Priority = ContextQuery.Locations.Priority;
+    const Choice = struct { passage: Passage, priority: Priority, fits: bool = false };
+    var choices: std.ArrayList(Choice) = .empty;
     var matches: std.ArrayList(Match) = .empty;
     var remaining = limit;
     var omitted: usize = 0;
@@ -130,64 +133,39 @@ pub fn retrieve(project: Project, query: ?Str, file: ?Str, limit: usize) !Result
         if (candidate.priority == .none) break;
         const record = records.get(candidate.id).?;
         const text_only = candidate.matched_text and (candidate.priority == .text or candidate.priority == .exact);
-        const Priority = ContextQuery.Locations.Priority;
-        var passages: std.ArrayList(Passage) = .empty;
-        var priorities: std.ArrayList(Priority) = .empty;
+        choices.clearRetainingCapacity();
         for (record.sections) |section| {
             const heading = section.heading;
             const key = ContextQuery.keyHeading(heading);
-            var lines = mem.splitScalar(u8, section.text, '\n');
-            var para_start: usize = 0;
-            var fence: Str = "";
-            while (true) {
-                const offset = lines.index orelse section.text.len;
-                const raw = lines.next();
-                if (raw) |r| {
-                    const trimmed = mem.trim(u8, r, " \t\r");
-                    if (Record.fenceLine(&fence, trimmed)) continue;
-                    if (trimmed.len != 0) continue;
-                }
-                const text = mem.trim(u8, section.text[para_start..offset], " \t\r\n");
-                para_start = lines.index orelse section.text.len;
-                if (text.len != 0) {
-                    const passage: Passage = .{ .heading = heading, .text = text };
-                    const priority = candidate.locations.priority(heading, text);
-                    if (!text_only or key or heading.len == 0 or priority != .other) {
-                        try passages.append(arena, passage);
-                        try priorities.append(arena, priority);
-                    }
-                }
-                if (raw == null) break;
+            var paragraphs = section.paragraphs();
+            while (paragraphs.next()) |text| {
+                const priority = candidate.locations.priority(heading, text);
+                if (text_only and !key and heading.len != 0 and priority == .other) continue;
+                try choices.append(arena, .{ .passage = .{ .heading = heading, .text = text }, .priority = priority });
             }
         }
-        if (passages.items.len == 0) {
-            try passages.append(arena, .{ .heading = "", .text = record.summary.title });
-            try priorities.append(arena, .other);
-        }
-        const fits = try arena.alloc(bool, passages.items.len);
-        @memset(fits, false);
+        if (choices.items.len == 0) try choices.append(arena, .{
+            .passage = .{ .heading = "", .text = record.summary.title },
+            .priority = .other,
+        });
         for ([_]Priority{ .word, .part, .other }) |wanted| {
-            for (passages.items, priorities.items, fits) |passage, priority, *fit| {
-                if (priority != wanted) continue;
-                const size = passage.heading.len + passage.text.len;
+            for (choices.items) |*choice| {
+                if (choice.priority != wanted) continue;
+                const size = choice.passage.heading.len + choice.passage.text.len;
                 if (size > remaining) continue;
                 remaining -= size;
-                fit.* = true;
+                choice.fits = true;
             }
         }
-        var kept: usize = 0;
-        for (passages.items, fits) |passage, fit| {
-            if (!fit) {
-                omitted += 1;
-                continue;
-            }
-            passages.items[kept] = passage;
-            kept += 1;
+        var passages: std.ArrayList(Passage) = .empty;
+        for (choices.items) |choice| {
+            if (choice.fits) try passages.append(arena, choice.passage);
         }
-        if (kept != 0) try matches.append(arena, .{
+        omitted += choices.items.len - passages.items.len;
+        if (passages.items.len != 0) try matches.append(arena, .{
             .record = record.summary,
             .reasons = candidate.reasons.items,
-            .passages = passages.items[0..kept],
+            .passages = passages.items,
         });
     }
     return .{ .matches = matches.items, .omitted = omitted };

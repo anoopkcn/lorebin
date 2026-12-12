@@ -14,7 +14,35 @@ pub const Summary = struct {
     status: ?Str,
 };
 
-pub const Section = struct { heading: Str, level: usize, start: usize, text: Str = "" };
+pub const Section = struct {
+    heading: Str,
+    level: usize,
+    start: usize,
+    text: Str = "",
+
+    pub fn paragraphs(section: Section) Paragraphs {
+        return .{ .lines = mem.splitScalar(u8, section.text, '\n') };
+    }
+};
+
+const Paragraphs = struct {
+    lines: mem.SplitIterator(u8, .scalar),
+
+    pub fn next(it: *Paragraphs) ?Str {
+        var start = it.lines.index orelse return null;
+        var fence: Str = "";
+        while (true) {
+            const end = it.lines.index orelse it.lines.buffer.len;
+            if (it.lines.next()) |line| {
+                const trimmed = mem.trim(u8, line, " \t\r");
+                if (fenceLine(&fence, trimmed) or trimmed.len != 0) continue;
+            }
+            const text = mem.trim(u8, it.lines.buffer[start..end], " \t\r\n");
+            if (text.len != 0) return text;
+            start = it.lines.index orelse return null;
+        }
+    }
+};
 
 pub const Link = struct {
     kind: enum { @"DEPENDS-ON", SOURCE, SUPERSEDES },
@@ -167,7 +195,7 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
     };
 }
 
-pub fn fenceLine(fence: *Str, line: Str) bool {
+fn fenceLine(fence: *Str, line: Str) bool {
     if (fence.len != 0) {
         if (mem.startsWith(u8, line, fence.*) and mem.trim(u8, line, fence.*[0..1]).len == 0) fence.* = "";
         return true;

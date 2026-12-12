@@ -122,12 +122,32 @@ pub const Hit = struct {
     locations: Locations = .{},
 };
 
-const Evidence = struct {
+pub const Weight = struct {
+    pub const header = 1;
+    pub const body = 2;
+    pub const key = 4;
+    pub const tag = 7;
+    pub const title = 8;
+};
+
+pub const Evidence = struct {
     weight: usize = 0,
     word: Str = "",
     exact: bool = false,
     field: Str = "",
     positions: std.ArrayList(usize) = .empty,
+
+    pub fn consider(best: *Evidence, term: Str, word: Str, field: Str, weight: usize) void {
+        const exact = ascii.eqlIgnoreCase(term, word);
+        const score = if (exact) weight * 2 else weight;
+        const better = if (exact == best.exact) score > best.weight else exact;
+        if (better) {
+            best.weight = score;
+            best.word = word;
+            best.exact = exact;
+            best.field = field;
+        }
+    }
 };
 
 pub const Scorer = struct {
@@ -192,17 +212,8 @@ pub const Scorer = struct {
     }
 
     fn observe(s: *Scorer, i: usize, word: Str) !void {
-        const term = s.query.terms.items[i];
-        const exact = ascii.eqlIgnoreCase(term.raw, word);
-        const weight = if (exact) s.weight * 2 else s.weight;
         const best = &s.best[i];
-        const better = if (exact == best.exact) weight > best.weight else exact;
-        if (better) {
-            best.weight = weight;
-            best.word = word;
-            best.exact = exact;
-            best.field = s.field;
-        }
+        best.consider(s.query.terms.items[i].raw, word, s.field, s.weight);
         try best.positions.append(s.query.arena, @intFromPtr(word.ptr));
     }
 
@@ -267,15 +278,15 @@ pub const Scorer = struct {
             best.positions.clearRetainingCapacity();
         }
 
-        try s.fieldText(record.summary.title, "title", 8);
-        for (record.tags) |tag| try s.fieldText(tag, "tag", 7);
+        try s.fieldText(record.summary.title, "title", Weight.title);
+        for (record.tags) |tag| try s.fieldText(tag, "tag", Weight.tag);
         const preamble = record.sections[0].text;
         const header = record.text[0 .. @intFromPtr(preamble.ptr) - @intFromPtr(record.text.ptr)];
-        try s.fieldText(header, "header", 1);
+        try s.fieldText(header, "header", Weight.header);
         for (record.sections) |section| {
-            const weight: usize = if (keyHeading(section.heading)) 4 else 2;
+            const weight: usize = if (keyHeading(section.heading)) Weight.key else Weight.body;
             try s.fieldText(section.heading, "heading", weight);
-            try s.fieldText(section.text, if (weight == 4) section.heading else "body", weight);
+            try s.fieldText(section.text, if (weight == Weight.key) section.heading else "body", weight);
         }
         const terms = s.query.terms.items;
         var complete = false;
