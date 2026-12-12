@@ -44,6 +44,10 @@ pub fn open(init: std.process.Init) !Registry {
         \\CREATE TABLE IF NOT EXISTS preferences (
         \\  id TEXT PRIMARY KEY, stamp TEXT REFERENCES checkouts ON DELETE CASCADE
         \\);
+        \\CREATE TABLE IF NOT EXISTS connections (
+        \\  stamp TEXT REFERENCES checkouts ON DELETE CASCADE, source TEXT, target TEXT,
+        \\  PRIMARY KEY (stamp, source, target)
+        \\);
         \\CREATE VIEW IF NOT EXISTS locations AS
         \\  SELECT id, path, stamp, p.id IS NOT NULL AS preferred
         \\  FROM checkouts LEFT JOIN preferences p USING(id, stamp)
@@ -101,6 +105,25 @@ pub fn prefer(r: Registry, p: Project) !void {
     const stmt = try sqlite.prepare(r.db, "INSERT OR REPLACE INTO preferences VALUES (?, ?)");
     defer _ = sql.sqlite3_finalize(stmt);
     try sqlite.run(stmt, .{ id, key });
+}
+
+pub fn setConnection(r: Registry, p: Project, target: Str, enabled: bool) !void {
+    const stmt = try sqlite.prepare(r.db, if (enabled)
+        "INSERT OR IGNORE INTO connections VALUES (?, ?, ?)"
+    else
+        "DELETE FROM connections WHERE stamp = ? AND source = ? AND target = ?");
+    defer _ = sql.sqlite3_finalize(stmt);
+    try sqlite.run(stmt, .{ try r.register(p), p.id.?, target });
+}
+
+pub fn connections(r: Registry, p: Project) ![]const Str {
+    const stmt = try sqlite.prepare(r.db, "SELECT target FROM connections WHERE stamp = ? AND source = ? ORDER BY target");
+    defer _ = sql.sqlite3_finalize(stmt);
+    try sqlite.bind(stmt, 1, try r.register(p));
+    try sqlite.bind(stmt, 2, p.id.?);
+    var targets: std.ArrayList(Str) = .empty;
+    while (try sqlite.step(stmt)) try targets.append(r.arena, try r.arena.dupe(u8, try sqlite.column(stmt, 0)));
+    return targets.items;
 }
 
 pub fn forget(r: Registry, dir: Str) !Str {

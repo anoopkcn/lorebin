@@ -211,13 +211,27 @@ Lorebin registers checkouts with a project ID as you use them. The registry trac
 | `lorebin project discover DIR` | Register projects in or below `DIR`, skipping `.git`, symlinks and projects without IDs. |
 | `lorebin project prefer DIR` | Choose the checkout for lookups from another project. |
 | `lorebin project info ID` | Resolve a full project ID and print the selected checkout. |
-| `lorebin project forget DIR` | Remove a path and its preference from the registry. Files stay in place. Using the checkout again registers it again. |
+| `lorebin project forget DIR` | Remove a path, its preference and its outgoing connections from the registry. Files stay in place. Using the checkout again registers it again. |
 
 Inside a checkout, commands use that checkout. An explicit `--root DIR` selects exactly that directory for `info`, `upgrade` and `fork`. From elsewhere, `project info ID` uses the preferred checkout or the only available one. If several are available without a preference, Lorebin lists the choices and exits with code `4`.
 
 If a preferred checkout disappears or becomes an independent fork, lookups for the original project exit with code `3`. Use the moved checkout to register its new path, select a different checkout with `project prefer` or remove the old registration with `project forget`. Opening another clone never changes your preference.
 
 The registry lives in `$XDG_DATA_HOME/lorebin/registry.sqlite`. By default, Lorebin uses `~/.local/share` on macOS and Linux and `%LOCALAPPDATA%` on Windows. Local record commands still work if the registry is unavailable.
+
+#### Connections
+
+To suggest a connection to other contributors, put one full project ID per line in `.lorebin/connections` and commit the file. Each user chooses which connections to enable. You can also enable a project that nobody has suggested.
+
+Run these commands in the checkout that will read the other project's records, or select it with `--root DIR`.
+
+| Command | Effect |
+|---|---|
+| `lorebin project connections` | Show the IDs suggested in Git and the IDs you have enabled locally. |
+| `lorebin project connect ID` | Enable a connection from this checkout to the named project. |
+| `lorebin project disconnect ID` | Disable that connection. The suggestion in Git stays in place. |
+
+Connections work in one direction. Connecting A to B leaves B's permissions unchanged. The registry remembers the source checkout and its project ID, so a rename preserves connections while a new clone, worktree or independent fork starts with none. The target ID follows your checkout preference.
 
 ### `help`
 

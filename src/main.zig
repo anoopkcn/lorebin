@@ -192,7 +192,7 @@ fn runSkill(init: std.process.Init, args: *Args, root: ?Str, out: Output, show_h
     if (report.conflict) return error.SkillConflict;
 }
 
-const ProjectAction = enum { info, upgrade, fork, list, discover, prefer, forget };
+const ProjectAction = enum { info, upgrade, fork, list, discover, prefer, forget, connections, connect, disconnect };
 
 fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output, show_help: bool) !void {
     const action = try args.command(ProjectAction) orelse return out.text(help.command(.project));
@@ -220,10 +220,30 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output, show
         return out.projectInfo(project);
     }
 
-    if (root != null) return error.InvalidInput;
+    if (root != null and action != .connections and action != .connect and action != .disconnect) return error.InvalidInput;
     const registry = try Registry.open(init);
     defer registry.close();
     switch (action) {
+        .connections, .connect, .disconnect => {
+            const project = try Project.open(arena, init.io, root, false);
+            defer project.close();
+            const id = project.id orelse return error.LegacyProject;
+            if (action == .connections) {
+                try args.done();
+                const suggested = try project.suggestedConnections();
+                const enabled = try registry.connections(project);
+                if (out.json) return out.result(.{ .suggested = suggested, .enabled = enabled });
+                for (suggested) |target| try out.writer.print("{s}  suggested\n", .{target});
+                for (enabled) |target| try out.writer.print("{s}  enabled\n", .{target});
+                return;
+            }
+            const target = try args.one();
+            if (!Project.isProjectId(target) or mem.eql(u8, id, target)) return error.InvalidInput;
+            const enabled = action == .connect;
+            try registry.setConnection(project, target, enabled);
+            if (out.json) return out.result(.{ .target = target, .enabled = enabled });
+            try out.writer.print("{s}  {s}\n", .{ target, if (enabled) "enabled" else "disabled" });
+        },
         .prefer => {
             const project = try Project.open(arena, init.io, try args.one(), false);
             defer project.close();

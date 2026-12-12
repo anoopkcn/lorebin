@@ -118,6 +118,36 @@ mkdir search
     expect_error 2 search argon --local --global
 )
 
+mkdir connections
+(
+    cd connections
+    export XDG_DATA_HOME="$tmp/connections-data"
+    git init -q a
+    mkdir b c
+    for dir in a b c; do
+        "$bin" --root "$dir" init >/dev/null
+        "$bin" --root "$dir" new "Quartz in $dir" >/dev/null
+    done
+    b=$(cat b/.lorebin/id)
+    c=$(cat c/.lorebin/id)
+    echo "$b" >a/.lorebin/connections
+    git -C a add .lorebin
+    git -C a -c user.name=Tester -c user.email=test@example.org -c commit.gpgsign=false commit -qm "Suggest B"
+    "$bin" --root a project connect "$b" >/dev/null
+    test -z "$(git -C a status --porcelain)"
+    git clone -q a copy
+    "$bin" --root copy project connections --json | jq -e --arg b "$b" '
+        .result | .suggested == [$b] and .enabled == []' >/dev/null
+    mv a moved
+    "$bin" --root moved project connections --json | jq -e --arg b "$b" '.result.enabled == [$b]' >/dev/null
+    "$bin" --root moved project disconnect "$b" >/dev/null
+    "$bin" --root moved project connections --json | jq -e --arg b "$b" '
+        .result | .suggested == [$b] and .enabled == []' >/dev/null
+    "$bin" --root moved project connect "$c" >/dev/null
+    "$bin" --root moved project fork >/dev/null
+    "$bin" --root moved project connections --json | jq -e '.result.enabled == []' >/dev/null
+)
+
 mkdir -p clone/.lorebin
 test -z "$("$bin" --root clone ls)"
 "$bin" --root clone project info --json | jq -e '.result.id == null' >/dev/null

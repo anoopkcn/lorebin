@@ -74,6 +74,25 @@ pub fn isProjectId(id: Str) bool {
     return mem.startsWith(u8, id, "p-") and isId(id[2..]);
 }
 
+pub fn suggestedConnections(p: Project) ![]const Str {
+    const file = p.meta.openFile(p.io, "connections", .{ .follow_symlinks = false }) catch |err| switch (err) {
+        error.FileNotFound => return &.{},
+        else => return err,
+    };
+    defer file.close(p.io);
+    var buffer: [4096]u8 = undefined;
+    var lines = mem.tokenizeAny(u8, try readAll(p.arena, p.io, file, &buffer), "\r\n");
+    var targets: std.StringArrayHashMapUnmanaged(void) = .empty;
+    while (lines.next()) |id| {
+        if (!isProjectId(id)) {
+            std.debug.print("Expected one project ID per line in {s}/.lorebin/connections.\n", .{p.path});
+            return error.InvalidRecord;
+        }
+        try targets.put(p.arena, id, {});
+    }
+    return targets.keys();
+}
+
 pub fn assignId(p: *Project, fork: bool) !void {
     const lock = try p.lockWrite(null);
     defer lock.close(p.io);
