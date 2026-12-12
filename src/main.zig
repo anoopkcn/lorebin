@@ -111,53 +111,46 @@ pub fn main(init: std.process.Init) !u8 {
     var args = try Args.init(arena, argv);
     var buffer: [4096]u8 = undefined;
     var stdout = Io.File.stdout().writerStreaming(init.io, &buffer);
-    run(init, &args, &stdout.interface) catch |err| switch (err) {
-        error.InvalidInput => {
-            std.debug.print("Invalid arguments. Run 'lorebin help' for usage.\n", .{});
-            return 2;
-        },
-        error.InvalidRecord => return 2,
-        error.BrokenLinks => {
-            _ = try flush(&stdout);
-            return 2;
-        },
-        error.NoProject => {
-            std.debug.print("No Lorebin project found. Run 'lorebin init'.\n", .{});
-            return 3;
-        },
-        error.MissingRecord, error.FileNotFound => {
-            std.debug.print("Record or path not found.\n", .{});
-            return 3;
-        },
-        error.Ambiguous => return 4,
-        error.SkillConflict => {
-            _ = try flush(&stdout);
-            std.debug.print("Skill conflict. Review the reported paths before trying again.\n", .{});
-            return 4;
-        },
-        error.GitFailed => {
-            std.debug.print("Git could not list the project's files, so Lorebin cannot tell which ones Git ignores.\n", .{});
-            return 1;
-        },
-        error.StaleRevision => {
-            std.debug.print("Revision changed. Read the record again before updating it.\n", .{});
-            return 5;
-        },
-        else => {
-            if (err == error.WriteFailed) if (stdout.err) |e| if (e == error.BrokenPipe) return 1;
-            std.debug.print("lorebin: {t}\n", .{err});
-            return 1;
-        },
+    const code: u8 = blk: {
+        run(init, &args, &stdout.interface) catch |err| switch (err) {
+            error.InvalidInput => {
+                std.debug.print("Invalid arguments. Run 'lorebin help' for usage.\n", .{});
+                return 2;
+            },
+            error.InvalidRecord => return 2,
+            error.BrokenLinks => break :blk 2,
+            error.NoProject => {
+                std.debug.print("No Lorebin project found. Run 'lorebin init'.\n", .{});
+                return 3;
+            },
+            error.MissingRecord, error.FileNotFound => {
+                std.debug.print("Record or path not found.\n", .{});
+                return 3;
+            },
+            error.Ambiguous => return 4,
+            error.SkillConflict => break :blk 4,
+            error.GitFailed => {
+                std.debug.print("Git could not list the project's files, so Lorebin cannot tell which ones Git ignores.\n", .{});
+                return 1;
+            },
+            error.StaleRevision => {
+                std.debug.print("Revision changed. Read the record again before updating it.\n", .{});
+                return 5;
+            },
+            else => {
+                if (err != error.WriteFailed or (stdout.err orelse err) != error.BrokenPipe)
+                    std.debug.print("lorebin: {t}\n", .{err});
+                return 1;
+            },
+        };
+        break :blk 0;
     };
-    return if (try flush(&stdout)) 0 else 1;
-}
-
-fn flush(stdout: *Io.File.Writer) !bool {
     stdout.interface.flush() catch |err| {
-        if (stdout.err) |e| if (e == error.BrokenPipe) return false;
-        return err;
+        if ((stdout.err orelse err) != error.BrokenPipe) return err;
+        if (code == 0) return 1;
     };
-    return true;
+    if (code == 4) std.debug.print("Skill conflict. Review the reported paths before trying again.\n", .{});
+    return code;
 }
 
 fn runSkill(init: std.process.Init, args: *Args, root: ?Str, out: Output, show_help: bool) !void {
@@ -349,8 +342,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             if (issues.len != 0) return error.BrokenLinks;
         },
         .@"resume" => {
-            const id = try project.resolve(try args.one());
-            const record = try project.read(id);
+            const record = try project.read(try project.resolve(try args.one()));
             var unresolved: std.ArrayList(Str) = .empty;
             for (record.links) |link| {
                 if (link.kind != .@"DEPENDS-ON") continue;
@@ -375,7 +367,6 @@ fn printResume(arena: mem.Allocator, record: Record, unresolved: []const Str, ou
     var verification: ?Str = null;
     var next: ?Str = null;
     for (record.sections, 0..) |section, i| {
-        if (section.level == 0) continue;
         var parts = mem.splitSequence(u8, section.heading, " (");
         const heading = parts.first();
         const slot: *?Str = if (std.ascii.eqlIgnoreCase(heading, "Objective"))
@@ -402,13 +393,12 @@ fn printResume(arena: mem.Allocator, record: Record, unresolved: []const Str, ou
         const text = mem.trim(u8, record.text[body_start..end], " \n\t\r");
         if (text.len != 0) slot.* = text;
     }
-    const verified = record.verified;
     if (out.json) return out.result(.{
         .record = record.summary,
         .objective = objective orelse record.summary.title,
         .progress = progress,
         .verification = verification,
-        .verified = verified,
+        .verified = record.verified,
         .unresolved = unresolved,
         .next_step = next,
     });
@@ -423,8 +413,8 @@ fn printResume(arena: mem.Allocator, record: Record, unresolved: []const Str, ou
         \\Next step: {s}
         \\
     , .{
-        record.summary.id,           record.summary.title,    objective orelse record.summary.title,                                      progress orelse missing,
-        verification orelse missing, verified orelse missing, if (unresolved.len == 0) "None" else try mem.join(arena, ", ", unresolved), next orelse missing,
+        record.summary.id,           record.summary.title,           objective orelse record.summary.title,                                      progress orelse missing,
+        verification orelse missing, record.verified orelse missing, if (unresolved.len == 0) "None" else try mem.join(arena, ", ", unresolved), next orelse missing,
     });
 }
 
