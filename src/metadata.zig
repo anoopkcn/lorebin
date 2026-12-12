@@ -16,6 +16,14 @@ pub const inserts = Queries.init(.{
     .links = "INSERT INTO links VALUES (?,?,?,?,?)",
 });
 
+pub const selects = Queries.init(.{
+    .records = "SELECT stamps.id, revision, title, kind, status, verified, markdown FROM stamps JOIN records USING(doc) JOIN docs ON docs.rowid = doc WHERE doc = ?",
+    .sections = "SELECT heading, level, start, body, end FROM sections WHERE doc = ? ORDER BY position",
+    .files = "SELECT path FROM files WHERE doc = ? ORDER BY position",
+    .tags = "SELECT tag FROM tags WHERE doc = ? ORDER BY position",
+    .links = "SELECT kind, target, line FROM links WHERE doc = ? ORDER BY position",
+});
+
 pub const Rows = struct {
     statements: std.EnumArray(Table, Statement),
 
@@ -45,6 +53,62 @@ pub const Rows = struct {
         for (record.tags, 0..) |tag, i| try sqlite.run(rows.statements.get(.tags), .{ doc, i, tag });
         for (record.links, 0..) |link, i| try sqlite.run(rows.statements.get(.links), .{ doc, i, @tagName(link.kind), link.target, link.line });
     }
+
+    fn select(rows: Rows, table: Table, doc: i64) !Statement {
+        const stmt = rows.statements.get(table);
+        try sqlite.check(sql.sqlite3_reset(stmt));
+        try sqlite.check(sql.sqlite3_bind_int64(stmt, 1, doc));
+        return stmt;
+    }
+
+    fn strings(rows: Rows, arena: std.mem.Allocator, table: Table, doc: i64) ![]const Str {
+        const stmt = try rows.select(table, doc);
+        var list: std.ArrayList(Str) = .empty;
+        while (try sqlite.step(stmt)) try list.append(arena, try text(arena, stmt, 0));
+        return list.items;
+    }
+
+    pub fn read(rows: Rows, arena: std.mem.Allocator, doc: i64, has_links: bool) !Record {
+        const row = try rows.select(.records, doc);
+        if (!try sqlite.step(row)) return error.CorruptIndex;
+        const markdown = try text(arena, row, 6);
+        const parts = try rows.select(.sections, doc);
+        var sections: std.ArrayList(Record.Section) = .empty;
+        while (try sqlite.step(parts)) {
+            const start = try number(parts, 2);
+            const body = try number(parts, 3);
+            const end = try number(parts, 4);
+            if (start > body or body > end or end > markdown.len) return error.CorruptIndex;
+            try sections.append(arena, .{
+                .heading = try text(arena, parts, 0),
+                .level = try number(parts, 1),
+                .start = start,
+                .text = markdown[body..end],
+            });
+        }
+        if (sections.items.len == 0) return error.CorruptIndex;
+
+        var links: std.ArrayList(Record.Link) = .empty;
+        if (has_links) {
+            const edges = try rows.select(.links, doc);
+            while (try sqlite.step(edges)) {
+                try links.append(arena, .{
+                    .kind = std.meta.stringToEnum(@FieldType(Record.Link, "kind"), try sqlite.column(edges, 0)) orelse return error.CorruptIndex,
+                    .target = try text(arena, edges, 1),
+                    .line = try number(edges, 2),
+                });
+            }
+        }
+        return .{
+            .summary = try summary(arena, row),
+            .text = markdown,
+            .verified = try optionalText(arena, row, 5),
+            .sections = sections.items,
+            .files = try rows.strings(arena, .files, doc),
+            .tags = try rows.strings(arena, .tags, doc),
+            .links = links.items,
+        };
+    }
 };
 
 fn text(arena: std.mem.Allocator, stmt: Statement, i: c_int) !Str {
@@ -53,6 +117,10 @@ fn text(arena: std.mem.Allocator, stmt: Statement, i: c_int) !Str {
 
 fn optionalText(arena: std.mem.Allocator, stmt: Statement, i: c_int) !?Str {
     return try arena.dupe(u8, try sqlite.optionalColumn(stmt, i) orelse return null);
+}
+
+fn number(stmt: Statement, i: c_int) !usize {
+    return std.math.cast(usize, sql.sqlite3_column_int64(stmt, i)) orelse error.CorruptIndex;
 }
 
 pub fn summary(arena: std.mem.Allocator, stmt: Statement) !Record.Summary {

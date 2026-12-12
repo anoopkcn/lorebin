@@ -86,7 +86,7 @@ pub fn expression(q: Query, stems: bool) !Str {
         }
         try out.writer.print("\"{s}\"", .{try mem.replaceOwned(u8, q.arena, term.raw, "\"", "\"\"")});
     }
-    return out.written();
+    return if (out.written().len == 0) "\"\"" else out.written();
 }
 
 pub const Locations = struct {

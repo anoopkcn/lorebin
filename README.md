@@ -332,7 +332,9 @@ lorebin context --file README.md
 lorebin context "broken links" --file README.md --max-bytes 2000
 ```
 
-Retrieval runs offline using SQLite. The index can match word forms but cannot infer arbitrary synonyms. When writing a task, include the symptom in words someone might search for before they know the cause.
+Both `search` and `context` use the project's local SQLite index. They check file metadata on each query so edits made in a text editor or through Git appear on the next search. Once the index is current, neither command needs to parse unchanged Markdown. The first query after an index format change rebuilds the cache from your records.
+
+The index can match word forms but cannot infer arbitrary synonyms. When writing a task, include the symptom in words someone might search for before they know the cause.
 
 ### `ref`
 

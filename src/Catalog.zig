@@ -15,7 +15,7 @@ pub fn load(project: Project) !Catalog {
     return loader.finish();
 }
 
-pub fn scan(project: Project, mode: enum { catalog, context, search }) !Loader {
+pub fn scan(project: Project, mode: enum { catalog, search }) !Loader {
     const arena = project.arena;
     const io = project.io;
     const now = Io.Timestamp.now(io, .real);
@@ -25,7 +25,7 @@ pub fn scan(project: Project, mode: enum { catalog, context, search }) !Loader {
     var loader: Loader = .{ .project = project, .ids = ids, .now = now, .slots = slots };
     var checking: Io.Group = .init;
     for (1..taskCount(ids.len)) |_| checking.concurrent(io, Loader.check, .{&loader}) catch break;
-    if (mode == .context or (mode == .catalog and ids.len >= min_cached))
+    if (mode == .catalog and ids.len >= min_cached)
         loader.cache = index.cached(project, ids);
     loader.check();
     try checking.await(io);
@@ -41,10 +41,10 @@ fn taskCount(count: usize) usize {
     return @min(max_tasks, @max(1, (count + records_per_task - 1) / records_per_task));
 }
 
-const Loaded = struct { record: Record, stamp: ?Str, current: bool };
+const Loaded = struct { text: Str, revision: Str, stamp: ?Str, current: bool, record: ?Record };
 const Slot = union(enum) { missing, checked: Io.File.Stat, loaded: Loaded, failed: anyerror };
 
-fn loadRecord(project: Project, id: Str, stat: Io.File.Stat, now: Io.Timestamp, row: ?index.Cached, buffer: *[Project.read_buffer_len]u8) !?Loaded {
+fn loadRecord(project: Project, id: Str, stat: Io.File.Stat, now: Io.Timestamp, row: ?index.Cached, parse: bool, buffer: *[Project.read_buffer_len]u8) !?Loaded {
     var stamp_buf: [index.max_stamp_len]u8 = undefined;
     const raw_stamp = index.stamp(&stamp_buf, stat, now);
     const hit = row != null and raw_stamp != null and index.sameStamp(row.?.stamp, raw_stamp);
@@ -55,10 +55,15 @@ fn loadRecord(project: Project, id: Str, stat: Io.File.Stat, now: Io.Timestamp, 
             error.FileNotFound, error.NotDir, error.SymLinkLoop, error.IsDir => return null,
             else => |e| return e,
         };
-    const record = try Record.parse(project.arena, id, text, if (hit) row.?.revision else null);
+    const revision = if (hit) row.?.revision else try Record.revision(project.arena, text);
     const stamp = if (hit) row.?.stamp else if (raw_stamp) |s| try project.arena.dupe(u8, s) else null;
-    const current = hit or (if (row) |r| mem.eql(u8, r.revision, record.summary.revision) and index.sameStamp(r.stamp, stamp) else false);
-    return .{ .record = record, .stamp = stamp, .current = current };
+    return .{
+        .text = text,
+        .revision = revision,
+        .stamp = stamp,
+        .current = if (row) |r| hit or (index.sameStamp(r.stamp, stamp) and mem.eql(u8, r.revision, revision)) else false,
+        .record = if (parse) try Record.parse(project.arena, id, text, revision) else null,
+    };
 }
 
 pub const Loader = struct {
@@ -81,9 +86,9 @@ pub const Loader = struct {
         return mem.eql(u8, actual orelse return false, cached_stamp);
     }
 
-    pub fn loaded(loader: *const Loader, i: usize) ?Loaded {
+    pub fn loaded(loader: *const Loader, i: usize) ?*const Loaded {
         return switch (loader.slots[i]) {
-            .loaded => |item| item,
+            .loaded => |*item| item,
             .missing => null,
             else => unreachable,
         };
@@ -111,13 +116,13 @@ pub const Loader = struct {
         var current = cache != null and !cache.?.extra;
         for (ids, loader.slots, 0..) |id, slot, i| switch (slot) {
             .loaded => |item| {
-                catalog.records.putAssumeCapacityNoClobber(id, item.record);
+                catalog.records.putAssumeCapacityNoClobber(id, item.record.?);
                 current = current and item.current;
             },
             .missing => current = current and cache.?.rows[i] == null,
             .checked, .failed => unreachable,
         };
-        if ((cache != null or ids.len >= min_cached) and !current) index.store(loader) catch {};
+        if (ids.len >= min_cached and !current) index.store(loader) catch {};
         return catalog;
     }
 
@@ -139,7 +144,7 @@ pub const Loader = struct {
                 else => continue,
             };
             const row = if (loader.cache) |cache| cache.rows[i] else null;
-            loader.slots[i] = if (loadRecord(loader.project, loader.ids[i], stat, loader.now, row, &buffer)) |item|
+            loader.slots[i] = if (loadRecord(loader.project, loader.ids[i], stat, loader.now, row, skip == null, &buffer)) |item|
                 if (item) |l| .{ .loaded = l } else .missing
             else |err|
                 loader.fail(err);
@@ -217,22 +222,22 @@ test "a record comes from the cache only while its file keeps the cached stamp" 
     const later: Io.Timestamp = .{ .nanoseconds = Io.Timestamp.now(io, .real).nanoseconds + 10 * std.time.ns_per_s };
 
     const initial = (try project.statListed(id)).?;
-    const first = (try loadRecord(project, id, initial, later, null, &buffer)).?;
+    const first = (try loadRecord(project, id, initial, later, null, true, &buffer)).?;
     try testing.expect(first.stamp != null and !first.current);
     const row: index.Cached = .{ .stamp = first.stamp, .revision = "old", .text = "# From the cache\n\n- TYPE: note\n" };
-    const cached = (try loadRecord(project, id, initial, later, row, &buffer)).?;
-    try testing.expectEqualStrings("From the cache", cached.record.summary.title);
-    try testing.expectEqualStrings("old", cached.record.summary.revision);
+    const cached = (try loadRecord(project, id, initial, later, row, true, &buffer)).?;
+    try testing.expectEqualStrings("From the cache", cached.record.?.summary.title);
+    try testing.expectEqualStrings("old", cached.record.?.summary.revision);
     try testing.expect(cached.current);
 
     const path = try arena.print("{s}/RECORD.md", .{id});
     try project.records.?.writeFile(io, .{ .sub_path = path, .data = "# Edited on disk\n\n- TYPE: note\n" });
     const updated = (try project.statListed(id)).?;
-    const edited = (try loadRecord(project, id, updated, later, row, &buffer)).?;
-    try testing.expectEqualStrings("Edited on disk", edited.record.summary.title);
+    const edited = (try loadRecord(project, id, updated, later, row, true, &buffer)).?;
+    try testing.expectEqualStrings("Edited on disk", edited.record.?.summary.title);
     try testing.expect(!edited.current);
 
-    const racy = (try loadRecord(project, id, updated, Io.Timestamp.now(io, .real), .{ .stamp = null, .revision = "old", .text = row.text }, &buffer)).?;
+    const racy = (try loadRecord(project, id, updated, Io.Timestamp.now(io, .real), .{ .stamp = null, .revision = "old", .text = row.text }, true, &buffer)).?;
     try testing.expect(racy.stamp == null);
-    try testing.expectEqualStrings("Edited on disk", racy.record.summary.title);
+    try testing.expectEqualStrings("Edited on disk", racy.record.?.summary.title);
 }

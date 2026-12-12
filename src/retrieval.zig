@@ -1,7 +1,6 @@
 const std = @import("std");
 const mem = std.mem;
 const Record = @import("Record.zig");
-const Catalog = @import("Catalog.zig");
 const Project = @import("Project.zig");
 const index = @import("index.zig");
 const ContextQuery = @import("ContextQuery.zig");
@@ -45,22 +44,19 @@ fn shared(left: []const Str, right: []const Str, skip: ?Str) ?Str {
 
 pub fn retrieve(project: Project, query: ?Str, file: ?Str, limit: usize) !Result {
     const arena = project.arena;
-    var loader = try Catalog.scan(project, .context);
-    const catalog = try loader.finish();
+    const catalog = try index.context(project, query, file);
     const records = catalog.records;
     const candidates = try arena.alloc(Candidate, records.count());
     for (records.keys(), candidates) |id, *candidate| candidate.* = .{ .id = id };
 
-    if (query) |q| {
-        for (try index.context(&loader, catalog, q)) |hit| {
-            const candidate = &candidates[records.getIndex(hit.id).?];
-            candidate.score = hit.score;
-            candidate.locations = hit.locations;
-            candidate.priority = if (hit.own_id) .id else if (hit.reference) .reference else .text;
-            candidate.direct = true;
-            candidate.matched_text = true;
-            candidate.reasons = hit.reasons;
-        }
+    for (catalog.hits) |hit| {
+        const candidate = &candidates[records.getIndex(hit.id).?];
+        candidate.score = hit.score;
+        candidate.locations = hit.locations;
+        candidate.priority = if (hit.own_id) .id else if (hit.reference) .reference else .text;
+        candidate.direct = true;
+        candidate.matched_text = true;
+        candidate.reasons = hit.reasons;
     }
     if (file) |path| {
         for (records.values(), candidates) |record, *candidate| {

@@ -34,6 +34,8 @@ The version calls estimate the cost of launching one process per project. The Py
 
 [Phase 1](../20261212-rcqveb4420/RECORD.md) reduced the median time for 20 sequential searches of 200 records each from 71.82 ms to 49.97 ms on macOS. Literal searches still check all file metadata. The CLI continues to query one project per invocation.
 
+The [structured SQLite index](../20261212-s52bj20s8w/RECORD.md) lets both retrieval commands reuse unchanged records without parsing Markdown. A five-hit `context` query over 10,000 records took 15.58 ms compared with 22.68 ms in the phase 1 build. The larger index took longer to rebuild, and a query matching almost every record was slower.
+
 ## Next step
 
 Implement [project IDs and registration](../20261212-rcqvbc1rya/RECORD.md) following the [approved design](../20261212-r93z3bcsam/RECORD.md). The policy for multiple checkouts remains open.
