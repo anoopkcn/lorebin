@@ -147,7 +147,7 @@ mkdir connections
                 .result.matches | map(.project.id // $here) | sort == ($expected | split(" ") | sort)' >/dev/null
     }
 
-    echo "$b" >a/.lorebin/connections
+    printf ' %s \n   \n%s\n' "$b" "$a" >a/.lorebin/connections
     git -C a add .lorebin
     git -C a -c user.name=Tester -c user.email=test@example.org -c commit.gpgsign=false commit -qm "Suggest B"
     check_scope a "$a" --connected
@@ -188,6 +188,10 @@ mkdir connections
     "$bin" --root copy project connections --json | jq -e --arg b "$b" '
         .result | .suggested == [$b] and .enabled == []' >/dev/null
     check_scope copy "$a" --connected
+    mkdir a/.lorebin/records/20261201-0000000000
+    printf '# Broken\n\n- TYPE: task\n' >a/.lorebin/records/20261201-0000000000/RECORD.md
+    expect_error 2 --root a search quartz
+    rm -rf a/.lorebin/records/20261201-0000000000
     "$bin" --root a project scope local >/dev/null
     check_scope a "$a"
     mv b offline

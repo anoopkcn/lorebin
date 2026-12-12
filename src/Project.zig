@@ -60,7 +60,7 @@ pub fn readProjectId(p: Project, name: Str) !?Str {
         else => return err,
     };
     defer file.close(p.io);
-    var buf: [24]u8 = undefined;
+    var buf: [64]u8 = undefined;
     const bytes = buf[0..try file.readPositionalAll(p.io, &buf, 0)];
     const id = mem.trimEnd(u8, bytes, "\r\n");
     if (bytes.len == buf.len or !isProjectId(id)) {
@@ -83,17 +83,22 @@ pub fn suggestedConnections(p: Project) ![]const Str {
     var buffer: [4096]u8 = undefined;
     var lines = mem.tokenizeAny(u8, try readAll(p.arena, p.io, file, &buffer), "\r\n");
     var targets: std.StringArrayHashMapUnmanaged(void) = .empty;
-    while (lines.next()) |id| {
+    while (lines.next()) |raw| {
+        const id = mem.trim(u8, raw, " \t");
+        if (id.len == 0) continue;
         if (!isProjectId(id)) {
             std.debug.print("Expected one project ID per line in {s}/.lorebin/connections.\n", .{p.path});
             return error.InvalidRecord;
         }
+        if (p.id != null and mem.eql(u8, p.id.?, id)) continue;
         try targets.put(p.arena, id, {});
     }
     return targets.keys();
 }
 
 pub fn assignId(p: *Project, fork: bool) !void {
+    if (fork and p.id == null) return error.LegacyProject;
+    if (!fork and p.id != null) return;
     const lock = try p.lockWrite(null);
     defer lock.close(p.io);
     p.id = try p.readProjectId("id");

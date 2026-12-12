@@ -358,7 +358,7 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
                 }
             }
             const ranked = index.collect(project, query) catch |err| {
-                if (err == error.OutOfMemory) return err;
+                if (here or err == error.OutOfMemory) return err;
                 std.debug.print("Skipping {s} ({s}): {t}\n", .{ id, project.path, err });
                 failed = err;
                 continue;
