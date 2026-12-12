@@ -1,10 +1,14 @@
 # `lorebin`
 
-Lorebin is an offline CLI for `note`, `task` and `decision` use it for finding past investigations and handing off unfinished work. You and your coding agent can search by symptom or file, see what others tried and resume a task by ID. The records are Markdown files for you and a per project sqlite database for agents.
+Lorebin is an offline command-line tool for developers and coding agents. Search past investigations by symptom or file, see what others tried and resume unfinished work by task ID. Lorebin stores tasks, notes and decisions as Markdown files in your project and builds a local SQLite index for search.
 
-## Install lorebin
+## Install Lorebin
 
-On Linux and macOS, run this command to install or update `lorebin` in `~/.local/bin`. The installer downloads the latest release for your CPU, checks its SHA-256 checksum and runs `lorebin version` before replacing an existing copy.
+Lorebin runs on Linux, macOS and Windows x64. SQLite is included on all three platforms.
+
+### Linux and macOS
+
+Run this command to install or update `lorebin` in `~/.local/bin`. The installer downloads the latest release for your CPU, checks its SHA-256 checksum and runs `lorebin version` before replacing an existing copy.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/anoopkcn/lorebin/HEAD/install.sh | sh
@@ -16,19 +20,40 @@ Make sure `~/.local/bin` is on your `PATH`. To choose another directory, set `LO
 curl -fsSL https://raw.githubusercontent.com/anoopkcn/lorebin/HEAD/install.sh | LOREBIN_INSTALL_DIR="$HOME/bin" sh
 ```
 
-You can also download the `x86_64` or `aarch64` archive for your system from [GitHub Releases](https://github.com/anoopkcn/lorebin/releases) or [build Lorebin from source](#build-lorebin-from-source). The binaries include SQLite.
+You can also download the `x86_64` or `aarch64` archive for Linux or macOS from [GitHub Releases](https://github.com/anoopkcn/lorebin/releases) or [build Lorebin from source](#build-lorebin-from-source). Run `lorebin version` to check your installation.
 
-Run `lorebin version` to check your installation. Version `0.2.0` adds the `skill` commands and lets `context` match related English word forms and identifiers written in different naming styles.
+### Windows x64
+
+Windows support starts with Lorebin `0.3.0`. Build from source with Git and Zig 0.17.1 on your `PATH`. In PowerShell, run these commands to build `lorebin.exe` and make it available in the current session.
+
+```powershell
+git clone https://github.com/anoopkcn/lorebin.git
+Set-Location lorebin
+zig build -Dtarget=x86_64-windows-gnu -Doptimize=ReleaseSafe
+$env:Path = "$PWD\zig-out\bin;$env:Path"
+lorebin version
+```
+
+For future sessions, copy `zig-out\bin\lorebin.exe` to a directory on your user `PATH`. Windows accepts both `src\main.zig` and `src/main.zig` with `--file`. Lorebin saves paths with forward slashes so the same records work on Linux and macOS.
 
 ## Create your first task
 
-From your project directory, initialize Lorebin and create a task. Save the ID printed by `new` in a shell variable so you can use it in the following examples.
+From your project directory, initialize Lorebin and save the ID printed by `new` in a shell variable. In a POSIX shell or Git Bash, run these commands.
 
 ```sh
 lorebin init
 task=$(lorebin new "Investigate broken links in the published README" --file README.md)
 lorebin ls
 lorebin show "$task"
+```
+
+In PowerShell, use the following commands.
+
+```powershell
+lorebin init
+$task = lorebin new "Investigate broken links in the published README" --file README.md
+lorebin ls
+lorebin show $task
 ```
 
 The output of `lorebin ls` looks like this. Your ID will differ.
@@ -200,7 +225,7 @@ Lorebin writes `lorebin/SKILL.md` under each selected directory. Each output lin
 | [Antigravity](https://antigravity.google/docs/skills/) (`antigravity`) | `~/.gemini/config/skills` | `.agents/skills` |
 | [OpenCode](https://opencode.ai/docs/skills/) (`opencode`) | `~/.agents/skills` | `.agents/skills` |
 
-For personal installs, `CLAUDE_CONFIG_DIR` overrides `~/.claude`. With `--project`, Lorebin uses the nearest directory containing `.lorebin` or `.git`, falling back to the current directory. Use `--root DIR` with `--project` to select an exact directory.
+For personal installs, `~` refers to `HOME`. On Windows, Lorebin uses `USERPROFILE` if `HOME` is empty or unset. `CLAUDE_CONFIG_DIR` overrides `~/.claude`. With `--project`, Lorebin uses the nearest directory containing `.lorebin` or `.git`, falling back to the current directory. Use `--root DIR` with `--project` to select an exact directory.
 
 Use `--dry-run` with `setup` or `remove` to preview changes. An existing file that differs from Lorebin's installation blocks both commands. Review the file before using `setup --force` to replace it. Lorebin refuses to replace symlinks and removes only an unchanged installation. In JSON, each entry in `result.steps` reports the initial `state` and the proposed `change`. If `result.conflict` is true, Lorebin applies no changes.
 
@@ -366,7 +391,7 @@ If the file changed, Lorebin rejects the write. Read the record again before ret
 
 Use Zig 0.17.1 to build Lorebin. Zig downloads the SQLite source pinned in `build.zig.zon` on the first build and compiles it into Lorebin with FTS5 full-text search enabled. You can build and run Lorebin without installing SQLite.
 
-Run these commands from the Lorebin repository to build the executable and make it available in your current shell.
+On Windows, follow the [PowerShell build instructions](#windows-x64). On Linux and macOS, run these commands from the Lorebin repository to build the executable and make it available in your current shell.
 
 ```sh
 zig build
@@ -405,6 +430,6 @@ The literal search returns no lines. The first `context` result matches `reinsta
 
 ## Package a release
 
-Run `zig build release` to build four archives in `zig-out/releases/`. Each archive contains the `lorebin` executable and the license. The Linux binaries link statically against musl.
+Run `zig build release` to build four archives for Linux and macOS in `zig-out/releases/`. Each archive contains the `lorebin` executable and the license. The Linux binaries link statically against musl. Windows x64 currently requires a [source build](#windows-x64).
 
 To publish a release, set `.version` in `build.zig.zon`, commit the change and push a matching tag such as `v0.1.0`. The [release workflow](.github/workflows/release.yml) checks the version, runs the tests and verifies the installer against the new archives. It then publishes the archives and `SHA256SUMS` on GitHub Releases.
