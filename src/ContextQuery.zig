@@ -162,7 +162,6 @@ pub const Scorer = struct {
     }
 
     fn scan(s: *Scorer, text: Str) !void {
-        if (text.len == 0) return;
         s.text = text;
         const rc = s.module.xTokenize.?(s.tokenizer, s, sql.FTS5_TOKENIZE_DOCUMENT, text.ptr, @intCast(text.len), token);
         if (rc == sql.SQLITE_NOMEM) return error.OutOfMemory;

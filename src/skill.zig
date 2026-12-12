@@ -46,18 +46,6 @@ const Step = struct {
     path: Str,
     state: State,
     change: Change,
-
-    fn label(step: Step, report: Report) Str {
-        if (step.change == .none) return @tagName(step.state);
-        if (step.change == .conflict) return if (step.state == .unsafe) "unsafe path" else "unmanaged file";
-        if (report.conflict) return "skipped";
-        return switch (step.change) {
-            .install => if (report.dry_run) "would install" else "installed",
-            .replace => if (report.dry_run) "would replace" else "replaced",
-            .remove => if (report.dry_run) "would remove" else "removed",
-            .none, .conflict => unreachable,
-        };
-    }
 };
 
 const Report = struct {
@@ -74,7 +62,14 @@ const Report = struct {
                 if (i != 0) try writer.writeByte(',');
                 try writer.writeAll(@tagName(agent));
             }
-            try writer.print("  {s}  {s}\n", .{ step.label(report), step.path });
+            const label: Str = switch (step.change) {
+                .none => @tagName(step.state),
+                .conflict => if (step.state == .unsafe) "unsafe path" else "unmanaged file",
+                .install => if (report.conflict) "skipped" else if (report.dry_run) "would install" else "installed",
+                .replace => if (report.conflict) "skipped" else if (report.dry_run) "would replace" else "replaced",
+                .remove => if (report.conflict) "skipped" else if (report.dry_run) "would remove" else "removed",
+            };
+            try writer.print("  {s}  {s}\n", .{ label, step.path });
         }
     }
 };

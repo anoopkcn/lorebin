@@ -18,11 +18,8 @@ const Hit = struct {
     id: ?Str = null,
 
     fn before(_: void, a: Hit, b: Hit) bool {
-        return switch (mem.order(u8, a.path, b.path)) {
-            .eq => a.line < b.line,
-            .lt => true,
-            .gt => false,
-        };
+        const order = mem.order(u8, a.path, b.path);
+        return order == .lt or (order == .eq and a.line < b.line);
     }
 };
 
@@ -137,13 +134,10 @@ pub fn scan(project: Project, request: Scan) ![]const Hit {
         const text = file_buf.written();
         if (selected == null and mem.find(u8, text, if (request == .ref) request.ref else "TODO") == null) continue;
         if (mem.findScalar(u8, text, 0) != null or !std.unicode.utf8ValidateSlice(text)) continue;
+        if (apply) if (request.todo.revision) |expected| {
+            if (!mem.eql(u8, expected, try Record.revision(arena, text))) return error.StaleRevision;
+        };
         var revision: ?Str = null;
-        if (apply) {
-            if (request.todo.revision) |expected| {
-                revision = try Record.revision(arena, text);
-                if (!mem.eql(u8, expected, revision.?)) return error.StaleRevision;
-            }
-        }
         var path: ?Str = null;
         const file_hit_start = hits.items.len;
         var lines = mem.splitScalar(u8, text, '\n');
