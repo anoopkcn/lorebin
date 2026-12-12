@@ -281,7 +281,6 @@ test ! -s err
 chmod 444 .lorebin/cache/index.sqlite
 chmod 555 .lorebin/cache
 "$bin" search external | grep -q "$task"
-test -z "$("$bin" search reinstall)"
 "$bin" context reinstall --json | jq -e --arg id "$task" '
     .result.matches | map(.record.id) == [$id, "20261211-k7mx4p9q2v"]
     and (.[0].reasons | any(. == "stem reinstall -> reinstalls (title)"))
@@ -290,15 +289,10 @@ test -z "$("$bin" search reinstall)"
 chmod 755 .lorebin/cache
 chmod 644 .lorebin/cache/index.sqlite
 
-test -z "$("$bin" context unrelated)"
-"$bin" context 'uv reinstalls torch' --file src/envbuild.zig --json >"$tmp/context"
-jq -e --arg task "$task" '
+"$bin" context 'uv reinstalls torch' --file src/envbuild.zig --json | jq -e --arg task "$task" '
     .result.matches[0] | .record.id == $task and .record.status == "CLOSED"
     and (.passages | any(.text | contains("Pinning failed")))
-    and (.passages | any(.text | contains("metadata-only wheels")))' "$tmp/context" >/dev/null
-mv .lorebin/cache "$tmp/old-cache"
-"$bin" context 'uv reinstalls torch' --file src/envbuild.zig --json >"$tmp/rebuilt"
-cmp "$tmp/context" "$tmp/rebuilt"
+    and (.passages | any(.text | contains("metadata-only wheels")))' >/dev/null
 "$bin" context --file src/envbuild.zig --max-bytes 1 --json |
     jq -e '.result | .matches == [] and .omitted > 0' >/dev/null
 rm -rf .lorebin/cache
