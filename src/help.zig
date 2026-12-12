@@ -1,7 +1,7 @@
 const skill = @import("skill.zig");
 const Str = []const u8;
 
-pub const Command = enum { help, version, @"--version", skill, init, new, ls, ready, search, context, ref, todo, doctor, show, @"resume", append, close };
+pub const Command = enum { help, version, @"--version", skill, init, new, ls, ready, search, ref, todo, doctor, show, @"resume", append, close };
 
 const global_options =
     \\      --root DIR  Use this directory as the project root
@@ -30,8 +30,7 @@ pub const overview =
     \\  todo     Preview or convert TODO comments into tasks
     \\
     \\Search and links:
-    \\  search   Find matching words and line numbers
-    \\  context  Rank passages by query or file
+    \\  search   Rank passages by query or file
     \\  ref      Find an ID in records and source files
     \\  doctor   Check record links and dependency cycles
     \\
@@ -120,19 +119,15 @@ pub fn command(cmd: Command) Str {
             \\  lorebin todo --file src/main.zig
             \\  lorebin todo --file src/main.zig --line 42 --apply
         ),
-        .search => page("Find lines matching any query word and print their line numbers.", "search QUERY",
-            \\Examples:
-            \\  lorebin search "installation guide"
-            \\  lorebin search -- --json
-        ),
-        .context => page("Find ranked passages using a query, a file or both.", "context [QUERY]",
+        .search => page("Find ranked passages using a query, a file or both.", "search [QUERY]",
             \\Options:
             \\      --file PATH     Match a project-relative path in a record's FILES
             \\      --max-bytes N   Limit headings and passages to N bytes (default 8000)
             \\
             \\Examples:
-            \\  lorebin context --file README.md
-            \\  lorebin context "broken links" --file README.md --max-bytes 2000
+            \\  lorebin search -- --json
+            \\  lorebin search --file README.md
+            \\  lorebin search "broken links" --file README.md --max-bytes 2000
         ),
         .ref => page("Find lines in records and source files that mention the full ID.", "ref ID", id_hint),
         .doctor => page("Check for missing links, invalid dependencies and cycles.", "doctor", "Exit with code 2 if any problems are found."),

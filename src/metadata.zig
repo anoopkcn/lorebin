@@ -99,8 +99,16 @@ pub const Rows = struct {
                 });
             }
         }
+        const id = try text(arena, row, 0);
         return .{
-            .summary = try summary(arena, row),
+            .summary = .{
+                .id = id,
+                .path = try arena.print(".lorebin/records/{s}/RECORD.md", .{id}),
+                .revision = try text(arena, row, 1),
+                .title = try text(arena, row, 2),
+                .type = std.meta.stringToEnum(Record.Kind, try sqlite.column(row, 3)) orelse return error.CorruptIndex,
+                .status = try optionalText(arena, row, 4),
+            },
             .text = markdown,
             .verified = try optionalText(arena, row, 5),
             .sections = sections.items,
@@ -121,16 +129,4 @@ fn optionalText(arena: std.mem.Allocator, stmt: Statement, i: c_int) !?Str {
 
 fn number(stmt: Statement, i: c_int) !usize {
     return std.math.cast(usize, sql.sqlite3_column_int64(stmt, i)) orelse error.CorruptIndex;
-}
-
-pub fn summary(arena: std.mem.Allocator, stmt: Statement) !Record.Summary {
-    const id = try text(arena, stmt, 0);
-    return .{
-        .id = id,
-        .path = try std.mem.concat(arena, u8, &.{ ".lorebin/records/", id, "/RECORD.md" }),
-        .revision = try text(arena, stmt, 1),
-        .title = try text(arena, stmt, 2),
-        .type = std.meta.stringToEnum(Record.Kind, try sqlite.column(stmt, 3)) orelse return error.CorruptIndex,
-        .status = try optionalText(arena, stmt, 4),
-    };
 }

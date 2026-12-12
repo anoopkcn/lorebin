@@ -5,7 +5,6 @@ const Io = std.Io;
 const Project = @import("Project.zig");
 const Record = @import("Record.zig");
 const Catalog = @import("Catalog.zig");
-const fts = @import("index.zig");
 const retrieval = @import("retrieval.zig");
 const source = @import("source.zig");
 const skill = @import("skill.zig");
@@ -283,15 +282,6 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             if (out.json) try out.result(list.items);
         },
         .search => {
-            const query = try args.one();
-            const matches = try fts.search(project, query);
-            if (out.json) return out.result(matches);
-            for (matches) |match| {
-                try out.writer.print("{s}  {s}\n", .{ match.record.id, match.record.title });
-                for (match.lines) |line| try out.writer.print("  {d}: {s}\n", .{ line.number, line.text });
-            }
-        },
-        .context => {
             const file = if (try args.option("--file")) |path| try recordPath(arena, path) else null;
             const limit = std.fmt.parseInt(usize, try args.option("--max-bytes") orelse "8000", 10) catch return error.InvalidInput;
             const query = if (args.values.items.len == 0 and file != null) null else try args.one();
@@ -421,6 +411,6 @@ test {
     _ = Project;
     _ = Record;
     _ = Catalog;
-    _ = fts;
+    _ = @import("index.zig");
     _ = source;
 }

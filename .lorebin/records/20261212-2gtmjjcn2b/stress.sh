@@ -14,5 +14,5 @@ for id in $ids; do
 done
 wait
 for id in $ids; do grep -c 'Stress line' "$P/.lorebin/records/$id/RECORD.md"; done | sort | uniq -c
-"$B" --root "$P" search Stress --json | python3 -c 'import sys,json; r=json.load(sys.stdin)["result"]; print("records with Stress:", len(r), "excerpt lines:", sum(len(m["lines"]) for m in r))'
+"$B" --root "$P" search Stress --max-bytes 1000000 --json | python3 -c 'import sys,json; r=json.load(sys.stdin)["result"]["matches"]; print("records with Stress:", len(r), "stress lines:", sum(p["text"].count("Stress line") for m in r for p in m["passages"]))'
 sqlite3 "$P/.lorebin/cache/index.sqlite" "SELECT (SELECT count(*) FROM docs), (SELECT count(*) FROM stamps), (SELECT count(*) FROM stamps WHERE doc NOT IN (SELECT rowid FROM docs))"

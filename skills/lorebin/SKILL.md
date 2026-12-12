@@ -22,12 +22,12 @@ Use the project's preferred `lorebin` executable. It searches upward for the nea
 | Starting point | Command |
 |---|---|
 | A task ID | Start with `lorebin resume ID`. Read the full record with `lorebin show ID`. |
-| A symptom or error | Use `lorebin context "broken links"` for ranked passages or `lorebin search "404"` for matching lines. |
-| A project-relative path | Use `lorebin context --file README.md` to find earlier work, including closed tasks. |
+| A symptom or error | Use `lorebin search "broken links"` or `lorebin search "404"` for ranked passages. |
+| A project-relative path | Use `lorebin search --file README.md` to find earlier work, including closed tasks. |
 | A reference to a record | Use `lorebin ref ID` to find mentions in records and source files. |
 | Work to pick up | Use `lorebin ready` for unblocked tasks or `lorebin ls` for all open tasks. |
 
-`context` matches related English word forms and can find `loadRecord` from `load_record`. A query and a file can match independently. Check the reasons for each match and read the full record if a passage omits needed context.
+`search` matches related English word forms and can find `loadRecord` from `load_record`. A query and a file can match independently. Check the reasons for each match and read the full record if a passage omits needed context.
 
 When answering a question about past work, cite the record ID and distinguish what it reports from what you verified yourself. A lookup alone needs no new record.
 
@@ -37,7 +37,7 @@ Track work when the user asks, when someone will need to resume it or when a fut
 
 Reuse an existing task across commits and sessions. To create one, save the ID printed by `lorebin new "Investigate broken links" --file README.md --tag docs`. Repeat `--file` or `--tag` as needed. Use `--depends-on ID` for a prerequisite and `--source ID` to cite evidence. Use full IDs in durable references.
 
-Save a reusable procedure with `lorebin new "Check published links" --type note --source ID`. Explain when it applies. Record proposals in a task or note. Reserve `--type decision` for approved choices and `--supersedes ID` for approved replacements. Supersession affects `context` ranking immediately.
+Save a reusable procedure with `lorebin new "Check published links" --type note --source ID`. Explain when it applies. Record proposals in a task or note. Reserve `--type decision` for approved choices and `--supersedes ID` for approved replacements. Supersession affects `search` ranking immediately.
 
 ## Leave a useful handoff
 

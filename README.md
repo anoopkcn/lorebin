@@ -102,15 +102,14 @@ Remove completed instructions from `Next step` before running `lorebin close "$t
 
 ## Find earlier work
 
-Use `search` when you remember a word from a record and want the matching lines. Use `context` when you remember the symptom or the file you were working on.
+Use `search` to find records by symptom, keyword or project-relative file path.
 
 ```sh
-lorebin search "installation"
-lorebin context "broken link"
-lorebin context --file README.md
+lorebin search "broken link"
+lorebin search --file README.md
 ```
 
-Retrieval runs locally with SQLite FTS5. In the example above, `context` uses [porter stemming algorithm](https://www.sqlite.org/fts5.html#porter_tokenizer). It shows the matching passages, explains why it selected the record and includes evidence from linked records. If you supply both a query and a file, records matching either can appear.
+Search runs locally with SQLite FTS5 and uses the [Porter stemming algorithm](https://www.sqlite.org/fts5.html#porter_tokenizer) to match related English words. It shows the matching passages, explains why it selected the record and includes evidence from linked records. If you supply both a query and a file, records matching either can appear.
 
 
 ## Organize and share records
@@ -168,7 +167,7 @@ One task can span several commits and agent sessions. You can search existing re
 | Manage the coding agent skill | [`skill`](#skill) |
 | Create and update records | [`new`](#new), [`append`](#append), [`close`](#close), [`todo`](#todo) |
 | Browse and resume work | [`ls`](#ls), [`ready`](#ready), [`show`](#show), [`resume`](#resume) |
-| Find evidence and check links | [`search`](#search), [`context`](#context), [`ref`](#ref), [`doctor`](#doctor) |
+| Find evidence and check links | [`search`](#search), [`ref`](#ref), [`doctor`](#doctor) |
 
 ```text
 lorebin [--root DIR] [--json] COMMAND [OPTIONS]
@@ -243,10 +242,10 @@ Use `--dry-run` with `setup` or `remove` to preview changes. An existing file th
 |---|---|
 | `--type TYPE` | Create a `task` (the default), `note` or `decision`. |
 | `--tag TAG` | Add a label such as `bug`. |
-| `--file PATH` | Associate a project-relative path with the record for `context --file`. |
+| `--file PATH` | Associate a project-relative path with the record for `search --file`. |
 | `--depends-on ID` | Keep this task out of `ready` until the referenced task closes. |
 | `--source ID` | Cite a supporting record, such as the task behind a note. |
-| `--supersedes ID` | Mark this record as the replacement for an earlier one. This affects the order of `context` results. |
+| `--supersedes ID` | Mark this record as the replacement for an earlier one. This affects the order of `search` results. |
 
 ```sh
 review=$(lorebin new "Review the docs" --tag docs --file README.md --file docs/install.md)
@@ -306,33 +305,27 @@ lorebin ls --type note
 
 ### `search`
 
-`lorebin search QUERY` finds records matching any of the query words across all record types and statuses. Results include full IDs, titles, line numbers and matching lines.
+`lorebin search [QUERY] [--file PATH] [--max-bytes N]` returns ranked passages, their source paths and the reasons for each match. Supply a query, a file or both. The results include tasks, notes and decisions, including closed tasks.
 
-```sh
-lorebin search "installation guide"
-```
-
-### `context`
-
-`lorebin context [QUERY] [--file PATH] [--max-bytes N]` returns ranked passages, their source paths and the reasons for each match. Supply a query, a file or both.
+If you used `lorebin context`, replace the command name with `lorebin search`. The options and ranked output stay the same. Scripts that used the old line-based `search --json` output should read `.result.matches[].passages` for the text and `.result.omitted` for the number of passages that did not fit.
 
 | Option | Effect |
 |---|---|
 | `--file PATH` | Match the exact project-relative path in a record's `FILES` property. When you also supply a query, records matching only the query can still appear. |
 | `--max-bytes N` | Limit headings and passages to `N` bytes in total. The default is 8000. Metadata and formatting are outside this limit. |
 
-`context` matches related English word forms, so `reinstall` can find `reinstalls`. It also looks for an identifier's parts together in a record. For example, `load_record` can find `loadRecord` or `load-record`. When a query includes more distinctive words, `lorebin` skips common English words such as `the` and `is`. Use `search` for literal word matches and line numbers.
+`search` matches related English word forms, so `reinstall` can find `reinstalls`. It also looks for an identifier's parts together in a record. For example, `load_record` can find `loadRecord` or `load-record`. When a query includes more distinctive words, `lorebin` skips common English words such as `the` and `is`.
 
 Full record IDs, references and explicit file matches rank ahead of text matches. A word in a title or tag carries more weight than the same word in the body. Among body sections, `lorebin` favors `Symptoms`, `Cause`, `Attempts`, `Findings` and `Resolution`. Each result explains what matched.
 
 Shared files and tags break ties among direct matches. `lorebin` also includes directly linked records as evidence and follows `SUPERSEDES` chains to favor the current record. Within a record, matching passages get the byte budget first. `lorebin` prints whole passages in reading order and reports how many it omitted.
 
 ```sh
-lorebin context --file README.md
-lorebin context "broken links" --file README.md --max-bytes 2000
+lorebin search --file README.md
+lorebin search "broken links" --file README.md --max-bytes 2000
 ```
 
-Both `search` and `context` use the project's local SQLite index. They check file metadata on each query so edits made in a text editor or through Git appear on the next search. Once the index is current, neither command needs to parse unchanged Markdown. The first query after an index format change rebuilds the cache from your records.
+Each search checks file metadata so edits made in a text editor or through Git appear on the next query. Once the SQLite index is current, `search` can skip parsing unchanged Markdown. The first query after an index format change rebuilds the cache from your records.
 
 The index can match word forms but cannot infer arbitrary synonyms. When writing a task, include the symptom in words someone might search for before they know the cause.
 
@@ -439,12 +432,11 @@ bash tests/smoke.sh zig-out/bin/lorebin.exe
 From the `lorebin` repository, compare these commands against the records in `tests/zenv`. You can run them without initializing a project.
 
 ```sh
-lorebin --root tests/zenv search "reinstall"
-lorebin --root tests/zenv context "reinstall" --max-bytes 300
+lorebin --root tests/zenv search "reinstall" --max-bytes 300
 lorebin --root tests/zenv resume r3nw
 ```
 
-The literal search returns no lines. The first `context` result matches `reinstall` to `reinstalls` in a closed task's title. Its findings explain why pinning the version failed. The resolution describes the workaround. Use `resume` with the short ID `r3nw` to read the handoff summary.
+The first `search` result matches `reinstall` to `reinstalls` in a closed task's title. Its findings explain why pinning the version failed. The resolution describes the workaround. Use `resume` with the short ID `r3nw` to read the handoff summary.
 
 ## Package a release
 

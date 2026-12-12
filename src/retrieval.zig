@@ -44,7 +44,7 @@ fn shared(left: []const Str, right: []const Str, skip: ?Str) ?Str {
 
 pub fn retrieve(project: Project, query: ?Str, file: ?Str, limit: usize) !Result {
     const arena = project.arena;
-    const catalog = try index.context(project, query, file);
+    const catalog = try index.search(project, query, file);
     const records = catalog.records;
     const candidates = try arena.alloc(Candidate, records.count());
     for (records.keys(), candidates) |id, *candidate| candidate.* = .{ .id = id };

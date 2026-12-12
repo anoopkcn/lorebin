@@ -18,7 +18,7 @@ trap 'rm -rf "$tmp"' EXIT
     grep -Fxq -- '- STATUS: CLOSED' "$file"
 
     "$bin" search smokeprobe >matches
-    grep -Fxq "$id  Check record writes" matches
+    grep -Fxq "$id  CLOSED  Check record writes" matches
     grep -Fq 'Found the smokeprobe marker.' matches
 
     echo 'First writer.' | "$bin" append "$id" --section Findings --stdin &
@@ -42,8 +42,8 @@ trap 'rm -rf "$tmp"' EXIT
 
     case "$bin" in
         *.exe)
-            "$bin" context --file 'src\sample.zig' >context
-            grep -Fq "$task" context
+            "$bin" search --file 'src\sample.zig' >matches
+            grep -Fq "$task" matches
             other=$("$bin" new "Check path separators" --file 'src\other.zig')
             grep -Fxq -- '- FILES: src/other.zig' ".lorebin/records/$other/RECORD.md"
             "$bin" todo --file 'src\sample.zig'

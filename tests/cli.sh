@@ -23,6 +23,7 @@ test "$("$bin" init -h)" = "$("$bin" help init)"
 test ! -e .lorebin
 "$bin" --root missing ls -a --help --json | jq -e '.result | contains("--reverse")' >/dev/null
 expect_error 2 help unknown
+expect_error 2 context reinstall
 expect_error 2 help ls extra
 
 version=$("$bin" --version --json | jq -er .result)
@@ -47,7 +48,7 @@ big=$("$bin" --root clone new "Large record")
     awk 'BEGIN { for (i = 0; i < 2000; i++) print "Padding that pushes the record past the read buffer." }'
     echo 'The tailmarker ends it.'
 } >>"clone/.lorebin/records/$big/RECORD.md"
-"$bin" --root clone search tailmarker | grep -q "$big"
+"$bin" --root clone search tailmarker --max-bytes 200000 | grep -q "$big"
 mkdir -p many/.lorebin/records
 i=100
 while [ "$i" -lt 400 ]; do
@@ -58,7 +59,7 @@ done
 "$bin" --root many ls >many.before
 test -f many/.lorebin/cache/index.sqlite
 "$bin" --root many ls | cmp - many.before
-"$bin" --root many context tasks --json | jq -e '
+"$bin" --root many search tasks --json | jq -e '
     .result | .omitted == 0 and
     [.matches[].record.title] == [range(100;400) | "Task \(.)"] and
     all(.matches[]; .reasons == ["stem tasks -> Task (title)"])' >/dev/null
@@ -70,25 +71,6 @@ test -z "$(grep 20261201-0000000124 many.after)"
 test "$(grep -c . many.after)" = 299
 "$bin" --root many search Edited | grep -q 20261201-0000000123
 rm -rf many many.before many.after
-for command in search context; do
-    root="fresh-$command"
-    records="$root/.lorebin/records"
-    first=20261201-0000000001
-    second=20261201-0000000002
-    mkdir -p "$records/$first"
-    printf '# Copper\n\n- TYPE: note\n' >"$records/$first/RECORD.md"
-    "$bin" --root "$root" "$command" copper | grep -q "$first"
-    printf '# Silver\n\n- TYPE: note\n' >"$records/$first/RECORD.md"
-    "$bin" --root "$root" "$command" silver | grep -q "$first"
-    "$bin" --root "$root" "$command" copper >fresh.missing
-    test ! -s fresh.missing
-    mkdir "$records/$second"
-    printf '# Copper\n\n- TYPE: note\n' >"$records/$second/RECORD.md"
-    "$bin" --root "$root" "$command" copper | grep -q "$second"
-    rm "$records/$second/RECORD.md"
-    "$bin" --root "$root" "$command" copper >fresh.missing
-    test ! -s fresh.missing
-done
 mkdir -p clone/.lorebin/records/20000101-1234567892/RECORD.md
 "$bin" --root clone ls >/dev/null
 expect_error 3 --root clone show 20000101-1234567892
@@ -201,9 +183,9 @@ mkdir -p budget/.lorebin
     found=$("$bin" new "Find the cause of the failure" --file src/main.zig)
     echo 'An early observation.' | "$bin" append "$found" --section Findings --stdin >/dev/null
     echo 'The cache was stale.' | "$bin" append "$found" --section Resolution --stdin >/dev/null
-    "$bin" context stale --file src/main.zig --max-bytes 32 --json | jq -e '
+    "$bin" search stale --file src/main.zig --max-bytes 32 --json | jq -e '
         .result | .omitted == 1 and [.matches[].passages[].text] == ["The cache was stale."]' >/dev/null
-    "$bin" context stale --file src/main.zig --max-bytes 80 --json | jq -e '
+    "$bin" search stale --file src/main.zig --max-bytes 80 --json | jq -e '
         .result | .omitted == 0
         and [.matches[].passages[].text] == ["An early observation.", "The cache was stale."]' >/dev/null
 )
@@ -220,44 +202,45 @@ mkdir -p retrieval/.lorebin
     related=$("$bin" new "Archive script" --file src/a.zig --tag releases)
     echo 'Verify the checksum.' | "$bin" append "$related" --section Guide --stdin >/dev/null
     "$bin" new "Unrelated" --tag releases --file src/a.zig >/dev/null
-    "$bin" context "why is the checksum" --json | jq -e --arg a "$title" --arg b "$tagged" \
+    "$bin" search "why is the checksum" --json | jq -e --arg a "$title" --arg b "$tagged" \
         --arg c "$symptoms" --arg d "$related" --arg e "$prose" '
         .result.matches | map(.record.id) == [$a,$b,$c,$d,$e]
         and (.[3].reasons | any(startswith("shared tag releases with ")))
         and (.[3].reasons | any(startswith("shared file src/a.zig with ")))' >/dev/null
-    "$bin" context checksum --file src/b.zig --json |
+    "$bin" search checksum --file src/b.zig --json |
         jq -e --arg id "$prose" '.result.matches[0].record.id == $id' >/dev/null
-    "$bin" context "$title" --file src/b.zig --json |
+    "$bin" search "$title" --file src/b.zig --json |
         jq -e --arg id "$title" '.result.matches[0].record.id == $id' >/dev/null
-    test -z "$("$bin" context 'why is the glacier melting?')"
+    test -z "$("$bin" search 'why is the glacier melting?')"
 
     parser=$("$bin" new "Inspect the parser")
     echo 'Earlier finding.' | "$bin" append "$parser" --section Findings --stdin >/dev/null
     printf 'Retries failed.\n\nUse HTTPServer, dependency_list and write-buffer.\n' |
         "$bin" append "$parser" --section Details --stdin >/dev/null
     audit=$("$bin" new "Dependency audit")
-    for query in http_server dependencyList writeBuffer; do
-        "$bin" context "$query" --json | jq -e --arg id "$parser" '
+    for query in http_server httpserver dependencyList writeBuffer; do
+        "$bin" search "$query" --json | jq -e --arg id "$parser" '
             .result.matches | map(.record.id) == [$id] and
             (.[0].passages | any(.text | contains("HTTPServer")))' >/dev/null
     done
-    "$bin" context "audit dependencyList" --json | jq -e --arg id "$audit" '
+    "$bin" search "audit dependencyList" --json | jq -e --arg id "$audit" '
         .result.matches[] | select(.record.id == $id) | .reasons == ["term audit (title)"]' >/dev/null
     printf 'A server.\n\nHTTPServer.\n' | "$bin" append "$parser" --section Details --stdin >/dev/null
-    "$bin" context HTTPServer --max-bytes 18 --json | jq -e '
+    "$bin" search HTTPServer --max-bytes 18 --json | jq -e '
         [.result.matches[].passages[].text] == ["HTTPServer."]' >/dev/null
-    test -z "$("$bin" search retry)"
-    "$bin" context retry --max-bytes 24 --json | jq -e '
+    "$bin" search retry --max-bytes 24 --json | jq -e '
         .result | .omitted == 1 and [.matches[].passages[].text] == ["Retries failed."]
         and (.matches[0].reasons | any(startswith("stem retry -> Retries")))' >/dev/null
-    "$bin" context retry --json >before
+    "$bin" search retry --json >before
     mv .lorebin/cache old-cache
-    "$bin" context retry --json | cmp - before
-    printf '# Edited\n\n- TYPE: note\n\nExports succeeded.\n' >".lorebin/records/$parser/RECORD.md"
-    test -z "$("$bin" context retry)"
-    "$bin" context export | grep -q "$parser"
-    mv ".lorebin/records/$parser" removed
-    test -z "$("$bin" context export)"
+    "$bin" search retry --json | cmp - before
+    record=".lorebin/records/$parser/RECORD.md"
+    sed 's/Retries/Exports/' "$record" >edited
+    cat edited >"$record"
+    test -z "$("$bin" search retry)"
+    "$bin" search export | grep -q "$parser"
+    rm "$record"
+    test -z "$("$bin" search export)"
 )
 
 mkdir -p repo/.lorebin repo/nested/.lorebin
@@ -294,7 +277,7 @@ expect_error 3 show 20000101-1234567890
 expect_error 3 show 20000101-1234567891
 test -z "$("$bin" search unrelated)"
 "$bin" search 'uv reinstalls torch' --json >"$tmp/before"
-jq -e --arg id "$task" '.result[0] | .record.id == $id and (.lines | length > 1)' "$tmp/before" >/dev/null
+jq -e --arg id "$task" '.result.matches[0] | .record.id == $id and (.passages | length > 1)' "$tmp/before" >/dev/null
 echo 'external change' >>.lorebin/records/$task/RECORD.md
 "$bin" search external | grep -q "$task"
 echo corrupt >.lorebin/cache/index.sqlite
@@ -303,24 +286,23 @@ echo corrupt >.lorebin/cache/index.sqlite
 test ! -s err
 chmod 444 .lorebin/cache/index.sqlite
 chmod 555 .lorebin/cache
-"$bin" search external | grep -q "$task"
-"$bin" context reinstall --json | jq -e --arg id "$task" '
+"$bin" search reinstall --json | jq -e --arg id "$task" '
     .result.matches | map(.record.id) == [$id, "20261211-k7mx4p9q2v"]
     and (.[0].reasons | any(. == "stem reinstall -> reinstalls (title)"))
     and (.[1].reasons | any(. == ("SOURCE " + $id)))' >/dev/null
-"$bin" context '2.9.1+cu128' | grep -q 'term 2.9.1+cu128'
+"$bin" search '2.9.1+cu128' | grep -q 'term 2.9.1+cu128'
 chmod 755 .lorebin/cache
 chmod 644 .lorebin/cache/index.sqlite
 
-"$bin" context 'uv reinstalls torch' --file src/envbuild.zig --json | jq -e --arg task "$task" '
+"$bin" search 'uv reinstalls torch' --file src/envbuild.zig --json | jq -e --arg task "$task" '
     .result.matches[0] | .record.id == $task and .record.status == "CLOSED"
     and (.passages | any(.text | contains("Pinning failed")))
     and (.passages | any(.text | contains("metadata-only wheels")))' >/dev/null
-"$bin" context --file src/envbuild.zig --max-bytes 1 --json |
+"$bin" search --file src/envbuild.zig --max-bytes 1 --json |
     jq -e '.result | .matches == [] and .omitted > 0' >/dev/null
 rm -rf .lorebin/cache
 chmod 555 .lorebin
-"$bin" context --file src/envbuild.zig --json | jq -e '.result.matches | length > 0' >/dev/null
+"$bin" search --file src/envbuild.zig --json | jq -e '.result.matches | length > 0' >/dev/null
 chmod 755 .lorebin
 old=20261211-aaaaaaaaaa
 mid=20261211-zzzzzzzzzz
@@ -335,10 +317,10 @@ printf '%s\n' "$mid" "$new" 20261211-k7mx4p9q2v "$old" "$task" >"$tmp/reversed"
 "$bin" ls -a -r | awk '{print $1}' | cmp - "$tmp/reversed"
 "$bin" ls --type decision --reverse --json | jq -e --arg old "$old" --arg mid "$mid" --arg new "$new" '
     [.result[].id] == [$mid, $new, $old]' >/dev/null
-"$bin" context deployment --json | jq -e --arg new "$new" --arg mid "$mid" --arg old "$old" '
+"$bin" search deployment --json | jq -e --arg new "$new" --arg mid "$mid" --arg old "$old" '
     [.result.matches[].record.id] == [$new, $old, $mid]
     and (.result.matches[0].passages | any(.text == "Use containers."))' >/dev/null
-"$bin" context containers --json | jq -e --arg new "$new" --arg mid "$mid" '
+"$bin" search containers --json | jq -e --arg new "$new" --arg mid "$mid" '
     [.result.matches[].record.id] == [$new, $mid]' >/dev/null
 printf -- '- SUPERSEDES: %s\n' "$new" >>".lorebin/records/$old/RECORD.md"
 code=0

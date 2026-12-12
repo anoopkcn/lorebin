@@ -8,7 +8,6 @@ const Record = @import("Record.zig");
 const ContextQuery = @import("ContextQuery.zig");
 const Str = []const u8;
 
-const Line = struct { number: usize, text: Str };
 const metadata = @import("metadata.zig");
 const sqlite = @import("sqlite.zig");
 const prepare = sqlite.prepare;
@@ -19,18 +18,6 @@ const column = sqlite.column;
 const optionalColumn = sqlite.optionalColumn;
 const schema_version: c_int = 5;
 pub const max_stamp_len = 128;
-
-pub const Match = struct { record: Record.Summary, lines: []const Line };
-
-const Ranked = struct {
-    rank: f64,
-    match: Match,
-
-    fn before(_: void, a: Ranked, b: Ranked) bool {
-        if (a.rank != b.rank) return a.rank < b.rank;
-        return mem.lessThan(u8, a.match.record.id, b.match.record.id);
-    }
-};
 
 pub const Cached = struct { stamp: ?Str, revision: Str, text: Str };
 
@@ -68,37 +55,21 @@ pub fn store(loader: *Catalog.Loader) !void {
     };
 }
 
-pub fn search(project: Project, query: Str) ![]const Match {
-    const arena = project.arena;
-    var expression = std.Io.Writer.Allocating.init(arena);
-    var words = mem.tokenizeAny(u8, query, " \t");
-    while (words.next()) |word| {
-        if (expression.written().len != 0) try expression.writer.writeAll(" OR ");
-        try expression.writer.print("\"{s}\"", .{try mem.replaceOwned(u8, arena, word, "\"", "\"\"")});
-    }
-
-    return (try execute(project, .{ .search = expression.written() })).search;
-}
-
-pub const Context = struct {
+pub const Result = struct {
     records: std.StringArrayHashMapUnmanaged(Record) = .empty,
     hits: []const ContextQuery.Hit = &.{},
 };
 
-const Request = struct { text: ?Str, file: ?Str };
+const Query = struct { text: ?Str = null, file: ?Str = null };
 
-const Query = union(enum) { search: Str, context: Request };
-const Result = union(enum) { search: []const Match, context: Context };
-
-pub fn context(project: Project, query: ?Str, file: ?Str) !Context {
-    const result = execute(project, .{ .context = .{ .text = query, .file = file } }) catch |err| {
+pub fn search(project: Project, query: ?Str, file: ?Str) !Result {
+    return execute(project, .{ .text = query, .file = file }) catch |err| {
         if (query != null) return err;
         switch (err) {
             error.OutOfMemory, error.InvalidRecord, error.Ambiguous => return err,
             else => return .{ .records = (try Catalog.load(project)).records },
         }
     };
-    return result.context;
 }
 
 fn execute(project: Project, query: Query) !Result {
@@ -150,16 +121,13 @@ fn tryQuery(path: [:0]const u8, loader: *Catalog.Loader, query: Query, read_only
     if (!try begin(&db, path, read_only)) return null;
     const state = try sync(db.?, loader, read_only);
     if (state == .stale) return null;
-    const hits: Result = switch (query) {
-        .search => |expression| .{ .search = try literalMatches(db.?, loader.project.arena, expression) },
-        .context => |request| .{ .context = try contextMatches(db.?, loader.project, request) },
-    };
+    const hits = try matches(db.?, loader.project, query);
     try check(sql.sqlite3_exec(db, "COMMIT", null, null, null));
     if (state == .restamp) write(path, loader) catch {};
     return hits;
 }
 
-fn contextMatches(db: *sql.sqlite3, project: Project, request: Request) !Context {
+fn matches(db: *sql.sqlite3, project: Project, request: Query) !Result {
     const arena = project.arena;
     const query = try ContextQuery.parse(arena, request.text orelse "");
     for (query.terms.items) |*term| {
@@ -183,13 +151,13 @@ fn contextMatches(db: *sql.sqlite3, project: Project, request: Request) !Context
         defer _ = sql.sqlite3_finalize(links);
         break :blk try step(links);
     };
-    const matches =
+    const text_hits =
         \\WITH RECURSIVE hits(doc) AS (
         \\  SELECT rowid FROM docs WHERE docs MATCH ?
         \\  UNION SELECT rowid FROM stems WHERE stems MATCH ?
         \\)
     ;
-    const direct = matches ++
+    const direct = text_hits ++
         \\, direct(doc) AS (
         \\  SELECT doc FROM hits UNION SELECT doc FROM files WHERE path = ?
         \\)
@@ -213,14 +181,14 @@ fn contextMatches(db: *sql.sqlite3, project: Project, request: Request) !Context
     else if (request.file != null)
         direct ++ " SELECT doc, doc IN hits FROM direct"
     else
-        matches ++ " SELECT doc, 1 FROM hits");
+        text_hits ++ " SELECT doc, 1 FROM hits");
     defer _ = sql.sqlite3_finalize(stmt);
     try bind(stmt, 1, try query.expression(false));
     try bind(stmt, 2, try query.expression(true));
     if (request.file) |file| try bind(stmt, 3, file);
     const reader = try metadata.Rows.init(db, metadata.selects);
     defer reader.deinit();
-    var result: Context = .{};
+    var result: Result = .{};
     var indices: std.ArrayList(usize) = .empty;
     while (try step(stmt)) {
         const record = try reader.read(arena, sql.sqlite3_column_int64(stmt, 0), has_links);
@@ -229,38 +197,6 @@ fn contextMatches(db: *sql.sqlite3, project: Project, request: Request) !Context
     }
     result.hits = try scorer.scoreAll(project.io, fts, result.records.values(), indices.items);
     return result;
-}
-
-fn literalMatches(db: *sql.sqlite3, arena: mem.Allocator, expression: Str) ![]const Match {
-    const stmt = try prepare(db,
-        \\SELECT stamps.id, revision, title, kind, status, highlight(docs, 1, char(1), ''), rank, markdown
-        \\FROM docs LEFT JOIN stamps ON stamps.doc = docs.rowid LEFT JOIN records USING(doc)
-        \\WHERE docs MATCH ?
-    );
-    defer _ = sql.sqlite3_finalize(stmt);
-    try bind(stmt, 1, expression);
-    var ranked: std.ArrayList(Ranked) = .empty;
-    while (try step(stmt)) {
-        const summary = try metadata.summary(arena, stmt);
-        var lines: std.ArrayList(Line) = .empty;
-        var highlighted = mem.splitScalar(u8, try column(stmt, 5), '\n');
-        var source = mem.splitScalar(u8, try column(stmt, 7), '\n');
-        var number: usize = 0;
-        while (source.next()) |line| {
-            number += 1;
-            const marked = highlighted.next() orelse return error.CorruptIndex;
-            if (marked.len > line.len)
-                try lines.append(arena, .{ .number = number, .text = try arena.dupe(u8, mem.trimEnd(u8, line, "\r")) });
-        }
-        try ranked.append(arena, .{
-            .rank = sql.sqlite3_column_double(stmt, 6),
-            .match = .{ .record = summary, .lines = lines.items },
-        });
-    }
-    mem.sort(Ranked, ranked.items, {}, Ranked.before);
-    const matches = try arena.alloc(Match, ranked.items.len);
-    for (matches, ranked.items) |*match, entry| match.* = entry.match;
-    return matches;
 }
 
 fn readCache(arena: mem.Allocator, path: [:0]const u8, ids: []const Str) !?Cache {
@@ -504,18 +440,17 @@ test "search rebuilds incompatible schema and serves warm queries read-only" {
         try check(sql.sqlite3_open_v2(db_path, &db, sql.SQLITE_OPEN_READWRITE, null));
         try check(sql.sqlite3_exec(db, version, null, null, null));
         try check(sql.sqlite3_close(db));
-        const hits = try search(project, "rebuild");
-        try testing.expectEqualStrings(summary.id, hits[0].record.id);
+        const result = try search(project, "rebuild", null);
+        try testing.expectEqualStrings(summary.id, result.hits[0].id);
     }
 
     var loader = try Catalog.scan(project, .search);
     loader.now.nanoseconds += 10 * std.time.ns_per_s;
-    const ro_hits = try tryQuery(db_path, &loader, .{ .search = "\"rebuild\"" }, true);
-    try testing.expectEqualDeep(summary, ro_hits.?.search[0].record);
+    _ = (try tryQuery(db_path, &loader, .{ .text = "rebuild" }, true)).?;
     try testing.expect(cached(project, &.{summary.id}).?.rows[0].?.stamp != null);
 }
 
-test "literal search loads only changed files and orders equal ranks by ID" {
+test "search loads only changed files" {
     const testing = std.testing;
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
@@ -530,34 +465,26 @@ test "literal search loads only changed files and orders equal ranks by ID" {
     const later: Io.Timestamp = .{ .nanoseconds = Io.Timestamp.now(io, .real).nanoseconds + 10 * std.time.ns_per_s };
     var initial = try Catalog.scan(project, .search);
     initial.now = later;
-    const catalog = try initial.finish();
     try store(&initial);
 
     const path_db = try indexPath(project, false);
     var scan = try Catalog.scan(project, .search);
     scan.now = later;
-    const matches = (try tryQuery(path_db, &scan, .{ .search = "marker" }, true)).?.search;
-    try testing.expectEqual(@as(usize, 2), matches.len);
+    const warm = (try tryQuery(path_db, &scan, .{ .text = "marker" }, true)).?;
+    try testing.expectEqual(@as(usize, 2), warm.hits.len);
     for (scan.slots) |slot| try testing.expect(slot == .checked);
-    try testing.expect(mem.lessThan(u8, matches[0].record.id, matches[1].record.id));
-    for (matches) |hit| {
-        const original = catalog.records.get(hit.record.id).?;
-        try testing.expectEqualDeep(original.summary, hit.record);
-        try testing.expectEqualStrings(mem.sliceTo(original.text, '\n'), hit.lines[0].text);
-        try testing.expectEqual(@as(usize, 1), hit.lines[0].number);
-    }
 
     const path = try alloc.print("{s}/RECORD.md", .{one.id});
     try project.records.?.writeFile(io, .{ .sub_path = path, .data = "# Longer marker\n\n- TYPE: note\n" });
     scan = try Catalog.scan(project, .search);
     scan.now = later;
-    try testing.expect(try tryQuery(path_db, &scan, .{ .search = "longer" }, true) == null);
+    try testing.expect(try tryQuery(path_db, &scan, .{ .text = "longer" }, true) == null);
     for (scan.ids, scan.slots) |id, slot|
         try testing.expect(if (mem.eql(u8, id, one.id)) slot == .loaded else slot == .checked);
-    try testing.expectEqualStrings(one.id, (try tryQuery(path_db, &scan, .{ .search = "longer" }, false)).?.search[0].record.id);
+    try testing.expectEqualStrings(one.id, (try tryQuery(path_db, &scan, .{ .text = "longer" }, false)).?.hits[0].id);
 }
 
-test "context restores indexed fields and follows only relevant links" {
+test "search restores indexed fields and follows only relevant links" {
     const testing = std.testing;
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
@@ -579,7 +506,7 @@ test "context restores indexed fields and follows only relevant links" {
     );
     try project.records.?.writeFile(io, .{ .sub_path = path, .data = markdown });
     const parsed = try project.read(task.id);
-    const cold = try context(project, "wheels", null);
+    const cold = try search(project, "wheels", null);
     try testing.expectEqualDeep(parsed, cold.records.get(task.id).?);
     try testing.expect(cold.records.contains(original.id));
     try testing.expect(!cold.records.contains(related.id));
@@ -587,16 +514,16 @@ test "context restores indexed fields and follows only relevant links" {
     const db_path = try indexPath(project, false);
     var loader = try Catalog.scan(project, .search);
     loader.now.nanoseconds = 0;
-    const warm = (try tryQuery(db_path, &loader, .{ .context = .{ .text = null, .file = "build.zig" } }, true)).?.context;
+    const warm = (try tryQuery(db_path, &loader, .{ .file = "build.zig" }, true)).?;
     for (loader.slots) |slot| try testing.expect(slot.loaded.record == null);
     try testing.expect(warm.records.contains(task.id));
     try testing.expectEqual(@as(usize, 0), warm.hits.len);
-    try testing.expect((try context(project, "evidence", null)).records.contains(task.id));
+    try testing.expect((try search(project, "evidence", null)).records.contains(task.id));
 
     const edited = try alloc.print("# New title\n\n- TYPE: note\n- SOURCE: {s}\n- FILES: next.zig\n- TAGS: new\n", .{related.id});
     try project.records.?.writeFile(io, .{ .sub_path = path, .data = edited });
-    try testing.expectEqual(@as(usize, 0), (try context(project, "wheels", "build.zig")).records.count());
-    const changed = try context(project, null, "next.zig");
+    try testing.expectEqual(@as(usize, 0), (try search(project, "wheels", "build.zig")).records.count());
+    const changed = try search(project, null, "next.zig");
     try testing.expectEqualDeep(try project.read(task.id), changed.records.get(task.id).?);
     try testing.expect(!changed.records.contains(original.id));
     try testing.expect(changed.records.contains(related.id));
@@ -604,8 +531,8 @@ test "context restores indexed fields and follows only relevant links" {
     try check(sql.sqlite3_open_v2(db_path, &db, sql.SQLITE_OPEN_READWRITE, null));
     try check(sql.sqlite3_exec(db, "UPDATE sections SET end = 999999", null, null, null));
     try check(sql.sqlite3_close(db));
-    try testing.expectEqualDeep(changed.records.get(task.id).?, (try context(project, "title", null)).records.get(task.id).?);
+    try testing.expectEqualDeep(changed.records.get(task.id).?, (try search(project, "title", null)).records.get(task.id).?);
 
     try project.records.?.deleteTree(io, task.id);
-    try testing.expectEqual(@as(usize, 1), (try context(project, "background", "next.zig")).records.count());
+    try testing.expectEqual(@as(usize, 1), (try search(project, "background", "next.zig")).records.count());
 }
