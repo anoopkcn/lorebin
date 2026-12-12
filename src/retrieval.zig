@@ -119,7 +119,7 @@ pub fn retrieve(project: Project, query: ?Str, file: ?Str, limit: usize) !Result
             const target = &candidates[records.getIndex(link.target) orelse continue];
             if (source == target) continue;
             const relevant = source.direct or target.direct or
-                (link.kind == .SUPERSEDES and (source.priority != .none or target.priority != .none));
+                (link.kind == .SUPERSEDES and source.priority != .none and source.priority != .linked);
             if (!relevant) continue;
             if (source.priority == .none) source.priority = .linked;
             if (target.priority == .none) target.priority = .linked;

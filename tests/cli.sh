@@ -144,6 +144,13 @@ printf '### On JUPITER\n\nTest on JUPITER.\n' | "$bin" append "$second" --sectio
 "$bin" resume "$second" --json | jq -e --arg dep "$first" '
     .result | .unresolved == [$dep] and .verification == "Verified on JURECA."
     and (.next_step | contains("Test on JUPITER.")) and .progress == null' >/dev/null
+# A DEPENDS-ON target that escapes .lorebin/records/ stays unresolved instead of reading outside.
+mkdir -p "$tmp/outside"
+printf '# Outside\n\n- TYPE: task\n- STATUS: CLOSED\n' >"$tmp/outside/RECORD.md"
+outside_task=$("$bin" new "Traversal check")
+printf '%s\n' "- DEPENDS-ON: $tmp/outside" >>".lorebin/records/$outside_task/RECORD.md"
+"$bin" resume "$outside_task" --json | jq -e --arg dep "$tmp/outside" '.result.unresolved == [$dep]' >/dev/null
+rm -rf ".lorebin/records/$outside_task" "$tmp/outside"
 "$bin" close "$first" >/dev/null
 test "$("$bin" ready)" = "$second  Try it"
 "$bin" doctor
@@ -238,6 +245,9 @@ printf '# Current policy\n\n- TYPE: decision\n- SUPERSEDES: %s\n\n## Policy\n\nU
 "$bin" context deployment --json | jq -e --arg new "$new" --arg mid "$mid" --arg old "$old" '
     [.result.matches[].record.id] == [$new, $old, $mid]
     and (.result.matches[0].passages | any(.text == "Use containers."))' >/dev/null
+# Matching the newest decision expands only one hop to its direct target, regardless of ID order.
+"$bin" context containers --json | jq -e --arg new "$new" --arg mid "$mid" '
+    [.result.matches[].record.id] == [$new, $mid]' >/dev/null
 printf -- '- SUPERSEDES: %s\n' "$new" >>".lorebin/records/$old/RECORD.md"
 code=0
 "$bin" doctor --json >"$tmp/sup-issues" || code=$?

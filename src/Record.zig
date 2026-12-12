@@ -131,7 +131,7 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str) !Record {
             status = value;
             status_line = line_no;
         } else if (mem.eql(u8, key, "VERIFIED")) {
-            verified = value;
+            if (value.len != 0) verified = value;
         } else if (mem.eql(u8, key, "FILES")) {
             var paths = mem.splitScalar(u8, value, ',');
             while (paths.next()) |item| {
@@ -217,10 +217,8 @@ pub fn edited(record: Record, arena: mem.Allocator, edit: Edit) !Str {
             const prefix = mem.trimEnd(u8, text[0..at], "\r\n");
             var content = mem.trimEnd(u8, addition.text, "\r\n");
             if (content.len == 0) return error.InvalidInput;
-            if (newline.len == 2) {
-                const lf = try mem.replaceOwned(u8, arena, content, "\r\n", "\n");
-                content = try mem.replaceOwned(u8, arena, lf, "\n", "\r\n");
-            }
+            content = try mem.replaceOwned(u8, arena, content, "\r\n", "\n");
+            if (newline.len == 2) content = try mem.replaceOwned(u8, arena, content, "\n", "\r\n");
             const tail = if (prefix.len == text.len) newline else text[prefix.len..];
             return mem.concat(arena, u8, &.{ prefix, newline, newline, header, content, tail });
         },
@@ -243,6 +241,7 @@ test "parse keeps preamble bullets, multi-line header comments, inline backticks
         "- TYPE: task\n" ++
         "- STATUS: OPEN <!-- multi\n" ++
         "line -->\n" ++
+        "- VERIFIED:   \n" ++
         "- FILES: a.zig\n" ++
         "- FILES: b.zig, c.zig\n\n" ++
         "- Symptom: crash\n" ++
@@ -252,6 +251,7 @@ test "parse keeps preamble bullets, multi-line header comments, inline backticks
         "## Next step\n\n" ++
         "Ship it.\n";
     const rec = try parse(alloc, "20261212-aaaaaaaaaa", doc);
+    try testing.expect(rec.verified == null);
     try testing.expectEqual(@as(usize, 3), rec.files.len);
     try testing.expectEqualStrings("a.zig", rec.files[0]);
     try testing.expectEqualStrings("c.zig", rec.files[2]);
@@ -265,4 +265,8 @@ test "parse keeps preamble bullets, multi-line header comments, inline backticks
     const crlf = try parse(alloc, "20261212-aaaaaaaaaa", "# T\r\n\r\n- TYPE: task\r\n- STATUS: OPEN\r\n\r\n## Findings\r\n\r\nOne.\r\n");
     const updated = try crlf.edited(alloc, .{ .append = .{ .section = "findings", .text = "Two.\n\nThree.\n" } });
     try testing.expectEqualStrings("# T\r\n\r\n- TYPE: task\r\n- STATUS: OPEN\r\n\r\n## Findings\r\n\r\nOne.\r\n\r\nTwo.\r\n\r\nThree.\r\n", updated);
+
+    const lf = try parse(alloc, "20261212-aaaaaaaaaa", "# T\n\n- TYPE: task\n- STATUS: OPEN\n\n## Findings\n\nOne.\n");
+    const lf_updated = try lf.edited(alloc, .{ .append = .{ .section = "findings", .text = "Two.\r\nThree.\r\n" } });
+    try testing.expectEqualStrings("# T\n\n- TYPE: task\n- STATUS: OPEN\n\n## Findings\n\nOne.\n\nTwo.\nThree.\n", lf_updated);
 }

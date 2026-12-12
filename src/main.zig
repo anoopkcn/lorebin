@@ -375,6 +375,7 @@ fn printResume(arena: mem.Allocator, record: Record, unresolved: []const Str, ou
 test {
     _ = Project;
     _ = Record;
+    _ = Catalog;
     _ = fts;
     _ = source;
 }

@@ -277,7 +277,7 @@ fn todoMarker(line: Str, path: Str) ?struct { at: usize, len: usize, title: Str 
             }
         }
         if (after.len == 0 or mem.findScalar(u8, ": \t", after[0]) == null) continue;
-        var title = mem.trim(u8, after, " \t:\r");
+        var title = mem.trimEnd(u8, mem.trimStart(u8, after, " \t:"), " \t\r");
         if (mem.eql(u8, comment, "/*")) {
             if (mem.find(u8, title, "*/")) |close| title = mem.trimEnd(u8, title[0..close], " \t");
         }
@@ -312,4 +312,7 @@ test "todoMarker avoids code and markdown false positives and handles comments a
 
     const sql_todo = todoMarker("SELECT 1 -- TODO: add index", "db.sql").?;
     try testing.expectEqualStrings("add index", sql_todo.title);
+
+    const trailing_colon = todoMarker("// TODO: support IPv6 ::", "src/a.zig").?;
+    try testing.expectEqualStrings("support IPv6 ::", trailing_colon.title);
 }

@@ -191,6 +191,7 @@ pub fn resolve(p: Project, ref: Str) !Str {
 
 /// Reads a resolved ID directly from disk, even when the cache is unavailable.
 pub fn read(p: Project, id: Str) !Record {
+    if (!isId(id)) return error.MissingRecord;
     const records = p.records orelse return error.MissingRecord;
     const dir = try records.openDir(p.io, id, .{ .follow_symlinks = false });
     defer dir.close(p.io);
