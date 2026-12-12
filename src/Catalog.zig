@@ -17,7 +17,7 @@ pub fn load(project: Project) !Catalog {
     const now = Io.Timestamp.now(io, .real);
     const ids = try project.ids("");
     const slots = try arena.alloc(Slot, ids.len);
-    @memset(slots, .pending);
+    @memset(slots, .missing);
     var loader: Loader = .{ .project = project, .ids = ids, .now = now, .slots = slots };
     const tasks = @min(max_tasks, @max(1, (ids.len + records_per_task - 1) / records_per_task));
     var checking: Io.Group = .init;
@@ -25,14 +25,14 @@ pub fn load(project: Project) !Catalog {
     const cache = if (ids.len >= min_cached) index.cached(project, ids) else null;
     loader.check();
     try checking.await(io);
-    if (loader.failed.load(.monotonic)) return loader.firstError();
+    try loader.checkError();
     loader.rows = if (cache) |c| c.rows else null;
     loader.next = .init(0);
     var loading: Io.Group = .init;
     for (1..tasks) |_| loading.concurrent(io, Loader.load, .{&loader}) catch break;
     loader.load();
     try loading.await(io);
-    if (loader.failed.load(.monotonic)) return loader.firstError();
+    try loader.checkError();
 
     var catalog: Catalog = .{ .arena = arena, .stamps = &.{} };
     try catalog.records.ensureTotalCapacity(arena, ids.len);
@@ -45,7 +45,7 @@ pub fn load(project: Project) !Catalog {
             current = current and loaded.current;
         },
         .missing => current = current and cache.?.rows[i] == null,
-        .pending, .checked, .failed => unreachable,
+        .checked, .failed => unreachable,
     };
     catalog.stamps = stamps[0..catalog.records.count()];
     if (ids.len >= min_cached and !current) index.store(project, catalog) catch {};
@@ -57,12 +57,7 @@ const max_tasks = 4;
 const records_per_task = 64;
 
 const Loaded = struct { record: Record, stamp: ?Str, current: bool };
-const LoadError = ErrorSet(Project.statListed) || ErrorSet(loadRecord);
-const Slot = union(enum) { pending, missing, checked: Io.File.Stat, loaded: Loaded, failed: LoadError };
-
-fn ErrorSet(comptime function: anytype) type {
-    return @typeInfo(@typeInfo(@TypeOf(function)).@"fn".return_type.?).error_union.error_set;
-}
+const Slot = union(enum) { missing, checked: Io.File.Stat, loaded: Loaded, failed: anyerror };
 
 fn loadRecord(project: Project, id: Str, stat: Io.File.Stat, now: Io.Timestamp, row: ?index.Cached, buffer: *[Project.read_buffer_len]u8) !?Loaded {
     var stamp_buf: [index.max_stamp_len]u8 = undefined;
@@ -120,14 +115,13 @@ const Loader = struct {
         return if (i < loader.ids.len) i else null;
     }
 
-    fn fail(loader: *Loader, err: LoadError) Slot {
+    fn fail(loader: *Loader, err: anyerror) Slot {
         loader.failed.store(true, .monotonic);
         return .{ .failed = err };
     }
 
-    fn firstError(loader: *const Loader) LoadError {
-        for (loader.slots) |slot| if (slot == .failed) return slot.failed;
-        unreachable;
+    fn checkError(loader: *const Loader) !void {
+        if (loader.failed.load(.monotonic)) for (loader.slots) |slot| if (slot == .failed) return slot.failed;
     }
 };
 

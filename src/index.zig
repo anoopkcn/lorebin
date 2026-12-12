@@ -85,11 +85,10 @@ fn execute(comptime T: type, project: Project, catalog: Catalog, query: Str, com
 }
 
 fn indexPath(project: Project, create: bool) ![:0]const u8 {
-    const cache = project.meta.openDir(project.io, "cache", .{ .follow_symlinks = false }) catch |err| blk: {
-        if (!create or err != error.FileNotFound) return err;
-        try project.meta.createDirPath(project.io, "cache");
-        break :blk try project.meta.openDir(project.io, "cache", .{ .follow_symlinks = false });
-    };
+    const cache = if (create)
+        try project.meta.createDirPathOpen(project.io, "cache", .{ .open_options = .{ .follow_symlinks = false } })
+    else
+        try project.meta.openDir(project.io, "cache", .{ .follow_symlinks = false });
     defer cache.close(project.io);
     const dir = try cache.realPathFileAlloc(project.io, ".", project.arena);
     return try project.arena.printSentinel("{s}/index.sqlite", .{dir}, 0);
@@ -241,12 +240,11 @@ fn begin(db: *?*sql.sqlite3, path: [:0]const u8, read_only: bool) !bool {
     };
     if (ver == schema_version) return true;
     if (read_only) return false;
-    const has_tables = blk: {
+    if (ver != 0 or blk: {
         const s = try prepare(db.*.?, "SELECT 1 FROM sqlite_master LIMIT 1");
         defer _ = sql.sqlite3_finalize(s);
         break :blk try step(s);
-    };
-    if (ver != 0 or has_tables) return error.CorruptIndex;
+    }) return error.CorruptIndex;
     try check(sql.sqlite3_exec(db.*,
         \\CREATE VIRTUAL TABLE docs USING fts5(id, markdown);
         \\CREATE TABLE stamps(doc INTEGER PRIMARY KEY, id TEXT, revision TEXT, stamp TEXT);

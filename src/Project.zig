@@ -92,10 +92,7 @@ fn reserve(records: Dir, arena: mem.Allocator, io: Io, first: Str) !Str {
 pub fn createRecord(p: Project, title: Str, kind: Record.Kind, properties: Str) !Record.Summary {
     const status: Str = if (kind == .task) "- STATUS: OPEN\n" else "";
     const text = try p.arena.print("# {s}\n\n- TYPE: {t}\n{s}{s}", .{ title, kind, status, properties });
-    const records = p.records orelse blk: {
-        try p.meta.createDirPath(p.io, "records");
-        break :blk try p.meta.openDir(p.io, "records", .{ .iterate = true, .follow_symlinks = false });
-    };
+    const records = p.records orelse try p.meta.createDirPathOpen(p.io, "records", .{ .open_options = .{ .follow_symlinks = false } });
     defer if (p.records == null) records.close(p.io);
     const id = try reserve(records, p.arena, p.io, try newId(p.arena, p.io));
     errdefer records.deleteDir(p.io, id) catch {};
@@ -179,8 +176,7 @@ pub fn resolve(p: Project, ref: Str) !Str {
 
 pub fn read(p: Project, id: Str) !Record {
     if (!isId(id)) return error.MissingRecord;
-    const records = p.records orelse return error.MissingRecord;
-    const dir = try records.openDir(p.io, id, .{ .follow_symlinks = false });
+    const dir = try p.records.?.openDir(p.io, id, .{ .follow_symlinks = false });
     defer dir.close(p.io);
     const file = try dir.openFile(p.io, "RECORD.md", .{ .follow_symlinks = false });
     defer file.close(p.io);
@@ -237,10 +233,9 @@ pub fn lockWrite(p: Project, id: ?Str) !Io.File {
 }
 
 pub fn update(p: Project, id: Str, revision: ?Str, edit: Record.Edit) !Record.Summary {
-    const records = p.records orelse return error.MissingRecord;
     const lock = try p.lockWrite(id);
     defer lock.close(p.io);
-    const dir = try records.openDir(p.io, id, .{ .follow_symlinks = false });
+    const dir = try p.records.?.openDir(p.io, id, .{ .follow_symlinks = false });
     defer dir.close(p.io);
     const file = try dir.openFile(p.io, "RECORD.md", .{ .follow_symlinks = false });
     defer file.close(p.io);
