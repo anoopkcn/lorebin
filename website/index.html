@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Lorebin | Connected project memory for any coding agent</title>
-  <meta name="description" content="Search past fixes across local repositories, suggest tasks and notes to connected projects and resume work with any coding agent. Lorebin runs offline.">
+  <title>Lorebin | Searchable engineering history for developers and coding agents</title>
+  <meta name="description" content="Search past investigations by symptom or file to find what you tried, what failed, and what worked. Lorebin runs offline for developers and coding agents.">
   <link rel="icon" href="assets/lorebin.svg">
   <link rel="stylesheet" href="style.css">
   <script defer src="demo.js"></script>
@@ -14,7 +14,7 @@
   <header>
     <a class="brand" href="./"><img src="assets/lorebin.svg" width="38" height="38" alt=""><span class="wordmark">lore<span>bin</span></span></a>
     <nav aria-label="Main">
-      <a href="#examples">How it works</a>
+      <a href="#examples">Quick tour</a>
       <a href="docs/">Docs</a>
       <a href="#install">Install</a>
       <a class="external" href="https://github.com/anoopkcn/lorebin">GitHub</a>
@@ -22,9 +22,10 @@
   </header>
   <main>
     <section class="hero">
-      <h1>Let your projects<br>evolve together<span>.</span></h1>
+      <h1>Find what you tried,<br>what failed,<br>and what worked<span>.</span></h1>
       <div>
-        <p>Your next coding agent should know what the last one learned. <span>Lorebin lets you hand off an investigation with a single task ID or see how another project fixed the same bug.</span></p>
+        <p>Your next coding agent should know what the last one learned.</p>
+        <p>Lorebin is a searchable history of engineering investigations for developers and coding agents.</p>
         <div class="actions">
           <a class="button" href="#install">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h8"/></svg>
@@ -36,11 +37,16 @@
     </section>
     <section id="examples" class="examples">
       <div>
-        <h2>How it works</h2>
+        <h2>Quick tour</h2>
         <fieldset class="scenarios">
           <legend class="hidden">Choose a command example</legend>
           <label>
-            <input class="hidden" type="radio" name="example" value="projects" checked>
+            <input class="hidden" type="radio" name="example" value="search" checked>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5"/></svg>
+            Find a past fix
+          </label>
+          <label>
+            <input class="hidden" type="radio" name="example" value="projects">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>
             Search across projects
           </label>
@@ -63,11 +69,6 @@
             <input class="hidden" type="radio" name="example" value="ready">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 6 3 3 5-6M13 7h9M2 16l3 3 5-6m3 4h9"/></svg>
             Find unblocked tasks
-          </label>
-          <label>
-            <input class="hidden" type="radio" name="example" value="search">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5"/></svg>
-            Find a past fix
           </label>
         </fieldset>
       </div>

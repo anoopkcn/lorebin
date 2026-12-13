@@ -47,7 +47,6 @@ h1, h2, h3, .brand {
 h1 { font-size: clamp(2.75rem, 5.85vw, 4.95rem); line-height: 1.01; letter-spacing: -.057em; }
 .wordmark { color: var(--ink); }
 .wordmark span { color: #4095d9; }
-.hero h1 span { color: var(--orange); }
 h2 { font-size: clamp(2.1rem, 3.5vw, 3rem); }
 h3 { font-size: 1.4rem; }
 code { font-family: var(--mono); font-size: .9em; overflow-wrap: break-word; }
@@ -137,18 +136,32 @@ footer .brand { margin-right: auto; font-size: 1.45rem; }
 
 .hero, .examples, .perspectives, .features, .guide { display: grid; }
 .hero {
-  grid-template-columns: 55% 45%;
+  container-type: inline-size;
+  grid-template-columns: 51% 1fr;
+  column-gap: 5%;
   align-items: center;
   padding-block: clamp(3.2rem, 5vw, 4.5rem);
 }
+.hero h1 {
+  font-size: min(5.65cqw, 60px);
+  line-height: 1.07;
+  letter-spacing: -.05em;
+  text-wrap: balance;
+}
+.hero h1 span { color: var(--orange); }
 .hero p {
-  margin: 0 0 1.6rem;
-  font-size: clamp(1.15rem, 1.57vw, 1.35rem);
+  margin: 0 0 1.5rem;
+  font-size: clamp(1.05rem, 1.4vw, 1.2rem);
   line-height: 1.5;
   letter-spacing: -.018em;
   text-wrap: balance;
 }
-.hero p span { color: color-mix(in srgb, var(--text) 80%, var(--paper)); }
+.hero p:first-child {
+  margin-bottom: .65rem;
+  color: var(--ink);
+  font: 600 clamp(1.2rem, 1.8vw, 1.5rem)/1.25 var(--display);
+  letter-spacing: -.035em;
+}
 .hero > div { container-type: inline-size; }
 .actions { gap: 2rem; flex-wrap: wrap; }
 .button, .read {
@@ -170,6 +183,7 @@ footer .brand { margin-right: auto; font-size: 1.45rem; }
 
 section + section { padding-block: clamp(3rem, 5vw, 4.5rem); border-top: 1px solid var(--rule); }
 .examples { grid-template-columns: 32% 1fr; gap: 6%; }
+.examples h2 { font-size: clamp(1.925rem, 3.2vw, 2.75rem); }
 fieldset { border: 0; padding: 0; margin: 0; }
 .scenarios { margin-top: 2rem; }
 .hidden { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
@@ -331,8 +345,8 @@ section article a { margin-top: auto; }
   header .brand img { width: 29px; height: auto; }
   .hero, .examples, .perspectives, .features { grid-template-columns: 100%; gap: 2.4rem; }
   h1 { font-size: min(11.6vw, 4.2rem); }
-  .hero { padding-block: 2.8rem; gap: 1.2rem; }
-  .hero p { font-size: 1.1rem; }
+  .hero { padding-block: 2.8rem; gap: 1.6rem; }
+  .hero h1 { font-size: 11cqw; }
   .features h2 { font-size: 1.7rem; }
   .features p { margin-block: .6rem; }
   .examples { gap: 3.6rem; }
@@ -413,6 +427,12 @@ section article a { margin-top: auto; }
 }
 .guide h3 { margin: 2rem 0 .8rem; letter-spacing: -.035em; }
 .guide pre { font-size: .95rem; }
+.guide article > .install-command code {
+  font-size: .8rem;
+  letter-spacing: -.03em;
+  white-space: pre;
+  overflow-x: auto;
+}
 .guide :is(h2:first-of-type, h3)[id] { scroll-margin-top: 2rem; }
 .guide h3 + details { scroll-margin-top: 4.5rem; }
 .guide summary { cursor: pointer; list-style: none; }

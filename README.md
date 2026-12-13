@@ -1,6 +1,10 @@
 # `lorebin`
 
-`lorebin` is an offline command-line tool for developers and coding agents. Search past investigations by symptom or file, see what others tried and resume unfinished work by task ID. `lorebin` stores tasks, notes and decisions as Markdown files in your project and builds a local SQLite index for search.
+**Find what you tried, what failed, and what worked.**
+
+Lorebin is a searchable history of engineering investigations for developers and coding agents. Long after a task closes, you can search by symptom or file to see why an approach failed and how the team verified the fix. If the work is still in progress, you can resume it by task ID.
+
+`lorebin` runs offline from the command line. It stores tasks, notes and decisions as Markdown files in your project and builds a local SQLite index for search.
 
 ## Install `lorebin`
 
