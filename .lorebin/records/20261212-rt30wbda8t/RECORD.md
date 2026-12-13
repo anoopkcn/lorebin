@@ -1,30 +1,42 @@
 # Decide whether ready should support task claims
 
 - TYPE: task
-- STATUS: OPEN
+- STATUS: CLOSED
 - TAGS: agents, workflow
-- FILES: src/main.zig, DESIGN.md
+- FILES: src/main.zig, src/index.zig, src/Project.zig, src/Record.zig, DESIGN.md
+- VERIFIED: 2026-12-13
+- SOURCE: 20261212-xxxptmgmjz, 20261213-njt9y9k1fj
 
 ## Objective
 
-Decide whether to bring forward a minimal way for an agent to claim a task. DESIGN.md ("Deferred features") postpones agent leases, so `lorebin ready` lists unblocked tasks without reserving them. In Lauren Tan's interview ([video](https://www.youtube.com/watch?v=JpZvKcq_OPQ)), more than ten coordinator agents each hand work to several agents. At that scale, two agents picking up the same task is one of the first failures.
+Decide whether agents using `lorebin ready` need a way to claim a task before starting work. The key question is whether those agents share the same `.lorebin/records/` directory.
 
-## Proposal
+## Findings
 
-- `lorebin claim ID` sets an `ASSIGNEE` property, using the existing per-record lock and revision check, and fails if another assignee is set.
-- `ready` hides claimed tasks. `close` or a `release` command clears the claim.
+In Lorebin 0.4.1, `ready` lists open tasks whose dependencies are all closed tasks. It reserves nothing. `ready --cached` checks the local index and can miss external edits. The per-record lock protects a single write. It ends when the write finishes.
+
+## Background
+
+In [Lauren Tan's interview](https://www.youtube.com/watch?v=JpZvKcq_OPQ), multiple coordinators delegate tasks to agents. Two agents can independently choose the same task. The local design document, `DESIGN.md`, leaves coordination to the agents and defers expiring claims.
+
+## Proposal considered
+
+- A proposed `lorebin claim ID` would reread the record under the write lock and check the revision before setting `ASSIGNEE`. It would reject a conflicting claim even if both agents saw the task in `ready`.
+- `ready` would hide claimed tasks, `ls` would still list them and `close` or `release` would clear the claim. The SQLite query and the Markdown fallback in `src/index.zig` would need the same rule.
 
 ## Limits
 
-- A claim only coordinates agents working in the same directory. Each Git worktree and clone has its own copy of `.lorebin/records/`, so agents in separate worktrees, including isolated agent worktrees, see a claim only after it is committed and merged.
-- An agent that stops without releasing its claim leaves the task hidden. Expiring claims is the lease feature the design postpones.
-- Agents have no stable identity to write into `ASSIGNEE`.
+- A claim in `RECORD.md` could coordinate agents using one project directory with or without Git. Separate copies of a project, including clones and linked worktrees, can share a project ID while keeping separate records, locks and indices.
+- An abandoned claim could hide work indefinitely. Lorebin has no stable agent identity for `ASSIGNEE` or rule for who may release someone else's claim.
 
-## Open questions
+## Resolution
 
-- Do several agents work in one shared working tree in practice? If they mostly use separate worktrees, a claim adds little.
-- The outcome needs maintainer approval: either a decision record that changes the deferral, or a note explaining why it stays deferred.
+The maintainer chose to defer task claims on 2026-12-13. `lorebin ready` continues to list unblocked tasks without reserving them. A local claim would leave separate copies uncoordinated and could hide abandoned work.
 
-## Next step
+Use [the coordination note](../20261213-t7dbj5qsa9/RECORD.md) to divide work by task ID. Revisit claims if agents regularly duplicate work in the same records directory.
 
-Ask the maintainer how agents are run against this repository, then propose the outcome in this task.
+## Verification
+
+In a plain directory without Git, two concurrent `ready --json` calls returned the same task and revision. Of two `append --revision` calls using that revision, one succeeded and one exited with code 5. The task remained visible in both `ready` and `ready --cached`.
+
+Adding `ASSIGNEE` left the task visible in both `ready` and `ready --cached`. A stale `close --revision` failed with exit code 5. In two directories with the same project ID and no Git, closing the task unblocked its dependent only in the directory that saved the change.
