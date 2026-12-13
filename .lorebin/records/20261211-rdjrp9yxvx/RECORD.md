@@ -12,10 +12,6 @@ In a temporary Git repository, I added `scratch/` to `.gitignore` and wrote `// 
 
 The directory walk in `src/source.zig` skips a fixed list of names. A project's own ignored directories can contain private notes, generated code or dependencies.
 
-## Next step
-
-Reproduce this with one ignored file and one visible file in a temporary repository. Check that preview and apply agree, the visible TODO converts, and the ignored file stays byte-for-byte unchanged. Keep ordinary directories usable without Git.
-
 ## Resolution (2026-12-12)
 
 `scan` in `src/source.zig` now asks Git which files to consider. When `.git` exists at or above the project root, it runs `git ls-files -z --cached --others --exclude-standard` in the root. The walk then enters only directories that contain a listed file and opens only listed files. Tracked files count as visible even if an ignore pattern matches them, as in Git. Without `.git`, the walk is unchanged. When `.git` exists but Git fails or is missing, the command prints Git's error and exits 1 rather than scanning ignored files. The fixed list of skipped directories still applies.

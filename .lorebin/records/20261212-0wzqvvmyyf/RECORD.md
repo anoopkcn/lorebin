@@ -21,10 +21,6 @@ The file then starts with `lorebin 0.1.0` followed by the rest of the shell's li
 
 A related problem appears when the reader of a pipe exits early. For example, `lorebin context ... | cat -A` on macOS, where `cat` rejects `-A`, makes the final flush fail with `error.WriteFailed` and print a stack trace.
 
-## Next step
-
-Switch standard output to a streaming writer. Add a CLI test that appends `lorebin version` to a file with an existing line and checks both lines. Decide how a closed pipe should end the command: a quiet exit is the usual behavior.
-
 ## Resolution (2026-12-12)
 
 `main` in `src/main.zig` opens standard output with `writerStreaming`, which writes at the file's current offset and so respects `>>`. When the reader closes the pipe, the command exits with code 1 and prints nothing. Code 1 means an I/O failure in the README's exit code table. Other write failures still print `lorebin: <error>`. Output from a failed command is still discarded, except for `doctor`'s problem list, as before.

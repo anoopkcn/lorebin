@@ -25,7 +25,3 @@ sh tests/release.sh v0.1.0
 ```
 
 All four archives passed checksum verification. The installer test passed with both `sha256sum` and `shasum`. A corrupt download left the previous copy intact. Both workflows parsed as YAML. The release guard accepted `v0.1.0` and rejected `v0.1.1` and `v0.1.0-rc.1`. I did not run GitHub Actions or publish a release.
-
-## Next step
-
-For the first automated release, push a matching version tag on a commit that includes the workflow. The original local tag remains unchanged.

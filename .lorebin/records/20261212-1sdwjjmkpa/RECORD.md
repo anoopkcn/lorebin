@@ -43,6 +43,6 @@ Run by hand: a same-size in-place edit after the stamp was trusted (same inode, 
 
 Linux was not measured. A Linux kernel may give file timestamps a coarser resolution than APFS, which the two-second window covers, but the gain from threads and the cost of starting SQLite there are unknown.
 
-## Next step
+## Cost of a warm cache
 
-At 10000 records, a warm `ls` spends about 3.4 ms listing and sorting IDs, 8 ms reading the cache including SQLite's start-up, and 8.5 ms checking and parsing records. Reading the cache while the tasks stat the files would overlap the first two. Building SQLite from source instead of linking the system library would remove most of the 1.2 to 1.7 ms start-up and let projects under 256 records use the cache too; that is a build decision to make first.
+At 10000 records, a warm `ls` spent about 3.4 ms listing and sorting IDs, 8 ms reading the cache including SQLite startup, and 8.5 ms checking and parsing records. Later measurements covered [overlapping the cache read with file checks](../20261212-26a6f78731/RECORD.md) and [bundling SQLite](../20261212-48g59rahkr/RECORD.md) to reduce its 1.2 to 1.7 ms startup cost.

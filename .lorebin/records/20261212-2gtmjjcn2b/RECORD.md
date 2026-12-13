@@ -41,6 +41,6 @@ Medians in ms from `cap.sh` for the cache build, the uncapped overlap build and 
 
 At 100 records the three builds were within 0.5 ms of each other on both machines. On this Mac (12 CPUs), the cap cost about 1 ms at 10000 records: `ls` took 21.8 ms uncapped and 23.1 ms capped, search 26.4 ms and 27.6 ms. The overlap of `20261212-26a6f78731` made no measurable difference on either login node.
 
-## Next step
+## Unexplained costs
 
 Three costs on these machines remain unexplained. On GPFS, the first `ls` after an edit rewrites the index and takes about 7 ms longer than a plain `ls` at 1000 records on JUPITER and 17 ms longer on JURECA. Building the index for a search at 100 records took 12 ms in 9a174ea and 26 ms in 8f3be97 on JUPITER, and 22 ms and 40 ms on JURECA; the stamps table or an extra transaction may sync more often. JURECA is slow even in `/tmp`: `ls` of 100 records takes about 8 ms there, against 3 ms on JUPITER and this Mac, and 10000 records still take 98 ms.

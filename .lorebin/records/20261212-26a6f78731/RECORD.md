@@ -46,6 +46,6 @@ In that run, the 100-record times came out 0.6 to 1.6 ms slower for the new buil
 
 The gain is about 2 ms, or 6 to 9%, at 10000 records, and about 0.4 ms at 1000. `max_checkers` was tuned on this Mac; Linux was not measured, and its file system may let more threads help.
 
-## Next step
+## Remaining costs
 
-At 10000 records, a warm `ls` now spends about 3 ms listing IDs, about 10 ms reading the cache while the files are checked, about 5 ms parsing and about 2.5 ms starting the process. Because the kernel serializes stat calls with SQLite's reads on this machine, more threads will not help. Building SQLite from source would remove most of its 1.2 to 1.7 ms start-up, which matters most below 256 records, where projects skip the cache today.
+At 10000 records, a warm `ls` spent about 3 ms listing IDs, 10 ms reading the cache while checking files, 5 ms parsing and 2.5 ms starting the process. The kernel serialized `stat` calls with SQLite reads on this machine, which limited the benefit of more threads. The [SQLite build comparison](../20261212-48g59rahkr/RECORD.md) measured the effect of bundling SQLite on startup time.

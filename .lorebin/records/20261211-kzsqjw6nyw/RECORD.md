@@ -9,10 +9,6 @@
 
 `Catalog.load` reads and parses each record before `index.refresh` compares revisions in SQLite. An unchanged index avoids rewriting rows, but each search still reads the Markdown. The cost of this work has not been measured.
 
-## Next step
-
-Use a ReleaseSafe build and generated Markdown in a temporary project. Compare the first search, a repeat with no changes and a search after editing one record at 100, 1000 and 10000 records. Record the machine, filesystem, Zig and SQLite versions, run count and median elapsed time. Check result IDs and excerpts before recommending a cache change.
-
 ## Measurements (2026-12-12)
 
 [bench.py](bench.py) generates task records of about 1.5 KB each, with three sections and a rare term in five of them. It then times `ls` and `search zircon --json` with a ReleaseSafe build of commit 8a79120. Every search result was checked: it returned exactly the five expected IDs, and each excerpt line contained the term. "First search" deletes `.lorebin/cache` before each run. "After one edit" appends a line to one record before each run. The OS file cache was warm; a cold cache after reboot was not measured.

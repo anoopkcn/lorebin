@@ -54,6 +54,6 @@ Its file mapping and vector scans do not apply. Mapping costs more than reading 
 
 A search after one edit stays within 1 ms of a repeat search. Linux was not measured, so the gain from threads there is unknown. A cold file cache was not measured either.
 
-## Next step
+## Cache estimate
 
-A stat costs less than a tenth of an open and a read, which corrects the earlier record's estimate that a cache would remove only part of the system-call cost. A cache of record text keyed by each file's size, modification time, change time and inode might cut a warm 10000-record load from about 55 ms to 10 or 20 ms, leaving one stat per record, parsing and the cache reads. That estimate has not been measured. The SQLite index could hold that text. It would need Git's handling of files changed within the timestamp resolution. Decide whether projects that large are expected before building it.
+A `stat` call cost less than a tenth as much as opening and reading a file. The initial estimate was that caching record text by file size, modification time, change time and inode could reduce a warm load of 10000 records from about 55 ms to 10 or 20 ms. The [cache investigation](../20261212-1sdwjjmkpa/RECORD.md) measured the result and addressed edits within the timestamp resolution.
