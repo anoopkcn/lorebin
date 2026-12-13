@@ -164,7 +164,7 @@ pub fn main(init: std.process.Init) !u8 {
                 std.debug.print("This project has no ID. Run 'lorebin project upgrade'.\n", .{});
                 return 2;
             },
-            error.BrokenLinks => break :blk 2,
+            error.DoctorProblems => break :blk 2,
             error.NoProject => {
                 std.debug.print("No Lorebin project found. Run 'lorebin init'.\n", .{});
                 return 3;
@@ -635,9 +635,11 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             if (out.json) {
                 try out.result(issues);
             } else for (issues) |issue| {
-                try out.writer.print("{s}:{d}: {s} {s}\n", .{ issue.path, issue.line, issue.reason, issue.target });
+                try out.writer.print("{s}:{d}: {s}", .{ issue.path, issue.line, issue.reason });
+                if (issue.target) |target| try out.writer.print(" {s}", .{target});
+                try out.writer.writeByte('\n');
             }
-            if (issues.len != 0) return error.BrokenLinks;
+            if (issues.len != 0) return error.DoctorProblems;
         },
         .@"resume" => {
             const record = try project.read(try project.resolve(try args.one()));
@@ -665,8 +667,7 @@ fn printResume(arena: mem.Allocator, record: Record, unresolved: []const Str, ou
     var verification: ?Str = null;
     var next: ?Str = null;
     for (record.sections, 0..) |section, i| {
-        var parts = mem.splitSequence(u8, section.heading, " (");
-        const heading = parts.first();
+        const heading = section.baseHeading();
         const slot: *?Str = if (std.ascii.eqlIgnoreCase(heading, "Objective"))
             &objective
         else if (std.ascii.eqlIgnoreCase(heading, "Next step"))
@@ -680,15 +681,7 @@ fn printResume(arena: mem.Allocator, record: Record, unresolved: []const Str, ou
             &progress
         else
             continue;
-        var end = record.text.len;
-        for (record.sections[i + 1 ..]) |later| {
-            if (later.level <= section.level) {
-                end = later.start;
-                break;
-            }
-        }
-        const body_start = @intFromPtr(section.text.ptr) - @intFromPtr(record.text.ptr);
-        const text = mem.trim(u8, record.text[body_start..end], " \n\t\r");
+        const text = record.sectionBody(i);
         if (text.len != 0) slot.* = text;
     }
     if (out.json) return out.result(.{

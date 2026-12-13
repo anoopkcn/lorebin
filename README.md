@@ -452,7 +452,9 @@ Use `lorebin ref p-20261212-k7mx4p9q2v/20261030-r3nw8v2bk5` to find citations of
 
 ### `doctor`
 
-`lorebin doctor` checks for missing link targets, dependencies on non-task records and cycles in `DEPENDS-ON` or `SUPERSEDES` links. It prints nothing in text mode when the checks pass. If it finds link problems, it reports them and exits with code `2`.
+`lorebin doctor` reports missing link targets, dependencies on non-task records and cycles in `DEPENDS-ON` or `SUPERSEDES` links. It also flags a closed task if its `Next step` section still contains text. Clear completed instructions so `resume` stops showing them. Track unfinished work in a separate task linked with `--source ID`.
+
+The command prints nothing in text mode when the checks pass. If it finds problems, it reports each record path, line number and reason and exits with code `2`. In `--json` output, `target` holds the link target or `null` for a section heading.
 
 For qualified `SOURCE` and `ORIGIN` links, `project unavailable` means Lorebin could not open the project. If the checkout moved, run `lorebin project info` in its new location. For `ambiguous project`, use `lorebin project prefer DIR` to choose a checkout. A `missing target` means the selected checkout lacks the cited record. These problems leave local search and task readiness unchanged.
 

@@ -172,7 +172,7 @@ const Problem = struct {
     path: Str,
     line: usize,
     reason: Str,
-    target: Str,
+    target: ?Str = null,
 
     fn at(record: *const Record, link: Record.Link, reason: Str) Problem {
         return .{ .path = record.summary.path, .line = link.line, .reason = reason, .target = link.target };
@@ -186,6 +186,16 @@ pub fn problems(catalog: Catalog, refs: *Registry.References) ![]const Problem {
     var projects: std.StringArrayHashMapUnmanaged(std.ArrayList(Check)) = .empty;
     var issues: std.ArrayList(Problem) = .empty;
     for (catalog.records.values()) |*record| {
+        if (record.taskHasStatus("CLOSED")) {
+            for (record.sections, 0..) |section, i| {
+                if (!std.ascii.eqlIgnoreCase(section.baseHeading(), "Next step") or record.sectionBody(i).len == 0) continue;
+                try issues.append(catalog.arena, .{
+                    .path = record.summary.path,
+                    .line = mem.countScalar(u8, record.text[0..section.start], '\n') + 1,
+                    .reason = "closed task has a nonempty Next step",
+                });
+            }
+        }
         for (record.links) |link| {
             if (catalog.records.contains(link.target)) continue;
             const ref = Project.qualified(link.target) orelse {

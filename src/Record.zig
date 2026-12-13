@@ -21,6 +21,10 @@ pub const Section = struct {
     start: usize,
     text: Str = "",
 
+    pub fn baseHeading(section: Section) Str {
+        return section.heading[0 .. mem.find(u8, section.heading, " (") orelse section.heading.len];
+    }
+
     pub fn paragraphs(section: Section) Paragraphs {
         return .{ .lines = mem.splitScalar(u8, section.text, '\n') };
     }
@@ -227,6 +231,15 @@ fn fenceLine(fence: *Str, line: Str) bool {
 
 pub fn taskHasStatus(record: Record, status: Str) bool {
     return record.summary.type == .task and mem.eql(u8, record.summary.status.?, status);
+}
+
+pub fn sectionBody(record: *const Record, i: usize) Str {
+    const section = record.sections[i];
+    const start = @intFromPtr(section.text.ptr) - @intFromPtr(record.text.ptr);
+    const end = for (record.sections[i + 1 ..]) |later| {
+        if (later.level <= section.level) break later.start;
+    } else record.text.len;
+    return mem.trim(u8, record.text[start..end], " \n\t\r");
 }
 
 pub fn revision(arena: mem.Allocator, text: Str) !Str {

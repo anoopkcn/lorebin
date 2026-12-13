@@ -32,7 +32,7 @@ pub const overview =
     \\Search and links:
     \\  search   Rank passages by query or file
     \\  ref      Find an ID in records and source files
-    \\  doctor   Check record links and dependency cycles
+    \\  doctor   Check record links and task handoffs
     \\
     \\Suggestions:
     \\  suggest   Send a task or note to a connected project
@@ -198,7 +198,10 @@ pub fn command(cmd: Command) Str {
             \\Use PROJECT/ID with both full IDs to find qualified mentions.
             \\Lorebin checks that the target exists in the selected checkout.
         ),
-        .doctor => page("Check for missing links, invalid dependencies and cycles.", "doctor",
+        .doctor => page("Check record links and task handoffs.", "doctor",
+            \\Report missing targets, invalid dependencies, cycles and closed tasks
+            \\with a nonempty Next step section.
+            \\
             \\For qualified SOURCE and ORIGIN links, distinguish unavailable projects
             \\from missing records in the selected checkout. Exit with code 2 on problems.
         ),

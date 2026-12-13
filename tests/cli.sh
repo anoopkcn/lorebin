@@ -16,6 +16,12 @@ expect_error() {
     test ! -s out
 }
 
+expect_problems() {
+    code=0
+    "$bin" doctor "$@" >issues || code=$?
+    test "$code" = 2
+}
+
 menu=$("$bin" help)
 test "$("$bin")" = "$menu"
 test "$("$bin" --help)" = "$menu"
@@ -258,9 +264,7 @@ mkdir references
     expect_error 2 --root local new Bad --origin "$target" --origin "$target"
 
     check_links() {
-        code=0
-        "$bin" --root local doctor --json >issues 2>err || code=$?
-        test "$code" = 2
+        expect_problems --root local --json 2>err
         jq -e --arg why "$1" --arg target "$target" '
             .result | length == 2 and all(.target == $target and .reason == $why)' issues >/dev/null
         test "$("$bin" --root local ready)" = "$task  Review quartz"
@@ -291,9 +295,7 @@ mkdir references
     "$bin" --root local doctor
 
     printf '%s\n' "- SOURCE: p-bad/$id" "- DEPENDS-ON: $target" "- SUPERSEDES: $target" >>"local/$record"
-    code=0
-    "$bin" --root local doctor --json >issues || code=$?
-    test "$code" = 2
+    expect_problems --root local --json
     jq -e '.result | map(.reason) | sort == ["DEPENDS-ON must be local","SUPERSEDES must be local","invalid qualified reference"]' issues >/dev/null
 )
 
@@ -506,6 +508,10 @@ sed '/^Try a wheel\./a\
 Check CUDA.
 ' expected >appended
 cmp appended "$file"
+expect_problems
+test "$(cat issues)" = "$file:16: closed task has a nonempty Next step"
+expect_problems --json
+jq -e --arg file "$file" '.result == [{path: $file, line: 16, reason: "closed task has a nonempty Next step", target: null}]' issues >/dev/null
 
 printf '# Broken\n\n- TYPE: task\n- STATUS: OPEN\n- STATUS: CLOSED\n' >"$file"
 cp "$file" expected
@@ -513,7 +519,7 @@ expect_error 2 close "$id"
 grep -q "$file:5: duplicate STATUS" err
 cmp expected "$file"
 
-cp appended "$file"
+sed '/^Try a wheel\./,/^Check CUDA\./d' appended >"$file"
 first=$("$bin" new "Build a wheel")
 second=$("$bin" new "Try it" --depends-on "${first#*-}" --source "$id")
 test "$("$bin" ls -c)" = "$id  Check versions"
@@ -539,9 +545,7 @@ rm -rf ".lorebin/records/$outside_task" "$tmp/outside"
 test "$("$bin" ready)" = "$second  Try it"
 "$bin" doctor
 printf '%s\n' "- DEPENDS-ON: $second" "- SOURCE: 20000101-0000000000" >>".lorebin/records/$first/RECORD.md"
-code=0
-"$bin" doctor --json >issues || code=$?
-test "$code" = 2
+expect_problems --json
 jq -e '[.result[].reason] | sort == ["dependency cycle", "missing target"]' issues >/dev/null
 
 mkdir -p budget/.lorebin
@@ -692,10 +696,8 @@ printf '%s\n' "$mid" "$new" 20261211-k7mx4p9q2v "$old" "$task" >"$tmp/reversed"
 "$bin" search containers --json | jq -e --arg new "$new" --arg mid "$mid" '
     [.result.matches[].record.id] == [$new, $mid]' >/dev/null
 printf -- '- SUPERSEDES: %s\n' "$new" >>".lorebin/records/$old/RECORD.md"
-code=0
-"$bin" doctor --json >"$tmp/sup-issues" || code=$?
-test "$code" = 2
-jq -e '[.result[].reason] == ["supersedes cycle"]' "$tmp/sup-issues" >/dev/null
+expect_problems --json
+jq -e '[.result[].reason] == ["supersedes cycle"]' issues >/dev/null
 rm -rf ".lorebin/records/$old" ".lorebin/records/$mid" ".lorebin/records/$new"
 
 mkdir -p src zig-pkg/sqlite
