@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lorebin | Connected project memory for any coding agent</title>
+  <meta name="description" content="Search past fixes across local repositories, suggest tasks and notes to connected projects and resume work with any coding agent. Lorebin runs offline.">
+  <link rel="icon" href="assets/lorebin.svg">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="demo.js"></script>
+  <script defer src="copy.js"></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="./"><img src="assets/lorebin.svg" width="38" height="38" alt=""><span class="wordmark">lore<span>bin</span></span></a>
+    <nav aria-label="Main">
+      <a href="#examples">How it works</a>
+      <a href="docs/">Docs</a>
+      <a href="#install">Install</a>
+      <a class="external" href="https://github.com/anoopkcn/lorebin">GitHub</a>
+    </nav>
+  </header>
+  <main>
+    <section class="hero">
+      <h1>Let your projects<br>evolve together<span>.</span></h1>
+      <div>
+        <p>Lorebin is an offline CLI for developers and coding agents. Store tasks, notes and decisions as Markdown files in your repository, search past fixes across projects and resume work by ID.</p>
+        <div class="actions">
+          <a class="button" href="#install">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h8"/></svg>
+            Install Lorebin
+          </a>
+          <a class="read" href="docs/">Read the docs <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></a>
+        </div>
+      </div>
+    </section>
+    <section id="examples" class="examples">
+      <div>
+        <h2>How it works</h2>
+        <fieldset class="scenarios">
+          <legend class="hidden">Choose a command example</legend>
+          <label>
+            <input class="hidden" type="radio" name="example" value="projects" checked>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>
+            Search across projects
+          </label>
+          <label>
+            <input class="hidden" type="radio" name="example" value="suggestions">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13 6 4h12l3 9v7H3zM3 13h5l2 3h4l2-3h5"/></svg>
+            Review a suggestion
+          </label>
+          <label>
+            <input class="hidden" type="radio" name="example" value="resume">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v5h5M3 10a9 9 0 1 1 1 7m8-10v6l4 2"/></svg>
+            Resume an investigation
+          </label>
+          <label>
+            <input class="hidden" type="radio" name="example" value="decision">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8v8m0-2c0-4 12 0 12-6"/><circle cx="6" cy="5" r="2.7"/><circle cx="6" cy="19" r="2.7"/><circle cx="18" cy="5" r="2.7"/></svg>
+            Trace a decision
+          </label>
+          <label>
+            <input class="hidden" type="radio" name="example" value="ready">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 6 3 3 5-6M13 7h9M2 16l3 3 5-6m3 4h9"/></svg>
+            Find unblocked tasks
+          </label>
+          <label>
+            <input class="hidden" type="radio" name="example" value="search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5"/></svg>
+            Find a past fix
+          </label>
+        </fieldset>
+      </div>
+      <div class="terminal">
+        <div class="bar">Example
+          <fieldset>
+            <legend class="hidden">Choose a perspective</legend>
+            <label>
+              <input class="hidden" type="radio" name="role" value="agent" checked>Agent
+              <svg class="mascot" viewBox="0 0 56 56" aria-hidden="true">
+                <path fill="#61afef" d="M12 50q0-12 16-12t16 12Z"/>
+                <g class="head">
+                  <path d="M28 17V8"/>
+                  <circle cx="28" cy="7" r="3" fill="#61afef"/>
+                  <rect x="4" y="23" width="48" height="13" rx="4" fill="#61afef"/>
+                  <rect x="8" y="14" width="40" height="29" rx="10" fill="#e6f2fd"/>
+                  <rect x="12" y="19" width="32" height="20" rx="7" fill="#282c34"/>
+                  <path class="eyes" d="M20 26v5m16-5v5" stroke="#8bd8ff" stroke-width="4"/>
+                  <path d="M25 32q3 4 6 0" stroke="#8bd8ff"/>
+                </g>
+                <g fill="#e6f2fd">
+                  <rect x="6" y="45" width="12" height="9" rx="4"/>
+                  <rect x="38" y="45" width="12" height="9" rx="4"/>
+                </g>
+              </svg>
+            </label>
+            <label>
+              <input class="hidden" type="radio" name="role" value="developer">You
+              <svg class="mascot" viewBox="0 0 56 56" aria-hidden="true">
+                <path fill="#61afef" d="M9 50q1-13 19-13t19 13Z"/>
+                <g class="head">
+                  <path fill="#ffc492" d="M12 25C10 2 46 2 44 25c7-2 7 9-1 9-4 14-26 14-30 0-8 0-8-11-1-9Z"/>
+                  <path fill="#473137" d="M14 28q-8-2-5-12 1-5 7-6Q19 2 29 6q12-5 14 5 9 2 4 14l-5 3-3-10q-6 4-13-1-2 6-10 5Z"/>
+                  <path class="eyes" d="M21 27v3m14-3v3" stroke-width="3.5"/>
+                  <path d="M24 35q4 5 8 0"/>
+                  <path d="M17 33h2m18 0h2" stroke="#ef896e" stroke-width="3"/>
+                </g>
+                <g fill="#ffc492">
+                  <rect x="6" y="45" width="12" height="9" rx="4"/>
+                  <rect x="38" y="45" width="12" height="9" rx="4"/>
+                </g>
+              </svg>
+            </label>
+          </fieldset>
+        </div>
+        <div class="screen">
+        <pre class="projects"><code><i>$</i> lorebin search <em>"broken links"</em> <span>--connected</span>
+<span>p-20261212-bns3gqshpq</span>  <b>/work/website</b>
+<span>20261212-wv39stm5qx</span>  <em>OPEN</em>  Fix broken links in the published README
+Matched term broken (title), term links (title)
+.lorebin/records/20261212-wv39stm5qx/RECORD.md
+<b>Verification</b>
+  The link works at / but fails at /project/.
+
+<span>p-20261211-8m3m59asqw</span>  <b>/work/docs-theme</b>
+<span>20261211-k7mx4p9q2v</span>  <em>CLOSED</em>  Fix broken links on project sites
+Matched term broken (title), term links (title)
+.lorebin/records/20261211-k7mx4p9q2v/RECORD.md
+<b>Resolution</b>
+  Replaced /install/ with install/ to keep the project path.</code><code class="agent"><span class="prompt"><b>You</b>
+The install link breaks on the published site. Check whether a connected project has solved this before.</span>
+<b>Agent</b>
+<kbd><i>$</i> lorebin search <em>"broken links"</em> <span>--connected</span> <span>--max-bytes</span> 2000 <span>--json</span></kbd>
+<kbd><i>$</i> lorebin <span>--root</span> /work/docs-theme show <span>k7mx</span> <span>--json</span></kbd>
+
+I found the same failure in <em>docs-theme</em> (task <span>k7mx</span>).
+The leading slash in /install/ skips the project directory.
+The theme fixed it with install/ instead.
+
+I'd test that change under /project/ before updating the README.</code></pre>
+        <pre class="suggestions"><code><i>$</i> lorebin inbox <span>20261213-1hme1kbhf7</span>
+<span>20261213-1hme1kbhf7</span>  <em>pending</em>  <span>p-20261211-8m3m59asqw</span>  note  Test links under a subdirectory
+  <b>Origin:</b> p-20261211-8m3m59asqw/20261211-k7mx4p9q2v
+
+Serve the preview at /project/. Check that the install link opens /project/install/.
+
+<i>$</i> lorebin project acceptance
+manual
+
+<i>$</i> lorebin accept <span>20261213-1hme1kbhf7</span>
+<span>20261213-1hmfzt52xv</span></code><code class="agent"><span class="prompt"><b>You</b>
+Review the suggestion from docs-theme. Would it help us catch broken links?</span>
+<b>Agent</b>
+<kbd><i>$</i> lorebin inbox <span>--json</span></kbd>
+<kbd><i>$</i> lorebin inbox <span>20261213-1hme1kbhf7</span> <span>--json</span></kbd>
+<kbd><i>$</i> lorebin project acceptance</kbd>
+manual
+
+Yes. Our preview runs at /, so it misses links that break under /project/. The suggested note explains how to test the published path.
+
+Should I accept it as a note in this project?</code></pre>
+        <pre class="resume"><code><i>$</i> lorebin resume <span>wv39</span>
+<span>20261212-wv39stm5qx</span>  Fix broken links in the published README
+<b>Objective:</b> Fix broken links in the published README
+<b>Latest progress:</b> Root-relative links skip the project directory.
+<b>Verification:</b> The link works at / but fails at /project/.
+<b>Verified:</b> Not recorded
+<b>Unresolved dependencies:</b> None
+<b>Next step:</b> Test the relative link from docs-theme.</code><code class="agent"><span class="prompt"><b>You</b>
+Save the next check so I can switch agents.</span>
+<b>Codex</b>
+<kbd><i>$</i> echo <em>"Test the relative link from docs-theme."</em> | lorebin append <span>wv39</span> <span>--section</span> <em>"Next step"</em> <span>--stdin</span></kbd>
+<span>20261212-wv39stm5qx</span>
+<span class="prompt"><b>You</b>
+Resume task <span>wv39</span> and check the relative link.</span>
+<b>OpenCode</b>
+<kbd><i>$</i> lorebin resume <span>wv39</span> <span>--json</span></kbd>
+
+The link fails under /project/. I'll test install/ there and check that it opens /project/install/.</code></pre>
+        <pre class="decision"><code><i>$</i> lorebin show <span>wv3a</span>
+<span>20261212-wv3ahz7zm9</span>  revision 06ccce6d512c242baa54d7d7e3a19fe1e616704adfa5cc54e998eb66705c4102
+<em># Use relative links in project docs</em>
+
+- <b>TYPE:</b> decision
+- <b>SOURCE:</b> <span>20261212-wv39stm5qx</span>
+
+<em>## Rationale</em>
+
+The site can live under a project directory. Links starting with / skip that directory.</code><code class="agent"><span class="prompt"><b>You</b>
+Why do we use relative links? Check the original investigation before proposing a change.</span>
+<b>Agent</b>
+<kbd><i>$</i> lorebin search <em>"relative links"</em> <span>--json</span></kbd>
+<kbd><i>$</i> lorebin show <span>wv39</span> <span>--json</span></kbd>
+
+Decision <span>wv3a</span> cites task <span>wv39</span>. The team chose relative links because the site also runs under /project/.
+
+I'd keep that rule unless the deployment path changes.</code></pre>
+        <pre class="ready"><code><i>$</i> lorebin new <em>"Review the installation guide"</em>
+<span>20261212-x40r5n8fmb</span>
+<i>$</i> lorebin new <em>"Publish the docs"</em> <span>--depends-on</span> <span>x40r5</span>
+<span>20261212-x40r9ha16n</span>
+
+<i>$</i> lorebin ready
+<span>20261212-x40r5n8fmb</span>  Review the installation guide
+
+<i>$</i> lorebin close <span>x40r5</span>
+<span>20261212-x40r5n8fmb</span>
+<i>$</i> lorebin ready
+<span>20261212-x40r9ha16n</span>  Publish the docs</code><code class="agent"><span class="prompt"><b>You</b>
+Check what we can start before publishing the docs.</span>
+<b>Agent</b>
+<kbd><i>$</i> lorebin ready <span>--json</span></kbd>
+<kbd><i>$</i> lorebin ls <span>--json</span></kbd>
+<kbd><i>$</i> lorebin resume <span>x40r9</span> <span>--json</span></kbd>
+
+The installation guide is ready for review (<span>x40r5</span>).
+Publishing (<span>x40r9</span>) depends on that review.
+
+Once the review closes, publishing will appear in the ready list.</code></pre>
+        <pre class="search"><code><i>$</i> lorebin search <em>"reinstall"</em> <span>--max-bytes</span> 300
+<span>20261030-r3nw8v2bk5</span>  <em>CLOSED</em>  uv reinstalls system packages pulled in as transitive dependencies
+Matched stem reinstall -&gt; reinstalls (title), linked from <span>20261102-m4px9q8k3w</span>
+.lorebin/records/20261030-r3nw8v2bk5/RECORD.md
+<b>Attempts</b>
+  Pin the PyTorch version installed on the host.
+<b>Findings (checked 2026-10-30)</b>
+  Pinning failed in CI because the package index lacked torch 2.9.1+cu128.
+<b>Resolution (2026-10-30)</b>
+  Use local metadata-only wheels for preinstalled packages.
+
+Omitted 2 passages.</code><code class="agent"><span class="prompt"><b>You</b>
+Before trying another version pin in src/envbuild.zig, check how we fixed the duplicate PyTorch installation last time.</span>
+<b>Agent</b>
+<kbd><i>$</i> lorebin search <em>"uv reinstall torch"</em> <span>--file</span> src/envbuild.zig <span>--json</span></kbd>
+
+Task <span>r3nw</span> shows why pinning failed in CI. The package index lacked the exact build installed on the host.
+
+The fix used local wheels containing only package metadata. I'll check whether the same constraint applies here.</code></pre>
+        </div>
+        <div class="playback" hidden>
+          <button type="button" aria-label="Play">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path class="play" fill="currentColor" d="M7 4v16l13-8Z"/>
+              <path class="pause" stroke-width="4" d="M8 5v14M16 5v14"/>
+              <path class="replay" d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/>
+            </svg>
+          </button>
+          <input type="range" min="0" value="0" aria-label="Demo position">
+          <span></span>
+        </div>
+      </div>
+    </section>
+    <section class="perspectives" aria-label="Working with the same records">
+      <article>
+        <h2>For developers</h2>
+        <p>You can trace decisions back to the investigations behind them. Each record is a Markdown file you can edit and review alongside your code in Git.</p>
+        <a href="docs/#decision-history">Keep a history of decisions</a>
+      </article>
+      <article>
+        <h2>For coding agents</h2>
+        <p>Agents can search past work and save their findings, verification results and next steps. Another agent can resume the task by ID without access to the original chat.</p>
+        <a href="docs/#agents">Switch agents mid-task</a>
+      </article>
+    </section>
+    <section class="features">
+      <article>
+        <h2>Connected projects</h2>
+        <p>Search one checkout, follow connections you enable or search every registered project on your machine. Each result shows where to find the record.</p>
+        <a href="docs/#projects">Search across projects</a>
+      </article>
+      <article>
+        <h2>Portable history</h2>
+        <p>Records you commit travel with the repository. Their IDs stay the same across clones, so links between records keep working.</p>
+        <a href="docs/#share-records">Share records through Git</a>
+      </article>
+      <article>
+        <h2>Suggestion inbox</h2>
+        <p>Propose a task or note to a connected project on your machine. The recipient can review it in their inbox and accept it as a local record that credits the source.</p>
+        <a href="docs/#suggestions">Send and review suggestions</a>
+      </article>
+      <article>
+        <h2>Structured output</h2>
+        <p>Scripts and agents can read results as JSON. You can limit the size of the returned passages and see how many the search omitted.</p>
+        <a href="docs/#scripts">Use JSON in scripts</a>
+      </article>
+      <article>
+        <h2>Offline search</h2>
+        <p>Lorebin searches a local SQLite index without a network connection. Each result shows the relevant passages and explains why they matched.</p>
+        <a href="docs/#search-ranking">How Lorebin ranks results</a>
+      </article>
+      <article>
+        <h2>Tasks from TODOs</h2>
+        <p>Lorebin scans source files for TODOs and turns the ones you select into tasks. Each task ID links back to the lines that reference it.</p>
+        <a href="docs/#tasks">Turn TODOs into tasks</a>
+      </article>
+    </section>
+    <section id="install">
+      <h2>Install Lorebin</h2>
+      <p>On macOS and Linux, run the installer to place the latest release in <code>~/.local/bin</code>. Make sure that directory is on your <code>PATH</code>, then run <code>lorebin version</code>.</p>
+      <pre class="install-command"><code><b>curl</b> <span class="option">-fsSL</span> https://raw.githubusercontent.com/anoopkcn/lorebin/HEAD/install.sh | <b>sh</b></code></pre>
+      <p>For Windows x64, download the ZIP and checksums from the <a href="https://github.com/anoopkcn/lorebin/releases/latest">latest GitHub release</a> and follow the <a href="docs/#powershell">PowerShell instructions</a>.</p>
+      <h3>Set up the coding agent skill (optional)</h3>
+      <p>Install the skill for detected agents (Codex, Claude Code, OpenCode, Pi, Antigravity, etc.). See the <a href="docs/#agent-skill">skill setup guide</a> to preview paths or select specific agents.</p>
+      <pre class="install-command"><code><b>lorebin</b> skill setup</code></pre>
+      <a class="button" href="docs/#first-task">Create your first task <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></a>
+    </section>
+  </main>
+  <footer>
+    <a class="brand" href="./"><img src="assets/lorebin.svg" width="26" height="26" alt=""><span class="wordmark">lore<span>bin</span></span></a>
+    <a href="docs/">Docs</a>
+    <a class="external" href="https://github.com/anoopkcn/lorebin/blob/HEAD/LICENSE">MIT License</a>
+    <a class="external" href="https://github.com/anoopkcn/lorebin">GitHub</a>
+  </footer>
+</body>
+</html>
