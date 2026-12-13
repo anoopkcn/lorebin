@@ -115,6 +115,15 @@ lorebin search --file README.md
 
 Search runs locally with SQLite FTS5 and uses the [Porter stemming algorithm](https://www.sqlite.org/fts5.html#porter_tokenizer) to match related English words. It shows the matching passages, explains why it selected the record and includes evidence from linked records. If you supply both a query and a file, records matching either can appear.
 
+For exact filters or counts, use [`lorebin query`](#query) to run read-only SQL on this checkout's index. For example, count open tasks that list `README.md` in `FILES`.
+
+```sh
+lorebin sync
+lorebin query "SELECT count(DISTINCT id) AS tasks
+               FROM records JOIN files USING (doc)
+               WHERE kind = 'task' AND status = 'OPEN' AND path = 'README.md'"
+```
+
 ## Organize and share records
 
 Use a note for reusable instructions and a decision to explain an approved choice. The `--source` option links a record to the work behind it.
@@ -170,7 +179,7 @@ One task can span several commits and agent sessions. You can search existing re
 | Manage the coding agent skill | [`skill`](#skill) |
 | Create and update records | [`new`](#new), [`append`](#append), [`close`](#close), [`todo`](#todo) |
 | Browse and resume work | [`ls`](#ls), [`ready`](#ready), [`show`](#show), [`resume`](#resume) |
-| Find evidence and check links | [`search`](#search), [`sync`](#sync), [`ref`](#ref), [`doctor`](#doctor) |
+| Find evidence and check links | [`search`](#search), [`sync`](#sync), [`query`](#query), [`ref`](#ref), [`doctor`](#doctor) |
 | Share suggestions | [`suggest`](#suggest), [`inbox` and `outbox`](#inbox-and-outbox), [`accept`](#accept), [`dismiss` and `withdraw`](#dismiss-and-withdraw) |
 
 ```text
@@ -465,7 +474,9 @@ The index can match word forms but cannot infer arbitrary synonyms. When writing
 
 `lorebin sync` updates this checkout's SQLite index from Markdown and reports how many records were added, updated and removed. It leaves the files untouched. With `--json` the counts are in `.result.added`, `.result.updated` and `.result.removed`. A change to a file's timestamp alone does not count as an update.
 
-You can usually skip this step. By default, `ls`, `ready` and `search` do the same check for changes from an editor or Git. The first such query or `sync` builds the full index in `.lorebin/cache/index.sqlite`. After that, `new`, `append` and `close` update just the record they save. The optional lookup in `new --similar` runs a local query after the save. `show` and `resume` always read Markdown directly.
+By default, `ls`, `ready` and `search` do the same check for changes from an editor or Git. The first run of any of these commands or `sync` builds the full index in `.lorebin/cache/index.sqlite`. [`query`](#query) always reads the last saved index and skips the file check.
+
+Once the index exists, `new`, `append` and `close` update just the record they save. The optional lookup in `new --similar` runs a local search after the save. `show` and `resume` always read Markdown directly.
 
 To check the files once before a batch of queries, run the following commands.
 
@@ -479,6 +490,49 @@ lorebin search --cached --local "broken links"
 `--cached` reads the last committed index without checking the files. It can miss external edits and still show deleted records. If the index is missing or unusable, run `lorebin sync` or repeat the query without `--cached`.
 
 If a record is invalid, the refresh fails and the previous valid index stays available. If a save succeeds but the index update fails, Lorebin prints the record ID and warns on standard error. The Markdown is safe. Run `lorebin sync` after fixing the problem.
+
+### `query`
+
+`lorebin query (SQL | --stdin) [--json]` runs one read-only SQLite statement against the current checkout's [existing index](#sync). Pass SQL as a quoted argument or use `--stdin` to read it from standard input.
+
+Run `lorebin sync` to build the index or pick up changes from an editor or Git. Use `--root DIR` on both commands to choose another checkout. `query` never refreshes the index, opens the project registry or follows connections.
+
+Inspect the schema before writing a query. The tables can change between Lorebin versions.
+
+```sh
+lorebin query "SELECT name, sql FROM sqlite_schema WHERE type = 'table'"
+lorebin query "PRAGMA table_info(records)"
+lorebin query "SELECT kind, count(*) FROM records GROUP BY kind" --json
+```
+
+Use `records.id` with `lorebin show` or `resume`. The integer `doc` joins rows within the current index and can change when Lorebin rebuilds it.
+
+| What you need | Where to find it |
+|---|---|
+| Record summaries | Select `id`, `title`, `kind`, `status` and `verified` from `records`. |
+| File paths and tags | Join `files` or `tags` on `doc` and select `files.path` or `tags.tag`. |
+| Dependencies and citations | Join `links` on `doc` and filter `links.kind` by `'DEPENDS-ON'` or `'SOURCE'`. The referenced ID is in `links.target`. |
+| Headings and full Markdown | Join `sections` or `content` on `doc` and select `sections.heading` or `content.markdown`. |
+| Full-text matches | Join `docs.rowid` to `records.doc` and filter with `docs MATCH 'broken links'`. |
+
+This query finds the ten files associated with the most open tasks. `DISTINCT` counts each task once per path, even if the record lists a file twice.
+
+```sh
+lorebin query --stdin <<'SQL'
+SELECT path, count(DISTINCT id) AS tasks
+FROM records JOIN files USING (doc)
+WHERE kind = 'task' AND status = 'OPEN'
+GROUP BY path
+ORDER BY tasks DESC, path
+LIMIT 10;
+SQL
+```
+
+Text output starts with column names and separates fields with tabs. Lorebin escapes tabs and line breaks inside values. With `--json`, `.result.columns` lists the column names and `.result.rows` contains an array of values for each row in the same order. If nothing matches, the column names remain and `.result.rows` is empty. Finite numbers and nulls keep their JSON types. Lorebin prints blobs as hexadecimal strings such as `X'00FF'`. See the [sample query and JSON result](#try-the-sample-investigation).
+
+Lorebin holds the result in memory until the statement succeeds. Use `LIMIT` to keep large reports manageable.
+
+Lorebin rejects writes, database attachments, changes to SQLite settings and multiple statements. A missing or incompatible index returns exit code `1`. Invalid or disallowed SQL returns exit code `2` with a diagnostic on standard error.
 
 ### `ref`
 
@@ -544,7 +598,7 @@ If the file changed, `lorebin` rejects the write. Read the record again before r
 |---|---|
 | `0` | Success |
 | `1` | I/O, index or other runtime failure |
-| `2` | Invalid arguments, malformed records or problems found by `doctor` |
+| `2` | Invalid arguments, invalid or disallowed SQL, malformed records or problems found by `doctor` |
 | `3` | Missing project, path, record or suggestion in the requested view |
 | `4` | Ambiguous ID, unresolved merge conflict, conflicting suggestion state or skill installation conflict |
 | `5` | Stale revision |
@@ -602,6 +656,31 @@ lorebin --root tests/zenv resume r3nw
 ```
 
 The first `search` result matches `reinstall` to `reinstalls` in a closed task's title. Its findings explain why pinning the version failed. The resolution describes the workaround. Use `resume` with the short ID `r3nw` to read the handoff summary.
+
+To find every record that lists `src/envbuild.zig`, query the sample checkout's index. The task is closed. The note has no status, so its third value is `null`.
+
+```sh
+lorebin --root tests/zenv sync
+lorebin --root tests/zenv query --json --stdin <<'SQL'
+SELECT id, kind, status
+FROM records JOIN files USING (doc)
+WHERE path = 'src/envbuild.zig'
+ORDER BY id;
+SQL
+```
+
+```json
+{
+  "version": 1,
+  "result": {
+    "columns": ["id", "kind", "status"],
+    "rows": [
+      ["20261030-r3nw8v2bk5", "task", "CLOSED"],
+      ["20261211-k7mx4p9q2v", "note", null]
+    ]
+  }
+}
+```
 
 ## Package a release
 

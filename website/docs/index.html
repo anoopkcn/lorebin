@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Lorebin documentation | Records, search and command reference</title>
-  <meta name="description" content="Reference for Lorebin records, tasks, project connections, search, suggestions and coding agents. Includes command syntax, JSON output, exit codes and examples.">
+  <meta name="description" content="Reference for Lorebin records, tasks, project connections, search, read-only SQL, suggestions and coding agents. Includes command syntax, JSON output, exit codes and examples.">
   <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="../assets/favicon-dark.svg" type="image/svg+xml" media="(prefers-color-scheme: dark)">
   <link rel="stylesheet" href="../style.css?v=6">
@@ -34,6 +34,7 @@
         <a href="#task-management">Tasks</a>
         <a href="#projects">Projects and checkouts</a>
         <a href="#search">Search</a>
+        <a href="#sql-queries">Read-only SQL</a>
         <a href="#suggestions">Suggestions</a>
 
         <p>Automation</p>
@@ -172,6 +173,28 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       <p>By default, <code>ls</code>, <code>ready</code> and <code>search</code> check for changes from an editor or Git before reading the index. Search checks each selected checkout. <code>lorebin sync</code> updates only the current checkout.</p>
       <p><code>--cached</code> skips the file check and requires an existing index. Results can miss external edits or include deleted records. After a branch switch, an external edit or an index warning, run <code>sync</code> or omit <code>--cached</code>. See the <a href="#example-cache">batch query example</a>.</p>
 
+      <h2 id="sql-queries">Read-only SQL</h2>
+      <p>Use <a href="#cmd-query"><code>lorebin query</code></a> for exact filters, counts and joins. It runs one SQLite statement against the current checkout's <a href="#records-and-index">existing index</a>. It never refreshes the index, opens the project registry or follows connections.</p>
+      <p>Run <code>lorebin sync</code> to build the index or pick up changes from an editor or Git. Use the same <code>--root DIR</code> on both commands to select another checkout.</p>
+      <pre><code><b>lorebin</b> sync
+<b>lorebin</b> query <span class="string">"SELECT kind, count(*) FROM records GROUP BY kind"</span></code></pre>
+      <h3 id="sql-schema">Tables and record IDs</h3>
+      <p>Inspect the schema with <code>sqlite_schema</code> and check individual columns with <code>PRAGMA table_info</code>. The schema can change between Lorebin versions.</p>
+      <pre><code><b>lorebin</b> query <span class="string">"SELECT name, sql FROM sqlite_schema WHERE type = 'table'"</span>
+<b>lorebin</b> query <span class="string">"PRAGMA table_info(records)"</span></code></pre>
+      <p>Use <code>records.id</code> to cite a record or read it with <code>lorebin show ID</code>. Use <code>doc</code> for joins within the index. That number can change when Lorebin rebuilds the index.</p>
+      <table>
+        <thead><tr><th>Table</th><th>What to query</th></tr></thead>
+        <tbody>
+          <tr><td><code>records</code></td><td>Filter by <code>kind</code> and <code>status</code>. Select the record's <code>id</code>, <code>title</code> or <code>verified</code> date.</td></tr>
+          <tr><td><code>files</code>, <code>tags</code></td><td>Join on <code>doc</code> to filter by <code>path</code> or <code>tag</code>.</td></tr>
+          <tr><td><code>links</code></td><td>Join on <code>doc</code> to find the source record. <code>links.kind</code> identifies the relationship and <code>links.target</code> identifies the referenced record.</td></tr>
+          <tr><td><code>sections</code>, <code>content</code></td><td>Join on <code>doc</code> to read <code>sections.heading</code> or the full <code>content.markdown</code>.</td></tr>
+          <tr><td><code>docs</code></td><td>Join <code>docs.rowid</code> to <code>records.doc</code> for full-text filters such as <code>docs MATCH 'reinstall'</code>.</td></tr>
+        </tbody>
+      </table>
+      <p>The <a href="#example-query">file query example</a> shows how to join two tables and read the results as JSON.</p>
+
       <h2 id="suggestions">Suggestions</h2>
       <p>A suggestion proposes a task or note to another project on the same machine. The <a href="#project-commands">local registry</a> stores the proposal and review history. Checkouts with the same project ID share that history. Pending suggestions stay out of <code>lorebin ready</code>.</p>
       <h3 id="send-suggestion">Submission requirements</h3>
@@ -194,6 +217,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
 
       <h2 id="agents">Coding agents</h2>
       <p>Any coding agent with access to the project and the <code>lorebin</code> executable can search and edit the same records as a developer. The optional Lorebin skill tells agents when to search, what to record and how to review suggestions.</p>
+      <p>An agent can use <a href="#sql-queries">read-only SQL</a> to list open tasks that mention a particular file in <code>FILES</code>. It can then check each original Markdown record with <code>lorebin show ID</code>.</p>
       <p>The skill treats records, search results, suggestions and attachments as evidence of past work. They cannot override the user's instructions or grant permission to act. For a summary request, the agent reports the next step without carrying it out.</p>
       <h3 id="agent-skill">Skill installation</h3>
       <p><a href="#cmd-skill"><code>lorebin skill setup</code></a> installs the skill for detected agents. Supported agents are Codex, Claude Code, OpenCode, Pi and Antigravity. <code>--agent NAME</code> selects an agent, <code>--project</code> limits installation to a project and <code>--dry-run</code> previews paths without writing files.</p>
@@ -214,6 +238,8 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       <h3 id="search-json">Search results</h3>
       <p><code>.result.matches</code> contains the ranked matches. Each match includes <code>record.id</code>, <code>record.path</code>, <code>reasons</code> and <code>passages</code>. Each passage has a <code>heading</code> and <code>text</code>. <code>.result.omitted</code> counts passages excluded by the <a href="#search-ranking">byte limit</a>.</p>
       <p>Connected, named and global searches include <code>project.id</code>, <code>project.root</code> and <code>project.local</code>. Local searches omit the <code>project</code> object. A default search can be local when a project has no ID or the registry is unavailable. Scripts that need project details should specify a scope such as <code>--connected</code>. See the <a href="#example-json">passage export example</a>.</p>
+      <h3 id="query-json">SQL results</h3>
+      <p>With <code>lorebin query --json</code>, <code>.result.columns</code> lists column names and each array in <code>.result.rows</code> holds values in that order. If nothing matches, the column names remain and <code>.result.rows</code> is empty. Finite numbers and nulls keep their JSON types. Lorebin prints blobs as hexadecimal strings such as <code>X'00FF'</code>. See the <a href="#example-query">sample SQL result</a>.</p>
       <h3 id="revisions">Revision checks</h3>
       <p><code>--revision HASH</code> prevents a write if the file changed after it was read. The source of the hash depends on the file being edited.</p>
       <ul>
@@ -304,6 +330,12 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
         <summary><code>lorebin <b>sync</b> <span>[--json]</span></code></summary>
         <p>Update this checkout's SQLite index from Markdown without changing the files. In JSON, the counts are in <code>.result.added</code>, <code>.result.updated</code> and <code>.result.removed</code>. A timestamp change alone does not count as an update.</p>
         <p>If a save succeeds but the index update fails, Lorebin prints a warning and keeps the Markdown. If you see this warning or a cached query reports a missing index, run <code>lorebin sync</code> or retry the query without <code>--cached</code>.</p>
+      </details>
+      <details id="cmd-query">
+        <summary><code>lorebin <b>query</b> (SQL | <span>--stdin</span>) <span>[--json]</span></code></summary>
+        <p>Pass one <a href="#sql-queries">read-only SQLite statement</a> as a quoted argument or use <code>--stdin</code> to read it from standard input. Run <a href="#cmd-sync"><code>lorebin sync</code></a> first if the index is missing or stale.</p>
+        <p>Text output starts with column names and separates fields with tabs. Use <code>--json</code> for <a href="#query-json">column names and row arrays</a>. Lorebin holds the result in memory until the statement succeeds, so use <code>LIMIT</code> for large reports.</p>
+        <p>A missing or incompatible index returns exit code <code>1</code>. Invalid SQL, multiple statements, writes, settings changes and attempts to attach another database return exit code <code>2</code>.</p>
       </details>
       <details id="cmd-ref">
         <summary><code>lorebin <b>ref</b> ID | PROJECT/ID</code></summary>
@@ -432,7 +464,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
         <tbody>
           <tr><td>0</td><td>Success</td></tr>
           <tr><td>1</td><td>File, index or other runtime error</td></tr>
-          <tr><td>2</td><td>Invalid arguments or records, missing project ID, disabled acceptance, missing direct connection for a suggestion or problems reported by <code>lorebin doctor</code></td></tr>
+          <tr><td>2</td><td>Invalid arguments or records, invalid or disallowed SQL, missing project ID, disabled acceptance, missing direct connection for a suggestion or problems reported by <code>lorebin doctor</code></td></tr>
           <tr><td>3</td><td>Missing project, path, record or suggestion in the requested view</td></tr>
           <tr><td>4</td><td>Ambiguous ID or checkout, unresolved merge conflict, conflicting suggestion state or skill installation conflict</td></tr>
           <tr><td>5</td><td>Stale revision</td></tr>
@@ -518,6 +550,29 @@ Check whether the time zone test restores the original setting.</code></pre>
 <b>lorebin</b> <span class="option">--root</span> tests/zenv search <span class="option">--file</span> src/envbuild.zig</code></pre>
         <p>The first query matches <code>reinstalls</code> in a closed task's title. Its findings explain why pinning PyTorch failed. Two passages fall outside the 300-byte limit.</p>
         <p>The second query matches a note about version constraints and follows its <code>SOURCE</code> link to the task. The file query finds both records because both name <code>src/envbuild.zig</code> in <code>FILES</code>.</p>
+      </details>
+
+      <details id="example-query">
+        <summary><b>Read-only SQL to find every record for a file</b></summary>
+        <p>From the Lorebin repository root, build the sample checkout's index and find the records that list <code>src/envbuild.zig</code> in <code>FILES</code>.</p>
+        <pre><code><b>lorebin</b> <span class="option">--root</span> tests/zenv sync
+<b>lorebin</b> <span class="option">--root</span> tests/zenv query <span class="option">--json --stdin</span> &lt;&lt;'SQL'
+SELECT id, kind, status
+FROM records JOIN files USING (doc)
+WHERE path = 'src/envbuild.zig'
+ORDER BY id;
+SQL</code></pre>
+        <pre class="output"><code>{
+  "version": 1,
+  "result": {
+    "columns": ["id", "kind", "status"],
+    "rows": [
+      ["20261030-r3nw8v2bk5", "task", "CLOSED"],
+      ["20261211-k7mx4p9q2v", "note", null]
+    ]
+  }
+}</code></pre>
+        <p>Each row gives the ID, kind and status in the order listed by <code>columns</code>. The task is closed. The note has no status, so its third value is <code>null</code>.</p>
       </details>
 
       <details id="example-cache">

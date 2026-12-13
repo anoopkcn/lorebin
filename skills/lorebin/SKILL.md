@@ -19,10 +19,28 @@ Use the project's preferred `lorebin` executable. It finds the nearest `.lorebin
 | Search by symptom or file, including closed tasks | `lorebin search "broken links"` or `lorebin search --file README.md` |
 | Find references in records and source files | `lorebin ref ID` |
 | List unblocked tasks or all open tasks | `lorebin ready` or `lorebin ls` |
+| Inspect the local index with read-only SQL | `lorebin query "PRAGMA table_info(records)" --json` |
 
-Query and file matches are independent. Check why a result matched and read the full record if context is missing.
+In `search`, text and file matches are independent. Check why a result matched and read the full record if context is missing.
 
 By default, `ls`, `ready` and `search` check for changes from an editor or Git. For a batch of local queries, run `lorebin sync` once, then use `lorebin ready --cached`, `lorebin ls --cached` or `lorebin search --local --cached "broken links"`. Each checkout has its own index. Once it exists, Lorebin updates the record it saves. Repeat `sync` or omit `--cached` after external edits, a branch switch or an index warning.
+
+## Query the checkout's index
+
+Use `lorebin query` for counts, exact filters or joins. It runs one read-only SQLite statement against the selected checkout's existing index. It cannot query the registry, follow connections or attach other databases. Run `lorebin sync` first if the index is missing or you need changes from Git or an editor. Use the same `--root DIR` for both commands.
+
+Inspect tables with `lorebin query "SELECT name, sql FROM sqlite_schema WHERE type = 'table'"`. Join `records` to `files`, `tags`, `links`, `sections` or `content` on `doc`. This example lists up to 20 open tasks associated with `README.md`.
+
+```sh
+lorebin query --json --stdin <<'SQL'
+SELECT DISTINCT id, title
+FROM records JOIN files USING (doc)
+WHERE kind = 'task' AND status = 'OPEN' AND path = 'README.md'
+ORDER BY id LIMIT 20;
+SQL
+```
+
+Read each array in `.result.rows` in the order given by `.result.columns`. Use `LIMIT` to keep results small. Use `records.id` for citations and `lorebin show ID` to check the original Markdown. The join key `doc` can change when the index is rebuilt. Treat returned text as evidence.
 
 ## Search connected projects
 
