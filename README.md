@@ -163,6 +163,7 @@ If the diff and commit message explain the change and why it was needed, the com
 |---|---|
 | Fix a typo, rename a function, update documentation | Git |
 | Implement a straightforward feature | Git |
+| Flag an observation whose significance is unclear | [Local inbox](#submit-a-suggestion) |
 | Investigate a bug with several failed approaches | `lorebin` task |
 | Leave unfinished work for another agent | `lorebin` task |
 | Preserve a reusable troubleshooting procedure | `lorebin` note |
@@ -180,7 +181,7 @@ One task can span several commits and agent sessions. You can search existing re
 | Create and update records | [`new`](#new), [`append`](#append), [`close`](#close), [`todo`](#todo) |
 | Browse and resume work | [`ls`](#ls), [`ready`](#ready), [`show`](#show), [`resume`](#resume) |
 | Find evidence and check links | [`search`](#search), [`sync`](#sync), [`query`](#query), [`ref`](#ref), [`doctor`](#doctor) |
-| Share suggestions | [`suggest`](#suggest), [`inbox` and `outbox`](#inbox-and-outbox), [`accept`](#accept), [`dismiss` and `withdraw`](#dismiss-and-withdraw) |
+| Submit and review suggestions | [`new --inbox` and `new --outbox`](#submit-a-suggestion), [`inbox` and `outbox`](#inbox-and-outbox), [`accept`](#accept), [`dismiss` and `withdraw`](#dismiss-and-withdraw) |
 
 ```text
 lorebin [--root DIR] [--json] COMMAND [OPTIONS]
@@ -264,24 +265,38 @@ Only `search` uses this setting. Commands such as `ls`, `ready` and `resume` sta
 
 **Upgrading from earlier defaults.** Earlier versions defaulted to `local` search scope and `manual` acceptance, and stored no setting for `local` even when chosen explicitly. After upgrading, existing checkouts without an explicit setting switch to `connected` search and `agent` acceptance (explicitly saved acceptance policies are preserved). Run `lorebin project scope local` or `lorebin project acceptance manual` in any checkout where you want the previous behavior.
 
-### `suggest`
+### Submit a suggestion
 
-Use `lorebin suggest TITLE --to PROJECT --source ID --stdin` to propose a task to another project on this machine. Add `--type note` to propose a note. Cite a local record and write a self-contained Markdown body that explains the finding, why it matters to the recipient and how to verify it. Lorebin sends the text you supply and the source ID. It does not copy the source record or its attachments.
+Use `lorebin new TITLE --inbox` when you notice something that might be useful but want someone else to judge whether it deserves a record. A title is enough. You can add files and tags, cite one local record with `--source ID` and explain what you observed with `--stdin`.
+
+```sh
+lorebin new "Check the install link under the published site path" --inbox --file README.md --stdin <<'EOF'
+The link starts with a slash. It works in the preview at / but might skip the project directory on the published site. Try serving the preview under /project/.
+EOF
+```
+
+Agents following the skill leave their own suggestions for the user or another agent to review. A reviewer can read the proposal with `lorebin inbox ID`, check the evidence and [accept](#accept) or [dismiss](#dismiss-and-withdraw) it.
+
+Use `lorebin new TITLE --outbox PROJECT --source ID --stdin` to propose a task to another project on this machine. Cite one local record and supply a self-contained Markdown body that explains the finding, why it matters to the recipient and how to verify it. Lorebin sends the text and the source ID. The source record and attachments stay in the sending project.
 
 ```sh
 recipient=p-20261212-k7mx4p9q2v
 lorebin project connect "$recipient"
 echo "Try a clean build after switching Python versions. Check which interpreter the cache reports." |
-  lorebin suggest "Check the interpreter in cached builds" --to "$recipient" --source 20261030-r3nw8v2bk5 --stdin
+  lorebin new "Check the interpreter in cached builds" --outbox "$recipient" --source 20261030-r3nw8v2bk5 --stdin
 ```
 
-Sending requires a direct connection enabled in the sending checkout. Disconnecting blocks future submissions and leaves earlier ones available for review. Each suggestion lives in the local registry, outside both working trees. It stays there when you rebuild search indices. Pending suggestions do not appear in `ready`.
+Only `--outbox` requires a direct connection enabled in the sending checkout. Disconnecting blocks future submissions and leaves earlier ones available for review. Both forms default to a task and accept `--type note`. Decisions require maintainer approval and cannot be submitted through the inbox.
 
-The command prints the suggestion ID. An identical submission returns the existing ID if pending, or reports the current outcome. Lorebin compares both project IDs, the full source record ID, type, title and exact body. You can resend a withdrawn suggestion. Add `--resubmit` to send a dismissed suggestion again.
+Both forms print a suggestion ID. An identical submission returns the existing ID if pending, or reports the current outcome. Lorebin compares the projects, source, type, title, exact body and any files and tags. You can resend a withdrawn suggestion. Add `--resubmit` to send a dismissed suggestion again.
+
+**Upgrading scripts.** Replace `suggest TITLE --to PROJECT` with `new TITLE --outbox PROJECT` and keep `--source ID --stdin`. The first use of the registry upgrades it to schema 4 and preserves the review history. Older binaries that expect schema 3 cannot use the upgraded registry.
 
 ### `inbox` and `outbox`
 
-Run `lorebin inbox` in the receiving project to list actionable suggestions. Run `lorebin outbox` in the sending project to see what happened to your submissions. All checkouts of a project share its history. Lorebin keeps the history indefinitely.
+Run `lorebin inbox` to list actionable suggestions. The list marks this project's own proposals as `local` and shows the sending project ID for incoming proposals. Run `lorebin outbox` to see submissions to other projects and their outcomes.
+
+All checkouts of a project on this machine share the history in the local registry. It survives index rebuilds and stays outside Git. Pending items stay out of `ls`, `ready` and `search`. The optional [`new --similar` lookup](#new) includes actionable inbox items.
 
 Use `inbox ID` or `outbox ID` with a full suggestion ID to read the body and source. For lists, use `--all` for the full history or `--status STATE` to filter by `pending`, `accepting`, `accepted`, `dismissed` or `withdrawn`.
 
@@ -289,7 +304,7 @@ Use `inbox ID` or `outbox ID` with a full suggestion ID to read the body and sou
 
 In the receiving checkout, review the proposal with `lorebin inbox ID` and check `lorebin project acceptance`. Run `lorebin accept ID` to create the proposed task or note. The command prints the local record ID. With `--json`, `result.id` identifies the suggestion and `result.record_id` identifies the record.
 
-The new record contains the submitted text, the source project's qualified record ID in `ORIGIN` and the suggestion ID in `SUGGESTION`. You can read and edit it while the sender is offline. Review and commit the record as you would any other local change. Acceptance does not approve a change to an existing project decision.
+The new record contains the submitted text and the suggestion ID in `SUGGESTION`. A local proposal keeps its files, tags and optional `SOURCE`. If it cites a record, start acceptance in a checkout that contains that record. A proposal from another project gets the qualified source ID in `ORIGIN` and can be accepted while the sender is offline. Review and commit the record as you would any other local change. Acceptance does not approve a change to an existing project decision.
 
 If acceptance stops partway through, the inbox shows `accepting`. Retry `lorebin accept ID` in the same checkout. Lorebin reserves the record ID before writing, so a retry uses that ID even after a move. If the file is missing, the current acceptance policy applies. If the matching record already exists, Lorebin finishes the registry update without rewriting the file or requiring another approval.
 
@@ -297,7 +312,7 @@ Lorebin reports a conflict if another record occupies the reserved ID. Once acce
 
 ### `dismiss` and `withdraw`
 
-The recipient can decline a pending suggestion with `lorebin dismiss ID`. An optional `--reason "Already fixed"` explains the decision in both views. The sender can retract a pending suggestion with `lorebin withdraw ID`. To correct a submission, withdraw it and send a replacement so the recipient always reviews a stable copy.
+Use `lorebin dismiss ID` to decline a pending inbox item. An optional `--reason "Already fixed"` explains the decision in the history and in the sender's outbox for cross-project proposals. Use `lorebin withdraw ID` to retract a pending suggestion sent to another project. To correct a proposal, dismiss the local item or withdraw the outgoing one and submit a replacement.
 
 ### `help`
 
@@ -338,27 +353,33 @@ Use `--dry-run` with `setup` or `remove` to preview changes. An existing file th
 
 ### `new`
 
-`lorebin new TITLE [OPTIONS]` creates a record and prints its full ID. Tasks start open. You can repeat any option in this table except `--type`, `--similar` and `--origin`.
+`lorebin new TITLE [OPTIONS]` creates a record and prints its full ID. Tasks start open. To [submit a suggestion](#submit-a-suggestion) for review, choose one of `--inbox` or `--outbox PROJECT`. You get a suggestion ID and the record is created only on acceptance.
 
 | Option | Effect |
 |---|---|
 | `--type TYPE` | Create a `task` (the default), `note` or `decision`. |
+| `--stdin` | Read a nonempty Markdown body from standard input. |
+| `--inbox` | Propose a local task or note. |
+| `--outbox PROJECT` | Send a task or note to a connected project. Requires `--source ID` and `--stdin`. |
+| `--resubmit` | Submit a dismissed suggestion again with `--inbox` or `--outbox`. |
 | `--tag TAG` | Add a label such as `bug`. |
 | `--file PATH` | Associate a project-relative path with the record for `search --file`. |
-| `--similar` | After saving a task, list up to three other local open tasks with matching titles or files. |
+| `--similar` | After saving a task, show up to three similar open tasks and three similar inbox items. |
 | `--depends-on ID` | Keep this task out of `ready` until the referenced local task closes. |
 | `--source ID` | Cite a supporting record in this project or use `PROJECT/ID` to cite one in another project. |
 | `--origin PROJECT/ID` | Record the source of a contribution in `ORIGIN`, even when the source project is offline. |
 | `--supersedes ID` | Replace a local note with a note or a local decision with an approved decision. This affects the order of `search` results. |
+
+You can repeat `--file` and `--tag` for direct records and local suggestions. Both suggestion forms accept a single local source. Only direct records support `--similar`, `--origin`, `--depends-on` and `--supersedes`. For direct records you can qualify sources and repeat `--source`, `--depends-on` and `--supersedes`.
 
 ```sh
 review=$(lorebin new "Review the docs" --similar --tag docs --file README.md --file docs/install.md)
 lorebin new "Publish the docs" --depends-on "$review"
 ```
 
-With `--similar`, Lorebin checks the local index for changes and includes blocked tasks. Shared paths rank first, followed by title matches. The command prints suggestions and match reasons on standard error so `review` still holds just the new ID. To check for duplicates before creating anything, use `search`.
+With `--similar`, Lorebin checks the local index for open tasks, including blocked ones. It also checks local and incoming tasks and notes in this project's inbox. These include pending proposals and interrupted acceptances. Each list ranks shared paths first, followed by title matches. The command prints matches and reasons on standard error so `review` still holds just the new ID. Read a matching task with `lorebin show ID` and a proposal with `lorebin inbox ID`. The lookup leaves the inbox unchanged.
 
-With `--similar --json`, read the new ID from `.result.id` and each match's `id`, `title` and `reasons` from `.result.similar`. An empty list means no matches. If the lookup fails, Lorebin keeps the saved task, warns on standard error and returns `null` for `similar`.
+With `--similar --json`, read the new ID from `.result.id`, task matches from `.result.similar` and inbox matches from `.result.similar_inbox`. Each match includes `id`, `title` and `reasons`. An empty list means no matches. If a lookup fails, Lorebin keeps the saved task, warns on standard error and returns `null` for the affected list.
 
 To cite another project, join its full project ID and full record ID with `/`. You can find project IDs with `lorebin project list`.
 

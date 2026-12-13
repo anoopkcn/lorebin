@@ -196,11 +196,13 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       <p>The <a href="#example-query">file query example</a> shows how to join two tables and read the results as JSON.</p>
 
       <h2 id="suggestions">Suggestions</h2>
-      <p>A suggestion proposes a task or note to another project on the same machine. The <a href="#project-commands">local registry</a> stores the proposal and review history. Checkouts with the same project ID share that history. Pending suggestions stay out of <code>lorebin ready</code>.</p>
+      <p>Submit a task or note for review in this project or another project on the same machine. The <a href="#project-commands">local registry</a> stores the proposal and its review history outside Git. Checkouts with the same project ID share that history. Pending suggestions stay out of <code>ls</code>, <code>ready</code> and <code>search</code>.</p>
       <h3 id="send-suggestion">Submission requirements</h3>
-      <p><a href="#cmd-suggest"><code>lorebin suggest</code></a> requires an <a href="#connect-projects">enabled direct connection</a> to the recipient, a local source record, a title and a Markdown body on standard input. The default type is <code>task</code>. <code>--type note</code> proposes a reusable note.</p>
-      <p>The recipient gets the submitted text and the source IDs. The source record and attachments stay in the sending project, so the body should explain how to verify the finding independently.</p>
-      <p>The command prints a suggestion ID. <a href="#cmd-outbox"><code>lorebin outbox ID</code></a> shows its status and outcome. The sender can retract a pending proposal with <code>lorebin withdraw ID</code>.</p>
+      <p>Use <a href="#cmd-new"><code>lorebin new TITLE --inbox</code></a> for a local suggestion. A title is enough. You can include files, tags, a local source and a Markdown body. The command prints a suggestion ID. The inbox labels these items <code>local</code>.</p>
+      <pre><code><b>echo</b> <span class="string">"The link works at /. Check whether it still opens under /project/."</span> |
+  <b>lorebin</b> new <span class="string">"Check the published install link"</span> <span class="option">--inbox --file</span> README.md <span class="option">--stdin</span></code></pre>
+      <p>Use <a href="#cmd-new"><code>lorebin new TITLE --outbox PROJECT --source ID --stdin</code></a> to send a proposal to another project. This requires an <a href="#connect-projects">enabled direct connection</a>, a local source record and a Markdown body. The recipient gets the submitted text and source IDs. The source record and attachments stay in the sending project, so explain how to verify the finding independently.</p>
+      <p>For outgoing proposals, <a href="#cmd-outbox"><code>lorebin outbox ID</code></a> shows the status and outcome. The sender can retract a pending proposal with <code>lorebin withdraw ID</code>.</p>
       <h3 id="review-suggestion">Review and acceptance</h3>
       <p><a href="#cmd-inbox"><code>lorebin inbox</code></a> lists pending suggestions and interrupted acceptances. <code>lorebin inbox ID</code> shows the full proposal. <a href="#cmd-project-acceptance"><code>lorebin project acceptance</code></a> reports the receiving checkout's policy.</p>
       <table>
@@ -212,8 +214,8 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
         </tbody>
       </table>
       <p>The <a href="#agent-skill">agent skill</a> defines the difference between <code>agent</code> and <code>manual</code>. The CLI cannot tell who ran the command. Upgrades preserve explicitly saved policies. Checkouts that relied on the earlier default of <code>manual</code> switch to <code>agent</code> unless you set <code>lorebin project acceptance manual</code>.</p>
-      <p><a href="#cmd-accept"><code>lorebin accept ID</code></a> creates a local record and prints its ID. The record contains the submitted text, the source project and record IDs in <code>ORIGIN</code> and the suggestion ID in <code>SUGGESTION</code>. You can <a href="#share-records">share it through Git</a>.</p>
-      <p><a href="#cmd-dismiss"><code>lorebin dismiss ID</code></a> declines a pending proposal. The optional <code>--reason TEXT</code> appears in the sender's outbox. See the <a href="#example-suggestion">submission and review example</a>.</p>
+      <p><a href="#cmd-accept"><code>lorebin accept ID</code></a> creates a local record and prints its ID. The record contains the submitted text and the suggestion ID in <code>SUGGESTION</code>. A local proposal keeps its tags, files and optional <code>SOURCE</code>. Start acceptance in a checkout that contains the cited record. Proposals from other projects carry a qualified <code>ORIGIN</code> and can be accepted offline. You can <a href="#share-records">share the result through Git</a>.</p>
+      <p><a href="#cmd-dismiss"><code>lorebin dismiss ID</code></a> declines a pending proposal. The optional <code>--reason TEXT</code> appears in the review history. A sending project can also see it in the outbox. See the <a href="#example-suggestion">cross-project example</a>.</p>
 
       <h2 id="agents">Coding agents</h2>
       <p>Any coding agent with access to the project and the <code>lorebin</code> executable can search and edit the same records as a developer. The optional Lorebin skill tells agents when to search, what to record and how to review suggestions.</p>
@@ -223,7 +225,8 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       <p><a href="#cmd-skill"><code>lorebin skill setup</code></a> installs the skill for detected agents. Supported agents are Codex, Claude Code, OpenCode, Pi and Antigravity. <code>--agent NAME</code> selects an agent, <code>--project</code> limits installation to a project and <code>--dry-run</code> previews paths without writing files.</p>
       <p><code>lorebin skill status</code> reports installed files. The installed skill directs agents to <code>lorebin skill show</code>, which prints the guide bundled with the executable. Updating Lorebin also updates the guide.</p>
       <h3 id="agent-records">When agents write records</h3>
-      <p>An agent following the skill leaves records untouched for read-only requests. When asked to track work, it does so even for small changes. Otherwise, it saves information that someone needs to resume work or avoid repeating an investigation. It skips routine lookups and changes already explained by Git or the documentation.</p>
+      <p>An agent following the skill leaves records and suggestions untouched for read-only requests. When asked to track work, it does so even for small changes. Otherwise, it saves information that someone needs to resume work or avoid repeating an investigation. It skips routine lookups and changes already explained by Git or the documentation.</p>
+      <p>When an observation might help someone but its significance is unclear, the agent can leave a <a href="#send-suggestion">local suggestion</a>. It explains what it saw, why it might matter and where to check it. The user or a different agent reviews the proposal.</p>
       <p>Before creating a record, the agent searches by symptom or file, including closed tasks. The choice depends on what the agent finds.</p>
       <ul>
         <li>If a record covers the problem, the agent adds new evidence or corrections to that record.</li>
@@ -268,12 +271,18 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       <h3 id="write-records">Record changes</h3>
       <details id="cmd-new">
         <summary><code>lorebin <b>new</b> TITLE [OPTIONS]</code></summary>
-        <p>Create a record and print its full ID. Tasks start open. All options except <code>--type</code>, <code>--similar</code> and <code>--origin</code> can repeat.</p>
+        <p>Create a record and print its full ID. Tasks start open. To <a href="#send-suggestion">submit a suggestion</a> instead, add one of the following options. Both print a suggestion ID and support tasks and notes.</p>
+        <ul>
+          <li><code>--inbox</code> submits a local proposal. You can repeat <code>--file</code> and <code>--tag</code> and cite one local source.</li>
+          <li><code>--outbox PROJECT --source ID --stdin</code> submits a proposal to a directly connected project. Supply one local source and a body. Files and tags stay local.</li>
+        </ul>
+        <p>Identical submissions return the pending ID or report the existing outcome. You can resend a withdrawn suggestion. Add <code>--resubmit</code> to submit a dismissed suggestion again.</p>
+        <p>All forms support <code>--stdin</code> to read a nonempty Markdown body. Direct records support the following options. All except <code>--type</code>, <code>--similar</code> and <code>--origin</code> can repeat.</p>
         <ul>
           <li><code>--type TYPE</code> selects <code>task</code> (default), <code>note</code> or <code>decision</code>.</li>
           <li><code>--tag TAG</code> adds a label.</li>
           <li><code>--file PATH</code> associates a project-relative path with the record for <code>lorebin search --file</code>.</li>
-          <li><code>--similar</code> lists up to three other local open tasks that share a file or title terms, including blocked tasks. Matches and reasons go to standard error. With <code>--json</code>, read <code>.result.similar</code>. A failed lookup leaves the task saved and returns <code>null</code> for that field.</li>
+          <li><code>--similar</code> reports up to three local open tasks and three actionable inbox suggestions after saving a task. Both lists rank shared files ahead of title matches. Matches and reasons go to standard error. With <code>--json</code>, read <code>.result.similar</code> for tasks and <code>.result.similar_inbox</code> for proposals. A failed lookup leaves the task saved and returns <code>null</code> for the affected list. Use <code>lorebin inbox ID</code> to read a matching proposal.</li>
           <li><code>--depends-on ID</code> makes a local task a <a href="#dependencies">prerequisite</a>.</li>
           <li><code>--source ID</code> or <code>--source PROJECT/ID</code> cites a supporting record and checks that it exists.</li>
           <li><code>--origin PROJECT/ID</code> <a href="#cite-project">credits a contribution</a> even when its project is offline.</li>
@@ -406,18 +415,13 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
 
       <h3 id="suggestion-commands">Suggestion commands</h3>
       <p>Use the full suggestion ID from <code>inbox</code> or <code>outbox</code> to read or review a proposal. For either list, use <code>-a</code> or <code>--all</code> for the full history or <code>--status STATE</code> to filter by <code>pending</code>, <code>accepting</code>, <code>accepted</code>, <code>dismissed</code> or <code>withdrawn</code>. Omit filters when supplying an ID.</p>
-      <details id="cmd-suggest">
-        <summary><code>lorebin <b>suggest</b> TITLE <span>--to PROJECT</span> <span>--source ID</span> <span>--stdin</span> <span>[--type TYPE]</span> <span>[--resubmit]</span></code></summary>
-        <p>Propose a <code>task</code> (the default) or a <code>note</code> to a project with an enabled direct connection. Cite a local record and supply a self-contained Markdown body on standard input. The command prints the <a href="#send-suggestion">suggestion ID</a>.</p>
-        <p>An identical submission returns the pending suggestion ID or reports its outcome. You can resend a withdrawn suggestion. Add <code>--resubmit</code> to send a dismissed suggestion again.</p>
-      </details>
       <details id="cmd-inbox">
         <summary><code>lorebin <b>inbox</b> [ID | -a | <span>--status STATE</span>]</code></summary>
         <p>List pending suggestions and interrupted acceptances for this project. Supply an ID to read the full text and see the source.</p>
       </details>
       <details id="cmd-outbox">
         <summary><code>lorebin <b>outbox</b> [ID | -a | <span>--status STATE</span>]</code></summary>
-        <p>List suggestions sent by this project and their outcomes. Supply an ID to read the submitted text and any dismissal reason or resulting record ID.</p>
+        <p>List suggestions sent to other projects and their outcomes. Supply an ID to read the submitted text and any dismissal reason or resulting record ID.</p>
       </details>
       <details id="cmd-accept">
         <summary><code>lorebin <b>accept</b> ID</code></summary>
@@ -427,7 +431,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       </details>
       <details id="cmd-dismiss">
         <summary><code>lorebin <b>dismiss</b> ID <span>[--reason TEXT]</span></code></summary>
-        <p>Decline a pending inbox suggestion. The optional reason appears in both the inbox and the sender's outbox.</p>
+        <p>Decline a pending inbox suggestion. The optional reason appears in the history and in the sender's outbox for incoming proposals.</p>
       </details>
       <details id="cmd-withdraw">
         <summary><code>lorebin <b>withdraw</b> ID</code></summary>
@@ -607,8 +611,8 @@ SQL</code></pre>
         <pre><code>library=p-20261212-k7mx4p9q2v
 task=20261213-0cq79w7nt1
 <b>echo</b> <span class="string">"Our date test failed after a time zone change. Run the library's date and time zone tests in both orders and compare the dates."</span> |
-  <b>lorebin</b> suggest <span class="string">"Check whether test order changes the date"</span> \
-    <span class="option">--to</span> <span class="string">"$library"</span> <span class="option">--source</span> <span class="string">"$task"</span> <span class="option">--stdin</span>
+  <b>lorebin</b> new <span class="string">"Check whether test order changes the date"</span> \
+    <span class="option">--outbox</span> <span class="string">"$library"</span> <span class="option">--source</span> <span class="string">"$task"</span> <span class="option">--stdin</span>
 <b>lorebin</b> outbox</code></pre>
         <p>In the library checkout, the recipient can inspect the proposal using the ID from <code>inbox</code> and check the <a href="#review-suggestion">acceptance policy</a>.</p>
         <pre><code><b>lorebin</b> inbox

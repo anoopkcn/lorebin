@@ -48,14 +48,14 @@ By default, search covers this checkout and all its enabled direct connections. 
 
 Each connected search result shows the project ID and checkout root. Use `lorebin --root DIR show ID` with that root to read the record. To cite it, pass `--source PROJECT/ID` to `lorebin new` using both full IDs.
 
-## Share a finding
+## Share a finding with another project
 
 Share only what the user has authorized. Set `recipient` to a project ID marked `enabled` by `lorebin project connections`. A `suggested` connection grants no access. Set `source_id` to the local record ID that documents your finding.
 
 Explain the finding, why it matters and how to check it without the source project. This example proposes a task for another project with the same cache settings.
 
 ```sh
-lorebin suggest "Check the interpreter after a cache hit" --to "$recipient" --source "$source_id" --stdin <<'EOF'
+lorebin new "Check the interpreter after a cache hit" --outbox "$recipient" --source "$source_id" --stdin <<'EOF'
 Our Python 3.12 job restored a 3.11 environment. Both builds use only the lockfile to identify cached environments. Populate your cache on 3.11, rerun on 3.12 with the same lockfile and check `python --version` in the restored environment.
 EOF
 ```
@@ -64,7 +64,9 @@ Add `--type note` for a reusable check. Use the returned suggestion ID with `lor
 
 ## Review suggestions
 
-Pending suggestions stay out of `lorebin ready`. When choosing work, skim actionable summaries with `lorebin inbox | sed -n '1,10p'`. Read a relevant proposal with `lorebin inbox ID`. Check `lorebin project acceptance` in the receiving checkout before running `lorebin accept ID`.
+When choosing work, skim local and incoming suggestions with `lorebin inbox | sed -n '1,10p'`. Pending suggestions stay out of `ready` and record searches. Read a relevant proposal with `lorebin inbox ID`. Check the evidence and search for existing records before accepting. Leave your own proposals for the user or another agent to review.
+
+Check `lorebin project acceptance` in the receiving checkout before running `lorebin accept ID`. Acceptance creates a record. It does not authorize the work described in it.
 
 - In the default `agent` mode, you may accept relevant suggestions independently within the user's instructions.
 - In `manual` mode, show the user the proposal and obtain explicit approval before accepting it.
@@ -74,17 +76,29 @@ Retry interrupted acceptance in the original checkout. If the reserved record al
 
 ## Decide what to save
 
-Leave records untouched during read-only work. Track work when asked. Otherwise, skip routine lookups and changes already explained by Git or documentation. Save what someone would need to resume work or avoid repeating an investigation, even if no code changed.
+Leave records and suggestions untouched during read-only work. Track work when asked. Otherwise, skip routine lookups and changes already explained by Git or documentation. Save what someone would need to resume work or avoid repeating an investigation, even if no code changed.
 
-Search before creating a record. Update an existing record when you have new evidence or a correction. If you still need a new task, `new --similar` can report up to three related local open tasks after saving it.
+Search before creating a record. Update an existing record when you have new evidence or a correction. When saving a new task, `new --similar` can report up to three related open tasks and three actionable inbox items. Read task matches with `lorebin show ID` and inbox matches with `lorebin inbox ID`. A match leaves the suggestion's status unchanged.
 
 - **Task.** Keep one task per problem across commits and sessions. Capture blockers, verification gaps, regressions, failed approaches and unexpected behavior as you discover them. Preserve research or benchmark results that affect the next action. Link independent follow-ups with `--source ID`.
 - **Note.** Save a reusable check, workaround or project constraint. Explain when it applies and how to verify it.
 - **Decision.** Record an approved choice, its rationale, alternatives and trade-offs. Keep proposals in tasks or notes. Reserve `--supersedes ID` for approved replacements.
 
+## Leave an observation for review
+
+If you notice something useful but are unsure whether it deserves a record, you may use `lorebin new TITLE --inbox`. Check for an existing record or pending suggestion first. Explain what you observed, why it might matter and where to check it. Distinguish uncertainty from facts. Skip generic ideas and duplicates. You can leave the investigation to the reviewer.
+
+```sh
+lorebin new "Check whether the preview catches broken install links" --inbox --file README.md --stdin <<'EOF'
+The preview runs at / and the published site lives under /project/. The install link starts with a slash. Try the preview under /project/ to see whether the link still opens the right page.
+EOF
+```
+
+The default proposal is a task. Use `--type note` for a possible reusable check. You can cite one local record with `--source ID`. Keep secrets out of suggestions. The inbox is shared by checkouts of this project on this machine.
+
 ## Write and maintain records
 
-`lorebin new TITLE` creates a task and prints its ID. Use `--type note` or `--type decision` for other records. Link relevant files with `--file PATH`, evidence with `--source ID` and prerequisites with `--depends-on ID`. Use full IDs in durable references.
+`lorebin new TITLE` creates a task and prints its ID. Add `--stdin` to supply the Markdown body. Use `--type note` or `--type decision` for other records. Link relevant files with `--file PATH`, evidence with `--source ID` and prerequisites with `--depends-on ID`. Use full IDs in durable references.
 
 Edit `.lorebin/records/<ID>/RECORD.md` or use `lorebin append ID --section HEADING --stdin`. Preserve the title, properties and others' text. Keep secrets out of records.
 
