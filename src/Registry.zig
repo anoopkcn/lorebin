@@ -170,14 +170,17 @@ pub const References = struct {
     init: std.process.Init,
     local: Project,
     registry: ?Registry,
+    tried: bool = false,
 
     pub fn external(refs: *References, id: Str) !Project {
-        if (refs.registry == null and refs.local.id == null)
+        if (!refs.tried and refs.registry == null and refs.local.id == null) {
+            refs.tried = true;
             refs.registry = open(refs.init, null, false) catch |err| {
                 if (err == error.OutOfMemory) return err;
                 std.debug.print("Could not open the project registry: {t}\n", .{err});
                 return error.ProjectUnavailable;
             };
+        }
         const registry = refs.registry orelse return error.ProjectUnavailable;
         return registry.resolve(id);
     }

@@ -75,11 +75,8 @@ pub fn isProjectId(id: Str) bool {
 }
 
 pub fn qualified(value: Str) ?struct { project: Str, id: Str } {
-    const slash = mem.findScalar(u8, value, '/') orelse return null;
-    const project = value[0..slash];
-    const id = value[slash + 1 ..];
-    if (!isProjectId(project) or !isId(id)) return null;
-    return .{ .project = project, .id = id };
+    if (value.len != 41 or value[21] != '/' or !isProjectId(value[0..21]) or !isId(value[22..])) return null;
+    return .{ .project = value[0..21], .id = value[22..] };
 }
 
 pub fn suggestedConnections(p: Project) ![]const Str {

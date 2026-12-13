@@ -60,14 +60,21 @@ fn visibleFiles(project: Project) !?Visible {
 }
 
 fn mentions(line: Str, ref: Str) bool {
+    const qualified = mem.startsWith(u8, ref, "p-");
+    const prefix_len = "p-".len + ref.len + "/".len;
     var start: usize = 0;
     while (mem.findPos(u8, line, start, ref)) |at| {
-        if (mem.startsWith(u8, ref, "p-")) return true;
         start = at + ref.len;
-        if (mem.endsWith(u8, line[0..at], "p-")) continue;
-        const prefix_len = "p-".len + ref.len + "/".len;
-        if (at >= prefix_len and line[at - 1] == '/' and Project.isProjectId(line[at - prefix_len .. at - 1])) continue;
-        return true;
+        const bound: ?usize = if (qualified)
+            at
+        else if (mem.endsWith(u8, line[0..at], "p-"))
+            at - 2
+        else if (at >= prefix_len and line[at - 1] == '/' and Project.isProjectId(line[at - prefix_len .. at - 1]))
+            at - prefix_len
+        else
+            null;
+        const is_project = if (bound) |pos| pos == 0 or (!std.ascii.isAlphanumeric(line[pos - 1]) and line[pos - 1] != '_') else false;
+        if (qualified == is_project) return true;
     }
     return false;
 }

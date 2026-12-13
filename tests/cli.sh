@@ -236,13 +236,13 @@ mkdir references
         mkdir -p "$dir/.lorebin/records/$id"
         printf '# Evidence in %s\n\n- TYPE: note\n' "$dir" >"$dir/$record"
     done
-    printf '%s\n%s\n%s and %s\n' "$target" "../$id/RECORD.md" "$target" "$id" >local/refs.txt
+    printf '%s\n%s\n%s and %s\nbackup-%s\napp-%s\n' "$target" "../$id/RECORD.md" "$target" "$id" "$id" "${target#p-}" >local/refs.txt
     task=$("$bin" --root local new "Review quartz" --source "$target")
     "$bin" --root local ref "$target" --json | jq -e --arg task "$task" '.result | map(.id // .line) == [$task,1,3]' >/dev/null
     "$bin" --root local doctor
     test ! -e local/.lorebin/id
     "$bin" --root local project upgrade >/dev/null
-    "$bin" --root local ref "${id#*-}" --json | jq -e '.result | map(.line) == [2,3]' >/dev/null
+    "$bin" --root local ref "${id#*-}" --json | jq -e '.result | map(.line) == [2,3,4,5]' >/dev/null
     expect_error 2 --root local ref "$peer/${id#*-}"
     expect_error 2 --root local new Bad --source "p-bad/$id"
     expect_error 2 --root local new Bad --depends-on "$target"

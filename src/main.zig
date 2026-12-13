@@ -525,6 +525,8 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         },
         .new => {
             const kind = try args.recordType() orelse .task;
+            const origin = try args.option("--origin");
+            if (origin) |value| if (Project.qualified(value) == null) return error.InvalidInput;
             var properties = Io.Writer.Allocating.init(arena);
             const Field = struct { flag: Str, key: Str, kind: enum { tag, file, link, source } };
             for ([_]Field{
@@ -547,7 +549,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
                 }
                 if (!first) try properties.writer.writeByte('\n');
             }
-            if (try args.option("--origin")) |origin| try properties.writer.print("- ORIGIN: {s}\n", .{origin});
+            if (origin) |value| try properties.writer.print("- ORIGIN: {s}\n", .{value});
             try out.saved(try project.createRecord(try args.one(), kind, properties.written()));
         },
         .append, .close => {
