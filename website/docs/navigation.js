@@ -1,5 +1,7 @@
 const contents = document.querySelector(".contents");
 const menu = contents?.querySelector("nav");
+const contentsSummary = contents?.querySelector("summary");
+const currentSection = contentsSummary?.querySelector("span");
 const article = document.querySelector("article");
 const mobile = matchMedia("(max-width: 760px)");
 const entries = menu
@@ -21,37 +23,21 @@ let pendingSync = false;
 function showActiveLink() {
   if (!contents?.open || !menu || !active || !menu.clientHeight) return;
   const box = menu.getBoundingClientRect();
-  const navStyle = getComputedStyle(menu);
-  const padTop = parseFloat(navStyle.paddingTop) || 0;
-  const padBottom = parseFloat(navStyle.paddingBottom) || 0;
-  let viewTop = box.top + menu.clientTop + padTop;
-  let viewBottom = box.top + menu.clientTop + menu.clientHeight - padBottom;
-  if (viewBottom <= viewTop) {
-    viewTop = box.top + menu.clientTop;
-    viewBottom = viewTop + menu.clientHeight;
+  const edge = parseFloat(getComputedStyle(menu).scrollPaddingTop) || 0;
+  const viewTop = box.top + edge;
+  const viewBottom = box.bottom - edge;
+  const { top, bottom } = active.getBoundingClientRect();
+  if (bottom > viewBottom) {
+    menu.scrollTop += bottom - viewBottom;
+    return;
   }
-  const viewHeight = viewBottom - viewTop;
+  if (top >= viewTop) return;
   const parent = active.closest(".branches")?.previousElementSibling ?? active;
-  const branch = parent.nextElementSibling;
   const group = parent.previousElementSibling;
-  const parentRect = parent.getBoundingClientRect();
-  let top = parentRect.top;
-  let bottom = branch?.matches(".branches")
-    ? branch.getBoundingClientRect().bottom
-    : parentRect.bottom;
-  if (group?.matches("p")) {
-    const groupTop = group.getBoundingClientRect().top;
-    if (bottom - groupTop <= viewHeight) top = groupTop;
-  }
-  if (bottom - top > viewHeight) {
-    if (active === parent) {
-      menu.scrollTop += parentRect.top - viewTop;
-      return;
-    }
-    ({ top, bottom } = active.getBoundingClientRect());
-  }
-  if (top < viewTop) menu.scrollTop += top - viewTop;
-  else if (bottom > viewBottom) menu.scrollTop += bottom - viewBottom;
+  const start = group?.matches("p") ? group : parent;
+  const startTop = start.getBoundingClientRect().top;
+  const fits = bottom - startTop <= viewBottom - viewTop;
+  menu.scrollTop += (fits ? startTop : top) - viewTop;
 }
 
 function findActiveIndex(line) {
@@ -108,6 +94,7 @@ function highlight(forceShow = false) {
   activeIndex = index;
   active = link;
   active.setAttribute("aria-current", "location");
+  if (currentSection) currentSection.textContent = link.textContent;
   showActiveLink();
 }
 
@@ -190,7 +177,7 @@ if (contents) {
   contents.addEventListener("keydown", event => {
     if (event.key === "Escape" && mobile.matches && contents.open) {
       contents.open = false;
-      contents.querySelector("summary")?.focus();
+      contentsSummary?.focus({ preventScroll: true });
     }
   });
 }
