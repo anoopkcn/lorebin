@@ -729,6 +729,63 @@ mkdir -p snapshots/.lorebin
     test "$("$bin" ready)" = "$recovered  Recoverable write"
 )
 
+mkdir reports
+(
+    cd reports
+    "$bin" init >/dev/null
+    id=$("$bin" new "Copper relay" --tag tools --file src/a.zig)
+    expect_error 1 query 'SELECT * FROM records'
+    grep -q 'lorebin sync' err
+    test ! -e .lorebin/cache
+    "$bin" sync >/dev/null
+    export XDG_DATA_HOME="$tmp/query-data"
+    cp .lorebin/cache/index.sqlite before
+    printf '# Edited\n\n- TYPE: note\n' >".lorebin/records/$id/RECORD.md"
+    "$bin" query "SELECT char(9) || title || char(10) AS title, path, verified FROM records JOIN files USING(doc)" >out
+    printf 'title\tpath\tverified\n\\tCopper relay\\n\tsrc/a.zig\tNULL\n' | cmp - out
+    "$bin" query --stdin --json <<'EOF' >out
+WITH hits AS (SELECT rowid AS doc FROM docs WHERE docs MATCH 'copper')
+SELECT id, tag FROM hits JOIN records USING(doc) JOIN tags USING(doc);
+EOF
+    jq -e --arg id "$id" '.version == 1 and .result == {columns:["id","tag"],rows:[[$id,"tools"]]}' out >/dev/null
+    "$bin" query --json "SELECT 1 AS n, 2.5 AS n, NULL AS missing, 'a;b' AS s, X'00FF' AS bytes;" |
+        jq -e --arg bytes "X'00FF'" '.result == {columns:["n","n","missing","s","bytes"],rows:[[1,2.5,null,"a;b",$bytes]]}' >/dev/null
+    "$bin" query "SELECT id FROM records WHERE 0" --json |
+        jq -e '.result == {columns:["id"],rows:[]}' >/dev/null
+    "$bin" query 'PRAGMA table_info(records)' --json | jq -e '.result.rows | any(.[1] == "title")' >/dev/null
+    "$bin" query "PRAGMA query_only" --json | jq -e '.result.rows == [[1]]' >/dev/null
+    expect_error 2 query
+    expect_error 2 query --stdin "SELECT 1"
+    expect_error 2 query ' ; '
+    expect_error 2 query 'SELECT 1; SELECT 2'
+    expect_error 2 query 'SELECT 1; DELETE FROM records'
+    printf 'SELECT 1\000; SELECT 2' | expect_error 2 query --stdin
+    expect_error 2 query 'SELECT * FROM checkouts' --json
+    grep -q 'no such table: checkouts' err
+    expect_error 2 query "SELECT 1 UNION ALL SELECT json('invalid')" --json
+    for statement in \
+        "WITH t AS (SELECT 1) UPDATE records SET title = 'changed' RETURNING id" \
+        'CREATE TEMP TABLE t(x)' \
+        'PRAGMA user_version = 0' \
+        'PRAGMA writable_schema = ON' \
+        'BEGIN' \
+        "ATTACH DATABASE 'other.sqlite' AS other" \
+        "VACUUM INTO 'copy.sqlite'"
+    do
+        expect_error 2 query "$statement" --json
+        grep -q 'read-only' err
+    done
+    test ! -e other.sqlite
+    test ! -e copy.sqlite
+    test ! -e "$XDG_DATA_HOME"
+    cmp before .lorebin/cache/index.sqlite
+    "$bin" sync >/dev/null
+    "$bin" query 'SELECT title FROM records' | grep -qx Edited
+    echo corrupt >.lorebin/cache/index.sqlite
+    expect_error 1 query 'SELECT * FROM records'
+    test "$(cat .lorebin/cache/index.sqlite)" = corrupt
+)
+
 mkdir -p similar/.lorebin
 (
     cd similar
@@ -882,6 +939,8 @@ echo corrupt >.lorebin/cache/index.sqlite
 test ! -s err
 chmod 444 .lorebin/cache/index.sqlite
 chmod 555 .lorebin/cache
+"$bin" query 'SELECT id FROM records ORDER BY id' --json |
+    jq -e --arg id "$task" '.result.rows == [[$id],["20261211-k7mx4p9q2v"]]' >/dev/null
 "$bin" search reinstall --json | jq -e --arg id "$task" '
     .result.matches | map(.record.id) == [$id, "20261211-k7mx4p9q2v"]
     and (.[0].reasons | any(. == "stem reinstall -> reinstalls (title)"))

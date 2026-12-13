@@ -8,6 +8,7 @@ const Record = @import("Record.zig");
 const Suggestion = @import("Suggestion.zig");
 const Catalog = @import("Catalog.zig");
 const index = @import("index.zig");
+const sql_query = @import("query.zig");
 const sync = @import("sync.zig");
 const retrieval = @import("retrieval.zig");
 const source = @import("source.zig");
@@ -71,10 +72,14 @@ const Args = struct {
         return std.meta.stringToEnum(Record.Kind, name) orelse error.InvalidInput;
     }
 
-    fn one(args: Args) !Str {
+    fn raw(args: Args) !Str {
         if (args.values.items.len != 1 or (args.flag_end > 0 and mem.startsWith(u8, args.values.items[0], "--")))
             return error.InvalidInput;
-        return singleLine(args.values.items[0]);
+        return args.values.items[0];
+    }
+
+    fn one(args: Args) !Str {
+        return singleLine(try args.raw());
     }
 
     fn done(args: Args) !void {
@@ -141,7 +146,11 @@ pub fn main(init: std.process.Init) !u8 {
                 std.debug.print("Invalid arguments. Run 'lorebin help' for usage.\n", .{});
                 return 2;
             },
-            error.InvalidRecord => return 2,
+            error.InvalidRecord, error.InvalidQuery => return 2,
+            error.NoQueryIndex => {
+                std.debug.print("No usable index. Run 'lorebin sync' before 'lorebin query'.\n", .{});
+                return 1;
+            },
             error.NoCachedIndex => {
                 std.debug.print("No usable cached index. Run 'lorebin sync' or retry without --cached.\n", .{});
                 return 1;
@@ -527,13 +536,22 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     const project = try Project.open(arena, io, root, cmd == .init);
     defer project.close();
     switch (cmd) {
+        .query => {
+            const statement = if (args.remove("--stdin") != null) blk: {
+                try args.done();
+                var reader = Io.File.stdin().readerStreaming(io, &.{});
+                break :blk try reader.interface.allocRemaining(arena, .unlimited);
+            } else try args.raw();
+            const result = try sql_query.run(project, statement);
+            return if (out.json) out.result(result) else result.print(writer);
+        },
         .suggest, .inbox, .outbox, .accept, .dismiss, .withdraw => return runSuggestions(init, args, project, out, cmd),
         else => {},
     }
     var refs: Registry.References = .{ .init = init, .local = project, .registry = Registry.openLocal(init, project) };
     defer if (refs.registry) |r| r.close();
     switch (cmd) {
-        .help, .version, .@"--version", .skill, .project, .search, .suggest, .inbox, .outbox, .accept, .dismiss, .withdraw => unreachable,
+        .help, .version, .@"--version", .skill, .project, .search, .query, .suggest, .inbox, .outbox, .accept, .dismiss, .withdraw => unreachable,
         .init => {
             if (out.json) return out.result(.{ .path = ".lorebin/records" });
             try out.writer.writeAll("Initialized .lorebin/records/\n");

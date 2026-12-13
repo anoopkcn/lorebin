@@ -1,7 +1,7 @@
 const skill = @import("skill.zig");
 const Str = []const u8;
 
-pub const Command = enum { help, version, @"--version", skill, init, project, new, ls, ready, search, sync, ref, todo, doctor, show, @"resume", append, close, suggest, inbox, outbox, accept, dismiss, withdraw };
+pub const Command = enum { help, version, @"--version", skill, init, project, new, ls, ready, search, sync, query, ref, todo, doctor, show, @"resume", append, close, suggest, inbox, outbox, accept, dismiss, withdraw };
 
 const global_options =
     \\      --root DIR  Use this directory as the project root
@@ -32,6 +32,7 @@ pub const overview =
     \\Search and links:
     \\  search   Rank passages by query or file
     \\  sync     Update this checkout's SQLite index from Markdown
+    \\  query    Run read-only SQL on this checkout's index
     \\  ref      Find an ID in records and source files
     \\  doctor   Check record links and task handoffs
     \\
@@ -191,6 +192,20 @@ pub fn command(cmd: Command) Str {
             \\This leaves Markdown untouched. The first run builds the index.
             \\Use this before a batch of cached queries after editing files or switching branches.
             \\The ls, ready and search commands check for changes unless you pass --cached.
+        ),
+        .query => page("Run one read-only SQL statement on this checkout's index.", "query (SQL | --stdin)",
+            \\Quote the SQL or use --stdin to read it from standard input.
+            \\Run 'lorebin sync' first to build the index or pick up external edits.
+            \\The query never refreshes the index or searches connected projects.
+            \\
+            \\Join records to tags, files, links, sections or content using doc.
+            \\Use sqlite_schema or PRAGMA table_info(records) to inspect the schema.
+            \\Text output has a header and tab-separated fields. With --json, read
+            \\result.columns and result.rows in the same column order.
+            \\
+            \\Examples:
+            \\  lorebin query "SELECT kind, count(*) FROM records GROUP BY kind"
+            \\  lorebin query "SELECT name, sql FROM sqlite_schema WHERE type = 'table'"
         ),
         .search => page("Find ranked passages using a query, a file or both.", "search [QUERY]",
             \\Options:
