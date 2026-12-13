@@ -115,7 +115,7 @@
           </fieldset>
         </div>
         <div class="screen">
-        <pre class="projects"><code><i>$</i> lorebin search <em>"broken links"</em> <span>--connected</span>
+        <pre class="projects"><code><i>$</i> lorebin search <em>"broken links"</em>
 <span>p-20261212-bns3gqshpq</span>  <b>/work/website</b>
 <span>20261212-wv39stm5qx</span>  <em>OPEN</em>  Fix broken links in the published README
 Matched term broken (title), term links (title)
@@ -131,7 +131,7 @@ Matched term broken (title), term links (title)
   Replaced /install/ with install/ to keep the project path.</code><code class="agent"><span class="prompt"><b>You</b>
 The install link breaks on the published site. Check whether a connected project has solved this before.</span>
 <b>Agent</b>
-<kbd><i>$</i> lorebin search <em>"broken links"</em> <span>--connected</span> <span>--max-bytes</span> 2000 <span>--json</span></kbd>
+<kbd><i>$</i> lorebin search <em>"broken links"</em> <span>--max-bytes</span> 2000 <span>--json</span></kbd>
 <kbd><i>$</i> lorebin <span>--root</span> /work/docs-theme show <span>k7mx</span> <span>--json</span></kbd>
 
 I found the same failure in <em>docs-theme</em> (task <span>k7mx</span>).
@@ -146,20 +146,20 @@ I'd test that change under /project/ before updating the README.</code></pre>
 Serve the preview at /project/. Check that the install link opens /project/install/.
 
 <i>$</i> lorebin project acceptance
-manual
+agent
 
 <i>$</i> lorebin accept <span>20261213-1hme1kbhf7</span>
 <span>20261213-1hmfzt52xv</span></code><code class="agent"><span class="prompt"><b>You</b>
-Review the suggestion from docs-theme. Would it help us catch broken links?</span>
+Review the suggestion from docs-theme and accept it if it helps us catch broken links.</span>
 <b>Agent</b>
 <kbd><i>$</i> lorebin inbox <span>--json</span></kbd>
 <kbd><i>$</i> lorebin inbox <span>20261213-1hme1kbhf7</span> <span>--json</span></kbd>
 <kbd><i>$</i> lorebin project acceptance</kbd>
-manual
+agent
+<kbd><i>$</i> lorebin accept <span>20261213-1hme1kbhf7</span></kbd>
+<span>20261213-1hmfzt52xv</span>
 
-Yes. Our preview runs at /, so it misses links that break under /project/. The suggested note explains how to test the published path.
-
-Should I accept it as a note in this project?</code></pre>
+Our preview runs at /, so it misses links that break under /project/. I saved the check for the published path as note <span>1hmf</span>.</code></pre>
         <pre class="resume"><code><i>$</i> lorebin resume <span>wv39</span>
 <span>20261212-wv39stm5qx</span>  Fix broken links in the published README
 <b>Objective:</b> Fix broken links in the published README
@@ -219,6 +219,7 @@ Publishing (<span>x40r9</span>) depends on that review.
 
 Once the review closes, publishing will appear in the ready list.</code></pre>
         <pre class="search"><code><i>$</i> lorebin search <em>"reinstall"</em> <span>--max-bytes</span> 300
+<span>p-20261030-7c4v2m9q1x</span>  <b>/work/zenv</b>
 <span>20261030-r3nw8v2bk5</span>  <em>CLOSED</em>  uv reinstalls system packages pulled in as transitive dependencies
 Matched stem reinstall -&gt; reinstalls (title), linked from <span>20261102-m4px9q8k3w</span>
 .lorebin/records/20261030-r3nw8v2bk5/RECORD.md

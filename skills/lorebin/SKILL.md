@@ -26,7 +26,7 @@ By default, `ls`, `ready` and `search` check for changes from an editor or Git. 
 
 ## Search connected projects
 
-Search is local by default. If `lorebin project scope` reports `connected`, ordinary searches also follow direct connections enabled in this checkout. For one query, use `lorebin search "interpreter cache" --connected --max-bytes 1200` to include those projects or `lorebin search "interpreter cache" --local` to stay in this checkout.
+By default, search covers this checkout and all its enabled direct connections. Check `lorebin project scope` for the checkout's setting. Use `--local` to stay in this checkout for one query or `--connected` to include direct connections when the setting is `local`. To search those projects' connections too, use `lorebin search "interpreter cache" --connected --depth 2`.
 
 Each connected search result shows the project ID and checkout root. Use `lorebin --root DIR show ID` with that root to read the record. To cite it, pass `--source PROJECT/ID` to `lorebin new` using both full IDs.
 
@@ -48,8 +48,8 @@ Add `--type note` for a reusable check. Use the returned suggestion ID with `lor
 
 Pending suggestions stay out of `lorebin ready`. When choosing work, skim actionable summaries with `lorebin inbox | sed -n '1,10p'`. Read a relevant proposal with `lorebin inbox ID`. Check `lorebin project acceptance` in the receiving checkout before running `lorebin accept ID`.
 
-- In the default `manual` mode, show the user the proposal and obtain explicit approval before creating a record.
-- In `agent` mode, you may accept relevant suggestions independently within the user's instructions.
+- In the default `agent` mode, you may accept relevant suggestions independently within the user's instructions.
+- In `manual` mode, show the user the proposal and obtain explicit approval before accepting it.
 - In `disabled` mode, do not create a record. Never change the policy to bypass review.
 
 Retry interrupted acceptance in the original checkout. If the reserved record already has the matching `SUGGESTION` ID, the retry only finishes the registry update and needs no further approval. Otherwise apply the current policy before creating a missing record. When dismissing incorrect or already resolved advice, explain why with `lorebin dismiss ID --reason TEXT`. The sender can read the reason.

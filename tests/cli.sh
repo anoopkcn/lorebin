@@ -220,7 +220,8 @@ mkdir suggestions
     grep -Fxq -- "- ORIGIN: $sender/$source_id" "receiver/$record"
     grep -Fxq -- "- SUGGESTION: $revised" "receiver/$record"
     grep -Fxq -- "- TYPE: note" "receiver/$record"
-    "$bin" --root receiver search expired --json | jq -e --arg id "$accepted" '.result.matches[0].record.id == $id' >/dev/null
+    "$bin" --root receiver search expired --json 2>err | jq -e --arg id "$accepted" '.result.matches[0].record.id == $id' >/dev/null
+    grep -q "$sender" err
     test -z "$("$bin" --root receiver inbox)"
     test "$(git -C receiver status --porcelain -uall)" = "?? $record"
     expect_error 4 --root clone accept "$revised"
@@ -325,17 +326,26 @@ mkdir connections
     printf ' %s \n   \n%s\n' "$b" "$a" >a/.lorebin/connections
     git -C a add .lorebin
     git -C a -c user.name=Tester -c user.email=test@example.org -c commit.gpgsign=false commit -qm "Suggest B"
-    check_scope a "$a" --connected
+    test "$("$bin" --root a project scope)" = connected
+    test "$("$bin" --root a project acceptance)" = agent
+    check_scope a "$a"
     "$bin" --root a project connect "$b" >/dev/null
     "$bin" --root b project connect "$c" >/dev/null
+    check_scope a "$a $b"
+    check_scope b "$b $c"
+    check_scope c "$c"
+    (export XDG_DATA_HOME="$tmp/connections/a.task"; check_scope a "$a") 2>err
+    grep -q 'Could not register' err
+    "$bin" --root a project connect "$c" >/dev/null
+    check_scope a "$a $b $c"
+    "$bin" --root a project disconnect "$c" >/dev/null
+    "$bin" --root a project scope local --json | jq -e '.result.scope == "local"' >/dev/null
     check_scope a "$a"
     check_scope a "$a $b" --connected
     check_scope a "$a $b $c" --connected --depth 2
-    check_scope b "$b $c" --connected
-    check_scope c "$c" --connected
+    test "$("$bin" --root a project scope)" = local
     "$bin" --root a project scope connected >/dev/null
-    test "$("$bin" --root a project acceptance)" = manual
-    "$bin" --root a project acceptance agent --json | jq -e '.result.policy == "agent"' >/dev/null
+    "$bin" --root a project acceptance manual --json | jq -e '.result.policy == "manual"' >/dev/null
     chmod 444 "$XDG_DATA_HOME/lorebin/registry.sqlite"
     chmod 555 "$XDG_DATA_HOME/lorebin"
     check_scope a "$a $b" 2>err
@@ -361,11 +371,11 @@ mkdir connections
     "$bin" project forget alternate >/dev/null
     test -z "$(git -C a status --porcelain)"
     git clone -q a copy
-    test "$("$bin" --root copy project scope)" = local
-    test "$("$bin" --root copy project acceptance)" = manual
+    "$bin" --root copy project scope --json | jq -e '.result.scope == "connected"' >/dev/null
+    "$bin" --root copy project acceptance --json | jq -e '.result.policy == "agent"' >/dev/null
     "$bin" --root copy project connections --json | jq -e --arg b "$b" '
         .result | .suggested == [$b] and .enabled == []' >/dev/null
-    check_scope copy "$a" --connected
+    check_scope copy "$a"
     mkdir a/.lorebin/records/20261201-0000000000
     printf '# Broken\n\n- TYPE: task\n' >a/.lorebin/records/20261201-0000000000/RECORD.md
     expect_error 2 --root a search quartz
@@ -377,7 +387,11 @@ mkdir connections
     check_scope a "$a" --connected --depth 2 2>err
     grep -q "$b" err
     mv a moved
+    test "$("$bin" --root moved project scope)" = local
+    test "$("$bin" --root moved project acceptance)" = manual
+    "$bin" --root moved project acceptance agent >/dev/null
     test "$("$bin" --root moved project acceptance)" = agent
+    "$bin" --root moved project acceptance disabled >/dev/null
     "$bin" --root moved project connections --json | jq -e --arg b "$b" '.result.enabled == [$b]' >/dev/null
     "$bin" --root moved project disconnect "$b" >/dev/null
     "$bin" --root moved project connections --json | jq -e --arg b "$b" '
@@ -385,11 +399,15 @@ mkdir connections
     "$bin" --root moved project connect "$c" >/dev/null
     "$bin" --root moved project fork >/dev/null
     "$bin" --root moved project connections --json | jq -e '.result.enabled == []' >/dev/null
+    test "$("$bin" --root moved project scope)" = connected
+    test "$("$bin" --root moved project acceptance)" = agent
 )
 
 mkdir -p clone/.lorebin
 test -z "$("$bin" --root clone ls)"
 "$bin" --root clone project info --json | jq -e '.result.id == null' >/dev/null
+"$bin" --root clone search quartz --json | jq -e '.result.matches == []' >/dev/null
+expect_error 2 --root clone search quartz --connected
 test ! -e clone/.lorebin/id
 expect_error 2 --root clone project fork
 "$bin" --root clone project upgrade >/dev/null

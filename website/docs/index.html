@@ -209,7 +209,7 @@ Check whether the time zone test restores the original setting.</code></pre>
       <p><code>lorebin ls</code> lists both tasks. Until you close the review task, <code>lorebin ready</code> leaves the release off the list. Run <code>lorebin doctor</code> to find missing references or circular dependencies.</p>
 
       <h2 id="search">Search by symptom or file</h2>
-      <p>Search by symptom when you remember the problem, or by file when you know where to look. Results include closed tasks, notes and decisions. Each match shows the record path, why it matched and the relevant passages.</p>
+      <p>Search by symptom when you remember the problem, or by file when you know where to look. Results include closed tasks, notes and decisions. Each match shows the project ID and checkout path (omitted for local searches), the record path, why it matched and the relevant passages.</p>
       <pre><code><b>lorebin</b> search <span class="string">"passes alone"</span>
 <b>lorebin</b> search <span class="option">--file</span> tests/date.zig</code></pre>
       <p>By default, search checks Markdown for changes in every selected checkout. The <code>ls</code> and <code>ready</code> commands do the same in the current checkout. After editing a file or switching branches, you can run any of these commands as usual.</p>
@@ -228,7 +228,7 @@ Check whether the time zone test restores the original setting.</code></pre>
       <p>The first query matches <code>reinstalls</code> in a closed task's title. Its findings explain why pinning PyTorch failed. Two passages fall outside the 300-byte limit. The second query finds a note about version constraints and follows its link back to the original task.</p>
 
       <h2 id="projects">Search across projects</h2>
-      <p>Each repository shares a <strong>project ID</strong> in <code>.lorebin/id</code>, while each local clone or worktree on your machine is a separate <strong>checkout</strong>. Search stays in the current checkout by default. To look for related work in another project, choose a project for one query or enable a connection you can reuse.</p>
+      <p>Each repository shares a <strong>project ID</strong> in <code>.lorebin/id</code>, while each local clone or worktree on your machine is a separate <strong>checkout</strong>. By default, Lorebin searches the current checkout and all its enabled direct connections. New checkouts start with no enabled connections.</p>
       <h3 id="connect-projects">Connect an app to its date library</h3>
       <p>Suppose the app and its library in <code>../date-lib</code> both use Lorebin. From the app, check their project IDs with <a href="#cmd-project-info"><code>lorebin project info</code></a>. Lorebin registers each checkout with an ID as you use it.</p>
       <pre><code><b>lorebin</b> project info
@@ -239,10 +239,12 @@ Check whether the time zone test restores the original setting.</code></pre>
 <b>lorebin</b> project connections</code></pre>
       <pre class="output"><code><span>p-20261212-k7mx4p9q2v</span>  enabled</code></pre>
       <p>Check that <code>lorebin project connections</code> shows <code>enabled</code> beside the library ID. A project marked only <code>suggested</code> comes from <code>.lorebin/connections</code> and stays out of connected searches until you enable it.</p>
-      <pre><code><b>lorebin</b> search <span class="string">"passes alone"</span> <span class="option">--connected</span></code></pre>
-      <p>Each match shows the project ID and checkout path. A strong match in the library can outrank a weaker one in the app. Local matches come first when scores tie.</p>
+      <pre><code><b>lorebin</b> search <span class="string">"passes alone"</span></code></pre>
+      <p>Each match shows which project and checkout it came from. A strong match in the library can outrank a weaker one in the app. Local matches come first when scores tie.</p>
       <h3 id="search-scope">Choose where to search</h3>
-      <p>Use one scope per query. To include direct connections in ordinary searches, run <code>lorebin project scope connected</code>. Restore the default with <code>lorebin project scope local</code>. This setting affects only <code>lorebin search</code>. Commands such as <code>lorebin ready</code> and <code>lorebin resume</code> stay local.</p>
+      <p>Run <code>lorebin project scope local</code> to limit searches to this checkout. Restore the default with <code>lorebin project scope connected</code>. Commands such as <code>lorebin ready</code> and <code>lorebin resume</code> always stay local.</p>
+      <p>Earlier versions used <code>local</code> as the default and did not store that choice. If you want to keep searches local after upgrading, run <code>lorebin project scope local</code> again.</p>
+      <p>To override the checkout setting for one search, choose one of these options.</p>
       <table>
         <thead><tr><th>Scope</th><th>Where Lorebin searches</th></tr></thead>
         <tbody>
@@ -276,7 +278,8 @@ Check whether the time zone test restores the original setting.</code></pre>
       <pre><code>suggestion=20261213-1hme1kbhf7
 <b>lorebin</b> inbox <span class="string">"$suggestion"</span>
 <b>lorebin</b> project acceptance</code></pre>
-      <p>In the default <code>manual</code> mode, an agent needs your explicit approval before it accepts a suggestion. In <code>agent</code> mode, it can accept relevant suggestions within your instructions. In <code>disabled</code> mode, the CLI blocks record creation from suggestions.</p>
+      <p>In the default <code>agent</code> mode, an agent can accept relevant suggestions within your instructions. Run <code>lorebin project acceptance manual</code> to require your explicit approval first. In <code>disabled</code> mode, the CLI blocks record creation from suggestions.</p>
+      <p>Earlier versions defaulted to <code>manual</code> mode. Explicitly saved policies are preserved on upgrade, while checkouts using the old default switch to <code>agent</code> mode unless you run <code>lorebin project acceptance manual</code>.</p>
       <p>To accept the proposal, run <a href="#cmd-accept"><code>lorebin accept "$suggestion"</code></a>. The command prints a new local record ID. The record includes the submitted text, the app's project and task IDs in <code>ORIGIN</code> and the suggestion ID in <code>SUGGESTION</code>. You can <a href="#share-records">share the record through Git</a>.</p>
       <p>To decline a pending proposal, run <code>lorebin dismiss "$suggestion" --reason "Already covered by the date tests"</code>. The sender can read your reason in the outbox.</p>
 
@@ -310,7 +313,7 @@ Check whether the time zone test restores the original setting.</code></pre>
       <pre><code><b>lorebin</b> search <span class="string">"passes alone"</span> <span class="option">--connected</span> <span class="option">--max-bytes</span> 2000 <span class="option">--json</span> |
   <b>jq</b> <span class="option">-r</span> <span class="string">'.result.matches[] as $match | $match.passages[]
     | [$match.project.root, $match.record.id, .text] | @tsv'</span></code></pre>
-      <p>Each match includes <code>record.path</code>, <code>reasons</code> and <code>passages</code>. Each passage has a <code>heading</code> and <code>text</code>. Connected, named and global searches also include <code>project.id</code>, <code>project.root</code> and <code>project.local</code>. Local searches omit the <code>project</code> object.</p>
+      <p>Each match includes <code>record.path</code>, <code>reasons</code> and <code>passages</code>. Each passage has a <code>heading</code> and <code>text</code>. Connected, named and global searches also include <code>project.id</code>, <code>project.root</code> and <code>project.local</code>. Local searches (including default searches in a project without an ID or when the registry is unavailable) omit the <code>project</code> object, so scripts that read <code>project</code> should pass an explicit scope such as <code>--connected</code>.</p>
       <p><code>--max-bytes</code> limits whole passages and headings across all projects after ranking. Titles, paths and match explanations take extra space. The default limit is 8,000 bytes. Read <code>.result.omitted</code> for the number of passages that did not fit.</p>
       <h3 id="revisions">Detect edits before writing</h3>
       <p>Pass the revision from <code>lorebin show</code> to <code>lorebin append</code> or <code>lorebin close</code>. This example uses <code>jq</code> and the open review task from <a href="#dependencies">Set task dependencies</a>.</p>
@@ -451,12 +454,12 @@ Check whether the time zone test restores the original setting.</code></pre>
         <p>Disable the connection locally. This stops future submissions and preserves earlier suggestions and the contents of <code>.lorebin/connections</code>.</p>
       </details>
       <details id="cmd-project-scope">
-        <summary><code>lorebin <b>project scope</b> [local | connected]</code></summary>
-        <p>Show the default search scope for this checkout. Use <code>connected</code> to include direct connections by default or <code>local</code> to search only this checkout.</p>
+        <summary><code>lorebin <b>project scope</b> [connected | local]</code></summary>
+        <p>Show or set this checkout's search scope. The default, <code>connected</code>, includes all enabled direct connections. Use <code>local</code> to search only this checkout.</p>
       </details>
       <details id="cmd-project-acceptance">
-        <summary><code>lorebin <b>project acceptance</b> [manual | agent | disabled]</code></summary>
-        <p>Show or set this checkout's policy for <a href="#review-suggestion">accepting suggestions</a>. New clones and independent forks start in <code>manual</code> mode. The policy follows the checkout when it moves.</p>
+        <summary><code>lorebin <b>project acceptance</b> [agent | manual | disabled]</code></summary>
+        <p>Show or set this checkout's policy for <a href="#review-suggestion">accepting suggestions</a>. New clones and independent forks start in <code>agent</code> mode. The policy follows the checkout when it moves.</p>
         <p>The agent guide requires explicit approval in <code>manual</code> mode and lets agents accept relevant suggestions independently in <code>agent</code> mode. The CLI cannot tell who ran the command. It enforces <code>disabled</code> for everyone.</p>
       </details>
 

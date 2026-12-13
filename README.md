@@ -235,24 +235,25 @@ Run these commands in the checkout that will read the other project's records, o
 | `lorebin project connect ID` | Enable a connection from this checkout to the named project. |
 | `lorebin project disconnect ID` | Disable that connection. The suggestion in Git stays in place. |
 | `lorebin project scope` | Show this checkout's default search scope. |
-| `lorebin project scope connected` | Include direct connections in ordinary searches from this checkout. |
-| `lorebin project scope local` | Restore the local default and keep the connections available for `search --connected`. |
+| `lorebin project scope connected` | Restore the default of searching this checkout and all its enabled direct connections. |
+| `lorebin project scope local` | Limit ordinary searches to this checkout and keep the connections available for `search --connected`. |
 | `lorebin project acceptance [MODE]` | Show or set the acceptance policy for suggestions in this checkout. |
 
-With the default `manual` policy, agents must ask you before accepting a suggestion. Set `agent` to let them accept relevant suggestions independently. The agent guide governs this distinction because the CLI cannot tell who invoked it. Set `disabled` to block acceptance in the CLI. This setting follows the checkout when it moves. New clones and independent forks start in `manual` mode.
+With the default `agent` policy, an agent can accept relevant suggestions within your instructions. Run `lorebin project acceptance manual` to require your explicit approval first. The agent guide governs this distinction because the CLI cannot tell who invoked it. Set `disabled` to block acceptance in the CLI. The policy follows the checkout when it moves. New clones and independent forks start in `agent` mode.
 
 Connections work in one direction. Connecting A to B leaves B's permissions unchanged. The registry remembers the source checkout and its project ID, so a rename preserves connections while a new clone, worktree or independent fork starts with none. The target ID follows your checkout preference.
 
-For example, run these commands in A to include B in ordinary searches. The last query stays in A.
+With the default scope, connecting A to B includes B in ordinary searches from A. The last query stays in A.
 
 ```sh
 lorebin project connect p-20261212-k7mx4p9q2v
-lorebin project scope connected
 lorebin search "broken links"
 lorebin search "broken links" --local
 ```
 
 Only `search` uses this setting. Commands such as `ls`, `ready` and `resume` stay in the current checkout.
+
+**Upgrading from earlier defaults.** Earlier versions defaulted to `local` search scope and `manual` acceptance, and stored no setting for `local` even when chosen explicitly. After upgrading, existing checkouts without an explicit setting switch to `connected` search and `agent` acceptance (explicitly saved acceptance policies are preserved). Run `lorebin project scope local` or `lorebin project acceptance manual` in any checkout where you want the previous behavior.
 
 ### `suggest`
 
@@ -426,13 +427,13 @@ If you used `lorebin context`, replace the command name with `lorebin search`. T
 | `--file PATH` | Match the exact project-relative path in a record's `FILES` property. When you also supply a query, records matching only the query can still appear. |
 | `--max-bytes N` | Share `N` bytes across all selected projects' headings and passages. The default is 8000. Metadata and formatting are outside this limit. |
 
-Searches stay local by default. To include direct connections automatically, run `lorebin project scope connected` in the checkout. Choose one explicit scope to override the default for a single query. Both `--project` and `--global` work outside a checkout and can search registered projects without a connection.
+By default, Lorebin searches the current checkout and all its enabled direct connections. Run `lorebin project scope local` to limit searches to the current checkout. Choose one explicit scope to override the checkout setting for a single query. Both `--project` and `--global` work outside a checkout and can search registered projects without a connection.
 
 Lorebin searches each project once, using the current checkout for its own project and the [checkout preference](#project) for other projects. If a project is unavailable or ambiguous, Lorebin reports it on standard error and returns results from the remaining projects.
 
 If A connects to B and B connects to C, running `lorebin search quartz --connected` in A searches A and B. Add `--depth 2` to include C through the selected checkout of B. If Lorebin cannot resolve B, it skips that route to C. A cycle never causes a second search of the same project.
 
-Connected, named and global searches show the project ID and checkout root for each match. JSON includes these as `project.id` and `project.root`, alongside `project.local` and the project-relative `record.path`. A legacy checkout has a null project ID. Local searches omit the project details.
+Connected, named and global searches show the project ID and checkout root for each match, even when no connections are enabled. JSON includes these as `project.id` and `project.root`, alongside `project.local` and the project-relative `record.path`. A legacy checkout has a null project ID in global searches. Local searches—including default searches in a legacy checkout or when the registry is unavailable—omit the project details, so scripts that read `project` should pass an explicit scope.
 
 `search` matches related English word forms, so `reinstall` can find `reinstalls`. It also looks for an identifier's parts together in a record. For example, `load_record` can find `loadRecord` or `load-record`. When a query includes more distinctive words, `lorebin` skips common English words such as `the` and `is`.
 

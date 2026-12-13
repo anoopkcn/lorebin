@@ -111,9 +111,9 @@ pub fn command(cmd: Command) Str {
             \\  connect ID       Enable a connection to ID locally
             \\  disconnect ID    Disable the connection to ID locally
             \\  scope            Show the default search scope
-            \\  scope connected  Include direct connections in ordinary searches
-            \\  scope local      Restore local search as the default
-            \\  acceptance [MODE]  Show or set manual (default), agent or disabled
+            \\  scope connected  Include enabled direct connections (default)
+            \\  scope local      Limit ordinary searches to this checkout
+            \\  acceptance [MODE]  Show or set agent (default), manual or disabled
             \\
             \\To suggest connections in Git, list one ID per line in .lorebin/connections.
             \\Use a full project ID such as p-20261212-k7mx4p9q2v.
@@ -197,7 +197,8 @@ pub fn command(cmd: Command) Str {
             \\      --file PATH     Match a project-relative path in a record's FILES
             \\      --max-bytes N   Share N bytes across headings and passages (default 8000)
             \\
-            \\Choose one scope or use the default shown by 'lorebin project scope'.
+            \\Search includes enabled direct connections by default. Choose one scope
+            \\to override the setting shown by 'lorebin project scope' for this query.
             \\See 'lorebin project list' for project IDs.
             \\By default, search checks Markdown in every selected checkout.
             \\With --cached, edits from an editor or Git can be missing.

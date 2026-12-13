@@ -20,7 +20,7 @@ pub const Checkout = struct {
     preferred: ?bool = null,
 };
 
-const schema_version: c_int = 2;
+const schema_version: c_int = 3;
 const schema = std.fmt.comptimePrint(
     \\CREATE TABLE IF NOT EXISTS checkouts (
     \\  id TEXT, stamp TEXT PRIMARY KEY, path TEXT
@@ -35,8 +35,8 @@ const schema = std.fmt.comptimePrint(
     \\  stamp TEXT REFERENCES checkouts ON DELETE CASCADE, source TEXT, target TEXT,
     \\  PRIMARY KEY (stamp, source, target)
     \\);
-    \\CREATE TABLE IF NOT EXISTS connected_search (
-    \\  stamp TEXT REFERENCES checkouts ON DELETE CASCADE, id TEXT,
+    \\CREATE TABLE IF NOT EXISTS search_scope (
+    \\  stamp TEXT REFERENCES checkouts ON DELETE CASCADE, id TEXT, scope TEXT NOT NULL,
     \\  PRIMARY KEY (stamp, id)
     \\);
     \\CREATE TABLE IF NOT EXISTS acceptance (
@@ -115,8 +115,12 @@ fn openWritable(arena: mem.Allocator, io: Io, path: Str, current: ?Project, key:
         try sqlite.exec(db.?, "BEGIN IMMEDIATE;");
         const ver = try sqlite.userVersion(db.?);
         if (ver != schema_version) {
-            if (ver != 0 and ver != 1) return error.CorruptIndex;
+            if (ver < 0 or ver > schema_version) return error.CorruptIndex;
             try sqlite.exec(db.?, schema);
+            if (ver == 1 or ver == 2) try sqlite.exec(db.?,
+                \\INSERT INTO search_scope SELECT stamp, id, 'connected' FROM connected_search;
+                \\DROP TABLE connected_search;
+            );
         }
         if (key) |k| {
             const stmt = try sqlite.prepare(db.?, register_sql);
@@ -214,26 +218,23 @@ pub const Scope = enum { local, connected };
 pub const Policy = enum { manual, agent, disabled };
 
 pub fn acceptance(r: Registry, p: Project, update: ?Policy) !Policy {
-    const stmt = try sqlite.prepare(r.db, if (update != null)
-        "INSERT OR REPLACE INTO acceptance VALUES (?, ?, ?)"
-    else
-        "SELECT policy FROM acceptance WHERE stamp = ? AND id = ?");
-    defer _ = sql.sqlite3_finalize(stmt);
-    try sqlite.bindAll(stmt, .{ try stamp(p), p.id.? });
-    if (update) |policy| try sqlite.bind(stmt, 3, @tagName(policy));
-    if (!try sqlite.step(stmt)) return update orelse .manual;
-    return std.meta.stringToEnum(Policy, try sqlite.column(stmt, 0)) orelse error.CorruptIndex;
+    return r.setting(p, Policy, update, .agent, "acceptance", "policy");
 }
 
 pub fn searchScope(r: Registry, p: Project, update: ?Scope) !Scope {
-    const stmt = try sqlite.prepare(r.db, if (update) |scope| switch (scope) {
-        .local => "DELETE FROM connected_search WHERE stamp = ? AND id = ?",
-        .connected => "INSERT OR IGNORE INTO connected_search VALUES (?, ?)",
-    } else "SELECT 1 FROM connected_search WHERE stamp = ? AND id = ?");
+    return r.setting(p, Scope, update, .connected, "search_scope", "scope");
+}
+
+fn setting(r: Registry, p: Project, comptime T: type, update: ?T, default: T, comptime table: Str, comptime column: Str) !T {
+    const stmt = try sqlite.prepare(r.db, if (update != null)
+        "INSERT OR REPLACE INTO " ++ table ++ " VALUES (?, ?, ?)"
+    else
+        "SELECT " ++ column ++ " FROM " ++ table ++ " WHERE stamp = ? AND id = ?");
     defer _ = sql.sqlite3_finalize(stmt);
     try sqlite.bindAll(stmt, .{ try stamp(p), p.id.? });
-    const enabled = try sqlite.step(stmt);
-    return update orelse if (enabled) .connected else .local;
+    if (update) |value| try sqlite.bind(stmt, 3, @tagName(value));
+    if (!try sqlite.step(stmt)) return update orelse default;
+    return std.meta.stringToEnum(T, try sqlite.column(stmt, 0)) orelse error.CorruptIndex;
 }
 
 pub fn projectIds(r: Registry, source: ?Project) ![]const Str {
@@ -381,6 +382,66 @@ pub fn discover(r: Registry, path: Str) ![]const Checkout {
     }
     try sqlite.exec(r.db, "COMMIT;");
     return found;
+}
+
+test "registry upgrade keeps connected searches and explicit acceptance policies" {
+    const testing = std.testing;
+    const io = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var memory = std.heap.ArenaAllocator.init(testing.allocator);
+    defer memory.deinit();
+    const arena = memory.allocator();
+    const path = try tmp.dir.realPathFileAlloc(io, ".", arena);
+    const p = try Project.open(arena, io, path, true);
+    defer p.close();
+    const cases = [_]struct { sql: [:0]const u8, policy: Policy }{
+        .{
+            .sql =
+            \\DROP TABLE search_scope;
+            \\CREATE TABLE connected_search (
+            \\  stamp TEXT REFERENCES checkouts ON DELETE CASCADE, id TEXT,
+            \\  PRIMARY KEY (stamp, id)
+            \\);
+            \\INSERT INTO connected_search SELECT stamp, id FROM checkouts;
+            \\PRAGMA user_version = 2;
+            ,
+            .policy = .manual,
+        },
+        .{
+            .sql =
+            \\DROP TABLE search_scope;
+            \\DROP TABLE acceptance;
+            \\DROP TABLE suggestions;
+            \\CREATE TABLE connected_search (
+            \\  stamp TEXT REFERENCES checkouts ON DELETE CASCADE, id TEXT,
+            \\  PRIMARY KEY (stamp, id)
+            \\);
+            \\INSERT INTO connected_search SELECT stamp, id FROM checkouts;
+            \\PRAGMA user_version = 1;
+            ,
+            .policy = .agent,
+        },
+    };
+    for (cases) |case| {
+        {
+            const old = try openWritable(arena, io, path, p, try stamp(p));
+            defer old.close();
+            if (case.policy == .manual) _ = try old.acceptance(p, .manual);
+            try sqlite.exec(old.db, case.sql);
+        }
+        const r = try openWritable(arena, io, path, p, try stamp(p));
+        defer r.close();
+        try testing.expectEqual(schema_version, try sqlite.userVersion(r.db));
+        try testing.expectEqual(case.policy, try r.acceptance(p, null));
+        const saved = try sqlite.prepare(r.db, "SELECT scope FROM search_scope");
+        defer _ = sql.sqlite3_finalize(saved);
+        try testing.expect(try sqlite.step(saved));
+        try testing.expectEqualStrings("connected", try sqlite.column(saved, 0));
+        const legacy = try sqlite.prepare(r.db, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'connected_search'");
+        defer _ = sql.sqlite3_finalize(legacy);
+        try testing.expect(!try sqlite.step(legacy));
+    }
 }
 
 test "retry uses the reservation across failures before and after the Markdown write" {
