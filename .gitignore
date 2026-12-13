@@ -5,3 +5,4 @@ DESIGN-SKILL.md
 zig-out/
 zig-pkg/
 tests/zenv/.lorebin/cache/
+.DS_Store
