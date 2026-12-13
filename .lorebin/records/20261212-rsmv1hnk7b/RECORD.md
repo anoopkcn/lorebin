@@ -1,24 +1,20 @@
 # Report stale next steps and unapproved supersession in doctor
 
 - TYPE: task
-- STATUS: OPEN
+- STATUS: CLOSED
 - TAGS: agents, workflow
-- FILES: src/Catalog.zig, src/main.zig
+- FILES: src/Catalog.zig, src/Record.zig, src/main.zig, src/help.zig, tests/cli.sh, README.md
+- VERIFIED: 2026-12-13
 
 ## Objective
 
 Make `lorebin doctor` report record mistakes that the skill currently asks agents to avoid from memory. A check in the CLI catches them every time, while a rule in the skill depends on each agent remembering it. The idea comes from Lauren Tan's interview on agent-merged pull requests ([video](https://www.youtube.com/watch?v=JpZvKcq_OPQ)): watch where agents go wrong and turn each repeated mistake into a lint rule.
 
-## Proposed checks
+## Findings
 
-- A closed task whose `Next step` section still has text. `close` changes only the status, so `resume` keeps showing the old instructions to the next reader. Consider having `close` print a warning as well.
-- `SUPERSEDES` on a task, or between records of different types. DESIGN.md allows a note to supersede a note and a decision to supersede a decision.
-- `SUPERSEDES` on a record marked `STATUS: PROPOSED` or any other status that signals it is not approved. DESIGN.md ("How proposals become decisions") says such a record already outranks the decision it replaces in `context`, and `doctor` does not flag it. With many agents writing records unattended, this is the check most likely to prevent harm.
+Ten closed tasks still showed a next step in `resume`. Some instructions described work the same record said was complete. Others contained benchmark findings worth keeping under their own headings.
 
-## Open questions
-
-- Should `doctor` also report an open task with no `Next step`, or a `Verification` section without a `VERIFIED` date? Both conflict with the design's rule that a short task needs no template, so they may belong in a separate warning level.
-- `doctor` exits with code 2 on any problem, and the error is named `BrokenLinks`. Decide whether the new checks share that exit code or use a warning level that scripts can tell apart.
+The [earlier investigation](../20261212-3swaja6xrp/RECORD.md) showed that a proposal with `SUPERSEDES` could outrank the decision it cited. Proposals should cite that decision with `SOURCE` until a maintainer approves the replacement.
 
 ## Acceptance criteria
 
@@ -26,10 +22,14 @@ Make `lorebin doctor` report record mistakes that the skill currently asks agent
 - Existing link, dependency and cycle checks report the same problems as before.
 - Records that follow the design produce no new reports. Run `doctor` on this repository's records to confirm.
 
+## Resolution
+
+`doctor` uses the same heading and section rules as `resume` to report nonempty next steps on closed tasks. The heading line identifies the problem and the JSON `target` is `null`. The checks stay in `doctor` so `close` still changes only the status. Short tasks can omit `Next step` and verification dates.
+
+`doctor` reports the `SUPERSEDES` line and target when a task claims to replace another record, the record types differ or the replacement carries a [known unapproved status](../../../README.md#doctor). Custom labels remain available because notes and decisions have no required approval state. Search ranking is unchanged. All findings use exit code `2` so scripts can keep a single check.
+
 ## Verification
 
-Run `zig build test` with CLI fixtures for each check in `tests/cli.sh`, including a record that triggers none of them.
+On macOS with Zig 0.17.1, the Debug and ReleaseSafe suites and `sh tests/smoke.sh zig-out/bin/lorebin` passed. The CLI fixtures check text and JSON diagnostics, valid replacements, fenced examples, empty sections and existing link errors. I also checked a dated heading with nested instructions and CRLF line endings, all ten documented status labels and a cycle that included an unapproved replacement.
 
-## Next step
-
-`Catalog.problems` in `src/Catalog.zig` only walks `DEPENDS-ON` and `SUPERSEDES` links, and its `Problem` struct has a `target` field that a section check would not use. Decide how to extend `Problem` and the JSON result before adding the checks.
+After retiring the ten obsolete handoffs, `resume` returned no next step for any of those tasks and `doctor --json` returned an empty problem list for the repository.

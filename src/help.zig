@@ -126,7 +126,7 @@ pub fn command(cmd: Command) Str {
             \\      --depends-on ID   Block this task until the named task closes
             \\      --source ID       Cite a local record or use PROJECT/ID
             \\      --origin ID       Record a contribution's origin as PROJECT/ID
-            \\      --supersedes ID   Mark an earlier record as superseded
+            \\      --supersedes ID   Replace a note or decision of the same type
             \\
             \\You can repeat each option above except --type and --origin.
             \\Use full IDs on both sides of '/'. Only --source and --origin accept
@@ -200,7 +200,8 @@ pub fn command(cmd: Command) Str {
         ),
         .doctor => page("Check record links and task handoffs.", "doctor",
             \\Report missing targets, invalid dependencies, cycles and closed tasks
-            \\with a nonempty Next step section.
+            \\with a nonempty Next step section. Flag SUPERSEDES on tasks, between
+            \\different record types or on replacements marked as unapproved.
             \\
             \\For qualified SOURCE and ORIGIN links, distinguish unavailable projects
             \\from missing records in the selected checkout. Exit with code 2 on problems.

@@ -548,6 +548,34 @@ printf '%s\n' "- DEPENDS-ON: $second" "- SOURCE: 20000101-0000000000" >>".lorebi
 expect_problems --json
 jq -e '[.result[].reason] | sort == ["dependency cycle", "missing target"]' issues >/dev/null
 
+mkdir -p replacements/.lorebin
+(
+    cd replacements
+    task=$("$bin" new "Review retention")
+    note=$("$bin" new "Restore a snapshot" --type note)
+    decision=$("$bin" new "Keep ten snapshots" --type decision)
+    update=$("$bin" new "Restore and verify" --type note --supersedes "$note")
+    printf -- '- STATUS: APPROVED\n' >>".lorebin/records/$update/RECORD.md"
+    "$bin" doctor
+
+    followup=$("$bin" new "Check retention" --supersedes "$task")
+    mixed=$("$bin" new "Change retention" --type note --supersedes "$decision")
+    proposal=$("$bin" new "Keep three snapshots" --type decision --supersedes "$decision")
+    printf -- '- STATUS: PROPOSED\n' >>".lorebin/records/$proposal/RECORD.md"
+    draft=$("$bin" new "Restore from the cloud" --type note --supersedes "$update")
+    printf -- '- STATUS: Draft\n' >>".lorebin/records/$draft/RECORD.md"
+    sort >expected <<EOF
+.lorebin/records/$followup/RECORD.md:5: task cannot supersede $task
+.lorebin/records/$mixed/RECORD.md:4: cannot supersede a record of another type $decision
+.lorebin/records/$proposal/RECORD.md:4: unapproved record cannot supersede $decision
+.lorebin/records/$draft/RECORD.md:4: unapproved record cannot supersede $update
+EOF
+    expect_problems
+    sort issues | cmp - expected
+    expect_problems --json
+    jq -r '.result[] | "\(.path):\(.line): \(.reason) \(.target)"' issues | sort | cmp - expected
+)
+
 mkdir -p budget/.lorebin
 (
     cd budget

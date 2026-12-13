@@ -335,7 +335,7 @@ Use `--dry-run` with `setup` or `remove` to preview changes. An existing file th
 | `--depends-on ID` | Keep this task out of `ready` until the referenced local task closes. |
 | `--source ID` | Cite a supporting record in this project or use `PROJECT/ID` to cite one in another project. |
 | `--origin PROJECT/ID` | Record the source of a contribution in `ORIGIN`, even when the source project is offline. |
-| `--supersedes ID` | Mark this record as the replacement for an earlier local record. This affects the order of `search` results. |
+| `--supersedes ID` | Replace a local note with a note or a local decision with an approved decision. This affects the order of `search` results. |
 
 ```sh
 review=$(lorebin new "Review the docs" --tag docs --file README.md --file docs/install.md)
@@ -453,6 +453,10 @@ Use `lorebin ref p-20261212-k7mx4p9q2v/20261030-r3nw8v2bk5` to find citations of
 ### `doctor`
 
 `lorebin doctor` reports missing link targets, dependencies on non-task records and cycles in `DEPENDS-ON` or `SUPERSEDES` links. It also flags a closed task if its `Next step` section still contains text. Clear completed instructions so `resume` stops showing them. Track unfinished work in a separate task linked with `--source ID`.
+
+Use `SOURCE` to cite a record while proposing a change. `search` can rank a replacement ahead of the original as soon as you add `SUPERSEDES`. The `doctor` command flags `SUPERSEDES` on tasks, between different record types and on replacements marked as unapproved.
+
+The status check recognizes `DRAFT`, `PROPOSED`, `PENDING`, `IN REVIEW`, `PENDING APPROVAL`, `UNAPPROVED`, `NOT APPROVED`, `DEFERRED`, `REJECTED` and `WITHDRAWN`, ignoring case. Notes and decisions can omit `STATUS`. Other labels have no effect on this check.
 
 The command prints nothing in text mode when the checks pass. If it finds problems, it reports each record path, line number and reason and exits with code `2`. In `--json` output, `target` holds the link target or `null` for a section heading.
 

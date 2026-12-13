@@ -180,6 +180,10 @@ const Problem = struct {
 };
 const Visit = enum { unseen, visiting, finished };
 const LinkKind = @FieldType(Record.Link, "kind");
+const unapproved_statuses = [_]Str{
+    "DRAFT",      "PROPOSED",     "PENDING",  "IN REVIEW", "PENDING APPROVAL",
+    "UNAPPROVED", "NOT APPROVED", "DEFERRED", "REJECTED",  "WITHDRAWN",
+};
 
 pub fn problems(catalog: Catalog, refs: *Registry.References) ![]const Problem {
     const Check = struct { record: *const Record, link: Record.Link, id: Str };
@@ -197,7 +201,21 @@ pub fn problems(catalog: Catalog, refs: *Registry.References) ![]const Problem {
             }
         }
         for (record.links) |link| {
-            if (catalog.records.contains(link.target)) continue;
+            const target = catalog.records.getPtr(link.target);
+            if (link.kind == .SUPERSEDES) {
+                if (record.summary.type == .task) {
+                    try issues.append(catalog.arena, .at(record, link, "task cannot supersede"));
+                } else if (target != null and target.?.summary.type != record.summary.type) {
+                    try issues.append(catalog.arena, .at(record, link, "cannot supersede a record of another type"));
+                }
+                if (record.summary.status) |status| {
+                    for (unapproved_statuses) |label| {
+                        if (std.ascii.eqlIgnoreCase(status, label))
+                            try issues.append(catalog.arena, .at(record, link, "unapproved record cannot supersede"));
+                    }
+                }
+            }
+            if (target != null) continue;
             const ref = Project.qualified(link.target) orelse {
                 const malformed = mem.findScalar(u8, link.target, '/') != null or mem.startsWith(u8, link.target, "p-");
                 try issues.append(catalog.arena, .at(record, link, if (malformed) "invalid qualified reference" else "missing target"));
