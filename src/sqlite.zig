@@ -8,7 +8,7 @@ pub fn open(db: *?*sql.sqlite3, path: [:0]const u8, read_only: bool) !bool {
     if (read_only and rc == sql.SQLITE_CANTOPEN) return false;
     try check(rc);
     try check(sql.sqlite3_busy_timeout(db.*, 5000));
-    try check(sql.sqlite3_exec(db.*, "PRAGMA trusted_schema = OFF", null, null, null));
+    try exec(db.*.?, "PRAGMA trusted_schema = OFF");
     return true;
 }
 
@@ -26,7 +26,7 @@ pub fn bind(stmt: *sql.sqlite3_stmt, index: c_int, text: Str) !void {
     try check(sql.sqlite3_bind_text(stmt, index, text.ptr, @intCast(text.len), null));
 }
 
-pub fn run(stmt: *sql.sqlite3_stmt, values: anytype) !void {
+pub fn bindAll(stmt: *sql.sqlite3_stmt, values: anytype) !void {
     inline for (values, 1..) |value, i| {
         switch (@typeInfo(@TypeOf(value))) {
             .int => try check(sql.sqlite3_bind_int64(stmt, i, @intCast(value))),
@@ -34,6 +34,10 @@ pub fn run(stmt: *sql.sqlite3_stmt, values: anytype) !void {
             else => try bind(stmt, i, value),
         }
     }
+}
+
+pub fn run(stmt: *sql.sqlite3_stmt, values: anytype) !void {
+    try bindAll(stmt, values);
     _ = try step(stmt);
     try check(sql.sqlite3_reset(stmt));
 }

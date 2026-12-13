@@ -81,9 +81,7 @@ pub fn open(init: std.process.Init, current: ?Project, writable: bool) !Registry
                 if (key == null or blk: {
                     const stmt = try sqlite.prepare(ro.?, "SELECT 1 FROM checkouts WHERE stamp = ? AND id = ? AND path = ?");
                     defer _ = sql.sqlite3_finalize(stmt);
-                    try sqlite.bind(stmt, 1, key.?);
-                    try sqlite.bind(stmt, 2, current.?.id.?);
-                    try sqlite.bind(stmt, 3, current.?.path);
+                    try sqlite.bindAll(stmt, .{ key.?, current.?.id.?, current.?.path });
                     break :blk try sqlite.step(stmt);
                 }) return .{ .arena = arena, .io = init.io, .db = ro.? };
             } else {
@@ -112,20 +110,20 @@ fn openWritable(arena: mem.Allocator, io: Io, path: Str, current: ?Project, key:
     var db: ?*sql.sqlite3 = null;
     errdefer _ = sql.sqlite3_close(db);
     _ = try sqlite.open(&db, file, false);
-    try sqlite.check(sql.sqlite3_exec(db, "PRAGMA foreign_keys = ON;", null, null, null));
-    const ver = try sqlite.userVersion(db.?);
-    if (ver != schema_version or key != null) {
-        try sqlite.check(sql.sqlite3_exec(db, "BEGIN IMMEDIATE;", null, null, null));
+    try sqlite.exec(db.?, "PRAGMA foreign_keys = ON;");
+    if (try sqlite.userVersion(db.?) != schema_version or key != null) {
+        try sqlite.exec(db.?, "BEGIN IMMEDIATE;");
+        const ver = try sqlite.userVersion(db.?);
         if (ver != schema_version) {
             if (ver != 0 and ver != 1) return error.CorruptIndex;
-            try sqlite.check(sql.sqlite3_exec(db, schema, null, null, null));
+            try sqlite.exec(db.?, schema);
         }
         if (key) |k| {
             const stmt = try sqlite.prepare(db.?, register_sql);
             defer _ = sql.sqlite3_finalize(stmt);
             try sqlite.run(stmt, .{ current.?.id.?, k, current.?.path });
         }
-        try sqlite.check(sql.sqlite3_exec(db, "COMMIT;", null, null, null));
+        try sqlite.exec(db.?, "COMMIT;");
     }
     return .{ .arena = arena, .io = io, .db = db.? };
 }
@@ -221,8 +219,7 @@ pub fn acceptance(r: Registry, p: Project, update: ?Policy) !Policy {
     else
         "SELECT policy FROM acceptance WHERE stamp = ? AND id = ?");
     defer _ = sql.sqlite3_finalize(stmt);
-    try sqlite.bind(stmt, 1, try stamp(p));
-    try sqlite.bind(stmt, 2, p.id.?);
+    try sqlite.bindAll(stmt, .{ try stamp(p), p.id.? });
     if (update) |policy| try sqlite.bind(stmt, 3, @tagName(policy));
     if (!try sqlite.step(stmt)) return update orelse .manual;
     return std.meta.stringToEnum(Policy, try sqlite.column(stmt, 0)) orelse error.CorruptIndex;
@@ -234,8 +231,7 @@ pub fn searchScope(r: Registry, p: Project, update: ?Scope) !Scope {
         .connected => "INSERT OR IGNORE INTO connected_search VALUES (?, ?)",
     } else "SELECT 1 FROM connected_search WHERE stamp = ? AND id = ?");
     defer _ = sql.sqlite3_finalize(stmt);
-    try sqlite.bind(stmt, 1, try stamp(p));
-    try sqlite.bind(stmt, 2, p.id.?);
+    try sqlite.bindAll(stmt, .{ try stamp(p), p.id.? });
     const enabled = try sqlite.step(stmt);
     return update orelse if (enabled) .connected else .local;
 }
@@ -246,12 +242,9 @@ pub fn projectIds(r: Registry, source: ?Project) ![]const Str {
     else
         "SELECT DISTINCT id FROM locations ORDER BY id");
     defer _ = sql.sqlite3_finalize(stmt);
-    if (source) |p| {
-        try sqlite.bind(stmt, 1, try stamp(p));
-        try sqlite.bind(stmt, 2, p.id.?);
-    }
+    if (source) |p| try sqlite.bindAll(stmt, .{ try stamp(p), p.id.? });
     var targets: std.ArrayList(Str) = .empty;
-    while (try sqlite.step(stmt)) try targets.append(r.arena, try r.arena.dupe(u8, try sqlite.column(stmt, 0)));
+    while (try sqlite.step(stmt)) try targets.append(r.arena, try sqlite.copyColumn(r.arena, stmt, 0));
     return targets.items;
 }
 
@@ -321,8 +314,8 @@ pub fn list(r: Registry) ![]const Checkout {
     defer _ = sql.sqlite3_finalize(stmt);
     var found: std.ArrayList(Checkout) = .empty;
     while (try sqlite.step(stmt)) {
-        const id = try r.arena.dupe(u8, try sqlite.column(stmt, 0));
-        const path = try r.arena.dupe(u8, try sqlite.column(stmt, 1));
+        const id = try sqlite.copyColumn(r.arena, stmt, 0);
+        const path = try sqlite.copyColumn(r.arena, stmt, 1);
         const project = try r.checkout(id, path, try sqlite.column(stmt, 2));
         if (project) |p| p.close();
         try found.append(r.arena, .{
@@ -378,15 +371,15 @@ pub fn discover(r: Registry, path: Str) ![]const Checkout {
     mem.sort(Discovered, entries.items, {}, Discovered.before);
     const found = try r.arena.alloc(Checkout, entries.items.len);
     if (entries.items.len == 0) return found;
-    try sqlite.check(sql.sqlite3_exec(r.db, "BEGIN IMMEDIATE;", null, null, null));
-    errdefer _ = sql.sqlite3_exec(r.db, "ROLLBACK;", null, null, null);
+    try sqlite.exec(r.db, "BEGIN IMMEDIATE;");
+    errdefer sqlite.exec(r.db, "ROLLBACK;") catch {};
     const stmt = try sqlite.prepare(r.db, register_sql);
     defer _ = sql.sqlite3_finalize(stmt);
     for (entries.items, found) |e, *out| {
         try sqlite.run(stmt, .{ e.id, e.key, e.path });
         out.* = .{ .id = e.id, .path = e.path };
     }
-    try sqlite.check(sql.sqlite3_exec(r.db, "COMMIT;", null, null, null));
+    try sqlite.exec(r.db, "COMMIT;");
     return found;
 }
 
@@ -440,4 +433,7 @@ test "retry uses the reservation across failures before and after the Markdown w
     try testing.expectEqualStrings(record, accepted.record_id.?);
     try testing.expectEqualStrings(edited.revision, (try p.read(record)).summary.revision);
     try testing.expectEqual(1, (try p.ids("")).len);
+    var stale = p;
+    stale.records = null;
+    try testing.expectEqualStrings(record, (try Suggestion.accept(r, stale, id)).record_id.?);
 }
