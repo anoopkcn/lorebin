@@ -144,6 +144,13 @@ mkdir suggestions
             "$bin" --root sender suggest "Review cache" --to "$receiver" --source "$source_id" --stdin "$@"
     }
 
+    (
+        export XDG_DATA_HOME="$tmp/no-registry"
+        expect_error 2 --root sender suggest Bad --to "$sender" --source "$source_id" --stdin
+        expect_error 2 --root sender inbox -a --status pending
+        expect_error 2 --root sender accept
+        test ! -e "$XDG_DATA_HOME"
+    )
     "$bin" --root receiver project connect "$sender" >/dev/null
     echo body | expect_error 2 --root sender suggest Bad --to "$receiver" --source "$source_id" --stdin
     "$bin" --root sender project connect "$receiver" >/dev/null

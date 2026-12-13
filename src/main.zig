@@ -432,15 +432,14 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
 
 fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Output, cmd: Command) !void {
     const here = project.id orelse return error.LegacyProject;
-    const viewing = cmd == .inbox or cmd == .outbox;
-    const r = try Registry.open(init, project, !viewing);
-    defer r.close();
-    if (viewing) {
+    if (cmd == .inbox or cmd == .outbox) {
         const box: Suggestion.Box = if (cmd == .inbox) .inbox else .outbox;
         const all = args.flag("-a", "--all");
         const status = if (try args.option("--status")) |s| std.meta.stringToEnum(Suggestion.Status, s) orelse return error.InvalidInput else null;
         const id = if (args.values.items.len == 0) null else try args.one();
         if ((all and status != null) or (id != null and (all or status != null))) return error.InvalidInput;
+        const r = try Registry.open(init, project, false);
+        defer r.close();
         if (id) |value| {
             const s = try Suggestion.get(r, here, box, value);
             return if (out.json) out.result(s) else out.suggestion(s, box);
@@ -451,24 +450,22 @@ fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Ou
         return;
     }
 
-    if (cmd == .accept) {
-        const accepted = try Suggestion.accept(r, project, try args.one());
-        if (out.json) return out.result(accepted);
-        return out.writer.print("{s}\n", .{accepted.record_id.?});
-    }
-    const result = if (cmd == .suggest) blk: {
+    if (cmd == .suggest) {
         const target = try args.option("--to") orelse return error.InvalidInput;
         const source_id = try args.option("--source") orelse return error.InvalidInput;
         const kind = try args.recordType() orelse .task;
         const resubmit = args.remove("--resubmit") != null;
-        if (!Project.isProjectId(target) or kind == .decision or args.remove("--stdin") == null) return error.InvalidInput;
+        if (!Project.isProjectId(target) or mem.eql(u8, here, target) or kind == .decision or args.remove("--stdin") == null)
+            return error.InvalidInput;
         const title = try args.one();
         const origin = try project.resolve(source_id);
         var stdin = Io.File.stdin().readerStreaming(init.io, &.{});
         const body = try stdin.interface.allocRemaining(project.arena, .unlimited);
         if (mem.trim(u8, body, " \t\r\n").len == 0 or !std.unicode.utf8ValidateSlice(body))
             return error.InvalidInput;
-        break :blk try Suggestion.send(r, project, .{
+        const r = try Registry.open(init, project, true);
+        defer r.close();
+        const result = try Suggestion.send(r, project, .{
             .id = try Project.newId(project.arena, init.io),
             .sender = here,
             .recipient = target,
@@ -477,14 +474,21 @@ fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Ou
             .title = title,
             .body = body,
         }, resubmit);
-    } else blk: {
-        const reason = if (cmd == .dismiss) try args.option("--reason") else null;
-        const id = try args.one();
-        break :blk try Suggestion.finish(r, here, id, if (cmd == .dismiss) .inbox else .outbox, reason);
-    };
+        if (out.json) return out.result(result);
+        if (result.status != .pending) return out.suggestion(result, .outbox);
+        return out.writer.print("{s}\n", .{result.id});
+    }
+
+    const reason = if (cmd == .dismiss) try args.option("--reason") else null;
+    const id = try args.one();
+    const r = try Registry.open(init, project, true);
+    defer r.close();
+    const result = if (cmd == .accept)
+        try Suggestion.accept(r, project, id)
+    else
+        try Suggestion.finish(r, here, id, if (cmd == .dismiss) .inbox else .outbox, reason);
     if (out.json) return out.result(result);
-    if (cmd == .suggest and result.status != .pending) return out.suggestion(result, .outbox);
-    try out.writer.print("{s}\n", .{result.id});
+    try out.writer.print("{s}\n", .{if (cmd == .accept) result.record_id.? else result.id});
 }
 
 fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
