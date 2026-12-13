@@ -126,13 +126,8 @@ pub const Rows = struct {
     }
 };
 
-fn text(arena: std.mem.Allocator, stmt: Statement, i: c_int) !Str {
-    return arena.dupe(u8, try sqlite.column(stmt, i));
-}
-
-fn optionalText(arena: std.mem.Allocator, stmt: Statement, i: c_int) !?Str {
-    return try arena.dupe(u8, try sqlite.optionalColumn(stmt, i) orelse return null);
-}
+const text = sqlite.copyColumn;
+const optionalText = sqlite.copyOptionalColumn;
 
 fn number(stmt: Statement, i: c_int) !usize {
     return std.math.cast(usize, sql.sqlite3_column_int64(stmt, i)) orelse error.CorruptIndex;

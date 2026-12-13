@@ -5,6 +5,7 @@ const Io = std.Io;
 const Project = @import("Project.zig");
 const Registry = @import("Registry.zig");
 const Record = @import("Record.zig");
+const Suggestion = @import("Suggestion.zig");
 const Catalog = @import("Catalog.zig");
 const index = @import("index.zig");
 const retrieval = @import("retrieval.zig");
@@ -105,6 +106,15 @@ const Output = struct {
         try out.writer.print("{s}\n", .{summary.id});
     }
 
+    fn suggestion(out: Output, s: Suggestion, box: Suggestion.Box) !void {
+        try out.writer.print("{s}  {t}  {s}  {t}  {s}\n", .{
+            s.id, s.status, if (box == .inbox) s.sender else s.recipient, s.type, s.title,
+        });
+        if (s.reason) |reason| try out.writer.print("  Reason: {s}\n", .{reason});
+        if (s.record_id) |id| try out.writer.print("  Record: {s}\n", .{id});
+        if (s.body) |body| try out.writer.print("  Origin: {s}/{s}\n\n{s}\n", .{ s.sender, s.source, mem.trimEnd(u8, body, "\r\n") });
+    }
+
     fn projectInfo(out: Output, project: Project) !void {
         const parent = try project.readProjectId("forked-from");
         if (out.json) return out.result(.{ .id = project.id, .path = project.path, .forked_from = parent });
@@ -126,6 +136,18 @@ pub fn main(init: std.process.Init) !u8 {
                 return 2;
             },
             error.InvalidRecord => return 2,
+            error.NotConnected => {
+                std.debug.print("Enable a direct connection with 'lorebin project connect ID' before sending.\n", .{});
+                return 2;
+            },
+            error.NoSuggestion => {
+                std.debug.print("Suggestion not found in this project and view.\n", .{});
+                return 3;
+            },
+            error.NotPending => {
+                std.debug.print("Only pending suggestions can be reviewed or withdrawn.\n", .{});
+                return 4;
+            },
             error.LegacyProject => {
                 std.debug.print("This project has no ID. Run 'lorebin project upgrade'.\n", .{});
                 return 2;
@@ -396,6 +418,58 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
     if (result.omitted != 0) try out.writer.print("Omitted {d} passages.\n", .{result.omitted});
 }
 
+fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Output, cmd: Command) !void {
+    const here = project.id orelse return error.LegacyProject;
+    const viewing = cmd == .inbox or cmd == .outbox;
+    const r = try Registry.open(init, project, !viewing);
+    defer r.close();
+    if (viewing) {
+        const box: Suggestion.Box = if (cmd == .inbox) .inbox else .outbox;
+        const all = args.flag("-a", "--all");
+        const status = if (try args.option("--status")) |s| std.meta.stringToEnum(Suggestion.Status, s) orelse return error.InvalidInput else null;
+        const id = if (args.values.items.len == 0) null else try args.one();
+        if ((all and status != null) or (id != null and (all or status != null))) return error.InvalidInput;
+        if (id) |value| {
+            const s = try Suggestion.get(r, here, box, value);
+            return if (out.json) out.result(s) else out.suggestion(s, box);
+        }
+        const items = try Suggestion.list(r, here, box, all, status);
+        if (out.json) return out.result(items);
+        for (items) |item| try out.suggestion(item, box);
+        return;
+    }
+
+    const result = if (cmd == .suggest) blk: {
+        const target = try args.option("--to") orelse return error.InvalidInput;
+        const source_id = try args.option("--source") orelse return error.InvalidInput;
+        const kind = try args.recordType() orelse .task;
+        const resubmit = args.remove("--resubmit") != null;
+        if (!Project.isProjectId(target) or kind == .decision or args.remove("--stdin") == null) return error.InvalidInput;
+        const title = try args.one();
+        const origin = try project.resolve(source_id);
+        var stdin = Io.File.stdin().readerStreaming(init.io, &.{});
+        const body = try stdin.interface.allocRemaining(project.arena, .unlimited);
+        if (mem.trim(u8, body, " \t\r\n").len == 0 or mem.findScalar(u8, body, 0) != null or !std.unicode.utf8ValidateSlice(body))
+            return error.InvalidInput;
+        break :blk try Suggestion.send(r, project, .{
+            .id = try Project.newId(project.arena, init.io),
+            .sender = here,
+            .recipient = target,
+            .source = origin,
+            .type = kind,
+            .title = title,
+            .body = body,
+        }, resubmit);
+    } else blk: {
+        const reason = if (cmd == .dismiss) try args.option("--reason") else null;
+        const id = try args.one();
+        break :blk try Suggestion.finish(r, here, id, if (cmd == .dismiss) .inbox else .outbox, reason);
+    };
+    if (out.json) return out.result(result);
+    if (cmd == .suggest and result.status != .pending) return out.suggestion(result, .outbox);
+    try out.writer.print("{s}\n", .{result.id});
+}
+
 fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     const arena = init.arena.allocator();
     const io = init.io;
@@ -420,10 +494,14 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     if (cmd == .init) try args.done();
     const project = try Project.open(arena, io, root, cmd == .init);
     defer project.close();
+    switch (cmd) {
+        .suggest, .inbox, .outbox, .dismiss, .withdraw => return runSuggestions(init, args, project, out, cmd),
+        else => {},
+    }
     var refs: Registry.References = .{ .init = init, .local = project, .registry = Registry.openLocal(init, project) };
     defer if (refs.registry) |r| r.close();
     switch (cmd) {
-        .help, .version, .@"--version", .skill, .project, .search => unreachable,
+        .help, .version, .@"--version", .skill, .project, .search, .suggest, .inbox, .outbox, .dismiss, .withdraw => unreachable,
         .init => {
             if (out.json) return out.result(.{ .path = ".lorebin/records" });
             try out.writer.writeAll("Initialized .lorebin/records/\n");

@@ -1,4 +1,5 @@
 const sql = @import("sqlite");
+const std = @import("std");
 const Str = []const u8;
 
 pub fn open(db: *?*sql.sqlite3, path: [:0]const u8, read_only: bool) !bool {
@@ -15,6 +16,10 @@ pub fn prepare(db: *sql.sqlite3, statement: [:0]const u8) !*sql.sqlite3_stmt {
     var stmt: ?*sql.sqlite3_stmt = null;
     try check(sql.sqlite3_prepare_v2(db, statement, -1, &stmt, null));
     return stmt.?;
+}
+
+pub fn exec(db: *sql.sqlite3, statement: [:0]const u8) !void {
+    try check(sql.sqlite3_exec(db, statement, null, null, null));
 }
 
 pub fn bind(stmt: *sql.sqlite3_stmt, index: c_int, text: Str) !void {
@@ -62,4 +67,12 @@ pub fn column(stmt: *sql.sqlite3_stmt, index: c_int) !Str {
 pub fn optionalColumn(stmt: *sql.sqlite3_stmt, index: c_int) !?Str {
     if (sql.sqlite3_column_type(stmt, index) == sql.SQLITE_NULL) return null;
     return try column(stmt, index);
+}
+
+pub fn copyColumn(arena: std.mem.Allocator, stmt: *sql.sqlite3_stmt, index: c_int) !Str {
+    return arena.dupe(u8, try column(stmt, index));
+}
+
+pub fn copyOptionalColumn(arena: std.mem.Allocator, stmt: *sql.sqlite3_stmt, index: c_int) !?Str {
+    return try arena.dupe(u8, try optionalColumn(stmt, index) orelse return null);
 }

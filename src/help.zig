@@ -1,7 +1,7 @@
 const skill = @import("skill.zig");
 const Str = []const u8;
 
-pub const Command = enum { help, version, @"--version", skill, init, project, new, ls, ready, search, ref, todo, doctor, show, @"resume", append, close };
+pub const Command = enum { help, version, @"--version", skill, init, project, new, ls, ready, search, ref, todo, doctor, show, @"resume", append, close, suggest, inbox, outbox, dismiss, withdraw };
 
 const global_options =
     \\      --root DIR  Use this directory as the project root
@@ -34,6 +34,13 @@ pub const overview =
     \\  ref      Find an ID in records and source files
     \\  doctor   Check record links and dependency cycles
     \\
+    \\Suggestions:
+    \\  suggest   Send a task or note to a connected project
+    \\  inbox     Review suggestions for this project
+    \\  outbox    Check suggestions sent from this project
+    \\  dismiss   Decline a pending suggestion
+    \\  withdraw  Retract a pending suggestion you sent
+    \\
     \\Setup and help:
     \\  init     Initialize a Lorebin project
     \\  project  Manage project IDs, checkouts and connections
@@ -57,6 +64,11 @@ fn page(comptime summary: Str, comptime usage: Str, comptime details: Str) Str {
 
 const id_hint = "Use the full ID or a unique prefix of the part after the dash.";
 const revision = "      --revision HASH    Reject the edit if the record has changed";
+const filters =
+    \\Use -a or --all for the full history, or --status STATE for one status.
+    \\States: pending, accepting, accepted, dismissed, withdrawn.
+    \\Supply a full suggestion ID without filters to read its body.
+;
 
 pub fn command(cmd: Command) Str {
     return switch (cmd) {
@@ -67,6 +79,16 @@ pub fn command(cmd: Command) Str {
             \\  lorebin skill setup --help
         ),
         .version, .@"--version" => page("Print the installed version.", "version", "Alias: lorebin --version"),
+        .suggest => page("Propose a task or note to a directly connected project.", "suggest TITLE --to PROJECT --source ID --stdin",
+            \\Read a self-contained Markdown body from standard input. Cite a local
+            \\record with --source. Use --type note to propose a note instead of a task.
+            \\Identical submissions return the existing outcome. Use --resubmit to
+            \\send a dismissed suggestion again.
+        ),
+        .inbox => page("List actionable suggestions or read one in full.", "inbox [ID]", filters),
+        .outbox => page("List sent suggestions or read one in full.", "outbox [ID]", filters),
+        .dismiss => page("Decline a pending suggestion in this project's inbox.", "dismiss ID", "Use --reason TEXT to explain the decision in both views."),
+        .withdraw => page("Retract a pending suggestion from this project's outbox.", "withdraw ID", "To correct the content, withdraw it and send a replacement."),
         .init => page("Create .lorebin/ with a project ID and preserve existing records.", "init", "Use 'lorebin project upgrade' to add an ID to an existing project."),
         .project => page("Manage project IDs, checkouts and connections.", "project [command]",
             \\Commands:

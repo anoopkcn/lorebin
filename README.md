@@ -168,6 +168,7 @@ One task can span several commits and agent sessions. You can search existing re
 | Create and update records | [`new`](#new), [`append`](#append), [`close`](#close), [`todo`](#todo) |
 | Browse and resume work | [`ls`](#ls), [`ready`](#ready), [`show`](#show), [`resume`](#resume) |
 | Find evidence and check links | [`search`](#search), [`ref`](#ref), [`doctor`](#doctor) |
+| Share suggestions | [`suggest`](#suggest), [`inbox` and `outbox`](#inbox-and-outbox), [`dismiss` and `withdraw`](#dismiss-and-withdraw) |
 
 ```text
 lorebin [--root DIR] [--json] COMMAND [OPTIONS]
@@ -249,6 +250,31 @@ lorebin search "broken links" --local
 ```
 
 Only `search` uses this setting. Commands such as `ls`, `ready` and `resume` stay in the current checkout.
+
+### `suggest`
+
+Use `lorebin suggest TITLE --to PROJECT --source ID --stdin` to propose a task to another project on this machine. Add `--type note` to propose a note. Cite a local record and write a self-contained Markdown body that explains the finding, why it matters to the recipient and how to verify it. Lorebin sends the text you supply and the source ID. It does not copy the source record or its attachments.
+
+```sh
+recipient=p-20261212-k7mx4p9q2v
+lorebin project connect "$recipient"
+echo "Try a clean build after switching Python versions. Check which interpreter the cache reports." |
+  lorebin suggest "Check the interpreter in cached builds" --to "$recipient" --source 20261030-r3nw8v2bk5 --stdin
+```
+
+Sending requires a direct connection enabled in the sending checkout. Disconnecting blocks future submissions and leaves earlier ones available for review. Each suggestion lives in the local registry, outside both working trees. It stays there when you rebuild search indices. Pending suggestions do not appear in `ready`.
+
+The command prints the suggestion ID. An identical submission returns the existing ID if pending, or reports the current outcome. Lorebin compares both project IDs, the full source record ID, type, title and exact body. You can resend a withdrawn suggestion. Add `--resubmit` to send a dismissed suggestion again.
+
+### `inbox` and `outbox`
+
+Run `lorebin inbox` in the receiving project to list actionable suggestions. Run `lorebin outbox` in the sending project to see what happened to your submissions. All checkouts of a project share its history. Lorebin keeps the history indefinitely.
+
+Use `inbox ID` or `outbox ID` with a full suggestion ID to read the body and source. For lists, use `--all` for the full history or `--status STATE` to filter by `pending`, `accepting`, `accepted`, `dismissed` or `withdrawn`.
+
+### `dismiss` and `withdraw`
+
+The recipient can decline a pending suggestion with `lorebin dismiss ID`. An optional `--reason "Already fixed"` explains the decision in both views. The sender can retract a pending suggestion with `lorebin withdraw ID`. To correct a submission, withdraw it and send a replacement so the recipient always reviews a stable copy.
 
 ### `help`
 
@@ -467,8 +493,8 @@ If the file changed, `lorebin` rejects the write. Read the record again before r
 | `0` | Success |
 | `1` | I/O, index or other runtime failure |
 | `2` | Invalid arguments, malformed records or problems found by `doctor` |
-| `3` | Missing project, path or record |
-| `4` | Ambiguous ID, unresolved merge conflict or skill installation conflict |
+| `3` | Missing project, path, record or suggestion in the requested view |
+| `4` | Ambiguous ID, unresolved merge conflict, conflicting suggestion state or skill installation conflict |
 | `5` | Stale revision |
 
 ## Build `lorebin` from source

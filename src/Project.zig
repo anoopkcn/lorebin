@@ -119,7 +119,7 @@ pub fn assignId(p: *Project, fork: bool) !void {
     p.id = id[0 .. id.len - 1];
 }
 
-fn newId(arena: mem.Allocator, io: Io) !Str {
+pub fn newId(arena: mem.Allocator, io: Io) !Str {
     var random: [6]u8 = undefined;
     try io.randomSecure(&random);
     return formatId(arena, @intCast(Io.Timestamp.now(io, .real).toMilliseconds()), random);

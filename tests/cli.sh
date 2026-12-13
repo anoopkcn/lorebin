@@ -125,6 +125,68 @@ mkdir search
     expect_error 2 search argon --local --global
 )
 
+mkdir suggestions
+(
+    cd suggestions
+    export XDG_DATA_HOME="$tmp/suggestions-data"
+    for dir in sender receiver; do
+        git init -q "$dir"
+        "$bin" --root "$dir" init >/dev/null
+        "$bin" --root "$dir" new "Evidence" >"$dir.id"
+        git -C "$dir" add .lorebin
+        git -C "$dir" -c user.name=Tester -c user.email=test@example.org -c commit.gpgsign=false commit -qm "Initial records"
+    done
+    sender=$(cat sender/.lorebin/id)
+    receiver=$(cat receiver/.lorebin/id)
+    source_id=$(cat sender.id)
+    propose() {
+        printf 'Rebuild the cache.\n\nCheck for expired entries.\n' |
+            "$bin" --root sender suggest "Review cache" --to "$receiver" --source "$source_id" --stdin "$@"
+    }
+
+    "$bin" --root receiver project connect "$sender" >/dev/null
+    echo body | expect_error 2 --root sender suggest Bad --to "$receiver" --source "$source_id" --stdin
+    "$bin" --root sender project connect "$receiver" >/dev/null
+    expect_error 2 --root sender suggest Bad --to "$receiver" --source "$source_id" --type decision --stdin
+    propose >first &
+    pid=$!
+    propose >second
+    wait "$pid"
+    cmp first second
+    task=$(cat first)
+    note=$(propose --type note)
+    "$bin" --root receiver inbox --json | jq -e --arg task "$task" --arg note "$note" '
+        .result | map(.id) == [$note,$task] and all(.status == "pending" and .body == null)' >/dev/null
+    "$bin" --root receiver inbox "$note" --json | jq -e '.result.body | contains("expired entries")' >/dev/null
+    test "$("$bin" --root receiver ready)" = "$(cat receiver.id)  Evidence"
+    expect_error 3 --root sender inbox "$task"
+    expect_error 3 --root sender dismiss "$task"
+    expect_error 3 --root receiver withdraw "$task"
+    "$bin" --root sender withdraw "$task" >/dev/null
+    expect_error 4 --root receiver dismiss "$task"
+    replacement=$(propose)
+    test "$replacement" != "$task"
+    "$bin" --root receiver dismiss "$note" --reason "Already fixed" >/dev/null
+    propose --type note --json | jq -e --arg id "$note" '
+        .result | .id == $id and .status == "dismissed" and .reason == "Already fixed"' >/dev/null
+    revised=$(propose --type note --resubmit)
+    test "$revised" != "$note"
+    "$bin" --root sender project disconnect "$receiver" >/dev/null
+    echo body | expect_error 2 --root sender suggest Bad --to "$receiver" --source "$source_id" --stdin
+    "$bin" --root receiver dismiss "$replacement" >/dev/null
+    for dir in sender receiver; do
+        "$bin" --root "$dir" search Evidence >/dev/null
+        mv "$dir/.lorebin/cache" "$dir-cache"
+        "$bin" --root "$dir" search Evidence >/dev/null
+        test -z "$(git -C "$dir" status --porcelain)"
+    done
+    "$bin" --root sender outbox --json >sent
+    "$bin" --root receiver inbox --all --json | cmp sent -
+    "$bin" --root sender outbox --status dismissed --json | jq -e '
+        .result | length == 2 and .[1].reason == "Already fixed"' >/dev/null
+    "$bin" --root receiver inbox --json | jq -e --arg id "$revised" '.result | map(.id) == [$id]' >/dev/null
+)
+
 mkdir references
 (
     cd references
