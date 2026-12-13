@@ -18,6 +18,10 @@ pub fn build(b: *std.Build) void {
         tests.dependOn(&cli.step);
     }
 
+    const ranking = b.addSystemCommand(&.{ "sh", "tests/ranking.sh" });
+    ranking.addArtifactArg(exe);
+    b.step("ranking", "Measure search ranking on fixed queries").dependOn(&ranking.step);
+
     const release = b.step("release", "Pack Linux, macOS and Windows binaries in zig-out/releases");
     for ([_]std.Target.Query{
         .{ .cpu_arch = .x86_64, .os_tag = .linux, .abi = .musl },
