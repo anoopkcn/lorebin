@@ -416,6 +416,8 @@ mkdir connections
     "$bin" --root copy project connections --json | jq -e --arg b "$b" '
         .result | .suggested == [$b] and .enabled == []' >/dev/null
     check_scope copy "$a"
+    "$bin" --root b new "Satellite" >/dev/null
+    "$bin" --root a new "Satellite" --similar --json | jq -e '.result.similar == []' >/dev/null
     mkdir a/.lorebin/records/20261201-0000000000
     printf '# Broken\n\n- TYPE: task\n' >a/.lorebin/records/20261201-0000000000/RECORD.md
     expect_error 2 --root a search quartz
@@ -725,6 +727,47 @@ mkdir -p snapshots/.lorebin
     "$bin" ls --type task --json | jq -e --arg a "$original" --arg b "$recovered" '
         .result | map(.id) | sort == ([$a,$b] | sort)' >/dev/null
     test "$("$bin" ready)" = "$recovered  Recoverable write"
+)
+
+mkdir -p similar/.lorebin
+(
+    cd similar
+    title=$("$bin" new "Copper relay")
+    both=$("$bin" new "Copper relay" --file first --file second --file first 2>err)
+    test ! -s err
+    blocked=$("$bin" new "Check wiring" --file second --depends-on "$title")
+    "$bin" new "Relays" >/dev/null
+    linked=$("$bin" new "Manual" --source "$both")
+    echo "Beryllium" | "$bin" append "$linked" --section Findings --stdin >/dev/null
+    "$bin" new "Copper relay" --type note --file first >/dev/null
+    closed=$("$bin" new "Copper relay" --file second)
+    "$bin" close "$closed" >/dev/null
+    test ! -e .lorebin/cache/index.sqlite
+    "$bin" new "Copper relay" --similar --file first --file second --json >matches 2>err
+    test ! -s err
+    jq -e --arg both "$both" --arg blocked "$blocked" --arg title "$title" '
+        .result | .status == "OPEN" and .type == "task" and (.revision | length == 64)
+        and (.similar | map(.id) == [$both, $blocked, $title])
+        and .similar[0].reasons == ["term Copper (title)", "term relay (title)", "file first", "file second"]
+        and .similar[1].reasons == ["file second"] and .similar[2].title == .title' matches >/dev/null
+    "$bin" close "$(jq -r .result.id matches)" >/dev/null
+    created=$("$bin" new "Copper relay" --file first --file second --similar 2>err)
+    test -f ".lorebin/records/$created/RECORD.md"
+    test "$(wc -l <err)" -eq 3
+    sed -n '1p' err | grep -F "$both  Copper relay (term Copper (title), term relay (title), file first, file second)" >/dev/null
+    sed -n '2p' err | grep -F "$blocked  Check wiring (file second)" >/dev/null
+    sed -n '3p' err | grep -F "$title  Copper relay" >/dev/null
+    "$bin" new "Beryllium" --similar >/dev/null 2>err
+    test ! -s err
+    "$bin" new "Copper relay" --json | jq -e '.result | has("similar") | not' >/dev/null
+    printf '# Glacier\n\n- TYPE: task\n- STATUS: OPEN\n' >".lorebin/records/$linked/RECORD.md"
+    "$bin" new "Glacier" --similar --json | jq -e --arg id "$linked" '.result.similar | map(.id) == [$id]' >/dev/null
+    expect_error 2 new --similar --type note "Review"
+    printf '# Broken\n\n- TYPE: task\n' >".lorebin/records/$linked/RECORD.md"
+    "$bin" new "Saved despite lookup failure" --similar --json >saved 2>err
+    grep -q 'could not check for similar tasks' err
+    jq -e '.result | has("similar") and .similar == null' saved >/dev/null
+    "$bin" show "$(jq -r .result.id saved)" | grep -q 'Saved despite lookup failure'
 )
 
 mkdir -p budget/.lorebin

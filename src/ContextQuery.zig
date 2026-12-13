@@ -269,16 +269,22 @@ pub const Scorer = struct {
         for (records, hits) |record, *hit| hit.* = try s.score(record.*);
     }
 
-    pub fn score(s: *Scorer, record: Record) !Hit {
-        const arena = s.query.arena;
-        var hit = Hit{ .id = record.summary.id };
+    fn beginRecord(s: *Scorer, title: Str) !void {
         for (s.best) |*best| {
             best.weight = 0;
             best.exact = false;
             best.positions.clearRetainingCapacity();
         }
+        try s.fieldText(title, "title", Weight.title);
+    }
 
-        try s.fieldText(record.summary.title, "title", Weight.title);
+    pub fn scoreTitle(s: *Scorer, id: Str, title: Str) !Hit {
+        try s.beginRecord(title);
+        return s.finish(id);
+    }
+
+    pub fn score(s: *Scorer, record: Record) !Hit {
+        try s.beginRecord(record.summary.title);
         for (record.tags) |tag| try s.fieldText(tag, "tag", Weight.tag);
         const preamble = record.sections[0].text;
         const header = record.text[0 .. @intFromPtr(preamble.ptr) - @intFromPtr(record.text.ptr)];
@@ -288,6 +294,14 @@ pub const Scorer = struct {
             try s.fieldText(section.heading, "heading", weight);
             try s.fieldText(section.text, if (weight == Weight.key) section.heading else "body", weight);
         }
+        var hit = try s.finish(record.summary.id);
+        if (hit.reasons.items.len == 0) try hit.reasons.append(s.query.arena, "full-text match");
+        return hit;
+    }
+
+    fn finish(s: *Scorer, id: Str) !Hit {
+        const arena = s.query.arena;
+        var hit = Hit{ .id = id };
         const terms = s.query.terms.items;
         var complete = false;
         for (terms, s.best, 0..) |term, best, i| {
@@ -320,7 +334,6 @@ pub const Scorer = struct {
                 try arena.print("stem {s} -> {s} ({s})", .{ term.raw, best.word, best.field });
             try hit.reasons.append(arena, reason);
         }
-        if (hit.reasons.items.len == 0) try hit.reasons.append(arena, "full-text match");
         mem.sort(usize, hit.locations.words.items, {}, std.sort.asc(usize));
         mem.sort(usize, hit.locations.parts.items, {}, std.sort.asc(usize));
         return hit;

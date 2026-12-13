@@ -329,22 +329,27 @@ Use `--dry-run` with `setup` or `remove` to preview changes. An existing file th
 
 ### `new`
 
-`lorebin new TITLE [OPTIONS]` creates a record and prints its full ID. Tasks start open. You can repeat any option in this table except `--type` and `--origin`.
+`lorebin new TITLE [OPTIONS]` creates a record and prints its full ID. Tasks start open. You can repeat any option in this table except `--type`, `--similar` and `--origin`.
 
 | Option | Effect |
 |---|---|
 | `--type TYPE` | Create a `task` (the default), `note` or `decision`. |
 | `--tag TAG` | Add a label such as `bug`. |
 | `--file PATH` | Associate a project-relative path with the record for `search --file`. |
+| `--similar` | After saving a task, list up to three other local open tasks with matching titles or files. |
 | `--depends-on ID` | Keep this task out of `ready` until the referenced local task closes. |
 | `--source ID` | Cite a supporting record in this project or use `PROJECT/ID` to cite one in another project. |
 | `--origin PROJECT/ID` | Record the source of a contribution in `ORIGIN`, even when the source project is offline. |
 | `--supersedes ID` | Replace a local note with a note or a local decision with an approved decision. This affects the order of `search` results. |
 
 ```sh
-review=$(lorebin new "Review the docs" --tag docs --file README.md --file docs/install.md)
+review=$(lorebin new "Review the docs" --similar --tag docs --file README.md --file docs/install.md)
 lorebin new "Publish the docs" --depends-on "$review"
 ```
+
+With `--similar`, Lorebin checks the local index for changes and includes blocked tasks. Shared paths rank first, followed by title matches. The command prints suggestions and match reasons on standard error so `review` still holds just the new ID. To check for duplicates before creating anything, use `search`.
+
+With `--similar --json`, read the new ID from `.result.id` and each match's `id`, `title` and `reasons` from `.result.similar`. An empty list means no matches. If the lookup fails, Lorebin keeps the saved task, warns on standard error and returns `null` for `similar`.
 
 To cite another project, join its full project ID and full record ID with `/`. You can find project IDs with `lorebin project list`.
 
@@ -460,7 +465,7 @@ The index can match word forms but cannot infer arbitrary synonyms. When writing
 
 `lorebin sync` updates this checkout's SQLite index from Markdown and reports how many records were added, updated and removed. It leaves the files untouched. With `--json` the counts are in `.result.added`, `.result.updated` and `.result.removed`. A change to a file's timestamp alone does not count as an update.
 
-You can usually skip this step. By default, `ls`, `ready` and `search` do the same check for changes from an editor or Git. The first of these commands or `sync` builds the full index in `.lorebin/cache/index.sqlite`. After that, `new`, `append` and `close` update just the record they save. `show` and `resume` always read Markdown directly.
+You can usually skip this step. By default, `ls`, `ready` and `search` do the same check for changes from an editor or Git. The first such query or `sync` builds the full index in `.lorebin/cache/index.sqlite`. After that, `new`, `append` and `close` update just the record they save. The optional lookup in `new --similar` runs a local query after the save. `show` and `resume` always read Markdown directly.
 
 To check the files once before a batch of queries, run the following commands.
 

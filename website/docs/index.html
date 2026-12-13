@@ -167,7 +167,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       <p>Titles and tags carry more weight than body text. Within the body, Lorebin favors <code>Symptoms</code>, <code>Cause</code>, <code>Attempts</code>, <code>Findings</code> and <code>Resolution</code>. It follows <code>SUPERSEDES</code> links to favor the current record. Local results come first when scores tie.</p>
       <p><code>--max-bytes N</code> limits headings and whole passages across all selected projects. The default is 8,000 bytes. Titles, paths and match explanations take extra space. Lorebin reports how many passages did not fit. See the <a href="#example-search">sample search results</a>.</p>
       <h3 id="records-and-index">Index updates</h3>
-      <p>The first <code>ls</code>, <code>ready</code>, <code>search</code> or <a href="#cmd-sync"><code>sync</code></a> builds a SQLite index at <code>.lorebin/cache/index.sqlite</code>. After that, <code>new</code>, <code>append</code> and <code>close</code> update the entry for the record they save. <code>show</code> and <code>resume</code> always read Markdown directly.</p>
+      <p>The first <code>ls</code>, <code>ready</code>, <code>search</code> or <a href="#cmd-sync"><code>sync</code></a> builds a SQLite index at <code>.lorebin/cache/index.sqlite</code>. After that, <code>new</code>, <code>append</code> and <code>close</code> update the entry for the record they save. The optional lookup in <code>new --similar</code> also builds or refreshes the local index. <code>show</code> and <code>resume</code> always read Markdown directly.</p>
       <p>By default, <code>ls</code>, <code>ready</code> and <code>search</code> check for changes from an editor or Git before reading the index. Search checks each selected checkout. <code>lorebin sync</code> updates only the current checkout.</p>
       <p><code>--cached</code> skips the file check and requires an existing index. Results can miss external edits or include deleted records. After a branch switch, an external edit or an index warning, run <code>sync</code> or omit <code>--cached</code>. See the <a href="#example-cache">batch query example</a>.</p>
 
@@ -241,11 +241,12 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       <h3 id="write-records">Record changes</h3>
       <details id="cmd-new">
         <summary><code>lorebin <b>new</b> TITLE [OPTIONS]</code></summary>
-        <p>Create a record and print its full ID. Tasks start open. All options except <code>--type</code> and <code>--origin</code> can repeat.</p>
+        <p>Create a record and print its full ID. Tasks start open. All options except <code>--type</code>, <code>--similar</code> and <code>--origin</code> can repeat.</p>
         <ul>
           <li><code>--type TYPE</code> selects <code>task</code> (default), <code>note</code> or <code>decision</code>.</li>
           <li><code>--tag TAG</code> adds a label.</li>
           <li><code>--file PATH</code> associates a project-relative path with the record for <code>lorebin search --file</code>.</li>
+          <li><code>--similar</code> lists up to three other local open tasks that share a file or title terms, including blocked tasks. Matches and reasons go to standard error. With <code>--json</code>, read <code>.result.similar</code>. A failed lookup leaves the task saved and returns <code>null</code> for that field.</li>
           <li><code>--depends-on ID</code> makes a local task a <a href="#dependencies">prerequisite</a>.</li>
           <li><code>--source ID</code> or <code>--source PROJECT/ID</code> cites a supporting record and checks that it exists.</li>
           <li><code>--origin PROJECT/ID</code> <a href="#cite-project">credits a contribution</a> even when its project is offline.</li>

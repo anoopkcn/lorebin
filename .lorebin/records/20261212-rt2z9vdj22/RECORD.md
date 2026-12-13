@@ -1,34 +1,41 @@
 # List similar open tasks when creating a task
 
 - TYPE: task
-- STATUS: OPEN
+- STATUS: CLOSED
 - TAGS: agents, workflow
-- FILES: src/main.zig, src/ContextQuery.zig
+- FILES: src/main.zig, src/index.zig, src/ContextQuery.zig, src/help.zig, tests/cli.sh, README.md, website/docs/index.html, skills/lorebin/SKILL.md, DESIGN.md
+- VERIFIED: 2026-12-13
+- SOURCE: 20261212-w78zj7y8hy, 20261213-mfct0b5fa1, 20261213-njt9y9k1fj
 
 ## Objective
 
-When `lorebin new` creates a task, list open tasks that match its title or files, so the agent can reuse an existing task instead of starting a duplicate. In Lauren Tan's interview ([video](https://www.youtube.com/watch?v=JpZvKcq_OPQ)), separate agents working on related bug reports duplicated each other's work and missed the shared cause. Duplicates become more likely once scripts file tasks from outside reports.
+When asked with `lorebin new --similar`, show up to three similar open tasks so the reader can spot duplicate work. Keep creation noninteractive and preserve the output that scripts use.
 
-## Proposed behavior
+## Findings
 
-- Run the same matching as `context`, with the new title as the query and the `--file` paths, restricted to open tasks. Show at most three matches with their reasons.
-- Print the matches on stderr and in a `similar` field in `--json`. Keep stdout to the new ID alone, because scripts capture it with `id=$(lorebin new ...)`.
-- Never prompt and never refuse to create the record.
+In Lorebin 0.4.1, `new` accepts repeated `--file` options. Ranked `search` accepts one file per query, includes connected projects by default and can return closed tasks, notes, decisions and linked records. `src/ContextQuery.zig` scores text. The search query in `src/index.zig` has no task type or status filter.
 
-## Open questions
+## Background
 
-- Should closed tasks appear too? They answer "how did we solve this before?" but do not cause duplicate work.
-- Measure how much the search adds to `new` in a project with many records, and decide whether an option should skip it.
+In [Lauren Tan's interview](https://www.youtube.com/watch?v=JpZvKcq_OPQ), separate agents working on related bug reports duplicated each other's work and missed the shared cause. Scripts that file tasks from outside reports can create the same problem.
 
-## Acceptance criteria
+## Resolution
 
-- Creating a task whose title matches an open task lists that task on stderr. Creating an unrelated task prints nothing extra.
-- `id=$(lorebin new ...)` still captures only the ID.
+The maintainer chose an opt-in lookup. `new --similar` saves the task and then refreshes the local index. It ranks other open tasks, including blocked ones, by shared files and title matches. It uses the search tokenizer and title scoring, ignores matches confined to body text or links, and reports at most three distinct IDs. Plain `new` skips the lookup.
+
+In text mode the reasons go to stderr and stdout still contains just the new ID. With `--json`, `.result.similar` holds the matches. A lookup failure leaves the task saved and returns `null` for that field.
+
+## Measurements
+
+I timed ReleaseSafe binaries built with Zig 0.17.1 on arm64 macOS 27.2.1 using the [record generator](../20261211-kzsqjw6nyw/bench.py). Each cell gives the median milliseconds for seven CLI calls after a warmup. I alternated the order of the builds, closed each generated task between calls and removed the temporary index before each run in the unindexed cases. Each call created `Recheck cache` with `--file src/file2.zig --json`.
+
+| Starting records | Existing index | Prior `new` (ms) | Plain `new` (ms) | `new --similar` (ms) |
+|---:|---|---:|---:|---:|
+| 1,000 | No | 2.28 | 2.25 | 25.97 |
+| 1,000 | Yes | 2.83 | 2.78 | 10.09 |
+| 10,000 | No | 2.38 | 2.26 | 244.31 |
+| 10,000 | Yes | 3.03 | 2.96 | 19.40 |
 
 ## Verification
 
-Run `zig build test` with CLI fixtures for a matching title, a matching file, an unrelated task and `--json` output.
-
-## Next step
-
-Read how `new` creates records in `src/main.zig` and check whether `ContextQuery` can be limited to open tasks.
+`zig build test --summary all` passed. CLI fixtures cover text and JSON, repeated files, blocked tasks, exclusion of the new ID, a three-result limit, external edits, connected projects, missing indices and a failed lookup. The default command still creates a task without building an index.

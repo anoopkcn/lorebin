@@ -116,6 +116,73 @@ fn collectMode(project: Project, query: Query, single: bool) !retrieval.Ranked {
     };
 }
 
+fn ftsApi(db: *sql.sqlite3) !*sql.fts5_api {
+    var api: ?*sql.fts5_api = null;
+    const get_api = try prepare(db, "SELECT fts5(?)");
+    defer _ = sql.sqlite3_finalize(get_api);
+    try check(sql.sqlite3_bind_pointer(get_api, 1, @ptrCast(&api), "fts5_api_ptr", null));
+    _ = try step(get_api);
+    return api orelse error.IndexFailed;
+}
+
+pub const SimilarTask = struct { id: Str, title: Str, reasons: []const Str };
+
+pub fn similar(project: Project, task: Record.Summary) ![]const SimilarTask {
+    return sync.query([]const SimilarTask, project, .automatic, similarRows, .{ project.arena, task });
+}
+
+fn similarRows(db: *sql.sqlite3, arena: mem.Allocator, task: Record.Summary) ![]const SimilarTask {
+    const query = try ContextQuery.parse(arena, task.title);
+    var scorer = try ContextQuery.Scorer.init(query, try ftsApi(db));
+    defer scorer.deinit();
+    const stmt = try prepare(db,
+        \\WITH hits(doc, path) AS (
+        \\  SELECT rowid, NULL FROM docs WHERE docs MATCH ?1
+        \\  UNION
+        \\  SELECT f.doc, f.path FROM records n JOIN files p ON p.doc = n.doc
+        \\    JOIN files f ON f.path = p.path WHERE n.id = ?2
+        \\)
+        \\SELECT r.id, r.title, group_concat(h.path, char(10) ORDER BY h.path)
+        \\FROM hits h JOIN records r ON r.doc = h.doc
+        \\WHERE r.kind = 'task' AND r.status = 'OPEN' AND r.id != ?2
+        \\GROUP BY r.doc
+    );
+    defer _ = sql.sqlite3_finalize(stmt);
+    try sqlite.bindAll(stmt, .{ try query.expression(), task.id });
+    const Ranked = struct {
+        task: SimilarTask,
+        priority: ContextQuery.MatchPriority,
+        score: usize,
+
+        fn before(_: void, a: @This(), b: @This()) bool {
+            if (a.priority != b.priority) return @backingInt(a.priority) < @backingInt(b.priority);
+            if (a.score != b.score) return a.score > b.score;
+            return mem.lessThan(u8, a.task.id, b.task.id);
+        }
+    };
+    var ranked: std.ArrayList(Ranked) = .empty;
+    while (try step(stmt)) {
+        const id = try column(stmt, 0);
+        const title = try column(stmt, 1);
+        var hit = try scorer.scoreTitle(id, title);
+        if (try optionalColumn(stmt, 2)) |paths| {
+            hit.priority = .file;
+            var files = mem.tokenizeScalar(u8, paths, '\n');
+            while (files.next()) |path| try hit.reasons.append(arena, try arena.print("file {s}", .{path}));
+        }
+        if (hit.reasons.items.len == 0) continue;
+        try ranked.append(arena, .{
+            .task = .{ .id = try arena.dupe(u8, id), .title = try arena.dupe(u8, title), .reasons = hit.reasons.items },
+            .priority = hit.priority,
+            .score = hit.score,
+        });
+    }
+    mem.sort(Ranked, ranked.items, {}, Ranked.before);
+    const results = try arena.alloc(SimilarTask, @min(3, ranked.items.len));
+    for (results, 0..) |*result, i| result.* = ranked.items[i].task;
+    return results;
+}
+
 fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !retrieval.Ranked {
     const arena = project.arena;
     const query = try ContextQuery.parse(arena, request.text orelse "");
@@ -126,12 +193,7 @@ fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !re
         try bind(lookup, 1, term.raw);
         term.reference = try step(lookup);
     }
-    var api: ?*sql.fts5_api = null;
-    const get_api = try prepare(db, "SELECT fts5(?)");
-    defer _ = sql.sqlite3_finalize(get_api);
-    try check(sql.sqlite3_bind_pointer(get_api, 1, @ptrCast(&api), "fts5_api_ptr", null));
-    _ = try step(get_api);
-    const fts = api orelse return error.IndexFailed;
+    const fts = try ftsApi(db);
     var scorer = try ContextQuery.Scorer.init(query, fts);
     defer scorer.deinit();
 

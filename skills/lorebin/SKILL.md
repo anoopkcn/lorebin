@@ -58,7 +58,7 @@ Retry interrupted acceptance in the original checkout. If the reserved record al
 
 Leave records untouched during read-only work. Track work when asked. Otherwise, skip routine lookups and changes already explained by Git or documentation. Save what someone would need to resume work or avoid repeating an investigation, even if no code changed.
 
-Search before creating a record. Update an existing record when you have new evidence or a correction.
+Search before creating a record. Update an existing record when you have new evidence or a correction. If you still need a new task, `new --similar` can report up to three related local open tasks after saving it.
 
 - **Task.** Keep one task per problem across commits and sessions. Capture blockers, verification gaps, regressions, failed approaches and unexpected behavior as you discover them. Preserve research or benchmark results that affect the next action. Link independent follow-ups with `--source ID`.
 - **Note.** Save a reusable check, workaround or project constraint. Explain when it applies and how to verify it.

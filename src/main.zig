@@ -565,7 +565,29 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
                 if (!first) try properties.writer.writeByte('\n');
             }
             if (origin) |value| try properties.writer.print("- ORIGIN: {s}\n", .{value});
-            try out.saved(try project.createRecord(try args.one(), kind, properties.written()));
+            const similar = args.remove("--similar") != null;
+            if (similar and kind != .task) return error.InvalidInput;
+            const saved = try project.createRecord(try args.one(), kind, properties.written());
+            if (!similar) return out.saved(saved);
+            const suggestions = index.similar(project, saved) catch |err| blk: {
+                std.debug.print("Saved {s}, but could not check for similar tasks ({t}).\n", .{ saved.id, err });
+                break :blk null;
+            };
+            if (out.json) return out.result(.{
+                .id = saved.id,
+                .path = saved.path,
+                .revision = saved.revision,
+                .title = saved.title,
+                .type = saved.type,
+                .status = saved.status,
+                .similar = suggestions,
+            });
+            try out.saved(saved);
+            for (suggestions orelse return) |other| {
+                std.debug.print("Similar open task: {s}  {s} ({s})\n", .{
+                    other.id, other.title, try mem.join(arena, ", ", other.reasons),
+                });
+            }
         },
         .append, .close => {
             const revision = try args.option("--revision");

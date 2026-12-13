@@ -124,12 +124,14 @@ pub fn command(cmd: Command) Str {
             \\      --type TYPE       Choose task (default), note or decision
             \\      --tag TAG         Add a label
             \\      --file PATH       Associate a project-relative file with the record
+            \\      --similar         Show up to three similar local open tasks on stderr
             \\      --depends-on ID   Block this task until the named task closes
             \\      --source ID       Cite a local record or use PROJECT/ID
             \\      --origin ID       Record a contribution's origin as PROJECT/ID
             \\      --supersedes ID   Replace a note or decision of the same type
             \\
-            \\You can repeat each option above except --type and --origin.
+            \\Use --similar only for tasks. In JSON, read result.similar.
+            \\You can repeat each option above except --type, --similar and --origin.
             \\Use full IDs on both sides of '/'. Only --source and --origin accept
             \\qualified IDs. --source checks the target. --origin also works offline.
             \\
