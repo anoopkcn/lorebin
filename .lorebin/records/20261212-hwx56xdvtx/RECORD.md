@@ -1,7 +1,8 @@
 # investigate ways to connect multiple lorebin projects
 
 - TYPE: task
-- STATUS: OPEN
+- STATUS: CLOSED
+- VERIFIED: 2026-12-13
 
 ## Constraints
 
@@ -48,9 +49,13 @@ The [structured SQLite index](../20261212-s52bj20s8w/RECORD.md) lets both retrie
 
 [Phase 6](../20261212-rcqw0g4v0y/RECORD.md) added suggestions, review actions and recovery after an interrupted acceptance. Run `inbox` to see actionable items and `project acceptance` to check the receiving checkout's policy.
 
-## Next step
+## Resolution
 
-Finish [Phase 7](../20261212-rcqwx7rjm0/RECORD.md) by adding connected search and submission examples to the bundled skill. Test the workflow in two connected projects.
+[Phase 7](../20261212-rcqwx7rjm0/RECORD.md) completed the agent guide. Agents can search independent project indices, cite evidence across enabled connections and propose follow-ups that recipients can review offline.
+
+## Verification
+
+The Debug and ReleaseSafe suites passed. In two connected projects, the guide's example found both projects' records, restricted a query to one checkout with `--local` and produced a suggestion that the recipient could accept while the sender was offline. The search timings above come from the earlier phases. I did not repeat the benchmarks during the guide check.
 
 ## Inbox and outbox
 

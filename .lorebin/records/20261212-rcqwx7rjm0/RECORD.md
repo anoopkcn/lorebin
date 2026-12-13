@@ -1,9 +1,11 @@
 # Phase 7 - Teach the Lorebin skill to use connected projects
 
 - TYPE: task
-- STATUS: OPEN
+- STATUS: CLOSED
 - DEPENDS-ON: 20261212-rcqw0g4v0y
 - SOURCE: 20261212-hwx56xdvtx, 20261212-r93z3bcsam
+- FILES: skills/lorebin/SKILL.md
+- VERIFIED: 2026-12-13
 
 ## Objective
 
@@ -16,14 +18,14 @@ Teach agents to find relevant evidence across projects, propose improvements and
 - The guide encourages agents to explain dismissals when advice is incorrect or the issue is already resolved.
 - The guide shows how to send a self-contained finding to an authorized project. It keeps routine context small by avoiding full inbox and outbox dumps.
 
-## Progress
+## Resolution
 
-[Phase 6](../20261212-rcqw0g4v0y/RECORD.md) added review and recovery instructions to the guide. It still needs examples of connected search and sending a self-contained suggestion.
+The [bundled guide](../../../skills/lorebin/SKILL.md) shows how to check the search scope, read a match in its own checkout and cite it locally. The example uses a local finding about a Python cache to propose a check in a directly connected project. Agents preview actionable suggestions and use the suggestion ID to read the proposal or check its outcome.
 
 ## Verification
 
-Run `zig build test` and inspect `zig-out/bin/lorebin skill show`. Follow the documented commands in two temporary connected projects. Check that the recipient can evaluate a suggestion after the sender becomes unavailable and that a local-only query stays local.
+On macOS with Zig 0.17.1, the Debug and ReleaseSafe test suites passed. The output of `zig-out/bin/lorebin skill show` matched the guide byte for byte.
 
-## Next step
+In two temporary projects, search stayed local after I enabled a connection. With the default scope set to `connected`, search found both records and `--local` returned only the local one. I opened the other record using the root shown in the results and cited it with both full IDs.
 
-Compare `skills/lorebin/SKILL.md` with `lorebin help search` and `lorebin help suggest`. Draft one short workflow that finds evidence in a connected project and proposes a follow-up.
+I ran the example from the bundled guide and moved the sender offline. The recipient could read the complete proposal and accept it in `agent` mode. The local task preserved the body, origin and suggestion ID. After restoring the sender, I checked the accepted record ID in its outbox and confirmed that dismissing a separate note made the reason visible there.
