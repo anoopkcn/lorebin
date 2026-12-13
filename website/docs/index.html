@@ -6,8 +6,8 @@
   <title>Guide and command reference | Lorebin documentation</title>
   <meta name="description" content="Install Lorebin, search connected projects, review suggestions and hand off an investigation. Look up commands, options and exit codes.">
   <link rel="icon" href="../assets/lorebin.svg">
-  <link rel="stylesheet" href="../style.css">
-  <script defer src="navigation.js"></script>
+  <link rel="stylesheet" href="../style.css?v=2">
+  <script defer src="navigation.js?v=2"></script>
   <script defer src="performance.js"></script>
   <script defer src="../copy.js"></script>
 </head>
@@ -25,7 +25,7 @@
     <details class="contents" open>
       <summary>Documentation</summary>
       <nav aria-label="Documentation">
-        <strong>Documentation</strong>
+        <p>Getting started</p>
         <a href="#whats-lorebin">What's Lorebin?</a>
         <div class="branches">
           <a href="#what-lorebin-does">What Lorebin does</a>
@@ -33,7 +33,13 @@
           <a href="#record-types">Tasks, notes and decisions</a>
         </div>
         <a href="#install">Install Lorebin</a>
+        <div class="branches">
+          <a href="#macos-linux">macOS and Linux</a>
+          <a href="#windows">Windows x64</a>
+        </div>
         <a href="#first-task">Create your first task</a>
+
+        <p>Records and tasks</p>
         <a href="#records">Record format</a>
         <div class="branches">
           <a href="#link-records">Link records by ID</a>
@@ -43,18 +49,35 @@
         </div>
         <a href="#tasks">Turn TODOs into tasks</a>
         <a href="#dependencies">Set task dependencies</a>
+
+        <p>Search and sharing</p>
         <a href="#search">Search by symptom or file</a>
         <div class="branches">
           <a href="#search-ranking">How Lorebin ranks results</a>
           <a href="#performance">Search performance on a Mac</a>
         </div>
         <a href="#projects">Search across projects</a>
+        <div class="branches">
+          <a href="#connect-projects">Connect an app to its date library</a>
+          <a href="#search-scope">Choose where to search</a>
+          <a href="#cite-project">Cite a record from another project</a>
+        </div>
         <a href="#suggestions">Send and review suggestions</a>
+        <div class="branches">
+          <a href="#send-suggestion">Send a finding from the app</a>
+          <a href="#review-suggestion">Review the proposal in the library</a>
+        </div>
+
+        <p>Automation and reference</p>
         <a href="#agents">Switch agents mid-task</a>
         <div class="branches">
           <a href="#agent-skill">Install the Lorebin skill</a>
+          <a href="#handoff">Hand off a task by ID</a>
         </div>
         <a href="#scripts">Use JSON in scripts</a>
+        <div class="branches">
+          <a href="#revisions">Detect edits before writing</a>
+        </div>
         <a href="#command-reference">Command reference</a>
         <div class="branches">
           <a href="#global-options">Global options</a>
