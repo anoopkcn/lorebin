@@ -42,6 +42,35 @@ pub fn scan(project: Project, mode: enum { catalog, search }) !Loader {
     return loader;
 }
 
+pub fn lookup(ids: []const Str, id: Str, cursor: *usize) ?usize {
+    const i = if (cursor.* < ids.len and mem.eql(u8, ids[cursor.*], id))
+        cursor.*
+    else
+        std.sort.binarySearch(Str, ids, id, orderIds) orelse return null;
+    cursor.* = i + 1;
+    return i;
+}
+
+fn orderIds(id: Str, item: Str) std.math.Order {
+    return mem.order(u8, id, item);
+}
+
+const max_stamp_len = 128;
+const racy_ns = 2 * std.time.ns_per_s;
+
+fn fileStamp(buf: *[max_stamp_len]u8, stat: Io.File.Stat, now: Io.Timestamp) ?Str {
+    const settled = now.nanoseconds - racy_ns;
+    if (stat.mtime.nanoseconds >= settled or stat.ctime.nanoseconds >= settled) return null;
+    return std.fmt.bufPrint(buf, "{d}-{d}-{d}-{d}", .{
+        stat.inode, stat.size, stat.mtime.nanoseconds, stat.ctime.nanoseconds,
+    }) catch unreachable;
+}
+
+pub fn sameStamp(a: ?Str, b: ?Str) bool {
+    if (a == null or b == null) return a == null and b == null;
+    return mem.eql(u8, a.?, b.?);
+}
+
 const min_cached = 256;
 const max_tasks = 4;
 const records_per_task = 64;
@@ -54,9 +83,9 @@ const Loaded = struct { text: Str, revision: Str, stamp: ?Str, record: ?Record }
 const Slot = union(enum) { missing, checked: Io.File.Stat, loaded: Loaded, failed: anyerror };
 
 fn loadRecord(project: Project, id: Str, stat: Io.File.Stat, now: Io.Timestamp, row: ?index.Cached, parse: bool, buffer: *[Project.read_buffer_len]u8) !?Loaded {
-    var stamp_buf: [index.max_stamp_len]u8 = undefined;
-    const raw_stamp = index.stamp(&stamp_buf, stat, now);
-    const hit = row != null and raw_stamp != null and index.sameStamp(row.?.stamp, raw_stamp);
+    var stamp_buf: [max_stamp_len]u8 = undefined;
+    const raw_stamp = fileStamp(&stamp_buf, stat, now);
+    const hit = row != null and raw_stamp != null and sameStamp(row.?.stamp, raw_stamp);
     const text = if (hit)
         row.?.text
     else
@@ -84,16 +113,16 @@ pub const Loader = struct {
     failed: std.atomic.Value(bool) = .init(false),
 
     pub fn matches(loader: *const Loader, i: usize, cached_stamp: Str) bool {
-        var buf: [index.max_stamp_len]u8 = undefined;
+        var buf: [max_stamp_len]u8 = undefined;
         const actual = switch (loader.slots[i]) {
-            .checked => |stat| index.stamp(&buf, stat, loader.now),
+            .checked => |stat| fileStamp(&buf, stat, loader.now),
             .missing => null,
             .loaded, .failed => unreachable,
         };
         return mem.eql(u8, actual orelse return false, cached_stamp);
     }
 
-    pub fn loaded(loader: *const Loader, i: usize) ?*const Loaded {
+    pub fn loaded(loader: *Loader, i: usize) ?*Loaded {
         return switch (loader.slots[i]) {
             .loaded => |*item| item,
             .missing => null,

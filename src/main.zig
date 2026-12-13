@@ -361,7 +361,7 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
     const file = if (try args.option("--file")) |path| try recordPath(arena, path) else null;
     const query: index.Query = .{
         .file = file,
-        .cached = args.remove("--cached") != null,
+        .policy = if (args.remove("--cached") != null) .cached else .automatic,
         .limit = std.fmt.parseInt(usize, try args.option("--max-bytes") orelse "8000", 10) catch return error.InvalidInput,
         .text = if (args.values.items.len == 0 and file != null) null else try args.one(),
     };
@@ -587,7 +587,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             const closed = cmd == .ls and by_status and args.flag("-c", "--closed");
             const reverse = cmd == .ls and args.flag("-r", "--reverse");
             try args.done();
-            const records = try index.list(project, .{
+            const records = try index.list(project, .automatic, .{
                 .kind = if (by_status) .task else kind,
                 .status = if (by_status) (if (closed) "CLOSED" else "OPEN") else null,
                 .ready = cmd == .ready,
