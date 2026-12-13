@@ -415,12 +415,12 @@ while [ "$i" -lt 400 ]; do
     i=$((i + 1))
 done
 "$bin" --root many ls >many.before
+test -f many/.lorebin/cache/index.sqlite
+"$bin" --root many ls | cmp - many.before
 "$bin" --root many search tasks --json | jq -e '
     .result | .omitted == 0 and
     [.matches[].record.title] == [range(100;400) | "Task \(.)"] and
     all(.matches[]; .reasons == ["stem tasks -> Task (title)"])' >/dev/null
-test -f many/.lorebin/cache/index.sqlite
-"$bin" --root many ls | cmp - many.before
 printf '\n<!-- tasks --> ## Notes\n\nNo.\n\nTest.\n' >>many/.lorebin/records/20261201-0000000100/RECORD.md
 printf '\n## Details\n\nTasks.\n\nUnrelated.\n' >>many/.lorebin/records/20261201-0000000399/RECORD.md
 printf '\n## Findings\n\nA long passage about tasks.\n\nAnother passage.\n' >>many/.lorebin/records/20261201-0000000398/RECORD.md
@@ -438,8 +438,7 @@ rm -r many/.lorebin/records/20261201-0000000124
 grep -q '^20261201-0000000123  Edited 123$' many.after
 test -z "$(grep 20261201-0000000124 many.after)"
 test "$(grep -c . many.after)" = 299
-test -z "$("$bin" --root many search Edited --cached)"
-"$bin" --root many search Edited | grep -q 20261201-0000000123
+"$bin" --root many search Edited --cached | grep -q 20261201-0000000123
 rm -rf many many.before many.after
 mkdir -p clone/.lorebin/records/20000101-1234567892/RECORD.md
 "$bin" --root clone ls >/dev/null
@@ -609,12 +608,23 @@ mkdir -p snapshots/.lorebin
     test -z "$("$bin" search --cached original)"
     printf '# Broken\n\n- TYPE: task\n' >"$record"
     expect_error 2 search external
+    expect_error 2 ls
+    expect_error 2 ready
     "$bin" search --cached external | grep -q "$original"
-    printf '# Edited marker\n\n- TYPE: task\n- STATUS: OPEN\n' >"$record"
-    "$bin" search edited | grep -q "$original"
+    printf '# Edited marker\n\n- TYPE: task\n- STATUS: OPEN\n- DEPENDS-ON: %s\n' "$saved" >"$record"
+    test "$("$bin" ready)" = "$original  Edited marker"
+    "$bin" search --cached edited | grep -q "$original"
+    dep=".lorebin/records/$saved/RECORD.md"
+    printf '# Reopened\n\n- TYPE: task\n- STATUS: OPEN\n' >"$dep"
+    test "$("$bin" ready)" = "$saved  Reopened"
+    printf '# Evidence\n\n- TYPE: note\n- STATUS: CLOSED\n' >"$dep"
+    test -z "$("$bin" ready)"
+    rm "$dep"
+    test -z "$("$bin" ready)"
     rm .lorebin/cache/index.sqlite
     expect_error 1 search --cached edited
-    "$bin" search edited | grep -q "$original"
+    "$bin" ls | grep -q "$original"
+    "$bin" search --cached edited | grep -q "$original"
     mv .lorebin/records removed
     "$bin" search --cached marker | grep -q "$original"
     test -z "$("$bin" search marker)"
@@ -626,6 +636,11 @@ mkdir -p snapshots/.lorebin
     test "$(cat .lorebin/cache/index.sqlite)" = corrupt
     "$bin" search recoverable | grep -q "$recovered"
     "$bin" search --cached edited | grep -q "$original"
+    rm -rf .lorebin/cache
+    echo unavailable >.lorebin/cache
+    "$bin" ls --type task --json | jq -e --arg a "$original" --arg b "$recovered" '
+        .result | map(.id) | sort == ([$a,$b] | sort)' >/dev/null
+    test "$("$bin" ready)" = "$recovered  Recoverable write"
 )
 
 mkdir -p budget/.lorebin

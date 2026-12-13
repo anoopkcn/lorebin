@@ -9,7 +9,7 @@ const Table = enum { records, sections, files, tags, links };
 const Queries = std.EnumArray(Table, [:0]const u8);
 
 pub const inserts = Queries.init(.{
-    .records = "INSERT INTO records VALUES (?,?,?,?,?,?,?)",
+    .records = "INSERT INTO content VALUES (?,?,?)",
     .sections = "INSERT INTO sections VALUES (?,?,?,?,?,?,?)",
     .files = "INSERT INTO files VALUES (?,?,?)",
     .tags = "INSERT INTO tags VALUES (?,?,?)",
@@ -17,7 +17,7 @@ pub const inserts = Queries.init(.{
 });
 
 pub const selects = Queries.init(.{
-    .records = "SELECT stamps.id, revision, title, kind, status, verified, markdown FROM stamps JOIN records USING(doc) WHERE doc = ?",
+    .records = "SELECT id, revision, title, kind, status, verified, markdown FROM records JOIN content USING(doc) WHERE doc = ?",
     .sections = "SELECT heading, level, start, body, end FROM sections WHERE doc = ? ORDER BY position",
     .files = "SELECT path FROM files WHERE doc = ? ORDER BY position",
     .tags = "SELECT tag FROM tags WHERE doc = ? ORDER BY position",
@@ -43,12 +43,11 @@ pub const Rows = struct {
     }
 
     pub fn insert(rows: Rows, doc: i64, record: Record, spans: ?Str) !void {
-        const s = record.summary;
         const stmt = rows.statements.get(.records);
         if (spans) |data| {
-            try sqlite.check(sql.sqlite3_bind_blob(stmt, 7, data.ptr, @intCast(data.len), null));
-        } else try sqlite.check(sql.sqlite3_bind_null(stmt, 7));
-        try sqlite.run(stmt, .{ doc, s.title, @tagName(s.type), s.status, record.verified, record.text });
+            try sqlite.check(sql.sqlite3_bind_blob(stmt, 3, data.ptr, @intCast(data.len), null));
+        } else try sqlite.check(sql.sqlite3_bind_null(stmt, 3));
+        try sqlite.run(stmt, .{ doc, record.text });
         for (record.sections, 0..) |section, i| {
             const body = @intFromPtr(section.text.ptr) - @intFromPtr(record.text.ptr);
             try sqlite.run(rows.statements.get(.sections), .{ doc, i, section.heading, section.level, section.start, body, body + section.text.len });
@@ -106,16 +105,8 @@ pub const Rows = struct {
         }
         if (sections.items.len == 0) return error.CorruptIndex;
 
-        const id = try text(arena, row, 0);
         return .{
-            .summary = .{
-                .id = id,
-                .path = try arena.print(".lorebin/records/{s}/RECORD.md", .{id}),
-                .revision = try text(arena, row, 1),
-                .title = try text(arena, row, 2),
-                .type = std.meta.stringToEnum(Record.Kind, try sqlite.column(row, 3)) orelse return error.CorruptIndex,
-                .status = try optionalText(arena, row, 4),
-            },
+            .summary = try summary(arena, row),
             .text = markdown,
             .verified = try optionalText(arena, row, 5),
             .sections = sections.items,
@@ -125,6 +116,21 @@ pub const Rows = struct {
         };
     }
 };
+
+pub fn summary(arena: std.mem.Allocator, row: Statement) !Record.Summary {
+    const id = try text(arena, row, 0);
+    const kind = std.meta.stringToEnum(Record.Kind, try sqlite.column(row, 3)) orelse return error.CorruptIndex;
+    const status = try optionalText(arena, row, 4);
+    if (kind == .task and status == null) return error.CorruptIndex;
+    return .{
+        .id = id,
+        .path = try arena.print(".lorebin/records/{s}/RECORD.md", .{id}),
+        .revision = try text(arena, row, 1),
+        .title = try text(arena, row, 2),
+        .type = kind,
+        .status = status,
+    };
+}
 
 const text = sqlite.copyColumn;
 const optionalText = sqlite.copyOptionalColumn;

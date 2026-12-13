@@ -19,7 +19,7 @@ const optionalColumn = sqlite.optionalColumn;
 const preview = @import("preview.zig");
 const retrieval = @import("retrieval.zig");
 const Result = retrieval.Result;
-const schema_version: c_int = 8;
+const schema_version: c_int = 9;
 pub const max_stamp_len = 128;
 const min_staged_hits = 128;
 
@@ -83,6 +83,65 @@ fn snapshot(project: Project, rebuild: bool) !*sql.sqlite3 {
     return db;
 }
 
+pub const Filter = struct {
+    kind: ?Record.Kind,
+    status: ?Str,
+    ready: bool,
+    reverse: bool,
+};
+
+pub fn list(project: Project, filter: Filter) ![]const Record.Summary {
+    const rows = listRows(project, filter, false) catch |err|
+        if (err == error.CorruptIndex) listRows(project, filter, true) else err;
+    return rows catch |err| {
+        switch (err) {
+            error.OutOfMemory, error.InvalidRecord, error.Ambiguous => return err,
+            else => {},
+        }
+        const catalog = try Catalog.load(project);
+        var results: std.ArrayList(Record.Summary) = .empty;
+        const values = catalog.records.values();
+        records: for (0..values.len) |i| {
+            const record = values[if (filter.reverse) values.len - 1 - i else i];
+            if (filter.kind) |kind| if (record.summary.type != kind) continue;
+            if (filter.status) |status| if (!record.taskHasStatus(status)) continue;
+            if (filter.ready) for (record.links) |link| {
+                if (link.kind != .@"DEPENDS-ON") continue;
+                const target = catalog.records.get(link.target) orelse continue :records;
+                if (!target.taskHasStatus("CLOSED")) continue :records;
+            };
+            try results.append(project.arena, record.summary);
+        }
+        return results.items;
+    };
+}
+
+fn listRows(project: Project, filter: Filter, rebuild: bool) ![]const Record.Summary {
+    const db = try snapshot(project, rebuild);
+    defer _ = sql.sqlite3_close(db);
+    const arena = project.arena;
+    const unblocked =
+        \\ AND NOT EXISTS (
+        \\   SELECT 1 FROM links l
+        \\   LEFT JOIN records task ON task.id = l.target
+        \\   WHERE l.doc = r.doc AND l.kind = 'DEPENDS-ON'
+        \\     AND (task.kind IS NOT 'task' OR task.status IS NOT 'CLOSED')
+        \\ )
+    ;
+    const query = try arena.printSentinel(
+        \\SELECT id, revision, title, kind, status FROM records r
+        \\WHERE (?1 IS NULL OR kind = ?1) AND (?2 IS NULL OR status = ?2){s}
+        \\ORDER BY id {s}
+    , .{ if (filter.ready) unblocked else "", if (filter.reverse) "DESC" else "ASC" }, 0);
+    const stmt = try prepare(db, query);
+    defer _ = sql.sqlite3_finalize(stmt);
+    const kind: ?Str = if (filter.kind) |k| @tagName(k) else null;
+    try sqlite.bindAll(stmt, .{ kind, filter.status });
+    var results: std.ArrayList(Record.Summary) = .empty;
+    while (try step(stmt)) try results.append(arena, try metadata.summary(arena, stmt));
+    return results.items;
+}
+
 pub const Query = struct { text: ?Str = null, file: ?Str = null, limit: usize = 8000, cached: bool = false };
 
 pub fn search(project: Project, query: Query) !Result {
@@ -123,7 +182,7 @@ fn matches(project: Project, request: Query, single: bool, rebuild: bool) !retri
     const query = try ContextQuery.parse(arena, request.text orelse "");
     for (query.terms.items) |*term| {
         if (!Project.isId(term.raw)) continue;
-        const lookup = try prepare(db, "SELECT 1 FROM stamps WHERE id = ?");
+        const lookup = try prepare(db, "SELECT 1 FROM records WHERE id = ?");
         defer _ = sql.sqlite3_finalize(lookup);
         try bind(lookup, 1, term.raw);
         term.reference = try step(lookup);
@@ -154,7 +213,7 @@ fn matches(project: Project, request: Query, single: bool, rebuild: bool) !retri
     if (staged) try check(fts.xCreateFunction.?(fts, "preview", null, preview.rank, null));
     const hits_sql = if (staged)
         \\SELECT docs.rowid, s.id, preview(docs, r.spans, r.markdown, ?3)
-        \\FROM docs CROSS JOIN stamps s ON docs.rowid = s.doc LEFT JOIN records r ON s.doc = r.doc
+        \\FROM docs CROSS JOIN records s ON docs.rowid = s.doc LEFT JOIN content r ON s.doc = r.doc
         \\WHERE docs MATCH ?1
     else
         "SELECT rowid, NULL, NULL FROM docs WHERE docs MATCH ?1";
@@ -166,16 +225,16 @@ fn matches(project: Project, request: Query, single: bool, rebuild: bool) !retri
     const related = direct ++
         \\, replacements(doc) AS (
         \\  SELECT doc FROM direct
-        \\  UNION SELECT l.doc FROM replacements r JOIN stamps s ON s.doc = r.doc
+        \\  UNION SELECT l.doc FROM replacements r JOIN records s ON s.doc = r.doc
         \\    JOIN links l ON l.target = s.id WHERE l.kind = 'SUPERSEDES'
         \\), wanted(doc) AS (
         \\  SELECT doc FROM replacements
-        \\  UNION SELECT l.doc FROM direct d CROSS JOIN stamps s ON s.doc = d.doc CROSS JOIN links l ON l.target = s.id
-        \\  UNION SELECT s.doc FROM direct d CROSS JOIN links l ON l.doc = d.doc CROSS JOIN stamps s ON s.id = l.target
+        \\  UNION SELECT l.doc FROM direct d CROSS JOIN records s ON s.doc = d.doc CROSS JOIN links l ON l.target = s.id
+        \\  UNION SELECT s.doc FROM direct d CROSS JOIN links l ON l.doc = d.doc CROSS JOIN records s ON s.id = l.target
         \\  UNION SELECT s.doc FROM replacements r CROSS JOIN links l ON l.doc = r.doc
-        \\    CROSS JOIN stamps s ON s.id = l.target WHERE l.kind = 'SUPERSEDES'
+        \\    CROSS JOIN records s ON s.id = l.target WHERE l.kind = 'SUPERSEDES'
         \\)
-        \\SELECT w.doc, h.doc IS NOT NULL, h.id, h.estimate FROM wanted w CROSS JOIN stamps s ON s.doc = w.doc
+        \\SELECT w.doc, h.doc IS NOT NULL, h.id, h.estimate FROM wanted w CROSS JOIN records s ON s.doc = w.doc
         \\LEFT JOIN hits h ON h.doc = w.doc ORDER BY s.id
     ;
     const with_file = direct ++ " SELECT d.doc, h.doc IS NOT NULL, h.id, h.estimate FROM direct d LEFT JOIN hits h ON d.doc = h.doc";
@@ -229,7 +288,7 @@ fn readCache(project: Project, ids: []const Str) !Cache {
     const arena = project.arena;
     const rows = try arena.alloc(?Cached, ids.len);
     @memset(rows, null);
-    const stmt = try prepare(db, "SELECT id, stamp, revision, markdown FROM stamps LEFT JOIN records USING(doc)");
+    const stmt = try prepare(db, "SELECT id, stamp, revision, markdown FROM records LEFT JOIN content USING(doc)");
     defer _ = sql.sqlite3_finalize(stmt);
     var cursor: usize = 0;
     while (try step(stmt)) {
@@ -272,8 +331,8 @@ fn begin(path: [:0]const u8, read_only: bool) !*sql.sqlite3 {
     }) return error.CorruptIndex;
     try sqlite.exec(handle, std.fmt.comptimePrint(
         \\CREATE VIRTUAL TABLE docs USING fts5(markdown, id, parts, tokenize='porter', content='', contentless_delete=1);
-        \\CREATE TABLE stamps(doc INTEGER PRIMARY KEY, id TEXT UNIQUE, revision TEXT, stamp TEXT);
-        \\CREATE TABLE records(doc INTEGER PRIMARY KEY, title TEXT, kind TEXT, status TEXT, verified TEXT, markdown TEXT, spans BLOB);
+        \\CREATE TABLE records(doc INTEGER PRIMARY KEY, id TEXT UNIQUE, revision TEXT, stamp TEXT, title TEXT, kind TEXT, status TEXT, verified TEXT);
+        \\CREATE TABLE content(doc INTEGER PRIMARY KEY, markdown TEXT, spans BLOB);
         \\CREATE TABLE sections(doc INTEGER, position INTEGER, heading TEXT, level INTEGER, start INTEGER, body INTEGER, end INTEGER, PRIMARY KEY(doc, position)) WITHOUT ROWID;
         \\CREATE TABLE files(doc INTEGER, position INTEGER, path TEXT, PRIMARY KEY(doc, position)) WITHOUT ROWID;
         \\CREATE INDEX files_path ON files(path, doc);
@@ -328,7 +387,7 @@ fn reconcile(db: *sql.sqlite3, loader: *Catalog.Loader) !void {
     };
     @memset(changes.current, false);
     var pending: std.ArrayList(Changes.Previous) = .empty;
-    const rows = try prepare(db, "SELECT doc, id, revision, stamp FROM stamps");
+    const rows = try prepare(db, "SELECT doc, id, revision, stamp FROM records");
     defer _ = sql.sqlite3_finalize(rows);
     var cursor: usize = 0;
     while (try step(rows)) {
@@ -368,8 +427,8 @@ fn applyChanges(db: *sql.sqlite3, loader: *Catalog.Loader, changes: Changes) !vo
     const arena = changes.arena;
     if (changes.stale.items.len != 0) for ([_][:0]const u8{
         "DELETE FROM docs WHERE rowid = ?",
-        "DELETE FROM stamps WHERE doc = ?",
         "DELETE FROM records WHERE doc = ?",
+        "DELETE FROM content WHERE doc = ?",
         "DELETE FROM sections WHERE doc = ?",
         "DELETE FROM files WHERE doc = ?",
         "DELETE FROM tags WHERE doc = ?",
@@ -380,25 +439,26 @@ fn applyChanges(db: *sql.sqlite3, loader: *Catalog.Loader, changes: Changes) !vo
         for (changes.stale.items) |doc| try sqlite.run(remove, .{doc});
     };
     if (changes.restamp.items.len != 0) {
-        const update = try prepare(db, "UPDATE stamps SET stamp = ? WHERE doc = ?");
+        const update = try prepare(db, "UPDATE records SET stamp = ? WHERE doc = ?");
         defer _ = sql.sqlite3_finalize(update);
         for (changes.restamp.items) |r| try sqlite.run(update, .{ r.stamp, r.doc });
     }
     if (changes.remaining != 0) {
         const fields = try metadata.Rows.init(db, metadata.inserts);
         defer fields.deinit();
-        const insert_stamp = try prepare(db, "INSERT INTO stamps(id, revision, stamp) VALUES (?, ?, ?)");
-        defer _ = sql.sqlite3_finalize(insert_stamp);
+        const insert_record = try prepare(db, "INSERT INTO records(id, revision, stamp, title, kind, status, verified) VALUES (?, ?, ?, ?, ?, ?, ?)");
+        defer _ = sql.sqlite3_finalize(insert_record);
         const insert_doc = try prepare(db, "INSERT INTO docs(rowid, markdown, id, parts) VALUES (?, ?, ?, ?)");
         defer _ = sql.sqlite3_finalize(insert_doc);
         for (changes.current, 0..) |indexed, i| {
             if (indexed) continue;
             const item = loader.loaded(i).?;
             const record = try Record.parse(arena, loader.ids[i], item.text, item.revision);
-            try sqlite.run(insert_stamp, .{ record.summary.id, record.summary.revision, item.stamp });
+            const s = record.summary;
+            try sqlite.run(insert_record, .{ s.id, s.revision, item.stamp, s.title, @tagName(s.type), s.status, record.verified });
             const doc = sql.sqlite3_last_insert_rowid(db);
             const parts = try ContextQuery.identifierParts(arena, record.text);
-            try sqlite.run(insert_doc, .{ doc, record.text, record.summary.id, parts });
+            try sqlite.run(insert_doc, .{ doc, record.text, s.id, parts });
             try fields.insert(doc, record, if (parts.len == 0) try preview.layout(arena, record) else null);
         }
     }
@@ -428,7 +488,7 @@ test "only current queries rebuild incompatible indices" {
     try testing.expectEqualStrings((try project.read(summary.id)).text, cache[0].?.text);
 
     const db_path = try cachePath(project);
-    for ([_][:0]const u8{ "DROP TABLE records; PRAGMA user_version = 7", "DROP TABLE records; PRAGMA user_version = 0" }) |version| {
+    for ([_][:0]const u8{ "DROP TABLE records; PRAGMA user_version = 8", "DROP TABLE records; PRAGMA user_version = 0" }) |version| {
         var db: ?*sql.sqlite3 = null;
         try check(sql.sqlite3_open_v2(db_path, &db, sql.SQLITE_OPEN_READWRITE, null));
         try check(sql.sqlite3_exec(db, version, null, null, null));

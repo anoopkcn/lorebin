@@ -587,23 +587,15 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             const closed = cmd == .ls and by_status and args.flag("-c", "--closed");
             const reverse = cmd == .ls and args.flag("-r", "--reverse");
             try args.done();
-            const catalog = try Catalog.load(project);
-            const values = catalog.records.values();
-            var list: std.ArrayList(Record.Summary) = .empty;
-            records: for (0..values.len) |i| {
-                const record = values[if (reverse) values.len - 1 - i else i];
-                const s = record.summary;
-                if (by_status) {
-                    if (!record.taskHasStatus(if (closed) "CLOSED" else "OPEN")) continue;
-                } else if (kind != null and s.type != kind) continue;
-                if (cmd == .ready) for (record.links) |link| {
-                    if (link.kind != .@"DEPENDS-ON") continue;
-                    const target = catalog.records.get(link.target) orelse continue :records;
-                    if (!target.taskHasStatus("CLOSED")) continue :records;
-                };
-                if (out.json) {
-                    try list.append(arena, s);
-                } else if (all) {
+            const records = try index.list(project, .{
+                .kind = if (by_status) .task else kind,
+                .status = if (by_status) (if (closed) "CLOSED" else "OPEN") else null,
+                .ready = cmd == .ready,
+                .reverse = reverse,
+            });
+            if (out.json) return out.result(records);
+            for (records) |s| {
+                if (all) {
                     const label = switch (s.type) {
                         .task => s.status.?,
                         .note => "NOTE",
@@ -612,7 +604,6 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
                     try out.writer.print("{s}  {s:<8}  {s}\n", .{ s.id, label, s.title });
                 } else try out.writer.print("{s}  {s}\n", .{ s.id, s.title });
             }
-            if (out.json) try out.result(list.items);
         },
         .ref, .todo => {
             const request: source.Scan = if (cmd == .ref) .{
