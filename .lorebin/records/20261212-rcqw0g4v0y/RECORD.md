@@ -1,9 +1,11 @@
 # Phase 6 - Review contributions through the inbox and outbox
 
 - TYPE: task
-- STATUS: OPEN
+- STATUS: CLOSED
 - DEPENDS-ON: 20261212-rcqwgj1dc2, 20261212-rcqwpdh60z
 - SOURCE: 20261212-hwx56xdvtx, 20261212-r93z3bcsam
+- FILES: src/Suggestion.zig, src/Registry.zig, src/Project.zig, src/Record.zig, src/main.zig, src/help.zig, src/sqlite.zig, src/metadata.zig, tests/cli.sh, skills/lorebin/SKILL.md, README.md
+- VERIFIED: 2026-12-13
 
 ## Objective
 
@@ -16,16 +18,18 @@ Give recipients a way to review suggestions from authorized projects without cha
 - The receiving project's policy controls acceptance. Acceptance creates a self-contained Markdown task or note with `ORIGIN`. The record remains useful without access to the sender.
 - Implement and document the [review policies](../20261213-06fe3ryxsd/RECORD.md) for acceptance, withdrawal, duplicate detection, dismissal reasons, retention, disconnection and corrections.
 
-## Progress
+## Resolution
 
-The [review policies](../20261213-06fe3ryxsd/RECORD.md) and [acceptance recovery decision](../20261213-04fsnaav81/RECORD.md) are approved. Acceptance defaults to `manual` per receiving checkout. A retry must check the current policy before creating a missing record. It can finish the SQLite update without further approval if the matching record already exists. Implementation is pending.
+Registry version 2 stores each suggestion once. Run `suggest TITLE --to PROJECT --source ID --stdin` to send a self-contained proposal over a direct connection. Both `inbox` and `outbox` read the same row. The sender can withdraw a pending suggestion. The recipient can dismiss it or accept it in the current checkout.
+
+`project acceptance` defaults to `manual`. The bundled guide tells agents when to ask for approval. The CLI enforces `disabled`. The [recovery decision](../20261213-04fsnaav81/RECORD.md) lets a retry finish the registry update if the matching Markdown already exists. The record carries both `ORIGIN` and `SUGGESTION` so several contributions can cite the same source.
+
+An unresolved merge marker in a proposed body could prevent publication after reservation. The sender now checks that the proposed Markdown parses before saving the suggestion.
 
 ## Verification
 
-Run `zig build test`. Exercise authorized and unauthorized actions with isolated projects and user data. Send two suggestions, rebuild the indices, accept one and dismiss the other. Check both views, `ready`, provenance and the Git diff in each project.
+On macOS with Zig 0.17.1, the Debug and ReleaseSafe suites and `sh tests/smoke.sh zig-out/bin/lorebin` passed. The CLI tests checked both views after rebuilding the indices, authorization, duplicate submissions, withdrawal, dismissal, resubmission, offline acceptance and Git status. Only the accepted record appeared in the receiving checkout. The registry test interrupted acceptance before and after the write and checked conflicts, policy changes and preservation of edits.
 
-Interrupt acceptance before and after the Markdown write. Retry each time and check that exactly one record exists. Repeat with concurrent attempts, a conflicting file and a different checkout.
+I upgraded a registry created by the Phase 5 binary. Checkout, preference, connection and search scope rows matched the original. In a separate test, 12 concurrent sends returned one suggestion ID. After a SQLite trigger rejected the final update, I moved the checkout and retried acceptance from 12 processes. All returned the same record ID and exactly one Markdown record existed.
 
-## Next step
-
-Add the persistent `suggestions` table to the local registry and test that upgrading an existing registry preserves checkout preferences and connections.
+The Linux and Windows x86_64 builds cross-compiled. I did not run them on those platforms.

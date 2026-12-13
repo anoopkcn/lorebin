@@ -56,8 +56,14 @@ text: Str,
 files: []const Str,
 tags: []const Str,
 verified: ?Str,
+suggestion: ?Str = null,
 sections: []const Section,
 links: []const Link,
+
+pub fn render(arena: mem.Allocator, title: Str, kind: Kind, properties: Str) !Str {
+    const status: Str = if (kind == .task) "- STATUS: OPEN\n" else "";
+    return arena.print("# {s}\n\n- TYPE: {t}\n{s}{s}", .{ title, kind, status, properties });
+}
 
 pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Record {
     const path = try mem.concat(arena, u8, &.{ ".lorebin/records/", id, "/RECORD.md" });
@@ -69,6 +75,7 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
     var files: std.ArrayList(Str) = .empty;
     var tags: std.ArrayList(Str) = .empty;
     var verified: ?Str = null;
+    var suggestion: ?Str = null;
     var sections: std.ArrayList(Section) = .empty;
     var current: Section = .{ .heading = "", .level = 0, .start = 0 };
     var content_start: usize = 0;
@@ -152,6 +159,9 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
             status_line = line_no;
         } else if (mem.eql(u8, key, "VERIFIED")) {
             if (value.len != 0) verified = value;
+        } else if (mem.eql(u8, key, "SUGGESTION")) {
+            if (suggestion != null or !Project.isId(value)) return invalid(path, line_no, "invalid SUGGESTION");
+            suggestion = value;
         } else if (mem.eql(u8, key, "FILES") or mem.eql(u8, key, "TAGS")) {
             const list = if (mem.eql(u8, key, "FILES")) &files else &tags;
             var items = mem.splitScalar(u8, value, ',');
@@ -195,6 +205,7 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
         },
         .text = text,
         .verified = verified,
+        .suggestion = suggestion,
         .files = files.items,
         .tags = tags.items,
         .sections = sections.items,

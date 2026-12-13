@@ -154,12 +154,15 @@ fn reserve(records: Dir, arena: mem.Allocator, io: Io, first: Str) !Str {
 }
 
 pub fn createRecord(p: Project, title: Str, kind: Record.Kind, properties: Str) !Record.Summary {
-    const status: Str = if (kind == .task) "- STATUS: OPEN\n" else "";
-    const text = try p.arena.print("# {s}\n\n- TYPE: {t}\n{s}{s}", .{ title, kind, status, properties });
+    return p.publish(null, try Record.render(p.arena, title, kind, properties));
+}
+
+pub fn publish(p: Project, reserved: ?Str, text: Str) !Record.Summary {
     const records = p.records orelse try p.meta.createDirPathOpen(p.io, "records", .{ .open_options = .{ .follow_symlinks = false } });
     defer if (p.records == null) records.close(p.io);
-    const id = try reserve(records, p.arena, p.io, try newId(p.arena, p.io));
-    errdefer records.deleteDir(p.io, id) catch {};
+    const id = reserved orelse try reserve(records, p.arena, p.io, try newId(p.arena, p.io));
+    if (reserved != null) records.createDir(p.io, id, .default_dir) catch |err| if (err != error.PathAlreadyExists) return err;
+    errdefer if (reserved == null) records.deleteDir(p.io, id) catch {};
     const dir = try records.openDir(p.io, id, .{ .follow_symlinks = false });
     defer dir.close(p.io);
     return p.save(dir, id, text, null);

@@ -64,7 +64,15 @@ pub fn get(r: Registry, project: Str, box: Box, id: Str) !Suggestion {
     return read(r, stmt);
 }
 
+fn markdown(s: Suggestion, arena: mem.Allocator) !Str {
+    const properties = try arena.print("- ORIGIN: {s}/{s}\n- SUGGESTION: {s}\n\n{s}\n", .{
+        s.sender, s.source, s.id, mem.trimEnd(u8, s.body.?, "\r\n"),
+    });
+    return Record.render(arena, s.title, s.type, properties);
+}
+
 pub fn send(r: Registry, p: Project, proposal: Suggestion, resubmit: bool) !Suggestion {
+    _ = try Record.parse(r.arena, proposal.id, try proposal.markdown(r.arena), null);
     const fingerprint = try Record.revision(r.arena, try mem.join(r.arena, "\x00", &.{
         proposal.sender, proposal.recipient, proposal.source, @tagName(proposal.type), proposal.title, proposal.body.?,
     }));
@@ -103,4 +111,61 @@ pub fn finish(r: Registry, project: Str, id: Str, box: Box, reason: ?Str) !Sugge
     const result = try get(r, project, box, id);
     if (sql.sqlite3_changes(r.db) == 0) return error.NotPending;
     return result;
+}
+
+pub fn accept(r: Registry, p: Project, id: Str) !Suggestion {
+    const lock = try p.lockWrite(null);
+    defer lock.close(p.io);
+    if (!mem.eql(u8, p.id.?, try p.readProjectId("id") orelse "")) return error.WrongCheckout;
+    const checkout = try Registry.stamp(p);
+    while (true) {
+        try sqlite.exec(r.db, "BEGIN IMMEDIATE");
+        errdefer sqlite.exec(r.db, "ROLLBACK") catch {};
+        var s = blk: {
+            const stmt = try sqlite.prepare(r.db, "SELECT " ++ fields ++ ", body, checkout FROM suggestions WHERE id = ? AND recipient = ?");
+            defer _ = sql.sqlite3_finalize(stmt);
+            try sqlite.bind(stmt, 1, id);
+            try sqlite.bind(stmt, 2, p.id.?);
+            if (!try sqlite.step(stmt)) return error.NoSuggestion;
+            if (try sqlite.optionalColumn(stmt, 10)) |key| {
+                if (!mem.eql(u8, checkout, key)) return error.WrongCheckout;
+            }
+            break :blk try read(r, stmt);
+        };
+        switch (s.status) {
+            .dismissed, .withdrawn => return error.NotPending,
+            .pending => {
+                if (try r.acceptance(p, null) == .disabled) return error.AcceptanceDisabled;
+                const reserve = try sqlite.prepare(r.db,
+                    \\UPDATE suggestions SET status = 'accepting', record_id = ?, checkout = ?
+                    \\WHERE id = ? AND status = 'pending'
+                );
+                defer _ = sql.sqlite3_finalize(reserve);
+                try sqlite.run(reserve, .{ try Project.newId(p.arena, p.io), checkout, id });
+                try sqlite.exec(r.db, "COMMIT");
+                continue;
+            },
+            .accepting, .accepted => {},
+        }
+        const record_id = s.record_id orelse return error.CorruptIndex;
+        if (!Project.isId(record_id)) return error.CorruptIndex;
+        if (try p.hasRecord(record_id)) {
+            const existing = p.read(record_id) catch |err| if (err == error.InvalidRecord) return error.SuggestionConflict else return err;
+            if (!mem.eql(u8, existing.suggestion orelse "", id)) return error.SuggestionConflict;
+        } else {
+            if (s.status == .accepted) return error.MissingRecord;
+            if (try r.acceptance(p, null) == .disabled) return error.AcceptanceDisabled;
+            _ = try p.publish(record_id, try s.markdown(p.arena));
+        }
+        errdefer if (s.status == .accepting)
+            std.debug.print("Record {s} exists. Retry 'lorebin accept {s}' in this checkout to finish the registry update.\n", .{ record_id, id });
+        if (s.status == .accepting) {
+            const finish_stmt = try sqlite.prepare(r.db, "UPDATE suggestions SET status = 'accepted' WHERE id = ?");
+            defer _ = sql.sqlite3_finalize(finish_stmt);
+            try sqlite.run(finish_stmt, .{id});
+        }
+        try sqlite.exec(r.db, "COMMIT");
+        s.status = .accepted;
+        return s;
+    }
 }

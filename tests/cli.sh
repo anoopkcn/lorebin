@@ -148,6 +148,7 @@ mkdir suggestions
     echo body | expect_error 2 --root sender suggest Bad --to "$receiver" --source "$source_id" --stdin
     "$bin" --root sender project connect "$receiver" >/dev/null
     expect_error 2 --root sender suggest Bad --to "$receiver" --source "$source_id" --type decision --stdin
+    echo '<<<<<<< conflict' | expect_error 4 --root sender suggest Bad --to "$receiver" --source "$source_id" --stdin
     propose >first &
     pid=$!
     propose >second
@@ -185,6 +186,40 @@ mkdir suggestions
     "$bin" --root sender outbox --status dismissed --json | jq -e '
         .result | length == 2 and .[1].reason == "Already fixed"' >/dev/null
     "$bin" --root receiver inbox --json | jq -e --arg id "$revised" '.result | map(.id) == [$id]' >/dev/null
+    expect_error 3 --root sender accept "$revised"
+    expect_error 4 --root receiver accept "$note"
+    expect_error 4 --root receiver accept "$task"
+    "$bin" --root receiver project acceptance disabled >/dev/null
+    expect_error 2 --root receiver accept "$revised"
+    "$bin" --root receiver inbox "$revised" --json | jq -e '.result.status == "pending"' >/dev/null
+    test -z "$(git -C receiver status --porcelain)"
+    "$bin" --root receiver project acceptance manual >/dev/null
+    git clone -q receiver clone
+    mv sender offline
+    "$bin" --root receiver accept "$revised" >first &
+    pid=$!
+    "$bin" --root receiver accept "$revised" >second
+    wait "$pid"
+    cmp first second
+    accepted=$(cat first)
+    record=".lorebin/records/$accepted/RECORD.md"
+    grep -Fxq -- "- ORIGIN: $sender/$source_id" "receiver/$record"
+    grep -Fxq -- "- SUGGESTION: $revised" "receiver/$record"
+    grep -Fxq -- "- TYPE: note" "receiver/$record"
+    "$bin" --root receiver search expired --json | jq -e --arg id "$accepted" '.result.matches[0].record.id == $id' >/dev/null
+    test -z "$("$bin" --root receiver inbox)"
+    test "$(git -C receiver status --porcelain -uall)" = "?? $record"
+    expect_error 4 --root clone accept "$revised"
+    test -z "$(git -C clone status --porcelain)"
+    mv offline sender
+    "$bin" --root sender project connect "$receiver" >/dev/null
+    propose --type note --json | jq -e --arg id "$accepted" '.result.status == "accepted" and .result.record_id == $id' >/dev/null
+    test -z "$(git -C sender status --porcelain)"
+    mv receiver moved
+    test "$("$bin" --root moved accept "$revised")" = "$accepted"
+    rm "moved/$record"
+    expect_error 3 --root moved accept "$revised"
+    test ! -e "moved/$record"
 )
 
 mkdir references

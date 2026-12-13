@@ -168,7 +168,7 @@ One task can span several commits and agent sessions. You can search existing re
 | Create and update records | [`new`](#new), [`append`](#append), [`close`](#close), [`todo`](#todo) |
 | Browse and resume work | [`ls`](#ls), [`ready`](#ready), [`show`](#show), [`resume`](#resume) |
 | Find evidence and check links | [`search`](#search), [`ref`](#ref), [`doctor`](#doctor) |
-| Share suggestions | [`suggest`](#suggest), [`inbox` and `outbox`](#inbox-and-outbox), [`dismiss` and `withdraw`](#dismiss-and-withdraw) |
+| Share suggestions | [`suggest`](#suggest), [`inbox` and `outbox`](#inbox-and-outbox), [`accept`](#accept), [`dismiss` and `withdraw`](#dismiss-and-withdraw) |
 
 ```text
 lorebin [--root DIR] [--json] COMMAND [OPTIONS]
@@ -271,6 +271,16 @@ The command prints the suggestion ID. An identical submission returns the existi
 Run `lorebin inbox` in the receiving project to list actionable suggestions. Run `lorebin outbox` in the sending project to see what happened to your submissions. All checkouts of a project share its history. Lorebin keeps the history indefinitely.
 
 Use `inbox ID` or `outbox ID` with a full suggestion ID to read the body and source. For lists, use `--all` for the full history or `--status STATE` to filter by `pending`, `accepting`, `accepted`, `dismissed` or `withdrawn`.
+
+### `accept`
+
+In the receiving checkout, review the proposal with `lorebin inbox ID` and check `lorebin project acceptance`. Run `lorebin accept ID` to create the proposed task or note. The command prints the local record ID. With `--json`, `result.id` identifies the suggestion and `result.record_id` identifies the record.
+
+The new record contains the submitted text, the source project's qualified record ID in `ORIGIN` and the suggestion ID in `SUGGESTION`. You can read and edit it while the sender is offline. Review and commit the record as you would any other local change. Acceptance does not approve a change to an existing project decision.
+
+If acceptance stops partway through, the inbox shows `accepting`. Retry `lorebin accept ID` in the same checkout. Lorebin reserves the record ID before writing, so a retry uses that ID even after a move. If the file is missing, the current acceptance policy applies. If the matching record already exists, Lorebin finishes the registry update without rewriting the file or requiring another approval.
+
+Lorebin reports a conflict if another record occupies the reserved ID. Once acceptance is complete, repeating the command returns the same record ID. If someone later deletes the record, Lorebin reports it missing and leaves it deleted.
 
 ### `dismiss` and `withdraw`
 

@@ -46,9 +46,11 @@ The [structured SQLite index](../20261212-s52bj20s8w/RECORD.md) lets both retrie
 
 [Phase 5](../20261212-rcqwpdh60z/RECORD.md) added qualified sources and references. Use `--source PROJECT/ID` to cite a record in another project and `--origin PROJECT/ID` to preserve a contribution's source even if the sender is offline. `doctor` distinguishes unavailable projects from missing records.
 
+[Phase 6](../20261212-rcqw0g4v0y/RECORD.md) added suggestions, review actions and recovery after an interrupted acceptance. Run `inbox` to see actionable items and `project acceptance` to check the receiving checkout's policy.
+
 ## Next step
 
-Start [Phase 6](../20261212-rcqw0g4v0y/RECORD.md) by adding persistent suggestion storage to the local registry.
+Finish [Phase 7](../20261212-rcqwx7rjm0/RECORD.md) by adding connected search and submission examples to the bundled skill. Test the workflow in two connected projects.
 
 ## Inbox and outbox
 

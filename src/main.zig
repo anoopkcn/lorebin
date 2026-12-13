@@ -148,6 +148,18 @@ pub fn main(init: std.process.Init) !u8 {
                 std.debug.print("Only pending suggestions can be reviewed or withdrawn.\n", .{});
                 return 4;
             },
+            error.AcceptanceDisabled => {
+                std.debug.print("Acceptance is disabled in this checkout. See 'lorebin project acceptance'.\n", .{});
+                return 2;
+            },
+            error.WrongCheckout => {
+                std.debug.print("Retry in the checkout where acceptance started.\n", .{});
+                return 4;
+            },
+            error.SuggestionConflict => {
+                std.debug.print("The reserved record belongs to a different suggestion or lacks its suggestion ID.\n", .{});
+                return 4;
+            },
             error.LegacyProject => {
                 std.debug.print("This project has no ID. Run 'lorebin project upgrade'.\n", .{});
                 return 2;
@@ -439,6 +451,11 @@ fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Ou
         return;
     }
 
+    if (cmd == .accept) {
+        const accepted = try Suggestion.accept(r, project, try args.one());
+        if (out.json) return out.result(accepted);
+        return out.writer.print("{s}\n", .{accepted.record_id.?});
+    }
     const result = if (cmd == .suggest) blk: {
         const target = try args.option("--to") orelse return error.InvalidInput;
         const source_id = try args.option("--source") orelse return error.InvalidInput;
@@ -449,7 +466,7 @@ fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Ou
         const origin = try project.resolve(source_id);
         var stdin = Io.File.stdin().readerStreaming(init.io, &.{});
         const body = try stdin.interface.allocRemaining(project.arena, .unlimited);
-        if (mem.trim(u8, body, " \t\r\n").len == 0 or mem.findScalar(u8, body, 0) != null or !std.unicode.utf8ValidateSlice(body))
+        if (mem.trim(u8, body, " \t\r\n").len == 0 or !std.unicode.utf8ValidateSlice(body))
             return error.InvalidInput;
         break :blk try Suggestion.send(r, project, .{
             .id = try Project.newId(project.arena, init.io),
@@ -495,13 +512,13 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     const project = try Project.open(arena, io, root, cmd == .init);
     defer project.close();
     switch (cmd) {
-        .suggest, .inbox, .outbox, .dismiss, .withdraw => return runSuggestions(init, args, project, out, cmd),
+        .suggest, .inbox, .outbox, .accept, .dismiss, .withdraw => return runSuggestions(init, args, project, out, cmd),
         else => {},
     }
     var refs: Registry.References = .{ .init = init, .local = project, .registry = Registry.openLocal(init, project) };
     defer if (refs.registry) |r| r.close();
     switch (cmd) {
-        .help, .version, .@"--version", .skill, .project, .search, .suggest, .inbox, .outbox, .dismiss, .withdraw => unreachable,
+        .help, .version, .@"--version", .skill, .project, .search, .suggest, .inbox, .outbox, .accept, .dismiss, .withdraw => unreachable,
         .init => {
             if (out.json) return out.result(.{ .path = ".lorebin/records" });
             try out.writer.writeAll("Initialized .lorebin/records/\n");
@@ -695,6 +712,7 @@ fn printResume(arena: mem.Allocator, record: Record, unresolved: []const Str, ou
 
 test {
     _ = Project;
+    _ = Registry;
     _ = Record;
     _ = Catalog;
     _ = index;

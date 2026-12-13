@@ -1,7 +1,7 @@
 const skill = @import("skill.zig");
 const Str = []const u8;
 
-pub const Command = enum { help, version, @"--version", skill, init, project, new, ls, ready, search, ref, todo, doctor, show, @"resume", append, close, suggest, inbox, outbox, dismiss, withdraw };
+pub const Command = enum { help, version, @"--version", skill, init, project, new, ls, ready, search, ref, todo, doctor, show, @"resume", append, close, suggest, inbox, outbox, accept, dismiss, withdraw };
 
 const global_options =
     \\      --root DIR  Use this directory as the project root
@@ -38,6 +38,7 @@ pub const overview =
     \\  suggest   Send a task or note to a connected project
     \\  inbox     Review suggestions for this project
     \\  outbox    Check suggestions sent from this project
+    \\  accept    Create a local record from a suggestion
     \\  dismiss   Decline a pending suggestion
     \\  withdraw  Retract a pending suggestion you sent
     \\
@@ -87,6 +88,10 @@ pub fn command(cmd: Command) Str {
         ),
         .inbox => page("List actionable suggestions or read one in full.", "inbox [ID]", filters),
         .outbox => page("List sent suggestions or read one in full.", "outbox [ID]", filters),
+        .accept => page("Accept an inbox suggestion and print the local record ID.", "accept ID",
+            \\Check 'lorebin project acceptance' first. Agents need explicit approval
+            \\in manual mode. Retry in the same checkout after an interrupted write.
+        ),
         .dismiss => page("Decline a pending suggestion in this project's inbox.", "dismiss ID", "Use --reason TEXT to explain the decision in both views."),
         .withdraw => page("Retract a pending suggestion from this project's outbox.", "withdraw ID", "To correct the content, withdraw it and send a replacement."),
         .init => page("Create .lorebin/ with a project ID and preserve existing records.", "init", "Use 'lorebin project upgrade' to add an ID to an existing project."),

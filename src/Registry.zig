@@ -386,3 +386,55 @@ pub fn discover(r: Registry, path: Str) ![]const Checkout {
     try sqlite.check(sql.sqlite3_exec(r.db, "COMMIT;", null, null, null));
     return found;
 }
+
+test "retry uses the reservation across failures before and after the Markdown write" {
+    const Suggestion = @import("Suggestion.zig");
+    const testing = std.testing;
+    const io = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var memory = std.heap.ArenaAllocator.init(testing.allocator);
+    defer memory.deinit();
+    const arena = memory.allocator();
+    const path = try tmp.dir.realPathFileAlloc(io, ".", arena);
+    const p = try Project.open(arena, io, path, true);
+    defer p.close();
+    const r = try openWritable(arena, io, path, p, try stamp(p));
+    defer r.close();
+    const id = "20261212-0000000001";
+    const insert = try sqlite.prepare(r.db,
+        \\INSERT INTO suggestions(id, sender, recipient, source, kind, title, body, fingerprint)
+        \\VALUES (?, 'p-20261212-0000000002', ?, '20261212-0000000003', 'task', 'Check build', 'Test it.', 'test')
+    );
+    defer _ = sql.sqlite3_finalize(insert);
+    try sqlite.run(insert, .{ id, p.id.? });
+    _ = try r.acceptance(p, .agent);
+    try sqlite.exec(r.db,
+        \\CREATE TRIGGER stop_before_write AFTER UPDATE OF status ON suggestions WHEN new.status = 'accepting'
+        \\BEGIN UPDATE acceptance SET policy = 'disabled'; END;
+        \\CREATE TRIGGER stop_after_write BEFORE UPDATE OF status ON suggestions WHEN new.status = 'accepted'
+        \\BEGIN SELECT RAISE(ABORT, 'failed acknowledgement'); END;
+    );
+    try testing.expectError(error.AcceptanceDisabled, Suggestion.accept(r, p, id));
+    const reserved = try Suggestion.get(r, p.id.?, .inbox, id);
+    const record = reserved.record_id.?;
+    try testing.expect(reserved.status == .accepting and !try p.hasRecord(record));
+    try testing.expectError(error.NotPending, Suggestion.finish(r, p.id.?, id, .inbox, null));
+    _ = try r.acceptance(p, .manual);
+    _ = try p.publish(record, "# Unrelated\n\n- TYPE: note\n");
+    try testing.expectError(error.SuggestionConflict, Suggestion.accept(r, p, id));
+    try testing.expectEqualStrings("Unrelated", (try p.read(record)).summary.title);
+    try p.records.?.deleteTree(io, record);
+
+    try testing.expectError(error.IndexFailed, Suggestion.accept(r, p, id));
+    try testing.expectEqual(.accepting, (try Suggestion.get(r, p.id.?, .inbox, id)).status);
+    try testing.expect((try p.read(record)).taskHasStatus("OPEN"));
+    const edited = try p.update(record, null, .{ .append = .{ .section = "Progress", .text = "Reviewed." } });
+    try sqlite.exec(r.db, "DROP TRIGGER stop_after_write");
+    _ = try r.acceptance(p, .disabled);
+    const accepted = try Suggestion.accept(r, p, id);
+    try testing.expectEqual(.accepted, accepted.status);
+    try testing.expectEqualStrings(record, accepted.record_id.?);
+    try testing.expectEqualStrings(edited.revision, (try p.read(record)).summary.revision);
+    try testing.expectEqual(1, (try p.ids("")).len);
+}
