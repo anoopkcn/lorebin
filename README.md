@@ -94,7 +94,7 @@ The installation link works in the local preview at `/`. The published site live
 Serve the preview under `/project/` as in production and test a relative link to `install/`.
 ```
 
-Save the file and run `lorebin resume "$task"` to check what the next person or agent will see. `lorebin` reads your edits directly.
+Save the file and run `lorebin resume "$task"` to check what the next person or agent will see. `resume` reads your edits directly. Run `lorebin sync` to make them searchable.
 
 You can also write from the terminal. This command adds a verification result and creates the section if needed.
 
@@ -115,7 +115,7 @@ lorebin search --file README.md
 
 Search runs locally with SQLite FTS5 and uses the [Porter stemming algorithm](https://www.sqlite.org/fts5.html#porter_tokenizer) to match related English words. It shows the matching passages, explains why it selected the record and includes evidence from linked records. If you supply both a query and a file, records matching either can appear.
 
-On an Apple M6 Mac, Lorebin 0.4.0 took a median of 145.5 ms over 11 runs to find five matches in 100,000 generated records with an existing index. The [Mac search benchmarks](https://lorebin.io/docs/#performance) also cover broad queries, edits and index rebuilds.
+On an Apple M6 Mac, the development build took a median of 3.16 ms over 11 runs to find five matches in 100,000 generated records with an existing index. The same search with `--refresh` after one Markdown edit took 131.89 ms. The [Mac search benchmarks](https://lorebin.io/docs/#performance) also cover broad queries and index rebuilds.
 
 
 ## Organize and share records
@@ -413,6 +413,8 @@ lorebin ls --type note
 
 `lorebin search` returns ranked passages, their source paths and the reasons for each match. Supply a query, a file or both. The results include tasks, notes and decisions, including closed tasks.
 
+Search reads the local SQLite index without checking every Markdown file. Lorebin updates the index when it saves a record. After editing records directly, switching branches or pulling changes from Git, run [`lorebin sync`](#sync) or add `--refresh` to your next search.
+
 If you used `lorebin context`, replace the command name with `lorebin search`. The options and ranked output stay the same. Scripts that used the old line-based `search --json` output should read `.result.matches[].passages` for the text and `.result.omitted` for the number of passages that did not fit.
 
 | Option | Effect |
@@ -422,6 +424,7 @@ If you used `lorebin context`, replace the command name with `lorebin search`. T
 | `--depth N` | With `--connected`, follow up to `N` connections in sequence. The default is one. Use a positive integer. |
 | `--project ID` | Search only the named project. Repeat this option to select several full project IDs from `lorebin project list`. |
 | `--global` | Search the current checkout and all registered projects. |
+| `--refresh` | Check for changes and update the index in every checkout selected for this search. |
 | `--file PATH` | Match the exact project-relative path in a record's `FILES` property. When you also supply a query, records matching only the query can still appear. |
 | `--max-bytes N` | Share `N` bytes across all selected projects' headings and passages. The default is 8000. Metadata and formatting are outside this limit. |
 
@@ -446,9 +449,15 @@ lorebin search "broken links" --global --max-bytes 2000
 lorebin search "broken links" --project p-20261212-k7mx4p9q2v --project p-20261212-3wetb0ccfs
 ```
 
-Each search checks file metadata so edits made in a text editor or through Git appear on the next query. Once the SQLite index is current, `search` can skip parsing unchanged Markdown. The first query after an index format change rebuilds the cache from your records.
-
 The index can match word forms but cannot infer arbitrary synonyms. When writing a task, include the symptom in words someone might search for before they know the cause.
+
+### `sync`
+
+`lorebin sync` updates the search index for the current checkout. It checks files under `.lorebin/records/`, indexes new or changed records and removes deleted records from the index. It leaves the Markdown files untouched.
+
+Use `lorebin sync --json` to get the counts in `result.added`, `result.changed` and `result.removed`. To refresh and search in one command, run `lorebin search --refresh "broken links"`. Add `--connected` to refresh the connected projects you search as well.
+
+The first search or sync builds the index. Lorebin rebuilds a missing or incompatible index from Markdown and checks for unfinished updates after an interrupted write.
 
 ### `ref`
 

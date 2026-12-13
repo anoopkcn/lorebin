@@ -3,7 +3,7 @@ const chart = plot.querySelector("svg");
 const table = document.getElementById("search-times");
 const rows = [...table.tBodies[0].rows];
 const sizes = rows.map(row => row.cells[0].textContent);
-const ticks = [2, 5, 10, 20, 50, 100, 200, 500];
+const ticks = [2, 5, 10, 20, 50, 100, 200];
 const series = [...table.tHead.rows[0].cells].slice(1).map((cell, index) => {
   const button = document.createElement("button");
   button.type = "button";

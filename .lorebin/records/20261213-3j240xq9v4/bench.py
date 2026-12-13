@@ -16,6 +16,7 @@ rare = bench["RARE"]
 def measure(binary, root, size, runs):
     expected = bench["generate"](root, size)
     run(binary, root, "init")
+    refresh = ("--refresh",) if "--refresh" in run(binary, root, "help", "search")[1] else ()
     records = root / ".lorebin/records"
     index = root / ".lorebin/cache/index.sqlite"
     edited = records / min(expected) / "RECORD.md"
@@ -29,8 +30,8 @@ def measure(binary, root, size, runs):
         total += len(text)
         broad_hits += b"cache" in text.lower()
 
-    def search(term):
-        elapsed, output = run(binary, root, "search", term, "--json")
+    def search(term, *options):
+        elapsed, output = run(binary, root, "search", term, "--json", *options)
         if term == rare:
             bench["check"](output, expected)
         return elapsed * 1000, output
@@ -48,7 +49,7 @@ def measure(binary, root, size, runs):
         if not result["matches"] or not result["omitted"] or "cache" not in output.lower():
             raise ValueError("Expected a broad search with omitted passages")
         edited.write_bytes(original if trial % 2 else updated)
-        elapsed, output = search(rare)
+        elapsed, output = search(rare, *refresh)
         samples["edited"].append(elapsed)
         phrase = "zircon build failed" if trial % 2 else "zircon build passed"
         if output == reference or phrase not in output:
