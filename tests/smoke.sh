@@ -29,6 +29,9 @@ trap 'rm -rf "$tmp"' EXIT
     wait "$first"
     grep -Fxq 'First writer.' "$file"
     grep -Fxq 'Second writer.' "$file"
+    "$bin" search writer >matches
+    grep -Fq 'First writer.' matches
+    grep -Fq 'Second writer.' matches
     printf '\n## Resolution\n\nExternal change.\n' >>"$file"
     "$bin" sync
     "$bin" search external >matches

@@ -591,9 +591,14 @@ mkdir -p sync/.lorebin
     expect_error 2 search --refresh
     "$bin" sync --json | jq -e '.result == {"added":0,"changed":0,"removed":0}' >/dev/null
     original=$("$bin" new "Original marker")
-    "$bin" search original | grep -q "$original"
     record=".lorebin/records/$original/RECORD.md"
     printf '# External marker\n\n- TYPE: task\n- STATUS: OPEN\n- FILES: external.zig\n' >"$record"
+    saved=$("$bin" new "Separate task" --file saved.zig)
+    echo 'Found beryllium.' | "$bin" append "$saved" --section Findings --stdin >/dev/null
+    "$bin" search beryllium | grep -q "$saved"
+    "$bin" close "$saved" >/dev/null
+    "$bin" search --file saved.zig --json | jq -e --arg id "$saved" '
+        .result.matches[0].record | .id == $id and .status == "CLOSED"' >/dev/null
     "$bin" search original | grep -q "$original"
     test -z "$("$bin" search --file external.zig)"
     "$bin" search --refresh --file external.zig | grep -q "$original"
@@ -601,9 +606,18 @@ mkdir -p sync/.lorebin
     printf '\n## Findings\n\nInterrupted publication.\n' >>"$record"
     rm .lorebin/cache/index.ready
     "$bin" search interrupted | grep -q "$original"
+    rm .lorebin/cache/index.sqlite
+    "$bin" new "After deletion" >/dev/null
+    "$bin" search interrupted | grep -q "$original"
     mv .lorebin/records removed
-    "$bin" sync --json | jq -e '.result == {"added":0,"changed":0,"removed":1}' >/dev/null
+    "$bin" sync --json | jq -e '.result == {"added":0,"changed":0,"removed":3}' >/dev/null
     test -z "$("$bin" search marker)"
+    mv removed .lorebin/records
+    echo corrupt >.lorebin/cache/index.sqlite
+    recovered=$("$bin" new "Recoverable write" 2>err)
+    grep -q "Saved $recovered" err
+    "$bin" search recoverable | grep -q "$recovered"
+    "$bin" search beryllium | grep -q "$saved"
 )
 
 mkdir -p budget/.lorebin

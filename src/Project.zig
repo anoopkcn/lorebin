@@ -175,6 +175,9 @@ fn save(p: Project, dir: Dir, id: Str, text: Str, permissions: ?Io.File.Permissi
     const writer = try index.Writer.beforeSave(p);
     defer writer.close();
     try writeAtomic(p.io, dir, "RECORD.md", text, permissions);
+    writer.update(record) catch |err| {
+        std.debug.print("Saved {s}. The next search will refresh the index ({t}).\n", .{ id, err });
+    };
     return record.summary;
 }
 

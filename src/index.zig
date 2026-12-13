@@ -51,6 +51,7 @@ pub const Writer = struct {
     project: Project,
     cache: Io.Dir,
     lock: Io.File,
+    indexed: bool = false,
 
     fn open(project: Project) !Writer {
         const cache = try project.meta.createDirPathOpen(project.io, "cache", .{ .open_options = .{ .follow_symlinks = false } });
@@ -65,12 +66,13 @@ pub const Writer = struct {
     }
 
     pub fn beforeSave(project: Project) !Writer {
-        const writer = try open(project);
+        var writer = try open(project);
         errdefer writer.close();
         writer.cache.deleteFile(project.io, "index.ready") catch |err| switch (err) {
-            error.FileNotFound => {},
+            error.FileNotFound => return writer,
             else => return err,
         };
+        writer.indexed = true;
         return writer;
     }
 
@@ -86,6 +88,30 @@ pub const Writer = struct {
         for ([_]Str{ "index.sqlite", "index.sqlite-journal", "index.sqlite-wal", "index.sqlite-shm" }) |name| {
             writer.cache.deleteFile(writer.project.io, name) catch |err| if (err != error.FileNotFound) return err;
         }
+    }
+
+    pub fn update(writer: Writer, record: Record) !void {
+        if (!writer.indexed) return;
+        const project = writer.project;
+        const path = try indexPath(project, writer.cache);
+        var db: ?*sql.sqlite3 = null;
+        defer _ = sql.sqlite3_close(db);
+        _ = try sqlite.open(&db, path, false);
+        try sqlite.exec(db.?, "BEGIN IMMEDIATE");
+        if (try sqlite.userVersion(db.?) != schema_version) return;
+        const lookup = try prepare(db.?, "SELECT doc FROM stamps WHERE id = ?");
+        defer _ = sql.sqlite3_finalize(lookup);
+        try bind(lookup, 1, record.summary.id);
+        if (try step(lookup)) {
+            const doc = sql.sqlite3_column_int64(lookup, 0);
+            try check(sql.sqlite3_reset(lookup));
+            try removeRows(db.?, &.{doc});
+        }
+        const inserts = try Inserts.init(db.?);
+        defer inserts.deinit();
+        try inserts.add(project.arena, db.?, record, null);
+        try sqlite.exec(db.?, "COMMIT");
+        try writer.markReady();
     }
 
     fn refresh(writer: Writer, rebuild: bool) !Summary {
@@ -440,44 +466,67 @@ fn reconcile(db: *sql.sqlite3, loader: *Catalog.Loader) !Summary {
     };
 }
 
+fn removeRows(db: *sql.sqlite3, docs: []const i64) !void {
+    for ([_][:0]const u8{
+        "DELETE FROM docs WHERE rowid = ?",
+        "DELETE FROM stamps WHERE doc = ?",
+        "DELETE FROM records WHERE doc = ?",
+        "DELETE FROM sections WHERE doc = ?",
+        "DELETE FROM files WHERE doc = ?",
+        "DELETE FROM tags WHERE doc = ?",
+        "DELETE FROM links WHERE doc = ?",
+    }) |text| {
+        const remove = try prepare(db, text);
+        defer _ = sql.sqlite3_finalize(remove);
+        for (docs) |doc| try sqlite.run(remove, .{doc});
+    }
+}
+
+const Inserts = struct {
+    fields: metadata.Rows,
+    insert_stamp: *sql.sqlite3_stmt,
+    insert_doc: *sql.sqlite3_stmt,
+
+    fn init(db: *sql.sqlite3) !Inserts {
+        const fields = try metadata.Rows.init(db, metadata.inserts);
+        errdefer fields.deinit();
+        const insert_stamp = try prepare(db, "INSERT INTO stamps(id, revision, stamp) VALUES (?, ?, ?)");
+        errdefer _ = sql.sqlite3_finalize(insert_stamp);
+        const insert_doc = try prepare(db, "INSERT INTO docs(rowid, markdown, id, parts) VALUES (?, ?, ?, ?)");
+        return .{ .fields = fields, .insert_stamp = insert_stamp, .insert_doc = insert_doc };
+    }
+
+    fn deinit(inserts: Inserts) void {
+        inserts.fields.deinit();
+        _ = sql.sqlite3_finalize(inserts.insert_stamp);
+        _ = sql.sqlite3_finalize(inserts.insert_doc);
+    }
+
+    fn add(inserts: Inserts, arena: mem.Allocator, db: *sql.sqlite3, record: Record, file_stamp: ?Str) !void {
+        try sqlite.run(inserts.insert_stamp, .{ record.summary.id, record.summary.revision, file_stamp });
+        const doc = sql.sqlite3_last_insert_rowid(db);
+        const parts = try ContextQuery.identifierParts(arena, record.text);
+        try sqlite.run(inserts.insert_doc, .{ doc, record.text, record.summary.id, parts });
+        try inserts.fields.insert(doc, record, if (parts.len == 0) try preview.layout(arena, record) else null);
+    }
+};
+
 fn applyChanges(db: *sql.sqlite3, loader: *Catalog.Loader, changes: Changes) !void {
     const arena = changes.arena;
-    if (changes.stale.items.len != 0) {
-        for ([_][:0]const u8{
-            "DELETE FROM docs WHERE rowid = ?",
-            "DELETE FROM stamps WHERE doc = ?",
-            "DELETE FROM records WHERE doc = ?",
-            "DELETE FROM sections WHERE doc = ?",
-            "DELETE FROM files WHERE doc = ?",
-            "DELETE FROM tags WHERE doc = ?",
-            "DELETE FROM links WHERE doc = ?",
-        }) |text| {
-            const remove = try prepare(db, text);
-            defer _ = sql.sqlite3_finalize(remove);
-            for (changes.stale.items) |doc| try sqlite.run(remove, .{doc});
-        }
-    }
+    if (changes.stale.items.len != 0) try removeRows(db, changes.stale.items);
     if (changes.restamp.items.len != 0) {
         const update = try prepare(db, "UPDATE stamps SET stamp = ? WHERE doc = ?");
         defer _ = sql.sqlite3_finalize(update);
         for (changes.restamp.items) |r| try sqlite.run(update, .{ r.stamp, r.doc });
     }
     if (changes.remaining != 0) {
-        const fields = try metadata.Rows.init(db, metadata.inserts);
-        defer fields.deinit();
-        const insert_stamp = try prepare(db, "INSERT INTO stamps(id, revision, stamp) VALUES (?, ?, ?)");
-        defer _ = sql.sqlite3_finalize(insert_stamp);
-        const insert_doc = try prepare(db, "INSERT INTO docs(rowid, markdown, id, parts) VALUES (?, ?, ?, ?)");
-        defer _ = sql.sqlite3_finalize(insert_doc);
+        const inserts = try Inserts.init(db);
+        defer inserts.deinit();
         for (changes.current, 0..) |indexed, i| {
             if (indexed) continue;
             const item = loader.loaded(i).?;
             const record = try Record.parse(arena, loader.ids[i], item.text, item.revision);
-            try sqlite.run(insert_stamp, .{ record.summary.id, record.summary.revision, item.stamp });
-            const doc = sql.sqlite3_last_insert_rowid(db);
-            const parts = try ContextQuery.identifierParts(arena, record.text);
-            try sqlite.run(insert_doc, .{ doc, record.text, record.summary.id, parts });
-            try fields.insert(doc, record, if (parts.len == 0) try preview.layout(arena, record) else null);
+            try inserts.add(arena, db, record, item.stamp);
         }
     }
 }
