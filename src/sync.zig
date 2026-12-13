@@ -20,6 +20,15 @@ pub const Policy = enum {
     }
 };
 
+pub fn refresh(project: Project) !Changes.Summary {
+    const snapshot = reconcile(project, false) catch |err| switch (err) {
+        error.CorruptIndex => try reconcile(project, true),
+        else => return err,
+    };
+    defer _ = sql.sqlite3_close(snapshot.db);
+    return snapshot.summary;
+}
+
 pub fn query(comptime T: type, project: Project, policy: Policy, comptime read: anytype, args: anytype) !T {
     return run(T, project, policy, false, read, args) catch |err| {
         if (policy == .cached) return switch (err) {
@@ -33,14 +42,16 @@ pub fn query(comptime T: type, project: Project, policy: Policy, comptime read: 
 
 fn run(comptime T: type, project: Project, policy: Policy, rebuild: bool, comptime read: anytype, args: anytype) !T {
     const db = switch (policy) {
-        .automatic => try reconcile(project, rebuild),
+        .automatic => (try reconcile(project, rebuild)).db,
         .cached => try index.begin(try index.cachePath(project), true),
     };
     defer _ = sql.sqlite3_close(db);
     return @call(.auto, read, .{db} ++ args);
 }
 
-fn reconcile(project: Project, rebuild: bool) !*sql.sqlite3 {
+const Snapshot = struct { db: *sql.sqlite3, summary: Changes.Summary };
+
+fn reconcile(project: Project, rebuild: bool) !Snapshot {
     const cache = try project.meta.createDirPathOpen(project.io, "cache", .{ .open_options = .{ .follow_symlinks = false } });
     defer cache.close(project.io);
     const lock = Project.lockFile(project.io, cache, "index.lock") catch |err| switch (err) {
@@ -61,7 +72,8 @@ fn reconcile(project: Project, rebuild: bool) !*sql.sqlite3 {
     current.records = try project.openRecords();
     defer if (current.records) |dir| dir.close(project.io);
     var loader = try Catalog.scan(current, .search);
-    try index.apply(db, project.arena, try Changes.detect(db, &loader));
+    const changes = try Changes.detect(db, &loader);
+    try index.apply(db, project.arena, changes);
     try sqlite.exec(db, "COMMIT; BEGIN");
-    return db;
+    return .{ .db = db, .summary = changes.summary };
 }

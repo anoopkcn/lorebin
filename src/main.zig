@@ -8,6 +8,7 @@ const Record = @import("Record.zig");
 const Suggestion = @import("Suggestion.zig");
 const Catalog = @import("Catalog.zig");
 const index = @import("index.zig");
+const sync = @import("sync.zig");
 const retrieval = @import("retrieval.zig");
 const source = @import("source.zig");
 const skill = @import("skill.zig");
@@ -58,6 +59,10 @@ const Args = struct {
         if (i >= args.flag_end) return error.InvalidInput;
         args.flag_end -= 1;
         return try singleLine(args.values.orderedRemove(i));
+    }
+
+    fn policy(args: *Args) sync.Policy {
+        return if (args.remove("--cached") != null) .cached else .automatic;
     }
 
     fn recordType(args: *Args) !?Record.Kind {
@@ -137,7 +142,7 @@ pub fn main(init: std.process.Init) !u8 {
             },
             error.InvalidRecord => return 2,
             error.NoCachedIndex => {
-                std.debug.print("No usable cached index. Run the search without --cached to build it.\n", .{});
+                std.debug.print("No usable cached index. Run 'lorebin sync' or retry without --cached.\n", .{});
                 return 1;
             },
             error.NotConnected => {
@@ -361,7 +366,7 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
     const file = if (try args.option("--file")) |path| try recordPath(arena, path) else null;
     const query: index.Query = .{
         .file = file,
-        .policy = if (args.remove("--cached") != null) .cached else .automatic,
+        .policy = args.policy(),
         .limit = std.fmt.parseInt(usize, try args.option("--max-bytes") orelse "8000", 10) catch return error.InvalidInput,
         .text = if (args.values.items.len == 0 and file != null) null else try args.one(),
     };
@@ -580,14 +585,23 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             if (out.json) return out.result(.{ .record = record.summary, .text = record.text });
             try out.writer.print("{s}  revision {s}\n{s}", .{ record.summary.id, record.summary.revision, record.text });
         },
+        .sync => {
+            try args.done();
+            const counts = try sync.refresh(project);
+            if (out.json) return out.result(counts);
+            if (counts.added == 0 and counts.updated == 0 and counts.removed == 0)
+                return out.writer.writeAll("Already up to date.\n");
+            try out.writer.print("{d} added, {d} updated, {d} removed.\n", .{ counts.added, counts.updated, counts.removed });
+        },
         .ls, .ready => {
+            const policy = args.policy();
             const kind = if (cmd == .ls) try args.recordType() else null;
             const all = cmd == .ls and args.flag("-a", "--all");
             const by_status = !all and (kind orelse .task) == .task;
             const closed = cmd == .ls and by_status and args.flag("-c", "--closed");
             const reverse = cmd == .ls and args.flag("-r", "--reverse");
             try args.done();
-            const records = try index.list(project, .automatic, .{
+            const records = try index.list(project, policy, .{
                 .kind = if (by_status) .task else kind,
                 .status = if (by_status) (if (closed) "CLOSED" else "OPEN") else null,
                 .ready = cmd == .ready,

@@ -1,7 +1,7 @@
 const skill = @import("skill.zig");
 const Str = []const u8;
 
-pub const Command = enum { help, version, @"--version", skill, init, project, new, ls, ready, search, ref, todo, doctor, show, @"resume", append, close, suggest, inbox, outbox, accept, dismiss, withdraw };
+pub const Command = enum { help, version, @"--version", skill, init, project, new, ls, ready, search, sync, ref, todo, doctor, show, @"resume", append, close, suggest, inbox, outbox, accept, dismiss, withdraw };
 
 const global_options =
     \\      --root DIR  Use this directory as the project root
@@ -31,6 +31,7 @@ pub const overview =
     \\
     \\Search and links:
     \\  search   Rank passages by query or file
+    \\  sync     Update this checkout's SQLite index from Markdown
     \\  ref      Find an ID in records and source files
     \\  doctor   Check record links and task handoffs
     \\
@@ -142,6 +143,7 @@ pub fn command(cmd: Command) Str {
             \\  -c, --closed      List only closed tasks
             \\      --type TYPE   Filter by task, note or decision
             \\  -r, --reverse     Show the newest records first
+            \\      --cached      Read the index without checking Markdown
             \\
             \\You cannot combine --closed with --all, --type note or --type decision.
             \\
@@ -149,7 +151,12 @@ pub fn command(cmd: Command) Str {
             \\  lorebin ls -a -r
             \\  lorebin ls --type note
         ),
-        .ready => page("List open tasks whose dependencies are all closed tasks.", "ready", "Use 'lorebin ls' to include blocked tasks."),
+        .ready => page("List open tasks whose dependencies are all closed tasks.", "ready",
+            \\Options:
+            \\      --cached      Read the index without checking Markdown
+            \\
+            \\Use 'lorebin ls' to include blocked tasks.
+        ),
         .show => page("Print the full ID, revision hash and Markdown record.", "show ID", id_hint),
         .@"resume" => page("Show the objective, progress, verification, blockers and next step.", "resume ID", id_hint),
         .append => page("Add text from standard input to a record and print its ID.", "append ID --section HEADING --stdin",
@@ -173,6 +180,12 @@ pub fn command(cmd: Command) Str {
             \\  lorebin todo --file src/main.zig
             \\  lorebin todo --file src/main.zig --line 42 --apply
         ),
+        .sync => page("Update this checkout's SQLite index from Markdown.", "sync",
+            \\Report how many records were added, updated and removed.
+            \\This leaves Markdown untouched. The first run builds the index.
+            \\Use this before a batch of cached queries after editing files or switching branches.
+            \\The ls, ready and search commands check for changes unless you pass --cached.
+        ),
         .search => page("Find ranked passages using a query, a file or both.", "search [QUERY]",
             \\Options:
             \\      --local         Search only the current checkout
@@ -187,8 +200,9 @@ pub fn command(cmd: Command) Str {
             \\Choose one scope or use the default shown by 'lorebin project scope'.
             \\See 'lorebin project list' for project IDs.
             \\By default, search checks Markdown in every selected checkout.
-            \\Use --cached to reuse the last index built by search, ls or ready.
+            \\Use --cached to reuse the last index built by search, ls, ready or sync.
             \\It can miss edits, including changes saved through Lorebin.
+            \\Run 'lorebin sync' in a checkout to update its index before cached queries.
             \\
             \\Examples:
             \\  lorebin search -- --json

@@ -34,7 +34,8 @@ trap 'rm -rf "$tmp"' EXIT
     grep -Fq 'Second writer.' matches
     printf '\n## Resolution\n\nExternal change.\n' >>"$file"
     test -z "$("$bin" search external --cached)"
-    "$bin" search external >matches
+    "$bin" sync
+    "$bin" search external --cached >matches
     grep -Fq 'External change.' matches
 
     mkdir src
