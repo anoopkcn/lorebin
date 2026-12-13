@@ -22,7 +22,7 @@ Use the project's preferred `lorebin` executable. It finds the nearest `.lorebin
 
 Query and file matches are independent. Check why a result matched and read the full record if context is missing.
 
-Lorebin updates its search index when it saves a record. After direct Markdown edits or Git changes, run `lorebin sync` in the affected checkout. Use `lorebin search --refresh "broken links"` to refresh every checkout in the search.
+Search checks the Markdown in each selected checkout, including changes from an editor or Git. `ls` and `ready` refresh the same local index. Use `lorebin search --cached "broken links"` only when you can use the last indexed results even if records have changed.
 
 ## Search connected projects
 
