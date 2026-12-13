@@ -443,6 +443,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
                 }
                 if (!first) try properties.writer.writeByte('\n');
             }
+            if (try args.option("--origin")) |origin| try properties.writer.print("- ORIGIN: {s}\n", .{origin});
             try out.saved(try project.createRecord(try args.one(), kind, properties.written()));
         },
         .append, .close => {

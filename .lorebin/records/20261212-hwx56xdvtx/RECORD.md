@@ -44,9 +44,11 @@ The [structured SQLite index](../20261212-s52bj20s8w/RECORD.md) lets both retrie
 
 [Phase 4](../20261212-rcqwgj1dc2/RECORD.md) added directional connections. Use `project connect ID` to enable a target locally and `project scope connected` to include direct connections in ordinary searches. A single query can follow more hops with `search --connected --depth N`.
 
+[Phase 5](../20261212-rcqwpdh60z/RECORD.md) added qualified sources and references. Use `--source PROJECT/ID` to cite a record in another project and `--origin PROJECT/ID` to preserve a contribution's source even if the sender is offline. `doctor` distinguishes unavailable projects from missing records.
+
 ## Next step
 
-Implement [cross-project sources and provenance](../20261212-rcqwpdh60z/RECORD.md). Start with examples of local and qualified record IDs in the link parser.
+Plan the [inbox and outbox](../20261212-rcqw0g4v0y/RECORD.md). Start by defining how to retry acceptance if the Markdown record was written but the SQLite update failed.
 
 ## Inbox and outbox
 

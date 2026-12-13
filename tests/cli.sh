@@ -150,18 +150,23 @@ mkdir references
     expect_error 2 --root local new Bad --source "p-bad/$id"
     expect_error 2 --root local new Bad --depends-on "$target"
     expect_error 2 --root local new Bad --supersedes "$target"
+    expect_error 2 --root local new Bad --origin "$id"
+    expect_error 2 --root local new Bad --origin "$target" --origin "$target"
 
     check_links() {
         code=0
         "$bin" --root local doctor --json >issues 2>err || code=$?
         test "$code" = 2
         jq -e --arg why "$1" --arg target "$target" '
-            .result | length == 1 and all(.target == $target and .reason == $why)' issues >/dev/null
+            .result | length == 2 and all(.target == $target and .reason == $why)' issues >/dev/null
         test "$("$bin" --root local ready)" = "$task  Review quartz"
         "$bin" --root local search quartz --json | jq -e --arg task "$task" '.result.matches | map(.record.id) == [$task]' >/dev/null
     }
 
     mv peer moved
+    contribution=$("$bin" --root local new "Offline contribution" --origin "$target")
+    "$bin" --root local close "$contribution" >/dev/null
+    "$bin" --root local show "$contribution" | grep -Fxq -- "- ORIGIN: $target"
     check_links "project unavailable"
     expect_error 3 --root local ref "$target"
     grep -q 'Project unavailable' err

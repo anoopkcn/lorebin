@@ -1,5 +1,6 @@
 const Record = @This();
 const std = @import("std");
+const Project = @import("Project.zig");
 const mem = std.mem;
 const Str = []const u8;
 
@@ -45,7 +46,7 @@ const Paragraphs = struct {
 };
 
 pub const Link = struct {
-    kind: enum { @"DEPENDS-ON", SOURCE, SUPERSEDES },
+    kind: enum { @"DEPENDS-ON", SOURCE, SUPERSEDES, ORIGIN },
     target: Str,
     line: usize,
 };
@@ -72,6 +73,7 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
     var current: Section = .{ .heading = "", .level = 0, .start = 0 };
     var content_start: usize = 0;
     var links: std.ArrayList(Link) = .empty;
+    var saw_origin = false;
     var lines = mem.splitScalar(u8, text, '\n');
     var line_no: usize = 0;
     var comment = false;
@@ -158,6 +160,11 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
                 if (trimmed.len != 0) try list.append(arena, trimmed);
             }
         } else if (std.meta.stringToEnum(@FieldType(Link, "kind"), key)) |relation| {
+            if (relation == .ORIGIN) {
+                if (saw_origin) return invalid(path, line_no, "duplicate ORIGIN");
+                if (Project.qualified(value) == null) return invalid(path, line_no, "ORIGIN requires one qualified record ID");
+                saw_origin = true;
+            }
             var targets = mem.tokenizeAny(u8, value, ", \t");
             while (targets.next()) |target| {
                 try links.append(arena, .{ .kind = relation, .target = target, .line = line_no });

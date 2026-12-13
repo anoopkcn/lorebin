@@ -97,10 +97,12 @@ pub fn command(cmd: Command) Str {
             \\      --file PATH       Associate a project-relative file with the record
             \\      --depends-on ID   Block this task until the named task closes
             \\      --source ID       Cite a local record or use PROJECT/ID
+            \\      --origin ID       Record a contribution's origin as PROJECT/ID
             \\      --supersedes ID   Mark an earlier record as superseded
             \\
-            \\You can repeat each option above except --type.
-            \\For --source, use full IDs on both sides of '/'.
+            \\You can repeat each option above except --type and --origin.
+            \\Use full IDs on both sides of '/'. Only --source and --origin accept
+            \\qualified IDs. --source checks the target. --origin also works offline.
             \\
             \\Examples:
             \\  lorebin new "Review the docs" --tag docs --file README.md
@@ -169,7 +171,7 @@ pub fn command(cmd: Command) Str {
             \\Lorebin checks that the target exists in the selected checkout.
         ),
         .doctor => page("Check for missing links, invalid dependencies and cycles.", "doctor",
-            \\For qualified sources, distinguish unavailable projects
+            \\For qualified SOURCE and ORIGIN links, distinguish unavailable projects
             \\from missing records in the selected checkout. Exit with code 2 on problems.
         ),
         .skill => page("Manage the Lorebin skill for coding agents.", "skill [command]",

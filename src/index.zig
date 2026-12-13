@@ -19,7 +19,7 @@ const optionalColumn = sqlite.optionalColumn;
 const preview = @import("preview.zig");
 const retrieval = @import("retrieval.zig");
 const Result = retrieval.Result;
-const schema_version: c_int = 7;
+const schema_version: c_int = 8;
 pub const max_stamp_len = 128;
 const min_staged_hits = 128;
 
@@ -466,7 +466,7 @@ test "search rebuilds incompatible schema and serves warm queries read-only" {
     try testing.expect(cached(project, &.{}).?.extra);
 
     const db_path = try indexPath(project, false);
-    for ([_][:0]const u8{ "DROP TABLE records; PRAGMA user_version = 6", "DROP TABLE records; PRAGMA user_version = 0" }) |version| {
+    for ([_][:0]const u8{ "DROP TABLE records; PRAGMA user_version = 7", "DROP TABLE records; PRAGMA user_version = 0" }) |version| {
         var db: ?*sql.sqlite3 = null;
         try check(sql.sqlite3_open_v2(db_path, &db, sql.SQLITE_OPEN_READWRITE, null));
         try check(sql.sqlite3_exec(db, version, null, null, null));
@@ -532,8 +532,9 @@ test "search restores indexed fields and follows only relevant links" {
     const markdown = try alloc.print(
         "# Checking packages\r\n\r\n- TYPE: task\r\n- STATUS: CLOSED\r\n- VERIFIED: 2026-12-12\r\n" ++
             "- FILES: src/build.zig, build.zig\r\n- TAGS: uv, cluster\r\n- SOURCE: {s}\r\n" ++
+            "- ORIGIN: p-20261212-k7mx4p9q2v/{s}\r\n" ++
             "\r\nIntro.\r\n\r\n## Findings\r\n\r\nUse local wheels.\r\n\r\n### Empty\r\n",
-        .{original.id},
+        .{ original.id, related.id },
     );
     try project.records.?.writeFile(io, .{ .sub_path = path, .data = markdown });
     const cold = try search(project, .{ .text = "wheels" });
@@ -548,6 +549,7 @@ test "search restores indexed fields and follows only relevant links" {
     const warm = (try tryQuery(db_path, &loader, .{ .file = "build.zig" }, true, true)).?;
     for (loader.slots) |slot| try testing.expect(slot.loaded.record == null);
     try testing.expectEqualStrings(task.id, warm.order[0].id);
+    try testing.expectEqualDeep((try project.read(task.id)).links, warm.order[0].links);
     try testing.expectEqualStrings(task.id, (try search(project, .{ .text = "evidence" })).matches[1].record.id);
 
     const edited = try alloc.print("# New title\n\n- TYPE: note\n- SOURCE: {s}\n- FILES: next.zig\n- TAGS: new\n", .{related.id});

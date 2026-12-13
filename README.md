@@ -286,7 +286,7 @@ Use `--dry-run` with `setup` or `remove` to preview changes. An existing file th
 
 ### `new`
 
-`lorebin new TITLE [OPTIONS]` creates a record and prints its full ID. Tasks start open. You can repeat any option in this table except `--type`.
+`lorebin new TITLE [OPTIONS]` creates a record and prints its full ID. Tasks start open. You can repeat any option in this table except `--type` and `--origin`.
 
 | Option | Effect |
 |---|---|
@@ -295,6 +295,7 @@ Use `--dry-run` with `setup` or `remove` to preview changes. An existing file th
 | `--file PATH` | Associate a project-relative path with the record for `search --file`. |
 | `--depends-on ID` | Keep this task out of `ready` until the referenced local task closes. |
 | `--source ID` | Cite a supporting record in this project or use `PROJECT/ID` to cite one in another project. |
+| `--origin PROJECT/ID` | Record the source of a contribution in `ORIGIN`, even when the source project is offline. |
 | `--supersedes ID` | Mark this record as the replacement for an earlier local record. This affects the order of `search` results. |
 
 ```sh
@@ -302,12 +303,15 @@ review=$(lorebin new "Review the docs" --tag docs --file README.md --file docs/i
 lorebin new "Publish the docs" --depends-on "$review"
 ```
 
-To cite another project, join its full project ID and full record ID with `/`. You can find project IDs with `lorebin project list`. `--source` checks that the record exists in the [selected checkout](#project).
+To cite another project, join its full project ID and full record ID with `/`. You can find project IDs with `lorebin project list`.
 
 ```sh
 source_id=p-20261212-k7mx4p9q2v/20261030-r3nw8v2bk5
 lorebin new "Check the build cache" --source "$source_id"
+lorebin new "How to reproduce a stale cache" --type note --origin "$source_id"
 ```
+
+`--source` checks that the record exists in the [selected checkout](#project). `--origin` checks the ID format only, so you can preserve the original citation if the sender's checkout is unavailable. Neither option changes your search scope or enables a connection.
 
 ### `append`
 
@@ -411,7 +415,7 @@ Use `lorebin ref p-20261212-k7mx4p9q2v/20261030-r3nw8v2bk5` to find citations of
 
 `lorebin doctor` checks for missing link targets, dependencies on non-task records and cycles in `DEPENDS-ON` or `SUPERSEDES` links. It prints nothing in text mode when the checks pass. If it finds link problems, it reports them and exits with code `2`.
 
-For qualified `SOURCE` links, `project unavailable` means Lorebin could not open the project. If the checkout moved, run `lorebin project info` in its new location. For `ambiguous project`, use `lorebin project prefer DIR` to choose a checkout. A `missing target` means the selected checkout lacks the cited record. These problems leave local search and task readiness unchanged.
+For qualified `SOURCE` and `ORIGIN` links, `project unavailable` means Lorebin could not open the project. If the checkout moved, run `lorebin project info` in its new location. For `ambiguous project`, use `lorebin project prefer DIR` to choose a checkout. A `missing target` means the selected checkout lacks the cited record. These problems leave local search and task readiness unchanged.
 
 ### `todo`
 
