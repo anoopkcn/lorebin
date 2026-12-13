@@ -45,8 +45,8 @@ h1, h2, h3, .brand {
   letter-spacing: -.05em;
 }
 h1 { font-size: clamp(2.75rem, 5.85vw, 4.95rem); line-height: 1.01; letter-spacing: -.057em; }
-.wordmark { color: var(--ink); }
-.wordmark span { color: #4095d9; }
+.wordmark { color: #ab422d; }
+.wordmark span { color: #2d83ab; }
 h2 { font-size: clamp(2.1rem, 3.5vw, 3rem); }
 h3 { font-size: 1.4rem; }
 code { font-family: var(--mono); font-size: .9em; overflow-wrap: break-word; }

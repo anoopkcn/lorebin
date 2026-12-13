@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" id="reverse" color="#092f2e">
-  <style>svg:target { color: #faf9f2 }</style>
-  <path fill="currentColor" d="M3 9 16 3v28q0 16 12 16l12 11H25Q3 58 3 37Z"/>
-  <path fill="#4095d9" fill-rule="evenodd" d="M22 9 35 3v19a19 19 0 1 1-13 18Zm12 30a8 8 0 1 0 16 0 8 8 0 1 0-16 0"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" id="reverse" color="#2d83ab">
+  <style>svg:target { color: #52a7ce }</style>
+  <path fill="#ab422d" d="M3 9 16 3v28q0 16 12 16l12 11H25Q3 58 3 37Z"/>
+  <path fill="currentColor" fill-rule="evenodd" d="M22 9 35 3v19a19 19 0 1 1-13 18Zm12 30a8 8 0 1 0 16 0 8 8 0 1 0-16 0"/>
 </svg>
