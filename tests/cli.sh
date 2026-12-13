@@ -123,8 +123,8 @@ mkdir search
     sed 's/ozone/argon/' "peer/$record/RECORD.md" >edited
     cat edited >"peer/$record/RECORD.md"
     mv remote offline
-    test -z "$("$bin" search argon --project "$peer")"
-    "$bin" --root local search argon --global --refresh >matches 2>err
+    test -z "$("$bin" search argon --cached --project "$peer")"
+    "$bin" --root local search argon --global >matches 2>err
     grep -q "$remote" err
     grep -q "$peer" matches
     grep -q "$record/RECORD.md" matches
@@ -368,8 +368,8 @@ mkdir connections
     check_scope copy "$a" --connected
     mkdir a/.lorebin/records/20261201-0000000000
     printf '# Broken\n\n- TYPE: task\n' >a/.lorebin/records/20261201-0000000000/RECORD.md
-    expect_error 2 --root a search quartz --refresh
-    check_scope a "$a $b"
+    expect_error 2 --root a search quartz
+    check_scope a "$a $b" --cached
     rm -rf a/.lorebin/records/20261201-0000000000
     "$bin" --root a project scope local >/dev/null
     check_scope a "$a"
@@ -406,7 +406,7 @@ big=$("$bin" --root clone new "Large record")
     awk 'BEGIN { for (i = 0; i < 2000; i++) print "Padding that pushes the record past the read buffer." }'
     echo 'The tailmarker ends it.'
 } >>"clone/.lorebin/records/$big/RECORD.md"
-"$bin" --root clone search tailmarker --refresh --max-bytes 200000 | grep -q "$big"
+"$bin" --root clone search tailmarker --max-bytes 200000 | grep -q "$big"
 mkdir -p many/.lorebin/records
 i=100
 while [ "$i" -lt 400 ]; do
@@ -415,23 +415,22 @@ while [ "$i" -lt 400 ]; do
     i=$((i + 1))
 done
 "$bin" --root many ls >many.before
-"$bin" --root many sync --json | jq -e '.version == 1 and .result == {"added":300,"changed":0,"removed":0}' >/dev/null
-test -f many/.lorebin/cache/index.sqlite
-"$bin" --root many ls | cmp - many.before
 "$bin" --root many search tasks --json | jq -e '
     .result | .omitted == 0 and
     [.matches[].record.title] == [range(100;400) | "Task \(.)"] and
     all(.matches[]; .reasons == ["stem tasks -> Task (title)"])' >/dev/null
+test -f many/.lorebin/cache/index.sqlite
+"$bin" --root many ls | cmp - many.before
 printf '\n<!-- tasks --> ## Notes\n\nNo.\n\nTest.\n' >>many/.lorebin/records/20261201-0000000100/RECORD.md
 printf '\n## Details\n\nTasks.\n\nUnrelated.\n' >>many/.lorebin/records/20261201-0000000399/RECORD.md
 printf '\n## Findings\n\nA long passage about tasks.\n\nAnother passage.\n' >>many/.lorebin/records/20261201-0000000398/RECORD.md
-"$bin" --root many search tasks --refresh --max-bytes 13 --json | jq -e '
+"$bin" --root many search tasks --max-bytes 13 --json | jq -e '
     .result | .omitted == 300 and [.matches[].record.title] == ["Task 399"]
     and .matches[0].reasons == ["term tasks (body)"]' >/dev/null
 printf '\n## Tasks\n\n```\nFirst\n\nSecond\n```\n\nLast.\n' >>many/.lorebin/records/20261201-0000000397/RECORD.md
 printf -- '- SOURCE: 20261201-0000000399\n- FILES: src/a.zig\n' >>many/.lorebin/records/20261201-0000000396/RECORD.md
 printf '\n## Notes\n\nUse loadRecord for tasks.\n' >>many/.lorebin/records/20261201-0000000395/RECORD.md
-"$bin" --root many search tasks --file src/a.zig --refresh --max-bytes 98 --json >ranked
+"$bin" --root many search tasks --file src/a.zig --max-bytes 98 --json >ranked
 "$bin" --root many search "tasks nonexistentword" --file src/a.zig --max-bytes 98 --json | cmp - ranked
 printf '# Edited %s\n\n- TYPE: task\n- STATUS: OPEN\n' 123 >many/.lorebin/records/20261201-0000000123/RECORD.md
 rm -r many/.lorebin/records/20261201-0000000124
@@ -439,8 +438,7 @@ rm -r many/.lorebin/records/20261201-0000000124
 grep -q '^20261201-0000000123  Edited 123$' many.after
 test -z "$(grep 20261201-0000000124 many.after)"
 test "$(grep -c . many.after)" = 299
-test -z "$("$bin" --root many search Edited)"
-"$bin" --root many sync --json | jq -e '.result == {"added":0,"changed":1,"removed":1}' >/dev/null
+test -z "$("$bin" --root many search Edited --cached)"
 "$bin" --root many search Edited | grep -q 20261201-0000000123
 rm -rf many many.before many.after
 mkdir -p clone/.lorebin/records/20000101-1234567892/RECORD.md
@@ -450,8 +448,8 @@ mkdir clone/.lorebin/records/29991231-0000000000
 printf '# Last\n\n- TYPE: note\n' >clone/.lorebin/records/29991231-0000000000/RECORD.md
 chmod 000 clone/.lorebin/records/29991231-0000000000
 if ! cat clone/.lorebin/records/29991231-0000000000/RECORD.md >/dev/null 2>&1; then
-    "$bin" --root clone search tailmarker --max-bytes 200000 | grep -q "$big"
-    expect_error 1 --root clone sync
+    "$bin" --root clone search tailmarker --cached --max-bytes 200000 | grep -q "$big"
+    expect_error 1 --root clone search tailmarker
     grep -q AccessDenied err
     expect_error 1 --root clone ls
     grep -q AccessDenied err
@@ -584,40 +582,50 @@ EOF
     jq -r '.result[] | "\(.path):\(.line): \(.reason) \(.target)"' issues | sort | cmp - expected
 )
 
-mkdir -p sync/.lorebin
+mkdir -p snapshots/.lorebin
 (
-    cd sync
-    expect_error 2 sync --global
+    cd snapshots
+    expect_error 2 sync
     expect_error 2 search --refresh
-    "$bin" sync --json | jq -e '.result == {"added":0,"changed":0,"removed":0}' >/dev/null
+    expect_error 2 search --cached
     original=$("$bin" new "Original marker")
     record=".lorebin/records/$original/RECORD.md"
+    expect_error 1 search --cached marker
+    grep -q 'without --cached' err
+    expect_error 1 search --cached --file external.zig
+    test ! -e .lorebin/cache/index.sqlite
+    "$bin" search original | grep -q "$original"
     printf '# External marker\n\n- TYPE: task\n- STATUS: OPEN\n- FILES: external.zig\n' >"$record"
     saved=$("$bin" new "Separate task" --file saved.zig)
     echo 'Found beryllium.' | "$bin" append "$saved" --section Findings --stdin >/dev/null
-    "$bin" search beryllium | grep -q "$saved"
     "$bin" close "$saved" >/dev/null
-    "$bin" search --file saved.zig --json | jq -e --arg id "$saved" '
+    "$bin" search --cached original | grep -q "$original"
+    test -z "$("$bin" search --cached beryllium)"
+    test -z "$("$bin" search --cached --file external.zig)"
+    "$bin" search --file external.zig | grep -q "$original"
+    "$bin" search --cached beryllium | grep -q "$saved"
+    "$bin" search --cached --file saved.zig --json | jq -e --arg id "$saved" '
         .result.matches[0].record | .id == $id and .status == "CLOSED"' >/dev/null
-    "$bin" search original | grep -q "$original"
-    test -z "$("$bin" search --file external.zig)"
-    "$bin" search --refresh --file external.zig | grep -q "$original"
-    test -z "$("$bin" search original)"
-    printf '\n## Findings\n\nInterrupted publication.\n' >>"$record"
-    rm .lorebin/cache/index.ready
-    "$bin" search interrupted | grep -q "$original"
+    test -z "$("$bin" search --cached original)"
+    printf '# Broken\n\n- TYPE: task\n' >"$record"
+    expect_error 2 search external
+    "$bin" search --cached external | grep -q "$original"
+    printf '# Edited marker\n\n- TYPE: task\n- STATUS: OPEN\n' >"$record"
+    "$bin" search edited | grep -q "$original"
     rm .lorebin/cache/index.sqlite
-    "$bin" new "After deletion" >/dev/null
-    "$bin" search interrupted | grep -q "$original"
+    expect_error 1 search --cached edited
+    "$bin" search edited | grep -q "$original"
     mv .lorebin/records removed
-    "$bin" sync --json | jq -e '.result == {"added":0,"changed":0,"removed":3}' >/dev/null
+    "$bin" search --cached marker | grep -q "$original"
     test -z "$("$bin" search marker)"
     mv removed .lorebin/records
     echo corrupt >.lorebin/cache/index.sqlite
     recovered=$("$bin" new "Recoverable write" 2>err)
-    grep -q "Saved $recovered" err
+    test ! -s err
+    expect_error 1 search --cached recoverable
+    test "$(cat .lorebin/cache/index.sqlite)" = corrupt
     "$bin" search recoverable | grep -q "$recovered"
-    "$bin" search beryllium | grep -q "$saved"
+    "$bin" search --cached edited | grep -q "$original"
 )
 
 mkdir -p budget/.lorebin
@@ -682,12 +690,11 @@ mkdir -p retrieval/.lorebin
     record=".lorebin/records/$parser/RECORD.md"
     sed 's/Retries/Exports/' "$record" >edited
     cat edited >"$record"
-    "$bin" search retry --json | cmp - before
-    "$bin" sync | grep -q '0 added, 1 changed, 0 removed'
+    "$bin" search retry --cached --json | cmp - before
     test -z "$("$bin" search retry)"
     "$bin" search export | grep -q "$parser"
     rm "$record"
-    test -z "$("$bin" search export --refresh)"
+    test -z "$("$bin" search export)"
 )
 
 mkdir -p repo/.lorebin repo/nested/.lorebin
@@ -726,7 +733,7 @@ test -z "$("$bin" search unrelated)"
 "$bin" search 'uv reinstalls torch' --json >"$tmp/before"
 jq -e --arg id "$task" '.result.matches[0] | .record.id == $id and (.passages | length > 1)' "$tmp/before" >/dev/null
 echo 'external change' >>.lorebin/records/$task/RECORD.md
-"$bin" search external --refresh | grep -q "$task"
+"$bin" search external | grep -q "$task"
 echo corrupt >.lorebin/cache/index.sqlite
 "$bin" show "$task" >/dev/null
 "$bin" search external 2>err | grep -q "$task"
@@ -764,7 +771,7 @@ printf '%s\n' "$mid" "$new" 20261211-k7mx4p9q2v "$old" "$task" >"$tmp/reversed"
 "$bin" ls -a -r | awk '{print $1}' | cmp - "$tmp/reversed"
 "$bin" ls --type decision --reverse --json | jq -e --arg old "$old" --arg mid "$mid" --arg new "$new" '
     [.result[].id] == [$mid, $new, $old]' >/dev/null
-"$bin" search deployment --refresh --json | jq -e --arg new "$new" --arg mid "$mid" --arg old "$old" '
+"$bin" search deployment --json | jq -e --arg new "$new" --arg mid "$mid" --arg old "$old" '
     [.result.matches[].record.id] == [$new, $old, $mid]
     and (.result.matches[0].passages | any(.text == "Use containers."))' >/dev/null
 "$bin" search containers --json | jq -e --arg new "$new" --arg mid "$mid" '
@@ -812,7 +819,7 @@ grep -q "$task" err
 grep -q "$other" err
 grep -q 'STATUS: OPEN' "$record"
 printf '\n<<<<<<< HEAD\nBranch A\n=======\nBranch B\n>>>>>>> topic\n' >>"$record"
-expect_error 4 search Different --refresh
+expect_error 4 search Different
 grep -q "duplicate ID $other" err
 "$bin" resume "$task" >/dev/null
 expect_error 4 close "$other"

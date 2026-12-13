@@ -43,105 +43,47 @@ pub fn sameStamp(a: ?Str, b: ?Str) bool {
 }
 
 pub fn cached(project: Project, ids: []const Str) ?Cache {
-    const path = (readyPath(project) catch return null) orelse return null;
-    return readCache(project.arena, path, ids) catch null;
+    return readCache(project, ids) catch null;
 }
 
-pub const Writer = struct {
-    project: Project,
-    cache: Io.Dir,
-    lock: Io.File,
-    indexed: bool = false,
+fn cachePath(project: Project) ![:0]const u8 {
+    const cache = try project.meta.openDir(project.io, "cache", .{ .follow_symlinks = false });
+    defer cache.close(project.io);
+    return indexPath(project, cache);
+}
 
-    fn open(project: Project) !Writer {
-        const cache = try project.meta.createDirPathOpen(project.io, "cache", .{ .open_options = .{ .follow_symlinks = false } });
-        errdefer cache.close(project.io);
-        const lock = try Project.lockFile(project.io, cache, "index.lock");
-        return .{ .project = project, .cache = cache, .lock = lock };
-    }
+fn indexPath(project: Project, cache: Io.Dir) ![:0]const u8 {
+    const dir = try cache.realPathFileAlloc(project.io, ".", project.arena);
+    return try project.arena.printSentinel("{s}/index.sqlite", .{dir}, 0);
+}
 
-    pub fn close(writer: Writer) void {
-        writer.lock.close(writer.project.io);
-        writer.cache.close(writer.project.io);
-    }
-
-    pub fn beforeSave(project: Project) !Writer {
-        var writer = try open(project);
-        errdefer writer.close();
-        writer.cache.deleteFile(project.io, "index.ready") catch |err| switch (err) {
-            error.FileNotFound => return writer,
-            else => return err,
-        };
-        writer.indexed = true;
-        return writer;
-    }
-
-    fn markReady(writer: Writer) !void {
-        const file = writer.cache.createFile(writer.project.io, "index.ready", .{ .exclusive = true }) catch |err| switch (err) {
-            error.PathAlreadyExists => return,
-            else => return err,
-        };
-        file.close(writer.project.io);
-    }
-
-    fn removeIndex(writer: Writer) !void {
+fn snapshot(project: Project, rebuild: bool) !*sql.sqlite3 {
+    const cache = try project.meta.createDirPathOpen(project.io, "cache", .{ .open_options = .{ .follow_symlinks = false } });
+    defer cache.close(project.io);
+    const lock = Project.lockFile(project.io, cache, "index.lock") catch |err| switch (err) {
+        error.AccessDenied, error.ReadOnlyFileSystem, error.PermissionDenied => null,
+        else => return err,
+    };
+    defer if (lock) |file| file.close(project.io);
+    if (rebuild) {
+        if (lock == null) return error.IndexFailed;
         for ([_]Str{ "index.sqlite", "index.sqlite-journal", "index.sqlite-wal", "index.sqlite-shm" }) |name| {
-            writer.cache.deleteFile(writer.project.io, name) catch |err| if (err != error.FileNotFound) return err;
+            cache.deleteFile(project.io, name) catch |err| if (err != error.FileNotFound) return err;
         }
     }
 
-    pub fn update(writer: Writer, record: Record) !void {
-        if (!writer.indexed) return;
-        const project = writer.project;
-        const path = try indexPath(project, writer.cache);
-        var db: ?*sql.sqlite3 = null;
-        defer _ = sql.sqlite3_close(db);
-        _ = try sqlite.open(&db, path, false);
-        try sqlite.exec(db.?, "BEGIN IMMEDIATE");
-        if (try sqlite.userVersion(db.?) != schema_version) return;
-        const lookup = try prepare(db.?, "SELECT doc FROM stamps WHERE id = ?");
-        defer _ = sql.sqlite3_finalize(lookup);
-        try bind(lookup, 1, record.summary.id);
-        if (try step(lookup)) {
-            const doc = sql.sqlite3_column_int64(lookup, 0);
-            try check(sql.sqlite3_reset(lookup));
-            try removeRows(db.?, &.{doc});
-        }
-        const inserts = try Inserts.init(db.?);
-        defer inserts.deinit();
-        try inserts.add(project.arena, db.?, record, null);
-        try sqlite.exec(db.?, "COMMIT");
-        try writer.markReady();
-    }
-
-    fn refresh(writer: Writer, rebuild: bool) !Summary {
-        var project = writer.project;
-        project.records = try project.openRecords();
-        defer if (project.records) |dir| dir.close(project.io);
-        const path = try indexPath(project, writer.cache);
-        var loader = try Catalog.scan(project, .search);
-        if (rebuild) try writer.removeIndex();
-        const result = write(path, &loader) catch |err| switch (err) {
-            error.CorruptIndex => blk: {
-                try writer.removeIndex();
-                break :blk try write(path, &loader);
-            },
-            else => return err,
-        };
-        try writer.markReady();
-        return result;
-    }
-};
-
-pub const Summary = struct { added: usize, changed: usize, removed: usize };
-
-pub fn sync(project: Project) !Summary {
-    const writer = try Writer.open(project);
-    defer writer.close();
-    return writer.refresh(false);
+    const db = try begin(try indexPath(project, cache), lock == null);
+    errdefer _ = sql.sqlite3_close(db);
+    var current = project;
+    current.records = try project.openRecords();
+    defer if (current.records) |dir| dir.close(project.io);
+    var loader = try Catalog.scan(current, .search);
+    try reconcile(db, &loader);
+    try sqlite.exec(db, "COMMIT; BEGIN");
+    return db;
 }
 
-pub const Query = struct { text: ?Str = null, file: ?Str = null, limit: usize = 8000, refresh: bool = false };
+pub const Query = struct { text: ?Str = null, file: ?Str = null, limit: usize = 8000, cached: bool = false };
 
 pub fn search(project: Project, query: Query) !Result {
     return retrieval.assemble(project.arena, try collectMode(project, query, true), query.limit);
@@ -152,8 +94,15 @@ pub fn collect(project: Project, query: Query) !retrieval.Ranked {
 }
 
 fn collectMode(project: Project, query: Query, single: bool) !retrieval.Ranked {
-    return execute(project, query, single) catch |err| {
-        if (query.text != null or query.refresh) return err;
+    const ranked = matches(project, query, single, false) catch |err| blk: {
+        if (query.cached) return switch (err) {
+            error.FileNotFound, error.CorruptIndex, error.IndexFailed => error.NoCachedIndex,
+            else => err,
+        };
+        break :blk if (err == error.CorruptIndex) matches(project, query, single, true) else err;
+    };
+    return ranked catch |err| {
+        if (query.text != null) return err;
         switch (err) {
             error.OutOfMemory, error.InvalidRecord, error.Ambiguous => return err,
             else => {},
@@ -167,50 +116,9 @@ fn collectMode(project: Project, query: Query, single: bool) !retrieval.Ranked {
     };
 }
 
-fn execute(project: Project, query: Query, single: bool) !retrieval.Ranked {
-    if (!query.refresh) {
-        if (tryQuery(project, query, single) catch |err| if (err == error.CorruptIndex) null else return err) |hits| return hits;
-    }
-    const writer = try Writer.open(project);
-    defer writer.close();
-    if (query.refresh) _ = try writer.refresh(false);
-    const rebuild = if (tryQuery(project, query, single)) |result|
-        if (result) |hits| return hits else false
-    else |err| if (err == error.CorruptIndex) true else return err;
-    _ = try writer.refresh(rebuild);
-    return (try tryQuery(project, query, single)) orelse error.IndexFailed;
-}
-
-fn readyPath(project: Project) !?[:0]const u8 {
-    const cache = project.meta.openDir(project.io, "cache", .{ .follow_symlinks = false }) catch |err| switch (err) {
-        error.FileNotFound => return null,
-        else => return err,
-    };
-    defer cache.close(project.io);
-    const stat = cache.statFile(project.io, "index.ready", .{ .follow_symlinks = false }) catch |err| switch (err) {
-        error.FileNotFound => return null,
-        else => return err,
-    };
-    if (stat.kind != .file) return error.IndexFailed;
-    return try indexPath(project, cache);
-}
-
-fn indexPath(project: Project, cache: Io.Dir) ![:0]const u8 {
-    const dir = try cache.realPathFileAlloc(project.io, ".", project.arena);
-    return try project.arena.printSentinel("{s}/index.sqlite", .{dir}, 0);
-}
-
-fn tryQuery(project: Project, query: Query, single: bool) !?retrieval.Ranked {
-    const path = try readyPath(project) orelse return null;
-    var db: ?*sql.sqlite3 = null;
+fn matches(project: Project, request: Query, single: bool, rebuild: bool) !retrieval.Ranked {
+    const db = if (request.cached) try begin(try cachePath(project), true) else try snapshot(project, rebuild);
     defer _ = sql.sqlite3_close(db);
-    if (!try begin(&db, path, true)) return null;
-    const hits = try matches(db.?, project, query, single);
-    try sqlite.exec(db.?, "COMMIT");
-    return hits;
-}
-
-fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !retrieval.Ranked {
     const arena = project.arena;
     const query = try ContextQuery.parse(arena, request.text orelse "");
     for (query.terms.items) |*term| {
@@ -315,13 +223,13 @@ fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !re
     return retrieval.rank(arena, entries, request.file, request.limit, .{ .rows = reader, .scorer = &scorer }, single);
 }
 
-fn readCache(arena: mem.Allocator, path: [:0]const u8, ids: []const Str) !?Cache {
-    var db: ?*sql.sqlite3 = null;
+fn readCache(project: Project, ids: []const Str) !Cache {
+    const db = try begin(try cachePath(project), true);
     defer _ = sql.sqlite3_close(db);
-    if (!try begin(&db, path, true)) return null;
+    const arena = project.arena;
     const rows = try arena.alloc(?Cached, ids.len);
     @memset(rows, null);
-    const stmt = try prepare(db.?, "SELECT id, stamp, revision, markdown FROM stamps LEFT JOIN records USING(doc)");
+    const stmt = try prepare(db, "SELECT id, stamp, revision, markdown FROM stamps LEFT JOIN records USING(doc)");
     defer _ = sql.sqlite3_finalize(stmt);
     var cursor: usize = 0;
     while (try step(stmt)) {
@@ -337,7 +245,6 @@ fn readCache(arena: mem.Allocator, path: [:0]const u8, ids: []const Str) !?Cache
             .text = try arena.dupe(u8, try column(stmt, 3)),
         };
     }
-    try check(sql.sqlite3_exec(db, "COMMIT", null, null, null));
     return rows;
 }
 
@@ -345,31 +252,25 @@ fn orderIds(id: Str, item: Str) std.math.Order {
     return mem.order(u8, id, item);
 }
 
-fn write(path: [:0]const u8, loader: *Catalog.Loader) !Summary {
+fn begin(path: [:0]const u8, read_only: bool) !*sql.sqlite3 {
     var db: ?*sql.sqlite3 = null;
-    defer _ = sql.sqlite3_close(db);
-    _ = try begin(&db, path, false);
-    const result = try reconcile(db.?, loader);
-    try sqlite.exec(db.?, "COMMIT");
-    return result;
-}
-
-fn begin(db: *?*sql.sqlite3, path: [:0]const u8, read_only: bool) !bool {
-    if (!try sqlite.open(db, path, read_only)) return false;
-    try check(sql.sqlite3_exec(db.*, if (read_only)
+    errdefer _ = sql.sqlite3_close(db);
+    if (!try sqlite.open(&db, path, read_only)) return error.IndexFailed;
+    const handle = db.?;
+    try sqlite.exec(handle, if (sql.sqlite3_db_readonly(handle, "main") == 1)
         "BEGIN;"
     else
-        "PRAGMA synchronous = NORMAL; BEGIN IMMEDIATE;", null, null, null));
+        "PRAGMA synchronous = NORMAL; BEGIN IMMEDIATE;");
 
-    const ver = try sqlite.userVersion(db.*.?);
-    if (ver == schema_version) return true;
-    if (read_only) return false;
+    const ver = try sqlite.userVersion(handle);
+    if (ver == schema_version) return handle;
+    if (read_only) return error.IndexFailed;
     if (ver != 0 or blk: {
-        const s = try prepare(db.*.?, "SELECT 1 FROM sqlite_master LIMIT 1");
+        const s = try prepare(handle, "SELECT 1 FROM sqlite_master LIMIT 1");
         defer _ = sql.sqlite3_finalize(s);
         break :blk try step(s);
     }) return error.CorruptIndex;
-    try check(sql.sqlite3_exec(db.*, std.fmt.comptimePrint(
+    try sqlite.exec(handle, std.fmt.comptimePrint(
         \\CREATE VIRTUAL TABLE docs USING fts5(markdown, id, parts, tokenize='porter', content='', contentless_delete=1);
         \\CREATE TABLE stamps(doc INTEGER PRIMARY KEY, id TEXT UNIQUE, revision TEXT, stamp TEXT);
         \\CREATE TABLE records(doc INTEGER PRIMARY KEY, title TEXT, kind TEXT, status TEXT, verified TEXT, markdown TEXT, spans BLOB);
@@ -380,8 +281,8 @@ fn begin(db: *?*sql.sqlite3, path: [:0]const u8, read_only: bool) !bool {
         \\CREATE TABLE links(doc INTEGER, position INTEGER, kind TEXT, target TEXT, line INTEGER, PRIMARY KEY(doc, position)) WITHOUT ROWID;
         \\CREATE INDEX links_target ON links(target, doc);
         \\PRAGMA user_version = {d};
-    , .{schema_version}), null, null, null));
-    return true;
+    , .{schema_version}));
+    return handle;
 }
 
 const Changes = struct {
@@ -391,7 +292,6 @@ const Changes = struct {
     arena: mem.Allocator,
     current: []bool,
     remaining: usize,
-    changed: usize = 0,
     stale: std.ArrayList(i64) = .empty,
     restamp: std.ArrayList(Restamp) = .empty,
 
@@ -405,7 +305,6 @@ const Changes = struct {
         for (pending) |row| {
             const item = loader.loaded(row.i);
             if (item == null or !mem.eql(u8, item.?.revision, row.revision)) {
-                if (item != null) changes.changed += 1;
                 try changes.stale.append(changes.arena, row.doc);
                 continue;
             }
@@ -419,7 +318,7 @@ const Changes = struct {
     }
 };
 
-fn reconcile(db: *sql.sqlite3, loader: *Catalog.Loader) !Summary {
+fn reconcile(db: *sql.sqlite3, loader: *Catalog.Loader) !void {
     const arena = loader.project.arena;
     const keys = loader.ids;
     var changes: Changes = .{
@@ -458,16 +357,16 @@ fn reconcile(db: *sql.sqlite3, loader: *Catalog.Loader) !Summary {
     }
     if (changes.remaining != 0)
         try changes.checkRevisions(loader, pending.items);
+    if (sql.sqlite3_db_readonly(db, "main") == 1) {
+        if (changes.remaining != 0 or changes.stale.items.len != 0) return error.IndexFailed;
+        return;
+    }
     try applyChanges(db, loader, changes);
-    return .{
-        .added = changes.remaining - changes.changed,
-        .changed = changes.changed,
-        .removed = changes.stale.items.len - changes.changed,
-    };
 }
 
-fn removeRows(db: *sql.sqlite3, docs: []const i64) !void {
-    for ([_][:0]const u8{
+fn applyChanges(db: *sql.sqlite3, loader: *Catalog.Loader, changes: Changes) !void {
+    const arena = changes.arena;
+    if (changes.stale.items.len != 0) for ([_][:0]const u8{
         "DELETE FROM docs WHERE rowid = ?",
         "DELETE FROM stamps WHERE doc = ?",
         "DELETE FROM records WHERE doc = ?",
@@ -478,60 +377,41 @@ fn removeRows(db: *sql.sqlite3, docs: []const i64) !void {
     }) |text| {
         const remove = try prepare(db, text);
         defer _ = sql.sqlite3_finalize(remove);
-        for (docs) |doc| try sqlite.run(remove, .{doc});
-    }
-}
-
-const Inserts = struct {
-    fields: metadata.Rows,
-    insert_stamp: *sql.sqlite3_stmt,
-    insert_doc: *sql.sqlite3_stmt,
-
-    fn init(db: *sql.sqlite3) !Inserts {
-        const fields = try metadata.Rows.init(db, metadata.inserts);
-        errdefer fields.deinit();
-        const insert_stamp = try prepare(db, "INSERT INTO stamps(id, revision, stamp) VALUES (?, ?, ?)");
-        errdefer _ = sql.sqlite3_finalize(insert_stamp);
-        const insert_doc = try prepare(db, "INSERT INTO docs(rowid, markdown, id, parts) VALUES (?, ?, ?, ?)");
-        return .{ .fields = fields, .insert_stamp = insert_stamp, .insert_doc = insert_doc };
-    }
-
-    fn deinit(inserts: Inserts) void {
-        inserts.fields.deinit();
-        _ = sql.sqlite3_finalize(inserts.insert_stamp);
-        _ = sql.sqlite3_finalize(inserts.insert_doc);
-    }
-
-    fn add(inserts: Inserts, arena: mem.Allocator, db: *sql.sqlite3, record: Record, file_stamp: ?Str) !void {
-        try sqlite.run(inserts.insert_stamp, .{ record.summary.id, record.summary.revision, file_stamp });
-        const doc = sql.sqlite3_last_insert_rowid(db);
-        const parts = try ContextQuery.identifierParts(arena, record.text);
-        try sqlite.run(inserts.insert_doc, .{ doc, record.text, record.summary.id, parts });
-        try inserts.fields.insert(doc, record, if (parts.len == 0) try preview.layout(arena, record) else null);
-    }
-};
-
-fn applyChanges(db: *sql.sqlite3, loader: *Catalog.Loader, changes: Changes) !void {
-    const arena = changes.arena;
-    if (changes.stale.items.len != 0) try removeRows(db, changes.stale.items);
+        for (changes.stale.items) |doc| try sqlite.run(remove, .{doc});
+    };
     if (changes.restamp.items.len != 0) {
         const update = try prepare(db, "UPDATE stamps SET stamp = ? WHERE doc = ?");
         defer _ = sql.sqlite3_finalize(update);
         for (changes.restamp.items) |r| try sqlite.run(update, .{ r.stamp, r.doc });
     }
     if (changes.remaining != 0) {
-        const inserts = try Inserts.init(db);
-        defer inserts.deinit();
+        const fields = try metadata.Rows.init(db, metadata.inserts);
+        defer fields.deinit();
+        const insert_stamp = try prepare(db, "INSERT INTO stamps(id, revision, stamp) VALUES (?, ?, ?)");
+        defer _ = sql.sqlite3_finalize(insert_stamp);
+        const insert_doc = try prepare(db, "INSERT INTO docs(rowid, markdown, id, parts) VALUES (?, ?, ?, ?)");
+        defer _ = sql.sqlite3_finalize(insert_doc);
         for (changes.current, 0..) |indexed, i| {
             if (indexed) continue;
             const item = loader.loaded(i).?;
             const record = try Record.parse(arena, loader.ids[i], item.text, item.revision);
-            try inserts.add(arena, db, record, item.stamp);
+            try sqlite.run(insert_stamp, .{ record.summary.id, record.summary.revision, item.stamp });
+            const doc = sql.sqlite3_last_insert_rowid(db);
+            const parts = try ContextQuery.identifierParts(arena, record.text);
+            try sqlite.run(insert_doc, .{ doc, record.text, record.summary.id, parts });
+            try fields.insert(doc, record, if (parts.len == 0) try preview.layout(arena, record) else null);
         }
     }
 }
 
-test "search rebuilds incompatible schema and serves warm queries read-only" {
+fn write(path: [:0]const u8, loader: *Catalog.Loader) !void {
+    const db = try begin(path, false);
+    defer _ = sql.sqlite3_close(db);
+    try reconcile(db, loader);
+    try sqlite.exec(db, "COMMIT");
+}
+
+test "only current queries rebuild incompatible indices" {
     const testing = std.testing;
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
@@ -542,28 +422,29 @@ test "search rebuilds incompatible schema and serves warm queries read-only" {
     const project = try Project.open(alloc, testing.io, root, true);
     defer project.close();
     const summary = try project.createRecord("Schema rebuild check", .task, "");
-    _ = try sync(project);
+    _ = try search(project, .{ .text = "schema" });
     const cache = cached(project, &.{summary.id}).?;
     try testing.expect(cache[0].?.stamp == null);
     try testing.expectEqualStrings((try project.read(summary.id)).text, cache[0].?.text);
 
-    const db_path = (try readyPath(project)).?;
+    const db_path = try cachePath(project);
     for ([_][:0]const u8{ "DROP TABLE records; PRAGMA user_version = 7", "DROP TABLE records; PRAGMA user_version = 0" }) |version| {
         var db: ?*sql.sqlite3 = null;
         try check(sql.sqlite3_open_v2(db_path, &db, sql.SQLITE_OPEN_READWRITE, null));
         try check(sql.sqlite3_exec(db, version, null, null, null));
         try check(sql.sqlite3_close(db));
+        try testing.expectError(error.NoCachedIndex, search(project, .{ .text = "rebuild", .cached = true }));
         const result = try search(project, .{ .text = "rebuild" });
         try testing.expectEqualStrings(summary.id, result.matches[0].record.id);
     }
 
     var loader = try Catalog.scan(project, .search);
     loader.now.nanoseconds += 10 * std.time.ns_per_s;
-    _ = try write(db_path, &loader);
+    try write(db_path, &loader);
     try testing.expect(cached(project, &.{summary.id}).?[0].?.stamp != null);
 }
 
-test "sync loads only changed files" {
+test "reconciliation loads only changed files" {
     const testing = std.testing;
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
@@ -578,20 +459,19 @@ test "sync loads only changed files" {
     const later: Io.Timestamp = .{ .nanoseconds = Io.Timestamp.now(io, .real).nanoseconds + 10 * std.time.ns_per_s };
     var initial = try Catalog.scan(project, .search);
     initial.now = later;
-    _ = try sync(project);
-    const path_db = (try readyPath(project)).?;
-    _ = try write(path_db, &initial);
+    _ = try search(project, .{ .text = "marker" });
+    const db_path = try cachePath(project);
+    try write(db_path, &initial);
     var scan = try Catalog.scan(project, .search);
     scan.now = later;
-    const warm = try write(path_db, &scan);
-    try testing.expectEqualDeep(Summary{ .added = 0, .changed = 0, .removed = 0 }, warm);
+    try write(db_path, &scan);
     for (scan.slots) |slot| try testing.expect(slot == .checked);
 
     const path = try alloc.print("{s}/RECORD.md", .{one.id});
     try project.records.?.writeFile(io, .{ .sub_path = path, .data = "# Longer marker\n\n- TYPE: note\n" });
     scan = try Catalog.scan(project, .search);
     scan.now = later;
-    try testing.expectEqualDeep(Summary{ .added = 0, .changed = 1, .removed = 0 }, try write(path_db, &scan));
+    try write(db_path, &scan);
     for (scan.ids, scan.slots) |id, slot|
         try testing.expect(if (mem.eql(u8, id, one.id)) slot == .loaded else slot == .checked);
     try testing.expectEqualStrings(one.id, (try search(project, .{ .text = "longer" })).matches[0].record.id);
@@ -625,11 +505,11 @@ test "search restores indexed fields and follows only relevant links" {
     try testing.expectEqualStrings("Use local wheels.", cold.matches[0].passages[1].text);
     try testing.expectEqualStrings(original.id, cold.matches[1].record.id);
 
-    const db_path = (try readyPath(project)).?;
+    const db_path = try cachePath(project);
     var loader = try Catalog.scan(project, .search);
     loader.now.nanoseconds = 0;
-    _ = try write(db_path, &loader);
-    const warm = (try tryQuery(project, .{ .file = "build.zig" }, true)).?;
+    try write(db_path, &loader);
+    const warm = try collectMode(project, .{ .file = "build.zig", .cached = true }, true);
     for (loader.slots) |slot| try testing.expect(slot.loaded.record == null);
     try testing.expectEqualStrings(task.id, warm.order[0].id);
     try testing.expectEqualDeep((try project.read(task.id)).links, warm.order[0].links);
@@ -637,7 +517,7 @@ test "search restores indexed fields and follows only relevant links" {
 
     const edited = try alloc.print("# New title\n\n- TYPE: note\n- SOURCE: {s}\n- FILES: next.zig\n- TAGS: new\n", .{related.id});
     try project.records.?.writeFile(io, .{ .sub_path = path, .data = edited });
-    try testing.expectEqual(0, (try search(project, .{ .refresh = true, .text = "wheels", .file = "build.zig" })).matches.len);
+    try testing.expectEqual(0, (try search(project, .{ .text = "wheels", .file = "build.zig" })).matches.len);
     const changed = try search(project, .{ .file = "next.zig" });
     try testing.expectEqual(2, changed.matches.len);
     try testing.expectEqualDeep((try project.read(task.id)).summary, changed.matches[0].record);
@@ -649,6 +529,5 @@ test "search restores indexed fields and follows only relevant links" {
     try testing.expectEqualDeep(changed.matches[0].record, (try search(project, .{ .text = "title" })).matches[0].record);
 
     try project.records.?.deleteTree(io, task.id);
-    _ = try sync(project);
     try testing.expectEqual(@as(usize, 1), (try search(project, .{ .text = "background", .file = "next.zig" })).matches.len);
 }

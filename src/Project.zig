@@ -4,7 +4,6 @@ const Io = std.Io;
 const Dir = Io.Dir;
 const mem = std.mem;
 const Record = @import("Record.zig");
-const index = @import("index.zig");
 const Str = []const u8;
 const alphabet = "0123456789abcdefghjkmnpqrstvwxyz";
 
@@ -172,12 +171,7 @@ pub fn publish(p: Project, reserved: ?Str, text: Str) !Record.Summary {
 
 fn save(p: Project, dir: Dir, id: Str, text: Str, permissions: ?Io.File.Permissions) !Record.Summary {
     const record = try Record.parse(p.arena, id, text, null);
-    const writer = try index.Writer.beforeSave(p);
-    defer writer.close();
     try writeAtomic(p.io, dir, "RECORD.md", text, permissions);
-    writer.update(record) catch |err| {
-        std.debug.print("Saved {s}. The next search will refresh the index ({t}).\n", .{ id, err });
-    };
     return record.summary;
 }
 

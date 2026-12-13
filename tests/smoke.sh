@@ -33,7 +33,7 @@ trap 'rm -rf "$tmp"' EXIT
     grep -Fq 'First writer.' matches
     grep -Fq 'Second writer.' matches
     printf '\n## Resolution\n\nExternal change.\n' >>"$file"
-    "$bin" sync
+    test -z "$("$bin" search external --cached)"
     "$bin" search external >matches
     grep -Fq 'External change.' matches
 
