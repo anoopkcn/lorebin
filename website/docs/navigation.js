@@ -32,9 +32,8 @@ function showActiveLink() {
     return;
   }
   if (top >= viewTop) return;
-  const parent = active.closest(".branches")?.previousElementSibling ?? active;
-  const group = parent.previousElementSibling;
-  const start = group?.matches("p") ? group : parent;
+  const group = active.previousElementSibling;
+  const start = group?.matches("p") ? group : active;
   const startTop = start.getBoundingClientRect().top;
   const fits = bottom - startTop <= viewBottom - viewTop;
   menu.scrollTop += (fits ? startTop : top) - viewTop;

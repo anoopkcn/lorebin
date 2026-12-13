@@ -208,7 +208,6 @@ footer .brand { margin-right: auto; font-size: 1.45rem; }
   --stripe: #388cca;
 }
 .home section + section::before,
-.contents::before,
 .guide h2 ~ h2::before {
   content: "";
   position: absolute;
@@ -434,35 +433,19 @@ section article a { margin-top: auto; }
   padding-block: var(--top-gap) 4rem;
 }
 .contents {
-  --tab-height: 30px;
-  --offset: calc(var(--header-height) + var(--top-gap) + var(--tab-height));
+  --offset: calc(var(--header-height) + var(--top-gap));
   position: sticky;
   top: var(--offset);
-  margin-top: var(--tab-height);
   align-self: start;
   color: var(--ink);
   font: 500 1rem/1.35 var(--display);
 }
-.contents::after {
-  content: "Contents" / "";
-  position: absolute;
-  inset: auto auto calc(100% - 1px) 0;
-  width: 142px;
-  height: 31px;
-  clip-path: path("M0 31V9Q0 0 9 0H113Q119 0 123 5L138 28Q140 31 142 31Z");
-  background: var(--sea) linear-gradient(var(--orange) 0 0) 16px 16px / 16px 4px no-repeat;
-  text-indent: 40px;
-  letter-spacing: -.025em;
-  font: 700 15px/35px var(--display);
-}
 .contents summary { display: none; }
 .contents nav {
-  --edge: 1.25rem;
+  --edge: .5rem;
   display: block;
   max-height: calc(100dvh - var(--offset) - 1.25rem);
-  padding-inline: .75rem;
-  border-radius: 0 8px 8px 8px;
-  background: var(--sea);
+  padding-block: var(--edge);
   overflow: auto;
   overflow-anchor: none;
   overscroll-behavior: contain;
@@ -470,16 +453,6 @@ section article a { margin-top: auto; }
   scrollbar-width: thin;
   scrollbar-color: #91aba6 transparent;
 }
-.contents nav::before, .contents nav::after {
-  content: "";
-  display: block;
-  position: sticky;
-  z-index: 1;
-  height: var(--edge);
-  pointer-events: none;
-}
-.contents nav::before { top: 0; background: linear-gradient(var(--sea) 25%, transparent); }
-.contents nav::after { bottom: 0; background: linear-gradient(transparent, var(--sea) 75%); }
 .contents p {
   margin: 0 0 .35rem;
   padding-left: .75rem;
@@ -500,27 +473,10 @@ section article a { margin-top: auto; }
   outline-offset: -3px;
 }
 .contents a:hover { background: #d2e7e1; }
-.contents a:has(+ .branches [aria-current]) { color: var(--blue-ink); }
-.contents a:has(+ .branches [aria-current]):hover { color: var(--ink); }
 .contents a[aria-current] {
-  background: var(--paper);
   color: var(--ink);
   font-weight: 700;
 }
-.branches { margin: .15rem 0 .3rem .6rem; font-size: .92em; }
-.branches a { position: relative; margin-left: .7rem; padding-block: .32rem; }
-.branches a::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: -.64rem;
-  width: .64rem;
-  color: #a2bdb5;
-  border-left: 1px solid;
-  background: linear-gradient(currentColor 0 0) left center / 100% 1px no-repeat;
-}
-.branches a:last-child::before { bottom: 50%; border-bottom: 1px solid; background: none; }
 .guide h2 { font-size: clamp(2rem, 2.7vw, 2.4rem); }
 .guide h2 ~ h2 {
   position: relative;
@@ -593,9 +549,6 @@ section article a { margin-top: auto; }
 .guide th, .guide td { padding: .5rem .75rem; border-bottom: 1px solid var(--rule); }
 .guide td:first-child code { white-space: nowrap; }
 blockquote { border-left: 3px solid var(--blue); margin: 1.5rem 0; padding-left: 1.2rem; }
-@media (min-width: 761px) and (max-width: 1140px) {
-  .contents nav { padding-inline: .6rem; }
-}
 @media (min-width: 761px) and (max-height: 820px) {
   .guide { --top-gap: 2.5rem; }
   .contents { font-size: .95rem; }
@@ -605,19 +558,16 @@ blockquote { border-left: 3px solid var(--blue); margin: 1.5rem 0; padding-left:
 @media (max-width: 760px) {
   html:has(.guide) { scroll-padding-top: calc(var(--header-height) + 3rem); }
   .guide { grid-template-columns: 100%; gap: 1.75rem; padding-block: 0 2rem; }
-  .contents { top: var(--header-height); margin: 0; z-index: 1; }
-  .contents::before, .contents::after { display: none; }
+  .contents { top: var(--header-height); z-index: 1; }
   .contents summary {
     display: flex;
     align-items: center;
     gap: .68rem;
     height: 3rem;
     padding: 0 .9rem;
-    border-radius: 0 0 7px 7px;
-    background: var(--sea);
+    background: var(--paper);
     font-weight: 700;
   }
-  .contents[open] summary { border-radius: 0; }
   .contents summary span {
     margin-left: auto;
     overflow: hidden;
@@ -632,6 +582,8 @@ blockquote { border-left: 3px solid var(--blue); margin: 1.5rem 0; padding-left:
     position: absolute;
     inset: 100% 0 auto;
     max-height: calc(100dvh - var(--header-height) - 4.5rem);
+    padding-inline: .75rem;
+    background: var(--paper);
     border-radius: 0 0 8px 8px;
     box-shadow: 0 12px 15px -10px #092f2e46;
   }
