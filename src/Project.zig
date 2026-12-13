@@ -4,6 +4,7 @@ const Io = std.Io;
 const Dir = Io.Dir;
 const mem = std.mem;
 const Record = @import("Record.zig");
+const index = @import("index.zig");
 const Str = []const u8;
 const alphabet = "0123456789abcdefghjkmnpqrstvwxyz";
 
@@ -41,12 +42,16 @@ pub fn open(arena: mem.Allocator, io: Io, selected: ?Str, create: bool) !Project
         }
         var project: Project = .{ .arena = arena, .io = io, .path = path, .root = root, .meta = meta };
         if (fresh) try project.assignId(false) else project.id = try project.readProjectId("id");
-        project.records = meta.openDir(io, "records", .{ .iterate = true, .follow_symlinks = false }) catch |err| switch (err) {
-            error.FileNotFound => null,
-            else => return err,
-        };
+        project.records = try project.openRecords();
         return project;
     }
+}
+
+pub fn openRecords(p: Project) !?Dir {
+    return p.meta.openDir(p.io, "records", .{ .iterate = true, .follow_symlinks = false }) catch |err| switch (err) {
+        error.FileNotFound => null,
+        else => return err,
+    };
 }
 
 pub fn close(p: Project) void {
@@ -167,6 +172,8 @@ pub fn publish(p: Project, reserved: ?Str, text: Str) !Record.Summary {
 
 fn save(p: Project, dir: Dir, id: Str, text: Str, permissions: ?Io.File.Permissions) !Record.Summary {
     const record = try Record.parse(p.arena, id, text, null);
+    const writer = try index.Writer.beforeSave(p);
+    defer writer.close();
     try writeAtomic(p.io, dir, "RECORD.md", text, permissions);
     return record.summary;
 }
@@ -294,8 +301,12 @@ pub fn lockWrite(p: Project, id: ?Str) !Io.File {
     const cache = try p.meta.createDirPathOpen(p.io, "cache", .{ .open_options = .{ .follow_symlinks = false } });
     defer cache.close(p.io);
     const name = try p.arena.print("{s}.lock", .{id orelse "todo"});
-    return cache.createFile(p.io, name, .{ .exclusive = true, .lock = .exclusive }) catch |err| switch (err) {
-        error.PathAlreadyExists => cache.openFile(p.io, name, .{ .follow_symlinks = false, .lock = .exclusive }),
+    return lockFile(p.io, cache, name);
+}
+
+pub fn lockFile(io: Io, cache: Dir, name: Str) !Io.File {
+    return cache.createFile(io, name, .{ .exclusive = true, .lock = .exclusive }) catch |err| switch (err) {
+        error.PathAlreadyExists => cache.openFile(io, name, .{ .follow_symlinks = false, .lock = .exclusive }),
         else => return err,
     };
 }

@@ -13,7 +13,15 @@ records: std.StringArrayHashMapUnmanaged(Record) = .empty,
 
 pub fn load(project: Project) !Catalog {
     var loader = try scan(project, .catalog);
-    return loader.finish();
+    try loader.loadRemaining(null, loader.ids.len);
+    var catalog: Catalog = .{ .arena = project.arena };
+    try catalog.records.ensureTotalCapacity(project.arena, loader.ids.len);
+    for (loader.ids, loader.slots) |id, slot| switch (slot) {
+        .loaded => |item| catalog.records.putAssumeCapacityNoClobber(id, item.record.?),
+        .missing => {},
+        .checked, .failed => unreachable,
+    };
+    return catalog;
 }
 
 pub fn scan(project: Project, mode: enum { catalog, search }) !Loader {
@@ -42,7 +50,7 @@ fn taskCount(count: usize) usize {
     return @min(max_tasks, @max(1, (count + records_per_task - 1) / records_per_task));
 }
 
-const Loaded = struct { text: Str, revision: Str, stamp: ?Str, current: bool, record: ?Record };
+const Loaded = struct { text: Str, revision: Str, stamp: ?Str, record: ?Record };
 const Slot = union(enum) { missing, checked: Io.File.Stat, loaded: Loaded, failed: anyerror };
 
 fn loadRecord(project: Project, id: Str, stat: Io.File.Stat, now: Io.Timestamp, row: ?index.Cached, parse: bool, buffer: *[Project.read_buffer_len]u8) !?Loaded {
@@ -62,7 +70,6 @@ fn loadRecord(project: Project, id: Str, stat: Io.File.Stat, now: Io.Timestamp, 
         .text = text,
         .revision = revision,
         .stamp = stamp,
-        .current = if (row) |r| hit or (index.sameStamp(r.stamp, stamp) and mem.eql(u8, r.revision, revision)) else false,
         .record = if (parse) try Record.parse(project.arena, id, text, revision) else null,
     };
 }
@@ -80,9 +87,8 @@ pub const Loader = struct {
         var buf: [index.max_stamp_len]u8 = undefined;
         const actual = switch (loader.slots[i]) {
             .checked => |stat| index.stamp(&buf, stat, loader.now),
-            .loaded => |item| item.stamp,
             .missing => null,
-            .failed => unreachable,
+            .loaded, .failed => unreachable,
         };
         return mem.eql(u8, actual orelse return false, cached_stamp);
     }
@@ -105,28 +111,6 @@ pub const Loader = struct {
         try loader.checkError();
     }
 
-    pub fn finish(loader: *Loader) !Catalog {
-        const project = loader.project;
-        const arena = project.arena;
-        const ids = loader.ids;
-        const cache = loader.cache;
-        try loader.loadRemaining(null, ids.len);
-
-        var catalog: Catalog = .{ .arena = arena };
-        try catalog.records.ensureTotalCapacity(arena, ids.len);
-        var current = cache != null and !cache.?.extra;
-        for (ids, loader.slots, 0..) |id, slot, i| switch (slot) {
-            .loaded => |item| {
-                catalog.records.putAssumeCapacityNoClobber(id, item.record.?);
-                current = current and item.current;
-            },
-            .missing => current = current and cache.?.rows[i] == null,
-            .checked, .failed => unreachable,
-        };
-        if (ids.len >= min_cached and !current) index.store(loader) catch {};
-        return catalog;
-    }
-
     fn check(loader: *Loader) void {
         while (loader.claim()) |i| {
             loader.slots[i] = if (loader.project.statListed(loader.ids[i])) |checked|
@@ -144,7 +128,7 @@ pub const Loader = struct {
                 .checked => |stat| stat,
                 else => continue,
             };
-            const row = if (loader.cache) |cache| cache.rows[i] else null;
+            const row = if (loader.cache) |cache| cache[i] else null;
             loader.slots[i] = if (loadRecord(loader.project, loader.ids[i], stat, loader.now, row, skip == null, &buffer)) |item|
                 if (item) |l| .{ .loaded = l } else .missing
             else |err|
@@ -293,19 +277,17 @@ test "a record comes from the cache only while its file keeps the cached stamp" 
 
     const initial = (try project.statListed(id)).?;
     const first = (try loadRecord(project, id, initial, later, null, true, &buffer)).?;
-    try testing.expect(first.stamp != null and !first.current);
+    try testing.expect(first.stamp != null);
     const row: index.Cached = .{ .stamp = first.stamp, .revision = "old", .text = "# From the cache\n\n- TYPE: note\n" };
     const cached = (try loadRecord(project, id, initial, later, row, true, &buffer)).?;
     try testing.expectEqualStrings("From the cache", cached.record.?.summary.title);
     try testing.expectEqualStrings("old", cached.record.?.summary.revision);
-    try testing.expect(cached.current);
 
     const path = try arena.print("{s}/RECORD.md", .{id});
     try project.records.?.writeFile(io, .{ .sub_path = path, .data = "# Edited on disk\n\n- TYPE: note\n" });
     const updated = (try project.statListed(id)).?;
     const edited = (try loadRecord(project, id, updated, later, row, true, &buffer)).?;
     try testing.expectEqualStrings("Edited on disk", edited.record.?.summary.title);
-    try testing.expect(!edited.current);
 
     const racy = (try loadRecord(project, id, updated, Io.Timestamp.now(io, .real), .{ .stamp = null, .revision = "old", .text = row.text }, true, &buffer)).?;
     try testing.expect(racy.stamp == null);

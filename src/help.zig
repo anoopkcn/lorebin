@@ -1,7 +1,7 @@
 const skill = @import("skill.zig");
 const Str = []const u8;
 
-pub const Command = enum { help, version, @"--version", skill, init, project, new, ls, ready, search, ref, todo, doctor, show, @"resume", append, close, suggest, inbox, outbox, accept, dismiss, withdraw };
+pub const Command = enum { help, version, @"--version", skill, init, project, new, ls, ready, search, sync, ref, todo, doctor, show, @"resume", append, close, suggest, inbox, outbox, accept, dismiss, withdraw };
 
 const global_options =
     \\      --root DIR  Use this directory as the project root
@@ -31,6 +31,7 @@ pub const overview =
     \\
     \\Search and links:
     \\  search   Rank passages by query or file
+    \\  sync     Update the local search index from Markdown records
     \\  ref      Find an ID in records and source files
     \\  doctor   Check record links and task handoffs
     \\
@@ -180,11 +181,14 @@ pub fn command(cmd: Command) Str {
             \\      --depth N       Follow up to N hops with --connected (default 1)
             \\      --project ID    Search a named project (repeatable)
             \\      --global        Search the current and all registered projects
+            \\      --refresh       Check each selected checkout for Markdown changes first
             \\      --file PATH     Match a project-relative path in a record's FILES
             \\      --max-bytes N   Share N bytes across headings and passages (default 8000)
             \\
             \\Choose one scope or use the default shown by 'lorebin project scope'.
             \\See 'lorebin project list' for project IDs.
+            \\Lorebin updates the index when it saves a record. After editing Markdown
+            \\directly or pulling changes from Git, run 'lorebin sync' or use --refresh.
             \\
             \\Examples:
             \\  lorebin search -- --json
@@ -192,6 +196,13 @@ pub fn command(cmd: Command) Str {
             \\  lorebin search "broken links" --file README.md --max-bytes 2000
             \\  lorebin search "broken links" --connected --depth 2
             \\  lorebin search "broken links" --global
+        ),
+        .sync => page("Update this checkout's search index from its Markdown records.", "sync",
+            \\Run this after changing records in an editor or through Git. Lorebin
+            \\indexes new and changed records and removes deleted records from the
+            \\index. It leaves the Markdown files untouched.
+            \\
+            \\Use 'lorebin search --refresh QUERY' to update each checkout you search.
         ),
         .ref => page("Find references in the current checkout's records and source files.", "ref ID",
             \\For a local record, use the full ID or a unique prefix after the dash.

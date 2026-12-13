@@ -25,7 +25,7 @@ const min_staged_hits = 128;
 
 pub const Cached = struct { stamp: ?Str, revision: Str, text: Str };
 
-pub const Cache = struct { rows: []const ?Cached, extra: bool };
+pub const Cache = []const ?Cached;
 
 const racy_ns = 2 * std.time.ns_per_s;
 
@@ -43,23 +43,79 @@ pub fn sameStamp(a: ?Str, b: ?Str) bool {
 }
 
 pub fn cached(project: Project, ids: []const Str) ?Cache {
-    const path = indexPath(project, false) catch return null;
+    const path = (readyPath(project) catch return null) orelse return null;
     return readCache(project.arena, path, ids) catch null;
 }
 
-pub fn store(loader: *Catalog.Loader) !void {
-    const project = loader.project;
-    const path = try indexPath(project, true);
-    write(path, loader) catch |err| switch (err) {
-        error.CorruptIndex => {
-            try removeIndex(project);
-            try write(path, loader);
-        },
-        else => return err,
-    };
+pub const Writer = struct {
+    project: Project,
+    cache: Io.Dir,
+    lock: Io.File,
+
+    fn open(project: Project) !Writer {
+        const cache = try project.meta.createDirPathOpen(project.io, "cache", .{ .open_options = .{ .follow_symlinks = false } });
+        errdefer cache.close(project.io);
+        const lock = try Project.lockFile(project.io, cache, "index.lock");
+        return .{ .project = project, .cache = cache, .lock = lock };
+    }
+
+    pub fn close(writer: Writer) void {
+        writer.lock.close(writer.project.io);
+        writer.cache.close(writer.project.io);
+    }
+
+    pub fn beforeSave(project: Project) !Writer {
+        const writer = try open(project);
+        errdefer writer.close();
+        writer.cache.deleteFile(project.io, "index.ready") catch |err| switch (err) {
+            error.FileNotFound => {},
+            else => return err,
+        };
+        return writer;
+    }
+
+    fn markReady(writer: Writer) !void {
+        const file = writer.cache.createFile(writer.project.io, "index.ready", .{ .exclusive = true }) catch |err| switch (err) {
+            error.PathAlreadyExists => return,
+            else => return err,
+        };
+        file.close(writer.project.io);
+    }
+
+    fn removeIndex(writer: Writer) !void {
+        for ([_]Str{ "index.sqlite", "index.sqlite-journal", "index.sqlite-wal", "index.sqlite-shm" }) |name| {
+            writer.cache.deleteFile(writer.project.io, name) catch |err| if (err != error.FileNotFound) return err;
+        }
+    }
+
+    fn refresh(writer: Writer, rebuild: bool) !Summary {
+        var project = writer.project;
+        project.records = try project.openRecords();
+        defer if (project.records) |dir| dir.close(project.io);
+        const path = try indexPath(project, writer.cache);
+        var loader = try Catalog.scan(project, .search);
+        if (rebuild) try writer.removeIndex();
+        const result = write(path, &loader) catch |err| switch (err) {
+            error.CorruptIndex => blk: {
+                try writer.removeIndex();
+                break :blk try write(path, &loader);
+            },
+            else => return err,
+        };
+        try writer.markReady();
+        return result;
+    }
+};
+
+pub const Summary = struct { added: usize, changed: usize, removed: usize };
+
+pub fn sync(project: Project) !Summary {
+    const writer = try Writer.open(project);
+    defer writer.close();
+    return writer.refresh(false);
 }
 
-pub const Query = struct { text: ?Str = null, file: ?Str = null, limit: usize = 8000 };
+pub const Query = struct { text: ?Str = null, file: ?Str = null, limit: usize = 8000, refresh: bool = false };
 
 pub fn search(project: Project, query: Query) !Result {
     return retrieval.assemble(project.arena, try collectMode(project, query, true), query.limit);
@@ -71,7 +127,7 @@ pub fn collect(project: Project, query: Query) !retrieval.Ranked {
 
 fn collectMode(project: Project, query: Query, single: bool) !retrieval.Ranked {
     return execute(project, query, single) catch |err| {
-        if (query.text != null) return err;
+        if (query.text != null or query.refresh) return err;
         switch (err) {
             error.OutOfMemory, error.InvalidRecord, error.Ambiguous => return err,
             else => {},
@@ -86,61 +142,45 @@ fn collectMode(project: Project, query: Query, single: bool) !retrieval.Ranked {
 }
 
 fn execute(project: Project, query: Query, single: bool) !retrieval.Ranked {
-    var loader = try Catalog.scan(project, .search);
-    if (loader.ids.len == 0) return .{ .order = &.{}, .omitted = 0 };
-    for (0..2) |attempt| {
-        for ([_]bool{ true, false }) |read_only| {
-            const path = indexPath(project, !read_only) catch |err| {
-                if (read_only and err == error.FileNotFound) continue;
-                return err;
-            };
-            const result = tryQuery(path, &loader, query, read_only, single) catch |err| {
-                if (err != error.CorruptIndex) return err;
-                if (attempt == 1) {
-                    std.debug.print("SQLite index {s}: corrupt index\n", .{path});
-                    return err;
-                }
-                try removeIndex(project);
-                break;
-            };
-            if (result) |hits| return hits;
-        }
+    if (!query.refresh) {
+        if (tryQuery(project, query, single) catch |err| if (err == error.CorruptIndex) null else return err) |hits| return hits;
     }
-    unreachable;
+    const writer = try Writer.open(project);
+    defer writer.close();
+    if (query.refresh) _ = try writer.refresh(false);
+    const rebuild = if (tryQuery(project, query, single)) |result|
+        if (result) |hits| return hits else false
+    else |err| if (err == error.CorruptIndex) true else return err;
+    _ = try writer.refresh(rebuild);
+    return (try tryQuery(project, query, single)) orelse error.IndexFailed;
 }
 
-fn indexPath(project: Project, create: bool) ![:0]const u8 {
-    const cache = if (create)
-        try project.meta.createDirPathOpen(project.io, "cache", .{ .open_options = .{ .follow_symlinks = false } })
-    else
-        try project.meta.openDir(project.io, "cache", .{ .follow_symlinks = false });
+fn readyPath(project: Project) !?[:0]const u8 {
+    const cache = project.meta.openDir(project.io, "cache", .{ .follow_symlinks = false }) catch |err| switch (err) {
+        error.FileNotFound => return null,
+        else => return err,
+    };
     defer cache.close(project.io);
+    const stat = cache.statFile(project.io, "index.ready", .{ .follow_symlinks = false }) catch |err| switch (err) {
+        error.FileNotFound => return null,
+        else => return err,
+    };
+    if (stat.kind != .file) return error.IndexFailed;
+    return try indexPath(project, cache);
+}
+
+fn indexPath(project: Project, cache: Io.Dir) ![:0]const u8 {
     const dir = try cache.realPathFileAlloc(project.io, ".", project.arena);
     return try project.arena.printSentinel("{s}/index.sqlite", .{dir}, 0);
 }
 
-fn removeIndex(project: Project) !void {
-    const cache = try project.meta.openDir(project.io, "cache", .{ .follow_symlinks = false });
-    defer cache.close(project.io);
-    for ([_]Str{ "index.sqlite", "index.sqlite-journal", "index.sqlite-wal", "index.sqlite-shm" }) |name| {
-        cache.deleteFile(project.io, name) catch |err| if (err != error.FileNotFound) return err;
-    }
-}
-
-fn tryQuery(path: [:0]const u8, loader: *Catalog.Loader, query: Query, read_only: bool, single: bool) !?retrieval.Ranked {
+fn tryQuery(project: Project, query: Query, single: bool) !?retrieval.Ranked {
+    const path = try readyPath(project) orelse return null;
     var db: ?*sql.sqlite3 = null;
     defer _ = sql.sqlite3_close(db);
-    errdefer if (db != null) {
-        const code = sql.sqlite3_errcode(db);
-        if (code != sql.SQLITE_OK and code != sql.SQLITE_CORRUPT and code != sql.SQLITE_NOTADB)
-            std.debug.print("SQLite index {s}: {s}\n", .{ path, sql.sqlite3_errmsg(db) });
-    };
-    if (!try begin(&db, path, read_only)) return null;
-    const state = try sync(db.?, loader, read_only);
-    if (state == .stale) return null;
-    const hits = try matches(db.?, loader.project, query, single);
-    try check(sql.sqlite3_exec(db, "COMMIT", null, null, null));
-    if (state == .restamp) write(path, loader) catch {};
+    if (!try begin(&db, path, true)) return null;
+    const hits = try matches(db.?, project, query, single);
+    try sqlite.exec(db.?, "COMMIT");
     return hits;
 }
 
@@ -255,7 +295,6 @@ fn readCache(arena: mem.Allocator, path: [:0]const u8, ids: []const Str) !?Cache
     if (!try begin(&db, path, true)) return null;
     const rows = try arena.alloc(?Cached, ids.len);
     @memset(rows, null);
-    var extra = false;
     const stmt = try prepare(db.?, "SELECT id, stamp, revision, markdown FROM stamps LEFT JOIN records USING(doc)");
     defer _ = sql.sqlite3_finalize(stmt);
     var cursor: usize = 0;
@@ -264,10 +303,7 @@ fn readCache(arena: mem.Allocator, path: [:0]const u8, ids: []const Str) !?Cache
         const i = if (cursor < ids.len and mem.eql(u8, ids[cursor], id))
             cursor
         else
-            std.sort.binarySearch(Str, ids, id, orderIds) orelse {
-                extra = true;
-                continue;
-            };
+            std.sort.binarySearch(Str, ids, id, orderIds) orelse continue;
         cursor = i + 1;
         rows[i] = .{
             .stamp = if (try optionalColumn(stmt, 1)) |s| try arena.dupe(u8, s) else null,
@@ -276,19 +312,20 @@ fn readCache(arena: mem.Allocator, path: [:0]const u8, ids: []const Str) !?Cache
         };
     }
     try check(sql.sqlite3_exec(db, "COMMIT", null, null, null));
-    return .{ .rows = rows, .extra = extra };
+    return rows;
 }
 
 fn orderIds(id: Str, item: Str) std.math.Order {
     return mem.order(u8, id, item);
 }
 
-fn write(path: [:0]const u8, loader: *Catalog.Loader) !void {
+fn write(path: [:0]const u8, loader: *Catalog.Loader) !Summary {
     var db: ?*sql.sqlite3 = null;
     defer _ = sql.sqlite3_close(db);
     _ = try begin(&db, path, false);
-    _ = try sync(db.?, loader, false);
-    try check(sql.sqlite3_exec(db, "COMMIT", null, null, null));
+    const result = try reconcile(db.?, loader);
+    try sqlite.exec(db.?, "COMMIT");
+    return result;
 }
 
 fn begin(db: *?*sql.sqlite3, path: [:0]const u8, read_only: bool) !bool {
@@ -321,8 +358,6 @@ fn begin(db: *?*sql.sqlite3, path: [:0]const u8, read_only: bool) !bool {
     return true;
 }
 
-const IndexState = enum { current, stale, restamp };
-
 const Changes = struct {
     const Previous = struct { doc: i64, i: usize, revision: Str, stamp: ?Str };
     const Restamp = struct { doc: i64, stamp: ?Str };
@@ -330,6 +365,7 @@ const Changes = struct {
     arena: mem.Allocator,
     current: []bool,
     remaining: usize,
+    changed: usize = 0,
     stale: std.ArrayList(i64) = .empty,
     restamp: std.ArrayList(Restamp) = .empty,
 
@@ -343,6 +379,7 @@ const Changes = struct {
         for (pending) |row| {
             const item = loader.loaded(row.i);
             if (item == null or !mem.eql(u8, item.?.revision, row.revision)) {
+                if (item != null) changes.changed += 1;
                 try changes.stale.append(changes.arena, row.doc);
                 continue;
             }
@@ -356,7 +393,7 @@ const Changes = struct {
     }
 };
 
-fn sync(db: *sql.sqlite3, loader: *Catalog.Loader, read_only: bool) !IndexState {
+fn reconcile(db: *sql.sqlite3, loader: *Catalog.Loader) !Summary {
     const arena = loader.project.arena;
     const keys = loader.ids;
     var changes: Changes = .{
@@ -391,17 +428,16 @@ fn sync(db: *sql.sqlite3, loader: *Catalog.Loader, read_only: bool) !IndexState 
             }
             continue;
         }
-        if (read_only) return .stale;
         try changes.stale.append(arena, doc);
     }
     if (changes.remaining != 0)
         try changes.checkRevisions(loader, pending.items);
-    if (read_only) {
-        if (changes.remaining != 0 or changes.stale.items.len != 0) return .stale;
-        return if (changes.restamp.items.len > 0) .restamp else .current;
-    }
     try applyChanges(db, loader, changes);
-    return .current;
+    return .{
+        .added = changes.remaining - changes.changed,
+        .changed = changes.changed,
+        .removed = changes.stale.items.len - changes.changed,
+    };
 }
 
 fn applyChanges(db: *sql.sqlite3, loader: *Catalog.Loader, changes: Changes) !void {
@@ -436,7 +472,7 @@ fn applyChanges(db: *sql.sqlite3, loader: *Catalog.Loader, changes: Changes) !vo
         for (changes.current, 0..) |indexed, i| {
             if (indexed) continue;
             const item = loader.loaded(i).?;
-            const record = item.record orelse try Record.parse(arena, loader.ids[i], item.text, item.revision);
+            const record = try Record.parse(arena, loader.ids[i], item.text, item.revision);
             try sqlite.run(insert_stamp, .{ record.summary.id, record.summary.revision, item.stamp });
             const doc = sql.sqlite3_last_insert_rowid(db);
             const parts = try ContextQuery.identifierParts(arena, record.text);
@@ -457,15 +493,12 @@ test "search rebuilds incompatible schema and serves warm queries read-only" {
     const project = try Project.open(alloc, testing.io, root, true);
     defer project.close();
     const summary = try project.createRecord("Schema rebuild check", .task, "");
-    var initial = try Catalog.scan(project, .catalog);
-    const catalog = try initial.finish();
-    try store(&initial);
+    _ = try sync(project);
     const cache = cached(project, &.{summary.id}).?;
-    try testing.expect(!cache.extra and cache.rows[0].?.stamp == null);
-    try testing.expectEqualStrings(catalog.records.values()[0].text, cache.rows[0].?.text);
-    try testing.expect(cached(project, &.{}).?.extra);
+    try testing.expect(cache[0].?.stamp == null);
+    try testing.expectEqualStrings((try project.read(summary.id)).text, cache[0].?.text);
 
-    const db_path = try indexPath(project, false);
+    const db_path = (try readyPath(project)).?;
     for ([_][:0]const u8{ "DROP TABLE records; PRAGMA user_version = 7", "DROP TABLE records; PRAGMA user_version = 0" }) |version| {
         var db: ?*sql.sqlite3 = null;
         try check(sql.sqlite3_open_v2(db_path, &db, sql.SQLITE_OPEN_READWRITE, null));
@@ -477,11 +510,11 @@ test "search rebuilds incompatible schema and serves warm queries read-only" {
 
     var loader = try Catalog.scan(project, .search);
     loader.now.nanoseconds += 10 * std.time.ns_per_s;
-    _ = (try tryQuery(db_path, &loader, .{ .text = "rebuild" }, true, true)).?;
-    try testing.expect(cached(project, &.{summary.id}).?.rows[0].?.stamp != null);
+    _ = try write(db_path, &loader);
+    try testing.expect(cached(project, &.{summary.id}).?[0].?.stamp != null);
 }
 
-test "search loads only changed files" {
+test "sync loads only changed files" {
     const testing = std.testing;
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
@@ -496,23 +529,23 @@ test "search loads only changed files" {
     const later: Io.Timestamp = .{ .nanoseconds = Io.Timestamp.now(io, .real).nanoseconds + 10 * std.time.ns_per_s };
     var initial = try Catalog.scan(project, .search);
     initial.now = later;
-    try store(&initial);
-
-    const path_db = try indexPath(project, false);
+    _ = try sync(project);
+    const path_db = (try readyPath(project)).?;
+    _ = try write(path_db, &initial);
     var scan = try Catalog.scan(project, .search);
     scan.now = later;
-    const warm = (try tryQuery(path_db, &scan, .{ .text = "marker" }, true, true)).?;
-    try testing.expectEqual(@as(usize, 2), warm.order.len);
+    const warm = try write(path_db, &scan);
+    try testing.expectEqualDeep(Summary{ .added = 0, .changed = 0, .removed = 0 }, warm);
     for (scan.slots) |slot| try testing.expect(slot == .checked);
 
     const path = try alloc.print("{s}/RECORD.md", .{one.id});
     try project.records.?.writeFile(io, .{ .sub_path = path, .data = "# Longer marker\n\n- TYPE: note\n" });
     scan = try Catalog.scan(project, .search);
     scan.now = later;
-    try testing.expect(try tryQuery(path_db, &scan, .{ .text = "longer" }, true, true) == null);
+    try testing.expectEqualDeep(Summary{ .added = 0, .changed = 1, .removed = 0 }, try write(path_db, &scan));
     for (scan.ids, scan.slots) |id, slot|
         try testing.expect(if (mem.eql(u8, id, one.id)) slot == .loaded else slot == .checked);
-    try testing.expectEqualStrings(one.id, (try tryQuery(path_db, &scan, .{ .text = "longer" }, false, true)).?.order[0].id);
+    try testing.expectEqualStrings(one.id, (try search(project, .{ .text = "longer" })).matches[0].record.id);
 }
 
 test "search restores indexed fields and follows only relevant links" {
@@ -543,10 +576,11 @@ test "search restores indexed fields and follows only relevant links" {
     try testing.expectEqualStrings("Use local wheels.", cold.matches[0].passages[1].text);
     try testing.expectEqualStrings(original.id, cold.matches[1].record.id);
 
-    const db_path = try indexPath(project, false);
+    const db_path = (try readyPath(project)).?;
     var loader = try Catalog.scan(project, .search);
     loader.now.nanoseconds = 0;
-    const warm = (try tryQuery(db_path, &loader, .{ .file = "build.zig" }, true, true)).?;
+    _ = try write(db_path, &loader);
+    const warm = (try tryQuery(project, .{ .file = "build.zig" }, true)).?;
     for (loader.slots) |slot| try testing.expect(slot.loaded.record == null);
     try testing.expectEqualStrings(task.id, warm.order[0].id);
     try testing.expectEqualDeep((try project.read(task.id)).links, warm.order[0].links);
@@ -554,7 +588,7 @@ test "search restores indexed fields and follows only relevant links" {
 
     const edited = try alloc.print("# New title\n\n- TYPE: note\n- SOURCE: {s}\n- FILES: next.zig\n- TAGS: new\n", .{related.id});
     try project.records.?.writeFile(io, .{ .sub_path = path, .data = edited });
-    try testing.expectEqual(0, (try search(project, .{ .text = "wheels", .file = "build.zig" })).matches.len);
+    try testing.expectEqual(0, (try search(project, .{ .refresh = true, .text = "wheels", .file = "build.zig" })).matches.len);
     const changed = try search(project, .{ .file = "next.zig" });
     try testing.expectEqual(2, changed.matches.len);
     try testing.expectEqualDeep((try project.read(task.id)).summary, changed.matches[0].record);
@@ -566,5 +600,6 @@ test "search restores indexed fields and follows only relevant links" {
     try testing.expectEqualDeep(changed.matches[0].record, (try search(project, .{ .text = "title" })).matches[0].record);
 
     try project.records.?.deleteTree(io, task.id);
+    _ = try sync(project);
     try testing.expectEqual(@as(usize, 1), (try search(project, .{ .text = "background", .file = "next.zig" })).matches.len);
 }

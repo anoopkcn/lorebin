@@ -357,6 +357,7 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
     const file = if (try args.option("--file")) |path| try recordPath(arena, path) else null;
     const query: index.Query = .{
         .file = file,
+        .refresh = args.remove("--refresh") != null,
         .limit = std.fmt.parseInt(usize, try args.option("--max-bytes") orelse "8000", 10) catch return error.InvalidInput,
         .text = if (args.values.items.len == 0 and file != null) null else try args.one(),
     };
@@ -526,6 +527,12 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         .init => {
             if (out.json) return out.result(.{ .path = ".lorebin/records" });
             try out.writer.writeAll("Initialized .lorebin/records/\n");
+        },
+        .sync => {
+            try args.done();
+            const result = try index.sync(project);
+            if (out.json) return out.result(result);
+            try out.writer.print("Search index updated. {d} added, {d} changed, {d} removed.\n", .{ result.added, result.changed, result.removed });
         },
         .new => {
             const kind = try args.recordType() orelse .task;

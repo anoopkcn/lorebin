@@ -29,6 +29,10 @@ trap 'rm -rf "$tmp"' EXIT
     wait "$first"
     grep -Fxq 'First writer.' "$file"
     grep -Fxq 'Second writer.' "$file"
+    printf '\n## Resolution\n\nExternal change.\n' >>"$file"
+    "$bin" sync
+    "$bin" search external >matches
+    grep -Fq 'External change.' matches
 
     mkdir src
     echo '// TODO: Check concurrent conversion' >src/sample.zig
