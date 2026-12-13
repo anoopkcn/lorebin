@@ -140,15 +140,52 @@ mkdir references
         printf '# Evidence in %s\n\n- TYPE: note\n' "$dir" >"$dir/$record"
     done
     printf '%s\n%s\n%s and %s\n' "$target" "../$id/RECORD.md" "$target" "$id" >local/refs.txt
-    "$bin" --root local ref "$target" --json | jq -e '.result | map(.line) == [1,3]' >/dev/null
+    task=$("$bin" --root local new "Review quartz" --source "$target")
+    "$bin" --root local ref "$target" --json | jq -e --arg task "$task" '.result | map(.id // .line) == [$task,1,3]' >/dev/null
+    "$bin" --root local doctor
     test ! -e local/.lorebin/id
     "$bin" --root local project upgrade >/dev/null
     "$bin" --root local ref "${id#*-}" --json | jq -e '.result | map(.line) == [2,3]' >/dev/null
     expect_error 2 --root local ref "$peer/${id#*-}"
+    expect_error 2 --root local new Bad --source "p-bad/$id"
+    expect_error 2 --root local new Bad --depends-on "$target"
+    expect_error 2 --root local new Bad --supersedes "$target"
+
+    check_links() {
+        code=0
+        "$bin" --root local doctor --json >issues 2>err || code=$?
+        test "$code" = 2
+        jq -e --arg why "$1" --arg target "$target" '
+            .result | length == 1 and all(.target == $target and .reason == $why)' issues >/dev/null
+        test "$("$bin" --root local ready)" = "$task  Review quartz"
+        "$bin" --root local search quartz --json | jq -e --arg task "$task" '.result.matches | map(.record.id) == [$task]' >/dev/null
+    }
+
     mv peer moved
+    check_links "project unavailable"
     expect_error 3 --root local ref "$target"
     grep -q 'Project unavailable' err
     "$bin" --root local ref "$id" >/dev/null
+    "$bin" --root moved project info >/dev/null
+    "$bin" --root local doctor
+    cp -R moved other
+    "$bin" --root other project info >/dev/null
+    check_links "ambiguous project"
+    expect_error 4 --root local new Bad --source "$target"
+    "$bin" project prefer other >/dev/null
+    rm "other/$record"
+    check_links "missing target"
+    expect_error 3 --root local new Bad --source "$target"
+    mv other offline
+    check_links "project unavailable"
+    "$bin" project prefer moved >/dev/null
+    "$bin" --root local doctor
+
+    printf '%s\n' "- SOURCE: p-bad/$id" "- DEPENDS-ON: $target" "- SUPERSEDES: $target" >>"local/$record"
+    code=0
+    "$bin" --root local doctor --json >issues || code=$?
+    test "$code" = 2
+    jq -e '.result | map(.reason) | sort == ["DEPENDS-ON must be local","SUPERSEDES must be local","invalid qualified reference"]' issues >/dev/null
 )
 
 mkdir connections

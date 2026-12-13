@@ -293,13 +293,20 @@ Use `--dry-run` with `setup` or `remove` to preview changes. An existing file th
 | `--type TYPE` | Create a `task` (the default), `note` or `decision`. |
 | `--tag TAG` | Add a label such as `bug`. |
 | `--file PATH` | Associate a project-relative path with the record for `search --file`. |
-| `--depends-on ID` | Keep this task out of `ready` until the referenced task closes. |
-| `--source ID` | Cite a supporting record, such as the task behind a note. |
-| `--supersedes ID` | Mark this record as the replacement for an earlier one. This affects the order of `search` results. |
+| `--depends-on ID` | Keep this task out of `ready` until the referenced local task closes. |
+| `--source ID` | Cite a supporting record in this project or use `PROJECT/ID` to cite one in another project. |
+| `--supersedes ID` | Mark this record as the replacement for an earlier local record. This affects the order of `search` results. |
 
 ```sh
 review=$(lorebin new "Review the docs" --tag docs --file README.md --file docs/install.md)
 lorebin new "Publish the docs" --depends-on "$review"
+```
+
+To cite another project, join its full project ID and full record ID with `/`. You can find project IDs with `lorebin project list`. `--source` checks that the record exists in the [selected checkout](#project).
+
+```sh
+source_id=p-20261212-k7mx4p9q2v/20261030-r3nw8v2bk5
+lorebin new "Check the build cache" --source "$source_id"
 ```
 
 ### `append`
@@ -403,6 +410,8 @@ Use `lorebin ref p-20261212-k7mx4p9q2v/20261030-r3nw8v2bk5` to find citations of
 ### `doctor`
 
 `lorebin doctor` checks for missing link targets, dependencies on non-task records and cycles in `DEPENDS-ON` or `SUPERSEDES` links. It prints nothing in text mode when the checks pass. If it finds link problems, it reports them and exits with code `2`.
+
+For qualified `SOURCE` links, `project unavailable` means Lorebin could not open the project. If the checkout moved, run `lorebin project info` in its new location. For `ambiguous project`, use `lorebin project prefer DIR` to choose a checkout. A `missing target` means the selected checkout lacks the cited record. These problems leave local search and task readiness unchanged.
 
 ### `todo`
 

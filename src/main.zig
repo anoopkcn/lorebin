@@ -422,12 +422,12 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         .new => {
             const kind = try args.recordType() orelse .task;
             var properties = Io.Writer.Allocating.init(arena);
-            const Field = struct { flag: Str, key: Str, kind: enum { tag, file, link } };
+            const Field = struct { flag: Str, key: Str, kind: enum { tag, file, link, source } };
             for ([_]Field{
                 .{ .flag = "--tag", .key = "TAGS", .kind = .tag },
                 .{ .flag = "--file", .key = "FILES", .kind = .file },
                 .{ .flag = "--depends-on", .key = "DEPENDS-ON", .kind = .link },
-                .{ .flag = "--source", .key = "SOURCE", .kind = .link },
+                .{ .flag = "--source", .key = "SOURCE", .kind = .source },
                 .{ .flag = "--supersedes", .key = "SUPERSEDES", .kind = .link },
             }) |field| {
                 var first = true;
@@ -437,6 +437,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
                         .tag => value,
                         .file => try recordPath(arena, value),
                         .link => try project.resolve(value),
+                        .source => try refs.resolveTarget(value),
                     });
                     first = false;
                 }
@@ -519,7 +520,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         .doctor => {
             try args.done();
             const catalog = try Catalog.load(project);
-            const issues = try catalog.problems();
+            const issues = try catalog.problems(&refs);
             if (out.json) {
                 try out.result(issues);
             } else for (issues) |issue| {

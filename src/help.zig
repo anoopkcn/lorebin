@@ -96,10 +96,11 @@ pub fn command(cmd: Command) Str {
             \\      --tag TAG         Add a label
             \\      --file PATH       Associate a project-relative file with the record
             \\      --depends-on ID   Block this task until the named task closes
-            \\      --source ID       Cite a supporting record
+            \\      --source ID       Cite a local record or use PROJECT/ID
             \\      --supersedes ID   Mark an earlier record as superseded
             \\
             \\You can repeat each option above except --type.
+            \\For --source, use full IDs on both sides of '/'.
             \\
             \\Examples:
             \\  lorebin new "Review the docs" --tag docs --file README.md
@@ -167,7 +168,10 @@ pub fn command(cmd: Command) Str {
             \\Use PROJECT/ID with both full IDs to find qualified mentions.
             \\Lorebin checks that the target exists in the selected checkout.
         ),
-        .doctor => page("Check for missing links, invalid dependencies and cycles.", "doctor", "Exit with code 2 if any problems are found."),
+        .doctor => page("Check for missing links, invalid dependencies and cycles.", "doctor",
+            \\For qualified sources, distinguish unavailable projects
+            \\from missing records in the selected checkout. Exit with code 2 on problems.
+        ),
         .skill => page("Manage the Lorebin skill for coding agents.", "skill [command]",
             \\Commands:
             \\  setup   Install the skill for detected or selected agents

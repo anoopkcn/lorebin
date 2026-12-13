@@ -4,6 +4,7 @@ const Io = std.Io;
 const mem = std.mem;
 const Record = @import("Record.zig");
 const Project = @import("Project.zig");
+const Registry = @import("Registry.zig");
 const index = @import("index.zig");
 const Str = []const u8;
 
@@ -167,12 +168,58 @@ pub const Loader = struct {
     }
 };
 
-const Problem = struct { path: Str, line: usize, reason: Str, target: Str };
+const Problem = struct {
+    path: Str,
+    line: usize,
+    reason: Str,
+    target: Str,
+
+    fn at(record: *const Record, link: Record.Link, reason: Str) Problem {
+        return .{ .path = record.summary.path, .line = link.line, .reason = reason, .target = link.target };
+    }
+};
 const Visit = enum { unseen, visiting, finished };
 const LinkKind = @FieldType(Record.Link, "kind");
 
-pub fn problems(catalog: Catalog) ![]const Problem {
+pub fn problems(catalog: Catalog, refs: *Registry.References) ![]const Problem {
+    const Check = struct { record: *const Record, link: Record.Link, id: Str };
+    var projects: std.StringArrayHashMapUnmanaged(std.ArrayList(Check)) = .empty;
     var issues: std.ArrayList(Problem) = .empty;
+    for (catalog.records.values()) |*record| {
+        for (record.links) |link| {
+            if (catalog.records.contains(link.target)) continue;
+            const ref = Project.qualified(link.target) orelse {
+                const malformed = mem.findScalar(u8, link.target, '/') != null or mem.startsWith(u8, link.target, "p-");
+                try issues.append(catalog.arena, .at(record, link, if (malformed) "invalid qualified reference" else "missing target"));
+                continue;
+            };
+            if (link.kind == .@"DEPENDS-ON" or link.kind == .SUPERSEDES) {
+                const reason = if (link.kind == .SUPERSEDES) "SUPERSEDES must be local" else "DEPENDS-ON must be local";
+                try issues.append(catalog.arena, .at(record, link, reason));
+            } else if (mem.eql(u8, refs.local.id orelse "", ref.project)) {
+                if (!catalog.records.contains(ref.id)) try issues.append(catalog.arena, .at(record, link, "missing target"));
+            } else {
+                const group = try projects.getOrPut(catalog.arena, ref.project);
+                if (!group.found_existing) group.value_ptr.* = .empty;
+                try group.value_ptr.append(catalog.arena, .{ .record = record, .link = link, .id = ref.id });
+            }
+        }
+    }
+    for (projects.keys(), projects.values()) |id, checks| {
+        const project = refs.external(id) catch |err| {
+            const reason: Str = switch (err) {
+                error.Ambiguous => "ambiguous project",
+                error.ProjectUnavailable => "project unavailable",
+                else => return err,
+            };
+            for (checks.items) |check| try issues.append(catalog.arena, .at(check.record, check.link, reason));
+            continue;
+        };
+        defer project.close();
+        for (checks.items) |check| {
+            if (!try project.hasRecord(check.id)) try issues.append(catalog.arena, .at(check.record, check.link, "missing target"));
+        }
+    }
     const marks = try catalog.arena.alloc(Visit, catalog.records.count());
     for ([_]LinkKind{ .@"DEPENDS-ON", .SUPERSEDES }) |kind| {
         @memset(marks, .unseen);
@@ -185,24 +232,19 @@ pub fn problems(catalog: Catalog) ![]const Problem {
 
 fn visit(catalog: Catalog, i: usize, kind: LinkKind, marks: []Visit, issues: *std.ArrayList(Problem)) !void {
     marks[i] = .visiting;
-    const record = catalog.records.values()[i];
+    const record = &catalog.records.values()[i];
     for (record.links) |link| {
-        const reason: Str = if (catalog.records.getIndex(link.target)) |j| blk: {
-            if (link.kind != kind) continue;
-            if (kind == .@"DEPENDS-ON" and catalog.records.values()[j].summary.type != .task) break :blk "dependency is not a task";
-            switch (marks[j]) {
-                .visiting => break :blk if (kind == .SUPERSEDES) "supersedes cycle" else "dependency cycle",
-                .unseen => try catalog.visit(j, kind, marks, issues),
-                .finished => {},
-            }
+        if (link.kind != kind) continue;
+        const j = catalog.records.getIndex(link.target) orelse continue;
+        if (kind == .@"DEPENDS-ON" and catalog.records.values()[j].summary.type != .task) {
+            try issues.append(catalog.arena, .at(record, link, "dependency is not a task"));
             continue;
-        } else if (kind == .@"DEPENDS-ON") "missing target" else continue;
-        try issues.append(catalog.arena, .{
-            .path = record.summary.path,
-            .line = link.line,
-            .reason = reason,
-            .target = link.target,
-        });
+        }
+        switch (marks[j]) {
+            .visiting => try issues.append(catalog.arena, .at(record, link, if (kind == .SUPERSEDES) "supersedes cycle" else "dependency cycle")),
+            .unseen => try catalog.visit(j, kind, marks, issues),
+            .finished => {},
+        }
     }
     marks[i] = .finished;
 }
