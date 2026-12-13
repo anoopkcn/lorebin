@@ -4,7 +4,7 @@
 
 Lorebin is a searchable history of engineering investigations for developers and coding agents. Long after a task closes, you can search by symptom or file to see why an approach failed and how the team verified the fix. If the work is still in progress, you can resume it by task ID.
 
-`lorebin` runs offline from the command line. It stores tasks, notes and decisions as Markdown files in your project and builds a local SQLite index for search.
+`lorebin` runs offline from the command line. It stores tasks, notes and decisions as Markdown files in your project and uses a local SQLite index to list and search records.
 
 ## Install `lorebin`
 
@@ -170,7 +170,7 @@ One task can span several commits and agent sessions. You can search existing re
 | Manage the coding agent skill | [`skill`](#skill) |
 | Create and update records | [`new`](#new), [`append`](#append), [`close`](#close), [`todo`](#todo) |
 | Browse and resume work | [`ls`](#ls), [`ready`](#ready), [`show`](#show), [`resume`](#resume) |
-| Find evidence and check links | [`search`](#search), [`ref`](#ref), [`doctor`](#doctor) |
+| Find evidence and check links | [`search`](#search), [`sync`](#sync), [`ref`](#ref), [`doctor`](#doctor) |
 | Share suggestions | [`suggest`](#suggest), [`inbox` and `outbox`](#inbox-and-outbox), [`accept`](#accept), [`dismiss` and `withdraw`](#dismiss-and-withdraw) |
 
 ```text
@@ -375,7 +375,7 @@ echo "Check the installation guide." | lorebin append "$review" --section "Next 
 
 ### `ls`
 
-`lorebin ls [-a | -c] [--type TYPE] [-r]` lists records in ID order. By default it lists open tasks, including blocked ones.
+`lorebin ls [-a | -c] [--type TYPE] [-r] [--cached]` lists records in ID order. By default it lists open tasks, including blocked ones.
 
 | Option | Effect |
 |---|---|
@@ -385,6 +385,7 @@ echo "Check the installation guide." | lorebin append "$review" --section "Next 
 | `--type note` | Notes only. |
 | `--type decision` | Decisions only, including superseded decisions. |
 | `-r`, `--reverse` | Reverse ID order so the most recent records appear first. |
+| `--cached` | List records from the [local index](#sync) without checking Markdown for changes. |
 
 You cannot combine `-c` with `-a`, `--type note` or `--type decision`.
 
@@ -396,7 +397,7 @@ lorebin ls --type note
 
 ### `ready`
 
-`lorebin ready` lists open tasks you can start. A task stays blocked if any dependency is missing, is still open or refers to a record other than a task.
+`lorebin ready [--cached]` lists open tasks you can start. A task stays blocked if any dependency is missing, is still open or refers to a record other than a task. With `--cached`, Lorebin checks dependencies against the [local index](#sync) and skips the Markdown files.
 
 ### `show`
 
@@ -410,9 +411,7 @@ lorebin ls --type note
 
 `lorebin search` returns ranked passages, their source paths and the reasons for each match. Supply a query, a file or both. The results include tasks, notes and decisions, including closed tasks.
 
-`search` checks the Markdown in each selected checkout before it runs. The first `search`, `ls` or `ready` builds the local SQLite index. Later runs update it for new, edited and deleted records, including changes from your editor or Git.
-
-Use `lorebin search --cached "broken links"` to skip these checks and query the last successful index. This can miss changes made by `new`, `append` or `close` and still show deleted records. If the local index is missing or unusable, run the search without `--cached`. A failed refresh leaves the previous valid index available.
+By default, `search` checks Markdown for changes in each selected checkout. To repeat a query against the [existing index](#sync), use `lorebin search --cached "broken links"`.
 
 If you used `lorebin context`, replace the command name with `lorebin search`. The options and ranked output stay the same. Scripts that used the old line-based `search --json` output should read `.result.matches[].passages` for the text and `.result.omitted` for the number of passages that did not fit.
 
@@ -449,6 +448,25 @@ lorebin search "broken links" --project p-20261212-k7mx4p9q2v --project p-202612
 ```
 
 The index can match word forms but cannot infer arbitrary synonyms. When writing a task, include the symptom in words someone might search for before they know the cause.
+
+### `sync`
+
+`lorebin sync` updates this checkout's SQLite index from Markdown and reports how many records were added, updated and removed. It leaves the files untouched. With `--json` the counts are in `.result.added`, `.result.updated` and `.result.removed`. A change to a file's timestamp alone does not count as an update.
+
+You can usually skip this step. By default, `ls`, `ready` and `search` do the same check for changes from an editor or Git. The first of these commands or `sync` builds the full index in `.lorebin/cache/index.sqlite`. After that, `new`, `append` and `close` update just the record they save. `show` and `resume` always read Markdown directly.
+
+To check the files once before a batch of queries, run the following commands.
+
+```sh
+lorebin sync
+lorebin ready --cached
+lorebin ls --cached --type decision
+lorebin search --cached --local "broken links"
+```
+
+`--cached` reads the last committed index without checking the files. It can miss external edits and still show deleted records. If the index is missing or unusable, run `lorebin sync` or repeat the query without `--cached`.
+
+If a record is invalid, the refresh fails and the previous valid index stays available. If a save succeeds but the index update fails, Lorebin prints the record ID and warns on standard error. The Markdown is safe. Run `lorebin sync` after fixing the problem.
 
 ### `ref`
 

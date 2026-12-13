@@ -105,7 +105,7 @@
 
       <h3 id="records-and-index">Records and the search index</h3>
       <p>Each <strong>record</strong> is a Markdown file under <code>.lorebin/records/</code>. You can edit it in any text editor, review changes alongside your code and commit the records you want to share through Git.</p>
-      <p>Lorebin keeps a local <strong>search index</strong> in <code>.lorebin/cache/</code>. The first <code>ls</code>, <code>ready</code> or <code>search</code> builds it from Markdown. Each of these commands checks for changes, including edits made in an editor or through Git. Leave the cache out of Git.</p>
+      <p>The first <code>ls</code>, <code>ready</code>, <code>search</code> or <code>sync</code> builds a local SQLite index in <code>.lorebin/cache/</code>. Leave that directory out of Git. Once the index exists, <code>new</code>, <code>append</code> and <code>close</code> update just the record they save. The <code>show</code> and <code>resume</code> commands always read Markdown directly.</p>
 
       <h3 id="record-types">Tasks, notes and decisions</h3>
       <p>Lorebin supports three kinds of records.</p>
@@ -211,7 +211,12 @@ Check whether the time zone test restores the original setting.</code></pre>
       <p>Search by symptom when you remember the problem, or by file when you know where to look. Results include closed tasks, notes and decisions. Each match shows the record path, why it matched and the relevant passages.</p>
       <pre><code><b>lorebin</b> search <span class="string">"passes alone"</span>
 <b>lorebin</b> search <span class="option">--file</span> tests/date.zig</code></pre>
-      <p>Search checks the Markdown in every selected checkout. To repeat a search without checking for changes, run <code>lorebin search --cached "passes alone"</code>. The results can include deleted records and miss recent edits, even ones you saved with Lorebin. If the local index is missing, run the search without <code>--cached</code>.</p>
+      <p>By default, search checks Markdown for changes in every selected checkout. The <code>ls</code> and <code>ready</code> commands do the same in the current checkout. After editing a file or switching branches, you can run any of these commands as usual.</p>
+      <p>For a batch of local queries, use <a href="#cmd-sync"><code>lorebin sync</code></a> to check the files once. Then pass <code>--cached</code> to read the index directly. Cached results can miss later external edits and still include deleted records.</p>
+      <pre><code><b>lorebin</b> sync
+<b>lorebin</b> ready <span class="option">--cached</span>
+<b>lorebin</b> ls <span class="option">--cached --type</span> decision
+<b>lorebin</b> search <span class="option">--cached --local</span> <span class="string">"passes alone"</span></code></pre>
       <p><code>--file</code> matches an exact project-relative path in the <code>FILES</code> property. If you supply both a query and a file, records matching either can appear.</p>
       <h3 id="search-ranking">How Lorebin ranks results</h3>
       <p>Full record IDs, references and file matches rank ahead of text matches. Among text matches, exact words outrank related forms such as <code>reinstall</code> and <code>reinstalls</code>. Lorebin also splits identifiers, so <code>load_record</code> can find <code>loadRecord</code>.</p>
@@ -342,12 +347,13 @@ Check whether the time zone test restores the original setting.</code></pre>
       </details>
 
       <h3 id="browse-records">Browse and resume work</h3>
+      <p>Use <code>--cached</code> with <code>ls</code> or <code>ready</code> to list records and check dependencies against the <a href="#cmd-sync">existing index</a> without reading Markdown.</p>
       <details id="cmd-ls">
-        <summary><code>lorebin <b>ls</b> [-a | -c] <span>[--type TYPE]</span> [-r]</code></summary>
+        <summary><code>lorebin <b>ls</b> [-a | -c] <span>[--type TYPE]</span> [-r] <span>[--cached]</span></code></summary>
         <p>List open tasks, including blocked ones. Use <code>-a</code> or <code>--all</code> for all records, <code>-c</code> or <code>--closed</code> for closed tasks and <code>-r</code> or <code>--reverse</code> for newest first. Filter by <code>task</code>, <code>note</code> or <code>decision</code> with <code>--type</code>. You cannot combine <code>-c</code> with <code>-a</code>, <code>--type note</code> or <code>--type decision</code>.</p>
       </details>
       <details id="cmd-ready">
-        <summary><code>lorebin <b>ready</b></code></summary>
+        <summary><code>lorebin <b>ready</b> <span>[--cached]</span></code></summary>
         <p>List open tasks whose dependencies have all closed. Missing dependencies and links to non-task records keep a task out of this list.</p>
       </details>
       <details id="cmd-show">
@@ -370,6 +376,11 @@ Check whether the time zone test restores the original setting.</code></pre>
           <li><code>--depth N</code>: With <code>--connected</code> only, follow up to <code>N</code> connections in sequence (positive integer, default 1).</li>
           <li>Use <code>--cached</code> to search the last indexed version of each selected checkout without checking for changes.</li>
         </ul>
+      </details>
+      <details id="cmd-sync">
+        <summary><code>lorebin <b>sync</b> <span>[--json]</span></code></summary>
+        <p>Update this checkout's SQLite index from Markdown without changing the files. In JSON, the counts are in <code>.result.added</code>, <code>.result.updated</code> and <code>.result.removed</code>. A timestamp change alone does not count as an update.</p>
+        <p>If a save succeeds but the index update fails, Lorebin prints a warning and keeps the Markdown. If you see this warning or a cached query reports a missing index, run <code>lorebin sync</code> or retry the query without <code>--cached</code>.</p>
       </details>
       <details id="cmd-ref">
         <summary><code>lorebin <b>ref</b> ID | PROJECT/ID</code></summary>
