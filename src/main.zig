@@ -545,6 +545,12 @@ fn runNew(init: std.process.Init, args: *Args, project: Project, out: Output) !v
         std.debug.print("Saved {s}, but could not check for similar tasks ({t}).\n", .{ saved.id, err });
         break :blk null;
     };
+    const inbox_matches: ?[]const index.SimilarMatch = if (refs.registry) |r|
+        index.similarInbox(r, project.id.?, saved.title, properties.written()) catch |err| blk: {
+            std.debug.print("Saved {s}, but could not check the inbox ({t}).\n", .{ saved.id, err });
+            break :blk null;
+        }
+    else if (project.id == null) &.{} else null;
     if (out.json) return out.result(.{
         .id = saved.id,
         .path = saved.path,
@@ -553,10 +559,16 @@ fn runNew(init: std.process.Init, args: *Args, project: Project, out: Output) !v
         .type = saved.type,
         .status = saved.status,
         .similar = suggestions,
+        .similar_inbox = inbox_matches,
     });
     try out.saved(saved);
-    for (suggestions orelse return) |other| {
+    for (suggestions orelse &.{}) |other| {
         std.debug.print("Similar open task: {s}  {s} ({s})\n", .{
+            other.id, other.title, try mem.join(arena, ", ", other.reasons),
+        });
+    }
+    for (inbox_matches orelse &.{}) |other| {
+        std.debug.print("Similar inbox suggestion: {s}  {s} ({s})\n", .{
             other.id, other.title, try mem.join(arena, ", ", other.reasons),
         });
     }

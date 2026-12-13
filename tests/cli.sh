@@ -879,15 +879,63 @@ mkdir -p similar/.lorebin
     sed -n '3p' err | grep -F "$title  Copper relay" >/dev/null
     "$bin" new "Beryllium" --similar >/dev/null 2>err
     test ! -s err
-    "$bin" new "Copper relay" --json | jq -e '.result | has("similar") | not' >/dev/null
+    "$bin" new "Copper relay" --json | jq -e '.result | (has("similar") or has("similar_inbox")) | not' >/dev/null
     printf '# Glacier\n\n- TYPE: task\n- STATUS: OPEN\n' >".lorebin/records/$linked/RECORD.md"
-    "$bin" new "Glacier" --similar --json | jq -e --arg id "$linked" '.result.similar | map(.id) == [$id]' >/dev/null
+    "$bin" new "Glacier" --similar --json | jq -e --arg id "$linked" '
+        .result | (.similar | map(.id) == [$id]) and .similar_inbox == []' >/dev/null
     expect_error 2 new --similar --type note "Review"
     printf '# Broken\n\n- TYPE: task\n' >".lorebin/records/$linked/RECORD.md"
     "$bin" new "Saved despite lookup failure" --similar --json >saved 2>err
     grep -q 'could not check for similar tasks' err
     jq -e '.result | has("similar") and .similar == null' saved >/dev/null
     "$bin" show "$(jq -r .result.id saved)" | grep -q 'Saved despite lookup failure'
+)
+
+mkdir similar-inbox
+(
+    cd similar-inbox
+    export XDG_DATA_HOME="$tmp/similar-inbox-data"
+    mkdir peer
+    "$bin" init >/dev/null
+    "$bin" --root peer init >/dev/null
+    here=$(cat .lorebin/id)
+    peer=$(cat peer/.lorebin/id)
+    "$bin" project connect "$peer" >/dev/null
+    "$bin" --root peer project connect "$here" >/dev/null
+    evidence=$("$bin" --root peer new "Evidence")
+    incoming=$(echo "Check both." | "$bin" --root peer new "Copper relay" --outbox "$here" --source "$evidence" --stdin)
+    other=$("$bin" new "Check wiring" --inbox --file second --file second)
+    both=$("$bin" new "Copper" --type note --inbox --file first)
+    "$bin" new "Copper mine" --inbox >/dev/null
+    echo "Quartz" | "$bin" new "Unrelated" --inbox --stdin >/dev/null
+    dismissed=$("$bin" new "Copper relay" --inbox --file second)
+    "$bin" dismiss "$dismissed" >/dev/null
+    previous=$("$bin" new "Copper relay" --type note --inbox --file second)
+    "$bin" accept "$previous" >/dev/null
+    for i in 1 2 3; do
+        "$bin" new "Copper relay $i" >/dev/null
+    done
+    local_source=$("$bin" new "Evidence")
+    echo "Try again." | "$bin" new "Quartz" --outbox "$peer" --source "$local_source" --stdin >/dev/null
+    "$bin" new "Copper relay" --similar --file first --file second --file first --json >matches 2>err
+    test ! -s err
+    jq -e --arg a "$both" --arg b "$other" --arg c "$incoming" '
+        .result | (.similar | length == 3) and (.similar_inbox | map(.id) == [$a,$b,$c])
+        and .similar_inbox[0].reasons == ["term Copper (title)", "file first"]
+        and .similar_inbox[1].reasons == ["file second"]
+        and .similar_inbox[2].reasons == ["term Copper (title)", "term relay (title)"]' matches >/dev/null
+    id=$("$bin" new "Copper relay" --similar --file second 2>err)
+    test -f ".lorebin/records/$id/RECORD.md"
+    grep -Fxq "Similar inbox suggestion: $other  Check wiring (file second)" err
+    grep -Fq "Similar inbox suggestion: $incoming  Copper relay" err
+    "$bin" new "Quartz" --similar --json | jq -e '.result.similar_inbox == []' >/dev/null
+    touch unavailable
+    XDG_DATA_HOME="$PWD/unavailable" "$bin" new "Copper relay" --similar --json >matches 2>err
+    jq -e '.result | (.similar | length == 3) and .similar_inbox == null' matches >/dev/null
+    test -s err
+    printf '# Invalid\n\n- TYPE: task\n' >".lorebin/records/$id/RECORD.md"
+    "$bin" new "Copper relay" --similar --json 2>err | jq -e --arg id "$incoming" '
+        .result | .similar == null and .similar_inbox[0].id == $id' >/dev/null
 )
 
 mkdir -p budget/.lorebin

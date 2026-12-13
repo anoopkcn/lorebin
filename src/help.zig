@@ -130,12 +130,13 @@ pub fn command(cmd: Command) Str {
             \\Identical submissions return the pending ID or the existing outcome.
             \\
             \\Only when creating a record directly:
-            \\      --similar         Show up to three similar local open tasks on stderr
+            \\      --similar         Report similar open tasks and inbox suggestions
             \\      --depends-on ID   Block this task until the named task closes
             \\      --origin ID       Record a contribution's origin as PROJECT/ID
             \\      --supersedes ID   Replace a note or decision of the same type
             \\
-            \\Use --similar only for tasks. In JSON, read result.similar.
+            \\For tasks, --similar shows up to three open tasks and three inbox items
+            \\on stderr. In JSON, read result.similar and result.similar_inbox.
             \\You can repeat --tag and --file. Direct records also allow repeated
             \\--depends-on, --supersedes and --source. Use full IDs for PROJECT/ID.
             \\Direct --source accepts PROJECT/ID and checks the target. --origin works offline.
