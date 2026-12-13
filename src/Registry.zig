@@ -72,30 +72,28 @@ pub fn open(init: std.process.Init, current: ?Project, writable: bool) !Registry
     if (!Dir.path.isAbsolute(base)) return error.MissingHome;
     const path = try Dir.path.join(arena, &.{ base, "lorebin" });
     const key = if (current) |p| if (p.id != null) try stamp(p) else null else null;
+    const dir = try Dir.cwd().createDirPathOpen(init.io, path, .{});
+    defer dir.close(init.io);
+    var buffer: [Dir.max_path_bytes]u8 = undefined;
+    const file = try arena.printSentinel("{s}/registry.sqlite", .{buffer[0..try dir.realPath(init.io, &buffer)]}, 0);
 
     var ro: ?*sql.sqlite3 = null;
     errdefer _ = sql.sqlite3_close(ro);
     if (!writable) {
-        if (Dir.cwd().realPathFileAlloc(init.io, path, arena)) |dir| {
-            const file = try arena.printSentinel("{s}/registry.sqlite", .{dir}, 0);
-            if (try sqlite.open(&ro, file, .read_only) and try sqlite.userVersion(ro.?) == schema_version) {
-                if (key == null or blk: {
-                    const stmt = try sqlite.prepare(ro.?, "SELECT 1 FROM checkouts WHERE stamp = ? AND id = ? AND path = ?");
-                    defer _ = sql.sqlite3_finalize(stmt);
-                    try sqlite.bindAll(stmt, .{ key.?, current.?.id.?, current.?.path });
-                    break :blk try sqlite.step(stmt);
-                }) return .{ .arena = arena, .io = init.io, .db = ro.? };
-            } else {
-                _ = sql.sqlite3_close(ro);
-                ro = null;
-            }
-        } else |err| switch (err) {
-            error.FileNotFound, error.NotDir => {},
-            else => return err,
+        if (try sqlite.open(&ro, file, .read_only) and try sqlite.userVersion(ro.?) == schema_version) {
+            if (key == null or blk: {
+                const stmt = try sqlite.prepare(ro.?, "SELECT 1 FROM checkouts WHERE stamp = ? AND id = ? AND path = ?");
+                defer _ = sql.sqlite3_finalize(stmt);
+                try sqlite.bindAll(stmt, .{ key.?, current.?.id.?, current.?.path });
+                break :blk try sqlite.step(stmt);
+            }) return .{ .arena = arena, .io = init.io, .db = ro.? };
+        } else {
+            _ = sql.sqlite3_close(ro);
+            ro = null;
         }
     }
 
-    const r = openWritable(arena, init.io, path, current, key) catch |err| {
+    const r = openWritable(arena, init.io, file, current, key) catch |err| {
         const db = ro orelse return err;
         std.debug.print("Could not register {s}: {t}\n", .{ current.?.path, err });
         return .{ .arena = arena, .io = init.io, .db = db };
@@ -104,13 +102,20 @@ pub fn open(init: std.process.Init, current: ?Project, writable: bool) !Registry
     return r;
 }
 
-fn openWritable(arena: mem.Allocator, io: Io, path: Str, current: ?Project, key: ?Str) !Registry {
-    try Dir.cwd().createDirPath(io, path);
-    const dir = try Dir.cwd().realPathFileAlloc(io, path, arena);
-    const file = try arena.printSentinel("{s}/registry.sqlite", .{dir}, 0);
+fn openWritable(arena: mem.Allocator, io: Io, file: [:0]const u8, current: ?Project, key: ?Str) !Registry {
     var db: ?*sql.sqlite3 = null;
     errdefer _ = sql.sqlite3_close(db);
-    _ = try sqlite.open(&db, file, .create);
+    _ = sqlite.open(&db, file, .create) catch |err| {
+        if (builtin.os.tag != .windows and sql.sqlite3_extended_errcode(db) == sql.SQLITE_CANTOPEN) {
+            switch (sql.sqlite3_system_errno(db)) {
+                @backingInt(std.posix.E.PERM) => return error.PermissionDenied,
+                @backingInt(std.posix.E.ACCES) => return error.AccessDenied,
+                @backingInt(std.posix.E.NOENT) => try Dir.accessAbsolute(io, Dir.path.dirname(file).?, .{ .write = true }),
+                else => {},
+            }
+        }
+        return err;
+    };
     try sqlite.exec(db.?, "PRAGMA foreign_keys = ON;");
     if (try sqlite.userVersion(db.?) != schema_version or key != null) {
         try sqlite.exec(db.?, "BEGIN IMMEDIATE;");
@@ -413,6 +418,7 @@ test "registry upgrade keeps connected searches and explicit acceptance policies
     defer memory.deinit();
     const arena = memory.allocator();
     const path = try tmp.dir.realPathFileAlloc(io, ".", arena);
+    const file = try arena.printSentinel("{s}/registry.sqlite", .{path}, 0);
     const p = try Project.open(arena, io, path, true);
     defer p.close();
     const cases = [_]struct { sql: [:0]const u8, policy: Policy }{
@@ -447,12 +453,12 @@ test "registry upgrade keeps connected searches and explicit acceptance policies
     };
     for (cases) |case| {
         {
-            const old = try openWritable(arena, io, path, p, try stamp(p));
+            const old = try openWritable(arena, io, file, p, try stamp(p));
             defer old.close();
             if (case.policy == .manual) _ = try old.acceptance(p, .manual);
             try sqlite.exec(old.db, case.sql);
         }
-        const r = try openWritable(arena, io, path, p, try stamp(p));
+        const r = try openWritable(arena, io, file, p, try stamp(p));
         defer r.close();
         try testing.expectEqual(schema_version, try sqlite.userVersion(r.db));
         try testing.expectEqual(case.policy, try r.acceptance(p, null));
@@ -476,11 +482,12 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
     defer memory.deinit();
     const arena = memory.allocator();
     const path = try tmp.dir.realPathFileAlloc(io, ".", arena);
+    const file = try arena.printSentinel("{s}/registry.sqlite", .{path}, 0);
     const p = try Project.open(arena, io, path, true);
     defer p.close();
     const id = "20261212-0000000001";
     {
-        const old = try openWritable(arena, io, path, p, try stamp(p));
+        const old = try openWritable(arena, io, file, p, try stamp(p));
         defer old.close();
         try sqlite.exec(old.db,
             \\ALTER TABLE suggestions DROP COLUMN properties;
@@ -494,7 +501,7 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
         defer _ = sql.sqlite3_finalize(insert);
         try sqlite.run(insert, .{ id, p.id.? });
     }
-    const r = try openWritable(arena, io, path, p, try stamp(p));
+    const r = try openWritable(arena, io, file, p, try stamp(p));
     defer r.close();
     const pending = try Suggestion.get(r, p.id.?, .inbox, id);
     try testing.expectEqualStrings("20261212-0000000003", pending.source.?);

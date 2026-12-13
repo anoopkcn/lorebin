@@ -91,6 +91,27 @@ mkdir projects
     project=$(cat upstream/.lorebin/id)
     echo "$project" | grep -Eq '^p-[0-9]{8}-[0-9a-hjkmnp-tv-z]{10}$'
     task=$("$bin" --root upstream new "Shared task")
+    registry=$(realpath "$XDG_DATA_HOME/lorebin")
+    for blocked in "$XDG_DATA_HOME" "$registry/registry.sqlite"; do
+        chmod 000 "$blocked"
+        if test ! -r "$blocked"; then
+            expect_error 1 project list
+            grep -Eq 'AccessDenied|PermissionDenied' err
+        fi
+        chmod u+rwX "$blocked"
+    done
+    if command -v sandbox-exec >/dev/null && sandbox-exec -p '(version 1)(allow default)' /usr/bin/true 2>/dev/null; then
+        restricted() {
+            sandbox-exec -D "REGISTRY=$registry" \
+                -p '(version 1)(allow default)(deny file-read* file-write* (subpath (param "REGISTRY")))' \
+                "$bin" --root upstream "$@"
+        }
+        code=0
+        restricted inbox >out 2>err || code=$?
+        test "$code" = 1
+        test ! -s out
+        test "$(cat err)" = 'lorebin: PermissionDenied'
+    fi
     git -C upstream add .lorebin
     git -C upstream -c user.name=Tester -c user.email=test@example.org -c commit.gpgsign=false commit -qm "Share project"
     git clone -q upstream clone

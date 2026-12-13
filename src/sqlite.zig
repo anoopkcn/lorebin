@@ -65,6 +65,7 @@ pub fn check(rc: c_int) !void {
     return switch (rc) {
         sql.SQLITE_OK => {},
         sql.SQLITE_CORRUPT, sql.SQLITE_NOTADB => error.CorruptIndex,
+        sql.SQLITE_READONLY => error.AccessDenied,
         else => error.IndexFailed,
     };
 }
