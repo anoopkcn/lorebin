@@ -85,6 +85,7 @@ pub fn command(cmd: Command) Str {
             \\  scope            Show the default search scope
             \\  scope connected  Include direct connections in ordinary searches
             \\  scope local      Restore local search as the default
+            \\  acceptance [MODE]  Show or set manual (default), agent or disabled
             \\
             \\To suggest connections in Git, list one ID per line in .lorebin/connections.
             \\Use a full project ID such as p-20261212-k7mx4p9q2v.

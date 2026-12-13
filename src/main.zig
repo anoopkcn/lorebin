@@ -192,7 +192,7 @@ fn runSkill(init: std.process.Init, args: *Args, root: ?Str, out: Output, show_h
     if (report.conflict) return error.SkillConflict;
 }
 
-const ProjectAction = enum { info, upgrade, fork, list, discover, prefer, forget, connections, connect, disconnect, scope };
+const ProjectAction = enum { info, upgrade, fork, list, discover, prefer, forget, connections, connect, disconnect, scope, acceptance };
 
 fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
     const action = try args.command(ProjectAction) orelse return out.text(help.command(.project));
@@ -219,10 +219,19 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
         return out.projectInfo(project);
     }
 
-    if (action == .connections or action == .connect or action == .disconnect or action == .scope) {
+    if (action == .connections or action == .connect or action == .disconnect or action == .scope or action == .acceptance) {
         const project = try Project.open(arena, init.io, root, false);
         defer project.close();
         const id = project.id orelse return error.LegacyProject;
+        if (action == .acceptance) {
+            const update = try args.command(Registry.Policy);
+            try args.done();
+            const registry = try Registry.open(init, project, update != null);
+            defer registry.close();
+            const policy = try registry.acceptance(project, update);
+            if (out.json) return out.result(.{ .policy = policy });
+            return out.writer.print("{t}\n", .{policy});
+        }
         if (action == .scope) {
             const update = try args.command(Registry.Scope);
             try args.done();

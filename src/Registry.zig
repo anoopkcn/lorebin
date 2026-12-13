@@ -20,7 +20,7 @@ pub const Checkout = struct {
     preferred: ?bool = null,
 };
 
-const schema_version: c_int = 1;
+const schema_version: c_int = 2;
 const schema = std.fmt.comptimePrint(
     \\CREATE TABLE IF NOT EXISTS checkouts (
     \\  id TEXT, stamp TEXT PRIMARY KEY, path TEXT
@@ -39,6 +39,18 @@ const schema = std.fmt.comptimePrint(
     \\  stamp TEXT REFERENCES checkouts ON DELETE CASCADE, id TEXT,
     \\  PRIMARY KEY (stamp, id)
     \\);
+    \\CREATE TABLE IF NOT EXISTS acceptance (
+    \\  stamp TEXT REFERENCES checkouts ON DELETE CASCADE, id TEXT, policy TEXT NOT NULL,
+    \\  PRIMARY KEY (stamp, id)
+    \\);
+    \\CREATE TABLE IF NOT EXISTS suggestions (
+    \\  id TEXT PRIMARY KEY, sender TEXT NOT NULL, recipient TEXT NOT NULL, source TEXT NOT NULL,
+    \\  kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, fingerprint TEXT NOT NULL,
+    \\  status TEXT NOT NULL DEFAULT 'pending', reason TEXT, record_id TEXT, checkout TEXT
+    \\);
+    \\CREATE INDEX IF NOT EXISTS suggestions_sender ON suggestions(sender);
+    \\CREATE INDEX IF NOT EXISTS suggestions_recipient ON suggestions(recipient);
+    \\CREATE INDEX IF NOT EXISTS suggestions_fingerprint ON suggestions(fingerprint);
     \\CREATE VIEW IF NOT EXISTS locations AS
     \\  SELECT id, path, stamp, p.id IS NOT NULL AS preferred
     \\  FROM checkouts LEFT JOIN preferences p USING(id, stamp)
@@ -105,7 +117,7 @@ fn openWritable(arena: mem.Allocator, io: Io, path: Str, current: ?Project, key:
     if (ver != schema_version or key != null) {
         try sqlite.check(sql.sqlite3_exec(db, "BEGIN IMMEDIATE;", null, null, null));
         if (ver != schema_version) {
-            if (ver != 0) return error.CorruptIndex;
+            if (ver != 0 and ver != 1) return error.CorruptIndex;
             try sqlite.check(sql.sqlite3_exec(db, schema, null, null, null));
         }
         if (key) |k| {
@@ -122,7 +134,7 @@ pub fn close(r: Registry) void {
     _ = sql.sqlite3_close(r.db);
 }
 
-fn stamp(p: Project) !Str {
+pub fn stamp(p: Project) !Str {
     switch (builtin.os.tag) {
         .macos => {
             var st: std.c.Stat = undefined;
@@ -197,6 +209,21 @@ pub fn setConnection(r: Registry, p: Project, target: Str, enabled: bool) !void 
 }
 
 pub const Scope = enum { local, connected };
+
+pub const Policy = enum { manual, agent, disabled };
+
+pub fn acceptance(r: Registry, p: Project, update: ?Policy) !Policy {
+    const stmt = try sqlite.prepare(r.db, if (update != null)
+        "INSERT OR REPLACE INTO acceptance VALUES (?, ?, ?)"
+    else
+        "SELECT policy FROM acceptance WHERE stamp = ? AND id = ?");
+    defer _ = sql.sqlite3_finalize(stmt);
+    try sqlite.bind(stmt, 1, try stamp(p));
+    try sqlite.bind(stmt, 2, p.id.?);
+    if (update) |policy| try sqlite.bind(stmt, 3, @tagName(policy));
+    if (!try sqlite.step(stmt)) return update orelse .manual;
+    return std.meta.stringToEnum(Policy, try sqlite.column(stmt, 0)) orelse error.CorruptIndex;
+}
 
 pub fn searchScope(r: Registry, p: Project, update: ?Scope) !Scope {
     const stmt = try sqlite.prepare(r.db, if (update) |scope| switch (scope) {

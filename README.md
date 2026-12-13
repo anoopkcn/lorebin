@@ -211,7 +211,7 @@ Lorebin registers checkouts with a project ID as you use them. The registry trac
 | `lorebin project discover DIR` | Register projects in or below `DIR`, skipping `.git`, build caches, symlinks and projects without IDs. |
 | `lorebin project prefer DIR` | Choose the checkout for lookups from another project. |
 | `lorebin project info ID` | Resolve a full project ID and print the selected checkout. |
-| `lorebin project forget DIR` | Remove a path, its preference, outgoing connections and default search scope from the registry. Files stay in place. Using the checkout again registers it again. |
+| `lorebin project forget DIR` | Remove a path, its preference, outgoing connections, acceptance policy and default search scope from the registry. Files and suggestion history stay in place. Using the checkout again registers it again. |
 
 Inside a checkout, commands use that checkout. An explicit `--root DIR` selects exactly that directory for `info`, `upgrade` and `fork`. From elsewhere, `project info ID` uses the preferred checkout or the only available one. If several are available without a preference, Lorebin lists the choices and exits with code `4`.
 
@@ -233,6 +233,9 @@ Run these commands in the checkout that will read the other project's records, o
 | `lorebin project scope` | Show this checkout's default search scope. |
 | `lorebin project scope connected` | Include direct connections in ordinary searches from this checkout. |
 | `lorebin project scope local` | Restore the local default and keep the connections available for `search --connected`. |
+| `lorebin project acceptance [MODE]` | Show or set the acceptance policy for suggestions in this checkout. |
+
+With the default `manual` policy, agents must ask you before accepting a suggestion. Set `agent` to let them accept relevant suggestions independently. The agent guide governs this distinction because the CLI cannot tell who invoked it. Set `disabled` to block acceptance in the CLI. This setting follows the checkout when it moves. New clones and independent forks start in `manual` mode.
 
 Connections work in one direction. Connecting A to B leaves B's permissions unchanged. The registry remembers the source checkout and its project ID, so a rename preserves connections while a new clone, worktree or independent fork starts with none. The target ID follows your checkout preference.
 

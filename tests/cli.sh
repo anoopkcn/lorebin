@@ -227,6 +227,8 @@ mkdir connections
     check_scope b "$b $c" --connected
     check_scope c "$c" --connected
     "$bin" --root a project scope connected >/dev/null
+    test "$("$bin" --root a project acceptance)" = manual
+    "$bin" --root a project acceptance agent --json | jq -e '.result.policy == "agent"' >/dev/null
     chmod 444 "$XDG_DATA_HOME/lorebin/registry.sqlite"
     chmod 555 "$XDG_DATA_HOME/lorebin"
     check_scope a "$a $b" 2>err
@@ -253,6 +255,7 @@ mkdir connections
     test -z "$(git -C a status --porcelain)"
     git clone -q a copy
     test "$("$bin" --root copy project scope)" = local
+    test "$("$bin" --root copy project acceptance)" = manual
     "$bin" --root copy project connections --json | jq -e --arg b "$b" '
         .result | .suggested == [$b] and .enabled == []' >/dev/null
     check_scope copy "$a" --connected
@@ -266,6 +269,7 @@ mkdir connections
     check_scope a "$a" --connected --depth 2 2>err
     grep -q "$b" err
     mv a moved
+    test "$("$bin" --root moved project acceptance)" = agent
     "$bin" --root moved project connections --json | jq -e --arg b "$b" '.result.enabled == [$b]' >/dev/null
     "$bin" --root moved project disconnect "$b" >/dev/null
     "$bin" --root moved project connections --json | jq -e --arg b "$b" '
