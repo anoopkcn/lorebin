@@ -200,8 +200,7 @@ pub fn command(cmd: Command) Str {
             \\Choose one scope or use the default shown by 'lorebin project scope'.
             \\See 'lorebin project list' for project IDs.
             \\By default, search checks Markdown in every selected checkout.
-            \\Use --cached to reuse the last index built by search, ls, ready or sync.
-            \\It can miss edits, including changes saved through Lorebin.
+            \\With --cached, edits from an editor or Git can be missing.
             \\Run 'lorebin sync' in a checkout to update its index before cached queries.
             \\
             \\Examples:

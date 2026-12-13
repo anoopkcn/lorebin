@@ -77,7 +77,7 @@ pub fn open(init: std.process.Init, current: ?Project, writable: bool) !Registry
     if (!writable) {
         if (Dir.cwd().realPathFileAlloc(init.io, path, arena)) |dir| {
             const file = try arena.printSentinel("{s}/registry.sqlite", .{dir}, 0);
-            if (try sqlite.open(&ro, file, true) and try sqlite.userVersion(ro.?) == schema_version) {
+            if (try sqlite.open(&ro, file, .read_only) and try sqlite.userVersion(ro.?) == schema_version) {
                 if (key == null or blk: {
                     const stmt = try sqlite.prepare(ro.?, "SELECT 1 FROM checkouts WHERE stamp = ? AND id = ? AND path = ?");
                     defer _ = sql.sqlite3_finalize(stmt);
@@ -109,7 +109,7 @@ fn openWritable(arena: mem.Allocator, io: Io, path: Str, current: ?Project, key:
     const file = try arena.printSentinel("{s}/registry.sqlite", .{dir}, 0);
     var db: ?*sql.sqlite3 = null;
     errdefer _ = sql.sqlite3_close(db);
-    _ = try sqlite.open(&db, file, false);
+    _ = try sqlite.open(&db, file, .create);
     try sqlite.exec(db.?, "PRAGMA foreign_keys = ON;");
     if (try sqlite.userVersion(db.?) != schema_version or key != null) {
         try sqlite.exec(db.?, "BEGIN IMMEDIATE;");

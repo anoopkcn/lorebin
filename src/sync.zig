@@ -2,6 +2,7 @@ const std = @import("std");
 const sql = @import("sqlite");
 const sqlite = @import("sqlite.zig");
 const Project = @import("Project.zig");
+const Record = @import("Record.zig");
 const Catalog = @import("Catalog.zig");
 const Changes = @import("Changes.zig");
 const index = @import("index.zig");
@@ -43,7 +44,7 @@ pub fn query(comptime T: type, project: Project, policy: Policy, comptime read: 
 fn run(comptime T: type, project: Project, policy: Policy, rebuild: bool, comptime read: anytype, args: anytype) !T {
     const db = switch (policy) {
         .automatic => (try reconcile(project, rebuild)).db,
-        .cached => try index.begin(try index.cachePath(project), true),
+        .cached => try index.begin(try index.cachePath(project), .read_only),
     };
     defer _ = sql.sqlite3_close(db);
     return @call(.auto, read, .{db} ++ args);
@@ -66,7 +67,7 @@ fn reconcile(project: Project, rebuild: bool) !Snapshot {
         }
     }
 
-    const db = try index.begin(try index.indexPath(project, cache), lock == null);
+    const db = try index.begin(try index.indexPath(project, cache), if (lock == null) .read_only else .create);
     errdefer _ = sql.sqlite3_close(db);
     var current = project;
     current.records = try project.openRecords();
@@ -76,4 +77,22 @@ fn reconcile(project: Project, rebuild: bool) !Snapshot {
     try index.apply(db, project.arena, changes);
     try sqlite.exec(db, "COMMIT; BEGIN");
     return .{ .db = db, .summary = changes.summary };
+}
+
+pub fn saved(project: Project, record: Record) !void {
+    const cache = project.meta.openDir(project.io, "cache", .{ .follow_symlinks = false }) catch |err| switch (err) {
+        error.FileNotFound => return,
+        else => return err,
+    };
+    defer cache.close(project.io);
+    const lock = try Project.lockFile(project.io, cache, "index.lock");
+    defer lock.close(project.io);
+    _ = cache.statFile(project.io, "index.sqlite", .{ .follow_symlinks = false }) catch |err| switch (err) {
+        error.FileNotFound => return,
+        else => return err,
+    };
+    const db = try index.begin(try index.indexPath(project, cache), .existing);
+    defer _ = sql.sqlite3_close(db);
+    try index.replace(db, project.arena, record);
+    try sqlite.exec(db, "COMMIT");
 }

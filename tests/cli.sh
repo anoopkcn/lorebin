@@ -600,16 +600,19 @@ mkdir -p snapshots/.lorebin
     test "$("$bin" ls --cached)" = "$original  Original marker"
     printf '# External marker\n\n- TYPE: task\n- STATUS: OPEN\n- FILES: external.zig\n' >"$record"
     saved=$("$bin" new "Separate task" --file saved.zig)
+    "$bin" ready --cached | grep -q "$saved  Separate task"
+    "$bin" search --cached --file saved.zig | grep -q "$saved"
     echo 'Found beryllium.' | "$bin" append "$saved" --section Findings --stdin >/dev/null
-    "$bin" close "$saved" >/dev/null
-    "$bin" search --cached original | grep -q "$original"
-    test -z "$("$bin" search --cached beryllium)"
-    test -z "$("$bin" search --cached --file external.zig)"
-    "$bin" sync --json | jq -e '.version == 1 and .result == {"added":1,"updated":1,"removed":0}' >/dev/null
-    "$bin" search --cached --file external.zig | grep -q "$original"
     "$bin" search --cached beryllium | grep -q "$saved"
-    "$bin" search --cached --file saved.zig --json | jq -e --arg id "$saved" '
+    "$bin" close "$saved" >/dev/null
+    test "$("$bin" ls --cached -c)" = "$saved  Separate task"
+    test "$("$bin" ready --cached)" = "$original  Original marker"
+    "$bin" search --cached original | grep -q "$original"
+    "$bin" search --cached beryllium --json | jq -e --arg id "$saved" '
         .result.matches[0].record | .id == $id and .status == "CLOSED"' >/dev/null
+    test -z "$("$bin" search --cached --file external.zig)"
+    "$bin" sync --json | jq -e '.version == 1 and .result == {"added":0,"updated":1,"removed":0}' >/dev/null
+    "$bin" search --cached --file external.zig | grep -q "$original"
     test -z "$("$bin" search --cached original)"
     printf '# Broken\n\n- TYPE: task\n' >"$record"
     expect_error 2 sync --json
@@ -624,6 +627,8 @@ mkdir -p snapshots/.lorebin
     printf '# Reopened\n\n- TYPE: task\n- STATUS: OPEN\n' >"$dep"
     test "$("$bin" ready --cached)" = "$original  Edited marker"
     test "$("$bin" ready)" = "$saved  Reopened"
+    "$bin" close "$saved" >/dev/null
+    test "$("$bin" ready --cached)" = "$original  Edited marker"
     printf '# Evidence\n\n- TYPE: note\n- STATUS: CLOSED\n' >"$dep"
     test -z "$("$bin" ready)"
     rm "$dep"
@@ -647,7 +652,8 @@ mkdir -p snapshots/.lorebin
     mv removed .lorebin/records
     echo corrupt >.lorebin/cache/index.sqlite
     recovered=$("$bin" new "Recoverable write" 2>err)
-    test ! -s err
+    grep -q "$recovered.*lorebin sync" err
+    "$bin" show "$recovered" | grep -q 'Recoverable write'
     expect_error 1 search --cached recoverable
     test "$(cat .lorebin/cache/index.sqlite)" = corrupt
     test "$("$bin" sync)" = "2 added, 0 updated, 0 removed."

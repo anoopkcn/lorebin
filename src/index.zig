@@ -222,7 +222,7 @@ fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !re
 }
 
 fn readCache(project: Project, ids: []const Str) !Cache {
-    const db = try begin(try cachePath(project), true);
+    const db = try begin(try cachePath(project), .read_only);
     defer _ = sql.sqlite3_close(db);
     const arena = project.arena;
     const rows = try arena.alloc(?Cached, ids.len);
@@ -242,10 +242,10 @@ fn readCache(project: Project, ids: []const Str) !Cache {
     return rows;
 }
 
-pub fn begin(path: [:0]const u8, read_only: bool) !*sql.sqlite3 {
+pub fn begin(path: [:0]const u8, mode: sqlite.Mode) !*sql.sqlite3 {
     var db: ?*sql.sqlite3 = null;
     errdefer _ = sql.sqlite3_close(db);
-    if (!try sqlite.open(&db, path, read_only)) return error.IndexFailed;
+    if (!try sqlite.open(&db, path, mode)) return error.IndexFailed;
     const handle = db.?;
     try sqlite.exec(handle, if (sql.sqlite3_db_readonly(handle, "main") == 1)
         "BEGIN;"
@@ -254,7 +254,7 @@ pub fn begin(path: [:0]const u8, read_only: bool) !*sql.sqlite3 {
 
     const ver = try sqlite.userVersion(handle);
     if (ver == schema_version) return handle;
-    if (read_only) return error.IndexFailed;
+    if (mode != .create) return error.IndexFailed;
     if (ver != 0 or blk: {
         const s = try prepare(handle, "SELECT 1 FROM sqlite_master LIMIT 1");
         defer _ = sql.sqlite3_finalize(s);
@@ -273,6 +273,19 @@ pub fn begin(path: [:0]const u8, read_only: bool) !*sql.sqlite3 {
         \\PRAGMA user_version = {d};
     , .{schema_version}));
     return handle;
+}
+
+pub fn replace(db: *sql.sqlite3, arena: mem.Allocator, record: Record) !void {
+    const doc = blk: {
+        const lookup = try prepare(db, "SELECT doc FROM records WHERE id = ?");
+        defer _ = sql.sqlite3_finalize(lookup);
+        try bind(lookup, 1, record.summary.id);
+        break :blk if (try step(lookup)) sql.sqlite3_column_int64(lookup, 0) else null;
+    };
+    try apply(db, arena, .{
+        .remove = if (doc) |id| &.{id} else &.{},
+        .put = &.{.{ .record = &record }},
+    });
 }
 
 pub fn apply(db: *sql.sqlite3, arena: mem.Allocator, changes: Changes) !void {
@@ -318,10 +331,47 @@ pub fn apply(db: *sql.sqlite3, arena: mem.Allocator, changes: Changes) !void {
 }
 
 fn write(path: [:0]const u8, loader: *Catalog.Loader) !void {
-    const db = try begin(path, false);
+    const db = try begin(path, .create);
     defer _ = sql.sqlite3_close(db);
     try apply(db, loader.project.arena, try Changes.detect(db, loader));
     try sqlite.exec(db, "COMMIT");
+}
+
+test "a failed index replacement leaves the saved file and the previous snapshot intact" {
+    const testing = std.testing;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const io = testing.io;
+    const alloc = arena.allocator();
+    const project = try Project.open(alloc, io, try tmp.dir.realPathFileAlloc(io, ".", alloc), true);
+    defer project.close();
+    _ = try sync.refresh(project);
+    const task = try project.createRecord("Keep the original", .task, "- FILES: example.zig\n- VERIFIED: 2026-12-10\n");
+    const path = try cachePath(project);
+    {
+        const db = try begin(path, .existing);
+        defer _ = sql.sqlite3_close(db);
+        try sqlite.exec(db, "CREATE TRIGGER reject_content BEFORE INSERT ON content BEGIN SELECT RAISE(ABORT, 'fail'); END; COMMIT");
+    }
+
+    const closed = try project.update(task.id, task.revision, .close);
+    try testing.expectEqualDeep(closed, (try project.read(task.id)).summary);
+    const old = try search(project, .{ .file = "example.zig", .policy = .cached });
+    try testing.expectEqualDeep(task, old.matches[0].record);
+    try testing.expectError(error.IndexFailed, sync.refresh(project));
+    const text = try search(project, .{ .text = "original", .policy = .cached });
+    try testing.expectEqualDeep(task, text.matches[0].record);
+    {
+        const db = try begin(path, .existing);
+        defer _ = sql.sqlite3_close(db);
+        try sqlite.exec(db, "DROP TRIGGER reject_content; COMMIT");
+    }
+
+    try testing.expectEqualDeep(Changes.Summary{ .added = 0, .updated = 1, .removed = 0 }, try sync.refresh(project));
+    const current = try search(project, .{ .file = "example.zig", .policy = .cached });
+    try testing.expectEqualDeep(closed, current.matches[0].record);
 }
 
 test "only current queries rebuild incompatible indices" {

@@ -2,10 +2,16 @@ const sql = @import("sqlite");
 const std = @import("std");
 const Str = []const u8;
 
-pub fn open(db: *?*sql.sqlite3, path: [:0]const u8, read_only: bool) !bool {
-    const flags = if (read_only) sql.SQLITE_OPEN_READONLY else sql.SQLITE_OPEN_READWRITE | sql.SQLITE_OPEN_CREATE;
+pub const Mode = enum { read_only, existing, create };
+
+pub fn open(db: *?*sql.sqlite3, path: [:0]const u8, mode: Mode) !bool {
+    const flags = switch (mode) {
+        .read_only => sql.SQLITE_OPEN_READONLY,
+        .existing => sql.SQLITE_OPEN_READWRITE,
+        .create => sql.SQLITE_OPEN_READWRITE | sql.SQLITE_OPEN_CREATE,
+    };
     const rc = sql.sqlite3_open_v2(path, db, flags | sql.SQLITE_OPEN_NOFOLLOW, null);
-    if (read_only and rc == sql.SQLITE_CANTOPEN) return false;
+    if (mode == .read_only and rc == sql.SQLITE_CANTOPEN) return false;
     try check(rc);
     try check(sql.sqlite3_busy_timeout(db.*, 5000));
     try exec(db.*.?, "PRAGMA trusted_schema = OFF");
