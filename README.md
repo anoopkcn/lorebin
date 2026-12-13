@@ -115,6 +115,8 @@ lorebin search --file README.md
 
 Search runs locally with SQLite FTS5 and uses the [Porter stemming algorithm](https://www.sqlite.org/fts5.html#porter_tokenizer) to match related English words. It shows the matching passages, explains why it selected the record and includes evidence from linked records. If you supply both a query and a file, records matching either can appear.
 
+On an Apple M6 Mac, Lorebin 0.4.0 took a median of 145.5 ms over 11 runs to find five matches in 100,000 generated records with an existing index. The [Mac search benchmarks](https://lorebin.io/docs/#performance) also cover broad queries, edits and index rebuilds.
+
 
 ## Organize and share records
 
