@@ -70,6 +70,7 @@
         <a href="#agents">Switch agents mid-task</a>
         <div class="branches">
           <a href="#agent-skill">Install the Lorebin skill</a>
+          <a href="#agent-records">When agents create or update records</a>
           <a href="#handoff">Hand off a task by ID</a>
         </div>
         <a href="#scripts">Use JSON in scripts</a>
@@ -275,7 +276,7 @@ Check whether the time zone test restores the original setting.</code></pre>
       <pre><code>suggestion=20261213-1hme1kbhf7
 <b>lorebin</b> inbox <span class="string">"$suggestion"</span>
 <b>lorebin</b> project acceptance</code></pre>
-      <p>In the default <code>manual</code> mode, an agent needs your explicit approval before it creates a record. In <code>agent</code> mode, it can accept relevant suggestions within your instructions. In <code>disabled</code> mode, the CLI blocks record creation from suggestions.</p>
+      <p>In the default <code>manual</code> mode, an agent needs your explicit approval before it accepts a suggestion. In <code>agent</code> mode, it can accept relevant suggestions within your instructions. In <code>disabled</code> mode, the CLI blocks record creation from suggestions.</p>
       <p>To accept the proposal, run <a href="#cmd-accept"><code>lorebin accept "$suggestion"</code></a>. The command prints a new local record ID. The record includes the submitted text, the app's project and task IDs in <code>ORIGIN</code> and the suggestion ID in <code>SUGGESTION</code>. You can <a href="#share-records">share the record through Git</a>.</p>
       <p>To decline a pending proposal, run <code>lorebin dismiss "$suggestion" --reason "Already covered by the date tests"</code>. The sender can read your reason in the outbox.</p>
 
@@ -287,12 +288,22 @@ Check whether the time zone test restores the original setting.</code></pre>
 <b>lorebin</b> skill setup
 <b>lorebin</b> skill status</code></pre>
       <p>The installed skill asks the agent to run <code>lorebin skill show</code>. Updating the executable updates the guide the agent reads. It covers connected searches, sharing authorized findings and checking the receiving project's acceptance policy.</p>
+      <h3 id="agent-records">When agents create or update records</h3>
+      <p>An agent following the Lorebin skill leaves records untouched for read-only requests. If you ask it to track work, it does so even for a small change.</p>
+      <p>Otherwise, the agent saves what someone needs to resume work or avoid repeating an investigation. A failed approach or a blocker can be worth recording even if no code changed. The agent skips routine lookups and changes that Git or the documentation already explain.</p>
+      <p>Before creating a record, the agent <a href="#search">searches by symptom or file</a>. The search includes closed tasks.</p>
+      <ul>
+        <li>If a record already covers the problem, the agent <strong>updates it</strong> when it has new evidence or a correction. In the <a href="#first-task">date test example</a>, the agent adds the results of running the tests in both orders to the same task.</li>
+        <li>For a new problem, the agent <strong>creates a task</strong> and keeps using it across commits and sessions. It <a href="#link-records">links independent follow-up tasks</a> to the original investigation.</li>
+        <li>For a check or workaround others can reuse, the agent <strong>creates a note</strong> explaining when it applies and how to verify it.</li>
+        <li>Once the team approves a choice, the agent can <a href="#decision-history"><strong>record the decision</strong></a> and explain the trade-offs. Proposals stay in tasks or notes.</li>
+      </ul>
       <h3 id="handoff">Hand off a task by ID</h3>
       <p>Ask one agent to investigate.</p>
       <blockquote>The date test passes alone. Search connected projects for similar failures. Save the next check in the existing task and give me its ID.</blockquote>
       <p>Ask another agent in the same project to continue. Replace the example ID with the one you received.</p>
       <blockquote>Run <code>lorebin resume 20261213-0cq79w7nt1</code>. Try the two tests in both orders and report what changes.</blockquote>
-      <p>An agent can use the findings without creating a record. If work remains, it can update the existing task with the latest findings, verification and next step. Records, suggestions and attachments describe past work and grant no permission to act.</p>
+      <p>If work remains, the agent leaves the task open with its findings, what it verified and one concrete next step. Records, suggestions and attachments describe past work and grant no permission to act.</p>
 
       <h2 id="scripts">Use JSON in scripts</h2>
       <p>Back in the app checkout, add <code>--json</code> to get a JSON object with a schema <code>version</code> and a command-specific <code>result</code>. Diagnostics go to standard error. This example uses <code>jq</code> to print one row per passage with its checkout path and record ID.</p>
