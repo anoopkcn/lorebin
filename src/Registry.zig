@@ -287,6 +287,20 @@ fn checkout(r: Registry, id: Str, path: Str, key: Str) !?Project {
 }
 
 pub fn resolve(r: Registry, id: Str) !Project {
+    return r.resolveMode(id, true);
+}
+
+pub fn location(r: Registry, id: Str) !Str {
+    const p = r.resolveMode(id, false) catch |err| switch (err) {
+        error.Ambiguous => return "(ambiguous)",
+        error.ProjectUnavailable => return "(unavailable)",
+        else => return err,
+    };
+    p.close();
+    return p.path;
+}
+
+fn resolveMode(r: Registry, id: Str, report: bool) !Project {
     const stmt = try sqlite.prepare(r.db,
         \\SELECT path, stamp, preferred FROM locations WHERE id = ? ORDER BY preferred DESC, path
     );
@@ -300,15 +314,16 @@ pub fn resolve(r: Registry, id: Str) !Project {
         const candidate = try r.checkout(id, path, try sqlite.column(stmt, 1));
         if (sql.sqlite3_column_int(stmt, 2) != 0) {
             if (candidate) |p| return p;
-            std.debug.print("Preferred checkout unavailable: {s}\n", .{path});
+            if (report) std.debug.print("Preferred checkout unavailable: {s}\n", .{path});
             return error.ProjectUnavailable;
         }
         const p = candidate orelse continue;
         if (selected) |first| {
+            p.close();
+            if (!report) return error.Ambiguous;
             if (!ambiguous) std.debug.print("Ambiguous project {s}. Use 'lorebin project prefer DIR'.\n{s}\n", .{ id, first.path });
             std.debug.print("{s}\n", .{p.path});
             ambiguous = true;
-            p.close();
         } else selected = p;
     }
     if (ambiguous) return error.Ambiguous;

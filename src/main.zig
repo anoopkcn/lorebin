@@ -308,8 +308,8 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
             const suggested = try project.suggestedConnections();
             const enabled = try registry.projectIds(project);
             if (out.json) return out.result(.{ .suggested = suggested, .enabled = enabled });
-            for (suggested) |target| try out.writer.print("{s}  suggested\n", .{target});
-            for (enabled) |target| try out.writer.print("{s}  enabled\n", .{target});
+            for (suggested) |target| try out.writer.print("{s}  suggested  {s}\n", .{ target, try registry.location(target) });
+            for (enabled) |target| try out.writer.print("{s}  enabled  {s}\n", .{ target, try registry.location(target) });
             return;
         }
         const target = try args.one();

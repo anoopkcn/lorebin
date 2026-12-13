@@ -469,13 +469,19 @@ mkdir connections
     "$bin" --root c project connect "$a" >/dev/null
     check_scope a "$a $b $c" --connected --depth 10
     cp -R b alternate
+    "$bin" --root alternate project info >/dev/null
+    "$bin" --root a project connections >links 2>err
+    test ! -s err
+    grep -Fxq "$b  enabled  (ambiguous)" links
     "$bin" project prefer alternate >/dev/null
+    "$bin" --root a project connections | grep -Eq "^$b  enabled  .*/alternate$"
     check_scope a "$a $b" --connected --depth 2
     "$bin" project forget alternate >/dev/null
     test -z "$(git -C a status --porcelain)"
     git clone -q a copy
     "$bin" --root copy project scope --json | jq -e '.result.scope == "connected"' >/dev/null
     "$bin" --root copy project acceptance --json | jq -e '.result.policy == "agent"' >/dev/null
+    "$bin" --root copy project connections | grep -Eq "^$b  suggested  .*/b$"
     "$bin" --root copy project connections --json | jq -e --arg b "$b" '
         .result | .suggested == [$b] and .enabled == []' >/dev/null
     check_scope copy "$a"
@@ -489,6 +495,9 @@ mkdir connections
     "$bin" --root a project scope local >/dev/null
     check_scope a "$a"
     mv b offline
+    "$bin" --root a project connections >links 2>err
+    test ! -s err
+    grep -Fxq "$b  enabled  (unavailable)" links
     check_scope a "$a" --connected --depth 2 2>err
     grep -q "$b" err
     mv a moved

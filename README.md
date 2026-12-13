@@ -241,7 +241,7 @@ Run these commands in the checkout that will read the other project's records, o
 
 | Command | Effect |
 |---|---|
-| `lorebin project connections` | Show the IDs suggested in Git and the IDs you have enabled locally. |
+| `lorebin project connections` | Show suggested and locally enabled connections and their resolved paths. |
 | `lorebin project connect ID` | Enable a connection from this checkout to the named project. |
 | `lorebin project disconnect ID` | Disable that connection. The suggestion in Git stays in place. |
 | `lorebin project scope` | Show this checkout's default search scope. |
