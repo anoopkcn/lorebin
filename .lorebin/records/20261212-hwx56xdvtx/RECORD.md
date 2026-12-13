@@ -48,7 +48,7 @@ The [structured SQLite index](../20261212-s52bj20s8w/RECORD.md) lets both retrie
 
 ## Next step
 
-Plan the [inbox and outbox](../20261212-rcqw0g4v0y/RECORD.md). Start by defining how to retry acceptance if the Markdown record was written but the SQLite update failed.
+Start [Phase 6](../20261212-rcqw0g4v0y/RECORD.md) by adding persistent suggestion storage to the local registry.
 
 ## Inbox and outbox
 
@@ -58,9 +58,7 @@ Sending, viewing or dismissing a suggestion leaves both working trees untouched.
 
 Suggestions stay on the machine where they were created and survive checkout moves and search index rebuilds.
 
-## Open questions
-
-- The [inbox and outbox task](../20261212-rcqw0g4v0y/RECORD.md) tracks withdrawal, duplicate detection, dismissal reasons and retention of reviewed suggestions.
+The [review policies](../20261213-06fe3ryxsd/RECORD.md) govern how projects submit and review suggestions. The [recovery decision](../20261213-04fsnaav81/RECORD.md) explains how to retry acceptance without creating a duplicate record.
 
 ## Implementation order
 
