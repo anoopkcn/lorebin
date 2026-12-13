@@ -118,12 +118,19 @@ const Output = struct {
     }
 
     fn suggestion(out: Output, s: Suggestion, box: Suggestion.Box) !void {
+        const peer = if (s.isLocal()) "local" else if (box == .inbox) s.sender else s.recipient;
         try out.writer.print("{s}  {t}  {s}  {t}  {s}\n", .{
-            s.id, s.status, if (box == .inbox) s.sender else s.recipient, s.type, s.title,
+            s.id, s.status, peer, s.type, s.title,
         });
         if (s.reason) |reason| try out.writer.print("  Reason: {s}\n", .{reason});
         if (s.record_id) |id| try out.writer.print("  Record: {s}\n", .{id});
-        if (s.body) |body| try out.writer.print("  Origin: {s}/{s}\n\n{s}\n", .{ s.sender, s.source, mem.trimEnd(u8, body, "\r\n") });
+        if (s.body) |body| {
+            if (s.source) |id| {
+                if (s.isLocal()) try out.writer.print("  Source: {s}\n", .{id}) else try out.writer.print("  Origin: {s}/{s}\n", .{ s.sender, id });
+            }
+            try out.writer.writeAll(s.properties);
+            if (body.len != 0) try out.writer.print("\n{s}\n", .{mem.trimEnd(u8, body, "\r\n")});
+        }
     }
 
     fn projectInfo(out: Output, project: Project) !void {
@@ -450,6 +457,111 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
     if (result.omitted != 0) try out.writer.print("Omitted {d} passages.\n", .{result.omitted});
 }
 
+fn readBody(project: Project) !Str {
+    var stdin = Io.File.stdin().readerStreaming(project.io, &.{});
+    const body = try stdin.interface.allocRemaining(project.arena, .unlimited);
+    if (mem.trim(u8, body, " \t\r\n").len == 0 or !std.unicode.utf8ValidateSlice(body)) return error.InvalidInput;
+    return body;
+}
+
+fn runNew(init: std.process.Init, args: *Args, project: Project, out: Output) !void {
+    const arena = project.arena;
+    const inbox = args.remove("--inbox") != null;
+    const target = try args.option("--outbox");
+    const kind = try args.recordType() orelse .task;
+    const stdin = args.remove("--stdin") != null;
+    const queued = inbox or target != null;
+    var refs: Registry.References = .{
+        .init = init,
+        .local = project,
+        .registry = if (queued) null else Registry.openLocal(init, project),
+    };
+    defer if (refs.registry) |r| r.close();
+    var properties = Io.Writer.Allocating.init(arena);
+    if (target == null) {
+        const Field = struct { flag: Str, key: Str, kind: enum { tag, file, link, source } };
+        for ([_]Field{
+            .{ .flag = "--tag", .key = "TAGS", .kind = .tag },
+            .{ .flag = "--file", .key = "FILES", .kind = .file },
+            .{ .flag = "--depends-on", .key = "DEPENDS-ON", .kind = .link },
+            .{ .flag = "--source", .key = "SOURCE", .kind = .source },
+            .{ .flag = "--supersedes", .key = "SUPERSEDES", .kind = .link },
+        }) |field| {
+            if (inbox and (field.kind == .link or field.kind == .source)) continue;
+            var first = true;
+            while (try args.option(field.flag)) |value| {
+                if (first) try properties.writer.print("- {s}: ", .{field.key}) else try properties.writer.writeAll(", ");
+                try properties.writer.writeAll(switch (field.kind) {
+                    .tag => value,
+                    .file => try recordPath(arena, value),
+                    .link => try project.resolve(value),
+                    .source => try refs.resolveTarget(value),
+                });
+                first = false;
+            }
+            if (!first) try properties.writer.writeByte('\n');
+        }
+    }
+
+    if (queued) {
+        const here = project.id orelse return error.LegacyProject;
+        const source_id = try args.option("--source");
+        const resubmit = args.remove("--resubmit") != null;
+        if (kind == .decision) return error.InvalidInput;
+        if (target) |id| {
+            if (inbox or !Project.isProjectId(id) or mem.eql(u8, here, id) or source_id == null or !stdin) return error.InvalidInput;
+        }
+        const title = try args.one();
+        const origin = if (source_id) |id| try project.resolve(id) else null;
+        const body = if (stdin) try readBody(project) else "";
+        const r = try Registry.open(init, project, true);
+        defer r.close();
+        const result = try Suggestion.send(r, project, .{
+            .id = try Project.newId(arena, init.io),
+            .sender = here,
+            .recipient = target orelse here,
+            .source = origin,
+            .type = kind,
+            .title = title,
+            .properties = properties.written(),
+            .body = body,
+        }, resubmit);
+        if (out.json) return out.result(result);
+        if (result.status != .pending) return out.suggestion(result, if (inbox) .inbox else .outbox);
+        return out.writer.print("{s}\n", .{result.id});
+    }
+
+    if (try args.option("--origin")) |value| {
+        if (Project.qualified(value) == null) return error.InvalidInput;
+        try properties.writer.print("- ORIGIN: {s}\n", .{value});
+    }
+    const similar = args.remove("--similar") != null;
+    if (similar and kind != .task) return error.InvalidInput;
+    const title = try args.one();
+    if (stdin) try properties.writer.print("\n{s}\n", .{mem.trimEnd(u8, try readBody(project), "\r\n")});
+    const saved = try project.createRecord(title, kind, properties.written());
+    if (!similar) return out.saved(saved);
+    const suggestions = index.similar(project, saved) catch |err| blk: {
+        std.debug.print("Saved {s}, but could not check for similar tasks ({t}).\n", .{ saved.id, err });
+        break :blk null;
+    };
+    if (out.json) return out.result(.{
+        .id = saved.id,
+        .path = saved.path,
+        .revision = saved.revision,
+        .title = saved.title,
+        .type = saved.type,
+        .status = saved.status,
+        .similar = suggestions,
+    });
+    try out.saved(saved);
+    for (suggestions orelse return) |other| {
+        std.debug.print("Similar open task: {s}  {s} ({s})\n", .{
+            other.id, other.title, try mem.join(arena, ", ", other.reasons),
+        });
+    }
+}
+
 fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Output, cmd: Command) !void {
     const here = project.id orelse return error.LegacyProject;
     if (cmd == .inbox or cmd == .outbox) {
@@ -468,35 +580,6 @@ fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Ou
         if (out.json) return out.result(items);
         for (items) |item| try out.suggestion(item, box);
         return;
-    }
-
-    if (cmd == .suggest) {
-        const target = try args.option("--to") orelse return error.InvalidInput;
-        const source_id = try args.option("--source") orelse return error.InvalidInput;
-        const kind = try args.recordType() orelse .task;
-        const resubmit = args.remove("--resubmit") != null;
-        if (!Project.isProjectId(target) or mem.eql(u8, here, target) or kind == .decision or args.remove("--stdin") == null)
-            return error.InvalidInput;
-        const title = try args.one();
-        const origin = try project.resolve(source_id);
-        var stdin = Io.File.stdin().readerStreaming(init.io, &.{});
-        const body = try stdin.interface.allocRemaining(project.arena, .unlimited);
-        if (mem.trim(u8, body, " \t\r\n").len == 0 or !std.unicode.utf8ValidateSlice(body))
-            return error.InvalidInput;
-        const r = try Registry.open(init, project, true);
-        defer r.close();
-        const result = try Suggestion.send(r, project, .{
-            .id = try Project.newId(project.arena, init.io),
-            .sender = here,
-            .recipient = target,
-            .source = origin,
-            .type = kind,
-            .title = title,
-            .body = body,
-        }, resubmit);
-        if (out.json) return out.result(result);
-        if (result.status != .pending) return out.suggestion(result, .outbox);
-        return out.writer.print("{s}\n", .{result.id});
     }
 
     const reason = if (cmd == .dismiss) try args.option("--reason") else null;
@@ -545,67 +628,17 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             const result = try sql_query.run(project, statement);
             return if (out.json) out.result(result) else result.print(writer);
         },
-        .suggest, .inbox, .outbox, .accept, .dismiss, .withdraw => return runSuggestions(init, args, project, out, cmd),
+        .new => return runNew(init, args, project, out),
+        .inbox, .outbox, .accept, .dismiss, .withdraw => return runSuggestions(init, args, project, out, cmd),
         else => {},
     }
     var refs: Registry.References = .{ .init = init, .local = project, .registry = Registry.openLocal(init, project) };
     defer if (refs.registry) |r| r.close();
     switch (cmd) {
-        .help, .version, .@"--version", .skill, .project, .search, .query, .suggest, .inbox, .outbox, .accept, .dismiss, .withdraw => unreachable,
+        .help, .version, .@"--version", .skill, .project, .search, .query, .new, .inbox, .outbox, .accept, .dismiss, .withdraw => unreachable,
         .init => {
             if (out.json) return out.result(.{ .path = ".lorebin/records" });
             try out.writer.writeAll("Initialized .lorebin/records/\n");
-        },
-        .new => {
-            const kind = try args.recordType() orelse .task;
-            const origin = try args.option("--origin");
-            if (origin) |value| if (Project.qualified(value) == null) return error.InvalidInput;
-            var properties = Io.Writer.Allocating.init(arena);
-            const Field = struct { flag: Str, key: Str, kind: enum { tag, file, link, source } };
-            for ([_]Field{
-                .{ .flag = "--tag", .key = "TAGS", .kind = .tag },
-                .{ .flag = "--file", .key = "FILES", .kind = .file },
-                .{ .flag = "--depends-on", .key = "DEPENDS-ON", .kind = .link },
-                .{ .flag = "--source", .key = "SOURCE", .kind = .source },
-                .{ .flag = "--supersedes", .key = "SUPERSEDES", .kind = .link },
-            }) |field| {
-                var first = true;
-                while (try args.option(field.flag)) |value| {
-                    if (first) try properties.writer.print("- {s}: ", .{field.key}) else try properties.writer.writeAll(", ");
-                    try properties.writer.writeAll(switch (field.kind) {
-                        .tag => value,
-                        .file => try recordPath(arena, value),
-                        .link => try project.resolve(value),
-                        .source => try refs.resolveTarget(value),
-                    });
-                    first = false;
-                }
-                if (!first) try properties.writer.writeByte('\n');
-            }
-            if (origin) |value| try properties.writer.print("- ORIGIN: {s}\n", .{value});
-            const similar = args.remove("--similar") != null;
-            if (similar and kind != .task) return error.InvalidInput;
-            const saved = try project.createRecord(try args.one(), kind, properties.written());
-            if (!similar) return out.saved(saved);
-            const suggestions = index.similar(project, saved) catch |err| blk: {
-                std.debug.print("Saved {s}, but could not check for similar tasks ({t}).\n", .{ saved.id, err });
-                break :blk null;
-            };
-            if (out.json) return out.result(.{
-                .id = saved.id,
-                .path = saved.path,
-                .revision = saved.revision,
-                .title = saved.title,
-                .type = saved.type,
-                .status = saved.status,
-                .similar = suggestions,
-            });
-            try out.saved(saved);
-            for (suggestions orelse return) |other| {
-                std.debug.print("Similar open task: {s}  {s} ({s})\n", .{
-                    other.id, other.title, try mem.join(arena, ", ", other.reasons),
-                });
-            }
         },
         .append, .close => {
             const revision = try args.option("--revision");

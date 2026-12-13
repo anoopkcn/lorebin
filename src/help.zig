@@ -1,7 +1,7 @@
 const skill = @import("skill.zig");
 const Str = []const u8;
 
-pub const Command = enum { help, version, @"--version", skill, init, project, new, ls, ready, search, sync, query, ref, todo, doctor, show, @"resume", append, close, suggest, inbox, outbox, accept, dismiss, withdraw };
+pub const Command = enum { help, version, @"--version", skill, init, project, new, ls, ready, search, sync, query, ref, todo, doctor, show, @"resume", append, close, inbox, outbox, accept, dismiss, withdraw };
 
 const global_options =
     \\      --root DIR  Use this directory as the project root
@@ -18,7 +18,7 @@ pub const overview =
     \\  lorebin [command] [flags]
     \\
     \\Common commands:
-    \\  new      Create a task, note or decision
+    \\  new      Create a record or submit a task or note for review
     \\  ls       List open tasks, including blocked ones
     \\  ready    List tasks you can start
     \\  show     Read a record and its revision
@@ -37,9 +37,8 @@ pub const overview =
     \\  doctor   Check record links and task handoffs
     \\
     \\Suggestions:
-    \\  suggest   Send a task or note to a connected project
-    \\  inbox     Review suggestions for this project
-    \\  outbox    Check suggestions sent from this project
+    \\  inbox     Review local and incoming suggestions
+    \\  outbox    Check suggestions sent to other projects
     \\  accept    Create a local record from a suggestion
     \\  dismiss   Decline a pending suggestion
     \\  withdraw  Retract a pending suggestion you sent
@@ -82,14 +81,8 @@ pub fn command(cmd: Command) Str {
             \\  lorebin skill setup --help
         ),
         .version, .@"--version" => page("Print the installed version.", "version", "Alias: lorebin --version"),
-        .suggest => page("Propose a task or note to a directly connected project.", "suggest TITLE --to PROJECT --source ID --stdin",
-            \\Read a self-contained Markdown body from standard input. Cite a local
-            \\record with --source. Use --type note to propose a note instead of a task.
-            \\Identical submissions return the existing outcome. Use --resubmit to
-            \\send a dismissed suggestion again.
-        ),
-        .inbox => page("List actionable suggestions or read one in full.", "inbox [ID]", filters),
-        .outbox => page("List sent suggestions or read one in full.", "outbox [ID]", filters),
+        .inbox => page("Review local suggestions and those from other projects.", "inbox [ID]", filters),
+        .outbox => page("List suggestions sent to other projects or read one in full.", "outbox [ID]", filters),
         .accept => page("Accept an inbox suggestion and print the local record ID.", "accept ID",
             \\Check 'lorebin project acceptance' first. Agents need explicit approval
             \\in manual mode. Retry in the same checkout after an interrupted write.
@@ -120,25 +113,38 @@ pub fn command(cmd: Command) Str {
             \\Use a full project ID such as p-20261212-k7mx4p9q2v.
             \\Commit .lorebin/id and, after a fork, .lorebin/forked-from.
         ),
-        .new => page("Create a record and print its ID. Tasks start open.", "new TITLE",
+        .new => page("Create a record or submit a suggestion and print its ID.", "new TITLE",
             \\Options:
             \\      --type TYPE       Choose task (default), note or decision
+            \\      --stdin           Read a Markdown body from standard input
+            \\      --inbox           Submit a task or note for review in this project
+            \\      --outbox PROJECT  Send a task or note to a directly connected project
+            \\      --resubmit        Submit a dismissed suggestion again
             \\      --tag TAG         Add a label
             \\      --file PATH       Associate a project-relative file with the record
+            \\      --source ID       Cite a supporting record
+            \\
+            \\Use either --inbox or --outbox to submit a suggestion. Both accept one
+            \\local --source. With --outbox, --source and --stdin are required and
+            \\--file and --tag are unavailable. Review with 'lorebin inbox ID'.
+            \\Identical submissions return the pending ID or the existing outcome.
+            \\
+            \\Only when creating a record directly:
             \\      --similar         Show up to three similar local open tasks on stderr
             \\      --depends-on ID   Block this task until the named task closes
-            \\      --source ID       Cite a local record or use PROJECT/ID
             \\      --origin ID       Record a contribution's origin as PROJECT/ID
             \\      --supersedes ID   Replace a note or decision of the same type
             \\
             \\Use --similar only for tasks. In JSON, read result.similar.
-            \\You can repeat each option above except --type, --similar and --origin.
-            \\Use full IDs on both sides of '/'. Only --source and --origin accept
-            \\qualified IDs. --source checks the target. --origin also works offline.
+            \\You can repeat --tag and --file. Direct records also allow repeated
+            \\--depends-on, --supersedes and --source. Use full IDs for PROJECT/ID.
+            \\Direct --source accepts PROJECT/ID and checks the target. --origin works offline.
             \\
             \\Examples:
             \\  lorebin new "Review the docs" --tag docs --file README.md
             \\  lorebin new "Release checklist" --type note
+            \\  lorebin new "Check cache expiry" --inbox --file src/cache.zig
+            \\  lorebin new "Review the build" --outbox PROJECT --source ID --stdin
         ),
         .ls => page("List open tasks in ID order, including blocked tasks.", "ls",
             \\Options:

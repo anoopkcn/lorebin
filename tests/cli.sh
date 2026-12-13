@@ -188,21 +188,31 @@ mkdir suggestions
     source_id=$(cat sender.id)
     propose() {
         printf 'Rebuild the cache.\n\nCheck for expired entries.\n' |
-            "$bin" --root sender suggest "Review cache" --to "$receiver" --source "$source_id" --stdin "$@"
+            "$bin" --root sender new "Review cache" --outbox "$receiver" --source "$source_id" --stdin "$@"
     }
 
     (
         export XDG_DATA_HOME="$tmp/no-registry"
-        expect_error 2 --root sender suggest Bad --to "$sender" --source "$source_id" --stdin
+        expect_error 2 --root sender suggest Bad --to "$receiver" --source "$source_id" --stdin
+        expect_error 2 --root sender new Bad --outbox "$sender" --source "$source_id" --stdin
+        expect_error 2 --root sender new Bad --outbox "$receiver" --source "$source_id"
+        expect_error 2 --root sender new Bad --outbox "$receiver" --stdin
+        expect_error 2 --root sender new Bad --outbox "$receiver" --inbox --source "$source_id" --stdin
+        expect_error 2 --root sender new Bad --outbox "$receiver" --source "$source_id" --stdin --file private
+        expect_error 2 --root sender new Bad --inbox --type decision
+        expect_error 2 --root sender new Bad --inbox --similar
+        expect_error 2 --root sender new Bad --inbox --depends-on "$source_id"
+        expect_error 2 --root sender new Bad --inbox --source "$source_id" --source "$source_id"
+        expect_error 3 --root sender new Bad --inbox --source 20000101-0000000000
+        expect_error 2 --root sender new Bad --inbox --stdin </dev/null
         expect_error 2 --root sender inbox -a --status pending
         expect_error 2 --root sender accept
         test ! -e "$XDG_DATA_HOME"
     )
     "$bin" --root receiver project connect "$sender" >/dev/null
-    echo body | expect_error 2 --root sender suggest Bad --to "$receiver" --source "$source_id" --stdin
+    echo body | expect_error 2 --root sender new Bad --outbox "$receiver" --source "$source_id" --stdin
     "$bin" --root sender project connect "$receiver" >/dev/null
-    expect_error 2 --root sender suggest Bad --to "$receiver" --source "$source_id" --type decision --stdin
-    echo '<<<<<<< conflict' | expect_error 4 --root sender suggest Bad --to "$receiver" --source "$source_id" --stdin
+    echo '<<<<<<< conflict' | expect_error 4 --root sender new Bad --outbox "$receiver" --source "$source_id" --stdin
     propose >first &
     pid=$!
     propose >second
@@ -227,7 +237,7 @@ mkdir suggestions
     revised=$(propose --type note --resubmit)
     test "$revised" != "$note"
     "$bin" --root sender project disconnect "$receiver" >/dev/null
-    echo body | expect_error 2 --root sender suggest Bad --to "$receiver" --source "$source_id" --stdin
+    echo body | expect_error 2 --root sender new Bad --outbox "$receiver" --source "$source_id" --stdin
     "$bin" --root receiver dismiss "$replacement" >/dev/null
     for dir in sender receiver; do
         "$bin" --root "$dir" search Evidence >/dev/null
@@ -275,6 +285,59 @@ mkdir suggestions
     rm "moved/$record"
     expect_error 3 --root moved accept "$revised"
     test ! -e "moved/$record"
+)
+
+mkdir local-inbox
+(
+    cd local-inbox
+    export XDG_DATA_HOME="$tmp/local-inbox-data"
+    git init -q
+    "$bin" init >/dev/null
+    git add .lorebin
+    git -c user.name=Tester -c user.email=test@example.org -c commit.gpgsign=false commit -qm "Initial project"
+    git clone -q . ../inbox-clone
+    expect_error 2 new Bad --resubmit
+    expect_error 2 new Bad --stdin </dev/null
+    task=$("$bin" new "Inspect zircon" --inbox)
+    test "$("$bin" new --inbox "Inspect zircon")" = "$task"
+    "$bin" inbox "$task" --json | jq -e '
+        .result | .sender == .recipient and .source == null and .body == "" and .type == "task"' >/dev/null
+    "$bin" --root ../inbox-clone inbox | grep -q "$task  pending  local  task  Inspect zircon"
+    test -z "$(git status --porcelain -- .lorebin)"
+    test -z "$("$bin" outbox --all)"
+    expect_error 3 outbox "$task"
+    expect_error 3 withdraw "$task"
+    accepted=$("$bin" accept "$task")
+    record=".lorebin/records/$accepted/RECORD.md"
+    grep -Fxq -- "- SUGGESTION: $task" "$record"
+    test "$(grep -Ec '^- (ORIGIN|SOURCE):' "$record")" = 0
+    test "$("$bin" ready)" = "$accepted  Inspect zircon"
+
+    propose_note() {
+        printf '## Finding\n\nCheck the expiry.\n' |
+            "$bin" new "Cache" --inbox --source "${accepted#*-}" --type note --file src/a --tag cache --tag checks --stdin "$@"
+    }
+    note=$(propose_note --file src/b)
+    test "$(propose_note --file src/b)" = "$note"
+    other=$(propose_note)
+    test "$other" != "$note"
+    "$bin" dismiss "$other" >/dev/null
+    "$bin" inbox "$note" | grep -Fq -- '- FILES: src/a, src/b'
+    "$bin" inbox "$note" --json | jq -e --arg source "$accepted" '
+        .result | .source == $source and .type == "note" and (.body | contains("expiry"))' >/dev/null
+    expect_error 3 --root ../inbox-clone accept "$note"
+    saved=$("$bin" accept "$note")
+    record=".lorebin/records/$saved/RECORD.md"
+    grep -Fxq -- "- SOURCE: $accepted" "$record"
+    grep -Fxq -- "- SUGGESTION: $note" "$record"
+    grep -Fxq -- '- FILES: src/a, src/b' "$record"
+    grep -Fxq -- '- TAGS: cache, checks' "$record"
+    grep -Fxq -- '- TYPE: note' "$record"
+    test "$(grep -c '^- ORIGIN:' "$record")" = 0
+    test -z "$("$bin" inbox)"
+    direct=$(printf '## Details\n\nDirect body.' | "$bin" new "Direct note" --type note --file src/a --stdin)
+    grep -Fxq 'Direct body.' ".lorebin/records/$direct/RECORD.md"
+    "$bin" doctor
 )
 
 mkdir references

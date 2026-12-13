@@ -20,7 +20,7 @@ pub const Checkout = struct {
     preferred: ?bool = null,
 };
 
-const schema_version: c_int = 3;
+const schema_version: c_int = 4;
 const schema = std.fmt.comptimePrint(
     \\CREATE TABLE IF NOT EXISTS checkouts (
     \\  id TEXT, stamp TEXT PRIMARY KEY, path TEXT
@@ -44,9 +44,10 @@ const schema = std.fmt.comptimePrint(
     \\  PRIMARY KEY (stamp, id)
     \\);
     \\CREATE TABLE IF NOT EXISTS suggestions (
-    \\  id TEXT PRIMARY KEY, sender TEXT NOT NULL, recipient TEXT NOT NULL, source TEXT NOT NULL,
+    \\  id TEXT PRIMARY KEY, sender TEXT NOT NULL, recipient TEXT NOT NULL, source TEXT,
     \\  kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, fingerprint TEXT NOT NULL,
-    \\  status TEXT NOT NULL DEFAULT 'pending', reason TEXT, record_id TEXT, checkout TEXT
+    \\  status TEXT NOT NULL DEFAULT 'pending', reason TEXT, record_id TEXT, checkout TEXT,
+    \\  properties TEXT NOT NULL DEFAULT ''
     \\);
     \\CREATE INDEX IF NOT EXISTS suggestions_sender ON suggestions(sender);
     \\CREATE INDEX IF NOT EXISTS suggestions_recipient ON suggestions(recipient);
@@ -120,6 +121,10 @@ fn openWritable(arena: mem.Allocator, io: Io, path: Str, current: ?Project, key:
             if (ver == 1 or ver == 2) try sqlite.exec(db.?,
                 \\INSERT INTO search_scope SELECT stamp, id, 'connected' FROM connected_search;
                 \\DROP TABLE connected_search;
+            );
+            if (ver == 2 or ver == 3) try sqlite.exec(db.?,
+                \\ALTER TABLE suggestions ALTER COLUMN source DROP NOT NULL;
+                \\ALTER TABLE suggestions ADD COLUMN properties TEXT NOT NULL DEFAULT '';
             );
         }
         if (key) |k| {
@@ -398,6 +403,8 @@ test "registry upgrade keeps connected searches and explicit acceptance policies
     const cases = [_]struct { sql: [:0]const u8, policy: Policy }{
         .{
             .sql =
+            \\ALTER TABLE suggestions DROP COLUMN properties;
+            \\ALTER TABLE suggestions ALTER COLUMN source SET NOT NULL;
             \\DROP TABLE search_scope;
             \\CREATE TABLE connected_search (
             \\  stamp TEXT REFERENCES checkouts ON DELETE CASCADE, id TEXT,
@@ -444,7 +451,7 @@ test "registry upgrade keeps connected searches and explicit acceptance policies
     }
 }
 
-test "retry uses the reservation across failures before and after the Markdown write" {
+test "a pending suggestion survives the registry upgrade and interrupted acceptance" {
     const Suggestion = @import("Suggestion.zig");
     const testing = std.testing;
     const io = testing.io;
@@ -456,15 +463,28 @@ test "retry uses the reservation across failures before and after the Markdown w
     const path = try tmp.dir.realPathFileAlloc(io, ".", arena);
     const p = try Project.open(arena, io, path, true);
     defer p.close();
+    const id = "20261212-0000000001";
+    {
+        const old = try openWritable(arena, io, path, p, try stamp(p));
+        defer old.close();
+        try sqlite.exec(old.db,
+            \\ALTER TABLE suggestions DROP COLUMN properties;
+            \\ALTER TABLE suggestions ALTER COLUMN source SET NOT NULL;
+            \\PRAGMA user_version = 3;
+        );
+        const insert = try sqlite.prepare(old.db,
+            \\INSERT INTO suggestions(id, sender, recipient, source, kind, title, body, fingerprint)
+            \\VALUES (?, 'p-20261212-0000000002', ?, '20261212-0000000003', 'task', 'Check build', 'Test it.', 'test')
+        );
+        defer _ = sql.sqlite3_finalize(insert);
+        try sqlite.run(insert, .{ id, p.id.? });
+    }
     const r = try openWritable(arena, io, path, p, try stamp(p));
     defer r.close();
-    const id = "20261212-0000000001";
-    const insert = try sqlite.prepare(r.db,
-        \\INSERT INTO suggestions(id, sender, recipient, source, kind, title, body, fingerprint)
-        \\VALUES (?, 'p-20261212-0000000002', ?, '20261212-0000000003', 'task', 'Check build', 'Test it.', 'test')
-    );
-    defer _ = sql.sqlite3_finalize(insert);
-    try sqlite.run(insert, .{ id, p.id.? });
+    const pending = try Suggestion.get(r, p.id.?, .inbox, id);
+    try testing.expectEqualStrings("20261212-0000000003", pending.source.?);
+    try testing.expectEqualStrings("", pending.properties);
+    try testing.expectEqualStrings("Test it.", pending.body.?);
     _ = try r.acceptance(p, .agent);
     try sqlite.exec(r.db,
         \\CREATE TRIGGER stop_before_write AFTER UPDATE OF status ON suggestions WHEN new.status = 'accepting'
