@@ -95,7 +95,7 @@ pub fn open(init: std.process.Init, current: ?Project, writable: bool) !Registry
 
     const r = openWritable(arena, init.io, file, current, key) catch |err| {
         const db = ro orelse return err;
-        std.debug.print("Could not register {s}: {t}\n", .{ current.?.path, err });
+        warnRegistration(current.?, err);
         return .{ .arena = arena, .io = init.io, .db = db };
     };
     _ = sql.sqlite3_close(ro);
@@ -170,10 +170,17 @@ const register_sql =
     \\WHERE id != excluded.id OR path != excluded.path
 ;
 
+fn warnRegistration(project: Project, err: anyerror) void {
+    switch (err) {
+        error.PermissionDenied, error.AccessDenied, error.ReadOnlyFileSystem => {},
+        else => std.debug.print("Could not register {s}: {t}\n", .{ project.path, err }),
+    }
+}
+
 pub fn openLocal(init: std.process.Init, project: Project) ?Registry {
     if (project.id == null) return null;
     return open(init, project, false) catch |err| {
-        std.debug.print("Could not register {s}: {t}\n", .{ project.path, err });
+        warnRegistration(project, err);
         return null;
     };
 }

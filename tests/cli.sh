@@ -95,6 +95,9 @@ mkdir projects
     for blocked in "$XDG_DATA_HOME" "$registry/registry.sqlite"; do
         chmod 000 "$blocked"
         if test ! -r "$blocked"; then
+            "$bin" --root upstream ls >out 2>err
+            grep -q "$task" out
+            test ! -s err
             expect_error 1 project list
             grep -Eq 'AccessDenied|PermissionDenied' err
         fi
@@ -106,6 +109,9 @@ mkdir projects
                 -p '(version 1)(allow default)(deny file-read* file-write* (subpath (param "REGISTRY")))' \
                 "$bin" --root upstream "$@"
         }
+        restricted ls >out 2>err
+        grep -q "$task" out
+        test ! -s err
         code=0
         restricted inbox >out 2>err || code=$?
         test "$code" = 1
@@ -476,6 +482,10 @@ mkdir connections
     test ! -s err
     check_scope a "$a $b $c" --global 2>err
     test ! -s err
+    mv a moved
+    check_scope moved "$a $b" 2>err
+    test ! -s err
+    mv moved a
     chmod 755 "$XDG_DATA_HOME/lorebin"
     chmod 644 "$XDG_DATA_HOME/lorebin/registry.sqlite"
     check_scope a "$a" --local
