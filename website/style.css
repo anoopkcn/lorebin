@@ -127,14 +127,6 @@ header {
   background: var(--paper);
   box-shadow: -1rem 0 var(--paper), 1rem 0 var(--paper);
 }
-header::after {
-  content: "";
-  position: absolute;
-  inset: auto var(--gutter, 0) -1px;
-  height: 4px;
-  background: radial-gradient(circle, #98afa6 1.15px, transparent 1.55px) center / 10px 4px repeat-x;
-  mask-image: linear-gradient(to right, transparent, black 10%, black 90%, transparent);
-}
 header a, footer a, .read { color: var(--ink); }
 nav { gap: clamp(1.75rem, 3.4vw, 3rem); }
 nav a:hover, footer a:hover, .read:hover, header a[aria-current] { color: var(--blue-ink); }
