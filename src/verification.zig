@@ -1,0 +1,115 @@
+const std = @import("std");
+const mem = std.mem;
+const epoch = std.time.epoch;
+const Project = @import("Project.zig");
+const Record = @import("Record.zig");
+const Str = []const u8;
+
+pub const Change = struct {
+    path: Str,
+    source: enum { git, mtime },
+    approximate: bool,
+    commits: ?usize,
+    latest: Str,
+};
+
+const History = struct { count: usize = 0, latest: u64 = 0 };
+const Files = std.StringArrayHashMapUnmanaged(History);
+
+fn nextMidnight(value: Str) ?u64 {
+    if (value.len != 10 or value[4] != '-' or value[7] != '-') return null;
+    const year = std.fmt.parseUnsigned(u16, value[0..4], 10) catch return null;
+    const month = std.fmt.parseUnsigned(u4, value[5..7], 10) catch return null;
+    const day = std.fmt.parseUnsigned(u8, value[8..], 10) catch return null;
+    if (year < epoch.epoch_year or month < 1 or month > 12) return null;
+    if (day == 0 or day > epoch.getDaysInMonth(year, @fromBackingInt(month))) return null;
+    var days: u64 = day;
+    for (epoch.epoch_year..year) |y| days += epoch.getDaysInYear(@intCast(y));
+    for (1..month) |m| days += epoch.getDaysInMonth(year, @fromBackingInt(@as(u4, @intCast(m))));
+    return days * std.time.s_per_day;
+}
+
+fn relative(path: Str) ?Str {
+    var name = path;
+    while (mem.startsWith(u8, name, "./")) name = name[2..];
+    if (mem.findAny(u8, name, "\\:") != null) return null;
+    var parts = mem.splitScalar(u8, name, '/');
+    while (parts.next()) |part| {
+        if (part.len == 0 or mem.eql(u8, part, "..") or mem.eql(u8, part, ".")) return null;
+    }
+    return name;
+}
+
+fn modified(project: Project, path: Str) ?u64 {
+    var dir = project.root;
+    var owned = false;
+    defer if (owned) dir.close(project.io);
+    var parts = mem.splitScalar(u8, path, '/');
+    while (parts.next()) |part| {
+        if (parts.index == null) {
+            const stat = dir.statFile(project.io, part, .{ .follow_symlinks = false }) catch return null;
+            const seconds = stat.mtime.toSeconds();
+            if (stat.kind != .file or seconds < 0) return null;
+            return @intCast(seconds);
+        }
+        const next = dir.openDir(project.io, part, .{ .follow_symlinks = false }) catch return null;
+        if (owned) dir.close(project.io);
+        owned = true;
+        dir = next;
+    }
+    return null;
+}
+
+fn gitHistory(project: Project, env: *const std.process.Environ.Map, files: *Files, since: u64) !bool {
+    const arena = project.arena;
+    var argv: std.ArrayList(Str) = .empty;
+    try argv.appendSlice(arena, &.{ "git", "--literal-pathspecs", "log", "--no-show-signature", "--no-renames", "--relative", "--format=%x00%ct", "--name-only", "-z", try arena.print("--since=@{d}", .{since}), "--" });
+    try argv.appendSlice(arena, files.keys());
+    var local = try env.clone(arena);
+    try local.put("GIT_NO_LAZY_FETCH", "1");
+    try local.put("GIT_ALLOW_PROTOCOL", "");
+    const result = std.process.run(arena, project.io, .{
+        .argv = argv.items,
+        .cwd = .{ .dir = project.root },
+        .environ_map = &local,
+        .stdout_limit = .limited(8 * 1024 * 1024),
+        .timeout = .{ .duration = .{ .clock = .awake, .raw = .fromSeconds(3) } },
+    }) catch return false;
+    if (!result.term.success()) return false;
+    var fields = mem.splitScalar(u8, result.stdout, 0);
+    var timestamp: u64 = 0;
+    while (fields.next()) |field| {
+        if (field.len == 0) {
+            timestamp = std.fmt.parseInt(u64, fields.next() orelse break, 10) catch return false;
+        } else if (timestamp >= since) {
+            const file = files.getPtr(mem.trimStart(u8, field, "\n")) orelse continue;
+            file.count += 1;
+            file.latest = @max(file.latest, timestamp);
+        }
+    }
+    return true;
+}
+
+pub fn changes(project: Project, record: Record, env: *const std.process.Environ.Map) ![]const Change {
+    const since = nextMidnight(record.verified orelse return &.{}) orelse return &.{};
+    const arena = project.arena;
+    var files: Files = .empty;
+    for (record.files) |file| try files.put(arena, relative(file) orelse continue, .{});
+    if (files.count() == 0) return &.{};
+    const git = try gitHistory(project, env, &files, since);
+    var changed: std.ArrayList(Change) = .empty;
+    for (files.keys(), files.values()) |path, history| {
+        const latest = if (git) history.latest else modified(project, path) orelse continue;
+        if (latest < since) continue;
+        const year = (epoch.EpochSeconds{ .secs = latest }).getEpochDay().calculateYearDay();
+        const day = year.calculateMonthDay();
+        try changed.append(arena, .{
+            .path = path,
+            .source = if (git) .git else .mtime,
+            .approximate = !git,
+            .commits = if (git) history.count else null,
+            .latest = try arena.print("{d:0>4}-{d:0>2}-{d:0>2}", .{ year.year, day.month.numeric(), day.day_index + 1 }),
+        });
+    }
+    return changed.items;
+}

@@ -42,6 +42,46 @@ printf 'existing\nlorebin %s\n' "$version" | cmp - appended.txt
 test ! -s pipe.err
 rm appended.txt pipe.err
 
+mkdir -p verification/project/src
+(
+    cd verification/project
+    "$bin" init >/dev/null
+    id=$("$bin" new "Check file history" --file 'src/a b' --file src/b --file './src/a b')
+    record=.lorebin/records/$id/RECORD.md
+    echo one >'src/a b'
+    echo two >src/b
+    TZ=UTC0 touch -t 202403010000.00 'src/a b'
+    TZ=UTC0 touch -t 202402292359.59 src/b
+    "$bin" resume "$id" --json | jq -e '.result | has("changed_files") | not' >/dev/null
+    cp "$record" original
+    echo '- VERIFIED: 2024-02-30' >>"$record"
+    "$bin" resume "$id" --json | jq -e '.result | .verified == "2024-02-30" and (has("changed_files") | not)' >/dev/null
+    cp original "$record"
+    echo '- VERIFIED: 2024-02-29' >>"$record"
+    echo unsafe >../outside
+    ln -s ../outside link
+    ln -s .. parent
+    printf '%s\n' "- FILES: ../outside, $tmp/verification/outside, link, parent/outside, missing, src" >>"$record"
+    PATH=/nonexistent "$bin" resume "$id" --json >approximate
+    jq -e '.result.changed_files == [{path:"src/a b",source:"mtime",approximate:true,commits:null,latest:"2024-03-01"}]' approximate >/dev/null
+    (cd src && "$bin" resume "$id") | grep -F 'Possibly changed since verification: src/a b (modified 2024-03-01, approximate)' >/dev/null
+    git init -q ..
+    git config user.name Tester
+    git config user.email test@example.org
+    git config commit.gpgsign false
+    git add src
+    GIT_COMMITTER_DATE=2024-03-01T00:59:59+0100 git commit -qm "Set up both files"
+    "$bin" resume "$id" --json | jq -e '.result | has("changed_files") | not' >/dev/null
+    echo change >>'src/a b'
+    GIT_COMMITTER_DATE=2024-03-01T00:00:00Z git commit -qam "Change the first file at midnight"
+    echo again >>'src/a b'
+    GIT_COMMITTER_DATE=2024-03-02T03:00:00Z git commit -qam "Change the same file again"
+    "$bin" resume "$id" --json | jq -e '.result.changed_files == [{path:"src/a b",source:"git",approximate:false,commits:2,latest:"2024-03-02"}]' >/dev/null
+    "$bin" resume "$id" | grep -F 'Changed since verification: src/a b (2 commits, latest 2024-03-02)' >/dev/null
+    TZ=UTC0 touch -t 202403010000.00 'src/a b'
+    PATH=/nonexistent "$bin" resume "$id" --json | cmp - approximate
+)
+
 mkdir projects
 (
     cd projects

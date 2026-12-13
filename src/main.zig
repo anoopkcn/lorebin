@@ -11,6 +11,7 @@ const index = @import("index.zig");
 const sync = @import("sync.zig");
 const retrieval = @import("retrieval.zig");
 const source = @import("source.zig");
+const verification_history = @import("verification.zig");
 const skill = @import("skill.zig");
 const help = @import("help.zig");
 const Command = help.Command;
@@ -666,12 +667,13 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
                     if (mem.eql(u8, seen, link.target)) break;
                 } else try unresolved.append(arena, link.target);
             }
-            try printResume(arena, record, unresolved.items, out);
+            const changed = try verification_history.changes(project, record, init.environ_map);
+            try printResume(arena, record, unresolved.items, changed, out);
         },
     }
 }
 
-fn printResume(arena: mem.Allocator, record: Record, unresolved: []const Str, out: Output) !void {
+fn printResume(arena: mem.Allocator, record: Record, unresolved: []const Str, changed: []const verification_history.Change, out: Output) !void {
     var objective: ?Str = null;
     var progress: ?Str = null;
     var verification: ?Str = null;
@@ -694,15 +696,20 @@ fn printResume(arena: mem.Allocator, record: Record, unresolved: []const Str, ou
         const text = record.sectionBody(i);
         if (text.len != 0) slot.* = text;
     }
-    if (out.json) return out.result(.{
-        .record = record.summary,
-        .objective = objective orelse record.summary.title,
-        .progress = progress,
-        .verification = verification,
-        .verified = record.verified,
-        .unresolved = unresolved,
-        .next_step = next,
-    });
+    if (out.json) {
+        inline for (.{ false, true }) |include| {
+            if (include == (changed.len != 0)) return out.result(.{
+                .record = record.summary,
+                .objective = objective orelse record.summary.title,
+                .progress = progress,
+                .verification = verification,
+                .verified = record.verified,
+                .changed_files = if (include) changed else {},
+                .unresolved = unresolved,
+                .next_step = next,
+            });
+        }
+    }
     const missing = "Not recorded";
     try out.writer.print(
         \\{s}  {s}
@@ -710,12 +717,22 @@ fn printResume(arena: mem.Allocator, record: Record, unresolved: []const Str, ou
         \\Latest progress: {s}
         \\Verification: {s}
         \\Verified: {s}
-        \\Unresolved dependencies: {s}
-        \\Next step: {s}
         \\
     , .{
-        record.summary.id,           record.summary.title,           objective orelse record.summary.title,                                      progress orelse missing,
-        verification orelse missing, record.verified orelse missing, if (unresolved.len == 0) "None" else try mem.join(arena, ", ", unresolved), next orelse missing,
+        record.summary.id,       record.summary.title,        objective orelse record.summary.title,
+        progress orelse missing, verification orelse missing, record.verified orelse missing,
+    });
+    for (changed) |change| {
+        if (change.commits) |count| {
+            try out.writer.print("Changed since verification: {s} ({d} commit{s}, latest {s})\n", .{
+                change.path, count, if (count == 1) "" else "s", change.latest,
+            });
+        } else {
+            try out.writer.print("Possibly changed since verification: {s} (modified {s}, approximate)\n", .{ change.path, change.latest });
+        }
+    }
+    try out.writer.print("Unresolved dependencies: {s}\nNext step: {s}\n", .{
+        if (unresolved.len == 0) "None" else try mem.join(arena, ", ", unresolved), next orelse missing,
     });
 }
 

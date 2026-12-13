@@ -117,6 +117,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
           <tr><td>Latest progress</td><td>The last of <code>Attempts</code>, <code>Findings</code>, <code>Progress</code> or <code>Resolution</code> with content.</td></tr>
           <tr><td>Verification</td><td>The <code>Verification</code> section describes what was checked and the result.</td></tr>
           <tr><td>Verified</td><td>The date in the <code>VERIFIED</code> property.</td></tr>
+          <tr><td>Changes since verification</td><td>Commits affecting listed files after the verification day, or an approximate warning based on modification dates when Git history is unavailable.</td></tr>
           <tr><td>Unresolved dependencies</td><td>IDs in <code>DEPENDS-ON</code> that do not resolve to closed tasks.</td></tr>
           <tr><td>Next step</td><td>The <code>Next step</code> section describes the remaining action.</td></tr>
         </tbody>
@@ -282,6 +283,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       <details id="cmd-resume">
         <summary><code>lorebin <b>resume</b> ID</code></summary>
         <p>Print a <a href="#handoff">task summary</a> with the objective, latest progress, verification, date checked, blockers and next step. Lorebin uses the title if the objective is missing and reads the date from <code>VERIFIED</code>.</p>
+        <p>For paths in <code>FILES</code>, Lorebin counts local Git commits after the <code>VERIFIED</code> date in UTC. This excludes same-day and uncommitted edits. Without Git history, it labels later modification dates as approximate because even a copy can change the timestamp. When warnings exist, <code>.result.changed_files</code> gives each path, source, latest date, commit count and <code>approximate</code> flag.</p>
       </details>
 
       <h3 id="search-links">Search and validation</h3>

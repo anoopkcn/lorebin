@@ -1,35 +1,31 @@
 # Show when a record's files changed after its last verification
 
 - TYPE: task
-- STATUS: OPEN
+- STATUS: CLOSED
 - TAGS: agents, retrieval
-- FILES: src/main.zig, src/source.zig
+- FILES: src/main.zig, src/verification.zig, src/source.zig, src/help.zig, tests/cli.sh, README.md, website/docs/index.html, skills/lorebin/SKILL.md
+- VERIFIED: 2026-12-13
 
 ## Objective
 
-Warn the reader of `resume`, and possibly `context`, when the files listed in a record's `FILES` have changed since its `VERIFIED` date. An agent then knows to repeat the check before relying on an old result. In Lauren Tan's interview ([video](https://www.youtube.com/watch?v=JpZvKcq_OPQ)), agents first confirm that a reported bug still happens on main, because recorded context goes stale. Lorebin should report the change and leave the check to the reader, which keeps the rule that it never runs commands found in records.
+Help readers of `lorebin resume ID` decide whether to repeat a check when a path in `FILES` has changed since `VERIFIED`. Lorebin must work in any project directory, with or without Git. It must never run commands found in a record.
 
-## Proposed behavior
+## Findings
 
-- `resume` adds a line such as `Changed since verification: src/envbuild.zig (4 commits, latest 2026-11-20)` and a matching field in `--json`.
-- Without a `VERIFIED` date, a `FILES` property or Git, the output stays as it is today.
-- `src/source.zig` already runs `git ls-files` and falls back to a directory walk when the project is not a Git checkout, so an optional Git call has precedent.
+In Lorebin 0.4.1, `resume` reads the Markdown directly and displays `VERIFIED` in text and as `.result.verified` in JSON. The parser accepts any nonempty value. A date and a list of paths alone cannot establish what those files contained when the check ran.
 
-## Open questions
+## Background
 
-- `VERIFIED` is a date, so commits made later on the same day are ambiguous. Decide whether to compare from the start or the end of that day.
-- Decide whether uncommitted changes to the listed files count as changes.
-- One Git call per result could make `context` slow. Measure it before adding the line to `context`, or limit it to `resume`.
+In [Lauren Tan's interview](https://www.youtube.com/watch?v=JpZvKcq_OPQ), agents first confirm that a reported bug still happens on the main branch because recorded findings can go stale.
 
-## Acceptance criteria
+`visibleFiles` in `src/source.zig` uses `git ls-files` for source scans. It returns `GitFailed` if it finds a checkout but cannot run Git. An optional history check in `resume` needs to leave the handoff readable in that case.
 
-- `resume` reports changed files and commit counts for a record whose files changed after `VERIFIED`, and nothing for one whose files did not.
-- `resume` still works offline, outside a Git checkout and when `git` is not on `PATH`.
+## Resolution
+
+`resume` checks the paths in `FILES` from the start of the UTC day after `VERIFIED`. It counts local Git commits and reports the latest commit date per path. Same-day commits and uncommitted changes are outside that count. The check runs once per handoff and leaves `search` unchanged.
+
+When Git history is unavailable, `resume` labels a later modification date as approximate. A file can be copied or touched without changing its contents. This works in a plain directory without storing file hashes. The timestamp check skips missing paths and symlinks.
 
 ## Verification
 
-Run `zig build test` with a fixture that creates a Git repository, commits a file, records a `VERIFIED` date and then commits a later change. Repeat with `git` removed from `PATH`.
-
-## Next step
-
-Read how `resume` builds its output in `src/main.zig` and how `src/source.zig` calls Git, then decide on the same-day rule.
+`zig build test --summary all` passed all 13 unit tests and both shell suites on macOS with Zig 0.17.1. The CLI test covers a plain directory, a project nested inside a Git repository, missing Git, a leap-day cutoff, two commits on one path, duplicate paths, unsafe paths and both output formats. At `15bfa64` with these changes, `resume 20261212-w78zj7y8hy` reported 13 commits to `src/main.zig` and an approximate date with Git removed from `PATH`.

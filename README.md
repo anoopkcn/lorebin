@@ -408,6 +408,12 @@ lorebin ls --type note
 
 `lorebin resume ID` summarizes the objective, latest progress, verification, unresolved dependencies and next step. It uses the title when the `Objective` section is missing. The last nonempty `Attempts`, `Findings`, `Progress` or `Resolution` section supplies the progress summary. Use `Verification` and `Next step` for the other handoff details. The optional `VERIFIED` property supplies the date of the check.
 
+With `FILES` and a `VERIFIED` date in `YYYY-MM-DD` format, `resume` reports the number and latest date of local Git commits affecting each listed path after that UTC day. It skips same-day commits because the time of the check is unknown. A successful Git lookup excludes uncommitted edits.
+
+Outside a Git repository or if the history lookup fails, `resume` labels later modification dates as approximate. Copying or touching a file can change its timestamp without changing its contents. Use a warning as a reason to repeat the check. Missing files and symlinks are skipped when checking timestamps.
+
+When there are warnings, `resume --json` includes `.result.changed_files`. Each entry gives the `path`, `source` (`git` or `mtime`), `latest` UTC date, `commits` count and `approximate` flag. For modification times, `commits` is `null` and `approximate` is `true`.
+
 ### `search`
 
 `lorebin search` returns ranked passages, their source paths and the reasons for each match. Supply a query, a file or both. The results include tasks, notes and decisions, including closed tasks.

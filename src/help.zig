@@ -158,7 +158,11 @@ pub fn command(cmd: Command) Str {
             \\Use 'lorebin ls' to include blocked tasks.
         ),
         .show => page("Print the full ID, revision hash and Markdown record.", "show ID", id_hint),
-        .@"resume" => page("Show the objective, progress, verification, blockers and next step.", "resume ID", id_hint),
+        .@"resume" => page("Show the objective, progress, verification, blockers and next step.", "resume ID", id_hint ++ "\n\n" ++
+            \\For paths in FILES, report commits after the VERIFIED date in UTC.
+            \\If Git history is unavailable, later file modification dates give
+            \\an approximate warning. Pass --json to read result.changed_files.
+        ),
         .append => page("Add text from standard input to a record and print its ID.", "append ID --section HEADING --stdin",
             \\Options:
             \\      --section HEADING  Use the last matching heading or create it

@@ -78,6 +78,6 @@ If asked to convert TODOs, preview with `lorebin todo --file PATH` and check the
 
 - In `Symptoms`, include searchable error text. Explain failed approaches in `Attempts`. Separate confirmed causes from hypotheses in `Cause`.
 - Put the latest conclusion in `Findings`, `Progress` or `Resolution`. The last nonempty section among these and `Attempts` supplies the progress shown by `resume`.
-- In `Verification`, give the check, conditions, outcome and remaining gaps. Update `VERIFIED` only when you repeat the check.
+- In `Verification`, give the check, conditions, outcome and remaining gaps. Update `VERIFIED` only when you repeat the check. Use `YYYY-MM-DD` in UTC. Review any changes that `resume` reports for `FILES`. Without Git history, a later modification date is only an approximate signal.
 
 Leave unfinished tasks open with one concrete action in `Next step`. Check the handoff with `lorebin resume ID`. When finished, clear obsolete next steps and run `lorebin close ID`. Check links with `lorebin doctor`. Keep shared records in Git and `.lorebin/cache/` untracked.
