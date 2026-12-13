@@ -126,7 +126,14 @@ header {
   min-height: var(--header-height);
   background: var(--paper);
   box-shadow: -1rem 0 var(--paper), 1rem 0 var(--paper);
-  border-bottom: 1px solid var(--rule);
+}
+header::after {
+  content: "";
+  position: absolute;
+  inset: auto var(--gutter, 0) -1px;
+  height: 4px;
+  background: radial-gradient(circle, #98afa6 1.15px, transparent 1.55px) center / 10px 4px repeat-x;
+  mask-image: linear-gradient(to right, transparent, black 10%, black 90%, transparent);
 }
 header a, footer a, .read { color: var(--ink); }
 nav { gap: clamp(1.75rem, 3.4vw, 3rem); }
@@ -141,11 +148,7 @@ footer .brand { margin-right: auto; font-size: 1.45rem; }
   width: auto;
   counter-reset: folder;
 }
-.home header {
-  padding-inline: var(--gutter);
-  border-bottom: 0;
-  background: var(--paper) linear-gradient(var(--rule) 0 0) center bottom / var(--page-width) 1px no-repeat;
-}
+.home header { padding-inline: var(--gutter); }
 .home footer, .hero { margin-inline: var(--gutter); }
 .hero, .examples, .perspectives, .features, .guide { display: grid; }
 .hero {
