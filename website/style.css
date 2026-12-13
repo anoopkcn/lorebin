@@ -146,7 +146,9 @@ footer .brand { margin-right: auto; font-size: 1.45rem; }
   font-size: clamp(1.15rem, 1.57vw, 1.35rem);
   line-height: 1.5;
   letter-spacing: -.018em;
+  text-wrap: balance;
 }
+.hero p span { color: color-mix(in srgb, var(--text) 80%, var(--paper)); }
 .hero > div { container-type: inline-size; }
 .actions { gap: 2rem; flex-wrap: wrap; }
 .button, .read {
