@@ -9,6 +9,7 @@ const sql = @import("sqlite");
 const sqlite = @import("sqlite.zig");
 const Project = @import("Project.zig");
 const Record = @import("Record.zig");
+const Suggestion = @import("Suggestion.zig");
 const Str = []const u8;
 
 arena: mem.Allocator,
@@ -656,7 +657,6 @@ test "registry upgrade keeps connected searches and explicit acceptance policies
 }
 
 test "a pending suggestion survives the registry upgrade and interrupted acceptance" {
-    const Suggestion = @import("Suggestion.zig");
     const testing = std.testing;
     const io = testing.io;
     var tmp = testing.tmpDir(.{});
@@ -741,7 +741,6 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
 }
 
 test "a merge retry acknowledges the existing addition without replacing later edits" {
-    const Suggestion = @import("Suggestion.zig");
     const testing = std.testing;
     const io = testing.io;
     var tmp = testing.tmpDir(.{});
@@ -754,7 +753,6 @@ test "a merge retry acknowledges the existing addition without replacing later e
     defer p.close();
     const r = try openWritable(arena, io, try arena.printSentinel("{s}/registry.sqlite", .{path}, 0), p, try stamp(p));
     defer r.close();
-    const target = try p.createRecord(r, "Cache", .note, "");
     const item = try Suggestion.send(r, p, .{
         .id = try Project.newId(arena, io),
         .sender = p.id.?,
@@ -764,6 +762,10 @@ test "a merge retry acknowledges the existing addition without replacing later e
         .title = "Check cache",
         .body = "Inspect expiry.",
     }, false);
+    const example = try arena.print("\n## Example\n\n```markdown\n## Suggestion {s}\n", .{item.id});
+    const target = try p.createRecord(r, "Cache", .note, example);
+    try testing.expectError(error.InvalidRecord, item.preview(r, p, try p.read(target.id)));
+    _ = try p.update(r, target.id, null, &.{.{ .append = .{ .section = "Example", .text = "```" } }});
     const plan = try item.preview(r, p, try p.read(target.id));
     try sqlite.exec(r.db,
         \\CREATE TRIGGER stop_merge BEFORE INSERT ON suggestion_events WHEN new.event = 'accepted'
@@ -776,7 +778,6 @@ test "a merge retry acknowledges the existing addition without replacing later e
     try sqlite.exec(r.db, "DROP TRIGGER stop_merge");
     _ = try r.acceptance(p, .disabled);
     const accepted = try Suggestion.accept(r, p, item.id, null);
-    try testing.expectEqualStrings(target.id, accepted.record_id.?);
     try testing.expectEqualStrings(edited.revision, (try p.read(target.id)).summary.revision);
     const events = try accepted.history(r, p.id.?);
     try testing.expectEqual(2, events.len);

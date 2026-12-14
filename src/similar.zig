@@ -1,6 +1,5 @@
 const std = @import("std");
 const mem = std.mem;
-const Io = std.Io;
 const Project = @import("Project.zig");
 const Registry = @import("Registry.zig");
 const index = @import("index.zig");
@@ -20,12 +19,6 @@ const Location = struct {
     branch: ?Str = null,
     checked: bool = false,
     key: ?Str = null,
-
-    fn checkBranch(loc: *Location, arena: mem.Allocator, io: Io) void {
-        if (loc.checked) return;
-        loc.checked = true;
-        loc.branch = Project.gitBranch(arena, io, loc.root);
-    }
 
     pub fn jsonStringify(loc: Location, writer: *std.json.Stringify) !void {
         try writer.write(.{ .root = loc.root, .branch = loc.branch });
@@ -249,7 +242,11 @@ pub fn find(init: std.process.Init, current: ?Project, registry: ?Registry, requ
     if (c.worktrees.items.len > 1) try c.addCopies(registry.?, current.?, matches);
     for (matches) |m| {
         for (m.revisions.items) |rev| {
-            for (rev.locations.items) |loc| loc.checkBranch(arena, init.io);
+            for (rev.locations.items) |loc| {
+                if (loc.checked) continue;
+                loc.branch = Project.gitBranch(arena, init.io, loc.root);
+                loc.checked = true;
+            }
         }
     }
     return .{ .matches = matches, .skipped = c.skipped.items };

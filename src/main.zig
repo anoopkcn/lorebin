@@ -659,25 +659,19 @@ fn runNew(init: std.process.Init, args: *Args, project: Project, out: Output) !v
 fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Output, cmd: Command) !void {
     const here = project.id orelse return error.LegacyProject;
     const into = if (cmd == .accept) try args.option("--into") else null;
-    const revision = if (into != null and args.remove("--preview") == null)
-        try args.option("--revision") orelse return error.InvalidInput
-    else
-        null;
+    const preview_only = into != null and args.remove("--preview") != null;
+    const revision = if (into != null and !preview_only) try args.option("--revision") orelse return error.InvalidInput else null;
     const request = cmd == .review and args.remove("--request-changes") != null;
     const reviewer = if (cmd == .review) try args.option("--reviewer") else null;
     const input = if (cmd == .review) try Input.parse(args) orelse return error.InvalidInput else null;
     const reason = if (cmd == .dismiss or cmd == .withdraw) try args.option("--message") else null;
     const ref = try args.one();
-    const r = try Registry.open(init, project, true);
+    const r = try Registry.open(init, project, !preview_only);
     defer r.close();
-    const box: Suggestion.Box = if (cmd == .withdraw) .outbox else .inbox;
-    const scope = if (cmd == .review and !request) null else box;
-    const id = if (Project.isId(ref)) ref else (try Suggestion.get(r, here, scope, ref)).id;
-    const target = if (into) |name| try project.resolve(name) else null;
-    if (target != null and revision == null) {
-        const item = try Suggestion.get(r, here, .inbox, id);
+    if (preview_only) {
+        const item = try Suggestion.get(r, here, .inbox, ref);
         if (item.status != .pending) return error.NotPending;
-        const record = try project.read(target.?);
+        const record = try project.read(try project.resolve(into.?));
         const preview = try item.preview(r, project, record);
         if (out.json) return out.result(preview);
         var list = try out.list(init.io);
@@ -688,14 +682,18 @@ fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Ou
         try list.idField("Revision", preview.revision);
         return out.term.writer.print("\nProposed addition to {s}\n{s}", .{ record.summary.path, preview.text });
     }
+    const box: Suggestion.Box = if (cmd == .withdraw) .outbox else .inbox;
+    const scope = if (cmd == .review and !request) null else box;
+    const id = if (Project.isId(ref)) ref else (try Suggestion.get(r, here, scope, ref)).id;
     if (input) |body| return out.saved(try Suggestion.edit(r, project, id, &.{}, .{
         .request_changes = request,
         .section = if (request) "Changes" else "Evidence",
         .reviewer = reviewer,
         .text = try body.read(init, project),
     }));
+    const target: ?Suggestion.Target = if (into) |name| .{ .id = try project.resolve(name), .revision = revision.? } else null;
     const result = if (cmd == .accept)
-        try Suggestion.accept(r, project, id, if (target) |record| .{ .id = record, .revision = revision.? } else null)
+        try Suggestion.accept(r, project, id, target)
     else
         try Suggestion.finish(r, project, id, box, reason);
     if (out.json) return out.result(result);

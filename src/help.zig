@@ -138,16 +138,16 @@ pub fn command(cmd: Command) Str {
             \\The suggestion stays pending. Read the exchange with 'show ID --history'.
         ),
         .accept => page("Accept an inbox suggestion and print the local record ID.", "accept ID [--into RECORD (--preview | --revision HASH)]",
-            \\Use 'show ID --similar' to check for existing work before acceptance.
-            \\Without --into, create a new record. Use --into for a local task or note.
-            \\  --into RECORD --preview        Show the addition and its revision
-            \\  --into RECORD --revision HASH  Append the reviewed text once
+            \\Check 'show ID --similar' and 'project acceptance' first. Agents need
+            \\explicit approval in manual mode. Private reviews stay in the inbox.
             \\
-            \\Use the preview revision (.result.revision in JSON) in the same checkout
-            \\and branch. The record keeps its status. Private reviews stay in the inbox.
+            \\  accept ID                     Create a new record
+            \\  --into RECORD --preview        Preview evidence for a local task or note
+            \\  --into RECORD --revision HASH  Append it once and keep the record's status
             \\
-            \\Check 'lorebin project acceptance' first. Agents need explicit approval
-            \\in manual mode. Retry in the same checkout after an interrupted write.
+            \\Use the preview revision (.result.revision in JSON) on the same branch
+            \\and checkout. Preview again on exit code 5. Retry an interrupted write
+            \\with 'accept ID' in the original checkout.
         ),
         .dismiss => page("Decline a pending suggestion in this project's inbox.", "dismiss ID", "Use -m TEXT or --message TEXT to explain the decision in both views."),
         .withdraw => page("Retract a pending suggestion from this project's outbox.", "withdraw ID", "Use -m TEXT or --message TEXT to explain the withdrawal."),

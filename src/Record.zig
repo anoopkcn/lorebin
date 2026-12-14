@@ -83,6 +83,7 @@ tags: []const Str,
 verified: ?Str,
 suggestion: ?Str = null,
 sections: []const Section,
+unclosed_block: bool = false,
 links: []const Link,
 
 pub fn render(arena: mem.Allocator, title: Str, kind: Kind, properties: Str) !Str {
@@ -251,6 +252,7 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
         .files = files.items,
         .tags = tags.items,
         .sections = sections.items,
+        .unclosed_block = fence.len != 0 or comment,
         .links = links.items,
     };
 }

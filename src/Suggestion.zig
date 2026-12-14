@@ -260,19 +260,21 @@ pub fn edit(r: Registry, p: Project, id: Str, edits: []const Record.Edit, review
     return item;
 }
 
-fn writeSource(s: Suggestion, writer: *std.Io.Writer) !void {
+fn writeSubmission(s: Suggestion, writer: *std.Io.Writer, format: enum { record, quote }) !void {
+    if (format == .quote) try writer.print("{s}\n", .{s.title});
     if (s.isLocal()) {
         if (s.source) |id| try writer.print("- SOURCE: {s}\n", .{id});
     } else {
         try writer.print("- ORIGIN: {s}/{s}\n", .{ s.sender, s.source orelse return error.CorruptIndex });
     }
+    if (format == .record) try writer.print("- SUGGESTION: {s}\n", .{s.id});
+    try writer.writeAll(s.properties);
+    if (s.body.?.len != 0) try writer.print("\n{s}\n", .{mem.trimEnd(u8, s.body.?, "\r\n")});
 }
 
 fn markdown(s: Suggestion, arena: mem.Allocator) !Str {
     var properties = std.Io.Writer.Allocating.init(arena);
-    try s.writeSource(&properties.writer);
-    try properties.writer.print("- SUGGESTION: {s}\n{s}", .{ s.id, s.properties });
-    if (s.body.?.len != 0) try properties.writer.print("\n{s}\n", .{mem.trimEnd(u8, s.body.?, "\r\n")});
+    try s.writeSubmission(&properties.writer, .record);
     return Record.render(arena, s.title, s.type, properties.written());
 }
 
@@ -288,15 +290,18 @@ pub const Preview = struct {
 
 pub fn preview(s: Suggestion, r: Registry, p: Project, record: Record) !Preview {
     if (record.summary.type == .decision) return error.DecisionTarget;
+    if (record.unclosed_block) {
+        diagnostic(.red, "Close the code fence or HTML comment in {s} before adding a suggestion.", .{record.summary.path});
+        return error.InvalidRecord;
+    }
     const arena = p.arena;
     var report = std.Io.Writer.Allocating.init(arena);
-    const writer = &report.writer;
-    try writer.print("{s}\n", .{s.title});
-    try s.writeSource(writer);
-    try writer.writeAll(s.properties);
-    if (s.body.?.len != 0) try writer.print("\n{s}\n", .{mem.trimEnd(u8, s.body.?, "\r\n")});
-    for (try s.history(r, p.id.?)) |entry| {
-        if (entry.event == .follow_up) try writer.print("\n{s}\n\n{s}\n", .{ entry.section.?, entry.text.? });
+    try s.writeSubmission(&report.writer, .quote);
+    const replies = try sqlite.prepare(r.db, "SELECT section, body FROM suggestion_events WHERE suggestion = ? AND event = 'follow_up' ORDER BY sequence");
+    defer _ = sql.sqlite3_finalize(replies);
+    try sqlite.bind(replies, 1, s.id);
+    while (try sqlite.step(replies)) {
+        try report.writer.print("\n{s}\n\n{s}\n", .{ try sqlite.column(replies, 0), try sqlite.column(replies, 1) });
     }
     const nl: Str = if (mem.find(u8, record.text, "\r\n") != null) "\r\n" else "\n";
     var addition = std.Io.Writer.Allocating.init(arena);
@@ -305,8 +310,7 @@ pub fn preview(s: Suggestion, r: Registry, p: Project, record: Record) !Preview 
     var lines = mem.splitScalar(u8, mem.trimEnd(u8, report.written(), "\r\n"), '\n');
     while (lines.next()) |raw| {
         const line = mem.trimEnd(u8, raw, "\r");
-        try addition.writer.writeAll(if (line.len == 0) ">" else "> ");
-        try addition.writer.writeAll(line);
+        if (line.len == 0) try addition.writer.writeByte('>') else try addition.writer.print("> {s}", .{line});
         try addition.writer.writeAll(nl);
     }
     const text = addition.written();
@@ -378,13 +382,12 @@ pub const Target = struct { id: Str, revision: Str };
 
 const Merge = struct { revision: Str, text: ?Str = null };
 
-fn prepareMerge(s: Suggestion, r: Registry, p: Project, expected: Str, fresh: bool) !Merge {
+fn prepareMerge(s: Suggestion, r: Registry, p: Project, expected: Str) !Merge {
     const record = try p.read(s.record_id.?);
-    const heading = try p.arena.print("## Suggestion {s}", .{s.id});
-    var lines = mem.tokenizeAny(u8, record.text, "\r\n");
-    while (lines.next()) |line| {
-        if (!mem.eql(u8, line, heading)) continue;
-        if (fresh) return error.SuggestionConflict;
+    const heading = try p.arena.print("Suggestion {s}", .{s.id});
+    for (record.sections) |section| {
+        if (section.level != 2 or !mem.eql(u8, section.heading, heading)) continue;
+        if (s.status == .pending) return error.SuggestionConflict;
         return .{ .revision = record.summary.revision };
     }
     if (s.status == .accepted) return error.SuggestionConflict;
@@ -405,7 +408,6 @@ pub fn accept(r: Registry, p: Project, id: Str, into: ?Target) !Suggestion {
     var merge: ?Merge = null;
     var guard: ?std.Io.File = null;
     defer if (guard) |file| file.close(p.io);
-    var fresh = false;
     var s = blk: {
         try sqlite.exec(r.db, "BEGIN IMMEDIATE");
         errdefer sqlite.exec(r.db, "ROLLBACK") catch {};
@@ -431,8 +433,6 @@ pub fn accept(r: Registry, p: Project, id: Str, into: ?Target) !Suggestion {
                 const reserved = if (into) |target| target.id else try Project.newId(project.arena, project.io);
                 if (into) |target| merge_revision = target.revision;
                 try r.write("UPDATE suggestions SET status = 'accepting', record_id = ?, checkout = ?, merge_revision = ? WHERE id = ?", .{ reserved, checkout, merge_revision, id });
-                fresh = true;
-                row.status = .accepting;
                 row.record_id = reserved;
             },
             .accepting, .accepted => if (into) |target| {
@@ -444,7 +444,7 @@ pub fn accept(r: Registry, p: Project, id: Str, into: ?Target) !Suggestion {
         if (merge_revision) |expected| {
             if (!try project.hasRecord(row.record_id.?)) return error.MissingRecord;
             guard = try project.lockWrite(row.record_id.?);
-            merge = try row.prepareMerge(r, project, expected, fresh);
+            merge = try row.prepareMerge(r, project, expected);
         }
         try sqlite.exec(r.db, "COMMIT");
         break :blk row;
@@ -452,7 +452,7 @@ pub fn accept(r: Registry, p: Project, id: Str, into: ?Target) !Suggestion {
     const record_id = s.record_id.?;
     const revision = if (merge) |change| blk: {
         const text = change.text orelse break :blk change.revision;
-        errdefer if (fresh) r.write("UPDATE suggestions SET status = 'pending', record_id = NULL, checkout = NULL, merge_revision = NULL WHERE id = ?", .{id}) catch {};
+        errdefer if (s.status == .pending) r.write("UPDATE suggestions SET status = 'pending', record_id = NULL, checkout = NULL, merge_revision = NULL WHERE id = ?", .{id}) catch {};
         if (!mem.eql(u8, p.id.?, try p.readProjectId("id") orelse "")) return error.WrongCheckout;
         if (try r.acceptance(project, null) == .disabled) return error.AcceptanceDisabled;
         const saved = try project.updateLocked(r, record_id, change.revision, &.{.{ .rewrite = text }});
@@ -466,7 +466,7 @@ pub fn accept(r: Registry, p: Project, id: Str, into: ?Target) !Suggestion {
         if (try r.acceptance(project, null) == .disabled) return error.AcceptanceDisabled;
         break :blk (try project.publish(r, record_id, try s.markdown(project.arena))).revision;
     };
-    if (s.status == .accepting) {
+    if (s.status != .accepted) {
         errdefer diagnostic(.yellow, "Record {s} exists. Retry 'lorebin accept {s}' in this checkout to finish the registry update.", .{ record_id, id });
         var ctx = Context.capture(project);
         ctx.revision = revision;
