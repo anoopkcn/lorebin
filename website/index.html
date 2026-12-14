@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Lorebin | Searchable engineering history for developers and coding agents</title>
-  <meta name="description" content="Search past investigations by symptom or file to find what you tried, what failed, and what worked. Lorebin runs offline for developers and coding agents.">
+  <meta name="description" content="Search past investigations by symptom or file to find what you tried, what failed, and what worked. Lorebin runs offline and works with any coding agent.">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="assets/favicon-dark.svg" type="image/svg+xml" media="(prefers-color-scheme: dark)">
   <link rel="stylesheet" href="style.css?v=11">
@@ -294,14 +294,14 @@ We used local wheels with only package metadata (task <span>r3nw</span>).</code>
       </article>
       <article>
         <h2>For coding agents</h2>
-        <p>Agents can search past work and save their findings, verification results and next steps. Another agent can resume the task by ID without access to the original chat.</p>
+        <p>Lorebin works with any agent that can run shell commands. Agents save their findings, verification results and next steps in the project, so a different agent can resume the task by ID without the original chat.</p>
         <a href="docs/#agents">Lorebin for coding agents</a>
       </article>
     </section>
     <section class="features">
       <article>
         <h2>Connected projects</h2>
-        <p>Search one checkout, follow connections you enable or search every registered project on your machine. Each result shows where to find the record.</p>
+        <p>Related projects can learn from each other. Connect your project to others on the same machine, and its searches also cover their investigations.</p>
         <a href="docs/#projects">Projects and checkouts</a>
       </article>
       <article>
@@ -336,7 +336,7 @@ We used local wheels with only package metadata (task <span>r3nw</span>).</code>
       <pre class="install-command"><code><b>curl</b> <span class="option">-fsSL</span> https://raw.githubusercontent.com/anoopkcn/lorebin/HEAD/install.sh | <b>sh</b></code></pre>
       <p>For Windows x64, download the ZIP and checksums from the <a href="https://github.com/anoopkcn/lorebin/releases/latest">latest GitHub release</a> and follow the <a href="docs/#powershell">PowerShell instructions</a>.</p>
       <h3>Set up the coding agent skill (optional)</h3>
-      <p>The <a href="docs/#agent-skill">Lorebin skill</a> supports Codex, Claude Code, OpenCode, Pi and Antigravity. This command installs it for detected agents.</p>
+      <p>The <a href="docs/#agent-skill">Lorebin skill</a> supports Codex, Claude Code, OpenCode, Pi and Antigravity. This command installs it for detected agents. Other agents can read the same guide by running <code>lorebin skill show</code>.</p>
       <pre class="install-command"><code><b>lorebin</b> skill setup</code></pre>
       <a class="button" href="docs/#first-task">See a task example <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></a>
     </section>
