@@ -11,10 +11,10 @@ const skill_path = [_]Str{ "skills", "lorebin", "SKILL.md" };
 
 const skill = mem.cut(u8, @embedFile("skill.md"), "\n---\n") orelse @compileError("Missing skill front matter");
 pub const guide = mem.trimStart(u8, skill[1], "\n");
-const legacy_stub = @embedFile("stub-v0.md");
+const legacy_stubs = [_]Str{ @embedFile("stub-v0.md"), @embedFile("stub-v1.md") };
 const stub = skill[0] ++ "\n" ++
     \\metadata:
-    \\  lorebin-stub: "1"
+    \\  lorebin-stub: "2"
     \\---
     \\
     \\Run `lorebin skill show` and follow the guide it prints. The guide describes the commands available in the installed version.
@@ -22,6 +22,11 @@ const stub = skill[0] ++ "\n" ++
     \\If the command fails, check `lorebin version` and `lorebin help`. Use `lorebin help COMMAND` for individual commands.
     \\
 ;
+const max_stub_len = blk: {
+    var len: usize = stub.len;
+    for (legacy_stubs) |old| len = @max(len, old.len);
+    break :blk len;
+};
 
 pub const Agent = enum { codex, claude, pi, antigravity, opencode };
 pub const Action = enum { setup, status, remove };
@@ -225,13 +230,17 @@ fn inspect(io: Io, dir: Dir) !State {
         else => return err,
     };
     if (stat.kind != .file) return .unsafe;
-    if (stat.size != stub.len and stat.size != legacy_stub.len) return .unmanaged;
+    for (legacy_stubs) |old| {
+        if (stat.size == old.len) break;
+    } else if (stat.size != stub.len) return .unmanaged;
     const file = try dir.openFile(io, "SKILL.md", .{ .follow_symlinks = false });
     defer file.close(io);
-    var buf: [@max(stub.len, legacy_stub.len) + 1]u8 = undefined;
+    var buf: [max_stub_len + 1]u8 = undefined;
     const n = try file.readPositionalAll(io, &buf, 0);
     if (mem.eql(u8, buf[0..n], stub)) return .current;
-    if (mem.eql(u8, buf[0..n], legacy_stub)) return .outdated;
+    for (legacy_stubs) |old| {
+        if (mem.eql(u8, buf[0..n], old)) return .outdated;
+    }
     return .unmanaged;
 }
 

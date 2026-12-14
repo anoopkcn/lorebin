@@ -2,11 +2,12 @@
 set -eu
 bin=$(realpath "$1")
 guide=$(realpath skills/lorebin/SKILL.md)
-legacy=$(realpath skills/stubs/v0.md)
+stubs=$(realpath skills/stubs)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
 export HOME="$tmp/home"
+export XDG_DATA_HOME="$tmp/data"
 unset CODEX_HOME CLAUDE_CONFIG_DIR PI_CODING_AGENT_DIR OPENCODE_CONFIG_DIR
 mkdir "$HOME" bin
 
@@ -57,35 +58,49 @@ cmp "$shared" "$claude"
 cmp "$shared" "$HOME/.gemini/config/skills/lorebin/SKILL.md"
 grep -q '^name: lorebin$' "$shared"
 grep -Fxq "$(grep '^description:' "$guide")" "$shared"
-grep -q '^  lorebin-stub: "1"$' "$shared"
+grep -q '^  lorebin-stub: "2"$' "$shared"
 grep -q 'lorebin skill show' "$shared"
 grep -q 'lorebin help COMMAND' "$shared"
 "$bin" skill setup --agent codex --agent pi --agent opencode --json | jq -e '
     [.result.steps[].change] == ["none"]' >/dev/null
 "$bin" skill status --json | jq -e 'all(.result.steps[]; .state == "current")' >/dev/null
+
+mkdir -p checkout/src
+(
+    cd checkout
+    "$bin" init >/dev/null
+    test ! -e AGENTS.md
+    test ! -e .agents
+    cd src
+    "$bin" skill show | cmp - "$tmp/body.md"
+    "$bin" project info --json | jq -e --arg root "$(cd .. && pwd -P)" '.result.path == $root' >/dev/null
+)
+
 "$bin" skill remove --agent opencode --dry-run | grep -Fq 'codex,pi,opencode  [would remove]'
 test -f "$shared"
 
-cp "$legacy" "$shared"
-"$bin" skill status --agent pi | grep -Fq 'codex,pi,opencode  [outdated]'
-"$bin" skill setup --agent opencode --dry-run | grep -Fq 'codex,pi,opencode  [would upgrade]'
-cmp "$shared" "$legacy"
 sed 's/skill show/skill edit/' "$claude" >edited
-cp edited "$claude"
-"$bin" skill status --agent claude --json | jq -e '.result.steps[0].state == "unmanaged"' >/dev/null
-expect_conflict setup --agent codex --agent claude
-expect_conflict remove
-cmp "$shared" "$legacy"
-cmp "$claude" edited
-"$bin" skill setup --agent codex --agent pi --json | jq -e '
-    [.result.steps[] | [.state, .change]] == [["outdated", "upgrade"]]' >/dev/null
-cmp "$shared" "$HOME/.gemini/config/skills/lorebin/SKILL.md"
-"$bin" skill setup --agent pi --json | jq -e '
-    [.result.steps[] | [.state, .change]] == [["current", "none"]]' >/dev/null
-sed 's/skill show/skill edit/' "$legacy" >"$claude"
-expect_conflict setup --agent claude
-expect_conflict remove --agent claude
-sed 's/lorebin-stub: "1"/lorebin-stub: "2"/' "$shared" >"$claude"
+for legacy in "$stubs"/v*.md; do
+    cp "$legacy" "$shared"
+    cp edited "$claude"
+    "$bin" skill status --agent claude --json | jq -e '.result.steps[0].state == "unmanaged"' >/dev/null
+    "$bin" skill status --agent pi | grep -Fq 'codex,pi,opencode  [outdated]'
+    "$bin" skill setup --agent opencode --dry-run | grep -Fq 'codex,pi,opencode  [would upgrade]'
+    cmp "$shared" "$legacy"
+    expect_conflict setup --agent codex --agent claude
+    expect_conflict remove
+    cmp "$shared" "$legacy"
+    cmp "$claude" edited
+    "$bin" skill setup --agent codex --agent pi --json | jq -e '
+        [.result.steps[] | [.state, .change]] == [["outdated", "upgrade"]]' >/dev/null
+    cmp "$shared" "$HOME/.gemini/config/skills/lorebin/SKILL.md"
+    "$bin" skill setup --agent pi --json | jq -e '
+        [.result.steps[] | [.state, .change]] == [["current", "none"]]' >/dev/null
+    sed 's/skill show/skill edit/' "$legacy" >"$claude"
+    expect_conflict setup --agent claude
+    expect_conflict remove --agent claude
+done
+sed 's/lorebin-stub: "2"/lorebin-stub: "3"/' "$shared" >"$claude"
 expect_conflict setup --agent claude
 expect_conflict remove --agent claude
 cp "$shared" "$claude"
@@ -95,7 +110,7 @@ expect_conflict remove --agent claude
 grep -q changed "$claude"
 "$bin" skill setup --agent claude --force >/dev/null
 cmp "$shared" "$claude"
-cp "$legacy" "$claude"
+cp "$stubs/v1.md" "$claude"
 touch "$HOME/.claude/skills/lorebin/notes"
 "$bin" skill remove >/dev/null
 test ! -d "$HOME/.agents/skills/lorebin"
@@ -115,6 +130,7 @@ touch repo/.git
 (cd repo/src && unset HOME && "$bin" skill setup --project --agent opencode --agent claude --json) |
     jq -e '[.result.steps[].agents] == [["codex","pi","antigravity","opencode"],["claude"]]' >/dev/null
 cmp repo/.agents/skills/lorebin/SKILL.md repo/.claude/skills/lorebin/SKILL.md
+test ! -e repo/AGENTS.md
 test ! -e repo/.lorebin
 "$bin" --root repo skill remove --project --agent antigravity >/dev/null
 test ! -e repo/.agents/skills/lorebin

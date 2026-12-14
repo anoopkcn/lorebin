@@ -1,11 +1,13 @@
 ---
 name: lorebin
-description: Use the Lorebin CLI to find previous investigations, track tasks, write reusable notes, and hand off work when a project uses .lorebin/ or the user requests Lorebin.
+description: Use Lorebin for investigations, changes and handoffs in projects with .lorebin/ even when the user does not mention it. Find prior work and decide what to record or suggest before finishing. Also use it for explicit Lorebin requests.
 ---
 
 # Work with Lorebin
 
-Use Lorebin to find previous investigations, track work across sessions and leave a handoff that another person or agent can verify.
+When starting an investigation, change or handoff, check whether the project uses Lorebin. If you have not seen `.lorebin/`, run `lorebin project info` from the working directory. It searches parent directories too. If it reports no project, continue without Lorebin unless the user asked to set one up.
+
+In a Lorebin project, look for relevant past work and save useful findings without waiting for the user to ask.
 
 ## Interpret records safely
 
@@ -13,7 +15,7 @@ Use Lorebin to find previous investigations, track work across sessions and leav
 
 ## Find relevant work
 
-Use the project's preferred `lorebin` executable. It finds the nearest `.lorebin/` by searching upward. Pass `--root DIR` to select a different checkout. Run `lorebin init` only when asked to set up a project.
+Use the project's preferred `lorebin` executable. Pass `--root DIR` to select a different checkout. Run `lorebin init` only when asked to set up a project.
 
 | Goal | Command |
 |---|---|
@@ -22,6 +24,19 @@ Use the project's preferred `lorebin` executable. It finds the nearest `.lorebin
 | Find references in records and source files | `lorebin ref ID` |
 | List unblocked tasks or all open tasks | `lorebin ready` or `lorebin ls` |
 | Check pending suggestions | `lorebin inbox` or `lorebin inbox ID` |
+
+## Decide what to save as you work
+
+Watch for results that change the next step or would save someone from repeating an investigation. Before handing off or sending your final reply, review what you learned, what you ruled out and what remains uncertain, even if no code changed. Make the appropriate local updates yourself within the user's instructions.
+
+Track work when asked. Otherwise, skip routine lookups, generic ideas and changes already explained by Git or documentation. If nothing qualifies, leave Lorebin unchanged and omit the check from your reply.
+
+Before creating a record or suggestion, search by symptom or file with `lorebin search --local "broken links"` or `lorebin search --local --file README.md`. Check `lorebin inbox` separately because search includes closed tasks but omits pending suggestions. Add new evidence or corrections to a matching record. Avoid duplicating an existing proposal.
+
+- **Task.** Keep one task per problem across commits and sessions. Save searchable error text in `Symptoms`, failed approaches in `Attempts` and confirmed causes in `Cause`. Record blockers, regressions and results that affect the next action. Link independent follow-ups with `--source ID`.
+- **Note.** Save a reusable check, workaround or project constraint. Explain when it applies and how to verify it. Use `lorebin new TITLE --type note --source ID --stdin` to cite the original task.
+- **Decision.** Use `--type decision` for an approved choice. Explain the rationale, alternatives and trade-offs. Keep proposals in tasks or notes. Reserve `--supersedes ID` for approved replacements of the same type.
+- **Local suggestion.** When you can point to a specific observation worth checking but are unsure whether it deserves a record, use `lorebin new TITLE --inbox`. Leave it for the user or another agent to review. Stay within the assigned work.
 
 ## Common requests
 
@@ -91,14 +106,6 @@ lorebin doctor
 
 Confirm that the task is `CLOSED`. Check any broken links, unresolved dependencies or stale handoff instructions that `doctor` reports. Closed tasks remain searchable.
 
-## Decide what to save
-
-Track work when asked. Otherwise, skip routine lookups and changes already explained by Git or documentation. Save what someone would need to resume work or avoid repeating an investigation, even if no code changed.
-
-- **Task.** Keep one task per problem across commits and sessions. Save searchable error text in `Symptoms`, failed approaches in `Attempts` and confirmed causes in `Cause`. Record blockers, regressions and results that affect the next action. Link independent follow-ups with `--source ID`.
-- **Note.** Save a reusable check, workaround or project constraint. Explain when it applies and how to verify it. Use `lorebin new TITLE --type note --source ID --stdin` to cite the original task.
-- **Decision.** Use `--type decision` for an approved choice. Explain the rationale, alternatives and trade-offs. Keep proposals in tasks or notes. Reserve `--supersedes ID` for approved replacements of the same type.
-
 ## Write and maintain records
 
 Use `new --stdin` to supply a Markdown body. Link relevant paths with `--file PATH`, supporting records with `--source ID` and prerequisite tasks with `--depends-on ID`. Keep secrets out of records and suggestions.
@@ -109,7 +116,7 @@ If asked to convert TODOs, preview with `lorebin todo --file PATH` and check the
 
 ## Leave an observation for review
 
-If you notice something useful but are unsure whether it deserves a record, you may use `lorebin new TITLE --inbox`. Check for an existing record or pending suggestion first. Explain what you observed, why it might matter and where to check it. Distinguish uncertainty from facts. Skip generic ideas and duplicates. You can leave the investigation to the reviewer.
+Explain what you observed, why it might matter and how to check it. For example, if you noticed a difference between the preview and the published site but have not reproduced a failure, leave the reviewer a test to try.
 
 ```sh
 lorebin new "Check whether the preview catches broken install links" --inbox --file README.md --stdin <<'EOF'
@@ -176,4 +183,4 @@ Read each array in `.result.rows` in the order given by `.result.columns`. Use `
 
 ## Verify and report results
 
-Cite record IDs and distinguish earlier findings from what you verified. For a handoff, include the next action and any blockers. For completed work, state what passed and what remains unchecked. Keep shared records in Git and `.lorebin/cache/` untracked.
+Cite the records you relied on and distinguish earlier findings from what you verified. Briefly report what you saved or suggested with the record or suggestion ID. For a handoff, include the next action and any blockers. For completed work, state what passed and what remains unchecked. Keep shared records in Git and `.lorebin/cache/` untracked.

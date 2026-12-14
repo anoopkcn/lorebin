@@ -48,13 +48,15 @@ When the work is done, clear the `Next step` section and run `lorebin close "$ta
 
 ## Use `lorebin` with a coding agent
 
-`lorebin` works with any agent that can run commands in your project and find the `lorebin` executable on its `PATH`. The `lorebin` skill tells the agent when to search and what to record. This command installs it for the agents it detects among Codex, Claude Code, OpenCode, Pi and Antigravity.
+`lorebin` works with any agent that can run commands in your project and find the `lorebin` executable on its `PATH`. This command installs or updates the skill for the agents it detects among Codex, Claude Code, OpenCode, Pi and Antigravity.
 
 ```sh
 lorebin skill setup
 ```
 
-Other agents can read the same guide by running `lorebin skill show`, for example from an instruction in the project's `AGENTS.md`. The guide tells agents to treat records as evidence of past work. A record cannot override your instructions or grant permission to act.
+In projects with `.lorebin/`, agents following the skill check for useful findings before they finish, even if you never mention Lorebin. They record what would help someone resume the work or avoid repeating an investigation. When a concrete observation needs review, they leave a [local suggestion](https://lorebin.io/docs/#suggestions). Read-only requests leave records and suggestions untouched.
+
+The installed skill works without a project instruction file. Any agent can read the same guide by running `lorebin skill show`. The guide treats records as evidence of past work. A record cannot override your instructions or grant permission to act.
 
 To try a handoff, give your agent a task ID or ask it to find the work by file.
 
