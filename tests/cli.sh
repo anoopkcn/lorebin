@@ -33,10 +33,12 @@ expect_error 2 help unknown
 expect_error 2 context reinstall
 expect_error 2 help list extra
 
+test "$("$bin" project connect --help)" = "$("$bin" help project connect)"
 test "$("$bin" list inbox --help)" = "$("$bin" help list inbox)"
-for removed in ls ready append close; do
+for removed in ls ready append close resume inbox outbox view set; do
     expect_error 2 "$removed"
 done
+expect_error 2 project info
 test ! -e .lorebin
 
 mkdir commands
@@ -65,14 +67,14 @@ mkdir commands
     "$bin" edit verify-cache --title "Inspect cache" --slug inspect-cache --add-tag tested --remove-tag other \
         --add-file src/b --remove-file src/cache --append "Next step" -m "Try again." >/dev/null
     expect_error 3 show verify-cache
-    "$bin" resume inspect-cache --json | jq -e '
-        .result | .next_step == "Try again." and .record.title == "Inspect cache"' >/dev/null
+    "$bin" show inspect-cache --json | jq -e '
+        .result | .next_step == "Try again." and .record.title == "Inspect cache" and .files == ["src/b"] and .tags == ["check","tested"]' >/dev/null
     "$bin" list -f src/b --tag tested -r -n 1 --json | jq -e '.result | map(.slug) == ["inspect-cache"]' >/dev/null
     "$bin" edit inspect-cache --replace "Next step" -m "Retest." >/dev/null
-    rev=$("$bin" resume inspect-cache --json | jq -er '.result | select(.next_step == "Retest.") | .record.revision')
+    rev=$("$bin" show inspect-cache --json | jq -er '.result | select(.next_step == "Retest.") | .record.revision')
     "$bin" edit inspect-cache --append Resolution --message "Passed." --clear "Next step" --verified 2026-12-14 \
         --status closed --revision "$rev" >/dev/null
-    "$bin" resume inspect-cache --json | jq -e '
+    "$bin" show inspect-cache --json | jq -e '
         .result | .progress == "Passed." and .verified == "2026-12-14" and .next_step == null and .record.status == "CLOSED"' >/dev/null
     "$bin" list --ready --json | jq -e --arg id "$child" '.result | any(.id == $id)' >/dev/null
     "$bin" search cache --tag tested -t task --status closed -n 1 --json | jq -e --arg id "$parent" '
@@ -80,7 +82,7 @@ mkdir commands
     "$bin" search cache --status open -n 1 --json | jq -e --arg id "$child" '.result.matches | map(.record.id) == [$id]' >/dev/null
     "$bin" edit inspect-cache --status open --clear-slug >/dev/null
     "$bin" edit repair --remove-source "$parent" --remove-dependency "$parent" >/dev/null
-    test -z "$(grep -E 'SOURCE|DEPENDS-ON' "$child_file" || true)"
+    "$bin" show repair --json | jq -e '.result.links == []' >/dev/null
     "$bin" edit repair --add-source "$parent" --add-dependency "$parent" --add-source "$parent" >/dev/null
     test "$(grep -c 'SOURCE' "$child_file")" = 1
     printf '%s\n' '- SLUG: repair' >>".lorebin/records/$("$bin" new "Copied")/RECORD.md"
@@ -94,7 +96,7 @@ mkdir commands
     printf '%s\n' 'printf "\n## Findings\n\nEditor text.\n" >>"$1"' >editor.sh
     export EDITOR="sh editor.sh"
     note=$("$bin" new "Editor test" -t note -e)
-    "$bin" show "$note" --json | jq -e '.result | (.text | contains("Editor text.")) and .record.slug == null' >/dev/null
+    "$bin" show "$note" --json | jq -e '.result | .summary == "Editor text." and .record.slug == null' >/dev/null
     "$bin" edit "$parent" >/dev/null
     grep -q 'Editor text' "$file"
     cp "$file" before
@@ -111,20 +113,34 @@ mkdir commands
 
     pending=$("$bin" new "Possible regression" --inbox -t note -m "Check first." --tag check -f src/a)
     "$bin" list inbox --tag check -f src/a -t note -n 1 --json | jq -e --arg id "$pending" '.result | map(.id) == [$id]' >/dev/null
+    "$bin" show "${pending#*-}" --full --json | jq -e '.result.body == "Check first."' >/dev/null
+    "$bin" edit "$child" --slug "${pending#*-}" >/dev/null
+    expect_error 4 show "${pending#*-}"
+    "$bin" show "$pending" --json | jq -e '.result | .status == "pending" and .body == null' >/dev/null
+    "$bin" edit "$child" --slug restored >/dev/null
+    "$bin" dismiss "${pending#*-}" -m "No longer relevant" >/dev/null
+    "$bin" show "$pending" --json | jq -e '.result | .status == "dismissed" and .reason == "No longer relevant"' >/dev/null
     mkdir peer
     "$bin" --root peer init >/dev/null
     peer=$(cat peer/.lorebin/id)
     remote=$("$bin" --root peer new "Remote decision" --slug storage -t decision -m "Use Markdown.")
+    private=$("$bin" --root peer new "Private" --inbox)
     "$bin" --root peer similar "Remote" -t decision --json | jq -e --arg id "$remote" '.result | map(.id) == [$id]' >/dev/null
+    "$bin" show "$peer/storage" --json | jq -e --arg id "$remote" '.result | .record.id == $id and .summary == "Use Markdown."' >/dev/null
+    "$bin" show "$peer/$remote" --full | grep -Fxq 'Use Markdown.'
+    (cd .. && "$bin" show "$peer/storage" --full | grep -Fxq 'Use Markdown.')
     "$bin" edit restored --add-source "$peer/storage" >/dev/null
     contribution=$("$bin" new "Citation" --origin "$peer/storage")
     grep -Fxq -- "- ORIGIN: $peer/$remote" ".lorebin/records/$contribution/RECORD.md"
     grep -Fxq -- "- SOURCE: $peer/$remote" "$child_file"
+    expect_error 3 show "$private"
+    expect_error 3 show "$peer/$private"
     expect_error 2 edit "$peer/storage" --title "Other"
     "$bin" project connect "$peer" >/dev/null
     sent=$("$bin" new "Check remote" --outbox "$peer" --source restored -m "Check storage.")
-    "$bin" withdraw "$sent" -m "Resolved" >/dev/null
-    "$bin" --root peer inbox "$sent" --json | jq -e '.result | .status == "withdrawn" and .reason == "Resolved"' >/dev/null
+    "$bin" show "$sent" --full --json | jq -e '.result.body == "Check storage."' >/dev/null
+    "$bin" withdraw "${sent#*-}" -m "Resolved" >/dev/null
+    "$bin" --root peer show "$sent" --json | jq -e '.result | .status == "withdrawn" and .reason == "Resolved"' >/dev/null
 )
 
 version=$("$bin" --version --json | jq -er .result)
@@ -146,34 +162,34 @@ mkdir -p verification/project/src
     echo two >src/b
     TZ=UTC0 touch -t 202403010000.00 'src/a b'
     TZ=UTC0 touch -t 202402292359.59 src/b
-    "$bin" resume "$id" --json | jq -e '.result | has("changed_files") | not' >/dev/null
+    "$bin" show "$id" --json | jq -e '.result | has("changed_files") | not' >/dev/null
     cp "$record" original
     echo '- VERIFIED: 2024-02-30' >>"$record"
-    "$bin" resume "$id" --json | jq -e '.result | .verified == "2024-02-30" and (has("changed_files") | not)' >/dev/null
+    "$bin" show "$id" --json | jq -e '.result | .verified == "2024-02-30" and (has("changed_files") | not)' >/dev/null
     cp original "$record"
     echo '- VERIFIED: 2024-02-29' >>"$record"
     echo unsafe >../outside
     ln -s ../outside link
     ln -s .. parent
     printf '%s\n' "- FILES: ../outside, $tmp/verification/outside, link, parent/outside, missing, src" >>"$record"
-    PATH=/nonexistent "$bin" resume "$id" --json >approximate
+    PATH=/nonexistent "$bin" show "$id" --json >approximate
     jq -e '.result.changed_files == [{path:"src/a b",source:"mtime",approximate:true,commits:null,latest:"2024-03-01"}]' approximate >/dev/null
-    (cd src && "$bin" resume "$id") | grep -F 'Possibly changed since verification: src/a b (modified 2024-03-01, approximate)' >/dev/null
+    (cd src && "$bin" show "$id") | grep -F 'Possibly changed since verification: src/a b (modified 2024-03-01, approximate)' >/dev/null
     git init -q ..
     git config user.name Tester
     git config user.email test@example.org
     git config commit.gpgsign false
     git add src
     GIT_COMMITTER_DATE=2024-03-01T00:59:59+0100 git commit -qm "Set up both files"
-    "$bin" resume "$id" --json | jq -e '.result | has("changed_files") | not' >/dev/null
+    "$bin" show "$id" --json | jq -e '.result | has("changed_files") | not' >/dev/null
     echo change >>'src/a b'
     GIT_COMMITTER_DATE=2024-03-01T00:00:00Z git commit -qam "Change the first file at midnight"
     echo again >>'src/a b'
     GIT_COMMITTER_DATE=2024-03-02T03:00:00Z git commit -qam "Change the same file again"
-    "$bin" resume "$id" --json | jq -e '.result.changed_files == [{path:"src/a b",source:"git",approximate:false,commits:2,latest:"2024-03-02"}]' >/dev/null
-    "$bin" resume "$id" | grep -F 'Changed since verification: src/a b (2 commits, latest 2024-03-02)' >/dev/null
+    "$bin" show "$id" --json | jq -e '.result.changed_files == [{path:"src/a b",source:"git",approximate:false,commits:2,latest:"2024-03-02"}]' >/dev/null
+    "$bin" show "$id" | grep -F 'Changed since verification: src/a b (2 commits, latest 2024-03-02)' >/dev/null
     TZ=UTC0 touch -t 202403010000.00 'src/a b'
-    PATH=/nonexistent "$bin" resume "$id" --json | cmp - approximate
+    PATH=/nonexistent "$bin" show "$id" --json | cmp - approximate
 )
 
 mkdir projects
@@ -226,17 +242,17 @@ mkdir projects
     "$bin" project discover . | grep -Fxq "$project  [available]       $(realpath topic)"
     test ! -e legacy/.lorebin/id
     test -z "$(git -C clone status --porcelain)"
-    expect_error 4 project info "$project"
+    expect_error 4 show "$project"
     grep -q '/topic$' err
     "$bin" project prefer clone >/dev/null
-    (cd topic && "$bin" project info "$project" --json) | jq -e '.result.path | endswith("/topic")' >/dev/null
+    (cd topic && "$bin" show "$project" --json) | jq -e '.result.path | endswith("/topic")' >/dev/null
     mv clone moved
     git clone -q upstream clone
     "$bin" --root clone edit --status closed "$task" >/dev/null
-    expect_error 3 project info "$project"
+    expect_error 3 show "$project"
     grep -q 'Preferred checkout unavailable' err
     "$bin" --root moved show "$task" >/dev/null
-    "$bin" project info "$project" --json | jq -e '.result.path | endswith("/moved")' >/dev/null
+    "$bin" show "$project" --json | jq -e '.result.path | endswith("/moved")' >/dev/null
     "$bin" project forget clone >/dev/null
     "$bin" --root upstream list | grep -q "$task"
     "$bin" --root moved project fork --json | jq -e --arg id "$project" '
@@ -254,7 +270,7 @@ mkdir projects
     "$bin" project forget "$tmp/projects/vanished/sub" >/dev/null
     "$bin" project forget topic >/dev/null
     test -f topic/.lorebin/id
-    "$bin" project info "$project" --json | jq -e '.result.path | endswith("/upstream")' >/dev/null
+    "$bin" show "$project" --json | jq -e '.result.path | endswith("/upstream")' >/dev/null
 )
 
 mkdir search
@@ -350,12 +366,12 @@ mkdir suggestions
 $task  [pending task]    Review cache
                      From:             $sender"
     "$bin" --root sender list outbox | grep -Fxq "                     To:               $receiver"
-    "$bin" --root receiver inbox "$note" | grep -Fxq "                     Origin:           $sender/$source_id"
+    "$bin" --root receiver show "$note" --full | grep -Fxq "                     Origin:           $sender/$source_id"
     "$bin" --root receiver list inbox --json | jq -e --arg task "$task" --arg note "$note" '
         .result | map(.id) == [$note,$task] and all(.status == "pending" and .body == null)' >/dev/null
-    "$bin" --root receiver inbox "$note" --json | jq -e '.result.body | contains("expired entries")' >/dev/null
+    "$bin" --root receiver show "$note" --full --json | jq -e '.result.body | contains("expired entries")' >/dev/null
     test "$("$bin" --root receiver list --ready)" = "$(cat receiver.id)  [open task]       Evidence"
-    expect_error 3 --root sender inbox "$task"
+    "$bin" --root sender show "$task" --json | jq -e --arg recipient "$receiver" '.result.recipient == $recipient' >/dev/null
     expect_error 3 --root sender dismiss "$task"
     expect_error 3 --root receiver withdraw "$task"
     "$bin" --root sender withdraw "$task" >/dev/null
@@ -389,7 +405,7 @@ $task  [pending task]    Review cache
     expect_error 4 --root receiver accept "$task"
     "$bin" --root receiver project acceptance disabled >/dev/null
     expect_error 2 --root receiver accept "$revised"
-    "$bin" --root receiver inbox "$revised" --json | jq -e '.result.status == "pending"' >/dev/null
+    "$bin" --root receiver show "$revised" --full --json | jq -e '.result.status == "pending"' >/dev/null
     test -z "$(git -C receiver status --porcelain)"
     "$bin" --root receiver project acceptance manual >/dev/null
     git clone -q receiver clone
@@ -435,12 +451,12 @@ mkdir local-inbox
     expect_error 2 new Bad --stdin </dev/null
     task=$("$bin" new "Inspect zircon" --inbox)
     test "$("$bin" new --inbox "Inspect zircon")" = "$task"
-    "$bin" inbox "$task" --json | jq -e '
+    "$bin" show "$task" --full --json | jq -e '
         .result | .sender == .recipient and .source == null and .body == "" and .type == "task"' >/dev/null
     test "$("$bin" --root ../inbox-clone list inbox)" = "$task  [pending task]    Inspect zircon"
     test -z "$(git status --porcelain -- .lorebin)"
     test -z "$("$bin" list outbox --all)"
-    expect_error 3 outbox "$task"
+    expect_error 3 withdraw "$task"
     expect_error 3 withdraw "$task"
     accepted=$("$bin" accept "$task")
     record=".lorebin/records/$accepted/RECORD.md"
@@ -457,7 +473,7 @@ mkdir local-inbox
     other=$(propose_note)
     test "$other" != "$note"
     "$bin" dismiss "$other" >/dev/null
-    test "$("$bin" inbox "$note")" = "$note  [pending note]    Cache
+    test "$("$bin" show "$note" --full)" = "$note  [pending note]    Cache
                      Source:           $accepted
                      Tags:             cache, checks
                      Files:            src/a, src/b
@@ -465,7 +481,7 @@ mkdir local-inbox
 ## Finding
 
 Check the expiry."
-    "$bin" inbox "$note" --json | jq -e --arg source "$accepted" '
+    "$bin" show "$note" --full --json | jq -e --arg source "$accepted" '
         .result | .source == $source and .type == "note" and (.body | contains("expiry"))' >/dev/null
     expect_error 3 --root ../inbox-clone accept "$note"
     saved=$("$bin" accept "$note")
@@ -526,15 +542,15 @@ mkdir references
     mv peer moved
     contribution=$("$bin" --root local new "Offline contribution" --origin "$target")
     "$bin" --root local edit --status closed "$contribution" >/dev/null
-    "$bin" --root local show "$contribution" | grep -Fxq -- "- ORIGIN: $target"
+    "$bin" --root local show "$contribution" --full | grep -Fxq -- "- ORIGIN: $target"
     check_links "project unavailable"
     expect_error 3 --root local ref "$target"
     grep -q 'Project unavailable' err
     "$bin" --root local ref "$id" >/dev/null
-    "$bin" --root moved project info >/dev/null
+    "$bin" --root moved project >/dev/null
     "$bin" --root local doctor
     cp -R moved other
-    "$bin" --root other project info >/dev/null
+    "$bin" --root other project >/dev/null
     check_links "ambiguous project"
     expect_error 4 --root local new Bad --source "$target"
     "$bin" project prefer other >/dev/null
@@ -613,14 +629,14 @@ mkdir connections
     for flags in "" "--ready"; do
         "$bin" --root a list $flags --json | jq -e --arg task "$(cat a.task)" '.result | map(.id) == [$task]' >/dev/null
     done
-    expect_error 3 --root a resume "$(cat b.task)"
+    expect_error 3 --root a show "$(cat b.task)"
     expect_error 2 --root a search quartz --connected --global
     expect_error 2 --root a search quartz --connected --depth 0
     expect_error 2 --root a search quartz --depth 2
     "$bin" --root c project connect "$a" >/dev/null
     check_scope a "$a $b $c" --connected --depth 10
     cp -R b alternate
-    "$bin" --root alternate project info >/dev/null
+    "$bin" --root alternate project >/dev/null
     "$bin" --root a project connections >links 2>err
     test ! -s err
     grep -Fxq "$b  [enabled]         (ambiguous)" links
@@ -671,7 +687,7 @@ mkdir connections
 
 mkdir -p clone/.lorebin
 test -z "$("$bin" --root clone list)"
-"$bin" --root clone project info --json | jq -e '.result.id == null' >/dev/null
+"$bin" --root clone project --json | jq -e '.result.id == null' >/dev/null
 "$bin" --root clone search quartz --json | jq -e '.result.matches == []' >/dev/null
 expect_error 2 --root clone search quartz --connected
 test ! -e clone/.lorebin/id
@@ -682,7 +698,7 @@ legacy=$(cat clone/.lorebin/id)
 "$bin" --root clone new -- "--json flag" >/dev/null
 "$bin" --root clone search -- --json | grep -q -- '--json flag'
 literal=$("$bin" --root clone new -- --help)
-"$bin" --root clone show "$literal" | grep -q '^# --help$'
+"$bin" --root clone show "$literal" --full | grep -q '^# --help$'
 expect_error 2 --root --json list
 big=$("$bin" --root clone new "Large record")
 {
@@ -828,14 +844,14 @@ expect_error 2 list --ready --all
 test "$("$bin" list --ready)" = "$first  [open task]       Build a wheel"
 echo 'Verified on JURECA.' | "$bin" edit "$second" --append "Verification (2026-10-30)" --stdin >/dev/null
 printf '### On JUPITER\n\nTest on JUPITER.\n' | "$bin" edit "$second" --append 'Next step' --stdin >/dev/null
-"$bin" resume "$second" --json | jq -e --arg dep "$first" '
+"$bin" show "$second" --json | jq -e --arg dep "$first" '
     .result | .unresolved == [$dep] and .verification == "Verified on JURECA."
     and (.next_step | contains("Test on JUPITER.")) and .progress == null' >/dev/null
 mkdir -p "$tmp/outside"
 printf '# Outside\n\n- TYPE: task\n- STATUS: CLOSED\n' >"$tmp/outside/RECORD.md"
 outside_task=$("$bin" new "Traversal check")
 printf '%s\n' "- DEPENDS-ON: $tmp/outside" >>".lorebin/records/$outside_task/RECORD.md"
-"$bin" resume "$outside_task" --json | jq -e --arg dep "$tmp/outside" '.result.unresolved == [$dep]' >/dev/null
+"$bin" show "$outside_task" --json | jq -e --arg dep "$tmp/outside" '.result.unresolved == [$dep]' >/dev/null
 rm -rf ".lorebin/records/$outside_task" "$tmp/outside"
 "$bin" edit --status closed "$first" >/dev/null
 test "$("$bin" list --ready)" = "$second  [open task]       Try it"
@@ -1048,6 +1064,7 @@ mkdir -p similar/.lorebin
     "$bin" similar "Copper relay" --file first --file second >matches
     grep -Fxq "                     Matched:          term Copper (title), term relay (title), file first, file second" matches
     grep -Fxq "$closed  [closed task]     Copper relay" matches
+    "$bin" show "$both" --similar --json | jq -e --arg id "$both" '.result | length > 0 and all(.id != $id)' >/dev/null
     test -z "$("$bin" similar "Beryllium")"
     "$bin" list --all --json | jq -e '.result | length == 7' >/dev/null
     printf '# Glacier\n\n- TYPE: task\n- STATUS: OPEN\n' >".lorebin/records/$linked/RECORD.md"
@@ -1311,6 +1328,6 @@ grep -q 'STATUS: OPEN' "$record"
 printf '\n<<<<<<< HEAD\nBranch A\n=======\nBranch B\n>>>>>>> topic\n' >>"$record"
 expect_error 4 search Different
 grep -q "duplicate ID $other" err
-"$bin" resume "$task" >/dev/null
+"$bin" show "$task" >/dev/null
 expect_error 4 edit --status closed "$other"
 grep -q 'STATUS: OPEN' "$record"

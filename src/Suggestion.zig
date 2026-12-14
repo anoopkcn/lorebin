@@ -68,13 +68,20 @@ pub fn list(r: Registry, project: Str, box: Box, all: bool, status: ?Status) ![]
     return rows.items;
 }
 
-pub fn get(r: Registry, project: Str, box: Box, id: Str) !Suggestion {
-    const query = try r.arena.printSentinel("SELECT " ++ fields ++ ", body FROM suggestions WHERE id = ? AND {s}", .{box.filter()}, 0);
+pub fn get(r: Registry, project: Str, box: ?Box, ref: Str) !Suggestion {
+    const match: Str = if (Project.isId(ref)) "id = ?1" else "substr(id, 10, length(?1)) = ?1";
+    const scope = if (box) |b| b.filter() else "(sender = ?2 OR recipient = ?2)";
+    const query = try r.arena.printSentinel("SELECT " ++ fields ++ ", body FROM suggestions WHERE {s} AND {s} LIMIT 2", .{ match, scope }, 0);
     const stmt = try sqlite.prepare(r.db, query);
     defer _ = sql.sqlite3_finalize(stmt);
-    try sqlite.bindAll(stmt, .{ id, project });
+    try sqlite.bindAll(stmt, .{ ref, project });
     if (!try sqlite.step(stmt)) return error.NoSuggestion;
-    return read(r, stmt);
+    const item = try read(r, stmt);
+    if (try sqlite.step(stmt)) {
+        std.debug.print("Multiple suggestions match '{s}'. Use the full ID.\n", .{ref});
+        return error.Ambiguous;
+    }
+    return item;
 }
 
 pub fn header(s: Suggestion, arena: mem.Allocator) !Record {

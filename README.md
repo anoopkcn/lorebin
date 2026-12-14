@@ -45,8 +45,8 @@ lorebin edit broken-links --replace "Next step" -m "Test a relative link to inst
 Later, you or an agent can resume the task or find it by symptom or file.
 
 ```sh
-lorebin resume broken-links
 lorebin show broken-links
+lorebin show broken-links --full
 lorebin search "broken link"
 lorebin search --file README.md
 ```

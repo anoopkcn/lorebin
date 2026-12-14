@@ -137,7 +137,7 @@ The install link breaks on the published site. Check whether a connected project
 <kbd><i>$</i> lorebin project connections</kbd>
 <samp class="connection"><span>p-20261211-8m3m59asqw</span>  <em>[enabled]</em>         /work/docs-theme</samp>
 <kbd><i>$</i> lorebin search <em>"broken links"</em> <span>--max-bytes</span> 2000 <span>--json</span></kbd>
-<kbd><i>$</i> lorebin <span>--root</span> /work/docs-theme show <span>k7mx</span> <span>--json</span></kbd>
+<kbd><i>$</i> lorebin <span>--root</span> /work/docs-theme show <span>k7mx</span> <span>--full</span> <span>--json</span></kbd>
 
 I found the same failure in <em>docs-theme</em> (task <span>k7mx</span>).
 The leading slash in /install/ skips the project directory.
@@ -148,7 +148,7 @@ I'd test that change under /project/ before updating the README.</code></pre>
 <samp><span>20261213-1hme1kbhf7</span>  <em>[pending note]</em>    Test links under a subdirectory</samp>
 <samp>                     <b>From:</b>             <span>p-20261211-8m3m59asqw</span></samp>
 
-<i>$</i> lorebin inbox <span>20261213-1hme1kbhf7</span>
+<i>$</i> lorebin show <span>--full</span> <span>20261213-1hme1kbhf7</span>
 <samp><span>20261213-1hme1kbhf7</span>  <em>[pending note]</em>    Test links under a subdirectory</samp>
 <samp>                     <b>From:</b>             <span>p-20261211-8m3m59asqw</span></samp>
 <samp>                     <b>Origin:</b>           <span>p-20261211-8m3m59asqw</span>/<wbr><span>20261211-k7mx4p9q2v</span></samp>
@@ -165,7 +165,7 @@ Review the suggestion from docs-theme and accept it if it helps us catch broken 
 <kbd><i>$</i> lorebin list inbox</kbd>
 <samp><span>20261213-1hme1kbhf7</span>  <em>[pending note]</em>    Test links under a subdirectory</samp>
 <samp>                     <b>From:</b>             <span>p-20261211-8m3m59asqw</span></samp>
-<kbd><i>$</i> lorebin inbox <span>20261213-1hme1kbhf7</span> <span>--json</span></kbd>
+<kbd><i>$</i> lorebin show <span>--full</span> <span>20261213-1hme1kbhf7</span> <span>--json</span></kbd>
 <kbd><i>$</i> lorebin project acceptance</kbd>
 agent
 <kbd><i>$</i> lorebin accept <span>20261213-1hme1kbhf7</span></kbd>
@@ -175,8 +175,8 @@ Our preview runs at /, so it misses links that break under /project/. I saved th
         <pre class="resume"><code><i>$</i> lorebin list
 <samp><span>20261212-wv39stm5qx</span>  <em>[open task]</em>       Fix broken links in the published README</samp>
 
-<i>$</i> lorebin resume <span>wv39</span>
-<span>20261212-wv39stm5qx</span>  Fix broken links in the published README
+<i>$</i> lorebin show <span>wv39</span>
+<span>20261212-wv39stm5qx</span>  <em>[open task]</em>       Fix broken links in the published README
 <b>Objective:</b> Fix broken links in the published README
 <b>Latest progress:</b> Root-relative links skip the project directory.
 <b>Verification:</b> The link works at / but fails at /project/.
@@ -192,13 +192,13 @@ Save the next check so I can switch agents.</span>
 <span class="prompt"><b>You</b>
 Resume task <span>wv39</span> and check the relative link.</span>
 <b>OpenCode</b>
-<kbd><i>$</i> lorebin resume <span>wv39</span> <span>--json</span></kbd>
+<kbd><i>$</i> lorebin show <span>wv39</span> <span>--json</span></kbd>
 
 The link fails under /project/. I'll test install/ there and check that it opens /project/install/.</code></pre>
         <pre class="decision"><code><i>$</i> lorebin list <span>--type</span> decision
 <samp><span>20261212-wv3ahz7zm9</span>  <em>[decision]</em>        Use relative links in project docs</samp>
 
-<i>$</i> lorebin show <span>wv3a</span>
+<i>$</i> lorebin show <span>wv3a</span> <span>--full</span>
 <span>20261212-wv3ahz7zm9</span>  revision 06ccce6d512c242baa54d7d7e3a19fe1e616704adfa5cc54e998eb66705c4102
 <em># Use relative links in project docs</em>
 
@@ -212,7 +212,7 @@ Why do we use relative links? Check the original investigation before proposing 
 <b>Agent</b>
 <kbd><i>$</i> lorebin list <span>--type</span> decision</kbd>
 <samp><span>20261212-wv3ahz7zm9</span>  <em>[decision]</em>        Use relative links in project docs</samp>
-<kbd><i>$</i> lorebin show <span>wv3a</span> <span>--json</span></kbd>
+<kbd><i>$</i> lorebin show <span>wv3a</span> <span>--full</span> <span>--json</span></kbd>
 <kbd><i>$</i> lorebin show <span>wv39</span> <span>--json</span></kbd>
 
 Decision <span>wv3a</span> cites task <span>wv39</span>. The team chose relative links because the site also runs under /project/.
@@ -241,7 +241,7 @@ Check what we can start before publishing the docs.</span>
 <samp><span>20261212-x40r9ha16n</span>  <em>[open task]</em>       Publish the docs</samp>
 <kbd><i>$</i> lorebin list <span>--ready</span></kbd>
 <samp><span>20261212-x40r5n8fmb</span>  <em>[open task]</em>       Review the installation guide</samp>
-<kbd><i>$</i> lorebin resume <span>x40r9</span> <span>--json</span></kbd>
+<kbd><i>$</i> lorebin show <span>x40r9</span> <span>--json</span></kbd>
 
 The installation guide is ready for review (<span>x40r5</span>).
 Publishing (<span>x40r9</span>) depends on that review.

@@ -1,7 +1,8 @@
 const skill = @import("skill.zig");
 const Str = []const u8;
 
-pub const Command = enum { help, version, @"--version", skill, init, project, new, list, search, similar, sync, query, ref, todo, doctor, show, @"resume", edit, inbox, outbox, accept, dismiss, withdraw };
+pub const Command = enum { help, version, @"--version", skill, init, project, new, list, search, similar, sync, query, ref, todo, doctor, show, edit, accept, dismiss, withdraw };
+pub const ProjectAction = enum { upgrade, fork, list, discover, prefer, forget, connections, connect, disconnect, scope, acceptance };
 
 const global_options =
     \\      --root DIR  Use this directory as the project root
@@ -20,8 +21,7 @@ pub const overview =
     \\Common commands:
     \\  new      Create a record or submit a task or note for review
     \\  list     List open tasks, inbox suggestions or sent suggestions
-    \\  show     Read a record and its revision
-    \\  resume   Review progress, dependencies and the next step
+    \\  show     Read a summary, full record, suggestion or project
     \\  edit     Change a record, update progress or close a task
     \\  similar  Check for related records and suggestions before creating one
     \\  todo     Preview or convert TODO comments into tasks
@@ -36,8 +36,6 @@ pub const overview =
     \\Suggestions:
     \\  list inbox   Review local and incoming suggestions
     \\  list outbox  Check suggestions sent to other projects
-    \\  inbox ID     Read a received suggestion
-    \\  outbox ID    Read a sent suggestion
     \\  accept       Create a local record from a suggestion
     \\  dismiss      Decline a pending suggestion
     \\  withdraw     Retract a pending suggestion you sent
@@ -63,18 +61,33 @@ fn page(comptime summary: Str, comptime usage: Str, comptime details: Str) Str {
         details ++ "\n\nGlobal options:\n" ++ global_options;
 }
 
-const id_hint = "Use the full ID, a unique prefix after the dash or a slug.";
 pub fn boxHelp(box: @import("Suggestion.zig").Box) Str {
     const options =
         \\Use -a or --all for the full history, or --status STATE for one status.
         \\States: pending, accepting, accepted, dismissed, withdrawn.
         \\Filter by -t, --type TYPE, --tag TAG or -f, --file PATH.
         \\Use -r, --reverse to see oldest first and -n, --limit N to cap results.
-        \\Use 'lorebin inbox ID' or 'lorebin outbox ID' to read a suggestion.
+        \\Use 'lorebin show ID --full' to read a suggestion.
     ;
     return switch (box) {
         .inbox => page("List pending suggestions and acceptances in progress.", "list inbox", options),
         .outbox => page("List suggestions sent to other projects, newest first.", "list outbox", options),
+    };
+}
+
+pub fn projectAction(action: ProjectAction) Str {
+    return switch (action) {
+        .upgrade => page("Assign a project ID if missing.", "project upgrade", "Commit .lorebin/id so other checkouts share this identity."),
+        .fork => page("Give this checkout a new project ID.", "project fork", "The previous ID is saved in .lorebin/forked-from."),
+        .list => page("List registered projects and checkouts.", "project list", "Use 'lorebin show PROJECT' for details."),
+        .discover => page("Register checkouts below a directory.", "project discover DIR", "Use 'lorebin project list' to inspect the registry."),
+        .prefer => page("Choose a checkout for external reads.", "project prefer DIR", "The current checkout still takes precedence for its own project."),
+        .forget => page("Remove a checkout from the local registry.", "project forget DIR", "Files in the checkout are preserved."),
+        .connections => page("List suggested and enabled projects.", "project connections", "Use 'lorebin project connect ID' to enable a connection."),
+        .connect => page("Enable a direct connection from this checkout.", "project connect ID", "Use the full project ID from 'lorebin project list'."),
+        .disconnect => page("Disable a direct connection from this checkout.", "project disconnect ID", "Use the full project ID from 'lorebin project connections'."),
+        .scope => page("Show or change the default search scope.", "project scope [local|connected]", "Connected search includes direct connections."),
+        .acceptance => page("Show or change the acceptance policy.", "project acceptance [agent|manual|disabled]", "This setting applies to the current checkout."),
     };
 }
 
@@ -87,8 +100,6 @@ pub fn command(cmd: Command) Str {
             \\  lorebin skill setup --help
         ),
         .version, .@"--version" => page("Print the installed version.", "version", "Alias: lorebin --version"),
-        .inbox => page("Read a received suggestion.", "inbox ID", "Use 'lorebin list inbox' for IDs."),
-        .outbox => page("Read a sent suggestion.", "outbox ID", "Use 'lorebin list outbox' for IDs."),
         .accept => page("Accept an inbox suggestion and print the local record ID.", "accept ID",
             \\Check 'lorebin project acceptance' first. Agents need explicit approval
             \\in manual mode. Retry in the same checkout after an interrupted write.
@@ -98,7 +109,7 @@ pub fn command(cmd: Command) Str {
         .init => page("Create .lorebin/ with a project ID and preserve existing records.", "init", "Use 'lorebin project upgrade' to add an ID to an existing project."),
         .project => page("Manage project IDs, checkouts and connections.", "project [command]",
             \\Commands:
-            \\  info [ID]     Show the current checkout or resolve a project ID
+            \\  Run project alone for the current checkout or show PROJECT for another project.
             \\  upgrade       Assign an ID if this project has none
             \\  fork          Assign an independent ID and save the previous ID
             \\  list          List registered checkouts, including unavailable ones
@@ -134,7 +145,7 @@ pub fn command(cmd: Command) Str {
             \\
             \\Use either --inbox or --outbox to submit a suggestion. Both accept one
             \\local --source. With --outbox, provide --source and a body.
-            \\--file and --tag are unavailable. Review with 'lorebin inbox ID'.
+            \\--file and --tag are unavailable. Review with 'lorebin show ID --full'.
             \\Identical submissions return the pending ID or the existing outcome.
             \\
             \\Only when creating a record directly:
@@ -167,11 +178,16 @@ pub fn command(cmd: Command) Str {
             \\
             \\Use 'lorebin help list inbox' or 'lorebin help list outbox' for suggestion filters.
         ),
-        .show => page("Print the full ID, revision hash and Markdown record.", "show ID", id_hint),
-        .@"resume" => page("Show the objective, progress, verification, blockers and next step.", "resume ID", id_hint ++ "\n\n" ++
-            \\For paths in FILES, report commits after the VERIFIED date in UTC.
-            \\If Git history is unavailable, later file modification dates give
-            \\an approximate warning. Pass --json to read result.changed_files.
+        .show => page("Summarize a record, suggestion or project.", "show ID",
+            \\Use a full ID, a unique prefix after the dash or a record slug.
+            \\Use PROJECT/ID or PROJECT/SLUG to read another registered project's records.
+            \\A project ID alone shows the selected checkout. Suggestions are local to this project.
+            \\
+            \\  --full           Include the entire Markdown record or suggestion body
+            \\  --similar        Find related records and pending inbox suggestions
+            \\  -n, --limit N    Limit similar matches (default 10)
+            \\
+            \\For tasks the summary includes progress, verification, blockers and next steps.
         ),
         .similar => page("Find related records and inbox suggestions without saving anything.", "similar TITLE",
             \\  -t, --type TYPE   Restrict matches to task, note or decision

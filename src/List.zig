@@ -47,7 +47,7 @@ pub fn record(list: *List, s: Record.Summary) !void {
     }
 }
 
-pub fn suggestion(list: *List, s: Suggestion, box: Suggestion.Box) !void {
+pub fn suggestion(list: *List, s: Suggestion, box: Suggestion.Box, view: enum { brief, summary, full }) !void {
     var buf: [label_width]u8 = undefined;
     const label = std.fmt.bufPrint(&buf, "{t} {t}", .{ s.status, s.type }) catch unreachable;
     try list.item(s.id, label, s.title);
@@ -56,7 +56,7 @@ pub fn suggestion(list: *List, s: Suggestion, box: Suggestion.Box) !void {
     }
     if (s.reason) |reason| try list.field("Reason", reason);
     if (s.record_id) |id| try list.field("Record", id);
-    if (s.body) |body| {
+    if (view != .brief) {
         if (s.source) |id| {
             if (s.isLocal()) {
                 try list.field("Source", id);
@@ -73,7 +73,10 @@ pub fn suggestion(list: *List, s: Suggestion, box: Suggestion.Box) !void {
                 try list.field("Tags", tags);
             } else try list.field("Property", line);
         }
-        if (body.len != 0) try list.writer.print("\n{s}\n", .{mem.trimEnd(u8, body, "\r\n")});
+        if (view == .full) {
+            const body = mem.trimEnd(u8, s.body orelse "", "\r\n");
+            if (body.len != 0) try list.writer.print("\n{s}\n", .{body});
+        }
     }
 }
 

@@ -73,7 +73,7 @@ mkdir -p checkout/src
     test ! -e .agents
     cd src
     "$bin" skill show | cmp - "$tmp/body.md"
-    "$bin" project info --json | jq -e --arg root "$(cd .. && pwd -P)" '.result.path == $root' >/dev/null
+    "$bin" project --json | jq -e --arg root "$(cd .. && pwd -P)" '.result.path == $root' >/dev/null
 )
 
 "$bin" skill remove --agent opencode --dry-run | grep -Fq 'codex,pi,opencode  [would remove]'

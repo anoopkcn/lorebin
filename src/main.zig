@@ -281,30 +281,15 @@ fn runSkill(init: std.process.Init, args: *Args, root: ?Str, out: Output, show_h
     if (report.conflict) return error.SkillConflict;
 }
 
-const ProjectAction = enum { info, upgrade, fork, list, discover, prefer, forget, connections, connect, disconnect, scope, acceptance };
-
 fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
-    const action = try args.command(ProjectAction) orelse return out.text(help.command(.project));
+    const action = try args.command(help.ProjectAction);
     const arena = init.arena.allocator();
-    if (action == .info or action == .upgrade or action == .fork) {
-        const id = if (action == .info and args.values.items.len != 0) try args.one() else null;
-        if (id) |value| {
-            if (!Project.isProjectId(value)) return error.InvalidInput;
-        } else try args.done();
-        if (Project.open(arena, init.io, root, false)) |local| {
-            var project = local;
-            defer project.close();
-            if (id == null or mem.eql(u8, project.id orelse "", id.?)) {
-                if (action != .info) try project.assignId(action == .fork);
-                if (Registry.openLocal(init, project)) |r| r.close();
-                return out.projectInfo(project);
-            }
-            if (root != null) return error.ProjectUnavailable;
-        } else |err| if (err != error.NoProject or root != null or id == null) return err;
-        const registry = try Registry.open(init, null, false);
-        defer registry.close();
-        const project = try registry.resolve(id.?);
+    if (action == null or action == .upgrade or action == .fork) {
+        try args.done();
+        var project = try Project.open(arena, init.io, root, false);
         defer project.close();
+        if (action != null) try project.assignId(action == .fork);
+        if (Registry.openLocal(init, project)) |r| r.close();
         return out.projectInfo(project);
     }
 
@@ -354,7 +339,7 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
     }
 
     if (root != null) return error.InvalidInput;
-    switch (action) {
+    switch (action.?) {
         .prefer => {
             const project = try Project.open(arena, init.io, try args.one(), false);
             defer project.close();
@@ -644,7 +629,7 @@ fn runNew(init: std.process.Init, args: *Args, project: Project, out: Output) !v
         if (out.json) return out.result(result);
         if (result.status != .pending) {
             var list = try out.list(init.io);
-            return list.suggestion(result, if (inbox) .inbox else .outbox);
+            return list.suggestion(result, if (inbox) .inbox else .outbox, .full);
         }
         return out.writer.print("{s}\n", .{result.id});
     }
@@ -660,24 +645,16 @@ fn runNew(init: std.process.Init, args: *Args, project: Project, out: Output) !v
 
 fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Output, cmd: Command) !void {
     const here = project.id orelse return error.LegacyProject;
-    if (cmd == .inbox or cmd == .outbox) {
-        const box: Suggestion.Box = if (cmd == .inbox) .inbox else .outbox;
-        const r = try Registry.open(init, project, false);
-        defer r.close();
-        const s = try Suggestion.get(r, here, box, try args.one());
-        if (out.json) return out.result(s);
-        var list = try out.list(init.io);
-        return list.suggestion(s, box);
-    }
-
     const reason = if (cmd != .accept) try args.option("--message") else null;
-    const id = try args.one();
+    const ref = try args.one();
     const r = try Registry.open(init, project, true);
     defer r.close();
+    const box: Suggestion.Box = if (cmd == .withdraw) .outbox else .inbox;
+    const id = if (Project.isId(ref)) ref else (try Suggestion.get(r, here, box, ref)).id;
     const result = if (cmd == .accept)
         try Suggestion.accept(r, project, id)
     else
-        try Suggestion.finish(r, here, id, if (cmd == .dismiss) .inbox else .outbox, reason);
+        try Suggestion.finish(r, here, id, box, reason);
     if (out.json) return out.result(result);
     try out.writer.print("{s}\n", .{if (cmd == .accept) result.record_id.? else result.id});
 }
@@ -772,7 +749,7 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
             if (limit == filtered.items.len) break;
         }
         if (out.json) return out.result(filtered.items);
-        for (filtered.items) |item| try list.suggestion(item, box);
+        for (filtered.items) |item| try list.suggestion(item, box, .brief);
         return;
     }
     const tasks = (kind orelse .task) == .task;
@@ -797,13 +774,114 @@ fn printSimilar(project: Project, registry: ?Registry, request: index.SimilarQue
     list.spaced = true;
     for (matches) |match| {
         if (match.suggestion) |s| {
-            try list.suggestion(s.*, .inbox);
+            try list.suggestion(s.*, .inbox, .brief);
         } else {
             const label: Str = if (match.type != .task) @tagName(match.type) else if (mem.eql(u8, match.status.?, "OPEN")) "open task" else "closed task";
             try list.item(match.id, label, match.title);
         }
         try list.field("Matched", try mem.join(project.arena, ", ", match.reasons));
     }
+}
+
+fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
+    const arena = init.arena.allocator();
+    const full = args.remove("--full") != null;
+    const similar = args.remove("--similar") != null;
+    const limit = try args.limit();
+    if ((full and similar) or (!similar and limit != null)) return error.InvalidInput;
+    const value = try args.one();
+    const qualified = try Project.splitReference(value);
+    const info = Project.isProjectId(value);
+    const target = if (qualified) |q| q.project else if (info) value else null;
+    const current = Project.open(arena, init.io, root, false) catch |err|
+        if (err == error.NoProject and root == null and target != null) null else return err;
+    defer if (current) |p| p.close();
+    const local = target == null or (current != null and mem.eql(u8, current.?.id orelse "", target.?));
+    const registry = if (local) Registry.openLocal(init, current.?) else try Registry.open(init, current, false);
+    defer if (registry) |r| r.close();
+    const project = if (local) current.? else try registry.?.resolve(target.?);
+    defer if (!local) project.close();
+    if (info) {
+        if (similar or full) return error.InvalidInput;
+        return out.projectInfo(project);
+    }
+    const ref = if (qualified) |q| q.ref else value;
+    const id = project.resolve(ref) catch |err| switch (err) {
+        error.MissingRecord => null,
+        else => return err,
+    };
+    const suggestion = if (qualified == null and registry != null)
+        Suggestion.get(registry.?, project.id.?, null, ref) catch |err| switch (err) {
+            error.NoSuggestion => null,
+            else => return err,
+        }
+    else
+        null;
+    if (suggestion) |item| {
+        if (id != null) {
+            std.debug.print("Multiple items match '{s}'. Use the full ID or PROJECT/ID for a record.\n", .{ref});
+            return error.Ambiguous;
+        }
+        if (similar) return printSimilar(project, registry, .{ .title = item.title, .files = (try item.header(arena)).files, .exclude = item.id, .limit = limit }, out);
+        if (out.json) {
+            var display = item;
+            if (!full) display.body = null;
+            return out.result(display);
+        }
+        var list = try out.list(init.io);
+        const box: Suggestion.Box = if (mem.eql(u8, item.recipient, project.id.?)) .inbox else .outbox;
+        return list.suggestion(item, box, if (full) .full else .summary);
+    }
+    const record = try project.read(id orelse return error.MissingRecord);
+    if (similar) return printSimilar(project, if (local) registry else null, .{
+        .title = record.summary.title,
+        .files = record.files,
+        .exclude = record.summary.id,
+        .limit = limit,
+    }, out);
+    if (full) {
+        if (out.json) return out.result(.{ .record = record.summary, .text = record.text });
+        return out.writer.print("{s}  revision {s}\n{s}", .{ record.summary.id, record.summary.revision, record.text });
+    }
+    if (!out.json) {
+        var list = try out.list(init.io);
+        try list.record(record.summary);
+        if (record.tags.len != 0) try list.field("Tags", try mem.join(arena, ", ", record.tags));
+        if (record.files.len != 0) try list.field("Files", try mem.join(arena, ", ", record.files));
+        for (record.links) |link| switch (link.kind) {
+            .SOURCE => try list.field("Source", link.target),
+            .ORIGIN => try list.field("Origin", link.target),
+            .SUPERSEDES => try list.field("Supersedes", link.target),
+            .@"DEPENDS-ON" => try list.field("Depends on", link.target),
+        };
+    }
+    if (record.summary.type != .task) {
+        var summary: Str = "";
+        for (record.sections) |section| {
+            var paragraphs = section.paragraphs();
+            const text = paragraphs.next() orelse continue;
+            if (summary.len == 0) summary = text;
+            if (std.ascii.eqlIgnoreCase(section.baseHeading(), "Decision") or std.ascii.eqlIgnoreCase(section.baseHeading(), "Findings")) summary = text;
+        }
+        if (out.json) return out.result(.{ .record = record.summary, .summary = summary, .tags = record.tags, .files = record.files, .links = record.links });
+        if (summary.len != 0) try out.writer.print("\n{s}\n", .{summary});
+        return;
+    }
+    var unresolved: std.ArrayList(Str) = .empty;
+    for (record.links) |link| {
+        if (link.kind != .@"DEPENDS-ON") continue;
+        if (project.read(link.target)) |dependency| {
+            if (dependency.taskHasStatus("CLOSED")) continue;
+        } else |err| switch (err) {
+            error.FileNotFound, error.NotDir, error.SymLinkLoop, error.IsDir, error.MissingRecord => {},
+            else => return err,
+        }
+        for (unresolved.items) |seen| {
+            if (mem.eql(u8, seen, link.target)) break;
+        } else try unresolved.append(arena, link.target);
+    }
+    const changed = try verification_history.changes(project, record, init.environ_map);
+    try printTaskSummary(arena, record, unresolved.items, changed, out);
 }
 
 fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
@@ -817,6 +895,11 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     if (help_flag or cmd == .help) {
         const topic = if (help_flag) cmd else try args.command(Command) orelse return out.text(help.overview);
         if (topic == .skill) return runSkill(init, args, root, out, true);
+        if (topic == .project and args.values.items.len > 0) {
+            const action = (try args.command(help.ProjectAction)).?;
+            if (!help_flag) try args.done();
+            return out.text(help.projectAction(action));
+        }
         if (topic == .list and args.values.items.len > 0 and !mem.startsWith(u8, args.values.items[0], "-")) {
             const box = (try args.command(Suggestion.Box)).?;
             if (!help_flag) try args.done();
@@ -833,6 +916,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     if (cmd == .skill) return runSkill(init, args, root, out, false);
     if (cmd == .project) return runProject(init, args, root, out);
     if (cmd == .search) return runSearch(init, args, root, out);
+    if (cmd == .show) return runShow(init, args, root, out);
     if (cmd == .init) try args.done();
     const project = try Project.open(arena, io, root, cmd == .init);
     defer project.close();
@@ -848,13 +932,13 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         },
         .new => return runNew(init, args, project, out),
         .list => return runList(init, args, project, out),
-        .inbox, .outbox, .accept, .dismiss, .withdraw => return runSuggestions(init, args, project, out, cmd),
+        .accept, .dismiss, .withdraw => return runSuggestions(init, args, project, out, cmd),
         else => {},
     }
     var refs: Registry.References = .{ .init = init, .local = project, .registry = Registry.openLocal(init, project) };
     defer if (refs.registry) |r| r.close();
     switch (cmd) {
-        .help, .version, .@"--version", .skill, .project, .search, .query, .new, .list, .inbox, .outbox, .accept, .dismiss, .withdraw => unreachable,
+        .help, .version, .@"--version", .skill, .project, .search, .query, .new, .list, .show, .accept, .dismiss, .withdraw => unreachable,
         .init => {
             if (out.json) return out.result(.{ .path = ".lorebin/records" });
             try out.writer.writeAll("Initialized .lorebin/records/\n");
@@ -866,11 +950,6 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             const kind = try args.recordType();
             const limit = try args.limit();
             return printSimilar(project, refs.registry, .{ .title = try args.one(), .kind = kind, .files = files.items, .limit = limit }, out);
-        },
-        .show => {
-            const record = try project.read(try project.resolve(try args.one()));
-            if (out.json) return out.result(.{ .record = record.summary, .text = record.text });
-            try out.writer.print("{s}  revision {s}\n{s}", .{ record.summary.id, record.summary.revision, record.text });
         },
         .sync => {
             try args.done();
@@ -912,29 +991,12 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             }
             if (issues.len != 0) return error.DoctorProblems;
         },
-        .@"resume" => {
-            const record = try project.read(try project.resolve(try args.one()));
-            var unresolved: std.ArrayList(Str) = .empty;
-            for (record.links) |link| {
-                if (link.kind != .@"DEPENDS-ON") continue;
-                if (project.read(link.target)) |target| {
-                    if (target.taskHasStatus("CLOSED")) continue;
-                } else |err| switch (err) {
-                    error.FileNotFound, error.NotDir, error.SymLinkLoop, error.IsDir, error.MissingRecord => {},
-                    else => return err,
-                }
-                for (unresolved.items) |seen| {
-                    if (mem.eql(u8, seen, link.target)) break;
-                } else try unresolved.append(arena, link.target);
-            }
-            const changed = try verification_history.changes(project, record, init.environ_map);
-            try printResume(arena, record, unresolved.items, changed, out);
-        },
     }
 }
 
-fn printResume(arena: mem.Allocator, record: Record, unresolved: []const Str, changed: []const verification_history.Change, out: Output) !void {
-    var objective: ?Str = null;
+fn printTaskSummary(arena: mem.Allocator, record: Record, unresolved: []const Str, changed: []const verification_history.Change, out: Output) !void {
+    var preamble = record.sections[0].paragraphs();
+    var objective = preamble.next();
     var progress: ?Str = null;
     var verification: ?Str = null;
     var next: ?Str = null;
@@ -960,6 +1022,9 @@ fn printResume(arena: mem.Allocator, record: Record, unresolved: []const Str, ch
         inline for (.{ false, true }) |include| {
             if (include == (changed.len != 0)) return out.result(.{
                 .record = record.summary,
+                .files = record.files,
+                .tags = record.tags,
+                .links = record.links,
                 .objective = objective orelse record.summary.title,
                 .progress = progress,
                 .verification = verification,
@@ -972,15 +1037,16 @@ fn printResume(arena: mem.Allocator, record: Record, unresolved: []const Str, ch
     }
     const missing = "Not recorded";
     try out.writer.print(
-        \\{s}  {s}
         \\Objective: {s}
         \\Latest progress: {s}
         \\Verification: {s}
         \\Verified: {s}
         \\
     , .{
-        record.summary.id,       record.summary.title,        objective orelse record.summary.title,
-        progress orelse missing, verification orelse missing, record.verified orelse missing,
+        objective orelse record.summary.title,
+        progress orelse missing,
+        verification orelse missing,
+        record.verified orelse missing,
     });
     for (changed) |change| {
         if (change.commits) |count| {

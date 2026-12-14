@@ -47,7 +47,7 @@ trap 'rm -rf "$tmp"' EXIT
     wait "$first"
     test "$(cat first second | wc -l)" -eq 1
     grep -q 'already used by' first.err second.err
-    "$bin" show single-owner | grep -Fxq -- '- SLUG: single-owner'
+    "$bin" show single-owner --full | grep -Fxq -- '- SLUG: single-owner'
 
     mkdir src
     echo '// TODO: Check concurrent conversion' >src/sample.zig

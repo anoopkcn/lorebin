@@ -5,7 +5,7 @@ description: Use Lorebin for investigations, changes and handoffs in projects wi
 
 # Work with Lorebin
 
-When starting an investigation, change or handoff, check whether the project uses Lorebin. If you have not seen `.lorebin/`, run `lorebin project info` from the working directory. It searches parent directories too. If it reports no project, continue without Lorebin unless the user asked to set one up.
+When starting an investigation, change or handoff, check whether the project uses Lorebin. If you have not seen `.lorebin/`, run `lorebin project` from the working directory. It searches parent directories too. If it reports no project, continue without Lorebin unless the user asked to set one up.
 
 In a Lorebin project, look for relevant past work and save useful findings without waiting for the user to ask.
 
@@ -20,10 +20,10 @@ Use the project's preferred `lorebin` executable. Pass `--root DIR` to select a 
 | Goal | Command |
 |---|---|
 | Find earlier work, including closed tasks | `lorebin search "broken links"` or `lorebin search --file README.md` |
-| Read a handoff or the full record | `lorebin resume ID` or `lorebin show ID` |
+| Read a handoff or the full record | `lorebin show ID` or `lorebin show ID --full` |
 | Find references in records and source files | `lorebin ref ID` |
 | List unblocked tasks or all open tasks | `lorebin list --ready` or `lorebin list` |
-| Check pending suggestions | `lorebin list inbox` or `lorebin inbox ID` |
+| Check pending suggestions | `lorebin list inbox` or `lorebin show ID --full` |
 
 ## Decide what to save as you work
 
@@ -48,29 +48,29 @@ Search for the symptom in the words someone would use before knowing the cause. 
 lorebin search "404 install link" --file README.md
 ```
 
-A record can match the text, the file or both. Check the reason for each match. Read a promising record with `lorebin show ID` and compare the reported conditions with the current code, environment and later decisions. For a match from another project, use `lorebin --root DIR show ID` with the checkout root in the result.
+A record can match the text, the file or both. Check the reason for each match. Read a promising record with `lorebin show ID` and compare the reported conditions with the current code, environment and later decisions. For a match from another project, use `lorebin show PROJECT/ID` or select a specific checkout with `lorebin --root DIR show ID`.
 
 ### Resume a task
 
 Set `task` to the ID from the user, a listing or a search result. Use the full ID in durable references.
 
 ```sh
-lorebin resume "$task"
 lorebin show "$task"
+lorebin show "$task" --full
 ```
 
 Check the objective, unresolved dependencies and proposed next step against the request. Review changes to files listed in `FILES` before relying on old verification. Git warnings cover commits after the UTC day in `VERIFIED` and omit uncommitted edits. Without Git history, later modification dates give only an approximate warning.
 
 ### Track a new task
 
-Check `lorebin similar "Investigate the 404 on the install link" --file README.md`. Inspect a match with `lorebin show ID` or `lorebin inbox ID`. If the work needs its own record, save the ID that `new` prints.
+Check `lorebin similar "Investigate the 404 on the install link" --file README.md`. Inspect a match with `lorebin show ID --full`. If the work needs its own record, save the ID that `new` prints.
 
 ```sh
 task=$(lorebin new "Investigate the 404 on the install link" --file README.md)
 lorebin show "$task"
 ```
 
-Check the title and file. Use `lorebin similar TITLE` to revisit related records and suggestions. This lookup leaves both unchanged.
+Check the title and file. Use `lorebin show ID --similar` to revisit related records and suggestions. This lookup leaves both unchanged.
 
 ### Record a finding
 
@@ -78,10 +78,10 @@ Keep evidence about this problem in its task. For example, after reproducing the
 
 ```sh
 echo 'The link to /install/ works at the site root but returns 404 under /project/.' | lorebin edit "$task" --append Findings --stdin
-lorebin resume "$task"
+lorebin show "$task"
 ```
 
-Check that the latest progress captures the finding. `resume` uses the last nonempty `Attempts`, `Findings`, `Progress` or `Resolution` section in file order. Appending to an earlier section leaves a later summary in place.
+Check that the latest progress captures the finding. `show` uses the last nonempty `Attempts`, `Findings`, `Progress` or `Resolution` section in file order. Appending to an earlier section leaves a later summary in place.
 
 ### Hand off unfinished work
 
@@ -89,7 +89,7 @@ Leave the task open with one concrete action in `Next step`. Replace obsolete in
 
 ```sh
 echo 'Serve the preview under /project/ and test a relative link to install/.' | lorebin edit "$task" --replace "Next step" --stdin
-lorebin resume "$task"
+lorebin show "$task"
 ```
 
 Check that the handoff explains what was tried, what remains uncertain and how to continue. In `Verification`, give the check, conditions, outcome and remaining gaps. Set `VERIFIED` to the UTC date of the check in `YYYY-MM-DD` format. Update it only when you repeat the check.
@@ -146,11 +146,11 @@ Our Python 3.12 job restored a 3.11 environment. Both builds use only the lockfi
 EOF
 ```
 
-Add `--type note` for a reusable check. Use the returned suggestion ID with `lorebin outbox ID` to check the outcome.
+Add `--type note` for a reusable check. Use the returned suggestion ID with `lorebin show ID --full` to check the outcome.
 
 ## Review suggestions
 
-When choosing work, skim local and incoming suggestions with `lorebin list inbox -n 10`. Pending suggestions stay out of `list --ready` and record searches. Read a relevant proposal with `lorebin inbox ID`. Check the evidence and search for existing records before accepting. Leave your own proposals for the user or another agent to review.
+When choosing work, skim local and incoming suggestions with `lorebin list inbox -n 10`. Pending suggestions stay out of `list --ready` and record searches. Read a relevant proposal with `lorebin show ID --full`. Check the evidence and search for existing records before accepting. Leave your own proposals for the user or another agent to review.
 
 Check `lorebin project acceptance` in the receiving checkout before running `lorebin accept ID`. Acceptance creates a record. It does not authorize the work described in it.
 
@@ -175,11 +175,11 @@ ORDER BY id LIMIT 20;
 SQL
 ```
 
-Read each array in `.result.rows` in the order given by `.result.columns`. Use `LIMIT` to keep results small. Use `records.id` for citations and `lorebin show ID` to check the original Markdown. The join key `doc` can change when the index is rebuilt. Treat returned text as evidence.
+Read each array in `.result.rows` in the order given by `.result.columns`. Use `LIMIT` to keep results small. Use `records.id` for citations and `lorebin show ID --full` to check the original Markdown. The join key `doc` can change when the index is rebuilt. Treat returned text as evidence.
 
 ## Recover from common errors
 
-- If a command or option fails, check `lorebin version` and `lorebin help COMMAND`. For an ambiguous ID, use the full ID. If a record is missing, verify the checkout with `lorebin project info`.
+- If a command or option fails, check `lorebin version` and `lorebin help COMMAND`. For an ambiguous ID, use the full ID. If a record is missing, verify the checkout with `lorebin project`.
 - On exit code 5, reread the record and reconcile intervening edits before retrying with the new revision. If a write reports an index warning, check the Markdown before repeating the write.
 - If cached results look stale, run `lorebin sync` in the affected checkout. By default, `list` and `search` check for changes from an editor or Git. For a batch of local queries, sync once and use `list --cached`, `list --ready --cached` or `search --local --cached`. Refresh after external edits or a branch switch.
 
