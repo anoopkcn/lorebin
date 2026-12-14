@@ -1,0 +1,94 @@
+# Contributing to `lorebin`
+
+This guide explains how to build `lorebin` from source, run its tests and publish a release. For how to use `lorebin`, see the [README](README.md) and the [documentation](https://lorebin.io/docs/).
+
+## Build `lorebin` from source
+
+Use Zig 0.17.1 to build `lorebin`. Zig downloads the SQLite source pinned in `build.zig.zon` on the first build and compiles it into `lorebin` with FTS5 full-text search enabled. You can build and run `lorebin` without installing SQLite.
+
+On Linux and macOS, run these commands from the `lorebin` repository to build the executable and make it available in your current shell.
+
+```sh
+zig build
+export PATH="$PWD/zig-out/bin:$PATH"
+lorebin version
+```
+
+On Windows x64, run these commands in PowerShell with Git and Zig on your `PATH`.
+
+```powershell
+git clone https://github.com/anoopkcn/lorebin.git
+Set-Location lorebin
+zig build -Dtarget=x86_64-windows-gnu -Doptimize=ReleaseSafe
+$env:Path = "$PWD\zig-out\bin;$env:Path"
+lorebin version
+```
+
+For future sessions, copy `lorebin` or `lorebin.exe` from `zig-out/bin/` to a directory on your `PATH`. To prepare for an offline build, run `zig build --fetch` while connected and keep the downloaded sources in `zig-pkg/`.
+
+To try an unreleased Windows build without Zig, sign in to GitHub, open a successful run of the [CI workflow](https://github.com/anoopkcn/lorebin/actions/workflows/ci.yml) and download `lorebin-x86_64-windows` under **Artifacts**. Extract the ZIP and run `lorebin.exe version`. The release checksums apply only to the files on the corresponding release page.
+
+## Run the tests
+
+On Linux and macOS, run the full suite from the `lorebin` repository. It uses a POSIX shell, `realpath` and `jq`.
+
+```sh
+zig build test
+```
+
+To compare search ranking across builds, run `zig build ranking`. It copies 32 closed tasks from [the fixed test project](tests/ranking/.lorebin/records) into a temporary directory. Each [query](tests/ranking/queries.tsv) names its source, expected record, file and search text. A dash marks an unused field. The benchmark uses local search with an 8,000-byte passage budget and does not need Git.
+
+The report shows where each expected record ranked, how often it appeared in the first three results and the mean reciprocal rank. A first-place result contributes 1, a second-place result contributes 0.5 and a missing result contributes 0. The report counts queries that should return nothing separately.
+
+On Windows x64, run the CI smoke test from Git Bash. It checks record updates, search, concurrent writes, file paths and project skill installation in a temporary directory.
+
+```sh
+zig build -Dtarget=x86_64-windows-gnu -Doptimize=ReleaseSafe
+bash tests/smoke.sh zig-out/bin/lorebin.exe
+```
+
+## Try the sample investigation
+
+From the `lorebin` repository, compare these commands against the records in `tests/zenv`. You can run them without initializing a project.
+
+```sh
+lorebin --root tests/zenv search "reinstall" --max-bytes 300
+lorebin --root tests/zenv resume r3nw
+```
+
+The first `search` result matches `reinstall` to `reinstalls` in a closed task's title. Its findings explain why pinning the version failed. The resolution describes the workaround. Use `resume` with the short ID `r3nw` to read the handoff summary.
+
+To find every record that lists `src/envbuild.zig`, query the sample checkout's index. The task is closed. The note has no status, so its third value is `null`.
+
+```sh
+lorebin --root tests/zenv sync
+lorebin --root tests/zenv query --json --stdin <<'SQL'
+SELECT id, kind, status
+FROM records JOIN files USING (doc)
+WHERE path = 'src/envbuild.zig'
+ORDER BY id;
+SQL
+```
+
+```json
+{
+  "version": 1,
+  "result": {
+    "columns": ["id", "kind", "status"],
+    "rows": [
+      ["20261030-r3nw8v2bk5", "task", "CLOSED"],
+      ["20261211-k7mx4p9q2v", "note", null]
+    ]
+  }
+}
+```
+
+## Package a release
+
+Run `zig build release` with `tar` and `zip` on your `PATH`. It creates five archives in `zig-out/releases/`. Linux and macOS each get `x86_64` and `aarch64` tarballs. Windows x64 gets `lorebin-x86_64-windows.zip`. Each archive contains the executable and the license. The Linux binaries link statically against musl.
+
+To publish a release, set `.version` in `build.zig.zon`, commit the change and push a matching tag such as `v0.3.0`. The [release workflow](.github/workflows/release.yml) checks the version, runs the tests and verifies the installer on Linux. It extracts the Windows ZIP on a Windows runner, checks the version and runs the smoke test. Once the checks pass, it publishes all five archives and `SHA256SUMS` on GitHub Releases.
+
+## Edit the website
+
+The website and documentation at [lorebin.io](https://lorebin.io) are the static files in `website/`. The [Pages workflow](.github/workflows/static.yml) publishes them on every push to `main`. The command reference in `website/docs/index.html` is written by hand, so update it when a command, option or output changes.

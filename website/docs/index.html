@@ -54,7 +54,7 @@
       <p>The <a href="#command-reference">command reference</a> lists syntax, options and exit codes. The <a href="#examples">examples</a> show commands and their results.</p>
 
       <h2 id="install">Installation and setup</h2>
-      <p>Lorebin runs as a single executable. The <a href="https://github.com/anoopkcn/lorebin/releases/latest">latest GitHub release</a> includes builds for macOS and Linux on x86-64 and ARM64, and for Windows on x86-64. The repository also has <a href="https://github.com/anoopkcn/lorebin#build-lorebin-from-source">source build instructions</a>.</p>
+      <p>Lorebin runs as a single executable. The <a href="https://github.com/anoopkcn/lorebin/releases/latest">latest GitHub release</a> includes builds for macOS and Linux on x86-64 and ARM64, and for Windows on x86-64. The repository also has <a href="https://github.com/anoopkcn/lorebin/blob/HEAD/CONTRIBUTING.md#build-lorebin-from-source">source build instructions</a>.</p>
       <h3 id="macos-linux">macOS and Linux</h3>
       <p>The installer downloads the release for your CPU, verifies the SHA-256 checksum and runs <code>lorebin version</code> before replacing an existing copy. The default destination is <code>~/.local/bin</code>.</p>
       <pre class="install-command"><code><b>curl</b> <span class="option">-fsSL</span> https://raw.githubusercontent.com/anoopkcn/lorebin/HEAD/install.sh | <b>sh</b></code></pre>
@@ -73,6 +73,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
 <b>.\lorebin\lorebin.exe</b> version</code></pre>
         <p>Copy <code>lorebin.exe</code> from the extracted <code>lorebin</code> folder to a directory on your <code>PATH</code> so you can run <code>lorebin</code> from any project.</p>
       </details>
+      <p>On Windows, <code>--file</code> accepts both <code>src\main.zig</code> and <code>src/main.zig</code>. Lorebin saves paths with forward slashes, so the same records work on Linux and macOS.</p>
       <h3 id="project-setup">Project initialization</h3>
       <p><a href="#cmd-init"><code>lorebin init</code></a> creates <code>.lorebin/</code> in the current directory. A new project contains a project ID, an empty records directory and a <code>.gitignore</code> file that excludes the local cache. Running the command again preserves existing files.</p>
       <p>In an existing project, Lorebin looks for the nearest <code>.lorebin/</code> directory starting in the working directory and moving up through its parents. The global option <code>--root DIR</code> selects a directory explicitly.</p>
@@ -136,6 +137,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       <p><a href="#cmd-todo"><code>lorebin todo</code></a> previews source comments that can become tasks. <code>--file PATH</code> limits the scan to one file. Adding <code>--line N</code> selects one line, counting from 1.</p>
       <p><strong>Without a file filter, <code>--apply</code> converts every recognized TODO in the project.</strong> Check the preview first. The scanner can mistake sample text for a comment.</p>
       <p>Lorebin creates each task before replacing its marker with <code>TASK(&lt;ID&gt;)</code>. If a source edit fails, check <code>lorebin ls</code> before retrying. See the <a href="#example-todo">single-line conversion example</a>.</p>
+      <p>In a Git repository, <code>todo</code> and <a href="#cmd-ref"><code>ref</code></a> skip files that Git ignores. You can still scan an ignored file with <code>todo --file</code>. Both commands always skip directories named <code>.git</code>, <code>.lorebin</code>, <code>tasks</code>, <code>.zig-cache</code>, <code>zig-out</code>, <code>zig-pkg</code> and <code>node_modules</code>, including for a file named with <code>--file</code>.</p>
 
       <h2 id="projects">Projects and checkouts</h2>
       <p>A <strong>project</strong> has an ID in <code>.lorebin/id</code>. Clones and worktrees share that ID. Each local copy is a separate <strong>checkout</strong> with its own search index, enabled connections, search scope and suggestion acceptance policy.</p>
@@ -204,6 +206,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
   <b>lorebin</b> new <span class="string">"Check the published install link"</span> <span class="option">--inbox --file</span> README.md <span class="option">--stdin</span></code></pre>
       <p>Use <a href="#cmd-new"><code>lorebin new TITLE --outbox PROJECT --source ID --stdin</code></a> to send a proposal to another project. This requires an <a href="#connect-projects">enabled direct connection</a>, a local source record and a Markdown body. The recipient gets the submitted text and source IDs. The source record and attachments stay in the sending project, so explain how to verify the finding independently.</p>
       <p>For outgoing proposals, <a href="#cmd-outbox"><code>lorebin outbox ID</code></a> shows the status and outcome. The sender can retract a pending proposal with <code>lorebin withdraw ID</code>.</p>
+      <p>Scripts that used <code>lorebin suggest TITLE --to PROJECT</code> should use <code>lorebin new TITLE --outbox PROJECT</code> with the same <code>--source ID --stdin</code>. The first use of the registry upgrades it to schema 4 and keeps the review history. Older binaries that expect schema 3 cannot use the upgraded registry.</p>
       <h3 id="review-suggestion">Review and acceptance</h3>
       <p><a href="#cmd-inbox"><code>lorebin inbox</code></a> lists pending suggestions and interrupted acceptances. <code>lorebin inbox ID</code> shows the full proposal. <a href="#cmd-project-acceptance"><code>lorebin project acceptance</code></a> reports the receiving checkout's policy.</p>
       <table>
@@ -225,7 +228,21 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       <h3 id="agent-skill">Skill installation</h3>
       <p><a href="#cmd-skill"><code>lorebin skill setup</code></a> installs the skill for detected agents. Supported agents are Codex, Claude Code, OpenCode, Pi and Antigravity. <code>--agent NAME</code> selects an agent, <code>--project</code> limits installation to a project and <code>--dry-run</code> previews paths without writing files.</p>
       <p>The installed <code>SKILL.md</code> tells agents to run <code>lorebin skill show</code>. Both the text and JSON output include the Markdown guide without the YAML header used for discovery. Updating Lorebin also updates the guide.</p>
-      <p>If <code>lorebin skill status</code> reports <code>outdated</code>, rerun <code>lorebin skill setup</code> to upgrade the installed file. Lorebin checks the entire file and leaves local edits alone unless you pass <code>--force</code>.</p>
+      <p>Setup writes <code>lorebin/SKILL.md</code> in each selected agent's skill directory. Agents that use the same directory share one file, so removing the project skill for OpenCode also removes it for Codex, Pi and Antigravity. If setup detects no agents, it uses <code>~/.agents/skills</code> for a personal install or <code>.agents/skills</code> for a project install.</p>
+      <p><a href="https://developers.openai.com/codex/skills/">Codex</a>, <a href="https://github.com/badlogic/pi-mono/blob/main/packages/coding-agent/docs/skills.md">Pi</a> and <a href="https://opencode.ai/docs/skills/">OpenCode</a> use <code>~/.agents/skills</code> for a personal install and <code>.agents/skills</code> for a project install. <a href="https://code.claude.com/docs/en/skills">Claude Code</a> uses <code>~/.claude/skills</code> and <code>.claude/skills</code>. <a href="https://antigravity.google/docs/skills/">Antigravity</a> uses <code>~/.gemini/config/skills</code> and <code>.agents/skills</code>.</p>
+      <p>For a personal install, <code>~</code> is <code>HOME</code>. On Windows, Lorebin uses <code>USERPROFILE</code> if <code>HOME</code> is empty or unset. <code>CLAUDE_CONFIG_DIR</code> replaces <code>~/.claude</code>. With <code>--project</code>, Lorebin uses the nearest directory containing <code>.lorebin</code> or <code>.git</code>, or else the current directory. Add <code>--root DIR</code> to select an exact directory.</p>
+      <p>If <code>lorebin skill status</code> reports <code>outdated</code>, rerun <code>lorebin skill setup</code> to upgrade the installed file. Lorebin compares the entire file with known installations and leaves local edits alone unless you pass <code>--force</code>. It never replaces a symlink.</p>
+      <table>
+        <thead><tr><th>State from <code>skill status</code></th><th><code>skill setup</code></th><th><code>skill remove</code></th></tr></thead>
+        <tbody>
+          <tr><td><code>current</code></td><td>Leaves the file unchanged</td><td>Removes the file</td></tr>
+          <tr><td><code>outdated</code></td><td>Upgrades an unchanged older installation</td><td>Removes the file</td></tr>
+          <tr><td><code>missing</code></td><td>Installs the file</td><td>Does nothing</td></tr>
+          <tr><td><code>unmanaged</code></td><td>Stops unless you pass <code>--force</code></td><td>Stops</td></tr>
+          <tr><td><code>unsafe</code></td><td>Stops, even with <code>--force</code></td><td>Stops</td></tr>
+        </tbody>
+      </table>
+      <p>In JSON, each entry in <code>.result.steps</code> reports the initial <code>state</code> and the proposed <code>change</code>, such as <code>upgrade</code> for an outdated file. If <code>.result.conflict</code> is true, Lorebin applies no changes. Scripts that checked for the earlier <code>managed</code> state should handle both <code>current</code> and <code>outdated</code>.</p>
       <h3 id="agent-records">When agents write records</h3>
       <p>An agent following the skill leaves records and suggestions untouched for read-only requests. When asked to track work, it does so even for small changes. Otherwise, it saves information that someone needs to resume work or avoid repeating an investigation. It skips routine lookups and changes already explained by Git or the documentation.</p>
       <p>When an observation might help someone but its significance is unclear, the agent can leave a <a href="#send-suggestion">local suggestion</a>. It explains what it saw, why it might matter and where to check it. The user or a different agent reviews the proposal.</p>
@@ -244,6 +261,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       <p><code>.result.matches</code> contains the ranked matches. Each match includes <code>record.id</code>, <code>record.path</code>, <code>reasons</code> and <code>passages</code>. <code>.result.omitted</code> counts passages excluded by the <a href="#search-ranking">byte limit</a>.</p>
       <p>Each passage has a <code>heading</code>, <code>text</code> and <code>line</code>. The line number starts at 1 and points to the first line of the passage in <code>record.revision</code>. A title-only passage points to the title. If the file has changed since the index was built, rerun the search without <code>--cached</code> to refresh the line numbers.</p>
       <p>Connected, named and global searches include <code>project.id</code>, <code>project.root</code> and <code>project.local</code>. Local searches omit the <code>project</code> object. A default search can be local when a project has no ID or the registry is unavailable. Scripts that need project details should specify a scope such as <code>--connected</code>. See the <a href="#example-json">passage export example</a>.</p>
+      <p>Earlier versions had a <code>lorebin context</code> command and line-based <code>search --json</code> output. Use <code>lorebin search</code> in place of <code>context</code>, and read ranked passages from <code>.result.matches[].passages</code>.</p>
       <h3 id="query-json">SQL results</h3>
       <p>With <code>lorebin query --json</code>, <code>.result.columns</code> lists column names and each array in <code>.result.rows</code> holds values in that order. If nothing matches, the column names remain and <code>.result.rows</code> is empty. Finite numbers and nulls keep their JSON types. Lorebin prints blobs as hexadecimal strings such as <code>X'00FF'</code>. See the <a href="#example-query">sample SQL result</a>.</p>
       <h3 id="revisions">Revision checks</h3>
