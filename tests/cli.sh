@@ -684,8 +684,6 @@ mkdir connections
     "$bin" --root copy project connections --json | jq -e --arg b "$b" '
         .result | .suggested == [$b] and .enabled == []' >/dev/null
     check_scope copy "$a"
-    "$bin" --root b new "Satellite" >/dev/null
-    "$bin" --root a similar "Satellite" --json | jq -e '.result == []' >/dev/null
     mkdir a/.lorebin/records/20261201-0000000000
     printf '# Broken\n\n- TYPE: task\n' >a/.lorebin/records/20261201-0000000000/RECORD.md
     expect_error 2 --root a search quartz
@@ -1156,6 +1154,7 @@ mkdir similar-worktrees
     export XDG_DATA_HOME="$tmp/similar-worktrees-data"
     git init -q -b trunk a
     "$bin" --root a init >/dev/null
+    here=$(cat a/.lorebin/id)
     shared=$("$bin" --root a new "Cobalt relay" -f src/wire)
     git -C a add .lorebin
     git -C a -c user.name=Tester -c user.email=test@example.org -c commit.gpgsign=false commit -qm "Share task"
@@ -1165,11 +1164,47 @@ mkdir similar-worktrees
         (.incomplete | not) and (.result | length == 1 and .[0].id == $id and .[0].scope == "inbox")' >/dev/null
     "$bin" --root b show "$pending" --similar --json | jq -e '.result == []' >/dev/null
     accepted=$("$bin" --root a accept "$pending")
+    "$bin" --root b similar "Duplicate writes" --local --json | jq -e '.result == []' >/dev/null
     "$bin" --root a similar "Duplicate writes" --json | jq -e --arg id "$accepted" --arg root "$(realpath a)" '
         .result | length == 1 and .[0].id == $id and .[0].scope == "record"
         and .[0].revisions[0].locations == [{root: $root, branch: "trunk"}]' >/dev/null
     "$bin" --root b similar Cobalt -n 1 --json | jq -e --arg id "$shared" '
         .result | length == 1 and .[0].id == $id and .[0].revisions[0].locations[0].branch == "topic"' >/dev/null
+    git clone -q a fork
+    peer=$("$bin" --root fork project fork --json | jq -r .result.id)
+    "$bin" --root fork edit "$shared" --status closed >/dev/null
+    "$bin" --root fork new "Cobalt private" --inbox >/dev/null
+    "$bin" --root b new "Cobalt local" --inbox >/dev/null
+    "$bin" --root b project connect "$peer" >/dev/null
+    "$bin" --root b similar Cobalt --local --json | jq -e '.result | length == 2 and all(.project.local)' >/dev/null
+    "$bin" --root b similar Cobalt --json | jq -e --arg here "$here" --arg peer "$peer" --arg id "$shared" '
+        .result | length == 3 and (map(select(.scope == "inbox")) | map(.project.id) == [$here])
+        and (map(select(.id == $id)) | map(.project.id) == [$here,$peer])
+        and any(.project.id == $peer and .status == "CLOSED")' >/dev/null
+    "$bin" --root b show "$shared" --similar --project "$peer" --project "$peer" --json | jq -e --arg id "$shared" '
+        .result | length == 1 and .[0].id == $id and .[0].project.local == false' >/dev/null
+    "$bin" --root b show "$peer/$shared" --similar --json | jq -e '.result == []' >/dev/null
+    "$bin" --root b show "$peer/$shared" --similar --local --json | jq -e --arg id "$shared" '
+        .result | any(.id == $id and .project.local and .status == "OPEN")' >/dev/null
+    "$bin" --root b project scope local >/dev/null
+    "$bin" --root b similar Cobalt --json | jq -e '.result | length == 2 and all(.project.local)' >/dev/null
+    "$bin" --root b similar Cobalt --project "$here" --project "$peer" --json | jq -e '.result | length == 3' >/dev/null
+    "$bin" similar Cobalt --project "$peer" --json | jq -e '.result | length == 1 and .[0].scope == "record"' >/dev/null
+    expect_error 2 --root b similar Cobalt --connected --project "$here"
+    expect_error 2 --root b show "$shared" --similar --local --global
+    expect_error 2 --root b show "$shared" --local
+    cp -R fork alternate
+    "$bin" --root alternate project >/dev/null
+    "$bin" --root b similar Cobalt --connected --json >matches 2>err
+    jq -e --arg peer "$peer" '.incomplete and .skipped[0].project == $peer and .skipped[0].reason == "Ambiguous"
+        and (.result | length == 2 and all(.project.local))' matches >/dev/null
+    "$bin" project prefer alternate >/dev/null
+    "$bin" --root b similar Cobalt --connected --json | jq -e --arg path "$(realpath alternate)" '
+        (.incomplete | not) and (.result | any(.revisions[].locations[].root == $path))' >/dev/null
+    mv alternate offline
+    "$bin" --root b similar Cobalt --global --json >matches 2>err
+    jq -e --arg peer "$peer" '.incomplete and .skipped[0].project == $peer and (.result | all(.project.local))' matches >/dev/null
+    grep -q 'Incomplete results' err
 )
 
 mkdir -p budget/.lorebin

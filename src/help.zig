@@ -33,6 +33,18 @@ const global_options =
     \\
 ;
 
+const similar_scope =
+    \\Choose one scope for related work:
+    \\      --local         Check only this checkout
+    \\      --connected     Include this checkout's enabled direct connections
+    \\      --project ID    Check only named projects (repeatable)
+    \\      --global        Check all registered projects
+    \\
+    \\The default is --connected. With 'project scope local' it is --local.
+    \\Each other project contributes one checkout. Only this project's inbox
+    \\is included, and only when this project is in scope.
+;
+
 pub const overview =
     \\Track tasks, notes and decisions in your project's Markdown files.
     \\
@@ -200,13 +212,22 @@ pub fn command(cmd: Command) Str {
             \\  -n, --limit N    Limit similar matches (default 10)
             \\
             \\For tasks the summary includes progress, verification, blockers and next steps.
+            \\
+            \\Scope flags apply to --similar only and use the current checkout as their base.
+            \\
+        ++ "\n" ++ similar_scope ++ "\n\n" ++
+            \\For an external record, 'show PROJECT/ID --similar' defaults to that
+            \\project's selected checkout. Choose a scope to override this default.
         ),
         .similar => page("Find related records and inbox suggestions without saving anything.", "similar TITLE",
             \\  -t, --type TYPE   Restrict matches to task, note or decision
             \\  -f, --file PATH   Also look for this file (repeatable)
             \\  -n, --limit N     Show at most N matches (default 10)
             \\
-            \\Matches include closed tasks. Review each match before deciding to create a record.
+        ++ "\n" ++ similar_scope ++ "\n\n" ++
+            \\Matches include closed tasks. Each record counts once toward the limit.
+            \\If .incomplete is true in JSON, read .skipped to see which checkouts
+            \\or projects were unavailable.
         ),
         .edit => page("Update a record or annotate a suggestion by ID, short ID or slug.", "edit ID",
             \\Like show, edit checks records, the inbox and the outbox. Use the full

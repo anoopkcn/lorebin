@@ -251,6 +251,15 @@ pub fn setConnection(r: Registry, p: Project, target: Str, enabled: bool) !void 
 
 pub const Scope = enum { local, connected };
 
+pub const Selection = struct {
+    mode: ?enum { local, connected, global, projects } = null,
+    projects: std.StringArrayHashMapUnmanaged(usize) = .empty,
+
+    pub fn allowsNoProject(s: Selection) bool {
+        return s.mode == .global or s.mode == .projects;
+    }
+};
+
 pub const Policy = enum { manual, agent, disabled };
 
 pub fn acceptance(r: Registry, p: Project, update: ?Policy) !Policy {

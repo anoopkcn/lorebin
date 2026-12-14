@@ -159,9 +159,11 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       <p><a href="#cmd-search"><code>lorebin search</code></a> returns ranked passages from tasks, notes and decisions, including closed tasks. Each match includes the record path and the reasons it matched. Searches across projects also identify the project and checkout.</p>
       <p>A text query searches the records themselves. <code>--file PATH</code> matches the exact path in a record's <code>FILES</code> property. For example, <code>lorebin search "broken link" --file README.md</code> finds records that mention broken links, list <code>README.md</code> or both. Results can also include evidence from directly linked records.</p>
       <h3 id="similar-work">Check for related work</h3>
-      <p>Before creating a record, run <a href="#cmd-similar"><code>lorebin similar TITLE</code></a>. If you already have a record or suggestion, use <a href="#cmd-show"><code>lorebin show ID --similar</code></a> to reuse its title and files. Both commands compare titles and file paths across this checkout's records, including closed tasks, and the suggestions shown by <code>lorebin list --inbox</code>.</p>
+      <p>Before creating a record, run <a href="#cmd-similar"><code>lorebin similar TITLE</code></a>. If you already have a record or suggestion, use <a href="#cmd-show"><code>lorebin show ID --similar</code></a> to reuse its title and files. Both commands compare titles and file paths, including those of closed tasks.</p>
       <pre><code><b>lorebin</b> similar <span class="string">"Check the published install link"</span> <span class="option">-f</span> README.md <span class="option">-n</span> 5</code></pre>
-      <p>Read the <code>Matched</code> line and inspect a candidate with <code>lorebin show ID --full</code>. Two tasks can mention the same file for different reasons. If a record already covers the issue, add your findings with <a href="#cmd-edit"><code>edit</code></a>. If a suggestion covers it, <a href="#review-suggestion">review it</a>. The lookup leaves records and suggestions unchanged.</p>
+      <p>By default, Lorebin checks this checkout and one checkout per enabled direct connection. With <code>project scope local</code>, it omits connections. Whenever your project is in scope, Lorebin also checks the suggestions shown by <code>list --inbox</code> once. Other projects' inboxes stay private.</p>
+      <p>Read the <code>Matched</code> line and inspect a candidate with <code>lorebin show ID --full</code>. For another project, use <code>lorebin show PROJECT/ID --full</code>.</p>
+      <p>Two tasks can mention the same file for different reasons. Reuse an existing ID when the same project already tracks the problem. If only another project has a match, you can <a href="#connect-projects">cite its record</a> in your own task. The lookup leaves records and suggestions unchanged.</p>
       <h3 id="search-scope">Search scope</h3>
       <p>By default, <code>search</code> checks this checkout and the projects directly connected to it. Run <a href="#cmd-project-scope"><code>lorebin project scope</code></a> to see the setting. Use <code>lorebin project scope local</code> to search only this checkout or <code>lorebin project scope connected</code> to restore the default.</p>
       <p>To change which projects you search for one query, choose one of these options.</p>
@@ -398,22 +400,29 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
         <p>Filter any list by type (<code>--type TYPE</code> or <code>-t TYPE</code>), tag (<code>--tag TAG</code>) or file (<code>--file PATH</code> or <code>-f PATH</code>). For suggestions, <code>--tag</code> matches both submitted tags and tags added in this project. Lorebin applies all the filters you give it. Use <code>-r</code> or <code>--reverse</code> to reverse the order before limiting the results with <code>-n N</code> or <code>--limit N</code>.</p>
       </details>
       <details id="cmd-show">
-        <summary><code>lorebin <b>show</b> ID [--full | --similar [--limit N]]</code></summary>
+        <summary><code>lorebin <b>show</b> ID [--full | --similar [SCOPE] [--limit N]]</code></summary>
         <p>Look up a record in this checkout or a suggestion in this project's inbox or outbox. If a short ID or slug matches more than one item, use the full ID.</p>
         <ul>
           <li><code>show ID</code> shows a <a href="#handoff">task summary</a>, an excerpt from a note or decision, or the status and available details of a suggestion.</li>
           <li><code>show ID --full</code> prints the full Markdown and revision for a record or the original submission and any visible evidence for a suggestion. In JSON, use <code>.result.record.revision</code> and <code>.result.text</code> for a record. For a suggestion, use <code>.result.body</code> for the original text and <code>.result.evidence</code> for review notes and follow-ups.</li>
           <li><code>show ID --similar</code> finds <a href="#similar-work">related work</a> using the item's title and files. It excludes the item itself. Use <code>-n N</code> or <code>--limit N</code> to change the default of ten matches.</li>
-          <li><code>show PROJECT</code> identifies the selected checkout. Use <code>show PROJECT/ID</code> or <code>show PROJECT/SLUG</code> for a record there. With another project's ID, <code>--similar</code> searches that checkout's records only. Its suggestions stay private.</li>
+          <li><code>show PROJECT</code> identifies the selected checkout. Use <code>show PROJECT/ID</code> or <code>show PROJECT/SLUG</code> for a record there. With another project's ID, <code>--similar</code> defaults to that checkout's records. An explicit <a href="#cmd-similar">scope</a> starts from your current checkout. Other projects' suggestions stay private.</li>
         </ul>
         <p>For paths in <code>FILES</code>, Lorebin counts local Git commits after the <code>VERIFIED</code> date in UTC. This excludes same-day and uncommitted edits. Without Git history, it labels later modification dates as approximate because even a copy can change the timestamp. When warnings exist, <code>.result.changed_files</code> gives each path, source, latest date, commit count and <code>approximate</code> flag.</p>
       </details>
 
       <h3 id="search-links">Search and validation</h3>
       <details id="cmd-similar">
-        <summary><code>lorebin <b>similar</b> TITLE [--file PATH] [--type TYPE] [--limit N]</code></summary>
-        <p>Check for related work before creating a record or suggestion. Lorebin compares titles and files across local records, including closed tasks, and suggestions in the default inbox list. It ranks shared files first and explains each match. It leaves records and suggestions unchanged.</p>
-        <p>Repeat <code>-f PATH</code> for each file. Use <code>-t TYPE</code> to restrict the type and <code>-n N</code> to change the default limit of ten matches. In JSON, <code>.result[].scope</code> is <code>record</code> or <code>inbox</code>. The <code>reasons</code> array explains the match.</p>
+        <summary><code>lorebin <b>similar</b> TITLE [SCOPE] [--file PATH] [--type TYPE] [--limit N]</code></summary>
+        <p>Check for <a href="#similar-work">related work</a> before creating a record or suggestion. Lorebin ranks shared files first and explains each match. To override the default scope for this command or <code>show ID --similar</code>, choose one option.</p>
+        <ul>
+          <li><code>--local</code> checks this checkout and the shared inbox.</li>
+          <li><code>--connected</code> checks this checkout and one checkout per enabled direct connection.</li>
+          <li><code>--project ID</code> checks only the named projects. Repeat the flag to select several. Include your own project ID to check this checkout and its inbox.</li>
+          <li><code>--global</code> checks one checkout per registered project.</li>
+        </ul>
+        <p>For other projects, Lorebin uses the preferred or only available checkout. You can run <code>similar</code> with <code>--project</code> or <code>--global</code> outside a project. In that case, every project counts as external.</p>
+        <p>Repeat <code>-f PATH</code> for each file. Use <code>-t TYPE</code> to restrict the type and <code>-n N</code> to change the default limit of ten matches. See the <a href="#similar-json">JSON fields for related work</a>.</p>
       </details>
       <details id="cmd-search">
         <summary><code>lorebin <b>search</b> [QUERY] [OPTIONS]</code></summary>

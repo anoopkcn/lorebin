@@ -29,7 +29,9 @@ lorebin init
 lorebin similar "Broken links" --file README.md
 ```
 
-`similar` checks this checkout's records, including closed tasks, and the project's inbox. It explains which words in the title or file paths matched. If you see a possible match, run `lorebin show ID --full` with the ID from the results.
+`similar` checks this checkout, its project's inbox and enabled direct connections. It explains which title words or file paths matched, including for closed tasks. Use `--local` to check just this checkout and the shared inbox.
+
+Read a match with `lorebin show ID --full`. If it lives in another checkout, use the path from the result with `lorebin --root DIR show ID --full`.
 
 If you need a new task, give it a title and associate it with the file.
 

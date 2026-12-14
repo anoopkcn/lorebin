@@ -9,6 +9,7 @@ const diagnostic = @import("terminal.zig").diagnostic;
 const Str = []const u8;
 
 pub const Request = struct {
+    selection: Registry.Selection,
     query: index.SimilarQuery,
     limit: ?usize,
     external: ?Project = null,
@@ -65,6 +66,9 @@ const Match = struct {
     fn before(_: void, a: Match, b: Match) bool {
         if (stronger(a.best, b.best)) return true;
         if (stronger(b.best, a.best)) return false;
+        if (a.project.local != b.project.local) return a.project.local;
+        const order = mem.order(u8, a.project.id orelse "", b.project.id orelse "");
+        if (order != .eq) return order == .lt;
         return mem.lessThan(u8, a.best.id, b.best.id);
     }
 
@@ -109,6 +113,7 @@ pub const Result = struct { matches: []const Match, skipped: []const Skipped };
 const Collector = struct {
     arena: mem.Allocator,
     query: index.SimilarQuery,
+    exclude_project: Str,
     matches: std.ArrayList(Match) = .empty,
     skipped: std.ArrayList(Skipped) = .empty,
 
@@ -116,6 +121,8 @@ const Collector = struct {
         if (err == error.OutOfMemory) return err;
         try c.skipped.append(c.arena, .{ .project = id, .root = root, .reason = @errorName(err) });
         const reason = switch (err) {
+            error.Ambiguous => "several checkouts are available",
+            error.ProjectUnavailable => "checkout unavailable",
             error.RegistryUnavailable => "registry unavailable",
             else => @errorName(err),
         };
@@ -123,7 +130,9 @@ const Collector = struct {
     }
 
     fn collect(c: *Collector, p: Project, inbox: ?Registry, local: bool) !void {
-        const hits = index.similar(p, inbox, c.query) catch |err| {
+        var query = c.query;
+        if (!mem.eql(u8, p.id orelse "", c.exclude_project)) query.exclude = null;
+        const hits = index.similar(p, inbox, query) catch |err| {
             if (local) return err;
             return c.skip(p.id, p.path, err);
         };
@@ -143,13 +152,35 @@ const Collector = struct {
 
 pub fn find(init: std.process.Init, current: ?Project, registry: ?Registry, request: Request) !Result {
     const arena = init.arena.allocator();
-    var c: Collector = .{ .arena = arena, .query = request.query };
-    if (request.external) |p| {
-        try c.collect(p, null, false);
-    } else {
-        const p = current.?;
-        try c.collect(p, registry, true);
-        if (p.id != null and registry == null) try c.skip(p.id, p.path, error.RegistryUnavailable);
+    const selection = request.selection;
+    const here = if (current) |p| p.id else null;
+    const external_id = if (request.external) |p| p.id else null;
+    var c: Collector = .{ .arena = arena, .query = request.query, .exclude_project = external_id orelse here orelse "" };
+    var mode = selection.mode orelse .local;
+    if (selection.mode == null and here != null and registry != null)
+        mode = if (try registry.?.searchScope(current.?, null) == .connected) .connected else .local;
+    if (mode == .connected and here == null) return error.LegacyProject;
+    if (current != null and (mode != .projects or selection.projects.contains(here orelse ""))) {
+        try c.collect(current.?, if (here != null) registry else null, true);
+        if (here != null and registry == null) try c.skip(here, current.?.path, error.RegistryUnavailable);
+    }
+    if (registry) |r| {
+        const targets: []const Str = switch (mode) {
+            .local => &.{},
+            .projects => selection.projects.keys(),
+            .connected => try r.projectIds(current.?),
+            .global => try r.projectIds(null),
+        };
+        for (targets) |id| {
+            if (mem.eql(u8, here orelse "", id)) continue;
+            const resolved = mem.eql(u8, id, external_id orelse "");
+            const p = if (resolved) request.external.? else r.resolve(id) catch |err| {
+                try c.skip(id, null, err);
+                continue;
+            };
+            defer if (!resolved) p.close();
+            try c.collect(p, null, false);
+        }
     }
     mem.sort(Match, c.matches.items, {}, Match.before);
     const matches = c.matches.items[0..@min(request.limit orelse 10, c.matches.items.len)];

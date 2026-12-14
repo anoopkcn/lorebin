@@ -106,6 +106,22 @@ const Args = struct {
         return std.meta.stringToEnum(Record.Kind, name) orelse error.InvalidInput;
     }
 
+    fn selection(args: *Args, arena: mem.Allocator) !Registry.Selection {
+        var result: Registry.Selection = .{};
+        while (try args.option("--project")) |id| {
+            if (!Project.isProjectId(id)) return error.InvalidInput;
+            result.mode = .projects;
+            try result.projects.put(arena, id, 0);
+        }
+        inline for (.{ .local, .connected, .global }) |scope| {
+            if (args.remove("--" ++ @tagName(scope)) != null) {
+                if (result.mode != null) return error.InvalidInput;
+                result.mode = scope;
+            }
+        }
+        return result;
+    }
+
     fn raw(args: Args) !Str {
         if (args.values.items.len != 1 or (args.flag_end > 0 and mem.startsWith(u8, args.values.items[0], "-")))
             return error.InvalidInput;
@@ -356,18 +372,9 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
 
 fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
     const arena = init.arena.allocator();
-    var selected: std.StringArrayHashMapUnmanaged(usize) = .empty;
-    while (try args.option("--project")) |id| {
-        if (!Project.isProjectId(id)) return error.InvalidInput;
-        try selected.put(arena, id, 0);
-    }
-    var scope: ?enum { local, connected, global, projects } = if (selected.count() != 0) .projects else null;
-    inline for (.{ .local, .connected, .global }) |option| {
-        if (args.remove("--" ++ @tagName(option)) != null) {
-            if (scope != null) return error.InvalidInput;
-            scope = option;
-        }
-    }
+    const selection = try args.selection(arena);
+    var selected = selection.projects;
+    var scope = selection.mode;
     var depth: usize = 1;
     if (try args.option("--depth")) |value| {
         if (scope != .connected) return error.InvalidInput;
@@ -386,7 +393,7 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
         .text = if (args.values.items.len == 0 and file != null) null else try args.one(),
     };
     const current = Project.open(arena, init.io, root, false) catch |err|
-        if (err == error.NoProject and (scope == .global or scope == .projects) and root == null) null else return err;
+        if (err == error.NoProject and selection.allowsNoProject() and root == null) null else return err;
     defer if (current) |p| p.close();
     if (scope == .connected and current.?.id == null) return error.LegacyProject;
     const opened = if (scope == null or scope == .local)
@@ -777,6 +784,21 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
     for (records) |item| try list.record(item);
 }
 
+fn runSimilar(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
+    const arena = init.arena.allocator();
+    const selection = try args.selection(arena);
+    var files: std.ArrayList(Str) = .empty;
+    while (try args.option("--file")) |path| try files.append(arena, try recordPath(arena, path));
+    const limit = try args.limit();
+    const query: index.SimilarQuery = .{ .kind = try args.recordType(), .files = files.items, .title = try args.one() };
+    const current = Project.open(arena, init.io, root, false) catch |err|
+        if (err == error.NoProject and selection.allowsNoProject() and root == null) null else return err;
+    defer if (current) |p| p.close();
+    const registry = if (selection.allowsNoProject()) try Registry.open(init, current, false) else Registry.openLocal(init, current.?);
+    defer if (registry) |r| r.close();
+    return printSimilar(init, current, registry, .{ .selection = selection, .query = query, .limit = limit }, out);
+}
+
 fn printSimilar(init: std.process.Init, current: ?Project, registry: ?Registry, request: similarity.Request, out: Output) !void {
     const result = try similarity.find(init, current, registry, request);
     if (out.json) return out.writeJson(.{
@@ -795,6 +817,7 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
     const full = args.remove("--full") != null;
     const similar = !full and args.remove("--similar") != null;
     const limit = if (similar) try args.limit() else null;
+    var selection: Registry.Selection = if (similar) try args.selection(arena) else .{};
     const value = try args.one();
     const reference = try Project.splitReference(value);
     const info = Project.isProjectId(value);
@@ -803,7 +826,10 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
         if (err == error.NoProject and root == null and target != null) null else return err;
     defer if (current) |p| p.close();
     const local = target == null or (current != null and mem.eql(u8, current.?.id orelse "", target.?));
-    const registry = if (local) Registry.openLocal(init, current.?) else try Registry.open(init, current, false);
+    const registry = if (local and !selection.allowsNoProject())
+        Registry.openLocal(init, current.?)
+    else
+        try Registry.open(init, current, false);
     defer if (registry) |r| r.close();
     const project = if (local) current.? else try registry.?.resolve(target.?);
     defer if (!local) project.close();
@@ -823,9 +849,15 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
     }
     const record = if (target_item == .record) try project.read(target_item.record) else try target_item.suggestion.header(arena);
     if (similar) {
+        if (!local and selection.mode == null) {
+            selection.mode = .projects;
+            try selection.projects.put(arena, target.?, 0);
+        }
+        if (current == null and !selection.allowsNoProject()) return error.NoProject;
         var query: index.SimilarQuery = .{ .title = record.summary.title, .files = record.files };
         if (target_item == .record) query.exclude = record.summary.id else query.exclude_suggestion = record.summary.id;
         return printSimilar(init, current, registry, .{
+            .selection = selection,
             .limit = limit,
             .external = if (local) null else project,
             .query = query,
@@ -916,6 +948,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     if (cmd == .skill) return runSkill(init, args, root, out, false);
     if (cmd == .project) return runProject(init, args, root, out);
     if (cmd == .search) return runSearch(init, args, root, out);
+    if (cmd == .similar) return runSimilar(init, args, root, out);
     if (cmd == .show) return runShow(init, args, root, out);
     if (cmd == .init) try args.done();
     const project = try Project.open(arena, io, root, cmd == .init);
@@ -938,20 +971,12 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     var refs: Registry.References = .{ .init = init, .local = project, .registry = Registry.openLocal(init, project) };
     defer if (refs.registry) |r| r.close();
     switch (cmd) {
-        .help, .version, .@"--version", .skill, .project, .search, .query, .new, .list, .show, .accept, .dismiss, .withdraw => unreachable,
+        .help, .version, .@"--version", .skill, .project, .search, .similar, .query, .new, .list, .show, .accept, .dismiss, .withdraw => unreachable,
         .init => {
             if (out.json) return out.result(.{ .path = ".lorebin/records" });
             try writer.writeAll("Initialized .lorebin/records/\n");
         },
         .edit => return runEdit(init, args, &refs, out),
-        .similar => {
-            var files: std.ArrayList(Str) = .empty;
-            while (try args.option("--file")) |path| try files.append(arena, try recordPath(arena, path));
-            const kind = try args.recordType();
-            const limit = try args.limit();
-            const query: index.SimilarQuery = .{ .kind = kind, .files = files.items, .title = try args.one() };
-            return printSimilar(init, project, refs.registry, .{ .query = query, .limit = limit }, out);
-        },
         .sync => {
             try args.done();
             const counts = try sync.refresh(project);
