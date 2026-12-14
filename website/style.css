@@ -151,15 +151,17 @@ footer .brand { margin-right: auto; font-size: 1.45rem; }
 .home footer, .hero { margin-inline: var(--gutter); }
 .hero, .examples, .perspectives, .features, .guide { display: grid; }
 .hero {
+  --lead: clamp(1.2rem, 1.8vw, 1.5rem);
   container-type: inline-size;
-  grid-template-columns: 51% 1fr;
+  grid-template-columns: 38% 1fr;
   column-gap: 5%;
-  align-items: center;
+  align-items: stretch;
   padding-block: clamp(3.2rem, 5vw, 4.5rem);
 }
 .hero h1 {
-  font-size: min(5.65cqw, 60px);
-  line-height: 1.07;
+  margin-block: -.2417em -.2583em;
+  font-size: min(64px, 15.5cqw);
+  line-height: 1.2;
   letter-spacing: -.05em;
   text-wrap: balance;
 }
@@ -172,12 +174,16 @@ footer .brand { margin-right: auto; font-size: 1.45rem; }
   text-wrap: balance;
 }
 .hero p:first-child {
+  margin-top: calc(-.275 * var(--lead));
   margin-bottom: .65rem;
   color: var(--ink);
-  font: 600 clamp(1.2rem, 1.8vw, 1.5rem)/1.25 var(--display);
+  font: 600 var(--lead)/1.25 var(--display);
   letter-spacing: -.035em;
 }
 .hero > div { container-type: inline-size; }
+.hero > .headline { display: flex; flex-direction: column; justify-content: center; }
+.hero > div + div { display: flex; flex-direction: column; }
+.hero .actions { margin-top: auto; }
 .actions { gap: 2rem; flex-wrap: wrap; }
 .button, .read {
   display: inline-flex;
@@ -398,6 +404,9 @@ section article a { margin-top: auto; }
 #install h3 { margin-top: 2rem; letter-spacing: -.035em; }
 #install .button { margin-top: 1rem; }
 
+@media (max-width: 1199px) {
+  .hero { grid-template-columns: 40% 1fr; }
+}
 @media (max-width: 920px) {
   body { --page-width: 90%; }
   .button { font-size: 1rem; padding: .9rem 1.1rem; }
@@ -419,7 +428,8 @@ section article a { margin-top: auto; }
   .hero, .examples, .perspectives, .features { grid-template-columns: 100%; gap: 2.4rem; }
   h1 { font-size: min(11.6vw, 4.2rem); }
   .hero { padding-block: 2.8rem; gap: 1.6rem; }
-  .hero h1 { font-size: 11cqw; }
+  .hero h1 { margin-block: 0; font-size: 14.5cqw; }
+  .hero p:first-child { margin-top: 0; }
   .features h2 { font-size: 1.7rem; }
   .features p { margin-block: .6rem; }
   .examples { gap: 3.6rem; }
