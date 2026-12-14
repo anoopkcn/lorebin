@@ -11,6 +11,7 @@ const List = @import("List.zig");
 const Suggestion = @import("Suggestion.zig");
 const Catalog = @import("Catalog.zig");
 const index = @import("index.zig");
+const sqlite = @import("sqlite.zig");
 const sql_query = @import("query.zig");
 const sync = @import("sync.zig");
 const retrieval = @import("retrieval.zig");
@@ -221,6 +222,7 @@ pub fn main(init: std.process.Init) !u8 {
         error.NoSuggestion => return fail(3, "Suggestion not found in this project and view."),
         error.MissingItem => return fail(3, "No matching record or suggestion in this project."),
         error.SuggestionEdit => return fail(2, "For suggestions, use --slug, --remove-slug, --add-tag, --remove-tag or --append SECTION. The submitted text stays unchanged."),
+        error.SuggestionHistory => return fail(2, "Use 'show ID --history' with an inbox or outbox suggestion ID."),
         error.ExternalEdit => return fail(2, "To edit another project's records, select its checkout with --root DIR."),
         error.ProjectEdit => return fail(2, "A project ID selects a checkout. Give 'edit' a record or suggestion ID."),
         error.InvalidSlug => return fail(2, "Use lowercase letters, digits and internal hyphens for a slug. Full IDs are reserved."),
@@ -847,19 +849,24 @@ fn printSimilar(init: std.process.Init, current: ?Project, registry: ?Registry, 
 
 fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
     const arena = init.arena.allocator();
-    const full = args.remove("--full") != null;
-    const similar = !full and args.remove("--similar") != null;
-    const limit = if (similar) try args.limit() else null;
-    var selection: Registry.Selection = if (similar) try args.selection(arena) else .{};
+    const view: enum { summary, full, similar, history } = if (args.remove("--full") != null)
+        .full
+    else if (args.remove("--similar") != null)
+        .similar
+    else if (args.remove("--history") != null) .history else .summary;
+    const limit = if (view == .similar) try args.limit() else null;
+    var selection: Registry.Selection = if (view == .similar) try args.selection(arena) else .{};
     const value = try args.one();
     var reference = try Project.splitReference(value);
     const info = Project.isProjectId(value);
-    const bare_slug = !full and !similar and Record.validSlug(value);
+    const bare_slug = view == .summary and Record.validSlug(value);
     const name = if (info) value else reference.project;
+    if (view == .history and name != null) return error.SuggestionHistory;
     const current = Project.open(arena, init.io, root, false) catch |err|
         if (err == error.NoProject and root == null and (name != null or bare_slug)) null else return err;
     defer if (current) |p| p.close();
-    const registry = if (current != null and (name == null or mem.eql(u8, current.?.id orelse "", name.?)) and !selection.allowsNoProject())
+    if (view == .history and current.?.id == null) return error.LegacyProject;
+    const registry = if (current != null and view != .history and (name == null or mem.eql(u8, current.?.id orelse "", name.?)) and !selection.allowsNoProject())
         Registry.openLocal(init, current.?)
     else
         try Registry.open(init, current, false);
@@ -882,21 +889,41 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
     const project = if (local) current.? else try registry.?.resolve(target.?);
     defer if (!local) project.close();
     if (info or (bare_slug and target != null)) {
-        if (similar or full) return error.InvalidInput;
+        if (view != .summary) return error.InvalidInput;
         return out.projectInfo(project, registry);
     }
+    if (view == .history) try sqlite.exec(registry.?.db, "BEGIN");
     const target_item = item_here orelse try resolveItem(project, registry, reference);
-    if (!similar and target_item == .suggestion) {
+    if (view == .history and target_item != .suggestion) return error.SuggestionHistory;
+    if (view != .similar and target_item == .suggestion) {
         var item = target_item.suggestion;
-        if (full) try item.loadEvidence(registry.?, project.id.?) else item.body = null;
+        const box: Suggestion.Box = if (mem.eql(u8, item.recipient, project.id.?)) .inbox else .outbox;
+        if (view == .history) {
+            const entries = try item.history(registry.?, project.id.?);
+            try sqlite.exec(registry.?.db, "COMMIT");
+            if (out.json) return out.result(.{
+                .id = item.id,
+                .title = item.title,
+                .type = item.type,
+                .sender = item.sender,
+                .recipient = item.recipient,
+                .source = item.source,
+                .status = item.status,
+                .record_id = item.record_id,
+                .history = entries,
+            });
+            var list = try out.list(init.io);
+            try list.suggestion(item, box, .history);
+            return list.history(entries);
+        }
+        if (view == .full) try item.loadEvidence(registry.?, project.id.?) else item.body = null;
         if (out.json) return out.result(item);
         var list = try out.list(init.io);
-        if (full) list.term.mode = .no_color;
-        const box: Suggestion.Box = if (mem.eql(u8, item.recipient, project.id.?)) .inbox else .outbox;
-        return list.suggestion(item, box, if (full) .full else .summary);
+        if (view == .full) list.term.mode = .no_color;
+        return list.suggestion(item, box, if (view == .full) .full else .summary);
     }
     const record = if (target_item == .record) try project.read(target_item.record) else try target_item.suggestion.header(arena);
-    if (similar) {
+    if (view == .similar) {
         if (!local and selection.mode == null) {
             selection.mode = .projects;
             try selection.projects.put(arena, target.?, 0);
@@ -911,7 +938,7 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
             .query = query,
         }, out);
     }
-    if (full) {
+    if (view == .full) {
         if (out.json) return out.result(.{ .record = record.summary, .text = record.text });
         return out.term.writer.print("{s}  revision {s}\n{s}", .{ record.summary.id, record.summary.revision, record.text });
     }

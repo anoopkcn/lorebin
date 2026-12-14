@@ -46,7 +46,7 @@ pub fn record(list: *List, s: Record.Summary) !void {
     }
 }
 
-pub fn suggestion(list: *List, s: Suggestion, box: Suggestion.Box, view: enum { brief, summary, full }) !void {
+pub fn suggestion(list: *List, s: Suggestion, box: Suggestion.Box, view: enum { brief, summary, full, history }) !void {
     var buf: [label_width]u8 = undefined;
     const label = std.fmt.bufPrint(&buf, "{t} {t}", .{ s.status, s.type }) catch unreachable;
     try list.item(s.id, label, switch (s.status) {
@@ -58,8 +58,10 @@ pub fn suggestion(list: *List, s: Suggestion, box: Suggestion.Box, view: enum { 
     if (!s.isLocal()) {
         if (box == .inbox) try list.idField("From", s.sender) else try list.idField("To", s.recipient);
     }
-    if (s.reason) |reason| try list.field("Reason", reason);
-    if (s.record_id) |id| try list.idField("Record", id);
+    if (view != .history or s.status == .accepting) {
+        if (s.reason) |reason| try list.field("Reason", reason);
+        if (s.record_id) |id| try list.idField("Record", id);
+    }
     if (view != .brief) {
         if (s.source) |id| {
             if (s.isLocal()) {
@@ -87,6 +89,27 @@ pub fn suggestion(list: *List, s: Suggestion, box: Suggestion.Box, view: enum { 
                 try list.term.writer.print("\n{s}\n", .{entry.text});
             }
         }
+    }
+}
+
+pub fn history(list: *List, entries: []const Suggestion.Entry) !void {
+    list.key_width = "2000-01-01T00:00:00.000Z".len;
+    list.spaced = true;
+    for (entries) |entry| {
+        const label = switch (entry.event) {
+            .follow_up => "follow-up",
+            else => @tagName(entry.event),
+        };
+        try list.item(entry.timestamp orelse "Time unknown", label, null, entry.project);
+        if (entry.reviewer) |name| try list.field("Reviewer", name);
+        if (entry.record_id) |id| try list.idField("Record", id);
+        if (entry.reason) |reason| try list.field("Reason", reason);
+        if (entry.text) |text| {
+            if (text.len != 0) try list.passage(entry.section orelse "Submission", mem.trimEnd(u8, text, "\r\n"));
+        }
+        if (entry.branch) |branch| try list.field("Branch", branch);
+        if (entry.commit) |commit| try list.idField("Commit", commit);
+        if (entry.revision) |rev| try list.idField("Revision", rev);
     }
 }
 

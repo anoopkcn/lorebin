@@ -89,7 +89,9 @@ lorebin edit preview-config --append Findings -m "The preview uses a different b
 lorebin show preview-config --full
 ```
 
-Inbox notes stay in your project. Appending to an outbox suggestion sends a follow-up to the recipient. The original submission stays unchanged.
+Run `lorebin show preview-config --history` to see the submission, reviews, replies and outcome in order. Other worktrees on this machine share the history. Your inbox notes stay private to your project.
+
+Appending to an outbox suggestion sends a follow-up to the recipient. The original submission stays unchanged.
 
 If you decide to accept the suggestion, `lorebin accept preview-config` creates a Markdown record in the current worktree. The slug and review notes stay with the suggestion on your machine. Commit the record to share it through Git.
 
@@ -98,6 +100,7 @@ From another registered worktree, run `lorebin similar "preview configuration" -
 | What you want to do | Command |
 |---|---|
 | Read a record or suggestion in full | `lorebin show broken-links --full` |
+| Read a suggestion's review history as JSON | `lorebin show preview-config --history --json` |
 | Find records and suggestions with similar titles or files | `lorebin show preview-config --similar` |
 | List open tasks with no unresolved dependencies | `lorebin list --ready` |
 | Check suggestions sent to other projects | `lorebin list --outbox` |

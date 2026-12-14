@@ -222,10 +222,13 @@ pub fn command(cmd: Command) Str {
             \\For a slug alone, local records and suggestions take priority over projects.
             \\
             \\  --full           Include the full record or the suggestion and its evidence
+            \\  --history        Show a suggestion's review history, oldest first
             \\  --similar        Find related records and pending inbox suggestions
             \\  -n, --limit N    Limit similar matches (default 10)
             \\
             \\For tasks the summary includes progress, verification, blockers and next steps.
+            \\Choose only one of --full, --history and --similar. In --history, times
+            \\are UTC when known. Inbox reviews stay private to the receiving project.
             \\
             \\Scope flags apply to --similar only and use the current checkout as their base.
             \\

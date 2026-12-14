@@ -232,6 +232,9 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
 <b>lorebin</b> show install-link <span class="option">--full</span></code></pre>
       <p><strong>Appending to an outbox suggestion sends the text to the recipient.</strong> The sending checkout needs an enabled direct connection. Inbox review notes stay private to the receiving project. Only pending suggestions accept new evidence. Repeating the same section and text from the same project adds the evidence once.</p>
       <p>The submitted title, text, files and tags stay unchanged. Acceptance creates a record from that original submission. The slug, added tags and evidence stay with the suggestion.</p>
+      <h3 id="review-history">Review history</h3>
+      <pre><code><b>lorebin</b> show install-link <span class="option">--history</span></code></pre>
+      <p>History starts with the submission and includes the reason for a dismissal or withdrawal when supplied. After acceptance, it shows the new record ID. Use the original suggestion ID to read the history from any worktree of your project on this machine.</p>
       <h3 id="review-suggestion">Review and acceptance</h3>
       <p>Run <a href="#cmd-list"><code>lorebin list --inbox</code></a> to see pending suggestions and any that were interrupted during acceptance. For the suggestion above, read the text with <code>lorebin show install-link --full</code> and check for existing work with <code>lorebin show install-link --similar</code>. Run <a href="#cmd-project-acceptance"><code>lorebin project acceptance</code></a> to check this checkout's policy.</p>
       <table>
@@ -298,6 +301,9 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       <p>For <code>similar TITLE --json</code> and <code>show date-test --similar --json</code>, read the array in <code>.result</code> directly. Each match includes an ID, a title, a type, a status, the reasons it matched and a <code>scope</code> of <code>record</code> or <code>inbox</code>. The <code>project</code> object identifies the project and whether it is yours.</p>
       <p>For a record, the top-level match fields describe the strongest matching revision. Check <code>revisions</code> for all versions of that record in scope. Each entry includes a revision hash, title, type, status, reasons and a list of <code>locations</code> with a checkout <code>root</code> and a <code>branch</code> when known. An empty <code>reasons</code> array means that another revision matched. Inbox suggestions have no revisions.</p>
       <p>If Lorebin could not check part of the requested scope, <code>.incomplete</code> is true. Read <code>.skipped</code> for the affected projects or checkouts and the reasons.</p>
+      <h3 id="history-json">Suggestion history</h3>
+      <p>For <code>show ID --history --json</code>, read <code>.result.history</code> in order. Each entry gives the acting <code>project</code>, the <code>event</code> and a <code>sequence</code> number within the visible history. The <code>timestamp</code> gives the time in UTC or <code>null</code> if the time is unknown.</p>
+      <p>Read <code>text</code> for the submission or a message, <code>reason</code> for a dismissal or withdrawal and <code>record_id</code> for an acceptance. Your project's entries include the Git branch and commit when available. The <code>revision</code> identifies the local source record at submission or the resulting record at acceptance. These details stay in your project.</p>
       <h3 id="query-json">SQL results</h3>
       <p>With <code>lorebin query --json</code>, <code>.result.columns</code> lists column names and each array in <code>.result.rows</code> holds values in that order. If nothing matches, the column names remain and <code>.result.rows</code> is empty. Finite numbers and nulls keep their JSON types. Lorebin prints blobs as hexadecimal strings such as <code>X'00FF'</code>. See the <a href="#example-query">sample SQL result</a>.</p>
       <h3 id="revisions">Revision checks</h3>
@@ -408,11 +414,12 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
         <p>Filter any list by type (<code>--type TYPE</code> or <code>-t TYPE</code>), tag (<code>--tag TAG</code>) or file (<code>--file PATH</code> or <code>-f PATH</code>). For suggestions, <code>--tag</code> matches both submitted tags and tags added in this project. Lorebin applies all the filters you give it.</p>
       </details>
       <details id="cmd-show">
-        <summary><code>lorebin <b>show</b> ID [--full | --similar [SCOPE] [--limit N]]</code></summary>
+        <summary><code>lorebin <b>show</b> ID [--full | --history | --similar [SCOPE] [--limit N]]</code></summary>
         <p>Look up a record in this checkout or a suggestion in this project's inbox or outbox. If a short ID or slug matches more than one item, use the full ID.</p>
         <ul>
           <li><code>show ID</code> shows a <a href="#handoff">task summary</a>, an excerpt from a note or decision, or the status and available details of a suggestion.</li>
           <li><code>show ID --full</code> prints the full Markdown and revision for a record or the original submission and any visible evidence for a suggestion. In JSON, use <code>.result.record.revision</code> and <code>.result.text</code> for a record. For a suggestion, use <code>.result.body</code> for the original text and <code>.result.evidence</code> for review notes and follow-ups.</li>
+          <li><code>show ID --history</code> shows the <a href="#review-history">review history</a> of an inbox or outbox suggestion, oldest first. With <code>--json</code>, read <a href="#history-json"><code>.result.history</code></a>.</li>
           <li><code>show ID --similar</code> finds <a href="#similar-work">related work</a> using the item's title and files. It excludes the item itself. Use <code>-n N</code> or <code>--limit N</code> to change the default of ten matches.</li>
           <li><code>show PROJECT</code> identifies the selected checkout. For a slug alone, Lorebin looks for local records and suggestions first. Use the full project ID if the names overlap. Use <code>show PROJECT/ID</code> or <code>show PROJECT/SLUG</code> for a record there. For another project, <code>--similar</code> defaults to that checkout's records. An explicit <a href="#cmd-similar">scope</a> starts from your current checkout. Other projects' suggestions stay private.</li>
         </ul>

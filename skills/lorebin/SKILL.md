@@ -25,6 +25,7 @@ Use the project's preferred `lorebin` executable. Pass `--root DIR` to select a 
 | List open tasks, notes and decisions | `lorebin list` |
 | List unblocked tasks or all open tasks | `lorebin list --ready` or `lorebin list --type task` |
 | Check pending suggestions | `lorebin list --inbox` or `lorebin show ID --full` |
+| Read a suggestion's reviews and outcome | `lorebin show ID --history` |
 
 ## Decide what to save as you work
 

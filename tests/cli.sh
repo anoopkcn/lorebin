@@ -113,6 +113,8 @@ mkdir commands
     grep -q 'Another writer' "$file"
 
     pending=$("$bin" new "Possible regression" --inbox -t note -m "Check first." --tag check -f src/a)
+    expect_error 2 show "$parent" --history
+    expect_error 2 show "$pending" --full --history
     expect_error 2 list inbox
     expect_error 2 list outbox
     expect_error 2 list --inbox --outbox
@@ -137,6 +139,10 @@ mkdir commands
     expect_error 3 show shared-inbox-proposal
     "$bin" dismiss "${pending#*-}" -m "No longer relevant" >/dev/null
     expect_error 4 edit "$pending" --append Findings -m "Too late"
+    "$bin" show "${pending#*-}" --history --json | jq -e '
+        .result.history | map(.event) == ["submitted","review","dismissed"]
+        and .[0].text == "Check first." and .[1].section == "Findings" and .[1].text == "Reproduced."
+        and .[2].reason == "No longer relevant" and all(.branch == null and .commit == null)' >/dev/null
     "$bin" show "${pending#*-}" --json | jq -e '
         .result | .status == "dismissed" and .reason == "No longer relevant" and .body == null and .local_tags == []' >/dev/null
     mkdir peer
@@ -153,6 +159,7 @@ mkdir commands
     grep -Fxq -- "- ORIGIN: $peer/$remote" ".lorebin/records/$contribution/RECORD.md"
     grep -Fxq -- "- SOURCE: $peer/$remote" "$child_file"
     expect_error 3 show "$private"
+    expect_error 2 show "$peer/$private" --history
     expect_error 3 edit "$private" --slug private
     expect_error 3 show "$peer/$private"
     expect_error 3 new Bad --inbox --source "$peer/$private"
@@ -169,6 +176,9 @@ mkdir commands
     expect_error 3 --root peer show sent-check
     "$bin" withdraw sent-check -m "Resolved" >/dev/null
     "$bin" --root peer show "$sent" --json | jq -e '.result | .status == "withdrawn" and .reason == "Resolved"' >/dev/null
+    "$bin" show sent-check --history --json | jq -e --arg sender "$(cat .lorebin/id)" '
+        .result.history | map(.event) == ["submitted","follow_up","withdrawn"]
+        and .[2].reason == "Resolved" and all(.project == $sender)' >/dev/null
 )
 
 version=$("$bin" --version --json | jq -er .result)
@@ -592,11 +602,15 @@ Check the expiry."
     "$bin" show "$note" --full --json | jq -e --arg source "$accepted" '
         .result | .source == $source and .type == "note" and (.body | contains("expiry"))' >/dev/null
     expect_error 3 --root ../inbox-clone accept "$note"
+    git -C ../inbox-clone checkout -qb review-cache
     "$bin" --root ../inbox-clone edit "$note" --slug cache-review --append Findings -m "Check again." >/dev/null
     "$bin" edit cache-review --append Findings -m "Check again." >/dev/null
     test "$(propose_note --file src/b)" = "$note"
     test "$("$bin" show cache-review --full | grep -c '^Check again.$')" = 1
     saved=$("$bin" accept cache-review)
+    "$bin" --root ../inbox-clone show cache-review --history --json | jq -e --arg id "$saved" '
+        .result.history | map(.event) == ["submitted","review","accepted"]
+        and .[1].branch == "review-cache" and .[1].text == "Check again." and .[2].record_id == $id' >/dev/null
     record=".lorebin/records/$saved/RECORD.md"
     test "$(grep -Ec 'cache-review|Check again' "$record")" = 0
     grep -Fxq -- "- SOURCE: $accepted" "$record"
