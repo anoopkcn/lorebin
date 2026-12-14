@@ -93,7 +93,14 @@ Run `lorebin show preview-config --history` to see the submission, reviews, repl
 
 If a suggestion came from another project, use `lorebin review ID --request-changes -m "Which URL did you test?"` to ask the sender for more information. The sender can reply from the outbox with `lorebin review ID -m TEXT` or `lorebin edit ID --append Findings -m TEXT`. Both commands send the reply to the recipient and leave the suggestion pending.
 
-If you decide to accept the suggestion, `lorebin accept preview-config` creates a Markdown record in the current worktree. The slug and review notes stay with the suggestion on your machine. Commit the record to share it through Git.
+Run `lorebin show preview-config --similar` before accepting. If the suggestion describes new work, `lorebin accept preview-config` creates a Markdown record in the current worktree. The slug and private review notes stay with the suggestion on your machine. Commit the record to share it through Git.
+
+If the existing task `broken-links` covers the same problem, preview the evidence first. Replace `HASH` with the revision from that preview to append the evidence without changing the task's status.
+
+```sh
+lorebin accept preview-config --into broken-links --preview
+lorebin accept preview-config --into broken-links --revision HASH
+```
 
 From another registered worktree, run `lorebin similar "preview configuration" --worktrees` to find the accepted record. Identical copies share one entry. If the task is closed on one branch and open on another, check that your branch contains the fix before closing it.
 

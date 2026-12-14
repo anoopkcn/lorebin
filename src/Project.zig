@@ -359,6 +359,10 @@ pub fn lockFile(io: Io, cache: Dir, name: Str) !Io.File {
 pub fn update(p: Project, registry: ?Registry, id: Str, revision: ?Str, edits: []const Record.Edit) !Record.Summary {
     const lock = try p.lockWrite(id);
     defer lock.close(p.io);
+    return p.updateLocked(registry, id, revision, edits);
+}
+
+pub fn updateLocked(p: Project, registry: ?Registry, id: Str, revision: ?Str, edits: []const Record.Edit) !Record.Summary {
     const dir = try p.records.?.openDir(p.io, id, .{ .follow_symlinks = false });
     defer dir.close(p.io);
     const file = try dir.openFile(p.io, "RECORD.md", .{ .follow_symlinks = false });

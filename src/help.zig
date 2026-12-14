@@ -78,7 +78,7 @@ pub const overview =
     \\  list --inbox    Review local and incoming suggestions
     \\  list --outbox   Check suggestions sent to other projects
     \\  review          Add a review note, request changes or send a follow-up
-    \\  accept          Create a local record from a suggestion
+    \\  accept          Create a record or add evidence to a task or note
     \\  dismiss         Decline a pending suggestion
     \\  withdraw        Retract a pending suggestion you sent
     \\
@@ -137,10 +137,14 @@ pub fn command(cmd: Command) Str {
             \\An outbox reply goes to the recipient over an enabled connection.
             \\The suggestion stays pending. Read the exchange with 'show ID --history'.
         ),
-        .accept => page("Accept an inbox suggestion and print the local record ID.", "accept ID [--into RECORD --preview]",
+        .accept => page("Accept an inbox suggestion and print the local record ID.", "accept ID [--into RECORD (--preview | --revision HASH)]",
             \\Use 'show ID --similar' to check for existing work before acceptance.
-            \\Preview the evidence for a local task or note with --into RECORD --preview.
-            \\The preview leaves the record and suggestion unchanged.
+            \\Without --into, create a new record. Use --into for a local task or note.
+            \\  --into RECORD --preview        Show the addition and its revision
+            \\  --into RECORD --revision HASH  Append the reviewed text once
+            \\
+            \\Use the preview revision (.result.revision in JSON) in the same checkout
+            \\and branch. The record keeps its status. Private reviews stay in the inbox.
             \\
             \\Check 'lorebin project acceptance' first. Agents need explicit approval
             \\in manual mode. Retry in the same checkout after an interrupted write.

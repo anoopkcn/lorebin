@@ -214,7 +214,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
 
       <h2 id="suggestions">Suggestions</h2>
       <p>A suggestion is a task or note that someone can review before adding it to a project. Lorebin stores suggestions and their status outside Git in your <a href="#project-commands">local registry</a>. On the same machine, your worktrees share an inbox if they have the same project ID. Each worktree reads its own Markdown records.</p>
-      <p>For example, send a suggestion from one worktree and find it in another with <code>lorebin list --inbox</code> or <a href="#similar-work"><code>lorebin similar TITLE</code></a>. A pending suggestion stays out of the regular task list and record searches. Accepting it creates a record in the worktree where you run <code>accept</code>. Run <code>lorebin similar TITLE --worktrees</code> from either worktree to find the accepted record.</p>
+      <p>For example, send a suggestion from one worktree and find it in another with <code>lorebin list --inbox</code> or <a href="#similar-work"><code>lorebin similar TITLE</code></a>. A pending suggestion stays out of the regular task list and record searches. Acceptance creates or updates a record in the worktree where you run <code>accept</code>. Run <code>lorebin similar TITLE --worktrees</code> from either worktree to find related records.</p>
       <h3 id="send-suggestion">Submission requirements</h3>
       <p>Use <a href="#cmd-new"><code>lorebin new TITLE --inbox</code></a> for a local suggestion. A title is enough. You can include file paths, tags, one source record and a message in Markdown. The command prints a suggestion ID. Only suggestions from other projects have a <code>From:</code> line in the inbox.</p>
       <pre><code><b>echo</b> <span class="string">"The link works at /. Check whether it still opens under /project/."</span> |
@@ -231,14 +231,14 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
 <b>lorebin</b> edit install-link <span class="option">--append</span> Findings <span class="option">-m</span> <span class="string">"The link fails under /project/."</span>
 <b>lorebin</b> show install-link <span class="option">--full</span></code></pre>
       <p><strong>Appending to an outbox suggestion sends the text to the recipient.</strong> The sending checkout needs an enabled direct connection. Inbox review notes stay private to the receiving project. Only pending suggestions accept new evidence. Repeating the same section and text from the same project adds the evidence once.</p>
-      <p>The submitted title, text, files and tags stay unchanged. Acceptance creates a record from that original submission. The slug, added tags and evidence stay with the suggestion.</p>
+      <p>The submitted title, text, files and tags stay unchanged. Creating a new record copies that original submission. The slug, added tags and private notes stay with the suggestion.</p>
       <h3 id="review-history">Review history</h3>
       <p>Use <a href="#cmd-review"><code>review</code></a> on a pending inbox suggestion to add a private note. Add <code>--request-changes</code> to ask the sender for more information. Both actions leave the suggestion pending.</p>
       <pre><code><b>lorebin</b> review install-link <span class="option">-m</span> <span class="string">"I can reproduce this in the preview."</span>
 <b>lorebin</b> review install-link <span class="option">--request-changes -m</span> <span class="string">"Which URL did you test?"</span>
 <b>lorebin</b> show install-link <span class="option">--history</span></code></pre>
       <p>If the suggestion came from another project, the sender sees the question in <code>list --outbox</code>. The sender can reply with <code>lorebin review ID -m TEXT</code> over an enabled connection. The reply clears the question from the list. Both projects can still read the exchange with <code>show ID --history</code>. The first note in the example stays private to the receiving project.</p>
-      <p>History starts with the submission and includes the reason for a dismissal or withdrawal when supplied. After acceptance, it shows the new record ID. Use the original suggestion ID to read the history from any worktree of your project on this machine.</p>
+      <p>History starts with the submission and includes the reason for a dismissal or withdrawal when supplied. After acceptance, it shows the ID of the record that received the submission. Use the original suggestion ID to read the history from any worktree of your project on this machine.</p>
       <h3 id="review-suggestion">Review and acceptance</h3>
       <p>Run <a href="#cmd-list"><code>lorebin list --inbox</code></a> to see pending suggestions and any that were interrupted during acceptance. For the suggestion above, read the text with <code>lorebin show install-link --full</code> and check for existing work with <code>lorebin show install-link --similar</code>. Run <a href="#cmd-project-acceptance"><code>lorebin project acceptance</code></a> to check this checkout's policy.</p>
       <table>
@@ -246,18 +246,22 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
         <tbody>
           <tr><td><code>agent</code> (default)</td><td>An agent may accept relevant suggestions within the user's instructions.</td></tr>
           <tr><td><code>manual</code></td><td>The agent must show the suggestion to the user and obtain explicit approval before accepting it.</td></tr>
-          <tr><td><code>disabled</code></td><td>No one can create a record by accepting a suggestion.</td></tr>
+          <tr><td><code>disabled</code></td><td>No one can create or update a record by accepting a suggestion.</td></tr>
         </tbody>
       </table>
       <p>The <a href="#agent-skill">agent skill</a> defines the difference between <code>agent</code> and <code>manual</code>. The CLI cannot tell who ran the command. To require your approval, run <code>lorebin project acceptance manual</code> in this checkout.</p>
       <p>Run <a href="#cmd-accept"><code>lorebin accept install-link</code></a> to create the record and print its new ID. The record includes the submitted text and the original suggestion ID in <code>SUGGESTION</code>. You can <a href="#share-records">share the record through Git</a>.</p>
       <p>A local suggestion keeps its tags, files and optional <code>SOURCE</code>. If the source belongs to this project, accept the suggestion in a checkout that contains the record. For an external source, Lorebin preserves the full <code>PROJECT/ID</code> even if the other checkout is unavailable.</p>
       <p>For a suggestion from another project, Lorebin records the sender's project ID and source record ID in <code>ORIGIN</code>. You can accept it even if the sender's checkout is unavailable.</p>
+      <p><a href="#cmd-dismiss"><code>lorebin dismiss install-link</code></a> declines the suggestion if it is still pending. The optional <code>--message TEXT</code> appears with the suggestion. A sending project can also see it in the outbox. See the <a href="#example-suggestion">cross-project example</a>.</p>
       <h3 id="merge-suggestion">Evidence for an existing record</h3>
       <p>Refresh the matches with <code>lorebin show install-link --similar</code> just before acceptance. If a local task or note already covers the problem, preview the proposed addition in the checkout that owns the record. In this example the existing task has the slug <code>broken-links</code>.</p>
       <pre><code><b>lorebin</b> accept install-link <span class="option">--into</span> broken-links <span class="option">--preview</span></code></pre>
       <p>The preview shows the target, checkout, Git branch and commit when available, and the exact Markdown to append. It quotes the original submission and the sender's follow-ups. Private review notes and requests stay in the registry. The preview leaves the record and suggestion unchanged.</p>
-      <p><a href="#cmd-dismiss"><code>lorebin dismiss install-link</code></a> declines the suggestion if it is still pending. The optional <code>--message TEXT</code> appears with the suggestion. A sending project can also see it in the outbox. See the <a href="#example-suggestion">cross-project example</a>.</p>
+      <p>Check the addition and replace <code>HASH</code> with the revision from the preview. Use the same checkout for both commands. You can select it with <code>--root DIR</code>.</p>
+      <pre><code><b>lorebin</b> accept install-link <span class="option">--into</span> broken-links <span class="option">--revision</span> HASH</code></pre>
+      <p>If the checkout, branch, commit, record or proposed text changes, Lorebin leaves the suggestion pending. Review a fresh preview before trying again. A successful merge appends a section headed <code>Suggestion ID</code> and prints the existing record ID. The record keeps its text and status. A closed task stays closed. Decisions cannot receive suggestions.</p>
+      <p>To group duplicate reports, review each suggestion separately and use the same target record. Each addition changes the record revision, so preview the next suggestion after accepting the previous one. Each suggestion keeps its own history.</p>
 
       <h2 id="agents">Coding agents</h2>
       <p>Any coding agent that can run <code>lorebin</code> in your project can read and edit the same records you do. Give the next agent the task's slug to continue an investigation. The optional Lorebin skill tells agents when to search, what to record and how to review suggestions.</p>
@@ -546,10 +550,11 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
         <p>In the inbox, the message stays private to your project unless you use <code>--request-changes</code>. In the outbox, the message goes to the recipient over an enabled direct connection. See the <a href="#review-history">review example</a>.</p>
       </details>
       <details id="cmd-accept">
-        <summary><code>lorebin <b>accept</b> ID [--into RECORD --preview]</code></summary>
+        <summary><code>lorebin <b>accept</b> ID [--into RECORD (--preview | --revision HASH)]</code></summary>
         <p>Create a local task or note and print its record ID, subject to the checkout's <a href="#review-suggestion">acceptance policy</a>. In JSON, <code>.result.id</code> identifies the suggestion and <code>.result.record_id</code> identifies the local record.</p>
         <p>Use <code>--into RECORD --preview</code> to <a href="#merge-suggestion">preview evidence for a local task or note</a>. With <code>--json</code>, read the target in <code>.result.record</code>, the proposed Markdown in <code>.result.text</code> and the preview revision in <code>.result.revision</code>.</p>
-        <p>If acceptance stops in the <code>accepting</code> state, retry in the original checkout. Lorebin reuses the reserved ID. If the record already exists with the matching <code>SUGGESTION</code>, Lorebin finishes the registry update without rewriting it or requiring another approval. If the record is missing, the current policy applies before creation.</p>
+        <p>Use <code>--into RECORD --revision HASH</code> to append the reviewed evidence. Use the revision from the preview. The content revision from <code>show RECORD</code> alone cannot identify the checkout or branch.</p>
+        <p>If acceptance stops in the <code>accepting</code> state, retry <code>lorebin accept ID</code> in the original checkout and branch. Lorebin reuses the reserved ID. If the record already has the matching <code>SUGGESTION</code> property or suggestion section, Lorebin finishes the registry update without rewriting it or requiring another approval. Otherwise the current policy applies before writing.</p>
         <p>Repeating a completed acceptance returns the same record ID. If someone later deletes the record, Lorebin reports it missing and leaves it deleted.</p>
       </details>
       <details id="cmd-dismiss">

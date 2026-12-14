@@ -23,7 +23,7 @@ pub const Checkout = struct {
     preferred: ?bool = null,
 };
 
-const schema_version: c_int = 6;
+const schema_version: c_int = 7;
 const schema = std.fmt.comptimePrint(
     \\CREATE TABLE IF NOT EXISTS checkouts (
     \\  id TEXT, stamp TEXT PRIMARY KEY, path TEXT
@@ -50,7 +50,7 @@ const schema = std.fmt.comptimePrint(
     \\  id TEXT PRIMARY KEY, sender TEXT NOT NULL, recipient TEXT NOT NULL, source TEXT,
     \\  kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, fingerprint TEXT NOT NULL,
     \\  status TEXT NOT NULL DEFAULT 'pending', reason TEXT, record_id TEXT, checkout TEXT,
-    \\  properties TEXT NOT NULL DEFAULT ''
+    \\  properties TEXT NOT NULL DEFAULT '', merge_revision TEXT
     \\);
     \\CREATE INDEX IF NOT EXISTS suggestions_sender ON suggestions(sender);
     \\CREATE INDEX IF NOT EXISTS suggestions_recipient ON suggestions(recipient);
@@ -150,6 +150,7 @@ fn openWritable(arena: mem.Allocator, io: Io, file: [:0]const u8, current: ?Proj
                 \\ALTER TABLE suggestions ALTER COLUMN source DROP NOT NULL;
                 \\ALTER TABLE suggestions ADD COLUMN properties TEXT NOT NULL DEFAULT '';
             );
+            if (ver >= 2) try sqlite.exec(db.?, "ALTER TABLE suggestions ADD COLUMN merge_revision TEXT");
             if (ver >= 2 and ver < 6) {
                 try sqlite.exec(db.?,
                     \\INSERT INTO suggestion_events(suggestion, project, event, timestamp)
@@ -606,6 +607,7 @@ test "registry upgrade keeps connected searches and explicit acceptance policies
         .{
             .sql =
             \\ALTER TABLE suggestions DROP COLUMN properties;
+            \\ALTER TABLE suggestions DROP COLUMN merge_revision;
             \\ALTER TABLE suggestions ALTER COLUMN source SET NOT NULL;
             \\DROP TABLE search_scope;
             \\CREATE TABLE connected_search (
@@ -672,6 +674,7 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
         defer old.close();
         try sqlite.exec(old.db,
             \\DROP TABLE suggestion_events;
+            \\ALTER TABLE suggestions DROP COLUMN merge_revision;
             \\CREATE TABLE suggestion_evidence(suggestion, project, section, body);
             \\PRAGMA user_version = 5;
         );
@@ -700,7 +703,7 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
         \\CREATE TRIGGER stop_after_write BEFORE INSERT ON suggestion_events WHEN new.event = 'accepted'
         \\BEGIN SELECT RAISE(ABORT, 'failed acknowledgement'); END;
     );
-    try testing.expectError(error.AcceptanceDisabled, Suggestion.accept(r, p, id));
+    try testing.expectError(error.AcceptanceDisabled, Suggestion.accept(r, p, id, null));
     const reserved = try Suggestion.get(r, p.id.?, .inbox, id);
     const record = reserved.record_id.?;
     try testing.expect(reserved.status == .accepting and !try p.hasRecord(record));
@@ -711,28 +714,71 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
     try testing.expectError(error.NotPending, Suggestion.finish(r, p, id, .inbox, null));
     _ = try r.acceptance(p, .manual);
     _ = try p.publish(r, record, "# Unrelated\n\n- TYPE: note\n");
-    try testing.expectError(error.SuggestionConflict, Suggestion.accept(r, p, id));
+    try testing.expectError(error.SuggestionConflict, Suggestion.accept(r, p, id, null));
     try testing.expectEqualStrings("Unrelated", (try p.read(record)).summary.title);
     try p.records.?.deleteTree(io, record);
 
-    try testing.expectError(error.IndexFailed, Suggestion.accept(r, p, id));
+    try testing.expectError(error.IndexFailed, Suggestion.accept(r, p, id, null));
     try testing.expectEqual(.accepting, (try Suggestion.get(r, p.id.?, .inbox, id)).status);
     try testing.expect((try p.read(record)).taskHasStatus("OPEN"));
     const edited = try p.update(r, record, null, &.{.{ .append = .{ .section = "Progress", .text = "Reviewed." } }});
     try sqlite.exec(r.db, "DROP TRIGGER stop_after_write");
     _ = try r.acceptance(p, .disabled);
-    const accepted = try Suggestion.accept(r, p, id);
+    const accepted = try Suggestion.accept(r, p, id, null);
     try testing.expectEqual(.accepted, accepted.status);
     try testing.expectEqualStrings(record, accepted.record_id.?);
     try testing.expectEqualStrings(edited.revision, (try p.read(record)).summary.revision);
     try testing.expectEqual(1, (try p.ids()).len);
     var stale = p;
     stale.records = null;
-    try testing.expectEqualStrings(record, (try Suggestion.accept(r, stale, id)).record_id.?);
+    try testing.expectEqualStrings(record, (try Suggestion.accept(r, stale, id, null)).record_id.?);
     const events = try accepted.history(r, p.id.?);
     try testing.expectEqual(4, events.len);
     try testing.expectEqualStrings("Private", events[1].text.?);
     try testing.expect(events[2].timestamp == null and events[3].timestamp != null);
     try testing.expectEqual(.accepted, events[3].event);
     try testing.expectEqualStrings(edited.revision, events[3].revision.?);
+}
+
+test "a merge retry acknowledges the existing addition without replacing later edits" {
+    const Suggestion = @import("Suggestion.zig");
+    const testing = std.testing;
+    const io = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var memory = std.heap.ArenaAllocator.init(testing.allocator);
+    defer memory.deinit();
+    const arena = memory.allocator();
+    const path = try tmp.dir.realPathFileAlloc(io, ".", arena);
+    const p = try Project.open(arena, io, path, true);
+    defer p.close();
+    const r = try openWritable(arena, io, try arena.printSentinel("{s}/registry.sqlite", .{path}, 0), p, try stamp(p));
+    defer r.close();
+    const target = try p.createRecord(r, "Cache", .note, "");
+    const item = try Suggestion.send(r, p, .{
+        .id = try Project.newId(arena, io),
+        .sender = p.id.?,
+        .recipient = p.id.?,
+        .source = null,
+        .type = .task,
+        .title = "Check cache",
+        .body = "Inspect expiry.",
+    }, false);
+    const plan = try item.preview(r, p, try p.read(target.id));
+    try sqlite.exec(r.db,
+        \\CREATE TRIGGER stop_merge BEFORE INSERT ON suggestion_events WHEN new.event = 'accepted'
+        \\BEGIN SELECT RAISE(ABORT, 'failed acknowledgement'); END;
+    );
+    try testing.expectError(error.IndexFailed, Suggestion.accept(r, p, item.id, .{ .id = target.id, .revision = plan.revision }));
+    try testing.expectEqual(.accepting, (try Suggestion.get(r, p.id.?, .inbox, item.id)).status);
+    try testing.expect(mem.endsWith(u8, (try p.read(target.id)).text, plan.text));
+    const edited = try p.update(r, target.id, null, &.{.{ .append = .{ .section = "Findings", .text = "Verified." } }});
+    try sqlite.exec(r.db, "DROP TRIGGER stop_merge");
+    _ = try r.acceptance(p, .disabled);
+    const accepted = try Suggestion.accept(r, p, item.id, null);
+    try testing.expectEqualStrings(target.id, accepted.record_id.?);
+    try testing.expectEqualStrings(edited.revision, (try p.read(target.id)).summary.revision);
+    const events = try accepted.history(r, p.id.?);
+    try testing.expectEqual(2, events.len);
+    try testing.expectEqualStrings(target.id, events[1].record_id.?);
 }

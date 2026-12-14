@@ -374,7 +374,26 @@ pub fn finish(r: Registry, p: Project, id: Str, box: Box, reason: ?Str) !Suggest
     return result;
 }
 
-pub fn accept(r: Registry, p: Project, id: Str) !Suggestion {
+pub const Target = struct { id: Str, revision: Str };
+
+const Merge = struct { revision: Str, text: ?Str = null };
+
+fn prepareMerge(s: Suggestion, r: Registry, p: Project, expected: Str, fresh: bool) !Merge {
+    const record = try p.read(s.record_id.?);
+    const heading = try p.arena.print("## Suggestion {s}", .{s.id});
+    var lines = mem.tokenizeAny(u8, record.text, "\r\n");
+    while (lines.next()) |line| {
+        if (!mem.eql(u8, line, heading)) continue;
+        if (fresh) return error.SuggestionConflict;
+        return .{ .revision = record.summary.revision };
+    }
+    if (s.status == .accepted) return error.SuggestionConflict;
+    const plan = try s.preview(r, p, record);
+    if (!mem.eql(u8, plan.revision, expected)) return error.StaleMerge;
+    return .{ .revision = record.summary.revision, .text = try mem.concat(p.arena, u8, &.{ record.text, plan.text }) };
+}
+
+pub fn accept(r: Registry, p: Project, id: Str, into: ?Target) !Suggestion {
     const lock = try p.lockWrite(null);
     defer lock.close(p.io);
     if (!mem.eql(u8, p.id.?, try p.readProjectId("id") orelse "")) return error.WrongCheckout;
@@ -383,17 +402,23 @@ pub fn accept(r: Registry, p: Project, id: Str) !Suggestion {
     defer if (opened) |dir| dir.close(project.io);
     if (opened) |dir| project.records = dir;
     const checkout = try Registry.stamp(project);
+    var merge: ?Merge = null;
+    var guard: ?std.Io.File = null;
+    defer if (guard) |file| file.close(p.io);
+    var fresh = false;
     var s = blk: {
         try sqlite.exec(r.db, "BEGIN IMMEDIATE");
         errdefer sqlite.exec(r.db, "ROLLBACK") catch {};
+        var merge_revision: ?Str = null;
         var row = row_blk: {
-            const stmt = try sqlite.prepare(r.db, "SELECT " ++ fields ++ ", body, checkout" ++ from ++ " WHERE id = ?2 AND recipient = ?1");
+            const stmt = try sqlite.prepare(r.db, "SELECT " ++ fields ++ ", body, checkout, merge_revision" ++ from ++ " WHERE id = ?2 AND recipient = ?1");
             defer _ = sql.sqlite3_finalize(stmt);
             try sqlite.bindAll(stmt, .{ project.id.?, id });
             if (!try sqlite.step(stmt)) return error.NoSuggestion;
             if (try sqlite.optionalColumn(stmt, 14)) |key| {
                 if (!mem.eql(u8, checkout, key)) return error.WrongCheckout;
             }
+            merge_revision = try sqlite.copyOptionalColumn(r.arena, stmt, 15);
             break :row_blk try read(r, stmt);
         };
         switch (row.status) {
@@ -403,19 +428,36 @@ pub fn accept(r: Registry, p: Project, id: Str) !Suggestion {
                 if (row.localSource(project.id.?)) |source| {
                     if (!try project.hasRecord(source)) return error.MissingRecord;
                 }
-                const reserved = try Project.newId(project.arena, project.io);
-                try r.write("UPDATE suggestions SET status = 'accepting', record_id = ?, checkout = ? WHERE id = ?", .{ reserved, checkout, id });
+                const reserved = if (into) |target| target.id else try Project.newId(project.arena, project.io);
+                if (into) |target| merge_revision = target.revision;
+                try r.write("UPDATE suggestions SET status = 'accepting', record_id = ?, checkout = ?, merge_revision = ? WHERE id = ?", .{ reserved, checkout, merge_revision, id });
+                fresh = true;
                 row.status = .accepting;
                 row.record_id = reserved;
             },
-            .accepting, .accepted => {},
+            .accepting, .accepted => if (into) |target| {
+                if (!mem.eql(u8, row.record_id orelse "", target.id) or !mem.eql(u8, merge_revision orelse "", target.revision))
+                    return error.SuggestionConflict;
+            },
+        }
+        if (!Project.isId(row.record_id orelse "")) return error.CorruptIndex;
+        if (merge_revision) |expected| {
+            if (!try project.hasRecord(row.record_id.?)) return error.MissingRecord;
+            guard = try project.lockWrite(row.record_id.?);
+            merge = try row.prepareMerge(r, project, expected, fresh);
         }
         try sqlite.exec(r.db, "COMMIT");
         break :blk row;
     };
-    const record_id = s.record_id orelse return error.CorruptIndex;
-    if (!Project.isId(record_id)) return error.CorruptIndex;
-    const revision = if (try project.hasRecord(record_id)) blk: {
+    const record_id = s.record_id.?;
+    const revision = if (merge) |change| blk: {
+        const text = change.text orelse break :blk change.revision;
+        errdefer if (fresh) r.write("UPDATE suggestions SET status = 'pending', record_id = NULL, checkout = NULL, merge_revision = NULL WHERE id = ?", .{id}) catch {};
+        if (!mem.eql(u8, p.id.?, try p.readProjectId("id") orelse "")) return error.WrongCheckout;
+        if (try r.acceptance(project, null) == .disabled) return error.AcceptanceDisabled;
+        const saved = try project.updateLocked(r, record_id, change.revision, &.{.{ .rewrite = text }});
+        break :blk saved.revision;
+    } else if (try project.hasRecord(record_id)) blk: {
         const existing = project.read(record_id) catch |err| if (err == error.InvalidRecord) return error.SuggestionConflict else return err;
         if (!mem.eql(u8, existing.suggestion orelse "", id)) return error.SuggestionConflict;
         break :blk existing.summary.revision;

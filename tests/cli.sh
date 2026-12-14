@@ -186,6 +186,15 @@ mkdir commands
     "$bin" show sent-check --history --json | jq -e --arg sender "$(cat .lorebin/id)" '
         .result.history | map(.event) == ["submitted","follow_up","withdrawn"]
         and .[2].reason == "Resolved" and all(.project == $sender)' >/dev/null
+    extra=$("$bin" new "Check remote again" --outbox "$peer" --source restored -m "Second report.")
+    rev=$("$bin" --root peer accept "$extra" --into "$target" --preview --json | jq -er .result.revision)
+    "$bin" review "$extra" -m "Check replication." >/dev/null
+    expect_error 5 --root peer accept "$extra" --into "$target" --revision "$rev"
+    rev=$("$bin" --root peer accept "$extra" --into "$target" --preview --json | jq -er .result.revision)
+    test "$("$bin" --root peer accept "$extra" --into "$target" --revision "$rev")" = "$target"
+    "$bin" show "$extra" --history --json | jq -e --arg id "$target" '
+        .result.history | map(.event) == ["submitted","follow_up","accepted"]
+        and .[-1].record_id == $id and .[-1].revision == null' >/dev/null
 )
 
 version=$("$bin" --version --json | jq -er .result)
@@ -678,6 +687,32 @@ Check the expiry."
     printf '%s\n' "$last  [pending task]    $long_title" "$first  [pending task]    Inspect the scratch directory" | cmp - listing
     direct=$(printf '## Details\n\nDirect body.' | "$bin" new "Direct note" --type note --file src/a --stdin)
     grep -Fxq 'Direct body.' ".lorebin/records/$direct/RECORD.md"
+    "$bin" edit "$accepted" --slug zircon >/dev/null
+    expect_error 2 accept "$first" --into zircon
+    expect_error 2 accept "$first" --revision invalid
+    expect_error 2 accept "$first" --into "$here/$accepted" --preview
+    rev=$("$bin" accept "$first" --into zircon --preview --json | jq -er .result.revision)
+    git checkout -qb investigate
+    expect_error 5 accept "$first" --into zircon --revision "$rev"
+    rev=$("$bin" accept "$first" --into zircon --preview --json | jq -er .result.revision)
+    "$bin" edit zircon --status closed >/dev/null
+    expect_error 5 accept "$first" --into zircon --revision "$rev"
+    "$bin" show "$first" --json | jq -e '.result.status == "pending" and .result.record_id == null' >/dev/null
+    "$bin" accept "$first" --into zircon --preview --json >plan
+    rev=$(jq -er .result.revision plan)
+    record=".lorebin/records/$accepted/RECORD.md"
+    cat "$record" >expected
+    jq -jr .result.text plan >>expected
+    "$bin" accept "$first" --into zircon --revision "$rev" >one &
+    pid=$!
+    "$bin" accept "$first" --into "$accepted" --revision "$rev" >two
+    wait "$pid"
+    cmp one two
+    cmp expected "$record"
+    expect_error 4 accept "$first" --into "$direct" --revision "$rev"
+    "$bin" --root ../inbox-clone show "$first" --history --json | jq -e --arg id "$accepted" '
+        .result.history | map(.event) == ["submitted","accepted"] and .[-1].record_id == $id
+        and .[-1].branch == "investigate" and (.[-1].revision | length) == 64' >/dev/null
     "$bin" doctor
 )
 

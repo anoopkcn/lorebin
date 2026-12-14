@@ -166,13 +166,17 @@ Use `lorebin review ID -m TEXT` or `lorebin edit ID --append Findings -m TEXT` t
 
 **Use `lorebin review ID --request-changes -m TEXT` only when authorized to share the request with the sender.** Requests and replies leave the suggestion pending. Read `.result.history` from `lorebin show ID --history --json` in order. Reviewer names are self-reported and grant no permission to accept a suggestion.
 
-Check `lorebin project acceptance` in the receiving checkout before running `lorebin accept ID`. Acceptance creates a record. It does not authorize the work described in it.
+Refresh `lorebin show ID --similar` and check `lorebin project acceptance` in the receiving checkout just before acceptance. Use `lorebin accept ID` to create a record for new work. Acceptance does not authorize the work described in the suggestion.
 
 - In the default `agent` mode, you may accept relevant suggestions independently within the user's instructions.
 - In `manual` mode, show the user the suggestion and obtain explicit approval before accepting it.
-- In `disabled` mode, do not create a record. Never change the policy to bypass review.
+- In `disabled` mode, do not accept suggestions. Never change the policy to bypass review.
 
-Retry interrupted acceptance in the original checkout. If the reserved record already has the matching `SUGGESTION` ID, the retry only finishes the registry update and needs no further approval. Otherwise apply the current policy before creating a missing record. When dismissing incorrect or already resolved advice, explain why with `lorebin dismiss ID -m TEXT`. The sender can read the reason.
+If an existing local task or note covers the same problem, run `lorebin accept ID --into RECORD --preview --json`. Check `.result.record`, `.result.root` and `.result.branch`. Read the proposed Markdown in `.result.text`. It includes the submission and sender replies. Private reviews stay in the registry.
+
+In manual mode, get approval for this specific addition. Use the preview's `.result.revision` with `lorebin accept ID --into RECORD --revision HASH` in the same checkout. If the preview is stale, review a fresh one. A closed task stays closed.
+
+Retry an interrupted acceptance with `lorebin accept ID` in the original checkout and branch. If the record already has the matching `SUGGESTION` ID or appended suggestion section, the retry only finishes the registry update and needs no further approval. Otherwise apply the current policy before writing. When dismissing incorrect or already resolved advice, explain why with `lorebin dismiss ID -m TEXT`. The sender can read the reason.
 
 ## Query the checkout's index
 
