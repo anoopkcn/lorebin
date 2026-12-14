@@ -137,7 +137,11 @@ pub fn command(cmd: Command) Str {
             \\An outbox reply goes to the recipient over an enabled connection.
             \\The suggestion stays pending. Read the exchange with 'show ID --history'.
         ),
-        .accept => page("Accept an inbox suggestion and print the local record ID.", "accept ID",
+        .accept => page("Accept an inbox suggestion and print the local record ID.", "accept ID [--into RECORD --preview]",
+            \\Use 'show ID --similar' to check for existing work before acceptance.
+            \\Preview the evidence for a local task or note with --into RECORD --preview.
+            \\The preview leaves the record and suggestion unchanged.
+            \\
             \\Check 'lorebin project acceptance' first. Agents need explicit approval
             \\in manual mode. Retry in the same checkout after an interrupted write.
         ),

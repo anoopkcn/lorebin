@@ -175,6 +175,11 @@ mkdir commands
         .result | .body == "Check storage." and .local_tags == ["sent"] and [.evidence[].text] == ["Version 2"]' >/dev/null
     "$bin" --root peer show received --full --json | jq -e '
         .result | .local_tags == ["triage"] and [.evidence[].text] == ["Version 2", "Private"]' >/dev/null
+    expect_error 2 --root peer accept received --into storage --preview
+    target=$("$bin" --root peer new "Storage checks" --type note)
+    "$bin" --root peer accept received --into "$target" --preview --json | jq -e --arg id "$target" --arg source "$(cat .lorebin/id)/$child" '
+        .result | .record.id == $id and (.text | contains("Check storage.") and contains("Version 2")
+        and contains($source) and (contains("Private") | not))' >/dev/null
     expect_error 3 --root peer show sent-check
     "$bin" withdraw sent-check -m "Resolved" >/dev/null
     "$bin" --root peer show "$sent" --json | jq -e '.result | .status == "withdrawn" and .reason == "Resolved"' >/dev/null

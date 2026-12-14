@@ -151,7 +151,7 @@ const Context = struct {
             .stdout_limit = .limited(4096),
             .timeout = .{ .duration = .{ .clock = .awake, .raw = .fromSeconds(3) } },
         }) catch return .{};
-        if (!result.term.success()) return .{};
+        if (!result.term.success()) return .{ .branch = Project.gitBranch(p.arena, p.io, p.path) };
         var lines = mem.tokenizeAny(u8, result.stdout, "\r\n");
         const commit = lines.next();
         return .{ .commit = commit, .branch = mem.cutPrefix(u8, lines.next() orelse "", "refs/heads/") };
@@ -260,16 +260,69 @@ pub fn edit(r: Registry, p: Project, id: Str, edits: []const Record.Edit, review
     return item;
 }
 
+fn writeSource(s: Suggestion, writer: *std.Io.Writer) !void {
+    if (s.isLocal()) {
+        if (s.source) |id| try writer.print("- SOURCE: {s}\n", .{id});
+    } else {
+        try writer.print("- ORIGIN: {s}/{s}\n", .{ s.sender, s.source orelse return error.CorruptIndex });
+    }
+}
+
 fn markdown(s: Suggestion, arena: mem.Allocator) !Str {
     var properties = std.Io.Writer.Allocating.init(arena);
-    if (s.isLocal()) {
-        if (s.source) |id| try properties.writer.print("- SOURCE: {s}\n", .{id});
-    } else {
-        try properties.writer.print("- ORIGIN: {s}/{s}\n", .{ s.sender, s.source orelse return error.CorruptIndex });
-    }
+    try s.writeSource(&properties.writer);
     try properties.writer.print("- SUGGESTION: {s}\n{s}", .{ s.id, s.properties });
     if (s.body.?.len != 0) try properties.writer.print("\n{s}\n", .{mem.trimEnd(u8, s.body.?, "\r\n")});
     return Record.render(arena, s.title, s.type, properties.written());
+}
+
+pub const Preview = struct {
+    id: Str,
+    record: Record.Summary,
+    root: Str,
+    branch: ?Str,
+    commit: ?Str,
+    text: Str,
+    revision: Str,
+};
+
+pub fn preview(s: Suggestion, r: Registry, p: Project, record: Record) !Preview {
+    if (record.summary.type == .decision) return error.DecisionTarget;
+    const arena = p.arena;
+    var report = std.Io.Writer.Allocating.init(arena);
+    const writer = &report.writer;
+    try writer.print("{s}\n", .{s.title});
+    try s.writeSource(writer);
+    try writer.writeAll(s.properties);
+    if (s.body.?.len != 0) try writer.print("\n{s}\n", .{mem.trimEnd(u8, s.body.?, "\r\n")});
+    for (try s.history(r, p.id.?)) |entry| {
+        if (entry.event == .follow_up) try writer.print("\n{s}\n\n{s}\n", .{ entry.section.?, entry.text.? });
+    }
+    const nl: Str = if (mem.find(u8, record.text, "\r\n") != null) "\r\n" else "\n";
+    var addition = std.Io.Writer.Allocating.init(arena);
+    if (!mem.endsWith(u8, record.text, "\n")) try addition.writer.writeAll(nl);
+    try addition.writer.print("{s}## Suggestion {s}{s}{s}", .{ nl, s.id, nl, nl });
+    var lines = mem.splitScalar(u8, mem.trimEnd(u8, report.written(), "\r\n"), '\n');
+    while (lines.next()) |raw| {
+        const line = mem.trimEnd(u8, raw, "\r");
+        try addition.writer.writeAll(if (line.len == 0) ">" else "> ");
+        try addition.writer.writeAll(line);
+        try addition.writer.writeAll(nl);
+    }
+    const text = addition.written();
+    const ctx = Context.capture(p);
+    const revision = try Record.revision(arena, try mem.join(arena, "\x00", &.{
+        p.id.?, try Registry.stamp(p), ctx.branch orelse "", ctx.commit orelse "", record.summary.id, record.summary.revision, text,
+    }));
+    return .{
+        .id = s.id,
+        .record = record.summary,
+        .root = p.path,
+        .branch = ctx.branch,
+        .commit = ctx.commit,
+        .text = text,
+        .revision = revision,
+    };
 }
 
 pub fn send(r: Registry, p: Project, proposal: Suggestion, resubmit: bool) !Suggestion {

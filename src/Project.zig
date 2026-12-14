@@ -61,6 +61,16 @@ pub fn close(p: Project) void {
     Dir.closeMany(p.io, &.{ p.meta, p.root });
 }
 
+pub fn gitBranch(arena: mem.Allocator, io: Io, root: Str) ?Str {
+    const result = std.process.run(arena, io, .{
+        .argv = &.{ "git", "-C", root, "symbolic-ref", "--quiet", "HEAD" },
+        .stdout_limit = .limited(4096),
+        .timeout = .{ .duration = .{ .clock = .awake, .raw = .fromSeconds(3) } },
+    }) catch return null;
+    if (!result.term.success()) return null;
+    return mem.cutPrefix(u8, mem.trimEnd(u8, result.stdout, "\r\n"), "refs/heads/");
+}
+
 pub fn readProjectId(p: Project, name: Str) !?Str {
     const file = p.meta.openFile(p.io, name, .{ .follow_symlinks = false }) catch |err| switch (err) {
         error.FileNotFound => return null,

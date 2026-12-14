@@ -228,6 +228,7 @@ pub fn main(init: std.process.Init) !u8 {
         error.InvalidSlug => return fail(2, "Use lowercase letters, digits and internal hyphens for a slug. Full IDs are reserved."),
         error.NotPending => return fail(4, "Only pending suggestions can be reviewed or withdrawn."),
         error.AcceptanceDisabled => return fail(2, "Acceptance is disabled in this checkout. See 'lorebin project acceptance'."),
+        error.DecisionTarget => return fail(2, "Choose a local task or note for --into. Decisions require separate review."),
         error.WrongCheckout => return fail(4, "Retry in the checkout where acceptance started."),
         error.SuggestionConflict => return fail(4, "The reserved record belongs to a different suggestion or lacks its suggestion ID."),
         error.LegacyProject => return fail(2, "This project has no ID. Run 'lorebin project upgrade'."),
@@ -656,6 +657,8 @@ fn runNew(init: std.process.Init, args: *Args, project: Project, out: Output) !v
 
 fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Output, cmd: Command) !void {
     const here = project.id orelse return error.LegacyProject;
+    const into = if (cmd == .accept) try args.option("--into") else null;
+    if (into != null and args.remove("--preview") == null) return error.InvalidInput;
     const request = cmd == .review and args.remove("--request-changes") != null;
     const reviewer = if (cmd == .review) try args.option("--reviewer") else null;
     const input = if (cmd == .review) try Input.parse(args) orelse return error.InvalidInput else null;
@@ -666,6 +669,20 @@ fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Ou
     const box: Suggestion.Box = if (cmd == .withdraw) .outbox else .inbox;
     const scope = if (cmd == .review and !request) null else box;
     const id = if (Project.isId(ref)) ref else (try Suggestion.get(r, here, scope, ref)).id;
+    if (into) |name| {
+        const item = try Suggestion.get(r, here, .inbox, id);
+        if (item.status != .pending) return error.NotPending;
+        const record = try project.read(try project.resolve(name));
+        const preview = try item.preview(r, project, record);
+        if (out.json) return out.result(preview);
+        var list = try out.list(init.io);
+        try list.record(preview.record);
+        try list.field("Checkout", preview.root);
+        if (preview.branch) |branch| try list.field("Branch", branch);
+        if (preview.commit) |commit| try list.idField("Commit", commit);
+        try list.idField("Revision", preview.revision);
+        return out.term.writer.print("\nProposed addition to {s}\n{s}", .{ record.summary.path, preview.text });
+    }
     if (input) |body| return out.saved(try Suggestion.edit(r, project, id, &.{}, .{
         .request_changes = request,
         .section = if (request) "Changes" else "Evidence",

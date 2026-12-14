@@ -24,12 +24,7 @@ const Location = struct {
     fn checkBranch(loc: *Location, arena: mem.Allocator, io: Io) void {
         if (loc.checked) return;
         loc.checked = true;
-        const result = std.process.run(arena, io, .{
-            .argv = &.{ "git", "-C", loc.root, "symbolic-ref", "--quiet", "HEAD" },
-            .stdout_limit = .limited(4096),
-            .timeout = .{ .duration = .{ .clock = .awake, .raw = .fromSeconds(3) } },
-        }) catch return;
-        if (result.term.success()) loc.branch = mem.cutPrefix(u8, mem.trimEnd(u8, result.stdout, "\r\n"), "refs/heads/");
+        loc.branch = Project.gitBranch(arena, io, loc.root);
     }
 
     pub fn jsonStringify(loc: Location, writer: *std.json.Stringify) !void {
