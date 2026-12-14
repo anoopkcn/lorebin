@@ -237,7 +237,7 @@ fn runSkill(init: std.process.Init, args: *Args, root: ?Str, out: Output, show_h
         (options.dry_run and action == .status)) return error.InvalidInput;
 
     const report = try skill.manage(init, action, options);
-    if (out.json) try out.result(report) else try report.print(out.writer);
+    if (out.json) try out.result(report) else try report.print(try out.list(init.io));
     if (report.conflict) return error.SkillConflict;
 }
 
@@ -297,8 +297,10 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
             const suggested = try project.suggestedConnections();
             const enabled = try registry.projectIds(project);
             if (out.json) return out.result(.{ .suggested = suggested, .enabled = enabled });
-            for (suggested) |target| try out.writer.print("{s}  suggested  {s}\n", .{ target, try registry.location(target) });
-            for (enabled) |target| try out.writer.print("{s}  enabled  {s}\n", .{ target, try registry.location(target) });
+            var list = try out.list(init.io);
+            list.key_width = 21;
+            for (suggested) |target| try list.item(target, "suggested", try registry.location(target));
+            for (enabled) |target| try list.item(target, "enabled", try registry.location(target));
             return;
         }
         const target = try args.one();
@@ -339,10 +341,12 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
             defer registry.close();
             const entries = if (dir) |path| try registry.discover(path) else try registry.list();
             if (out.json) return out.result(entries);
+            var list = try out.list(init.io);
+            list.key_width = 21;
             for (entries) |e| {
-                try out.writer.print("{s}  {s}{s}{s}\n", .{
-                    e.id, e.path, if (e.preferred orelse false) " (preferred)" else "", if (e.available) "" else " (unavailable)",
-                });
+                const preferred = e.preferred orelse false;
+                try list.item(e.id, if (!e.available) "unavailable" else if (preferred) "preferred" else "available", e.path);
+                if (!e.available and preferred) try list.field("Preferred", "yes");
             }
         },
         else => unreachable,

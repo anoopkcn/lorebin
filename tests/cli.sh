@@ -129,6 +129,7 @@ mkdir projects
         .result | length == 3 and all(.id == $id)' >/dev/null
     chmod 755 locked
     rmdir locked
+    "$bin" project discover . | grep -Fxq "$project  [available]       $(realpath topic)"
     test ! -e legacy/.lorebin/id
     test -z "$(git -C clone status --porcelain)"
     expect_error 4 project info "$project"
@@ -150,6 +151,7 @@ mkdir projects
     "$bin" project list --json | jq -e --arg id "$project" '
         .result | any(.id == $id and .preferred and (.available | not))
         and any(.id != $id and .available and (.preferred | not))' >/dev/null
+    "$bin" project list | grep -Fxq "$project  [unavailable]     $(realpath moved)"
     mv moved offline
     "$bin" project forget "$tmp/projects/moved" >/dev/null
     mkdir -p vanished/sub
@@ -528,16 +530,17 @@ mkdir connections
     "$bin" --root alternate project info >/dev/null
     "$bin" --root a project connections >links 2>err
     test ! -s err
-    grep -Fxq "$b  enabled  (ambiguous)" links
+    grep -Fxq "$b  [enabled]         (ambiguous)" links
     "$bin" project prefer alternate >/dev/null
-    "$bin" --root a project connections | grep -Eq "^$b  enabled  .*/alternate$"
+    "$bin" --root a project connections | grep -Fxq "$b  [enabled]         $(realpath alternate)"
+    "$bin" project list | grep -Fxq "$b  [preferred]       $(realpath alternate)"
     check_scope a "$a $b" --connected --depth 2
     "$bin" project forget alternate >/dev/null
     test -z "$(git -C a status --porcelain)"
     git clone -q a copy
     "$bin" --root copy project scope --json | jq -e '.result.scope == "connected"' >/dev/null
     "$bin" --root copy project acceptance --json | jq -e '.result.policy == "agent"' >/dev/null
-    "$bin" --root copy project connections | grep -Eq "^$b  suggested  .*/b$"
+    "$bin" --root copy project connections | grep -Fxq "$b  [suggested]       $(realpath b)"
     "$bin" --root copy project connections --json | jq -e --arg b "$b" '
         .result | .suggested == [$b] and .enabled == []' >/dev/null
     check_scope copy "$a"
@@ -553,7 +556,7 @@ mkdir connections
     mv b offline
     "$bin" --root a project connections >links 2>err
     test ! -s err
-    grep -Fxq "$b  enabled  (unavailable)" links
+    grep -Fxq "$b  [enabled]         (unavailable)" links
     check_scope a "$a" --connected --depth 2 2>err
     grep -q "$b" err
     mv a moved

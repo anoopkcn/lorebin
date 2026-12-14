@@ -1,4 +1,5 @@
 const std = @import("std");
+const List = @import("List.zig");
 const Io = std.Io;
 const Dir = Io.Dir;
 const mem = std.mem;
@@ -64,12 +65,21 @@ const Report = struct {
     conflict: bool,
     steps: []const Step,
 
-    pub fn print(report: Report, writer: *Io.Writer) !void {
-        if (report.conflict) try writer.writeAll("No changes made.\n") else if (report.dry_run) try writer.writeAll("Dry run.\n");
+    pub fn print(report: Report, output: List) !void {
+        var list = output;
+        if (report.conflict) try list.writer.writeAll("No changes made.\n") else if (report.dry_run) try list.writer.writeAll("Dry run.\n");
+        list.key_width = 0;
         for (report.steps) |step| {
+            var width = step.agents.len - 1;
+            for (step.agents) |agent| width += @tagName(agent).len;
+            list.key_width = @max(list.key_width, width);
+        }
+        for (report.steps) |step| {
+            var buffer: [64]u8 = undefined;
+            var names = Io.Writer.fixed(&buffer);
             for (step.agents, 0..) |agent, i| {
-                if (i != 0) try writer.writeByte(',');
-                try writer.writeAll(@tagName(agent));
+                if (i != 0) try names.writeByte(',');
+                try names.writeAll(@tagName(agent));
             }
             const label: Str = switch (step.change) {
                 .none => @tagName(step.state),
@@ -79,7 +89,7 @@ const Report = struct {
                 .replace => if (report.conflict) "skipped" else if (report.dry_run) "would replace" else "replaced",
                 .remove => if (report.conflict) "skipped" else if (report.dry_run) "would remove" else "removed",
             };
-            try writer.print("  {s}  {s}\n", .{ label, step.path });
+            try list.item(names.buffered(), label, step.path);
         }
     }
 };

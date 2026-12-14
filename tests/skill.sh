@@ -63,12 +63,12 @@ grep -q 'lorebin help COMMAND' "$shared"
 "$bin" skill setup --agent codex --agent pi --agent opencode --json | jq -e '
     [.result.steps[].change] == ["none"]' >/dev/null
 "$bin" skill status --json | jq -e 'all(.result.steps[]; .state == "current")' >/dev/null
-"$bin" skill remove --agent opencode --dry-run | grep -q 'codex,pi,opencode  would remove'
+"$bin" skill remove --agent opencode --dry-run | grep -Fq 'codex,pi,opencode  [would remove]'
 test -f "$shared"
 
 cp "$legacy" "$shared"
-"$bin" skill status --agent pi | grep -q 'codex,pi,opencode  outdated'
-"$bin" skill setup --agent opencode --dry-run | grep -q 'codex,pi,opencode  would upgrade'
+"$bin" skill status --agent pi | grep -Fq 'codex,pi,opencode  [outdated]'
+"$bin" skill setup --agent opencode --dry-run | grep -Fq 'codex,pi,opencode  [would upgrade]'
 cmp "$shared" "$legacy"
 sed 's/skill show/skill edit/' "$claude" >edited
 cp edited "$claude"

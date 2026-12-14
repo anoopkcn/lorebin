@@ -342,7 +342,7 @@ lorebin skill remove --project --agent opencode --dry-run
 
 `setup` checks for agent executables on `PATH` and local agent configuration. If it finds no agents, it uses `~/.agents/skills` for personal installs or `.agents/skills` for project installs. `status` and `remove` check all supported locations in the selected scope. Repeat `--agent NAME` to select specific agents for any of these three commands.
 
-`lorebin` writes `lorebin/SKILL.md` under each selected directory. Each output line lists the agents that share that file. For example, removing the project skill for OpenCode also removes it for Codex, Pi and Antigravity.
+`lorebin` writes `lorebin/SKILL.md` under each selected directory. Each entry lists the agents that share that file. For example, removing the project skill for OpenCode also removes it for Codex, Pi and Antigravity.
 
 | Agent | Personal directory | Project directory |
 |---|---|---|
