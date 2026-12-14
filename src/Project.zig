@@ -332,7 +332,7 @@ pub fn lockFile(io: Io, cache: Dir, name: Str) !Io.File {
     };
 }
 
-pub fn update(p: Project, id: Str, revision: ?Str, edit: Record.Edit) !Record.Summary {
+pub fn update(p: Project, id: Str, revision: ?Str, edits: []const Record.Edit) !Record.Summary {
     const lock = try p.lockWrite(id);
     defer lock.close(p.io);
     const dir = try p.records.?.openDir(p.io, id, .{ .follow_symlinks = false });
@@ -345,7 +345,11 @@ pub fn update(p: Project, id: Str, revision: ?Str, edit: Record.Edit) !Record.Su
     if (revision) |expected| {
         if (!mem.eql(u8, record.summary.revision, expected)) return error.StaleRevision;
     }
-    const text = try record.edited(p.arena, edit);
+    var text = try record.edited(p.arena, edits[0]);
+    for (edits[1..]) |edit| {
+        const current = try Record.parse(p.arena, id, text, "");
+        text = try current.edited(p.arena, edit);
+    }
     return p.save(dir, id, text, stat.permissions);
 }
 

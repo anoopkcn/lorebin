@@ -14,18 +14,18 @@ trap 'rm -rf "$tmp"' EXIT
     file=".lorebin/records/$id/RECORD.md"
     grep -Fxq -- '- STATUS: OPEN' "$file"
 
-    echo 'Found the smokeprobe marker.' | "$bin" append "$id" --section Findings --stdin
+    echo 'Found the smokeprobe marker.' | "$bin" edit "$id" --append Findings --stdin
     grep -Fxq 'Found the smokeprobe marker.' "$file"
-    "$bin" close "$id"
+    "$bin" edit --status closed "$id"
     grep -Fxq -- '- STATUS: CLOSED' "$file"
 
     "$bin" search smokeprobe >matches
     grep -Fxq "$id  [closed task]     Check record writes" matches
     grep -Fq 'Found the smokeprobe marker.' matches
 
-    echo 'First writer.' | "$bin" append "$id" --section Findings --stdin &
+    echo 'First writer.' | "$bin" edit "$id" --append Findings --stdin &
     first=$!
-    echo 'Second writer.' | "$bin" append "$id" --section Findings --stdin
+    echo 'Second writer.' | "$bin" edit "$id" --append Findings --stdin
     wait "$first"
     grep -Fxq 'First writer.' "$file"
     grep -Fxq 'Second writer.' "$file"

@@ -16,7 +16,7 @@ pub const Change = struct {
 const History = struct { count: usize = 0, latest: u64 = 0 };
 const Files = std.StringArrayHashMapUnmanaged(History);
 
-fn nextMidnight(value: Str) ?u64 {
+pub fn nextMidnight(value: Str) ?u64 {
     if (value.len != 10 or value[4] != '-' or value[7] != '-') return null;
     const year = std.fmt.parseUnsigned(u16, value[0..4], 10) catch return null;
     const month = std.fmt.parseUnsigned(u4, value[5..7], 10) catch return null;

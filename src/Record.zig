@@ -65,6 +65,8 @@ pub const Link = struct {
     line: usize,
 };
 
+const Property = struct { key: Str, value: Str, span: Str };
+
 pub fn validSlug(name: Str) bool {
     return name.len != 0 and name[0] != '-' and name[name.len - 1] != '-' and
         mem.findNone(u8, name, "abcdefghijklmnopqrstuvwxyz0123456789-") == null and
@@ -72,6 +74,7 @@ pub fn validSlug(name: Str) bool {
 }
 
 summary: Summary,
+properties: []const Property = &.{},
 slug_line: usize = 1,
 text: Str,
 files: []const Str,
@@ -97,6 +100,7 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
     var tags: std.ArrayList(Str) = .empty;
     var slug: ?Str = null;
     var slug_line: usize = 1;
+    var properties: std.ArrayList(Property) = .empty;
     var verified: ?Str = null;
     var suggestion: ?Str = null;
     var sections: std.ArrayList(Section) = .empty;
@@ -114,7 +118,8 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
     while (lines.index) |offset| {
         const raw = lines.next().?;
         line_no += 1;
-        var line = mem.trim(u8, raw, " \t\r");
+        const original = mem.trim(u8, raw, " \t\r");
+        var line = original;
         if (fence.len != 0) {
             _ = fenceLine(&fence, line);
             continue;
@@ -172,6 +177,11 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
         const end = mem.findPos(u8, line, colon.? + 1, "<!--") orelse line.len;
         if (end < line.len and mem.findPos(u8, line, end + 4, "-->") == null) comment = true;
         const value = mem.trim(u8, line[colon.? + 1 .. end], " \t");
+        const span = if (end == line.len and line.len == original.len)
+            text[offset .. lines.index orelse text.len]
+        else
+            mem.trimEnd(u8, line[0..end], " \t");
+        try properties.append(arena, .{ .key = key, .value = value, .span = span });
         if (mem.eql(u8, key, "SLUG")) {
             if (slug != null) return invalid(path, line_no, "duplicate SLUG");
             if (!validSlug(value)) return invalid(path, line_no, "invalid SLUG. Use lowercase letters, digits and internal hyphens. IDs are reserved.");
@@ -234,6 +244,7 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
         },
         .text = text,
         .verified = verified,
+        .properties = properties.items,
         .slug_line = slug_line,
         .suggestion = suggestion,
         .files = files.items,
@@ -259,13 +270,16 @@ pub fn taskHasStatus(record: Record, status: Str) bool {
     return record.summary.type == .task and mem.eql(u8, record.summary.status.?, status);
 }
 
+fn sectionEnd(record: *const Record, i: usize) usize {
+    for (record.sections[i + 1 ..]) |later| {
+        if (later.level <= record.sections[i].level) return later.start;
+    }
+    return record.text.len;
+}
+
 pub fn sectionBody(record: *const Record, i: usize) Str {
-    const section = record.sections[i];
-    const start = @intFromPtr(section.text.ptr) - @intFromPtr(record.text.ptr);
-    const end = for (record.sections[i + 1 ..]) |later| {
-        if (later.level <= section.level) break later.start;
-    } else record.text.len;
-    return mem.trim(u8, record.text[start..end], " \n\t\r");
+    const start = record.positionOf(record.sections[i].text);
+    return mem.trim(u8, record.text[start..record.sectionEnd(i)], " \n\t\r");
 }
 
 pub fn revision(arena: mem.Allocator, text: Str) !Str {
@@ -275,44 +289,98 @@ pub fn revision(arena: mem.Allocator, text: Str) !Str {
 }
 
 pub const Edit = union(enum) {
-    close,
+    rewrite: Str,
+    title: Str,
+    field: struct { key: Str, value: ?Str, action: enum { set, add, remove } = .set },
     append: struct { section: Str, text: Str },
+    replace: struct { section: Str, text: ?Str },
 };
 
-pub fn edited(record: Record, arena: mem.Allocator, edit: Edit) !Str {
-    const text = record.text;
-    switch (edit) {
-        .close => {
-            if (record.summary.type != .task) {
-                std.debug.print("{s}: only tasks can be closed\n", .{record.summary.path});
-                return error.InvalidRecord;
-            }
-            const status = record.summary.status.?;
-            const start = @intFromPtr(status.ptr) - @intFromPtr(text.ptr);
-            return mem.concat(arena, u8, &.{ text[0..start], "CLOSED", text[start + status.len ..] });
-        },
-        .append => |addition| {
-            const newline: Str = if (mem.find(u8, text, "\r\n") != null) "\r\n" else "\n";
-            var at = text.len;
-            var level: ?usize = null;
-            for (record.sections) |section| {
-                if (std.ascii.eqlIgnoreCase(section.heading, addition.section)) {
-                    level = section.level;
-                    at = text.len;
-                } else if (level != null and section.level <= level.? and at == text.len) {
-                    at = section.start;
-                }
-            }
-            const header = if (level == null) try mem.concat(arena, u8, &.{ "## ", addition.section, newline, newline }) else "";
-            const prefix = mem.trimEnd(u8, text[0..at], "\r\n");
-            var content = mem.trimEnd(u8, addition.text, "\r\n");
-            if (content.len == 0) return error.InvalidInput;
-            content = try mem.replaceOwned(u8, arena, content, "\r\n", "\n");
-            if (newline.len == 2) content = try mem.replaceOwned(u8, arena, content, "\n", "\r\n");
-            const tail = if (prefix.len == text.len) newline else text[prefix.len..];
-            return mem.concat(arena, u8, &.{ prefix, newline, newline, header, content, tail });
-        },
+fn positionOf(record: Record, value: Str) usize {
+    return @intFromPtr(value.ptr) - @intFromPtr(record.text.ptr);
+}
+
+fn splice(record: Record, arena: mem.Allocator, old: Str, new: Str) !Str {
+    const start = record.positionOf(old);
+    return mem.concat(arena, u8, &.{ record.text[0..start], new, record.text[start + old.len ..] });
+}
+
+fn changeField(record: Record, arena: mem.Allocator, field: @FieldType(Edit, "field")) !Str {
+    const key = field.key;
+    if (mem.eql(u8, key, "STATUS") and record.summary.type != .task) {
+        std.debug.print("Only tasks can be opened or closed.\n", .{});
+        return error.InvalidInput;
     }
+    const separators: Str = if (mem.eql(u8, key, "TAGS") or mem.eql(u8, key, "FILES")) "," else ", \t";
+    var result = std.Io.Writer.Allocating.init(arena);
+    var cursor: usize = 0;
+    for (record.properties) |prop| {
+        if (!mem.eql(u8, prop.key, key)) continue;
+        var replacement = field.value;
+        if (field.action != .set) {
+            var matched = false;
+            var values: std.ArrayList(Str) = .empty;
+            var parts = mem.tokenizeAny(u8, prop.value, separators);
+            while (parts.next()) |part| {
+                const item = mem.trim(u8, part, " \t");
+                if (mem.eql(u8, item, field.value.?)) {
+                    if (field.action == .add) return record.text;
+                    matched = true;
+                } else try values.append(arena, item);
+            }
+            if (!matched) continue;
+            replacement = if (values.items.len == 0) null else try mem.join(arena, ", ", values.items);
+        }
+        const old = if (replacement != null) prop.value else prop.span;
+        const start = record.positionOf(old);
+        try result.writer.writeAll(record.text[cursor..start]);
+        if (replacement) |value| try result.writer.writeAll(value);
+        cursor = start + old.len;
+    }
+    if (cursor == 0) {
+        if (field.action == .remove or field.value == null) return record.text;
+        const nl: Str = if (mem.find(u8, record.text, "\r\n") != null) "\r\n" else "\n";
+        const at = record.positionOf(record.sections[0].text);
+        try result.writer.writeAll(record.text[0..at]);
+        if (at > 0 and record.text[at - 1] != '\n') try result.writer.writeAll(nl);
+        try result.writer.print("- {s}: {s}{s}", .{ key, field.value.?, nl });
+        cursor = at;
+    }
+    try result.writer.writeAll(record.text[cursor..]);
+    return result.written();
+}
+
+fn changeSection(record: Record, arena: mem.Allocator, heading: Str, body: ?Str, append: bool) !Str {
+    const text = record.text;
+    const newline: Str = if (mem.find(u8, text, "\r\n") != null) "\r\n" else "\n";
+    var end = text.len;
+    var start = end;
+    var i = record.sections.len - 1;
+    while (i > 0) : (i -= 1) {
+        const section = record.sections[i];
+        if (!std.ascii.eqlIgnoreCase(section.heading, heading)) continue;
+        end = record.sectionEnd(i);
+        if (body == null) return record.splice(arena, text[section.start..end], "");
+        start = if (append) end else record.positionOf(section.text);
+        break;
+    }
+    var content = mem.trimEnd(u8, body orelse return text, "\r\n");
+    content = try mem.replaceOwned(u8, arena, content, "\r\n", "\n");
+    if (newline.len == 2) content = try mem.replaceOwned(u8, arena, content, "\n", "\r\n");
+    const header = if (i > 0) "" else try mem.concat(arena, u8, &.{ "## ", heading, newline, newline });
+    const prefix = mem.trimEnd(u8, text[0..start], "\r\n");
+    const suffix = if (end < text.len) try mem.concat(arena, u8, &.{ newline, newline, text[end..] }) else newline;
+    return mem.concat(arena, u8, &.{ prefix, newline, newline, header, content, suffix });
+}
+
+pub fn edited(record: Record, arena: mem.Allocator, edit: Edit) !Str {
+    return switch (edit) {
+        .rewrite => |updated| updated,
+        .title => |value| record.splice(arena, record.summary.title, value),
+        .field => |field| record.changeField(arena, field),
+        .replace => |change| record.changeSection(arena, change.section, change.text, false),
+        .append => |change| record.changeSection(arena, change.section, change.text, true),
+    };
 }
 
 fn invalid(path: Str, line: usize, reason: Str) error{InvalidRecord} {
@@ -359,4 +427,20 @@ test "parse keeps preamble bullets, multi-line header comments, inline backticks
     const lf = try parse(alloc, "20261212-aaaaaaaaaa", "# T\n\n- TYPE: task\n- STATUS: OPEN\n\n## Findings\n\nOne.\n", null);
     const lf_updated = try lf.edited(alloc, .{ .append = .{ .section = "findings", .text = "Two.\r\nThree.\r\n" } });
     try testing.expectEqualStrings("# T\n\n- TYPE: task\n- STATUS: OPEN\n\n## Findings\n\nOne.\n\nTwo.\nThree.\n", lf_updated);
+}
+
+test "section and property edits preserve surrounding Markdown and CRLF" {
+    const testing = std.testing;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const header = "# T\r\n\r\n- TYPE: task\r\n- STATUS: OPEN <!-- reviewed -->\r\n- TAGS: one, two\r\n- CUSTOM: keep\r\n\r\n";
+    const first = "## Findings\r\n\r\nFirst.\r\n\r\n## Findings\r\n\r\n";
+    const last = "## Next step\r\n\r\nShip.\r\n";
+    const record = try parse(alloc, "20261212-aaaaaaaaaa", header ++ first ++ "Old.\r\n\r\n### Details\r\n\r\nOld too.\r\n\r\n" ++ last, null);
+    const replaced = try record.edited(alloc, .{ .replace = .{ .section = "findings", .text = "One.\n\nTwo.\n" } });
+    try testing.expectEqualStrings(header ++ first ++ "One.\r\n\r\nTwo.\r\n\r\n" ++ last, replaced);
+    const modified = try parse(alloc, record.summary.id, replaced, null);
+    const without = try modified.edited(alloc, .{ .field = .{ .key = "TAGS", .value = "one", .action = .remove } });
+    try testing.expectEqualStrings("# T\r\n\r\n- TYPE: task\r\n- STATUS: OPEN <!-- reviewed -->\r\n- TAGS: two\r\n- CUSTOM: keep\r\n\r\n" ++ first ++ "One.\r\n\r\nTwo.\r\n\r\n" ++ last, without);
 }

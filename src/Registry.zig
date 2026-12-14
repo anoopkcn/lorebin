@@ -535,7 +535,7 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
     try testing.expectError(error.IndexFailed, Suggestion.accept(r, p, id));
     try testing.expectEqual(.accepting, (try Suggestion.get(r, p.id.?, .inbox, id)).status);
     try testing.expect((try p.read(record)).taskHasStatus("OPEN"));
-    const edited = try p.update(record, null, .{ .append = .{ .section = "Progress", .text = "Reviewed." } });
+    const edited = try p.update(record, null, &.{.{ .append = .{ .section = "Progress", .text = "Reviewed." } }});
     try sqlite.exec(r.db, "DROP TRIGGER stop_after_write");
     _ = try r.acceptance(p, .disabled);
     const accepted = try Suggestion.accept(r, p, id);

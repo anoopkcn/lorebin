@@ -484,7 +484,7 @@ test "a failed index replacement leaves the saved file and the previous snapshot
         try sqlite.exec(db, "CREATE TRIGGER reject_content BEFORE INSERT ON content BEGIN SELECT RAISE(ABORT, 'fail'); END; COMMIT");
     }
 
-    const closed = try project.update(task.id, task.revision, .close);
+    const closed = try project.update(task.id, task.revision, &.{.{ .field = .{ .key = "STATUS", .value = "CLOSED" } }});
     try testing.expectEqualDeep(closed, (try project.read(task.id)).summary);
     const old = try search(project, .{ .file = "example.zig", .policy = .cached });
     try testing.expectEqualDeep(task, old.matches[0].record);

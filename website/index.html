@@ -187,7 +187,7 @@ Save the next check so I can switch agents.</span>
 <b>Codex</b>
 <kbd><i>$</i> lorebin ls</kbd>
 <samp><span>20261212-wv39stm5qx</span>  <em>[open task]</em>       Fix broken links in the published README</samp>
-<kbd><i>$</i> echo <em>"Test the relative link from docs-theme."</em> | lorebin append <span>wv39</span> <span>--section</span> <em>"Next step"</em> <span>--stdin</span></kbd>
+<kbd><i>$</i> echo <em>"Test the relative link from docs-theme."</em> | lorebin edit <span>wv39</span> <span>--append</span> <em>"Next step"</em> <span>--stdin</span></kbd>
 <span>20261212-wv39stm5qx</span>
 <span class="prompt"><b>You</b>
 Resume task <span>wv39</span> and check the relative link.</span>
@@ -230,7 +230,7 @@ I'd keep that rule unless the deployment path changes.</code></pre>
 <i>$</i> lorebin ready
 <samp><span>20261212-x40r5n8fmb</span>  <em>[open task]</em>       Review the installation guide</samp>
 
-<i>$</i> lorebin close <span>x40r5</span>
+<i>$</i> lorebin edit <span>x40r5</span> <span>--status</span> closed
 <span>20261212-x40r5n8fmb</span>
 <i>$</i> lorebin ready
 <samp><span>20261212-x40r9ha16n</span>  <em>[open task]</em>       Publish the docs</samp></code><code class="agent"><span class="prompt"><b>You</b>

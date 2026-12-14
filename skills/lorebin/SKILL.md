@@ -77,7 +77,7 @@ Check the title and file. After saving, `--similar` reports up to three related 
 Keep evidence about this problem in its task. For example, after reproducing the broken link under the published site's path, record what differed from the local preview.
 
 ```sh
-echo 'The link to /install/ works at the site root but returns 404 under /project/.' | lorebin append "$task" --section Findings --stdin
+echo 'The link to /install/ works at the site root but returns 404 under /project/.' | lorebin edit "$task" --append Findings --stdin
 lorebin resume "$task"
 ```
 
@@ -85,10 +85,10 @@ Check that the latest progress captures the finding. `resume` uses the last none
 
 ### Hand off unfinished work
 
-Leave the task open with one concrete action in `Next step`. If a previous instruction is obsolete, edit it in the record. Use `append` when the section is empty or missing.
+Leave the task open with one concrete action in `Next step`. Replace obsolete instructions with `--replace` after reading the existing section.
 
 ```sh
-echo 'Serve the preview under /project/ and test a relative link to install/.' | lorebin append "$task" --section "Next step" --stdin
+echo 'Serve the preview under /project/ and test a relative link to install/.' | lorebin edit "$task" --replace "Next step" --stdin
 lorebin resume "$task"
 ```
 
@@ -96,10 +96,10 @@ Check that the handoff explains what was tried, what remains uncertain and how t
 
 ### Finish a task
 
-Record the resolution and verification, then clear completed instructions from `Next step` in the Markdown file. `close` changes only the task status.
+Record the resolution and verification. Use `lorebin edit ID --verified YYYY-MM-DD` for the date of the check. Clear completed instructions when closing the task.
 
 ```sh
-lorebin close "$task"
+lorebin edit "$task" --clear "Next step" --status closed
 lorebin show "$task"
 lorebin doctor
 ```
@@ -110,7 +110,9 @@ Confirm that the task is `CLOSED`. Check any broken links, unresolved dependenci
 
 Use `new --stdin` to supply a Markdown body. Link relevant paths with `--file PATH`, supporting records with `--source ID` and prerequisite tasks with `--depends-on ID`. Keep secrets out of records and suggestions.
 
-Edit `.lorebin/records/<ID>/RECORD.md` to replace text or change properties. Preserve the title, unrelated properties and others' text. `append` adds text under the last matching heading or creates the section. If edits may overlap, read `lorebin show ID --json` and pass `.result.record.revision` to `append` or `close` with `--revision`.
+Use `lorebin edit ID --append Findings -m TEXT` to add text under the last matching heading or create the section. Use `--replace SECTION` to replace a section and `--clear SECTION` to remove it. Preserve unrelated properties and others' text. If edits may overlap, read `lorebin show ID --json` and pass `.result.record.revision` to `edit` with `--revision`.
+
+Slugs are optional. Set one with `new TITLE --slug NAME` or `edit ID --slug NAME`. Use full IDs for durable references. Lorebin resolves slugs to full IDs when saving links.
 
 If asked to convert TODOs, preview with `lorebin todo --file PATH` and check the selected lines before using `--apply`. An unfiltered apply can rewrite comments across the project.
 
@@ -156,7 +158,7 @@ Check `lorebin project acceptance` in the receiving checkout before running `lor
 - In `manual` mode, show the user the proposal and obtain explicit approval before accepting it.
 - In `disabled` mode, do not create a record. Never change the policy to bypass review.
 
-Retry interrupted acceptance in the original checkout. If the reserved record already has the matching `SUGGESTION` ID, the retry only finishes the registry update and needs no further approval. Otherwise apply the current policy before creating a missing record. When dismissing incorrect or already resolved advice, explain why with `lorebin dismiss ID --reason TEXT`. The sender can read the reason.
+Retry interrupted acceptance in the original checkout. If the reserved record already has the matching `SUGGESTION` ID, the retry only finishes the registry update and needs no further approval. Otherwise apply the current policy before creating a missing record. When dismissing incorrect or already resolved advice, explain why with `lorebin dismiss ID -m TEXT`. The sender can read the reason.
 
 ## Query the checkout's index
 

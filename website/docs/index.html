@@ -98,9 +98,9 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
         <li><code>FILES</code> lists project-relative paths. <code>TAGS</code> lists labels. Commas separate entries in both lists.</li>
         <li><code>VERIFIED</code> gives the date of the most recent check. Update it only when you repeat the check.</li>
       </ul>
-      <p><a href="#cmd-append"><code>lorebin append</code></a> adds text to the last section with the requested heading. It creates a new section if the heading is missing. To change properties or replace existing text, edit the file directly. See the <a href="#first-task">sample record and summary</a>.</p>
+      <p><a href="#cmd-edit"><code>lorebin edit ID</code></a> opens a copy of the record in your editor. You can also change properties, append findings or replace sections from the command line. See the <a href="#first-task">sample record and summary</a>.</p>
       <h3 id="link-records">IDs and references</h3>
-      <p>The directory name supplies the permanent record ID. Use the full ID, a unique prefix of the part after the dash or an optional slug. For example, <code>lorebin new "Repair cache" --slug repair-cache</code> lets you run <code>lorebin show repair-cache</code>. Lorebin saves links using full IDs so renaming a slug leaves them intact.</p>
+      <p>The directory name supplies the permanent record ID. Use the full ID, a unique prefix of the part after the dash or an optional slug. For example, <code>lorebin new "Repair cache" --slug repair-cache</code> lets you run <code>lorebin show repair-cache</code>. You can assign or rename a slug with <code>lorebin edit ID --slug NAME</code>. Lorebin saves links using full IDs so renaming a slug leaves them intact.</p>
       <p>The <code>SLUG</code> property accepts lowercase letters, digits and internal hyphens. A slug must be unique in the checkout and cannot be a full record or project ID. If a slug and a short ID match different records, supply a full ID. Run <code>lorebin doctor</code> to find duplicate slugs after a merge.</p>
       <p><code>--source ID</code> adds a <code>SOURCE</code> property that cites another record. A citation can link a note, a decision or a follow-up task to the original investigation. It does not block work. Only <a href="#dependencies">task dependencies</a> affect readiness.</p>
       <p><a href="#cmd-ref"><code>lorebin ref ID</code></a> finds mentions of the ID in local records and source files. A reference to <a href="#cite-project">another project</a> includes the project ID as well.</p>
@@ -132,8 +132,8 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       <p>Each <code>--depends-on ID</code> on a new task adds a local prerequisite to <code>DEPENDS-ON</code>. The task stays out of <code>ready</code> until every prerequisite is closed. A missing record or a reference to a note or decision also blocks the task.</p>
       <p><code>lorebin doctor</code> reports missing targets, invalid dependencies and cycles. See the <a href="#example-dependencies">comparison of <code>ls</code> and <code>ready</code></a>.</p>
       <h3 id="finish-task">Closed tasks</h3>
-      <p><a href="#cmd-close"><code>lorebin close ID</code></a> changes only the status to <code>CLOSED</code>. The record remains available to <code>search</code>, <code>show</code>, <code>resume</code> and <code>ls --closed</code>.</p>
-      <p>Clear completed instructions from <code>Next step</code> in the Markdown file. Otherwise <code>resume</code> continues to show them and <code>doctor</code> reports the heading. Independent follow-up work can cite the closed task with <code>--source ID</code>.</p>
+      <p><a href="#cmd-edit"><code>lorebin edit ID --status closed</code></a> changes the task status to <code>CLOSED</code>. The record remains available to <code>search</code>, <code>show</code> and <code>ls --closed</code>. Use <code>--status open</code> to reopen it.</p>
+      <p>Clear completed instructions from <code>Next step</code> with <code>--clear "Next step"</code>. Otherwise <code>resume</code> continues to show them and <code>doctor</code> reports the heading. Independent follow-up work can cite the closed task with <code>--source ID</code>.</p>
       <h3 id="tasks">TODO conversion</h3>
       <p><a href="#cmd-todo"><code>lorebin todo</code></a> previews source comments that can become tasks. <code>--file PATH</code> limits the scan to one file. Adding <code>--line N</code> selects one line, counting from 1.</p>
       <p><strong>Without a file filter, <code>--apply</code> converts every recognized TODO in the project.</strong> Check the preview first. The scanner can mistake sample text for a comment.</p>
@@ -174,7 +174,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       <p>Titles and tags carry more weight than body text. Within the body, Lorebin favors <code>Symptoms</code>, <code>Cause</code>, <code>Attempts</code>, <code>Findings</code> and <code>Resolution</code>. It follows <a href="#decision-history"><code>SUPERSEDES</code> links</a> to favor the current note or decision. Local results come first when scores tie.</p>
       <p><code>--max-bytes N</code> limits headings and whole passages across all selected projects. The default is 8,000 bytes. Titles, paths and match explanations take extra space. Lorebin reports how many passages did not fit. See the <a href="#example-search">sample search results</a>.</p>
       <h3 id="records-and-index">Index updates</h3>
-      <p><code>ls</code>, <code>ready</code>, <code>search</code>, <code>new --similar</code>, slug lookup and <a href="#cmd-sync"><code>sync</code></a> build a local SQLite index at <code>.lorebin/cache/index.sqlite</code>. After that, <code>new</code>, <code>append</code> and <code>close</code> update the entry for each saved record. Once it resolves an ID, <code>show</code> reads the record from Markdown.</p>
+      <p><code>ls</code>, <code>ready</code>, <code>search</code>, <code>new --similar</code>, slug lookup and <a href="#cmd-sync"><code>sync</code></a> build a local SQLite index at <code>.lorebin/cache/index.sqlite</code>. After that, <code>new</code> and <code>edit</code> update the entry for each saved record. Once it resolves an ID, <code>show</code> reads the record from Markdown.</p>
       <p>By default, <code>ls</code>, <code>ready</code> and <code>search</code> check for changes from an editor or Git before reading the index. Search checks each selected checkout. <code>lorebin sync</code> updates only the current checkout.</p>
       <p><code>--cached</code> skips the file check and requires an existing index. Results can miss external edits or include deleted records. After a branch switch, an external edit or an index warning, run <code>sync</code> or omit <code>--cached</code>. See the <a href="#example-cache">batch query example</a>.</p>
 
@@ -221,7 +221,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       </table>
       <p>The <a href="#agent-skill">agent skill</a> defines the difference between <code>agent</code> and <code>manual</code>. The CLI cannot tell who ran the command. Upgrades preserve explicitly saved policies. Checkouts that relied on the earlier default of <code>manual</code> switch to <code>agent</code> unless you set <code>lorebin project acceptance manual</code>.</p>
       <p><a href="#cmd-accept"><code>lorebin accept ID</code></a> creates a local record and prints its ID. The record contains the submitted text and the suggestion ID in <code>SUGGESTION</code>. A local proposal keeps its tags, files and optional <code>SOURCE</code>. Start acceptance in a checkout that contains the cited record. Proposals from other projects carry a qualified <code>ORIGIN</code> and can be accepted offline. You can <a href="#share-records">share the result through Git</a>.</p>
-      <p><a href="#cmd-dismiss"><code>lorebin dismiss ID</code></a> declines a pending proposal. The optional <code>--reason TEXT</code> appears in the review history. A sending project can also see it in the outbox. See the <a href="#example-suggestion">cross-project example</a>.</p>
+      <p><a href="#cmd-dismiss"><code>lorebin dismiss ID</code></a> declines a pending proposal. The optional <code>--message TEXT</code> appears with the suggestion. A sending project can also see it in the outbox. See the <a href="#example-suggestion">cross-project example</a>.</p>
 
       <h2 id="agents">Coding agents</h2>
       <p>Lorebin works with any coding agent that has access to the project and the <code>lorebin</code> executable. Agents search and edit the same records as a developer, so when you switch agents or start a new session, the next agent can resume a task from its ID. The optional Lorebin skill tells agents when to search, what to record and how to review suggestions.</p>
@@ -271,7 +271,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       <h3 id="revisions">Revision checks</h3>
       <p><code>--revision HASH</code> prevents a write if the file changed after it was read. The source of the hash depends on the file being edited.</p>
       <ul>
-        <li>For <code>append</code> and <code>close</code>, use <code>.result.record.revision</code> from <code>lorebin show ID --json</code>.</li>
+        <li>For <code>edit</code>, use <code>.result.record.revision</code> from <code>lorebin show ID --json</code>.</li>
         <li>For <code>todo --apply --file PATH</code>, use the matching file's <code>revision</code> from <code>lorebin todo --file PATH --json</code>.</li>
       </ul>
       <p>A stale revision returns exit code <code>5</code>. Read the file again and reconcile any changes before retrying. See the <a href="#example-revision">revision check example</a>.</p>
@@ -299,14 +299,14 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
         <p>Create a record and print its full ID. Tasks start open. To <a href="#send-suggestion">submit a suggestion</a> instead, add one of the following options. Both print a suggestion ID and support tasks and notes.</p>
         <ul>
           <li><code>--inbox</code> submits a local proposal. You can repeat <code>--file</code> and <code>--tag</code> and cite one local source.</li>
-          <li><code>--outbox PROJECT --source ID --stdin</code> submits a proposal to a directly connected project. Supply one local source and a body. Files and tags stay local.</li>
+          <li><code>--outbox PROJECT --source ID</code> submits a proposal to a directly connected project. Supply one local source and a body. Files and tags stay local.</li>
         </ul>
         <p>Identical submissions return the pending ID or report the existing outcome. You can resend a withdrawn suggestion. Add <code>--resubmit</code> to submit a dismissed suggestion again.</p>
-        <p>All forms support <code>--stdin</code> to read a nonempty Markdown body. Direct records support the following options. All except <code>--type</code>, <code>--slug</code>, <code>--similar</code> and <code>--origin</code> can repeat.</p>
+        <p>Choose one way to provide a Markdown body. Use <code>-m TEXT</code> or <code>--message TEXT</code> for inline text, <code>--stdin</code> for standard input or <code>-e</code> or <code>--edit</code> to write it in your editor. Direct records support the following options. All except <code>--type</code>, <code>--slug</code>, <code>--similar</code> and <code>--origin</code> can repeat.</p>
         <ul>
-          <li><code>--type TYPE</code> selects <code>task</code> (default), <code>note</code> or <code>decision</code>.</li>
+          <li><code>-t TYPE</code> or <code>--type TYPE</code> selects <code>task</code> (default), <code>note</code> or <code>decision</code>.</li>
           <li><code>--tag TAG</code> adds a label.</li>
-          <li><code>--file PATH</code> associates a project-relative path with the record for <code>lorebin search --file</code>.</li>
+          <li><code>-f PATH</code> or <code>--file PATH</code> associates a project-relative path with the record for <code>lorebin search --file</code>.</li>
           <li><code>--slug NAME</code> gives a record a short name. Lorebin leaves it unset unless you choose one.</li>
           <li><code>--similar</code> reports up to three local open tasks and three actionable inbox suggestions after saving a task. Both lists rank shared files ahead of title matches. Matches and reasons go to standard error. With <code>--json</code>, read <code>.result.similar</code> for tasks and <code>.result.similar_inbox</code> for proposals. A failed lookup leaves the task saved and returns <code>null</code> for the affected list. Use <code>lorebin inbox ID</code> to read a matching proposal.</li>
           <li><code>--depends-on ID</code> makes a local task a <a href="#dependencies">prerequisite</a>.</li>
@@ -315,13 +315,16 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
           <li><code>--supersedes ID</code> replaces a local note or decision with a record of the same type.</li>
         </ul>
       </details>
-      <details id="cmd-append">
-        <summary><code>lorebin <b>append</b> ID <span>--section HEADING</span> <span>--stdin</span> <span>[--revision HASH]</span></code></summary>
-        <p>Read text from standard input, append it to the last matching section and print the record ID. The heading excludes Markdown heading marks. Matching ignores case. If the heading is missing, Lorebin creates a level-two section. The optional <a href="#revisions">revision check</a> rejects intervening edits.</p>
-      </details>
-      <details id="cmd-close">
-        <summary><code>lorebin <b>close</b> ID <span>[--revision HASH]</span></code></summary>
-        <p>Set a task's status to <code>CLOSED</code> and print its ID. The body stays intact, including any <a href="#finish-task">remaining next step</a>. Only tasks can be closed. The optional <a href="#revisions">revision check</a> works as it does for <code>append</code>.</p>
+      <details id="cmd-edit">
+        <summary><code>lorebin <b>edit</b> ID [OPTIONS]</code></summary>
+        <p>With no changes specified, edit a temporary copy of the Markdown in <code>VISUAL</code> or <code>EDITOR</code>. Lorebin validates the result and refuses to overwrite a record that changed while the editor was open. Use <code>--revision HASH</code> to guard any edit against concurrent changes.</p>
+        <p>Combine the following changes in one write. For example, <code>lorebin edit ID --append Resolution -m "Tests passed." --clear "Next step" --status closed</code> finishes a task.</p>
+        <ul>
+          <li>Use <code>--title TITLE</code>, <code>--slug NAME</code> or <code>--clear-slug</code> to change how you find a record.</li>
+          <li>Use <code>--status open|closed</code> for tasks and <code>--verified YYYY-MM-DD</code> for the date of the last check.</li>
+          <li>Use <code>--add-tag</code>, <code>--add-file</code>, <code>--add-source</code> or <code>--add-dependency</code> followed by a value. To remove an entry, use <code>--remove-tag</code>, <code>--remove-file</code>, <code>--remove-source</code> or <code>--remove-dependency</code>. These options can repeat.</li>
+          <li>Use <code>--append SECTION</code> or <code>--replace SECTION</code> with <code>-m TEXT</code>, <code>--message TEXT</code> or <code>--stdin</code>. Both use the last matching heading, ignore case and create a missing section. Replacement includes subsections. Use <code>--clear SECTION</code> to remove the heading and its contents.</li>
+        </ul>
       </details>
       <details id="cmd-todo">
         <summary><code>lorebin <b>todo</b> <span>[--file PATH</span> <span>[--line N]</span> <span>[--revision HASH]]</span> <span>[--apply]</span></code></summary>
@@ -457,12 +460,12 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
         <p>Repeating a completed acceptance returns the same record ID. If someone later deletes the record, Lorebin reports it missing and leaves it deleted.</p>
       </details>
       <details id="cmd-dismiss">
-        <summary><code>lorebin <b>dismiss</b> ID <span>[--reason TEXT]</span></code></summary>
+        <summary><code>lorebin <b>dismiss</b> ID <span>[--message TEXT]</span></code></summary>
         <p>Decline a pending inbox suggestion. The optional reason appears in the history and in the sender's outbox for incoming proposals.</p>
       </details>
       <details id="cmd-withdraw">
-        <summary><code>lorebin <b>withdraw</b> ID</code></summary>
-        <p>Retract a pending suggestion from your outbox. To correct a proposal, withdraw it and send a replacement.</p>
+        <summary><code>lorebin <b>withdraw</b> ID <span>[-m TEXT]</span></code></summary>
+        <p>Retract a pending suggestion from your outbox. Use <code>-m TEXT</code> or <code>--message TEXT</code> to explain the withdrawal.</p>
       </details>
 
       <h3 id="setup-help">Setup and help</h3>
@@ -511,9 +514,9 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
 task=$(<b>lorebin</b> new <span class="string">"Date test passes alone but fails in the suite"</span> \
   <span class="option">--file</span> tests/date.zig)
 <b>echo</b> <span class="string">"The date test fails after the time zone test."</span> |
-  <b>lorebin</b> append <span class="string">"$task"</span> <span class="option">--section</span> Verification <span class="option">--stdin</span>
+  <b>lorebin</b> edit <span class="string">"$task"</span> <span class="option">--append</span> Verification <span class="option">--stdin</span>
 <b>echo</b> <span class="string">"Check whether the time zone test restores the original setting."</span> |
-  <b>lorebin</b> append <span class="string">"$task"</span> <span class="option">--section</span> <span class="string">"Next step"</span> <span class="option">--stdin</span></code></pre>
+  <b>lorebin</b> edit <span class="string">"$task"</span> <span class="option">--append</span> <span class="string">"Next step"</span> <span class="option">--stdin</span></code></pre>
         <p>The resulting <code>RECORD.md</code> contains the properties and two sections.</p>
         <pre><code><b># Date test passes alone but fails in the suite</b>
 
@@ -560,7 +563,7 @@ Check whether the time zone test restores the original setting.</code></pre>
 <b>lorebin</b> ls
 <b>lorebin</b> ready</code></pre>
         <p>Closing the review makes the release eligible.</p>
-        <pre><code><b>lorebin</b> close <span class="string">"$review"</span>
+        <pre><code><b>lorebin</b> edit <span class="string">"$review"</span> <span class="option">--status</span> closed
 <b>lorebin</b> ready
 <b>lorebin</b> doctor</code></pre>
       </details>
@@ -646,7 +649,7 @@ task=20261213-0cq79w7nt1
 suggestion=20261213-1hme1kbhf7
 <b>lorebin</b> inbox <span class="string">"$suggestion"</span>
 <b>lorebin</b> project acceptance</code></pre>
-        <p>If the policy allows it, <code>lorebin accept "$suggestion"</code> creates the library task. If the library already covers this case, <code>lorebin dismiss "$suggestion" --reason "Already covered by the date tests"</code> tells the sender why.</p>
+        <p>If the policy allows it, <code>lorebin accept "$suggestion"</code> creates the library task. If the library already covers this case, <code>lorebin dismiss "$suggestion" --message "Already covered by the date tests"</code> tells the sender why.</p>
       </details>
 
       <details id="example-json">
@@ -663,7 +666,7 @@ suggestion=20261213-1hme1kbhf7
         <pre><code>task=20261213-0cq79w7nt1
 revision=$(<b>lorebin</b> show <span class="string">"$task"</span> <span class="option">--json</span> | <b>jq</b> <span class="option">-r</span> .result.record.revision)
 <b>echo</b> <span class="string">"The date test passed in both orders."</span> |
-  <b>lorebin</b> append <span class="string">"$task"</span> <span class="option">--section</span> Verification <span class="option">--stdin</span> \
+  <b>lorebin</b> edit <span class="string">"$task"</span> <span class="option">--append</span> Verification <span class="option">--stdin</span> \
     <span class="option">--revision</span> <span class="string">"$revision"</span></code></pre>
       </details>
     </article>

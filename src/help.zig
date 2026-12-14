@@ -1,7 +1,7 @@
 const skill = @import("skill.zig");
 const Str = []const u8;
 
-pub const Command = enum { help, version, @"--version", skill, init, project, new, ls, ready, search, sync, query, ref, todo, doctor, show, @"resume", append, close, inbox, outbox, accept, dismiss, withdraw };
+pub const Command = enum { help, version, @"--version", skill, init, project, new, ls, ready, search, sync, query, ref, todo, doctor, show, @"resume", edit, inbox, outbox, accept, dismiss, withdraw };
 
 const global_options =
     \\      --root DIR  Use this directory as the project root
@@ -23,10 +23,7 @@ pub const overview =
     \\  ready    List tasks you can start
     \\  show     Read a record and its revision
     \\  resume   Review progress, dependencies and the next step
-    \\
-    \\Updates:
-    \\  append   Add text to a record section
-    \\  close    Mark a task as closed
+    \\  edit     Change a record, update progress or close a task
     \\  todo     Preview or convert TODO comments into tasks
     \\
     \\Search and links:
@@ -65,7 +62,6 @@ fn page(comptime summary: Str, comptime usage: Str, comptime details: Str) Str {
 }
 
 const id_hint = "Use the full ID, a unique prefix after the dash or a slug.";
-const revision = "      --revision HASH    Reject the edit if the record has changed";
 const filters =
     \\Use -a or --all for the full history, or --status STATE for one status.
     \\States: pending, accepting, accepted, dismissed, withdrawn.
@@ -87,8 +83,8 @@ pub fn command(cmd: Command) Str {
             \\Check 'lorebin project acceptance' first. Agents need explicit approval
             \\in manual mode. Retry in the same checkout after an interrupted write.
         ),
-        .dismiss => page("Decline a pending suggestion in this project's inbox.", "dismiss ID", "Use --reason TEXT to explain the decision in both views."),
-        .withdraw => page("Retract a pending suggestion from this project's outbox.", "withdraw ID", "To correct the content, withdraw it and send a replacement."),
+        .dismiss => page("Decline a pending suggestion in this project's inbox.", "dismiss ID", "Use -m TEXT or --message TEXT to explain the decision in both views."),
+        .withdraw => page("Retract a pending suggestion from this project's outbox.", "withdraw ID", "Use -m TEXT or --message TEXT to explain the withdrawal."),
         .init => page("Create .lorebin/ with a project ID and preserve existing records.", "init", "Use 'lorebin project upgrade' to add an ID to an existing project."),
         .project => page("Manage project IDs, checkouts and connections.", "project [command]",
             \\Commands:
@@ -115,17 +111,19 @@ pub fn command(cmd: Command) Str {
         ),
         .new => page("Create a record or submit a suggestion and print its ID.", "new TITLE",
             \\Options:
-            \\      --type TYPE       Choose task (default), note or decision
+            \\  -t, --type TYPE       Choose task (default), note or decision
+            \\  -m, --message TEXT    Supply a Markdown body
+            \\  -e, --edit            Write the body in VISUAL or EDITOR
             \\      --stdin           Read a Markdown body from standard input
             \\      --inbox           Submit a task or note for review in this project
             \\      --outbox PROJECT  Send a task or note to a directly connected project
             \\      --resubmit        Submit a dismissed suggestion again
             \\      --tag TAG         Add a label
-            \\      --file PATH       Associate a project-relative file with the record
+            \\  -f, --file PATH       Associate a project-relative file with the record
             \\      --source ID       Cite a supporting record
             \\
             \\Use either --inbox or --outbox to submit a suggestion. Both accept one
-            \\local --source. With --outbox, --source and --stdin are required and
+            \\local --source. With --outbox, provide --source and a body.
             \\--file and --tag are unavailable. Review with 'lorebin inbox ID'.
             \\Identical submissions return the pending ID or the existing outcome.
             \\
@@ -174,16 +172,29 @@ pub fn command(cmd: Command) Str {
             \\If Git history is unavailable, later file modification dates give
             \\an approximate warning. Pass --json to read result.changed_files.
         ),
-        .append => page("Add text from standard input to a record and print its ID.", "append ID --section HEADING --stdin",
-            \\Options:
-            \\      --section HEADING  Use the last matching heading or create it
-            \\      --stdin            Read the text from standard input
+        .edit => page("Update a local record by ID, short ID or slug.", "edit ID",
+            \\With no changes specified, edit the Markdown in VISUAL or EDITOR.
+            \\Combine changes in one write. Use --revision HASH to reject stale edits.
             \\
-        ++ revision ++ "\n\n" ++ id_hint),
-        .close => page("Mark a task as closed and print its ID.", "close ID", "Options:\n" ++ revision ++ "\n\n" ++ id_hint),
+            \\  --title TITLE                     Change the title
+            \\  --slug NAME | --clear-slug        Assign, rename or remove a slug
+            \\  --status open|closed              Reopen or close a task
+            \\  --verified YYYY-MM-DD             Record the verification date
+            \\  --add-tag TAG | --remove-tag TAG
+            \\  --add-file PATH | --remove-file PATH
+            \\  --add-source ID | --remove-source ID
+            \\  --add-dependency ID | --remove-dependency ID
+            \\  --append SECTION | --replace SECTION    Supply -m TEXT, --message TEXT or --stdin
+            \\  --clear SECTION                   Remove the section and its subsections
+            \\
+            \\Examples:
+            \\  lorebin edit ID --slug fix-cache
+            \\  lorebin edit fix-cache --append Findings -m "The cache was stale."
+            \\  lorebin edit fix-cache --clear "Next step" --status closed
+        ),
         .todo => page("Preview source comments that can become tasks.", "todo",
             \\Options:
-            \\      --file PATH       Scan one project-relative source file
+            \\  -f, --file PATH       Scan one project-relative source file
             \\      --line N          Select line N, starting at 1 (requires --file)
             \\      --revision HASH   Check the file revision on write (requires --file)
             \\      --apply           Create tasks and replace TODO markers with task IDs

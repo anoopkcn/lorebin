@@ -22,6 +22,7 @@ const Str = []const u8;
 const Args = struct {
     values: std.ArrayList(Str),
     flag_end: usize,
+    topic: ?Command = null,
 
     fn init(arena: mem.Allocator, argv: []const [:0]const u8) !Args {
         var values: std.ArrayList(Str) = .empty;
@@ -32,7 +33,17 @@ const Args = struct {
                 flag_end = values.items.len;
                 continue;
             }
-            values.appendAssumeCapacity(arg);
+            const value: Str = if (flag_end == null and arg.len == 2 and arg[0] == '-') switch (arg[1]) {
+                'a' => "--all",
+                'e' => "--edit",
+                'f' => "--file",
+                'h' => "--help",
+                'm' => "--message",
+                'r' => "--reverse",
+                't' => "--type",
+                else => arg,
+            } else arg;
+            values.appendAssumeCapacity(value);
         }
         return .{ .values = values, .flag_end = flag_end orelse values.items.len };
     }
@@ -53,15 +64,26 @@ const Args = struct {
         return null;
     }
 
-    fn flag(args: *Args, short: Str, long: Str) bool {
-        return args.remove(short) != null or args.remove(long) != null;
+    fn optionValue(args: *Args, name: Str) !?Str {
+        const i = args.remove(name) orelse return null;
+        if (i >= args.flag_end or mem.startsWith(u8, args.values.items[i], "--")) {
+            std.debug.print("Expected a value after {s}.\n", .{name});
+            return error.InvalidInput;
+        }
+        args.flag_end -= 1;
+        return args.values.orderedRemove(i);
     }
 
     fn option(args: *Args, name: Str) !?Str {
-        const i = args.remove(name) orelse return null;
-        if (i >= args.flag_end) return error.InvalidInput;
-        args.flag_end -= 1;
-        return try singleLine(args.values.orderedRemove(i));
+        const v = try args.optionValue(name) orelse return null;
+        return try singleLine(v);
+    }
+
+    fn taskStatus(value: ?Str) !?Str {
+        const v = value orelse return null;
+        if (std.ascii.eqlIgnoreCase(v, "open")) return "OPEN";
+        if (std.ascii.eqlIgnoreCase(v, "closed")) return "CLOSED";
+        return error.InvalidInput;
     }
 
     fn policy(args: *Args) sync.Policy {
@@ -74,7 +96,7 @@ const Args = struct {
     }
 
     fn raw(args: Args) !Str {
-        if (args.values.items.len != 1 or (args.flag_end > 0 and mem.startsWith(u8, args.values.items[0], "--")))
+        if (args.values.items.len != 1 or (args.flag_end > 0 and mem.startsWith(u8, args.values.items[0], "-")))
             return error.InvalidInput;
         return args.values.items[0];
     }
@@ -139,10 +161,20 @@ pub fn main(init: std.process.Init) !u8 {
     const code: u8 = blk: {
         run(init, &args, &stdout.interface) catch |err| switch (err) {
             error.InvalidInput => {
-                std.debug.print("Invalid arguments. Run 'lorebin help' for usage.\n", .{});
+                if (args.topic) |cmd| {
+                    std.debug.print("Invalid arguments. Run 'lorebin help {t}' for usage.\n", .{cmd});
+                } else std.debug.print("Invalid arguments. Run 'lorebin help' for usage.\n", .{});
                 return 2;
             },
             error.InvalidRecord, error.InvalidQuery => return 2,
+            error.NoEditor => {
+                std.debug.print("Set VISUAL or EDITOR, or supply edit options on the command line.\n", .{});
+                return 2;
+            },
+            error.EditorFailed => {
+                std.debug.print("The editor failed. No changes were saved.\n", .{});
+                return 1;
+            },
             error.NoQueryIndex => {
                 std.debug.print("No usable index. Run 'lorebin sync' before 'lorebin query'.\n", .{});
                 return 1;
@@ -453,24 +485,92 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
     }
 }
 
-fn readBody(project: Project) !Str {
-    var stdin = Io.File.stdin().readerStreaming(project.io, &.{});
-    const body = try stdin.interface.allocRemaining(project.arena, .unlimited);
+fn openEditor(init: std.process.Init, p: Project, initial: Str) !Str {
+    const arena = p.arena;
+    const visual = init.environ_map.get("VISUAL") orelse "";
+    const command = if (visual.len != 0) visual else init.environ_map.get("EDITOR") orelse return error.NoEditor;
+    var parts = try std.process.Args.IteratorGeneral(.{ .single_quotes = true }).init(arena, command);
+    defer parts.deinit();
+    var argv: std.ArrayList(Str) = .empty;
+    while (parts.next()) |arg| try argv.append(arena, arg);
+    if (argv.items.len == 0) return error.NoEditor;
+    const cache = try p.meta.createDirPathOpen(p.io, "cache", .{ .open_options = .{ .follow_symlinks = false } });
+    defer cache.close(p.io);
+    const name = try arena.print("edit-{s}.md", .{try Project.newId(arena, p.io)});
+    const file = try cache.createFile(p.io, name, .{
+        .exclusive = true,
+        .permissions = if (@hasDecl(Io.File.Permissions, "fromMode")) .fromMode(0o600) else .default_file,
+    });
+    defer cache.deleteFile(p.io, name) catch {};
+    {
+        defer file.close(p.io);
+        try file.writeStreamingAll(p.io, initial);
+    }
+    try argv.append(arena, try cache.realPathFileAlloc(p.io, name, arena));
+    var child = std.process.spawn(p.io, .{ .argv = argv.items, .stdout = .{ .file = .stderr() } }) catch return error.EditorFailed;
+    if (!(try child.wait(p.io)).success()) return error.EditorFailed;
+    const edited = try cache.openFile(p.io, name, .{ .follow_symlinks = false });
+    defer edited.close(p.io);
+    var reader = edited.readerStreaming(p.io, &.{});
+    return checkedBody(try reader.interface.allocRemaining(arena, .unlimited));
+}
+
+fn checkedBody(body: Str) !Str {
     if (mem.trim(u8, body, " \t\r\n").len == 0 or !std.unicode.utf8ValidateSlice(body)) return error.InvalidInput;
     return body;
 }
+
+const Input = union(enum) {
+    message: Str,
+    stdin,
+    editor,
+
+    fn parse(args: *Args) !?Input {
+        if (args.remove("--stdin") != null) return .stdin;
+        const message = try args.optionValue("--message") orelse return null;
+        return .{ .message = try checkedBody(message) };
+    }
+
+    fn read(input: Input, init: std.process.Init, project: Project) !Str {
+        return switch (input) {
+            .editor => openEditor(init, project, ""),
+            .message => |m| m,
+            .stdin => blk: {
+                var stdin = Io.File.stdin().readerStreaming(project.io, &.{});
+                break :blk checkedBody(try stdin.interface.allocRemaining(project.arena, .unlimited));
+            },
+        };
+    }
+};
 
 fn checkedItem(value: Str) !Str {
     if (mem.find(u8, value, "<!--") != null or mem.findScalar(u8, value, ',') != null) return error.InvalidInput;
     return value;
 }
 
+const Field = enum {
+    TAGS,
+    FILES,
+    SOURCE,
+    @"DEPENDS-ON",
+    SUPERSEDES,
+
+    fn resolve(field: Field, refs: *Registry.References, value: Str) !Str {
+        return switch (field) {
+            .TAGS => checkedItem(value),
+            .FILES => recordPath(refs.local.arena, try checkedItem(value)),
+            .SOURCE => refs.resolveTarget(value),
+            .@"DEPENDS-ON", .SUPERSEDES => refs.local.resolve(value),
+        };
+    }
+};
+
 fn runNew(init: std.process.Init, args: *Args, project: Project, out: Output) !void {
     const arena = project.arena;
     const inbox = args.remove("--inbox") != null;
     const target = try args.option("--outbox");
     const kind = try args.recordType() orelse .task;
-    const stdin = args.remove("--stdin") != null;
+    const input: ?Input = if (args.remove("--edit") != null) .editor else try Input.parse(args);
     const queued = inbox or target != null;
     var refs: Registry.References = .{
         .init = init,
@@ -483,24 +583,19 @@ fn runNew(init: std.process.Init, args: *Args, project: Project, out: Output) !v
         try properties.writer.print("- SLUG: {s}\n", .{try checkedItem(slug)});
     };
     if (target == null) {
-        const Field = struct { flag: Str, key: Str, kind: enum { tag, file, link, source } };
-        for ([_]Field{
-            .{ .flag = "--tag", .key = "TAGS", .kind = .tag },
-            .{ .flag = "--file", .key = "FILES", .kind = .file },
-            .{ .flag = "--depends-on", .key = "DEPENDS-ON", .kind = .link },
-            .{ .flag = "--source", .key = "SOURCE", .kind = .source },
-            .{ .flag = "--supersedes", .key = "SUPERSEDES", .kind = .link },
-        }) |field| {
-            if (inbox and (field.kind == .link or field.kind == .source)) continue;
+        for ([_]struct { Str, Field }{
+            .{ "--tag", .TAGS },
+            .{ "--file", .FILES },
+            .{ "--depends-on", .@"DEPENDS-ON" },
+            .{ "--source", .SOURCE },
+            .{ "--supersedes", .SUPERSEDES },
+        }) |option| {
+            const flag, const field = option;
+            if (inbox and field != .TAGS and field != .FILES) continue;
             var first = true;
-            while (try args.option(field.flag)) |value| {
-                if (first) try properties.writer.print("- {s}: ", .{field.key}) else try properties.writer.writeAll(", ");
-                try properties.writer.writeAll(switch (field.kind) {
-                    .tag => value,
-                    .file => try recordPath(arena, value),
-                    .link => try project.resolve(value),
-                    .source => try refs.resolveTarget(value),
-                });
+            while (try args.option(flag)) |value| {
+                if (first) try properties.writer.print("- {t}: ", .{field}) else try properties.writer.writeAll(", ");
+                try properties.writer.writeAll(try field.resolve(&refs, value));
                 first = false;
             }
             if (!first) try properties.writer.writeByte('\n');
@@ -513,11 +608,11 @@ fn runNew(init: std.process.Init, args: *Args, project: Project, out: Output) !v
         const resubmit = args.remove("--resubmit") != null;
         if (kind == .decision) return error.InvalidInput;
         if (target) |id| {
-            if (inbox or !Project.isProjectId(id) or mem.eql(u8, here, id) or source_id == null or !stdin) return error.InvalidInput;
+            if (inbox or !Project.isProjectId(id) or mem.eql(u8, here, id) or source_id == null or input == null) return error.InvalidInput;
         }
         const title = try args.one();
         const origin = if (source_id) |id| try project.resolve(id) else null;
-        const body = if (stdin) try readBody(project) else "";
+        const body = if (input) |source_input| try source_input.read(init, project) else "";
         const r = try Registry.open(init, project, true);
         defer r.close();
         const result = try Suggestion.send(r, project, .{
@@ -545,7 +640,7 @@ fn runNew(init: std.process.Init, args: *Args, project: Project, out: Output) !v
     const similar = args.remove("--similar") != null;
     if (similar and kind != .task) return error.InvalidInput;
     const title = try args.one();
-    if (stdin) try properties.writer.print("\n{s}\n", .{mem.trimEnd(u8, try readBody(project), "\r\n")});
+    if (input) |body| try properties.writer.print("\n{s}\n", .{mem.trimEnd(u8, try body.read(init, project), "\r\n")});
     const saved = try project.createRecord(title, kind, properties.written());
     if (!similar) return out.saved(saved);
     const suggestions = index.similar(project, saved) catch |err| blk: {
@@ -590,7 +685,7 @@ fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Ou
     const here = project.id orelse return error.LegacyProject;
     if (cmd == .inbox or cmd == .outbox) {
         const box: Suggestion.Box = if (cmd == .inbox) .inbox else .outbox;
-        const all = args.flag("-a", "--all");
+        const all = args.remove("--all") != null;
         const status = if (try args.option("--status")) |s| std.meta.stringToEnum(Suggestion.Status, s) orelse return error.InvalidInput else null;
         const id = if (args.values.items.len == 0) null else try args.one();
         if ((all and status != null) or (id != null and (all or status != null))) return error.InvalidInput;
@@ -615,7 +710,7 @@ fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Ou
         return;
     }
 
-    const reason = if (cmd == .dismiss) try args.option("--reason") else null;
+    const reason = if (cmd != .accept) try args.option("--message") else null;
     const id = try args.one();
     const r = try Registry.open(init, project, true);
     defer r.close();
@@ -627,13 +722,69 @@ fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Ou
     try out.writer.print("{s}\n", .{if (cmd == .accept) result.record_id.? else result.id});
 }
 
+fn runEdit(init: std.process.Init, args: *Args, refs: *Registry.References, out: Output) !void {
+    const p = refs.local;
+    const arena = p.arena;
+    const revision = try args.option("--revision");
+    var edits: std.ArrayList(Record.Edit) = .empty;
+    if (try args.option("--title")) |title| try edits.append(arena, .{ .title = title });
+    if (args.remove("--clear-slug") != null) {
+        try edits.append(arena, .{ .field = .{ .key = "SLUG", .value = null } });
+    } else if (try args.option("--slug")) |slug| {
+        try edits.append(arena, .{ .field = .{ .key = "SLUG", .value = try checkedItem(slug) } });
+    }
+    if (try Args.taskStatus(try args.option("--status"))) |v| try edits.append(arena, .{ .field = .{ .key = "STATUS", .value = v } });
+    if (try args.option("--verified")) |v| {
+        if (verification_history.nextMidnight(v) == null) return error.InvalidInput;
+        try edits.append(arena, .{ .field = .{ .key = "VERIFIED", .value = v } });
+    }
+    inline for ([_]struct { Str, Field }{
+        .{ "tag", .TAGS },
+        .{ "file", .FILES },
+        .{ "source", .SOURCE },
+        .{ "dependency", .@"DEPENDS-ON" },
+    }) |option| {
+        const name, const field = option;
+        inline for (.{ .add, .remove }) |action| {
+            while (try args.option("--" ++ @tagName(action) ++ "-" ++ name)) |v| {
+                const value = if (action == .remove and (Project.isId(v) or Project.qualified(v) != null)) v else try field.resolve(refs, v);
+                try edits.append(arena, .{ .field = .{ .key = @tagName(field), .value = value, .action = action } });
+            }
+        }
+    }
+    const append = try args.option("--append");
+    const heading = append orelse try args.option("--replace");
+    const input = try Input.parse(args);
+    if ((heading != null) != (input != null)) return error.InvalidInput;
+    while (try args.option("--clear")) |section| {
+        if (std.ascii.eqlIgnoreCase(section, heading orelse "")) return error.InvalidInput;
+        try edits.append(arena, .{ .replace = .{ .section = section, .text = null } });
+    }
+    const id = try p.resolve(try args.one());
+    if (input) |body| {
+        const text = try body.read(init, p);
+        try edits.append(arena, if (append) |section|
+            .{ .append = .{ .section = section, .text = text } }
+        else
+            .{ .replace = .{ .section = heading.?, .text = text } });
+    }
+    if (edits.items.len == 0) {
+        const record = try p.read(id);
+        if (revision) |expected| if (!mem.eql(u8, expected, record.summary.revision)) return error.StaleRevision;
+        const text = try openEditor(init, p, record.text);
+        return out.saved(try p.update(id, record.summary.revision, &.{.{ .rewrite = text }}));
+    }
+    try out.saved(try p.update(id, revision, edits.items));
+}
+
 fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     const arena = init.arena.allocator();
     const io = init.io;
     const root = try args.option("--root");
     const out: Output = .{ .writer = writer, .json = args.remove("--json") != null };
-    const help_flag = args.flag("-h", "--help");
+    const help_flag = args.remove("--help") != null;
     const cmd = try args.command(Command) orelse return out.text(help.overview);
+    args.topic = cmd;
     if (help_flag or cmd == .help) {
         const topic = if (help_flag) cmd else try args.command(Command) orelse return out.text(help.overview);
         if (topic == .skill) return runSkill(init, args, root, out, true);
@@ -673,20 +824,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             if (out.json) return out.result(.{ .path = ".lorebin/records" });
             try out.writer.writeAll("Initialized .lorebin/records/\n");
         },
-        .append, .close => {
-            const revision = try args.option("--revision");
-            const section = if (cmd == .append) try args.option("--section") orelse return error.InvalidInput else null;
-            if (cmd == .append and args.remove("--stdin") == null) return error.InvalidInput;
-            const id = try project.resolve(try args.one());
-            const edit: Record.Edit = if (cmd == .close) .close else blk: {
-                var reader = Io.File.stdin().readerStreaming(io, &.{});
-                break :blk .{ .append = .{
-                    .section = section.?,
-                    .text = try reader.interface.allocRemaining(arena, .unlimited),
-                } };
-            };
-            try out.saved(try project.update(id, revision, edit));
-        },
+        .edit => return runEdit(init, args, &refs, out),
         .show => {
             const record = try project.read(try project.resolve(try args.one()));
             if (out.json) return out.result(.{ .record = record.summary, .text = record.text });
@@ -703,10 +841,10 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         .ls, .ready => {
             const policy = args.policy();
             const kind = if (cmd == .ls) try args.recordType() else null;
-            const all = cmd == .ls and args.flag("-a", "--all");
+            const all = cmd == .ls and args.remove("--all") != null;
             const by_status = !all and (kind orelse .task) == .task;
-            const closed = cmd == .ls and by_status and args.flag("-c", "--closed");
-            const reverse = cmd == .ls and args.flag("-r", "--reverse");
+            const closed = cmd == .ls and by_status and (args.remove("-c") != null or args.remove("--closed") != null);
+            const reverse = cmd == .ls and args.remove("--reverse") != null;
             try args.done();
             const records = try index.list(project, policy, .{
                 .kind = if (by_status) .task else kind,

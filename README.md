@@ -32,8 +32,8 @@ task=$(lorebin new "Investigate broken links in the published README" --file REA
 The task is a Markdown file at `.lorebin/records/<ID>/RECORD.md`. Write what you found and what to do next, in your editor or from the terminal.
 
 ```sh
-echo "The link to /install/ skips the /project/ directory on the published site." | lorebin append "$task" --section Findings --stdin
-echo "Test a relative link to install/ under /project/." | lorebin append "$task" --section "Next step" --stdin
+lorebin edit "$task" --append Findings -m "The link to /install/ skips /project/ on the published site."
+lorebin edit "$task" --replace "Next step" -m "Test a relative link to install/ under /project/."
 ```
 
 Later, you or an agent can resume the task or find it by symptom or file.
@@ -44,7 +44,7 @@ lorebin search "broken link"
 lorebin search --file README.md
 ```
 
-When the work is done, clear the `Next step` section and run `lorebin close "$task"`. Closed tasks stay searchable. Commit `.lorebin/` to share records with your team. Its `.gitignore` keeps the local index out of Git.
+When the work is done, run `lorebin edit "$task" --clear "Next step" --status closed`. Closed tasks stay searchable. Commit `.lorebin/` to share records with your team. Its `.gitignore` keeps the local index out of Git.
 
 ## Use `lorebin` with a coding agent
 
