@@ -18,7 +18,7 @@ curl -fsSL https://raw.githubusercontent.com/anoopkcn/lorebin/HEAD/install.sh | 
 
 Make sure `~/.local/bin` is on your `PATH`. On Windows x64, follow the [PowerShell instructions](https://lorebin.io/docs/#windows) to download and verify the release ZIP.
 
-Run `lorebin help` to check your installation. If the menu is missing `list`, `edit` or `similar`, [build Lorebin from source](CONTRIBUTING.md#build-lorebin-from-source) to follow these examples.
+Run `lorebin help` to check your installation and see the available commands.
 
 ## Get started
 

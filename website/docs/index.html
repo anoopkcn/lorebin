@@ -54,7 +54,7 @@
       <p>Start with <a href="#install">installation and setup</a> or try <a href="#first-task">creating a task and reading its summary</a>. The <a href="#command-reference">command reference</a> lists syntax, options and exit codes.</p>
 
       <h2 id="install">Installation and setup</h2>
-      <p>The <a href="https://github.com/anoopkcn/lorebin/releases/latest">GitHub release</a> includes builds for macOS and Linux on x86-64 and ARM64, and for Windows on x86-64. After installation, run <code>lorebin help</code>. If the menu lacks <code>list</code>, <code>edit</code> or <code>similar</code>, <a href="https://github.com/anoopkcn/lorebin/blob/HEAD/CONTRIBUTING.md#build-lorebin-from-source">build Lorebin from source</a> to use the commands in this guide.</p>
+      <p>The <a href="https://github.com/anoopkcn/lorebin/releases/latest">GitHub release</a> includes builds for macOS and Linux on x86-64 and ARM64, and for Windows on x86-64. You can also <a href="https://github.com/anoopkcn/lorebin/blob/HEAD/CONTRIBUTING.md#build-lorebin-from-source">build Lorebin from source</a>. Run <code>lorebin help</code> to check your installation and see the available commands.</p>
       <h3 id="macos-linux">macOS and Linux</h3>
       <p>The installer downloads the release for your CPU, verifies the SHA-256 checksum and runs <code>lorebin version</code> before replacing an existing copy. The default destination is <code>~/.local/bin</code>.</p>
       <pre class="install-command"><code><b>curl</b> <span class="option">-fsSL</span> https://raw.githubusercontent.com/anoopkcn/lorebin/HEAD/install.sh | <b>sh</b></code></pre>
@@ -181,7 +181,6 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
         </tbody>
       </table>
       <p>You can use <code>--project</code> and <code>--global</code> outside a checkout, even without enabled connections. Lorebin searches each project once. If a checkout is unavailable or Lorebin cannot choose between several copies, it reports the problem on standard error and searches the remaining projects.</p>
-      <p>Earlier versions used <code>local</code> as the default and did not store that choice. To keep searches local after upgrading, run <code>lorebin project scope local</code> again.</p>
       <h3 id="search-ranking">Ranking and passage limits</h3>
       <p>Full record IDs, references and file matches rank ahead of text matches. Lorebin recognizes related English word forms and splits identifiers into words. An exact word ranks above a related form.</p>
       <p>Titles and tags carry more weight than body text. Within the body, Lorebin favors <code>Symptoms</code>, <code>Cause</code>, <code>Attempts</code>, <code>Findings</code> and <code>Resolution</code>. It follows <a href="#decision-history"><code>SUPERSEDES</code> links</a> to favor the current note or decision. Local results come first when scores tie.</p>
@@ -197,7 +196,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       <pre><code><b>lorebin</b> sync
 <b>lorebin</b> query <span class="string">"SELECT kind, count(*) FROM records GROUP BY kind"</span></code></pre>
       <h3 id="sql-schema">Tables and record IDs</h3>
-      <p>Inspect the schema with <code>sqlite_schema</code> and check individual columns with <code>PRAGMA table_info</code>. The schema can change between Lorebin versions.</p>
+      <p>Inspect the schema with <code>sqlite_schema</code> and check individual columns with <code>PRAGMA table_info</code>.</p>
       <pre><code><b>lorebin</b> query <span class="string">"SELECT name, sql FROM sqlite_schema WHERE type = 'table'"</span>
 <b>lorebin</b> query <span class="string">"PRAGMA table_info(records)"</span></code></pre>
       <p>Use <code>records.slug</code> for a short name you can pass to <code>lorebin show</code> and <code>records.id</code> for a permanent reference. Use <code>doc</code> for joins within the index. That number can change when Lorebin rebuilds the index.</p>
@@ -243,7 +242,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
           <tr><td><code>disabled</code></td><td>No one can create a record by accepting a suggestion.</td></tr>
         </tbody>
       </table>
-      <p>The <a href="#agent-skill">agent skill</a> defines the difference between <code>agent</code> and <code>manual</code>. The CLI cannot tell who ran the command. Upgrades preserve explicitly saved policies. Checkouts that relied on the earlier default of <code>manual</code> switch to <code>agent</code> unless you set <code>lorebin project acceptance manual</code>.</p>
+      <p>The <a href="#agent-skill">agent skill</a> defines the difference between <code>agent</code> and <code>manual</code>. The CLI cannot tell who ran the command. To require your approval, run <code>lorebin project acceptance manual</code> in this checkout.</p>
       <p>Run <a href="#cmd-accept"><code>lorebin accept install-link</code></a> to create the record and print its new ID. The record includes the submitted text and the original suggestion ID in <code>SUGGESTION</code>. You can <a href="#share-records">share the record through Git</a>.</p>
       <p>A local suggestion keeps its tags, files and optional <code>SOURCE</code>. If the source belongs to this project, accept the suggestion in a checkout that contains the record. For an external source, Lorebin preserves the full <code>PROJECT/ID</code> even if the other checkout is unavailable.</p>
       <p>For a suggestion from another project, Lorebin records the sender's project ID and source record ID in <code>ORIGIN</code>. You can accept it even if the sender's checkout is unavailable.</p>
@@ -640,7 +639,7 @@ Check whether the time zone test restores the original setting.</code></pre>
 
       <details id="example-query">
         <summary><b>Read-only SQL to find every record for a file</b></summary>
-        <p>In the project from the <a href="#first-task">date test example</a>, build the index and find the records that list <code>tests/date.zig</code> in <code>FILES</code>. The sample output shows the task and its <a href="#example-links">related note</a>.</p>
+        <p>In the project from the <a href="#first-task">date test example</a>, build the index and find the records that list <code>tests/date.zig</code> in <code>FILES</code>.</p>
         <pre><code><b>lorebin</b> sync
 <b>lorebin</b> query <span class="option">--json --stdin</span> &lt;&lt;'SQL'
 SELECT slug, kind, status
@@ -648,15 +647,13 @@ FROM records JOIN files USING (doc)
 WHERE path = 'tests/date.zig'
 ORDER BY slug;
 SQL</code></pre>
+        <p>The <code>result</code> object contains the task and its <a href="#example-links">related note</a>.</p>
         <pre class="output"><code>{
-  "version": 1,
-  "result": {
-    "columns": ["slug", "kind", "status"],
-    "rows": [
-      ["date-test", "task", "OPEN"],
-      ["test-order", "note", null]
-    ]
-  }
+  "columns": ["slug", "kind", "status"],
+  "rows": [
+    ["date-test", "task", "OPEN"],
+    ["test-order", "note", null]
+  ]
 }</code></pre>
         <p>Each row gives the slug, kind and status in the order listed by <code>columns</code>. The note has no status, so its third value is <code>null</code>. Records without a slug have <code>null</code> in the first column.</p>
       </details>

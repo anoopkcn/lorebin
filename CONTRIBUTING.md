@@ -4,7 +4,7 @@ This guide explains how to build `lorebin` from source, run the tests and publis
 
 ## Build `lorebin` from source
 
-Use Zig 0.17.1 to build `lorebin`. Zig downloads the SQLite source pinned in `build.zig.zon` on the first build and compiles it into `lorebin` with FTS5 full-text search enabled. You can build and run `lorebin` without installing SQLite.
+Use the Zig toolchain listed under `.minimum_zig_version` in [the build manifest](build.zig.zon). On the first build, Zig downloads the SQLite source pinned in that file and compiles it into `lorebin` with FTS5 full-text search enabled. You can build and run `lorebin` without installing SQLite.
 
 On Linux and macOS, run these commands from the `lorebin` repository to build the executable and make it available in your current shell.
 
@@ -58,7 +58,7 @@ lorebin --root tests/zenv show r3nw
 
 The first `search` result matches `reinstall` to `reinstalls` in a closed task's title. Its findings explain why pinning the version failed. The resolution describes the workaround. The second command uses the short ID `r3nw` to show the handoff summary. Add `--full` to read the Markdown.
 
-To find every record that lists `src/envbuild.zig`, query the sample checkout's index. The task is closed. The note has no status, so its third value is `null`.
+To find every record that lists `src/envbuild.zig`, query the sample checkout's index.
 
 ```sh
 lorebin --root tests/zenv sync
@@ -70,16 +70,15 @@ ORDER BY id;
 SQL
 ```
 
+The `result` object shows a closed task and a note. The note has no status, so its third value is `null`.
+
 ```json
 {
-  "version": 1,
-  "result": {
-    "columns": ["id", "kind", "status"],
-    "rows": [
-      ["20261030-r3nw8v2bk5", "task", "CLOSED"],
-      ["20261211-k7mx4p9q2v", "note", null]
-    ]
-  }
+  "columns": ["id", "kind", "status"],
+  "rows": [
+    ["20261030-r3nw8v2bk5", "task", "CLOSED"],
+    ["20261211-k7mx4p9q2v", "note", null]
+  ]
 }
 ```
 
@@ -87,8 +86,10 @@ SQL
 
 Run `zig build release` with `tar` and `zip` on your `PATH`. It creates five archives in `zig-out/releases/`. Linux and macOS each get `x86_64` and `aarch64` tarballs. Windows x64 gets `lorebin-x86_64-windows.zip`. Each archive contains the executable and the license. The Linux binaries link statically against musl.
 
-To publish a release, set `.version` in `build.zig.zon`, commit the change and push a matching tag such as `v0.3.0`. The [release workflow](.github/workflows/release.yml) checks the version, runs the tests and verifies the installer on Linux. It extracts the Windows ZIP on a Windows runner, checks the version and runs the smoke test. Once the checks pass, it publishes all five archives and `SHA256SUMS` on GitHub Releases.
+To publish a release, set `.version` in `build.zig.zon` and commit the change. Prefix that value with `v` to form the Git tag and push the tag. The [release workflow](.github/workflows/release.yml) checks the version, runs the tests and verifies the installer on Linux. It extracts the Windows ZIP on a Windows runner, checks the version and runs the smoke test. Once the checks pass, it publishes all five archives and `SHA256SUMS` on GitHub Releases.
 
 ## Edit the website
 
 The website and documentation at [lorebin.io](https://lorebin.io) are the static files in `website/`. The [Pages workflow](.github/workflows/static.yml) publishes them on every push to `main`. The command reference in `website/docs/index.html` is written by hand, so update it when a command, option or output changes.
+
+Describe current behavior in the documentation and README. Leave out release numbers, changes from past releases and backward compatibility notes.
