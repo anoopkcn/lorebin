@@ -216,12 +216,14 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
   <b>lorebin</b> new <span class="string">"Check the published install link"</span> <span class="option">--inbox --file</span> README.md <span class="option">--stdin</span></code></pre>
       <p>To send a suggestion to another project on this machine, use <code>lorebin new TITLE --outbox PROJECT --source ID --stdin</code>. You need an <a href="#connect-projects">enabled direct connection</a>, one local source record and a message. The recipient gets the text and the IDs of your project and source record. Explain how to check the finding without access to the original record or its attachments.</p>
       <p>Use <a href="#cmd-list"><code>lorebin list --outbox</code></a> to check what happened to suggestions you sent. You can retract a pending suggestion with <code>lorebin withdraw ID</code>.</p>
-      <h3 id="annotate-suggestion">Names and tags</h3>
+      <h3 id="annotate-suggestion">Names, tags and follow-ups</h3>
       <p>Use <a href="#cmd-edit"><code>lorebin edit ID --slug NAME</code></a> to name a suggestion. The slug and any tags you add with <code>edit</code> belong to your project. Its worktrees share them on this machine. A project on the other side of a suggestion can choose its own name and tags.</p>
-      <p>For example, replace <code>ID</code> with a pending suggestion ID from <code>list --inbox</code>. These commands give it a name and add a tag.</p>
+      <p>For example, replace <code>ID</code> with a pending suggestion ID from <code>list --inbox</code>. These commands give it a name, add a tag and record a finding for other reviewers in this project.</p>
       <pre><code><b>lorebin</b> edit ID <span class="option">--slug</span> install-link <span class="option">--add-tag</span> docs
+<b>lorebin</b> edit install-link <span class="option">--append</span> Findings <span class="option">-m</span> <span class="string">"The link fails under /project/."</span>
 <b>lorebin</b> show install-link <span class="option">--full</span></code></pre>
-      <p>The submitted title, text, files and tags stay unchanged. Acceptance creates a record from that original submission. The slug and added tags stay with the suggestion.</p>
+      <p><strong>Appending to an outbox suggestion sends the text to the recipient.</strong> The sending checkout needs an enabled direct connection. Inbox review notes stay private to the receiving project. Only pending suggestions accept new evidence. Repeating the same section and text from the same project adds the evidence once.</p>
+      <p>The submitted title, text, files and tags stay unchanged. Acceptance creates a record from that original submission. The slug, added tags and evidence stay with the suggestion.</p>
       <h3 id="review-suggestion">Review and acceptance</h3>
       <p>Run <a href="#cmd-list"><code>lorebin list --inbox</code></a> to see pending suggestions and any that were interrupted during acceptance. Read the text with <code>lorebin show ID --full</code> and check for existing work with <code>lorebin show ID --similar</code>. Run <a href="#cmd-project-acceptance"><code>lorebin project acceptance</code></a> to check this checkout's policy.</p>
       <table>
@@ -362,7 +364,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       <details id="cmd-edit">
         <summary><code>lorebin <b>edit</b> ID [OPTIONS]</code></summary>
         <p>Both <code>edit</code> and <code>show</code> check this checkout's records and the project's inbox and outbox. If several items match, use a full ID. Use <code>PROJECT/ID</code> to select a record in the current project. To edit in another checkout, select it with <code>--root DIR</code>.</p>
-        <p>For a <a href="#annotate-suggestion">suggestion</a>, use <code>--slug NAME</code>, <code>--remove-slug</code>, <code>--add-tag TAG</code> or <code>--remove-tag TAG</code> to change the local name or tags.</p>
+        <p>For a <a href="#annotate-suggestion">suggestion</a>, use <code>--slug NAME</code>, <code>--remove-slug</code>, <code>--add-tag TAG</code> or <code>--remove-tag TAG</code> to change the local name or tags. On a pending suggestion, <code>--append SECTION</code> adds a private inbox note or sends an outbox follow-up. Supply the text with <code>-m TEXT</code>, <code>--message TEXT</code> or <code>--stdin</code>.</p>
         <p>Run <code>lorebin edit ID</code> to open a temporary copy of a local record. Set <code>VISUAL</code> or <code>EDITOR</code> to choose the editor. If both are set, Lorebin uses <code>VISUAL</code>. When the editor exits, Lorebin checks the Markdown and saves it only if the original record is unchanged. For scripted edits, use <a href="#revisions"><code>--revision HASH</code></a> to check for changes before saving.</p>
         <p>You can update several parts of a record in one edit. For example, <code>lorebin edit ID --clear "Next step" --status closed</code> removes the next step and closes the task.</p>
         <ul>
@@ -397,7 +399,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
         <p>Look up a record in this checkout or a suggestion in this project's inbox or outbox. If a short ID or slug matches more than one item, use the full ID.</p>
         <ul>
           <li><code>show ID</code> shows a <a href="#handoff">task summary</a>, an excerpt from a note or decision, or the status and available details of a suggestion.</li>
-          <li><code>show ID --full</code> prints the full Markdown and revision for a record or includes the body of a suggestion. In JSON, use <code>.result.record.revision</code> and <code>.result.text</code> for a record or <code>.result.body</code> for a suggestion.</li>
+          <li><code>show ID --full</code> prints the full Markdown and revision for a record or the original submission and any visible evidence for a suggestion. In JSON, use <code>.result.record.revision</code> and <code>.result.text</code> for a record. For a suggestion, use <code>.result.body</code> for the original text and <code>.result.evidence</code> for review notes and follow-ups.</li>
           <li><code>show ID --similar</code> finds <a href="#similar-work">related work</a> using the item's title and files. It excludes the item itself. Use <code>-n N</code> or <code>--limit N</code> to change the default of ten matches.</li>
           <li><code>show PROJECT</code> identifies the selected checkout. Use <code>show PROJECT/ID</code> or <code>show PROJECT/SLUG</code> for a record there. With another project's ID, <code>--similar</code> searches that checkout's records only. Its suggestions stay private.</li>
         </ul>

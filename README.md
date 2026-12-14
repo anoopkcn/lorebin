@@ -75,14 +75,17 @@ lorebin new "Check the preview configuration" --inbox
 lorebin list --inbox
 ```
 
-`show` and `edit` both look up records, inbox suggestions and outbox suggestions by full ID, unique short ID or slug. For example, replace `ID` with the suggestion ID from the list to give it a name.
+`show` and `edit` both look up records, inbox suggestions and outbox suggestions by full ID, unique short ID or slug. For example, replace `ID` with the suggestion ID from the list to give it a name and add a review note.
 
 ```sh
 lorebin edit ID --slug preview-config
+lorebin edit preview-config --append Findings -m "The preview uses a different base URL."
 lorebin show preview-config --full
 ```
 
-If you decide to accept the suggestion, `lorebin accept preview-config` creates a Markdown record in the current worktree. The slug and added tags stay with the suggestion on your machine. Commit the record to share it through Git.
+Inbox notes stay in your project. Appending to an outbox suggestion sends a follow-up to the recipient. The original submission stays unchanged.
+
+If you decide to accept the suggestion, `lorebin accept preview-config` creates a Markdown record in the current worktree. The slug and review notes stay with the suggestion on your machine. Commit the record to share it through Git.
 
 | What you want to do | Command |
 |---|---|

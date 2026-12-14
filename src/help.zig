@@ -195,7 +195,7 @@ pub fn command(cmd: Command) Str {
             \\Use PROJECT/ID or PROJECT/SLUG to read another registered project's records.
             \\A project ID alone shows the selected checkout. Suggestions are local to this project.
             \\
-            \\  --full           Include the entire Markdown record or suggestion body
+            \\  --full           Include the full record or the suggestion and its evidence
             \\  --similar        Find related records and pending inbox suggestions
             \\  -n, --limit N    Limit similar matches (default 10)
             \\
@@ -215,8 +215,11 @@ pub fn command(cmd: Command) Str {
             \\Records and suggestions:
             \\  --slug NAME | --remove-slug       Assign, rename or remove a slug
             \\  --add-tag TAG | --remove-tag TAG
+            \\  --append SECTION                  Supply -m TEXT, --message TEXT or --stdin
             \\
-            \\Suggestion slugs and added tags stay in this project.
+            \\Suggestion slugs and added tags stay in this project. On pending
+            \\suggestions, --append adds a private inbox review or sends an outbox
+            \\follow-up to the recipient. Read both with 'lorebin show ID --full'.
             \\
             \\Records only:
             \\  --title TITLE                     Change the title
@@ -226,7 +229,6 @@ pub fn command(cmd: Command) Str {
             \\  --add-file PATH | --remove-file PATH
             \\  --add-source ID | --remove-source ID
             \\  --add-dependency ID | --remove-dependency ID
-            \\  --append SECTION                  Supply -m TEXT, --message TEXT or --stdin
             \\  --replace SECTION                 Supply -m TEXT, --message TEXT or --stdin
             \\  --clear SECTION                   Remove the section and its subsections
             \\

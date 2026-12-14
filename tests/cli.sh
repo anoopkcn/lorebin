@@ -127,14 +127,16 @@ mkdir commands
     "$bin" edit "${pending#*-}" --slug shared-inbox-proposal --add-tag review --json | jq -e --arg id "$pending" '.result.id == $id' >/dev/null
     expect_error 4 new "Taken" --slug shared-inbox-proposal
     expect_error 2 edit shared-inbox-proposal --remove-slug --replace Findings -m "Overwrite"
-    "$bin" edit shared-inbox-proposal --remove-tag check --add-tag review >/dev/null
+    "$bin" edit shared-inbox-proposal --remove-tag check --add-tag review --append Findings -m "Reproduced." >/dev/null
     "$bin" show shared-inbox-proposal --full --json | jq -e '
         .result | .status == "pending" and .body == "Check first."
-        and .local_tags == ["review"] and (.properties | contains("TAGS: check"))' >/dev/null
+        and .local_tags == ["review"] and (.properties | contains("TAGS: check"))
+        and .evidence[0].text == "Reproduced."' >/dev/null
     "$bin" list --inbox --tag review --json | jq -e '.result | map(.slug) == ["shared-inbox-proposal"]' >/dev/null
     "$bin" edit "$pending" --remove-tag review --remove-slug >/dev/null
     expect_error 3 show shared-inbox-proposal
     "$bin" dismiss "${pending#*-}" -m "No longer relevant" >/dev/null
+    expect_error 4 edit "$pending" --append Findings -m "Too late"
     "$bin" show "${pending#*-}" --json | jq -e '
         .result | .status == "dismissed" and .reason == "No longer relevant" and .body == null and .local_tags == []' >/dev/null
     mkdir peer
@@ -156,12 +158,12 @@ mkdir commands
     expect_error 2 edit "$peer/storage" --title "Other"
     "$bin" project connect "$peer" >/dev/null
     sent=$("$bin" new "Check remote" --outbox "$peer" --source restored -m "Check storage.")
-    "$bin" edit "$sent" --slug sent-check --add-tag sent >/dev/null
-    "$bin" --root peer edit "$sent" --slug received --add-tag triage >/dev/null
+    "$bin" edit "$sent" --slug sent-check --add-tag sent --append Evidence -m "Version 2" >/dev/null
+    "$bin" --root peer edit "$sent" --slug received --add-tag triage --append Findings -m "Private" >/dev/null
     "$bin" show sent-check --full --json | jq -e '
-        .result | .body == "Check storage." and .local_tags == ["sent"]' >/dev/null
+        .result | .body == "Check storage." and .local_tags == ["sent"] and [.evidence[].text] == ["Version 2"]' >/dev/null
     "$bin" --root peer show received --full --json | jq -e '
-        .result | .local_tags == ["triage"]' >/dev/null
+        .result | .local_tags == ["triage"] and [.evidence[].text] == ["Version 2", "Private"]' >/dev/null
     expect_error 3 --root peer show sent-check
     "$bin" withdraw sent-check -m "Resolved" >/dev/null
     "$bin" --root peer show "$sent" --json | jq -e '.result | .status == "withdrawn" and .reason == "Resolved"' >/dev/null
@@ -411,6 +413,7 @@ $task  [pending task]    Review cache
     revised=$(propose --type note --resubmit)
     test "$revised" != "$note"
     "$bin" --root sender project disconnect "$receiver" >/dev/null
+    expect_error 2 --root sender edit "$revised" --append Findings -m "Disconnected"
     echo body | expect_error 2 --root sender new Bad --outbox "$receiver" --source "$source_id" --stdin
     "$bin" --root receiver dismiss "$replacement" >/dev/null
     for dir in sender receiver; do
@@ -506,11 +509,13 @@ Check the expiry."
     "$bin" show "$note" --full --json | jq -e --arg source "$accepted" '
         .result | .source == $source and .type == "note" and (.body | contains("expiry"))' >/dev/null
     expect_error 3 --root ../inbox-clone accept "$note"
-    "$bin" --root ../inbox-clone edit "$note" --slug cache-review >/dev/null
+    "$bin" --root ../inbox-clone edit "$note" --slug cache-review --append Findings -m "Check again." >/dev/null
+    "$bin" edit cache-review --append Findings -m "Check again." >/dev/null
     test "$(propose_note --file src/b)" = "$note"
+    test "$("$bin" show cache-review --full | grep -c '^Check again.$')" = 1
     saved=$("$bin" accept cache-review)
     record=".lorebin/records/$saved/RECORD.md"
-    test "$(grep -c 'cache-review' "$record")" = 0
+    test "$(grep -Ec 'cache-review|Check again' "$record")" = 0
     grep -Fxq -- "- SOURCE: $accepted" "$record"
     grep -Fxq -- "- SUGGESTION: $note" "$record"
     grep -Fxq -- '- FILES: src/a, src/b' "$record"

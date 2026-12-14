@@ -194,7 +194,7 @@ pub fn main(init: std.process.Init) !u8 {
         error.NotConnected => return fail(2, "Enable a direct connection with 'lorebin project connect ID' before sending."),
         error.NoSuggestion => return fail(3, "Suggestion not found in this project and view."),
         error.MissingItem => return fail(3, "No matching record or suggestion in this project."),
-        error.SuggestionEdit => return fail(2, "For suggestions, use --slug, --remove-slug, --add-tag or --remove-tag. The submitted text stays unchanged."),
+        error.SuggestionEdit => return fail(2, "For suggestions, use --slug, --remove-slug, --add-tag, --remove-tag or --append SECTION. The submitted text stays unchanged."),
         error.ExternalEdit => return fail(2, "To edit another project's records, select its checkout with --root DIR."),
         error.ProjectEdit => return fail(2, "A project ID selects a checkout. Give 'edit' a record or suggestion ID."),
         error.InvalidSlug => return fail(2, "Use lowercase letters, digits and internal hyphens for a slug. Full IDs are reserved."),
@@ -812,7 +812,7 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
     if (target_item == .suggestion) {
         var item = target_item.suggestion;
         if (similar) return printSimilar(project, registry, .{ .title = item.title, .files = (try item.header(arena)).files, .exclude = item.id, .limit = limit }, out);
-        if (!full) item.body = null;
+        if (full) try item.loadEvidence(registry.?, project.id.?) else item.body = null;
         if (out.json) return out.result(item);
         var list = try out.list(init.io);
         if (full) list.term.mode = .no_color;

@@ -35,7 +35,9 @@ properties: Str = "",
 body: ?Str = null,
 slug: ?Str = null,
 local_tags: []const Str = &.{},
+evidence: ?[]const Evidence = null,
 
+const Evidence = struct { project: Str, section: Str, text: Str };
 const fields = "id, sender, recipient, source, kind, title, status, reason, record_id, properties, slug, tags";
 const from = " FROM suggestions LEFT JOIN suggestion_metadata ON suggestion = id AND project = ?1";
 
@@ -97,6 +99,30 @@ pub fn header(s: Suggestion, arena: mem.Allocator) !Record {
     return Record.parse(arena, s.id, try Record.render(arena, s.title, s.type, s.properties), "");
 }
 
+fn checkRecipient(r: Registry, p: Project, recipient: Str) !void {
+    if (mem.eql(u8, p.id.?, recipient)) return;
+    for (try r.projectIds(p)) |target| {
+        if (mem.eql(u8, target, recipient)) return;
+    }
+    return error.NotConnected;
+}
+
+pub fn loadEvidence(s: *Suggestion, r: Registry, project: Str) !void {
+    const stmt = try sqlite.prepare(r.db,
+        \\SELECT project, section, body FROM suggestion_evidence
+        \\WHERE suggestion = ? AND project IN (?, ?) ORDER BY rowid
+    );
+    defer _ = sql.sqlite3_finalize(stmt);
+    try sqlite.bindAll(stmt, .{ s.id, project, s.sender });
+    var entries: std.ArrayList(Evidence) = .empty;
+    while (try sqlite.step(stmt)) try entries.append(r.arena, .{
+        .project = try sqlite.copyColumn(r.arena, stmt, 0),
+        .section = try sqlite.copyColumn(r.arena, stmt, 1),
+        .text = try sqlite.copyColumn(r.arena, stmt, 2),
+    });
+    s.evidence = entries.items;
+}
+
 pub fn edit(r: Registry, p: Project, id: Str, edits: []const Record.Edit) !Suggestion {
     try sqlite.exec(r.db, "BEGIN IMMEDIATE");
     errdefer sqlite.exec(r.db, "ROLLBACK") catch {};
@@ -115,6 +141,14 @@ pub fn edit(r: Registry, p: Project, id: Str, edits: []const Record.Edit) !Sugge
                 const tag = field.value.?;
                 if (field.action == .add) try tags.put(r.arena, tag, {}) else _ = tags.orderedRemove(tag);
             } else return error.SuggestionEdit;
+        },
+        .append => |entry| {
+            if (item.status != .pending) return error.NotPending;
+            try checkRecipient(r, p, item.recipient);
+            try r.write(
+                \\INSERT INTO suggestion_evidence(suggestion, project, section, body)
+                \\VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING
+            , .{ id, here, entry.section, mem.trimEnd(u8, entry.text, "\r\n") });
         },
         else => return error.SuggestionEdit,
     };
@@ -148,11 +182,7 @@ pub fn send(r: Registry, p: Project, proposal: Suggestion, resubmit: bool) !Sugg
     const fingerprint = try Record.revision(r.arena, try mem.join(r.arena, "\x00", if (proposal.properties.len == 0) parts[0..6] else &parts));
     try sqlite.exec(r.db, "BEGIN IMMEDIATE");
     errdefer sqlite.exec(r.db, "ROLLBACK") catch {};
-    if (!proposal.isLocal()) {
-        for (try r.projectIds(p)) |target| {
-            if (mem.eql(u8, target, proposal.recipient)) break;
-        } else return error.NotConnected;
-    }
+    try checkRecipient(r, p, proposal.recipient);
 
     const lookup = try sqlite.prepare(r.db, "SELECT " ++ fields ++ ", body" ++ from ++ " WHERE fingerprint = ? ORDER BY suggestions.rowid DESC LIMIT 1");
     defer _ = sql.sqlite3_finalize(lookup);

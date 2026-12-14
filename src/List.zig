@@ -81,6 +81,11 @@ pub fn suggestion(list: *List, s: Suggestion, box: Suggestion.Box, view: enum { 
         if (view == .full) {
             const body = mem.trimEnd(u8, s.body orelse "", "\r\n");
             if (body.len != 0) try list.term.writer.print("\n{s}\n", .{body});
+            for (s.evidence orelse &.{}) |entry| {
+                try list.term.writer.writeByte('\n');
+                try list.field(if (mem.eql(u8, entry.project, s.recipient)) "Review" else "Follow-up", entry.section);
+                try list.term.writer.print("\n{s}\n", .{entry.text});
+            }
         }
     }
 }
