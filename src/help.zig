@@ -1,5 +1,26 @@
+const std = @import("std");
+const mem = std.mem;
+const terminal = @import("terminal.zig");
 const skill = @import("skill.zig");
 const Str = []const u8;
+
+pub fn write(t: std.Io.Terminal, text: Str) !void {
+    const w = t.writer;
+    if (t.mode == .no_color) return w.writeAll(text);
+    var lines = mem.splitScalar(u8, text, '\n');
+    while (lines.next()) |line| {
+        const row = mem.trimStart(u8, line, " ");
+        if (row.len == line.len) {
+            try terminal.write(t, if (mem.endsWith(u8, line, ":")) .bold else null, line);
+        } else {
+            const end = mem.find(u8, row, "  ") orelse if (mem.startsWith(u8, row, "-")) row.len else 0;
+            try w.writeAll(line[0 .. line.len - row.len]);
+            if (end != 0) try terminal.write(t, .cyan, row[0..end]);
+            try w.writeAll(row[end..]);
+        }
+        if (lines.index != null) try w.writeByte('\n');
+    }
+}
 
 pub const Command = enum { help, version, @"--version", skill, init, project, new, list, search, similar, sync, query, ref, todo, doctor, show, edit, accept, dismiss, withdraw };
 pub const ProjectAction = enum { upgrade, fork, list, discover, prefer, forget, connections, connect, disconnect, scope, acceptance };

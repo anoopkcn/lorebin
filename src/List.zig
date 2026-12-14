@@ -14,12 +14,8 @@ started: bool = false,
 
 const label_width = "[dismissed task]".len;
 
-pub fn init(io: Io, file: Io.File, writer: *Io.Writer) !List {
-    return .{ .writer = writer, .columns = try terminalWidth(io, file) };
-}
-
-fn terminalWidth(io: Io, file: Io.File) !usize {
-    if (!try file.isTty(io)) return 0;
+pub fn terminalWidth(io: Io) !usize {
+    const file = Io.File.stdout();
     if (@import("builtin").os.tag == .windows) {
         var info = std.os.windows.CONSOLE.USER_IO.GET_SCREEN_BUFFER_INFO;
         if (try info.operate(io, file) != .SUCCESS) return 0;

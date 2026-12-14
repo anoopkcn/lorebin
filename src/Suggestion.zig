@@ -1,5 +1,6 @@
 const Suggestion = @This();
 const std = @import("std");
+const diagnostic = @import("terminal.zig").diagnostic;
 const mem = std.mem;
 const sql = @import("sqlite");
 const sqlite = @import("sqlite.zig");
@@ -78,7 +79,7 @@ pub fn get(r: Registry, project: Str, box: ?Box, ref: Str) !Suggestion {
     if (!try sqlite.step(stmt)) return error.NoSuggestion;
     const item = try read(r, stmt);
     if (try sqlite.step(stmt)) {
-        std.debug.print("Multiple suggestions match '{s}'. Use the full ID.\n", .{ref});
+        diagnostic(.red, "Multiple suggestions match '{s}'. Use the full ID.", .{ref});
         return error.Ambiguous;
     }
     return item;
@@ -202,7 +203,7 @@ pub fn accept(r: Registry, p: Project, id: Str) !Suggestion {
         _ = try project.publish(record_id, try s.markdown(project.arena));
     }
     if (s.status == .accepting) {
-        errdefer std.debug.print("Record {s} exists. Retry 'lorebin accept {s}' in this checkout to finish the registry update.\n", .{ record_id, id });
+        errdefer diagnostic(.yellow, "Record {s} exists. Retry 'lorebin accept {s}' in this checkout to finish the registry update.", .{ record_id, id });
         const finish_stmt = try sqlite.prepare(r.db, "UPDATE suggestions SET status = 'accepted' WHERE id = ?");
         defer _ = sql.sqlite3_finalize(finish_stmt);
         try sqlite.run(finish_stmt, .{id});

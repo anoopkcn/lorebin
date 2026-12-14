@@ -1,5 +1,6 @@
 const Record = @This();
 const std = @import("std");
+const diagnostic = @import("terminal.zig").diagnostic;
 const Project = @import("Project.zig");
 const mem = std.mem;
 const Str = []const u8;
@@ -147,7 +148,7 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
             continue;
         }
         if (mem.startsWith(u8, raw, "<<<<<<< ")) {
-            std.debug.print("{s}:{d}: unresolved merge, possible duplicate ID {s}\n", .{ path, line_no, id });
+            diagnostic(.red, "{s}:{d}: unresolved merge, possible duplicate ID {s}", .{ path, line_no, id });
             return error.Ambiguous;
         }
         if (title == null) {
@@ -308,7 +309,7 @@ fn splice(record: Record, arena: mem.Allocator, old: Str, new: Str) !Str {
 fn changeField(record: Record, arena: mem.Allocator, field: @FieldType(Edit, "field")) !Str {
     const key = field.key;
     if (mem.eql(u8, key, "STATUS") and record.summary.type != .task) {
-        std.debug.print("Only tasks can be opened or closed.\n", .{});
+        diagnostic(.red, "Only tasks can be opened or closed.", .{});
         return error.InvalidInput;
     }
     const separators: Str = if (mem.eql(u8, key, "TAGS") or mem.eql(u8, key, "FILES")) "," else ", \t";
@@ -384,7 +385,7 @@ pub fn edited(record: Record, arena: mem.Allocator, edit: Edit) !Str {
 }
 
 fn invalid(path: Str, line: usize, reason: Str) error{InvalidRecord} {
-    std.debug.print("{s}:{d}: {s}\n", .{ path, line, reason });
+    diagnostic(.red, "{s}:{d}: {s}", .{ path, line, reason });
     return error.InvalidRecord;
 }
 

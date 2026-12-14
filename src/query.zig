@@ -1,4 +1,5 @@
 const std = @import("std");
+const diagnostic = @import("terminal.zig").diagnostic;
 const sql = @import("sqlite");
 const sqlite = @import("sqlite.zig");
 const sync = @import("sync.zig");
@@ -57,7 +58,7 @@ fn authorize(_: ?*anyopaque, action: c_int, name: [*c]const u8, arg: [*c]const u
 }
 
 fn invalid(message: Str) error{InvalidQuery} {
-    std.debug.print("lorebin query: {s}\n", .{message});
+    diagnostic(.red, "lorebin query: {s}", .{message});
     return error.InvalidQuery;
 }
 

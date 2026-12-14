@@ -1,5 +1,6 @@
 const Project = @This();
 const std = @import("std");
+const diagnostic = @import("terminal.zig").diagnostic;
 const Io = std.Io;
 const Dir = Io.Dir;
 const mem = std.mem;
@@ -69,7 +70,7 @@ pub fn readProjectId(p: Project, name: Str) !?Str {
     const bytes = buf[0..try file.readPositionalAll(p.io, &buf, 0)];
     const id = mem.trimEnd(u8, bytes, "\r\n");
     if (bytes.len == buf.len or !isProjectId(id)) {
-        std.debug.print("Invalid project ID in {s}/.lorebin/{s}.\n", .{ p.path, name });
+        diagnostic(.red, "Invalid project ID in {s}/.lorebin/{s}.", .{ p.path, name });
         return error.InvalidRecord;
     }
     return try p.arena.dupe(u8, id);
@@ -97,7 +98,7 @@ pub fn suggestedConnections(p: Project) ![]const Str {
         const id = mem.trim(u8, raw, " \t");
         if (id.len == 0) continue;
         if (!isProjectId(id)) {
-            std.debug.print("Expected one project ID per line in {s}/.lorebin/connections.\n", .{p.path});
+            diagnostic(.red, "Expected one project ID per line in {s}/.lorebin/connections.", .{p.path});
             return error.InvalidRecord;
         }
         if (p.id != null and mem.eql(u8, p.id.?, id)) continue;
@@ -181,13 +182,13 @@ fn save(p: Project, dir: Dir, id: Str, text: Str, permissions: ?Io.File.Permissi
     if (record.summary.slug) |slug| {
         for (try p.byReference(slug)) |other| {
             if (mem.eql(u8, other.id, id) or !mem.eql(u8, other.slug orelse "", slug)) continue;
-            std.debug.print("Slug '{s}' is already used by {s}.\n", .{ slug, other.id });
+            diagnostic(.red, "Slug '{s}' is already used by {s}.", .{ slug, other.id });
             return error.Ambiguous;
         }
     }
     try writeAtomic(p.io, dir, "RECORD.md", text, permissions);
     sync.saved(p, record) catch |err| {
-        std.debug.print("Saved {s}, but the index update failed ({t}). Run 'lorebin sync' to retry.\n", .{ id, err });
+        diagnostic(.yellow, "Saved {s}, but the index update failed ({t}). Run 'lorebin sync' to retry.", .{ id, err });
     };
     return record.summary;
 }
@@ -262,8 +263,8 @@ pub fn resolve(p: Project, ref: Str) !Str {
     const matches = try p.byReference(ref);
     if (matches.len == 0) return error.MissingRecord;
     if (matches.len == 1) return matches[0].id;
-    std.debug.print("ambiguous reference '{s}':\n", .{ref});
-    for (matches) |item| std.debug.print("{s}\n", .{item.id});
+    diagnostic(.red, "ambiguous reference '{s}':", .{ref});
+    for (matches) |item| diagnostic(.cyan, "{s}", .{item.id});
     return error.Ambiguous;
 }
 

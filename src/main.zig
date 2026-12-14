@@ -2,6 +2,8 @@ const std = @import("std");
 const version = @import("options").version;
 const mem = std.mem;
 const Io = std.Io;
+const terminal = @import("terminal.zig");
+const diagnostic = terminal.diagnostic;
 const Project = @import("Project.zig");
 const Registry = @import("Registry.zig");
 const Record = @import("Record.zig");
@@ -68,7 +70,7 @@ const Args = struct {
     fn optionValue(args: *Args, name: Str) !?Str {
         const i = args.remove(name) orelse return null;
         if (i >= args.flag_end or mem.startsWith(u8, args.values.items[i], "--")) {
-            std.debug.print("Expected a value after {s}.\n", .{name});
+            diagnostic(.red, "Expected a value after {s}.", .{name});
             return error.InvalidInput;
         }
         args.flag_end -= 1;
@@ -130,35 +132,41 @@ fn singleLine(s: Str) !Str {
 }
 
 const Output = struct {
-    writer: *Io.Writer,
+    term: Io.Terminal,
+    tty: bool,
     json: bool,
 
     fn result(out: Output, value: anytype) !void {
-        try std.json.Stringify.value(.{ .version = 1, .result = value }, .{}, out.writer);
-        try out.writer.writeByte('\n');
+        try std.json.Stringify.value(.{ .version = 1, .result = value }, .{}, out.term.writer);
+        try out.term.writer.writeByte('\n');
     }
 
-    fn text(out: Output, value: Str) !void {
+    fn helpPage(out: Output, value: Str) !void {
         if (out.json) return out.result(value);
-        return out.writer.writeAll(value);
+        return help.write(out.term, value);
     }
 
     fn saved(out: Output, summary: Record.Summary) !void {
         if (out.json) return out.result(summary);
-        try out.writer.print("{s}\n", .{summary.id});
+        try out.term.writer.print("{s}\n", .{summary.id});
     }
 
     fn list(out: Output, io: Io) !List {
-        return List.init(io, .stdout(), out.writer);
+        return .{ .writer = out.term.writer, .columns = if (out.tty) try List.terminalWidth(io) else 0 };
     }
 
     fn projectInfo(out: Output, project: Project) !void {
         const parent = try project.readProjectId("forked-from");
         if (out.json) return out.result(.{ .id = project.id, .path = project.path, .forked_from = parent });
-        try out.writer.print("{s}  {s}\n", .{ project.id orelse "No project ID", project.path });
-        if (parent) |id| try out.writer.print("Forked from {s}\n", .{id});
+        try out.term.writer.print("{s}  {s}\n", .{ project.id orelse "No project ID", project.path });
+        if (parent) |id| try out.term.writer.print("Forked from {s}\n", .{id});
     }
 };
+
+fn fail(code: u8, message: Str) u8 {
+    diagnostic(.red, "{s}", .{message});
+    return code;
+}
 
 pub fn main(init: std.process.Init) !u8 {
     const arena = init.arena.allocator();
@@ -166,95 +174,44 @@ pub fn main(init: std.process.Init) !u8 {
     var args = try Args.init(arena, argv);
     var buffer: [4096]u8 = undefined;
     var stdout = Io.File.stdout().writerStreaming(init.io, &buffer);
-    const code: u8 = blk: {
-        run(init, &args, &stdout.interface) catch |err| switch (err) {
-            error.InvalidInput => {
-                if (args.topic) |cmd| {
-                    std.debug.print("Invalid arguments. Run 'lorebin help {t}' for usage.\n", .{cmd});
-                } else std.debug.print("Invalid arguments. Run 'lorebin help' for usage.\n", .{});
-                return 2;
-            },
-            error.InvalidRecord, error.InvalidQuery => return 2,
-            error.NoEditor => {
-                std.debug.print("Set VISUAL or EDITOR, or supply edit options on the command line.\n", .{});
-                return 2;
-            },
-            error.EditorFailed => {
-                std.debug.print("The editor failed. No changes were saved.\n", .{});
-                return 1;
-            },
-            error.NoQueryIndex => {
-                std.debug.print("No usable index. Run 'lorebin sync' before 'lorebin query'.\n", .{});
-                return 1;
-            },
-            error.NoCachedIndex => {
-                std.debug.print("No usable cached index. Run 'lorebin sync' or retry without --cached.\n", .{});
-                return 1;
-            },
-            error.NotConnected => {
-                std.debug.print("Enable a direct connection with 'lorebin project connect ID' before sending.\n", .{});
-                return 2;
-            },
-            error.NoSuggestion => {
-                std.debug.print("Suggestion not found in this project and view.\n", .{});
-                return 3;
-            },
-            error.NotPending => {
-                std.debug.print("Only pending suggestions can be reviewed or withdrawn.\n", .{});
-                return 4;
-            },
-            error.AcceptanceDisabled => {
-                std.debug.print("Acceptance is disabled in this checkout. See 'lorebin project acceptance'.\n", .{});
-                return 2;
-            },
-            error.WrongCheckout => {
-                std.debug.print("Retry in the checkout where acceptance started.\n", .{});
-                return 4;
-            },
-            error.SuggestionConflict => {
-                std.debug.print("The reserved record belongs to a different suggestion or lacks its suggestion ID.\n", .{});
-                return 4;
-            },
-            error.LegacyProject => {
-                std.debug.print("This project has no ID. Run 'lorebin project upgrade'.\n", .{});
-                return 2;
-            },
-            error.DoctorProblems => break :blk 2,
-            error.NoProject => {
-                std.debug.print("No Lorebin project found. Run 'lorebin init'.\n", .{});
-                return 3;
-            },
-            error.ProjectUnavailable => {
-                std.debug.print("Project unavailable. Check 'lorebin project list' or choose a checkout with 'lorebin project prefer DIR'.\n", .{});
-                return 3;
-            },
-            error.MissingRecord, error.FileNotFound => {
-                std.debug.print("Record or path not found.\n", .{});
-                return 3;
-            },
-            error.Ambiguous => return 4,
-            error.SkillConflict => break :blk 4,
-            error.GitFailed => {
-                std.debug.print("Git could not list the project's files, so Lorebin cannot tell which ones Git ignores.\n", .{});
-                return 1;
-            },
-            error.StaleRevision => {
-                std.debug.print("Revision changed. Read the record again before updating it.\n", .{});
-                return 5;
-            },
-            else => {
-                if (err != error.WriteFailed or (stdout.err orelse err) != error.BrokenPipe)
-                    std.debug.print("lorebin: {t}\n", .{err});
-                return 1;
-            },
-        };
-        break :blk 0;
+    const code: u8 = if (run(init, &args, &stdout.interface)) 0 else |err| switch (err) {
+        error.InvalidInput => {
+            if (args.topic) |cmd| {
+                diagnostic(.red, "Invalid arguments. Run 'lorebin help {t}' for usage.", .{cmd});
+            } else diagnostic(.red, "Invalid arguments. Run 'lorebin help' for usage.", .{});
+            return 2;
+        },
+        error.InvalidRecord, error.InvalidQuery => return 2,
+        error.NoEditor => return fail(2, "Set VISUAL or EDITOR, or supply edit options on the command line."),
+        error.EditorFailed => return fail(1, "The editor failed. No changes were saved."),
+        error.NoQueryIndex => return fail(1, "No usable index. Run 'lorebin sync' before 'lorebin query'."),
+        error.NoCachedIndex => return fail(1, "No usable cached index. Run 'lorebin sync' or retry without --cached."),
+        error.NotConnected => return fail(2, "Enable a direct connection with 'lorebin project connect ID' before sending."),
+        error.NoSuggestion => return fail(3, "Suggestion not found in this project and view."),
+        error.NotPending => return fail(4, "Only pending suggestions can be reviewed or withdrawn."),
+        error.AcceptanceDisabled => return fail(2, "Acceptance is disabled in this checkout. See 'lorebin project acceptance'."),
+        error.WrongCheckout => return fail(4, "Retry in the checkout where acceptance started."),
+        error.SuggestionConflict => return fail(4, "The reserved record belongs to a different suggestion or lacks its suggestion ID."),
+        error.LegacyProject => return fail(2, "This project has no ID. Run 'lorebin project upgrade'."),
+        error.DoctorProblems => 2,
+        error.NoProject => return fail(3, "No Lorebin project found. Run 'lorebin init'."),
+        error.ProjectUnavailable => return fail(3, "Project unavailable. Check 'lorebin project list' or choose a checkout with 'lorebin project prefer DIR'."),
+        error.MissingRecord, error.FileNotFound => return fail(3, "Record or path not found."),
+        error.Ambiguous => return 4,
+        error.SkillConflict => 4,
+        error.GitFailed => return fail(1, "Git could not list the project's files, so Lorebin cannot tell which ones Git ignores."),
+        error.StaleRevision => return fail(5, "Revision changed. Read the record again before updating it."),
+        else => {
+            if (err != error.WriteFailed or (stdout.err orelse err) != error.BrokenPipe)
+                diagnostic(.red, "lorebin: {t}", .{err});
+            return 1;
+        },
     };
     stdout.interface.flush() catch |err| {
         if ((stdout.err orelse err) != error.BrokenPipe) return err;
         if (code == 0) return 1;
     };
-    if (code == 4) std.debug.print("Skill conflict. Review the reported paths before trying again.\n", .{});
+    if (code == 4) diagnostic(.red, "Skill conflict. Review the reported paths before trying again.", .{});
     return code;
 }
 
@@ -267,12 +224,14 @@ fn runSkill(init: std.process.Init, args: *Args, root: ?Str, out: Output, show_h
     while (try args.option("--agent")) |name| {
         options.agents.insert(std.meta.stringToEnum(skill.Agent, name) orelse return error.InvalidInput);
     }
-    if (args.values.items.len == 0 and (show_help or arg_count == 0)) return out.text(help.command(.skill));
+    if (args.values.items.len == 0 and (show_help or arg_count == 0)) return out.helpPage(help.command(.skill));
     const name = try args.one();
-    if (mem.eql(u8, name, "show") and (show_help or arg_count == 1))
-        return out.text(if (show_help) help.skill_show else skill.guide);
+    if (mem.eql(u8, name, "show") and (show_help or arg_count == 1)) {
+        if (show_help) return out.helpPage(help.skill_show);
+        return if (out.json) out.result(skill.guide) else out.term.writer.writeAll(skill.guide);
+    }
     const action = std.meta.stringToEnum(skill.Action, name) orelse return error.InvalidInput;
-    if (show_help) return out.text(help.skillAction(action));
+    if (show_help) return out.helpPage(help.skillAction(action));
     if ((root != null and !options.project) or (options.force and action != .setup) or
         (options.dry_run and action == .status)) return error.InvalidInput;
 
@@ -304,7 +263,7 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
             defer registry.close();
             const policy = try registry.acceptance(project, update);
             if (out.json) return out.result(.{ .policy = policy });
-            return out.writer.print("{t}\n", .{policy});
+            return out.term.writer.print("{t}\n", .{policy});
         }
         if (action == .scope) {
             const update = try args.command(Registry.Scope);
@@ -313,7 +272,7 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
             defer registry.close();
             const scope = try registry.searchScope(project, update);
             if (out.json) return out.result(.{ .scope = scope });
-            return out.writer.print("{t}\n", .{scope});
+            return out.term.writer.print("{t}\n", .{scope});
         }
         if (action == .connections) {
             try args.done();
@@ -335,7 +294,7 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
         const enabled = action == .connect;
         try registry.setConnection(project, target, enabled);
         if (out.json) return out.result(.{ .target = target, .enabled = enabled });
-        return out.writer.print("{s}  {s}\n", .{ target, if (enabled) "enabled" else "disabled" });
+        return out.term.writer.print("{s}  {s}\n", .{ target, if (enabled) "enabled" else "disabled" });
     }
 
     if (root != null) return error.InvalidInput;
@@ -355,7 +314,7 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
             defer registry.close();
             const path = try registry.forget(dir);
             if (out.json) return out.result(.{ .path = path });
-            return out.writer.print("Forgot {s}\n", .{path});
+            return out.term.writer.print("Forgot {s}\n", .{path});
         },
         .list, .discover => {
             const dir = if (action == .discover) try args.one() else blk: {
@@ -437,7 +396,7 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
             const here = current != null and mem.eql(u8, current.?.id orelse "", id);
             const project = if (here) current.? else registry.resolve(id) catch |err| {
                 if (err != error.Ambiguous and err != error.ProjectUnavailable) return err;
-                if (err == error.ProjectUnavailable) std.debug.print("Skipping unavailable project {s}.\n", .{id});
+                if (err == error.ProjectUnavailable) diagnostic(.yellow, "Skipping unavailable project {s}.", .{id});
                 failed = err;
                 continue;
             };
@@ -451,7 +410,7 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
             }
             const ranked = index.collect(project, query) catch |err| {
                 if (here or err == error.OutOfMemory) return err;
-                std.debug.print("Skipping {s} ({s}): {t}\n", .{ id, project.path, err });
+                diagnostic(.yellow, "Skipping {s} ({s}): {t}", .{ id, project.path, err });
                 failed = err;
                 continue;
             };
@@ -481,8 +440,8 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
         for (match.passages) |passage| try list.passage(passage.heading, passage.text);
     }
     if (result.omitted != 0) {
-        if (result.matches.len != 0) try out.writer.writeByte('\n');
-        try out.writer.print("Omitted {d} passages.\n", .{result.omitted});
+        if (result.matches.len != 0) try out.term.writer.writeByte('\n');
+        try out.term.writer.print("Omitted {d} passages.\n", .{result.omitted});
     }
 }
 
@@ -631,7 +590,7 @@ fn runNew(init: std.process.Init, args: *Args, project: Project, out: Output) !v
             var list = try out.list(init.io);
             return list.suggestion(result, if (inbox) .inbox else .outbox, .full);
         }
-        return out.writer.print("{s}\n", .{result.id});
+        return out.term.writer.print("{s}\n", .{result.id});
     }
 
     if (try args.option("--origin")) |value| {
@@ -656,7 +615,7 @@ fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Ou
     else
         try Suggestion.finish(r, here, id, box, reason);
     if (out.json) return out.result(result);
-    try out.writer.print("{s}\n", .{if (cmd == .accept) result.record_id.? else result.id});
+    try out.term.writer.print("{s}\n", .{if (cmd == .accept) result.record_id.? else result.id});
 }
 
 fn runEdit(init: std.process.Init, args: *Args, refs: *Registry.References, out: Output) !void {
@@ -821,7 +780,7 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
         null;
     if (suggestion) |item| {
         if (id != null) {
-            std.debug.print("Multiple items match '{s}'. Use the full ID or PROJECT/ID for a record.\n", .{ref});
+            diagnostic(.red, "Multiple items match '{s}'. Use the full ID or PROJECT/ID for a record.", .{ref});
             return error.Ambiguous;
         }
         if (similar) return printSimilar(project, registry, .{ .title = item.title, .files = (try item.header(arena)).files, .exclude = item.id, .limit = limit }, out);
@@ -843,7 +802,7 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
     }, out);
     if (full) {
         if (out.json) return out.result(.{ .record = record.summary, .text = record.text });
-        return out.writer.print("{s}  revision {s}\n{s}", .{ record.summary.id, record.summary.revision, record.text });
+        return out.term.writer.print("{s}  revision {s}\n{s}", .{ record.summary.id, record.summary.revision, record.text });
     }
     if (!out.json) {
         var list = try out.list(init.io);
@@ -866,7 +825,7 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
             if (std.ascii.eqlIgnoreCase(section.baseHeading(), "Decision") or std.ascii.eqlIgnoreCase(section.baseHeading(), "Findings")) summary = text;
         }
         if (out.json) return out.result(.{ .record = record.summary, .summary = summary, .tags = record.tags, .files = record.files, .links = record.links });
-        if (summary.len != 0) try out.writer.print("\n{s}\n", .{summary});
+        if (summary.len != 0) try out.term.writer.print("\n{s}\n", .{summary});
         return;
     }
     var unresolved: std.ArrayList(Str) = .empty;
@@ -890,25 +849,38 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     const arena = init.arena.allocator();
     const io = init.io;
     const root = try args.option("--root");
-    const out: Output = .{ .writer = writer, .json = args.remove("--json") != null };
+    const json = args.remove("--json") != null;
+    const stdout = Io.File.stdout();
+    const tty = !json and try stdout.isTty(io);
+    terminal.color_allowed = !json and !init.environ_map.contains("NO_COLOR") and
+        !mem.eql(u8, init.environ_map.get("TERM") orelse "", "dumb");
+    var color = tty and terminal.color_allowed;
+    if (color and @import("builtin").os.tag == .windows) stdout.enableAnsiEscapeCodes(io) catch {
+        color = false;
+    };
+    const out: Output = .{
+        .term = .{ .writer = writer, .mode = if (color) .escape_codes else .no_color },
+        .tty = tty,
+        .json = json,
+    };
     const help_flag = args.remove("--help") != null;
-    const cmd = try args.command(Command) orelse return out.text(help.overview);
+    const cmd = try args.command(Command) orelse return out.helpPage(help.overview);
     args.topic = cmd;
     if (help_flag or cmd == .help) {
-        const topic = if (help_flag) cmd else try args.command(Command) orelse return out.text(help.overview);
+        const topic = if (help_flag) cmd else try args.command(Command) orelse return out.helpPage(help.overview);
         if (topic == .skill) return runSkill(init, args, root, out, true);
         if (topic == .project and args.values.items.len > 0) {
             const action = (try args.command(help.ProjectAction)).?;
             if (!help_flag) try args.done();
-            return out.text(help.projectAction(action));
+            return out.helpPage(help.projectAction(action));
         }
         if (!help_flag) try args.done();
-        return out.text(help.command(topic));
+        return out.helpPage(help.command(topic));
     }
     if (cmd == .version or cmd == .@"--version") {
         try args.done();
         if (out.json) return out.result(version);
-        return out.writer.writeAll("lorebin " ++ version ++ "\n");
+        return writer.writeAll("lorebin " ++ version ++ "\n");
     }
     if (cmd == .skill) return runSkill(init, args, root, out, false);
     if (cmd == .project) return runProject(init, args, root, out);
@@ -938,7 +910,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         .help, .version, .@"--version", .skill, .project, .search, .query, .new, .list, .show, .accept, .dismiss, .withdraw => unreachable,
         .init => {
             if (out.json) return out.result(.{ .path = ".lorebin/records" });
-            try out.writer.writeAll("Initialized .lorebin/records/\n");
+            try writer.writeAll("Initialized .lorebin/records/\n");
         },
         .edit => return runEdit(init, args, &refs, out),
         .similar => {
@@ -953,8 +925,8 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             const counts = try sync.refresh(project);
             if (out.json) return out.result(counts);
             if (counts.added == 0 and counts.updated == 0 and counts.removed == 0)
-                return out.writer.writeAll("Already up to date.\n");
-            try out.writer.print("{d} added, {d} updated, {d} removed.\n", .{ counts.added, counts.updated, counts.removed });
+                return writer.writeAll("Already up to date.\n");
+            try writer.print("{d} added, {d} updated, {d} removed.\n", .{ counts.added, counts.updated, counts.removed });
         },
         .ref, .todo => {
             const request: source.Scan = if (cmd == .ref) .{
@@ -971,8 +943,8 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             const hits = try source.scan(project, request);
             if (out.json) return out.result(hits);
             for (hits) |hit| {
-                if (hit.id) |id| try out.writer.print("{s}  ", .{id});
-                try out.writer.print("{s}:{d}: {s}\n", .{ hit.path, hit.line, hit.text });
+                if (hit.id) |id| try out.term.writer.print("{s}  ", .{id});
+                try out.term.writer.print("{s}:{d}: {s}\n", .{ hit.path, hit.line, hit.text });
             }
         },
         .doctor => {
@@ -982,9 +954,9 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             if (out.json) {
                 try out.result(issues);
             } else for (issues) |issue| {
-                try out.writer.print("{s}:{d}: {s}", .{ issue.path, issue.line, issue.reason });
-                if (issue.target) |target| try out.writer.print(" {s}", .{target});
-                try out.writer.writeByte('\n');
+                try out.term.writer.print("{s}:{d}: {s}", .{ issue.path, issue.line, issue.reason });
+                if (issue.target) |target| try out.term.writer.print(" {s}", .{target});
+                try out.term.writer.writeByte('\n');
             }
             if (issues.len != 0) return error.DoctorProblems;
         },
@@ -1033,7 +1005,7 @@ fn printTaskSummary(arena: mem.Allocator, record: Record, unresolved: []const St
         }
     }
     const missing = "Not recorded";
-    try out.writer.print(
+    try out.term.writer.print(
         \\Objective: {s}
         \\Latest progress: {s}
         \\Verification: {s}
@@ -1047,14 +1019,14 @@ fn printTaskSummary(arena: mem.Allocator, record: Record, unresolved: []const St
     });
     for (changed) |change| {
         if (change.commits) |count| {
-            try out.writer.print("Changed since verification: {s} ({d} commit{s}, latest {s})\n", .{
+            try out.term.writer.print("Changed since verification: {s} ({d} commit{s}, latest {s})\n", .{
                 change.path, count, if (count == 1) "" else "s", change.latest,
             });
         } else {
-            try out.writer.print("Possibly changed since verification: {s} (modified {s}, approximate)\n", .{ change.path, change.latest });
+            try out.term.writer.print("Possibly changed since verification: {s} (modified {s}, approximate)\n", .{ change.path, change.latest });
         }
     }
-    try out.writer.print("Unresolved dependencies: {s}\nNext step: {s}\n", .{
+    try out.term.writer.print("Unresolved dependencies: {s}\nNext step: {s}\n", .{
         if (unresolved.len == 0) "None" else try mem.join(arena, ", ", unresolved), next orelse missing,
     });
 }

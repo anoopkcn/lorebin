@@ -1,5 +1,6 @@
 const Registry = @This();
 const std = @import("std");
+const diagnostic = @import("terminal.zig").diagnostic;
 const builtin = @import("builtin");
 const mem = std.mem;
 const Io = std.Io;
@@ -173,7 +174,7 @@ const register_sql =
 fn warnRegistration(project: Project, err: anyerror) void {
     switch (err) {
         error.PermissionDenied, error.AccessDenied, error.ReadOnlyFileSystem => {},
-        else => std.debug.print("Could not register {s}: {t}\n", .{ project.path, err }),
+        else => diagnostic(.yellow, "Could not register {s}: {t}", .{ project.path, err }),
     }
 }
 
@@ -196,7 +197,7 @@ pub const References = struct {
             refs.tried = true;
             refs.registry = open(refs.init, null, false) catch |err| {
                 if (err == error.OutOfMemory) return err;
-                std.debug.print("Could not open the project registry: {t}\n", .{err});
+                diagnostic(.yellow, "Could not open the project registry: {t}", .{err});
                 return error.ProjectUnavailable;
             };
         }
@@ -206,7 +207,7 @@ pub const References = struct {
 
     pub fn resolveTarget(refs: *References, value: Str) !Str {
         const target = try Project.splitReference(value) orelse return refs.local.resolve(value);
-        errdefer std.debug.print("Could not resolve {s}.\n", .{value});
+        errdefer diagnostic(.red, "Could not resolve {s}.", .{value});
         const here = mem.eql(u8, refs.local.id orelse "", target.project);
         const project = if (here) refs.local else try refs.external(target.project);
         defer if (!here) project.close();
@@ -326,15 +327,15 @@ fn resolveMode(r: Registry, id: Str, report: bool) !Project {
         const candidate = try r.checkout(id, path, try sqlite.column(stmt, 1));
         if (sql.sqlite3_column_int(stmt, 2) != 0) {
             if (candidate) |p| return p;
-            if (report) std.debug.print("Preferred checkout unavailable: {s}\n", .{path});
+            if (report) diagnostic(.yellow, "Preferred checkout unavailable: {s}", .{path});
             return error.ProjectUnavailable;
         }
         const p = candidate orelse continue;
         if (selected) |first| {
             p.close();
             if (!report) return error.Ambiguous;
-            if (!ambiguous) std.debug.print("Ambiguous project {s}. Use 'lorebin project prefer DIR'.\n{s}\n", .{ id, first.path });
-            std.debug.print("{s}\n", .{p.path});
+            if (!ambiguous) diagnostic(.red, "Ambiguous project {s}. Use 'lorebin project prefer DIR'.\n{s}", .{ id, first.path });
+            diagnostic(.red, "{s}", .{p.path});
             ambiguous = true;
         } else selected = p;
     }
@@ -385,7 +386,7 @@ pub fn discover(r: Registry, path: Str) ![]const Checkout {
                 if (mem.eql(u8, entry.basename, skip)) break;
             } else walker.enter(r.io, entry) catch |err| switch (err) {
                 error.OutOfMemory => return err,
-                else => std.debug.print("Skipping {s}: {t}\n", .{ entry.path, err }),
+                else => diagnostic(.yellow, "Skipping {s}: {t}", .{ entry.path, err }),
             };
             continue;
         }
@@ -393,7 +394,7 @@ pub fn discover(r: Registry, path: Str) ![]const Checkout {
         const p = Project.open(r.arena, r.io, dir, false) catch |err| switch (err) {
             error.OutOfMemory => return err,
             else => {
-                if (err != error.InvalidRecord) std.debug.print("Skipping {s}: {t}\n", .{ dir, err });
+                if (err != error.InvalidRecord) diagnostic(.yellow, "Skipping {s}: {t}", .{ dir, err });
                 continue;
             },
         };

@@ -22,7 +22,8 @@ expect_problems() {
     test "$code" = 2
 }
 
-menu=$("$bin" help)
+menu=$(env -u NO_COLOR TERM=xterm-256color CLICOLOR_FORCE=1 "$bin" help)
+test "$("$bin" help --json | jq -r .result)" = "$menu"
 test "$("$bin")" = "$menu"
 test "$("$bin" --help)" = "$menu"
 test "$("$bin" skill)" = "$("$bin" help skill)"
