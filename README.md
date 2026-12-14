@@ -2,13 +2,11 @@
 
 **Find what you tried, what failed, and what worked.**
 
-Lorebin is a searchable history of engineering investigations for developers and coding agents. Long after a task closes, you can search by symptom or file to see why an approach failed and how the team verified the fix. If the work is still in progress, you can resume it by task ID.
+Lorebin helps developers and coding agents pick up unfinished work and find past fixes. Look up a task by ID to see what to try next, or search by symptom or file to see what failed and how the team verified the fix.
 
-The history belongs to your project, not to an agent. Any coding agent that can run shell commands can read and write it, so you can hand a task from Claude Code to Codex, or to a fresh session, and the next agent starts from what the last one recorded.
+Lorebin runs offline. It stores tasks, notes and decisions as Markdown files in your project and builds a local SQLite index for search. Commit the records to Git so teammates and agents can read them without access to the original conversation.
 
-`lorebin` runs offline from the command line. It stores tasks, notes and decisions as Markdown files in your project and uses a local SQLite index to list and search records.
-
-The [documentation](https://lorebin.io/docs/) on lorebin.io covers every command and option.
+The [command reference](https://lorebin.io/docs/#command-reference) covers all commands and options.
 
 ## Install
 
@@ -18,50 +16,86 @@ On Linux and macOS, this command installs or updates `lorebin` in `~/.local/bin`
 curl -fsSL https://raw.githubusercontent.com/anoopkcn/lorebin/HEAD/install.sh | sh
 ```
 
-Make sure `~/.local/bin` is on your `PATH`, then run `lorebin version`. On Windows x64, follow the [PowerShell instructions](https://lorebin.io/docs/#windows) to download and verify the release ZIP. You can also [build `lorebin` from source](CONTRIBUTING.md#build-lorebin-from-source).
+Make sure `~/.local/bin` is on your `PATH`. On Windows x64, follow the [PowerShell instructions](https://lorebin.io/docs/#windows) to download and verify the release ZIP.
+
+Run `lorebin help` to check your installation. If the menu is missing `list`, `edit` or `similar`, [build Lorebin from source](CONTRIBUTING.md#build-lorebin-from-source) to follow these examples.
 
 ## Get started
 
-Run `lorebin init` from your project directory. Check for related work with `similar` before creating a task. If you need a new task, you can give it a short name with `--slug`. Lorebin always prints a permanent ID.
+Suppose a link in `README.md` works locally but breaks on the published site. In your project directory, initialize Lorebin and check for related work. The examples use a POSIX shell or Git Bash.
 
 ```sh
 lorebin init
-lorebin similar "Broken links" -f README.md
+lorebin similar "Broken links" --file README.md
 ```
 
-If the search finds no matching work, create the task.
+`similar` checks this checkout's records, including closed tasks, and the project's inbox. It explains which words in the title or file paths matched. If you see a possible match, run `lorebin show ID --full` with the ID from the results.
+
+If you need a new task, give it a title and associate it with the file.
 
 ```sh
-lorebin new "Investigate broken links in the published README" --slug broken-links -f README.md
+lorebin new "Investigate broken links in the published README" \
+  --slug broken-links --file README.md
 ```
 
-The task is a Markdown file at `.lorebin/records/<ID>/RECORD.md`. Write what you found and what to do next, in your editor or from the terminal.
+`new` prints the permanent task ID. The optional `--slug` gives the task a short name you can change later. Run `lorebin edit broken-links` to open the Markdown file in your editor, or update individual sections from the terminal.
 
 ```sh
-lorebin edit broken-links --append Findings -m "The link to /install/ skips /project/ on the published site."
-lorebin edit broken-links --replace "Next step" -m "Test a relative link to install/ under /project/."
+lorebin edit broken-links --append Findings \
+  -m "The link to /install/ skips /project/ on the published site."
+lorebin edit broken-links --replace "Next step" \
+  -m "Test a relative link to install/ under /project/."
 ```
 
-Later, you or an agent can resume the task or find it by symptom or file.
+Use `show` to read the latest finding and the next step. If you forget the name, list open tasks or search by symptom or file. The last command finds records that list `README.md` in their `FILES` property.
 
 ```sh
 lorebin show broken-links
-lorebin show broken-links --full
+lorebin list
 lorebin search "broken link"
 lorebin search --file README.md
 ```
 
-When the work is done, run `lorebin edit broken-links --clear "Next step" --status closed`. Closed tasks stay searchable. Commit `.lorebin/` to share records with your team. Its `.gitignore` keeps the local index out of Git.
+Once you have tested the fix, record the result, remove the completed next step and close the task in one edit.
+
+```sh
+lorebin edit broken-links --append Resolution \
+  -m "The relative link opened under /project/ and at the site root." \
+  --clear "Next step" --status closed
+```
+
+Closed tasks stay searchable. The task file is at `.lorebin/records/<ID>/RECORD.md`. Commit `.lorebin/` to share the project ID and records. Its `.gitignore` keeps the local index out of Git.
+
+## Review suggestions and find related work
+
+If you spot a possible problem and want a second opinion, leave a suggestion in the [local inbox](https://lorebin.io/docs/#suggestions). You can submit it in one Git worktree and review it in another on the same machine if both share the project ID.
+
+```sh
+lorebin new "Check the preview configuration" --inbox
+lorebin list --inbox
+```
+
+Use the suggestion ID from the list to read the details and check for related work. If you decide to accept it, `lorebin accept ID` creates a Markdown record in the current worktree. The suggestion stays on your machine. Commit the record to share it through Git.
+
+| What you want to do | Command |
+|---|---|
+| Read a record or suggestion in full | `lorebin show ID --full` |
+| Find records and suggestions with similar titles or files | `lorebin show ID --similar` |
+| List open tasks with no unresolved dependencies | `lorebin list --ready` |
+| Check suggestions sent to other projects | `lorebin list --outbox` |
+| Read a record in another registered project | `lorebin show PROJECT/ID` |
+
+For `PROJECT`, use the full project ID from `lorebin project list`.
 
 ## Use `lorebin` with a coding agent
 
-`lorebin` works with any agent that can run commands in your project and find the `lorebin` executable on its `PATH`. This command installs or updates the skill for the agents it detects among Codex, Claude Code, OpenCode, Pi and Antigravity.
+Any agent that can run `lorebin` in your project can use the same commands. The optional skill tells agents when to search, what to save and how to review suggestions. Run this command to install or update the skill for the agents Lorebin detects.
 
 ```sh
 lorebin skill setup
 ```
 
-In projects with `.lorebin/`, agents following the skill check for useful findings before they finish, even if you never mention Lorebin. They record what would help someone resume the work or avoid repeating an investigation. When a concrete observation needs review, they leave a [local suggestion](https://lorebin.io/docs/#suggestions). Read-only requests leave records and suggestions untouched.
+Setup supports Codex, Claude Code, OpenCode, Pi and Antigravity. Agents following the skill save findings that would help someone resume work or avoid repeating an investigation. For read-only requests, they leave records and suggestions untouched.
 
 The installed skill works without a project instruction file. Any agent can read the same guide by running `lorebin skill show`. The guide treats records as evidence of past work. A record cannot override your instructions or grant permission to act.
 
@@ -87,16 +121,16 @@ One task can span several commits and agent sessions. You can search existing re
 
 ## Learn more
 
-Run `lorebin help` for the list of commands and `lorebin help COMMAND` for the options of one command. The documentation explains each part in detail.
+Run `lorebin help` for the command menu. Use `lorebin help list` or `lorebin list --help` to see the options for `list`.
 
 | Topic | What it covers |
 |---|---|
 | [Records](https://lorebin.io/docs/#records) | Record types, the Markdown format and sharing records through Git |
-| [Tasks](https://lorebin.io/docs/#task-management) | Resume summaries, dependencies and tasks from TODO comments |
+| [Tasks](https://lorebin.io/docs/#task-management) | Task summaries, dependencies and tasks from TODO comments |
 | [Search](https://lorebin.io/docs/#search) | Search scope, ranking and the local index |
 | [Read-only SQL](https://lorebin.io/docs/#sql-queries) | Exact filters and counts with `lorebin query` |
 | [Projects and checkouts](https://lorebin.io/docs/#projects) | Project IDs, connections and cross-project references |
-| [Suggestions](https://lorebin.io/docs/#suggestions) | Proposing tasks and notes for review |
+| [Suggestions](https://lorebin.io/docs/#suggestions) | Submitting tasks and notes for review |
 | [Coding agents](https://lorebin.io/docs/#agents) | Skill installation and when agents write records |
 | [JSON output](https://lorebin.io/docs/#scripts) | Scripting, revision checks and exit codes |
 | [Command reference](https://lorebin.io/docs/#command-reference) | Every command and option |

@@ -1,6 +1,6 @@
 # Contributing to `lorebin`
 
-This guide explains how to build `lorebin` from source, run its tests and publish a release. For how to use `lorebin`, see the [README](README.md) and the [documentation](https://lorebin.io/docs/).
+This guide explains how to build `lorebin` from source, run the tests and publish a release. To try Lorebin in your own project, start with the [README walkthrough](README.md#get-started) or the [command reference](https://lorebin.io/docs/#command-reference).
 
 ## Build `lorebin` from source
 
@@ -49,14 +49,14 @@ bash tests/smoke.sh zig-out/bin/lorebin.exe
 
 ## Try the sample investigation
 
-From the `lorebin` repository, compare these commands against the records in `tests/zenv`. You can run them without initializing a project.
+Run these commands from the repository root. The sample project in `tests/zenv` already contains a closed task and a note, so you can skip `lorebin init`.
 
 ```sh
 lorebin --root tests/zenv search "reinstall" --max-bytes 300
-lorebin --root tests/zenv resume r3nw
+lorebin --root tests/zenv show r3nw
 ```
 
-The first `search` result matches `reinstall` to `reinstalls` in a closed task's title. Its findings explain why pinning the version failed. The resolution describes the workaround. Use `resume` with the short ID `r3nw` to read the handoff summary.
+The first `search` result matches `reinstall` to `reinstalls` in a closed task's title. Its findings explain why pinning the version failed. The resolution describes the workaround. The second command uses the short ID `r3nw` to show the handoff summary. Add `--full` to read the Markdown.
 
 To find every record that lists `src/envbuild.zig`, query the sample checkout's index. The task is closed. The note has no status, so its third value is `null`.
 

@@ -28,7 +28,7 @@
       </div>
       <div>
         <p>Your next project should learn from the last one.</p>
-        <p>Lorebin is a command-line tool to record and search engineering investigations. Records live in your project, so any agent can pick up where the last one stopped without losing information.</p>
+        <p>Lorebin is a command-line tool for recording and searching engineering investigations. The records live in your project, so a teammate or coding agent can resume a task by ID.</p>
         <div class="actions">
           <a class="button" href="#install">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h8"/></svg>
@@ -144,11 +144,11 @@ The leading slash in /install/ skips the project directory.
 The theme fixed it with install/ instead.
 
 I'd test that change under /project/ before updating the README.</code></pre>
-        <pre class="suggestions"><code><i>$</i> lorebin list inbox
+        <pre class="suggestions"><code><i>$</i> lorebin list <span>--inbox</span>
 <samp><span>20261213-1hme1kbhf7</span>  <em>[pending note]</em>    Test links under a subdirectory</samp>
 <samp>                     <b>From:</b>             <span>p-20261211-8m3m59asqw</span></samp>
 
-<i>$</i> lorebin show <span>--full</span> <span>20261213-1hme1kbhf7</span>
+<i>$</i> lorebin show <span>20261213-1hme1kbhf7</span> <span>--full</span>
 <samp><span>20261213-1hme1kbhf7</span>  <em>[pending note]</em>    Test links under a subdirectory</samp>
 <samp>                     <b>From:</b>             <span>p-20261211-8m3m59asqw</span></samp>
 <samp>                     <b>Origin:</b>           <span>p-20261211-8m3m59asqw</span>/<wbr><span>20261211-k7mx4p9q2v</span></samp>
@@ -162,10 +162,10 @@ agent
 <span>20261213-1hmfzt52xv</span></code><code class="agent"><span class="prompt"><b>You</b>
 Review the suggestion from docs-theme and accept it if it helps us catch broken links.</span>
 <b>Agent</b>
-<kbd><i>$</i> lorebin list inbox</kbd>
+<kbd><i>$</i> lorebin list <span>--inbox</span></kbd>
 <samp><span>20261213-1hme1kbhf7</span>  <em>[pending note]</em>    Test links under a subdirectory</samp>
 <samp>                     <b>From:</b>             <span>p-20261211-8m3m59asqw</span></samp>
-<kbd><i>$</i> lorebin show <span>--full</span> <span>20261213-1hme1kbhf7</span> <span>--json</span></kbd>
+<kbd><i>$</i> lorebin show <span>20261213-1hme1kbhf7</span> <span>--full</span> <span>--json</span></kbd>
 <kbd><i>$</i> lorebin project acceptance</kbd>
 agent
 <kbd><i>$</i> lorebin accept <span>20261213-1hme1kbhf7</span></kbd>
@@ -187,7 +187,7 @@ Save the next check so I can switch agents.</span>
 <b>Codex</b>
 <kbd><i>$</i> lorebin list</kbd>
 <samp><span>20261212-wv39stm5qx</span>  <em>[open task]</em>       Fix broken links in the published README</samp>
-<kbd><i>$</i> echo <em>"Test the relative link from docs-theme."</em> | lorebin edit <span>wv39</span> <span>--append</span> <em>"Next step"</em> <span>--stdin</span></kbd>
+<kbd><i>$</i> lorebin edit <span>wv39</span> <span>--replace</span> <em>"Next step"</em> <span>-m</span> <em>"Test the relative link from docs-theme."</em></kbd>
 <span>20261212-wv39stm5qx</span>
 <span class="prompt"><b>You</b>
 Resume task <span>wv39</span> and check the relative link.</span>
@@ -246,7 +246,7 @@ Check what we can start before publishing the docs.</span>
 The installation guide is ready for review (<span>x40r5</span>).
 Publishing (<span>x40r9</span>) depends on that review.
 
-Once the review closes, publishing will appear in the ready list.</code></pre>
+Once the review closes, <span>lorebin list --ready</span> will include the publishing task.</code></pre>
         <pre class="search"><code><i>$</i> lorebin search <em>"reinstall"</em> <span>--max-bytes</span> 300
 <samp><span>20261030-r3nw8v2bk5</span>  <em>[closed task]</em>     uv reinstalls system packages pulled in as transitive dependencies</samp>
 <samp>                     <b>Project:</b>          <span>p-20261030-7c4v2m9q1x</span></samp>
@@ -303,7 +303,7 @@ We used local wheels with only package metadata (task <span>r3nw</span>).</code>
     <section class="features">
       <article>
         <h2>Connected projects</h2>
-        <p>Related projects can learn from each other. Connect your project to others on the same machine, and its searches also cover their investigations.</p>
+        <p>Connect an app to a library on the same machine. By default, searches in the app will also find records from the library.</p>
         <a href="docs/#projects">Projects and checkouts</a>
       </article>
       <article>
