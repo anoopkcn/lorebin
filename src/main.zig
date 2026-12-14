@@ -589,22 +589,25 @@ fn runNew(init: std.process.Init, args: *Args, project: Project, out: Output) !v
 
     if (queued) {
         const here = project.id orelse return error.LegacyProject;
-        const source_id = try args.option("--source");
+        const source_ref = try args.option("--source");
         const resubmit = args.remove("--resubmit") != null;
         if (kind == .decision) return error.InvalidInput;
         if (target) |id| {
-            if (inbox or !Project.isProjectId(id) or mem.eql(u8, here, id) or source_id == null or input == null) return error.InvalidInput;
+            if (inbox or !Project.isProjectId(id) or mem.eql(u8, here, id) or source_ref == null or input == null) return error.InvalidInput;
         }
         const title = try args.one();
-        const origin = if (source_id) |id| try project.resolve(id) else null;
+        const citation = if (source_ref) |value| blk: {
+            if (!inbox or (try Project.splitReference(value)).project == null) break :blk try project.resolve(value);
+            refs.registry = try Registry.open(init, project, true);
+            break :blk try refs.resolveTarget(value);
+        } else null;
         const body = if (input) |source_input| try source_input.read(init, project) else "";
-        const r = try Registry.open(init, project, true);
-        defer r.close();
-        const result = try Suggestion.send(r, project, .{
+        if (refs.registry == null) refs.registry = try Registry.open(init, project, true);
+        const result = try Suggestion.send(refs.registry.?, project, .{
             .id = try Project.newId(arena, init.io),
             .sender = here,
             .recipient = target orelse here,
-            .source = origin,
+            .source = citation,
             .type = kind,
             .title = title,
             .properties = properties.written(),

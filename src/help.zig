@@ -166,9 +166,10 @@ pub fn command(cmd: Command) Str {
             \\  -f, --file PATH       Associate a project-relative file with the record
             \\      --source ID       Cite a supporting record
             \\
-            \\Use either --inbox or --outbox to submit a suggestion. Both accept one
-            \\local --source. With --outbox, provide --source and a body.
-            \\--file and --tag are unavailable. Review with 'lorebin show ID --full'.
+            \\With --inbox, you can cite one record with --source ID or --source PROJECT/ID.
+            \\The suggestion stays in this project. Acceptance preserves the SOURCE link.
+            \\With --outbox, provide one local --source and a body. Omit --file and --tag.
+            \\Review a suggestion with 'lorebin show ID --full'.
             \\Identical submissions return the pending ID or the existing outcome.
             \\
             \\Only when creating a record directly:
@@ -186,6 +187,7 @@ pub fn command(cmd: Command) Str {
             \\  lorebin new "Review the docs" --tag docs --file README.md
             \\  lorebin new "Release checklist" --type note
             \\  lorebin new "Check cache expiry" --inbox --file src/cache.zig
+            \\  lorebin new "Check for stale cache entries" --inbox --source PROJECT/cache-fix
             \\  lorebin new "Review the build" --outbox PROJECT --source ID --stdin
         ),
         .list => page("List open tasks, notes and decisions, newest first.", "list [--inbox|--outbox]",

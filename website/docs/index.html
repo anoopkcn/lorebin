@@ -215,9 +215,12 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       <p>A suggestion is a task or note that someone can review before adding it to a project. Lorebin stores suggestions and their status outside Git in your <a href="#project-commands">local registry</a>. On the same machine, your worktrees share an inbox if they have the same project ID. Each worktree reads its own Markdown records.</p>
       <p>For example, send a suggestion from one worktree and find it in another with <code>lorebin list --inbox</code> or <a href="#similar-work"><code>lorebin similar TITLE</code></a>. A pending suggestion stays out of the regular task list and record searches. Accepting it creates a record in the worktree where you run <code>accept</code>. Run <code>lorebin similar TITLE --worktrees</code> from either worktree to find the accepted record.</p>
       <h3 id="send-suggestion">Submission requirements</h3>
-      <p>Use <a href="#cmd-new"><code>lorebin new TITLE --inbox</code></a> for a local suggestion. A title is enough. You can include file paths, tags, a local source record and a message in Markdown. The command prints a suggestion ID. Only suggestions from other projects have a <code>From:</code> line in the inbox.</p>
+      <p>Use <a href="#cmd-new"><code>lorebin new TITLE --inbox</code></a> for a local suggestion. A title is enough. You can include file paths, tags, one source record and a message in Markdown. The command prints a suggestion ID. Only suggestions from other projects have a <code>From:</code> line in the inbox.</p>
       <pre><code><b>echo</b> <span class="string">"The link works at /. Check whether it still opens under /project/."</span> |
   <b>lorebin</b> new <span class="string">"Check the published install link"</span> <span class="option">--inbox --file</span> README.md <span class="option">--stdin</span></code></pre>
+      <p>Use <code>--source date-test</code> to cite a local record. If a library you use fixed a similar problem, you can <a href="#cite-project">cite its record</a> in your own inbox. Replace <code>PROJECT</code> with the library's full project ID.</p>
+      <pre><code><b>lorebin</b> new <span class="string">"Check whether our tests restore the time zone"</span> <span class="option">--inbox --source</span> PROJECT/restore-time-zone</code></pre>
+      <p>Lorebin checks the source when you submit the suggestion. The citation requires no connection and sends nothing to the library project.</p>
       <p>To send a suggestion to another project on this machine, use <code>lorebin new TITLE --outbox PROJECT --source SLUG --stdin</code>. You need an <a href="#connect-projects">enabled direct connection</a>, one local source record and a message. The recipient gets the text and the IDs of your project and source record. Explain how to check the finding without access to the original record or its attachments.</p>
       <p>Use <a href="#cmd-list"><code>lorebin list --outbox</code></a> to check what happened to suggestions you sent. You can retract a pending suggestion with <code>lorebin withdraw SLUG</code>.</p>
       <h3 id="annotate-suggestion">Names, tags and follow-ups</h3>
@@ -240,7 +243,8 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       </table>
       <p>The <a href="#agent-skill">agent skill</a> defines the difference between <code>agent</code> and <code>manual</code>. The CLI cannot tell who ran the command. Upgrades preserve explicitly saved policies. Checkouts that relied on the earlier default of <code>manual</code> switch to <code>agent</code> unless you set <code>lorebin project acceptance manual</code>.</p>
       <p>Run <a href="#cmd-accept"><code>lorebin accept install-link</code></a> to create the record and print its new ID. The record includes the submitted text and the original suggestion ID in <code>SUGGESTION</code>. You can <a href="#share-records">share the record through Git</a>.</p>
-      <p>A local suggestion keeps its tags, files and optional <code>SOURCE</code>. If it cites a record, accept it in a checkout that contains that record. For a suggestion from another project, Lorebin records the sender's project ID and source record ID in <code>ORIGIN</code>. You can accept it even if the sender's checkout is unavailable.</p>
+      <p>A local suggestion keeps its tags, files and optional <code>SOURCE</code>. If the source belongs to this project, accept the suggestion in a checkout that contains the record. For an external source, Lorebin preserves the full <code>PROJECT/ID</code> even if the other checkout is unavailable.</p>
+      <p>For a suggestion from another project, Lorebin records the sender's project ID and source record ID in <code>ORIGIN</code>. You can accept it even if the sender's checkout is unavailable.</p>
       <p><a href="#cmd-dismiss"><code>lorebin dismiss install-link</code></a> declines the suggestion if it is still pending. The optional <code>--message TEXT</code> appears with the suggestion. A sending project can also see it in the outbox. See the <a href="#example-suggestion">cross-project example</a>.</p>
 
       <h2 id="agents">Coding agents</h2>
@@ -351,7 +355,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
         <summary><code>lorebin <b>new</b> TITLE [OPTIONS]</code></summary>
         <p>Create a task, note or decision and print its permanent ID. Tasks start open. To <a href="#send-suggestion">submit a task or note for review</a>, choose one of the following options. A new suggestion gets its own ID.</p>
         <ul>
-          <li><code>--inbox</code> submits a local suggestion. You can repeat <code>--file</code> and <code>--tag</code> and cite one local source.</li>
+          <li><code>--inbox</code> submits a local suggestion. You can repeat <code>--file</code> and <code>--tag</code> and cite one record with <code>--source ID</code> or <code>--source PROJECT/ID</code>.</li>
           <li><code>--outbox PROJECT --source ID</code> sends a suggestion to a directly connected project. Supply one local source and a message. Omit <code>--file</code> and <code>--tag</code>.</li>
         </ul>
         <p>Submitting the same suggestion twice returns the pending ID or reports the previous outcome. You can resend a withdrawn suggestion. Add <code>--resubmit</code> to send a dismissed suggestion again. Use <a href="#cmd-similar"><code>similar</code></a> to find suggestions with different wording before you submit one.</p>

@@ -155,8 +155,10 @@ mkdir commands
     expect_error 3 show "$private"
     expect_error 3 edit "$private" --slug private
     expect_error 3 show "$peer/$private"
+    expect_error 3 new Bad --inbox --source "$peer/$private"
     expect_error 2 edit "$peer/storage" --title "Other"
     "$bin" project connect "$peer" >/dev/null
+    expect_error 2 new Bad --outbox "$peer" --source "$peer/$remote" -m "Check storage."
     sent=$("$bin" new "Check remote" --outbox "$peer" --source restored -m "Check storage.")
     "$bin" edit "$sent" --slug sent-check --add-tag sent --append Evidence -m "Version 2" >/dev/null
     "$bin" --root peer edit "$sent" --slug received --add-tag triage --append Findings -m "Private" >/dev/null
@@ -524,6 +526,11 @@ Check the expiry."
     test "$(grep -c '^- ORIGIN:' "$record")" = 0
     test -z "$("$bin" list --inbox)"
     "$bin" list | grep -Fxq "$saved  [note]            Cache"
+    here=$(cat .lorebin/id)
+    qualified=$("$bin" new "Check zircon" --inbox --source "$here/$accepted")
+    expect_error 3 --root ../inbox-clone accept "$qualified"
+    saved=$("$bin" accept "$qualified")
+    grep -Fxq -- "- SOURCE: $here/$accepted" ".lorebin/records/$saved/RECORD.md"
     long_title="Move the JUPITER environment's bytecode cache off scratch"
     first=$("$bin" new "Inspect the scratch directory" --inbox)
     last=$("$bin" new "$long_title" --inbox)
@@ -531,6 +538,47 @@ Check the expiry."
     printf '%s\n' "$last  [pending task]    $long_title" "$first  [pending task]    Inspect the scratch directory" | cmp - listing
     direct=$(printf '## Details\n\nDirect body.' | "$bin" new "Direct note" --type note --file src/a --stdin)
     grep -Fxq 'Direct body.' ".lorebin/records/$direct/RECORD.md"
+    "$bin" doctor
+)
+
+mkdir inbox-citations
+(
+    cd inbox-citations
+    export XDG_DATA_HOME="$tmp/inbox-citations-data"
+    mkdir library
+    "$bin" init >/dev/null
+    "$bin" --root library init >/dev/null
+    library=$(cat library/.lorebin/id)
+    source_id=$("$bin" --root library new "Restore time zone" --slug restore-zone)
+    "$bin" --root library edit "$source_id" --status closed >/dev/null
+    target="$library/$source_id"
+    expect_error 2 new Bad --inbox --source "bad_name/$source_id"
+    expect_error 3 new Bad --inbox --source "$library/missing"
+    suggestion=$("$bin" new "Check dates" --inbox --source "$library/restore-zone")
+    test "$("$bin" new "Check dates" --inbox --source "$target")" = "$suggestion"
+    test "$("$bin" new "Check dates" --inbox --source "$library/${source_id#*-}")" = "$suggestion"
+    "$bin" list --inbox --json | jq -e --arg target "$target" '
+        .result | length == 1 and all(.sender == .recipient and .source == $target)' >/dev/null
+    "$bin" show "$suggestion" --full | grep -Fxq "                     Source:           $target"
+    test -z "$("$bin" list --outbox)"
+    test -z "$("$bin" --root library list --inbox --all)"
+    test -z "$("$bin" --root library list --outbox)"
+    expect_error 3 --root library show "$suggestion"
+    cp -R library fork
+    fork=$("$bin" --root fork project fork --json | jq -er .result.id)
+    other=$("$bin" new "Check dates" --inbox --source "$fork/$source_id")
+    test "$other" != "$suggestion"
+    "$bin" --root library edit "$source_id" --slug reset-zone >/dev/null
+    mv library offline
+    expect_error 3 new Bad --inbox --source "$target"
+    accepted=$("$bin" accept "$suggestion")
+    test "$("$bin" accept "$suggestion")" = "$accepted"
+    record=".lorebin/records/$accepted/RECORD.md"
+    grep -Fxq -- "- SOURCE: $target" "$record"
+    grep -Fxq -- "- SUGGESTION: $suggestion" "$record"
+    test "$(grep -c '^- ORIGIN:' "$record")" = 0
+    mv offline library
+    "$bin" ref "$library/reset-zone" --json | jq -e --arg id "$accepted" '.result | any(.id == $id)' >/dev/null
     "$bin" doctor
 )
 
@@ -584,10 +632,12 @@ mkdir references
     "$bin" --root other project >/dev/null
     check_links "ambiguous project"
     expect_error 4 --root local new Bad --source "$target"
+    expect_error 4 --root local new Bad --inbox --source "$target"
     "$bin" project prefer other >/dev/null
     rm "other/$record"
     check_links "missing target"
     expect_error 3 --root local new Bad --source "$target"
+    expect_error 3 --root local new Bad --inbox --source "$target"
     mv other offline
     check_links "project unavailable"
     "$bin" project prefer moved >/dev/null

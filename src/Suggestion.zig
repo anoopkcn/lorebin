@@ -45,6 +45,13 @@ pub fn isLocal(s: Suggestion) bool {
     return mem.eql(u8, s.sender, s.recipient);
 }
 
+fn localSource(s: Suggestion) ?Str {
+    if (!s.isLocal()) return null;
+    const source = s.source orelse return null;
+    const ref = Project.qualified(source) orelse return source;
+    return if (mem.eql(u8, ref.project, s.recipient)) ref.id else null;
+}
+
 fn read(r: Registry, stmt: *sql.sqlite3_stmt) !Suggestion {
     const arena = r.arena;
     var tags: std.ArrayList(Str) = .empty;
@@ -237,7 +244,9 @@ pub fn accept(r: Registry, p: Project, id: Str) !Suggestion {
             .dismissed, .withdrawn => return error.NotPending,
             .pending => {
                 if (try r.acceptance(project, null) == .disabled) return error.AcceptanceDisabled;
-                if (row.isLocal() and row.source != null and !try project.hasRecord(row.source.?)) return error.MissingRecord;
+                if (row.localSource()) |source| {
+                    if (!try project.hasRecord(source)) return error.MissingRecord;
+                }
                 const reserved = try Project.newId(project.arena, project.io);
                 try r.write("UPDATE suggestions SET status = 'accepting', record_id = ?, checkout = ? WHERE id = ?", .{ reserved, checkout, id });
                 row.status = .accepting;

@@ -131,7 +131,9 @@ The preview runs at / and the published site lives under /project/. The install 
 EOF
 ```
 
-Suggestions default to tasks. Use `--type note` for a reusable check. You can cite one local record with `--source ID`. Checkouts with the same project ID share the inbox on this machine.
+Suggestions default to tasks. Use `--type note` for a reusable check. Checkouts with the same project ID share the inbox on this machine.
+
+You can cite one local record with `--source ID` or a record in another registered project with `--source PROJECT/ID`. For example, if another project fixed a similar problem, use `lorebin new "Check the install link here" --inbox --source PROJECT/broken-links`. The suggestion stays in your project. Acceptance preserves the full `SOURCE` link even if the cited project is offline.
 
 ## Search connected projects
 
