@@ -421,6 +421,11 @@ section article a { margin-top: auto; }
   .scenarios { display: grid; }
   .terminal { min-height: 31.25rem; }
 }
+@media (min-width: 1024px) {
+  .hero { --lead: 5cqw; }
+  .hero p { margin-bottom: .875rem; font-size: 3.5cqw; line-height: 1.3; letter-spacing: normal; }
+  .hero p:first-child { margin-bottom: .5rem; }
+}
 @media (max-width: 1199px) {
   .hero { grid-template-columns: 40% 1fr; }
 }
