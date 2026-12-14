@@ -47,7 +47,7 @@ pub fn indexPath(project: Project, cache: Io.Dir) ![:0]const u8 {
 
 pub const Filter = struct {
     kind: ?Record.Kind = null,
-    status: ?Str = null,
+    task_status: ?Str = null,
     ready: bool = false,
     reverse: bool = false,
     tag: ?Str = null,
@@ -70,7 +70,9 @@ pub fn list(project: Project, policy: sync.Policy, filter: Filter) ![]const Reco
         records: for (0..values.len) |i| {
             const record = values[if (filter.reverse) values.len - 1 - i else i];
             if (filter.kind) |kind| if (record.summary.type != kind) continue;
-            if (filter.status) |status| if (!record.taskHasStatus(status)) continue;
+            if (filter.task_status) |status| {
+                if (record.summary.type == .task and !mem.eql(u8, record.summary.status.?, status)) continue;
+            }
             if (filter.tag) |tag| if (!contains(record.tags, tag)) continue;
             if (filter.file) |file| if (!contains(record.files, file)) continue;
             if (filter.ref) |ref| if (!mem.eql(u8, record.summary.slug orelse "", ref) and !mem.startsWith(u8, record.summary.id[9..], ref)) continue;
@@ -97,7 +99,7 @@ fn listRows(db: *sql.sqlite3, arena: mem.Allocator, filter: Filter) ![]const Rec
     ;
     const query = try arena.printSentinel(
         \\SELECT id, revision, title, kind, status, slug FROM records r
-        \\WHERE (?1 IS NULL OR kind = ?1) AND (?2 IS NULL OR status = ?2){s}
+        \\WHERE (?1 IS NULL OR kind = ?1) AND (?2 IS NULL OR kind != 'task' OR status = ?2){s}
         \\AND (?3 IS NULL OR EXISTS (SELECT 1 FROM tags WHERE doc = r.doc AND tag = ?3))
         \\AND (?4 IS NULL OR EXISTS (SELECT 1 FROM files WHERE doc = r.doc AND path = ?4))
         \\AND (?5 IS NULL OR slug = ?5 OR substr(id, 10, length(?5)) = ?5)
@@ -106,7 +108,7 @@ fn listRows(db: *sql.sqlite3, arena: mem.Allocator, filter: Filter) ![]const Rec
     const stmt = try prepare(db, query);
     defer _ = sql.sqlite3_finalize(stmt);
     const kind: ?Str = if (filter.kind) |k| @tagName(k) else null;
-    try sqlite.bindAll(stmt, .{ kind, filter.status, filter.tag, filter.file, filter.ref });
+    try sqlite.bindAll(stmt, .{ kind, filter.task_status, filter.tag, filter.file, filter.ref });
     if (filter.limit) |limit| try check(sql.sqlite3_bind_int64(stmt, 6, @intCast(limit)));
     var results: std.ArrayList(Record.Summary) = .empty;
     while (try step(stmt)) try results.append(arena, try metadata.summary(arena, stmt));

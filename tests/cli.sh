@@ -864,6 +864,8 @@ cmp expected "$file"
 sed '/^Try a wheel\./,/^Check CUDA\./d' appended >"$file"
 first=$("$bin" new "Build a wheel")
 second=$("$bin" new "Try it" --depends-on "${first#*-}" --source "$id")
+"$bin" list --type task --json | jq -e '.result | map(.status) == ["OPEN","OPEN"]' >/dev/null
+"$bin" list --status open --json | jq -e '.result | map(.status) == ["OPEN","OPEN"]' >/dev/null
 test "$("$bin" list --status closed)" = "$id  [closed task]     Check versions"
 "$bin" list --all --json | jq -e '.result | map(.status // .type) | sort == ["CLOSED","OPEN","OPEN","note"]' >/dev/null
 test "$("$bin" list --type note)" = "$note  [note]            Evidence"

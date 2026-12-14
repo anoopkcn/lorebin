@@ -55,7 +55,7 @@ trap 'rm -rf "$tmp"' EXIT
     first=$!
     "$bin" todo --file src/sample.zig --apply
     wait "$first"
-    open=$("$bin" list --cached)
+    open=$("$bin" list --cached --type task)
     task=${open%% *}
     test "$open" = "$task  [open task]       Check concurrent conversion"
     grep -Fq "TASK($task)" src/sample.zig

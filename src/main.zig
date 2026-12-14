@@ -760,7 +760,7 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
     if ((!tasks and (ready or status != null)) or (ready and (all or status != null))) return error.InvalidInput;
     const records = try index.list(project, policy, .{
         .kind = if (all) kind else kind orelse .task,
-        .status = if (all or !tasks) null else try Args.taskStatus(status) orelse "OPEN",
+        .task_status = if (all) null else try Args.taskStatus(status) orelse "OPEN",
         .ready = ready,
         .reverse = reverse,
         .tag = tag,

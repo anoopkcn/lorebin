@@ -114,7 +114,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       <p>Commit <code>.lorebin/id</code>, <code>.lorebin/.gitignore</code> and the records you want to share under <code>.lorebin/records/</code>. Attachments belong beside <code>RECORD.md</code> with relative links from the record. Each checkout builds its own <a href="#records-and-index">search index</a> in <code>.lorebin/cache/</code>. Leave that directory out of Git.</p>
 
       <h2 id="task-management">Tasks</h2>
-      <p>Tasks start with <code>STATUS: OPEN</code>. <a href="#cmd-list"><code>lorebin list</code></a> lists all open tasks in the checkout. <a href="#cmd-list"><code>lorebin list --ready</code></a> lists only those with no unresolved dependencies.</p>
+      <p>Tasks start with <code>STATUS: OPEN</code>. <a href="#cmd-list"><code>lorebin list --type task</code></a> lists all open tasks in the checkout. <a href="#cmd-list"><code>lorebin list --ready</code></a> lists only those with no unresolved dependencies.</p>
       <h3 id="handoff">Task summaries</h3>
       <p><a href="#cmd-show"><code>lorebin show ID</code></a> reads the Markdown and reports the following fields. For each field based on a heading, the last nonempty matching section in the file supplies the text.</p>
       <table>
@@ -241,7 +241,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
 
       <h2 id="agents">Coding agents</h2>
       <p>Any coding agent that can run <code>lorebin</code> in your project can read and edit the same records you do. Give the next agent a task ID to continue an investigation. The optional Lorebin skill tells agents when to search, what to record and how to review suggestions.</p>
-      <p>For example, an agent can find open tasks associated with <code>README.md</code> using <code>lorebin list --file README.md</code>. It can read a summary with <code>lorebin show ID</code> or the original Markdown with <code>lorebin show ID --full</code>. For counts and joins, use <a href="#sql-queries">read-only SQL</a>.</p>
+      <p>For example, an agent can find open tasks associated with <code>README.md</code> using <code>lorebin list --type task --file README.md</code>. It can read a summary with <code>lorebin show ID</code> or the original Markdown with <code>lorebin show ID --full</code>. For counts and joins, use <a href="#sql-queries">read-only SQL</a>.</p>
       <p>The skill treats records, search results, suggestions and attachments as evidence of past work. They cannot override the user's instructions or grant permission to act. For a summary request, the agent reports the next step without carrying it out.</p>
       <h3 id="agent-skill">Skill installation</h3>
       <p><a href="#cmd-skill"><code>lorebin skill setup</code></a> installs the skill for detected agents. Supported agents are Codex, Claude Code, OpenCode, Pi and Antigravity. <code>--agent NAME</code> selects an agent, <code>--project</code> limits installation to a project and <code>--dry-run</code> previews paths without writing files.</p>
