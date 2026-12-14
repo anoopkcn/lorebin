@@ -31,7 +31,7 @@ Watch for results that change the next step or would save someone from repeating
 
 Track work when asked. Otherwise, skip routine lookups, generic ideas and changes already explained by Git or documentation. If nothing qualifies, leave Lorebin unchanged and omit the check from your reply.
 
-Before creating a record or suggestion, search by symptom or file with `lorebin search --local "broken links"` or `lorebin search --local --file README.md`. Check `lorebin list inbox` separately because search includes closed tasks but omits pending suggestions. Add new evidence or corrections to a matching record. Avoid duplicating an existing proposal.
+Before creating a record or suggestion, search by symptom or file with `lorebin search --local "broken links"` or `lorebin search --local --file README.md`. Use `lorebin similar "broken links" -f README.md` to check related titles and files in local records and pending inbox suggestions. A shared file alone does not establish that two tasks cover the same problem. Add new evidence or corrections to a matching record. Avoid duplicating an existing proposal.
 
 - **Task.** Keep one task per problem across commits and sessions. Save searchable error text in `Symptoms`, failed approaches in `Attempts` and confirmed causes in `Cause`. Record blockers, regressions and results that affect the next action. Link independent follow-ups with `--source ID`.
 - **Note.** Save a reusable check, workaround or project constraint. Explain when it applies and how to verify it. Use `lorebin new TITLE --type note --source ID --stdin` to cite the original task.
@@ -63,14 +63,14 @@ Check the objective, unresolved dependencies and proposed next step against the 
 
 ### Track a new task
 
-Search first and update an existing task if it covers the same problem. If the work needs its own record, save the ID that `new` prints.
+Check `lorebin similar "Investigate the 404 on the install link" --file README.md`. Inspect a match with `lorebin show ID` or `lorebin inbox ID`. If the work needs its own record, save the ID that `new` prints.
 
 ```sh
-task=$(lorebin new "Investigate the 404 on the install link" --file README.md --similar)
+task=$(lorebin new "Investigate the 404 on the install link" --file README.md)
 lorebin show "$task"
 ```
 
-Check the title and file. After saving, `--similar` reports up to three related open tasks and three actionable inbox items on standard error. Inspect matches with `lorebin show ID` or `lorebin inbox ID`. The lookup leaves suggestions unchanged.
+Check the title and file. Use `lorebin similar TITLE` to revisit related records and suggestions. This lookup leaves both unchanged.
 
 ### Record a finding
 

@@ -1,7 +1,7 @@
 const skill = @import("skill.zig");
 const Str = []const u8;
 
-pub const Command = enum { help, version, @"--version", skill, init, project, new, list, search, sync, query, ref, todo, doctor, show, @"resume", edit, inbox, outbox, accept, dismiss, withdraw };
+pub const Command = enum { help, version, @"--version", skill, init, project, new, list, search, similar, sync, query, ref, todo, doctor, show, @"resume", edit, inbox, outbox, accept, dismiss, withdraw };
 
 const global_options =
     \\      --root DIR  Use this directory as the project root
@@ -23,6 +23,7 @@ pub const overview =
     \\  show     Read a record and its revision
     \\  resume   Review progress, dependencies and the next step
     \\  edit     Change a record, update progress or close a task
+    \\  similar  Check for related records and suggestions before creating one
     \\  todo     Preview or convert TODO comments into tasks
     \\
     \\Search and links:
@@ -138,13 +139,11 @@ pub fn command(cmd: Command) Str {
             \\
             \\Only when creating a record directly:
             \\      --slug NAME       Choose a unique name using lowercase letters, digits and hyphens
-            \\      --similar         Report similar open tasks and inbox suggestions
             \\      --depends-on ID   Block this task until the named task closes
             \\      --origin ID       Record a contribution's origin as PROJECT/ID
             \\      --supersedes ID   Replace a note or decision of the same type
             \\
-            \\For tasks, --similar shows up to three open tasks and three inbox items
-            \\on stderr. In JSON, read result.similar and result.similar_inbox.
+            \\Choose at most one body input. Use 'lorebin similar TITLE' before creating a record.
             \\You can repeat --tag and --file. Direct records also allow repeated
             \\--depends-on, --supersedes and --source. Links store full IDs.
             \\Use PROJECT/ID or PROJECT/SLUG for external records. With full IDs, --origin works offline.
@@ -173,6 +172,13 @@ pub fn command(cmd: Command) Str {
             \\For paths in FILES, report commits after the VERIFIED date in UTC.
             \\If Git history is unavailable, later file modification dates give
             \\an approximate warning. Pass --json to read result.changed_files.
+        ),
+        .similar => page("Find related records and inbox suggestions without saving anything.", "similar TITLE",
+            \\  -t, --type TYPE   Restrict matches to task, note or decision
+            \\  -f, --file PATH   Also look for this file (repeatable)
+            \\  -n, --limit N     Show at most N matches (default 10)
+            \\
+            \\Matches include closed tasks. Review each match before deciding to create a record.
         ),
         .edit => page("Update a local record by ID, short ID or slug.", "edit ID",
             \\With no changes specified, edit the Markdown in VISUAL or EDITOR.

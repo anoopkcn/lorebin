@@ -22,29 +22,36 @@ Make sure `~/.local/bin` is on your `PATH`, then run `lorebin version`. On Windo
 
 ## Get started
 
-From your project directory, create a project and a task. The command `new` prints the task's ID, which these commands keep in the shell variable `task`. They use a POSIX shell or Git Bash.
+Run `lorebin init` from your project directory. Check for related work with `similar` before creating a task. If you need a new task, you can give it a short name with `--slug`. Lorebin always prints a permanent ID.
 
 ```sh
 lorebin init
-task=$(lorebin new "Investigate broken links in the published README" --file README.md)
+lorebin similar "Broken links" -f README.md
+```
+
+If the search finds no matching work, create the task.
+
+```sh
+lorebin new "Investigate broken links in the published README" --slug broken-links -f README.md
 ```
 
 The task is a Markdown file at `.lorebin/records/<ID>/RECORD.md`. Write what you found and what to do next, in your editor or from the terminal.
 
 ```sh
-lorebin edit "$task" --append Findings -m "The link to /install/ skips /project/ on the published site."
-lorebin edit "$task" --replace "Next step" -m "Test a relative link to install/ under /project/."
+lorebin edit broken-links --append Findings -m "The link to /install/ skips /project/ on the published site."
+lorebin edit broken-links --replace "Next step" -m "Test a relative link to install/ under /project/."
 ```
 
 Later, you or an agent can resume the task or find it by symptom or file.
 
 ```sh
-lorebin resume "$task"
+lorebin resume broken-links
+lorebin show broken-links
 lorebin search "broken link"
 lorebin search --file README.md
 ```
 
-When the work is done, run `lorebin edit "$task" --clear "Next step" --status closed`. Closed tasks stay searchable. Commit `.lorebin/` to share records with your team. Its `.gitignore` keeps the local index out of Git.
+When the work is done, run `lorebin edit broken-links --clear "Next step" --status closed`. Closed tasks stay searchable. Commit `.lorebin/` to share records with your team. Its `.gitignore` keeps the local index out of Git.
 
 ## Use `lorebin` with a coding agent
 

@@ -174,7 +174,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       <p>Titles and tags carry more weight than body text. Within the body, Lorebin favors <code>Symptoms</code>, <code>Cause</code>, <code>Attempts</code>, <code>Findings</code> and <code>Resolution</code>. It follows <a href="#decision-history"><code>SUPERSEDES</code> links</a> to favor the current note or decision. Local results come first when scores tie.</p>
       <p><code>--max-bytes N</code> limits headings and whole passages across all selected projects. The default is 8,000 bytes. Titles, paths and match explanations take extra space. Lorebin reports how many passages did not fit. See the <a href="#example-search">sample search results</a>.</p>
       <h3 id="records-and-index">Index updates</h3>
-      <p><code>list</code>, <code>search</code>, <code>new --similar</code>, slug lookup and <a href="#cmd-sync"><code>sync</code></a> build a local SQLite index at <code>.lorebin/cache/index.sqlite</code>. After that, <code>new</code> and <code>edit</code> update the entry for each saved record. Once it resolves an ID, <code>show</code> reads the record from Markdown.</p>
+      <p><code>list</code>, <code>search</code>, <code>similar</code>, slug lookup and <a href="#cmd-sync"><code>sync</code></a> build a local SQLite index at <code>.lorebin/cache/index.sqlite</code>. After that, <code>new</code> and <code>edit</code> update the entry for each saved record. Once it resolves an ID, <code>show</code> reads the record from Markdown.</p>
       <p>By default, <code>list</code> and <code>search</code> check for changes from an editor or Git before reading the index. Search checks each selected checkout. <code>lorebin sync</code> updates only the current checkout.</p>
       <p><code>--cached</code> skips the file check and requires an existing index. Results can miss external edits or include deleted records. After a branch switch, an external edit or an index warning, run <code>sync</code> or omit <code>--cached</code>. See the <a href="#example-cache">batch query example</a>.</p>
 
@@ -249,7 +249,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       <h3 id="agent-records">When agents write records</h3>
       <p>In a project with <code>.lorebin/</code>, an agent following the skill checks for useful findings as it works and again before a handoff or final reply. Even if you never mention Lorebin, it saves details that would help someone resume the work or avoid repeating an investigation.</p>
       <p>Read-only requests leave records and suggestions untouched. The agent tracks even small changes when you ask. Otherwise, it skips routine lookups and changes already explained by Git or the documentation.</p>
-      <p>Before creating a record or suggestion, the agent searches local records by symptom or file, including closed tasks. It checks the inbox separately because pending suggestions do not appear in search results.</p>
+      <p>Before creating a record or suggestion, the agent searches local records by symptom or file, including closed tasks. It uses <code>similar</code> to check related titles and files across records and pending suggestions.</p>
       <ul>
         <li>If a record covers the problem, the agent adds new evidence or corrections to that record.</li>
         <li>For a new problem, the agent keeps one task across commits and sessions. It links independent follow-up tasks with <code>--source ID</code>.</li>
@@ -302,13 +302,12 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
           <li><code>--outbox PROJECT --source ID</code> submits a proposal to a directly connected project. Supply one local source and a body. Files and tags stay local.</li>
         </ul>
         <p>Identical submissions return the pending ID or report the existing outcome. You can resend a withdrawn suggestion. Add <code>--resubmit</code> to submit a dismissed suggestion again.</p>
-        <p>Choose one way to provide a Markdown body. Use <code>-m TEXT</code> or <code>--message TEXT</code> for inline text, <code>--stdin</code> for standard input or <code>-e</code> or <code>--edit</code> to write it in your editor. Direct records support the following options. All except <code>--type</code>, <code>--slug</code>, <code>--similar</code> and <code>--origin</code> can repeat.</p>
+        <p>Choose one way to provide a Markdown body. Use <code>-m TEXT</code> or <code>--message TEXT</code> for inline text, <code>--stdin</code> for standard input or <code>-e</code> or <code>--edit</code> to write it in your editor. Direct records support the following options. All except <code>--type</code>, <code>--slug</code> and <code>--origin</code> can repeat.</p>
         <ul>
           <li><code>-t TYPE</code> or <code>--type TYPE</code> selects <code>task</code> (default), <code>note</code> or <code>decision</code>.</li>
           <li><code>--tag TAG</code> adds a label.</li>
           <li><code>-f PATH</code> or <code>--file PATH</code> associates a project-relative path with the record for <code>lorebin search --file</code>.</li>
           <li><code>--slug NAME</code> gives a record a short name. Lorebin leaves it unset unless you choose one.</li>
-          <li><code>--similar</code> reports up to three local open tasks and three actionable inbox suggestions after saving a task. Both lists rank shared files ahead of title matches. Matches and reasons go to standard error. With <code>--json</code>, read <code>.result.similar</code> for tasks and <code>.result.similar_inbox</code> for proposals. A failed lookup leaves the task saved and returns <code>null</code> for the affected list. Use <code>lorebin inbox ID</code> to read a matching proposal.</li>
           <li><code>--depends-on ID</code> makes a local task a <a href="#dependencies">prerequisite</a>.</li>
           <li><code>--source ID</code> or <code>--source PROJECT/ID</code> cites a supporting record and checks that it exists.</li>
           <li><code>--origin PROJECT/ID</code> <a href="#cite-project">credits a contribution</a> even when its project is offline.</li>
@@ -350,6 +349,11 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       </details>
 
       <h3 id="search-links">Search and validation</h3>
+      <details id="cmd-similar">
+        <summary><code>lorebin <b>similar</b> TITLE [--file PATH] [--type TYPE] [--limit N]</code></summary>
+        <p>Check for related work before creating a record or suggestion. Lorebin checks local records, including closed tasks, and actionable inbox suggestions. It explains which title terms and files matched. Shared files rank first. The command only reports matches.</p>
+        <p>Repeat <code>-f PATH</code> for each file. Use <code>-t TYPE</code> to restrict the type and <code>-n N</code> to change the default limit of ten matches. Each JSON result has a <code>scope</code> of <code>record</code> or <code>list inbox</code>.</p>
+      </details>
       <details id="cmd-search">
         <summary><code>lorebin <b>search</b> [QUERY] [OPTIONS]</code></summary>
         <p>Return <a href="#search-ranking">ranked passages</a> and the reasons for each match. Supply a query, a file or both. Results can match either one.</p>

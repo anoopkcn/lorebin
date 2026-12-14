@@ -653,48 +653,9 @@ fn runNew(init: std.process.Init, args: *Args, project: Project, out: Output) !v
         const origin = if (Project.qualified(value) != null) value else try refs.resolveTarget(value);
         try properties.writer.print("- ORIGIN: {s}\n", .{origin});
     }
-    const similar = args.remove("--similar") != null;
-    if (similar and kind != .task) return error.InvalidInput;
     const title = try args.one();
     if (input) |body| try properties.writer.print("\n{s}\n", .{mem.trimEnd(u8, try body.read(init, project), "\r\n")});
-    const saved = try project.createRecord(title, kind, properties.written());
-    if (!similar) return out.saved(saved);
-    const suggestions = index.similar(project, saved) catch |err| blk: {
-        std.debug.print("Saved {s}, but could not check for similar tasks ({t}).\n", .{ saved.id, err });
-        break :blk null;
-    };
-    const inbox_matches: ?[]const index.SimilarMatch = if (refs.registry) |r|
-        index.similarInbox(r, project.id.?, saved.title, properties.written()) catch |err| blk: {
-            std.debug.print("Saved {s}, but could not check the inbox ({t}).\n", .{ saved.id, err });
-            break :blk null;
-        }
-    else if (project.id == null) &.{} else null;
-    if (out.json) return out.result(.{
-        .id = saved.id,
-        .path = saved.path,
-        .revision = saved.revision,
-        .title = saved.title,
-        .type = saved.type,
-        .status = saved.status,
-        .slug = saved.slug,
-        .similar = suggestions,
-        .similar_inbox = inbox_matches,
-    });
-    try out.saved(saved);
-    var report = Io.Writer.Allocating.init(arena);
-    var list = try List.init(init.io, .stderr(), &report.writer);
-    list.spaced = true;
-    for ([_][]const index.SimilarMatch{ suggestions orelse &.{}, inbox_matches orelse &.{} }) |matches| {
-        for (matches) |other| {
-            if (other.suggestion) |s| {
-                try list.suggestion(s.*, .inbox);
-            } else {
-                try list.item(other.id, "open task", other.title);
-            }
-            try list.field("Matched", try mem.join(arena, ", ", other.reasons));
-        }
-    }
-    if (report.written().len != 0) std.debug.print("{s}", .{report.written()});
+    try out.saved(try project.createRecord(title, kind, properties.written()));
 }
 
 fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Output, cmd: Command) !void {
@@ -829,6 +790,22 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
     for (records) |item| try list.record(item);
 }
 
+fn printSimilar(project: Project, registry: ?Registry, request: index.SimilarQuery, out: Output) !void {
+    const matches = try index.similar(project, registry, request);
+    if (out.json) return out.result(matches);
+    var list = try out.list(project.io);
+    list.spaced = true;
+    for (matches) |match| {
+        if (match.suggestion) |s| {
+            try list.suggestion(s.*, .inbox);
+        } else {
+            const label: Str = if (match.type != .task) @tagName(match.type) else if (mem.eql(u8, match.status.?, "OPEN")) "open task" else "closed task";
+            try list.item(match.id, label, match.title);
+        }
+        try list.field("Matched", try mem.join(project.arena, ", ", match.reasons));
+    }
+}
+
 fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     const arena = init.arena.allocator();
     const io = init.io;
@@ -883,6 +860,13 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             try out.writer.writeAll("Initialized .lorebin/records/\n");
         },
         .edit => return runEdit(init, args, &refs, out),
+        .similar => {
+            var files: std.ArrayList(Str) = .empty;
+            while (try args.option("--file")) |path| try files.append(arena, try recordPath(arena, path));
+            const kind = try args.recordType();
+            const limit = try args.limit();
+            return printSimilar(project, refs.registry, .{ .title = try args.one(), .kind = kind, .files = files.items, .limit = limit }, out);
+        },
         .show => {
             const record = try project.read(try project.resolve(try args.one()));
             if (out.json) return out.result(.{ .record = record.summary, .text = record.text });

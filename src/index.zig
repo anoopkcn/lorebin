@@ -160,78 +160,67 @@ fn ftsApi(db: *sql.sqlite3) !*sql.fts5_api {
     return api orelse error.IndexFailed;
 }
 
+pub const SimilarQuery = struct {
+    title: Str,
+    files: []const Str = &.{},
+    kind: ?Record.Kind = null,
+    exclude: ?Str = null,
+    limit: ?usize = null,
+};
+
 pub const SimilarMatch = struct {
+    type: Record.Kind,
+    status: ?Str,
     id: Str,
     title: Str,
     reasons: []const Str,
-    suggestion: ?*const Suggestion,
+    suggestion: ?*const Suggestion = null,
+    priority: ContextQuery.MatchPriority,
+    score: usize,
+
+    fn before(_: void, a: SimilarMatch, b: SimilarMatch) bool {
+        if (a.priority != b.priority) return @backingInt(a.priority) < @backingInt(b.priority);
+        if (a.score != b.score) return a.score > b.score;
+        return mem.lessThan(u8, a.id, b.id);
+    }
 
     pub fn jsonStringify(m: SimilarMatch, writer: *std.json.Stringify) !void {
-        try writer.write(.{ .id = m.id, .title = m.title, .reasons = m.reasons });
-    }
-};
-
-const Similarity = struct {
-    const Ranked = struct {
-        item: SimilarMatch,
-        priority: ContextQuery.MatchPriority,
-        score: usize,
-
-        fn before(_: void, a: @This(), b: @This()) bool {
-            if (a.priority != b.priority) return @backingInt(a.priority) < @backingInt(b.priority);
-            if (a.score != b.score) return a.score > b.score;
-            return mem.lessThan(u8, a.item.id, b.item.id);
-        }
-    };
-
-    arena: mem.Allocator,
-    ranked: std.ArrayList(Ranked) = .empty,
-
-    fn add(s: *Similarity, hit: ContextQuery.Hit, title: Str, suggestion: ?*const Suggestion) !void {
-        if (hit.reasons.items.len == 0) return;
-        try s.ranked.append(s.arena, .{
-            .item = .{
-                .id = try s.arena.dupe(u8, hit.id),
-                .title = try s.arena.dupe(u8, title),
-                .reasons = hit.reasons.items,
-                .suggestion = suggestion,
-            },
-            .priority = hit.priority,
-            .score = hit.score,
+        try writer.write(.{
+            .id = m.id,
+            .title = m.title,
+            .type = m.type,
+            .status = m.status,
+            .scope = if (m.suggestion != null) @as(Str, "inbox") else "record",
+            .reasons = m.reasons,
         });
     }
-
-    fn top(s: Similarity) ![]const SimilarMatch {
-        mem.sort(Ranked, s.ranked.items, {}, Ranked.before);
-        const results = try s.arena.alloc(SimilarMatch, @min(3, s.ranked.items.len));
-        for (results, 0..) |*result, i| result.* = s.ranked.items[i].item;
-        return results;
-    }
 };
 
-pub fn similar(project: Project, task: Record.Summary) ![]const SimilarMatch {
-    return sync.query([]const SimilarMatch, project, .automatic, similarRows, .{ project.arena, task });
+pub fn similar(project: Project, registry: ?Registry, request: SimilarQuery) ![]const SimilarMatch {
+    return sync.query([]const SimilarMatch, project, .automatic, similarRows, .{ project, registry, request });
 }
 
-fn similarRows(db: *sql.sqlite3, arena: mem.Allocator, task: Record.Summary) ![]const SimilarMatch {
-    const query = try ContextQuery.parse(arena, task.title);
+fn similarRows(db: *sql.sqlite3, project: Project, registry: ?Registry, request: SimilarQuery) ![]const SimilarMatch {
+    const arena = project.arena;
+    var ranked: std.ArrayList(SimilarMatch) = .empty;
+    const query = try ContextQuery.parse(arena, request.title);
     var scorer = try ContextQuery.Scorer.init(query, try ftsApi(db));
     defer scorer.deinit();
     const stmt = try prepare(db,
         \\WITH hits(doc, path) AS (
         \\  SELECT rowid, NULL FROM docs WHERE docs MATCH ?1
         \\  UNION
-        \\  SELECT f.doc, f.path FROM records n JOIN files p ON p.doc = n.doc
-        \\    JOIN files f ON f.path = p.path WHERE n.id = ?2
+        \\  SELECT doc, path FROM files WHERE path IN (SELECT value FROM json_each(?2))
         \\)
-        \\SELECT r.id, r.title, group_concat(h.path, char(10) ORDER BY h.path)
+        \\SELECT r.id, r.title, group_concat(h.path, char(10) ORDER BY h.path), r.kind, r.status
         \\FROM hits h JOIN records r ON r.doc = h.doc
-        \\WHERE r.kind = 'task' AND r.status = 'OPEN' AND r.id != ?2
+        \\WHERE r.id IS NOT ?3 AND (?4 IS NULL OR r.kind = ?4)
         \\GROUP BY r.doc
     );
     defer _ = sql.sqlite3_finalize(stmt);
-    try sqlite.bindAll(stmt, .{ try query.expression(), task.id });
-    var ranked: Similarity = .{ .arena = arena };
+    const kind: ?Str = if (request.kind) |k| @tagName(k) else null;
+    const files_json = try std.json.Stringify.valueAlloc(arena, request.files, .{});
+    try sqlite.bindAll(stmt, .{ try query.expression(), files_json, request.exclude, kind });
     while (try step(stmt)) {
         const id = try column(stmt, 0);
         const title = try column(stmt, 1);
@@ -241,30 +230,27 @@ fn similarRows(db: *sql.sqlite3, arena: mem.Allocator, task: Record.Summary) ![]
             var files = mem.tokenizeScalar(u8, paths, '\n');
             while (files.next()) |path| try hit.reasons.append(arena, try arena.print("file {s}", .{path}));
         }
-        try ranked.add(hit, title, null);
+        if (hit.reasons.items.len == 0) continue;
+        try ranked.append(arena, .{
+            .id = try arena.dupe(u8, id),
+            .title = try arena.dupe(u8, title),
+            .type = std.meta.stringToEnum(Record.Kind, try column(stmt, 3)) orelse return error.CorruptIndex,
+            .status = try sqlite.copyOptionalColumn(arena, stmt, 4),
+            .reasons = hit.reasons.items,
+            .priority = hit.priority,
+            .score = hit.score,
+        });
     }
-    return ranked.top();
-}
 
-fn headerFiles(arena: mem.Allocator, properties: Str) ![]const Str {
-    if (properties.len == 0) return &.{};
-    return (try Record.parse(arena, "", try Record.render(arena, "-", .note, properties), "")).files;
-}
-
-pub fn similarInbox(registry: Registry, project_id: Str, title: Str, properties: Str) ![]const SimilarMatch {
-    const items = try Suggestion.list(registry, project_id, .inbox, false, null);
-    if (items.len == 0) return &.{};
-    const arena = registry.arena;
-    const query = try ContextQuery.parse(arena, title);
-    var scorer = try ContextQuery.Scorer.init(query, try ftsApi(registry.db));
-    defer scorer.deinit();
+    const items = if (registry) |r| try Suggestion.list(r, project.id.?, .inbox, false, null) else &.{};
     var last_match: std.StringHashMapUnmanaged(usize) = .empty;
-    for (try headerFiles(arena, properties)) |path| try last_match.put(arena, path, 0);
-    var ranked: Similarity = .{ .arena = arena };
+    for (request.files) |path| try last_match.put(arena, path, 0);
     for (items, 1..) |*item, i| {
+        if (request.kind != null and item.type != request.kind.?) continue;
+        if (mem.eql(u8, item.id, request.exclude orelse "")) continue;
         var hit = try scorer.scoreTitle(item.id, item.title);
         if (last_match.count() != 0) {
-            for (try headerFiles(arena, item.properties)) |path| {
+            for ((try item.header(arena)).files) |path| {
                 const seen = last_match.getPtr(path) orelse continue;
                 if (seen.* == i) continue;
                 seen.* = i;
@@ -272,9 +258,20 @@ pub fn similarInbox(registry: Registry, project_id: Str, title: Str, properties:
                 try hit.reasons.append(arena, try arena.print("file {s}", .{path}));
             }
         }
-        try ranked.add(hit, item.title, item);
+        if (hit.reasons.items.len == 0) continue;
+        try ranked.append(arena, .{
+            .id = item.id,
+            .title = item.title,
+            .type = item.type,
+            .status = @tagName(item.status),
+            .suggestion = item,
+            .reasons = hit.reasons.items,
+            .priority = hit.priority,
+            .score = hit.score,
+        });
     }
-    return ranked.top();
+    mem.sort(SimilarMatch, ranked.items, {}, SimilarMatch.before);
+    return ranked.items[0..@min(request.limit orelse 10, ranked.items.len)];
 }
 
 fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !retrieval.Ranked {

@@ -115,6 +115,7 @@ mkdir commands
     "$bin" --root peer init >/dev/null
     peer=$(cat peer/.lorebin/id)
     remote=$("$bin" --root peer new "Remote decision" --slug storage -t decision -m "Use Markdown.")
+    "$bin" --root peer similar "Remote" -t decision --json | jq -e --arg id "$remote" '.result | map(.id) == [$id]' >/dev/null
     "$bin" edit restored --add-source "$peer/storage" >/dev/null
     contribution=$("$bin" new "Citation" --origin "$peer/storage")
     grep -Fxq -- "- ORIGIN: $peer/$remote" ".lorebin/records/$contribution/RECORD.md"
@@ -324,7 +325,6 @@ mkdir suggestions
         expect_error 2 --root sender new Bad --outbox "$receiver" --inbox --source "$source_id" --stdin
         expect_error 2 --root sender new Bad --outbox "$receiver" --source "$source_id" --stdin --file private
         expect_error 2 --root sender new Bad --inbox --type decision
-        expect_error 2 --root sender new Bad --inbox --similar
         expect_error 2 --root sender new Bad --inbox --depends-on "$source_id"
         expect_error 2 --root sender new Bad --inbox --source "$source_id" --source "$source_id"
         expect_error 3 --root sender new Bad --inbox --source 20000101-0000000000
@@ -638,7 +638,7 @@ mkdir connections
         .result | .suggested == [$b] and .enabled == []' >/dev/null
     check_scope copy "$a"
     "$bin" --root b new "Satellite" >/dev/null
-    "$bin" --root a new "Satellite" --similar --json | jq -e '.result.similar == []' >/dev/null
+    "$bin" --root a similar "Satellite" --json | jq -e '.result == []' >/dev/null
     mkdir a/.lorebin/records/20261201-0000000000
     printf '# Broken\n\n- TYPE: task\n' >a/.lorebin/records/20261201-0000000000/RECORD.md
     expect_error 2 --root a search quartz
@@ -1037,35 +1037,24 @@ mkdir -p similar/.lorebin
     closed=$("$bin" new "Copper relay" --file second)
     "$bin" edit --status closed "$closed" >/dev/null
     test ! -e .lorebin/cache/index.sqlite
-    "$bin" new "Copper relay" --similar --file first --file second --json >matches 2>err
+    "$bin" similar "Copper relay" --file first --file second --json >matches 2>err
     test ! -s err
-    jq -e --arg both "$both" --arg blocked "$blocked" --arg title "$title" '
-        .result | .status == "OPEN" and .type == "task" and (.revision | length == 64)
-        and (.similar | map(.id) == [$both, $blocked, $title])
-        and (.similar | all(keys == ["id","reasons","title"]))
-        and .similar[0].reasons == ["term Copper (title)", "term relay (title)", "file first", "file second"]
-        and .similar[1].reasons == ["file second"] and .similar[2].title == .title' matches >/dev/null
-    "$bin" edit --status closed "$(jq -r .result.id matches)" >/dev/null
-    created=$("$bin" new "Copper relay" --file first --file second --similar 2>err)
-    test -f ".lorebin/records/$created/RECORD.md"
-    test "$(wc -l <err)" -eq 8
-    test "$(sed -n '1p' err)" = "$both  [open task]       Copper relay"
-    test "$(sed -n '2p' err)" = "                     Matched:          term Copper (title), term relay (title), file first, file second"
-    test "$(sed -n '4p' err)" = "$blocked  [open task]       Check wiring"
-    test "$(sed -n '5p' err)" = "                     Matched:          file second"
-    test "$(sed -n '7p' err)" = "$title  [open task]       Copper relay"
-    "$bin" new "Beryllium" --similar >/dev/null 2>err
-    test ! -s err
-    "$bin" new "Copper relay" --json | jq -e '.result | (has("similar") or has("similar_inbox")) | not' >/dev/null
+    jq -e --arg both "$both" --arg blocked "$blocked" --arg title "$title" --arg closed "$closed" '
+        .result | any(.id == $title) and any(.id == $closed and .status == "CLOSED")
+        and any(.type == "note") and any(.id == $blocked and .reasons == ["file second"])
+        and any(.id == $both and .reasons == ["term Copper (title)", "term relay (title)", "file first", "file second"])' matches >/dev/null
+    "$bin" similar "Copper relay" -t task -f first -f second -n 2 --json | jq -e '
+        .result | length == 2 and all(.type == "task" and .scope == "record")' >/dev/null
+    "$bin" similar "Copper relay" --file first --file second >matches
+    grep -Fxq "                     Matched:          term Copper (title), term relay (title), file first, file second" matches
+    grep -Fxq "$closed  [closed task]     Copper relay" matches
+    test -z "$("$bin" similar "Beryllium")"
+    "$bin" list --all --json | jq -e '.result | length == 7' >/dev/null
     printf '# Glacier\n\n- TYPE: task\n- STATUS: OPEN\n' >".lorebin/records/$linked/RECORD.md"
-    "$bin" new "Glacier" --similar --json | jq -e --arg id "$linked" '
-        .result | (.similar | map(.id) == [$id]) and .similar_inbox == []' >/dev/null
-    expect_error 2 new --similar --type note "Review"
+    "$bin" similar "Glacier" --json | jq -e --arg id "$linked" '.result | map(.id) == [$id]' >/dev/null
+    expect_error 2 new --similar "Review"
     printf '# Broken\n\n- TYPE: task\n' >".lorebin/records/$linked/RECORD.md"
-    "$bin" new "Saved despite lookup failure" --similar --json >saved 2>err
-    grep -q 'could not check for similar tasks' err
-    jq -e '.result | has("similar") and .similar == null' saved >/dev/null
-    "$bin" show "$(jq -r .result.id saved)" | grep -q 'Saved despite lookup failure'
+    expect_error 2 similar "Broken"
 )
 
 mkdir similar-inbox
@@ -1088,33 +1077,25 @@ mkdir similar-inbox
     dismissed=$("$bin" new "Copper relay" --inbox --file second)
     "$bin" dismiss "$dismissed" >/dev/null
     previous=$("$bin" new "Copper relay" --type note --inbox --file second)
-    "$bin" accept "$previous" >/dev/null
-    for i in 1 2 3; do
-        "$bin" new "Copper relay $i" >/dev/null
-    done
+    accepted=$("$bin" accept "$previous")
     local_source=$("$bin" new "Evidence")
     echo "Try again." | "$bin" new "Quartz" --outbox "$peer" --source "$local_source" --stdin >/dev/null
-    "$bin" new "Copper relay" --similar --file first --file second --file first --json >matches 2>err
+    "$bin" similar "Copper relay" --file first --file second --file first --json >matches 2>err
     test ! -s err
-    jq -e --arg a "$both" --arg b "$other" --arg c "$incoming" '
-        .result | (.similar | length == 3) and (.similar_inbox | map(.id) == [$a,$b,$c])
-        and (.similar_inbox | all(keys == ["id","reasons","title"]))
-        and .similar_inbox[0].reasons == ["term Copper (title)", "file first"]
-        and .similar_inbox[1].reasons == ["file second"]
-        and .similar_inbox[2].reasons == ["term Copper (title)", "term relay (title)"]' matches >/dev/null
-    id=$("$bin" new "Copper relay" --similar --file second 2>err)
-    test -f ".lorebin/records/$id/RECORD.md"
-    grep -Fxq "$other  [pending task]    Check wiring" err
-    grep -Fxq "$incoming  [pending task]    Copper relay" err
-    grep -Fxq "                     From:             $peer" err
-    "$bin" new "Quartz" --similar --json | jq -e '.result.similar_inbox == []' >/dev/null
+    jq -e --arg a "$both" --arg b "$other" --arg c "$incoming" --arg dismissed "$dismissed" --arg accepted "$accepted" '
+        .result | all(.id != $dismissed) and any(.scope == "record" and .id == $accepted) and
+        (map(select(.scope == "inbox")) | map(.id)[:3] == [$a,$b,$c]
+        and .[0].reasons == ["term Copper (title)", "file first"]
+        and .[1].reasons == ["file second"]
+        and .[2].reasons == ["term Copper (title)", "term relay (title)"])' matches >/dev/null
+    "$bin" similar "Copper relay" --file second >matches
+    grep -Fxq "$incoming  [pending task]    Copper relay" matches
+    grep -Fxq "                     From:             $peer" matches
+    "$bin" similar "Quartz" --json | jq -e '.result == []' >/dev/null
     touch unavailable
-    XDG_DATA_HOME="$PWD/unavailable" "$bin" new "Copper relay" --similar --json >matches 2>err
-    jq -e '.result | (.similar | length == 3) and .similar_inbox == null' matches >/dev/null
+    XDG_DATA_HOME="$PWD/unavailable" "$bin" similar "Copper relay" --json >matches 2>err
+    jq -e '.result | length > 0 and all(.scope == "record")' matches >/dev/null
     test -s err
-    printf '# Invalid\n\n- TYPE: task\n' >".lorebin/records/$id/RECORD.md"
-    "$bin" new "Copper relay" --similar --json 2>err | jq -e --arg id "$incoming" '
-        .result | .similar == null and .similar_inbox[0].id == $id' >/dev/null
 )
 
 mkdir -p budget/.lorebin
