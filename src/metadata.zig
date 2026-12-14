@@ -17,7 +17,7 @@ pub const inserts = Queries.init(.{
 });
 
 pub const selects = Queries.init(.{
-    .records = "SELECT id, revision, title, kind, status, verified, markdown FROM records JOIN content USING(doc) WHERE doc = ?",
+    .records = "SELECT id, revision, title, kind, status, slug, verified, markdown FROM records JOIN content USING(doc) WHERE doc = ?",
     .sections = "SELECT heading, level, start, body, end FROM sections WHERE doc = ? ORDER BY position",
     .files = "SELECT path FROM files WHERE doc = ? ORDER BY position",
     .tags = "SELECT tag FROM tags WHERE doc = ? ORDER BY position",
@@ -88,7 +88,7 @@ pub const Rows = struct {
     pub fn read(rows: Rows, arena: std.mem.Allocator, doc: i64, has_links: bool) !Record {
         const row = try rows.select(.records, doc);
         if (!try sqlite.step(row)) return error.CorruptIndex;
-        const markdown = try text(arena, row, 6);
+        const markdown = try text(arena, row, 7);
         const parts = try rows.select(.sections, doc);
         var sections: std.ArrayList(Record.Section) = .empty;
         while (try sqlite.step(parts)) {
@@ -108,7 +108,7 @@ pub const Rows = struct {
         return .{
             .summary = try summary(arena, row),
             .text = markdown,
-            .verified = try optionalText(arena, row, 5),
+            .verified = try optionalText(arena, row, 6),
             .sections = sections.items,
             .files = try rows.strings(arena, .files, doc),
             .tags = try rows.strings(arena, .tags, doc),
@@ -129,6 +129,7 @@ pub fn summary(arena: std.mem.Allocator, row: Statement) !Record.Summary {
         .title = try text(arena, row, 2),
         .type = kind,
         .status = status,
+        .slug = try optionalText(arena, row, 5),
     };
 }
 

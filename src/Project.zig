@@ -176,6 +176,15 @@ pub fn publish(p: Project, reserved: ?Str, text: Str) !Record.Summary {
 
 fn save(p: Project, dir: Dir, id: Str, text: Str, permissions: ?Io.File.Permissions) !Record.Summary {
     const record = try Record.parse(p.arena, id, text, null);
+    const guard = if (record.summary.slug != null) try p.lockInCache("slugs.lock") else null;
+    defer if (guard) |file| file.close(p.io);
+    if (record.summary.slug) |slug| {
+        for (try p.byReference(slug)) |other| {
+            if (mem.eql(u8, other.id, id) or !mem.eql(u8, other.slug orelse "", slug)) continue;
+            std.debug.print("Slug '{s}' is already used by {s}.\n", .{ slug, other.id });
+            return error.Ambiguous;
+        }
+    }
     try writeAtomic(p.io, dir, "RECORD.md", text, permissions);
     sync.saved(p, record) catch |err| {
         std.debug.print("Saved {s}, but the index update failed ({t}). Run 'lorebin sync' to retry.\n", .{ id, err });
@@ -219,7 +228,7 @@ pub fn hasRecord(p: Project, id: Str) !bool {
     return stat.kind == .file;
 }
 
-pub fn ids(p: Project, prefix: Str) ![]const Str {
+pub fn ids(p: Project) ![]const Str {
     const records = p.records orelse return &.{};
     var list: std.ArrayList(Str) = .empty;
     var buffer: [64 * 1024]u8 align(@alignOf(usize)) = undefined;
@@ -229,7 +238,7 @@ pub fn ids(p: Project, prefix: Str) ![]const Str {
         const n = try reader.read(p.io, &entries);
         if (n == 0 and reader.state == .finished) break;
         for (entries[0..n]) |entry| {
-            if (entry.kind == .directory and isId(entry.name) and mem.startsWith(u8, entry.name[9..], prefix))
+            if (entry.kind == .directory and isId(entry.name))
                 try list.append(p.arena, try p.arena.dupe(u8, entry.name));
         }
     }
@@ -237,21 +246,25 @@ pub fn ids(p: Project, prefix: Str) ![]const Str {
     return list.items;
 }
 
+fn byReference(p: Project, ref: Str) ![]const Record.Summary {
+    return @import("index.zig").list(p, .automatic, .{ .ref = ref });
+}
+
+pub fn splitReference(value: Str) !?struct { project: Str, ref: Str } {
+    const at = mem.findScalar(u8, value, '/') orelse return null;
+    if (!isProjectId(value[0..at]) or at + 1 == value.len) return error.InvalidInput;
+    return .{ .project = value[0..at], .ref = value[at + 1 ..] };
+}
+
 pub fn resolve(p: Project, ref: Str) !Str {
     if (isId(ref)) return if (try p.hasRecord(ref)) ref else error.MissingRecord;
-    if (ref.len == 0 or ref.len > 10 or mem.findNone(u8, ref, alphabet) != null) return error.InvalidInput;
-    var matches: std.ArrayList(Str) = .empty;
-    for (try p.ids(ref)) |id| {
-        if (try p.hasRecord(id)) try matches.append(p.arena, id);
-    }
-    switch (matches.items.len) {
-        0 => return error.MissingRecord,
-        1 => return matches.items[0],
-        else => {
-            std.debug.print("ambiguous reference '{s}':\n{s}\n", .{ ref, try mem.join(p.arena, "\n", matches.items) });
-            return error.Ambiguous;
-        },
-    }
+    if (!Record.validSlug(ref)) return error.InvalidInput;
+    const matches = try p.byReference(ref);
+    if (matches.len == 0) return error.MissingRecord;
+    if (matches.len == 1) return matches[0].id;
+    std.debug.print("ambiguous reference '{s}':\n", .{ref});
+    for (matches) |item| std.debug.print("{s}\n", .{item.id});
+    return error.Ambiguous;
 }
 
 pub fn read(p: Project, id: Str) !Record {
@@ -297,16 +310,19 @@ fn readAll(arena: mem.Allocator, io: Io, file: Io.File, buffer: []u8) ![]u8 {
     return list.items;
 }
 
+fn lockInCache(p: Project, name: Str) !Io.File {
+    const cache = try p.meta.createDirPathOpen(p.io, "cache", .{ .open_options = .{ .follow_symlinks = false } });
+    defer cache.close(p.io);
+    return lockFile(p.io, cache, name);
+}
+
 pub fn lockWrite(p: Project, id: ?Str) !Io.File {
     if (@import("builtin").os.tag != .windows) {
         const dir = if (id != null) p.records.? else p.meta;
         return dir.openFile(p.io, id orelse ".", .{ .lock = .exclusive, .follow_symlinks = false });
     }
 
-    const cache = try p.meta.createDirPathOpen(p.io, "cache", .{ .open_options = .{ .follow_symlinks = false } });
-    defer cache.close(p.io);
-    const name = try p.arena.print("{s}.lock", .{id orelse "todo"});
-    return lockFile(p.io, cache, name);
+    return p.lockInCache(try p.arena.print("{s}.lock", .{id orelse "todo"}));
 }
 
 pub fn lockFile(io: Io, cache: Dir, name: Str) !Io.File {

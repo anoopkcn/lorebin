@@ -460,6 +460,11 @@ fn readBody(project: Project) !Str {
     return body;
 }
 
+fn checkedItem(value: Str) !Str {
+    if (mem.find(u8, value, "<!--") != null or mem.findScalar(u8, value, ',') != null) return error.InvalidInput;
+    return value;
+}
+
 fn runNew(init: std.process.Init, args: *Args, project: Project, out: Output) !void {
     const arena = project.arena;
     const inbox = args.remove("--inbox") != null;
@@ -474,6 +479,9 @@ fn runNew(init: std.process.Init, args: *Args, project: Project, out: Output) !v
     };
     defer if (refs.registry) |r| r.close();
     var properties = Io.Writer.Allocating.init(arena);
+    if (!queued) if (try args.option("--slug")) |slug| {
+        try properties.writer.print("- SLUG: {s}\n", .{try checkedItem(slug)});
+    };
     if (target == null) {
         const Field = struct { flag: Str, key: Str, kind: enum { tag, file, link, source } };
         for ([_]Field{
@@ -531,8 +539,8 @@ fn runNew(init: std.process.Init, args: *Args, project: Project, out: Output) !v
     }
 
     if (try args.option("--origin")) |value| {
-        if (Project.qualified(value) == null) return error.InvalidInput;
-        try properties.writer.print("- ORIGIN: {s}\n", .{value});
+        const origin = if (Project.qualified(value) != null) value else try refs.resolveTarget(value);
+        try properties.writer.print("- ORIGIN: {s}\n", .{origin});
     }
     const similar = args.remove("--similar") != null;
     if (similar and kind != .task) return error.InvalidInput;
@@ -557,6 +565,7 @@ fn runNew(init: std.process.Init, args: *Args, project: Project, out: Output) !v
         .title = saved.title,
         .type = saved.type,
         .status = saved.status,
+        .slug = saved.slug,
         .similar = suggestions,
         .similar_inbox = inbox_matches,
     });

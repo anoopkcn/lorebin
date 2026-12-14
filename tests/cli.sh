@@ -33,6 +33,27 @@ expect_error 2 help unknown
 expect_error 2 context reinstall
 expect_error 2 help ls extra
 
+mkdir commands
+(
+    cd commands
+    export XDG_DATA_HOME="$tmp/command-data"
+    "$bin" init >/dev/null
+    parent=$("$bin" new "Check cache" --slug verify-cache --file src/cache --tag check --tag other)
+    child=$("$bin" new "Repair cache" --slug repair --depends-on verify-cache --source verify-cache)
+    file=".lorebin/records/$parent/RECORD.md"
+    child_file=".lorebin/records/$child/RECORD.md"
+    grep -Fxq -- "- SOURCE: $parent" "$child_file"
+    grep -Fxq -- "- DEPENDS-ON: $parent" "$child_file"
+    "$bin" ref verify-cache --json | jq -e --arg id "$child" '.result | any(.id == $id)' >/dev/null
+    expect_error 4 new "Duplicate" --slug verify-cache
+    expect_error 2 new "Bad slug" --slug Bad_slug
+    expect_error 2 new "Queued slug" --inbox --slug queued
+    printf '%s\n' '- SLUG: repair' >>".lorebin/records/$("$bin" new "Copied")/RECORD.md"
+    expect_problems
+    grep -q 'duplicate slug repair' issues
+    expect_error 4 show repair
+)
+
 version=$("$bin" --version --json | jq -er .result)
 test "$("$bin" version)" = "lorebin $version"
 echo existing >appended.txt
@@ -415,7 +436,7 @@ mkdir references
     test ! -e local/.lorebin/id
     "$bin" --root local project upgrade >/dev/null
     "$bin" --root local ref "${id#*-}" --json | jq -e '.result | map(.line) == [2,3,4,5]' >/dev/null
-    expect_error 2 --root local ref "$peer/${id#*-}"
+    "$bin" --root local ref "$peer/${id#*-}" --json | jq -e --arg task "$task" '.result | map(.id // .line) == [$task,1,3]' >/dev/null
     expect_error 2 --root local new Bad --source "p-bad/$id"
     expect_error 2 --root local new Bad --depends-on "$target"
     expect_error 2 --root local new Bad --supersedes "$target"

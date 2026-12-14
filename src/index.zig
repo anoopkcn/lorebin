@@ -23,7 +23,7 @@ const optionalColumn = sqlite.optionalColumn;
 const preview = @import("preview.zig");
 const retrieval = @import("retrieval.zig");
 const Result = retrieval.Result;
-const schema_version: c_int = 9;
+const schema_version: c_int = 10;
 const min_staged_hits = 128;
 
 pub const Cached = struct { stamp: ?Str, revision: Str, text: Str };
@@ -46,10 +46,11 @@ pub fn indexPath(project: Project, cache: Io.Dir) ![:0]const u8 {
 }
 
 pub const Filter = struct {
-    kind: ?Record.Kind,
-    status: ?Str,
-    ready: bool,
-    reverse: bool,
+    kind: ?Record.Kind = null,
+    status: ?Str = null,
+    ready: bool = false,
+    reverse: bool = false,
+    ref: ?Str = null,
 };
 
 pub fn list(project: Project, policy: sync.Policy, filter: Filter) ![]const Record.Summary {
@@ -62,6 +63,7 @@ pub fn list(project: Project, policy: sync.Policy, filter: Filter) ![]const Reco
             const record = values[if (filter.reverse) values.len - 1 - i else i];
             if (filter.kind) |kind| if (record.summary.type != kind) continue;
             if (filter.status) |status| if (!record.taskHasStatus(status)) continue;
+            if (filter.ref) |ref| if (!mem.eql(u8, record.summary.slug orelse "", ref) and !mem.startsWith(u8, record.summary.id[9..], ref)) continue;
             if (filter.ready) for (record.links) |link| {
                 if (link.kind != .@"DEPENDS-ON") continue;
                 const target = catalog.records.get(link.target) orelse continue :records;
@@ -83,14 +85,15 @@ fn listRows(db: *sql.sqlite3, arena: mem.Allocator, filter: Filter) ![]const Rec
         \\ )
     ;
     const query = try arena.printSentinel(
-        \\SELECT id, revision, title, kind, status FROM records r
+        \\SELECT id, revision, title, kind, status, slug FROM records r
         \\WHERE (?1 IS NULL OR kind = ?1) AND (?2 IS NULL OR status = ?2){s}
+        \\AND (?3 IS NULL OR slug = ?3 OR substr(id, 10, length(?3)) = ?3)
         \\ORDER BY id {s}
     , .{ if (filter.ready) unblocked else "", if (filter.reverse) "DESC" else "ASC" }, 0);
     const stmt = try prepare(db, query);
     defer _ = sql.sqlite3_finalize(stmt);
     const kind: ?Str = if (filter.kind) |k| @tagName(k) else null;
-    try sqlite.bindAll(stmt, .{ kind, filter.status });
+    try sqlite.bindAll(stmt, .{ kind, filter.status, filter.ref });
     var results: std.ArrayList(Record.Summary) = .empty;
     while (try step(stmt)) try results.append(arena, try metadata.summary(arena, stmt));
     return results.items;
@@ -387,7 +390,7 @@ pub fn begin(path: [:0]const u8, mode: sqlite.Mode) !*sql.sqlite3 {
     }) return error.CorruptIndex;
     try sqlite.exec(handle, std.fmt.comptimePrint(
         \\CREATE VIRTUAL TABLE docs USING fts5(markdown, id, parts, tokenize='porter', content='', contentless_delete=1);
-        \\CREATE TABLE records(doc INTEGER PRIMARY KEY, id TEXT UNIQUE, revision TEXT, stamp TEXT, title TEXT, kind TEXT, status TEXT, verified TEXT);
+        \\CREATE TABLE records(doc INTEGER PRIMARY KEY, id TEXT UNIQUE, revision TEXT, stamp TEXT, title TEXT, kind TEXT, status TEXT, slug TEXT, verified TEXT);
         \\CREATE TABLE content(doc INTEGER PRIMARY KEY, markdown TEXT, spans BLOB);
         \\CREATE TABLE sections(doc INTEGER, position INTEGER, heading TEXT, level INTEGER, start INTEGER, body INTEGER, end INTEGER, PRIMARY KEY(doc, position)) WITHOUT ROWID;
         \\CREATE TABLE files(doc INTEGER, position INTEGER, path TEXT, PRIMARY KEY(doc, position)) WITHOUT ROWID;
@@ -439,14 +442,14 @@ pub fn apply(db: *sql.sqlite3, arena: mem.Allocator, changes: Changes) !void {
     if (changes.put.len != 0) {
         const fields = try metadata.Rows.init(db, metadata.inserts);
         defer fields.deinit();
-        const insert_record = try prepare(db, "INSERT INTO records(id, revision, stamp, title, kind, status, verified) VALUES (?, ?, ?, ?, ?, ?, ?)");
+        const insert_record = try prepare(db, "INSERT INTO records(id, revision, stamp, title, kind, status, slug, verified) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
         defer _ = sql.sqlite3_finalize(insert_record);
         const insert_doc = try prepare(db, "INSERT INTO docs(rowid, markdown, id, parts) VALUES (?, ?, ?, ?)");
         defer _ = sql.sqlite3_finalize(insert_doc);
         for (changes.put) |item| {
             const record = item.record.*;
             const s = record.summary;
-            try sqlite.run(insert_record, .{ s.id, s.revision, item.stamp, s.title, @tagName(s.type), s.status, record.verified });
+            try sqlite.run(insert_record, .{ s.id, s.revision, item.stamp, s.title, @tagName(s.type), s.status, s.slug, record.verified });
             const doc = sql.sqlite3_last_insert_rowid(db);
             const parts = try ContextQuery.identifierParts(arena, record.text);
             try sqlite.run(insert_doc, .{ doc, record.text, s.id, parts });

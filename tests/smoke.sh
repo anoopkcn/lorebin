@@ -38,6 +38,17 @@ trap 'rm -rf "$tmp"' EXIT
     "$bin" search external --cached >matches
     grep -Fq 'External change.' matches
 
+    claim_slug() {
+        "$bin" new "Slug contention" --type note --slug single-owner >"$1" 2>"$1.err" || test "$?" -eq 4
+    }
+    claim_slug first &
+    first=$!
+    claim_slug second
+    wait "$first"
+    test "$(cat first second | wc -l)" -eq 1
+    grep -q 'already used by' first.err second.err
+    "$bin" show single-owner | grep -Fxq -- '- SLUG: single-owner'
+
     mkdir src
     echo '// TODO: Check concurrent conversion' >src/sample.zig
     "$bin" todo --file src/sample.zig --apply &

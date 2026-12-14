@@ -64,7 +64,7 @@ fn page(comptime summary: Str, comptime usage: Str, comptime details: Str) Str {
         details ++ "\n\nGlobal options:\n" ++ global_options;
 }
 
-const id_hint = "Use the full ID or a unique prefix of the part after the dash.";
+const id_hint = "Use the full ID, a unique prefix after the dash or a slug.";
 const revision = "      --revision HASH    Reject the edit if the record has changed";
 const filters =
     \\Use -a or --all for the full history, or --status STATE for one status.
@@ -130,6 +130,7 @@ pub fn command(cmd: Command) Str {
             \\Identical submissions return the pending ID or the existing outcome.
             \\
             \\Only when creating a record directly:
+            \\      --slug NAME       Choose a unique name using lowercase letters, digits and hyphens
             \\      --similar         Report similar open tasks and inbox suggestions
             \\      --depends-on ID   Block this task until the named task closes
             \\      --origin ID       Record a contribution's origin as PROJECT/ID
@@ -138,8 +139,8 @@ pub fn command(cmd: Command) Str {
             \\For tasks, --similar shows up to three open tasks and three inbox items
             \\on stderr. In JSON, read result.similar and result.similar_inbox.
             \\You can repeat --tag and --file. Direct records also allow repeated
-            \\--depends-on, --supersedes and --source. Use full IDs for PROJECT/ID.
-            \\Direct --source accepts PROJECT/ID and checks the target. --origin works offline.
+            \\--depends-on, --supersedes and --source. Links store full IDs.
+            \\Use PROJECT/ID or PROJECT/SLUG for external records. With full IDs, --origin works offline.
             \\
             \\Examples:
             \\  lorebin new "Review the docs" --tag docs --file README.md
@@ -240,12 +241,12 @@ pub fn command(cmd: Command) Str {
             \\  lorebin search "broken links" --global
         ),
         .ref => page("Find references in the current checkout's records and source files.", "ref ID",
-            \\For a local record, use the full ID or a unique prefix after the dash.
-            \\Use PROJECT/ID with both full IDs to find qualified mentions.
+            \\Use a full ID, a unique prefix after the dash or a slug.
+            \\Use PROJECT/ID or PROJECT/SLUG to find qualified mentions.
             \\Lorebin checks that the target exists in the selected checkout.
         ),
         .doctor => page("Check record links and task handoffs.", "doctor",
-            \\Report missing targets, invalid dependencies, cycles and closed tasks
+            \\Report duplicate slugs, missing targets, invalid dependencies, cycles and closed tasks
             \\with a nonempty Next step section. Flag SUPERSEDES on tasks, between
             \\different record types or on replacements marked as unapproved.
             \\

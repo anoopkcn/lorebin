@@ -22,6 +22,7 @@ pub const Summary = struct {
     title: Str,
     type: Kind,
     status: ?Str,
+    slug: ?Str = null,
 };
 
 pub const Section = struct {
@@ -64,7 +65,14 @@ pub const Link = struct {
     line: usize,
 };
 
+pub fn validSlug(name: Str) bool {
+    return name.len != 0 and name[0] != '-' and name[name.len - 1] != '-' and
+        mem.findNone(u8, name, "abcdefghijklmnopqrstuvwxyz0123456789-") == null and
+        !Project.isId(name) and !Project.isProjectId(name);
+}
+
 summary: Summary,
+slug_line: usize = 1,
 text: Str,
 files: []const Str,
 tags: []const Str,
@@ -87,6 +95,8 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
     var status_line: usize = 1;
     var files: std.ArrayList(Str) = .empty;
     var tags: std.ArrayList(Str) = .empty;
+    var slug: ?Str = null;
+    var slug_line: usize = 1;
     var verified: ?Str = null;
     var suggestion: ?Str = null;
     var sections: std.ArrayList(Section) = .empty;
@@ -162,7 +172,12 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
         const end = mem.findPos(u8, line, colon.? + 1, "<!--") orelse line.len;
         if (end < line.len and mem.findPos(u8, line, end + 4, "-->") == null) comment = true;
         const value = mem.trim(u8, line[colon.? + 1 .. end], " \t");
-        if (mem.eql(u8, key, "TYPE")) {
+        if (mem.eql(u8, key, "SLUG")) {
+            if (slug != null) return invalid(path, line_no, "duplicate SLUG");
+            if (!validSlug(value)) return invalid(path, line_no, "invalid SLUG. Use lowercase letters, digits and internal hyphens. IDs are reserved.");
+            slug = value;
+            slug_line = line_no;
+        } else if (mem.eql(u8, key, "TYPE")) {
             if (kind != null) return invalid(path, line_no, "duplicate TYPE");
             kind = std.meta.stringToEnum(Kind, value) orelse return invalid(path, line_no, "invalid TYPE");
         } else if (mem.eql(u8, key, "STATUS")) {
@@ -215,9 +230,11 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
             .title = title.?,
             .type = kind.?,
             .status = status,
+            .slug = slug,
         },
         .text = text,
         .verified = verified,
+        .slug_line = slug_line,
         .suggestion = suggestion,
         .files = files.items,
         .tags = tags.items,

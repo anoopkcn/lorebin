@@ -205,13 +205,13 @@ pub const References = struct {
     }
 
     pub fn resolveTarget(refs: *References, value: Str) !Str {
-        const target = Project.qualified(value) orelse return refs.local.resolve(value);
+        const target = try Project.splitReference(value) orelse return refs.local.resolve(value);
         errdefer std.debug.print("Could not resolve {s}.\n", .{value});
         const here = mem.eql(u8, refs.local.id orelse "", target.project);
         const project = if (here) refs.local else try refs.external(target.project);
         defer if (!here) project.close();
-        if (!try project.hasRecord(target.id)) return error.MissingRecord;
-        return value;
+        const id = try project.resolve(target.ref);
+        return refs.local.arena.print("{s}/{s}", .{ target.project, id });
     }
 };
 
@@ -542,7 +542,7 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
     try testing.expectEqual(.accepted, accepted.status);
     try testing.expectEqualStrings(record, accepted.record_id.?);
     try testing.expectEqualStrings(edited.revision, (try p.read(record)).summary.revision);
-    try testing.expectEqual(1, (try p.ids("")).len);
+    try testing.expectEqual(1, (try p.ids()).len);
     var stale = p;
     stale.records = null;
     try testing.expectEqualStrings(record, (try Suggestion.accept(r, stale, id)).record_id.?);

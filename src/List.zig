@@ -41,6 +41,7 @@ pub fn record(list: *List, s: Record.Summary) !void {
         .decision => "decision",
     };
     try list.item(s.id, label, s.title);
+    if (s.slug) |slug| try list.field("Slug", slug);
     if (s.type != .task) {
         if (s.status) |status| try list.field("Status", status);
     }

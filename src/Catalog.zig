@@ -28,7 +28,7 @@ pub fn scan(project: Project, mode: enum { catalog, search }) !Loader {
     const arena = project.arena;
     const io = project.io;
     const now = Io.Timestamp.now(io, .real);
-    const ids = try project.ids("");
+    const ids = try project.ids();
     const slots = try arena.alloc(Slot, ids.len);
     @memset(slots, .missing);
     var loader: Loader = .{ .project = project, .ids = ids, .now = now, .slots = slots };
@@ -198,7 +198,13 @@ pub fn problems(catalog: Catalog, refs: *Registry.References) ![]const Problem {
     const Check = struct { record: *const Record, link: Record.Link, id: Str };
     var projects: std.StringArrayHashMapUnmanaged(std.ArrayList(Check)) = .empty;
     var issues: std.ArrayList(Problem) = .empty;
+    var slugs: std.StringHashMapUnmanaged(void) = .empty;
     for (catalog.records.values()) |*record| {
+        if (record.summary.slug) |slug| {
+            if ((try slugs.getOrPut(catalog.arena, slug)).found_existing) {
+                try issues.append(catalog.arena, .{ .path = record.summary.path, .line = record.slug_line, .reason = "duplicate slug", .target = slug });
+            }
+        }
         if (record.taskHasStatus("CLOSED")) {
             for (record.sections, 0..) |section, i| {
                 if (!std.ascii.eqlIgnoreCase(section.baseHeading(), "Next step") or record.sectionBody(i).len == 0) continue;
