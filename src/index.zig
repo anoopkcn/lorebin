@@ -50,8 +50,16 @@ pub const Filter = struct {
     status: ?Str = null,
     ready: bool = false,
     reverse: bool = false,
+    tag: ?Str = null,
+    file: ?Str = null,
     ref: ?Str = null,
+    limit: ?usize = null,
 };
+
+pub fn contains(items: []const Str, value: Str) bool {
+    for (items) |item| if (mem.eql(u8, item, value)) return true;
+    return false;
+}
 
 pub fn list(project: Project, policy: sync.Policy, filter: Filter) ![]const Record.Summary {
     return sync.query([]const Record.Summary, project, policy, listRows, .{ project.arena, filter }) catch |err| {
@@ -63,6 +71,8 @@ pub fn list(project: Project, policy: sync.Policy, filter: Filter) ![]const Reco
             const record = values[if (filter.reverse) values.len - 1 - i else i];
             if (filter.kind) |kind| if (record.summary.type != kind) continue;
             if (filter.status) |status| if (!record.taskHasStatus(status)) continue;
+            if (filter.tag) |tag| if (!contains(record.tags, tag)) continue;
+            if (filter.file) |file| if (!contains(record.files, file)) continue;
             if (filter.ref) |ref| if (!mem.eql(u8, record.summary.slug orelse "", ref) and !mem.startsWith(u8, record.summary.id[9..], ref)) continue;
             if (filter.ready) for (record.links) |link| {
                 if (link.kind != .@"DEPENDS-ON") continue;
@@ -70,6 +80,7 @@ pub fn list(project: Project, policy: sync.Policy, filter: Filter) ![]const Reco
                 if (!target.taskHasStatus("CLOSED")) continue :records;
             };
             try results.append(project.arena, record.summary);
+            if (filter.limit == results.items.len) break;
         }
         return results.items;
     };
@@ -87,19 +98,37 @@ fn listRows(db: *sql.sqlite3, arena: mem.Allocator, filter: Filter) ![]const Rec
     const query = try arena.printSentinel(
         \\SELECT id, revision, title, kind, status, slug FROM records r
         \\WHERE (?1 IS NULL OR kind = ?1) AND (?2 IS NULL OR status = ?2){s}
-        \\AND (?3 IS NULL OR slug = ?3 OR substr(id, 10, length(?3)) = ?3)
-        \\ORDER BY id {s}
+        \\AND (?3 IS NULL OR EXISTS (SELECT 1 FROM tags WHERE doc = r.doc AND tag = ?3))
+        \\AND (?4 IS NULL OR EXISTS (SELECT 1 FROM files WHERE doc = r.doc AND path = ?4))
+        \\AND (?5 IS NULL OR slug = ?5 OR substr(id, 10, length(?5)) = ?5)
+        \\ORDER BY id {s} LIMIT coalesce(?6, -1)
     , .{ if (filter.ready) unblocked else "", if (filter.reverse) "DESC" else "ASC" }, 0);
     const stmt = try prepare(db, query);
     defer _ = sql.sqlite3_finalize(stmt);
     const kind: ?Str = if (filter.kind) |k| @tagName(k) else null;
-    try sqlite.bindAll(stmt, .{ kind, filter.status, filter.ref });
+    try sqlite.bindAll(stmt, .{ kind, filter.status, filter.tag, filter.file, filter.ref });
+    if (filter.limit) |limit| try check(sql.sqlite3_bind_int64(stmt, 6, @intCast(limit)));
     var results: std.ArrayList(Record.Summary) = .empty;
     while (try step(stmt)) try results.append(arena, try metadata.summary(arena, stmt));
     return results.items;
 }
 
-pub const Query = struct { text: ?Str = null, file: ?Str = null, limit: usize = 8000, policy: sync.Policy = .automatic };
+pub const Query = struct {
+    text: ?Str = null,
+    file: ?Str = null,
+    kind: ?Record.Kind = null,
+    status: ?Str = null,
+    tag: ?Str = null,
+    limit: usize = 8000,
+    policy: sync.Policy = .automatic,
+
+    fn includes(q: Query, kind: Record.Kind, status: ?Str, tags: []const Str) bool {
+        if (q.kind) |expected| if (kind != expected) return false;
+        if (q.status) |expected| if (!mem.eql(u8, status orelse "", expected)) return false;
+        if (q.tag) |tag| if (!contains(tags, tag)) return false;
+        return true;
+    }
+};
 
 pub fn search(project: Project, query: Query) !Result {
     return retrieval.assemble(project.arena, try collectMode(project, query, true), query.limit);
@@ -115,6 +144,7 @@ fn collectMode(project: Project, query: Query, single: bool) !retrieval.Ranked {
         const catalog = try Catalog.load(project);
         var entries: retrieval.Candidates = .empty;
         for (catalog.records.values()) |*record| {
+            if (!query.includes(record.summary.type, record.summary.status, record.tags)) continue;
             try entries.putNoClobber(project.arena, record.summary.id, .loaded(record));
         }
         return retrieval.rank(project.arena, entries, query.file, query.limit, null, single);
@@ -320,13 +350,16 @@ fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !re
         if (sql.sqlite3_column_blob(stmt, 3)) |ptr| {
             const estimate = @as(*align(1) const preview.Estimate, @ptrCast(ptr)).*;
             const id = try arena.dupe(u8, try column(stmt, 2));
+            const kind = std.meta.stringToEnum(Record.Kind, try column(stmt, 4)) orelse return error.CorruptIndex;
+            const tags = try reader.strings(arena, .tags, doc);
+            if (!request.includes(kind, try optionalColumn(stmt, 5), tags)) continue;
             try entries.putNoClobber(arena, id, .{
                 .id = id,
-                .kind = std.meta.stringToEnum(Record.Kind, try column(stmt, 4)) orelse return error.CorruptIndex,
+                .kind = kind,
                 .unapproved = Record.isUnapproved(try optionalColumn(stmt, 5)),
                 .source = .{ .pending = .{ .doc = doc, .estimate = estimate } },
                 .files = try reader.strings(arena, .files, doc),
-                .tags = try reader.strings(arena, .tags, doc),
+                .tags = tags,
                 .links = try reader.links(arena, doc, has_links),
                 .score = estimate.score,
                 .priority = if (estimate.exact != 0) .exact else .text,
@@ -334,6 +367,7 @@ fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !re
         } else {
             const record = try arena.create(Record);
             record.* = try reader.read(arena, doc, has_links);
+            if (!request.includes(record.summary.type, record.summary.status, record.tags)) continue;
             if (sql.sqlite3_column_int(stmt, 1) != 0) try to_score.append(arena, record);
             try entries.putNoClobber(arena, record.summary.id, .loaded(record));
         }

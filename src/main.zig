@@ -39,6 +39,7 @@ const Args = struct {
                 'f' => "--file",
                 'h' => "--help",
                 'm' => "--message",
+                'n' => "--limit",
                 'r' => "--reverse",
                 't' => "--type",
                 else => arg,
@@ -77,6 +78,13 @@ const Args = struct {
     fn option(args: *Args, name: Str) !?Str {
         const v = try args.optionValue(name) orelse return null;
         return try singleLine(v);
+    }
+
+    fn limit(args: *Args) !?usize {
+        const value_str = try args.option("--limit") orelse return null;
+        const n = std.fmt.parseUnsigned(usize, value_str, 10) catch return error.InvalidInput;
+        if (n == 0 or n > std.math.maxInt(i64)) return error.InvalidInput;
+        return n;
     }
 
     fn taskStatus(value: ?Str) !?Str {
@@ -406,8 +414,12 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
         if (depth == 0) return error.InvalidInput;
     }
     const file = if (try args.option("--file")) |path| try recordPath(arena, path) else null;
+    const limit = try args.limit();
     const query: index.Query = .{
         .file = file,
+        .kind = try args.recordType(),
+        .status = try Args.taskStatus(try args.option("--status")),
+        .tag = try args.option("--tag"),
         .policy = args.policy(),
         .limit = std.fmt.parseInt(usize, try args.option("--max-bytes") orelse "8000", 10) catch return error.InvalidInput,
         .text = if (args.values.items.len == 0 and file != null) null else try args.one(),
@@ -424,7 +436,7 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
     if (scope == null) {
         scope = if (opened != null and (opened.?.searchScope(current.?, null) catch .local) == .connected) .connected else .local;
     }
-    const result = if (scope == .local) try index.search(current.?, query) else blk: {
+    var result = if (scope == .local) try index.search(current.?, query) else blk: {
         const registry = opened.?;
         var groups: std.ArrayList(retrieval.Group) = .empty;
         if (scope == .connected) {
@@ -465,6 +477,10 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
         }
         if (groups.items.len == 0) if (failed) |err| return err;
         break :blk try retrieval.merge(arena, groups.items, query.limit);
+    };
+    if (limit) |n| if (n < result.matches.len) {
+        for (result.matches[n..]) |m| result.omitted += m.passages.len;
+        result.matches = result.matches[0..n];
     };
     if (out.json) return out.result(result);
     var list = try out.list(init.io);
@@ -685,29 +701,12 @@ fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Ou
     const here = project.id orelse return error.LegacyProject;
     if (cmd == .inbox or cmd == .outbox) {
         const box: Suggestion.Box = if (cmd == .inbox) .inbox else .outbox;
-        const all = args.remove("--all") != null;
-        const status = if (try args.option("--status")) |s| std.meta.stringToEnum(Suggestion.Status, s) orelse return error.InvalidInput else null;
-        const id = if (args.values.items.len == 0) null else try args.one();
-        if ((all and status != null) or (id != null and (all or status != null))) return error.InvalidInput;
         const r = try Registry.open(init, project, false);
         defer r.close();
-        if (id) |value| {
-            const s = try Suggestion.get(r, here, box, value);
-            if (out.json) return out.result(s);
-            var list = try out.list(init.io);
-            return list.suggestion(s, box);
-        }
-        const items = try Suggestion.list(r, here, box, all, status);
-        if (out.json) return out.result(items);
+        const s = try Suggestion.get(r, here, box, try args.one());
+        if (out.json) return out.result(s);
         var list = try out.list(init.io);
-        for (items) |item| {
-            if (!item.isLocal() or item.reason != null or item.record_id != null) {
-                list.spaced = true;
-                break;
-            }
-        }
-        for (items) |item| try list.suggestion(item, box);
-        return;
+        return list.suggestion(s, box);
     }
 
     const reason = if (cmd != .accept) try args.option("--message") else null;
@@ -777,6 +776,59 @@ fn runEdit(init: std.process.Init, args: *Args, refs: *Registry.References, out:
     try out.saved(try p.update(id, revision, edits.items));
 }
 
+fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !void {
+    const arena = project.arena;
+    const kind = try args.recordType();
+    const all = args.remove("--all") != null;
+    const reverse = args.remove("--reverse") != null;
+    const tag = try args.option("--tag");
+    const path = if (try args.option("--file")) |v| try recordPath(arena, v) else null;
+    const limit = try args.limit();
+    const status = try args.option("--status");
+    if (all and status != null) return error.InvalidInput;
+    var list = try out.list(init.io);
+    const ready = args.remove("--ready") != null;
+    const policy = args.policy();
+    if (try args.command(Suggestion.Box)) |box| {
+        try args.done();
+        if (ready or policy == .cached) return error.InvalidInput;
+        const here = project.id orelse return error.LegacyProject;
+        const state = if (status) |v| std.meta.stringToEnum(Suggestion.Status, v) orelse return error.InvalidInput else null;
+        const r = try Registry.open(init, project, false);
+        defer r.close();
+        const items = try Suggestion.list(r, here, box, all, state);
+        var filtered: std.ArrayList(Suggestion) = .empty;
+        for (0..items.len) |i| {
+            const item = items[if (reverse) items.len - 1 - i else i];
+            if (kind) |k| if (k != item.type) continue;
+            if (tag != null or path != null) {
+                const header = try item.header(arena);
+                if (tag) |v| if (!index.contains(header.tags, v)) continue;
+                if (path) |v| if (!index.contains(header.files, v)) continue;
+            }
+            if (!item.isLocal() or item.reason != null or item.record_id != null) list.spaced = true;
+            try filtered.append(arena, item);
+            if (limit == filtered.items.len) break;
+        }
+        if (out.json) return out.result(filtered.items);
+        for (filtered.items) |item| try list.suggestion(item, box);
+        return;
+    }
+    const tasks = (kind orelse .task) == .task;
+    if ((!tasks and (ready or status != null)) or (ready and (all or status != null))) return error.InvalidInput;
+    const records = try index.list(project, policy, .{
+        .kind = if (all) kind else kind orelse .task,
+        .status = if (all or !tasks) null else try Args.taskStatus(status) orelse "OPEN",
+        .ready = ready,
+        .reverse = reverse,
+        .tag = tag,
+        .file = path,
+        .limit = limit,
+    });
+    if (out.json) return out.result(records);
+    for (records) |item| try list.record(item);
+}
+
 fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     const arena = init.arena.allocator();
     const io = init.io;
@@ -788,6 +840,11 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     if (help_flag or cmd == .help) {
         const topic = if (help_flag) cmd else try args.command(Command) orelse return out.text(help.overview);
         if (topic == .skill) return runSkill(init, args, root, out, true);
+        if (topic == .list and args.values.items.len > 0 and !mem.startsWith(u8, args.values.items[0], "-")) {
+            const box = (try args.command(Suggestion.Box)).?;
+            if (!help_flag) try args.done();
+            return out.text(help.boxHelp(box));
+        }
         if (!help_flag) try args.done();
         return out.text(help.command(topic));
     }
@@ -813,13 +870,14 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             return if (out.json) out.result(result) else result.print(writer);
         },
         .new => return runNew(init, args, project, out),
+        .list => return runList(init, args, project, out),
         .inbox, .outbox, .accept, .dismiss, .withdraw => return runSuggestions(init, args, project, out, cmd),
         else => {},
     }
     var refs: Registry.References = .{ .init = init, .local = project, .registry = Registry.openLocal(init, project) };
     defer if (refs.registry) |r| r.close();
     switch (cmd) {
-        .help, .version, .@"--version", .skill, .project, .search, .query, .new, .inbox, .outbox, .accept, .dismiss, .withdraw => unreachable,
+        .help, .version, .@"--version", .skill, .project, .search, .query, .new, .list, .inbox, .outbox, .accept, .dismiss, .withdraw => unreachable,
         .init => {
             if (out.json) return out.result(.{ .path = ".lorebin/records" });
             try out.writer.writeAll("Initialized .lorebin/records/\n");
@@ -837,24 +895,6 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             if (counts.added == 0 and counts.updated == 0 and counts.removed == 0)
                 return out.writer.writeAll("Already up to date.\n");
             try out.writer.print("{d} added, {d} updated, {d} removed.\n", .{ counts.added, counts.updated, counts.removed });
-        },
-        .ls, .ready => {
-            const policy = args.policy();
-            const kind = if (cmd == .ls) try args.recordType() else null;
-            const all = cmd == .ls and args.remove("--all") != null;
-            const by_status = !all and (kind orelse .task) == .task;
-            const closed = cmd == .ls and by_status and (args.remove("-c") != null or args.remove("--closed") != null);
-            const reverse = cmd == .ls and args.remove("--reverse") != null;
-            try args.done();
-            const records = try index.list(project, policy, .{
-                .kind = if (by_status) .task else kind,
-                .status = if (by_status) (if (closed) "CLOSED" else "OPEN") else null,
-                .ready = cmd == .ready,
-                .reverse = reverse,
-            });
-            if (out.json) return out.result(records);
-            var list = try out.list(io);
-            for (records) |s| try list.record(s);
         },
         .ref, .todo => {
             const request: source.Scan = if (cmd == .ref) .{

@@ -144,7 +144,7 @@ The leading slash in /install/ skips the project directory.
 The theme fixed it with install/ instead.
 
 I'd test that change under /project/ before updating the README.</code></pre>
-        <pre class="suggestions"><code><i>$</i> lorebin inbox
+        <pre class="suggestions"><code><i>$</i> lorebin list inbox
 <samp><span>20261213-1hme1kbhf7</span>  <em>[pending note]</em>    Test links under a subdirectory</samp>
 <samp>                     <b>From:</b>             <span>p-20261211-8m3m59asqw</span></samp>
 
@@ -162,7 +162,7 @@ agent
 <span>20261213-1hmfzt52xv</span></code><code class="agent"><span class="prompt"><b>You</b>
 Review the suggestion from docs-theme and accept it if it helps us catch broken links.</span>
 <b>Agent</b>
-<kbd><i>$</i> lorebin inbox</kbd>
+<kbd><i>$</i> lorebin list inbox</kbd>
 <samp><span>20261213-1hme1kbhf7</span>  <em>[pending note]</em>    Test links under a subdirectory</samp>
 <samp>                     <b>From:</b>             <span>p-20261211-8m3m59asqw</span></samp>
 <kbd><i>$</i> lorebin inbox <span>20261213-1hme1kbhf7</span> <span>--json</span></kbd>
@@ -172,7 +172,7 @@ agent
 <span>20261213-1hmfzt52xv</span>
 
 Our preview runs at /, so it misses links that break under /project/. I saved the check for the published path as note <span>1hmf</span>.</code></pre>
-        <pre class="resume"><code><i>$</i> lorebin ls
+        <pre class="resume"><code><i>$</i> lorebin list
 <samp><span>20261212-wv39stm5qx</span>  <em>[open task]</em>       Fix broken links in the published README</samp>
 
 <i>$</i> lorebin resume <span>wv39</span>
@@ -185,7 +185,7 @@ Our preview runs at /, so it misses links that break under /project/. I saved th
 <b>Next step:</b> Test the relative link from docs-theme.</code><code class="agent"><span class="prompt"><b>You</b>
 Save the next check so I can switch agents.</span>
 <b>Codex</b>
-<kbd><i>$</i> lorebin ls</kbd>
+<kbd><i>$</i> lorebin list</kbd>
 <samp><span>20261212-wv39stm5qx</span>  <em>[open task]</em>       Fix broken links in the published README</samp>
 <kbd><i>$</i> echo <em>"Test the relative link from docs-theme."</em> | lorebin edit <span>wv39</span> <span>--append</span> <em>"Next step"</em> <span>--stdin</span></kbd>
 <span>20261212-wv39stm5qx</span>
@@ -195,7 +195,7 @@ Resume task <span>wv39</span> and check the relative link.</span>
 <kbd><i>$</i> lorebin resume <span>wv39</span> <span>--json</span></kbd>
 
 The link fails under /project/. I'll test install/ there and check that it opens /project/install/.</code></pre>
-        <pre class="decision"><code><i>$</i> lorebin ls <span>--type</span> decision
+        <pre class="decision"><code><i>$</i> lorebin list <span>--type</span> decision
 <samp><span>20261212-wv3ahz7zm9</span>  <em>[decision]</em>        Use relative links in project docs</samp>
 
 <i>$</i> lorebin show <span>wv3a</span>
@@ -210,7 +210,7 @@ The link fails under /project/. I'll test install/ there and check that it opens
 The site can live under a project directory. Links starting with / skip that directory.</code><code class="agent"><span class="prompt"><b>You</b>
 Why do we use relative links? Check the original investigation before proposing a change.</span>
 <b>Agent</b>
-<kbd><i>$</i> lorebin ls <span>--type</span> decision</kbd>
+<kbd><i>$</i> lorebin list <span>--type</span> decision</kbd>
 <samp><span>20261212-wv3ahz7zm9</span>  <em>[decision]</em>        Use relative links in project docs</samp>
 <kbd><i>$</i> lorebin show <span>wv3a</span> <span>--json</span></kbd>
 <kbd><i>$</i> lorebin show <span>wv39</span> <span>--json</span></kbd>
@@ -223,23 +223,23 @@ I'd keep that rule unless the deployment path changes.</code></pre>
 <i>$</i> lorebin new <em>"Publish the docs"</em> <span>--depends-on</span> <span>x40r5</span>
 <span>20261212-x40r9ha16n</span>
 
-<i>$</i> lorebin ls
+<i>$</i> lorebin list
 <samp><span>20261212-x40r5n8fmb</span>  <em>[open task]</em>       Review the installation guide</samp>
 <samp><span>20261212-x40r9ha16n</span>  <em>[open task]</em>       Publish the docs</samp>
 
-<i>$</i> lorebin ready
+<i>$</i> lorebin list <span>--ready</span>
 <samp><span>20261212-x40r5n8fmb</span>  <em>[open task]</em>       Review the installation guide</samp>
 
 <i>$</i> lorebin edit <span>x40r5</span> <span>--status</span> closed
 <span>20261212-x40r5n8fmb</span>
-<i>$</i> lorebin ready
+<i>$</i> lorebin list <span>--ready</span>
 <samp><span>20261212-x40r9ha16n</span>  <em>[open task]</em>       Publish the docs</samp></code><code class="agent"><span class="prompt"><b>You</b>
 Check what we can start before publishing the docs.</span>
 <b>Agent</b>
-<kbd><i>$</i> lorebin ls</kbd>
+<kbd><i>$</i> lorebin list</kbd>
 <samp><span>20261212-x40r5n8fmb</span>  <em>[open task]</em>       Review the installation guide</samp>
 <samp><span>20261212-x40r9ha16n</span>  <em>[open task]</em>       Publish the docs</samp>
-<kbd><i>$</i> lorebin ready</kbd>
+<kbd><i>$</i> lorebin list <span>--ready</span></kbd>
 <samp><span>20261212-x40r5n8fmb</span>  <em>[open task]</em>       Review the installation guide</samp>
 <kbd><i>$</i> lorebin resume <span>x40r9</span> <span>--json</span></kbd>
 

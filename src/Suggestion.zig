@@ -77,6 +77,10 @@ pub fn get(r: Registry, project: Str, box: Box, id: Str) !Suggestion {
     return read(r, stmt);
 }
 
+pub fn header(s: Suggestion, arena: mem.Allocator) !Record {
+    return Record.parse(arena, s.id, try Record.render(arena, s.title, s.type, s.properties), "");
+}
+
 fn markdown(s: Suggestion, arena: mem.Allocator) !Str {
     var properties = std.Io.Writer.Allocating.init(arena);
     if (s.isLocal()) {

@@ -22,8 +22,8 @@ Use the project's preferred `lorebin` executable. Pass `--root DIR` to select a 
 | Find earlier work, including closed tasks | `lorebin search "broken links"` or `lorebin search --file README.md` |
 | Read a handoff or the full record | `lorebin resume ID` or `lorebin show ID` |
 | Find references in records and source files | `lorebin ref ID` |
-| List unblocked tasks or all open tasks | `lorebin ready` or `lorebin ls` |
-| Check pending suggestions | `lorebin inbox` or `lorebin inbox ID` |
+| List unblocked tasks or all open tasks | `lorebin list --ready` or `lorebin list` |
+| Check pending suggestions | `lorebin list inbox` or `lorebin inbox ID` |
 
 ## Decide what to save as you work
 
@@ -31,7 +31,7 @@ Watch for results that change the next step or would save someone from repeating
 
 Track work when asked. Otherwise, skip routine lookups, generic ideas and changes already explained by Git or documentation. If nothing qualifies, leave Lorebin unchanged and omit the check from your reply.
 
-Before creating a record or suggestion, search by symptom or file with `lorebin search --local "broken links"` or `lorebin search --local --file README.md`. Check `lorebin inbox` separately because search includes closed tasks but omits pending suggestions. Add new evidence or corrections to a matching record. Avoid duplicating an existing proposal.
+Before creating a record or suggestion, search by symptom or file with `lorebin search --local "broken links"` or `lorebin search --local --file README.md`. Check `lorebin list inbox` separately because search includes closed tasks but omits pending suggestions. Add new evidence or corrections to a matching record. Avoid duplicating an existing proposal.
 
 - **Task.** Keep one task per problem across commits and sessions. Save searchable error text in `Symptoms`, failed approaches in `Attempts` and confirmed causes in `Cause`. Record blockers, regressions and results that affect the next action. Link independent follow-ups with `--source ID`.
 - **Note.** Save a reusable check, workaround or project constraint. Explain when it applies and how to verify it. Use `lorebin new TITLE --type note --source ID --stdin` to cite the original task.
@@ -150,7 +150,7 @@ Add `--type note` for a reusable check. Use the returned suggestion ID with `lor
 
 ## Review suggestions
 
-When choosing work, skim local and incoming suggestions with `lorebin inbox | sed -n '1,10p'`. Pending suggestions stay out of `ready` and record searches. Read a relevant proposal with `lorebin inbox ID`. Check the evidence and search for existing records before accepting. Leave your own proposals for the user or another agent to review.
+When choosing work, skim local and incoming suggestions with `lorebin list inbox -n 10`. Pending suggestions stay out of `list --ready` and record searches. Read a relevant proposal with `lorebin inbox ID`. Check the evidence and search for existing records before accepting. Leave your own proposals for the user or another agent to review.
 
 Check `lorebin project acceptance` in the receiving checkout before running `lorebin accept ID`. Acceptance creates a record. It does not authorize the work described in it.
 
@@ -181,7 +181,7 @@ Read each array in `.result.rows` in the order given by `.result.columns`. Use `
 
 - If a command or option fails, check `lorebin version` and `lorebin help COMMAND`. For an ambiguous ID, use the full ID. If a record is missing, verify the checkout with `lorebin project info`.
 - On exit code 5, reread the record and reconcile intervening edits before retrying with the new revision. If a write reports an index warning, check the Markdown before repeating the write.
-- If cached results look stale, run `lorebin sync` in the affected checkout. By default, `ls`, `ready` and `search` check for changes from an editor or Git. For a batch of local queries, sync once and use `ls --cached`, `ready --cached` or `search --local --cached`. Refresh after external edits or a branch switch.
+- If cached results look stale, run `lorebin sync` in the affected checkout. By default, `list` and `search` check for changes from an editor or Git. For a batch of local queries, sync once and use `list --cached`, `list --ready --cached` or `search --local --cached`. Refresh after external edits or a branch switch.
 
 ## Verify and report results
 

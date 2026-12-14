@@ -1,7 +1,7 @@
 const skill = @import("skill.zig");
 const Str = []const u8;
 
-pub const Command = enum { help, version, @"--version", skill, init, project, new, ls, ready, search, sync, query, ref, todo, doctor, show, @"resume", edit, inbox, outbox, accept, dismiss, withdraw };
+pub const Command = enum { help, version, @"--version", skill, init, project, new, list, search, sync, query, ref, todo, doctor, show, @"resume", edit, inbox, outbox, accept, dismiss, withdraw };
 
 const global_options =
     \\      --root DIR  Use this directory as the project root
@@ -19,8 +19,7 @@ pub const overview =
     \\
     \\Common commands:
     \\  new      Create a record or submit a task or note for review
-    \\  ls       List open tasks, including blocked ones
-    \\  ready    List tasks you can start
+    \\  list     List open tasks, inbox suggestions or sent suggestions
     \\  show     Read a record and its revision
     \\  resume   Review progress, dependencies and the next step
     \\  edit     Change a record, update progress or close a task
@@ -34,11 +33,13 @@ pub const overview =
     \\  doctor   Check record links and task handoffs
     \\
     \\Suggestions:
-    \\  inbox     Review local and incoming suggestions
-    \\  outbox    Check suggestions sent to other projects
-    \\  accept    Create a local record from a suggestion
-    \\  dismiss   Decline a pending suggestion
-    \\  withdraw  Retract a pending suggestion you sent
+    \\  list inbox   Review local and incoming suggestions
+    \\  list outbox  Check suggestions sent to other projects
+    \\  inbox ID     Read a received suggestion
+    \\  outbox ID    Read a sent suggestion
+    \\  accept       Create a local record from a suggestion
+    \\  dismiss      Decline a pending suggestion
+    \\  withdraw     Retract a pending suggestion you sent
     \\
     \\Setup and help:
     \\  init     Initialize a Lorebin project
@@ -52,7 +53,7 @@ pub const overview =
 ++ global_options ++
     \\      --version   Print the installed version
     \\
-    \\Run 'lorebin help [command]' for details, for example 'lorebin help ls'.
+    \\Run 'lorebin help [command]' for details, for example 'lorebin help list'.
     \\
 ;
 
@@ -62,23 +63,31 @@ fn page(comptime summary: Str, comptime usage: Str, comptime details: Str) Str {
 }
 
 const id_hint = "Use the full ID, a unique prefix after the dash or a slug.";
-const filters =
-    \\Use -a or --all for the full history, or --status STATE for one status.
-    \\States: pending, accepting, accepted, dismissed, withdrawn.
-    \\Supply a full suggestion ID without filters to read its body.
-;
+pub fn boxHelp(box: @import("Suggestion.zig").Box) Str {
+    const options =
+        \\Use -a or --all for the full history, or --status STATE for one status.
+        \\States: pending, accepting, accepted, dismissed, withdrawn.
+        \\Filter by -t, --type TYPE, --tag TAG or -f, --file PATH.
+        \\Use -r, --reverse to see oldest first and -n, --limit N to cap results.
+        \\Use 'lorebin inbox ID' or 'lorebin outbox ID' to read a suggestion.
+    ;
+    return switch (box) {
+        .inbox => page("List pending suggestions and acceptances in progress.", "list inbox", options),
+        .outbox => page("List suggestions sent to other projects, newest first.", "list outbox", options),
+    };
+}
 
 pub fn command(cmd: Command) Str {
     return switch (cmd) {
         .help => page("Show the command menu or help for a specific command.", "help [command] [subcommand]",
             \\Examples:
-            \\  lorebin help ls
+            \\  lorebin help list
             \\  lorebin help skill setup
             \\  lorebin skill setup --help
         ),
         .version, .@"--version" => page("Print the installed version.", "version", "Alias: lorebin --version"),
-        .inbox => page("Review local suggestions and those from other projects.", "inbox [ID]", filters),
-        .outbox => page("List suggestions sent to other projects or read one in full.", "outbox [ID]", filters),
+        .inbox => page("Read a received suggestion.", "inbox ID", "Use 'lorebin list inbox' for IDs."),
+        .outbox => page("Read a sent suggestion.", "outbox ID", "Use 'lorebin list outbox' for IDs."),
         .accept => page("Accept an inbox suggestion and print the local record ID.", "accept ID",
             \\Check 'lorebin project acceptance' first. Agents need explicit approval
             \\in manual mode. Retry in the same checkout after an interrupted write.
@@ -146,25 +155,18 @@ pub fn command(cmd: Command) Str {
             \\  lorebin new "Check cache expiry" --inbox --file src/cache.zig
             \\  lorebin new "Review the build" --outbox PROJECT --source ID --stdin
         ),
-        .ls => page("List open tasks in ID order, including blocked tasks.", "ls",
-            \\Options:
-            \\  -a, --all         Include closed tasks, notes and decisions
-            \\  -c, --closed      List only closed tasks
-            \\      --type TYPE   Filter by task, note or decision
-            \\  -r, --reverse     Show the newest records first
-            \\      --cached      Read the index without checking Markdown
+        .list => page("List open tasks by default, including blocked tasks.", "list [inbox|outbox]",
+            \\  -a, --all            Include all record types and statuses
+            \\      --ready          Show open tasks with all dependencies closed
+            \\  -t, --type TYPE      Select task, note or decision
+            \\      --status STATE   Select open or closed tasks, or a suggestion state
+            \\      --tag TAG        Match a tag
+            \\  -f, --file PATH      Match an associated file
+            \\  -n, --limit N        Return at most N items
+            \\  -r, --reverse        Reverse the order before applying the limit
+            \\      --cached         Read records from the last index
             \\
-            \\You cannot combine --closed with --all, --type note or --type decision.
-            \\
-            \\Examples:
-            \\  lorebin ls -a -r
-            \\  lorebin ls --type note
-        ),
-        .ready => page("List open tasks whose dependencies are all closed tasks.", "ready",
-            \\Options:
-            \\      --cached      Read the index without checking Markdown
-            \\
-            \\Use 'lorebin ls' to include blocked tasks.
+            \\Use 'lorebin help list inbox' or 'lorebin help list outbox' for suggestion filters.
         ),
         .show => page("Print the full ID, revision hash and Markdown record.", "show ID", id_hint),
         .@"resume" => page("Show the objective, progress, verification, blockers and next step.", "resume ID", id_hint ++ "\n\n" ++
@@ -234,7 +236,11 @@ pub fn command(cmd: Command) Str {
             \\      --project ID    Search a named project (repeatable)
             \\      --global        Search the current and all registered projects
             \\      --cached        Search the last index without checking for changes
-            \\      --file PATH     Match a project-relative path in a record's FILES
+            \\  -t, --type TYPE     Filter by task, note or decision
+            \\      --status STATE  Filter by open or closed tasks
+            \\      --tag TAG       Match a tag
+            \\  -n, --limit N       Return at most N matching records
+            \\  -f, --file PATH     Match a project-relative path in a record's FILES
             \\      --max-bytes N   Share N bytes across headings and passages (default 8000)
             \\
             \\Search includes enabled direct connections by default. Choose one scope
