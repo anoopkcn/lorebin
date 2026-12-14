@@ -7,8 +7,8 @@
   <meta name="description" content="Search past investigations by symptom or file to find what you tried, what failed, and what worked. Lorebin runs offline and works with any coding agent.">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="assets/favicon-dark.svg" type="image/svg+xml" media="(prefers-color-scheme: dark)">
-  <link rel="stylesheet" href="style.css?v=12">
-  <script defer src="demo.js?v=4"></script>
+  <link rel="stylesheet" href="style.css?v=13">
+  <script defer src="demo.js?v=5"></script>
   <script defer src="copy.js"></script>
 </head>
 <body class="home">
@@ -118,7 +118,7 @@
           </fieldset>
         </div>
         <div class="screen" role="region" aria-label="Terminal output">
-        <pre class="projects"><code><i>$</i> lorebin search <em>"broken links"</em>
+        <pre class="projects"><code class="developer"><i>$</i> lorebin search <em>"broken links"</em>
 <samp><span>20261212-wv39stm5qx</span>  <em>[open task]</em>       Fix broken links in the published README</samp>
 <samp>                     <b>Slug:</b>             <span>broken-links</span></samp>
 <samp>                     <b>Project:</b>          <span>p-20261212-bns3gqshpq</span></samp>
@@ -147,7 +147,7 @@ The leading slash in /install/ skips the project directory.
 The theme fixed it with install/ instead.
 
 I'd test that change under /project/ before updating the README.</code></pre>
-        <pre class="suggestions"><code><i>$</i> lorebin list <span>--inbox</span>
+        <pre class="suggestions"><code class="developer"><i>$</i> lorebin list <span>--inbox</span>
 <samp><span>20261213-1hme1kbhf7</span>  <em>[pending note]</em>    Test links under a subdirectory</samp>
 <samp>                     <b>Slug:</b>             <span>check-links</span></samp>
 <samp>                     <b>From:</b>             <span>p-20261211-8m3m59asqw</span></samp>
@@ -173,7 +173,7 @@ Review the suggestion from docs-theme and accept it if it helps us catch broken 
 <span>20261213-1hmfzt52xv</span>
 
 Our preview runs at /, so it misses links that break under /project/. I accepted the suggestion as a note on testing links under /project/.</code></pre>
-        <pre class="resume"><code><i>$</i> lorebin list
+        <pre class="resume"><code class="developer"><i>$</i> lorebin list
 <samp><span>20261212-wv39stm5qx</span>  <em>[open task]</em>       Fix broken links in the published README</samp>
 <samp>                     <b>Slug:</b>             <span>broken-links</span></samp>
 
@@ -199,7 +199,7 @@ Resume task <span>broken-links</span> and check the relative link.</span>
 <kbd><i>$</i> lorebin show <span>broken-links</span> <span>--json</span></kbd>
 
 The link fails under /project/. I'll test install/ there and check that it opens /project/install/.</code></pre>
-        <pre class="decision"><code><i>$</i> lorebin list <span>--type</span> decision
+        <pre class="decision"><code class="developer"><i>$</i> lorebin list <span>--type</span> decision
 <samp><span>20261212-wv3ahz7zm9</span>  <em>[decision]</em>        Use relative links in project docs</samp>
 <samp>                     <b>Slug:</b>             <span>relative-links</span></samp>
 
@@ -227,7 +227,7 @@ Why do we use relative links? Check the original investigation before proposing 
 Decision <span>relative-links</span> cites task <span>broken-links</span>. The team chose relative links because the site also runs under /project/.
 
 I'd keep that rule unless the deployment path changes.</code></pre>
-        <pre class="ready"><code><i>$</i> lorebin new <em>"Review the installation guide"</em> <span>--slug</span> <span>review-guide</span>
+        <pre class="ready"><code class="developer"><i>$</i> lorebin new <em>"Review the installation guide"</em> <span>--slug</span> <span>review-guide</span>
 <span>20261212-x40r5n8fmb</span>
 <i>$</i> lorebin new <em>"Publish the docs"</em> <span>--slug</span> <span>publish-docs</span> <span>--depends-on</span> <span>review-guide</span>
 <span>20261212-x40r9ha16n</span>
@@ -263,7 +263,7 @@ The installation guide is ready for review (<span>review-guide</span>).
 Publishing (<span>publish-docs</span>) depends on that review.
 
 Once the review closes, <span>lorebin list --ready</span> will include the publishing task.</code></pre>
-        <pre class="search"><code><i>$</i> lorebin search <em>"reinstall"</em> <span>--max-bytes</span> 300
+        <pre class="search"><code class="developer"><i>$</i> lorebin search <em>"reinstall"</em> <span>--max-bytes</span> 300
 <samp><span>20261030-r3nw8v2bk5</span>  <em>[closed task]</em>     uv reinstalls system packages pulled in as transitive dependencies</samp>
 <samp>                     <b>Slug:</b>             <span>torch-reinstall</span></samp>
 <samp>                     <b>Project:</b>          <span>p-20261030-7c4v2m9q1x</span></samp>

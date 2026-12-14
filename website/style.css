@@ -338,7 +338,7 @@ label svg { stroke-width: 1.8; }
   .terminal samp em::after { content: "\A"; white-space: pre; }
 }
 .terminal:has([value="developer"]:checked) .agent,
-.terminal:has([value="agent"]:checked) code:not(.agent) { display: none; }
+.terminal:has([value="agent"]:checked) .developer { display: none; }
 .terminal b { color: #e5c07b; font-weight: 500; }
 .terminal i { color: var(--blue); font-style: normal; }
 .terminal em { color: #98c379; font-style: normal; }

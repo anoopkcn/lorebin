@@ -78,8 +78,10 @@ function select() {
     clearInterval(timer);
     return;
   }
-  const code = [...terminal.querySelectorAll("code")].find(item => item.getClientRects().length);
-  output.className = code.className;
+  const example = examples.querySelector('input[name="example"]:checked').value;
+  const role = terminal.querySelector('input[name="role"]:checked').value;
+  const code = terminal.querySelector(`.${example} .${role}`);
+  output.className = role;
   played.selectNodeContents(code);
   frames = record(code);
   slider.max = frames.length;
