@@ -252,7 +252,7 @@ pub fn setConnection(r: Registry, p: Project, target: Str, enabled: bool) !void 
 pub const Scope = enum { local, connected };
 
 pub const Selection = struct {
-    mode: ?enum { local, connected, global, projects } = null,
+    mode: ?enum { local, worktrees, connected, global, projects } = null,
     projects: std.StringArrayHashMapUnmanaged(usize) = .empty,
 
     pub fn allowsNoProject(s: Selection) bool {
@@ -315,7 +315,21 @@ pub fn forget(r: Registry, dir: Str) !Str {
     return path;
 }
 
-fn checkout(r: Registry, id: Str, path: Str, key: Str) !?Project {
+pub const Worktree = struct { path: Str, key: Str };
+
+pub fn worktrees(r: Registry, project: Project) ![]const Worktree {
+    const stmt = try sqlite.prepare(r.db, "SELECT path, stamp FROM checkouts WHERE id = ? AND stamp != ? ORDER BY path, stamp");
+    defer _ = sql.sqlite3_finalize(stmt);
+    try sqlite.bindAll(stmt, .{ project.id.?, try stamp(project) });
+    var found: std.ArrayList(Worktree) = .empty;
+    while (try sqlite.step(stmt)) try found.append(r.arena, .{
+        .path = try sqlite.copyColumn(r.arena, stmt, 0),
+        .key = try sqlite.copyColumn(r.arena, stmt, 1),
+    });
+    return found.items;
+}
+
+pub fn checkout(r: Registry, id: Str, path: Str, key: Str) !?Project {
     const p = Project.open(r.arena, r.io, path, false) catch |err|
         if (err == error.OutOfMemory) return err else return null;
     errdefer p.close();

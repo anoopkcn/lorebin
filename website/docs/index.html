@@ -161,8 +161,8 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       <h3 id="similar-work">Check for related work</h3>
       <p>Before creating a record, run <a href="#cmd-similar"><code>lorebin similar TITLE</code></a>. If you already have a record or suggestion, use <a href="#cmd-show"><code>lorebin show ID --similar</code></a> to reuse its title and files. Both commands compare titles and file paths, including those of closed tasks.</p>
       <pre><code><b>lorebin</b> similar <span class="string">"Check the published install link"</span> <span class="option">-f</span> README.md <span class="option">-n</span> 5</code></pre>
-      <p>By default, Lorebin checks this checkout and one checkout per enabled direct connection. With <code>project scope local</code>, it omits connections. Whenever your project is in scope, Lorebin also checks the suggestions shown by <code>list --inbox</code> once. Other projects' inboxes stay private.</p>
-      <p>Read the <code>Matched</code> line and inspect a candidate with <code>lorebin show ID --full</code>. For another project, use <code>lorebin show PROJECT/ID --full</code>.</p>
+      <p>By default, Lorebin checks all registered worktrees and clones with your project ID and one checkout per enabled direct connection. With <code>project scope local</code>, it omits connections. Whenever your project is in scope, Lorebin also checks the suggestions shown by <code>list --inbox</code> once. Other projects' inboxes stay private.</p>
+      <p>Read the <code>Matched</code> line and inspect a candidate with <code>lorebin show ID --full</code>. For another worktree, use the path on the <code>Checkout</code> line with <code>lorebin --root DIR show ID --full</code>. Identical copies share a list of locations. When revisions differ, you can see each revision even if only one matched. If another branch closed the task, check whether your branch contains the fix.</p>
       <p>Two tasks can mention the same file for different reasons. Reuse an existing ID when the same project already tracks the problem. If only another project has a match, you can <a href="#connect-projects">cite its record</a> in your own task. The lookup leaves records and suggestions unchanged.</p>
       <h3 id="search-scope">Search scope</h3>
       <p>By default, <code>search</code> checks this checkout and the projects directly connected to it. Run <a href="#cmd-project-scope"><code>lorebin project scope</code></a> to see the setting. Use <code>lorebin project scope local</code> to search only this checkout or <code>lorebin project scope connected</code> to restore the default.</p>
@@ -211,7 +211,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
 
       <h2 id="suggestions">Suggestions</h2>
       <p>A suggestion is a task or note that someone can review before adding it to a project. Lorebin stores suggestions and their status outside Git in your <a href="#project-commands">local registry</a>. On the same machine, your worktrees share an inbox if they have the same project ID. Each worktree reads its own Markdown records.</p>
-      <p>For example, send a suggestion from one worktree and find it in another with <code>lorebin list --inbox</code> or <a href="#similar-work"><code>lorebin similar TITLE</code></a>. A pending suggestion stays out of the regular task list and record searches. Accepting it creates a record in the worktree where you run <code>accept</code>.</p>
+      <p>For example, send a suggestion from one worktree and find it in another with <code>lorebin list --inbox</code> or <a href="#similar-work"><code>lorebin similar TITLE</code></a>. A pending suggestion stays out of the regular task list and record searches. Accepting it creates a record in the worktree where you run <code>accept</code>. Run <code>lorebin similar TITLE --worktrees</code> from either worktree to find the accepted record.</p>
       <h3 id="send-suggestion">Submission requirements</h3>
       <p>Use <a href="#cmd-new"><code>lorebin new TITLE --inbox</code></a> for a local suggestion. A title is enough. You can include file paths, tags, a local source record and a message in Markdown. The command prints a suggestion ID. Only suggestions from other projects have a <code>From:</code> line in the inbox.</p>
       <pre><code><b>echo</b> <span class="string">"The link works at /. Check whether it still opens under /project/."</span> |
@@ -289,7 +289,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       <p>Connected, named and global searches include <code>project.id</code>, <code>project.root</code> and <code>project.local</code>. Local searches omit the <code>project</code> object. A default search can be local when a project has no ID or the registry is unavailable. Scripts that need project details should specify a scope such as <code>--connected</code>. See the <a href="#example-json">passage export example</a>.</p>
       <h3 id="similar-json">Related records and suggestions</h3>
       <p>For <code>similar TITLE --json</code> and <code>show ID --similar --json</code>, read the array in <code>.result</code> directly. Each match includes an ID, a title, a type, a status, the reasons it matched and a <code>scope</code> of <code>record</code> or <code>inbox</code>. The <code>project</code> object identifies the project and whether it is yours.</p>
-      <p>For a record, <code>revisions</code> includes the revision hash and a list of <code>locations</code> with a checkout <code>root</code> and a <code>branch</code> when known. Inbox suggestions have no revisions.</p>
+      <p>For a record, the top-level match fields describe the strongest matching revision. Check <code>revisions</code> for all versions of that record in scope. Each entry includes a revision hash, title, type, status, reasons and a list of <code>locations</code> with a checkout <code>root</code> and a <code>branch</code> when known. An empty <code>reasons</code> array means that another revision matched. Inbox suggestions have no revisions.</p>
       <p>If Lorebin could not check part of the requested scope, <code>.incomplete</code> is true. Read <code>.skipped</code> for the affected projects or checkouts and the reasons.</p>
       <h3 id="query-json">SQL results</h3>
       <p>With <code>lorebin query --json</code>, <code>.result.columns</code> lists column names and each array in <code>.result.rows</code> holds values in that order. If nothing matches, the column names remain and <code>.result.rows</code> is empty. Finite numbers and nulls keep their JSON types. Lorebin prints blobs as hexadecimal strings such as <code>X'00FF'</code>. See the <a href="#example-query">sample SQL result</a>.</p>
@@ -417,12 +417,13 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
         <p>Check for <a href="#similar-work">related work</a> before creating a record or suggestion. Lorebin ranks shared files first and explains each match. To override the default scope for this command or <code>show ID --similar</code>, choose one option.</p>
         <ul>
           <li><code>--local</code> checks this checkout and the shared inbox.</li>
-          <li><code>--connected</code> checks this checkout and one checkout per enabled direct connection.</li>
-          <li><code>--project ID</code> checks only the named projects. Repeat the flag to select several. Include your own project ID to check this checkout and its inbox.</li>
-          <li><code>--global</code> checks one checkout per registered project.</li>
+          <li><code>--worktrees</code> adds all other registered checkouts of this project.</li>
+          <li><code>--connected</code> checks those worktrees and one checkout per enabled direct connection.</li>
+          <li><code>--project ID</code> checks only the named projects. Repeat the flag to select several. Include your own project ID to check its worktrees and inbox.</li>
+          <li><code>--global</code> checks your project's worktrees and one checkout per other registered project.</li>
         </ul>
         <p>For other projects, Lorebin uses the preferred or only available checkout. You can run <code>similar</code> with <code>--project</code> or <code>--global</code> outside a project. In that case, every project counts as external.</p>
-        <p>Repeat <code>-f PATH</code> for each file. Use <code>-t TYPE</code> to restrict the type and <code>-n N</code> to change the default limit of ten matches. See the <a href="#similar-json">JSON fields for related work</a>.</p>
+        <p>Repeat <code>-f PATH</code> for each file. Use <code>-t TYPE</code> to restrict the type and <code>-n N</code> to change the default limit of ten matches. Each record counts once per project, regardless of how many revisions it has. See the <a href="#similar-json">JSON fields for related work</a>.</p>
       </details>
       <details id="cmd-search">
         <summary><code>lorebin <b>search</b> [QUERY] [OPTIONS]</code></summary>
@@ -506,7 +507,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       </details>
       <details id="cmd-project-scope">
         <summary><code>lorebin <b>project scope</b> [connected | local]</code></summary>
-        <p>Show or set this checkout's search scope. The default, <code>connected</code>, includes all enabled direct connections. Use <code>local</code> to search only this checkout.</p>
+        <p>Show or set this checkout's search scope. The default, <code>connected</code>, includes all enabled direct connections. With <code>local</code>, <code>search</code> checks only this checkout and <code>similar</code> checks all registered worktrees of this project.</p>
       </details>
       <details id="cmd-project-acceptance">
         <summary><code>lorebin <b>project acceptance</b> [agent | manual | disabled]</code></summary>

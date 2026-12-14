@@ -113,7 +113,7 @@ const Args = struct {
             result.mode = .projects;
             try result.projects.put(arena, id, 0);
         }
-        inline for (.{ .local, .connected, .global }) |scope| {
+        inline for (.{ .local, .worktrees, .connected, .global }) |scope| {
             if (args.remove("--" ++ @tagName(scope)) != null) {
                 if (result.mode != null) return error.InvalidInput;
                 result.mode = scope;
@@ -373,6 +373,7 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
 fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
     const arena = init.arena.allocator();
     const selection = try args.selection(arena);
+    if (selection.mode == .worktrees) return error.InvalidInput;
     var selected = selection.projects;
     var scope = selection.mode;
     var depth: usize = 1;

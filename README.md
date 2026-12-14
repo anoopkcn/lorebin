@@ -29,7 +29,7 @@ lorebin init
 lorebin similar "Broken links" --file README.md
 ```
 
-`similar` checks this checkout, its project's inbox and enabled direct connections. It explains which title words or file paths matched, including for closed tasks. Use `--local` to check just this checkout and the shared inbox.
+`similar` checks your project's registered worktrees, its shared inbox and its enabled direct connections. It explains which title words or file paths matched, including for closed tasks. Use `--local` to check just this checkout and the shared inbox.
 
 Read a match with `lorebin show ID --full`. If it lives in another checkout, use the path from the result with `lorebin --root DIR show ID --full`.
 
@@ -90,6 +90,8 @@ lorebin show preview-config --full
 Inbox notes stay in your project. Appending to an outbox suggestion sends a follow-up to the recipient. The original submission stays unchanged.
 
 If you decide to accept the suggestion, `lorebin accept preview-config` creates a Markdown record in the current worktree. The slug and review notes stay with the suggestion on your machine. Commit the record to share it through Git.
+
+From another registered worktree, run `lorebin similar "preview configuration" --worktrees` to find the accepted record. Identical copies share one entry. If the task is closed on one branch and open on another, check that your branch contains the fix before closing it.
 
 | What you want to do | Command |
 |---|---|

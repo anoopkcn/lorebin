@@ -264,6 +264,22 @@ fn similarRows(db: *sql.sqlite3, project: Project, registry: ?Registry, request:
     return ranked.items;
 }
 
+pub fn copies(project: Project, ids: []const Str) ![]const SimilarMatch {
+    return sync.query([]const SimilarMatch, project, .cached, copyRows, .{ project.arena, ids });
+}
+
+fn copyRows(db: *sql.sqlite3, arena: mem.Allocator, ids: []const Str) ![]const SimilarMatch {
+    const stmt = try prepare(db,
+        \\SELECT id, title, kind, status, revision FROM records
+        \\WHERE id IN (SELECT value FROM json_each(?))
+    );
+    defer _ = sql.sqlite3_finalize(stmt);
+    try bind(stmt, 1, try std.json.Stringify.valueAlloc(arena, ids, .{}));
+    var records: std.ArrayList(SimilarMatch) = .empty;
+    while (try step(stmt)) try records.append(arena, try SimilarMatch.fromRow(arena, stmt));
+    return records.items;
+}
+
 fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !retrieval.Ranked {
     const arena = project.arena;
     const query = try ContextQuery.parse(arena, request.text orelse "");

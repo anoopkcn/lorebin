@@ -36,11 +36,12 @@ const global_options =
 const similar_scope =
     \\Choose one scope for related work:
     \\      --local         Check only this checkout
-    \\      --connected     Include this checkout's enabled direct connections
+    \\      --worktrees     Check all registered checkouts of this project
+    \\      --connected     Include worktrees and enabled direct connections
     \\      --project ID    Check only named projects (repeatable)
-    \\      --global        Check all registered projects
+    \\      --global        Check worktrees and all other registered projects
     \\
-    \\The default is --connected. With 'project scope local' it is --local.
+    \\The default is --connected. With 'project scope local' it is --worktrees.
     \\Each other project contributes one checkout. Only this project's inbox
     \\is included, and only when this project is in scope.
 ;
@@ -105,7 +106,10 @@ pub fn projectAction(action: ProjectAction) Str {
         .connections => page("List suggested and enabled projects.", "project connections", "Use 'lorebin project connect ID' to enable a connection."),
         .connect => page("Enable a direct connection from this checkout.", "project connect ID", "Use the full project ID from 'lorebin project list'."),
         .disconnect => page("Disable a direct connection from this checkout.", "project disconnect ID", "Use the full project ID from 'lorebin project connections'."),
-        .scope => page("Show or change the default search scope.", "project scope [local|connected]", "Connected search includes direct connections."),
+        .scope => page("Show or change the default search scope.", "project scope [local|connected]",
+            \\The connected setting includes enabled direct connections.
+            \\With local, search checks this checkout and similar checks this project's worktrees.
+        ),
         .acceptance => page("Show or change the acceptance policy.", "project acceptance [agent|manual|disabled]", "This setting applies to the current checkout."),
     };
 }
@@ -226,8 +230,8 @@ pub fn command(cmd: Command) Str {
             \\
         ++ "\n" ++ similar_scope ++ "\n\n" ++
             \\Matches include closed tasks. Each record counts once toward the limit.
-            \\If .incomplete is true in JSON, read .skipped to see which checkouts
-            \\or projects were unavailable.
+            \\Compare revisions if checkouts disagree. If .incomplete is true in JSON,
+            \\read .skipped to see which checkouts or projects were unavailable.
         ),
         .edit => page("Update a record or annotate a suggestion by ID, short ID or slug.", "edit ID",
             \\Like show, edit checks records, the inbox and the outbox. Use the full

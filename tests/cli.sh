@@ -1165,18 +1165,35 @@ mkdir similar-worktrees
     "$bin" --root b show "$pending" --similar --json | jq -e '.result == []' >/dev/null
     accepted=$("$bin" --root a accept "$pending")
     "$bin" --root b similar "Duplicate writes" --local --json | jq -e '.result == []' >/dev/null
-    "$bin" --root a similar "Duplicate writes" --json | jq -e --arg id "$accepted" --arg root "$(realpath a)" '
+    "$bin" --root b similar "Duplicate writes" --json | jq -e --arg id "$accepted" --arg root "$(realpath a)" '
         .result | length == 1 and .[0].id == $id and .[0].scope == "record"
         and .[0].revisions[0].locations == [{root: $root, branch: "trunk"}]' >/dev/null
-    "$bin" --root b similar Cobalt -n 1 --json | jq -e --arg id "$shared" '
-        .result | length == 1 and .[0].id == $id and .[0].revisions[0].locations[0].branch == "topic"' >/dev/null
+    "$bin" --root b search "Duplicate writes" --global --json | jq -e '.result.matches == []' >/dev/null
+    "$bin" --root b similar Cobalt --worktrees -n 1 --json | jq -e --arg id "$shared" '
+        .result | length == 1 and .[0].id == $id and (.[0].revisions | length == 1)
+        and ([.[0].revisions[0].locations[].branch] | sort == ["topic","trunk"])' >/dev/null
+    "$bin" --root a edit "$shared" --title "Completed" --remove-file src/wire --status closed >/dev/null
+    git -C b switch -q -c other
+    "$bin" --root b similar Cobalt -n 1 --json | jq -e '
+        .result[0].revisions | length == 2 and any(.status == "OPEN" and .locations[0].branch == "other")
+        and any(.title == "Completed" and .status == "CLOSED" and .reasons == [] and .locations[0].branch == "trunk")' >/dev/null
+    "$bin" --root a similar Cobalt -n 1 >matches
+    grep -Fq '[2 revisions]' matches
+    grep -q 'Status: .*OPEN' matches
+    grep -q 'Status: .*CLOSED' matches
+    "$bin" --root a similar Completed -f src/wire -n 1 --json | jq -e '
+        .result[0] | .title == "Cobalt relay" and .reasons == ["file src/wire"]
+        and (.revisions | map(.status) == ["OPEN","CLOSED"] and all(.reasons | length == 1))' >/dev/null
+    unrelated=$("$bin" --root b new "Unrelated" -f src/cache)
+    "$bin" --root b show "$unrelated" --similar --json | jq -e --arg id "$accepted" '
+        .result | length == 1 and .[0].id == $id and .[0].reasons == ["file src/cache"]' >/dev/null
     git clone -q a fork
     peer=$("$bin" --root fork project fork --json | jq -r .result.id)
     "$bin" --root fork edit "$shared" --status closed >/dev/null
     "$bin" --root fork new "Cobalt private" --inbox >/dev/null
     "$bin" --root b new "Cobalt local" --inbox >/dev/null
     "$bin" --root b project connect "$peer" >/dev/null
-    "$bin" --root b similar Cobalt --local --json | jq -e '.result | length == 2 and all(.project.local)' >/dev/null
+    "$bin" --root b similar Cobalt --worktrees --json | jq -e '.result | length == 2 and all(.project.local)' >/dev/null
     "$bin" --root b similar Cobalt --json | jq -e --arg here "$here" --arg peer "$peer" --arg id "$shared" '
         .result | length == 3 and (map(select(.scope == "inbox")) | map(.project.id) == [$here])
         and (map(select(.id == $id)) | map(.project.id) == [$here,$peer])
@@ -1187,12 +1204,14 @@ mkdir similar-worktrees
     "$bin" --root b show "$peer/$shared" --similar --local --json | jq -e --arg id "$shared" '
         .result | any(.id == $id and .project.local and .status == "OPEN")' >/dev/null
     "$bin" --root b project scope local >/dev/null
-    "$bin" --root b similar Cobalt --json | jq -e '.result | length == 2 and all(.project.local)' >/dev/null
+    "$bin" --root b similar Cobalt --json | jq -e '.result | length == 2 and all(.project.local)
+        and any(.revisions | length == 2)' >/dev/null
     "$bin" --root b similar Cobalt --project "$here" --project "$peer" --json | jq -e '.result | length == 3' >/dev/null
     "$bin" similar Cobalt --project "$peer" --json | jq -e '.result | length == 1 and .[0].scope == "record"' >/dev/null
     expect_error 2 --root b similar Cobalt --connected --project "$here"
-    expect_error 2 --root b show "$shared" --similar --local --global
-    expect_error 2 --root b show "$shared" --local
+    expect_error 2 --root b show "$shared" --similar --worktrees --global
+    expect_error 2 --root b show "$shared" --worktrees
+    expect_error 2 --root b search Cobalt --worktrees
     cp -R fork alternate
     "$bin" --root alternate project >/dev/null
     "$bin" --root b similar Cobalt --connected --json >matches 2>err
@@ -1204,7 +1223,12 @@ mkdir similar-worktrees
     mv alternate offline
     "$bin" --root b similar Cobalt --global --json >matches 2>err
     jq -e --arg peer "$peer" '.incomplete and .skipped[0].project == $peer and (.result | all(.project.local))' matches >/dev/null
+    original=$(realpath b)
+    mv b missing
+    "$bin" --root a similar Cobalt --worktrees --json >matches 2>err
+    jq -e --arg path "$original" '.incomplete and .skipped[0].root == $path' matches >/dev/null
     grep -q 'Incomplete results' err
+    "$bin" --root a similar Cobalt --local --json | jq -e '(.incomplete | not) and .skipped == []' >/dev/null
 )
 
 mkdir -p budget/.lorebin
