@@ -408,7 +408,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       </details>
       <details id="cmd-todo">
         <summary><code>lorebin <b>todo</b> <span>[--file PATH</span> <span>[--line N]</span> <span>[--revision HASH]]</span> <span>[--apply]</span></code></summary>
-        <p>Preview source TODOs. <code>--file</code> selects a file and <code>--line</code> selects a line, counting from 1. <code>--revision</code> checks the file revision from the JSON preview before writing.</p>
+        <p>Preview source TODOs. <code>--file PATH</code> or <code>-f PATH</code> selects a file. <code>--line</code> selects a line, counting from 1. <code>--revision</code> checks the file revision from the JSON preview before writing.</p>
         <p><strong><code>--apply</code> converts every recognized TODO in the selected file or, without <code>--file</code>, in the entire project.</strong> To limit the change to one line, specify both <code>--file</code> and <code>--line</code> as in the <a href="#example-todo">conversion example</a>.</p>
       </details>
 

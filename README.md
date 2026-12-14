@@ -77,7 +77,8 @@ The task file is at `.lorebin/records/<ID>/RECORD.md`. Commit `.lorebin/` to sha
 If you spot a possible problem and want a second opinion, leave a suggestion in the [local inbox](https://lorebin.io/docs/#suggestions). You can submit it in one Git worktree and review it in another on the same machine if both share the project ID.
 
 ```sh
-suggestion=$(lorebin new "Check the preview configuration" --inbox)
+suggestion=$(lorebin new "Check the preview configuration" --inbox \
+  --file README.md -m "The preview serves README.md at / instead of /project/.")
 lorebin edit "$suggestion" --slug preview-config
 lorebin list --inbox
 ```
@@ -85,7 +86,7 @@ lorebin list --inbox
 Suggestions start without a slug. The first command saves the suggestion ID so `edit` can give it the name `preview-config`. Use that name to add a review note and read the full suggestion.
 
 ```sh
-lorebin edit preview-config --append Findings -m "The preview uses a different base URL."
+lorebin edit preview-config --append Findings -m "I reproduced this with the default settings."
 lorebin show preview-config --full
 ```
 
@@ -95,14 +96,14 @@ If a suggestion came from another project, use `lorebin review ID --request-chan
 
 Run `lorebin show preview-config --similar` before accepting. If the suggestion describes new work, `lorebin accept preview-config` creates a Markdown record in the current worktree. The slug and private review notes stay with the suggestion on your machine. Commit the record to share it through Git.
 
-If the existing task `broken-links` covers the same problem, preview the evidence first. Replace `HASH` with the revision from that preview to append the evidence without changing the task's status.
+If the existing task `broken-links` covers the same problem, use `--into` instead. Preview the evidence, then replace `HASH` with the revision from that preview. The task keeps its title and status.
 
 ```sh
 lorebin accept preview-config --into broken-links --preview
 lorebin accept preview-config --into broken-links --revision HASH
 ```
 
-From another registered worktree, run `lorebin similar "preview configuration" --worktrees` to find the accepted record. Identical copies share one entry. If the task is closed on one branch and open on another, check that your branch contains the fix before closing it.
+From another registered worktree, run `lorebin show preview-config --similar --worktrees`. It checks the suggestion's title and files, so it can find `broken-links` through `README.md`. Identical copies share one entry. If the task is closed on one branch and open on another, check that your branch contains the fix before closing it.
 
 | What you want to do | Command |
 |---|---|
@@ -118,7 +119,7 @@ Run `lorebin project list` to see project slugs and IDs. In `docs-theme/broken-l
 
 Lorebin takes the project slug from its directory name. If two projects use `docs-theme`, Lorebin adds the parent directory, as in `work-docs-theme`. Use the full project ID if the longer name is also ambiguous.
 
-Citing another project's record sends nothing to that project. If you accept the suggestion, Lorebin saves both full IDs in the new record's `SOURCE` link. The link still works if either slug changes.
+Citing another project's record sends nothing to that project. If you accept the suggestion as a new record, Lorebin saves both full IDs in its `SOURCE` link. The link still works if either slug changes.
 
 ## Use `lorebin` with a coding agent
 

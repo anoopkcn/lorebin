@@ -35,7 +35,7 @@ const global_options =
 
 const similar_scope =
     \\Choose one scope for related work:
-    \\      --local         Check only this checkout
+    \\      --local         Check this checkout and the shared inbox
     \\      --worktrees     Check all registered checkouts of this project
     \\      --connected     Include worktrees and enabled direct connections
     \\      --project NAME  Check a project by slug or ID (repeatable)
@@ -141,7 +141,7 @@ pub fn command(cmd: Command) Str {
             \\Check 'show ID --similar' and 'project acceptance' first. Agents need
             \\explicit approval in manual mode. Private reviews stay in the inbox.
             \\
-            \\  accept ID                     Create a new record
+            \\  accept ID                      Create a new record
             \\  --into RECORD --preview        Preview evidence for a local task or note
             \\  --into RECORD --revision HASH  Append it once and keep the record's status
             \\
