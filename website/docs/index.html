@@ -102,8 +102,8 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       <p><a href="#cmd-edit"><code>lorebin edit ID</code></a> opens a copy of the record in your editor. You can also change properties, append findings or replace sections from the command line. See the <a href="#first-task">sample record and summary</a>.</p>
       <h3 id="link-records">IDs and references</h3>
       <p>The record's directory name is its permanent ID. For example, you can read <code>20261213-0cq79w7nt1</code> with <code>lorebin show 0cq7</code> if no other item starts with <code>0cq7</code> after the dash.</p>
-      <p>You can also choose a short name called a slug. For example, <code>lorebin new "Repair cache" --slug repair-cache</code> lets you run <code>lorebin show repair-cache</code>. Use <code>lorebin edit ID --slug NAME</code> to assign or rename a slug and <code>lorebin edit ID --clear-slug</code> to remove it. Lorebin saves links with full IDs, so changing a slug leaves existing links intact.</p>
-      <p>The <code>SLUG</code> property accepts lowercase letters, digits and internal hyphens. A slug must be unique in the checkout and cannot be a full record or project ID. If a slug and a short ID match different records, supply a full ID. Run <code>lorebin doctor</code> to find duplicate slugs after a merge.</p>
+      <p>You can also choose a short name called a slug. For example, <code>lorebin new "Repair cache" --slug repair-cache</code> lets you run <code>lorebin show repair-cache</code>. Use <code>lorebin edit ID --slug NAME</code> to assign or rename a slug and <code>lorebin edit ID --remove-slug</code> to remove it. Lorebin saves links with full IDs, so changing a slug leaves existing links intact.</p>
+      <p>Slugs accept lowercase letters, digits and internal hyphens. Full IDs are reserved. Choose a slug that is free among this checkout's records and this project's <a href="#suggestions">inbox and outbox suggestions</a>. If a slug and a short ID match different items, supply the full ID. Run <code>lorebin doctor</code> to find duplicate record slugs after a merge.</p>
       <p><code>--source ID</code> adds a <code>SOURCE</code> property that cites another record. A citation can link a note, a decision or a follow-up task to the original investigation. It does not block work. Only <a href="#dependencies">task dependencies</a> affect readiness.</p>
       <p><a href="#cmd-ref"><code>lorebin ref ID</code></a> finds mentions of the ID in local records and source files. A reference to <a href="#cite-project">another project</a> includes the project ID as well.</p>
       <h3 id="decision-history">Decision history</h3>
@@ -216,6 +216,12 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
   <b>lorebin</b> new <span class="string">"Check the published install link"</span> <span class="option">--inbox --file</span> README.md <span class="option">--stdin</span></code></pre>
       <p>To send a suggestion to another project on this machine, use <code>lorebin new TITLE --outbox PROJECT --source ID --stdin</code>. You need an <a href="#connect-projects">enabled direct connection</a>, one local source record and a message. The recipient gets the text and the IDs of your project and source record. Explain how to check the finding without access to the original record or its attachments.</p>
       <p>Use <a href="#cmd-list"><code>lorebin list --outbox</code></a> to check what happened to suggestions you sent. You can retract a pending suggestion with <code>lorebin withdraw ID</code>.</p>
+      <h3 id="annotate-suggestion">Names and tags</h3>
+      <p>Use <a href="#cmd-edit"><code>lorebin edit ID --slug NAME</code></a> to name a suggestion. The slug and any tags you add with <code>edit</code> belong to your project. Its worktrees share them on this machine. A project on the other side of a suggestion can choose its own name and tags.</p>
+      <p>For example, replace <code>ID</code> with a pending suggestion ID from <code>list --inbox</code>. These commands give it a name and add a tag.</p>
+      <pre><code><b>lorebin</b> edit ID <span class="option">--slug</span> install-link <span class="option">--add-tag</span> docs
+<b>lorebin</b> show install-link <span class="option">--full</span></code></pre>
+      <p>The submitted title, text, files and tags stay unchanged. Acceptance creates a record from that original submission. The slug and added tags stay with the suggestion.</p>
       <h3 id="review-suggestion">Review and acceptance</h3>
       <p>Run <a href="#cmd-list"><code>lorebin list --inbox</code></a> to see pending suggestions and any that were interrupted during acceptance. Read the text with <code>lorebin show ID --full</code> and check for existing work with <code>lorebin show ID --similar</code>. Run <a href="#cmd-project-acceptance"><code>lorebin project acceptance</code></a> to check this checkout's policy.</p>
       <table>
@@ -296,7 +302,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
 
       <h3 id="global-options">Global options</h3>
       <pre><code><b>lorebin</b> [<span class="option">--root</span> DIR] [<span class="option">--json</span>] COMMAND [OPTIONS]</code></pre>
-      <p>Brackets mark optional arguments. A vertical bar separates alternatives. Replace uppercase names with your own values. For a record, use a <a href="#link-records">full ID, short ID or slug</a>. Suggestions accept full IDs and unique short IDs. Always use the full project ID for <code>PROJECT</code>.</p>
+      <p>Brackets mark optional arguments. A vertical bar separates alternatives. Replace uppercase names with your own values. For records and suggestions, use a <a href="#link-records">full ID, unique short ID or slug</a>. Always use the full project ID for <code>PROJECT</code>.</p>
       <ul>
         <li><code>--root DIR</code> selects a checkout. By default, Lorebin searches upward from the working directory for <code>.lorebin/</code>.</li>
         <li><code>--json</code> writes <a href="#scripts">versioned JSON</a> to standard output.</li>
@@ -356,10 +362,11 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       <details id="cmd-edit">
         <summary><code>lorebin <b>edit</b> ID [OPTIONS]</code></summary>
         <p>Both <code>edit</code> and <code>show</code> check this checkout's records and the project's inbox and outbox. If several items match, use a full ID. Use <code>PROJECT/ID</code> to select a record in the current project. To edit in another checkout, select it with <code>--root DIR</code>.</p>
+        <p>For a <a href="#annotate-suggestion">suggestion</a>, use <code>--slug NAME</code>, <code>--remove-slug</code>, <code>--add-tag TAG</code> or <code>--remove-tag TAG</code> to change the local name or tags.</p>
         <p>Run <code>lorebin edit ID</code> to open a temporary copy of a local record. Set <code>VISUAL</code> or <code>EDITOR</code> to choose the editor. If both are set, Lorebin uses <code>VISUAL</code>. When the editor exits, Lorebin checks the Markdown and saves it only if the original record is unchanged. For scripted edits, use <a href="#revisions"><code>--revision HASH</code></a> to check for changes before saving.</p>
         <p>You can update several parts of a record in one edit. For example, <code>lorebin edit ID --clear "Next step" --status closed</code> removes the next step and closes the task.</p>
         <ul>
-          <li>Change the title with <code>--title TITLE</code>. Assign or rename a slug with <code>--slug NAME</code>, or remove it with <code>--clear-slug</code>.</li>
+          <li>Change the title with <code>--title TITLE</code>. Assign or rename a slug with <code>--slug NAME</code>, or remove it with <code>--remove-slug</code>.</li>
           <li>Use <code>--status open|closed</code> for tasks and <code>--verified YYYY-MM-DD</code> for the date of the last check.</li>
           <li>Use <code>--add-tag</code>, <code>--add-file</code>, <code>--add-source</code> or <code>--add-dependency</code> followed by a value. To remove an entry, use <code>--remove-tag</code>, <code>--remove-file</code>, <code>--remove-source</code> or <code>--remove-dependency</code>. These options can repeat.</li>
           <li>Choose <code>--append SECTION</code> to add text or <code>--replace SECTION</code> to replace the contents, including subsections. Supply the text with <code>-m TEXT</code>, <code>--message TEXT</code> or <code>--stdin</code>. Both options create the section if it is missing.</li>
@@ -383,7 +390,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
           <li><code>list --outbox</code> shows suggestions sent to other projects across all statuses. Use <code>--status pending</code> to see which still await review.</li>
         </ul>
         <p>Both suggestion lists show the newest items first. Use <code>--status STATE</code> to select <code>pending</code>, <code>accepting</code>, <code>accepted</code>, <code>dismissed</code> or <code>withdrawn</code>. Only record lists support <code>--ready</code> and <code>--cached</code>.</p>
-        <p>Filter any list by type (<code>--type TYPE</code> or <code>-t TYPE</code>), tag (<code>--tag TAG</code>) or file (<code>--file PATH</code> or <code>-f PATH</code>). Lorebin applies all the filters you give it. Use <code>-r</code> or <code>--reverse</code> to reverse the order before limiting the results with <code>-n N</code> or <code>--limit N</code>.</p>
+        <p>Filter any list by type (<code>--type TYPE</code> or <code>-t TYPE</code>), tag (<code>--tag TAG</code>) or file (<code>--file PATH</code> or <code>-f PATH</code>). For suggestions, <code>--tag</code> matches both submitted tags and tags added in this project. Lorebin applies all the filters you give it. Use <code>-r</code> or <code>--reverse</code> to reverse the order before limiting the results with <code>-n N</code> or <code>--limit N</code>.</p>
       </details>
       <details id="cmd-show">
         <summary><code>lorebin <b>show</b> ID [--full | --similar [--limit N]]</code></summary>

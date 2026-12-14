@@ -298,7 +298,7 @@ test "a record comes from the cache only while its file keeps the cached stamp" 
     const io = testing.io;
     const project = try Project.open(arena, io, try tmp.dir.realPathFileAlloc(io, ".", arena), true);
     defer project.close();
-    const id = (try project.createRecord("On disk", .note, "")).id;
+    const id = (try project.createRecord(null, "On disk", .note, "")).id;
     var buffer: [Project.read_buffer_len]u8 = undefined;
     const later: Io.Timestamp = .{ .nanoseconds = Io.Timestamp.now(io, .real).nanoseconds + 10 * std.time.ns_per_s };
 

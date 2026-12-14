@@ -38,7 +38,7 @@ lorebin new "Investigate broken links in the published README" \
   --slug broken-links --file README.md
 ```
 
-`new` prints the permanent task ID. The optional `--slug` gives the task a short name you can change later. Run `lorebin edit broken-links` to open the Markdown file in your editor, or update individual sections from the terminal.
+`new` prints the permanent task ID. The optional `--slug` gives the task a short name. You can rename it with `lorebin edit ID --slug NAME` or remove it with `lorebin edit ID --remove-slug`. Run `lorebin edit broken-links` to open the Markdown file in your editor, or update individual sections from the terminal.
 
 ```sh
 lorebin edit broken-links --append Findings \
@@ -75,7 +75,14 @@ lorebin new "Check the preview configuration" --inbox
 lorebin list --inbox
 ```
 
-Use the suggestion ID from the list to read the details and check for related work. If you decide to accept it, `lorebin accept ID` creates a Markdown record in the current worktree. The suggestion stays on your machine. Commit the record to share it through Git.
+`show` and `edit` both look up records, inbox suggestions and outbox suggestions by full ID, unique short ID or slug. For example, replace `ID` with the suggestion ID from the list to give it a name.
+
+```sh
+lorebin edit ID --slug preview-config
+lorebin show preview-config --full
+```
+
+If you decide to accept the suggestion, `lorebin accept preview-config` creates a Markdown record in the current worktree. The slug and added tags stay with the suggestion on your machine. Commit the record to share it through Git.
 
 | What you want to do | Command |
 |---|---|

@@ -146,7 +146,7 @@ const Output = struct {
         return help.write(out.term, value);
     }
 
-    fn saved(out: Output, summary: Record.Summary) !void {
+    fn saved(out: Output, summary: anytype) !void {
         if (out.json) return out.result(summary);
         try out.term.writer.print("{s}\n", .{summary.id});
     }
@@ -194,9 +194,10 @@ pub fn main(init: std.process.Init) !u8 {
         error.NotConnected => return fail(2, "Enable a direct connection with 'lorebin project connect ID' before sending."),
         error.NoSuggestion => return fail(3, "Suggestion not found in this project and view."),
         error.MissingItem => return fail(3, "No matching record or suggestion in this project."),
-        error.SuggestionEdit => return fail(2, "This ID belongs to a suggestion. Use a record ID to edit Markdown."),
+        error.SuggestionEdit => return fail(2, "For suggestions, use --slug, --remove-slug, --add-tag or --remove-tag. The submitted text stays unchanged."),
         error.ExternalEdit => return fail(2, "To edit another project's records, select its checkout with --root DIR."),
         error.ProjectEdit => return fail(2, "A project ID selects a checkout. Give 'edit' a record or suggestion ID."),
+        error.InvalidSlug => return fail(2, "Use lowercase letters, digits and internal hyphens for a slug. Full IDs are reserved."),
         error.NotPending => return fail(4, "Only pending suggestions can be reviewed or withdrawn."),
         error.AcceptanceDisabled => return fail(2, "Acceptance is disabled in this checkout. See 'lorebin project acceptance'."),
         error.WrongCheckout => return fail(4, "Retry in the checkout where acceptance started."),
@@ -610,7 +611,7 @@ fn runNew(init: std.process.Init, args: *Args, project: Project, out: Output) !v
     }
     const title = try args.one();
     if (input) |body| try properties.writer.print("\n{s}\n", .{mem.trimEnd(u8, try body.read(init, project), "\r\n")});
-    try out.saved(try project.createRecord(title, kind, properties.written()));
+    try out.saved(try project.createRecord(refs.registry, title, kind, properties.written()));
 }
 
 fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Output, cmd: Command) !void {
@@ -656,10 +657,11 @@ fn runEdit(init: std.process.Init, args: *Args, refs: *Registry.References, out:
     const revision = try args.option("--revision");
     var edits: std.ArrayList(Record.Edit) = .empty;
     if (try args.option("--title")) |title| try edits.append(arena, .{ .title = title });
-    if (args.remove("--clear-slug") != null) {
+    if (args.remove("--remove-slug") != null) {
         try edits.append(arena, .{ .field = .{ .key = "SLUG", .value = null } });
     } else if (try args.option("--slug")) |slug| {
-        try edits.append(arena, .{ .field = .{ .key = "SLUG", .value = try checkedItem(slug) } });
+        if (!Record.validSlug(slug)) return error.InvalidSlug;
+        try edits.append(arena, .{ .field = .{ .key = "SLUG", .value = slug } });
     }
     if (try Args.taskStatus(try args.option("--status"))) |v| try edits.append(arena, .{ .field = .{ .key = "STATUS", .value = v } });
     if (try args.option("--verified")) |v| {
@@ -691,8 +693,6 @@ fn runEdit(init: std.process.Init, args: *Args, refs: *Registry.References, out:
     const ref = try args.one();
     if (Project.isProjectId(ref)) return error.ProjectEdit;
     const item = try resolveItem(p, refs.registry, try Project.splitReference(ref));
-    if (item == .suggestion) return error.SuggestionEdit;
-    const id = item.record;
     if (input) |body| {
         const text = try body.read(init, p);
         try edits.append(arena, if (append) |section|
@@ -700,13 +700,20 @@ fn runEdit(init: std.process.Init, args: *Args, refs: *Registry.References, out:
         else
             .{ .replace = .{ .section = heading.?, .text = text } });
     }
+    if (item == .suggestion) {
+        if (revision != null or edits.items.len == 0) return error.SuggestionEdit;
+        const r = try Registry.open(init, p, true);
+        defer r.close();
+        return out.saved(try Suggestion.edit(r, p, item.suggestion.id, edits.items));
+    }
+    const id = item.record;
     if (edits.items.len == 0) {
         const record = try p.read(id);
         if (revision) |expected| if (!mem.eql(u8, expected, record.summary.revision)) return error.StaleRevision;
         const text = try openEditor(init, p, record.text);
-        return out.saved(try p.update(id, record.summary.revision, &.{.{ .rewrite = text }}));
+        return out.saved(try p.update(refs.registry, id, record.summary.revision, &.{.{ .rewrite = text }}));
     }
-    try out.saved(try p.update(id, revision, edits.items));
+    try out.saved(try p.update(refs.registry, id, revision, edits.items));
 }
 
 fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !void {
@@ -735,10 +742,10 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
             if (kind) |k| if (k != item.type) continue;
             if (tag != null or path != null) {
                 const header = try item.header(arena);
-                if (tag) |v| if (!index.contains(header.tags, v)) continue;
+                if (tag) |v| if (!index.contains(header.tags, v) and !index.contains(item.local_tags, v)) continue;
                 if (path) |v| if (!index.contains(header.files, v)) continue;
             }
-            if (!item.isLocal() or item.reason != null or item.record_id != null) list.spaced = true;
+            if (!item.isLocal() or item.slug != null or item.reason != null or item.record_id != null) list.spaced = true;
             try filtered.append(arena, item);
             if (limit == filtered.items.len) break;
         }

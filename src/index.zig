@@ -507,7 +507,7 @@ test "a failed index replacement leaves the saved file and the previous snapshot
     const project = try Project.open(alloc, io, try tmp.dir.realPathFileAlloc(io, ".", alloc), true);
     defer project.close();
     _ = try sync.refresh(project);
-    const task = try project.createRecord("Keep the original", .task, "- FILES: example.zig\n- VERIFIED: 2026-12-10\n");
+    const task = try project.createRecord(null, "Keep the original", .task, "- FILES: example.zig\n- VERIFIED: 2026-12-10\n");
     const path = try cachePath(project);
     {
         const db = try begin(path, .existing);
@@ -515,7 +515,7 @@ test "a failed index replacement leaves the saved file and the previous snapshot
         try sqlite.exec(db, "CREATE TRIGGER reject_content BEFORE INSERT ON content BEGIN SELECT RAISE(ABORT, 'fail'); END; COMMIT");
     }
 
-    const closed = try project.update(task.id, task.revision, &.{.{ .field = .{ .key = "STATUS", .value = "CLOSED" } }});
+    const closed = try project.update(null, task.id, task.revision, &.{.{ .field = .{ .key = "STATUS", .value = "CLOSED" } }});
     try testing.expectEqualDeep(closed, (try project.read(task.id)).summary);
     const old = try search(project, .{ .file = "example.zig", .policy = .cached });
     try testing.expectEqualDeep(task, old.matches[0].record);
@@ -543,7 +543,7 @@ test "only current queries rebuild incompatible indices" {
     const root = try tmp.dir.realPathFileAlloc(testing.io, ".", alloc);
     const project = try Project.open(alloc, testing.io, root, true);
     defer project.close();
-    const summary = try project.createRecord("Schema rebuild check", .task, "");
+    const summary = try project.createRecord(null, "Schema rebuild check", .task, "");
     _ = try search(project, .{ .text = "schema" });
     const cache = cached(project, &.{summary.id}).?;
     try testing.expect(cache[0].?.stamp == null);
@@ -576,8 +576,8 @@ test "reconciliation loads only changed files" {
     const alloc = arena.allocator();
     const project = try Project.open(alloc, io, try tmp.dir.realPathFileAlloc(io, ".", alloc), true);
     defer project.close();
-    const one = try project.createRecord("Alpha marker", .note, "");
-    _ = try project.createRecord("Bravo marker", .note, "");
+    const one = try project.createRecord(null, "Alpha marker", .note, "");
+    _ = try project.createRecord(null, "Bravo marker", .note, "");
     const later: Io.Timestamp = .{ .nanoseconds = Io.Timestamp.now(io, .real).nanoseconds + 10 * std.time.ns_per_s };
     var initial = try Catalog.scan(project, .search);
     initial.now = later;
@@ -609,9 +609,9 @@ test "search restores indexed fields and follows only relevant links" {
     const alloc = arena.allocator();
     const project = try Project.open(alloc, io, try tmp.dir.realPathFileAlloc(io, ".", alloc), true);
     defer project.close();
-    const original = try project.createRecord("Evidence", .note, "");
-    const related = try project.createRecord("Background", .note, "");
-    const task = try project.createRecord("Placeholder", .task, "");
+    const original = try project.createRecord(null, "Evidence", .note, "");
+    const related = try project.createRecord(null, "Background", .note, "");
+    const task = try project.createRecord(null, "Placeholder", .task, "");
     const path = try alloc.print("{s}/RECORD.md", .{task.id});
     const markdown = try alloc.print(
         "# Checking packages\r\n\r\n- TYPE: task\r\n- STATUS: CLOSED\r\n- VERIFIED: 2026-12-12\r\n" ++

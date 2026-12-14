@@ -188,7 +188,7 @@ pub fn scan(project: Project, request: Scan) ![]const Hit {
                 hit_text = m.title;
                 if (apply) {
                     const properties = try arena.print("- FILES: {s}\n", .{p});
-                    const task = try project.createRecord(hit_text, .task, properties);
+                    const task = try project.createRecord(null, hit_text, .task, properties);
                     hit_id = task.id;
                     const offset = @intFromPtr(line.ptr) - @intFromPtr(text.ptr) + m.at;
                     try updated.writer.print("{s}TASK({s})", .{ text[start..offset], task.id });

@@ -50,7 +50,7 @@ pub const overview =
     \\  new             Create a record or submit a task or note for review
     \\  list            List open tasks, inbox suggestions or sent suggestions
     \\  show            Read a summary, full record, suggestion or project
-    \\  edit            Change a record, update progress or close a task
+    \\  edit            Update a record or annotate a suggestion
     \\  similar         Check for related records and suggestions before creating one
     \\  todo            Preview or convert TODO comments into tasks
     \\
@@ -179,7 +179,7 @@ pub fn command(cmd: Command) Str {
             \\      --ready          Show open tasks with all dependencies closed
             \\  -t, --type TYPE      Select task, note or decision
             \\      --status STATE   Select open or closed tasks, or a suggestion state
-            \\      --tag TAG        Match a tag
+            \\      --tag TAG        Match a tag, including local suggestion tags
             \\  -f, --file PATH      Match an associated file
             \\  -n, --limit N        Return at most N items
             \\  -r, --reverse        Reverse the order before applying the limit
@@ -190,7 +190,8 @@ pub fn command(cmd: Command) Str {
             \\Read a suggestion with 'lorebin show ID --full'.
         ),
         .show => page("Summarize a record, suggestion or project.", "show ID",
-            \\Use a full ID, a unique prefix after the dash or a record slug.
+            \\Use a full ID, a unique prefix after the dash or a slug. Both show and
+            \\edit check this checkout's records and the project's inbox and outbox.
             \\Use PROJECT/ID or PROJECT/SLUG to read another registered project's records.
             \\A project ID alone shows the selected checkout. Suggestions are local to this project.
             \\
@@ -207,23 +208,29 @@ pub fn command(cmd: Command) Str {
             \\
             \\Matches include closed tasks. Review each match before deciding to create a record.
         ),
-        .edit => page("Update a local record by ID, short ID or slug.", "edit ID",
+        .edit => page("Update a record or annotate a suggestion by ID, short ID or slug.", "edit ID",
             \\Like show, edit checks records, the inbox and the outbox. Use the full
             \\ID if several items match. Use --root DIR to edit in another checkout.
             \\
-            \\With no changes specified, edit the Markdown in VISUAL or EDITOR.
-            \\Combine changes in one write. Use --revision HASH to reject stale edits.
+            \\Records and suggestions:
+            \\  --slug NAME | --remove-slug       Assign, rename or remove a slug
+            \\  --add-tag TAG | --remove-tag TAG
             \\
+            \\Suggestion slugs and added tags stay in this project.
+            \\
+            \\Records only:
             \\  --title TITLE                     Change the title
-            \\  --slug NAME | --clear-slug        Assign, rename or remove a slug
             \\  --status open|closed              Reopen or close a task
             \\  --verified YYYY-MM-DD             Record the verification date
-            \\  --add-tag TAG | --remove-tag TAG
+            \\  --revision HASH                   Reject stale edits
             \\  --add-file PATH | --remove-file PATH
             \\  --add-source ID | --remove-source ID
             \\  --add-dependency ID | --remove-dependency ID
-            \\  --append SECTION | --replace SECTION    Supply -m TEXT, --message TEXT or --stdin
+            \\  --append SECTION                  Supply -m TEXT, --message TEXT or --stdin
+            \\  --replace SECTION                 Supply -m TEXT, --message TEXT or --stdin
             \\  --clear SECTION                   Remove the section and its subsections
+            \\
+            \\With no changes specified, edit opens a record in VISUAL or EDITOR.
             \\
             \\Examples:
             \\  lorebin edit ID --slug fix-cache

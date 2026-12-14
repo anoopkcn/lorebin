@@ -54,6 +54,7 @@ pub fn suggestion(list: *List, s: Suggestion, box: Suggestion.Box, view: enum { 
         .accepted => .green,
         .dismissed, .withdrawn => .dim,
     }, s.title);
+    if (s.slug) |slug| try list.idField("Slug", slug);
     if (!s.isLocal()) {
         if (box == .inbox) try list.idField("From", s.sender) else try list.idField("To", s.recipient);
     }
@@ -76,6 +77,7 @@ pub fn suggestion(list: *List, s: Suggestion, box: Suggestion.Box, view: enum { 
                 try list.field("Tags", tags);
             } else try list.field("Property", line);
         }
+        for (s.local_tags) |tag| try list.field("Local tag", tag);
         if (view == .full) {
             const body = mem.trimEnd(u8, s.body orelse "", "\r\n");
             if (body.len != 0) try list.term.writer.print("\n{s}\n", .{body});

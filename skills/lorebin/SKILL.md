@@ -116,7 +116,7 @@ Use `lorebin edit ID --append Findings -m TEXT` to add text under the last match
 
 If edits may overlap, run `lorebin show ID --full --json`. Review the Markdown in `.result.text` and pass the corresponding `.result.record.revision` to `edit` with `--revision`.
 
-Slugs are optional. Set one with `new TITLE --slug NAME` or `edit ID --slug NAME`. Use full IDs for durable references. Lorebin resolves slugs to full IDs when saving links.
+Slugs are optional. Use `new TITLE --slug NAME` for a new record or `edit ID --slug NAME` for an existing record or suggestion. Use `edit ID --remove-slug` to remove the slug. Both `show` and `edit` check records, the inbox and the outbox. If several items match, use a full ID. Lorebin saves record links with full IDs.
 
 If asked to convert TODOs, preview with `lorebin todo --file PATH` and check the selected lines before using `--apply`. An unfiltered apply can rewrite comments across the project.
 

@@ -5,6 +5,7 @@ const Io = std.Io;
 const Dir = Io.Dir;
 const mem = std.mem;
 const Record = @import("Record.zig");
+const Registry = @import("Registry.zig");
 const sync = @import("sync.zig");
 const Str = []const u8;
 const alphabet = "0123456789abcdefghjkmnpqrstvwxyz";
@@ -156,11 +157,11 @@ fn reserve(records: Dir, arena: mem.Allocator, io: Io, first: Str) !Str {
     }
 }
 
-pub fn createRecord(p: Project, title: Str, kind: Record.Kind, properties: Str) !Record.Summary {
-    return p.publish(null, try Record.render(p.arena, title, kind, properties));
+pub fn createRecord(p: Project, registry: ?Registry, title: Str, kind: Record.Kind, properties: Str) !Record.Summary {
+    return p.publish(registry, null, try Record.render(p.arena, title, kind, properties));
 }
 
-pub fn publish(p: Project, reserved: ?Str, text: Str) !Record.Summary {
+pub fn publish(p: Project, registry: ?Registry, reserved: ?Str, text: Str) !Record.Summary {
     const records = p.records orelse try p.meta.createDirPathOpen(p.io, "records", .{ .open_options = .{ .follow_symlinks = false } });
     defer if (p.records == null) records.close(p.io);
     const id = reserved orelse try reserve(records, p.arena, p.io, try newId(p.arena, p.io));
@@ -172,20 +173,26 @@ pub fn publish(p: Project, reserved: ?Str, text: Str) !Record.Summary {
     current.records = records;
     const lock = try current.lockWrite(id);
     defer lock.close(p.io);
-    return current.save(dir, id, text, null);
+    return current.save(registry, dir, id, text, null);
 }
 
-fn save(p: Project, dir: Dir, id: Str, text: Str, permissions: ?Io.File.Permissions) !Record.Summary {
-    const record = try Record.parse(p.arena, id, text, null);
-    const guard = if (record.summary.slug != null) try p.lockInCache("slugs.lock") else null;
-    defer if (guard) |file| file.close(p.io);
-    if (record.summary.slug) |slug| {
-        for (try p.byReference(slug)) |other| {
-            if (mem.eql(u8, other.id, id) or !mem.eql(u8, other.slug orelse "", slug)) continue;
-            diagnostic(.red, "Slug '{s}' is already used by {s}.", .{ slug, other.id });
-            return error.Ambiguous;
-        }
+pub fn lockSlug(p: Project, registry: ?Registry, id: Str, slug: Str) !Io.File {
+    const guard = try p.lockInCache("slugs.lock");
+    errdefer guard.close(p.io);
+    const owner = for (try p.byReference(slug)) |record| {
+        if (!mem.eql(u8, record.id, id) and mem.eql(u8, record.slug orelse "", slug)) break record.id;
+    } else if (registry != null and p.id != null) try registry.?.suggestionBySlug(p.id.?, slug, id) else null;
+    if (owner) |other| {
+        diagnostic(.red, "Slug '{s}' is already used by {s}.", .{ slug, other });
+        return error.Ambiguous;
     }
+    return guard;
+}
+
+fn save(p: Project, registry: ?Registry, dir: Dir, id: Str, text: Str, permissions: ?Io.File.Permissions) !Record.Summary {
+    const record = try Record.parse(p.arena, id, text, null);
+    const guard = if (record.summary.slug) |slug| try p.lockSlug(registry, id, slug) else null;
+    defer if (guard) |file| file.close(p.io);
     try writeAtomic(p.io, dir, "RECORD.md", text, permissions);
     sync.saved(p, record) catch |err| {
         diagnostic(.yellow, "Saved {s}, but the index update failed ({t}). Run 'lorebin sync' to retry.", .{ id, err });
@@ -335,7 +342,7 @@ pub fn lockFile(io: Io, cache: Dir, name: Str) !Io.File {
     };
 }
 
-pub fn update(p: Project, id: Str, revision: ?Str, edits: []const Record.Edit) !Record.Summary {
+pub fn update(p: Project, registry: ?Registry, id: Str, revision: ?Str, edits: []const Record.Edit) !Record.Summary {
     const lock = try p.lockWrite(id);
     defer lock.close(p.io);
     const dir = try p.records.?.openDir(p.io, id, .{ .follow_symlinks = false });
@@ -353,7 +360,7 @@ pub fn update(p: Project, id: Str, revision: ?Str, edits: []const Record.Edit) !
         const current = try Record.parse(p.arena, id, text, "");
         text = try current.edited(p.arena, edit);
     }
-    return p.save(dir, id, text, stat.permissions);
+    return p.save(registry, dir, id, text, stat.permissions);
 }
 
 test "IDs from one day sort by creation time" {

@@ -16,8 +16,8 @@ pub const Box = enum {
 
     fn filter(box: Box) Str {
         return switch (box) {
-            .inbox => "recipient = ?",
-            .outbox => "sender = ? AND sender != recipient",
+            .inbox => "recipient = ?1",
+            .outbox => "sender = ?1 AND sender != recipient",
         };
     }
 };
@@ -33,8 +33,11 @@ reason: ?Str = null,
 record_id: ?Str = null,
 properties: Str = "",
 body: ?Str = null,
+slug: ?Str = null,
+local_tags: []const Str = &.{},
 
-const fields = "id, sender, recipient, source, kind, title, status, reason, record_id, properties";
+const fields = "id, sender, recipient, source, kind, title, status, reason, record_id, properties, slug, tags";
+const from = " FROM suggestions LEFT JOIN suggestion_metadata ON suggestion = id AND project = ?1";
 
 pub fn isLocal(s: Suggestion) bool {
     return mem.eql(u8, s.sender, s.recipient);
@@ -42,6 +45,9 @@ pub fn isLocal(s: Suggestion) bool {
 
 fn read(r: Registry, stmt: *sql.sqlite3_stmt) !Suggestion {
     const arena = r.arena;
+    var tags: std.ArrayList(Str) = .empty;
+    var items = mem.tokenizeScalar(u8, try sqlite.copyOptionalColumn(arena, stmt, 11) orelse "", ',');
+    while (items.next()) |tag| try tags.append(arena, tag);
     return .{
         .id = try sqlite.copyColumn(arena, stmt, 0),
         .sender = try sqlite.copyColumn(arena, stmt, 1),
@@ -53,13 +59,15 @@ fn read(r: Registry, stmt: *sql.sqlite3_stmt) !Suggestion {
         .reason = try sqlite.copyOptionalColumn(arena, stmt, 7),
         .record_id = try sqlite.copyOptionalColumn(arena, stmt, 8),
         .properties = try sqlite.copyColumn(arena, stmt, 9),
-        .body = try sqlite.copyOptionalColumn(arena, stmt, 10),
+        .slug = try sqlite.copyOptionalColumn(arena, stmt, 10),
+        .local_tags = tags.items,
+        .body = try sqlite.copyOptionalColumn(arena, stmt, 12),
     };
 }
 
 pub fn list(r: Registry, project: Str, box: Box, all: bool, status: ?Status) ![]const Suggestion {
     const filter: Str = if (status != null) " AND status = ?" else if (all or box == .outbox) "" else " AND status IN ('pending','accepting')";
-    const query = try r.arena.printSentinel("SELECT " ++ fields ++ ", NULL FROM suggestions WHERE {s}{s} ORDER BY rowid DESC", .{ box.filter(), filter }, 0);
+    const query = try r.arena.printSentinel("SELECT " ++ fields ++ ", NULL" ++ from ++ " WHERE {s}{s} ORDER BY suggestions.rowid DESC", .{ box.filter(), filter }, 0);
     const stmt = try sqlite.prepare(r.db, query);
     defer _ = sql.sqlite3_finalize(stmt);
     try sqlite.bind(stmt, 1, project);
@@ -70,12 +78,12 @@ pub fn list(r: Registry, project: Str, box: Box, all: bool, status: ?Status) ![]
 }
 
 pub fn get(r: Registry, project: Str, box: ?Box, ref: Str) !Suggestion {
-    const match: Str = if (Project.isId(ref)) "id = ?1" else "substr(id, 10, length(?1)) = ?1";
-    const scope = if (box) |b| b.filter() else "(sender = ?2 OR recipient = ?2)";
-    const query = try r.arena.printSentinel("SELECT " ++ fields ++ ", body FROM suggestions WHERE {s} AND {s} LIMIT 2", .{ match, scope }, 0);
+    const match: Str = if (Project.isId(ref)) "id = ?2" else "(slug = ?2 OR substr(id, 10, length(?2)) = ?2)";
+    const scope = if (box) |b| b.filter() else "(sender = ?1 OR recipient = ?1)";
+    const query = try r.arena.printSentinel("SELECT " ++ fields ++ ", body" ++ from ++ " WHERE {s} AND {s} LIMIT 2", .{ match, scope }, 0);
     const stmt = try sqlite.prepare(r.db, query);
     defer _ = sql.sqlite3_finalize(stmt);
-    try sqlite.bindAll(stmt, .{ ref, project });
+    try sqlite.bindAll(stmt, .{ project, ref });
     if (!try sqlite.step(stmt)) return error.NoSuggestion;
     const item = try read(r, stmt);
     if (try sqlite.step(stmt)) {
@@ -87,6 +95,37 @@ pub fn get(r: Registry, project: Str, box: ?Box, ref: Str) !Suggestion {
 
 pub fn header(s: Suggestion, arena: mem.Allocator) !Record {
     return Record.parse(arena, s.id, try Record.render(arena, s.title, s.type, s.properties), "");
+}
+
+pub fn edit(r: Registry, p: Project, id: Str, edits: []const Record.Edit) !Suggestion {
+    try sqlite.exec(r.db, "BEGIN IMMEDIATE");
+    errdefer sqlite.exec(r.db, "ROLLBACK") catch {};
+    const here = p.id.?;
+    var item = try get(r, here, null, id);
+    var tags: std.StringArrayHashMapUnmanaged(void) = .empty;
+    for (item.local_tags) |tag| try tags.put(r.arena, tag, {});
+    var guard: ?std.Io.File = null;
+    defer if (guard) |file| file.close(p.io);
+    for (edits) |change| switch (change) {
+        .field => |field| {
+            if (mem.eql(u8, field.key, "SLUG")) {
+                if (field.value) |slug| guard = try p.lockSlug(r, id, slug);
+                item.slug = field.value;
+            } else if (mem.eql(u8, field.key, "TAGS")) {
+                const tag = field.value.?;
+                if (field.action == .add) try tags.put(r.arena, tag, {}) else _ = tags.orderedRemove(tag);
+            } else return error.SuggestionEdit;
+        },
+        else => return error.SuggestionEdit,
+    };
+    item.local_tags = tags.keys();
+    try r.write(
+        \\INSERT INTO suggestion_metadata(project, suggestion, slug, tags) VALUES (?, ?, ?, ?)
+        \\ON CONFLICT(project, suggestion) DO UPDATE SET slug = excluded.slug, tags = excluded.tags
+    , .{ here, id, item.slug, try mem.join(r.arena, ",", item.local_tags) });
+    try sqlite.exec(r.db, "COMMIT");
+    item.body = null;
+    return item;
 }
 
 fn markdown(s: Suggestion, arena: mem.Allocator) !Str {
@@ -115,9 +154,9 @@ pub fn send(r: Registry, p: Project, proposal: Suggestion, resubmit: bool) !Sugg
         } else return error.NotConnected;
     }
 
-    const lookup = try sqlite.prepare(r.db, "SELECT " ++ fields ++ ", body FROM suggestions WHERE fingerprint = ? ORDER BY rowid DESC LIMIT 1");
+    const lookup = try sqlite.prepare(r.db, "SELECT " ++ fields ++ ", body" ++ from ++ " WHERE fingerprint = ? ORDER BY suggestions.rowid DESC LIMIT 1");
     defer _ = sql.sqlite3_finalize(lookup);
-    try sqlite.bind(lookup, 1, fingerprint);
+    try sqlite.bindAll(lookup, .{ proposal.sender, fingerprint });
     if (try sqlite.step(lookup)) {
         const previous = try read(r, lookup);
         if (previous.status != .withdrawn and !(previous.status == .dismissed and resubmit)) {
@@ -134,18 +173,12 @@ pub fn send(r: Registry, p: Project, proposal: Suggestion, resubmit: bool) !Sugg
 }
 
 pub fn finish(r: Registry, project: Str, id: Str, box: Box, reason: ?Str) !Suggestion {
-    const update = try r.arena.printSentinel("UPDATE suggestions SET status = ?, reason = ? WHERE status = 'pending' AND id = ? AND {s} RETURNING " ++ fields ++ ", body", .{box.filter()}, 0);
-    const stmt = try sqlite.prepare(r.db, update);
-    defer _ = sql.sqlite3_finalize(stmt);
+    const update = try r.arena.printSentinel("UPDATE suggestions SET status = ?2, reason = ?3 WHERE status = 'pending' AND id = ?4 AND {s}", .{box.filter()}, 0);
     const status: Status = if (box == .inbox) .dismissed else .withdrawn;
-    try sqlite.bindAll(stmt, .{ @tagName(status), reason, id, project });
-    if (try sqlite.step(stmt)) {
-        const result = try read(r, stmt);
-        _ = try sqlite.step(stmt);
-        return result;
-    }
-    _ = try get(r, project, box, id);
-    return error.NotPending;
+    try r.write(update, .{ project, @tagName(status), reason, id });
+    const result = try get(r, project, box, id);
+    if (sql.sqlite3_changes(r.db) == 0) return error.NotPending;
+    return result;
 }
 
 pub fn accept(r: Registry, p: Project, id: Str) !Suggestion {
@@ -161,11 +194,11 @@ pub fn accept(r: Registry, p: Project, id: Str) !Suggestion {
         try sqlite.exec(r.db, "BEGIN IMMEDIATE");
         errdefer sqlite.exec(r.db, "ROLLBACK") catch {};
         var row = row_blk: {
-            const stmt = try sqlite.prepare(r.db, "SELECT " ++ fields ++ ", body, checkout FROM suggestions WHERE id = ? AND recipient = ?");
+            const stmt = try sqlite.prepare(r.db, "SELECT " ++ fields ++ ", body, checkout" ++ from ++ " WHERE id = ?2 AND recipient = ?1");
             defer _ = sql.sqlite3_finalize(stmt);
-            try sqlite.bindAll(stmt, .{ id, project.id.? });
+            try sqlite.bindAll(stmt, .{ project.id.?, id });
             if (!try sqlite.step(stmt)) return error.NoSuggestion;
-            if (try sqlite.optionalColumn(stmt, 11)) |key| {
+            if (try sqlite.optionalColumn(stmt, 13)) |key| {
                 if (!mem.eql(u8, checkout, key)) return error.WrongCheckout;
             }
             break :row_blk try read(r, stmt);
@@ -193,7 +226,7 @@ pub fn accept(r: Registry, p: Project, id: Str) !Suggestion {
     } else {
         if (s.status == .accepted) return error.MissingRecord;
         if (try r.acceptance(project, null) == .disabled) return error.AcceptanceDisabled;
-        _ = try project.publish(record_id, try s.markdown(project.arena));
+        _ = try project.publish(r, record_id, try s.markdown(project.arena));
     }
     if (s.status == .accepting) {
         errdefer diagnostic(.yellow, "Record {s} exists. Retry 'lorebin accept {s}' in this checkout to finish the registry update.", .{ record_id, id });

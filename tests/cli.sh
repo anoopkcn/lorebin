@@ -62,7 +62,7 @@ mkdir commands
     expect_error 2 new "Multiple inputs" --stdin -m "Body" </dev/null
     expect_error 2 edit repair --verified 2026-02-29
     expect_error 2 edit repair --append Findings --replace Progress -m "No"
-    expect_error 2 edit repair --slug renamed --clear-slug
+    expect_error 2 edit repair --slug renamed --remove-slug
     expect_error 2 list --limit 0
     grep -Fxq '# Repair cache' "$child_file"
     "$bin" edit verify-cache --title "Inspect cache" --slug inspect-cache --add-tag tested --remove-tag other \
@@ -81,7 +81,7 @@ mkdir commands
     "$bin" search cache --tag tested -t task --status closed -n 1 --json | jq -e --arg id "$parent" '
         .result.matches | map(.record.id) == [$id]' >/dev/null
     "$bin" search cache --status open -n 1 --json | jq -e --arg id "$child" '.result.matches | map(.record.id) == [$id]' >/dev/null
-    "$bin" edit inspect-cache --status open --clear-slug >/dev/null
+    "$bin" edit inspect-cache --status open --remove-slug >/dev/null
     "$bin" edit repair --remove-source "$parent" --remove-dependency "$parent" >/dev/null
     "$bin" show repair --json | jq -e '.result.links == []' >/dev/null
     "$bin" edit repair --add-source "$parent" --add-dependency "$parent" --add-source "$parent" >/dev/null
@@ -117,15 +117,26 @@ mkdir commands
     expect_error 2 list outbox
     expect_error 2 list --inbox --outbox
     "$bin" list --tag check --inbox -f src/a -t note -n 1 --json | jq -e --arg id "$pending" '.result | map(.id) == [$id]' >/dev/null
-    "$bin" show "${pending#*-}" --full --json | jq -e '.result.body == "Check first."' >/dev/null
     "$bin" edit "$child" --slug "${pending#*-}" >/dev/null
     expect_error 4 show "${pending#*-}"
     expect_error 4 edit "${pending#*-}" --slug ambiguous
-    "$bin" show "$pending" --json | jq -e '.result | .status == "pending" and .body == null' >/dev/null
     "$bin" edit "$(cat .lorebin/id)/${pending#*-}" --slug restored >/dev/null
+    expect_error 4 edit "$pending" --slug restored
+    expect_error 2 edit "$pending" --slug Bad_slug
     expect_error 2 edit "$pending"
+    "$bin" edit "${pending#*-}" --slug shared-inbox-proposal --add-tag review --json | jq -e --arg id "$pending" '.result.id == $id' >/dev/null
+    expect_error 4 new "Taken" --slug shared-inbox-proposal
+    expect_error 2 edit shared-inbox-proposal --remove-slug --replace Findings -m "Overwrite"
+    "$bin" edit shared-inbox-proposal --remove-tag check --add-tag review >/dev/null
+    "$bin" show shared-inbox-proposal --full --json | jq -e '
+        .result | .status == "pending" and .body == "Check first."
+        and .local_tags == ["review"] and (.properties | contains("TAGS: check"))' >/dev/null
+    "$bin" list --inbox --tag review --json | jq -e '.result | map(.slug) == ["shared-inbox-proposal"]' >/dev/null
+    "$bin" edit "$pending" --remove-tag review --remove-slug >/dev/null
+    expect_error 3 show shared-inbox-proposal
     "$bin" dismiss "${pending#*-}" -m "No longer relevant" >/dev/null
-    "$bin" show "$pending" --json | jq -e '.result | .status == "dismissed" and .reason == "No longer relevant"' >/dev/null
+    "$bin" show "${pending#*-}" --json | jq -e '
+        .result | .status == "dismissed" and .reason == "No longer relevant" and .body == null and .local_tags == []' >/dev/null
     mkdir peer
     "$bin" --root peer init >/dev/null
     peer=$(cat peer/.lorebin/id)
@@ -145,8 +156,14 @@ mkdir commands
     expect_error 2 edit "$peer/storage" --title "Other"
     "$bin" project connect "$peer" >/dev/null
     sent=$("$bin" new "Check remote" --outbox "$peer" --source restored -m "Check storage.")
-    "$bin" show "$sent" --full --json | jq -e '.result.body == "Check storage."' >/dev/null
-    "$bin" withdraw "${sent#*-}" -m "Resolved" >/dev/null
+    "$bin" edit "$sent" --slug sent-check --add-tag sent >/dev/null
+    "$bin" --root peer edit "$sent" --slug received --add-tag triage >/dev/null
+    "$bin" show sent-check --full --json | jq -e '
+        .result | .body == "Check storage." and .local_tags == ["sent"]' >/dev/null
+    "$bin" --root peer show received --full --json | jq -e '
+        .result | .local_tags == ["triage"]' >/dev/null
+    expect_error 3 --root peer show sent-check
+    "$bin" withdraw sent-check -m "Resolved" >/dev/null
     "$bin" --root peer show "$sent" --json | jq -e '.result | .status == "withdrawn" and .reason == "Resolved"' >/dev/null
 )
 
@@ -475,7 +492,6 @@ mkdir local-inbox
             "$bin" new "Cache" --inbox --source "${accepted#*-}" --type note --file src/a --tag cache --tag checks --stdin "$@"
     }
     note=$(propose_note --file src/b)
-    test "$(propose_note --file src/b)" = "$note"
     other=$(propose_note)
     test "$other" != "$note"
     "$bin" dismiss "$other" >/dev/null
@@ -490,8 +506,11 @@ Check the expiry."
     "$bin" show "$note" --full --json | jq -e --arg source "$accepted" '
         .result | .source == $source and .type == "note" and (.body | contains("expiry"))' >/dev/null
     expect_error 3 --root ../inbox-clone accept "$note"
-    saved=$("$bin" accept "$note")
+    "$bin" --root ../inbox-clone edit "$note" --slug cache-review >/dev/null
+    test "$(propose_note --file src/b)" = "$note"
+    saved=$("$bin" accept cache-review)
     record=".lorebin/records/$saved/RECORD.md"
+    test "$(grep -c 'cache-review' "$record")" = 0
     grep -Fxq -- "- SOURCE: $accepted" "$record"
     grep -Fxq -- "- SUGGESTION: $note" "$record"
     grep -Fxq -- '- FILES: src/a, src/b' "$record"

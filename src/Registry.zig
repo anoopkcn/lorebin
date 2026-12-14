@@ -160,6 +160,13 @@ pub fn write(r: Registry, statement: [:0]const u8, values: anytype) !void {
     try sqlite.run(stmt, values);
 }
 
+pub fn suggestionBySlug(r: Registry, project: Str, slug: Str, except: Str) !?Str {
+    const stmt = try sqlite.prepare(r.db, "SELECT suggestion FROM suggestion_metadata WHERE project = ? AND slug = ? AND suggestion != ?");
+    defer _ = sql.sqlite3_finalize(stmt);
+    try sqlite.bindAll(stmt, .{ project, slug, except });
+    return if (try sqlite.step(stmt)) try sqlite.copyColumn(r.arena, stmt, 0) else null;
+}
+
 pub fn stamp(p: Project) !Str {
     switch (builtin.os.tag) {
         .macos => {
@@ -537,7 +544,7 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
     try testing.expect(reserved.status == .accepting and !try p.hasRecord(record));
     try testing.expectError(error.NotPending, Suggestion.finish(r, p.id.?, id, .inbox, null));
     _ = try r.acceptance(p, .manual);
-    _ = try p.publish(record, "# Unrelated\n\n- TYPE: note\n");
+    _ = try p.publish(r, record, "# Unrelated\n\n- TYPE: note\n");
     try testing.expectError(error.SuggestionConflict, Suggestion.accept(r, p, id));
     try testing.expectEqualStrings("Unrelated", (try p.read(record)).summary.title);
     try p.records.?.deleteTree(io, record);
@@ -545,7 +552,7 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
     try testing.expectError(error.IndexFailed, Suggestion.accept(r, p, id));
     try testing.expectEqual(.accepting, (try Suggestion.get(r, p.id.?, .inbox, id)).status);
     try testing.expect((try p.read(record)).taskHasStatus("OPEN"));
-    const edited = try p.update(record, null, &.{.{ .append = .{ .section = "Progress", .text = "Reviewed." } }});
+    const edited = try p.update(r, record, null, &.{.{ .append = .{ .section = "Progress", .text = "Reviewed." } }});
     try sqlite.exec(r.db, "DROP TRIGGER stop_after_write");
     _ = try r.acceptance(p, .disabled);
     const accepted = try Suggestion.accept(r, p, id);
