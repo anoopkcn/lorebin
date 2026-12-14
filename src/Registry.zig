@@ -21,7 +21,7 @@ pub const Checkout = struct {
     preferred: ?bool = null,
 };
 
-const schema_version: c_int = 4;
+const schema_version: c_int = 5;
 const schema = std.fmt.comptimePrint(
     \\CREATE TABLE IF NOT EXISTS checkouts (
     \\  id TEXT, stamp TEXT PRIMARY KEY, path TEXT
@@ -53,6 +53,16 @@ const schema = std.fmt.comptimePrint(
     \\CREATE INDEX IF NOT EXISTS suggestions_sender ON suggestions(sender);
     \\CREATE INDEX IF NOT EXISTS suggestions_recipient ON suggestions(recipient);
     \\CREATE INDEX IF NOT EXISTS suggestions_fingerprint ON suggestions(fingerprint);
+    \\CREATE TABLE IF NOT EXISTS suggestion_metadata (
+    \\  project TEXT NOT NULL, suggestion TEXT NOT NULL REFERENCES suggestions,
+    \\  slug TEXT, tags TEXT NOT NULL,
+    \\  PRIMARY KEY (project, suggestion), UNIQUE (project, slug)
+    \\);
+    \\CREATE TABLE IF NOT EXISTS suggestion_evidence (
+    \\  suggestion TEXT NOT NULL REFERENCES suggestions, project TEXT NOT NULL,
+    \\  section TEXT NOT NULL, body TEXT NOT NULL,
+    \\  UNIQUE (suggestion, project, section, body)
+    \\);
     \\CREATE VIEW IF NOT EXISTS locations AS
     \\  SELECT id, path, stamp, p.id IS NOT NULL AS preferred
     \\  FROM checkouts LEFT JOIN preferences p USING(id, stamp)
@@ -118,6 +128,7 @@ fn openWritable(arena: mem.Allocator, io: Io, file: [:0]const u8, current: ?Proj
         return err;
     };
     try sqlite.exec(db.?, "PRAGMA foreign_keys = ON;");
+    const r: Registry = .{ .arena = arena, .io = io, .db = db.? };
     if (try sqlite.userVersion(db.?) != schema_version or key != null) {
         try sqlite.exec(db.?, "BEGIN IMMEDIATE;");
         const ver = try sqlite.userVersion(db.?);
@@ -133,18 +144,20 @@ fn openWritable(arena: mem.Allocator, io: Io, file: [:0]const u8, current: ?Proj
                 \\ALTER TABLE suggestions ADD COLUMN properties TEXT NOT NULL DEFAULT '';
             );
         }
-        if (key) |k| {
-            const stmt = try sqlite.prepare(db.?, register_sql);
-            defer _ = sql.sqlite3_finalize(stmt);
-            try sqlite.run(stmt, .{ current.?.id.?, k, current.?.path });
-        }
+        if (key) |k| try r.write(register_sql, .{ current.?.id.?, k, current.?.path });
         try sqlite.exec(db.?, "COMMIT;");
     }
-    return .{ .arena = arena, .io = io, .db = db.? };
+    return r;
 }
 
 pub fn close(r: Registry) void {
     _ = sql.sqlite3_close(r.db);
+}
+
+pub fn write(r: Registry, statement: [:0]const u8, values: anytype) !void {
+    const stmt = try sqlite.prepare(r.db, statement);
+    defer _ = sql.sqlite3_finalize(stmt);
+    try sqlite.run(stmt, values);
 }
 
 pub fn stamp(p: Project) !Str {
@@ -218,18 +231,15 @@ pub const References = struct {
 };
 
 pub fn prefer(r: Registry, p: Project) !void {
-    const stmt = try sqlite.prepare(r.db, "INSERT OR REPLACE INTO preferences VALUES (?, ?)");
-    defer _ = sql.sqlite3_finalize(stmt);
-    try sqlite.run(stmt, .{ p.id.?, try stamp(p) });
+    try r.write("INSERT OR REPLACE INTO preferences VALUES (?, ?)", .{ p.id.?, try stamp(p) });
 }
 
 pub fn setConnection(r: Registry, p: Project, target: Str, enabled: bool) !void {
-    const stmt = try sqlite.prepare(r.db, if (enabled)
+    const statement = if (enabled)
         "INSERT OR IGNORE INTO connections VALUES (?, ?, ?)"
     else
-        "DELETE FROM connections WHERE stamp = ? AND source = ? AND target = ?");
-    defer _ = sql.sqlite3_finalize(stmt);
-    try sqlite.run(stmt, .{ try stamp(p), p.id.?, target });
+        "DELETE FROM connections WHERE stamp = ? AND source = ? AND target = ?";
+    try r.write(statement, .{ try stamp(p), p.id.?, target });
 }
 
 pub const Scope = enum { local, connected };
@@ -284,9 +294,7 @@ pub fn forget(r: Registry, dir: Str) !Str {
             else => return err,
         }
     };
-    const stmt = try sqlite.prepare(r.db, "DELETE FROM checkouts WHERE path = ?");
-    defer _ = sql.sqlite3_finalize(stmt);
-    try sqlite.run(stmt, .{path});
+    try r.write("DELETE FROM checkouts WHERE path = ?", .{path});
     if (sql.sqlite3_changes(r.db) == 0) return error.FileNotFound;
     return path;
 }
@@ -499,16 +507,16 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
         const old = try openWritable(arena, io, file, p, try stamp(p));
         defer old.close();
         try sqlite.exec(old.db,
+            \\DROP TABLE suggestion_metadata;
+            \\DROP TABLE suggestion_evidence;
             \\ALTER TABLE suggestions DROP COLUMN properties;
             \\ALTER TABLE suggestions ALTER COLUMN source SET NOT NULL;
             \\PRAGMA user_version = 3;
         );
-        const insert = try sqlite.prepare(old.db,
+        try old.write(
             \\INSERT INTO suggestions(id, sender, recipient, source, kind, title, body, fingerprint)
             \\VALUES (?, 'p-20261212-0000000002', ?, '20261212-0000000003', 'task', 'Check build', 'Test it.', 'test')
-        );
-        defer _ = sql.sqlite3_finalize(insert);
-        try sqlite.run(insert, .{ id, p.id.? });
+        , .{ id, p.id.? });
     }
     const r = try openWritable(arena, io, file, p, try stamp(p));
     defer r.close();

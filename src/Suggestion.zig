@@ -126,9 +126,7 @@ pub fn send(r: Registry, p: Project, proposal: Suggestion, resubmit: bool) !Sugg
         }
     }
 
-    const insert = try sqlite.prepare(r.db, "INSERT INTO suggestions(id,sender,recipient,source,kind,title,body,fingerprint,properties) VALUES (?,?,?,?,?,?,?,?,?)");
-    defer _ = sql.sqlite3_finalize(insert);
-    try sqlite.run(insert, .{
+    try r.write("INSERT INTO suggestions(id,sender,recipient,source,kind,title,body,fingerprint,properties) VALUES (?,?,?,?,?,?,?,?,?)", .{
         proposal.id, proposal.sender, proposal.recipient, proposal.source, @tagName(proposal.type), proposal.title, proposal.body.?, fingerprint, proposal.properties,
     });
     try sqlite.exec(r.db, "COMMIT");
@@ -155,10 +153,7 @@ pub fn accept(r: Registry, p: Project, id: Str) !Suggestion {
     defer lock.close(p.io);
     if (!mem.eql(u8, p.id.?, try p.readProjectId("id") orelse "")) return error.WrongCheckout;
     var project = p;
-    const opened = if (project.records == null) project.meta.openDir(project.io, "records", .{ .follow_symlinks = false }) catch |err| switch (err) {
-        error.FileNotFound => null,
-        else => return err,
-    } else null;
+    const opened = if (project.records == null) try project.openRecords() else null;
     defer if (opened) |dir| dir.close(project.io);
     if (opened) |dir| project.records = dir;
     const checkout = try Registry.stamp(project);
@@ -181,9 +176,7 @@ pub fn accept(r: Registry, p: Project, id: Str) !Suggestion {
                 if (try r.acceptance(project, null) == .disabled) return error.AcceptanceDisabled;
                 if (row.isLocal() and row.source != null and !try project.hasRecord(row.source.?)) return error.MissingRecord;
                 const reserved = try Project.newId(project.arena, project.io);
-                const reserve = try sqlite.prepare(r.db, "UPDATE suggestions SET status = 'accepting', record_id = ?, checkout = ? WHERE id = ?");
-                defer _ = sql.sqlite3_finalize(reserve);
-                try sqlite.run(reserve, .{ reserved, checkout, id });
+                try r.write("UPDATE suggestions SET status = 'accepting', record_id = ?, checkout = ? WHERE id = ?", .{ reserved, checkout, id });
                 row.status = .accepting;
                 row.record_id = reserved;
             },
@@ -204,9 +197,7 @@ pub fn accept(r: Registry, p: Project, id: Str) !Suggestion {
     }
     if (s.status == .accepting) {
         errdefer diagnostic(.yellow, "Record {s} exists. Retry 'lorebin accept {s}' in this checkout to finish the registry update.", .{ record_id, id });
-        const finish_stmt = try sqlite.prepare(r.db, "UPDATE suggestions SET status = 'accepted' WHERE id = ?");
-        defer _ = sql.sqlite3_finalize(finish_stmt);
-        try sqlite.run(finish_stmt, .{id});
+        try r.write("UPDATE suggestions SET status = 'accepted' WHERE id = ?", .{id});
         s.status = .accepted;
     }
     return s;
