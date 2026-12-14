@@ -2,7 +2,7 @@
 
 **Find what you tried, what failed, and what worked.**
 
-Lorebin helps developers and coding agents pick up unfinished work and find past fixes. Look up a task by ID to see what to try next, or search by symptom or file to see what failed and how the team verified the fix.
+Lorebin helps developers and coding agents pick up unfinished work and find past fixes. Give a task a short name like `broken-links`, then run `lorebin show broken-links` to see what to try next. Search by symptom or file to see what failed and how the team verified the fix.
 
 Lorebin runs offline. It stores tasks, notes and decisions as Markdown files in your project and builds a local SQLite index for search. Commit the records to Git so teammates and agents can read them without access to the original conversation.
 
@@ -31,16 +31,16 @@ lorebin similar "Broken links" --file README.md
 
 `similar` checks your project's registered worktrees, its shared inbox and its enabled direct connections. It explains which title words or file paths matched, including for closed tasks. Use `--local` to check just this checkout and the shared inbox.
 
-Read a match with `lorebin show ID --full`. If it lives in another checkout, use the path from the result with `lorebin --root DIR show ID --full`.
+If a matching task has the slug (short name) `broken-links`, read it with `lorebin show broken-links --full`. For another checkout, use the path from the result with `lorebin --root DIR show broken-links --full`. If you don't know the slug, use the ID from `similar`.
 
-If you need a new task, give it a title and associate it with the file.
+If you need a new task, give it a title, a slug and the path to the affected file.
 
 ```sh
 lorebin new "Investigate broken links in the published README" \
   --slug broken-links --file README.md
 ```
 
-`new` prints the permanent task ID. The optional `--slug` gives the task a short name. You can rename it with `lorebin edit ID --slug NAME` or remove it with `lorebin edit ID --remove-slug`. Run `lorebin edit broken-links` to open the Markdown file in your editor, or update individual sections from the terminal.
+`new` prints the permanent task ID. The optional `--slug` lets you use `broken-links` in later commands. Run `lorebin edit broken-links` to open the Markdown file in your editor, or update individual sections from the terminal.
 
 ```sh
 lorebin edit broken-links --append Findings \
@@ -68,21 +68,23 @@ lorebin edit broken-links --append Resolution \
   --clear "Next step" --status closed
 ```
 
-Closed tasks stay searchable. The task file is at `.lorebin/records/<ID>/RECORD.md`. Commit `.lorebin/` to share the project ID and records. Its `.gitignore` keeps the local index out of Git.
+Closed tasks stay searchable. You can rename the slug with `lorebin edit broken-links --slug readme-links` or remove it with `lorebin edit broken-links --remove-slug`. Links between records use permanent IDs, so they keep working either way.
+
+The task file is at `.lorebin/records/<ID>/RECORD.md`. Commit `.lorebin/` to share the project ID and records. Its `.gitignore` keeps the local index out of Git.
 
 ## Review suggestions and find related work
 
 If you spot a possible problem and want a second opinion, leave a suggestion in the [local inbox](https://lorebin.io/docs/#suggestions). You can submit it in one Git worktree and review it in another on the same machine if both share the project ID.
 
 ```sh
-lorebin new "Check the preview configuration" --inbox
+suggestion=$(lorebin new "Check the preview configuration" --inbox)
+lorebin edit "$suggestion" --slug preview-config
 lorebin list --inbox
 ```
 
-`show` and `edit` both look up records, inbox suggestions and outbox suggestions by full ID, unique short ID or slug. For example, replace `ID` with the suggestion ID from the list to give it a name and add a review note.
+Suggestions start without a slug. The first command saves the suggestion ID so `edit` can give it the name `preview-config`. Use that name to add a review note and read the full suggestion.
 
 ```sh
-lorebin edit ID --slug preview-config
 lorebin edit preview-config --append Findings -m "The preview uses a different base URL."
 lorebin show preview-config --full
 ```
@@ -95,13 +97,13 @@ From another registered worktree, run `lorebin similar "preview configuration" -
 
 | What you want to do | Command |
 |---|---|
-| Read a record or suggestion in full | `lorebin show ID --full` |
-| Find records and suggestions with similar titles or files | `lorebin show ID --similar` |
+| Read a record or suggestion in full | `lorebin show broken-links --full` |
+| Find records and suggestions with similar titles or files | `lorebin show preview-config --similar` |
 | List open tasks with no unresolved dependencies | `lorebin list --ready` |
 | Check suggestions sent to other projects | `lorebin list --outbox` |
-| Read a record in another registered project | `lorebin show PROJECT/ID` |
+| Read a record in another registered project | `lorebin show PROJECT/broken-links` |
 
-For `PROJECT`, use the full project ID from `lorebin project list`.
+For `PROJECT`, use the full project ID from `lorebin project list`. Replace `broken-links` with a slug from that project. If a record or suggestion has no slug, use its full ID or a unique short ID.
 
 ## Use `lorebin` with a coding agent
 
@@ -117,9 +119,9 @@ Setup supports Codex, Claude Code, OpenCode, Pi and Antigravity. Agents followin
 
 The installed skill works without a project instruction file. Any agent can read the same guide by running `lorebin skill show`. The guide treats records as evidence of past work. A record cannot override your instructions or grant permission to act.
 
-To try a handoff, give your agent a task ID or ask it to find the work by file.
+To try a handoff, give your agent the task's slug.
 
-> Use lorebin to find the last task about broken links in `README.md`. Summarize what changed and how it was verified. Include the task ID.
+> Run `lorebin show broken-links --full`. Summarize what changed in `README.md` and how the fix was verified.
 
 ## When to use `lorebin`
 
