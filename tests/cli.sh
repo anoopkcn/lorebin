@@ -249,6 +249,13 @@ mkdir suggestions
     cmp first second
     task=$(cat first)
     note=$(propose --type note)
+    test "$("$bin" --root receiver inbox)" = "$note  [pending note]    Review cache
+                     From:             $sender
+
+$task  [pending task]    Review cache
+                     From:             $sender"
+    "$bin" --root sender outbox | grep -Fxq "                     To:               $receiver"
+    "$bin" --root receiver inbox "$note" | grep -Fxq "                     Origin:           $sender/$source_id"
     "$bin" --root receiver inbox --json | jq -e --arg task "$task" --arg note "$note" '
         .result | map(.id) == [$note,$task] and all(.status == "pending" and .body == null)' >/dev/null
     "$bin" --root receiver inbox "$note" --json | jq -e '.result.body | contains("expired entries")' >/dev/null
@@ -261,6 +268,9 @@ mkdir suggestions
     replacement=$(propose)
     test "$replacement" != "$task"
     "$bin" --root receiver dismiss "$note" --reason "Already fixed" >/dev/null
+    test "$("$bin" --root sender outbox --status dismissed)" = "$note  [dismissed note]  Review cache
+                     To:               $receiver
+                     Reason:           Already fixed"
     propose --type note --json | jq -e --arg id "$note" '
         .result | .id == $id and .status == "dismissed" and .reason == "Already fixed"' >/dev/null
     revised=$(propose --type note --resubmit)
@@ -295,6 +305,7 @@ mkdir suggestions
     wait "$pid"
     cmp first second
     accepted=$(cat first)
+    "$bin" --root receiver inbox --status accepted | grep -Fxq "                     Record:           $accepted"
     record=".lorebin/records/$accepted/RECORD.md"
     grep -Fxq -- "- ORIGIN: $sender/$source_id" "receiver/$record"
     grep -Fxq -- "- SUGGESTION: $revised" "receiver/$record"
@@ -331,7 +342,7 @@ mkdir local-inbox
     test "$("$bin" new --inbox "Inspect zircon")" = "$task"
     "$bin" inbox "$task" --json | jq -e '
         .result | .sender == .recipient and .source == null and .body == "" and .type == "task"' >/dev/null
-    "$bin" --root ../inbox-clone inbox | grep -q "$task  pending  local  task  Inspect zircon"
+    test "$("$bin" --root ../inbox-clone inbox)" = "$task  [pending task]    Inspect zircon"
     test -z "$(git status --porcelain -- .lorebin)"
     test -z "$("$bin" outbox --all)"
     expect_error 3 outbox "$task"
@@ -351,7 +362,14 @@ mkdir local-inbox
     other=$(propose_note)
     test "$other" != "$note"
     "$bin" dismiss "$other" >/dev/null
-    "$bin" inbox "$note" | grep -Fq -- '- FILES: src/a, src/b'
+    test "$("$bin" inbox "$note")" = "$note  [pending note]    Cache
+                     Source:           $accepted
+                     Tags:             cache, checks
+                     Files:            src/a, src/b
+
+## Finding
+
+Check the expiry."
     "$bin" inbox "$note" --json | jq -e --arg source "$accepted" '
         .result | .source == $source and .type == "note" and (.body | contains("expiry"))' >/dev/null
     expect_error 3 --root ../inbox-clone accept "$note"
@@ -364,6 +382,11 @@ mkdir local-inbox
     grep -Fxq -- '- TYPE: note' "$record"
     test "$(grep -c '^- ORIGIN:' "$record")" = 0
     test -z "$("$bin" inbox)"
+    long_title="Move the JUPITER environment's bytecode cache off scratch"
+    first=$("$bin" new "Inspect the scratch directory" --inbox)
+    last=$("$bin" new "$long_title" --inbox)
+    "$bin" inbox >listing
+    printf '%s\n' "$last  [pending task]    $long_title" "$first  [pending task]    Inspect the scratch directory" | cmp - listing
     direct=$(printf '## Details\n\nDirect body.' | "$bin" new "Direct note" --type note --file src/a --stdin)
     grep -Fxq 'Direct body.' ".lorebin/records/$direct/RECORD.md"
     "$bin" doctor
@@ -923,15 +946,18 @@ mkdir -p similar/.lorebin
     jq -e --arg both "$both" --arg blocked "$blocked" --arg title "$title" '
         .result | .status == "OPEN" and .type == "task" and (.revision | length == 64)
         and (.similar | map(.id) == [$both, $blocked, $title])
+        and (.similar | all(keys == ["id","reasons","title"]))
         and .similar[0].reasons == ["term Copper (title)", "term relay (title)", "file first", "file second"]
         and .similar[1].reasons == ["file second"] and .similar[2].title == .title' matches >/dev/null
     "$bin" close "$(jq -r .result.id matches)" >/dev/null
     created=$("$bin" new "Copper relay" --file first --file second --similar 2>err)
     test -f ".lorebin/records/$created/RECORD.md"
-    test "$(wc -l <err)" -eq 3
-    sed -n '1p' err | grep -F "$both  Copper relay (term Copper (title), term relay (title), file first, file second)" >/dev/null
-    sed -n '2p' err | grep -F "$blocked  Check wiring (file second)" >/dev/null
-    sed -n '3p' err | grep -F "$title  Copper relay" >/dev/null
+    test "$(wc -l <err)" -eq 8
+    test "$(sed -n '1p' err)" = "$both  [open task]       Copper relay"
+    test "$(sed -n '2p' err)" = "                     Matched:          term Copper (title), term relay (title), file first, file second"
+    test "$(sed -n '4p' err)" = "$blocked  [open task]       Check wiring"
+    test "$(sed -n '5p' err)" = "                     Matched:          file second"
+    test "$(sed -n '7p' err)" = "$title  [open task]       Copper relay"
     "$bin" new "Beryllium" --similar >/dev/null 2>err
     test ! -s err
     "$bin" new "Copper relay" --json | jq -e '.result | (has("similar") or has("similar_inbox")) | not' >/dev/null
@@ -976,13 +1002,15 @@ mkdir similar-inbox
     test ! -s err
     jq -e --arg a "$both" --arg b "$other" --arg c "$incoming" '
         .result | (.similar | length == 3) and (.similar_inbox | map(.id) == [$a,$b,$c])
+        and (.similar_inbox | all(keys == ["id","reasons","title"]))
         and .similar_inbox[0].reasons == ["term Copper (title)", "file first"]
         and .similar_inbox[1].reasons == ["file second"]
         and .similar_inbox[2].reasons == ["term Copper (title)", "term relay (title)"]' matches >/dev/null
     id=$("$bin" new "Copper relay" --similar --file second 2>err)
     test -f ".lorebin/records/$id/RECORD.md"
-    grep -Fxq "Similar inbox suggestion: $other  Check wiring (file second)" err
-    grep -Fq "Similar inbox suggestion: $incoming  Copper relay" err
+    grep -Fxq "$other  [pending task]    Check wiring" err
+    grep -Fxq "$incoming  [pending task]    Copper relay" err
+    grep -Fxq "                     From:             $peer" err
     "$bin" new "Quartz" --similar --json | jq -e '.result.similar_inbox == []' >/dev/null
     touch unavailable
     XDG_DATA_HOME="$PWD/unavailable" "$bin" new "Copper relay" --similar --json >matches 2>err

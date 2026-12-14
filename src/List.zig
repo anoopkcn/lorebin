@@ -3,6 +3,7 @@ const std = @import("std");
 const Io = std.Io;
 const mem = std.mem;
 const Record = @import("Record.zig");
+const Suggestion = @import("Suggestion.zig");
 const Str = []const u8;
 
 writer: *Io.Writer,
@@ -42,6 +43,36 @@ pub fn record(list: *List, s: Record.Summary) !void {
     try list.item(s.id, label, s.title);
     if (s.type != .task) {
         if (s.status) |status| try list.field("Status", status);
+    }
+}
+
+pub fn suggestion(list: *List, s: Suggestion, box: Suggestion.Box) !void {
+    var buf: [label_width]u8 = undefined;
+    const label = std.fmt.bufPrint(&buf, "{t} {t}", .{ s.status, s.type }) catch unreachable;
+    try list.item(s.id, label, s.title);
+    if (!s.isLocal()) {
+        if (box == .inbox) try list.field("From", s.sender) else try list.field("To", s.recipient);
+    }
+    if (s.reason) |reason| try list.field("Reason", reason);
+    if (s.record_id) |id| try list.field("Record", id);
+    if (s.body) |body| {
+        if (s.source) |id| {
+            if (s.isLocal()) {
+                try list.field("Source", id);
+            } else {
+                var origin: [41]u8 = undefined;
+                try list.field("Origin", try std.fmt.bufPrint(&origin, "{s}/{s}", .{ s.sender, id }));
+            }
+        }
+        var lines = mem.tokenizeScalar(u8, s.properties, '\n');
+        while (lines.next()) |line| {
+            if (mem.cutPrefix(u8, line, "- FILES: ")) |files| {
+                try list.field("Files", files);
+            } else if (mem.cutPrefix(u8, line, "- TAGS: ")) |tags| {
+                try list.field("Tags", tags);
+            } else try list.field("Property", line);
+        }
+        if (body.len != 0) try list.writer.print("\n{s}\n", .{mem.trimEnd(u8, body, "\r\n")});
     }
 }
 

@@ -294,7 +294,12 @@ Both forms print a suggestion ID. An identical submission returns the existing I
 
 ### `inbox` and `outbox`
 
-Run `lorebin inbox` to list actionable suggestions. The list marks this project's own proposals as `local` and shows the sending project ID for incoming proposals. Run `lorebin outbox` to see submissions to other projects and their outcomes.
+Run `lorebin inbox` to list actionable suggestions. A `From:` line identifies the sending project. Suggestions without one are local. Run `lorebin outbox` to see submissions to other projects and their outcomes. The `To:` line identifies the recipient.
+
+```text
+20261213-1hme1kbhf7  [pending note]    Test links under a subdirectory
+                     From:             p-20261211-8m3m59asqw
+```
 
 All checkouts of a project on this machine share the history in the local registry. It survives index rebuilds and stays outside Git. Pending items stay out of `ls`, `ready` and `search`. The optional [`new --similar` lookup](#new) includes actionable inbox items.
 
@@ -423,7 +428,7 @@ echo "Check the installation guide." | lorebin append "$review" --section "Next 
 
 `lorebin ls [-a | -c] [--type TYPE] [-r] [--cached]` lists records in ID order. By default it lists open tasks, including blocked ones.
 
-The `ls`, `ready` and `search` commands show the ID, a label such as `[open task]` or `[note]`, and the title. In a terminal, long titles and details wrap to fit the window. Lorebin skips wrapping when you pipe or redirect the output. Use `--json` in scripts that need individual fields.
+The `ls`, `ready`, `search`, `inbox` and `outbox` commands show the ID, a label such as `[open task]` or `[pending note]`, and the title. In a terminal, long titles and details wrap to fit the window. Lorebin skips wrapping when you pipe or redirect the output. Use `--json` in scripts that need individual fields.
 
 | Option | Effect |
 |---|---|

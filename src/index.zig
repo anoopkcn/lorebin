@@ -127,7 +127,16 @@ fn ftsApi(db: *sql.sqlite3) !*sql.fts5_api {
     return api orelse error.IndexFailed;
 }
 
-pub const SimilarMatch = struct { id: Str, title: Str, reasons: []const Str };
+pub const SimilarMatch = struct {
+    id: Str,
+    title: Str,
+    reasons: []const Str,
+    suggestion: ?*const Suggestion,
+
+    pub fn jsonStringify(m: SimilarMatch, writer: *std.json.Stringify) !void {
+        try writer.write(.{ .id = m.id, .title = m.title, .reasons = m.reasons });
+    }
+};
 
 const Similarity = struct {
     const Ranked = struct {
@@ -145,10 +154,15 @@ const Similarity = struct {
     arena: mem.Allocator,
     ranked: std.ArrayList(Ranked) = .empty,
 
-    fn add(s: *Similarity, hit: ContextQuery.Hit, title: Str) !void {
+    fn add(s: *Similarity, hit: ContextQuery.Hit, title: Str, suggestion: ?*const Suggestion) !void {
         if (hit.reasons.items.len == 0) return;
         try s.ranked.append(s.arena, .{
-            .item = .{ .id = try s.arena.dupe(u8, hit.id), .title = try s.arena.dupe(u8, title), .reasons = hit.reasons.items },
+            .item = .{
+                .id = try s.arena.dupe(u8, hit.id),
+                .title = try s.arena.dupe(u8, title),
+                .reasons = hit.reasons.items,
+                .suggestion = suggestion,
+            },
             .priority = hit.priority,
             .score = hit.score,
         });
@@ -194,7 +208,7 @@ fn similarRows(db: *sql.sqlite3, arena: mem.Allocator, task: Record.Summary) ![]
             var files = mem.tokenizeScalar(u8, paths, '\n');
             while (files.next()) |path| try hit.reasons.append(arena, try arena.print("file {s}", .{path}));
         }
-        try ranked.add(hit, title);
+        try ranked.add(hit, title, null);
     }
     return ranked.top();
 }
@@ -214,7 +228,7 @@ pub fn similarInbox(registry: Registry, project_id: Str, title: Str, properties:
     var last_match: std.StringHashMapUnmanaged(usize) = .empty;
     for (try headerFiles(arena, properties)) |path| try last_match.put(arena, path, 0);
     var ranked: Similarity = .{ .arena = arena };
-    for (items, 1..) |item, i| {
+    for (items, 1..) |*item, i| {
         var hit = try scorer.scoreTitle(item.id, item.title);
         if (last_match.count() != 0) {
             for (try headerFiles(arena, item.properties)) |path| {
@@ -225,7 +239,7 @@ pub fn similarInbox(registry: Registry, project_id: Str, title: Str, properties:
                 try hit.reasons.append(arena, try arena.print("file {s}", .{path}));
             }
         }
-        try ranked.add(hit, item.title);
+        try ranked.add(hit, item.title, item);
     }
     return ranked.top();
 }

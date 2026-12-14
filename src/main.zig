@@ -122,22 +122,6 @@ const Output = struct {
         return List.init(io, .stdout(), out.writer);
     }
 
-    fn suggestion(out: Output, s: Suggestion, box: Suggestion.Box) !void {
-        const peer = if (s.isLocal()) "local" else if (box == .inbox) s.sender else s.recipient;
-        try out.writer.print("{s}  {t}  {s}  {t}  {s}\n", .{
-            s.id, s.status, peer, s.type, s.title,
-        });
-        if (s.reason) |reason| try out.writer.print("  Reason: {s}\n", .{reason});
-        if (s.record_id) |id| try out.writer.print("  Record: {s}\n", .{id});
-        if (s.body) |body| {
-            if (s.source) |id| {
-                if (s.isLocal()) try out.writer.print("  Source: {s}\n", .{id}) else try out.writer.print("  Origin: {s}/{s}\n", .{ s.sender, id });
-            }
-            try out.writer.writeAll(s.properties);
-            if (body.len != 0) try out.writer.print("\n{s}\n", .{mem.trimEnd(u8, body, "\r\n")});
-        }
-    }
-
     fn projectInfo(out: Output, project: Project) !void {
         const parent = try project.readProjectId("forked-from");
         if (out.json) return out.result(.{ .id = project.id, .path = project.path, .forked_from = parent });
@@ -535,7 +519,10 @@ fn runNew(init: std.process.Init, args: *Args, project: Project, out: Output) !v
             .body = body,
         }, resubmit);
         if (out.json) return out.result(result);
-        if (result.status != .pending) return out.suggestion(result, if (inbox) .inbox else .outbox);
+        if (result.status != .pending) {
+            var list = try out.list(init.io);
+            return list.suggestion(result, if (inbox) .inbox else .outbox);
+        }
         return out.writer.print("{s}\n", .{result.id});
     }
 
@@ -570,16 +557,20 @@ fn runNew(init: std.process.Init, args: *Args, project: Project, out: Output) !v
         .similar_inbox = inbox_matches,
     });
     try out.saved(saved);
-    for (suggestions orelse &.{}) |other| {
-        std.debug.print("Similar open task: {s}  {s} ({s})\n", .{
-            other.id, other.title, try mem.join(arena, ", ", other.reasons),
-        });
+    var report = Io.Writer.Allocating.init(arena);
+    var list = try List.init(init.io, .stderr(), &report.writer);
+    list.spaced = true;
+    for ([_][]const index.SimilarMatch{ suggestions orelse &.{}, inbox_matches orelse &.{} }) |matches| {
+        for (matches) |other| {
+            if (other.suggestion) |s| {
+                try list.suggestion(s.*, .inbox);
+            } else {
+                try list.item(other.id, "open task", other.title);
+            }
+            try list.field("Matched", try mem.join(arena, ", ", other.reasons));
+        }
     }
-    for (inbox_matches orelse &.{}) |other| {
-        std.debug.print("Similar inbox suggestion: {s}  {s} ({s})\n", .{
-            other.id, other.title, try mem.join(arena, ", ", other.reasons),
-        });
-    }
+    if (report.written().len != 0) std.debug.print("{s}", .{report.written()});
 }
 
 fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Output, cmd: Command) !void {
@@ -594,11 +585,20 @@ fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Ou
         defer r.close();
         if (id) |value| {
             const s = try Suggestion.get(r, here, box, value);
-            return if (out.json) out.result(s) else out.suggestion(s, box);
+            if (out.json) return out.result(s);
+            var list = try out.list(init.io);
+            return list.suggestion(s, box);
         }
         const items = try Suggestion.list(r, here, box, all, status);
         if (out.json) return out.result(items);
-        for (items) |item| try out.suggestion(item, box);
+        var list = try out.list(init.io);
+        for (items) |item| {
+            if (!item.isLocal() or item.reason != null or item.record_id != null) {
+                list.spaced = true;
+                break;
+            }
+        }
+        for (items) |item| try list.suggestion(item, box);
         return;
     }
 
