@@ -2,6 +2,7 @@
 set -eu
 bin=$(realpath "$1")
 guide=$(realpath skills/lorebin/SKILL.md)
+legacy=$(realpath skills/stubs/v0.md)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
@@ -36,8 +37,10 @@ test ! -e .agents
 "$bin" skill show --help | grep -q '^  lorebin skill show '
 expect_invalid unknown --help
 
-"$bin" skill show | cmp - "$guide"
-"$bin" skill show --json | jq -j '.result' | cmp - "$guide"
+sed -n '/^# /,$p' "$guide" >body.md
+test -s body.md
+"$bin" skill show | cmp - body.md
+"$bin" skill show --json | jq -j '.result' | cmp - body.md
 
 PATH="$tmp/bin" "$bin" skill setup --dry-run --json | jq -e '
     .version == 1 and .result.dry_run and [.result.steps[].agents] == [["codex","pi","opencode"]]' >/dev/null
@@ -53,20 +56,46 @@ claude="$HOME/.claude/skills/lorebin/SKILL.md"
 cmp "$shared" "$claude"
 cmp "$shared" "$HOME/.gemini/config/skills/lorebin/SKILL.md"
 grep -q '^name: lorebin$' "$shared"
+grep -Fxq "$(grep '^description:' "$guide")" "$shared"
+grep -q '^  lorebin-stub: "1"$' "$shared"
 grep -q 'lorebin skill show' "$shared"
+grep -q 'lorebin help COMMAND' "$shared"
 "$bin" skill setup --agent codex --agent pi --agent opencode --json | jq -e '
     [.result.steps[].change] == ["none"]' >/dev/null
-"$bin" skill status --json | jq -e 'all(.result.steps[]; .state == "managed")' >/dev/null
+"$bin" skill status --json | jq -e 'all(.result.steps[]; .state == "current")' >/dev/null
 "$bin" skill remove --agent opencode --dry-run | grep -q 'codex,pi,opencode  would remove'
 test -f "$shared"
 
-echo changed >>"$claude"
+cp "$legacy" "$shared"
+"$bin" skill status --agent pi | grep -q 'codex,pi,opencode  outdated'
+"$bin" skill setup --agent opencode --dry-run | grep -q 'codex,pi,opencode  would upgrade'
+cmp "$shared" "$legacy"
+sed 's/skill show/skill edit/' "$claude" >edited
+cp edited "$claude"
+"$bin" skill status --agent claude --json | jq -e '.result.steps[0].state == "unmanaged"' >/dev/null
+expect_conflict setup --agent codex --agent claude
 expect_conflict remove
-test -f "$shared"
+cmp "$shared" "$legacy"
+cmp "$claude" edited
+"$bin" skill setup --agent codex --agent pi --json | jq -e '
+    [.result.steps[] | [.state, .change]] == [["outdated", "upgrade"]]' >/dev/null
+cmp "$shared" "$HOME/.gemini/config/skills/lorebin/SKILL.md"
+"$bin" skill setup --agent pi --json | jq -e '
+    [.result.steps[] | [.state, .change]] == [["current", "none"]]' >/dev/null
+sed 's/skill show/skill edit/' "$legacy" >"$claude"
 expect_conflict setup --agent claude
+expect_conflict remove --agent claude
+sed 's/lorebin-stub: "1"/lorebin-stub: "2"/' "$shared" >"$claude"
+expect_conflict setup --agent claude
+expect_conflict remove --agent claude
+cp "$shared" "$claude"
+echo changed >>"$claude"
+expect_conflict setup --agent claude
+expect_conflict remove --agent claude
 grep -q changed "$claude"
 "$bin" skill setup --agent claude --force >/dev/null
 cmp "$shared" "$claude"
+cp "$legacy" "$claude"
 touch "$HOME/.claude/skills/lorebin/notes"
 "$bin" skill remove >/dev/null
 test ! -d "$HOME/.agents/skills/lorebin"

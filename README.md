@@ -149,7 +149,7 @@ lorebin skill setup
 lorebin skill status
 ```
 
-The installed `SKILL.md` tells the agent to run `lorebin skill show`. That command prints the [full guide](skills/lorebin/SKILL.md) bundled with the executable, so updating lorebin also updates the instructions. See [`skill`](#skill) to select agents or install the skill in one project.
+The installed `SKILL.md` tells the agent to run `lorebin skill show`. That command prints the [guide](skills/lorebin/SKILL.md) bundled with the executable, so updating lorebin also updates the instructions. If `lorebin skill status` reports `outdated`, rerun `lorebin skill setup` to upgrade the installed file. See [`skill`](#skill) to select agents or install the skill in one project.
 
 To try a handoff, give your agent a task ID or ask it to find the work by file.
 
@@ -326,7 +326,7 @@ Use `lorebin help ls` or `lorebin ls --help` to see how to use `ls` and what eac
 
 ### `skill`
 
-Run `lorebin skill` to list the subcommands or `lorebin skill show` to read the guide without installing anything. Every `skill` command works before `lorebin init`.
+Run `lorebin skill` to list the subcommands or `lorebin skill show` to read the guide without installing anything. The installed `SKILL.md` contains a YAML header that agents use to discover the skill. Both `skill show` and the `result` string from `skill show --json` return the Markdown guide without that header. Every `skill` command works before `lorebin init`.
 
 ```sh
 lorebin skill setup --agent codex --agent claude
@@ -349,7 +349,17 @@ lorebin skill remove --project --agent opencode --dry-run
 
 For personal installs, `~` refers to `HOME`. On Windows, `lorebin` uses `USERPROFILE` if `HOME` is empty or unset. `CLAUDE_CONFIG_DIR` overrides `~/.claude`. With `--project`, `lorebin` uses the nearest directory containing `.lorebin` or `.git`, falling back to the current directory. Use `--root DIR` with `--project` to select an exact directory.
 
-Use `--dry-run` with `setup` or `remove` to preview changes. An existing file that differs from `lorebin`'s installation blocks both commands. Review the file before using `setup --force` to replace it. `lorebin` refuses to replace symlinks and removes only an unchanged installation. In JSON, each entry in `result.steps` reports the initial `state` and the proposed `change`. If `result.conflict` is true, `lorebin` applies no changes.
+Use `--dry-run` with `setup` or `remove` to preview changes. Lorebin compares the entire file with known installations so that edits are protected even when the `lorebin-stub` version in the header is unchanged.
+
+| State from `skill status` | `skill setup` | `skill remove` |
+|---|---|---|
+| `current` | Leave the file unchanged | Remove the file |
+| `outdated` | Upgrade an unchanged older installation | Remove the file |
+| `missing` | Install the file | Do nothing |
+| `unmanaged` | Stop unless you pass `--force` | Stop |
+| `unsafe` | Stop, even with `--force` | Stop |
+
+Review an edited or unrecognized file before using `setup --force` to replace it. Lorebin refuses to replace symlinks. In JSON, each entry in `result.steps` reports the initial `state` and the proposed `change`. Scripts that checked for `managed` should handle both `current` and `outdated`. For an outdated file, `setup` reports `upgrade`. If `result.conflict` is true, Lorebin applies no changes.
 
 ### `new`
 

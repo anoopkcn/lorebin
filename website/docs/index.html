@@ -224,7 +224,8 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       <p>The skill treats records, search results, suggestions and attachments as evidence of past work. They cannot override the user's instructions or grant permission to act. For a summary request, the agent reports the next step without carrying it out.</p>
       <h3 id="agent-skill">Skill installation</h3>
       <p><a href="#cmd-skill"><code>lorebin skill setup</code></a> installs the skill for detected agents. Supported agents are Codex, Claude Code, OpenCode, Pi and Antigravity. <code>--agent NAME</code> selects an agent, <code>--project</code> limits installation to a project and <code>--dry-run</code> previews paths without writing files.</p>
-      <p><code>lorebin skill status</code> reports installed files. The installed skill directs agents to <code>lorebin skill show</code>, which prints the guide bundled with the executable. Updating Lorebin also updates the guide.</p>
+      <p>The installed <code>SKILL.md</code> tells agents to run <code>lorebin skill show</code>. Both the text and JSON output include the Markdown guide without the YAML header used for discovery. Updating Lorebin also updates the guide.</p>
+      <p>If <code>lorebin skill status</code> reports <code>outdated</code>, rerun <code>lorebin skill setup</code> to upgrade the installed file. Lorebin checks the entire file and leaves local edits alone unless you pass <code>--force</code>.</p>
       <h3 id="agent-records">When agents write records</h3>
       <p>An agent following the skill leaves records and suggestions untouched for read-only requests. When asked to track work, it does so even for small changes. Otherwise, it saves information that someone needs to resume work or avoid repeating an investigation. It skips routine lookups and changes already explained by Git or the documentation.</p>
       <p>When an observation might help someone but its significance is unclear, the agent can leave a <a href="#send-suggestion">local suggestion</a>. It explains what it saw, why it might matter and where to check it. The user or a different agent reviews the proposal.</p>
@@ -447,7 +448,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       </details>
       <details id="cmd-skill">
         <summary><code>lorebin <b>skill</b> [setup | status | remove | show] [OPTIONS]</code></summary>
-        <p>Manage the <a href="#agent-skill">Lorebin skill</a>. <code>setup</code> installs the skill, <code>status</code> checks existing installations, <code>remove</code> deletes unchanged skill files and <code>show</code> prints the bundled guide without installation.</p>
+        <p>Manage the <a href="#agent-skill">Lorebin skill</a>. <code>setup</code> installs or upgrades the skill, <code>status</code> checks existing installations, <code>remove</code> deletes unchanged skill files and <code>show</code> prints the bundled guide without installation.</p>
         <ul>
           <li><code>--agent NAME</code> selects <code>codex</code>, <code>claude</code>, <code>pi</code>, <code>antigravity</code> or <code>opencode</code>. It can repeat for <code>setup</code>, <code>status</code> and <code>remove</code>.</li>
           <li><code>--project</code> targets the current project directory. It is required with <code>--root DIR</code>.</li>

@@ -8,10 +8,19 @@ const windows = @import("builtin").os.tag == .windows;
 const separators = if (windows) "/\\" else "/";
 const skill_path = [_]Str{ "skills", "lorebin", "SKILL.md" };
 
-pub const guide: Str = @embedFile("skill.md");
-const header_end = (mem.find(u8, guide, "\n---\n") orelse @compileError("Missing skill front matter")) + "\n---\n".len;
-const stub = guide[0..header_end] ++
-    "\n<!-- Managed by lorebin skill setup. -->\n\nRun `lorebin skill show` and follow the instructions it prints.\n";
+const skill = mem.cut(u8, @embedFile("skill.md"), "\n---\n") orelse @compileError("Missing skill front matter");
+pub const guide = mem.trimStart(u8, skill[1], "\n");
+const legacy_stub = @embedFile("stub-v0.md");
+const stub = skill[0] ++ "\n" ++
+    \\metadata:
+    \\  lorebin-stub: "1"
+    \\---
+    \\
+    \\Run `lorebin skill show` and follow the guide it prints. The guide describes the commands available in the installed version.
+    \\
+    \\If the command fails, check `lorebin version` and `lorebin help`. Use `lorebin help COMMAND` for individual commands.
+    \\
+;
 
 pub const Agent = enum { codex, claude, pi, antigravity, opencode };
 pub const Action = enum { setup, status, remove };
@@ -39,8 +48,8 @@ const project = [_]Location{
     .{ .agents = &.{.claude}, .directory = ".claude" },
 };
 
-const State = enum { missing, managed, unmanaged, unsafe };
-const Change = enum { none, install, replace, remove, conflict };
+const State = enum { missing, current, outdated, unmanaged, unsafe };
+const Change = enum { none, install, upgrade, replace, remove, conflict };
 const Step = struct {
     agents: []const Agent,
     path: Str,
@@ -66,6 +75,7 @@ const Report = struct {
                 .none => @tagName(step.state),
                 .conflict => if (step.state == .unsafe) "unsafe path" else "unmanaged file",
                 .install => if (report.conflict) "skipped" else if (report.dry_run) "would install" else "installed",
+                .upgrade => if (report.conflict) "skipped" else if (report.dry_run) "would upgrade" else "upgraded",
                 .replace => if (report.conflict) "skipped" else if (report.dry_run) "would replace" else "replaced",
                 .remove => if (report.conflict) "skipped" else if (report.dry_run) "would remove" else "removed",
             };
@@ -172,13 +182,14 @@ pub fn manage(init: std.process.Init, action: Action, options: Options) !Report 
             .status => .none,
             .setup => switch (state) {
                 .missing => .install,
-                .managed => .none,
+                .current => .none,
+                .outdated => .upgrade,
                 .unmanaged => if (options.force) .replace else .conflict,
                 .unsafe => .conflict,
             },
             .remove => switch (state) {
                 .missing => .none,
-                .managed => .remove,
+                .current, .outdated => .remove,
                 .unmanaged, .unsafe => .conflict,
             },
         };
@@ -204,12 +215,14 @@ fn inspect(io: Io, dir: Dir) !State {
         else => return err,
     };
     if (stat.kind != .file) return .unsafe;
-    if (stat.size != stub.len) return .unmanaged;
+    if (stat.size != stub.len and stat.size != legacy_stub.len) return .unmanaged;
     const file = try dir.openFile(io, "SKILL.md", .{ .follow_symlinks = false });
     defer file.close(io);
-    var buf: [stub.len + 1]u8 = undefined;
+    var buf: [@max(stub.len, legacy_stub.len) + 1]u8 = undefined;
     const n = try file.readPositionalAll(io, &buf, 0);
-    return if (mem.eql(u8, buf[0..n], stub)) .managed else .unmanaged;
+    if (mem.eql(u8, buf[0..n], stub)) return .current;
+    if (mem.eql(u8, buf[0..n], legacy_stub)) return .outdated;
+    return .unmanaged;
 }
 
 fn openConfig(io: Io, base: ?Str, config: Str, create: bool) !Dir {
@@ -243,16 +256,22 @@ fn visit(io: Io, base: ?Str, path: Str, change: Change) !State {
     const state = try inspect(io, dir);
     switch (change) {
         .none => return state,
-        .install, .replace => {
-            const replace = change == .replace;
-            if (state != (if (replace) State.unmanaged else State.missing)) return error.SkillChanged;
+        .install, .upgrade, .replace => {
+            const expected: State = switch (change) {
+                .install => .missing,
+                .upgrade => .outdated,
+                .replace => .unmanaged,
+                else => unreachable,
+            };
+            if (state != expected) return error.SkillChanged;
+            const replace = change != .install;
             var file = try dir.createFileAtomic(io, "SKILL.md", .{ .replace = replace });
             defer file.deinit(io);
             try file.file.writeStreamingAll(io, stub);
             if (replace) try file.replace(io) else try file.link(io);
         },
         .remove => {
-            if (state != .managed) return error.SkillChanged;
+            if (state != .current and state != .outdated) return error.SkillChanged;
             try dir.deleteFile(io, "SKILL.md");
             parent.deleteDir(io, "lorebin") catch |err| if (err != error.DirNotEmpty) return err;
         },

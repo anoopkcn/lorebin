@@ -254,7 +254,7 @@ pub fn command(cmd: Command) Str {
         ),
         .skill => page("Manage the Lorebin skill for coding agents.", "skill [command]",
             \\Commands:
-            \\  setup   Install the skill for detected or selected agents
+            \\  setup   Install or upgrade the skill for detected or selected agents
             \\  status  Check installed skill files
             \\  remove  Remove skill files installed by Lorebin
             \\  show    Print the guide that agents read
@@ -264,7 +264,7 @@ pub fn command(cmd: Command) Str {
     };
 }
 
-pub const skill_show = page("Print the guide that agents read.", "skill show", "You can read the guide without installing the skill.");
+pub const skill_show = page("Print the Markdown guide without the skill's YAML header.", "skill show", "You can read the guide without installing the skill.");
 
 const agent_options =
     \\Options:
@@ -276,9 +276,17 @@ const dry_run = "\n      --dry-run     Preview changes without writing files";
 
 pub fn skillAction(action: skill.Action) Str {
     return switch (action) {
-        .setup => page("Install the skill for detected or selected agents.", "skill setup", agent_options ++ dry_run ++
-            "\n      --force       Replace a conflicting skill file" ++ agents),
-        .status => page("Check installed skill files for all or selected agents.", "skill status", agent_options ++ agents),
+        .setup => page("Install or upgrade the skill for detected or selected agents.", "skill setup", agent_options ++ dry_run ++
+            "\n      --force       Replace an edited or unrecognized file" ++ agents ++
+            "\n\nSetup upgrades unchanged older installations without --force."),
+        .status => page("Check installed skill files for all or selected agents.", "skill status", agent_options ++ agents ++
+            "\n\nStates:\n" ++
+            \\  current    Matches this version's installed skill
+            \\  outdated   Matches an older installation that setup can upgrade
+            \\  missing    No skill file exists
+            \\  unmanaged  The file was edited or is unrecognized
+            \\  unsafe     Lorebin cannot safely install or remove the file here
+        ),
         .remove => page("Remove unchanged skill files installed by Lorebin.", "skill remove", agent_options ++ dry_run ++ agents),
     };
 }

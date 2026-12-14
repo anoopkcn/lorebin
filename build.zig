@@ -72,6 +72,7 @@ fn addLorebin(
     options.addOption([]const u8, "version", @import("build.zig.zon").version);
     mod.addOptions("options", options);
     mod.addAnonymousImport("skill.md", .{ .root_source_file = b.path("skills/lorebin/SKILL.md") });
+    mod.addAnonymousImport("stub-v0.md", .{ .root_source_file = b.path("skills/stubs/v0.md") });
     mod.addImport("sqlite", bindings.createModule());
     mod.addCSourceFile(.{
         .file = sqlite.path("sqlite3.c"),
