@@ -115,6 +115,7 @@ mkdir commands
     pending=$("$bin" new "Possible regression" --inbox -t note -m "Check first." --tag check -f src/a)
     expect_error 2 show "$parent" --history
     expect_error 2 show "$pending" --full --history
+    expect_error 2 review "$pending"
     expect_error 2 list inbox
     expect_error 2 list outbox
     expect_error 2 list --inbox --outbox
@@ -159,6 +160,7 @@ mkdir commands
     grep -Fxq -- "- ORIGIN: $peer/$remote" ".lorebin/records/$contribution/RECORD.md"
     grep -Fxq -- "- SOURCE: $peer/$remote" "$child_file"
     expect_error 3 show "$private"
+    expect_error 3 review "$private" -m "Wrong project"
     expect_error 2 show "$peer/$private" --history
     expect_error 3 edit "$private" --slug private
     expect_error 3 show "$peer/$private"
@@ -505,6 +507,27 @@ $task  [pending task]    Review cache
         .result | .id == $id and .status == "dismissed" and .reason == "Already fixed"' >/dev/null
     revised=$(propose --type note --resubmit)
     test "$revised" != "$note"
+    expect_error 3 --root sender review "$revised" --request-changes -m "Wrong side"
+    "$bin" --root receiver review "$revised" --request-changes --reviewer Bob -m "Which version?" >/dev/null
+    "$bin" --root receiver review "$revised" --reviewer Alice -m "Private review" >/dev/null
+    "$bin" --root sender list --outbox --json | jq -e --arg id "$revised" '
+        .result[] | select(.id == $id) | .request == "Which version?" and .status == "pending"' >/dev/null
+    "$bin" --root sender edit "$revised" --append Results -m "Reproduced" >/dev/null &
+    pid=$!
+    printf 'Version 2\n' | "$bin" --root sender review "$revised" --stdin >/dev/null
+    wait "$pid"
+    "$bin" --root receiver review "$revised" --request-changes --reviewer Bob -m "Which version?" >/dev/null
+    "$bin" --root sender show "$revised" --full --json | jq -e '
+        .result | .request == null and ([.evidence[].text] | sort) == ["Reproduced","Version 2","Which version?"]' >/dev/null
+    "$bin" --root sender show "$revised" --history >timeline
+    grep -Fq 'Which version?' timeline
+    test "$(grep -Ec 'Private|Alice' timeline)" = 0
+    revision=$("$bin" --root sender show "$source_id" --json | jq -r .result.record.revision)
+    "$bin" --root sender show "$revised" --history --json | jq -e --arg rev "$revision" --arg commit "$(git -C sender rev-parse HEAD)" '
+        .result.history | map(.event) == ["submitted","changes_requested","follow_up","follow_up"]
+        and map(.sequence) == [1,2,3,4] and all(.timestamp | endswith("Z"))
+        and .[0].revision == $rev and .[0].commit == $commit
+        and .[1].branch == null and .[1].commit == null and .[1].reviewer == "Bob"' >/dev/null
     "$bin" --root sender project disconnect "$receiver" >/dev/null
     expect_error 2 --root sender edit "$revised" --append Findings -m "Disconnected"
     echo body | expect_error 2 --root sender new Bad --outbox "$receiver" --source "$source_id" --stdin
@@ -536,8 +559,13 @@ $task  [pending task]    Review cache
     wait "$pid"
     cmp first second
     accepted=$(cat first)
+    "$bin" --root receiver show "$revised" --history --json | jq -e --arg id "$accepted" --arg branch "$(git -C receiver branch --show-current)" '
+        .result.history | map(.event) == ["submitted","changes_requested","review","follow_up","follow_up","accepted"]
+        and .[0].revision == null and .[2].text == "Private review" and .[2].reviewer == "Alice"
+        and .[2].branch == $branch and .[-1].record_id == $id and (.[-1].revision | length) == 64' >/dev/null
     "$bin" --root receiver list --inbox --status accepted | grep -Fxq "                     Record:           $accepted"
     record=".lorebin/records/$accepted/RECORD.md"
+    test "$(grep -Ec 'Private review|Which version|Version 2|Alice' "receiver/$record")" = 0
     grep -Fxq -- "- ORIGIN: $sender/$source_id" "receiver/$record"
     grep -Fxq -- "- SUGGESTION: $revised" "receiver/$record"
     grep -Fxq -- "- TYPE: note" "receiver/$record"
@@ -553,6 +581,9 @@ $task  [pending task]    Review cache
     test -z "$(git -C sender status --porcelain)"
     mv receiver moved
     test "$("$bin" --root moved accept "$revised")" = "$accepted"
+    "$bin" --root sender show "$revised" --history --json | jq -e --arg id "$accepted" '
+        .result.history | length == 5 and .[-1].record_id == $id and .[-1].revision == null
+        and .[-1].event == "accepted" and .[-1].commit == null' >/dev/null
     rm "moved/$record"
     expect_error 3 --root moved accept "$revised"
     test ! -e "moved/$record"
@@ -577,6 +608,15 @@ mkdir local-inbox
     test -z "$(git status --porcelain -- .lorebin)"
     test -z "$("$bin" list --outbox --all)"
     expect_error 3 withdraw "$task"
+    "$bin" --root ../inbox-clone review "$task" --request-changes -m "Which checkout?" >/dev/null
+    "$bin" show "$task" --json | jq -e '.result.request == "Which checkout?"' >/dev/null
+    "$bin" review "$task" -m "The first checkout." >/dev/null
+    "$bin" --root ../inbox-clone show "$task" --json | jq -e '.result.request == null and .result.status == "pending"' >/dev/null
+    for reviewer in Alice Bob Alice; do
+        "$bin" review "$task" --reviewer "$reviewer" -m "Confirmed." >/dev/null
+    done
+    "$bin" show "$task" --history --json | jq -e '
+        [.result.history[] | select(.text == "Confirmed.").reviewer] == ["Alice","Bob"]' >/dev/null
     accepted=$("$bin" accept "$task")
     record=".lorebin/records/$accepted/RECORD.md"
     grep -Fxq -- "- SUGGESTION: $task" "$record"

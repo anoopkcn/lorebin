@@ -91,7 +91,7 @@ lorebin show preview-config --full
 
 Run `lorebin show preview-config --history` to see the submission, reviews, replies and outcome in order. Other worktrees on this machine share the history. Your inbox notes stay private to your project.
 
-Appending to an outbox suggestion sends a follow-up to the recipient. The original submission stays unchanged.
+If a suggestion came from another project, use `lorebin review ID --request-changes -m "Which URL did you test?"` to ask the sender for more information. The sender can reply from the outbox with `lorebin review ID -m TEXT` or `lorebin edit ID --append Findings -m TEXT`. Both commands send the reply to the recipient and leave the suggestion pending.
 
 If you decide to accept the suggestion, `lorebin accept preview-config` creates a Markdown record in the current worktree. The slug and review notes stay with the suggestion on your machine. Commit the record to share it through Git.
 

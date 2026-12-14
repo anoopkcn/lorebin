@@ -22,7 +22,7 @@ pub fn write(t: std.Io.Terminal, text: Str) !void {
     }
 }
 
-pub const Command = enum { help, version, @"--version", skill, init, project, new, list, search, similar, sync, query, ref, todo, doctor, show, edit, accept, dismiss, withdraw };
+pub const Command = enum { help, version, @"--version", skill, init, project, new, list, search, similar, sync, query, ref, todo, doctor, show, edit, review, accept, dismiss, withdraw };
 pub const ProjectAction = enum { upgrade, fork, list, discover, prefer, forget, connections, connect, disconnect, scope, acceptance };
 
 const global_options =
@@ -77,6 +77,7 @@ pub const overview =
     \\Suggestions:
     \\  list --inbox    Review local and incoming suggestions
     \\  list --outbox   Check suggestions sent to other projects
+    \\  review          Add a review note, request changes or send a follow-up
     \\  accept          Create a local record from a suggestion
     \\  dismiss         Decline a pending suggestion
     \\  withdraw        Retract a pending suggestion you sent
@@ -126,6 +127,16 @@ pub fn command(cmd: Command) Str {
             \\  lorebin skill setup --help
         ),
         .version, .@"--version" => page("Print the installed version.", "version", "Alias: lorebin --version"),
+        .review => page("Respond to a pending suggestion and print its ID.", "review ID",
+            \\  -m, --message TEXT     Supply the review text
+            \\      --stdin            Read the text from standard input
+            \\      --request-changes  Share an inbox request with the sender
+            \\      --reviewer NAME    Show this name to readers of the message
+            \\
+            \\Choose one text input. Inbox notes stay private unless you request changes.
+            \\An outbox reply goes to the recipient over an enabled connection.
+            \\The suggestion stays pending. Read the exchange with 'show ID --history'.
+        ),
         .accept => page("Accept an inbox suggestion and print the local record ID.", "accept ID",
             \\Check 'lorebin project acceptance' first. Agents need explicit approval
             \\in manual mode. Retry in the same checkout after an interrupted write.

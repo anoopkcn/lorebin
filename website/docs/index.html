@@ -233,7 +233,11 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       <p><strong>Appending to an outbox suggestion sends the text to the recipient.</strong> The sending checkout needs an enabled direct connection. Inbox review notes stay private to the receiving project. Only pending suggestions accept new evidence. Repeating the same section and text from the same project adds the evidence once.</p>
       <p>The submitted title, text, files and tags stay unchanged. Acceptance creates a record from that original submission. The slug, added tags and evidence stay with the suggestion.</p>
       <h3 id="review-history">Review history</h3>
-      <pre><code><b>lorebin</b> show install-link <span class="option">--history</span></code></pre>
+      <p>Use <a href="#cmd-review"><code>review</code></a> on a pending inbox suggestion to add a private note. Add <code>--request-changes</code> to ask the sender for more information. Both actions leave the suggestion pending.</p>
+      <pre><code><b>lorebin</b> review install-link <span class="option">-m</span> <span class="string">"I can reproduce this in the preview."</span>
+<b>lorebin</b> review install-link <span class="option">--request-changes -m</span> <span class="string">"Which URL did you test?"</span>
+<b>lorebin</b> show install-link <span class="option">--history</span></code></pre>
+      <p>If the suggestion came from another project, the sender sees the question in <code>list --outbox</code>. The sender can reply with <code>lorebin review ID -m TEXT</code> over an enabled connection. The reply clears the question from the list. Both projects can still read the exchange with <code>show ID --history</code>. The first note in the example stays private to the receiving project.</p>
       <p>History starts with the submission and includes the reason for a dismissal or withdrawal when supplied. After acceptance, it shows the new record ID. Use the original suggestion ID to read the history from any worktree of your project on this machine.</p>
       <h3 id="review-suggestion">Review and acceptance</h3>
       <p>Run <a href="#cmd-list"><code>lorebin list --inbox</code></a> to see pending suggestions and any that were interrupted during acceptance. For the suggestion above, read the text with <code>lorebin show install-link --full</code> and check for existing work with <code>lorebin show install-link --similar</code>. Run <a href="#cmd-project-acceptance"><code>lorebin project acceptance</code></a> to check this checkout's policy.</p>
@@ -532,6 +536,11 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
 
       <h3 id="suggestion-commands">Suggestion commands</h3>
       <p>Find suggestions with <a href="#cmd-list"><code>lorebin list --inbox</code> or <code>lorebin list --outbox</code></a>. Use <code>lorebin show install-link --full</code> to review the text and source of the <a href="#annotate-suggestion">example suggestion</a>.</p>
+      <details id="cmd-review">
+        <summary><code>lorebin <b>review</b> ID [--request-changes] [--reviewer NAME] (-m TEXT | --stdin)</code></summary>
+        <p>Add a message to a pending suggestion and print its ID. Supply the text with <code>-m TEXT</code>, <code>--message TEXT</code> or <code>--stdin</code>. The optional reviewer name is self-reported and visible to anyone who can read the message. Repeating the same message with the same name and action in one project creates only one entry.</p>
+        <p>In the inbox, the message stays private to your project unless you use <code>--request-changes</code>. In the outbox, the message goes to the recipient over an enabled direct connection. See the <a href="#review-history">review example</a>.</p>
+      </details>
       <details id="cmd-accept">
         <summary><code>lorebin <b>accept</b> ID</code></summary>
         <p>Create a local task or note and print its record ID, subject to the checkout's <a href="#review-suggestion">acceptance policy</a>. In JSON, <code>.result.id</code> identifies the suggestion and <code>.result.record_id</code> identifies the local record.</p>

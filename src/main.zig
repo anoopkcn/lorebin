@@ -656,12 +656,22 @@ fn runNew(init: std.process.Init, args: *Args, project: Project, out: Output) !v
 
 fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Output, cmd: Command) !void {
     const here = project.id orelse return error.LegacyProject;
-    const reason = if (cmd != .accept) try args.option("--message") else null;
+    const request = cmd == .review and args.remove("--request-changes") != null;
+    const reviewer = if (cmd == .review) try args.option("--reviewer") else null;
+    const input = if (cmd == .review) try Input.parse(args) orelse return error.InvalidInput else null;
+    const reason = if (cmd == .dismiss or cmd == .withdraw) try args.option("--message") else null;
     const ref = try args.one();
     const r = try Registry.open(init, project, true);
     defer r.close();
     const box: Suggestion.Box = if (cmd == .withdraw) .outbox else .inbox;
-    const id = if (Project.isId(ref)) ref else (try Suggestion.get(r, here, box, ref)).id;
+    const scope = if (cmd == .review and !request) null else box;
+    const id = if (Project.isId(ref)) ref else (try Suggestion.get(r, here, scope, ref)).id;
+    if (input) |body| return out.saved(try Suggestion.edit(r, project, id, &.{}, .{
+        .request_changes = request,
+        .section = if (request) "Changes" else "Evidence",
+        .reviewer = reviewer,
+        .text = try body.read(init, project),
+    }));
     const result = if (cmd == .accept)
         try Suggestion.accept(r, project, id)
     else
@@ -790,7 +800,7 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
                 if (tag) |v| if (!index.contains(header.tags, v) and !index.contains(item.local_tags, v)) continue;
                 if (path) |v| if (!index.contains(header.files, v)) continue;
             }
-            if (!item.isLocal() or item.slug != null or item.reason != null or item.record_id != null) list.spaced = true;
+            if (!item.isLocal() or item.slug != null or item.reason != null or item.record_id != null or item.request != null) list.spaced = true;
             try filtered.append(arena, item);
             if (limit == filtered.items.len) break;
         }
@@ -1040,13 +1050,13 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         },
         .new => return runNew(init, args, project, out),
         .list => return runList(init, args, project, out),
-        .accept, .dismiss, .withdraw => return runSuggestions(init, args, project, out, cmd),
+        .review, .accept, .dismiss, .withdraw => return runSuggestions(init, args, project, out, cmd),
         else => {},
     }
     var refs: Registry.References = .{ .init = init, .local = project, .registry = Registry.openLocal(init, project) };
     defer if (refs.registry) |r| r.close();
     switch (cmd) {
-        .help, .version, .@"--version", .skill, .project, .search, .similar, .query, .new, .list, .show, .accept, .dismiss, .withdraw => unreachable,
+        .help, .version, .@"--version", .skill, .project, .search, .similar, .query, .new, .list, .show, .review, .accept, .dismiss, .withdraw => unreachable,
         .init => {
             if (out.json) return out.result(.{ .path = ".lorebin/records" });
             try writer.writeAll("Initialized .lorebin/records/\n");

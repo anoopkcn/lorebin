@@ -62,6 +62,9 @@ pub fn suggestion(list: *List, s: Suggestion, box: Suggestion.Box, view: enum { 
         if (s.reason) |reason| try list.field("Reason", reason);
         if (s.record_id) |id| try list.idField("Record", id);
     }
+    if (view == .brief or view == .summary) {
+        if (s.request) |text| try list.field("Request", text);
+    }
     if (view != .brief) {
         if (s.source) |id| {
             if (s.isLocal()) {
@@ -85,7 +88,11 @@ pub fn suggestion(list: *List, s: Suggestion, box: Suggestion.Box, view: enum { 
             if (body.len != 0) try list.term.writer.print("\n{s}\n", .{body});
             for (s.evidence orelse &.{}) |entry| {
                 try list.term.writer.writeByte('\n');
-                try list.field(if (mem.eql(u8, entry.project, s.recipient)) "Review" else "Follow-up", entry.section);
+                try list.field(switch (entry.event) {
+                    .changes_requested => "Request",
+                    .follow_up => "Follow-up",
+                    else => "Review",
+                }, entry.section);
                 try list.term.writer.print("\n{s}\n", .{entry.text});
             }
         }
@@ -97,6 +104,7 @@ pub fn history(list: *List, entries: []const Suggestion.Entry) !void {
     list.spaced = true;
     for (entries) |entry| {
         const label = switch (entry.event) {
+            .changes_requested => "request",
             .follow_up => "follow-up",
             else => @tagName(entry.event),
         };

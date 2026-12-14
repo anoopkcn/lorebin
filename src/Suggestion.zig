@@ -36,9 +36,16 @@ body: ?Str = null,
 slug: ?Str = null,
 local_tags: []const Str = &.{},
 evidence: ?[]const Evidence = null,
+request: ?Str = null,
 
-const Evidence = struct { project: Str, section: Str, text: Str };
-const fields = "id, sender, recipient, source, kind, title, status, reason, record_id, properties, slug, tags";
+const Evidence = struct { project: Str, section: Str, text: Str, event: Event };
+const fields = "id, sender, recipient, source, kind, title, status, reason, record_id, properties, slug, tags, " ++
+    \\CASE WHEN status = 'pending' THEN (
+    \\  SELECT CASE WHEN event = 'changes_requested' THEN body END FROM suggestion_events
+    \\  WHERE suggestion = suggestions.id AND (sender = recipient OR event != 'review')
+    \\  ORDER BY sequence DESC LIMIT 1
+    \\) END
+;
 const from = " FROM suggestions LEFT JOIN suggestion_metadata ON suggestion = id AND project = ?1";
 
 pub fn isLocal(s: Suggestion) bool {
@@ -70,7 +77,8 @@ fn read(r: Registry, stmt: *sql.sqlite3_stmt) !Suggestion {
         .properties = try sqlite.copyColumn(arena, stmt, 9),
         .slug = try sqlite.copyOptionalColumn(arena, stmt, 10),
         .local_tags = tags.items,
-        .body = try sqlite.copyOptionalColumn(arena, stmt, 12),
+        .request = try sqlite.copyOptionalColumn(arena, stmt, 12),
+        .body = try sqlite.copyOptionalColumn(arena, stmt, 13),
     };
 }
 
@@ -114,7 +122,7 @@ fn checkRecipient(r: Registry, p: Project, recipient: Str) !void {
     return error.NotConnected;
 }
 
-pub const Event = enum { submitted, review, follow_up, accepted, dismissed, withdrawn };
+pub const Event = enum { submitted, review, changes_requested, follow_up, accepted, dismissed, withdrawn };
 
 pub const Entry = struct {
     sequence: usize,
@@ -193,7 +201,7 @@ pub fn history(s: Suggestion, r: Registry, project: Str) ![]const Entry {
 }
 
 pub fn loadEvidence(s: *Suggestion, r: Registry, project: Str) !void {
-    const stmt = try sqlite.prepare(r.db, "SELECT project, section, body" ++ visible_events ++ " AND section IS NOT NULL ORDER BY sequence");
+    const stmt = try sqlite.prepare(r.db, "SELECT project, section, body, event" ++ visible_events ++ " AND section IS NOT NULL ORDER BY sequence");
     defer _ = sql.sqlite3_finalize(stmt);
     try sqlite.bindAll(stmt, .{ s.id, project });
     var entries: std.ArrayList(Evidence) = .empty;
@@ -201,6 +209,7 @@ pub fn loadEvidence(s: *Suggestion, r: Registry, project: Str) !void {
         .project = try sqlite.copyColumn(r.arena, stmt, 0),
         .section = try sqlite.copyColumn(r.arena, stmt, 1),
         .text = try sqlite.copyColumn(r.arena, stmt, 2),
+        .event = std.meta.stringToEnum(Event, try sqlite.column(stmt, 3)) orelse return error.CorruptIndex,
     });
     s.evidence = entries.items;
 }
@@ -208,6 +217,7 @@ pub fn loadEvidence(s: *Suggestion, r: Registry, project: Str) !void {
 pub const Review = struct {
     text: Str,
     section: Str,
+    request_changes: bool = false,
     reviewer: ?Str = null,
 };
 
@@ -216,7 +226,8 @@ pub fn edit(r: Registry, p: Project, id: Str, edits: []const Record.Edit, review
     try sqlite.exec(r.db, "BEGIN IMMEDIATE");
     errdefer sqlite.exec(r.db, "ROLLBACK") catch {};
     const here = p.id.?;
-    var item = try get(r, here, null, id);
+    const request = review != null and review.?.request_changes;
+    var item = try get(r, here, if (request) .inbox else null, id);
     var tags: std.StringArrayHashMapUnmanaged(void) = .empty;
     for (item.local_tags) |tag| try tags.put(r.arena, tag, {});
     var guard: ?std.Io.File = null;
@@ -236,14 +247,14 @@ pub fn edit(r: Registry, p: Project, id: Str, edits: []const Record.Edit, review
     if (review) |entry| {
         if (item.status != .pending) return error.NotPending;
         try checkRecipient(r, p, item.recipient);
-        const event: Event = if (mem.eql(u8, here, item.recipient)) .review else .follow_up;
+        const event: Event = if (request) .changes_requested else if (mem.eql(u8, here, item.recipient)) .review else .follow_up;
         try ctx.save(r, id, here, event, entry);
     }
     if (edits.len != 0) try r.write(
         \\INSERT INTO suggestion_metadata(project, suggestion, slug, tags) VALUES (?, ?, ?, ?)
         \\ON CONFLICT(project, suggestion) DO UPDATE SET slug = excluded.slug, tags = excluded.tags
     , .{ here, id, item.slug, try mem.join(r.arena, ",", tags.keys()) });
-    item.local_tags = tags.keys();
+    item = try get(r, here, null, id);
     try sqlite.exec(r.db, "COMMIT");
     item.body = null;
     return item;
@@ -327,7 +338,7 @@ pub fn accept(r: Registry, p: Project, id: Str) !Suggestion {
             defer _ = sql.sqlite3_finalize(stmt);
             try sqlite.bindAll(stmt, .{ project.id.?, id });
             if (!try sqlite.step(stmt)) return error.NoSuggestion;
-            if (try sqlite.optionalColumn(stmt, 13)) |key| {
+            if (try sqlite.optionalColumn(stmt, 14)) |key| {
                 if (!mem.eql(u8, checkout, key)) return error.WrongCheckout;
             }
             break :row_blk try read(r, stmt);
@@ -370,6 +381,7 @@ pub fn accept(r: Registry, p: Project, id: Str) !Suggestion {
         try ctx.save(r, id, project.id.?, .accepted, null);
         try sqlite.exec(r.db, "COMMIT");
         s.status = .accepted;
+        s.request = null;
     }
     return s;
 }
