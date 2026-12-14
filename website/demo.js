@@ -32,6 +32,7 @@ function record(code) {
       const delay = i === 0 ? 4 : i === 2 ? 9 : 1;
       const frame = { node, offset: offset - start, command };
       for (let tick = 0; tick < delay; tick++) frames.push(frame);
+      if (i === 0 && node.parentElement.closest("samp")) break;
     }
   }
   return frames;
@@ -77,7 +78,7 @@ function select() {
     clearInterval(timer);
     return;
   }
-  const code = [...terminal.querySelectorAll("code")].find(item => getComputedStyle(item).visibility === "visible");
+  const code = [...terminal.querySelectorAll("code")].find(item => item.getClientRects().length);
   output.className = code.className;
   played.selectNodeContents(code);
   frames = record(code);

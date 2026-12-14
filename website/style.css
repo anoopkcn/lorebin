@@ -5,6 +5,13 @@
   font-display: swap;
 }
 
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("assets/jetbrains-mono.woff2") format("woff2");
+  font-weight: 100 800;
+  font-display: swap;
+}
+
 :root {
   --header-height: 5.75rem;
   scroll-padding-top: var(--header-height);
@@ -232,31 +239,36 @@ footer .brand { margin-right: auto; font-size: 1.45rem; }
 .examples { grid-template-columns: 32% 1fr; gap: 6%; }
 .examples h2 { font-size: clamp(1.925rem, 3.2vw, 2.75rem); }
 fieldset { border: 0; padding: 0; margin: 0; }
-.scenarios { margin-top: 2rem; }
+.scenarios { margin-top: 2rem; min-width: 0; }
 .hidden { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
 label { cursor: pointer; }
 .scenarios label {
   padding: 1.1rem .75rem;
   gap: 1rem;
-  font: 550 1.2rem/1.4 var(--display);
+  font: 600 1.2rem/1.4 var(--display);
   letter-spacing: -.035em;
   border-bottom: 1px solid var(--rule);
 }
 label svg { stroke-width: 1.8; }
 .scenarios label:hover { background: var(--blue-tint); }
-.scenarios label:has(:checked) { color: var(--ink); border-color: var(--orange); font-weight: 700; }
+.scenarios label:has(:checked) { color: var(--ink); border-color: var(--orange); }
 .scenarios label:has(:checked) svg { color: var(--orange); }
-.scenarios label:has(:checked)::after { content: "\2192"; margin-left: auto; color: var(--orange); }
+.scenarios label::after { content: "\2192"; margin-left: auto; color: var(--orange); visibility: hidden; }
+.scenarios label:has(:checked)::after { visibility: visible; }
 .terminal {
-  align-self: start;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  min-width: 0;
   border-radius: 9px;
   background: #282c34;
   color: #dcdfe4;
-  font: .85rem/1.6 var(--mono);
+  font: clamp(.75rem, .95vw, .8125rem)/1.25 var(--mono);
+  font-variant-ligatures: none;
 }
 .bar {
   gap: .85rem;
-  padding: .7rem 1.7rem;
+  padding: .55rem 1.25rem;
   border-bottom: 1px solid #474e5d;
   font-size: .8rem;
 }
@@ -293,20 +305,34 @@ label svg { stroke-width: 1.8; }
   @keyframes tilt { 35%, 55% { transform: rotate(-9deg); } }
   @keyframes blink { 0%, 4%, 100% { transform: scaleY(1); } 2% { transform: scaleY(.1); } }
 }
-.terminal .screen { display: grid; }
 .terminal pre {
-  display: grid;
-  grid-area: 1 / 1;
-  visibility: hidden;
-  padding: 1.6rem 1.7rem;
+  display: none;
+  container-type: inline-size;
+  padding: .75rem 1.25rem;
   margin: 0;
-  min-height: 23em;
   background: transparent;
   color: inherit;
+  font: inherit;
 }
-.terminal code { grid-area: 1 / 1; font-size: 1em; }
+.terminal code { grid-area: 1 / 1; min-width: 0; font: inherit; }
+.terminal samp {
+  --value-column: 39ch;
+  display: inline-block;
+  vertical-align: top;
+  width: 100%;
+  font: inherit;
+  padding-left: var(--value-column);
+  text-indent: calc(-1 * var(--value-column));
+}
+.terminal samp.connection { --value-column: 41ch; }
+@container (width < 77ch) {
+  .terminal samp { padding-left: 2ch; text-indent: 0; white-space: normal; }
+  .terminal samp:has(> em) { text-indent: -2ch; }
+  .terminal samp em { white-space: nowrap; }
+  .terminal samp em::after { content: "\A"; white-space: pre; }
+}
 .terminal:has([value="developer"]:checked) .agent,
-.terminal:has([value="agent"]:checked) code:not(.agent) { visibility: hidden; }
+.terminal:has([value="agent"]:checked) code:not(.agent) { display: none; }
 .terminal b { color: #e5c07b; font-weight: 500; }
 .terminal i { color: var(--blue); font-style: normal; }
 .terminal em { color: #98c379; font-style: normal; }
@@ -318,8 +344,8 @@ label svg { stroke-width: 1.8; }
   background: #323945;
   border-left: 3px solid var(--blue);
 }
-.agent .prompt:first-child { margin-top: -.6rem; }
-.agent b { color: #98c379; font-weight: bold; }
+.agent .prompt:first-child { margin-top: -.35rem; }
+.agent > b { color: #98c379; font-weight: bold; }
 .prompt b { color: var(--blue); }
 .agent kbd { color: #abb2bf; font: inherit; }
 .terminal ::selection { background: #474e5d; color: #dcdfe4; }
@@ -330,7 +356,7 @@ label svg { stroke-width: 1.8; }
   display: flex;
   align-items: center;
   gap: .75rem;
-  padding: 0 1.7rem;
+  padding: 0 1.25rem;
   border-top: 1px solid #363b45;
   color: #939baa;
   font-size: .75rem;
@@ -362,7 +388,7 @@ label svg { stroke-width: 1.8; }
 .examples:has([value="ready"]:checked) .ready,
 .examples:has([value="projects"]:checked) .projects,
 .examples:has([value="suggestions"]:checked) .suggestions,
-.examples:has([value="decision"]:checked) .decision { visibility: visible; }
+.examples:has([value="decision"]:checked) .decision { display: grid; }
 .perspectives { gap: 8%; grid-template-columns: repeat(2, 1fr); }
 .perspectives h2 { font-size: clamp(1.9rem, 3vw, 2.5rem); }
 .features { gap: 3rem 5%; grid-template-columns: repeat(3, 1fr); }
@@ -376,7 +402,7 @@ section article a { margin-top: auto; }
   body { --page-width: 90%; }
   .button { font-size: 1rem; padding: .9rem 1.1rem; }
   .examples { gap: 4%; }
-  .scenarios label { font-size: 1.05rem; gap: .6rem; padding-inline: .25rem; }
+  .scenarios label { font-size: 1.05rem; gap: .6rem; padding: 1.25rem .25rem; }
   .features h2 { font-size: 1.5rem; }
 }
 @media (max-width: 760px), (max-height: 610px) {
