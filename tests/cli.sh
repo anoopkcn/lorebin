@@ -1011,7 +1011,7 @@ mkdir -p snapshots/.lorebin
     expect_error 1 search --cached --file external.zig
     expect_error 1 sync
     "$bin" list --type task --json | jq -e --arg a "$original" --arg b "$recovered" '
-        .result | map(.id) | sort == ([$a,$b] | sort)' >/dev/null
+        .result | map(.id) == ([$a,$b] | sort | reverse)' >/dev/null
     test "$("$bin" list --ready)" = "$recovered  [open task]       Recoverable write"
 )
 
@@ -1389,13 +1389,13 @@ mkdir -p ".lorebin/records/$old" ".lorebin/records/$mid" ".lorebin/records/$new"
 printf '# Old deployment rules\n\n- TYPE: decision\n' >".lorebin/records/$old/RECORD.md"
 printf '# Interim policy\n\n- TYPE: decision\n- SUPERSEDES: %s\n' "$old" >".lorebin/records/$mid/RECORD.md"
 printf '# Current policy\n\n- TYPE: decision\n- SUPERSEDES: %s\n\n## Policy\n\nUse containers.\n' "$mid" >".lorebin/records/$new/RECORD.md"
-printf '%s\n' 'closed task' decision note decision decision >labels
+printf '%s\n' decision decision note decision 'closed task' >labels
 "$bin" list -a | cut -d '[' -f2 | cut -d ']' -f1 | cmp - labels
-"$bin" list --cached -n 2 --json | jq -e '.result | map(.type) == ["decision","note"]' >/dev/null
-printf '%s\n' "$mid" "$new" 20261211-k7mx4p9q2v "$old" "$task" >"$tmp/reversed"
+"$bin" list --cached -n 2 --json | jq -e --arg mid "$mid" --arg new "$new" '.result | map(.id) == [$mid,$new]' >/dev/null
+printf '%s\n' "$task" "$old" 20261211-k7mx4p9q2v "$new" "$mid" >"$tmp/reversed"
 "$bin" list -a -r | awk '{print $1}' | cmp - "$tmp/reversed"
-"$bin" list --type decision --reverse --json | jq -e --arg old "$old" --arg mid "$mid" --arg new "$new" '
-    [.result[].id] == [$mid, $new, $old]' >/dev/null
+"$bin" list --type decision --reverse -n 2 --json | jq -e --arg old "$old" --arg new "$new" '
+    .result | map(.id) == [$old,$new]' >/dev/null
 "$bin" search deployment --json | jq -e --arg new "$new" --arg mid "$mid" --arg old "$old" '
     [.result.matches[].record.id] == [$new, $old, $mid]
     and (.result.matches[0].passages | any(.text == "Use containers."))' >/dev/null

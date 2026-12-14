@@ -776,7 +776,7 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
         .kind = if (tasks_only) .task else kind,
         .task_status = if (all) null else try Args.taskStatus(status) orelse "OPEN",
         .ready = ready,
-        .reverse = reverse,
+        .descending = !reverse,
         .tag = tag,
         .file = path,
         .limit = limit,

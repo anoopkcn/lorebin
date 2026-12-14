@@ -392,12 +392,13 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
         <summary><code>lorebin <b>list</b> [--inbox | --outbox] [OPTIONS]</code></summary>
         <p>List records by default, or choose one of <code>--inbox</code> and <code>--outbox</code> to list suggestions.</p>
         <ul>
-          <li><code>list</code> shows open tasks, notes and decisions in ID order. Use <code>--all</code> (<code>-a</code>) to include closed tasks. Use <code>--type task</code> for open tasks only, <code>--ready</code> for unblocked tasks or <code>--status closed</code> for closed tasks. Use <code>--cached</code> to read the last index.</li>
+          <li><code>list</code> shows open tasks, notes and decisions in descending ID order. Use <code>--all</code> (<code>-a</code>) to include closed tasks. Use <code>--type task</code> for open tasks only, <code>--ready</code> for unblocked tasks or <code>--status closed</code> for closed tasks. Use <code>--cached</code> to read the last index.</li>
           <li><code>list --inbox</code> shows pending suggestions and interrupted acceptances. Use <code>--all</code> to include accepted, dismissed and withdrawn suggestions.</li>
           <li><code>list --outbox</code> shows suggestions sent to other projects across all statuses. Use <code>--status pending</code> to see which still await review.</li>
         </ul>
-        <p>Both suggestion lists show the newest items first. Use <code>--status STATE</code> to select <code>pending</code>, <code>accepting</code>, <code>accepted</code>, <code>dismissed</code> or <code>withdrawn</code>. Only record lists support <code>--ready</code> and <code>--cached</code>.</p>
-        <p>Filter any list by type (<code>--type TYPE</code> or <code>-t TYPE</code>), tag (<code>--tag TAG</code>) or file (<code>--file PATH</code> or <code>-f PATH</code>). For suggestions, <code>--tag</code> matches both submitted tags and tags added in this project. Lorebin applies all the filters you give it. Use <code>-r</code> or <code>--reverse</code> to reverse the order before limiting the results with <code>-n N</code> or <code>--limit N</code>.</p>
+        <p>All lists show the newest items first. Use <code>-r</code> or <code>--reverse</code> to see the oldest first. Lorebin applies <code>--limit N</code> (<code>-n N</code>) after sorting, so <code>list -n 5</code> shows the five newest records and <code>list -r -n 5</code> shows the five oldest.</p>
+        <p>For suggestions, use <code>--status STATE</code> to select <code>pending</code>, <code>accepting</code>, <code>accepted</code>, <code>dismissed</code> or <code>withdrawn</code>. Only record lists support <code>--ready</code> and <code>--cached</code>.</p>
+        <p>Filter any list by type (<code>--type TYPE</code> or <code>-t TYPE</code>), tag (<code>--tag TAG</code>) or file (<code>--file PATH</code> or <code>-f PATH</code>). For suggestions, <code>--tag</code> matches both submitted tags and tags added in this project. Lorebin applies all the filters you give it.</p>
       </details>
       <details id="cmd-show">
         <summary><code>lorebin <b>show</b> ID [--full | --similar [SCOPE] [--limit N]]</code></summary>

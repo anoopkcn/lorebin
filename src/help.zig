@@ -188,7 +188,7 @@ pub fn command(cmd: Command) Str {
             \\  lorebin new "Check cache expiry" --inbox --file src/cache.zig
             \\  lorebin new "Review the build" --outbox PROJECT --source ID --stdin
         ),
-        .list => page("List open tasks, notes and decisions by default.", "list [--inbox|--outbox]",
+        .list => page("List open tasks, notes and decisions, newest first.", "list [--inbox|--outbox]",
             \\      --inbox          Show pending suggestions and acceptances in progress
             \\      --outbox         Show sent suggestions in all states
             \\  -a, --all            Include all records or all suggestion states
@@ -197,8 +197,8 @@ pub fn command(cmd: Command) Str {
             \\      --status STATE   Select open or closed tasks, or a suggestion state
             \\      --tag TAG        Match a tag, including local suggestion tags
             \\  -f, --file PATH      Match an associated file
-            \\  -n, --limit N        Return at most N items
-            \\  -r, --reverse        Reverse the order before applying the limit
+            \\  -n, --limit N        Return at most N items after sorting
+            \\  -r, --reverse        Show the oldest items first
             \\      --cached         Read records from the last index
             \\
             \\Suggestions appear newest first. Filter by --status pending, accepting,

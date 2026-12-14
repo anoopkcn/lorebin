@@ -49,7 +49,7 @@ pub const Filter = struct {
     kind: ?Record.Kind = null,
     task_status: ?Str = null,
     ready: bool = false,
-    reverse: bool = false,
+    descending: bool = false,
     tag: ?Str = null,
     file: ?Str = null,
     ref: ?Str = null,
@@ -68,7 +68,7 @@ pub fn list(project: Project, policy: sync.Policy, filter: Filter) ![]const Reco
         var results: std.ArrayList(Record.Summary) = .empty;
         const values = catalog.records.values();
         records: for (0..values.len) |i| {
-            const record = values[if (filter.reverse) values.len - 1 - i else i];
+            const record = values[if (filter.descending) values.len - 1 - i else i];
             if (filter.kind) |kind| if (record.summary.type != kind) continue;
             if (filter.task_status) |status| {
                 if (record.summary.type == .task and !mem.eql(u8, record.summary.status.?, status)) continue;
@@ -104,7 +104,7 @@ fn listRows(db: *sql.sqlite3, arena: mem.Allocator, filter: Filter) ![]const Rec
         \\AND (?4 IS NULL OR EXISTS (SELECT 1 FROM files WHERE doc = r.doc AND path = ?4))
         \\AND (?5 IS NULL OR slug = ?5 OR substr(id, 10, length(?5)) = ?5)
         \\ORDER BY id {s} LIMIT coalesce(?6, -1)
-    , .{ if (filter.ready) unblocked else "", if (filter.reverse) "DESC" else "ASC" }, 0);
+    , .{ if (filter.ready) unblocked else "", if (filter.descending) "DESC" else "ASC" }, 0);
     const stmt = try prepare(db, query);
     defer _ = sql.sqlite3_finalize(stmt);
     const kind: ?Str = if (filter.kind) |k| @tagName(k) else null;

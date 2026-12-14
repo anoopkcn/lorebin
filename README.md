@@ -49,7 +49,7 @@ lorebin edit broken-links --replace "Next step" \
   -m "Test a relative link to install/ under /project/."
 ```
 
-Use `show` to read the latest finding and the next step. If you forget the name, run `lorebin list` to see open tasks, notes and decisions. Use `lorebin list --type task` for open tasks only.
+Use `show` to read the latest finding and the next step. If you forget the name, run `lorebin list` to see open tasks, notes and decisions, newest first. Use `lorebin list --type task` for open tasks only. Add `-r` or `--reverse` to start with the oldest records.
 
 You can also search by symptom or file. The last command finds records that list `README.md` in their `FILES` property.
 
