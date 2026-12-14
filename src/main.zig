@@ -109,7 +109,7 @@ const Args = struct {
     fn selection(args: *Args, arena: mem.Allocator) !Registry.Selection {
         var result: Registry.Selection = .{};
         while (try args.option("--project")) |id| {
-            if (!Project.isProjectId(id)) return error.InvalidInput;
+            if (!Project.isProjectRef(id)) return error.InvalidInput;
             result.mode = .projects;
             try result.projects.put(arena, id, 0);
         }
@@ -217,7 +217,7 @@ pub fn main(init: std.process.Init) !u8 {
         error.EditorFailed => return fail(1, "The editor failed. No changes were saved."),
         error.NoQueryIndex => return fail(1, "No usable index. Run 'lorebin sync' before 'lorebin query'."),
         error.NoCachedIndex => return fail(1, "No usable cached index. Run 'lorebin sync' or retry without --cached."),
-        error.NotConnected => return fail(2, "Enable a direct connection with 'lorebin project connect ID' before sending."),
+        error.NotConnected => return fail(2, "Enable a direct connection with 'lorebin project connect PROJECT' before sending."),
         error.NoSuggestion => return fail(3, "Suggestion not found in this project and view."),
         error.MissingItem => return fail(3, "No matching record or suggestion in this project."),
         error.SuggestionEdit => return fail(2, "For suggestions, use --slug, --remove-slug, --add-tag, --remove-tag or --append SECTION. The submitted text stays unchanged."),
@@ -320,14 +320,22 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
             if (out.json) return out.result(.{ .suggested = suggested, .enabled = enabled });
             var list = try out.list(init.io);
             list.key_width = 21;
-            for (suggested) |target| try list.item(target, "suggested", null, try registry.location(target));
-            for (enabled) |target| try list.item(target, "enabled", .green, try registry.location(target));
+            const names = try registry.slugs();
+            for ([_][]const Str{ suggested, enabled }, 0..) |targets, i| {
+                for (targets) |target| {
+                    const path = try registry.location(target);
+                    try list.item(target, if (i == 0) "suggested" else "enabled", if (i == 0) null else .green, path);
+                    if (names.forCheckout(target, path)) |slug| try list.idField("Slug", slug);
+                }
+            }
             return;
         }
-        const target = try args.one();
-        if (!Project.isProjectId(target) or mem.eql(u8, id, target)) return error.InvalidInput;
+        const name = try args.one();
+        if (!Project.isProjectRef(name)) return error.InvalidInput;
         const registry = try Registry.open(init, project, true);
         defer registry.close();
+        const target = try registry.projectId(name);
+        if (mem.eql(u8, id, target)) return error.InvalidInput;
         const enabled = action == .connect;
         try registry.setConnection(project, target, enabled);
         if (out.json) return out.result(.{ .target = target, .enabled = enabled });
@@ -381,9 +389,8 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
 
 fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
     const arena = init.arena.allocator();
-    const selection = try args.selection(arena);
+    var selection = try args.selection(arena);
     if (selection.mode == .worktrees) return error.InvalidInput;
-    var selected = selection.projects;
     var scope = selection.mode;
     var depth: usize = 1;
     if (try args.option("--depth")) |value| {
@@ -416,6 +423,8 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
     }
     var result = if (scope == .local) try index.search(current.?, query) else blk: {
         const registry = opened.?;
+        if (scope == .projects) try selection.resolve(registry);
+        var selected = selection.projects;
         var groups: std.ArrayList(retrieval.Group) = .empty;
         if (scope == .connected) {
             try selected.put(arena, current.?.id.?, depth);
@@ -601,10 +610,14 @@ fn runNew(init: std.process.Init, args: *Args, project: Project, out: Output) !v
         const source_ref = try args.option("--source");
         const resubmit = args.remove("--resubmit") != null;
         if (kind == .decision) return error.InvalidInput;
-        if (target) |id| {
-            if (inbox or !Project.isProjectId(id) or mem.eql(u8, here, id) or source_ref == null or input == null) return error.InvalidInput;
-        }
         const title = try args.one();
+        const recipient = if (target) |name| blk: {
+            if (inbox or !Project.isProjectRef(name) or source_ref == null or input == null) return error.InvalidInput;
+            if (Project.isProjectId(name)) break :blk name;
+            refs.registry = try Registry.open(init, project, true);
+            break :blk try refs.registry.?.projectId(name);
+        } else here;
+        if (!inbox and mem.eql(u8, here, recipient)) return error.InvalidInput;
         const citation = if (source_ref) |value| blk: {
             if (!inbox or (try Project.splitReference(value)).project == null) break :blk try project.resolve(value);
             refs.registry = try Registry.open(init, project, true);
@@ -615,7 +628,7 @@ fn runNew(init: std.process.Init, args: *Args, project: Project, out: Output) !v
         const result = try Suggestion.send(refs.registry.?, project, .{
             .id = try Project.newId(arena, init.io),
             .sender = here,
-            .recipient = target orelse here,
+            .recipient = recipient,
             .source = citation,
             .type = kind,
             .title = title,
@@ -817,7 +830,9 @@ fn runSimilar(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
 }
 
 fn printSimilar(init: std.process.Init, current: ?Project, registry: ?Registry, request: similarity.Request, out: Output) !void {
-    const result = try similarity.find(init, current, registry, request);
+    var resolved = request;
+    if (resolved.selection.mode == .projects) try resolved.selection.resolve(registry orelse return error.ProjectUnavailable);
+    const result = try similarity.find(init, current, registry, resolved);
     if (out.json) return out.writeJson(.{
         .version = 1,
         .result = result.matches,

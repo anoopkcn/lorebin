@@ -321,8 +321,20 @@ mkdir project-slugs
     grep -Fxq -- "- SOURCE: $library/$record" "app/.lorebin/records/$local_id/RECORD.md"
     "$bin" --root app ref date-lib/restore-zone --json | jq -e --arg id "$local_id" '.result | any(.id == $id)' >/dev/null
     expect_error 2 --root app edit date-lib/restore-zone --title Bad
+    "$bin" search quartz --project date-lib --project "$library" --json | jq -e --arg id "$record" '
+        .result.matches | map(.record.id) == [$id]' >/dev/null
+    "$bin" similar quartz --project date-lib --json | jq -e --arg id "$record" '.result | map(.id) == [$id]' >/dev/null
+    "$bin" --root app show date-lib/restore-zone --similar --project app --json | jq -e --arg id "$local_id" '
+        .result | map(.id) == [$id]' >/dev/null
     proposal=$("$bin" --root app new "Check dates" --inbox --source date-lib/restore-zone)
     test "$proposal" = "$("$bin" --root app new "Check dates" --inbox --source "$library/$record")"
+    expect_error 2 --root app project connect app
+    expect_error 2 --root app new Bad --outbox app --source date-lib -m "Self"
+    expect_error 2 --root app new Bad --outbox date-lib --source date-lib -m "Disconnected"
+    "$bin" --root app project connect date-lib --json | jq -e --arg id "$library" '.result.target == $id' >/dev/null
+    "$bin" --root app project connections | grep -Eq 'Slug: +date-lib$'
+    "$bin" --root app new "Review dates" --outbox date-lib --source date-lib -m "Check" --json |
+        jq -e --arg id "$library" '.result.recipient == $id' >/dev/null
 
     cp -R Develop/Date_Lib/.lorebin copies/Date-Lib/
     "$bin" project discover copies --json | jq -e '.result[0].slug == "date-lib"' >/dev/null
@@ -339,6 +351,12 @@ mkdir project-slugs
     grep -q 'develop-date-lib' err
     grep -q 'other-tools-date-lib' err
     expect_error 4 --root app new Bad --inbox --source date-lib/restore-zone
+    expect_error 4 --root app new Bad --outbox date-lib --source date-lib -m "Ambiguous"
+    expect_error 4 --root app project disconnect date-lib
+    mv 'Other Tools/date.lib' offline
+    expect_error 4 search quartz --project date-lib
+    mv offline 'Other Tools/date.lib'
+    "$bin" --root app project disconnect develop-date-lib >/dev/null
     "$bin" --root app show develop-date-lib/restore-zone --full | grep -Fxq '# Quartz dates'
     accepted=$("$bin" --root app accept "$proposal")
     grep -Fxq -- "- SOURCE: $library/$record" "app/.lorebin/records/$accepted/RECORD.md"

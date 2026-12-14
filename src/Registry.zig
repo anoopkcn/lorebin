@@ -264,6 +264,20 @@ pub const Selection = struct {
     pub fn allowsNoProject(s: Selection) bool {
         return s.mode == .global or s.mode == .projects;
     }
+
+    pub fn resolve(s: *Selection, r: Registry) !void {
+        var ids: std.StringArrayHashMapUnmanaged(usize) = .empty;
+        var names: ?Slugs = null;
+        for (s.projects.keys()) |key| {
+            if (Project.isProjectId(key)) {
+                try ids.put(r.arena, key, 0);
+            } else {
+                if (names == null) names = try r.slugs();
+                try ids.put(r.arena, try names.?.resolve(key), 0);
+            }
+        }
+        s.projects = ids;
+    }
 };
 
 pub const Policy = enum { manual, agent, disabled };

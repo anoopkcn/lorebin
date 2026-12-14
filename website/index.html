@@ -138,8 +138,9 @@ The install link breaks on the published site. Check whether a connected project
 <b>Agent</b>
 <kbd><i>$</i> lorebin project connections</kbd>
 <samp class="connection"><span>p-20261211-8m3m59asqw</span>  <em>[enabled]</em>         /work/docs-theme</samp>
+<samp class="connection">                       <b>Slug:</b>             <span>docs-theme</span></samp>
 <kbd><i>$</i> lorebin search <em>"broken links"</em> <span>--max-bytes</span> 2000 <span>--json</span></kbd>
-<kbd><i>$</i> lorebin <span>--root</span> /work/docs-theme show <span>project-links</span> <span>--full</span> <span>--json</span></kbd>
+<kbd><i>$</i> lorebin show <span>docs-theme/project-links</span> <span>--full</span> <span>--json</span></kbd>
 
 I found the same failure in <em>docs-theme</em> (task <span>project-links</span>).
 The leading slash in /install/ skips the project directory.

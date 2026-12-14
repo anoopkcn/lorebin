@@ -38,7 +38,7 @@ const similar_scope =
     \\      --local         Check only this checkout
     \\      --worktrees     Check all registered checkouts of this project
     \\      --connected     Include worktrees and enabled direct connections
-    \\      --project ID    Check only named projects (repeatable)
+    \\      --project NAME  Check a project by slug or ID (repeatable)
     \\      --global        Check worktrees and all other registered projects
     \\
     \\The default is --connected. With 'project scope local' it is --worktrees.
@@ -106,9 +106,9 @@ pub fn projectAction(action: ProjectAction) Str {
         .discover => page("Register checkouts below a directory.", "project discover DIR", "Use 'lorebin project list' to inspect the registry."),
         .prefer => page("Choose a checkout for external reads.", "project prefer DIR", "The current checkout still takes precedence for its own project."),
         .forget => page("Remove a checkout from the local registry.", "project forget DIR", "Files in the checkout are preserved."),
-        .connections => page("List suggested and enabled projects.", "project connections", "Use 'lorebin project connect ID' to enable a connection."),
-        .connect => page("Enable a direct connection from this checkout.", "project connect ID", "Use the full project ID from 'lorebin project list'."),
-        .disconnect => page("Disable a direct connection from this checkout.", "project disconnect ID", "Use the full project ID from 'lorebin project connections'."),
+        .connections => page("List suggested and enabled projects.", "project connections", "Use 'lorebin project connect PROJECT' to enable a connection."),
+        .connect => page("Enable a direct connection from this checkout.", "project connect PROJECT", "Use a slug or full project ID from 'lorebin project list'."),
+        .disconnect => page("Disable a direct connection from this checkout.", "project disconnect PROJECT", "Use a slug or full project ID from 'lorebin project connections'."),
         .scope => page("Show or change the default search scope.", "project scope [local|connected]",
             \\The connected setting includes enabled direct connections.
             \\With local, search checks this checkout and similar checks this project's worktrees.
@@ -144,13 +144,13 @@ pub fn command(cmd: Command) Str {
             \\  forget DIR    Remove DIR from the registry without deleting files
             \\
             \\Connections from this checkout:
-            \\  connections      List suggested and locally enabled projects
-            \\  connect ID       Enable a connection to ID locally
-            \\  disconnect ID    Disable the connection to ID locally
-            \\  scope            Show the default search scope
-            \\  scope connected  Include enabled direct connections (default)
-            \\  scope local      Limit ordinary searches to this checkout
-            \\  acceptance [MODE]  Show or set agent (default), manual or disabled
+            \\  connections         List suggested and enabled projects
+            \\  connect PROJECT     Enable a connection to another project
+            \\  disconnect PROJECT  Disable a connection to another project
+            \\  scope               Show the default search scope
+            \\  scope connected     Include enabled direct connections (default)
+            \\  scope local         Limit ordinary searches to this checkout
+            \\  acceptance [MODE]   Show or set agent (default), manual or disabled
             \\
             \\Use a slug or full project ID for PROJECT. A slug comes from the checkout
             \\directory, such as zenv. If several projects share that name, Lorebin adds
@@ -186,7 +186,7 @@ pub fn command(cmd: Command) Str {
             \\Choose at most one body input. Use 'lorebin similar TITLE' before creating a record.
             \\You can repeat --tag and --file. Direct records also allow repeated
             \\--depends-on, --supersedes and --source. Links store full IDs.
-            \\Use the full project ID for --outbox.
+            \\PROJECT can be a slug or full project ID from 'lorebin project list'.
             \\Use PROJECT/ID or PROJECT/SLUG for external records. With full IDs, --origin works offline.
             \\
             \\Examples:
@@ -313,7 +313,7 @@ pub fn command(cmd: Command) Str {
             \\      --local         Search only the current checkout
             \\      --connected     Include this checkout's enabled connections
             \\      --depth N       Follow up to N hops with --connected (default 1)
-            \\      --project ID    Search a named project (repeatable)
+            \\      --project NAME  Search a project by slug or ID (repeatable)
             \\      --global        Search the current and all registered projects
             \\      --cached        Search the last index without checking for changes
             \\  -t, --type TYPE     Filter by task, note or decision
@@ -325,7 +325,7 @@ pub fn command(cmd: Command) Str {
             \\
             \\Search includes enabled direct connections by default. Choose one scope
             \\to override the setting shown by 'lorebin project scope' for this query.
-            \\See 'lorebin project list' for project IDs.
+            \\See 'lorebin project list' for project slugs and IDs.
             \\By default, search checks Markdown in every selected checkout.
             \\With --cached, edits from an editor or Git can be missing.
             \\Run 'lorebin sync' in a checkout to update its index before cached queries.
