@@ -6,9 +6,16 @@
 }
 
 @font-face {
-  font-family: "JetBrains Mono";
-  src: url("assets/jetbrains-mono.woff2") format("woff2");
-  font-weight: 100 800;
+  font-family: "Commit Mono";
+  src: url("assets/commit-mono-400.otf") format("opentype");
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Commit Mono";
+  src: url("assets/commit-mono-700.otf") format("opentype");
+  font-weight: 700;
   font-display: swap;
 }
 
@@ -243,7 +250,7 @@ footer .brand { margin-right: auto; font-size: 1.45rem; }
   letter-spacing: .06em;
 }
 .examples { grid-template-columns: 32% 1fr; gap: 6%; }
-.examples h2 { font-size: clamp(1.925rem, 3.2vw, 2.75rem); }
+.examples h2 { font-size: clamp(1.65rem, 2.6vw, 2.25rem); }
 fieldset { border: 0; padding: 0; margin: 0; }
 .scenarios { margin-top: 2rem; min-width: 0; }
 .hidden { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
@@ -262,19 +269,21 @@ label svg { stroke-width: 1.8; }
 .scenarios label::after { content: "\2192"; margin-left: auto; color: var(--orange); visibility: hidden; }
 .scenarios label:has(:checked)::after { visibility: visible; }
 .terminal {
-  --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  --mono: "Commit Mono", "SFMono-Regular", ui-monospace, Menlo, Monaco, Consolas, monospace;
   display: grid;
   grid-template-rows: auto 1fr auto;
   min-width: 0;
   border-radius: 9px;
   background: #282c34;
   color: #dcdfe4;
-  font: clamp(.75rem, .95vw, .8125rem)/1.25 var(--mono);
+  font: .875rem/1.4 var(--mono);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
   font-variant-ligatures: none;
 }
 .bar {
   gap: .85rem;
-  padding: .55rem 1.25rem;
+  padding: .4rem 1.25rem;
   border-bottom: 1px solid #474e5d;
   font-size: .8rem;
 }
@@ -314,7 +323,7 @@ label svg { stroke-width: 1.8; }
 .terminal pre {
   display: none;
   container-type: inline-size;
-  padding: .75rem 1.25rem;
+  padding: .5rem 1.25rem;
   margin: 0;
   background: transparent;
   color: inherit;
@@ -331,27 +340,29 @@ label svg { stroke-width: 1.8; }
   text-indent: calc(-1 * var(--value-column));
 }
 .terminal samp.connection { --value-column: 41ch; }
-@container (width < 77ch) {
+@container (width < 80ch) {
   .terminal samp { padding-left: 2ch; text-indent: 0; white-space: normal; }
   .terminal samp:has(> em) { text-indent: -2ch; }
   .terminal samp em { white-space: nowrap; }
+}
+@container (width < 60ch) {
   .terminal samp em::after { content: "\A"; white-space: pre; }
 }
 .terminal:has([value="developer"]:checked) .agent,
 .terminal:has([value="agent"]:checked) .developer { display: none; }
-.terminal b { color: #e5c07b; font-weight: 500; }
+.terminal b { color: #e5c07b; }
 .terminal i { color: var(--blue); font-style: normal; }
 .terminal em { color: #98c379; font-style: normal; }
 .terminal code span:not(.prompt) { color: #56b6c2; white-space: nowrap; }
 .agent .prompt {
   display: block;
-  margin: .75rem -.7rem 0;
-  padding: .6rem .7rem;
+  margin: .5rem -.7rem 0;
+  padding: .5rem .7rem;
   background: #323945;
   border-left: 3px solid var(--blue);
 }
-.agent .prompt:first-child { margin-top: -.35rem; }
-.agent > b { color: #98c379; font-weight: bold; }
+.agent .prompt:first-child { margin-top: 0; }
+.agent > b { color: #98c379; }
 .prompt b { color: var(--blue); }
 .agent kbd { color: #abb2bf; font: inherit; }
 .terminal ::selection { background: #474e5d; color: #dcdfe4; }
@@ -404,6 +415,12 @@ section article a { margin-top: auto; }
 #install h3 { margin-top: 2rem; letter-spacing: -.035em; }
 #install .button { margin-top: 1rem; }
 
+@media (min-width: 761px) {
+  .home .examples { padding-block: 3.25rem; }
+  .tour-menu { display: grid; grid-template-rows: auto 1fr; }
+  .scenarios { display: grid; }
+  .terminal { min-height: 31.25rem; }
+}
 @media (max-width: 1199px) {
   .hero { grid-template-columns: 40% 1fr; }
 }
@@ -436,7 +453,6 @@ section article a { margin-top: auto; }
   .scenarios { margin-top: 1.2rem; }
   .scenarios label { padding-block: .8rem; }
   .terminal pre, .bar, .playback:not([hidden]), pre { padding-inline: 1rem; }
-  .terminal { font-size: .8rem; }
   footer .brand { font-size: 0; }
 }
 @media (max-width: 540px) {

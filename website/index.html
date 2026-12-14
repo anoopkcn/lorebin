@@ -7,7 +7,7 @@
   <meta name="description" content="Search past investigations by symptom or file to find what you tried, what failed, and what worked. Lorebin runs offline and works with any coding agent.">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="assets/favicon-dark.svg" type="image/svg+xml" media="(prefers-color-scheme: dark)">
-  <link rel="stylesheet" href="style.css?v=13">
+  <link rel="stylesheet" href="style.css?v=14">
   <script defer src="demo.js?v=5"></script>
   <script defer src="copy.js"></script>
 </head>
@@ -39,7 +39,7 @@
       </div>
     </section>
     <section id="examples" class="examples">
-      <div>
+      <div class="tour-menu">
         <h2>Quick tour</h2>
         <fieldset class="scenarios">
           <legend class="hidden">Choose a command example</legend>
@@ -269,11 +269,9 @@ Once the review closes, <span>lorebin list --ready</span> will include the publi
 <samp>                     <b>Project:</b>          <span>p-20261030-7c4v2m9q1x</span></samp>
 <samp>                     <b>Checkout:</b>         /work/zenv</samp>
 <samp>                     <b>Matched:</b>          stem reinstall -&gt; reinstalls (title), linked from <span>20261102-m4px9q8k3w</span></samp>
-<samp>                     <b>Path:</b>             .lorebin/records/<wbr>20261030-r3nw8v2bk5/<wbr>RECORD.md</samp>
 <samp>                     <b>Attempts:</b>         Pin the PyTorch version installed on the host.</samp>
 <samp>                     <b>Section:</b>          Findings (checked 2026-10-30)</samp>
 <samp>                     <b>Passage:</b>          Pinning failed in CI because the package index lacked torch 2.9.1+cu128.</samp>
-<samp>                     <b>Section:</b>          Resolution (2026-10-30)</samp>
 <samp>                     <b>Passage:</b>          Use local metadata-only wheels for preinstalled packages.</samp>
 
 Omitted 2 passages.</code><code class="agent"><span class="prompt"><b>You</b>
@@ -283,9 +281,7 @@ check how we fixed the duplicate PyTorch installation last time</span>
 <samp><span>20261030-r3nw8v2bk5</span>  <em>[closed task]</em>     uv reinstalls system packages pulled in as transitive dependencies</samp>
 <samp>                     <b>Slug:</b>             <span>torch-reinstall</span></samp>
 <samp>                     <b>Matched:</b>          file src/envbuild.zig, linked from <span>20261102-m4px9q8k3w</span></samp>
-<samp>                     <b>Path:</b>             .lorebin/records/<wbr>20261030-r3nw8v2bk5/<wbr>RECORD.md</samp>
 <samp>                     <b>Attempts:</b>         Pin the PyTorch version installed on the host.</samp>
-<samp>                     <b>Section:</b>          Resolution (2026-10-30)</samp>
 <samp>                     <b>Passage:</b>          Use local metadata-only wheels for preinstalled packages.</samp>
 
 Omitted 3 passages.
