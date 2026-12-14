@@ -206,13 +206,14 @@ pub const References = struct {
     }
 
     pub fn resolveTarget(refs: *References, value: Str) !Str {
-        const target = try Project.splitReference(value) orelse return refs.local.resolve(value);
+        const target = try Project.splitReference(value);
+        const project_id = target.project orelse return refs.local.resolve(value);
         errdefer diagnostic(.red, "Could not resolve {s}.", .{value});
-        const here = mem.eql(u8, refs.local.id orelse "", target.project);
-        const project = if (here) refs.local else try refs.external(target.project);
+        const here = mem.eql(u8, refs.local.id orelse "", project_id);
+        const project = if (here) refs.local else try refs.external(project_id);
         defer if (!here) project.close();
         const id = try project.resolve(target.ref);
-        return refs.local.arena.print("{s}/{s}", .{ target.project, id });
+        return refs.local.arena.print("{s}/{s}", .{ project_id, id });
     }
 };
 

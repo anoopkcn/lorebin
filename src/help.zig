@@ -208,6 +208,9 @@ pub fn command(cmd: Command) Str {
             \\Matches include closed tasks. Review each match before deciding to create a record.
         ),
         .edit => page("Update a local record by ID, short ID or slug.", "edit ID",
+            \\Like show, edit checks records, the inbox and the outbox. Use the full
+            \\ID if several items match. Use --root DIR to edit in another checkout.
+            \\
             \\With no changes specified, edit the Markdown in VISUAL or EDITOR.
             \\Combine changes in one write. Use --revision HASH to reject stale edits.
             \\

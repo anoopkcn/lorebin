@@ -251,8 +251,10 @@ fn byReference(p: Project, ref: Str) ![]const Record.Summary {
     return @import("index.zig").list(p, .automatic, .{ .ref = ref });
 }
 
-pub fn splitReference(value: Str) !?struct { project: Str, ref: Str } {
-    const at = mem.findScalar(u8, value, '/') orelse return null;
+pub const Reference = struct { project: ?Str = null, ref: Str };
+
+pub fn splitReference(value: Str) !Reference {
+    const at = mem.findScalar(u8, value, '/') orelse return .{ .ref = value };
     if (!isProjectId(value[0..at]) or at + 1 == value.len) return error.InvalidInput;
     return .{ .project = value[0..at], .ref = value[at + 1 ..] };
 }

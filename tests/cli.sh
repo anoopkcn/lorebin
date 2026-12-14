@@ -120,8 +120,10 @@ mkdir commands
     "$bin" show "${pending#*-}" --full --json | jq -e '.result.body == "Check first."' >/dev/null
     "$bin" edit "$child" --slug "${pending#*-}" >/dev/null
     expect_error 4 show "${pending#*-}"
+    expect_error 4 edit "${pending#*-}" --slug ambiguous
     "$bin" show "$pending" --json | jq -e '.result | .status == "pending" and .body == null' >/dev/null
-    "$bin" edit "$child" --slug restored >/dev/null
+    "$bin" edit "$(cat .lorebin/id)/${pending#*-}" --slug restored >/dev/null
+    expect_error 2 edit "$pending"
     "$bin" dismiss "${pending#*-}" -m "No longer relevant" >/dev/null
     "$bin" show "$pending" --json | jq -e '.result | .status == "dismissed" and .reason == "No longer relevant"' >/dev/null
     mkdir peer
@@ -138,6 +140,7 @@ mkdir commands
     grep -Fxq -- "- ORIGIN: $peer/$remote" ".lorebin/records/$contribution/RECORD.md"
     grep -Fxq -- "- SOURCE: $peer/$remote" "$child_file"
     expect_error 3 show "$private"
+    expect_error 3 edit "$private" --slug private
     expect_error 3 show "$peer/$private"
     expect_error 2 edit "$peer/storage" --title "Other"
     "$bin" project connect "$peer" >/dev/null

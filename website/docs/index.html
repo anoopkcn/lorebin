@@ -355,6 +355,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       </details>
       <details id="cmd-edit">
         <summary><code>lorebin <b>edit</b> ID [OPTIONS]</code></summary>
+        <p>Both <code>edit</code> and <code>show</code> check this checkout's records and the project's inbox and outbox. If several items match, use a full ID. Use <code>PROJECT/ID</code> to select a record in the current project. To edit in another checkout, select it with <code>--root DIR</code>.</p>
         <p>Run <code>lorebin edit ID</code> to open a temporary copy of a local record. Set <code>VISUAL</code> or <code>EDITOR</code> to choose the editor. If both are set, Lorebin uses <code>VISUAL</code>. When the editor exits, Lorebin checks the Markdown and saves it only if the original record is unchanged. For scripted edits, use <a href="#revisions"><code>--revision HASH</code></a> to check for changes before saving.</p>
         <p>You can update several parts of a record in one edit. For example, <code>lorebin edit ID --clear "Next step" --status closed</code> removes the next step and closes the task.</p>
         <ul>

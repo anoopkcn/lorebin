@@ -193,6 +193,10 @@ pub fn main(init: std.process.Init) !u8 {
         error.NoCachedIndex => return fail(1, "No usable cached index. Run 'lorebin sync' or retry without --cached."),
         error.NotConnected => return fail(2, "Enable a direct connection with 'lorebin project connect ID' before sending."),
         error.NoSuggestion => return fail(3, "Suggestion not found in this project and view."),
+        error.MissingItem => return fail(3, "No matching record or suggestion in this project."),
+        error.SuggestionEdit => return fail(2, "This ID belongs to a suggestion. Use a record ID to edit Markdown."),
+        error.ExternalEdit => return fail(2, "To edit another project's records, select its checkout with --root DIR."),
+        error.ProjectEdit => return fail(2, "A project ID selects a checkout. Give 'edit' a record or suggestion ID."),
         error.NotPending => return fail(4, "Only pending suggestions can be reviewed or withdrawn."),
         error.AcceptanceDisabled => return fail(2, "Acceptance is disabled in this checkout. See 'lorebin project acceptance'."),
         error.WrongCheckout => return fail(4, "Retry in the checkout where acceptance started."),
@@ -625,6 +629,27 @@ fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Ou
     try out.term.writer.print("{s}\n", .{if (cmd == .accept) result.record_id.? else result.id});
 }
 
+const Item = union(enum) { record: Str, suggestion: Suggestion };
+
+fn resolveItem(project: Project, registry: ?Registry, target: Project.Reference) !Item {
+    const ref = target.ref;
+    if (target.project) |id| {
+        if (!mem.eql(u8, project.id orelse "", id)) return error.ExternalEdit;
+        return .{ .record = try project.resolve(ref) };
+    }
+    const id = project.resolve(ref) catch |err| if (err == error.MissingRecord) null else return err;
+    const suggestion = if (registry != null and project.id != null)
+        Suggestion.get(registry.?, project.id.?, null, ref) catch |err| if (err == error.NoSuggestion) null else return err
+    else
+        null;
+    if (suggestion) |item| {
+        if (id == null) return .{ .suggestion = item };
+        diagnostic(.red, "Multiple items match '{s}'. Use the full ID or PROJECT/ID for a record.", .{ref});
+        return error.Ambiguous;
+    }
+    return .{ .record = id orelse return error.MissingItem };
+}
+
 fn runEdit(init: std.process.Init, args: *Args, refs: *Registry.References, out: Output) !void {
     const p = refs.local;
     const arena = p.arena;
@@ -663,7 +688,11 @@ fn runEdit(init: std.process.Init, args: *Args, refs: *Registry.References, out:
         if (std.ascii.eqlIgnoreCase(section, heading orelse "")) return error.InvalidInput;
         try edits.append(arena, .{ .replace = .{ .section = section, .text = null } });
     }
-    const id = try p.resolve(try args.one());
+    const ref = try args.one();
+    if (Project.isProjectId(ref)) return error.ProjectEdit;
+    const item = try resolveItem(p, refs.registry, try Project.splitReference(ref));
+    if (item == .suggestion) return error.SuggestionEdit;
+    const id = item.record;
     if (input) |body| {
         const text = try body.read(init, p);
         try edits.append(arena, if (append) |section|
@@ -757,9 +786,9 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
     const limit = try args.limit();
     if ((full and similar) or (!similar and limit != null)) return error.InvalidInput;
     const value = try args.one();
-    const qualified = try Project.splitReference(value);
+    const reference = try Project.splitReference(value);
     const info = Project.isProjectId(value);
-    const target = if (qualified) |q| q.project else if (info) value else null;
+    const target = if (info) value else reference.project;
     const current = Project.open(arena, init.io, root, false) catch |err|
         if (err == error.NoProject and root == null and target != null) null else return err;
     defer if (current) |p| p.close();
@@ -772,35 +801,18 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
         if (similar or full) return error.InvalidInput;
         return out.projectInfo(project);
     }
-    const ref = if (qualified) |q| q.ref else value;
-    const id = project.resolve(ref) catch |err| switch (err) {
-        error.MissingRecord => null,
-        else => return err,
-    };
-    const suggestion = if (qualified == null and registry != null)
-        Suggestion.get(registry.?, project.id.?, null, ref) catch |err| switch (err) {
-            error.NoSuggestion => null,
-            else => return err,
-        }
-    else
-        null;
-    if (suggestion) |item| {
-        if (id != null) {
-            diagnostic(.red, "Multiple items match '{s}'. Use the full ID or PROJECT/ID for a record.", .{ref});
-            return error.Ambiguous;
-        }
+    const target_item = try resolveItem(project, registry, reference);
+    if (target_item == .suggestion) {
+        var item = target_item.suggestion;
         if (similar) return printSimilar(project, registry, .{ .title = item.title, .files = (try item.header(arena)).files, .exclude = item.id, .limit = limit }, out);
-        if (out.json) {
-            var display = item;
-            if (!full) display.body = null;
-            return out.result(display);
-        }
+        if (!full) item.body = null;
+        if (out.json) return out.result(item);
         var list = try out.list(init.io);
         if (full) list.term.mode = .no_color;
         const box: Suggestion.Box = if (mem.eql(u8, item.recipient, project.id.?)) .inbox else .outbox;
         return list.suggestion(item, box, if (full) .full else .summary);
     }
-    const record = try project.read(id orelse return error.MissingRecord);
+    const record = try project.read(target_item.record);
     if (similar) return printSimilar(project, if (local) registry else null, .{
         .title = record.summary.title,
         .files = record.files,
