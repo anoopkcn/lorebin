@@ -167,7 +167,7 @@ pub const SimilarQuery = struct {
     files: []const Str = &.{},
     kind: ?Record.Kind = null,
     exclude: ?Str = null,
-    limit: ?usize = null,
+    exclude_suggestion: ?Str = null,
 };
 
 pub const SimilarMatch = struct {
@@ -175,26 +175,20 @@ pub const SimilarMatch = struct {
     status: ?Str,
     id: Str,
     title: Str,
-    reasons: []const Str,
+    revision: ?Str = null,
+    reasons: []const Str = &.{},
     suggestion: ?*const Suggestion = null,
-    priority: ContextQuery.MatchPriority,
-    score: usize,
+    priority: ContextQuery.MatchPriority = .none,
+    score: usize = 0,
 
-    fn before(_: void, a: SimilarMatch, b: SimilarMatch) bool {
-        if (a.priority != b.priority) return @backingInt(a.priority) < @backingInt(b.priority);
-        if (a.score != b.score) return a.score > b.score;
-        return mem.lessThan(u8, a.id, b.id);
-    }
-
-    pub fn jsonStringify(m: SimilarMatch, writer: *std.json.Stringify) !void {
-        try writer.write(.{
-            .id = m.id,
-            .title = m.title,
-            .type = m.type,
-            .status = m.status,
-            .scope = if (m.suggestion != null) @as(Str, "inbox") else "record",
-            .reasons = m.reasons,
-        });
+    fn fromRow(arena: mem.Allocator, stmt: *sql.sqlite3_stmt) !SimilarMatch {
+        return .{
+            .id = try sqlite.copyColumn(arena, stmt, 0),
+            .title = try sqlite.copyColumn(arena, stmt, 1),
+            .type = std.meta.stringToEnum(Record.Kind, try column(stmt, 2)) orelse return error.CorruptIndex,
+            .status = try sqlite.copyOptionalColumn(arena, stmt, 3),
+            .revision = try sqlite.copyColumn(arena, stmt, 4),
+        };
     }
 };
 
@@ -214,7 +208,7 @@ fn similarRows(db: *sql.sqlite3, project: Project, registry: ?Registry, request:
         \\  UNION
         \\  SELECT doc, path FROM files WHERE path IN (SELECT value FROM json_each(?2))
         \\)
-        \\SELECT r.id, r.title, group_concat(h.path, char(10) ORDER BY h.path), r.kind, r.status
+        \\SELECT r.id, r.title, r.kind, r.status, r.revision, group_concat(h.path, char(10) ORDER BY h.path)
         \\FROM hits h JOIN records r ON r.doc = h.doc
         \\WHERE r.id IS NOT ?3 AND (?4 IS NULL OR r.kind = ?4)
         \\GROUP BY r.doc
@@ -224,32 +218,27 @@ fn similarRows(db: *sql.sqlite3, project: Project, registry: ?Registry, request:
     const files_json = try std.json.Stringify.valueAlloc(arena, request.files, .{});
     try sqlite.bindAll(stmt, .{ try query.expression(), files_json, request.exclude, kind });
     while (try step(stmt)) {
-        const id = try column(stmt, 0);
-        const title = try column(stmt, 1);
-        var hit = try scorer.scoreTitle(id, title);
-        if (try optionalColumn(stmt, 2)) |paths| {
+        var hit = try scorer.scoreTitle(try column(stmt, 0), try column(stmt, 1));
+        if (try optionalColumn(stmt, 5)) |paths| {
             hit.priority = .file;
             var files = mem.tokenizeScalar(u8, paths, '\n');
             while (files.next()) |path| try hit.reasons.append(arena, try arena.print("file {s}", .{path}));
         }
         if (hit.reasons.items.len == 0) continue;
-        try ranked.append(arena, .{
-            .id = try arena.dupe(u8, id),
-            .title = try arena.dupe(u8, title),
-            .type = std.meta.stringToEnum(Record.Kind, try column(stmt, 3)) orelse return error.CorruptIndex,
-            .status = try sqlite.copyOptionalColumn(arena, stmt, 4),
-            .reasons = hit.reasons.items,
-            .priority = hit.priority,
-            .score = hit.score,
-        });
+        var match = try SimilarMatch.fromRow(arena, stmt);
+        match.reasons = hit.reasons.items;
+        match.priority = hit.priority;
+        match.score = hit.score;
+        try ranked.append(arena, match);
     }
 
-    const items = if (registry) |r| try Suggestion.list(r, project.id.?, .inbox, false, null) else &.{};
+    const inbox = registry orelse return ranked.items;
+    const items = try Suggestion.list(inbox, project.id.?, .inbox, false, null);
     var last_match: std.StringHashMapUnmanaged(usize) = .empty;
     for (request.files) |path| try last_match.put(arena, path, 0);
     for (items, 1..) |*item, i| {
         if (request.kind != null and item.type != request.kind.?) continue;
-        if (mem.eql(u8, item.id, request.exclude orelse "")) continue;
+        if (mem.eql(u8, item.id, request.exclude_suggestion orelse "")) continue;
         var hit = try scorer.scoreTitle(item.id, item.title);
         if (last_match.count() != 0) {
             for ((try item.header(arena)).files) |path| {
@@ -272,8 +261,7 @@ fn similarRows(db: *sql.sqlite3, project: Project, registry: ?Registry, request:
             .score = hit.score,
         });
     }
-    mem.sort(SimilarMatch, ranked.items, {}, SimilarMatch.before);
-    return ranked.items[0..@min(request.limit orelse 10, ranked.items.len)];
+    return ranked.items;
 }
 
 fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !retrieval.Ranked {

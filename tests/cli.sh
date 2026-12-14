@@ -1146,8 +1146,30 @@ mkdir similar-inbox
     "$bin" similar "Quartz" --json | jq -e '.result == []' >/dev/null
     touch unavailable
     XDG_DATA_HOME="$PWD/unavailable" "$bin" similar "Copper relay" --json >matches 2>err
-    jq -e '.result | length > 0 and all(.scope == "record")' matches >/dev/null
+    jq -e '.incomplete and (.result | length > 0 and all(.scope == "record"))' matches >/dev/null
     test -s err
+)
+
+mkdir similar-worktrees
+(
+    cd similar-worktrees
+    export XDG_DATA_HOME="$tmp/similar-worktrees-data"
+    git init -q -b trunk a
+    "$bin" --root a init >/dev/null
+    shared=$("$bin" --root a new "Cobalt relay" -f src/wire)
+    git -C a add .lorebin
+    git -C a -c user.name=Tester -c user.email=test@example.org -c commit.gpgsign=false commit -qm "Share task"
+    git -C a worktree add -q -b topic ../b
+    pending=$("$bin" --root a new "Duplicate writes" --inbox -f src/cache)
+    "$bin" --root b similar "Duplicate writes" --json | jq -e --arg id "$pending" '
+        (.incomplete | not) and (.result | length == 1 and .[0].id == $id and .[0].scope == "inbox")' >/dev/null
+    "$bin" --root b show "$pending" --similar --json | jq -e '.result == []' >/dev/null
+    accepted=$("$bin" --root a accept "$pending")
+    "$bin" --root a similar "Duplicate writes" --json | jq -e --arg id "$accepted" --arg root "$(realpath a)" '
+        .result | length == 1 and .[0].id == $id and .[0].scope == "record"
+        and .[0].revisions[0].locations == [{root: $root, branch: "trunk"}]' >/dev/null
+    "$bin" --root b similar Cobalt -n 1 --json | jq -e --arg id "$shared" '
+        .result | length == 1 and .[0].id == $id and .[0].revisions[0].locations[0].branch == "topic"' >/dev/null
 )
 
 mkdir -p budget/.lorebin

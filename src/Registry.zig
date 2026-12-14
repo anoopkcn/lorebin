@@ -542,6 +542,10 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
     const reserved = try Suggestion.get(r, p.id.?, .inbox, id);
     const record = reserved.record_id.?;
     try testing.expect(reserved.status == .accepting and !try p.hasRecord(record));
+    const matches = try @import("index.zig").similar(p, r, .{ .title = "Check build" });
+    try testing.expectEqual(1, matches.len);
+    try testing.expectEqualStrings(id, matches[0].id);
+    try testing.expectEqual(.accepting, matches[0].suggestion.?.status);
     try testing.expectError(error.NotPending, Suggestion.finish(r, p.id.?, id, .inbox, null));
     _ = try r.acceptance(p, .manual);
     _ = try p.publish(r, record, "# Unrelated\n\n- TYPE: note\n");

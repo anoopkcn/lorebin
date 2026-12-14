@@ -14,6 +14,7 @@ const index = @import("index.zig");
 const sql_query = @import("query.zig");
 const sync = @import("sync.zig");
 const retrieval = @import("retrieval.zig");
+const similarity = @import("similar.zig");
 const source = @import("source.zig");
 const verification_history = @import("verification.zig");
 const skill = @import("skill.zig");
@@ -136,9 +137,13 @@ const Output = struct {
     tty: bool,
     json: bool,
 
-    fn result(out: Output, value: anytype) !void {
-        try std.json.Stringify.value(.{ .version = 1, .result = value }, .{}, out.term.writer);
+    fn writeJson(out: Output, value: anytype) !void {
+        try std.json.Stringify.value(value, .{}, out.term.writer);
         try out.term.writer.writeByte('\n');
+    }
+
+    fn result(out: Output, value: anytype) !void {
+        try out.writeJson(.{ .version = 1, .result = value });
     }
 
     fn helpPage(out: Output, value: Str) !void {
@@ -772,27 +777,24 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
     for (records) |item| try list.record(item);
 }
 
-fn printSimilar(project: Project, registry: ?Registry, request: index.SimilarQuery, out: Output) !void {
-    const matches = try index.similar(project, registry, request);
-    if (out.json) return out.result(matches);
-    var list = try out.list(project.io);
+fn printSimilar(init: std.process.Init, current: ?Project, registry: ?Registry, request: similarity.Request, out: Output) !void {
+    const result = try similarity.find(init, current, registry, request);
+    if (out.json) return out.writeJson(.{
+        .version = 1,
+        .result = result.matches,
+        .incomplete = result.skipped.len != 0,
+        .skipped = result.skipped,
+    });
+    var list = try out.list(init.io);
     list.spaced = true;
-    for (matches) |match| {
-        if (match.suggestion) |s| {
-            try list.suggestion(s.*, .inbox, .brief);
-        } else {
-            try list.recordTitle(match.id, match.type, match.status, match.title);
-        }
-        try list.field("Matched", try mem.join(project.arena, ", ", match.reasons));
-    }
+    for (result.matches) |match| try match.print(init.arena.allocator(), &list);
 }
 
 fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
     const arena = init.arena.allocator();
     const full = args.remove("--full") != null;
-    const similar = args.remove("--similar") != null;
-    const limit = try args.limit();
-    if ((full and similar) or (!similar and limit != null)) return error.InvalidInput;
+    const similar = !full and args.remove("--similar") != null;
+    const limit = if (similar) try args.limit() else null;
     const value = try args.one();
     const reference = try Project.splitReference(value);
     const info = Project.isProjectId(value);
@@ -810,9 +812,8 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
         return out.projectInfo(project);
     }
     const target_item = try resolveItem(project, registry, reference);
-    if (target_item == .suggestion) {
+    if (!similar and target_item == .suggestion) {
         var item = target_item.suggestion;
-        if (similar) return printSimilar(project, registry, .{ .title = item.title, .files = (try item.header(arena)).files, .exclude = item.id, .limit = limit }, out);
         if (full) try item.loadEvidence(registry.?, project.id.?) else item.body = null;
         if (out.json) return out.result(item);
         var list = try out.list(init.io);
@@ -820,13 +821,16 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
         const box: Suggestion.Box = if (mem.eql(u8, item.recipient, project.id.?)) .inbox else .outbox;
         return list.suggestion(item, box, if (full) .full else .summary);
     }
-    const record = try project.read(target_item.record);
-    if (similar) return printSimilar(project, if (local) registry else null, .{
-        .title = record.summary.title,
-        .files = record.files,
-        .exclude = record.summary.id,
-        .limit = limit,
-    }, out);
+    const record = if (target_item == .record) try project.read(target_item.record) else try target_item.suggestion.header(arena);
+    if (similar) {
+        var query: index.SimilarQuery = .{ .title = record.summary.title, .files = record.files };
+        if (target_item == .record) query.exclude = record.summary.id else query.exclude_suggestion = record.summary.id;
+        return printSimilar(init, current, registry, .{
+            .limit = limit,
+            .external = if (local) null else project,
+            .query = query,
+        }, out);
+    }
     if (full) {
         if (out.json) return out.result(.{ .record = record.summary, .text = record.text });
         return out.term.writer.print("{s}  revision {s}\n{s}", .{ record.summary.id, record.summary.revision, record.text });
@@ -945,7 +949,8 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             while (try args.option("--file")) |path| try files.append(arena, try recordPath(arena, path));
             const kind = try args.recordType();
             const limit = try args.limit();
-            return printSimilar(project, refs.registry, .{ .title = try args.one(), .kind = kind, .files = files.items, .limit = limit }, out);
+            const query: index.SimilarQuery = .{ .kind = kind, .files = files.items, .title = try args.one() };
+            return printSimilar(init, project, refs.registry, .{ .query = query, .limit = limit }, out);
         },
         .sync => {
             try args.done();
