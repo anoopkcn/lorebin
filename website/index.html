@@ -348,11 +348,11 @@ We used local wheels with only package metadata (task <span>torch-reinstall</spa
     </section>
     <section id="install">
       <h2>Install Lorebin</h2>
-      <p>On macOS and Linux, run the installer to place the latest release in <code>~/.local/bin</code>. Make sure that directory is on your <code>PATH</code>, then run <code>lorebin version</code>.</p>
+      <p>On macOS and Linux, run the installer. Make sure that <code>~/.local/bin</code> is on your <code>PATH</code>, then run <code>lorebin version</code>.</p>
       <pre class="install-command"><code><b>curl</b> <span class="option">-fsSL</span> https://raw.githubusercontent.com/anoopkcn/lorebin/HEAD/install.sh | <b>sh</b></code></pre>
       <p>For Windows x64, download the ZIP and checksums from the <a href="https://github.com/anoopkcn/lorebin/releases/latest">latest GitHub release</a> and follow the <a href="docs/#powershell">PowerShell instructions</a>.</p>
-      <h3>Set up the coding agent skill (optional)</h3>
-      <p>The <a href="docs/#agent-skill">Lorebin skill</a> supports Codex, Claude Code, OpenCode, Pi and Antigravity. This command installs it for detected agents. Other agents can read the same guide by running <code>lorebin skill show</code>.</p>
+      <h3>Set up the agent skill (optional)</h3>
+      <p>The <a href="docs/#agent-skill">Lorebin skill</a> supports all coding agents. This command installs it for detected agents.</p>
       <pre class="install-command"><code><b>lorebin</b> skill setup</code></pre>
       <a class="button" href="docs/#first-task">See a task example <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></a>
     </section>
