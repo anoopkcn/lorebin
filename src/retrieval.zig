@@ -60,9 +60,10 @@ pub const Candidate = struct {
     }
 };
 
-const Passage = struct { heading: Str, text: Str };
+const Passage = struct { heading: Str, text: Str, line: usize };
 const Choice = struct {
-    passage: Passage,
+    heading: Str,
+    text: Str,
     priority: ContextQuery.Locations.Priority,
     fits: bool = false,
 };
@@ -223,18 +224,19 @@ fn fitChoices(arena: mem.Allocator, candidate: *const Candidate, choices: *std.A
         while (paragraphs.next()) |text| {
             const priority = candidate.locations.priority(heading, text);
             if (text_only and !key and heading.len != 0 and priority == .other) continue;
-            try choices.append(arena, .{ .passage = .{ .heading = heading, .text = text }, .priority = priority });
+            try choices.append(arena, .{ .heading = heading, .text = text, .priority = priority });
         }
     }
     if (choices.items.len == 0) try choices.append(arena, .{
-        .passage = .{ .heading = "", .text = record.summary.title },
+        .heading = "",
+        .text = record.summary.title,
         .priority = .other,
     });
     var any = false;
     for ([_]ContextQuery.Locations.Priority{ .word, .part, .other }) |wanted| {
         for (choices.items) |*choice| {
             if (choice.priority != wanted) continue;
-            const size = choice.passage.heading.len + choice.passage.text.len;
+            const size = choice.heading.len + choice.text.len;
             if (size > remaining.*) continue;
             remaining.* = if (exact) remaining.* - size else @max(remaining.* - size, size -| 1);
             choice.fits = true;
@@ -242,6 +244,14 @@ fn fitChoices(arena: mem.Allocator, candidate: *const Candidate, choices: *std.A
         }
     }
     return any;
+}
+
+fn passageStart(arena: mem.Allocator, record: *const Record, text: Str) !usize {
+    if (text.ptr != record.summary.title.ptr) return @intFromPtr(text.ptr) - @intFromPtr(record.text.ptr);
+    if (mem.startsWith(u8, record.text, "# ") and mem.startsWith(u8, record.text[2..], text)) return 0;
+    const header_end = @intFromPtr(record.sections[0].text.ptr) - @intFromPtr(record.text.ptr);
+    const header = try Record.parse(arena, record.summary.id, record.text[0..header_end], record.summary.revision);
+    return @intFromPtr(header.summary.title.ptr) - @intFromPtr(record.text.ptr);
 }
 
 pub fn assemble(arena: mem.Allocator, ranked: Ranked, limit: usize) !Result {
@@ -253,8 +263,15 @@ pub fn assemble(arena: mem.Allocator, ranked: Ranked, limit: usize) !Result {
         const record = candidate.source.loaded;
         _ = try fitChoices(arena, candidate, &choices, &remaining, true);
         var passages: std.ArrayList(Passage) = .empty;
+        var previous: usize = 0;
+        var line: usize = 1;
         for (choices.items) |choice| {
-            if (choice.fits) try passages.append(arena, choice.passage);
+            if (!choice.fits) continue;
+            const start = try passageStart(arena, record, choice.text);
+            if (start < previous) return error.CorruptIndex;
+            line += mem.countScalar(u8, record.text[previous..start], '\n');
+            previous = start;
+            try passages.append(arena, .{ .heading = choice.heading, .text = choice.text, .line = line });
         }
         omitted += choices.items.len - passages.items.len;
         if (passages.items.len != 0) try matches.append(arena, .{

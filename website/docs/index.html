@@ -240,7 +240,8 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       <h2 id="scripts">JSON output</h2>
       <p>With <code>--json</code>, Lorebin writes a JSON object to standard output. The top-level <code>version</code> identifies the schema and <code>result</code> holds the command's output. Diagnostics go to standard error. The <a href="#exit-codes">exit code</a> indicates success or the type of failure.</p>
       <h3 id="search-json">Search results</h3>
-      <p><code>.result.matches</code> contains the ranked matches. Each match includes <code>record.id</code>, <code>record.path</code>, <code>reasons</code> and <code>passages</code>. Each passage has a <code>heading</code> and <code>text</code>. <code>.result.omitted</code> counts passages excluded by the <a href="#search-ranking">byte limit</a>.</p>
+      <p><code>.result.matches</code> contains the ranked matches. Each match includes <code>record.id</code>, <code>record.path</code>, <code>reasons</code> and <code>passages</code>. <code>.result.omitted</code> counts passages excluded by the <a href="#search-ranking">byte limit</a>.</p>
+      <p>Each passage has a <code>heading</code>, <code>text</code> and <code>line</code>. The line number starts at 1 and points to the first line of the passage in <code>record.revision</code>. A title-only passage points to the title. If the file has changed since the index was built, rerun the search without <code>--cached</code> to refresh the line numbers.</p>
       <p>Connected, named and global searches include <code>project.id</code>, <code>project.root</code> and <code>project.local</code>. Local searches omit the <code>project</code> object. A default search can be local when a project has no ID or the registry is unavailable. Scripts that need project details should specify a scope such as <code>--connected</code>. See the <a href="#example-json">passage export example</a>.</p>
       <h3 id="query-json">SQL results</h3>
       <p>With <code>lorebin query --json</code>, <code>.result.columns</code> lists column names and each array in <code>.result.rows</code> holds values in that order. If nothing matches, the column names remain and <code>.result.rows</code> is empty. Finite numbers and nulls keep their JSON types. Lorebin prints blobs as hexadecimal strings such as <code>X'00FF'</code>. See the <a href="#example-query">sample SQL result</a>.</p>
@@ -625,10 +626,10 @@ suggestion=20261213-1hme1kbhf7
 
       <details id="example-json">
         <summary><b>Search passages as tab-separated rows</b></summary>
-        <p>This query uses <code>jq</code> to print the checkout path, record ID and text of each passage. The explicit <code>--connected</code> scope includes project details even when the checkout's default scope is <code>local</code>.</p>
+        <p>This query uses <code>jq</code> to print the checkout path, record path, starting line and text of each passage. The explicit <code>--connected</code> scope includes project details even when the checkout's default scope is <code>local</code>.</p>
         <pre><code><b>lorebin</b> search <span class="string">"passes alone"</span> <span class="option">--connected</span> <span class="option">--max-bytes</span> 2000 <span class="option">--json</span> |
   <b>jq</b> <span class="option">-r</span> <span class="string">'.result.matches[] as $match | $match.passages[]
-    | [$match.project.root, $match.record.id, .text] | @tsv'</span></code></pre>
+    | [$match.project.root, $match.record.path, .line, .text] | @tsv'</span></code></pre>
       </details>
 
       <details id="example-revision">

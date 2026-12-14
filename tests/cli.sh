@@ -184,7 +184,8 @@ mkdir search
         and all(.record.path == ".lorebin/records/20261201-0000000000/RECORD.md")' >/dev/null
     "$bin" --root local search ozone --global --max-bytes 18 --json | jq -e '
         .result | .omitted == 3 and [.matches[].record.title] == ["ozone","local"]
-        and .matches[1].passages == [{"heading":"Findings","text":"ozone"}]' >/dev/null
+        and .matches[0].passages == [{"heading":"","text":"ozone","line":1}]
+        and .matches[1].passages == [{"heading":"Findings","text":"ozone","line":10}]' >/dev/null
     "$bin" search --project "$peer" --project "$remote" --project "$peer" --file src/a.zig --json |
         jq -e --arg b "$remote" --arg c "$peer" '.result.matches | map(.project.id) | sort == ([$b,$c] | sort)' >/dev/null
     sed 's/ozone/argon/' "peer/$record/RECORD.md" >edited
@@ -1002,6 +1003,24 @@ mkdir -p budget/.lorebin
     "$bin" search stale --file src/main.zig --max-bytes 80 --json | jq -e '
         .result | .omitted == 0
         and [.matches[].passages[].text] == ["An early observation.", "The cache was stale."]' >/dev/null
+)
+
+mkdir -p lines/.lorebin/records/20261201-0000000000
+(
+    cd lines
+    record=.lorebin/records/20261201-0000000000/RECORD.md
+    printf '\r\n# Copper\r\n\r\n- TYPE: note\r\n' >"$record"
+    "$bin" search copper --json | jq -e '
+        .result.matches[0].passages == [{"heading":"","text":"Copper","line":2}]' >/dev/null
+    printf '\r\n## Findings\r\n\r\nCopper.\r\n\r\n```\r\nOne\r\n\r\nTwo\r\n```\r\n\r\nCopper.' >>"$record"
+    "$bin" search copper --json >before
+    jq -e '.result.matches[0].passages | map(.line) == [8,10,16]
+        and map(.text) == ["Copper.","```\r\nOne\r\n\r\nTwo\r\n```","Copper."]' before >/dev/null
+    { printf '\n'; cat "$record"; } >edited
+    mv edited "$record"
+    "$bin" search copper --cached --json | cmp - before
+    "$bin" search copper --json | jq -e '
+        [.result.matches[0].passages[].line] == [9,11,17]' >/dev/null
 )
 
 mkdir -p retrieval/.lorebin

@@ -455,7 +455,9 @@ When there are warnings, `resume --json` includes `.result.changed_files`. Each 
 
 By default, `search` checks Markdown for changes in each selected checkout. To repeat a query against the [existing index](#sync), use `lorebin search --cached "broken links"`.
 
-If you used `lorebin context`, replace the command name with `lorebin search`. The options and ranked output stay the same. Scripts that used the old line-based `search --json` output should read `.result.matches[].passages` for the text and `.result.omitted` for the number of passages that did not fit.
+If you used `lorebin context`, replace the command name with `lorebin search`. Scripts that used the old line-based `search --json` output should read `.result.matches[].passages` for ranked passages and `.result.omitted` for the number that did not fit.
+
+Each JSON passage has a `heading`, `text` and `line`. To jump to the start of the passage, open the match's `record.path` at `line`, counting from 1. A title-only passage points to the title. The line number refers to `record.revision`. If the file has changed since that revision, rerun the search without `--cached` to refresh the location.
 
 | Option | Effect |
 |---|---|
