@@ -663,7 +663,7 @@ fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Ou
     const result = if (cmd == .accept)
         try Suggestion.accept(r, project, id)
     else
-        try Suggestion.finish(r, here, id, box, reason);
+        try Suggestion.finish(r, project, id, box, reason);
     if (out.json) return out.result(result);
     try out.term.writer.print("{s}\n", .{if (cmd == .accept) result.record_id.? else result.id});
 }
@@ -735,18 +735,19 @@ fn runEdit(init: std.process.Init, args: *Args, refs: *Registry.References, out:
         if (!Project.isProjectId(name)) target.project = try (refs.registry orelse return error.ProjectUnavailable).projectId(name);
     }
     const item = try resolveItem(p, refs.registry, target);
+    if (item == .suggestion) {
+        if (revision != null or (append == null and (input != null or edits.items.len == 0))) return error.SuggestionEdit;
+        const review: ?Suggestion.Review = if (append) |section| .{ .section = section, .text = try input.?.read(init, p) } else null;
+        const r = try Registry.open(init, p, true);
+        defer r.close();
+        return out.saved(try Suggestion.edit(r, p, item.suggestion.id, edits.items, review));
+    }
     if (input) |body| {
         const text = try body.read(init, p);
         try edits.append(arena, if (append) |section|
             .{ .append = .{ .section = section, .text = text } }
         else
             .{ .replace = .{ .section = heading.?, .text = text } });
-    }
-    if (item == .suggestion) {
-        if (revision != null or edits.items.len == 0) return error.SuggestionEdit;
-        const r = try Registry.open(init, p, true);
-        defer r.close();
-        return out.saved(try Suggestion.edit(r, p, item.suggestion.id, edits.items));
     }
     const id = item.record;
     if (edits.items.len == 0) {

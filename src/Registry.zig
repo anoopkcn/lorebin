@@ -23,7 +23,7 @@ pub const Checkout = struct {
     preferred: ?bool = null,
 };
 
-const schema_version: c_int = 5;
+const schema_version: c_int = 6;
 const schema = std.fmt.comptimePrint(
     \\CREATE TABLE IF NOT EXISTS checkouts (
     \\  id TEXT, stamp TEXT PRIMARY KEY, path TEXT
@@ -60,10 +60,15 @@ const schema = std.fmt.comptimePrint(
     \\  slug TEXT, tags TEXT NOT NULL,
     \\  PRIMARY KEY (project, suggestion), UNIQUE (project, slug)
     \\);
-    \\CREATE TABLE IF NOT EXISTS suggestion_evidence (
+    \\CREATE TABLE IF NOT EXISTS suggestion_events (
+    \\  sequence INTEGER PRIMARY KEY,
     \\  suggestion TEXT NOT NULL REFERENCES suggestions, project TEXT NOT NULL,
-    \\  section TEXT NOT NULL, body TEXT NOT NULL,
-    \\  UNIQUE (suggestion, project, section, body)
+    \\  event TEXT NOT NULL, timestamp TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    \\  section TEXT, body TEXT, reviewer TEXT, branch TEXT, commit_id TEXT, revision TEXT
+    \\);
+    \\CREATE INDEX IF NOT EXISTS suggestion_history ON suggestion_events(suggestion, sequence);
+    \\CREATE UNIQUE INDEX IF NOT EXISTS suggestion_event_content ON suggestion_events(
+    \\  suggestion, project, event, ifnull(section, ''), ifnull(body, ''), ifnull(reviewer, '')
     \\);
     \\CREATE VIEW IF NOT EXISTS locations AS
     \\  SELECT id, path, stamp, p.id IS NOT NULL AS preferred
@@ -145,6 +150,24 @@ fn openWritable(arena: mem.Allocator, io: Io, file: [:0]const u8, current: ?Proj
                 \\ALTER TABLE suggestions ALTER COLUMN source DROP NOT NULL;
                 \\ALTER TABLE suggestions ADD COLUMN properties TEXT NOT NULL DEFAULT '';
             );
+            if (ver >= 2 and ver < 6) {
+                try sqlite.exec(db.?,
+                    \\INSERT INTO suggestion_events(suggestion, project, event, timestamp)
+                    \\SELECT id, sender, 'submitted', NULL FROM suggestions;
+                );
+                if (ver == 5) try sqlite.exec(db.?,
+                    \\INSERT INTO suggestion_events(suggestion, project, event, timestamp, section, body)
+                    \\SELECT e.suggestion, e.project, CASE WHEN e.project = s.recipient THEN 'review' ELSE 'follow_up' END,
+                    \\       NULL, e.section, e.body
+                    \\FROM suggestion_evidence e JOIN suggestions s ON s.id = e.suggestion ORDER BY e.rowid;
+                    \\DROP TABLE suggestion_evidence;
+                );
+                try sqlite.exec(db.?,
+                    \\INSERT INTO suggestion_events(suggestion, project, event, timestamp)
+                    \\SELECT id, CASE WHEN status = 'withdrawn' THEN sender ELSE recipient END, status, NULL
+                    \\FROM suggestions WHERE status IN ('accepted', 'dismissed', 'withdrawn');
+                );
+            }
         }
         if (key) |k| try r.write(register_sql, .{ current.?.id.?, k, current.?.path });
         try sqlite.exec(db.?, "COMMIT;");
@@ -648,16 +671,18 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
         const old = try openWritable(arena, io, file, p, try stamp(p));
         defer old.close();
         try sqlite.exec(old.db,
-            \\DROP TABLE suggestion_metadata;
-            \\DROP TABLE suggestion_evidence;
-            \\ALTER TABLE suggestions DROP COLUMN properties;
-            \\ALTER TABLE suggestions ALTER COLUMN source SET NOT NULL;
-            \\PRAGMA user_version = 3;
+            \\DROP TABLE suggestion_events;
+            \\CREATE TABLE suggestion_evidence(suggestion, project, section, body);
+            \\PRAGMA user_version = 5;
         );
         try old.write(
             \\INSERT INTO suggestions(id, sender, recipient, source, kind, title, body, fingerprint)
             \\VALUES (?, 'p-20261212-0000000002', ?, '20261212-0000000003', 'task', 'Check build', 'Test it.', 'test')
         , .{ id, p.id.? });
+        try sqlite.exec(old.db,
+            \\INSERT INTO suggestion_evidence SELECT id, recipient, 'Notes', 'Private' FROM suggestions;
+            \\INSERT INTO suggestion_evidence SELECT id, sender, 'Evidence', 'Reproduced' FROM suggestions;
+        );
     }
     const r = try openWritable(arena, io, file, p, try stamp(p));
     defer r.close();
@@ -665,11 +690,14 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
     try testing.expectEqualStrings("20261212-0000000003", pending.source.?);
     try testing.expectEqualStrings("", pending.properties);
     try testing.expectEqualStrings("Test it.", pending.body.?);
+    const sent = try pending.history(r, pending.sender);
+    try testing.expectEqual(2, sent.len);
+    try testing.expectEqualStrings("Reproduced", sent[1].text.?);
     _ = try r.acceptance(p, .agent);
     try sqlite.exec(r.db,
         \\CREATE TRIGGER stop_before_write AFTER UPDATE OF status ON suggestions WHEN new.status = 'accepting'
         \\BEGIN UPDATE acceptance SET policy = 'disabled'; END;
-        \\CREATE TRIGGER stop_after_write BEFORE UPDATE OF status ON suggestions WHEN new.status = 'accepted'
+        \\CREATE TRIGGER stop_after_write BEFORE INSERT ON suggestion_events WHEN new.event = 'accepted'
         \\BEGIN SELECT RAISE(ABORT, 'failed acknowledgement'); END;
     );
     try testing.expectError(error.AcceptanceDisabled, Suggestion.accept(r, p, id));
@@ -680,7 +708,7 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
     try testing.expectEqual(1, matches.len);
     try testing.expectEqualStrings(id, matches[0].id);
     try testing.expectEqual(.accepting, matches[0].suggestion.?.status);
-    try testing.expectError(error.NotPending, Suggestion.finish(r, p.id.?, id, .inbox, null));
+    try testing.expectError(error.NotPending, Suggestion.finish(r, p, id, .inbox, null));
     _ = try r.acceptance(p, .manual);
     _ = try p.publish(r, record, "# Unrelated\n\n- TYPE: note\n");
     try testing.expectError(error.SuggestionConflict, Suggestion.accept(r, p, id));
@@ -701,4 +729,10 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
     var stale = p;
     stale.records = null;
     try testing.expectEqualStrings(record, (try Suggestion.accept(r, stale, id)).record_id.?);
+    const events = try accepted.history(r, p.id.?);
+    try testing.expectEqual(4, events.len);
+    try testing.expectEqualStrings("Private", events[1].text.?);
+    try testing.expect(events[2].timestamp == null and events[3].timestamp != null);
+    try testing.expectEqual(.accepted, events[3].event);
+    try testing.expectEqualStrings(edited.revision, events[3].revision.?);
 }

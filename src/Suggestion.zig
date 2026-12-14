@@ -45,11 +45,11 @@ pub fn isLocal(s: Suggestion) bool {
     return mem.eql(u8, s.sender, s.recipient);
 }
 
-fn localSource(s: Suggestion) ?Str {
-    if (!s.isLocal()) return null;
+fn localSource(s: Suggestion, project: Str) ?Str {
+    if (!mem.eql(u8, s.sender, project)) return null;
     const source = s.source orelse return null;
     const ref = Project.qualified(source) orelse return source;
-    return if (mem.eql(u8, ref.project, s.recipient)) ref.id else null;
+    return if (mem.eql(u8, ref.project, project)) ref.id else null;
 }
 
 fn read(r: Registry, stmt: *sql.sqlite3_stmt) !Suggestion {
@@ -114,13 +114,88 @@ fn checkRecipient(r: Registry, p: Project, recipient: Str) !void {
     return error.NotConnected;
 }
 
-pub fn loadEvidence(s: *Suggestion, r: Registry, project: Str) !void {
+pub const Event = enum { submitted, review, follow_up, accepted, dismissed, withdrawn };
+
+pub const Entry = struct {
+    sequence: usize,
+    timestamp: ?Str,
+    event: Event,
+    project: Str,
+    reviewer: ?Str,
+    section: ?Str,
+    text: ?Str,
+    reason: ?Str,
+    record_id: ?Str,
+    branch: ?Str,
+    commit: ?Str,
+    revision: ?Str,
+};
+
+const Context = struct {
+    branch: ?Str = null,
+    commit: ?Str = null,
+    revision: ?Str = null,
+
+    fn capture(p: Project) Context {
+        const result = std.process.run(p.arena, p.io, .{
+            .argv = &.{ "git", "rev-parse", "HEAD", "--symbolic-full-name", "HEAD" },
+            .cwd = .{ .dir = p.root },
+            .stdout_limit = .limited(4096),
+            .timeout = .{ .duration = .{ .clock = .awake, .raw = .fromSeconds(3) } },
+        }) catch return .{};
+        if (!result.term.success()) return .{};
+        var lines = mem.tokenizeAny(u8, result.stdout, "\r\n");
+        const commit = lines.next();
+        return .{ .commit = commit, .branch = mem.cutPrefix(u8, lines.next() orelse "", "refs/heads/") };
+    }
+
+    fn save(ctx: Context, r: Registry, id: Str, project: Str, event: Event, review: ?Review) !void {
+        const section = if (review) |entry| entry.section else null;
+        const text = if (review) |entry| mem.trimEnd(u8, entry.text, "\r\n") else null;
+        const reviewer = if (review) |entry| entry.reviewer else null;
+        try r.write(
+            \\INSERT INTO suggestion_events(suggestion, project, event, section, body, reviewer, branch, commit_id, revision)
+            \\VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING
+        , .{ id, project, @tagName(event), section, text, reviewer, ctx.branch, ctx.commit, ctx.revision });
+    }
+};
+
+const visible_events = " FROM suggestion_events WHERE suggestion = ?1 AND (project = ?2 OR event != 'review')";
+
+pub fn history(s: Suggestion, r: Registry, project: Str) ![]const Entry {
     const stmt = try sqlite.prepare(r.db,
-        \\SELECT project, section, body FROM suggestion_evidence
-        \\WHERE suggestion = ? AND project IN (?, ?) ORDER BY rowid
-    );
+        \\SELECT event, timestamp, project, reviewer, section, body,
+        \\       CASE WHEN project = ?2 THEN branch END,
+        \\       CASE WHEN project = ?2 THEN commit_id END,
+        \\       CASE WHEN project = ?2 THEN revision END
+    ++ visible_events ++ " ORDER BY sequence");
     defer _ = sql.sqlite3_finalize(stmt);
-    try sqlite.bindAll(stmt, .{ s.id, project, s.sender });
+    try sqlite.bindAll(stmt, .{ s.id, project });
+    var entries: std.ArrayList(Entry) = .empty;
+    while (try sqlite.step(stmt)) {
+        const event = std.meta.stringToEnum(Event, try sqlite.column(stmt, 0)) orelse return error.CorruptIndex;
+        try entries.append(r.arena, .{
+            .sequence = entries.items.len + 1,
+            .event = event,
+            .timestamp = try sqlite.copyOptionalColumn(r.arena, stmt, 1),
+            .project = try sqlite.copyColumn(r.arena, stmt, 2),
+            .reviewer = try sqlite.copyOptionalColumn(r.arena, stmt, 3),
+            .section = try sqlite.copyOptionalColumn(r.arena, stmt, 4),
+            .text = if (event == .submitted) s.body else try sqlite.copyOptionalColumn(r.arena, stmt, 5),
+            .reason = if (event == .dismissed or event == .withdrawn) s.reason else null,
+            .record_id = if (event == .accepted) s.record_id else null,
+            .branch = try sqlite.copyOptionalColumn(r.arena, stmt, 6),
+            .commit = try sqlite.copyOptionalColumn(r.arena, stmt, 7),
+            .revision = try sqlite.copyOptionalColumn(r.arena, stmt, 8),
+        });
+    }
+    return entries.items;
+}
+
+pub fn loadEvidence(s: *Suggestion, r: Registry, project: Str) !void {
+    const stmt = try sqlite.prepare(r.db, "SELECT project, section, body" ++ visible_events ++ " AND section IS NOT NULL ORDER BY sequence");
+    defer _ = sql.sqlite3_finalize(stmt);
+    try sqlite.bindAll(stmt, .{ s.id, project });
     var entries: std.ArrayList(Evidence) = .empty;
     while (try sqlite.step(stmt)) try entries.append(r.arena, .{
         .project = try sqlite.copyColumn(r.arena, stmt, 0),
@@ -130,7 +205,14 @@ pub fn loadEvidence(s: *Suggestion, r: Registry, project: Str) !void {
     s.evidence = entries.items;
 }
 
-pub fn edit(r: Registry, p: Project, id: Str, edits: []const Record.Edit) !Suggestion {
+pub const Review = struct {
+    text: Str,
+    section: Str,
+    reviewer: ?Str = null,
+};
+
+pub fn edit(r: Registry, p: Project, id: Str, edits: []const Record.Edit, review: ?Review) !Suggestion {
+    const ctx = if (review != null) Context.capture(p) else Context{};
     try sqlite.exec(r.db, "BEGIN IMMEDIATE");
     errdefer sqlite.exec(r.db, "ROLLBACK") catch {};
     const here = p.id.?;
@@ -149,21 +231,19 @@ pub fn edit(r: Registry, p: Project, id: Str, edits: []const Record.Edit) !Sugge
                 if (field.action == .add) try tags.put(r.arena, tag, {}) else _ = tags.orderedRemove(tag);
             } else return error.SuggestionEdit;
         },
-        .append => |entry| {
-            if (item.status != .pending) return error.NotPending;
-            try checkRecipient(r, p, item.recipient);
-            try r.write(
-                \\INSERT INTO suggestion_evidence(suggestion, project, section, body)
-                \\VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING
-            , .{ id, here, entry.section, mem.trimEnd(u8, entry.text, "\r\n") });
-        },
         else => return error.SuggestionEdit,
     };
-    item.local_tags = tags.keys();
-    try r.write(
+    if (review) |entry| {
+        if (item.status != .pending) return error.NotPending;
+        try checkRecipient(r, p, item.recipient);
+        const event: Event = if (mem.eql(u8, here, item.recipient)) .review else .follow_up;
+        try ctx.save(r, id, here, event, entry);
+    }
+    if (edits.len != 0) try r.write(
         \\INSERT INTO suggestion_metadata(project, suggestion, slug, tags) VALUES (?, ?, ?, ?)
         \\ON CONFLICT(project, suggestion) DO UPDATE SET slug = excluded.slug, tags = excluded.tags
-    , .{ here, id, item.slug, try mem.join(r.arena, ",", item.local_tags) });
+    , .{ here, id, item.slug, try mem.join(r.arena, ",", tags.keys()) });
+    item.local_tags = tags.keys();
     try sqlite.exec(r.db, "COMMIT");
     item.body = null;
     return item;
@@ -187,6 +267,11 @@ pub fn send(r: Registry, p: Project, proposal: Suggestion, resubmit: bool) !Sugg
         proposal.sender, proposal.recipient, proposal.source orelse "", @tagName(proposal.type), proposal.title, proposal.body.?, proposal.properties,
     };
     const fingerprint = try Record.revision(r.arena, try mem.join(r.arena, "\x00", if (proposal.properties.len == 0) parts[0..6] else &parts));
+    var ctx = Context.capture(p);
+    if (proposal.localSource(p.id.?)) |id| {
+        const record = p.read(id) catch null;
+        if (record) |item| ctx.revision = item.summary.revision;
+    }
     try sqlite.exec(r.db, "BEGIN IMMEDIATE");
     errdefer sqlite.exec(r.db, "ROLLBACK") catch {};
     try checkRecipient(r, p, proposal.recipient);
@@ -205,16 +290,23 @@ pub fn send(r: Registry, p: Project, proposal: Suggestion, resubmit: bool) !Sugg
     try r.write("INSERT INTO suggestions(id,sender,recipient,source,kind,title,body,fingerprint,properties) VALUES (?,?,?,?,?,?,?,?,?)", .{
         proposal.id, proposal.sender, proposal.recipient, proposal.source, @tagName(proposal.type), proposal.title, proposal.body.?, fingerprint, proposal.properties,
     });
+    try ctx.save(r, proposal.id, proposal.sender, .submitted, null);
     try sqlite.exec(r.db, "COMMIT");
     return proposal;
 }
 
-pub fn finish(r: Registry, project: Str, id: Str, box: Box, reason: ?Str) !Suggestion {
+pub fn finish(r: Registry, p: Project, id: Str, box: Box, reason: ?Str) !Suggestion {
+    const project = p.id.?;
+    const ctx = Context.capture(p);
+    try sqlite.exec(r.db, "BEGIN IMMEDIATE");
+    errdefer sqlite.exec(r.db, "ROLLBACK") catch {};
     const update = try r.arena.printSentinel("UPDATE suggestions SET status = ?2, reason = ?3 WHERE status = 'pending' AND id = ?4 AND {s}", .{box.filter()}, 0);
-    const status: Status = if (box == .inbox) .dismissed else .withdrawn;
-    try r.write(update, .{ project, @tagName(status), reason, id });
+    const event: Event = if (box == .inbox) .dismissed else .withdrawn;
+    try r.write(update, .{ project, @tagName(event), reason, id });
     const result = try get(r, project, box, id);
     if (sql.sqlite3_changes(r.db) == 0) return error.NotPending;
+    try ctx.save(r, id, project, event, null);
+    try sqlite.exec(r.db, "COMMIT");
     return result;
 }
 
@@ -244,7 +336,7 @@ pub fn accept(r: Registry, p: Project, id: Str) !Suggestion {
             .dismissed, .withdrawn => return error.NotPending,
             .pending => {
                 if (try r.acceptance(project, null) == .disabled) return error.AcceptanceDisabled;
-                if (row.localSource()) |source| {
+                if (row.localSource(project.id.?)) |source| {
                     if (!try project.hasRecord(source)) return error.MissingRecord;
                 }
                 const reserved = try Project.newId(project.arena, project.io);
@@ -259,17 +351,24 @@ pub fn accept(r: Registry, p: Project, id: Str) !Suggestion {
     };
     const record_id = s.record_id orelse return error.CorruptIndex;
     if (!Project.isId(record_id)) return error.CorruptIndex;
-    if (try project.hasRecord(record_id)) {
+    const revision = if (try project.hasRecord(record_id)) blk: {
         const existing = project.read(record_id) catch |err| if (err == error.InvalidRecord) return error.SuggestionConflict else return err;
         if (!mem.eql(u8, existing.suggestion orelse "", id)) return error.SuggestionConflict;
-    } else {
+        break :blk existing.summary.revision;
+    } else blk: {
         if (s.status == .accepted) return error.MissingRecord;
         if (try r.acceptance(project, null) == .disabled) return error.AcceptanceDisabled;
-        _ = try project.publish(r, record_id, try s.markdown(project.arena));
-    }
+        break :blk (try project.publish(r, record_id, try s.markdown(project.arena))).revision;
+    };
     if (s.status == .accepting) {
         errdefer diagnostic(.yellow, "Record {s} exists. Retry 'lorebin accept {s}' in this checkout to finish the registry update.", .{ record_id, id });
+        var ctx = Context.capture(project);
+        ctx.revision = revision;
+        try sqlite.exec(r.db, "BEGIN IMMEDIATE");
+        errdefer sqlite.exec(r.db, "ROLLBACK") catch {};
         try r.write("UPDATE suggestions SET status = 'accepted' WHERE id = ?", .{id});
+        try ctx.save(r, id, project.id.?, .accepted, null);
+        try sqlite.exec(r.db, "COMMIT");
         s.status = .accepted;
     }
     return s;
