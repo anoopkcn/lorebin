@@ -480,7 +480,11 @@ Connected, named and global searches show the project ID and checkout root for e
 
 Full record IDs, references and explicit file matches rank ahead of text matches. Among text matches, an exact word ranks ahead of a match based only on stemming. A word in a title or tag carries more weight than the same word in the body. Among body sections, `lorebin` favors `Symptoms`, `Cause`, `Attempts`, `Findings` and `Resolution`. Each result explains what matched.
 
-When scores tie, local matches come first. Shared files, tags and record links affect ranking within each project. `lorebin` includes directly linked records as evidence and follows `SUPERSEDES` chains to favor the current record. Within a record, matching passages get the byte budget first. `lorebin` prints whole passages in reading order and reports how many it omitted.
+When scores tie, local matches come first. Shared files, tags and record links affect ranking within each project. Lorebin follows `SUPERSEDES` chains to favor the current note or decision. A replacement must have the same type as its target and pass the [status check](#doctor). A missing status is allowed.
+
+For example, if only the current decision matches a query, a `PROPOSED` replacement can still appear after the direct matches as related evidence. If the proposal matches the query itself, Lorebin ranks it on that match.
+
+Within a record, matching passages get the byte budget first. Lorebin prints whole passages in reading order and reports how many it omitted.
 
 ```sh
 lorebin search --file README.md
@@ -565,7 +569,7 @@ Use `lorebin ref p-20261212-k7mx4p9q2v/20261030-r3nw8v2bk5` to find citations of
 
 `lorebin doctor` reports missing link targets, dependencies on non-task records and cycles in `DEPENDS-ON` or `SUPERSEDES` links. It also flags a closed task if its `Next step` section still contains text. Clear completed instructions so `resume` stops showing them. Track unfinished work in a separate task linked with `--source ID`.
 
-Use `SOURCE` to cite a record while proposing a change. `search` can rank a replacement ahead of the original as soon as you add `SUPERSEDES`. The `doctor` command flags `SUPERSEDES` on tasks, between different record types and on replacements marked as unapproved.
+Use `SOURCE` to cite a record while proposing a change. The `doctor` command flags `SUPERSEDES` on tasks, between different record types and on replacements marked as unapproved. Search treats these links as citations and gives the replacement no extra priority.
 
 The status check recognizes `DRAFT`, `PROPOSED`, `PENDING`, `IN REVIEW`, `PENDING APPROVAL`, `UNAPPROVED`, `NOT APPROVED`, `DEFERRED`, `REJECTED` and `WITHDRAWN`, ignoring case. Notes and decisions can omit `STATUS`. Other labels have no effect on this check.
 
