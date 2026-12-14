@@ -101,12 +101,14 @@ From another registered worktree, run `lorebin similar "preview configuration" -
 | Find records and suggestions with similar titles or files | `lorebin show preview-config --similar` |
 | List open tasks with no unresolved dependencies | `lorebin list --ready` |
 | Check suggestions sent to other projects | `lorebin list --outbox` |
-| Read a record in another registered project | `lorebin show PROJECT/broken-links` |
-| Cite that record in a local suggestion | `lorebin new "Check our install link" --inbox --source PROJECT/broken-links` |
+| Read a record in another registered project | `lorebin show docs-theme/broken-links` |
+| Cite that record in a local suggestion | `lorebin new "Check our install link" --inbox --source docs-theme/broken-links` |
 
-For `PROJECT`, use the full project ID from `lorebin project list`. Replace `broken-links` with a slug from that project. If a record or suggestion has no slug, use its full ID or a unique short ID.
+Run `lorebin project list` to see project slugs and IDs. In `docs-theme/broken-links`, the first part names the project and the second names its record. If a record or suggestion has no slug, use its full ID or a unique short ID.
 
-Citing another project's record sends nothing to that project. If you accept the suggestion, Lorebin saves both full IDs in the new record's `SOURCE` link.
+Lorebin takes the project slug from its directory name. If two projects use `docs-theme`, Lorebin adds the parent directory, as in `work-docs-theme`. Use the full project ID if the longer name is also ambiguous.
+
+Citing another project's record sends nothing to that project. If you accept the suggestion, Lorebin saves both full IDs in the new record's `SOURCE` link. The link still works if either slug changes.
 
 ## Use `lorebin` with a coding agent
 

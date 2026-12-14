@@ -81,6 +81,10 @@ pub fn isProjectId(id: Str) bool {
     return mem.startsWith(u8, id, "p-") and isId(id[2..]);
 }
 
+pub fn isProjectRef(value: Str) bool {
+    return isProjectId(value) or Record.validSlug(value);
+}
+
 pub fn qualified(value: Str) ?struct { project: Str, id: Str } {
     if (value.len != 41 or value[21] != '/' or !isProjectId(value[0..21]) or !isId(value[22..])) return null;
     return .{ .project = value[0..21], .id = value[22..] };
@@ -262,7 +266,7 @@ pub const Reference = struct { project: ?Str = null, ref: Str };
 
 pub fn splitReference(value: Str) !Reference {
     const at = mem.findScalar(u8, value, '/') orelse return .{ .ref = value };
-    if (!isProjectId(value[0..at]) or at + 1 == value.len) return error.InvalidInput;
+    if (!isProjectRef(value[0..at]) or at + 1 == value.len) return error.InvalidInput;
     return .{ .project = value[0..at], .ref = value[at + 1 ..] };
 }
 

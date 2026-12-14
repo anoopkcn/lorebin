@@ -146,15 +146,17 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       <h2 id="projects">Projects and checkouts</h2>
       <p>You can <a href="#cite-project">cite records</a> from another project on the same machine. <a href="#connect-projects">Connect the projects</a> to include those records in your default searches and <a href="#suggestions">send suggestions</a> for review.</p>
       <p>A project has a permanent ID in <code>.lorebin/id</code>. Commit that file so clones and Git worktrees share the ID. Each local copy is a checkout with its own search index, connections, search settings and policy for accepting suggestions.</p>
-      <p>Lorebin registers a checkout's path and project ID as you use it. Run <a href="#cmd-project"><code>lorebin project</code></a> to see both for this checkout, or <a href="#cmd-project-list"><code>lorebin project list</code></a> to see all registered checkouts on this machine.</p>
+      <p>Lorebin registers each checkout as you use it. Run <a href="#cmd-project"><code>lorebin project</code></a> to see its path, project ID and local slug. Run <a href="#cmd-project-list"><code>lorebin project list</code></a> to see all registered checkouts on this machine.</p>
+      <p>Lorebin derives the project slug from the directory name. For example, <code>Date_Lib</code> becomes <code>date-lib</code>. If different projects share that name, Lorebin adds the parent directory, as in <code>work-date-lib</code> and <code>personal-date-lib</code>. Use the full project ID if no unique slug is available.</p>
+      <p>A slug identifies a project. Several directories can name the same project. Moving a checkout or registering another one can change the slugs on this machine. Saved links and connections use full IDs, so they survive renames.</p>
       <p>For the current project, Lorebin uses the current checkout. For another project, it uses the preferred checkout or the only available one. If several are available, <a href="#cmd-project-prefer"><code>lorebin project prefer DIR</code></a> sets the preference.</p>
       <h3 id="connect-projects">Connections</h3>
       <p>Connections work in one direction. For example, run <a href="#cmd-project-connect"><code>lorebin project connect ID</code></a> in an app's checkout with the project ID of a library. The app can now include the library in <a href="#search-scope">connected searches</a> and send it <a href="#suggestions">suggestions</a>. The library's connections stay unchanged.</p>
       <p><code>lorebin project connections</code> distinguishes two states. A project marked <code>suggested</code> appears in the shared <code>.lorebin/connections</code> file, which lists one full project ID per line. A project marked <code>enabled</code> has an active connection in this checkout. New checkouts start with no enabled connections.</p>
       <h3 id="cite-project">Cross-project references</h3>
-      <p>Use <code>lorebin project list</code> to find the full project ID. Run <code>lorebin show PROJECT</code> to check which checkout Lorebin selected, then <code>lorebin show PROJECT/restore-time-zone</code> to read the record with the slug <code>restore-time-zone</code>. You can also use its full ID or a unique short ID. A qualified reference cannot open another project's inbox or outbox.</p>
-      <p>Use <code>--source PROJECT/restore-time-zone</code> to cite that record. Lorebin checks that it exists. To credit a contribution when the other checkout is unavailable, use <code>--origin PROJECT/ID</code> with both full IDs. Short IDs and slugs require an available checkout. Lorebin saves both kinds of link with full IDs.</p>
-      <p><code>lorebin ref PROJECT/restore-time-zone</code> checks the target and lists citations in the current checkout. These references leave the search scope and connections unchanged. Dependencies and replacements stay within one project. See the <a href="#example-projects">cross-project search and citation example</a>.</p>
+      <p>Run <code>lorebin show date-lib/restore-time-zone</code> to read the record named <code>restore-time-zone</code> in the project named <code>date-lib</code>. You can also use its full ID or a unique short ID. A qualified reference cannot open another project's inbox or outbox.</p>
+      <p>Use <code>--source date-lib/restore-time-zone</code> to cite that record. Lorebin checks that it exists. To credit a contribution when the other checkout is unavailable, use <code>--origin PROJECT/ID</code> with both full IDs. Short IDs and slugs require an available checkout. Lorebin saves both kinds of link with full IDs.</p>
+      <p><code>lorebin ref date-lib/restore-time-zone</code> checks the target and lists citations in the current checkout. These references leave the search scope and connections unchanged. Dependencies and replacements stay within one project. See the <a href="#example-projects">cross-project search and citation example</a>.</p>
 
       <h2 id="search">Search</h2>
       <p><a href="#cmd-search"><code>lorebin search</code></a> returns ranked passages from tasks, notes and decisions, including closed tasks. Each match includes the record path and the reasons it matched. Searches across projects also identify the project and checkout.</p>
@@ -218,8 +220,8 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       <p>Use <a href="#cmd-new"><code>lorebin new TITLE --inbox</code></a> for a local suggestion. A title is enough. You can include file paths, tags, one source record and a message in Markdown. The command prints a suggestion ID. Only suggestions from other projects have a <code>From:</code> line in the inbox.</p>
       <pre><code><b>echo</b> <span class="string">"The link works at /. Check whether it still opens under /project/."</span> |
   <b>lorebin</b> new <span class="string">"Check the published install link"</span> <span class="option">--inbox --file</span> README.md <span class="option">--stdin</span></code></pre>
-      <p>Use <code>--source date-test</code> to cite a local record. If a library you use fixed a similar problem, you can <a href="#cite-project">cite its record</a> in your own inbox. Replace <code>PROJECT</code> with the library's full project ID.</p>
-      <pre><code><b>lorebin</b> new <span class="string">"Check whether our tests restore the time zone"</span> <span class="option">--inbox --source</span> PROJECT/restore-time-zone</code></pre>
+      <p>Use <code>--source date-test</code> to cite a local record. If a library you use fixed a similar problem, you can <a href="#cite-project">cite its record</a> in your own inbox. This example cites the <code>restore-time-zone</code> task in <code>date-lib</code>.</p>
+      <pre><code><b>lorebin</b> new <span class="string">"Check whether our tests restore the time zone"</span> <span class="option">--inbox --source</span> date-lib/restore-time-zone</code></pre>
       <p>Lorebin checks the source when you submit the suggestion. The citation requires no connection and sends nothing to the library project.</p>
       <p>To send a suggestion to another project on this machine, use <code>lorebin new TITLE --outbox PROJECT --source SLUG --stdin</code>. You need an <a href="#connect-projects">enabled direct connection</a>, one local source record and a message. The recipient gets the text and the IDs of your project and source record. Explain how to check the finding without access to the original record or its attachments.</p>
       <p>Use <a href="#cmd-list"><code>lorebin list --outbox</code></a> to check what happened to suggestions you sent. You can retract a pending suggestion with <code>lorebin withdraw SLUG</code>.</p>
@@ -315,7 +317,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
 
       <h3 id="global-options">Global options</h3>
       <pre><code><b>lorebin</b> [<span class="option">--root</span> DIR] [<span class="option">--json</span>] COMMAND [OPTIONS]</code></pre>
-      <p>Brackets mark optional arguments. A vertical bar separates alternatives. Replace uppercase names with your own values. Where <code>ID</code> refers to a record or suggestion, use its <a href="#link-records">slug, full ID or unique short ID</a>. For example, <code>lorebin show ID</code> becomes <code>lorebin show date-test</code>. Always use the full project ID for <code>PROJECT</code>.</p>
+      <p>Brackets mark optional arguments. A vertical bar separates alternatives. Replace uppercase names with your own values. Where <code>ID</code> refers to a record or suggestion, use its <a href="#link-records">slug, full ID or unique short ID</a>. For example, <code>lorebin show ID</code> becomes <code>lorebin show date-test</code>. For <code>PROJECT/ID</code> and <code>show PROJECT</code>, you can use a project slug or full project ID. Use full project IDs for connections, search filters and outbox destinations.</p>
       <ul>
         <li><code>--root DIR</code> selects a checkout. By default, Lorebin searches upward from the working directory for <code>.lorebin/</code>.</li>
         <li><code>--json</code> writes <a href="#scripts">versioned JSON</a> to standard output.</li>
@@ -413,7 +415,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
           <li><code>show ID</code> shows a <a href="#handoff">task summary</a>, an excerpt from a note or decision, or the status and available details of a suggestion.</li>
           <li><code>show ID --full</code> prints the full Markdown and revision for a record or the original submission and any visible evidence for a suggestion. In JSON, use <code>.result.record.revision</code> and <code>.result.text</code> for a record. For a suggestion, use <code>.result.body</code> for the original text and <code>.result.evidence</code> for review notes and follow-ups.</li>
           <li><code>show ID --similar</code> finds <a href="#similar-work">related work</a> using the item's title and files. It excludes the item itself. Use <code>-n N</code> or <code>--limit N</code> to change the default of ten matches.</li>
-          <li><code>show PROJECT</code> identifies the selected checkout. Use <code>show PROJECT/ID</code> or <code>show PROJECT/SLUG</code> for a record there. With another project's ID, <code>--similar</code> defaults to that checkout's records. An explicit <a href="#cmd-similar">scope</a> starts from your current checkout. Other projects' suggestions stay private.</li>
+          <li><code>show PROJECT</code> identifies the selected checkout. For a slug alone, Lorebin looks for local records and suggestions first. Use the full project ID if the names overlap. Use <code>show PROJECT/ID</code> or <code>show PROJECT/SLUG</code> for a record there. For another project, <code>--similar</code> defaults to that checkout's records. An explicit <a href="#cmd-similar">scope</a> starts from your current checkout. Other projects' suggestions stay private.</li>
         </ul>
         <p>For paths in <code>FILES</code>, Lorebin counts local Git commits after the <code>VERIFIED</code> date in UTC. This excludes same-day and uncommitted edits. Without Git history, it labels later modification dates as approximate because even a copy can change the timestamp. When warnings exist, <code>.result.changed_files</code> gives each path, source, latest date, commit count and <code>approximate</code> flag.</p>
       </details>
@@ -474,7 +476,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       <p>The local registry stores checkout paths, preferences, connections and suggestions. Lorebin saves it at <code>$XDG_DATA_HOME/lorebin/registry.sqlite</code> when <code>XDG_DATA_HOME</code> is an absolute path. Otherwise it uses <code>~/.local/share/lorebin/registry.sqlite</code> on macOS and Linux or <code>%LOCALAPPDATA%\lorebin\registry.sqlite</code> on Windows.</p>
       <details id="cmd-project">
         <summary><code>lorebin <b>project</b></code></summary>
-        <p>Show the current checkout and its project ID. Use <code>lorebin show PROJECT</code> to find the checkout Lorebin uses for that project. For the current project, Lorebin uses this checkout. For another project, it uses the preferred checkout or the only available one.</p>
+        <p>Show the current checkout, its project ID and its local slug if available. Use <code>lorebin show PROJECT</code> to find the checkout Lorebin uses for that project. For the current project, Lorebin uses this checkout. For another project, it uses the preferred checkout or the only available one.</p>
       </details>
       <details id="cmd-project-upgrade">
         <summary><code>lorebin <b>project upgrade</b></code></summary>
@@ -486,7 +488,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       </details>
       <details id="cmd-project-list">
         <summary><code>lorebin <b>project list</b></code></summary>
-        <p>List registered checkouts, their project IDs and whether each path is available.</p>
+        <p>List registered checkouts, their project IDs, local slugs and whether each path is available. Unavailable paths still count when checking for duplicate names. In JSON, <code>slug</code> is <code>null</code> when no unique slug is available.</p>
       </details>
       <details id="cmd-project-discover">
         <summary><code>lorebin <b>project discover</b> DIR</code></summary>
@@ -670,18 +672,18 @@ SQL</code></pre>
 
       <details id="example-projects">
         <summary><b>A search and citation across two projects</b></summary>
-        <p>An app and a library in <code>../date-lib</code> both use Lorebin. From the app checkout, <code>project</code> shows the library's project ID and path.</p>
+        <p>An app and a library in <code>../date-lib</code> both use Lorebin. From the app checkout, <code>project</code> shows the library's slug, project ID and path.</p>
         <pre><code><b>lorebin</b> <span class="option">--root</span> ../date-lib project</code></pre>
         <p>With the library's full ID, the app can enable a connection and include the library in a search.</p>
         <pre><code>library=$(<b>cat</b> ../date-lib/.lorebin/id)
 <b>lorebin</b> project connect <span class="string">"$library"</span>
 <b>lorebin</b> project connections
 <b>lorebin</b> search <span class="string">"time zone"</span> <span class="option">--connected</span></code></pre>
-        <p>Suppose the search finds a library task with the slug <code>restore-time-zone</code>. Combine the library's project ID with that slug to read the task and cite it in the app.</p>
-        <pre><code><b>lorebin</b> show <span class="string">"$library/restore-time-zone"</span> <span class="option">--full</span>
+        <p>Suppose the search finds a library task with the slug <code>restore-time-zone</code>. Combine the project and task slugs to read the task and cite it in the app.</p>
+        <pre><code><b>lorebin</b> show date-lib/restore-time-zone <span class="option">--full</span>
 <b>lorebin</b> new <span class="string">"Check for shared time zone settings"</span> \
-  <span class="option">--slug</span> shared-time-zone <span class="option">--source</span> <span class="string">"$library/restore-time-zone"</span>
-<b>lorebin</b> ref <span class="string">"$library/restore-time-zone"</span></code></pre>
+  <span class="option">--slug</span> shared-time-zone <span class="option">--source</span> date-lib/restore-time-zone
+<b>lorebin</b> ref date-lib/restore-time-zone</code></pre>
       </details>
 
       <details id="example-suggestion">

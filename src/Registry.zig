@@ -8,6 +8,7 @@ const Dir = Io.Dir;
 const sql = @import("sqlite");
 const sqlite = @import("sqlite.zig");
 const Project = @import("Project.zig");
+const Record = @import("Record.zig");
 const Str = []const u8;
 
 arena: mem.Allocator,
@@ -17,6 +18,7 @@ db: *sql.sqlite3,
 pub const Checkout = struct {
     id: Str,
     path: Str,
+    slug: ?Str = null,
     available: bool = true,
     preferred: ?bool = null,
 };
@@ -212,7 +214,7 @@ pub const References = struct {
     registry: ?Registry,
     tried: bool = false,
 
-    pub fn external(refs: *References, id: Str) !Project {
+    fn getRegistry(refs: *References) !Registry {
         if (!refs.tried and refs.registry == null and refs.local.id == null) {
             refs.tried = true;
             refs.registry = open(refs.init, null, false) catch |err| {
@@ -221,14 +223,18 @@ pub const References = struct {
                 return error.ProjectUnavailable;
             };
         }
-        const registry = refs.registry orelse return error.ProjectUnavailable;
-        return registry.resolve(id);
+        return refs.registry orelse error.ProjectUnavailable;
+    }
+
+    pub fn external(refs: *References, id: Str) !Project {
+        return (try refs.getRegistry()).resolve(id);
     }
 
     pub fn resolveTarget(refs: *References, value: Str) !Str {
         const target = try Project.splitReference(value);
-        const project_id = target.project orelse return refs.local.resolve(value);
+        const name = target.project orelse return refs.local.resolve(value);
         errdefer diagnostic(.red, "Could not resolve {s}.", .{value});
+        const project_id = if (Project.isProjectId(name)) name else try (try refs.getRegistry()).projectId(name);
         const here = mem.eql(u8, refs.local.id orelse "", project_id);
         const project = if (here) refs.local else try refs.external(project_id);
         defer if (!here) project.close();
@@ -338,6 +344,97 @@ pub fn checkout(r: Registry, id: Str, path: Str, key: Str) !?Project {
     return null;
 }
 
+pub const Slugs = struct {
+    const Entry = struct { id: Str, path: Str, short: Str };
+    entries: std.ArrayList(Entry) = .empty,
+    paths: std.StringHashMapUnmanaged(Str) = .empty,
+    owners: std.StringHashMapUnmanaged(?Str) = .empty,
+
+    fn normalize(arena: mem.Allocator, dir: Str) !Str {
+        const buf = try arena.alloc(u8, dir.len);
+        var len: usize = 0;
+        var separator = false;
+        for (dir) |c| {
+            if (!std.ascii.isAlphanumeric(c)) {
+                separator = len != 0;
+                continue;
+            }
+            if (separator) {
+                buf[len] = '-';
+                len += 1;
+                separator = false;
+            }
+            buf[len] = std.ascii.toLower(c);
+            len += 1;
+        }
+        return buf[0..len];
+    }
+
+    fn claim(names: *Slugs, arena: mem.Allocator, name: Str, id: Str) !void {
+        const owner = try names.owners.getOrPut(arena, name);
+        if (!owner.found_existing) {
+            owner.value_ptr.* = id;
+        } else if (!mem.eql(u8, owner.value_ptr.* orelse "", id)) {
+            owner.value_ptr.* = null;
+        }
+    }
+
+    pub fn forCheckout(names: Slugs, id: Str, path: Str) ?Str {
+        const name = names.paths.get(path) orelse return null;
+        const owner = names.owners.get(name).? orelse return null;
+        return if (mem.eql(u8, id, owner)) name else null;
+    }
+
+    pub fn lookup(names: Slugs, name: Str) !?Str {
+        const owner = names.owners.get(name) orelse return null;
+        if (owner) |id| return id;
+        diagnostic(.red, "Ambiguous project slug '{s}'. Use a unique slug or the full project ID.", .{name});
+        for (names.entries.items) |entry| {
+            if (mem.eql(u8, entry.short, name) or mem.eql(u8, names.paths.get(entry.path).?, name)) {
+                diagnostic(.red, "{s}  {s}", .{ names.forCheckout(entry.id, entry.path) orelse entry.id, entry.path });
+            }
+        }
+        return error.Ambiguous;
+    }
+
+    fn resolve(names: Slugs, name: Str) !Str {
+        return try names.lookup(name) orelse {
+            diagnostic(.red, "Unknown project slug '{s}'.", .{name});
+            return error.ProjectUnavailable;
+        };
+    }
+};
+
+pub fn slugs(r: Registry) !Slugs {
+    var names: Slugs = .{};
+    const stmt = try sqlite.prepare(r.db, "SELECT id, path FROM checkouts ORDER BY path, id");
+    defer _ = sql.sqlite3_finalize(stmt);
+    while (try sqlite.step(stmt)) {
+        const id = try sqlite.copyColumn(r.arena, stmt, 0);
+        const path = try sqlite.copyColumn(r.arena, stmt, 1);
+        const name = try Slugs.normalize(r.arena, Dir.path.basename(path));
+        if (!Record.validSlug(name)) continue;
+        try names.claim(r.arena, name, id);
+        try names.entries.append(r.arena, .{ .id = id, .path = path, .short = name });
+    }
+    for (names.entries.items) |entry| {
+        try names.paths.put(r.arena, entry.path, entry.short);
+        if (names.owners.get(entry.short).? != null) continue;
+        const parent = Dir.path.dirname(entry.path) orelse continue;
+        const prefix = try Slugs.normalize(r.arena, Dir.path.basename(parent));
+        if (prefix.len == 0) continue;
+        const name = try r.arena.print("{s}-{s}", .{ prefix, entry.short });
+        if (Record.validSlug(name)) try names.paths.put(r.arena, entry.path, name);
+    }
+    for (names.entries.items) |entry| try names.claim(r.arena, names.paths.get(entry.path).?, entry.id);
+    return names;
+}
+
+pub fn projectId(r: Registry, name: Str) !Str {
+    if (Project.isProjectId(name)) return name;
+    return (try r.slugs()).resolve(name);
+}
+
 pub fn resolve(r: Registry, id: Str) !Project {
     return r.resolveMode(id, true);
 }
@@ -382,7 +479,7 @@ fn resolveMode(r: Registry, id: Str, report: bool) !Project {
     return selected orelse error.ProjectUnavailable;
 }
 
-pub fn list(r: Registry) ![]const Checkout {
+pub fn list(r: Registry) ![]Checkout {
     const stmt = try sqlite.prepare(r.db, "SELECT id, path, stamp, preferred FROM locations ORDER BY id, path, preferred DESC");
     defer _ = sql.sqlite3_finalize(stmt);
     var found: std.ArrayList(Checkout) = .empty;
@@ -412,7 +509,7 @@ const Discovered = struct {
     }
 };
 
-pub fn discover(r: Registry, path: Str) ![]const Checkout {
+pub fn discover(r: Registry, path: Str) ![]Checkout {
     const root = try Dir.cwd().openDir(r.io, path, .{ .iterate = true });
     defer root.close(r.io);
     var walker = try root.walkSelectively(r.arena);

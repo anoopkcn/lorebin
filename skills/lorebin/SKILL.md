@@ -133,13 +133,15 @@ EOF
 
 Suggestions default to tasks. Use `--type note` for a reusable check. Checkouts with the same project ID share the inbox on this machine.
 
-You can cite one local record with `--source ID` or a record in another registered project with `--source PROJECT/ID`. For example, if another project fixed a similar problem, use `lorebin new "Check the install link here" --inbox --source PROJECT/broken-links`. The suggestion stays in your project. Acceptance preserves the full `SOURCE` link even if the cited project is offline.
+You can cite one local record with `--source ID` or a record in another registered project with `--source PROJECT/ID`. For example, if the `docs-theme` project fixed a similar problem, use `lorebin new "Check the install link here" --inbox --source docs-theme/broken-links`. The suggestion stays in your project. Acceptance preserves the full `SOURCE` link even if the cited project is offline.
 
 ## Search connected projects
 
 By default, search covers this checkout and all its enabled direct connections. Check `lorebin project scope` for the checkout's setting. Use `--local` to stay in this checkout for one query or `--connected` to include direct connections when the setting is `local`. To search those projects' connections too, use `lorebin search "interpreter cache" --connected --depth 2`.
 
-To cite a record from another registered project, pass `--source PROJECT/ID` to `lorebin new`. Use the full project ID. Lorebin resolves the record ID or slug in the selected checkout and saves the full reference.
+Run `lorebin project list` to find local project slugs and full IDs. For `PROJECT`, you can use the checkout directory name, such as `zenv`. If different projects share that name, use the displayed slug with the parent directory, such as `develop-zenv`. If the name is still ambiguous, use the full project ID. A slug selects the project. Use `--root DIR` to select a particular checkout.
+
+To cite a record from another registered project, pass `--source PROJECT/ID` to `lorebin new`. Lorebin resolves both slugs in `--source zenv/cache-fix` and saves the full IDs. Use full IDs in handoffs because directory names can change or differ across machines.
 
 ## Share a finding with another project
 

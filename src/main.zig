@@ -176,11 +176,16 @@ const Output = struct {
         return .{ .term = out.term, .columns = if (out.tty) try List.terminalWidth(io) else 0 };
     }
 
-    fn projectInfo(out: Output, project: Project) !void {
+    fn projectInfo(out: Output, project: Project, registry: ?Registry) !void {
         const parent = try project.readProjectId("forked-from");
-        if (out.json) return out.result(.{ .id = project.id, .path = project.path, .forked_from = parent });
+        const slug = if (registry != null and project.id != null)
+            (try registry.?.slugs()).forCheckout(project.id.?, project.path)
+        else
+            null;
+        if (out.json) return out.result(.{ .id = project.id, .slug = slug, .path = project.path, .forked_from = parent });
         try terminal.write(out.term, if (project.id != null) .cyan else null, project.id orelse "No project ID");
         try out.term.writer.print("  {s}\n", .{project.path});
+        if (slug) |name| try out.term.writer.print("Slug: {s}\n", .{name});
         if (parent) |id| {
             try out.term.writer.writeAll("Forked from ");
             try terminal.write(out.term, .cyan, id);
@@ -279,8 +284,9 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
         var project = try Project.open(arena, init.io, root, false);
         defer project.close();
         if (action != null) try project.assignId(action == .fork);
-        if (Registry.openLocal(init, project)) |r| r.close();
-        return out.projectInfo(project);
+        const registry = Registry.openLocal(init, project);
+        defer if (registry) |r| r.close();
+        return out.projectInfo(project, registry);
     }
 
     if (action == .connections or action == .connect or action == .disconnect or action == .scope or action == .acceptance) {
@@ -338,7 +344,7 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
             const registry = try Registry.open(init, project, true);
             defer registry.close();
             try registry.prefer(project);
-            return out.projectInfo(project);
+            return out.projectInfo(project, registry);
         },
         .forget => {
             const dir = try args.one();
@@ -356,6 +362,8 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
             const registry = try Registry.open(init, null, action == .discover);
             defer registry.close();
             const entries = if (dir) |path| try registry.discover(path) else try registry.list();
+            const names = try registry.slugs();
+            for (entries) |*e| e.slug = names.forCheckout(e.id, e.path);
             if (out.json) return out.result(entries);
             var list = try out.list(init.io);
             list.key_width = 21;
@@ -363,6 +371,7 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
                 const preferred = e.preferred orelse false;
                 const label: Str = if (!e.available) "unavailable" else if (preferred) "preferred" else "available";
                 try list.item(e.id, label, if (e.available) null else .yellow, e.path);
+                if (e.slug) |slug| try list.idField("Slug", slug);
                 if (!e.available and preferred) try list.field("Preferred", "yes");
             }
         },
@@ -708,7 +717,11 @@ fn runEdit(init: std.process.Init, args: *Args, refs: *Registry.References, out:
     }
     const ref = try args.one();
     if (Project.isProjectId(ref)) return error.ProjectEdit;
-    const item = try resolveItem(p, refs.registry, try Project.splitReference(ref));
+    var target = try Project.splitReference(ref);
+    if (target.project) |name| {
+        if (!Project.isProjectId(name)) target.project = try (refs.registry orelse return error.ProjectUnavailable).projectId(name);
+    }
+    const item = try resolveItem(p, refs.registry, target);
     if (input) |body| {
         const text = try body.read(init, p);
         try edits.append(arena, if (append) |section|
@@ -823,25 +836,40 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
     const limit = if (similar) try args.limit() else null;
     var selection: Registry.Selection = if (similar) try args.selection(arena) else .{};
     const value = try args.one();
-    const reference = try Project.splitReference(value);
+    var reference = try Project.splitReference(value);
     const info = Project.isProjectId(value);
-    const target = if (info) value else reference.project;
+    const bare_slug = !full and !similar and Record.validSlug(value);
+    const name = if (info) value else reference.project;
     const current = Project.open(arena, init.io, root, false) catch |err|
-        if (err == error.NoProject and root == null and target != null) null else return err;
+        if (err == error.NoProject and root == null and (name != null or bare_slug)) null else return err;
     defer if (current) |p| p.close();
-    const local = target == null or (current != null and mem.eql(u8, current.?.id orelse "", target.?));
-    const registry = if (local and !selection.allowsNoProject())
+    const registry = if (current != null and (name == null or mem.eql(u8, current.?.id orelse "", name.?)) and !selection.allowsNoProject())
         Registry.openLocal(init, current.?)
     else
         try Registry.open(init, current, false);
     defer if (registry) |r| r.close();
+    var target = name;
+    var item_here: ?Item = null;
+    if (bare_slug) {
+        if (current) |p| {
+            item_here = resolveItem(p, registry, reference) catch |err| if (err == error.MissingItem) null else return err;
+        }
+        if (item_here == null) {
+            if (registry) |r| target = try (try r.slugs()).lookup(value);
+            if (target == null) return if (current == null) error.NoProject else error.MissingItem;
+        }
+    } else if (reference.project) |key| {
+        if (!Project.isProjectId(key)) reference.project = try registry.?.projectId(key);
+        target = reference.project;
+    }
+    const local = target == null or (current != null and mem.eql(u8, current.?.id orelse "", target.?));
     const project = if (local) current.? else try registry.?.resolve(target.?);
     defer if (!local) project.close();
-    if (info) {
+    if (info or (bare_slug and target != null)) {
         if (similar or full) return error.InvalidInput;
-        return out.projectInfo(project);
+        return out.projectInfo(project, registry);
     }
-    const target_item = try resolveItem(project, registry, reference);
+    const target_item = item_here orelse try resolveItem(project, registry, reference);
     if (!similar and target_item == .suggestion) {
         var item = target_item.suggestion;
         if (full) try item.loadEvidence(registry.?, project.id.?) else item.body = null;

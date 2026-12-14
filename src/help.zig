@@ -99,7 +99,10 @@ pub fn projectAction(action: ProjectAction) Str {
     return switch (action) {
         .upgrade => page("Assign a project ID if missing.", "project upgrade", "Commit .lorebin/id so other checkouts share this identity."),
         .fork => page("Give this checkout a new project ID.", "project fork", "The previous ID is saved in .lorebin/forked-from."),
-        .list => page("List registered projects and checkouts.", "project list", "Use 'lorebin show PROJECT' for details."),
+        .list => page("List registered checkouts, project IDs and local slugs.", "project list",
+            \\If projects share a directory name, their slugs include the parent directory,
+            \\as in develop-zenv. Use the full project ID if no slug is shown.
+        ),
         .discover => page("Register checkouts below a directory.", "project discover DIR", "Use 'lorebin project list' to inspect the registry."),
         .prefer => page("Choose a checkout for external reads.", "project prefer DIR", "The current checkout still takes precedence for its own project."),
         .forget => page("Remove a checkout from the local registry.", "project forget DIR", "Files in the checkout are preserved."),
@@ -135,7 +138,7 @@ pub fn command(cmd: Command) Str {
             \\  Run project alone for the current checkout or show PROJECT for another project.
             \\  upgrade       Assign an ID if this project has none
             \\  fork          Assign an independent ID and save the previous ID
-            \\  list          List registered checkouts, including unavailable ones
+            \\  list          List registered checkouts, project slugs and IDs
             \\  discover DIR  Register projects in or below DIR
             \\  prefer DIR    Choose the checkout for external reads
             \\  forget DIR    Remove DIR from the registry without deleting files
@@ -149,8 +152,10 @@ pub fn command(cmd: Command) Str {
             \\  scope local      Limit ordinary searches to this checkout
             \\  acceptance [MODE]  Show or set agent (default), manual or disabled
             \\
-            \\To suggest connections in Git, list one ID per line in .lorebin/connections.
-            \\Use a full project ID such as p-20261212-k7mx4p9q2v.
+            \\Use a slug or full project ID for PROJECT. A slug comes from the checkout
+            \\directory, such as zenv. If several projects share that name, Lorebin adds
+            \\the parent directory, as in develop-zenv. See 'lorebin project list'.
+            \\To suggest connections in Git, list one full ID per line in .lorebin/connections.
             \\Commit .lorebin/id and, after a fork, .lorebin/forked-from.
         ),
         .new => page("Create a record or submit a suggestion and print its ID.", "new TITLE",
@@ -181,13 +186,14 @@ pub fn command(cmd: Command) Str {
             \\Choose at most one body input. Use 'lorebin similar TITLE' before creating a record.
             \\You can repeat --tag and --file. Direct records also allow repeated
             \\--depends-on, --supersedes and --source. Links store full IDs.
+            \\Use the full project ID for --outbox.
             \\Use PROJECT/ID or PROJECT/SLUG for external records. With full IDs, --origin works offline.
             \\
             \\Examples:
             \\  lorebin new "Review the docs" --tag docs --file README.md
             \\  lorebin new "Release checklist" --type note
             \\  lorebin new "Check cache expiry" --inbox --file src/cache.zig
-            \\  lorebin new "Check for stale cache entries" --inbox --source PROJECT/cache-fix
+            \\  lorebin new "Check for stale cache entries" --inbox --source zenv/cache-fix
             \\  lorebin new "Review the build" --outbox PROJECT --source ID --stdin
         ),
         .list => page("List open tasks, notes and decisions, newest first.", "list [--inbox|--outbox]",
@@ -211,7 +217,9 @@ pub fn command(cmd: Command) Str {
             \\Use a full ID, a unique prefix after the dash or a slug. Both show and
             \\edit check this checkout's records and the project's inbox and outbox.
             \\Use PROJECT/ID or PROJECT/SLUG to read another registered project's records.
-            \\A project ID alone shows the selected checkout. Suggestions are local to this project.
+            \\PROJECT can be a slug or full ID from 'lorebin project list'. For example,
+            \\use 'lorebin show zenv/cache-fix'. A project ID alone shows the checkout.
+            \\For a slug alone, local records and suggestions take priority over projects.
             \\
             \\  --full           Include the full record or the suggestion and its evidence
             \\  --similar        Find related records and pending inbox suggestions
@@ -332,6 +340,7 @@ pub fn command(cmd: Command) Str {
         .ref => page("Find references in the current checkout's records and source files.", "ref ID",
             \\Use a full ID, a unique prefix after the dash or a slug.
             \\Use PROJECT/ID or PROJECT/SLUG to find qualified mentions.
+            \\PROJECT can be a slug or full project ID from 'lorebin project list'.
             \\Lorebin checks that the target exists in the selected checkout.
         ),
         .doctor => page("Check record links and task handoffs.", "doctor",

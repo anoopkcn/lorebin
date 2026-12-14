@@ -301,6 +301,69 @@ mkdir projects
     "$bin" show "$project" --json | jq -e '.result.path | endswith("/upstream")' >/dev/null
 )
 
+mkdir project-slugs
+(
+    cd project-slugs
+    export XDG_DATA_HOME="$tmp/slug-registry"
+    mkdir -p app 'Develop/Date_Lib' 'Other Tools/date.lib' copies/Date-Lib
+    "$bin" --root app init >/dev/null
+    "$bin" --root Develop/Date_Lib init >/dev/null
+    library=$(cat Develop/Date_Lib/.lorebin/id)
+    record=$("$bin" --root Develop/Date_Lib new "Quartz dates" --slug restore-zone)
+    local_id=$("$bin" --root app new "Quartz local" --slug date-lib)
+    "$bin" project list --json | jq -e --arg lib "$library" '
+        .result | length == 2 and any(.slug == "date-lib" and .id == $lib)' >/dev/null
+    "$bin" --root Develop/Date_Lib project | grep -Fxq 'Slug: date-lib'
+    "$bin" show date-lib --json | jq -e --arg lib "$library" '.result.id == $lib and .result.slug == "date-lib"' >/dev/null
+    "$bin" --root app show date-lib --json | jq -e --arg id "$local_id" '.result.record.id == $id' >/dev/null
+    "$bin" --root app show date-lib/restore-zone --json | jq -e --arg id "$record" '.result.record.id == $id' >/dev/null
+    "$bin" --root app edit app/date-lib --add-source date-lib/restore-zone >/dev/null
+    grep -Fxq -- "- SOURCE: $library/$record" "app/.lorebin/records/$local_id/RECORD.md"
+    "$bin" --root app ref date-lib/restore-zone --json | jq -e --arg id "$local_id" '.result | any(.id == $id)' >/dev/null
+    expect_error 2 --root app edit date-lib/restore-zone --title Bad
+    proposal=$("$bin" --root app new "Check dates" --inbox --source date-lib/restore-zone)
+    test "$proposal" = "$("$bin" --root app new "Check dates" --inbox --source "$library/$record")"
+
+    cp -R Develop/Date_Lib/.lorebin copies/Date-Lib/
+    "$bin" project discover copies --json | jq -e '.result[0].slug == "date-lib"' >/dev/null
+    expect_error 4 show date-lib/restore-zone
+    grep -q 'project prefer' err
+    "$bin" project prefer Develop/Date_Lib >/dev/null
+    "$bin" show date-lib --json | jq -e '.result.path | endswith("/Develop/Date_Lib")' >/dev/null
+    "$bin" project forget copies/Date-Lib >/dev/null
+
+    "$bin" --root 'Other Tools/date.lib' init >/dev/null
+    "$bin" project list --json | jq -e '
+        .result | map(.slug) | sort == ["app","develop-date-lib","other-tools-date-lib"]' >/dev/null
+    expect_error 4 show date-lib/restore-zone
+    grep -q 'develop-date-lib' err
+    grep -q 'other-tools-date-lib' err
+    expect_error 4 --root app new Bad --inbox --source date-lib/restore-zone
+    "$bin" --root app show develop-date-lib/restore-zone --full | grep -Fxq '# Quartz dates'
+    accepted=$("$bin" --root app accept "$proposal")
+    grep -Fxq -- "- SOURCE: $library/$record" "app/.lorebin/records/$accepted/RECORD.md"
+
+    mkdir -p third/develop/date-lib
+    "$bin" --root third/develop/date-lib init >/dev/null
+    expect_error 4 show develop-date-lib
+    grep -q "$library" err
+    "$bin" project list --json | jq -e '.result | map(select(.slug == null)) | length == 2' >/dev/null
+    "$bin" show "$library/restore-zone" --full | grep -Fxq '# Quartz dates'
+    mv Develop/Date_Lib Develop/Calendar
+    "$bin" --root Develop/Calendar project --json | jq -e --arg lib "$library" '
+        .result | .id == $lib and .slug == "calendar"' >/dev/null
+    "$bin" --root app ref calendar/restore-zone --json | jq -e '.result | length == 2' >/dev/null
+    origin=$("$bin" --root app new "Check origin" --origin calendar/restore-zone)
+    grep -Fxq -- "- ORIGIN: $library/$record" "app/.lorebin/records/$origin/RECORD.md"
+    "$bin" --root app doctor
+    mkdir '___' "$library"
+    for dir in '___' "$library"; do
+        "$bin" --root "$dir" init >/dev/null
+        "$bin" --root "$dir" project --json | jq -e '.result.slug == null' >/dev/null
+    done
+    "$bin" show "$library" --json | jq -e '.result.slug == "calendar"' >/dev/null
+)
+
 mkdir search
 (
     cd search
@@ -553,6 +616,7 @@ mkdir inbox-citations
     "$bin" --root library edit "$source_id" --status closed >/dev/null
     target="$library/$source_id"
     expect_error 2 new Bad --inbox --source "bad_name/$source_id"
+    expect_error 3 new Bad --inbox --source "p-bad/$source_id"
     expect_error 3 new Bad --inbox --source "$library/missing"
     suggestion=$("$bin" new "Check dates" --inbox --source "$library/restore-zone")
     test "$("$bin" new "Check dates" --inbox --source "$target")" = "$suggestion"
@@ -604,7 +668,8 @@ mkdir references
     "$bin" --root local project upgrade >/dev/null
     "$bin" --root local ref "${id#*-}" --json | jq -e '.result | map(.line) == [2,3,4,5]' >/dev/null
     "$bin" --root local ref "$peer/${id#*-}" --json | jq -e --arg task "$task" '.result | map(.id // .line) == [$task,1,3]' >/dev/null
-    expect_error 2 --root local new Bad --source "p-bad/$id"
+    expect_error 2 --root local new Bad --source "bad_name/$id"
+    expect_error 3 --root local new Bad --source "p-bad/$id"
     expect_error 2 --root local new Bad --depends-on "$target"
     expect_error 2 --root local new Bad --supersedes "$target"
     expect_error 2 --root local new Bad --origin "$id"
