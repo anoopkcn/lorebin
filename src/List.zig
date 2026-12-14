@@ -1,12 +1,14 @@
 const List = @This();
 const std = @import("std");
 const Io = std.Io;
+const terminal = @import("terminal.zig");
+const Color = Io.Terminal.Color;
 const mem = std.mem;
 const Record = @import("Record.zig");
 const Suggestion = @import("Suggestion.zig");
 const Str = []const u8;
 
-writer: *Io.Writer,
+term: Io.Terminal,
 columns: usize = 0,
 key_width: usize = 19,
 spaced: bool = false,
@@ -30,14 +32,15 @@ pub fn terminalWidth(io: Io) !usize {
     return if (result.device_io_control < 0) 0 else size.col;
 }
 
+pub fn recordTitle(list: *List, id: Str, kind: Record.Kind, status: ?Str, title: Str) !void {
+    if (kind != .task) return list.item(id, @tagName(kind), null, title);
+    const closed = mem.eql(u8, status.?, "CLOSED");
+    try list.item(id, if (closed) "closed task" else "open task", if (closed) .green else .yellow, title);
+}
+
 pub fn record(list: *List, s: Record.Summary) !void {
-    const label: Str = switch (s.type) {
-        .task => if (mem.eql(u8, s.status.?, "CLOSED")) "closed task" else "open task",
-        .note => "note",
-        .decision => "decision",
-    };
-    try list.item(s.id, label, s.title);
-    if (s.slug) |slug| try list.field("Slug", slug);
+    try list.recordTitle(s.id, s.type, s.status, s.title);
+    if (s.slug) |slug| try list.idField("Slug", slug);
     if (s.type != .task) {
         if (s.status) |status| try list.field("Status", status);
     }
@@ -46,19 +49,23 @@ pub fn record(list: *List, s: Record.Summary) !void {
 pub fn suggestion(list: *List, s: Suggestion, box: Suggestion.Box, view: enum { brief, summary, full }) !void {
     var buf: [label_width]u8 = undefined;
     const label = std.fmt.bufPrint(&buf, "{t} {t}", .{ s.status, s.type }) catch unreachable;
-    try list.item(s.id, label, s.title);
+    try list.item(s.id, label, switch (s.status) {
+        .pending, .accepting => .yellow,
+        .accepted => .green,
+        .dismissed, .withdrawn => .dim,
+    }, s.title);
     if (!s.isLocal()) {
-        if (box == .inbox) try list.field("From", s.sender) else try list.field("To", s.recipient);
+        if (box == .inbox) try list.idField("From", s.sender) else try list.idField("To", s.recipient);
     }
     if (s.reason) |reason| try list.field("Reason", reason);
-    if (s.record_id) |id| try list.field("Record", id);
+    if (s.record_id) |id| try list.idField("Record", id);
     if (view != .brief) {
         if (s.source) |id| {
             if (s.isLocal()) {
-                try list.field("Source", id);
+                try list.idField("Source", id);
             } else {
                 var origin: [41]u8 = undefined;
-                try list.field("Origin", try std.fmt.bufPrint(&origin, "{s}/{s}", .{ s.sender, id }));
+                try list.idField("Origin", try std.fmt.bufPrint(&origin, "{s}/{s}", .{ s.sender, id }));
             }
         }
         var lines = mem.tokenizeScalar(u8, s.properties, '\n');
@@ -71,7 +78,7 @@ pub fn suggestion(list: *List, s: Suggestion, box: Suggestion.Box, view: enum { 
         }
         if (view == .full) {
             const body = mem.trimEnd(u8, s.body orelse "", "\r\n");
-            if (body.len != 0) try list.writer.print("\n{s}\n", .{body});
+            if (body.len != 0) try list.term.writer.print("\n{s}\n", .{body});
         }
     }
 }
@@ -84,32 +91,41 @@ fn narrow(list: List) bool {
     return list.columns != 0 and list.columns < list.valueColumn() + 16;
 }
 
-pub fn item(list: *List, key: Str, label: Str, title: Str) !void {
-    const w = list.writer;
-    if (list.started and (list.spaced or list.narrow())) try w.writeByte('\n');
+pub fn item(list: *List, key: Str, label: Str, color: ?Color, title: Str) !void {
+    const w = list.term.writer;
+    const stacked = list.narrow();
+    if (list.started and (list.spaced or stacked)) try w.writeByte('\n');
     list.started = true;
-    try w.writeAll(key);
-    if (list.narrow()) {
-        if (key.len + 4 + label.len > list.columns) try w.writeByte('\n');
-        try w.print("  [{s}]\n  ", .{label});
-        return list.value(2, title);
+    try terminal.write(list.term, .cyan, key);
+    if (stacked and key.len + 4 + label.len > list.columns) try w.writeByte('\n');
+    try w.splatByteAll(' ', if (stacked) 2 else (list.key_width -| key.len) + 2);
+    try w.writeByte('[');
+    try terminal.write(list.term, color, label);
+    try w.writeByte(']');
+    if (stacked) {
+        try w.writeAll("\n  ");
+    } else {
+        try w.splatByteAll(' ', label_width - label.len);
     }
-    try w.splatByteAll(' ', (list.key_width -| key.len) + 2);
-    try w.print("[{s}]", .{label});
-    try w.splatByteAll(' ', label_width - label.len);
-    try list.value(list.valueColumn(), title);
+    try list.value(if (stacked) 2 else list.valueColumn(), title, .bold);
 }
 
 pub fn field(list: List, label: Str, text: Str) !void {
-    const w = list.writer;
-    if (list.narrow()) {
-        try w.print("  {s}: ", .{label});
-        return list.value(label.len + 4, text);
-    }
-    try w.splatByteAll(' ', list.key_width + 2);
-    try w.print("{s}:", .{label});
-    try w.splatByteAll(' ', label_width + 1 - label.len);
-    try list.value(list.valueColumn(), text);
+    try list.detail(label, text, null);
+}
+
+pub fn idField(list: List, label: Str, text: Str) !void {
+    try list.detail(label, text, .cyan);
+}
+
+fn detail(list: List, label: Str, text: Str, color: ?Color) !void {
+    const w = list.term.writer;
+    const stacked = list.narrow();
+    try w.splatByteAll(' ', if (stacked) 2 else list.key_width + 2);
+    try terminal.write(list.term, .bold, label);
+    try w.writeByte(':');
+    try w.splatByteAll(' ', if (stacked) 1 else label_width + 1 - label.len);
+    try list.value(if (stacked) label.len + 4 else list.valueColumn(), text, color);
 }
 
 pub fn passage(list: List, heading: Str, text: Str) !void {
@@ -121,8 +137,8 @@ pub fn passage(list: List, heading: Str, text: Str) !void {
     try list.field("Passage", text);
 }
 
-fn value(list: List, indent: usize, text: Str) !void {
-    const w = list.writer;
+fn value(list: List, indent: usize, text: Str, color: ?Color) !void {
+    const w = list.term.writer;
     var lines = mem.splitScalar(u8, text, '\n');
     var first = true;
     while (lines.next()) |line| {
@@ -131,7 +147,7 @@ fn value(list: List, indent: usize, text: Str) !void {
             if (!first and rest.len != 0) try w.splatByteAll(' ', indent);
             first = false;
             const end = if (list.columns > indent) lineEnd(rest, indent, list.columns) else rest.len;
-            try w.writeAll(rest[0..end]);
+            try terminal.write(list.term, color, rest[0..end]);
             try w.writeByte('\n');
             if (end == rest.len) break;
             rest = mem.trimStart(u8, rest[end..], " \t");
@@ -169,9 +185,9 @@ fn lineEnd(text: Str, indent: usize, columns: usize) usize {
 test "titles and details wrap in the same column at 80 columns" {
     var buf: [1024]u8 = undefined;
     var w = Io.Writer.fixed(&buf);
-    var list: List = .{ .writer = &w, .columns = 80 };
-    try list.item("20261214-gtkhc87kpd", "dismissed task", "Move the JUPITER environment's bytecode cache off scratch");
-    try list.field("To", "p-20261214-h905zp1km6");
+    var list: List = .{ .term = .{ .writer = &w, .mode = .no_color }, .columns = 80 };
+    try list.item("20261214-gtkhc87kpd", "dismissed task", .dim, "Move the JUPITER environment's bytecode cache off scratch");
+    try list.idField("To", "p-20261214-h905zp1km6");
     try list.field("Reason", "Already addressed in the environment setup.");
     try list.field("Path", ".lorebin/records/20261214-gtkhc87kpd/RECORD.md");
     try std.testing.expectEqualStrings(
@@ -186,25 +202,25 @@ test "titles and details wrap in the same column at 80 columns" {
     , w.buffered());
 }
 
-test "narrow terminals stack the title below the identifier" {
+test "narrow terminals stack colored titles and keep passages plain" {
     var buf: [256]u8 = undefined;
     var w = Io.Writer.fixed(&buf);
-    var list: List = .{ .writer = &w, .columns = 40 };
-    try list.item("20261214-gtkhc87kpd", "pending task", "Move the JUPITER environment's bytecode cache off scratch");
-    try list.field("From", "p-20261214-h905zp1km6");
+    var list: List = .{ .term = .{ .writer = &w, .mode = .escape_codes }, .columns = 40 };
+    try list.recordTitle("20261214-gtkhc87kpd", .task, "OPEN", "Move the JUPITER environment's bytecode cache off scratch");
+    try list.passage("Reason", "Stale");
     try std.testing.expectEqualStrings(
-        \\20261214-gtkhc87kpd  [pending task]
-        \\  Move the JUPITER environment's
-        \\  bytecode cache off scratch
-        \\  From: p-20261214-h905zp1km6
-        \\
-    , w.buffered());
+        "\x1b[36m20261214-gtkhc87kpd\x1b[0m  [\x1b[33mopen task\x1b[0m]\n" ++
+            "  \x1b[1mMove the JUPITER environment's\x1b[0m\n" ++
+            "  \x1b[1mbytecode cache off scratch\x1b[0m\n" ++
+            "  \x1b[1mReason\x1b[0m: Stale\n",
+        w.buffered(),
+    );
 }
 
 test "long search headings and multiline passages keep their text" {
     var buf: [512]u8 = undefined;
     var w = Io.Writer.fixed(&buf);
-    const list: List = .{ .writer = &w };
+    const list: List = .{ .term = .{ .writer = &w, .mode = .no_color } };
     try list.passage("Findings (2026-12-14)", "First line\n  Indented line");
     try std.testing.expectEqualStrings(
         \\                     Section:          Findings (2026-12-14)

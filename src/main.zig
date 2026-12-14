@@ -152,14 +152,19 @@ const Output = struct {
     }
 
     fn list(out: Output, io: Io) !List {
-        return .{ .writer = out.term.writer, .columns = if (out.tty) try List.terminalWidth(io) else 0 };
+        return .{ .term = out.term, .columns = if (out.tty) try List.terminalWidth(io) else 0 };
     }
 
     fn projectInfo(out: Output, project: Project) !void {
         const parent = try project.readProjectId("forked-from");
         if (out.json) return out.result(.{ .id = project.id, .path = project.path, .forked_from = parent });
-        try out.term.writer.print("{s}  {s}\n", .{ project.id orelse "No project ID", project.path });
-        if (parent) |id| try out.term.writer.print("Forked from {s}\n", .{id});
+        try terminal.write(out.term, if (project.id != null) .cyan else null, project.id orelse "No project ID");
+        try out.term.writer.print("  {s}\n", .{project.path});
+        if (parent) |id| {
+            try out.term.writer.writeAll("Forked from ");
+            try terminal.write(out.term, .cyan, id);
+            try out.term.writer.writeByte('\n');
+        }
     }
 };
 
@@ -283,8 +288,8 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
             if (out.json) return out.result(.{ .suggested = suggested, .enabled = enabled });
             var list = try out.list(init.io);
             list.key_width = 21;
-            for (suggested) |target| try list.item(target, "suggested", try registry.location(target));
-            for (enabled) |target| try list.item(target, "enabled", try registry.location(target));
+            for (suggested) |target| try list.item(target, "suggested", null, try registry.location(target));
+            for (enabled) |target| try list.item(target, "enabled", .green, try registry.location(target));
             return;
         }
         const target = try args.one();
@@ -294,7 +299,8 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
         const enabled = action == .connect;
         try registry.setConnection(project, target, enabled);
         if (out.json) return out.result(.{ .target = target, .enabled = enabled });
-        return out.term.writer.print("{s}  {s}\n", .{ target, if (enabled) "enabled" else "disabled" });
+        try terminal.write(out.term, .cyan, target);
+        return out.term.writer.print("  {s}\n", .{if (enabled) "enabled" else "disabled"});
     }
 
     if (root != null) return error.InvalidInput;
@@ -329,7 +335,8 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
             list.key_width = 21;
             for (entries) |e| {
                 const preferred = e.preferred orelse false;
-                try list.item(e.id, if (!e.available) "unavailable" else if (preferred) "preferred" else "available", e.path);
+                const label: Str = if (!e.available) "unavailable" else if (preferred) "preferred" else "available";
+                try list.item(e.id, label, if (e.available) null else .yellow, e.path);
                 if (!e.available and preferred) try list.field("Preferred", "yes");
             }
         },
@@ -432,7 +439,7 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
     for (result.matches) |match| {
         try list.record(match.record);
         if (match.project) |p| {
-            try list.field("Project", p.id orelse "local");
+            try list.idField("Project", p.id orelse "local");
             try list.field("Checkout", p.root);
         }
         try list.field("Matched", try mem.join(arena, ", ", match.reasons));
@@ -737,8 +744,7 @@ fn printSimilar(project: Project, registry: ?Registry, request: index.SimilarQue
         if (match.suggestion) |s| {
             try list.suggestion(s.*, .inbox, .brief);
         } else {
-            const label: Str = if (match.type != .task) @tagName(match.type) else if (mem.eql(u8, match.status.?, "OPEN")) "open task" else "closed task";
-            try list.item(match.id, label, match.title);
+            try list.recordTitle(match.id, match.type, match.status, match.title);
         }
         try list.field("Matched", try mem.join(project.arena, ", ", match.reasons));
     }
@@ -790,6 +796,7 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
             return out.result(display);
         }
         var list = try out.list(init.io);
+        if (full) list.term.mode = .no_color;
         const box: Suggestion.Box = if (mem.eql(u8, item.recipient, project.id.?)) .inbox else .outbox;
         return list.suggestion(item, box, if (full) .full else .summary);
     }
@@ -810,10 +817,10 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
         if (record.tags.len != 0) try list.field("Tags", try mem.join(arena, ", ", record.tags));
         if (record.files.len != 0) try list.field("Files", try mem.join(arena, ", ", record.files));
         for (record.links) |link| switch (link.kind) {
-            .SOURCE => try list.field("Source", link.target),
-            .ORIGIN => try list.field("Origin", link.target),
-            .SUPERSEDES => try list.field("Supersedes", link.target),
-            .@"DEPENDS-ON" => try list.field("Depends on", link.target),
+            .SOURCE => try list.idField("Source", link.target),
+            .ORIGIN => try list.idField("Origin", link.target),
+            .SUPERSEDES => try list.idField("Supersedes", link.target),
+            .@"DEPENDS-ON" => try list.idField("Depends on", link.target),
         };
     }
     if (record.summary.type != .task) {
@@ -842,7 +849,7 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
         } else try unresolved.append(arena, link.target);
     }
     const changed = try verification_history.changes(project, record, init.environ_map);
-    try printTaskSummary(arena, record, unresolved.items, changed, out);
+    try printTaskSummary(record, unresolved.items, changed, out);
 }
 
 fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
@@ -943,8 +950,12 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             const hits = try source.scan(project, request);
             if (out.json) return out.result(hits);
             for (hits) |hit| {
-                if (hit.id) |id| try out.term.writer.print("{s}  ", .{id});
-                try out.term.writer.print("{s}:{d}: {s}\n", .{ hit.path, hit.line, hit.text });
+                if (hit.id) |id| {
+                    try terminal.write(out.term, .cyan, id);
+                    try writer.writeAll("  ");
+                }
+                try terminal.write(out.term, .bold, hit.path);
+                try writer.print(":{d}: {s}\n", .{ hit.line, hit.text });
             }
         },
         .doctor => {
@@ -954,16 +965,20 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             if (out.json) {
                 try out.result(issues);
             } else for (issues) |issue| {
-                try out.term.writer.print("{s}:{d}: {s}", .{ issue.path, issue.line, issue.reason });
-                if (issue.target) |target| try out.term.writer.print(" {s}", .{target});
-                try out.term.writer.writeByte('\n');
+                try writer.print("{s}:{d}: ", .{ issue.path, issue.line });
+                try terminal.write(out.term, .red, issue.reason);
+                if (issue.target) |target| {
+                    try writer.writeByte(' ');
+                    try terminal.write(out.term, .red, target);
+                }
+                try writer.writeByte('\n');
             }
             if (issues.len != 0) return error.DoctorProblems;
         },
     }
 }
 
-fn printTaskSummary(arena: mem.Allocator, record: Record, unresolved: []const Str, changed: []const verification_history.Change, out: Output) !void {
+fn printTaskSummary(record: Record, unresolved: []const Str, changed: []const verification_history.Change, out: Output) !void {
     var preamble = record.sections[0].paragraphs();
     var objective = preamble.next();
     var progress: ?Str = null;
@@ -1005,30 +1020,36 @@ fn printTaskSummary(arena: mem.Allocator, record: Record, unresolved: []const St
         }
     }
     const missing = "Not recorded";
-    try out.term.writer.print(
-        \\Objective: {s}
-        \\Latest progress: {s}
-        \\Verification: {s}
-        \\Verified: {s}
-        \\
-    , .{
-        objective orelse record.summary.title,
-        progress orelse missing,
-        verification orelse missing,
-        record.verified orelse missing,
-    });
+    const w = out.term.writer;
+    for ([_][2]Str{
+        .{ "Objective:", objective orelse record.summary.title },
+        .{ "Latest progress:", progress orelse missing },
+        .{ "Verification:", verification orelse missing },
+        .{ "Verified:", record.verified orelse missing },
+    }) |row| {
+        try terminal.write(out.term, .bold, row[0]);
+        try w.print(" {s}\n", .{row[1]});
+    }
     for (changed) |change| {
         if (change.commits) |count| {
-            try out.term.writer.print("Changed since verification: {s} ({d} commit{s}, latest {s})\n", .{
+            try terminal.write(out.term, .yellow, "Changed since verification:");
+            try w.print(" {s} ({d} commit{s}, latest {s})\n", .{
                 change.path, count, if (count == 1) "" else "s", change.latest,
             });
         } else {
-            try out.term.writer.print("Possibly changed since verification: {s} (modified {s}, approximate)\n", .{ change.path, change.latest });
+            try terminal.write(out.term, .yellow, "Possibly changed since verification:");
+            try w.print(" {s} (modified {s}, approximate)\n", .{ change.path, change.latest });
         }
     }
-    try out.term.writer.print("Unresolved dependencies: {s}\nNext step: {s}\n", .{
-        if (unresolved.len == 0) "None" else try mem.join(arena, ", ", unresolved), next orelse missing,
-    });
+    try terminal.write(out.term, if (unresolved.len == 0) .bold else .yellow, "Unresolved dependencies:");
+    if (unresolved.len == 0) try w.writeAll(" None");
+    for (unresolved, 0..) |id, i| {
+        try w.writeAll(if (i == 0) " " else ", ");
+        try terminal.write(out.term, .cyan, id);
+    }
+    try w.writeByte('\n');
+    try terminal.write(out.term, .bold, "Next step:");
+    try w.print(" {s}\n", .{next orelse missing});
 }
 
 test {

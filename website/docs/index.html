@@ -304,6 +304,8 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
         <li><code>--version</code> prints the installed version.</li>
         <li><code>--</code> ends option parsing. Lorebin treats the remaining arguments as literal values.</li>
       </ul>
+      <p>Lorebin uses color in terminals to highlight commands, IDs, statuses and warnings. Set <code>NO_COLOR=1</code> to turn it off. Lorebin also skips color when <code>TERM=dumb</code>, when you pipe or redirect output and when you use <code>--json</code>.</p>
+      <p>Standalone IDs, <code>show --full</code>, <code>skill show</code> and SQL results stay plain even in a terminal.</p>
 
       <h3 id="setup-help">Setup and help</h3>
       <details id="cmd-init">

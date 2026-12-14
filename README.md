@@ -89,7 +89,9 @@ For `PROJECT`, use the full project ID from `lorebin project list`.
 
 ## Use `lorebin` with a coding agent
 
-Any agent that can run `lorebin` in your project can use the same commands. The optional skill tells agents when to search, what to save and how to review suggestions. Run this command to install or update the skill for the agents Lorebin detects.
+Agents can use the same commands as people. Lorebin adds color only in a terminal. Pipes, files and `--json` output stay free of color codes. If your agent runs commands in a terminal, set `NO_COLOR=1` in its environment to get plain text.
+
+The optional skill tells agents when to search, what to save and how to review suggestions. Run this command to install or update the skill for the agents Lorebin detects.
 
 ```sh
 lorebin skill setup

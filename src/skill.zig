@@ -72,7 +72,7 @@ const Report = struct {
 
     pub fn print(report: Report, output: List) !void {
         var list = output;
-        if (report.conflict) try list.writer.writeAll("No changes made.\n") else if (report.dry_run) try list.writer.writeAll("Dry run.\n");
+        if (report.conflict) try list.term.writer.writeAll("No changes made.\n") else if (report.dry_run) try list.term.writer.writeAll("Dry run.\n");
         list.key_width = 0;
         for (report.steps) |step| {
             var width = step.agents.len - 1;
@@ -94,7 +94,7 @@ const Report = struct {
                 .replace => if (report.conflict) "skipped" else if (report.dry_run) "would replace" else "replaced",
                 .remove => if (report.conflict) "skipped" else if (report.dry_run) "would remove" else "removed",
             };
-            try list.item(names.buffered(), label, step.path);
+            try list.item(names.buffered(), label, if (step.change == .conflict) .red else null, step.path);
         }
     }
 };
