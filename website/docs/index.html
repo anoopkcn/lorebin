@@ -77,7 +77,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       <h3 id="project-setup">Project initialization</h3>
       <p><a href="#cmd-init"><code>lorebin init</code></a> creates <code>.lorebin/</code> in the current directory. A new project contains a project ID, an empty records directory and a <code>.gitignore</code> file that excludes the local cache. Running the command again preserves existing files.</p>
       <p>For most commands, Lorebin looks for <code>.lorebin/</code> in the current directory and then in each parent directory. Use <code>--root DIR</code> to select a specific directory and skip the upward search.</p>
-      <p>Run <code>lorebin project</code> to see which checkout you are using. Run <code>lorebin list</code> to find open tasks, then replace <code>ID</code> in <code>lorebin show ID</code> with a task ID from the list. Before creating a record, <a href="#similar-work">check for related work</a>.</p>
+      <p>Run <code>lorebin project</code> to see which checkout you are using. Run <code>lorebin list</code> to see open tasks, notes and decisions. To read a record, replace <code>ID</code> in <code>lorebin show ID</code> with its ID from the list. Before creating a record, <a href="#similar-work">check for related work</a>.</p>
 
       <h2 id="records">Records</h2>
       <p>A record is a Markdown file at <code>.lorebin/records/&lt;ID&gt;/RECORD.md</code>. <a href="#cmd-new"><code>lorebin new</code></a> creates the file and prints its ID. <a href="#cmd-show"><code>lorebin show ID --full</code></a> reads the full record, including edits made in a text editor.</p>
@@ -387,7 +387,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
         <summary><code>lorebin <b>list</b> [--inbox | --outbox] [OPTIONS]</code></summary>
         <p>List records by default, or choose one of <code>--inbox</code> and <code>--outbox</code> to list suggestions.</p>
         <ul>
-          <li><code>list</code> shows open tasks in ID order. Choose <code>--ready</code> for unblocked tasks, <code>--status closed</code> for closed tasks or <code>--all</code> (<code>-a</code>) for all records. Use <code>--cached</code> to read the last index.</li>
+          <li><code>list</code> shows open tasks, notes and decisions in ID order. Use <code>--all</code> (<code>-a</code>) to include closed tasks. Use <code>--type task</code> for open tasks only, <code>--ready</code> for unblocked tasks or <code>--status closed</code> for closed tasks. Use <code>--cached</code> to read the last index.</li>
           <li><code>list --inbox</code> shows pending suggestions and interrupted acceptances. Use <code>--all</code> to include accepted, dismissed and withdrawn suggestions.</li>
           <li><code>list --outbox</code> shows suggestions sent to other projects across all statuses. Use <code>--status pending</code> to see which still await review.</li>
         </ul>

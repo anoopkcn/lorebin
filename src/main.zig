@@ -756,10 +756,11 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
     const ready = args.remove("--ready") != null;
     const policy = args.policy();
     try args.done();
-    const tasks = (kind orelse .task) == .task;
-    if ((!tasks and (ready or status != null)) or (ready and (all or status != null))) return error.InvalidInput;
+    const tasks_only = ready or status != null;
+    if (tasks_only and kind != null and kind != .task) return error.InvalidInput;
+    if (ready and (all or status != null)) return error.InvalidInput;
     const records = try index.list(project, policy, .{
-        .kind = if (all) kind else kind orelse .task,
+        .kind = if (tasks_only) .task else kind,
         .task_status = if (all) null else try Args.taskStatus(status) orelse "OPEN",
         .ready = ready,
         .reverse = reverse,

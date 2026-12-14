@@ -22,6 +22,7 @@ Use the project's preferred `lorebin` executable. Pass `--root DIR` to select a 
 | Find earlier work, including closed tasks | `lorebin search "broken links"` or `lorebin search --file README.md` |
 | Read a handoff or the full record | `lorebin show ID` or `lorebin show ID --full` |
 | Find references in records and source files | `lorebin ref ID` |
+| List open tasks, notes and decisions | `lorebin list` |
 | List unblocked tasks or all open tasks | `lorebin list --ready` or `lorebin list --type task` |
 | Check pending suggestions | `lorebin list --inbox` or `lorebin show ID --full` |
 

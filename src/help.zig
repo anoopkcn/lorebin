@@ -48,7 +48,7 @@ pub const overview =
     \\
     \\Common commands:
     \\  new             Create a record or submit a task or note for review
-    \\  list            List open tasks, inbox suggestions or sent suggestions
+    \\  list            List open tasks, notes and decisions
     \\  show            Read a summary, full record, suggestion or project
     \\  edit            Update a record or annotate a suggestion
     \\  similar         Check for related records and suggestions before creating one
@@ -172,7 +172,7 @@ pub fn command(cmd: Command) Str {
             \\  lorebin new "Check cache expiry" --inbox --file src/cache.zig
             \\  lorebin new "Review the build" --outbox PROJECT --source ID --stdin
         ),
-        .list => page("List open tasks by default, including blocked tasks.", "list [--inbox|--outbox]",
+        .list => page("List open tasks, notes and decisions by default.", "list [--inbox|--outbox]",
             \\      --inbox          Show pending suggestions and acceptances in progress
             \\      --outbox         Show sent suggestions in all states
             \\  -a, --all            Include all records or all suggestion states

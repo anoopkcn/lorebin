@@ -523,6 +523,7 @@ Check the expiry."
     grep -Fxq -- '- TYPE: note' "$record"
     test "$(grep -c '^- ORIGIN:' "$record")" = 0
     test -z "$("$bin" list --inbox)"
+    "$bin" list | grep -Fxq "$saved  [note]            Cache"
     long_title="Move the JUPITER environment's bytecode cache off scratch"
     first=$("$bin" new "Inspect the scratch directory" --inbox)
     last=$("$bin" new "$long_title" --inbox)
@@ -808,7 +809,8 @@ grep -q 'Only tasks can be opened or closed' err
 expect_error 3 new "Broken link" --depends-on 20000101-0000000000
 "$bin" init >/dev/null
 test "$project" = "$(cat .lorebin/id)"
-test "$(cd sub && "$bin" list)" = "$id  [open task]       Check versions"
+printf '%s\n' "$id  [open task]       Check versions" "$note  [note]            Evidence" | sort >expected
+(cd sub && "$bin" list) | sort | cmp - expected
 expect_error 3 --root sub list
 "$bin" show "${note#*-}" --json | jq -e --arg id "$note" '.version == 1 and .result.record.id == $id' >/dev/null
 
@@ -864,6 +866,7 @@ cmp expected "$file"
 sed '/^Try a wheel\./,/^Check CUDA\./d' appended >"$file"
 first=$("$bin" new "Build a wheel")
 second=$("$bin" new "Try it" --depends-on "${first#*-}" --source "$id")
+"$bin" list --json | jq -e '.result | map(.status // .type) | sort == ["OPEN","OPEN","note"]' >/dev/null
 "$bin" list --type task --json | jq -e '.result | map(.status) == ["OPEN","OPEN"]' >/dev/null
 "$bin" list --status open --json | jq -e '.result | map(.status) == ["OPEN","OPEN"]' >/dev/null
 test "$("$bin" list --status closed)" = "$id  [closed task]     Check versions"
@@ -1295,6 +1298,7 @@ chmod 644 .lorebin/cache/index.sqlite
     jq -e '.result | .matches == [] and .omitted > 0' >/dev/null
 rm -rf .lorebin/cache
 chmod 555 .lorebin
+"$bin" list --json | jq -e '.result | map(.type) == ["note"]' >/dev/null
 "$bin" search --file src/envbuild.zig --json | jq -e '.result.matches | length > 0' >/dev/null
 chmod 755 .lorebin
 old=20261211-aaaaaaaaaa
@@ -1306,6 +1310,7 @@ printf '# Interim policy\n\n- TYPE: decision\n- SUPERSEDES: %s\n' "$old" >".lore
 printf '# Current policy\n\n- TYPE: decision\n- SUPERSEDES: %s\n\n## Policy\n\nUse containers.\n' "$mid" >".lorebin/records/$new/RECORD.md"
 printf '%s\n' 'closed task' decision note decision decision >labels
 "$bin" list -a | cut -d '[' -f2 | cut -d ']' -f1 | cmp - labels
+"$bin" list --cached -n 2 --json | jq -e '.result | map(.type) == ["decision","note"]' >/dev/null
 printf '%s\n' "$mid" "$new" 20261211-k7mx4p9q2v "$old" "$task" >"$tmp/reversed"
 "$bin" list -a -r | awk '{print $1}' | cmp - "$tmp/reversed"
 "$bin" list --type decision --reverse --json | jq -e --arg old "$old" --arg mid "$mid" --arg new "$new" '
