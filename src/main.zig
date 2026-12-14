@@ -5,6 +5,7 @@ const Io = std.Io;
 const Project = @import("Project.zig");
 const Registry = @import("Registry.zig");
 const Record = @import("Record.zig");
+const List = @import("List.zig");
 const Suggestion = @import("Suggestion.zig");
 const Catalog = @import("Catalog.zig");
 const index = @import("index.zig");
@@ -115,6 +116,10 @@ const Output = struct {
     fn saved(out: Output, summary: Record.Summary) !void {
         if (out.json) return out.result(summary);
         try out.writer.print("{s}\n", .{summary.id});
+    }
+
+    fn list(out: Output, io: Io) !List {
+        return List.init(io, .stdout(), out.writer);
     }
 
     fn suggestion(out: Output, s: Suggestion, box: Suggestion.Box) !void {
@@ -442,19 +447,22 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
         break :blk try retrieval.merge(arena, groups.items, query.limit);
     };
     if (out.json) return out.result(result);
+    var list = try out.list(init.io);
+    list.spaced = true;
     for (result.matches) |match| {
-        if (match.project) |p| try out.writer.print("{s}  {s}\n", .{ p.id orelse "local", p.root });
-        const s = match.record;
-        try out.writer.print("{s}  {s}  {s}\nMatched {s}\n{s}\n", .{
-            s.id, s.status orelse @tagName(s.type), s.title, try mem.join(arena, ", ", match.reasons), s.path,
-        });
-        for (match.passages) |passage| {
-            if (passage.heading.len != 0) try out.writer.print("{s}\n", .{passage.heading});
-            try out.writer.print("  {s}\n", .{passage.text});
+        try list.record(match.record);
+        if (match.project) |p| {
+            try list.field("Project", p.id orelse "local");
+            try list.field("Checkout", p.root);
         }
-        try out.writer.writeByte('\n');
+        try list.field("Matched", try mem.join(arena, ", ", match.reasons));
+        try list.field("Path", match.record.path);
+        for (match.passages) |passage| try list.passage(passage.heading, passage.text);
     }
-    if (result.omitted != 0) try out.writer.print("Omitted {d} passages.\n", .{result.omitted});
+    if (result.omitted != 0) {
+        if (result.matches.len != 0) try out.writer.writeByte('\n');
+        try out.writer.print("Omitted {d} passages.\n", .{result.omitted});
+    }
 }
 
 fn readBody(project: Project) !Str {
@@ -694,16 +702,8 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
                 .reverse = reverse,
             });
             if (out.json) return out.result(records);
-            for (records) |s| {
-                if (all) {
-                    const label = switch (s.type) {
-                        .task => s.status.?,
-                        .note => "NOTE",
-                        .decision => "DECISION",
-                    };
-                    try out.writer.print("{s}  {s:<8}  {s}\n", .{ s.id, label, s.title });
-                } else try out.writer.print("{s}  {s}\n", .{ s.id, s.title });
-            }
+            var list = try out.list(io);
+            for (records) |s| try list.record(s);
         },
         .ref, .todo => {
             const request: source.Scan = if (cmd == .ref) .{
@@ -822,6 +822,7 @@ fn printResume(arena: mem.Allocator, record: Record, unresolved: []const Str, ch
 }
 
 test {
+    _ = List;
     _ = Project;
     _ = Registry;
     _ = Record;

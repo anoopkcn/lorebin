@@ -69,7 +69,7 @@ lorebin show $task
 The output of `lorebin ls` looks like this. Your ID will differ.
 
 ```text
-20261211-k7mx4p9q2v  Investigate broken links in the published README
+20261211-k7mx4p9q2v  [open task]       Investigate broken links in the published README
 ```
 
 In a new shell, run `lorebin ls` to find the ID again. You can use a unique prefix of the part after the dash, such as `lorebin show k7mx` for the example above.
@@ -423,9 +423,11 @@ echo "Check the installation guide." | lorebin append "$review" --section "Next 
 
 `lorebin ls [-a | -c] [--type TYPE] [-r] [--cached]` lists records in ID order. By default it lists open tasks, including blocked ones.
 
+The `ls`, `ready` and `search` commands show the ID, a label such as `[open task]` or `[note]`, and the title. In a terminal, long titles and details wrap to fit the window. Lorebin skips wrapping when you pipe or redirect the output. Use `--json` in scripts that need individual fields.
+
 | Option | Effect |
 |---|---|
-| `-a`, `--all` | All records, with the task status or record type between the ID and title. |
+| `-a`, `--all` | All tasks, notes and decisions. |
 | `-c`, `--closed` | Closed tasks only. |
 | `--type task` | Open tasks by default. Add `-a` for both open and closed tasks or `-c` for closed tasks. |
 | `--type note` | Notes only. |

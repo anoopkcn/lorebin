@@ -20,7 +20,7 @@ trap 'rm -rf "$tmp"' EXIT
     grep -Fxq -- '- STATUS: CLOSED' "$file"
 
     "$bin" search smokeprobe >matches
-    grep -Fxq "$id  CLOSED  Check record writes" matches
+    grep -Fxq "$id  [closed task]     Check record writes" matches
     grep -Fq 'Found the smokeprobe marker.' matches
 
     echo 'First writer.' | "$bin" append "$id" --section Findings --stdin &
@@ -46,7 +46,7 @@ trap 'rm -rf "$tmp"' EXIT
     wait "$first"
     open=$("$bin" ls --cached)
     task=${open%% *}
-    test "$open" = "$task  Check concurrent conversion"
+    test "$open" = "$task  [open task]       Check concurrent conversion"
     grep -Fq "TASK($task)" src/sample.zig
     grep -Fxq -- '- FILES: src/sample.zig' ".lorebin/records/$task/RECORD.md"
 

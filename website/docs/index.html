@@ -307,6 +307,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
       </details>
 
       <h3 id="browse-records">Lists and summaries</h3>
+      <p>Each entry starts with an ID, a label such as <code>[open task]</code> or <code>[note]</code>, and the title. Lorebin wraps long titles and details in a terminal. Piped and redirected output stays unwrapped. Use <code>--json</code> to read individual fields in a script.</p>
       <p>With <code>--cached</code>, <code>ls</code> and <code>ready</code> list records and check dependencies against the <a href="#records-and-index">existing index</a> without reading Markdown.</p>
       <details id="cmd-ls">
         <summary><code>lorebin <b>ls</b> [-a | -c] <span>[--type TYPE]</span> [-r] <span>[--cached]</span></code></summary>
