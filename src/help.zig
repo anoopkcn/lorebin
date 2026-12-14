@@ -18,34 +18,34 @@ pub const overview =
     \\Usage:
     \\  lorebin [command] [flags]
     \\
+    \\Setup and help:
+    \\  init            Initialize a Lorebin project
+    \\  project         Manage project IDs, checkouts and connections
+    \\  skill           Manage the Lorebin skill for coding agents
+    \\  version         Print the installed version
+    \\  help            Show help for a command
+    \\
     \\Common commands:
-    \\  new      Create a record or submit a task or note for review
-    \\  list     List open tasks, inbox suggestions or sent suggestions
-    \\  show     Read a summary, full record, suggestion or project
-    \\  edit     Change a record, update progress or close a task
-    \\  similar  Check for related records and suggestions before creating one
-    \\  todo     Preview or convert TODO comments into tasks
+    \\  new             Create a record or submit a task or note for review
+    \\  list            List open tasks, inbox suggestions or sent suggestions
+    \\  show            Read a summary, full record, suggestion or project
+    \\  edit            Change a record, update progress or close a task
+    \\  similar         Check for related records and suggestions before creating one
+    \\  todo            Preview or convert TODO comments into tasks
     \\
     \\Search and links:
-    \\  search   Rank passages by query or file
-    \\  sync     Update this checkout's SQLite index from Markdown
-    \\  query    Run read-only SQL on this checkout's index
-    \\  ref      Find an ID in records and source files
-    \\  doctor   Check record links and task handoffs
+    \\  search          Rank passages by query or file
+    \\  sync            Update this checkout's SQLite index from Markdown
+    \\  query           Run read-only SQL on this checkout's index
+    \\  ref             Find an ID in records and source files
+    \\  doctor          Check record links and task handoffs
     \\
     \\Suggestions:
-    \\  list inbox   Review local and incoming suggestions
-    \\  list outbox  Check suggestions sent to other projects
-    \\  accept       Create a local record from a suggestion
-    \\  dismiss      Decline a pending suggestion
-    \\  withdraw     Retract a pending suggestion you sent
-    \\
-    \\Setup and help:
-    \\  init     Initialize a Lorebin project
-    \\  project  Manage project IDs, checkouts and connections
-    \\  skill    Manage the Lorebin skill for coding agents
-    \\  version  Print the installed version
-    \\  help     Show help for a command
+    \\  list --inbox    Review local and incoming suggestions
+    \\  list --outbox   Check suggestions sent to other projects
+    \\  accept          Create a local record from a suggestion
+    \\  dismiss         Decline a pending suggestion
+    \\  withdraw        Retract a pending suggestion you sent
     \\
     \\Options:
     \\
@@ -59,20 +59,6 @@ pub const overview =
 fn page(comptime summary: Str, comptime usage: Str, comptime details: Str) Str {
     return summary ++ "\n\nUsage:\n  lorebin " ++ usage ++ " [flags]\n\n" ++
         details ++ "\n\nGlobal options:\n" ++ global_options;
-}
-
-pub fn boxHelp(box: @import("Suggestion.zig").Box) Str {
-    const options =
-        \\Use -a or --all for the full history, or --status STATE for one status.
-        \\States: pending, accepting, accepted, dismissed, withdrawn.
-        \\Filter by -t, --type TYPE, --tag TAG or -f, --file PATH.
-        \\Use -r, --reverse to see oldest first and -n, --limit N to cap results.
-        \\Use 'lorebin show ID --full' to read a suggestion.
-    ;
-    return switch (box) {
-        .inbox => page("List pending suggestions and acceptances in progress.", "list inbox", options),
-        .outbox => page("List suggestions sent to other projects, newest first.", "list outbox", options),
-    };
 }
 
 pub fn projectAction(action: ProjectAction) Str {
@@ -165,8 +151,10 @@ pub fn command(cmd: Command) Str {
             \\  lorebin new "Check cache expiry" --inbox --file src/cache.zig
             \\  lorebin new "Review the build" --outbox PROJECT --source ID --stdin
         ),
-        .list => page("List open tasks by default, including blocked tasks.", "list [inbox|outbox]",
-            \\  -a, --all            Include all record types and statuses
+        .list => page("List open tasks by default, including blocked tasks.", "list [--inbox|--outbox]",
+            \\      --inbox          Show pending suggestions and acceptances in progress
+            \\      --outbox         Show sent suggestions in all states
+            \\  -a, --all            Include all records or all suggestion states
             \\      --ready          Show open tasks with all dependencies closed
             \\  -t, --type TYPE      Select task, note or decision
             \\      --status STATE   Select open or closed tasks, or a suggestion state
@@ -176,7 +164,9 @@ pub fn command(cmd: Command) Str {
             \\  -r, --reverse        Reverse the order before applying the limit
             \\      --cached         Read records from the last index
             \\
-            \\Use 'lorebin help list inbox' or 'lorebin help list outbox' for suggestion filters.
+            \\Suggestions appear newest first. Filter by --status pending, accepting,
+            \\accepted, dismissed or withdrawn. Use --ready and --cached only for records.
+            \\Read a suggestion with 'lorebin show ID --full'.
         ),
         .show => page("Summarize a record, suggestion or project.", "show ID",
             \\Use a full ID, a unique prefix after the dash or a record slug.

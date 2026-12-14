@@ -23,7 +23,7 @@ Use the project's preferred `lorebin` executable. Pass `--root DIR` to select a 
 | Read a handoff or the full record | `lorebin show ID` or `lorebin show ID --full` |
 | Find references in records and source files | `lorebin ref ID` |
 | List unblocked tasks or all open tasks | `lorebin list --ready` or `lorebin list` |
-| Check pending suggestions | `lorebin list inbox` or `lorebin show ID --full` |
+| Check pending suggestions | `lorebin list --inbox` or `lorebin show ID --full` |
 
 ## Decide what to save as you work
 
@@ -31,7 +31,9 @@ Watch for results that change the next step or would save someone from repeating
 
 Track work when asked. Otherwise, skip routine lookups, generic ideas and changes already explained by Git or documentation. If nothing qualifies, leave Lorebin unchanged and omit the check from your reply.
 
-Before creating a record or suggestion, search by symptom or file with `lorebin search --local "broken links"` or `lorebin search --local --file README.md`. Use `lorebin similar "broken links" -f README.md` to check related titles and files in local records and pending inbox suggestions. A shared file alone does not establish that two tasks cover the same problem. Add new evidence or corrections to a matching record. Avoid duplicating an existing proposal.
+Before creating a record or suggestion, search by symptom or file with `lorebin search --local "broken links"` or `lorebin search --local --file README.md`. Use `lorebin similar "broken links" --file README.md` to compare titles and file paths with local records and inbox suggestions.
+
+Two tasks can mention the same file for different reasons. If a record covers the same problem, add new evidence or corrections there. If a suggestion already covers it, avoid submitting a duplicate.
 
 - **Task.** Keep one task per problem across commits and sessions. Save searchable error text in `Symptoms`, failed approaches in `Attempts` and confirmed causes in `Cause`. Record blockers, regressions and results that affect the next action. Link independent follow-ups with `--source ID`.
 - **Note.** Save a reusable check, workaround or project constraint. Explain when it applies and how to verify it. Use `lorebin new TITLE --type note --source ID --stdin` to cite the original task.
@@ -48,7 +50,7 @@ Search for the symptom in the words someone would use before knowing the cause. 
 lorebin search "404 install link" --file README.md
 ```
 
-A record can match the text, the file or both. Check the reason for each match. Read a promising record with `lorebin show ID` and compare the reported conditions with the current code, environment and later decisions. For a match from another project, use `lorebin show PROJECT/ID` or select a specific checkout with `lorebin --root DIR show ID`.
+A record can match the text, the file or both. Check the reasons for each match. Read a summary with `lorebin show ID` or the full Markdown with `lorebin show ID --full`. Compare the findings with the current code, environment and later decisions. For a match from another project, use `lorebin show PROJECT/ID` or select a specific checkout with `lorebin --root DIR show ID`.
 
 ### Resume a task
 
@@ -110,7 +112,9 @@ Confirm that the task is `CLOSED`. Check any broken links, unresolved dependenci
 
 Use `new --stdin` to supply a Markdown body. Link relevant paths with `--file PATH`, supporting records with `--source ID` and prerequisite tasks with `--depends-on ID`. Keep secrets out of records and suggestions.
 
-Use `lorebin edit ID --append Findings -m TEXT` to add text under the last matching heading or create the section. Use `--replace SECTION` to replace a section and `--clear SECTION` to remove it. Preserve unrelated properties and others' text. If edits may overlap, read `lorebin show ID --json` and pass `.result.record.revision` to `edit` with `--revision`.
+Use `lorebin edit ID --append Findings -m TEXT` to add text under the last matching heading or create the section. Both `--replace SECTION` and `--clear SECTION` affect the entire section, including subsections. Read it first and preserve unrelated properties and others' text.
+
+If edits may overlap, run `lorebin show ID --full --json`. Review the Markdown in `.result.text` and pass the corresponding `.result.record.revision` to `edit` with `--revision`.
 
 Slugs are optional. Set one with `new TITLE --slug NAME` or `edit ID --slug NAME`. Use full IDs for durable references. Lorebin resolves slugs to full IDs when saving links.
 
@@ -126,17 +130,17 @@ The preview runs at / and the published site lives under /project/. The install 
 EOF
 ```
 
-The default proposal is a task. Use `--type note` for a possible reusable check. You can cite one local record with `--source ID`. The inbox is shared by checkouts of this project on this machine.
+Suggestions default to tasks. Use `--type note` for a reusable check. You can cite one local record with `--source ID`. Checkouts with the same project ID share the inbox on this machine.
 
 ## Search connected projects
 
 By default, search covers this checkout and all its enabled direct connections. Check `lorebin project scope` for the checkout's setting. Use `--local` to stay in this checkout for one query or `--connected` to include direct connections when the setting is `local`. To search those projects' connections too, use `lorebin search "interpreter cache" --connected --depth 2`.
 
-To cite a connected record, pass `--source PROJECT/ID` to `lorebin new` using both full IDs.
+To cite a record from another registered project, pass `--source PROJECT/ID` to `lorebin new`. Use the full project ID. Lorebin resolves the record ID or slug in the selected checkout and saves the full reference.
 
 ## Share a finding with another project
 
-Share only what the user has authorized. Set `recipient` to a project ID marked `enabled` by `lorebin project connections`. A `suggested` connection grants no access. Set `source_id` to the local record ID that documents your finding.
+Share only what the user has authorized. Set `recipient` to a project ID marked `enabled` by `lorebin project connections`. You cannot send suggestions over a connection marked `suggested`. Set `source_id` to the ID of the local record that documents your finding.
 
 Explain the finding, why it matters and how to check it without the source project. This example proposes a task for another project with the same cache settings.
 
@@ -146,16 +150,16 @@ Our Python 3.12 job restored a 3.11 environment. Both builds use only the lockfi
 EOF
 ```
 
-Add `--type note` for a reusable check. Use the returned suggestion ID with `lorebin show ID --full` to check the outcome.
+Add `--type note` for a reusable check. Use `lorebin list --outbox` to check the status of sent suggestions and `lorebin show ID --full` to read one in full.
 
 ## Review suggestions
 
-When choosing work, skim local and incoming suggestions with `lorebin list inbox -n 10`. Pending suggestions stay out of `list --ready` and record searches. Read a relevant proposal with `lorebin show ID --full`. Check the evidence and search for existing records before accepting. Leave your own proposals for the user or another agent to review.
+When choosing work, check `lorebin list --inbox -n 10`. Pending suggestions stay out of task lists and record searches. Read a relevant suggestion with `lorebin show ID --full` and compare it with existing work using `lorebin show ID --similar`. Check the evidence before accepting. Leave your own suggestions for the user or another agent to review.
 
 Check `lorebin project acceptance` in the receiving checkout before running `lorebin accept ID`. Acceptance creates a record. It does not authorize the work described in it.
 
 - In the default `agent` mode, you may accept relevant suggestions independently within the user's instructions.
-- In `manual` mode, show the user the proposal and obtain explicit approval before accepting it.
+- In `manual` mode, show the user the suggestion and obtain explicit approval before accepting it.
 - In `disabled` mode, do not create a record. Never change the policy to bypass review.
 
 Retry interrupted acceptance in the original checkout. If the reserved record already has the matching `SUGGESTION` ID, the retry only finishes the registry update and needs no further approval. Otherwise apply the current policy before creating a missing record. When dismissing incorrect or already resolved advice, explain why with `lorebin dismiss ID -m TEXT`. The sender can read the reason.

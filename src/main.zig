@@ -725,11 +725,10 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
     const status = try args.option("--status");
     if (all and status != null) return error.InvalidInput;
     var list = try out.list(init.io);
-    const ready = args.remove("--ready") != null;
-    const policy = args.policy();
-    if (try args.command(Suggestion.Box)) |box| {
+    const inbox = args.remove("--inbox") != null;
+    if (inbox or args.remove("--outbox") != null) {
         try args.done();
-        if (ready or policy == .cached) return error.InvalidInput;
+        const box: Suggestion.Box = if (inbox) .inbox else .outbox;
         const here = project.id orelse return error.LegacyProject;
         const state = if (status) |v| std.meta.stringToEnum(Suggestion.Status, v) orelse return error.InvalidInput else null;
         const r = try Registry.open(init, project, false);
@@ -752,6 +751,9 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
         for (filtered.items) |item| try list.suggestion(item, box, .brief);
         return;
     }
+    const ready = args.remove("--ready") != null;
+    const policy = args.policy();
+    try args.done();
     const tasks = (kind orelse .task) == .task;
     if ((!tasks and (ready or status != null)) or (ready and (all or status != null))) return error.InvalidInput;
     const records = try index.list(project, policy, .{
@@ -899,11 +901,6 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             const action = (try args.command(help.ProjectAction)).?;
             if (!help_flag) try args.done();
             return out.text(help.projectAction(action));
-        }
-        if (topic == .list and args.values.items.len > 0 and !mem.startsWith(u8, args.values.items[0], "-")) {
-            const box = (try args.command(Suggestion.Box)).?;
-            if (!help_flag) try args.done();
-            return out.text(help.boxHelp(box));
         }
         if (!help_flag) try args.done();
         return out.text(help.command(topic));

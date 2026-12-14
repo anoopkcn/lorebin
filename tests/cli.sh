@@ -31,10 +31,10 @@ test ! -e .lorebin
 "$bin" --root missing list -a --help --json | jq -e '.result | contains("--reverse")' >/dev/null
 expect_error 2 help unknown
 expect_error 2 context reinstall
-expect_error 2 help list extra
+expect_error 2 help list inbox
 
 test "$("$bin" project connect --help)" = "$("$bin" help project connect)"
-test "$("$bin" list inbox --help)" = "$("$bin" help list inbox)"
+test "$("$bin" list --inbox --help)" = "$("$bin" help list)"
 for removed in ls ready append close resume inbox outbox view set; do
     expect_error 2 "$removed"
 done
@@ -112,7 +112,10 @@ mkdir commands
     grep -q 'Another writer' "$file"
 
     pending=$("$bin" new "Possible regression" --inbox -t note -m "Check first." --tag check -f src/a)
-    "$bin" list inbox --tag check -f src/a -t note -n 1 --json | jq -e --arg id "$pending" '.result | map(.id) == [$id]' >/dev/null
+    expect_error 2 list inbox
+    expect_error 2 list outbox
+    expect_error 2 list --inbox --outbox
+    "$bin" list --tag check --inbox -f src/a -t note -n 1 --json | jq -e --arg id "$pending" '.result | map(.id) == [$id]' >/dev/null
     "$bin" show "${pending#*-}" --full --json | jq -e '.result.body == "Check first."' >/dev/null
     "$bin" edit "$child" --slug "${pending#*-}" >/dev/null
     expect_error 4 show "${pending#*-}"
@@ -223,7 +226,7 @@ mkdir projects
         grep -q "$task" out
         test ! -s err
         code=0
-        restricted list inbox >out 2>err || code=$?
+        restricted list --inbox >out 2>err || code=$?
         test "$code" = 1
         test ! -s out
         test "$(cat err)" = 'lorebin: PermissionDenied'
@@ -345,7 +348,7 @@ mkdir suggestions
         expect_error 2 --root sender new Bad --inbox --source "$source_id" --source "$source_id"
         expect_error 3 --root sender new Bad --inbox --source 20000101-0000000000
         expect_error 2 --root sender new Bad --inbox --stdin </dev/null
-        expect_error 2 --root sender list inbox -a --status pending
+        expect_error 2 --root sender list --inbox -a --status pending
         expect_error 2 --root sender accept
         test ! -e "$XDG_DATA_HOME"
     )
@@ -360,14 +363,14 @@ mkdir suggestions
     cmp first second
     task=$(cat first)
     note=$(propose --type note)
-    test "$("$bin" --root receiver list inbox)" = "$note  [pending note]    Review cache
+    test "$("$bin" --root receiver list --inbox)" = "$note  [pending note]    Review cache
                      From:             $sender
 
 $task  [pending task]    Review cache
                      From:             $sender"
-    "$bin" --root sender list outbox | grep -Fxq "                     To:               $receiver"
+    "$bin" --root sender list --outbox | grep -Fxq "                     To:               $receiver"
     "$bin" --root receiver show "$note" --full | grep -Fxq "                     Origin:           $sender/$source_id"
-    "$bin" --root receiver list inbox --json | jq -e --arg task "$task" --arg note "$note" '
+    "$bin" --root receiver list --inbox --json | jq -e --arg task "$task" --arg note "$note" '
         .result | map(.id) == [$note,$task] and all(.status == "pending" and .body == null)' >/dev/null
     "$bin" --root receiver show "$note" --full --json | jq -e '.result.body | contains("expired entries")' >/dev/null
     test "$("$bin" --root receiver list --ready)" = "$(cat receiver.id)  [open task]       Evidence"
@@ -379,7 +382,7 @@ $task  [pending task]    Review cache
     replacement=$(propose)
     test "$replacement" != "$task"
     "$bin" --root receiver dismiss "$note" --message "Already fixed" >/dev/null
-    test "$("$bin" --root sender list outbox --status dismissed)" = "$note  [dismissed note]  Review cache
+    test "$("$bin" --root sender list --outbox --status dismissed)" = "$note  [dismissed note]  Review cache
                      To:               $receiver
                      Reason:           Already fixed"
     propose --type note --json | jq -e --arg id "$note" '
@@ -395,11 +398,11 @@ $task  [pending task]    Review cache
         "$bin" --root "$dir" search Evidence >/dev/null
         test -z "$(git -C "$dir" status --porcelain)"
     done
-    "$bin" --root sender list outbox --json >sent
-    "$bin" --root receiver list inbox --all --json | cmp sent -
-    "$bin" --root sender list outbox --status dismissed --json | jq -e '
+    "$bin" --root sender list --outbox --json >sent
+    "$bin" --root receiver list --inbox --all --json | cmp sent -
+    "$bin" --root sender list --outbox --status dismissed --json | jq -e '
         .result | length == 2 and .[1].reason == "Already fixed"' >/dev/null
-    "$bin" --root receiver list inbox --json | jq -e --arg id "$revised" '.result | map(.id) == [$id]' >/dev/null
+    "$bin" --root receiver list --inbox --json | jq -e --arg id "$revised" '.result | map(.id) == [$id]' >/dev/null
     expect_error 3 --root sender accept "$revised"
     expect_error 4 --root receiver accept "$note"
     expect_error 4 --root receiver accept "$task"
@@ -416,14 +419,14 @@ $task  [pending task]    Review cache
     wait "$pid"
     cmp first second
     accepted=$(cat first)
-    "$bin" --root receiver list inbox --status accepted | grep -Fxq "                     Record:           $accepted"
+    "$bin" --root receiver list --inbox --status accepted | grep -Fxq "                     Record:           $accepted"
     record=".lorebin/records/$accepted/RECORD.md"
     grep -Fxq -- "- ORIGIN: $sender/$source_id" "receiver/$record"
     grep -Fxq -- "- SUGGESTION: $revised" "receiver/$record"
     grep -Fxq -- "- TYPE: note" "receiver/$record"
     "$bin" --root receiver search expired --json 2>err | jq -e --arg id "$accepted" '.result.matches[0].record.id == $id' >/dev/null
     grep -q "$sender" err
-    test -z "$("$bin" --root receiver list inbox)"
+    test -z "$("$bin" --root receiver list --inbox)"
     test "$(git -C receiver status --porcelain -uall)" = "?? $record"
     expect_error 4 --root clone accept "$revised"
     test -z "$(git -C clone status --porcelain)"
@@ -453,10 +456,9 @@ mkdir local-inbox
     test "$("$bin" new --inbox "Inspect zircon")" = "$task"
     "$bin" show "$task" --full --json | jq -e '
         .result | .sender == .recipient and .source == null and .body == "" and .type == "task"' >/dev/null
-    test "$("$bin" --root ../inbox-clone list inbox)" = "$task  [pending task]    Inspect zircon"
+    test "$("$bin" --root ../inbox-clone list --inbox)" = "$task  [pending task]    Inspect zircon"
     test -z "$(git status --porcelain -- .lorebin)"
-    test -z "$("$bin" list outbox --all)"
-    expect_error 3 withdraw "$task"
+    test -z "$("$bin" list --outbox --all)"
     expect_error 3 withdraw "$task"
     accepted=$("$bin" accept "$task")
     record=".lorebin/records/$accepted/RECORD.md"
@@ -492,11 +494,11 @@ Check the expiry."
     grep -Fxq -- '- TAGS: cache, checks' "$record"
     grep -Fxq -- '- TYPE: note' "$record"
     test "$(grep -c '^- ORIGIN:' "$record")" = 0
-    test -z "$("$bin" list inbox)"
+    test -z "$("$bin" list --inbox)"
     long_title="Move the JUPITER environment's bytecode cache off scratch"
     first=$("$bin" new "Inspect the scratch directory" --inbox)
     last=$("$bin" new "$long_title" --inbox)
-    "$bin" list inbox >listing
+    "$bin" list --inbox >listing
     printf '%s\n' "$last  [pending task]    $long_title" "$first  [pending task]    Inspect the scratch directory" | cmp - listing
     direct=$(printf '## Details\n\nDirect body.' | "$bin" new "Direct note" --type note --file src/a --stdin)
     grep -Fxq 'Direct body.' ".lorebin/records/$direct/RECORD.md"
