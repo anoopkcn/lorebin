@@ -10,6 +10,8 @@ pub const Origin = struct { id: ?Str, root: Str, local: bool };
 
 pub const Candidate = struct {
     id: Str,
+    kind: Record.Kind,
+    unapproved: bool,
     project: ?*const Origin = null,
     files: []const Str,
     tags: []const Str,
@@ -30,11 +32,17 @@ pub const Candidate = struct {
     pub fn loaded(record: *const Record) Candidate {
         return .{
             .id = record.summary.id,
+            .kind = record.summary.type,
+            .unapproved = Record.isUnapproved(record.summary.status),
             .files = record.files,
             .tags = record.tags,
             .links = record.links,
             .source = .{ .loaded = record },
         };
+    }
+
+    fn canReplace(source: *const Candidate, target: *const Candidate) bool {
+        return !source.unapproved and source.kind != .task and source.kind == target.kind;
     }
 
     fn textOnly(c: Candidate) bool {
@@ -143,7 +151,7 @@ pub fn rank(arena: mem.Allocator, entries: Candidates, file: ?Str, limit: usize,
             for (source.links) |link| {
                 if (link.kind != .SUPERSEDES) continue;
                 const target = entries.getPtr(link.target) orelse continue;
-                if (source == target) continue;
+                if (source == target or !source.canReplace(target)) continue;
                 if (source.priority != .none or target.priority != .none) target.superseded = true;
                 const better = @backingInt(target.priority) < @backingInt(source.priority) or
                     (target.priority == source.priority and target.score > source.score);
@@ -160,7 +168,7 @@ pub fn rank(arena: mem.Allocator, entries: Candidates, file: ?Str, limit: usize,
             const target = entries.getPtr(link.target) orelse continue;
             if (source == target) continue;
             const relevant = source.direct or target.direct or
-                (link.kind == .SUPERSEDES and source.priority != .none and source.priority != .linked);
+                (link.kind == .SUPERSEDES and source.canReplace(target) and source.priority != .none and source.priority != .linked);
             if (!relevant) continue;
             if (source.priority == .none) source.priority = .linked;
             if (target.priority == .none) target.priority = .linked;

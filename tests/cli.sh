@@ -602,6 +602,13 @@ grep -q '^20261201-0000000123  Edited 123$' many.after
 test -z "$(grep 20261201-0000000124 many.after)"
 test "$(grep -c . many.after)" = 299
 "$bin" --root many search Edited --cached | grep -q 20261201-0000000123
+policy=$("$bin" --root many new "Archive tasks" --type decision --file archive.zig)
+proposal=$("$bin" --root many new "Delete tasks" --type decision --supersedes "$policy")
+printf -- '- STATUS: In Review\n' >>"many/.lorebin/records/$proposal/RECORD.md"
+"$bin" --root many search tasks --file archive.zig --json >ranked
+jq -e --arg policy "$policy" --arg proposal "$proposal" '
+    [.result.matches[:2][].record.id] == [$policy, $proposal]' ranked >/dev/null
+"$bin" --root many search "tasks nonexistentword" --file archive.zig --json | cmp - ranked
 rm -rf many many.before many.after
 mkdir -p clone/.lorebin/records/20000101-1234567892/RECORD.md
 "$bin" --root clone ls >/dev/null
@@ -728,10 +735,16 @@ mkdir -p replacements/.lorebin
 
     followup=$("$bin" new "Check retention" --supersedes "$task")
     mixed=$("$bin" new "Change retention" --type note --supersedes "$decision")
-    proposal=$("$bin" new "Keep three snapshots" --type decision --supersedes "$decision")
+    proposal=$("$bin" new "Keep three backups" --type decision --supersedes "$decision")
     printf -- '- STATUS: PROPOSED\n' >>".lorebin/records/$proposal/RECORD.md"
     draft=$("$bin" new "Restore from the cloud" --type note --supersedes "$update")
     printf -- '- STATUS: Draft\n' >>".lorebin/records/$draft/RECORD.md"
+    "$bin" search snapshots --json | jq -e --arg decision "$decision" --arg update "$update" --arg note "$note" --arg mixed "$mixed" --arg proposal "$proposal" '
+        [.result.matches[].record.id] | .[:3] == [$decision, $update, $note] and (.[3:] | sort) == ([$mixed, $proposal] | sort)' >/dev/null
+    "$bin" search backups --json | jq -e --arg decision "$decision" --arg proposal "$proposal" '
+        [.result.matches[].record.id] == [$proposal, $decision]' >/dev/null
+    "$bin" search review --json | jq -e --arg task "$task" --arg followup "$followup" '
+        [.result.matches[].record.id] == [$task, $followup]' >/dev/null
     sort >expected <<EOF
 .lorebin/records/$followup/RECORD.md:5: task cannot supersede $task
 .lorebin/records/$mixed/RECORD.md:4: cannot supersede a record of another type $decision

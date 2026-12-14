@@ -260,11 +260,11 @@ fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !re
     };
     if (staged) try check(fts.xCreateFunction.?(fts, "preview", null, preview.rank, null));
     const hits_sql = if (staged)
-        \\SELECT docs.rowid, s.id, preview(docs, r.spans, r.markdown, ?3)
+        \\SELECT docs.rowid, s.id, preview(docs, r.spans, r.markdown, ?3), s.kind, s.status
         \\FROM docs CROSS JOIN records s ON docs.rowid = s.doc LEFT JOIN content r ON s.doc = r.doc
         \\WHERE docs MATCH ?1
     else
-        "SELECT rowid, NULL, NULL FROM docs WHERE docs MATCH ?1";
+        "SELECT rowid, NULL, NULL, NULL, NULL FROM docs WHERE docs MATCH ?1";
     const direct =
         \\, direct(doc) AS (
         \\  SELECT doc FROM hits UNION SELECT doc FROM files WHERE path = ?2
@@ -282,13 +282,13 @@ fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !re
         \\  UNION SELECT s.doc FROM replacements r CROSS JOIN links l ON l.doc = r.doc
         \\    CROSS JOIN records s ON s.id = l.target WHERE l.kind = 'SUPERSEDES'
         \\)
-        \\SELECT w.doc, h.doc IS NOT NULL, h.id, h.estimate FROM wanted w CROSS JOIN records s ON s.doc = w.doc
+        \\SELECT w.doc, h.doc IS NOT NULL, h.id, h.estimate, h.kind, h.status FROM wanted w CROSS JOIN records s ON s.doc = w.doc
         \\LEFT JOIN hits h ON h.doc = w.doc ORDER BY s.id
     ;
-    const with_file = direct ++ " SELECT d.doc, h.doc IS NOT NULL, h.id, h.estimate FROM direct d LEFT JOIN hits h ON d.doc = h.doc";
-    const text_only = " SELECT doc, 1, id, estimate FROM hits";
+    const with_file = direct ++ " SELECT d.doc, h.doc IS NOT NULL, h.id, h.estimate, h.kind, h.status FROM direct d LEFT JOIN hits h ON d.doc = h.doc";
+    const text_only = " SELECT doc, 1, id, estimate, kind, status FROM hits";
     const selection = if (has_links) related else if (request.file != null) with_file else text_only;
-    const statement = try arena.printSentinel("WITH RECURSIVE hits(doc, id, estimate) AS ({s}){s}", .{ hits_sql, selection }, 0);
+    const statement = try arena.printSentinel("WITH RECURSIVE hits(doc, id, estimate, kind, status) AS ({s}){s}", .{ hits_sql, selection }, 0);
     const stmt = try prepare(db, statement);
     defer _ = sql.sqlite3_finalize(stmt);
     try bind(stmt, 1, expression);
@@ -305,6 +305,8 @@ fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !re
             const id = try arena.dupe(u8, try column(stmt, 2));
             try entries.putNoClobber(arena, id, .{
                 .id = id,
+                .kind = std.meta.stringToEnum(Record.Kind, try column(stmt, 4)) orelse return error.CorruptIndex,
+                .unapproved = Record.isUnapproved(try optionalColumn(stmt, 5)),
                 .source = .{ .pending = .{ .doc = doc, .estimate = estimate } },
                 .files = try reader.strings(arena, .files, doc),
                 .tags = try reader.strings(arena, .tags, doc),

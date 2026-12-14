@@ -6,6 +6,15 @@ const Str = []const u8;
 
 pub const Kind = enum { task, note, decision };
 
+pub fn isUnapproved(status: ?Str) bool {
+    const value = status orelse return false;
+    for ([_]Str{
+        "DRAFT",      "PROPOSED",     "PENDING",  "IN REVIEW", "PENDING APPROVAL",
+        "UNAPPROVED", "NOT APPROVED", "DEFERRED", "REJECTED",  "WITHDRAWN",
+    }) |label| if (std.ascii.eqlIgnoreCase(value, label)) return true;
+    return false;
+}
+
 pub const Summary = struct {
     id: Str,
     path: Str,

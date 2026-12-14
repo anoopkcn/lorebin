@@ -193,10 +193,6 @@ const Problem = struct {
 };
 const Visit = enum { unseen, visiting, finished };
 const LinkKind = @FieldType(Record.Link, "kind");
-const unapproved_statuses = [_]Str{
-    "DRAFT",      "PROPOSED",     "PENDING",  "IN REVIEW", "PENDING APPROVAL",
-    "UNAPPROVED", "NOT APPROVED", "DEFERRED", "REJECTED",  "WITHDRAWN",
-};
 
 pub fn problems(catalog: Catalog, refs: *Registry.References) ![]const Problem {
     const Check = struct { record: *const Record, link: Record.Link, id: Str };
@@ -221,12 +217,8 @@ pub fn problems(catalog: Catalog, refs: *Registry.References) ![]const Problem {
                 } else if (target != null and target.?.summary.type != record.summary.type) {
                     try issues.append(catalog.arena, .at(record, link, "cannot supersede a record of another type"));
                 }
-                if (record.summary.status) |status| {
-                    for (unapproved_statuses) |label| {
-                        if (std.ascii.eqlIgnoreCase(status, label))
-                            try issues.append(catalog.arena, .at(record, link, "unapproved record cannot supersede"));
-                    }
-                }
+                if (Record.isUnapproved(record.summary.status))
+                    try issues.append(catalog.arena, .at(record, link, "unapproved record cannot supersede"));
             }
             if (target != null) continue;
             const ref = Project.qualified(link.target) orelse {
