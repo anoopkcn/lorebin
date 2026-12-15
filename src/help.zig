@@ -388,14 +388,24 @@ pub fn command(cmd: Command) Str {
             \\  setup   Install or upgrade the skill for detected or selected agents
             \\  status  Check installed skill files
             \\  remove  Remove skill files installed by Lorebin
-            \\  show    Print the guide that agents read
+            \\  show    Print the short agent guide or one topic
             \\
             \\Run 'lorebin help skill [command]' for details.
         ),
     };
 }
 
-pub const skill_show = page("Print the Markdown guide without the skill's YAML header.", "skill show", "You can read the guide without installing the skill.");
+pub const skill_show = page("Print the short agent guide or one topic as Markdown.", "skill show [TOPIC]",
+    \\Omit TOPIC for the essentials and a list of topics. You can read any
+    \\guide without installing the skill or opening a project.
+    \\
+    \\Topics:
+    \\  records      Create, update and close records
+    \\  handoff      Resume a task or leave it for someone else
+    \\  suggestions  Submit and review inbox suggestions
+    \\  connections  Search other projects and share findings
+    \\  query        Query the checkout's SQLite index
+);
 
 const agent_options =
     \\Options:

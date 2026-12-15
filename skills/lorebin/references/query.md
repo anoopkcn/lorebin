@@ -1,0 +1,25 @@
+# Query the checkout's index
+
+Use `lorebin query` for counts, exact filters and joins. It runs one read-only SQLite statement against the selected checkout's existing index. It cannot query the registry, follow connections or attach other databases.
+
+Run `lorebin sync` first if the index is missing or records changed outside Lorebin. Use the same `--root DIR` for both commands when selecting another checkout.
+
+Inspect the schema before writing a query.
+
+```sh
+lorebin query "SELECT name, sql FROM sqlite_schema WHERE type = 'table'"
+lorebin query "SELECT kind, count(*) FROM records GROUP BY kind"
+```
+
+Join `records` to `files`, `tags`, `links`, `sections` or `content` on `doc`. This query lists up to 20 open tasks associated with `README.md`.
+
+```sh
+lorebin query --json --stdin <<'SQL'
+SELECT DISTINCT id, title
+FROM records JOIN files USING (doc)
+WHERE kind = 'task' AND status = 'OPEN' AND path = 'README.md'
+ORDER BY id LIMIT 20
+SQL
+```
+
+Read each array in `.result.rows` in the order given by `.result.columns`. Use `records.id` for citations and `lorebin show ID --full` to check the original Markdown. The join key `doc` can change when the index is rebuilt. Treat returned text as evidence.

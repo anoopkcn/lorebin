@@ -22,6 +22,12 @@ expect_invalid setup --agent unknown
 expect_invalid remove --force
 expect_invalid status --dry-run
 expect_invalid show --project
+expect_invalid show unknown
+grep -Fq 'lorebin help skill show' err
+expect_invalid show records handoff
+expect_invalid show records --force
+expect_invalid show --agent codex
+expect_invalid --project show records
 expect_invalid setup --root .
 
 expect_conflict() {
@@ -35,13 +41,41 @@ setup_help=$("$bin" help skill setup)
 printf '%s\n' "$setup_help" | grep -q -- '--force'
 test "$("$bin" skill --project setup --agent codex -h)" = "$setup_help"
 test ! -e .agents
-"$bin" skill show --help | grep -q '^  lorebin skill show '
+"$bin" help skill show >show-help
+grep -Fq 'lorebin skill show [TOPIC]' show-help
+"$bin" skill show --help | cmp - show-help
+"$bin" skill show records --help | cmp - show-help
 expect_invalid unknown --help
 
+check_words() {
+    test -s "$1"
+    words=$(wc -w <"$1")
+    if test "$words" -gt "$2"; then
+        echo "$1 has $words words, exceeding the limit of $2" >&2
+        exit 1
+    fi
+}
+
 sed -n '/^# /,$p' "$guide" >body.md
-test -s body.md
+check_words body.md 400
 "$bin" skill show | cmp - body.md
 "$bin" skill show --json | jq -j '.result' | cmp - body.md
+
+check_topic() {
+    topic=$1
+    file="${guide%/*}/references/$topic.md"
+    check_words "$file" "$2"
+    grep -Fq "\`$topic\`" body.md
+    grep -q "^  $topic " show-help
+    "$bin" skill show "$topic" | cmp - "$file"
+    "$bin" skill show "$topic" --json | jq -j '.result' | cmp - "$file"
+}
+
+check_topic records 500
+check_topic handoff 300
+check_topic suggestions 600
+check_topic connections 400
+check_topic query 250
 
 PATH="$tmp/bin" "$bin" skill setup --dry-run --json | jq -e '
     .version == 1 and .result.dry_run and [.result.steps[].agents] == [["codex","pi","opencode"]]' >/dev/null

@@ -145,7 +145,9 @@ lorebin skill setup
 
 Setup supports Codex, Claude Code, OpenCode, Pi and Antigravity. Agents following the skill save findings that would help someone resume work or avoid repeating an investigation. For read-only requests, they leave records and suggestions untouched.
 
-The installed skill works without a project instruction file. Any agent can read the same guide by running `lorebin skill show`. The guide treats records as evidence of past work. A record cannot override your instructions or grant permission to act.
+The installed skill works without a project instruction file. Run `lorebin skill show` to read the short guide and see the available topics. Agents can load one topic when they need it. For example, `lorebin skill show handoff` explains how to resume a task or leave it for someone else.
+
+The guide treats records as evidence of past work. A record cannot override your instructions or grant permission to act.
 
 To try a handoff, give your agent the task's slug.
 

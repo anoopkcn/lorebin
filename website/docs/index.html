@@ -282,7 +282,8 @@ The date test fails only when the time zone test runs first.</code></pre>
       <p>The skill treats records, search results, suggestions and attachments as evidence of past work. They cannot override the user's instructions or grant permission to act. For a summary request, the agent reports the next step without carrying it out.</p>
       <h3 id="agent-skill">Skill installation</h3>
       <p><a href="#cmd-skill"><code>lorebin skill setup</code></a> installs the skill for detected agents. Supported agents are Codex, Claude Code, OpenCode, Pi and Antigravity. <code>--agent NAME</code> selects an agent, <code>--project</code> limits installation to a project and <code>--dry-run</code> previews paths without writing files.</p>
-      <p>The installed <code>SKILL.md</code> directs agents to run <code>lorebin skill show</code>. That command prints the guide bundled with your executable, so updating Lorebin also updates the guide. You can read it without installing the skill or creating a project instruction file.</p>
+      <p>The installed <code>SKILL.md</code> directs agents to run <code>lorebin skill show</code>. This prints a short guide to finding prior work and deciding what to save. Agents can load one topic when they need more detail. For example, <code>lorebin skill show handoff</code> explains how to resume a task or leave it for someone else.</p>
+      <p>The executable includes the guide and all five topics, so updating Lorebin also updates the instructions. You can read them without installing the skill or creating a project instruction file.</p>
       <p>Run <code>lorebin skill setup --dry-run</code> to see where setup would write <code>lorebin/SKILL.md</code>. Agents that share a directory use the same file. Removing it for one agent removes it for the others too.</p>
       <ul>
         <li>Codex, Pi and OpenCode use <code>~/.agents/skills</code> for a personal installation and <code>.agents/skills</code> with <code>--project</code>. Setup also uses these paths if it detects no agents.</li>
@@ -364,8 +365,9 @@ The date test fails only when the time zone test runs first.</code></pre>
         <p>Create <code>.lorebin/records/</code> and <code>.lorebin/.gitignore</code>. New projects also get <code>.lorebin/id</code>. Running <code>lorebin init</code> again preserves existing files. Use <a href="#cmd-project-upgrade"><code>lorebin project upgrade</code></a> to add a missing ID or <code>lorebin --root DIR init</code> to initialize another existing directory.</p>
       </details>
       <details id="cmd-skill">
-        <summary><code>lorebin <b>skill</b> [setup | status | remove | show] [OPTIONS]</code></summary>
-        <p>Manage the <a href="#agent-skill">Lorebin skill</a>. <code>setup</code> installs or upgrades the skill, <code>status</code> checks existing installations, <code>remove</code> deletes unchanged skill files and <code>show</code> prints the bundled guide without installation.</p>
+        <summary><code>lorebin <b>skill</b> [setup | status | remove | show [TOPIC]] [OPTIONS]</code></summary>
+        <p>Run <code>lorebin skill show</code> for the short agent guide or choose a topic with <code>lorebin skill show TOPIC</code>. The available topics are <code>records</code>, <code>handoff</code>, <code>suggestions</code>, <code>connections</code> and <code>query</code>. Each command prints Markdown and works outside a project.</p>
+        <p>To manage the <a href="#agent-skill">Lorebin skill</a>, use <code>setup</code> to install or upgrade it, <code>status</code> to check existing installations and <code>remove</code> to delete unchanged skill files.</p>
         <ul>
           <li><code>--agent NAME</code> selects <code>codex</code>, <code>claude</code>, <code>pi</code>, <code>antigravity</code> or <code>opencode</code>. It can repeat for <code>setup</code>, <code>status</code> and <code>remove</code>.</li>
           <li><code>--project</code> targets the current project directory. It is required with <code>--root DIR</code>.</li>

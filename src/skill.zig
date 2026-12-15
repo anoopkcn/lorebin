@@ -11,6 +11,15 @@ const skill_path = [_]Str{ "skills", "lorebin", "SKILL.md" };
 
 const skill = mem.cut(u8, @embedFile("skill.md"), "\n---\n") orelse @compileError("Missing skill front matter");
 pub const guide = mem.trimStart(u8, skill[1], "\n");
+pub const topics = [_]Str{ "records", "handoff", "suggestions", "connections", "query" };
+
+pub fn topic(name: Str) ?Str {
+    inline for (topics) |key| {
+        if (mem.eql(u8, name, key)) return @embedFile(key ++ ".md");
+    }
+    return null;
+}
+
 const legacy_stubs = [_]Str{ @embedFile("stub-v0.md"), @embedFile("stub-v1.md") };
 const stub = skill[0] ++ "\n" ++
     \\metadata:

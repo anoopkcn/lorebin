@@ -235,6 +235,7 @@ pub fn main(init: std.process.Init) !u8 {
         error.MissingRecord, error.FileNotFound => return fail(3, "Record or path not found."),
         error.Ambiguous => return 4,
         error.SkillConflict => 4,
+        error.InvalidSkillTopic => return fail(2, "Unknown skill topic. Run 'lorebin help skill show' to list the topics."),
         error.GitFailed => return fail(1, "Git could not list the project's files, so Lorebin cannot tell which ones Git ignores."),
         error.StaleRevision => return fail(5, "Revision changed. Read the record again before updating it."),
         else => {
@@ -253,6 +254,15 @@ pub fn main(init: std.process.Init) !u8 {
 
 fn runSkill(init: std.process.Init, args: *Args, root: ?Str, out: Output, show_help: bool) !void {
     const arg_count = args.values.items.len;
+    if (arg_count > 0 and mem.eql(u8, args.values.items[0], "show")) {
+        const guide = switch (arg_count) {
+            1 => skill.guide,
+            2 => skill.topic(args.values.items[1]) orelse return error.InvalidSkillTopic,
+            else => return error.InvalidInput,
+        };
+        if (show_help) return out.helpPage(help.skill_show);
+        return if (out.json) out.result(guide) else out.term.writer.writeAll(guide);
+    }
     var options: skill.Options = .{ .root = root };
     options.project = args.remove("--project") != null;
     options.dry_run = args.remove("--dry-run") != null;
@@ -261,12 +271,7 @@ fn runSkill(init: std.process.Init, args: *Args, root: ?Str, out: Output, show_h
         options.agents.insert(std.meta.stringToEnum(skill.Agent, name) orelse return error.InvalidInput);
     }
     if (args.values.items.len == 0 and (show_help or arg_count == 0)) return out.helpPage(help.command(.skill));
-    const name = try args.one();
-    if (mem.eql(u8, name, "show") and (show_help or arg_count == 1)) {
-        if (show_help) return out.helpPage(help.skill_show);
-        return if (out.json) out.result(skill.guide) else out.term.writer.writeAll(skill.guide);
-    }
-    const action = std.meta.stringToEnum(skill.Action, name) orelse return error.InvalidInput;
+    const action = std.meta.stringToEnum(skill.Action, try args.one()) orelse return error.InvalidInput;
     if (show_help) return out.helpPage(help.skillAction(action));
     if ((root != null and !options.project) or (options.force and action != .setup) or
         (options.dry_run and action == .status)) return error.InvalidInput;
