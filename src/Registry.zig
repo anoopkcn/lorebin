@@ -917,11 +917,15 @@ test "short IDs distinguish all records and suggestions including hidden items a
     _ = try Suggestion.send(r, p, second, false);
     _ = try Suggestion.finish(r, p, second.id, .inbox, null);
     try testing.expectEqual(1, try Suggestion.inboxCount(r, p.id.?));
-    const ids = try @import("ShortIds.zig").load(p, r);
+    const ShortIds = @import("ShortIds.zig");
+    const ids = try ShortIds.load(p, r, null);
     try testing.expectEqualStrings("abcd01234567", ids.shorten("abcd01234567"));
     try testing.expectEqualStrings("k7mx", ids.shorten("k7mx4p9q2v8d"));
     try testing.expectEqualStrings("abcdn1", ids.shorten("abcdn1234567"));
     try testing.expectEqualStrings("s-1234a", ids.shorten(first.id));
+    const visible = [_]Str{ "abcd01234567", "k7mx4p9q2v8d", "abcdn1234567", first.id };
+    const selected = try ShortIds.load(p, r, &visible);
+    for (visible) |id| try testing.expectEqualStrings(ids.shorten(id), selected.shorten(id));
     try testing.expectEqualStrings(first.id, (try Suggestion.get(r, p.id.?, null, ids.shorten(first.id))).id);
     try testing.expectEqualStrings("abcdn1234567", try p.resolve("abcdn1"));
     second.title = "Retry";

@@ -36,9 +36,19 @@ pub fn terminalWidth(io: Io) !usize {
     return if (result.device_io_control < 0) 0 else size.col;
 }
 
-pub fn abbreviate(list: *List, project: Project, registry: ?Registry) void {
-    list.short_ids = ShortIds.load(project, registry) catch return;
-    list.key_width = 0;
+fn itemId(entry: anytype) Str {
+    return if (@hasField(@TypeOf(entry), "id")) entry.id else entry.record.id;
+}
+
+pub fn abbreviate(list: *List, project: Project, registry: ?Registry, items: anytype) void {
+    var keys: [64]Str = undefined;
+    const displayed = if (items.len <= keys.len) blk: {
+        for (items, 0..) |entry, i| keys[i] = itemId(entry);
+        break :blk keys[0..items.len];
+    } else null;
+    list.short_ids = ShortIds.load(project, registry, displayed) catch null;
+    if (list.short_ids != null) list.key_width = 0;
+    for (items) |entry| list.measure(itemId(entry));
 }
 
 fn displayKey(list: List, id: Str) Str {

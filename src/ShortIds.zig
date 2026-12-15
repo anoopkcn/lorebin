@@ -9,8 +9,8 @@ const Str = []const u8;
 
 blocked: std.StringHashMapUnmanaged(void) = .empty,
 
-pub fn load(project: Project, registry: ?Registry) !ShortIds {
-    var ids = try sync.query(ShortIds, project, records, .{project.arena});
+pub fn load(project: Project, registry: ?Registry, displayed: ?[]const Str) !ShortIds {
+    var ids: ShortIds = .{};
     if (registry) |r| if (project.id) |id| {
         const stmt = try sqlite.prepare(r.db,
             \\SELECT id, slug FROM suggestions
@@ -21,15 +21,38 @@ pub fn load(project: Project, registry: ?Registry) !ShortIds {
         try sqlite.bind(stmt, 1, id);
         try ids.collect(project.arena, stmt, Project.suggestion_id_len);
     };
+    try sync.query(void, project, records, .{ &ids, project.arena, displayed });
     return ids;
 }
 
-fn records(db: *sql.sqlite3, arena: std.mem.Allocator) !ShortIds {
+fn records(db: *sql.sqlite3, ids: *ShortIds, arena: std.mem.Allocator, displayed: ?[]const Str) !void {
+    if (displayed) |keys| {
+        if (try sqlite.hasIndex(db, "records_slug")) return ids.checkPrefixes(db, arena, keys);
+    }
     const stmt = try sqlite.prepare(db, "SELECT id, slug FROM records ORDER BY id");
     defer _ = sql.sqlite3_finalize(stmt);
-    var ids: ShortIds = .{};
     try ids.collect(arena, stmt, Project.id_len);
-    return ids;
+}
+
+fn checkPrefixes(ids: *ShortIds, db: *sql.sqlite3, arena: std.mem.Allocator, keys: []const Str) !void {
+    const stmt = try sqlite.prepare(db,
+        \\SELECT 1 WHERE EXISTS (SELECT 1 FROM records WHERE slug = ?1)
+        \\OR EXISTS (SELECT 1 FROM records WHERE id >= ?1 AND id < ?1 || char(127) AND id != ?2)
+    );
+    defer _ = sql.sqlite3_finalize(stmt);
+    for (keys) |id| {
+        if (id.len != Project.id_len and id.len != Project.suggestion_id_len) return error.CorruptIndex;
+        try sqlite.bind(stmt, 2, id);
+        for (minimum(id.len)..id.len) |n| {
+            const prefix = id[0..n];
+            if (ids.blocked.contains(prefix)) continue;
+            try sqlite.bind(stmt, 1, prefix);
+            const blocked = try sqlite.step(stmt);
+            try sqlite.check(sql.sqlite3_reset(stmt));
+            if (!blocked) break;
+            try ids.blocked.put(arena, prefix, {});
+        }
+    }
 }
 
 fn collect(ids: *ShortIds, arena: std.mem.Allocator, stmt: *sql.sqlite3_stmt, comptime width: usize) !void {

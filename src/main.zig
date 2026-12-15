@@ -523,10 +523,7 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
     if (out.json) return out.result(result);
     var list = try out.list(init.io);
     list.spaced = true;
-    if (out.tty and scope == .local and result.matches.len > 0) {
-        list.abbreviate(current.?, opened);
-        for (result.matches) |match| list.measure(match.record.id);
-    }
+    if (out.tty and scope == .local and result.matches.len > 0) list.abbreviate(current.?, opened, result.matches);
     for (result.matches) |match| {
         try list.record(match.record);
         if (match.project) |p| {
@@ -923,10 +920,7 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
             if (limit == filtered.items.len) break;
         }
         if (out.json) return out.result(filtered.items);
-        if (out.tty and filtered.items.len > 0) {
-            list.abbreviate(project, r);
-            for (filtered.items) |item| list.measure(item.id);
-        }
+        if (out.tty and filtered.items.len > 0) list.abbreviate(project, r, filtered.items);
         for (filtered.items) |item| try list.suggestion(item, box, .brief);
         return;
     }
@@ -955,10 +949,7 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
     if (out.json) return out.result(records);
     const registry = if (out.tty and (records.len > 0 or overview)) Registry.openLocal(init, project) else null;
     defer if (registry) |r| r.close();
-    if (out.tty and records.len > 0) {
-        list.abbreviate(project, registry);
-        for (records) |item| list.measure(item.id);
-    }
+    if (out.tty and records.len > 0) list.abbreviate(project, registry, records);
     for (records) |item| {
         try list.record(item);
         if (updated) try list.field(if (mem.eql(u8, item.created, item.updated)) "Created" else "Updated", item.updated);
