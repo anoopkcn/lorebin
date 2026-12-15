@@ -139,7 +139,9 @@ The install link breaks on the published site. Check whether a connected project
 <kbd><i>$</i> lorebin project connections</kbd>
 <samp class="connection"><span>p-8m3m59asqwqv8d35</span>  <em>[enabled]</em>         /work/docs-theme</samp>
 <samp class="connection">                    <b>Slug:</b>             <span>docs-theme</span></samp>
+
 <kbd><i>$</i> lorebin search <em>"broken links"</em> <span>--max-bytes</span> 2000 <span>--json</span></kbd>
+
 <kbd><i>$</i> lorebin show <span>docs-theme/project-links</span> <span>--full</span> <span>--json</span></kbd>
 
 I found the same failure in <em>docs-theme</em> (task <span>project-links</span>).
@@ -168,7 +170,9 @@ Review the suggestion from docs-theme and accept it if it helps us catch broken 
 <samp><span>s-1hme</span>  <em>[pending note]</em>    Test links under a subdirectory</samp>
 <samp>        <b>Slug:</b>             <span>check-links</span></samp>
 <samp>        <b>From:</b>             <span>p-8m3m59asqwqv8d35</span></samp>
+
 <kbd><i>$</i> lorebin show <span>check-links</span> <span>--full</span> <span>--json</span></kbd>
+
 <kbd><i>$</i> lorebin accept <span>check-links</span></kbd>
 <span>1hmfzt52xv8d</span>
 
@@ -192,6 +196,7 @@ Save the next check so I can switch agents.</span>
 <kbd><i>$</i> lorebin list</kbd>
 <samp><span>wv39</span>  <em>[open task]</em>       Fix broken links in the published README</samp>
 <samp>      <b>Slug:</b>             <span>broken-links</span></samp>
+
 <kbd><i>$</i> lorebin edit <span>broken-links</span> <span>--replace</span> <em>"Next step"</em> <span>-m</span> <em>"Test the relative link from docs-theme."</em></kbd>
 <span>wv39stm5qx8d</span>
 <span class="prompt"><b>You</b>
@@ -223,7 +228,9 @@ Why do we use relative links? Check the original investigation before proposing 
 <samp>      <b>Slug:</b>             <span>relative-links</span></samp>
 <samp><span>wv39</span>  <em>[open task]</em>       Fix broken links in the published README</samp>
 <samp>      <b>Slug:</b>             <span>broken-links</span></samp>
+
 <kbd><i>$</i> lorebin show <span>relative-links</span> <span>--full</span> <span>--json</span></kbd>
+
 <kbd><i>$</i> lorebin show <span>broken-links</span> <span>--json</span></kbd>
 
 Decision <span>relative-links</span> cites task <span>broken-links</span>. The team chose relative links because the site also runs under /project/.
@@ -231,6 +238,7 @@ Decision <span>relative-links</span> cites task <span>broken-links</span>. The t
 I'd keep that rule unless the deployment path changes.</code></pre>
         <pre class="ready"><code class="developer"><i>$</i> lorebin new <em>"Review the installation guide"</em> <span>--slug</span> <span>review-guide</span>
 <span>x40r5n8fmb8d</span>
+
 <i>$</i> lorebin new <em>"Publish the docs"</em> <span>--slug</span> <span>publish-docs</span> <span>--depends-on</span> <span>review-guide</span>
 <span>x40r9ha16n8d</span>
 
@@ -246,6 +254,7 @@ I'd keep that rule unless the deployment path changes.</code></pre>
 
 <i>$</i> lorebin edit <span>review-guide</span> <span>--status</span> closed
 <span>x40r5n8fmb8d</span>
+
 <i>$</i> lorebin list <span>--ready</span>
 <samp><span>x40r9</span>  <em>[open task]</em>       Publish the docs</samp>
 <samp>       <b>Slug:</b>             <span>publish-docs</span></samp></code><code class="agent"><span class="prompt"><b>You</b>
@@ -256,9 +265,11 @@ Check what we can start before publishing the docs.</span>
 <samp>       <b>Slug:</b>             <span>publish-docs</span></samp>
 <samp><span>x40r5</span>  <em>[open task]</em>       Review the installation guide</samp>
 <samp>       <b>Slug:</b>             <span>review-guide</span></samp>
+
 <kbd><i>$</i> lorebin list <span>--ready</span></kbd>
 <samp><span>x40r5</span>  <em>[open task]</em>       Review the installation guide</samp>
 <samp>       <b>Slug:</b>             <span>review-guide</span></samp>
+
 <kbd><i>$</i> lorebin show <span>publish-docs</span> <span>--json</span></kbd>
 
 The installation guide is ready for review (<span>review-guide</span>).
@@ -287,6 +298,7 @@ check how we fixed the duplicate PyTorch installation last time</span>
 <samp>      <b>Passage:</b>          Use local metadata-only wheels for preinstalled packages.</samp>
 
 Omitted 3 passages.
+
 <kbd><i>$</i> lorebin show <span>torch-reinstall</span> <span>--json</span></kbd>
 CI couldn't find the pinned PyTorch build in the index.
 We used local wheels with only package metadata (task <span>torch-reinstall</span>).</code></pre>
