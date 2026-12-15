@@ -235,7 +235,7 @@ pub fn main(init: std.process.Init) !u8 {
         error.ProjectUnavailable => return fail(3, "Project unavailable. Check 'lorebin project list' or choose a checkout with 'lorebin project prefer DIR'."),
         error.MissingRecord, error.FileNotFound => return fail(3, "Record or path not found."),
         error.Ambiguous => return 4,
-        error.SkillConflict => 4,
+        error.SkillConflict, error.PossibleDuplicate => 4,
         error.InvalidSkillTopic => return fail(2, "Unknown skill topic. Run 'lorebin help skill show' to list the topics."),
         error.GitFailed => return fail(1, "Git could not list the project's files, so Lorebin cannot tell which ones Git ignores."),
         error.StaleRevision => return fail(5, "Revision changed. Read the record again before updating it."),
@@ -249,7 +249,7 @@ pub fn main(init: std.process.Init) !u8 {
         if ((stdout.err orelse err) != error.BrokenPipe) return err;
         if (code == 0) return 1;
     };
-    if (code == 4) diagnostic(.red, "Skill conflict. Review the reported paths before trying again.", .{});
+    if (code == 4 and args.topic == .skill) diagnostic(.red, "Skill conflict. Review the reported paths before trying again.", .{});
     return code;
 }
 
@@ -595,10 +595,25 @@ const Field = enum {
     }
 };
 
+fn checkDuplicates(project: Project, registry: ?Registry, title: Str, kind: Record.Kind, files: []const Str, out: Output) !void {
+    const matches = try index.duplicates(project, registry, title, kind, files);
+    if (matches.len == 0) return;
+    if (out.json) {
+        try out.result(.{ .duplicates = matches });
+    } else {
+        diagnostic(.yellow, "Possible duplicates. Nothing saved. Review with 'show ID' or omit --check for distinct work.", .{});
+        for (matches) |hit| diagnostic(.yellow, "{s}  {s}", .{ hit.id, hit.title });
+    }
+    return error.PossibleDuplicate;
+}
+
 fn runNew(init: std.process.Init, args: *Args, project: Project, out: Output) !void {
     const arena = project.arena;
     const inbox = args.remove("--inbox") != null;
     const target = try args.option("--outbox");
+    const check = args.remove("--check") != null;
+    if (check and target != null) return error.InvalidInput;
+    var files: std.ArrayList(Str) = .empty;
     const kind = try args.recordType() orelse .task;
     const input: ?Input = if (args.remove("--edit") != null) .editor else try Input.parse(args);
     const queued = inbox or target != null;
@@ -625,7 +640,9 @@ fn runNew(init: std.process.Init, args: *Args, project: Project, out: Output) !v
             var first = true;
             while (try args.option(flag)) |value| {
                 if (first) try properties.writer.print("- {t}: ", .{field}) else try properties.writer.writeAll(", ");
-                try properties.writer.writeAll(try field.resolve(&refs, value));
+                const resolved = try field.resolve(&refs, value);
+                if (field == .FILES and check) try files.append(arena, resolved);
+                try properties.writer.writeAll(resolved);
                 first = false;
             }
             if (!first) try properties.writer.writeByte('\n');
@@ -650,6 +667,10 @@ fn runNew(init: std.process.Init, args: *Args, project: Project, out: Output) !v
             refs.registry = try Registry.open(init, project, true);
             break :blk try refs.resolveTarget(value);
         } else null;
+        if (check) {
+            if (refs.registry == null) refs.registry = try Registry.open(init, project, true);
+            try checkDuplicates(project, refs.registry, title, kind, files.items, out);
+        }
         const body = if (input) |source_input| try source_input.read(init, project) else "";
         if (refs.registry == null) refs.registry = try Registry.open(init, project, true);
         const result = try Suggestion.send(refs.registry.?, project, .{
@@ -675,6 +696,7 @@ fn runNew(init: std.process.Init, args: *Args, project: Project, out: Output) !v
         try properties.writer.print("- ORIGIN: {s}\n", .{origin});
     }
     const title = try args.one();
+    if (check) try checkDuplicates(project, refs.registry, title, kind, files.items, out);
     if (input) |body| try properties.writer.print("\n{s}\n", .{mem.trimEnd(u8, try body.read(init, project), "\r\n")});
     try out.saved(try project.createRecord(refs.registry, title, kind, properties.written()));
 }

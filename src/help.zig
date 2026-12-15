@@ -181,6 +181,7 @@ pub fn command(cmd: Command) Str {
         ),
         .new => page("Create a record or submit a suggestion and print its ID.", "new TITLE",
             \\Options:
+            \\      --check           Check for likely duplicates before writing locally
             \\  -t, --type TYPE       Choose task (default), note or decision
             \\  -m, --message TEXT    Supply a Markdown body
             \\  -e, --edit            Write the body in VISUAL or EDITOR
@@ -204,7 +205,13 @@ pub fn command(cmd: Command) Str {
             \\      --origin ID       Record a contribution's origin as PROJECT/ID
             \\      --supersedes ID   Replace a note or decision of the same type
             \\
-            \\Choose at most one body input. Use 'lorebin similar TITLE' before creating a record.
+            \\With --check, Lorebin checks this checkout and its shared inbox for
+            \\the same type and title, or similar titles on a shared file. On a
+            \\match it saves nothing and exits 4 with up to three candidates.
+            \\Review them before retrying without --check. Omit --check for --outbox.
+            \\Use 'similar TITLE' to check other worktrees and connected projects.
+            \\
+            \\Choose at most one body input.
             \\You can repeat --tag and --file. Direct records also allow repeated
             \\--depends-on, --supersedes and --source. Links store full IDs.
             \\PROJECT can be a slug or full project ID from 'lorebin project list'.

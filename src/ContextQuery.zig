@@ -55,6 +55,27 @@ fn common(word: Str) bool {
     return false;
 }
 
+pub fn hasSimilarTitle(q: Query, title: Str) !bool {
+    const other = try parse(q.arena, title);
+    var left: usize = 0;
+    var right: usize = 0;
+    var shared: usize = 0;
+    for (q.terms.items) |term| {
+        if (term.part) continue;
+        left += 1;
+        for (other.terms.items) |word| {
+            if (!word.part and ascii.eqlIgnoreCase(term.raw, word.raw)) {
+                shared += 1;
+                break;
+            }
+        }
+    }
+    for (other.terms.items) |word| {
+        if (!word.part) right += 1;
+    }
+    return shared >= 2 and shared * 3 >= 2 * @max(left, right);
+}
+
 fn boundary(text: Str, i: usize) bool {
     return ascii.isUpper(text[i]) and (ascii.isLower(text[i - 1]) or
         (ascii.isUpper(text[i - 1]) and i + 1 < text.len and ascii.isLower(text[i + 1])));

@@ -33,6 +33,8 @@ lorebin similar "Broken links" --file README.md
 
 If a matching task has the slug (short name) `broken-links`, read it with `lorebin show broken-links --full`. For another checkout, use the path from the result with `lorebin --root DIR show broken-links --full`. If you don't know the slug, use the ID from `similar`.
 
+Use `lorebin new --check TITLE` to check for duplicates in this checkout and its shared inbox when creating a record or local suggestion. If Lorebin finds a likely duplicate, it saves nothing, lists up to three candidates and exits with code `4`. Check the matches, then update the existing record or omit `--check` for distinct work. Use `similar` for a wider check across worktrees and projects.
+
 If you need a new task, give it a title, a slug and the path to the affected file.
 
 ```sh

@@ -1553,6 +1553,44 @@ EOF
     test "$(cat .lorebin/cache/index.sqlite)" = corrupt
 )
 
+mkdir duplicates
+(
+    cd duplicates
+    export XDG_DATA_HOME="$tmp/duplicate-data"
+    "$bin" init >/dev/null
+    first=$("$bin" new --check "Fix cache corruption" -f src/cache)
+    test "${#first}" = 12
+    expect_error 4 new --check "FIX CACHE CORRUPTION" --edit
+    grep -Fq "$first  Fix cache corruption" err
+    expect_error 4 new --check "Repair cache corruption" -f src/cache
+    grep -Fq "$first  Fix cache corruption" err
+    test "$("$bin" list --all --json | jq '.result | length')" = 1
+    "$bin" edit "$first" --status closed >/dev/null
+    code=0
+    "$bin" new --check "Fix cache corruption" --json >matches 2>err || code=$?
+    test "$code" = 4
+    test ! -s err
+    jq -e --arg id "$first" '.result.duplicates == [{id:$id,title:"Fix cache corruption"}]' matches >/dev/null
+    "$bin" new --check "Repair cache corruption" -f other >/dev/null
+    "$bin" new --check "Improve cache tests" -f src/cache >/dev/null
+    "$bin" new --check "Fix cache corruption" --type note >/dev/null
+    "$bin" new "Fix cache corruption" >/dev/null
+    pending=$("$bin" new --check --inbox "Compare backup directories")
+    expect_error 4 new --check "Compare backup directories"
+    grep -Fq "$pending" err
+    expect_error 4 new --check --inbox "Fix cache corruption"
+    expect_error 2 new --check --outbox "$(cat .lorebin/id)" "Bad"
+    "$bin" dismiss "$pending" >/dev/null
+    "$bin" new --check "Compare backup directories" >/dev/null
+    "$bin" new "Repair cache corruption" -f src/cache >/dev/null
+    "$bin" new "Review cache corruption" -f src/cache >/dev/null
+    exact=$("$bin" new "Check cache corruption")
+    code=0
+    "$bin" new --check "Check cache corruption" -f src/cache --json >matches || code=$?
+    test "$code" = 4
+    jq -e --arg id "$exact" '.result.duplicates | length == 3 and .[0].id == $id' matches >/dev/null
+)
+
 mkdir -p similar/.lorebin
 (
     cd similar

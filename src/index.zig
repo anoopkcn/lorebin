@@ -182,6 +182,53 @@ fn ftsApi(db: *sql.sqlite3) !*sql.fts5_api {
     return api orelse error.IndexFailed;
 }
 
+pub const Duplicate = struct { id: Str, title: Str };
+
+pub fn duplicates(project: Project, registry: ?Registry, title: Str, kind: Record.Kind, files: []const Str) ![]const Duplicate {
+    return sync.query([]const Duplicate, project, duplicateRows, .{ project, registry, title, kind, files });
+}
+
+fn duplicateRows(db: *sql.sqlite3, project: Project, registry: ?Registry, title: Str, kind: Record.Kind, files: []const Str) ![]const Duplicate {
+    const arena = project.arena;
+    const query = try ContextQuery.parse(arena, title);
+    const replacements: Replacements = if (kind == .task) .{} else try .read(db, arena);
+    const stmt = try prepare(db,
+        \\SELECT id, title FROM records WHERE kind = ?1 AND (
+        \\  title = ?2 COLLATE NOCASE OR doc IN (
+        \\    SELECT doc FROM files WHERE path IN (SELECT value FROM json_each(?3))
+        \\  )
+        \\) ORDER BY doc
+    );
+    defer _ = sql.sqlite3_finalize(stmt);
+    try sqlite.bindAll(stmt, .{ @tagName(kind), title, try std.json.Stringify.valueAlloc(arena, files, .{}) });
+    var exact: std.ArrayList(Duplicate) = .empty;
+    var related: std.ArrayList(Duplicate) = .empty;
+    while (try step(stmt)) {
+        if (replacements.by_predecessor.contains(try column(stmt, 0))) continue;
+        const candidate = try column(stmt, 1);
+        const same = std.ascii.eqlIgnoreCase(title, candidate);
+        if (!same and !try query.hasSimilarTitle(candidate)) continue;
+        const results = if (same) &exact else &related;
+        try results.append(arena, .{ .id = try sqlite.copyColumn(arena, stmt, 0), .title = try arena.dupe(u8, candidate) });
+    }
+    if (registry != null and project.id != null) {
+        for (try Suggestion.list(registry.?, project.id.?, .inbox, false, null)) |item| {
+            if (item.type != kind) continue;
+            const same = std.ascii.eqlIgnoreCase(title, item.title);
+            if (!same) {
+                if (files.len == 0 or !try query.hasSimilarTitle(item.title)) continue;
+                for ((try item.header(project)).files) |path| {
+                    if (contains(files, path)) break;
+                } else continue;
+            }
+            const results = if (same) &exact else &related;
+            try results.append(arena, .{ .id = item.id, .title = item.title });
+        }
+    }
+    try exact.appendSlice(arena, related.items);
+    return exact.items[0..@min(3, exact.items.len)];
+}
+
 pub const SimilarQuery = struct {
     title: Str,
     files: []const Str = &.{},
