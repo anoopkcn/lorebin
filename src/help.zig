@@ -290,6 +290,7 @@ pub fn command(cmd: Command) Str {
             \\  --replace SECTION                 Supply -m TEXT, --message TEXT or --stdin
             \\  --clear SECTION                   Remove the section and its subsections
             \\
+            \\Close any open code fence or HTML comment before adding a new section.
             \\With no changes specified, edit opens a record in VISUAL or EDITOR.
             \\
             \\Examples:

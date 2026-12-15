@@ -725,6 +725,30 @@ Check the expiry."
     "$bin" doctor
 )
 
+mkdir unfinished-blocks
+(
+    cd unfinished-blocks
+    "$bin" init >/dev/null
+    suggestion=$("$bin" new "Additional evidence" --inbox)
+    check_unfinished_block() {
+        target=$(printf '## Example\n\n%s\nSample\n' "$1" | "$bin" new "Check headings" --stdin)
+        record=".lorebin/records/$target/RECORD.md"
+        cp "$record" before
+        expect_error 2 accept "$suggestion" --into "$target" --preview
+        for action in --append --replace; do
+            expect_error 2 edit "$target" --status closed "$action" "Next step" -m "Retry."
+            grep -Fq "$record" err
+            cmp before "$record"
+        done
+        printf '%s\n' "$2" | "$bin" edit "$target" --append Example --stdin >/dev/null
+        "$bin" edit "$target" --append "Next step" -m "Retry." >/dev/null
+        "$bin" show "$target" --json | jq -e '.result.next_step == "Retry."' >/dev/null
+        "$bin" accept "$suggestion" --into "$target" --preview >/dev/null
+    }
+    check_unfinished_block '~~~text' '~~~'
+    check_unfinished_block '<!--' '-->'
+)
+
 mkdir inbox-citations
 (
     cd inbox-citations

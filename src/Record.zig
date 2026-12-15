@@ -353,6 +353,13 @@ fn changeField(record: Record, arena: mem.Allocator, field: @FieldType(Edit, "fi
     return result.written();
 }
 
+pub fn checkNewSection(record: Record) !void {
+    if (record.unclosed_block) {
+        diagnostic(.red, "Close the code fence or HTML comment in {s} before adding a section.", .{record.summary.path});
+        return error.InvalidRecord;
+    }
+}
+
 fn changeSection(record: Record, arena: mem.Allocator, heading: Str, body: ?Str, append: bool) !Str {
     const text = record.text;
     const newline: Str = if (mem.find(u8, text, "\r\n") != null) "\r\n" else "\n";
@@ -368,6 +375,7 @@ fn changeSection(record: Record, arena: mem.Allocator, heading: Str, body: ?Str,
         break;
     }
     var content = mem.trimEnd(u8, body orelse return text, "\r\n");
+    if (i == 0) try record.checkNewSection();
     content = try mem.replaceOwned(u8, arena, content, "\r\n", "\n");
     if (newline.len == 2) content = try mem.replaceOwned(u8, arena, content, "\n", "\r\n");
     const header = if (i > 0) "" else try mem.concat(arena, u8, &.{ "## ", heading, newline, newline });

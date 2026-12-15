@@ -300,10 +300,7 @@ fn previewIfMissing(s: Suggestion, r: Registry, p: Project, record: Record) !?Pr
     }
     if (s.status == .accepted) return error.SuggestionConflict;
     if (record.summary.type == .decision) return error.DecisionTarget;
-    if (record.unclosed_block) {
-        diagnostic(.red, "Close the code fence or HTML comment in {s} before adding a suggestion.", .{record.summary.path});
-        return error.InvalidRecord;
-    }
+    try record.checkNewSection();
     var report = std.Io.Writer.Allocating.init(arena);
     try s.writeSubmission(&report.writer, .quote);
     const replies = try sqlite.prepare(r.db, "SELECT section, body FROM suggestion_events WHERE suggestion = ? AND event = 'follow_up' ORDER BY sequence");

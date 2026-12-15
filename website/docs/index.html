@@ -414,7 +414,7 @@ The date test fails only when the time zone test runs first.</code></pre>
           <li>Change the title with <code>--title TITLE</code>. Assign or rename a slug with <code>--slug NAME</code>, or remove it with <code>--remove-slug</code>.</li>
           <li>Use <code>--status open|closed</code> for tasks and <code>--verified YYYY-MM-DD</code> for the date of the last check.</li>
           <li>Use <code>--add-tag</code>, <code>--add-file</code>, <code>--add-source</code> or <code>--add-dependency</code> followed by a value. To remove an entry, use <code>--remove-tag</code>, <code>--remove-file</code>, <code>--remove-source</code> or <code>--remove-dependency</code>. These options can repeat.</li>
-          <li>Choose <code>--append SECTION</code> to add text or <code>--replace SECTION</code> to replace the contents, including subsections. Supply the text with <code>-m TEXT</code>, <code>--message TEXT</code> or <code>--stdin</code>. Both options create the section if it is missing.</li>
+          <li>Choose <code>--append SECTION</code> to add text or <code>--replace SECTION</code> to replace the contents, including subsections. Supply the text with <code>-m TEXT</code>, <code>--message TEXT</code> or <code>--stdin</code>. Both options create the section if it is missing. Close any unfinished code fence or HTML comment before adding a new section.</li>
           <li>Use <code>--clear SECTION</code> to remove the heading, its contents and its subsections. All three section options use the last matching heading and ignore case.</li>
         </ul>
       </details>
