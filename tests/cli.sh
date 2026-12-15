@@ -790,7 +790,7 @@ Check the expiry."
     grep -Fxq -- '- TYPE: note' "$record"
     test "$(grep -c '^- ORIGIN:' "$record")" = 0
     test -z "$("$bin" list --inbox)"
-    "$bin" list | grep -Fxq "$saved  [note]            Cache"
+    "$bin" list --current | grep -Fxq "$saved  [note]            Cache"
     here=$(cat .lorebin/id)
     qualified=$("$bin" new "Check zircon" --inbox --source "$here/$accepted")
     expect_error 3 --root ../inbox-clone accept "$qualified"
@@ -1199,7 +1199,8 @@ expect_error 3 new "Broken link" --depends-on 999999999999
 "$bin" init >/dev/null
 test "$project" = "$(cat .lorebin/id)"
 printf '%s\n' "$id  [open task]       Check versions" "$note  [note]            Evidence" | sort >expected
-(cd sub && "$bin" list) | sort | cmp - expected
+test "$(cd sub && "$bin" list)" = "$id  [open task]       Check versions"
+(cd sub && "$bin" list --current) | sort | cmp - expected
 expect_error 3 --root sub list
 "$bin" show "$(printf '%.6s' "$note")" --json | jq -e --arg id "$note" '.version == 1 and .result.record.id == $id' >/dev/null
 
@@ -1256,7 +1257,8 @@ cmp expected "$file"
 sed '/^Try a wheel\./,/^Check CUDA\./d' appended >"$file"
 first=$("$bin" new "Build a wheel")
 second=$("$bin" new "Try it" --depends-on "$(printf '%.6s' "$first")" --source "$id")
-"$bin" list --json | jq -e '.result | map(.status // .type) | sort == ["OPEN","OPEN","note"]' >/dev/null
+"$bin" list --json | jq -e --arg a "$first" --arg b "$second" '.result | map(.id) | sort == ([$a,$b] | sort)' >/dev/null
+"$bin" list --current --json | jq -e '.result | map(.status // .type) | sort == ["OPEN","OPEN","note"]' >/dev/null
 "$bin" list --type task --json | jq -e '.result | map(.status) == ["OPEN","OPEN"]' >/dev/null
 "$bin" list --status open --json | jq -e '.result | map(.status) == ["OPEN","OPEN"]' >/dev/null
 test "$("$bin" list --status closed)" = "$id  [closed task]     Check versions"
@@ -1266,6 +1268,11 @@ test "$("$bin" list --type note)" = "$note  [note]            Evidence"
 expect_error 2 list -a --status closed
 expect_error 2 list --status closed --type note
 expect_error 2 list --ready --all
+expect_error 2 list --current --all
+expect_error 2 list --current --status closed
+expect_error 2 list --current --ready
+expect_error 2 list --current --inbox
+expect_error 2 list --current --outbox
 test "$("$bin" list --ready)" = "$first  [open task]       Build a wheel"
 echo 'Verified on JURECA.' | "$bin" edit "$second" --append "Verification (2026-10-30)" --stdin >/dev/null
 printf '### On JUPITER\n\nTest on JUPITER.\n' | "$bin" edit "$second" --append 'Next step' --stdin >/dev/null
@@ -1305,7 +1312,8 @@ mkdir -p replacements/.lorebin
     "$bin" sync >/dev/null
     "$bin" search snapshots --json | jq -e --arg decision "$decision" --arg update "$update" --arg mixed "$mixed" --arg proposal "$proposal" '
         [.result.matches[].record.id] | .[:2] == [$decision, $update] and (.[2:] | sort) == ([$mixed, $proposal] | sort)' >/dev/null
-    "$bin" list --json | jq -e --arg note "$note" '(.result | length) == 7 and all(.result[]; .id != $note)' >/dev/null
+    "$bin" list --updated --json | jq -e --arg a "$task" --arg b "$followup" '.result | map(.id) | sort == ([$a,$b] | sort)' >/dev/null
+    "$bin" list --current --json | jq -e --arg note "$note" '(.result | length) == 7 and all(.result[]; .id != $note)' >/dev/null
     "$bin" show "$note" --json | jq -e --arg update "$update" '.result.superseded_by == [$update]' >/dev/null
     "$bin" show "$decision" --json | jq -e '.result.superseded_by == []' >/dev/null
     "$bin" search backups --json | jq -e --arg decision "$decision" --arg proposal "$proposal" '
@@ -1340,7 +1348,7 @@ mkdir -p multiple-replacements
         [.result.matches[].id] | sort == ([$a,$b] | sort)' >/dev/null
     "$bin" search --local --type note --file original.zig --json | jq -e --arg a "$replacement" --arg b "$other" '
         [.result.matches[].record.id] | sort == ([$a,$b] | sort)' >/dev/null
-    "$bin" list --file original.zig --json | jq -e '.result == []' >/dev/null
+    "$bin" list --current --file original.zig --json | jq -e '.result == []' >/dev/null
     "$bin" list --file original.zig --all --json | jq -e --arg id "$note" '.result | map(.id) == [$id]' >/dev/null
     "$bin" similar --local check --json | jq -e --arg a "$replacement" --arg b "$other" '
         [.result[].id] | sort == ([$a,$b] | sort)' >/dev/null
@@ -1962,7 +1970,8 @@ chmod 644 .lorebin/cache/index.sqlite
     jq -e '.result | .matches == [] and .omitted > 0' >/dev/null
 rm -rf .lorebin/cache
 chmod 555 .lorebin
-"$bin" list --json | jq -e '.result | map(.type) == ["note"]' >/dev/null
+"$bin" list --json | jq -e '.result == []' >/dev/null
+"$bin" list --current --json | jq -e '.result | map(.type) == ["note"]' >/dev/null
 "$bin" search --file src/envbuild.zig --json | jq -e '.result.matches | length > 0' >/dev/null
 chmod 755 .lorebin
 old=aaaaaaaaaaaa
@@ -1975,7 +1984,8 @@ printf '# Current policy\n\n- TYPE: decision\n- CREATED: 2026-12-12T00:00:00.000
 "$bin" sync >/dev/null
 printf '%s\n' decision decision note decision 'closed task' >labels
 "$bin" list -a | cut -d '[' -f2 | cut -d ']' -f1 | cmp - labels
-"$bin" list -n 2 --json | jq -e --arg new "$new" '.result | map(.id) == [$new,"k7mx4p9q2v8d"]' >/dev/null
+test -z "$("$bin" list)"
+"$bin" list --current -n 2 --json | jq -e --arg new "$new" '.result | map(.id) == [$new,"k7mx4p9q2v8d"]' >/dev/null
 printf '%s\n' "$task" "$old" k7mx4p9q2v8d "$new" "$mid" >"$tmp/reversed"
 "$bin" list -a -r | awk '{print $1}' | cmp - "$tmp/reversed"
 "$bin" list --all --type decision --reverse -n 2 --json | jq -e --arg old "$old" --arg new "$new" '

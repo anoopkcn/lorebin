@@ -47,6 +47,7 @@ const fields = "id, sender, recipient, source, kind, title, status, reason, reco
     \\) END
 ;
 const from = " FROM suggestions LEFT JOIN suggestion_metadata ON suggestion = id AND project = ?1";
+const active_inbox = " AND status IN ('pending','accepting')";
 
 pub fn isLocal(s: Suggestion) bool {
     return mem.eql(u8, s.sender, s.recipient);
@@ -82,8 +83,16 @@ fn read(r: Registry, stmt: *sql.sqlite3_stmt) !Suggestion {
     };
 }
 
+pub fn inboxCount(r: Registry, project: Str) !usize {
+    const stmt = try sqlite.prepare(r.db, comptime "SELECT count(*) FROM suggestions WHERE " ++ Box.inbox.filter() ++ active_inbox);
+    defer _ = sql.sqlite3_finalize(stmt);
+    try sqlite.bind(stmt, 1, project);
+    if (!try sqlite.step(stmt)) return error.CorruptIndex;
+    return @intCast(sql.sqlite3_column_int64(stmt, 0));
+}
+
 pub fn list(r: Registry, project: Str, box: Box, all: bool, status: ?Status) ![]const Suggestion {
-    const filter: Str = if (status != null) " AND status = ?" else if (all or box == .outbox) "" else " AND status IN ('pending','accepting')";
+    const filter: Str = if (status != null) " AND status = ?" else if (all or box == .outbox) "" else active_inbox;
     const query = try r.arena.printSentinel("SELECT " ++ fields ++ ", NULL" ++ from ++ " WHERE {s}{s} ORDER BY suggestions.rowid DESC", .{ box.filter(), filter }, 0);
     const stmt = try sqlite.prepare(r.db, query);
     defer _ = sql.sqlite3_finalize(stmt);

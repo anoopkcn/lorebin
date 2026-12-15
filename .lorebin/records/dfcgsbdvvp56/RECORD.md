@@ -1,0 +1,29 @@
+# Show open tasks by default and summarize current records in the terminal
+
+- TYPE: task
+- STATUS: CLOSED
+- CREATED: 2026-12-15T17:22:53.001Z
+- UPDATED: 2026-12-15T17:31:19.784Z
+- FILES: src/main.zig, src/index.zig, src/List.zig, tests/cli.sh
+- SOURCE: w73r9vy801x4
+- FILES: src/Record.zig
+- FILES: src/Suggestion.zig
+- FILES: src/Registry.zig
+- FILES: src/help.zig
+- FILES: README.md
+- FILES: skills/lorebin/references/records.md
+- FILES: website/docs/index.html
+- FILES: website/index.html
+- VERIFIED: 2026-12-15
+
+Keep the open task list easy to scan as agents record more findings. Preserve the mixed view with `list --current` and show counts in a terminal without changing piped or JSON output formats.
+
+## Resolution
+
+The default list selects open tasks, including blocked tasks. Use `--current` for the previous mixed view and `--all` for history. The default terminal view counts current records before applying the limit and includes the same suggestions as `list --inbox`. Filters, pipes and JSON omit the summary. Search and lookup still cover all record types.
+
+## Verification
+
+On macOS, Debug and ReleaseSafe each passed 28 unit tests and both shell suites. The smoke test, formatting check and whitespace check passed. The ranking check found all 20 expected records in brief search and 18 in the first three results. The tests cover the index and Markdown fallback, superseded notes and decisions, blocked and closed tasks, limits and inbox states.
+
+In a terminal, Hay showed zero open tasks, nine notes and one inbox item. zenv showed its single open task and counted nine notes. At 24 and 40 columns, the counts stayed with their labels. Piped output kept full IDs and JSON returned only the selected records.

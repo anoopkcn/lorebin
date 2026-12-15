@@ -7,6 +7,8 @@ const Str = []const u8;
 
 pub const Kind = enum { task, note, decision };
 
+pub const Counts = std.EnumArray(Kind, usize);
+
 pub fn isUnapproved(status: ?Str) bool {
     const value = status orelse return false;
     for ([_]Str{

@@ -714,6 +714,8 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
     const r = try openWritable(arena, io, file, p, try stamp(p));
     defer r.close();
     const pending = try Suggestion.get(r, p.id.?, .inbox, id);
+    try testing.expectEqual(1, try Suggestion.inboxCount(r, p.id.?));
+    try testing.expectEqual(0, try Suggestion.inboxCount(r, pending.sender));
     try testing.expectEqualStrings("000000000003", pending.source.?);
     try testing.expectEqualStrings("", pending.properties);
     try testing.expectEqualStrings("Test it.", pending.body.?);
@@ -724,6 +726,7 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
     const reserved = try Suggestion.get(r, p.id.?, .inbox, id);
     const record = reserved.record_id.?;
     try testing.expect(reserved.status == .accepting and !try p.hasRecord(record));
+    try testing.expectEqual(1, try Suggestion.inboxCount(r, p.id.?));
     const matches = try @import("index.zig").similar(p, r, .{ .title = "Check build" });
     try testing.expectEqual(1, matches.len);
     try testing.expectEqualStrings(id, matches[0].id);
@@ -742,6 +745,7 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
     _ = try r.acceptance(p, .disabled);
     const accepted = try Suggestion.accept(r, p, id, null);
     try testing.expectEqual(.accepted, accepted.status);
+    try testing.expectEqual(0, try Suggestion.inboxCount(r, p.id.?));
     try testing.expectEqualStrings(record, accepted.record_id.?);
     try testing.expectEqualStrings(edited.revision, (try p.read(record)).summary.revision);
     try testing.expectEqual(1, (try p.ids()).len);
@@ -908,6 +912,7 @@ test "short IDs distinguish all records and suggestions including hidden items a
     second.id = "s-1234bcdefghj";
     _ = try Suggestion.send(r, p, second, false);
     _ = try Suggestion.finish(r, p, second.id, .inbox, null);
+    try testing.expectEqual(1, try Suggestion.inboxCount(r, p.id.?));
     const ids = try @import("ShortIds.zig").load(p, r);
     try testing.expectEqualStrings("abcd01234567", ids.shorten("abcd01234567"));
     try testing.expectEqualStrings("k7mx", ids.shorten("k7mx4p9q2v8d"));

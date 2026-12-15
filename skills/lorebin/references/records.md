@@ -2,7 +2,7 @@
 
 ## Find the right record
 
-Search by symptom or file and inspect matches with `lorebin show ID --brief`. For recent activity, including closed tasks, use `lorebin list --all --updated -n 10`. For recent notes on a file, use `lorebin list --updated --type note --file PATH`.
+Search by symptom or file and inspect matches with `lorebin show ID --brief`. `lorebin list` shows open tasks. Add `--current` to include current notes and decisions. For recent activity, including closed tasks, use `lorebin list --all --updated -n 10`. For recent notes on a file, use `lorebin list --updated --type note --file PATH`.
 
 `lorebin new --check TITLE` checks this checkout and the shared inbox. Exit code `4` means nothing was saved. Inspect matches with `lorebin show ID`. Update the same record or retry without `--check` for distinct work. Use `lorebin similar TITLE --file PATH` across projects or worktrees.
 

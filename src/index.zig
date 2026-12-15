@@ -57,6 +57,12 @@ pub const Filter = struct {
     file: ?Str = null,
     ref: ?Str = null,
     limit: ?usize = null,
+    counts: ?*Record.Counts = null,
+
+    fn countAndMatch(filter: Filter, kind: Record.Kind) bool {
+        if (filter.counts) |counts| counts.getPtr(kind).* += 1;
+        return filter.kind == null or filter.kind == kind;
+    }
 };
 
 pub fn contains(items: []const Str, value: Str) bool {
@@ -78,10 +84,10 @@ pub fn list(project: Project, filter: Filter) ![]const Record.Summary {
         if (!sync.canFallback(err)) return err;
         const catalog = try Catalog.load(project);
         const replacements: Replacements = if (filter.current_only) try .fromCatalog(catalog) else .{};
+        if (filter.counts) |counts| counts.* = .initFill(0);
         var results: std.ArrayList(Record.Summary) = .empty;
         records: for (catalog.records.values()) |record| {
             if (replacements.by_predecessor.contains(record.summary.id)) continue;
-            if (filter.kind) |kind| if (record.summary.type != kind) continue;
             if (filter.task_status) |status| {
                 if (record.summary.type == .task and !mem.eql(u8, record.summary.status.?, status)) continue;
             }
@@ -93,7 +99,7 @@ pub fn list(project: Project, filter: Filter) ![]const Record.Summary {
                 const target = catalog.records.get(link.target) orelse continue :records;
                 if (!target.taskHasStatus("CLOSED")) continue :records;
             };
-            try results.append(project.arena, record.summary);
+            if (filter.countAndMatch(record.summary.type)) try results.append(project.arena, record.summary);
         }
         mem.sort(Record.Summary, results.items, filter, byTime);
         return results.items[0..@min(results.items.len, filter.limit orelse results.items.len)];
@@ -121,12 +127,17 @@ fn listRows(db: *sql.sqlite3, arena: mem.Allocator, filter: Filter) ![]const Rec
     , .{ if (filter.ready) unblocked else "", @tagName(filter.sort_by), direction, direction }, 0);
     const stmt = try prepare(db, query);
     defer _ = sql.sqlite3_finalize(stmt);
-    const kind: ?Str = if (filter.kind) |k| @tagName(k) else null;
+    const kind: ?Str = if (filter.counts == null and filter.kind != null) @tagName(filter.kind.?) else null;
     try sqlite.bindAll(stmt, .{ kind, filter.task_status, filter.tag, filter.file, filter.ref });
     var results: std.ArrayList(Record.Summary) = .empty;
     const limit = filter.limit orelse std.math.maxInt(usize);
-    while (results.items.len < limit and try step(stmt)) {
+    if (filter.counts) |counts| counts.* = .initFill(0);
+    while ((results.items.len < limit or filter.counts != null) and try step(stmt)) {
         if (replacements.by_predecessor.contains(try column(stmt, 0))) continue;
+        if (filter.counts != null) {
+            const row_kind = std.meta.stringToEnum(Record.Kind, try column(stmt, 3)) orelse return error.CorruptIndex;
+            if (!filter.countAndMatch(row_kind) or results.items.len >= limit) continue;
+        }
         try results.append(arena, try metadata.summary(arena, stmt));
     }
     return results.items;
@@ -601,6 +612,39 @@ fn write(path: [:0]const u8, loader: *Catalog.Loader) !void {
     defer _ = sql.sqlite3_close(db);
     try apply(db, loader.project.arena, try Changes.detect(db, loader));
     try sqlite.exec(db, "COMMIT");
+}
+
+test "task lists count all current records before limiting output with or without the index" {
+    const testing = std.testing;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const io = testing.io;
+    const alloc = arena.allocator();
+    const project = try Project.open(alloc, io, try tmp.dir.realPathFileAlloc(io, ".", alloc), true);
+    defer project.close();
+    const closed = try project.createRecord(null, "Old work", .task, "");
+    _ = try project.update(null, closed.id, closed.revision, &.{.{ .field = .{ .key = "STATUS", .value = "CLOSED" } }});
+    const review = try project.createRecord(null, "Review", .task, "");
+    _ = try project.createRecord(null, "Publish", .task, try alloc.print("- DEPENDS-ON: {s}\n", .{review.id}));
+    for ([_]Record.Kind{ .note, .decision }) |kind| {
+        const old = try project.createRecord(null, "Original", kind, "");
+        _ = try project.createRecord(null, "Replacement", kind, try alloc.print("- SUPERSEDES: {s}\n", .{old.id}));
+    }
+    var counts: Record.Counts = undefined;
+    const filter: Filter = .{ .kind = .task, .task_status = "OPEN", .current_only = true, .limit = 1, .counts = &counts };
+    for (0..2) |i| {
+        if (i == 1) {
+            try project.meta.deleteTree(io, "cache");
+            try project.meta.writeFile(io, .{ .sub_path = "cache", .data = "" });
+        }
+        const tasks = try list(project, filter);
+        try testing.expectEqual(1, tasks.len);
+        try testing.expectEqual(.task, tasks[0].type);
+        try testing.expectEqualStrings("OPEN", tasks[0].status.?);
+        try testing.expectEqualDeep(Record.Counts.init(.{ .task = 2, .note = 1, .decision = 1 }), counts);
+    }
 }
 
 test "a failed index replacement leaves the saved file and the previous snapshot intact" {

@@ -897,16 +897,21 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
         for (filtered.items) |item| try list.suggestion(item, box, .brief);
         return;
     }
+    const current = args.remove("--current") != null;
     const ready = args.remove("--ready") != null;
     const updated = args.remove("--updated") != null;
     try args.done();
-    const tasks_only = ready or status != null;
-    if (tasks_only and kind != null and kind != .task) return error.InvalidInput;
+    if (current and (all or ready or status != null)) return error.InvalidInput;
+    if ((ready or status != null) and kind != null and kind != .task) return error.InvalidInput;
     if (ready and (all or status != null)) return error.InvalidInput;
+    const selected: ?Record.Kind = if (all or current) kind else kind orelse .task;
+    const overview = out.tty and !all and !current and !ready and kind == null and status == null and tag == null and path == null;
+    var counts: Record.Counts = undefined;
     const records = try index.list(project, .{
-        .kind = if (tasks_only) .task else kind,
+        .kind = selected,
         .task_status = if (all) null else try Args.taskStatus(status) orelse "OPEN",
-        .current_only = !all and !tasks_only and kind != .task,
+        .current_only = !all and (selected != .task or overview),
+        .counts = if (overview) &counts else null,
         .ready = ready,
         .descending = !reverse,
         .sort_by = if (updated) .updated else .created,
@@ -915,15 +920,19 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
         .limit = limit,
     });
     if (out.json) return out.result(records);
+    const registry = if (out.tty and (records.len > 0 or overview)) Registry.openLocal(init, project) else null;
+    defer if (registry) |r| r.close();
     if (out.tty and records.len > 0) {
-        const registry = Registry.openLocal(init, project);
-        defer if (registry) |r| r.close();
         list.abbreviate(project, registry);
         for (records) |item| list.measure(item.id);
     }
     for (records) |item| {
         try list.record(item);
         if (updated) try list.field(if (mem.eql(u8, item.created, item.updated)) "Created" else "Updated", item.updated);
+    }
+    if (overview) {
+        const inbox_count = if (registry) |r| Suggestion.inboxCount(r, project.id.?) catch null else null;
+        try list.overview(counts, inbox_count);
     }
 }
 

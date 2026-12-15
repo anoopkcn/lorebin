@@ -61,7 +61,7 @@ pub const overview =
     \\
     \\Common commands:
     \\  new             Create a record or submit a task or note for review
-    \\  list            List open tasks, notes and decisions
+    \\  list            List open tasks by default
     \\  show            Read a summary, full record, suggestion or project
     \\  edit            Update a record or annotate a suggestion
     \\  remove          Delete an unreferenced local record
@@ -224,10 +224,11 @@ pub fn command(cmd: Command) Str {
             \\  lorebin new "Check for stale cache entries" --inbox --source zenv/cache-fix
             \\  lorebin new "Review the build" --outbox PROJECT --source ID --stdin
         ),
-        .list => page("List open tasks and current notes and decisions, newest first.", "list [--inbox|--outbox]",
+        .list => page("List open tasks by default, newest first.", "list [--current|--inbox|--outbox]",
+            \\      --current        Show open tasks, current notes and current decisions
             \\      --inbox          Show pending suggestions and acceptances in progress
             \\      --outbox         Show sent suggestions in all states
-            \\  -a, --all            Include closed tasks, superseded records or all suggestion states
+            \\  -a, --all            Show all records or all suggestion states
             \\      --ready          Show open tasks with all dependencies closed
             \\  -t, --type TYPE      Select task, note or decision
             \\      --status STATE   Select open or closed tasks, or a suggestion state
@@ -236,6 +237,11 @@ pub fn command(cmd: Command) Str {
             \\  -n, --limit N        Return at most N items after sorting
             \\      --updated        Sort records by their last update and show the time
             \\  -r, --reverse        Show the oldest items first
+            \\
+            \\Use --type note or --type decision to browse current records of that type.
+            \\Add --all to include superseded records. The default list in a terminal
+            \\also counts open tasks, current notes and decisions, and inbox items.
+            \\Pipes and JSON omit these counts.
             \\
             \\Record lists use the local index. Run 'lorebin sync' after editing records
             \\outside Lorebin or switching branches.

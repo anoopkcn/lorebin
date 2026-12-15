@@ -63,6 +63,30 @@ pub fn record(list: *List, s: Record.Summary) !void {
     }
 }
 
+pub fn overview(list: List, counts: Record.Counts, inbox: ?usize) !void {
+    var buf: [160]u8 = undefined;
+    var line = Io.Writer.fixed(&buf);
+    const tasks = counts.get(.task);
+    try line.print("{d} open task{s}", .{ tasks, if (tasks == 1) "" else "s" });
+    for ([_]Record.Kind{ .note, .decision }) |kind| {
+        const n = counts.get(kind);
+        try line.print(" · {d} {t}{s}", .{ n, kind, if (n == 1) "" else "s" });
+    }
+    if (inbox) |n| try line.print(" · {d} inbox", .{n}) else try line.writeAll(" · inbox unavailable");
+    if (list.started) try list.term.writer.writeByte('\n');
+    const separator = " · ";
+    var rest = line.buffered();
+    while (list.columns != 0) {
+        const end = lineEnd(rest, 0, list.columns);
+        if (end == rest.len) break;
+        const margin = @min(rest.len, end + separator.len);
+        const split = mem.findLast(u8, rest[0..margin], separator) orelse mem.find(u8, rest, separator) orelse break;
+        try list.value(0, rest[0..split], .dim);
+        rest = rest[split + separator.len ..];
+    }
+    try list.value(0, rest, .dim);
+}
+
 pub fn suggestion(list: *List, s: Suggestion, box: Suggestion.Box, view: enum { brief, summary, full, history }) !void {
     var buf: [label_width]u8 = undefined;
     const label = std.fmt.bufPrint(&buf, "{t} {t}", .{ s.status, s.type }) catch unreachable;
@@ -237,6 +261,30 @@ fn lineEnd(text: Str, indent: usize, columns: usize) usize {
         if ((c == '/' or c == '\\') and pos > 1) boundary = pos;
     }
     return pos;
+}
+
+test "the overview stands alone for an empty list and follows open tasks" {
+    var buf: [256]u8 = undefined;
+    var w = Io.Writer.fixed(&buf);
+    var list: List = .{ .term = .{ .writer = &w, .mode = .no_color }, .columns = 80 };
+    try list.overview(.initDefault(0, .{ .note = 9 }), 1);
+    try list.recordTitle("gtkhc87kpdgg", .task, "OPEN", "Check versions");
+    try list.overview(.initFill(1), null);
+    try std.testing.expectEqualStrings(
+        \\0 open tasks · 9 notes · 0 decisions · 1 inbox
+        \\gtkhc87kpdgg  [open task]       Check versions
+        \\
+        \\1 open task · 1 note · 1 decision · inbox unavailable
+        \\
+    , w.buffered());
+}
+
+test "a narrow overview keeps each count with its label" {
+    var buf: [128]u8 = undefined;
+    var w = Io.Writer.fixed(&buf);
+    const list: List = .{ .term = .{ .writer = &w, .mode = .no_color }, .columns = 40 };
+    try list.overview(.initDefault(0, .{ .task = 1, .note = 9 }), 0);
+    try std.testing.expectEqualStrings("1 open task · 9 notes · 0 decisions\n0 inbox\n", w.buffered());
 }
 
 test "titles and details wrap in the same column at 80 columns" {

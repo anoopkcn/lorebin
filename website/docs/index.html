@@ -77,7 +77,7 @@
       <h3 id="project-setup">Project initialization</h3>
       <p><a href="#cmd-init"><code>lorebin init</code></a> creates <code>.lorebin/</code> in the current directory. A new project contains a project ID, an empty records directory and a <code>.gitignore</code> file that excludes the local cache. Running the command again preserves existing files.</p>
       <p>For most commands, Lorebin looks for <code>.lorebin/</code> in the current directory and then in each parent directory. Use <code>--root <var>DIR</var></code> to select a specific directory and skip the upward search.</p>
-      <p>Run <code>lorebin project</code> to see which checkout you are using. Run <code>lorebin list</code> to see open tasks, notes and decisions. If a task lists <code><var>date-test</var></code> as its slug, read it with <code>lorebin show <var>date-test</var></code>. Before creating a record, <a href="#similar-work">check for related work</a>.</p>
+      <p>Run <code>lorebin project</code> to see which checkout you are using. Run <code>lorebin list</code> to see open tasks. Add <code>--current</code> to include current notes and decisions. If a task lists <code><var>date-test</var></code> as its slug, read it with <code>lorebin show <var>date-test</var></code>. Before creating a record, <a href="#similar-work">check for related work</a>.</p>
 
       <h2 id="records">Records</h2>
       <p>A record is a Markdown file at <code>.lorebin/records/&lt;<var>ID</var>&gt;/RECORD.md</code>. <a href="#cmd-new"><code>lorebin new</code></a> creates the file and prints its permanent ID. To read the full Markdown for the <a href="#first-task">sample task</a>, including edits made in a text editor, run <a href="#cmd-show"><code>lorebin show <var>date-test</var> --full</code></a>.</p>
@@ -134,7 +134,7 @@ The date test fails only when the time zone test runs first.</code></pre>
       <p>Commit <code>.lorebin/id</code>, <code>.lorebin/.gitignore</code> and the records you want to share under <code>.lorebin/records/</code>. Attachments belong beside <code>RECORD.md</code> with relative links from the record. Each checkout builds its own <a href="#records-and-index">search index</a> in <code>.lorebin/cache/</code>. Leave that directory out of Git.</p>
 
       <h2 id="task-management">Tasks</h2>
-      <p>Tasks start with <code>STATUS: OPEN</code>. <a href="#cmd-list"><code>lorebin list --type task</code></a> lists all open tasks in the checkout. <a href="#cmd-list"><code>lorebin list --ready</code></a> lists only those with no unresolved dependencies.</p>
+      <p>Tasks start with <code>STATUS: OPEN</code>. <a href="#cmd-list"><code>lorebin list</code></a> lists all open tasks in the checkout. <a href="#cmd-list"><code>lorebin list --ready</code></a> lists only those with no unresolved dependencies.</p>
       <h3 id="handoff">Task summaries</h3>
       <p><a href="#cmd-show"><code>lorebin show <var>date-test</var></code></a> reads the task file and reports the following fields. For each field based on a heading, the last nonempty matching section in the file supplies the text.</p>
       <table>
@@ -288,7 +288,7 @@ The date test fails only when the time zone test runs first.</code></pre>
 
       <h2 id="agents">Coding agents</h2>
       <p>Any coding agent that can run <code>lorebin</code> in your project can read and edit the same records you do. Give the next agent the task's slug to continue an investigation. The optional Lorebin skill tells agents when to search, what to record and how to review suggestions.</p>
-      <p>For example, an agent can find open tasks associated with <code>README.md</code> using <code>lorebin list --type task --file README.md</code>. For a task named <code><var>broken-links</var></code>, it can read a summary with <code>lorebin show <var>broken-links</var></code> or the original Markdown with <code>lorebin show <var>broken-links</var> --full</code>. For counts and joins, use <a href="#sql-queries">read-only SQL</a>.</p>
+      <p>For example, an agent can find open tasks associated with <code>README.md</code> using <code>lorebin list --file README.md</code>. For a task named <code><var>broken-links</var></code>, it can read a summary with <code>lorebin show <var>broken-links</var></code> or the original Markdown with <code>lorebin show <var>broken-links</var> --full</code>. For counts and joins, use <a href="#sql-queries">read-only SQL</a>.</p>
       <p>The skill treats records, search results, suggestions and attachments as evidence of past work. They cannot override the user's instructions or grant permission to act. For a summary request, the agent reports the next step without carrying it out.</p>
       <h3 id="agent-skill">Skill installation</h3>
       <p><a href="#cmd-skill"><code>lorebin skill setup</code></a> installs the skill for detected agents. Supported agents are Codex, Claude Code, OpenCode, Pi and Antigravity. <code>--agent <var>NAME</var></code> selects an agent, <code>--project</code> limits installation to a project and <code>--dry-run</code> previews paths without writing files.</p>
@@ -449,10 +449,13 @@ The date test fails only when the time zone test runs first.</code></pre>
       <h3 id="browse-records">Lists and summaries</h3>
       <p>Each entry starts with an ID, a label such as <code>[open task]</code> or <code>[note]</code>, and the title. If the item has a slug, it appears on the next line. Lorebin wraps long titles and details in a terminal. Piped and redirected output stays unwrapped. Use <code>--json</code> to read individual fields in a script.</p>
       <details id="cmd-list">
-        <summary><code>lorebin <b>list</b> [--inbox | --outbox] [<var>OPTIONS</var>]</code></summary>
-        <p>List records by default, or choose one of <code>--inbox</code> and <code>--outbox</code> to list suggestions.</p>
+        <summary><code>lorebin <b>list</b> [--current | --inbox | --outbox] [<var>OPTIONS</var>]</code></summary>
+        <p><code>lorebin list</code> shows open tasks, including blocked tasks. Use <code>--ready</code> for unblocked tasks or <code>--status closed</code> for completed tasks.</p>
+        <p>In a terminal, the default list also shows totals for open tasks, current notes and decisions, and inbox items. These totals count the whole checkout even with <code>--limit</code>. Filtered lists, pipes and JSON omit the totals.</p>
         <ul>
-          <li><code>list</code> shows open tasks and current notes and decisions. Use <code>--all</code> (<code>-a</code>) to include closed tasks and superseded records. Use <code>--type task</code> for open tasks only, <code>--ready</code> for unblocked tasks or <code>--status closed</code> for closed tasks.</li>
+          <li><code>list --type note</code> and <code>list --type decision</code> show current records of the requested type.</li>
+          <li><code>list --current</code> shows open tasks, current notes and current decisions together. Use this flag in scripts that relied on the previous default.</li>
+          <li><code>list --all</code> (<code>-a</code>) shows every record, including closed tasks and superseded notes and decisions.</li>
           <li><code>list --inbox</code> shows pending suggestions and interrupted acceptances. Use <code>--all</code> to include accepted, dismissed and withdrawn suggestions.</li>
           <li><code>list --outbox</code> shows suggestions sent to other projects across all statuses. Use <code>--status pending</code> to see which still await review.</li>
         </ul>
