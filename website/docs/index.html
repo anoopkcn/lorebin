@@ -450,7 +450,7 @@ The date test fails only when the time zone test runs first.</code></pre>
       <p>Each entry starts with an ID, a label such as <code>[open task]</code> or <code>[note]</code>, and the title. If the item has a slug, it appears on the next line. Lorebin wraps long titles and details in a terminal. Piped and redirected output stays unwrapped. Use <code>--json</code> to read individual fields in a script.</p>
       <details id="cmd-list">
         <summary><code>lorebin <b>list</b> [--current | --inbox | --outbox] [<var>OPTIONS</var>]</code></summary>
-        <p><code>lorebin list</code> shows open tasks, including blocked tasks. Use <code>--ready</code> for unblocked tasks or <code>--status closed</code> for completed tasks.</p>
+        <p><code>lorebin list</code> shows open tasks, including blocked tasks. You can use <code>lorebin ls</code> with the same options. Use <code>--ready</code> for unblocked tasks or <code>--status closed</code> for completed tasks.</p>
         <p>In a terminal, the default list also shows totals for open tasks, current notes and decisions, and inbox items. These totals count the whole checkout even with <code>--limit</code>. Filtered lists, pipes and JSON omit the totals.</p>
         <ul>
           <li><code>list --type note</code> and <code>list --type decision</code> show current records of the requested type.</li>

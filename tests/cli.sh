@@ -36,7 +36,9 @@ expect_error 2 help list inbox
 
 test "$("$bin" project connect --help)" = "$("$bin" help project connect)"
 test "$("$bin" list --inbox --help)" = "$("$bin" help list)"
-for removed in ls ready append close resume inbox outbox view set; do
+test "$("$bin" ls --help)" = "$("$bin" help list)"
+test "$("$bin" help ls)" = "$("$bin" help list)"
+for removed in ready append close resume inbox outbox view set; do
     expect_error 2 "$removed"
 done
 expect_error 2 project info
@@ -141,6 +143,8 @@ mkdir commands
     "$bin" init >/dev/null
     parent=$("$bin" new "Check cache" --slug verify-cache -f src/cache --tag check --tag other -m "Initial text")
     child=$("$bin" new "Repair cache" --slug repair --depends-on verify-cache --source verify-cache)
+    test "$("$bin" ls)" = "$("$bin" list)"
+    test "$("$bin" ls --ready --json)" = "$("$bin" list --ready --json)"
     echo "$parent" | grep -Eq '^[0-9a-hjkmnp-tv-z]{12}$'
     short=$(printf '%.6s' "$parent")
     created=$("$bin" show "$short" --json | jq -er --arg id "$parent" '.result.record | select(.id == $id) | .created')

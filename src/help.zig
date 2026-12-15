@@ -61,7 +61,7 @@ pub const overview =
     \\
     \\Common commands:
     \\  new             Create a record or submit a task or note for review
-    \\  list            List open tasks by default
+    \\  list, ls        List open tasks by default
     \\  show            Read a summary, full record, suggestion or project
     \\  edit            Update a record or annotate a suggestion
     \\  remove          Delete an unreferenced local record

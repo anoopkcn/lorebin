@@ -56,7 +56,9 @@ const Args = struct {
     fn command(args: *Args, comptime T: type) !?T {
         if (args.values.items.len == 0) return null;
         if (args.flag_end > 0) args.flag_end -= 1;
-        return std.meta.stringToEnum(T, args.values.orderedRemove(0)) orelse error.InvalidInput;
+        const name = args.values.orderedRemove(0);
+        if (T == Command and mem.eql(u8, name, "ls")) return .list;
+        return std.meta.stringToEnum(T, name) orelse error.InvalidInput;
     }
 
     fn remove(args: *Args, name: Str) ?usize {

@@ -51,7 +51,7 @@ lorebin edit broken-links --replace "Next step" \
   -m "Test a relative link to install/ under /project/."
 ```
 
-Use `show` to read the latest finding and the next step. Run `lorebin list` to see open tasks, newest first. In a terminal, the default list also counts open tasks, current notes and decisions, and inbox items. Piped output and JSON omit the counts.
+Use `show` to read the latest finding and the next step. Run `lorebin list` or `lorebin ls` to see open tasks, newest first. In a terminal, the default list also counts open tasks, current notes and decisions, and inbox items. Piped output and JSON omit the counts.
 
 Run `lorebin list --current` to include current notes and decisions alongside open tasks. Use `lorebin list --type note` or `lorebin list --type decision` to browse one type. Add `-r` or `--reverse` to start with the oldest records.
 
