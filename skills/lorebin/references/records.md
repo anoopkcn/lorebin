@@ -2,9 +2,9 @@
 
 ## Find the right record
 
-Reuse earlier results. Search by symptom or file when needed. Start with `lorebin search --brief "404 install link"` and inspect a likely match with `lorebin show ID --brief`. For matching passages, try `lorebin search "404 install link" --max-bytes 1000`. Widen the search if the evidence is incomplete.
+Search by symptom or file and inspect matches with `lorebin show ID --brief`. For matching passages, try `lorebin search "404 install link" --max-bytes 1000`.
 
-Use `lorebin new --check TITLE` to check this checkout and the shared inbox during creation. If Lorebin reports possible duplicates and exits with code `4`, it saved nothing. Inspect the matches with `lorebin show ID`. Update an existing task for the same problem. For distinct work, retry without `--check`. Use `lorebin similar TITLE --file PATH` when other worktrees or projects matter.
+`lorebin new --check TITLE` checks this checkout and the shared inbox. Exit code `4` means nothing was saved. Inspect matches with `lorebin show ID`. Update the same record or retry without `--check` for distinct work. Use `lorebin similar TITLE --file PATH` across projects or worktrees.
 
 ## Create a record
 
@@ -17,14 +17,14 @@ lorebin new --check "Fix the install link" --file README.md -m "The install link
 Preserve the single `CREATED` timestamp set by `lorebin new`. Handwritten records require UTC with milliseconds, such as `- CREATED: 2026-12-13T04:12:08.321Z`. For `missing CREATED`, restore the original timestamp in `RECORD.md` and run `lorebin sync ID` with the full ID.
 
 - Record failed approaches in `Attempts`, evidence in `Findings` and the confirmed explanation in `Cause`. Use `--source ID` for follow-ups and `--depends-on ID` for prerequisites.
-- Write reusable checks with `lorebin new --check TITLE --type note --source ID --stdin`. Explain how to verify the result. Include relevant files with `--file PATH`.
+- Give each reusable finding a searchable title. Use `lorebin new --check TITLE --type note --file PATH --stdin`. Link an existing task with `--source ID`. Explain the symptom, cause and how to repeat the check. For benchmarks, include the workload, baseline, result and any regressions. Distinguish measurements from suspected causes.
 - Use `--type decision` for approved choices. Explain reasons and trade-offs. Propose changes in a task or note with `--source ID`.
 
 ## Update or close a task
 
 Read sections before using `--replace` or `--clear`. Both affect subsections too. For concurrent edits, pass `.result.record.revision` from `lorebin show ID --full --json` to `edit ID --revision HASH`. Reconcile changes before retrying.
 
-Describe the fix in `Resolution`. Record checks, results and gaps in `Verification`. Set `--verified YYYY-MM-DD` only after checking, using the UTC date.
+Describe the fix in `Resolution`. Record checks, results and gaps in `Verification`. Add affected paths with `--add-file PATH`. Set `--verified YYYY-MM-DD` only after checking, using the UTC date.
 
 ```sh
 lorebin edit ID --clear "Next step" --status closed

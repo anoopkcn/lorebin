@@ -165,7 +165,9 @@ The optional skill tells agents when to search, what to save and how to review s
 lorebin skill setup
 ```
 
-Setup supports Codex, Claude Code, OpenCode, Pi and Antigravity. The skill starts investigations, design decisions and substantial changes with a brief search. Agents skip routine lookups and can search later if they encounter an unexpected constraint. They can save a useful finding even if they started without a search. Read-only requests leave records and suggestions untouched.
+Setup supports Codex, Claude Code, OpenCode, Pi and Antigravity. The skill asks agents to search for prior work and review what they learned before finishing substantial changes. Agents track routine edits only when you ask. Read-only requests leave records and suggestions untouched.
+
+Agents update tasks with progress and verification, save reusable findings as notes linked to the relevant files and suggest unresolved follow-ups in the local inbox. They report the IDs they created or updated. For example, after optimizing a slow search, an agent can save the workload, before and after timings and any queries that got slower.
 
 The installed skill works without a project instruction file. Run `lorebin skill show` to read the short guide and see the available topics. Agents can load one topic when they need it. For example, `lorebin skill show handoff` explains how to resume a task or leave it for someone else.
 

@@ -316,10 +316,11 @@ The date test fails only when the time zone test runs first.</code></pre>
       <p>For investigations, design decisions and substantial changes, the skill starts with <code>search --brief</code>. Agents can search later if they encounter unexpected constraints. They reuse earlier results and can save useful findings even when they started without a search.</p>
       <p>Read-only requests leave records and suggestions untouched. The agent tracks even small changes when you ask. Otherwise, it skips routine lookups and changes already explained by Git or the documentation.</p>
       <p>The agent uses <code>new --check</code> for local records and inbox suggestions. It reviews likely duplicates and corrects outdated notes it encounters. It leaves unrelated records alone.</p>
+      <p>Before finishing substantial work, the agent reviews what failed, why it failed and how to reproduce it. It checks which constraints shaped the fix, what got faster or slower and what remains unverified. It reports the IDs of records it created or updated.</p>
       <ul>
         <li>If a record covers the problem, the agent adds new evidence or corrections to that record.</li>
         <li>For a new problem, the agent keeps one task across commits and sessions. It links independent follow-up tasks with <code>--source</code> and the original task's slug or ID.</li>
-        <li>For a reusable check or workaround, the agent writes a note explaining when it applies and how to verify it.</li>
+        <li>For each independently useful finding, the agent writes or updates a note with a searchable title, relevant files and a way to verify it.</li>
         <li>For an approved choice, the agent records a decision and its trade-offs. Proposals stay in tasks or notes.</li>
         <li>When a specific observation needs review, the agent leaves a <a href="#send-suggestion">local suggestion</a>. It explains what it saw, why it might matter and how to check it. You or another agent can review the suggestion.</li>
       </ul>
