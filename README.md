@@ -2,7 +2,7 @@
 
 **Find what you tried, what failed, and what worked.**
 
-Lorebin helps developers and coding agents pick up unfinished work and find past fixes. Give a task a short name like `broken-links`, then run `lorebin show broken-links` to see what to try next. Search by symptom or file to see what failed and how the team verified the fix.
+Lorebin helps developers and coding agents pick up unfinished work and find past fixes, from any project which has lorebin records. Search by symptom or file to see what failed and how the team verified the fix. Pickup from where you left off or hand off work to another agent without repeating the investigation.
 
 Lorebin runs offline. It stores tasks, notes and decisions as Markdown files in your project and builds a local SQLite index for search. Commit the records to Git so teammates and agents can read them without access to the original conversation.
 
