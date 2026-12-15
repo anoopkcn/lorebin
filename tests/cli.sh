@@ -1127,6 +1127,7 @@ while [ "$i" -lt 400 ]; do
     printf '# Task %s\n\n- TYPE: task\n- CREATED: 2026-12-01T00:00:00.%03dZ\n- UPDATED: 2026-12-02T00:00:00.000Z\n- STATUS: OPEN\n' "$i" "$((499 - i))" >"many/.lorebin/records/000000000$i/RECORD.md"
     i=$((i + 1))
 done
+printf -- '- TAGS: sample, sample\n' >>many/.lorebin/records/000000000398/RECORD.md
 "$bin" --root many list >many.before
 test -f many/.lorebin/cache/index.sqlite
 "$bin" --root many list | cmp - many.before
@@ -1135,6 +1136,8 @@ test -z "$("$bin" --root many search --brief update)"
     [.result.matches[].title] == [range(399;394;-1) | "Task \(.)"]' >/dev/null
 "$bin" --root many search --brief tasks --json | jq -e '
     [.result.matches[].title] == [range(399;394;-1) | "Task \(.)"]' >/dev/null
+"$bin" --root many search 'tasks open' --tag sample --brief --json | jq -e '
+    [.result.matches[].title] == ["Task 398"]' >/dev/null
 "$bin" --root many search tasks --json | jq -e '
     .result | .omitted == 0 and
     [.matches[].record.title] == [range(399;99;-1) | "Task \(.)"] and
@@ -1152,6 +1155,14 @@ printf '\n## Notes\n\nUse loadRecord for tasks.\n' >>many/.lorebin/records/00000
 "$bin" --root many sync >/dev/null
 "$bin" --root many search tasks --file src/a.zig --max-bytes 98 --json >ranked
 "$bin" --root many search "tasks nonexistentword" --file src/a.zig --max-bytes 98 --json | cmp - ranked
+for terms in 'tasks details' 'task tasks' 'tasks findings unrelated' 'open tasks long test first details notes second'; do
+    "$bin" --root many search "$terms" --brief --json >ranked
+    "$bin" --root many search "$terms absentIdentifier" --brief --json | cmp - ranked
+    for bytes in 0 98 120; do
+        "$bin" --root many search "$terms" --file src/a.zig --max-bytes "$bytes" --json >ranked
+        "$bin" --root many search "$terms absentIdentifier" --file src/a.zig --max-bytes "$bytes" --json | cmp - ranked
+    done
+done
 printf '# Edited %s\n\n- TYPE: task\n- CREATED: 2026-12-01T00:00:00.000Z\n- STATUS: OPEN\n' 123 >many/.lorebin/records/000000000123/RECORD.md
 rm -r many/.lorebin/records/000000000124
 "$bin" --root many sync 000000000123 000000000124 >/dev/null

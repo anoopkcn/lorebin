@@ -89,20 +89,39 @@ fn bytes(value: ?*sql.sqlite3_value) ?Str {
     return ptr[0..@intCast(sql.sqlite3_value_bytes(value))];
 }
 
+const max_terms = 8;
+
+pub fn supports(query: ContextQuery) bool {
+    if (query.terms.items.len == 0 or query.terms.items.len > max_terms) return false;
+    for (query.terms.items) |term| {
+        if (term.stem == null or term.part or term.reference) return false;
+    }
+    return true;
+}
+
+const Phrase = struct {
+    iter: sql.Fts5PhraseIter = undefined,
+    col: c_int = undefined,
+    position: c_int = undefined,
+    best: ContextQuery.Evidence = .{},
+};
+
 pub fn rank(api: [*c]const sql.Fts5ExtensionApi, fts: ?*sql.Fts5Context, ctx: ?*sql.sqlite3_context, n: c_int, args: [*c]?*sql.sqlite3_value) callconv(.c) void {
-    if (n != 3) return;
+    if (n != 2) return;
     const data = bytes(args[0]) orelse return;
     if (data.len % @sizeOf(Span) != 0) return;
     const spans = mem.bytesAsSlice(Span, data);
     const text = bytes(args[1]) orelse return;
-    const term = bytes(args[2]) orelse return;
-
-    var iter: sql.Fts5PhraseIter = undefined;
-    var col: c_int = undefined;
-    var position: c_int = undefined;
-    if (api.*.xPhraseFirst.?(fts, 0, &iter, &col, &position) != sql.SQLITE_OK) return;
+    const query: *const ContextQuery = @ptrCast(@alignCast(api.*.xUserData.?(fts) orelse return));
+    const terms = query.terms.items;
+    if (api.*.xPhraseCount.?(fts) != terms.len) return;
+    var storage: [max_terms]Phrase = undefined;
+    const phrases = storage[0..terms.len];
+    for (phrases, 0..) |*phrase, i| {
+        phrase.* = .{};
+        if (api.*.xPhraseFirst.?(fts, @intCast(i), &phrase.iter, &phrase.col, &phrase.position) != sql.SQLITE_OK) return;
+    }
     var result: Estimate = .{};
-    var best: ContextQuery.Evidence = .{};
     var heading_hit = false;
     var title_size: u32 = 0;
     var previous: u32 = 0;
@@ -110,16 +129,21 @@ pub fn rank(api: [*c]const sql.Fts5ExtensionApi, fts: ?*sql.Fts5Context, ctx: ?*
     for (spans) |span| {
         if (span.end < previous or span.end > text.len) return;
         if (span.weight == Weight.title) title_size = span.end - previous;
-        const hit = col == 0 and position < span.tokens;
-        var cursor = previous;
-        while (col == 0 and position < span.tokens) : (api.*.xPhraseNext.?(fts, &iter, &col, &position)) {
-            if (best.exact and best.weight >= 2 * @as(usize, span.weight)) continue;
-            while (ordinal <= position) : (ordinal += 1) {
-                while (cursor < span.end and !ascii.isAlphanumeric(text[cursor])) cursor += 1;
-                const start = cursor;
-                while (cursor < span.end and ascii.isAlphanumeric(text[cursor])) cursor += 1;
-                if (start == cursor) return;
-                if (ordinal == position) best.consider(term, text[start..cursor], "", span.weight);
+        var hit = false;
+        for (phrases, terms) |*phrase, term| {
+            var current = ordinal;
+            var cursor = previous;
+            const best = &phrase.best;
+            while (phrase.col == 0 and phrase.position < span.tokens) : (api.*.xPhraseNext.?(fts, &phrase.iter, &phrase.col, &phrase.position)) {
+                hit = true;
+                if (best.exact and best.weight >= 2 * @as(usize, span.weight)) continue;
+                while (current <= phrase.position) : (current += 1) {
+                    while (cursor < span.end and !ascii.isAlphanumeric(text[cursor])) cursor += 1;
+                    const start = cursor;
+                    while (cursor < span.end and ascii.isAlphanumeric(text[cursor])) cursor += 1;
+                    if (start == cursor) return;
+                    if (current == phrase.position) best.consider(term.raw, text[start..cursor], "", span.weight);
+                }
             }
         }
         if (span.size == 0) {
@@ -131,9 +155,12 @@ pub fn rank(api: [*c]const sql.Fts5ExtensionApi, fts: ?*sql.Fts5Context, ctx: ?*
         ordinal = span.tokens;
         previous = span.end;
     }
-    if (col >= 0 or title_size == 0) return;
-    result.score = @intCast(best.weight);
-    result.exact = @intFromBool(best.exact);
+    if (title_size == 0) return;
+    for (phrases) |*phrase| {
+        if (phrase.col >= 0) return;
+        result.score += @intCast(phrase.best.weight);
+        result.exact |= @intFromBool(phrase.best.exact);
+    }
     if (result.all.count == 0) result.all.add(title_size);
     if (result.filtered.count == 0) result.filtered.add(title_size);
     const ptr = sql.sqlite3_malloc(@sizeOf(Estimate)) orelse return sql.sqlite3_result_error_nomem(ctx);

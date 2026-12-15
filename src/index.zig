@@ -26,6 +26,7 @@ const retrieval = @import("retrieval.zig");
 const Result = retrieval.Result;
 const schema_version: c_int = 12;
 const min_staged_hits = 128;
+const max_tag_rows: usize = 2048;
 
 pub const Cached = struct { stamp: ?Str, revision: Str, text: Str };
 
@@ -403,9 +404,19 @@ fn copyRows(db: *sql.sqlite3, arena: mem.Allocator, ids: []const Str) ![]const S
     return records.items;
 }
 
+fn selectiveTag(db: *sql.sqlite3, tag: ?Str) !?Str {
+    const value = tag orelse return null;
+    if (!try sqlite.hasIndex(db, "tags_tag")) return null;
+    const probe = try prepare(db, "SELECT 1 FROM tags WHERE tag = ? LIMIT 1 OFFSET ?");
+    defer _ = sql.sqlite3_finalize(probe);
+    try sqlite.bindAll(probe, .{ value, max_tag_rows });
+    return if (try step(probe)) null else value;
+}
+
 fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !retrieval.Ranked {
     const arena = project.arena;
-    const query = try ContextQuery.parse(arena, request.text orelse "");
+    const query = try arena.create(ContextQuery);
+    query.* = try ContextQuery.parse(arena, request.text orelse "");
     for (query.terms.items) |*term| {
         if (!Project.isId(term.raw)) continue;
         const lookup = try prepare(db, "SELECT 1 FROM records WHERE id = ?");
@@ -414,7 +425,7 @@ fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !re
         term.reference = try step(lookup);
     }
     const fts = try ftsApi(db);
-    var scorer = try ContextQuery.Scorer.init(query, fts);
+    var scorer = try ContextQuery.Scorer.init(query.*, fts);
     defer scorer.deinit();
 
     const has_links = blk: {
@@ -424,16 +435,16 @@ fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !re
     };
     const expression = try query.expression();
     const staged = blk: {
-        if (query.terms.items.len != 1 or query.terms.items[0].stem == null) break :blk false;
+        if (!preview.supports(query.*)) break :blk false;
         const probe = try prepare(db, "SELECT 1 FROM docs WHERE docs MATCH ? LIMIT 1 OFFSET ?");
         defer _ = sql.sqlite3_finalize(probe);
         try bind(probe, 1, expression);
         try check(sql.sqlite3_bind_int(probe, 2, min_staged_hits - 1));
         break :blk try step(probe);
     };
-    if (staged) try check(fts.xCreateFunction.?(fts, "preview", null, preview.rank, null));
+    if (staged) try check(fts.xCreateFunction.?(fts, "preview", query, preview.rank, null));
     const hits_sql = if (staged)
-        \\SELECT docs.rowid, s.id, preview(docs, r.spans, r.markdown, ?3), s.kind, s.status, s.created
+        \\SELECT docs.rowid, s.id, preview(docs, r.spans, r.markdown), s.kind, s.status, s.created
         \\FROM docs CROSS JOIN records s ON docs.rowid = s.doc LEFT JOIN content r ON s.doc = r.doc
         \\WHERE docs MATCH ?1
     else
@@ -459,12 +470,16 @@ fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !re
     const with_file = direct ++ " SELECT d.doc, h.doc IS NOT NULL, h.id, h.estimate, h.kind, h.status, h.created FROM direct d LEFT JOIN hits h ON d.doc = h.doc";
     const text_only = " SELECT doc, 1, id, estimate, kind, status, created FROM hits";
     const selection = if (has_links) related else if (request.file != null) with_file else text_only;
-    const statement = try arena.printSentinel("WITH RECURSIVE hits(doc, id, estimate, kind, status, created) AS ({s}){s}", .{ hits_sql, selection }, 0);
+    const reuse_hits = has_links or request.file != null;
+    const materialize: Str = if (reuse_hits) "MATERIALIZED " else "";
+    const tag = if (staged and !reuse_hits) try selectiveTag(db, request.tag) else null;
+    const tag_filter: Str = if (tag != null) " AND +docs.rowid IN (SELECT doc FROM tags WHERE tag = ?3)" else "";
+    const statement = try arena.printSentinel("WITH RECURSIVE hits(doc, id, estimate, kind, status, created) AS {s}({s}{s}){s}", .{ materialize, hits_sql, tag_filter, selection }, 0);
     const stmt = try prepare(db, statement);
     defer _ = sql.sqlite3_finalize(stmt);
     try bind(stmt, 1, expression);
     if (request.file) |file| try bind(stmt, 2, file);
-    if (staged) try bind(stmt, 3, query.terms.items[0].raw);
+    if (tag) |value| try bind(stmt, 3, value);
     const reader = try metadata.Rows.init(db, metadata.selects);
     defer reader.deinit();
     var entries: retrieval.Candidates = .empty;
