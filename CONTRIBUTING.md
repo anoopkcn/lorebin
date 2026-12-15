@@ -26,7 +26,7 @@ lorebin version
 
 For future sessions, copy `lorebin` or `lorebin.exe` from `zig-out/bin/` to a directory on your `PATH`. To prepare for an offline build, run `zig build --fetch` while connected and keep the downloaded sources in `zig-pkg/`.
 
-To try an unreleased Windows build without Zig, sign in to GitHub, open a successful run of the [CI workflow](https://github.com/anoopkcn/lorebin/actions/workflows/ci.yml) and download `lorebin-x86_64-windows` under **Artifacts**. Extract the ZIP and run `lorebin.exe version`. The release checksums apply only to the files on the corresponding release page.
+The [CI workflow](https://github.com/anoopkcn/lorebin/actions/workflows/ci.yml) runs only on tag pushes. To try a tagged Windows build without Zig, sign in to GitHub, open the successful run for that tag and download `lorebin-x86_64-windows` under **Artifacts**. Extract the ZIP and run `lorebin.exe version`. The release checksums apply only to the files on the corresponding release page.
 
 ## Run the tests
 
