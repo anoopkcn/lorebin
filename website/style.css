@@ -327,8 +327,11 @@ label svg { stroke-width: 1.8; }
   font: inherit;
 }
 .terminal code { grid-area: 1 / 1; min-width: 0; font: inherit; }
+.terminal .ready { --id-width: 5ch; }
+.terminal .suggestions { --id-width: 6ch; }
+.terminal samp.connection { --id-width: 18ch; }
 .terminal samp {
-  --value-column: 39ch;
+  --value-column: calc(var(--id-width, 4ch) + 2ch + 16ch + 2ch);
   display: inline-block;
   vertical-align: top;
   width: 100%;
@@ -336,7 +339,6 @@ label svg { stroke-width: 1.8; }
   padding-left: var(--value-column);
   text-indent: calc(-1 * var(--value-column));
 }
-.terminal samp.connection { --value-column: 41ch; }
 @container (width < 80ch) {
   .terminal samp { padding-left: 2ch; text-indent: 0; white-space: normal; }
   .terminal samp:has(> em) { text-indent: -2ch; }

@@ -7,7 +7,7 @@
   <meta name="description" content="Search past investigations by symptom or file to find what you tried, what failed, and what worked. Lorebin runs offline and works with any coding agent.">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="assets/favicon-dark.svg" type="image/svg+xml" media="(prefers-color-scheme: dark)">
-  <link rel="stylesheet" href="style.css?v=16">
+  <link rel="stylesheet" href="style.css?v=17">
   <script defer src="demo.js?v=5"></script>
   <script defer src="copy.js"></script>
 </head>
@@ -119,21 +119,21 @@
         </div>
         <div class="screen" role="region" aria-label="Terminal output">
         <pre class="projects"><code class="developer"><i>$</i> lorebin search <em>"broken links"</em>
-<samp><span>wv39stm5qx8d</span>  <em>[open task]</em>       Fix broken links in the published README</samp>
-<samp>              <b>Slug:</b>             <span>broken-links</span></samp>
-<samp>              <b>Project:</b>          <span>p-bns3gqshpqqv8d35</span></samp>
-<samp>              <b>Checkout:</b>         /work/website</samp>
-<samp>              <b>Matched:</b>          term broken (title), term links (title)</samp>
-<samp>              <b>Path:</b>             .lorebin/records/<wbr>wv39stm5qx8d/<wbr>RECORD.md</samp>
-<samp>              <b>Verification:</b>     The link works at / but fails at /project/.</samp>
+<samp><span>wv39</span>  <em>[open task]</em>       Fix broken links in the published README</samp>
+<samp>      <b>Slug:</b>             <span>broken-links</span></samp>
+<samp>      <b>Project:</b>          <span>p-bns3gqshpqqv8d35</span></samp>
+<samp>      <b>Checkout:</b>         /work/website</samp>
+<samp>      <b>Matched:</b>          term broken (title), term links (title)</samp>
+<samp>      <b>Path:</b>             .lorebin/records/<wbr>wv39stm5qx8d/<wbr>RECORD.md</samp>
+<samp>      <b>Verification:</b>     The link works at / but fails at /project/.</samp>
 
-<samp><span>k7mx4p9q2v8d</span>  <em>[closed task]</em>     Fix broken links on project sites</samp>
-<samp>              <b>Slug:</b>             <span>project-links</span></samp>
-<samp>              <b>Project:</b>          <span>p-8m3m59asqwqv8d35</span></samp>
-<samp>              <b>Checkout:</b>         /work/docs-theme</samp>
-<samp>              <b>Matched:</b>          term broken (title), term links (title)</samp>
-<samp>              <b>Path:</b>             .lorebin/records/<wbr>k7mx4p9q2v8d/<wbr>RECORD.md</samp>
-<samp>              <b>Resolution:</b>       Replaced /install/ with install/ to keep the project path.</samp></code><code class="agent"><span class="prompt"><b>You</b>
+<samp><span>k7mx</span>  <em>[closed task]</em>     Fix broken links on project sites</samp>
+<samp>      <b>Slug:</b>             <span>project-links</span></samp>
+<samp>      <b>Project:</b>          <span>p-8m3m59asqwqv8d35</span></samp>
+<samp>      <b>Checkout:</b>         /work/docs-theme</samp>
+<samp>      <b>Matched:</b>          term broken (title), term links (title)</samp>
+<samp>      <b>Path:</b>             .lorebin/records/<wbr>k7mx4p9q2v8d/<wbr>RECORD.md</samp>
+<samp>      <b>Resolution:</b>       Replaced /install/ with install/ to keep the project path.</samp></code><code class="agent"><span class="prompt"><b>You</b>
 The install link breaks on the published site. Check whether a connected project has solved this before.</span>
 <b>Agent</b>
 <kbd><i>$</i> lorebin project connections</kbd>
@@ -153,10 +153,10 @@ I'd test that change under /project/ before updating the README.</code></pre>
 <samp>        <b>From:</b>             <span>p-8m3m59asqwqv8d35</span></samp>
 
 <i>$</i> lorebin show <span>check-links</span> <span>--full</span>
-<samp><span>s-1hme1kbhf7cf</span>  <em>[pending note]</em>    Test links under a subdirectory</samp>
-<samp>                <b>Slug:</b>             <span>check-links</span></samp>
-<samp>                <b>From:</b>             <span>p-8m3m59asqwqv8d35</span></samp>
-<samp>                <b>Origin:</b>           <span>p-8m3m59asqwqv8d35</span>/<wbr><span>k7mx4p9q2v8d</span></samp>
+<samp><span>s-1hme</span>  <em>[pending note]</em>    Test links under a subdirectory</samp>
+<samp>        <b>Slug:</b>             <span>check-links</span></samp>
+<samp>        <b>From:</b>             <span>p-8m3m59asqwqv8d35</span></samp>
+<samp>        <b>Origin:</b>           <span>p-8m3m59asqwqv8d35</span>/<wbr><span>k7mx4p9q2v8d</span></samp>
 
 Serve the preview at /project/. Check that the install link opens /project/install/.
 
@@ -178,9 +178,9 @@ Our preview runs at /, so it misses links that break under /project/. I accepted
 <samp>      <b>Slug:</b>             <span>broken-links</span></samp>
 
 <i>$</i> lorebin show <span>broken-links</span>
-<samp><span>wv39stm5qx8d</span>  <em>[open task]</em>       Fix broken links in the published README</samp>
-<samp>              <b>Slug:</b>             <span>broken-links</span></samp>
-<samp>              <b>Created:</b>          2026-12-12T21:39:00.000Z</samp>
+<samp><span>wv39</span>  <em>[open task]</em>       Fix broken links in the published README</samp>
+<samp>      <b>Slug:</b>             <span>broken-links</span></samp>
+<samp>      <b>Created:</b>          2026-12-12T21:39:00.000Z</samp>
 <b>Objective:</b> Fix broken links in the published README
 <b>Latest progress:</b> Root-relative links skip the project directory.
 <b>Verification:</b> The link works at / but fails at /project/.
@@ -266,15 +266,15 @@ Publishing (<span>publish-docs</span>) depends on that review.
 
 Once the review closes, <span>lorebin list --ready</span> will include the publishing task.</code></pre>
         <pre class="search"><code class="developer"><i>$</i> lorebin search <em>"reinstall"</em> <span>--max-bytes</span> 300
-<samp><span>r3nw8v2bk5ft</span>  <em>[closed task]</em>     uv reinstalls system packages pulled in as transitive dependencies</samp>
-<samp>              <b>Slug:</b>             <span>torch-reinstall</span></samp>
-<samp>              <b>Project:</b>          <span>p-7c4v2m9q1xqv8d35</span></samp>
-<samp>              <b>Checkout:</b>         /work/zenv</samp>
-<samp>              <b>Matched:</b>          stem reinstall -&gt; reinstalls (title), linked from <span>m4px9q8k3w8d</span></samp>
-<samp>              <b>Attempts:</b>         Pin the PyTorch version installed on the host.</samp>
-<samp>              <b>Section:</b>          Findings (checked 2026-10-30)</samp>
-<samp>              <b>Passage:</b>          Pinning failed in CI because the package index lacked torch 2.9.1+cu128.</samp>
-<samp>              <b>Passage:</b>          Use local metadata-only wheels for preinstalled packages.</samp>
+<samp><span>r3nw</span>  <em>[closed task]</em>     uv reinstalls system packages pulled in as transitive dependencies</samp>
+<samp>      <b>Slug:</b>             <span>torch-reinstall</span></samp>
+<samp>      <b>Project:</b>          <span>p-7c4v2m9q1xqv8d35</span></samp>
+<samp>      <b>Checkout:</b>         /work/zenv</samp>
+<samp>      <b>Matched:</b>          stem reinstall -&gt; reinstalls (title), linked from <span>m4px9q8k3w8d</span></samp>
+<samp>      <b>Attempts:</b>         Pin the PyTorch version installed on the host.</samp>
+<samp>      <b>Section:</b>          Findings (checked 2026-10-30)</samp>
+<samp>      <b>Passage:</b>          Pinning failed in CI because the package index lacked torch 2.9.1+cu128.</samp>
+<samp>      <b>Passage:</b>          Use local metadata-only wheels for preinstalled packages.</samp>
 
 Omitted 2 passages.</code><code class="agent"><span class="prompt"><b>You</b>
 check how we fixed the duplicate PyTorch installation last time</span>
