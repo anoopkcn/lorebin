@@ -230,6 +230,7 @@ pub fn main(init: std.process.Init) !u8 {
         error.AcceptanceDisabled => return fail(2, "Acceptance is disabled in this checkout. See 'lorebin project acceptance'."),
         error.DecisionTarget => return fail(2, "Choose a local task or note for --into. Decisions require separate review."),
         error.StaleMerge => return fail(5, "The checkout, Git state, record or evidence changed. Run 'accept ID --into RECORD --preview' again."),
+        error.StaleReservation => return 5,
         error.WrongCheckout => return fail(4, "Retry in the checkout where acceptance started."),
         error.SuggestionConflict => return fail(4, "The record conflicts with this suggestion's acceptance. Check the target and suggestion ID."),
         error.LegacyProject => return fail(2, "This project has no ID. Run 'lorebin project upgrade'."),

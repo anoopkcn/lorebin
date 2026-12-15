@@ -289,12 +289,21 @@ pub const Preview = struct {
 };
 
 pub fn preview(s: Suggestion, r: Registry, p: Project, record: Record) !Preview {
+    return try s.previewIfMissing(r, p, record) orelse error.SuggestionConflict;
+}
+
+fn previewIfMissing(s: Suggestion, r: Registry, p: Project, record: Record) !?Preview {
+    const arena = p.arena;
+    const heading = try arena.print("Suggestion {s}", .{s.id});
+    for (record.sections) |section| {
+        if (section.level == 2 and mem.eql(u8, section.heading, heading)) return null;
+    }
+    if (s.status == .accepted) return error.SuggestionConflict;
     if (record.summary.type == .decision) return error.DecisionTarget;
     if (record.unclosed_block) {
         diagnostic(.red, "Close the code fence or HTML comment in {s} before adding a suggestion.", .{record.summary.path});
         return error.InvalidRecord;
     }
-    const arena = p.arena;
     var report = std.Io.Writer.Allocating.init(arena);
     try s.writeSubmission(&report.writer, .quote);
     const replies = try sqlite.prepare(r.db, "SELECT section, body FROM suggestion_events WHERE suggestion = ? AND event = 'follow_up' ORDER BY sequence");
@@ -306,7 +315,7 @@ pub fn preview(s: Suggestion, r: Registry, p: Project, record: Record) !Preview 
     const nl: Str = if (mem.find(u8, record.text, "\r\n") != null) "\r\n" else "\n";
     var addition = std.Io.Writer.Allocating.init(arena);
     if (!mem.endsWith(u8, record.text, "\n")) try addition.writer.writeAll(nl);
-    try addition.writer.print("{s}## Suggestion {s}{s}{s}", .{ nl, s.id, nl, nl });
+    try addition.writer.print("{s}## {s}{s}{s}", .{ nl, heading, nl, nl });
     var lines = mem.splitScalar(u8, mem.trimEnd(u8, report.written(), "\r\n"), '\n');
     while (lines.next()) |raw| {
         const line = mem.trimEnd(u8, raw, "\r");
@@ -391,15 +400,15 @@ const Merge = struct { revision: Str, text: ?Str = null };
 
 fn prepareMerge(s: Suggestion, r: Registry, p: Project, expected: Str) !Merge {
     const record = try p.read(s.record_id.?);
-    const heading = try p.arena.print("Suggestion {s}", .{s.id});
-    for (record.sections) |section| {
-        if (section.level != 2 or !mem.eql(u8, section.heading, heading)) continue;
-        if (s.status == .pending) return error.SuggestionConflict;
-        return .{ .revision = record.summary.revision };
+    const plan = if (s.status == .pending)
+        try s.preview(r, p, record)
+    else
+        try s.previewIfMissing(r, p, record) orelse return .{ .revision = record.summary.revision };
+    if (!mem.eql(u8, plan.revision, expected)) {
+        if (s.status == .pending) return error.StaleMerge;
+        diagnostic(.red, "Record {s} or its Git state changed after reservation. Retry 'lorebin accept {s}' in the original checkout with the reviewed branch, commit and record contents.", .{ record.summary.id, s.id });
+        return error.StaleReservation;
     }
-    if (s.status == .accepted) return error.SuggestionConflict;
-    const plan = try s.preview(r, p, record);
-    if (!mem.eql(u8, plan.revision, expected)) return error.StaleMerge;
     return .{ .revision = record.summary.revision, .text = try mem.concat(p.arena, u8, &.{ record.text, plan.text }) };
 }
 

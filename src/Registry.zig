@@ -811,7 +811,7 @@ test "a retry needs the local source only while the reserved record is missing" 
     try testing.expectEqual(.accepted, events[1].event);
 }
 
-test "a reserved merge needs the local source before writing" {
+test "a reserved merge still requires the reviewed target and local source" {
     const testing = std.testing;
     const io = testing.io;
     var tmp = testing.tmpDir(.{});
@@ -828,6 +828,14 @@ test "a reserved merge needs the local source before writing" {
     const original = try p.read(target.id);
     const plan = try item.preview(r, p, original);
     try r.interruptBeforeWrite(p, item.id, .{ .id = target.id, .revision = plan.revision });
+    const edited = try p.update(r, target.id, null, &.{.{ .title = "Later edit" }});
+    try testing.expectError(error.StaleReservation, Suggestion.accept(r, p, item.id, null));
+    try testing.expectEqualStrings(edited.revision, (try p.read(target.id)).summary.revision);
+    const waiting = try Suggestion.get(r, p.id.?, .inbox, item.id);
+    try testing.expectEqual(.accepting, waiting.status);
+    try testing.expectEqualStrings(target.id, waiting.record_id.?);
+
+    _ = try p.update(r, target.id, edited.revision, &.{.{ .rewrite = original.text }});
     try p.records.?.rename(source.id, p.meta, "offline", io);
     try testing.expectError(error.MissingRecord, Suggestion.accept(r, p, item.id, null));
     try testing.expectEqualStrings(original.text, (try p.read(target.id)).text);

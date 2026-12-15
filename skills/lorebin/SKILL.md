@@ -174,11 +174,11 @@ Refresh `lorebin show ID --similar` and check `lorebin project acceptance` in th
 
 If an existing local task or note covers the same problem, run `lorebin accept ID --into RECORD --preview --json`. Check `.result.record`, `.result.root` and `.result.branch`. Read the proposed Markdown in `.result.text`. It includes the submission and sender replies. Private reviews stay in the registry.
 
-In manual mode, get approval for this specific addition. Use the preview's `.result.revision` with `lorebin accept ID --into RECORD --revision HASH` in the same checkout. If the preview is stale, review a fresh one. A closed task stays closed.
+In manual mode, get approval for this specific addition. Use the preview's `.result.revision` with `lorebin accept ID --into RECORD --revision HASH` in the same checkout. If the preview is stale and the suggestion is still pending, review a fresh one. A closed task stays closed.
 
 Retry an interrupted acceptance with `lorebin accept ID` in the original checkout and branch. If the record already has the matching `SUGGESTION` ID or appended suggestion section, the retry only finishes the registry update and needs no further approval.
 
-If the retry needs to write Markdown, apply the current policy and check that any local source still exists in this checkout.
+If the retry needs to write Markdown, apply the current policy and check that any local source still exists in this checkout. An interrupted merge can append evidence only if the target and Git state match the original preview. If they differ, preserve intervening edits and report the conflict. The suggestion stays `accepting` and keeps its reservation.
 
 When dismissing incorrect or already resolved advice, explain why with `lorebin dismiss ID -m TEXT`. The sender can read the reason.
 
@@ -202,7 +202,8 @@ Read each array in `.result.rows` in the order given by `.result.columns`. Use `
 ## Recover from common errors
 
 - If a command or option fails, check `lorebin version` and `lorebin help COMMAND`. For an ambiguous ID, use the full ID. If a record is missing, verify the checkout with `lorebin project`.
-- On exit code 5, reread the record and reconcile intervening edits before retrying with the new revision. If a write reports an index warning, check the Markdown before repeating the write.
+- If `edit` exits with code 5, reread the record and reconcile intervening edits before retrying with the new revision. If `accept` exits with code 5, check the status with `lorebin show ID`. Only a pending suggestion can get a new preview.
+- If a write reports an index warning, check the Markdown before repeating the write.
 - If cached results look stale, run `lorebin sync` in the affected checkout. By default, `list` and `search` check for changes from an editor or Git. For a batch of local queries, sync once and use `list --cached`, `list --ready --cached` or `search --local --cached`. Refresh after external edits or a branch switch.
 
 ## Verify and report results

@@ -688,12 +688,20 @@ Check the expiry."
     direct=$(printf '## Details\n\nDirect body.' | "$bin" new "Direct note" --type note --file src/a --stdin)
     grep -Fxq 'Direct body.' ".lorebin/records/$direct/RECORD.md"
     "$bin" edit "$accepted" --slug zircon >/dev/null
+    rev=$("$bin" accept "$last" --into "$direct" --preview --json | jq -er .result.revision)
+    "$bin" edit "$direct" --append "Suggestion $last" -m "Already here." >/dev/null
+    cp ".lorebin/records/$direct/RECORD.md" before
+    expect_error 4 accept "$last" --into "$direct" --preview --json
+    expect_error 4 accept "$last" --into "$direct" --revision "$rev"
+    cmp before ".lorebin/records/$direct/RECORD.md"
+    "$bin" show "$last" --json | jq -e '.result.status == "pending" and .result.record_id == null' >/dev/null
     expect_error 2 accept "$first" --into zircon
     expect_error 2 accept "$first" --revision invalid
     expect_error 2 accept "$first" --into "$here/$accepted" --preview
     rev=$("$bin" accept "$first" --into zircon --preview --json | jq -er .result.revision)
     git checkout -qb investigate
     expect_error 5 accept "$first" --into zircon --revision "$rev"
+    grep -Fq -- '--preview' err
     rev=$("$bin" accept "$first" --into zircon --preview --json | jq -er .result.revision)
     "$bin" edit zircon --status closed >/dev/null
     expect_error 5 accept "$first" --into zircon --revision "$rev"
@@ -709,6 +717,7 @@ Check the expiry."
     wait "$pid"
     cmp one two
     cmp expected "$record"
+    expect_error 4 accept "$first" --into zircon --preview
     expect_error 4 accept "$first" --into "$direct" --revision "$rev"
     "$bin" --root ../inbox-clone show "$first" --history --json | jq -e --arg id "$accepted" '
         .result.history | map(.event) == ["submitted","accepted"] and .[-1].record_id == $id

@@ -145,9 +145,10 @@ pub fn command(cmd: Command) Str {
             \\  --into RECORD --preview        Preview evidence for a local task or note
             \\  --into RECORD --revision HASH  Append it once and keep the record's status
             \\
-            \\Use the preview revision (.result.revision in JSON) on the same branch
-            \\and checkout. Preview again on exit code 5. Retry an interrupted write
-            \\with 'accept ID' in the original checkout.
+            \\Use the preview revision (.result.revision in JSON) in the same checkout.
+            \\On exit code 5, check 'show ID'. Preview again only if the item is pending.
+            \\Retry interrupted acceptance with 'accept ID' in the original checkout.
+            \\The branch, commit and record must match the preview to append evidence.
         ),
         .dismiss => page("Decline a pending suggestion in this project's inbox.", "dismiss ID", "Use -m TEXT or --message TEXT to explain the decision in both views."),
         .withdraw => page("Retract a pending suggestion from this project's outbox.", "withdraw ID", "Use -m TEXT or --message TEXT to explain the withdrawal."),
