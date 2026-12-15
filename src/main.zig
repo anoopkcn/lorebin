@@ -898,6 +898,7 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
         return;
     }
     const ready = args.remove("--ready") != null;
+    const updated = args.remove("--updated") != null;
     try args.done();
     const tasks_only = ready or status != null;
     if (tasks_only and kind != null and kind != .task) return error.InvalidInput;
@@ -908,6 +909,7 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
         .current_only = !all and !tasks_only and kind != .task,
         .ready = ready,
         .descending = !reverse,
+        .sort_by = if (updated) .updated else .created,
         .tag = tag,
         .file = path,
         .limit = limit,
@@ -919,7 +921,10 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
         list.abbreviate(project, registry);
         for (records) |item| list.measure(item.id);
     }
-    for (records) |item| try list.record(item);
+    for (records) |item| {
+        try list.record(item);
+        if (updated) try list.field(if (mem.eql(u8, item.created, item.updated)) "Created" else "Updated", item.updated);
+    }
 }
 
 fn runSimilar(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
@@ -1063,6 +1068,7 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
         for (replacements orelse &.{}) |id| try list.idField("Superseded by", id);
         if (view != .brief) {
             try list.field("Created", record.summary.created);
+            if (!mem.eql(u8, record.summary.created, record.summary.updated)) try list.field("Updated", record.summary.updated);
             if (record.tags.len != 0) try list.field("Tags", try mem.join(arena, ", ", record.tags));
             if (record.files.len != 0) try list.field("Files", try mem.join(arena, ", ", record.files));
             for (record.links) |link| switch (link.kind) {

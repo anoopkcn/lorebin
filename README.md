@@ -53,6 +53,8 @@ lorebin edit broken-links --replace "Next step" \
 
 Use `show` to read the latest finding and the next step. If you forget the name, run `lorebin list` to see open tasks and current notes and decisions, newest first. Use `lorebin list --type task` for open tasks only. Add `-r` or `--reverse` to start with the oldest records.
 
+To see what changed during a recent session, run `lorebin list --all --updated -n 10`. This includes older tasks that someone edited or closed.
+
 You can also search by symptom or file. The last command finds records that list `README.md` in their `FILES` property.
 
 ```sh
@@ -102,7 +104,9 @@ Use the full ID in lasting references. A prefix can become ambiguous as records 
 
 Every task, note and decision requires a `CREATED` timestamp. `lorebin new` adds it automatically. If you [write a record by hand](https://lorebin.io/docs/#record-format), include exactly one line such as `- CREATED: 2026-12-13T04:12:08.321Z` alongside `TYPE`. Use UTC with three digits for milliseconds. Keep the original timestamp when editing the record.
 
-`lorebin list` sorts records by creation time, newest first, and breaks ties by full ID. When two search results from the same project rank equally, the older record appears first. Run `lorebin show ID` to see when a record was created.
+`lorebin list` sorts records by creation time. Add `--updated` to sort by the last recorded change instead. Both orders put the newest time first and break ties by full ID. When two search results from the same project rank equally, the older record still appears first.
+
+Lorebin sets `UPDATED` to the creation time and refreshes it when an edit or accepted suggestion changes the record. Records without `UPDATED` use `CREATED` until their next edit. If you edit Markdown directly, set `UPDATED` in the same UTC format and run `lorebin sync`. Sync leaves the Markdown untouched. Run `lorebin show ID` to see the creation time and any later update.
 
 If your project uses dated IDs, migrate its project ID, record directories, suggestions and links before upgrading. This version cannot read dated IDs. `lorebin sync` updates the index without converting IDs or filling in missing timestamps.
 

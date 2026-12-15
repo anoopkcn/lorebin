@@ -389,17 +389,20 @@ pub fn updateLocked(p: Project, registry: ?Registry, id: Str, revision: ?Str, ed
     if (revision) |expected| {
         if (!mem.eql(u8, record.summary.revision, expected)) return error.StaleRevision;
     }
-    var text = try record.edited(p.arena, edits[0]);
-    for (edits[1..]) |edit| {
-        const current = try Record.parse(p.arena, id, text, "");
-        text = try current.edited(p.arena, edit);
+    var current = record;
+    for (edits) |edit| {
+        const text = try current.edited(p.arena, edit);
+        if (!mem.eql(u8, text, current.text)) current = try Record.parse(p.arena, id, text, "");
     }
-    const updated = try Record.parse(p.arena, id, text, null);
-    if (!mem.eql(u8, record.summary.created, updated.summary.created)) {
+    if (mem.eql(u8, current.text, record.text)) return record.summary;
+    if (!mem.eql(u8, record.summary.created, current.summary.created)) {
         diagnostic(.red, "CREATED cannot be changed.", .{});
         return error.InvalidRecord;
     }
-    return p.save(registry, dir, updated, stat.permissions);
+    const now = try Record.timestamp(p.arena, p.io);
+    const time = if (mem.lessThan(u8, now, record.summary.updated)) record.summary.updated else now;
+    const text = try current.edited(p.arena, .{ .field = .{ .key = "UPDATED", .value = time } });
+    return p.save(registry, dir, try Record.parse(p.arena, id, text, null), stat.permissions);
 }
 
 test "record, suggestion and project IDs have distinct formats" {

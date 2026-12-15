@@ -83,6 +83,57 @@ mkdir brief
     "$bin" show "$blocker" --brief | grep -Fxq "$blocker  [open task]       Collect versions"
 )
 
+mkdir activity
+(
+    cd activity
+    "$bin" init >/dev/null
+    expect_error 2 list --inbox --updated
+    expect_error 2 list --updated --outbox
+    for i in 1 2 3; do
+        dir=.lorebin/records/00000000000$i
+        mkdir -p "$dir"
+        printf '# Check %s\n\n- TYPE: task\n- STATUS: OPEN\n- CREATED: 2000-01-0%sT00:00:00.000Z\n- FILES: main.zig\n' "$i" "$i" >"$dir/RECORD.md"
+    done
+    old=000000000001
+    file=.lorebin/records/$old/RECORD.md
+    printf '%s\n' '- UPDATED: 2000-01-03T00:00:00.000Z' >>.lorebin/records/000000000002/RECORD.md
+    "$bin" sync >/dev/null
+    "$bin" list --updated --json | jq -e '
+        .result | map(.title) == ["Check 3","Check 2","Check 1"] and all(.[0,2]; .updated == .created)' >/dev/null
+    cp "$file" before
+    "$bin" edit "$old" --add-file main.zig >/dev/null
+    cmp before "$file"
+    "$bin" edit "$old" --append Findings -m "Reproduced." >/dev/null
+    updated=$("$bin" show "$old" --json | jq -er '.result.record | select(.updated > .created) | .updated')
+    grep -Fxq -- "- UPDATED: $updated" "$file"
+    "$bin" show "$old" | grep -F 'Updated:' | grep -Fq "$updated"
+    "$bin" query "SELECT updated FROM records WHERE id = '$old'" | grep -Fxq "$updated"
+    "$bin" search Reproduced --json | jq -e --arg time "$updated" '.result.matches[0].record.updated == $time' >/dev/null
+    cp "$file" before
+    "$bin" edit "$old" --status open >/dev/null
+    cmp before "$file"
+    check_activity() {
+        "$bin" list --json | jq -e '.result | map(.title) == ["Check 3","Check 2","Check 1"]' >/dev/null
+        "$bin" list --updated --ready --file main.zig -n 2 --json | jq -e '.result | map(.title) == ["Check 1","Check 3"]' >/dev/null
+        "$bin" list --updated -r -n 2 --json | jq -e '.result | map(.title) == ["Check 2","Check 3"]' >/dev/null
+        "$bin" list --updated -n 1 | grep -F 'Updated:' | grep -Fq "$updated"
+    }
+    check_activity
+    test -z "$("$bin" search --brief updated)"
+    "$bin" search 'updated reproduced' --json | jq -e --arg id "$old" '
+        .result.matches | map(.record.id) == [$id] and .[0].reasons == ["term reproduced (Findings)"]' >/dev/null
+    "$bin" edit "$old" --append Findings -m 'Updated the fixture.' --status closed >/dev/null
+    "$bin" list --updated -n 1 --json | jq -e '.result[0].title == "Check 3"' >/dev/null
+    "$bin" list --all --updated -n 1 --json | jq -e --arg id "$old" '.result[0].id == $id' >/dev/null
+    "$bin" search updated --json | jq -e --arg id "$old" '
+        .result.matches | map(.record.id) == [$id] and (.[0].passages | any(.text == "Updated the fixture."))' >/dev/null
+    "$bin" edit "$old" --status open >/dev/null
+    updated=$("$bin" show "$old" --json | jq -er '.result.record.updated')
+    mv .lorebin/cache saved-cache
+    touch .lorebin/cache
+    check_activity
+)
+
 mkdir commands
 (
     cd commands
@@ -96,6 +147,7 @@ mkdir commands
     echo "$created" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$'
     file=".lorebin/records/$parent/RECORD.md"
     grep -Fxq -- "- CREATED: $created" "$file"
+    grep -Fxq -- "- UPDATED: $created" "$file"
     "$bin" query "SELECT created FROM records WHERE slug = 'verify-cache'" | grep -Fxq "$created"
     child_file=".lorebin/records/$child/RECORD.md"
     grep -Fxq -- "- SOURCE: $parent" "$child_file"
@@ -780,7 +832,8 @@ Check the expiry."
     "$bin" accept "$first" --into "$accepted" --revision "$rev" >two
     wait "$pid"
     cmp one two
-    cmp expected "$record"
+    updated=$("$bin" show "$accepted" --json | jq -er '.result.record | select(.updated > .created) | .updated')
+    sed "s/^- UPDATED: .*/- UPDATED: $updated/" expected | cmp - "$record"
     expect_error 4 accept "$first" --into zircon --preview
     expect_error 4 accept "$first" --into "$direct" --revision "$rev"
     "$bin" --root ../inbox-clone show "$first" --history --json | jq -e --arg id "$accepted" '
@@ -1067,12 +1120,15 @@ mkdir -p many/.lorebin/records
 i=100
 while [ "$i" -lt 400 ]; do
     mkdir "many/.lorebin/records/000000000$i"
-    printf '# Task %s\n\n- TYPE: task\n- CREATED: 2026-12-01T00:00:00.%03dZ\n- STATUS: OPEN\n' "$i" "$((499 - i))" >"many/.lorebin/records/000000000$i/RECORD.md"
+    printf '# Task %s\n\n- TYPE: task\n- CREATED: 2026-12-01T00:00:00.%03dZ\n- UPDATED: 2026-12-02T00:00:00.000Z\n- STATUS: OPEN\n' "$i" "$((499 - i))" >"many/.lorebin/records/000000000$i/RECORD.md"
     i=$((i + 1))
 done
 "$bin" --root many list >many.before
 test -f many/.lorebin/cache/index.sqlite
 "$bin" --root many list | cmp - many.before
+test -z "$("$bin" --root many search --brief update)"
+"$bin" --root many search --brief open --json | jq -e '
+    [.result.matches[].title] == [range(399;394;-1) | "Task \(.)"]' >/dev/null
 "$bin" --root many search --brief tasks --json | jq -e '
     [.result.matches[].title] == [range(399;394;-1) | "Task \(.)"]' >/dev/null
 "$bin" --root many search tasks --json | jq -e '
@@ -1179,17 +1235,17 @@ sed 's/   OPEN/   CLOSED/' "$file" >expected
 expect_error 5 edit "$id" --revision "$revision" --append Findings --stdin <<EOF2
 stale
 EOF2
-cmp expected "$file"
+sed '/^- UPDATED: /d' "$file" | cmp - expected
 echo 'Check CUDA.' | "$bin" edit "$id" --append 'Next step' --stdin >/dev/null
 sed '/^Try a wheel\./a\
 \
 Check CUDA.
 ' expected >appended
-cmp appended "$file"
+sed '/^- UPDATED: /d' "$file" | cmp - appended
 expect_problems
-test "$(cat issues)" = "$file:17: closed task has a nonempty Next step"
+test "$(cat issues)" = "$file:18: closed task has a nonempty Next step"
 expect_problems --json
-jq -e --arg file "$file" '.result == [{path: $file, line: 17, reason: "closed task has a nonempty Next step", target: null}]' issues >/dev/null
+jq -e --arg file "$file" '.result == [{path: $file, line: 18, reason: "closed task has a nonempty Next step", target: null}]' issues >/dev/null
 
 printf '# Broken\n\n- TYPE: task\n- CREATED: 2026-12-01T00:00:00.000Z\n- STATUS: OPEN\n- STATUS: CLOSED\n' >"$file"
 cp "$file" expected
@@ -1257,10 +1313,10 @@ mkdir -p replacements/.lorebin
     "$bin" search review --json | jq -e --arg task "$task" --arg followup "$followup" '
         [.result.matches[].record.id] == [$task, $followup]' >/dev/null
     sort >expected <<EOF
-.lorebin/records/$followup/RECORD.md:6: task cannot supersede $task
-.lorebin/records/$mixed/RECORD.md:5: cannot supersede a record of another type $decision
-.lorebin/records/$proposal/RECORD.md:5: unapproved record cannot supersede $decision
-.lorebin/records/$draft/RECORD.md:5: unapproved record cannot supersede $update
+.lorebin/records/$followup/RECORD.md:7: task cannot supersede $task
+.lorebin/records/$mixed/RECORD.md:6: cannot supersede a record of another type $decision
+.lorebin/records/$proposal/RECORD.md:6: unapproved record cannot supersede $decision
+.lorebin/records/$draft/RECORD.md:6: unapproved record cannot supersede $update
 EOF
     expect_problems
     sort issues | cmp - expected

@@ -11,7 +11,7 @@ lorebin query "SELECT name, sql FROM sqlite_schema WHERE type = 'table'"
 lorebin query "SELECT kind, count(*) FROM records GROUP BY kind"
 ```
 
-Join `records` to `files`, `tags`, `links`, `sections` or `content` on `doc`. Record IDs are random, so use `records.created` to sort by creation time. This query lists the 20 newest open tasks associated with `README.md`, breaking ties by full ID.
+Join `records` to `files`, `tags`, `links`, `sections` or `content` on `doc`. Use `records.updated` for the latest activity and `records.created` for creation time. Both are equal when no later edit is recorded. This query lists the 20 newest open tasks associated with `README.md`, breaking ties by full ID.
 
 ```sh
 lorebin query --json --stdin <<'SQL'

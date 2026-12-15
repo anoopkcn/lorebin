@@ -9,7 +9,7 @@ const Table = enum { records, sections, files, tags, links };
 const Queries = std.EnumArray(Table, [:0]const u8);
 
 pub const inserts = Queries.init(.{
-    .records = "INSERT INTO content VALUES (?,?,?)",
+    .records = "INSERT INTO content VALUES (?,?,?,?)",
     .sections = "INSERT INTO sections VALUES (?,?,?,?,?,?,?)",
     .files = "INSERT INTO files VALUES (?,?,?)",
     .tags = "INSERT INTO tags VALUES (?,?,?)",
@@ -17,7 +17,7 @@ pub const inserts = Queries.init(.{
 });
 
 pub const selects = Queries.init(.{
-    .records = "SELECT id, revision, title, kind, status, slug, created, verified, markdown FROM records JOIN content USING(doc) WHERE doc = ?",
+    .records = "SELECT id, revision, title, kind, status, slug, created, updated, verified, markdown, updated_key FROM records JOIN content USING(doc) WHERE doc = ?",
     .sections = "SELECT heading, level, start, body, end FROM sections WHERE doc = ? ORDER BY position",
     .files = "SELECT path FROM files WHERE doc = ? ORDER BY position",
     .tags = "SELECT tag FROM tags WHERE doc = ? ORDER BY position",
@@ -47,6 +47,7 @@ pub const Rows = struct {
         if (spans) |data| {
             try sqlite.check(sql.sqlite3_bind_blob(stmt, 3, data.ptr, @intCast(data.len), null));
         } else try sqlite.check(sql.sqlite3_bind_null(stmt, 3));
+        try sqlite.check(sql.sqlite3_bind_int64(stmt, 4, @intCast(record.updated_key)));
         try sqlite.run(stmt, .{ doc, record.text });
         for (record.sections, 0..) |section, i| {
             const body = @intFromPtr(section.text.ptr) - @intFromPtr(record.text.ptr);
@@ -88,7 +89,7 @@ pub const Rows = struct {
     pub fn read(rows: Rows, arena: std.mem.Allocator, doc: i64, has_links: bool) !Record {
         const row = try rows.select(.records, doc);
         if (!try sqlite.step(row)) return error.CorruptIndex;
-        const markdown = try text(arena, row, 8);
+        const markdown = try text(arena, row, 9);
         const parts = try rows.select(.sections, doc);
         var sections: std.ArrayList(Record.Section) = .empty;
         while (try sqlite.step(parts)) {
@@ -104,11 +105,15 @@ pub const Rows = struct {
             });
         }
         if (sections.items.len == 0) return error.CorruptIndex;
+        const key = try number(row, 10);
+        const header = markdown[0 .. @intFromPtr(sections.items[0].text.ptr) - @intFromPtr(markdown.ptr)];
+        if (key != 0 and (key >= header.len or !std.mem.startsWith(u8, header[key..], "UPDATED"))) return error.CorruptIndex;
 
         return .{
             .summary = try summary(arena, row),
             .text = markdown,
-            .verified = try optionalText(arena, row, 7),
+            .updated_key = key,
+            .verified = try optionalText(arena, row, 8),
             .sections = sections.items,
             .files = try rows.strings(arena, .files, doc),
             .tags = try rows.strings(arena, .tags, doc),
@@ -131,6 +136,7 @@ pub fn summary(arena: std.mem.Allocator, row: Statement) !Record.Summary {
         .status = status,
         .slug = try optionalText(arena, row, 5),
         .created = try text(arena, row, 6),
+        .updated = try text(arena, row, 7),
     };
 }
 

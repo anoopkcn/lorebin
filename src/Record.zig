@@ -21,6 +21,7 @@ pub const Summary = struct {
     path: Str,
     revision: Str,
     created: Str,
+    updated: Str,
     title: Str,
     type: Kind,
     status: ?Str,
@@ -77,6 +78,7 @@ pub fn validSlug(name: Str) bool {
 
 summary: Summary,
 properties: []const Property = &.{},
+updated_key: usize = 0,
 slug_line: usize = 1,
 text: Str,
 files: []const Str,
@@ -87,7 +89,7 @@ sections: []const Section,
 unclosed_block: bool = false,
 links: []const Link,
 
-fn validCreated(value: Str) bool {
+fn validTimestamp(value: Str) bool {
     const format = "0000-00-00T00:00:00.000Z";
     if (value.len != format.len) return false;
     for (value, format) |c, expected| {
@@ -99,17 +101,13 @@ fn validCreated(value: Str) bool {
         mem.order(u8, value[11..13], "24") == .lt and value[14] < '6' and value[17] < '6';
 }
 
-pub fn render(arena: mem.Allocator, io: std.Io, title: Str, kind: Kind, properties: Str) !Str {
+pub fn timestamp(arena: mem.Allocator, io: std.Io) !Str {
     const ms: u64 = @intCast(std.Io.Timestamp.now(io, .real).toMilliseconds());
     const time: std.time.epoch.EpochSeconds = .{ .secs = ms / 1000 };
     const year = time.getEpochDay().calculateYearDay();
     const day = year.calculateMonthDay();
     const clock = time.getDaySeconds();
-    const status: Str = if (kind == .task) "- STATUS: OPEN\n" else "";
-    return arena.print("# {s}\n\n- TYPE: {t}\n{s}- CREATED: {d:0>4}-{d:0>2}-{d:0>2}T{d:0>2}:{d:0>2}:{d:0>2}.{d:0>3}Z\n{s}", .{
-        title,
-        kind,
-        status,
+    return arena.print("{d:0>4}-{d:0>2}-{d:0>2}T{d:0>2}:{d:0>2}:{d:0>2}.{d:0>3}Z", .{
         year.year,
         day.month.numeric(),
         day.day_index + 1,
@@ -117,8 +115,13 @@ pub fn render(arena: mem.Allocator, io: std.Io, title: Str, kind: Kind, properti
         clock.getMinutesIntoHour(),
         clock.getSecondsIntoMinute(),
         ms % 1000,
-        properties,
     });
+}
+
+pub fn render(arena: mem.Allocator, io: std.Io, title: Str, kind: Kind, properties: Str) !Str {
+    const now = try timestamp(arena, io);
+    const status: Str = if (kind == .task) "- STATUS: OPEN\n" else "";
+    return arena.print("# {s}\n\n- TYPE: {t}\n{s}- CREATED: {s}\n- UPDATED: {s}\n{s}", .{ title, kind, status, now, now, properties });
 }
 
 pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Record {
@@ -128,6 +131,8 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
     var kind: ?Kind = null;
     var status: ?Str = null;
     var created: ?Str = null;
+    var updated: ?Str = null;
+    var updated_key: usize = 0;
     var status_line: usize = 1;
     var files: std.ArrayList(Str) = .empty;
     var tags: std.ArrayList(Str) = .empty;
@@ -230,8 +235,13 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
             status_line = line_no;
         } else if (mem.eql(u8, key, "CREATED")) {
             if (created != null) return invalid(path, line_no, "duplicate CREATED");
-            if (!validCreated(value)) return invalid(path, line_no, "invalid CREATED. Use YYYY-MM-DDTHH:MM:SS.sssZ");
+            if (!validTimestamp(value)) return invalid(path, line_no, "invalid CREATED. Use YYYY-MM-DDTHH:MM:SS.sssZ");
             created = value;
+        } else if (mem.eql(u8, key, "UPDATED")) {
+            if (updated != null) return invalid(path, line_no, "duplicate UPDATED");
+            if (!validTimestamp(value)) return invalid(path, line_no, "invalid UPDATED. Use YYYY-MM-DDTHH:MM:SS.sssZ");
+            updated = value;
+            updated_key = @intFromPtr(key.ptr) - @intFromPtr(text.ptr);
         } else if (mem.eql(u8, key, "VERIFIED")) {
             if (value.len != 0) verified = value;
         } else if (mem.eql(u8, key, "SUGGESTION")) {
@@ -269,18 +279,24 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
             return invalid(path, status_line, "invalid STATUS");
     }
 
+    const creation = created orelse return invalid(path, header_line, "missing CREATED");
+    const last_change = updated orelse creation;
+    if (mem.lessThan(u8, last_change, creation))
+        return invalid(path, mem.countScalar(u8, text[0..updated_key], '\n') + 1, "UPDATED cannot precede CREATED");
     return .{
         .summary = .{
             .id = id,
             .path = path,
             .revision = known_revision orelse try revision(arena, text),
-            .created = created orelse return invalid(path, header_line, "missing CREATED"),
+            .created = creation,
+            .updated = last_change,
             .title = title.?,
             .type = kind.?,
             .status = status,
             .slug = slug,
         },
         .text = text,
+        .updated_key = updated_key,
         .verified = verified,
         .properties = properties.items,
         .slug_line = slug_line,
@@ -379,7 +395,10 @@ fn changeField(record: Record, arena: mem.Allocator, field: @FieldType(Edit, "fi
     if (cursor == 0) {
         if (field.action == .remove or field.value == null) return record.text;
         const nl: Str = if (mem.find(u8, record.text, "\r\n") != null) "\r\n" else "\n";
-        const at = record.positionOf(record.sections[0].text);
+        const last = record.properties[record.properties.len - 1].span;
+        const end = record.positionOf(record.sections[0].text);
+        const tail = record.text[record.positionOf(last) + last.len .. end];
+        const at = if (mem.startsWith(u8, mem.trimStart(u8, tail, " \t"), "<!--")) record.positionOf(last) else end;
         try result.writer.writeAll(record.text[0..at]);
         if (at > 0 and record.text[at - 1] != '\n') try result.writer.writeAll(nl);
         try result.writer.print("- {s}: {s}{s}", .{ key, field.value.?, nl });
@@ -464,6 +483,12 @@ test "parse keeps preamble bullets, multi-line header comments, inline backticks
     try testing.expectEqual(@as(usize, 3), rec.sections.len);
     try testing.expectEqualStrings("Next step", rec.sections[2].heading);
 
+    const prefix = mem.cut(u8, doc, "- VERIFIED:").?[0];
+    const legacy = try parse(alloc, rec.summary.id, prefix, null);
+    const stamp = "2026-12-02T00:00:00.000Z";
+    const stamped = try legacy.edited(alloc, .{ .field = .{ .key = "UPDATED", .value = stamp } });
+    try testing.expectEqualStrings(stamp, (try parse(alloc, rec.summary.id, stamped, null)).summary.updated);
+
     try testing.expectError(error.InvalidRecord, parse(alloc, "aaaaaaaaaaaa", "# T\n\n- TYPE: task\n- CREATED: 2026-12-01T00:00:00.000Z\n- STATUS: open\n", null));
     try testing.expectError(error.InvalidRecord, parse(alloc, "aaaaaaaaaaaa", "# T\n\n- TYPE: task\n- CREATED: 2026-12-01T00:00:00.000Z\n- STATUS: OPEN\n\x00", null));
 
@@ -492,9 +517,9 @@ test "section and property edits preserve surrounding Markdown and CRLF" {
     try testing.expectEqualStrings("# T\r\n\r\n- TYPE: task\r\n- CREATED: 2026-12-01T00:00:00.000Z\r\n- STATUS: OPEN <!-- reviewed -->\r\n- TAGS: two\r\n- CUSTOM: keep\r\n\r\n" ++ first ++ "One.\r\n\r\nTwo.\r\n\r\n" ++ last, without);
 }
 
-test "creation time is required and uses a valid UTC date with milliseconds" {
+test "record timestamps require UTC milliseconds and updates cannot precede creation" {
     const testing = std.testing;
-    try testing.expect(validCreated("2024-02-29T23:59:59.999Z"));
+    try testing.expect(validTimestamp("2024-02-29T23:59:59.999Z"));
     for ([_]Str{
         "2025-02-29T00:00:00.000Z",
         "2024-02-29T24:00:00.000Z",
@@ -502,11 +527,19 @@ test "creation time is required and uses a valid UTC date with milliseconds" {
         "2024-02-29T00:00:60.000Z",
         "2024-02-29T00:00:00.00Z",
         "2024-02-29T00:00:00.000+01:00",
-    }) |value| try testing.expect(!validCreated(value));
+    }) |value| try testing.expect(!validTimestamp(value));
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const header = "# Title\n\n- TYPE: note\n";
     const field = "- CREATED: 2026-12-01T00:00:00.000Z\n";
     try testing.expectError(error.InvalidRecord, parse(arena.allocator(), "aaaaaaaaaaaa", header, null));
     try testing.expectError(error.InvalidRecord, parse(arena.allocator(), "aaaaaaaaaaaa", header ++ field ++ field, null));
+    const later = "- UPDATED: 2026-12-01T00:00:00.001Z\n";
+    const legacy = try parse(arena.allocator(), "aaaaaaaaaaaa", header ++ field, null);
+    try testing.expectEqualStrings(legacy.summary.created, legacy.summary.updated);
+    const changed = try parse(arena.allocator(), "aaaaaaaaaaaa", header ++ later ++ field, null);
+    try testing.expectEqualStrings("2026-12-01T00:00:00.001Z", changed.summary.updated);
+    try testing.expectError(error.InvalidRecord, parse(arena.allocator(), "aaaaaaaaaaaa", header ++ field ++ later ++ later, null));
+    try testing.expectError(error.InvalidRecord, parse(arena.allocator(), "aaaaaaaaaaaa", header ++ field ++ "- UPDATED: today\n", null));
+    try testing.expectError(error.InvalidRecord, parse(arena.allocator(), "aaaaaaaaaaaa", header ++ field ++ "- UPDATED: 2026-11-30T00:00:00.000Z\n", null));
 }

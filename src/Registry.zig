@@ -836,7 +836,7 @@ test "a reserved merge still requires the reviewed target and local source" {
     try testing.expectEqual(.accepting, waiting.status);
     try testing.expectEqualStrings(target.id, waiting.record_id.?);
 
-    _ = try p.update(r, target.id, edited.revision, &.{.{ .rewrite = original.text }});
+    try p.root.writeFile(io, .{ .sub_path = original.summary.path, .data = original.text });
     try p.records.?.rename(source.id, p.meta, "offline", io);
     try testing.expectError(error.MissingRecord, Suggestion.accept(r, p, item.id, null));
     try testing.expectEqualStrings(original.text, (try p.read(target.id)).text);
@@ -844,7 +844,9 @@ test "a reserved merge still requires the reviewed target and local source" {
     _ = try Suggestion.accept(r, p, item.id, null);
     const accepted = try Suggestion.accept(r, p, item.id, null);
     try testing.expectEqualStrings(target.id, accepted.record_id.?);
-    try testing.expectEqualStrings(try mem.concat(arena, u8, &.{ original.text, plan.text }), (try p.read(target.id)).text);
+    const merged = try p.read(target.id);
+    const stamped = try original.edited(arena, .{ .field = .{ .key = "UPDATED", .value = merged.summary.updated } });
+    try testing.expectEqualStrings(try mem.concat(arena, u8, &.{ stamped, plan.text }), merged.text);
     const events = try accepted.history(r, p.id.?);
     try testing.expectEqual(2, events.len);
     try testing.expectEqual(.accepted, events[1].event);

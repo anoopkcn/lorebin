@@ -308,7 +308,11 @@ pub const Scorer = struct {
         try s.beginRecord(record.summary.title);
         for (record.tags) |tag| try s.fieldText(tag, "tag", Weight.tag);
         const preamble = record.sections[0].text;
-        const header = record.text[0 .. @intFromPtr(preamble.ptr) - @intFromPtr(record.text.ptr)];
+        var header = record.text[0 .. @intFromPtr(preamble.ptr) - @intFromPtr(record.text.ptr)];
+        if (record.updated_key != 0) {
+            try s.fieldText(header[0..record.updated_key], "header", Weight.header);
+            header = header[record.updated_key + "UPDATED".len ..];
+        }
         try s.fieldText(header, "header", Weight.header);
         for (record.sections) |section| {
             const weight: usize = if (keyHeading(section.heading)) Weight.key else Weight.body;

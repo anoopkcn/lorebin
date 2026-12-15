@@ -15,7 +15,7 @@ const Span = extern struct {
     always: u16 = 0,
 };
 
-pub fn layout(arena: mem.Allocator, record: Record) !?Str {
+pub fn layout(arena: mem.Allocator, record: Record, searchable: Str) !?Str {
     var spans: std.ArrayList(Span) = .empty;
     const base = @intFromPtr(record.text.ptr);
     const title = record.summary.title;
@@ -26,6 +26,11 @@ pub fn layout(arena: mem.Allocator, record: Record) !?Str {
         const offset = @intFromPtr(tag.ptr) - base;
         try spans.append(arena, .{ .end = @intCast(offset), .weight = Weight.header });
         try spans.append(arena, .{ .end = @intCast(offset + tag.len), .weight = Weight.tag });
+    }
+    if (record.updated_key != 0) {
+        var index = spans.items.len;
+        while (index > 0 and spans.items[index - 1].end > record.updated_key) index -= 1;
+        try spans.insert(arena, index, .{ .end = @intCast(record.updated_key + "UPDATED".len), .weight = Weight.header });
     }
     for (record.sections) |section| {
         const body = @intFromPtr(section.text.ptr) - base;
@@ -50,7 +55,7 @@ pub fn layout(arena: mem.Allocator, record: Record) !?Str {
     var tokens: u32 = 0;
     for (spans.items) |*span| {
         var inside = false;
-        for (record.text[previous..span.end]) |c| {
+        for (searchable[previous..span.end]) |c| {
             if (!ascii.isAscii(c)) return null;
             const word = ascii.isAlphanumeric(c);
             tokens += @intFromBool(word and !inside);

@@ -234,12 +234,14 @@ pub fn command(cmd: Command) Str {
             \\      --tag TAG        Match a tag, including local suggestion tags
             \\  -f, --file PATH      Match an associated file
             \\  -n, --limit N        Return at most N items after sorting
+            \\      --updated        Sort records by their last update and show the time
             \\  -r, --reverse        Show the oldest items first
             \\
             \\Record lists use the local index. Run 'lorebin sync' after editing records
             \\outside Lorebin or switching branches.
             \\
-            \\Lists use creation time, with the full ID breaking ties. In a terminal,
+            \\Records sort by creation time unless you pass --updated. Records without
+            \\UPDATED use CREATED. The full ID breaks ties in either order. In a terminal,
             \\record IDs start at four characters and grow until unique. Suggestion
             \\prefixes include s-. Pipes and JSON keep full IDs.
             \\
@@ -327,6 +329,7 @@ pub fn command(cmd: Command) Str {
             \\
             \\Close any open code fence or HTML comment before adding a new section.
             \\With no changes specified, edit opens a record in VISUAL or EDITOR.
+            \\A changed record gets a new UPDATED timestamp and keeps its original CREATED.
             \\
             \\Examples:
             \\  lorebin edit ID --slug fix-cache

@@ -24,7 +24,7 @@ const optionalColumn = sqlite.optionalColumn;
 const preview = @import("preview.zig");
 const retrieval = @import("retrieval.zig");
 const Result = retrieval.Result;
-const schema_version: c_int = 11;
+const schema_version: c_int = 12;
 const min_staged_hits = 128;
 
 pub const Cached = struct { stamp: ?Str, revision: Str, text: Str };
@@ -52,6 +52,7 @@ pub const Filter = struct {
     ready: bool = false,
     current_only: bool = false,
     descending: bool = false,
+    sort_by: enum { created, updated } = .created,
     tag: ?Str = null,
     file: ?Str = null,
     ref: ?Str = null,
@@ -63,10 +64,13 @@ pub fn contains(items: []const Str, value: Str) bool {
     return false;
 }
 
-fn byCreation(descending: bool, a: Record.Summary, b: Record.Summary) bool {
-    const date = mem.order(u8, a.created, b.created);
+fn byTime(filter: Filter, a: Record.Summary, b: Record.Summary) bool {
+    const date = switch (filter.sort_by) {
+        .created => mem.order(u8, a.created, b.created),
+        .updated => mem.order(u8, a.updated, b.updated),
+    };
     const order = if (date == .eq) mem.order(u8, a.id, b.id) else date;
-    return if (descending) order == .gt else order == .lt;
+    return if (filter.descending) order == .gt else order == .lt;
 }
 
 pub fn list(project: Project, filter: Filter) ![]const Record.Summary {
@@ -91,7 +95,7 @@ pub fn list(project: Project, filter: Filter) ![]const Record.Summary {
             };
             try results.append(project.arena, record.summary);
         }
-        mem.sort(Record.Summary, results.items, filter.descending, byCreation);
+        mem.sort(Record.Summary, results.items, filter, byTime);
         return results.items[0..@min(results.items.len, filter.limit orelse results.items.len)];
     };
 }
@@ -108,13 +112,13 @@ fn listRows(db: *sql.sqlite3, arena: mem.Allocator, filter: Filter) ![]const Rec
     ;
     const direction: Str = if (filter.descending) "DESC" else "ASC";
     const query = try arena.printSentinel(
-        \\SELECT id, revision, title, kind, status, slug, created FROM records r
+        \\SELECT id, revision, title, kind, status, slug, created, updated FROM records r
         \\WHERE (?1 IS NULL OR kind = ?1) AND (?2 IS NULL OR kind != 'task' OR status = ?2){s}
         \\AND (?3 IS NULL OR EXISTS (SELECT 1 FROM tags WHERE doc = r.doc AND tag = ?3))
         \\AND (?4 IS NULL OR EXISTS (SELECT 1 FROM files WHERE doc = r.doc AND path = ?4))
         \\AND (?5 IS NULL OR slug = ?5 OR substr(id, 1, length(?5)) = ?5)
-        \\ORDER BY created {s}, id {s}
-    , .{ if (filter.ready) unblocked else "", direction, direction }, 0);
+        \\ORDER BY {s} {s}, id {s}
+    , .{ if (filter.ready) unblocked else "", @tagName(filter.sort_by), direction, direction }, 0);
     const stmt = try prepare(db, query);
     defer _ = sql.sqlite3_finalize(stmt);
     const kind: ?Str = if (filter.kind) |k| @tagName(k) else null;
@@ -510,9 +514,10 @@ pub fn open(path: [:0]const u8, mode: sqlite.Mode) !struct { db: *sql.sqlite3, c
     }) return error.CorruptIndex;
     try sqlite.exec(handle, std.fmt.comptimePrint(
         \\CREATE VIRTUAL TABLE docs USING fts5(markdown, id, parts, tokenize='porter', content='', contentless_delete=1);
-        \\CREATE TABLE records(doc INTEGER PRIMARY KEY, id TEXT UNIQUE, revision TEXT, stamp TEXT, title TEXT, kind TEXT, status TEXT, slug TEXT, verified TEXT, created TEXT NOT NULL);
+        \\CREATE TABLE records(doc INTEGER PRIMARY KEY, id TEXT UNIQUE, revision TEXT, stamp TEXT, title TEXT, kind TEXT, status TEXT, slug TEXT, verified TEXT, created TEXT NOT NULL, updated TEXT NOT NULL);
         \\CREATE INDEX records_created ON records(created, id);
-        \\CREATE TABLE content(doc INTEGER PRIMARY KEY, markdown TEXT, spans BLOB);
+        \\CREATE INDEX records_updated ON records(updated, id);
+        \\CREATE TABLE content(doc INTEGER PRIMARY KEY, markdown TEXT, spans BLOB, updated_key INTEGER);
         \\CREATE TABLE sections(doc INTEGER, position INTEGER, heading TEXT, level INTEGER, start INTEGER, body INTEGER, end INTEGER, PRIMARY KEY(doc, position)) WITHOUT ROWID;
         \\CREATE TABLE files(doc INTEGER, position INTEGER, path TEXT, PRIMARY KEY(doc, position)) WITHOUT ROWID;
         \\CREATE INDEX files_path ON files(path, doc);
@@ -566,18 +571,27 @@ pub fn apply(db: *sql.sqlite3, arena: mem.Allocator, changes: Changes) !void {
     if (changes.put.len != 0) {
         const fields = try metadata.Rows.init(db, metadata.inserts);
         defer fields.deinit();
-        const insert_record = try prepare(db, "INSERT INTO records(id, revision, stamp, title, kind, status, slug, verified, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        const insert_record = try prepare(db, "INSERT INTO records(id, revision, stamp, title, kind, status, slug, verified, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
         defer _ = sql.sqlite3_finalize(insert_record);
+        var buffer: std.ArrayList(u8) = .empty;
+        defer buffer.deinit(arena);
         const insert_doc = try prepare(db, "INSERT INTO docs(rowid, markdown, id, parts) VALUES (?, ?, ?, ?)");
         defer _ = sql.sqlite3_finalize(insert_doc);
         for (changes.put) |item| {
             const record = item.record.*;
             const s = record.summary;
-            try sqlite.run(insert_record, .{ s.id, s.revision, item.stamp, s.title, @tagName(s.type), s.status, s.slug, record.verified, s.created });
+            try sqlite.run(insert_record, .{ s.id, s.revision, item.stamp, s.title, @tagName(s.type), s.status, s.slug, record.verified, s.created, s.updated });
             const doc = sql.sqlite3_last_insert_rowid(db);
-            const parts = try ContextQuery.identifierParts(arena, record.text);
-            try sqlite.run(insert_doc, .{ doc, record.text, s.id, parts });
-            try fields.insert(doc, record, if (parts.len == 0) try preview.layout(arena, record) else null);
+            const searchable = if (record.updated_key == 0) record.text else blk: {
+                try buffer.resize(arena, record.text.len);
+                @memcpy(buffer.items, record.text);
+                @memset(buffer.items[record.updated_key..][0.."UPDATED".len], ' ');
+                break :blk buffer.items;
+            };
+            const parts = try ContextQuery.identifierParts(arena, searchable);
+            try sqlite.run(insert_doc, .{ doc, searchable, s.id, parts });
+            try check(sql.sqlite3_clear_bindings(insert_doc));
+            try fields.insert(doc, record, if (parts.len == 0) try preview.layout(arena, record, searchable) else null);
         }
     }
 }

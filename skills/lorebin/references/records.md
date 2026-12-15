@@ -2,7 +2,7 @@
 
 ## Find the right record
 
-Search by symptom or file and inspect matches with `lorebin show ID --brief`. For matching passages, try `lorebin search "404 install link" --max-bytes 1000`.
+Search by symptom or file and inspect matches with `lorebin show ID --brief`. For recent activity, including closed tasks, use `lorebin list --all --updated -n 10`. For recent notes on a file, use `lorebin list --updated --type note --file PATH`.
 
 `lorebin new --check TITLE` checks this checkout and the shared inbox. Exit code `4` means nothing was saved. Inspect matches with `lorebin show ID`. Update the same record or retry without `--check` for distinct work. Use `lorebin similar TITLE --file PATH` across projects or worktrees.
 
@@ -14,7 +14,7 @@ Keep the full 12-character ID from `lorebin new`. Prefixes can become ambiguous.
 lorebin new --check "Fix the install link" --file README.md -m "The install link returns 404 on the published site."
 ```
 
-Preserve the single `CREATED` timestamp set by `lorebin new`. Handwritten records require UTC with milliseconds, such as `- CREATED: 2026-12-13T04:12:08.321Z`. For `missing CREATED`, restore the original timestamp in `RECORD.md` and run `lorebin sync ID` with the full ID.
+Preserve `CREATED`. Lorebin maintains `UPDATED` on edits. For `missing CREATED`, restore the original UTC timestamp in `RECORD.md` using milliseconds, such as `- CREATED: 2026-12-13T04:12:08.321Z`. Run `lorebin sync ID` with the full ID.
 
 - Record failed approaches in `Attempts`, evidence in `Findings` and the confirmed explanation in `Cause`. Use `--source ID` for follow-ups and `--depends-on ID` for prerequisites.
 - Give each reusable finding a searchable title. Use `lorebin new --check TITLE --type note --file PATH --stdin`. Link an existing task with `--source ID`. Explain the symptom, cause and how to repeat the check. For benchmarks, include the workload, baseline, result and any regressions. Distinguish measurements from suspected causes.
