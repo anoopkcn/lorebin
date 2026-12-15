@@ -7,8 +7,8 @@
   <meta name="description" content="Reference for Lorebin records, tasks, project connections, search, read-only SQL, suggestions and coding agents. Includes command syntax, JSON output, exit codes and examples.">
   <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="../assets/favicon-dark.svg" type="image/svg+xml" media="(prefers-color-scheme: dark)">
-  <link rel="stylesheet" href="../style.css?v=17">
-  <script defer src="navigation.js?v=4"></script>
+  <link rel="stylesheet" href="../style.css?v=30">
+  <script defer src="navigation.js?v=5"></script>
   <script defer src="../copy.js"></script>
 </head>
 <body>
@@ -18,7 +18,7 @@
       <a href="../#examples">Quick tour</a>
       <a href="./" aria-current="page">Docs</a>
       <a href="#install">Install</a>
-      <a class="external" href="https://github.com/anoopkcn/lorebin">GitHub</a>
+      <a href="https://github.com/anoopkcn/lorebin">GitHub</a>
     </nav>
   </header>
   <main class="guide">
@@ -28,6 +28,7 @@
         <p>Essentials</p>
         <a href="#whats-lorebin">Overview</a>
         <a href="#install">Installation and setup</a>
+        <a href="#first-task">Your first task</a>
 
         <p>Project data</p>
         <a href="#records">Records</a>
@@ -49,9 +50,9 @@
     <article id="getting-started">
       <h1 class="hidden">Lorebin documentation</h1>
       <h2 id="whats-lorebin">Overview</h2>
-      <p>Lorebin is an offline command-line tool for developers and coding agents. It stores <a href="#records">tasks, notes and decisions</a> as Markdown files in your project. Anyone with the records can pick up an investigation without the original chat.</p>
-      <p id="what-lorebin-does">Each record has a permanent ID. You can give it a short name called a <a href="#link-records">slug</a>, such as <code><var>date-test</var></code>. <a href="#handoff">Task summaries</a> show progress, blockers and the next step. <a href="#search">Search</a> finds passages in all three record types, including closed tasks and records in <a href="#projects">connected projects</a> on the same machine.</p>
-      <p>Start with <a href="#install">installation and setup</a> or try <a href="#first-task">creating a task and reading its summary</a>. The <a href="#command-reference">command reference</a> lists syntax, options and exit codes.</p>
+      <p>Lorebin is an offline command-line tool for developers and coding agents. It stores <a href="#records">tasks, notes and decisions</a> as Markdown files in your project.</p>
+      <p id="what-lorebin-does">To find a past fix, <a href="#search">search by symptom or file</a>. Results include closed tasks and records from <a href="#projects">connected projects</a>. To resume an investigation, read the <a href="#handoff">task summary</a> for the latest findings, blockers and next step.</p>
+      <p><a href="#install">Install Lorebin</a> and <a href="#first-task">create your first task</a>, or look up a command in the <a href="#command-reference">reference</a>.</p>
 
       <h2 id="install">Installation and setup</h2>
       <p>The <a href="https://github.com/anoopkcn/lorebin/releases/latest">GitHub release</a> includes builds for macOS and Linux on x86-64 and ARM64, and for Windows on x86-64. You can also <a href="https://github.com/anoopkcn/lorebin/blob/HEAD/CONTRIBUTING.md#build-lorebin-from-source">build Lorebin from source</a>. Run <code>lorebin help</code> to check your installation and see the available commands.</p>
@@ -77,7 +78,54 @@
       <h3 id="project-setup">Project initialization</h3>
       <p><a href="#cmd-init"><code>lorebin init</code></a> creates <code>.lorebin/</code> in the current directory. A new project contains a project ID, an empty records directory and a <code>.gitignore</code> file that excludes the local cache. Running the command again preserves existing files.</p>
       <p>For most commands, Lorebin looks for <code>.lorebin/</code> in the current directory and then in each parent directory. Use <code>--root <var>DIR</var></code> to select a specific directory and skip the upward search.</p>
-      <p>Run <code>lorebin project</code> to see which checkout you are using. Run <code>lorebin list</code> to see open tasks. Add <code>--current</code> to include current notes and decisions. If a task lists <code><var>date-test</var></code> as its slug, read it with <code>lorebin show <var>date-test</var></code>. Before creating a record, <a href="#similar-work">check for related work</a>.</p>
+      <p>In an existing project, run <code>lorebin project</code> to see which checkout you are using. Run <code>lorebin list</code> to see open tasks or <code>lorebin list --current</code> to include current notes and decisions. Before creating a record, <a href="#similar-work">check for related work</a>.</p>
+
+      <h2 id="first-task">Your first task</h2>
+      <p>Suppose a date test passes on its own but fails in the full suite. In a POSIX shell or Git Bash, run these commands from your project root to create a task. The <a href="#link-records">slug</a> gives it a short name you can use in later commands.</p>
+      <pre class="install-command"><code><b>lorebin</b> init
+<b>lorebin</b> new <span class="string">"Date test passes alone but fails in the suite"</span> \
+  <span class="option">--slug</span> <var>date-test</var> <span class="option">--file</span> tests/date.zig</code></pre>
+      <p>You narrow the failure down to the order of two tests. Save the result and the next check so someone else can continue the investigation.</p>
+      <pre class="install-command"><code><b>lorebin</b> edit <var>date-test</var> <span class="option">--append</span> Verification \
+  <span class="option">-m</span> <span class="string">"The date test fails when the time zone test runs first."</span>
+<b>lorebin</b> edit <var>date-test</var> <span class="option">--append</span> <span class="string">"Next step"</span> \
+  <span class="option">-m</span> <span class="string">"Check whether the time zone test restores the original setting."</span></code></pre>
+      <p>Run <code>lorebin ls</code> to list open tasks. Use <code>show</code> to read the <a href="#handoff">task summary</a>. Your ID and timestamps will differ.</p>
+      <pre class="install-command"><code><b>lorebin</b> show <var>date-test</var></code></pre>
+      <pre class="output task-summary"><code><span>0cq79w7nt1dh</span>  [open task]       Date test passes alone but fails in the suite
+              <b>Slug:</b>             <span>date-test</span>
+              <b>Created:</b>          2026-12-13T04:12:08.321Z
+              <b>Updated:</b>          2026-12-13T04:18:24.502Z
+              <b>Files:</b>            tests/date.zig
+<b>Objective:</b> Date test passes alone but fails in the suite
+<b>Latest progress:</b> Not recorded
+<b>Verification:</b> The date test fails when the time zone test runs first.
+<b>Verified:</b> Not recorded
+<b>Unresolved dependencies:</b> None
+<b>Next step:</b> Check whether the time zone test restores the original setting.</code></pre>
+      <details>
+        <summary><b>See the Markdown behind this summary</b></summary>
+        <p>The two edits above add sections to <code>RECORD.md</code> and change <code>UPDATED</code>. The <code>Verification</code> section describes what you tested. The optional <code>VERIFIED</code> property records the date of the check.</p>
+        <pre><code><b># Date test passes alone but fails in the suite</b>
+
+- <b>TYPE:</b> task
+- <b>STATUS:</b> OPEN
+- <b>CREATED:</b> 2026-12-13T04:12:08.321Z
+- <b>UPDATED:</b> 2026-12-13T04:18:24.502Z
+- <b>SLUG:</b> <var>date-test</var>
+- <b>FILES:</b> tests/date.zig
+
+<b>## Verification</b>
+
+The date test fails when the time zone test runs first.
+
+<b>## Next step</b>
+
+Check whether the time zone test restores the original setting.</code></pre>
+      </details>
+      <p>To hand off the investigation, give a teammate or <a href="#agents">coding agent</a> the task name and a specific check to run.</p>
+      <blockquote>Run <code>lorebin show <var>date-test</var></code>. Try the tests in both orders and add the results to the task.</blockquote>
+      <p>Once you verify a fix, <a href="#finish-task">close the task</a>. You can still find it with <code>lorebin search --file tests/date.zig</code>. To share the investigation, <a href="#share-records">commit the record to Git</a>.</p>
 
       <h2 id="records">Records</h2>
       <p>A record is a Markdown file at <code>.lorebin/records/&lt;<var>ID</var>&gt;/RECORD.md</code>. <a href="#cmd-new"><code>lorebin new</code></a> creates the file and prints its permanent ID. To read the full Markdown for the <a href="#first-task">sample task</a>, including edits made in a text editor, run <a href="#cmd-show"><code>lorebin show <var>date-test</var> --full</code></a>.</p>
@@ -99,6 +147,7 @@
 - <b>TYPE:</b> task
 - <b>STATUS:</b> OPEN
 - <b>CREATED:</b> 2026-12-13T04:12:08.321Z
+- <b>UPDATED:</b> 2026-12-13T04:18:24.502Z
 - <b>SLUG:</b> <var>date-test</var>
 - <b>FILES:</b> tests/date.zig
 
@@ -120,7 +169,7 @@ The date test fails only when the time zone test runs first.</code></pre>
       <h3 id="link-records">Slugs, IDs and references</h3>
       <p>Choose a slug when you create a record with <code>lorebin new "Repair cache" --slug <var>repair-cache</var></code>. You can then run <code>lorebin show <var>repair-cache</var></code>. Use <code>lorebin edit <var>repair-cache</var> --slug <var>cache-fix</var></code> to rename it or <code>lorebin edit <var>repair-cache</var> --remove-slug</code> to remove it.</p>
       <p>Record IDs have 12 random characters, such as <code><var>k7mx4p9q2v8d</var></code>. Suggestion IDs start with <code>s-</code> followed by 12 random characters. Project IDs start with <code>p-</code> followed by 16 random characters.</p>
-      <p>In a terminal, lists and local searches show at least four random characters and extend each prefix until it is unique. You can use <code>lorebin show <var>k7mx</var></code> for a record or <code>lorebin show <var>s-1hme</var></code> for a suggestion. Pipes and JSON keep full IDs.</p>
+      <p>In a terminal, <code>list</code> and <code>search --local</code> show at least four random characters and extend each prefix until it is unique. You can use <code>lorebin show <var>k7mx</var></code> for a record or <code>lorebin show <var>s-1hme</var></code> for a suggestion. Brief searches, searches across projects, pipes and JSON keep full IDs.</p>
       <p>For a record without a slug, use its full ID or a unique prefix. To give it a slug, run <code>lorebin edit <var>ID</var> --slug <var>NAME</var></code>. Lorebin saves links with permanent IDs, so changing a slug leaves existing links intact.</p>
       <p>Slugs accept lowercase letters, digits and internal hyphens. Full IDs are reserved. Choose a slug that is free among this checkout's records and this project's <a href="#suggestions">inbox and outbox suggestions</a>. If a slug and a short ID match different items, supply the full ID. Run <code>lorebin doctor</code> to find duplicate record slugs after a merge.</p>
       <p><code>--source <var>date-test</var></code> adds a <code>SOURCE</code> property with the permanent ID of the <code><var>date-test</var></code> task. A citation can link a note, a decision or a follow-up task to the original investigation. It does not block work. Only <a href="#dependencies">task dependencies</a> affect readiness.</p>
@@ -156,8 +205,11 @@ The date test fails only when the time zone test runs first.</code></pre>
       <p>To make a release depend on a review, add <code>--depends-on <var>review-fix</var></code> to <code>lorebin new</code>. Repeat the option for each prerequisite. The new task appears in <code>list --ready</code> only when every ID in <code>DEPENDS-ON</code> points to a closed task in this checkout.</p>
       <p><code>lorebin doctor</code> reports missing targets, invalid dependencies and cycles. See the <a href="#example-dependencies">comparison of <code>list</code> and <code>list --ready</code></a>.</p>
       <h3 id="finish-task">Closed tasks</h3>
-      <p>Run <a href="#cmd-edit"><code>lorebin edit <var>review-fix</var> --status closed</code></a> to close a task. Find it again with <code>search</code>, <code>show</code> or <code>list --status closed</code>. Reopen it with <code>lorebin edit <var>review-fix</var> --status open</code>.</p>
-      <p>If the task has a <code>Next step</code> section, add <code>--clear "Next step"</code> when closing it. Otherwise the summary still includes those instructions and <code>doctor</code> flags them. For separate follow-up work, cite the closed task with <code>--source <var>review-fix</var></code>.</p>
+      <p>After you verify the fix for the <a href="#first-task">date test</a>, you can save the result and close the task in one <a href="#cmd-edit">edit</a>. Clear the completed next step so it no longer appears in the summary or triggers a warning from <code>doctor</code>.</p>
+      <pre class="install-command"><code><b>lorebin</b> edit <var>date-test</var> <span class="option">--append</span> Resolution \
+  <span class="option">-m</span> <span class="string">"Restoring the original time zone made the tests pass in both orders."</span> \
+  <span class="option">--clear</span> <span class="string">"Next step"</span> <span class="option">--status</span> closed</code></pre>
+      <p>Find closed tasks with <code>search</code>, <code>show</code> or <code>list --status closed</code>. Reopen the task with <code>lorebin edit <var>date-test</var> --status open</code>. For separate follow-up work, cite it with <code>--source <var>date-test</var></code>.</p>
       <h3 id="tasks">TODO conversion</h3>
       <p><a href="#cmd-todo"><code>lorebin todo</code></a> previews source comments that can become tasks. <code>--file <var>PATH</var></code> limits the scan to one file. Adding <code>--line <var>N</var></code> selects one line, counting from 1.</p>
       <p><strong>Without a file filter, <code>--apply</code> converts every recognized TODO in the project.</strong> Check the preview first. The scanner can mistake sample text for a comment.</p>
@@ -454,7 +506,7 @@ The date test fails only when the time zone test runs first.</code></pre>
         <p>In a terminal, the default list also shows totals for open tasks, current notes and decisions, and inbox items. These totals count the whole checkout even with <code>--limit</code>. Filtered lists, pipes and JSON omit the totals.</p>
         <ul>
           <li><code>list --type note</code> and <code>list --type decision</code> show current records of the requested type.</li>
-          <li><code>list --current</code> shows open tasks, current notes and current decisions together. Use this flag in scripts that relied on the previous default.</li>
+          <li><code>list --current</code> shows open tasks, current notes and current decisions together.</li>
           <li><code>list --all</code> (<code>-a</code>) shows every record, including closed tasks and superseded notes and decisions.</li>
           <li><code>list --inbox</code> shows pending suggestions and interrupted acceptances. Use <code>--all</code> to include accepted, dismissed and withdrawn suggestions.</li>
           <li><code>list --outbox</code> shows suggestions sent to other projects across all statuses. Use <code>--status pending</code> to see which still await review.</li>
@@ -624,49 +676,7 @@ The date test fails only when the time zone test runs first.</code></pre>
       </table>
 
       <h2 id="examples">Examples</h2>
-      <p>These examples use a POSIX shell or Git Bash. Start with the first example to create a project and a task. If you use an existing project, substitute your own slugs, paths and line numbers.</p>
-      <details id="first-task">
-        <summary><b>A task and its summary</b></summary>
-        <p>Create a task for a failing date test and give it the <a href="#link-records">slug</a> <code><var>date-test</var></code>. Use that name to update the task and read its summary.</p>
-        <pre><code><b>lorebin</b> init
-<b>lorebin</b> new <span class="string">"Date test passes alone but fails in the suite"</span> \
-  <span class="option">--slug</span> <var>date-test</var> <span class="option">--file</span> tests/date.zig
-<b>echo</b> <span class="string">"The date test fails after the time zone test."</span> |
-  <b>lorebin</b> edit <var>date-test</var> <span class="option">--append</span> Verification <span class="option">--stdin</span>
-<b>echo</b> <span class="string">"Check whether the time zone test restores the original setting."</span> |
-  <b>lorebin</b> edit <var>date-test</var> <span class="option">--append</span> <span class="string">"Next step"</span> <span class="option">--stdin</span></code></pre>
-        <p>The resulting <code>RECORD.md</code> contains the properties and two sections.</p>
-        <pre><code><b># Date test passes alone but fails in the suite</b>
-
-- <b>TYPE:</b> task
-- <b>STATUS:</b> OPEN
-- <b>CREATED:</b> 2026-12-13T04:12:08.321Z
-- <b>SLUG:</b> <var>date-test</var>
-- <b>FILES:</b> tests/date.zig
-
-<b>## Verification</b>
-
-The date test fails after the time zone test.
-
-<b>## Next step</b>
-
-Check whether the time zone test restores the original setting.</code></pre>
-        <p>The <a href="#handoff">summary</a> uses the title as the objective. The verification result appears separately from the date of the check.</p>
-        <pre><code><b>lorebin</b> show <var>date-test</var></code></pre>
-        <pre class="output"><code><span>0cq79w7nt1dh</span>  [open task]
-  Date test passes alone but fails in the suite
-  <b>Slug:</b> <span>date-test</span>
-  <b>Created:</b> 2026-12-13T04:12:08.321Z
-  <b>Files:</b> tests/date.zig
-<b>Objective:</b> Date test passes alone but fails in the suite
-<b>Latest progress:</b> Not recorded
-<b>Verification:</b> The date test fails after the time zone test.
-<b>Verified:</b> Not recorded
-<b>Unresolved dependencies:</b> None
-<b>Next step:</b> Check whether the time zone test restores the original setting.</code></pre>
-        <p>If you forget the slug, look it up with <code>lorebin list</code>. You can also give it to another coding agent.</p>
-        <blockquote>Read the task with <code>lorebin show <var>date-test</var></code>. Run the two tests in both orders and add the results to the same task.</blockquote>
-      </details>
+      <p>These examples use a POSIX shell or Git Bash. Start with <a href="#first-task">your first task</a> to create the <code><var>date-test</var></code> task used below. In an existing project, substitute your own slugs, paths and line numbers.</p>
 
       <details id="example-links">
         <summary><b>A note and a decision that cite the same task</b></summary>
@@ -719,7 +729,7 @@ FROM records JOIN files USING (doc)
 WHERE path = 'tests/date.zig'
 ORDER BY slug;
 SQL</code></pre>
-        <p>The <code>result</code> object contains the task and its <a href="#example-links">related note</a>.</p>
+        <p>The <code>result</code> object contains the task and its <a href="#example-links">related note</a>. If you already closed the task, its status is <code>CLOSED</code>.</p>
         <pre class="output"><code>{
   "columns": ["slug", "kind", "status"],
   "rows": [
@@ -791,7 +801,7 @@ SQL</code></pre>
     <a class="brand" href="../"><img src="../assets/lorebin.svg?v=2" width="26" height="26" alt=""><span class="wordmark">lore<span>bin</span></span></a>
     <a href="./">Docs</a>
     <a class="external" href="https://github.com/anoopkcn/lorebin/blob/HEAD/LICENSE">MIT License</a>
-    <a class="external" href="https://github.com/anoopkcn/lorebin">GitHub</a>
+    <a href="https://github.com/anoopkcn/lorebin">GitHub</a>
   </footer>
 </body>
 </html>

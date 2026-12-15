@@ -98,11 +98,7 @@ new IntersectionObserver(([entry]) => {
 }, { threshold: .25 }).observe(terminal);
 
 examples.addEventListener("change", event => {
-  if (!event.target.matches('input[type="radio"]')) return;
-  select();
-  if (terminal.getBoundingClientRect().top > innerHeight * .7) {
-    terminal.scrollIntoView({ block: "nearest" });
-  }
+  if (event.target.matches('input[type="radio"]')) select();
 });
 button.onclick = () => {
   if (slider.valueAsNumber === frames.length) {

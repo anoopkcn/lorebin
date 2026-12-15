@@ -20,7 +20,7 @@
 }
 
 :root {
-  --header-height: 5.75rem;
+  --header-height: clamp(3.75rem, 6vw, 4.5rem);
   scroll-padding-top: var(--header-height);
   --paper: #faf9f2;
   --sea: #e2f0ec;
@@ -42,8 +42,9 @@
 * { box-sizing: border-box; }
 body {
   --page-width: min(86%, 1160px);
-  width: var(--page-width);
-  margin: 0 auto;
+  --gutter: calc((100% - var(--page-width)) / 2);
+  --section-space: clamp(1.5rem, 2.5vw, 2.25rem);
+  margin: 0;
   background: var(--paper);
   color: var(--text);
   font: 1.08rem/1.6 "Helvetica Neue", Arial, sans-serif;
@@ -51,7 +52,7 @@ body {
 a { color: var(--blue-ink); text-decoration: none; }
 a:hover { color: var(--ink); }
 p a { font-weight: 600; }
-:focus-visible, label:has(:focus-visible) { outline: 3px solid var(--blue-ink); outline-offset: 4px; }
+:focus-visible, .bar label:has(:focus-visible) { outline: 3px solid var(--blue-ink); outline-offset: 4px; }
 svg { width: 1.2em; height: 1.2em; fill: none; stroke: currentColor; stroke-width: 2; }
 h1, h2, h3, .brand {
   margin: 0;
@@ -138,42 +139,38 @@ header {
   top: 0;
   z-index: 1;
   min-height: var(--header-height);
+  padding-inline: var(--gutter);
   background: var(--paper);
-  box-shadow: -1rem 0 var(--paper), 1rem 0 var(--paper);
 }
 header a, footer a, .read { color: var(--ink); }
 nav { gap: clamp(1.75rem, 3.4vw, 3rem); }
 nav a:hover, footer a:hover, .read:hover, header a[aria-current] { color: var(--blue-ink); }
 .external::after { content: "\00a0\2197"; }
 .brand { gap: .55rem; font-size: 2.1rem; letter-spacing: -.065em; font-weight: 700; }
-footer { border-top: 1px solid var(--rule); padding-block: 1.65rem; gap: 2rem; font-size: .92rem; }
+footer { border-top: 1px solid var(--rule); padding-block: 1rem; gap: 2rem; font-size: .92rem; }
 footer .brand { margin-right: auto; font-size: 1.45rem; }
+footer, .hero, .guide { margin-inline: var(--gutter); }
 
-.home {
-  --gutter: calc((100% - var(--page-width)) / 2);
-  width: auto;
-  counter-reset: folder;
-}
-.home header { padding-inline: var(--gutter); }
-.home footer, .hero { margin-inline: var(--gutter); }
+.home { counter-reset: folder; }
+.home section { padding-block: var(--section-space); }
+.home section:not(:last-child) { padding-bottom: calc(var(--section-space) + 20px); }
 .hero, .examples, .perspectives, .features, .guide { display: grid; }
 .hero {
   container-type: inline-size;
   grid-template-columns: 38% 1fr;
   column-gap: 5%;
   align-items: stretch;
-  padding-block: clamp(3.2rem, 5vw, 4.5rem);
 }
 .hero h1 {
   margin-block: -.2417em -.2583em;
-  font-size: min(64px, 15.5cqw);
+  font-size: min(64px, 14.5cqw);
   line-height: 1.2;
   letter-spacing: -.05em;
   text-wrap: balance;
 }
 .hero h1 span { color: var(--orange); }
 .hero p {
-  margin: 0 0 1.5rem;
+  margin: 0 0 1rem;
   font-size: clamp(1rem, 3cqw, 1.25rem);
   line-height: 1.5;
   letter-spacing: -.018em;
@@ -211,7 +208,7 @@ footer .brand { margin-right: auto; font-size: 1.45rem; }
   --stripe: var(--orange);
   position: relative;
   counter-increment: folder;
-  padding: clamp(3rem, 5vw, 4.5rem) var(--gutter);
+  padding-inline: var(--gutter);
   scroll-margin-top: 40px;
   background: var(--sheet);
 }
@@ -246,25 +243,37 @@ footer .brand { margin-right: auto; font-size: 1.45rem; }
   text-indent: 51px;
   letter-spacing: .06em;
 }
-.examples { grid-template-columns: 32% 1fr; gap: 6%; }
+.examples, .guide { grid-template-columns: min(30%, 19rem) minmax(0, 1fr); gap: 4%; }
 .examples h2 { font-size: clamp(1.65rem, 2.6vw, 2.25rem); }
 fieldset { border: 0; padding: 0; margin: 0; }
-.scenarios { margin-top: 2rem; min-width: 0; }
+.scenarios {
+  display: grid;
+  gap: .5rem;
+  margin-top: 1rem;
+  min-width: 0;
+}
 .hidden { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
 label { cursor: pointer; }
 .scenarios label {
-  padding: 1.1rem .75rem;
-  gap: 1rem;
-  font: 600 1.2rem/1.4 var(--display);
+  padding: .6em 1em .6em .6em;
+  gap: .7em;
+  font: 600 clamp(1.05rem, 1.58vw, 1.2rem)/1.4 var(--display);
   letter-spacing: -.035em;
-  border-bottom: 1px solid var(--rule);
+  border-radius: 9px;
 }
 label svg { stroke-width: 1.8; }
-.scenarios label:hover { background: var(--blue-tint); }
-.scenarios label:has(:checked) { color: var(--ink); border-color: var(--orange); }
-.scenarios label:has(:checked) svg { color: var(--orange); }
-.scenarios label::after { content: "\2192"; margin-left: auto; color: var(--orange); visibility: hidden; }
-.scenarios label:has(:checked)::after { visibility: visible; }
+.scenarios svg {
+  flex-shrink: 0;
+  width: 2em;
+  height: 2em;
+  padding: .4em;
+  border-radius: 50%;
+  background: #cde4dd;
+}
+.scenarios label:hover { background: #ffffff59; }
+.scenarios label:has(:checked) { color: var(--ink); background: #d2e7e1; }
+.scenarios label:has(:checked) svg { stroke: #B96340; background: var(--sea); }
+.scenarios label:focus-within svg { outline: 2px solid #47796e; outline-offset: -2px; }
 .terminal {
   --mono: "Commit Mono", "SFMono-Regular", ui-monospace, Menlo, Monaco, Consolas, monospace;
   display: grid;
@@ -317,8 +326,11 @@ label svg { stroke-width: 1.8; }
   @keyframes tilt { 35%, 55% { transform: rotate(-9deg); } }
   @keyframes blink { 0%, 4%, 100% { transform: scaleY(1); } 2% { transform: scaleY(.1); } }
 }
+.screen { display: grid; }
 .terminal pre {
-  display: none;
+  display: grid;
+  grid-area: 1 / 1;
+  visibility: hidden;
   container-type: inline-size;
   padding: .5rem 1.25rem;
   margin: 0;
@@ -329,7 +341,11 @@ label svg { stroke-width: 1.8; }
 .terminal code { grid-area: 1 / 1; min-width: 0; font: inherit; }
 .terminal .ready { --id-width: 5ch; }
 .terminal .suggestions { --id-width: 6ch; }
+.terminal samp.record { --id-width: 12ch; }
+.terminal samp.submission { --id-width: 14ch; }
 .terminal samp.connection { --id-width: 18ch; }
+.terminal samp.brief { --value-column: 14ch; }
+.terminal samp.qualified { --value-column: 33ch; }
 .terminal samp {
   --value-column: calc(var(--id-width, 4ch) + 2ch + 16ch + 2ch);
   display: inline-block;
@@ -348,7 +364,7 @@ label svg { stroke-width: 1.8; }
   .terminal samp em::after { content: "\A"; white-space: pre; }
 }
 .terminal:has([value="developer"]:checked) .agent,
-.terminal:has([value="agent"]:checked) .developer { display: none; }
+.terminal:has([value="agent"]:checked) .developer { visibility: hidden; }
 .terminal b { color: #e5c07b; }
 .terminal i { color: var(--blue); font-style: normal; }
 .terminal em { color: #98c379; font-style: normal; }
@@ -404,57 +420,55 @@ label svg { stroke-width: 1.8; }
 .examples:has([value="ready"]:checked) .ready,
 .examples:has([value="projects"]:checked) .projects,
 .examples:has([value="suggestions"]:checked) .suggestions,
-.examples:has([value="decision"]:checked) .decision { display: grid; }
+.examples:has([value="decision"]:checked) .decision { visibility: visible; }
 .perspectives { gap: 8%; grid-template-columns: repeat(2, 1fr); }
 .perspectives h2 { font-size: clamp(1.9rem, 3vw, 2.5rem); }
-.features { gap: 3rem 5%; grid-template-columns: repeat(3, 1fr); }
+.features { gap: 2rem 5%; grid-template-columns: repeat(3, 1fr); }
 .features h2 { font-size: 1.8rem; }
 section article { display: flex; flex-direction: column; }
+.home section article p { margin-block: .625rem; }
 section article a { margin-top: auto; }
-#install h3 { margin-top: 2rem; letter-spacing: -.035em; }
-#install .button { margin-top: 1rem; }
+#install h3 { margin-top: 1.5rem; letter-spacing: -.035em; }
+#install p, #install pre { margin-block: .75rem; }
+#install pre { padding-block: 1rem; }
+#install .button { margin-top: .25rem; }
 
 @media (min-width: 761px) {
-  .home .examples { padding-block: 3.25rem; }
-  .tour-menu { display: grid; grid-template-rows: auto 1fr; }
-  .scenarios { display: grid; }
-  .terminal { min-height: 31.25rem; }
+  .home .examples { padding-top: 3.25rem; }
 }
 @media (min-width: 1024px) {
   .hero p { margin-bottom: .875rem; line-height: 1.3; letter-spacing: normal; }
   .hero p:first-child { margin-bottom: .5rem; }
 }
+@media (min-width: 1440px) and (min-height: 840px) {
+  .terminal { font-size: 1rem; }
+}
 @media (max-width: 1199px) {
   .hero { grid-template-columns: 40% 1fr; }
+  .examples { grid-template-columns: 32% 1fr; gap: 6%; }
 }
 @media (max-width: 920px) {
   body { --page-width: 90%; }
   .button { font-size: 1rem; padding: .9rem 1.1rem; }
   .examples { gap: 4%; }
-  .scenarios label { font-size: 1.05rem; gap: .6rem; padding: 1.25rem .25rem; }
   .features h2 { font-size: 1.5rem; }
-}
-@media (max-width: 760px), (max-height: 610px) {
-  :root { --header-height: 4.25rem; }
 }
 @media (max-width: 760px) {
   body { --page-width: min(89%, 540px); }
   header, footer { font-size: .9rem; }
-  footer { padding-block: 1.2rem; }
   nav, footer { gap: 1.1rem; }
   header nav a:first-child { display: none; }
   .brand { font-size: 1.65rem; gap: .35rem; }
   header .brand img { width: 29px; height: auto; }
-  .hero, .examples, .perspectives, .features { grid-template-columns: 100%; gap: 2.4rem; }
+  .hero, .examples, .perspectives, .features { grid-template-columns: 100%; gap: 1.5rem; }
   h1 { font-size: min(11.6vw, 4.2rem); }
-  .hero { padding-block: 2.8rem; gap: 1.6rem; }
-  .hero h1 { margin-block: 0; font-size: 14.5cqw; }
+  .hero { gap: 1rem; }
+  .hero h1 { margin-block: 0; }
   .hero p:first-child { margin-top: 0; }
   .features h2 { font-size: 1.7rem; }
-  .features p { margin-block: .6rem; }
   .examples { gap: 3.6rem; }
-  .scenarios { margin-top: 1.2rem; }
-  .scenarios label { padding-block: .8rem; }
+  .scenarios { margin-top: .75rem; gap: .25rem; }
+  .scenarios label { padding-block: .45em; }
   .terminal pre, .bar, .playback:not([hidden]), pre { padding-inline: 1rem; }
   footer .brand { font-size: 0; }
 }
@@ -478,13 +492,10 @@ section article a { margin-top: auto; }
 }
 
 .guide {
-  --top-gap: 3.25rem;
-  grid-template-columns: max(14rem, 24%) minmax(0, 46rem);
-  gap: 5%;
-  padding-block: var(--top-gap) 4rem;
+  padding-block: var(--section-space);
 }
 .contents {
-  --offset: calc(var(--header-height) + var(--top-gap));
+  --offset: calc(var(--header-height) + var(--section-space));
   position: sticky;
   top: var(--offset);
   align-self: start;
@@ -514,7 +525,7 @@ section article a { margin-top: auto; }
   letter-spacing: .08em;
   text-transform: uppercase;
 }
-.contents p:not(:first-child) { margin-top: 1.75rem; }
+.contents p:not(:first-child) { margin-top: 1.25rem; }
 .contents a {
   display: block;
   color: var(--text);
@@ -526,22 +537,28 @@ section article a { margin-top: auto; }
 .contents a:hover { background: #d2e7e1; }
 .contents a[aria-current] {
   color: var(--ink);
+  background: var(--sea);
   font-weight: 700;
 }
+.guide article > p { margin-block: .875rem; text-wrap: pretty; }
 .guide h2 { font-size: clamp(2rem, 2.7vw, 2.4rem); }
 .guide h2 ~ h2 {
   position: relative;
-  margin-top: 2.1rem;
-  padding-top: 2.9rem;
+  margin-top: 1.65rem;
+  padding-top: 2.45rem;
   scroll-margin-top: 1.25rem;
 }
 .guide h2 ~ h2::before { inset: 0 0 auto; opacity: .75; }
 .guide h3 { margin: 1.65rem 0 .8rem; letter-spacing: -.035em; }
 .guide pre { font-size: .95rem; }
+.task-summary { container-type: inline-size; }
+@container (width < 74ch) {
+  .task-summary code { white-space: pre-line; }
+}
 .guide code var { color: #8b315f; font-style: normal; white-space: nowrap; }
 .guide pre var { color: #ffb4d7; }
 .guide article > .install-command code {
-  font-size: .8rem;
+  font-size: .9rem;
   letter-spacing: -.03em;
 }
 .guide :is(h2:first-of-type, h3)[id] { scroll-margin-top: 2rem; }
@@ -601,15 +618,13 @@ section article a { margin-top: auto; }
 .guide table { width: 100%; margin-top: 1rem; border-collapse: collapse; text-align: left; }
 .guide th, .guide td { padding: .5rem .75rem; border-bottom: 1px solid var(--rule); }
 blockquote { border-left: 3px solid var(--blue); margin: 1.5rem 0; padding-left: 1.2rem; }
-@media (min-width: 761px) and (max-height: 820px) {
-  .guide { --top-gap: 2.5rem; }
+@media (min-width: 921px) and (max-height: 760px) {
   .contents { font-size: .95rem; }
-  .contents p:not(:first-child) { margin-top: 1.35rem; }
   .contents a { padding-block: .27rem; }
 }
-@media (max-width: 760px) {
+@media (max-width: 920px) {
   html:has(.guide) { scroll-padding-top: calc(var(--header-height) + 3rem); }
-  .guide { grid-template-columns: 100%; gap: 1.75rem; padding-block: 0 2rem; }
+  .guide { grid-template-columns: 100%; gap: 1rem; padding-block: 0 2rem; }
   .contents { top: var(--header-height); z-index: 1; }
   .contents summary {
     display: flex;
@@ -641,5 +656,5 @@ blockquote { border-left: 3px solid var(--blue); margin: 1.5rem 0; padding-left:
   }
   .contents a { padding-block: .65rem; }
   .guide h2 { font-size: 1.9rem; }
-  .guide h2 ~ h2 { margin-top: 1.65rem; padding-top: 2.45rem; scroll-margin-top: .7rem; }
+  .guide h2 ~ h2 { scroll-margin-top: .7rem; }
 }

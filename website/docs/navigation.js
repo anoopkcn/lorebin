@@ -3,7 +3,7 @@ const menu = contents?.querySelector("nav");
 const contentsSummary = contents?.querySelector("summary");
 const currentSection = contentsSummary?.querySelector("span");
 const article = document.querySelector("article");
-const mobile = matchMedia("(max-width: 760px)");
+const mobile = matchMedia("(max-width: 920px)");
 const entries = menu
   ? [...menu.querySelectorAll("a")]
       .map(link => ({ link, heading: document.getElementById(link.hash.slice(1)) }))
