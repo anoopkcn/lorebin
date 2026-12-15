@@ -104,10 +104,10 @@ const Match = struct {
             if (multiple) {
                 const hash = item.revision.?;
                 try list.idField("Revision", try arena.print("{s} ({t})", .{ hash[0..@min(12, hash.len)], item.type }));
-                if (i != 0) try list.field("Title", item.title);
+                if (i != 0) try list.titleField(item.title);
             }
             if (item.status) |status| {
-                if (multiple or item.type != .task) try list.field("Status", status);
+                if (multiple or item.type != .task) try list.statusField(status);
             }
             if (item.reasons.len != 0) {
                 try list.field("Matched", try mem.join(arena, ", ", item.reasons));

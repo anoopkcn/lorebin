@@ -1,6 +1,7 @@
 const Project = @This();
 const std = @import("std");
-const diagnostic = @import("terminal.zig").diagnostic;
+const terminal = @import("terminal.zig");
+const diagnostic = terminal.diagnostic;
 const Io = std.Io;
 const Dir = Io.Dir;
 const mem = std.mem;
@@ -303,7 +304,7 @@ pub fn resolve(p: Project, ref: Str) !Str {
     if (matches.len == 0) return error.MissingRecord;
     if (matches.len == 1) return matches[0].id;
     diagnostic(.red, "ambiguous reference '{s}':", .{ref});
-    for (matches) |item| diagnostic(.cyan, "{s}", .{item.id});
+    for (matches) |item| diagnostic(terminal.id_color, "{s}", .{item.id});
     return error.Ambiguous;
 }
 

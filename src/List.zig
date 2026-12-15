@@ -52,14 +52,25 @@ pub fn measure(list: *List, id: Str) void {
 pub fn recordTitle(list: *List, id: Str, kind: Record.Kind, status: ?Str, title: Str) !void {
     if (kind != .task) return list.item(id, @tagName(kind), null, title);
     const closed = mem.eql(u8, status.?, "CLOSED");
-    try list.item(id, if (closed) "closed task" else "open task", if (closed) .green else .yellow, title);
+    try list.item(id, if (closed) "closed task" else "open task", statusColor(status.?), title);
+}
+
+fn statusColor(status: Str) ?Color {
+    if (std.ascii.eqlIgnoreCase(status, "OPEN")) return .yellow;
+    for ([_]Str{ "CLOSED", "APPROVED", "ACCEPTED" }) |label| {
+        if (std.ascii.eqlIgnoreCase(status, label)) return .green;
+    }
+    for ([_]Str{ "WITHDRAWN", "REJECTED", "DISMISSED" }) |label| {
+        if (std.ascii.eqlIgnoreCase(status, label)) return .dim;
+    }
+    return if (Record.isUnapproved(status)) .yellow else null;
 }
 
 pub fn record(list: *List, s: Record.Summary) !void {
     try list.recordTitle(s.id, s.type, s.status, s.title);
     if (s.slug) |slug| try list.idField("Slug", slug);
     if (s.type != .task) {
-        if (s.status) |status| try list.field("Status", status);
+        if (s.status) |status| try list.statusField(status);
     }
 }
 
@@ -144,12 +155,15 @@ pub fn history(list: *List, entries: []const Suggestion.Entry) !void {
     list.key_width = "2000-01-01T00:00:00.000Z".len;
     list.spaced = true;
     for (entries) |entry| {
-        const label = switch (entry.event) {
-            .changes_requested => "request",
-            .follow_up => "follow-up",
-            else => @tagName(entry.event),
+        const label: Str, const color: ?Color = switch (entry.event) {
+            .submitted => .{ "submitted", .yellow },
+            .review => .{ "review", null },
+            .changes_requested => .{ "request", .yellow },
+            .follow_up => .{ "follow-up", null },
+            .accepted => .{ "accepted", .green },
+            .dismissed, .withdrawn => .{ @tagName(entry.event), .dim },
         };
-        try list.item(entry.timestamp orelse "Time unknown", label, null, entry.project);
+        try list.row(.event, entry.timestamp orelse "Time unknown", label, color, entry.project);
         if (entry.reviewer) |name| try list.field("Reviewer", name);
         if (entry.record_id) |id| try list.idField("Record", id);
         if (entry.reason) |reason| try list.field("Reason", reason);
@@ -171,13 +185,16 @@ fn narrow(list: List) bool {
 }
 
 pub fn item(list: *List, id: Str, label: Str, color: ?Color, title: Str) !void {
-    const key = list.displayKey(id);
+    try list.row(.item, list.displayKey(id), label, color, title);
+}
+
+fn row(list: *List, kind: enum { item, event }, key: Str, label: Str, color: ?Color, title: Str) !void {
     list.key_width = @max(list.key_width, key.len);
     const w = list.term.writer;
     const stacked = list.narrow();
     if (list.started and (list.spaced or stacked)) try w.writeByte('\n');
     list.started = true;
-    try terminal.write(list.term, .cyan, key);
+    try terminal.write(list.term, if (kind == .event) .dim else terminal.id_color, key);
     if (stacked and key.len + 4 + label.len > list.columns) try w.writeByte('\n');
     try w.splatByteAll(' ', if (stacked) 2 else (list.key_width -| key.len) + 2);
     try w.writeByte('[');
@@ -188,7 +205,7 @@ pub fn item(list: *List, id: Str, label: Str, color: ?Color, title: Str) !void {
     } else {
         try w.splatByteAll(' ', label_width - label.len);
     }
-    try list.value(if (stacked) 2 else list.valueColumn(), title, .bold);
+    try list.value(if (stacked) 2 else list.valueColumn(), title, if (kind == .event) terminal.id_color else terminal.title_color);
 }
 
 pub fn field(list: List, label: Str, text: Str) !void {
@@ -196,7 +213,15 @@ pub fn field(list: List, label: Str, text: Str) !void {
 }
 
 pub fn idField(list: List, label: Str, text: Str) !void {
-    try list.detail(label, text, .cyan);
+    try list.detail(label, text, terminal.id_color);
+}
+
+pub fn titleField(list: List, title: Str) !void {
+    try list.detail("Title", title, terminal.title_color);
+}
+
+pub fn statusField(list: List, status: Str) !void {
+    try list.detail("Status", status, statusColor(status));
 }
 
 fn detail(list: List, label: Str, text: Str, color: ?Color) !void {
@@ -316,6 +341,37 @@ test "narrow terminals stack colored titles and keep passages plain" {
             "  \x1b[1mMove the JUPITER environment's\x1b[0m\n" ++
             "  \x1b[1mbytecode cache off scratch\x1b[0m\n" ++
             "  \x1b[1mReason\x1b[0m: Stale\n",
+        w.buffered(),
+    );
+}
+
+test "history highlights the outcome and project ID separately from the timestamp" {
+    var buf: [256]u8 = undefined;
+    var w = Io.Writer.fixed(&buf);
+    var list: List = .{ .term = .{ .writer = &w, .mode = .escape_codes } };
+    const entry = mem.zeroInit(Suggestion.Entry, .{
+        .sequence = 1,
+        .timestamp = "2026-12-01T00:00:00.000Z",
+        .event = .accepted,
+        .project = "p-h905zp1km64f8d3w",
+    });
+    try list.history(&.{entry});
+    try std.testing.expectEqualStrings(
+        "\x1b[2m2026-12-01T00:00:00.000Z\x1b[0m  [\x1b[32maccepted\x1b[0m]        \x1b[36mp-h905zp1km64f8d3w\x1b[0m\n",
+        w.buffered(),
+    );
+}
+
+test "status fields highlight known states and leave custom values plain" {
+    var buf: [256]u8 = undefined;
+    var w = Io.Writer.fixed(&buf);
+    const list: List = .{ .term = .{ .writer = &w, .mode = .escape_codes }, .columns = 40 };
+    for ([_]Str{ "OPEN", "CLOSED", "In review", "Research" }) |status| try list.statusField(status);
+    try std.testing.expectEqualStrings(
+        "  \x1b[1mStatus\x1b[0m: \x1b[33mOPEN\x1b[0m\n" ++
+            "  \x1b[1mStatus\x1b[0m: \x1b[32mCLOSED\x1b[0m\n" ++
+            "  \x1b[1mStatus\x1b[0m: \x1b[33mIn review\x1b[0m\n" ++
+            "  \x1b[1mStatus\x1b[0m: Research\n",
         w.buffered(),
     );
 }

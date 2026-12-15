@@ -61,14 +61,18 @@ const Args = struct {
         return std.meta.stringToEnum(T, name) orelse error.InvalidInput;
     }
 
-    fn remove(args: *Args, name: Str) ?usize {
+    fn flagIndex(args: Args, name: Str) ?usize {
         for (args.values.items[0..args.flag_end], 0..) |arg, i| {
-            if (!mem.eql(u8, arg, name)) continue;
-            _ = args.values.orderedRemove(i);
-            args.flag_end -= 1;
-            return i;
+            if (mem.eql(u8, arg, name)) return i;
         }
         return null;
+    }
+
+    fn remove(args: *Args, name: Str) ?usize {
+        const i = args.flagIndex(name) orelse return null;
+        _ = args.values.orderedRemove(i);
+        args.flag_end -= 1;
+        return i;
     }
 
     fn optionValue(args: *Args, name: Str) !?Str {
@@ -175,6 +179,12 @@ const Output = struct {
         return .{ .term = out.term, .columns = if (out.tty) try List.terminalWidth(io) else 0 };
     }
 
+    fn briefMatch(out: Output, project: ?Str, id: Str, title: Str) !void {
+        var buf: [Project.qualified_len]u8 = undefined;
+        const key = if (project) |p| try std.fmt.bufPrint(&buf, "{s}/{s}", .{ p, id }) else id;
+        try terminal.idAndTitle(out.term, key, title);
+    }
+
     fn projectInfo(out: Output, project: Project, registry: ?Registry) !void {
         const parent = try project.readProjectId("forked-from");
         const slug = if (registry != null and project.id != null)
@@ -182,16 +192,31 @@ const Output = struct {
         else
             null;
         if (out.json) return out.result(.{ .id = project.id, .slug = slug, .path = project.path, .forked_from = parent });
-        try terminal.write(out.term, if (project.id != null) .cyan else null, project.id orelse "No project ID");
-        try out.term.writer.print("  {s}\n", .{project.path});
-        if (slug) |name| try out.term.writer.print("Slug: {s}\n", .{name});
-        if (parent) |id| {
-            try out.term.writer.writeAll("Forked from ");
-            try terminal.write(out.term, .cyan, id);
-            try out.term.writer.writeByte('\n');
+        if (project.id) |id| {
+            try terminal.idAndTitle(out.term, id, project.path);
+        } else {
+            try terminal.write(out.term, .yellow, "No project ID");
+            try out.term.writer.writeAll("  ");
+            try terminal.line(out.term, terminal.title_color, "{s}", .{project.path});
         }
+        if (slug) |name| try terminal.idField(out.term, "Slug:", name);
+        if (parent) |id| try terminal.idField(out.term, "Forked from", id);
     }
 };
+
+test "brief search styles full local and qualified IDs without wrapping the titles" {
+    var buf: [256]u8 = undefined;
+    var w = Io.Writer.fixed(&buf);
+    const out: Output = .{ .term = .{ .writer = &w, .mode = .escape_codes }, .tty = true, .json = false };
+    try out.briefMatch(null, "gtkhc87kpdgg", "Collect versions");
+    const title = "Investigate how to connect several projects across multiple checkouts";
+    try out.briefMatch("p-h905zp1km64f8d3w", "k7mx4p9q2v8d", title);
+    try std.testing.expectEqualStrings(
+        "\x1b[36mgtkhc87kpdgg\x1b[0m  \x1b[1mCollect versions\x1b[0m\n" ++
+            "\x1b[36mp-h905zp1km64f8d3w/k7mx4p9q2v8d\x1b[0m  \x1b[1m" ++ title ++ "\x1b[0m\n",
+        w.buffered(),
+    );
+}
 
 fn fail(code: u8, message: Str) u8 {
     diagnostic(.red, "{s}", .{message});
@@ -308,7 +333,7 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
             defer registry.close();
             const policy = try registry.acceptance(project, update);
             if (out.json) return out.result(.{ .policy = policy });
-            return out.term.writer.print("{t}\n", .{policy});
+            return terminal.line(out.term, if (policy == .disabled) .dim else .bold, "{t}", .{policy});
         }
         if (action == .scope) {
             const update = try args.command(Registry.Scope);
@@ -317,7 +342,7 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
             defer registry.close();
             const scope = try registry.searchScope(project, update);
             if (out.json) return out.result(.{ .scope = scope });
-            return out.term.writer.print("{t}\n", .{scope});
+            return terminal.line(out.term, .bold, "{t}", .{scope});
         }
         if (action == .connections) {
             try args.done();
@@ -331,7 +356,7 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
             for ([_][]const Str{ suggested, enabled }, 0..) |targets, i| {
                 for (targets) |target| {
                     const path = try registry.location(target);
-                    try list.item(target, if (i == 0) "suggested" else "enabled", if (i == 0) null else .green, path);
+                    try list.item(target, if (i == 0) "suggested" else "enabled", if (i == 0) .yellow else .green, path);
                     if (names.forCheckout(target, path)) |slug| try list.idField("Slug", slug);
                 }
             }
@@ -346,8 +371,9 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
         const enabled = action == .connect;
         try registry.setConnection(project, target, enabled);
         if (out.json) return out.result(.{ .target = target, .enabled = enabled });
-        try terminal.write(out.term, .cyan, target);
-        return out.term.writer.print("  {s}\n", .{if (enabled) "enabled" else "disabled"});
+        try terminal.write(out.term, terminal.id_color, target);
+        try out.term.writer.writeAll("  ");
+        return terminal.line(out.term, if (enabled) .green else .dim, "{s}", .{if (enabled) "enabled" else "disabled"});
     }
 
     if (root != null) return error.InvalidInput;
@@ -367,7 +393,8 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
             defer registry.close();
             const path = try registry.forget(dir);
             if (out.json) return out.result(.{ .path = path });
-            return out.term.writer.print("Forgot {s}\n", .{path});
+            try out.term.writer.writeAll("Forgot ");
+            return terminal.line(out.term, .bold, "{s}", .{path});
         },
         .list, .discover => {
             const dir = if (action == .discover) try args.one() else blk: {
@@ -384,7 +411,7 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
             for (entries) |e| {
                 const preferred = e.preferred orelse false;
                 const label: Str = if (!e.available) "unavailable" else if (preferred) "preferred" else "available";
-                try list.item(e.id, label, if (e.available) null else .yellow, e.path);
+                try list.item(e.id, label, if (e.available) .green else .yellow, e.path);
                 if (e.slug) |slug| try list.idField("Slug", slug);
                 if (!e.available and preferred) try list.field("Preferred", "yes");
             }
@@ -483,8 +510,7 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
             if (out.json) {
                 try matches.append(arena, .{ .id = match.record.id, .title = match.record.title, .project = project });
             } else {
-                if (project) |id| try out.term.writer.print("{s}/", .{id});
-                try out.term.writer.print("{s}  {s}\n", .{ match.record.id, match.record.title });
+                try out.briefMatch(project, match.record.id, match.record.title);
             }
         }
         if (out.json) try out.result(.{ .matches = matches.items });
@@ -513,7 +539,7 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
     }
     if (result.omitted != 0) {
         if (result.matches.len != 0) try out.term.writer.writeByte('\n');
-        try out.term.writer.print("Omitted {d} passages.\n", .{result.omitted});
+        try terminal.line(out.term, .dim, "Omitted {d} passages.", .{result.omitted});
     }
 }
 
@@ -604,7 +630,7 @@ fn checkDuplicates(project: Project, registry: ?Registry, title: Str, kind: Reco
         try out.result(.{ .duplicates = matches });
     } else {
         diagnostic(.yellow, "Possible duplicates. Nothing saved. Review with 'show ID' or omit --check for distinct work.", .{});
-        for (matches) |hit| diagnostic(.yellow, "{s}  {s}", .{ hit.id, hit.title });
+        for (matches) |hit| terminal.diagnosticCandidate(hit.id, hit.title);
     }
     return error.PossibleDuplicate;
 }
@@ -727,7 +753,9 @@ fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Ou
         if (preview.branch) |branch| try list.field("Branch", branch);
         if (preview.commit) |commit| try list.idField("Commit", commit);
         try list.idField("Revision", preview.revision);
-        return out.term.writer.print("\nProposed addition to {s}\n{s}", .{ record.summary.path, preview.text });
+        try out.term.writer.writeAll("\nProposed addition to ");
+        try terminal.line(out.term, .bold, "{s}", .{record.summary.path});
+        return out.term.writer.writeAll(preview.text);
     }
     const box: Suggestion.Box = if (cmd == .withdraw) .outbox else .inbox;
     const scope = if (cmd == .review and !request) null else box;
@@ -783,7 +811,10 @@ fn runRemove(args: *Args, refs: *Registry.References, out: Output) !void {
         for (report.references) |hit| diagnostic(.yellow, "{s}:{d}", .{ hit.path, hit.line });
         for (report.attachments) |name| diagnostic(.yellow, "Attachment: {s}", .{name});
     } else if (dry_run) {
-        try out.term.writer.print("Would remove {s}  {s}\nRevision: {s}\n", .{ report.id, report.title, report.revision });
+        try terminal.write(out.term, .yellow, "Would remove");
+        try out.term.writer.writeByte(' ');
+        try terminal.idAndTitle(out.term, report.id, report.title);
+        try terminal.idField(out.term, "Revision:", report.revision);
     } else try out.term.writer.print("{s}\n", .{report.id});
     if (report.blocked()) return error.RemovalBlocked;
 }
@@ -1126,12 +1157,13 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
 fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     const arena = init.arena.allocator();
     const io = init.io;
-    const root = try args.option("--root");
-    const json = args.remove("--json") != null;
-    const stdout = Io.File.stdout();
-    const tty = !json and try stdout.isTty(io);
+    const json = args.flagIndex("--json") != null;
     terminal.color_allowed = !json and !init.environ_map.contains("NO_COLOR") and
         !mem.eql(u8, init.environ_map.get("TERM") orelse "", "dumb");
+    const root = try args.option("--root");
+    if (json) _ = args.remove("--json");
+    const stdout = Io.File.stdout();
+    const tty = !json and try stdout.isTty(io);
     var color = tty and terminal.color_allowed;
     if (color and @import("builtin").os.tag == .windows) stdout.enableAnsiEscapeCodes(io) catch {
         color = false;
@@ -1158,7 +1190,8 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     if (cmd == .version or cmd == .@"--version") {
         try args.done();
         if (out.json) return out.result(version);
-        return writer.writeAll("lorebin " ++ version ++ "\n");
+        try terminal.write(out.term, .cyan, "lorebin");
+        return writer.writeAll(" " ++ version ++ "\n");
     }
     if (cmd == .skill) return runSkill(init, args, root, out, false);
     if (cmd == .project) return runProject(init, args, root, out);
@@ -1189,7 +1222,8 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         .help, .version, .@"--version", .skill, .project, .search, .similar, .query, .new, .list, .show, .review, .accept, .dismiss, .withdraw => unreachable,
         .init => {
             if (out.json) return out.result(.{ .path = ".lorebin/records" });
-            try writer.writeAll("Initialized .lorebin/records/\n");
+            try writer.writeAll("Initialized ");
+            try terminal.line(out.term, .bold, ".lorebin/records/", .{});
         },
         .edit => return runEdit(init, args, &refs, out),
         .remove => return runRemove(args, &refs, out),
@@ -1197,8 +1231,8 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             const counts = try sync.refresh(project, args.values.items);
             if (out.json) return out.result(counts);
             if (counts.added == 0 and counts.updated == 0 and counts.removed == 0)
-                return writer.writeAll("Already up to date.\n");
-            try writer.print("{d} added, {d} updated, {d} removed.\n", .{ counts.added, counts.updated, counts.removed });
+                return terminal.line(out.term, .green, "Already up to date.", .{});
+            try terminal.line(out.term, .green, "{d} added, {d} updated, {d} removed.", .{ counts.added, counts.updated, counts.removed });
         },
         .ref, .todo => {
             const request: source.Scan = if (cmd == .ref) .{
@@ -1216,7 +1250,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             if (out.json) return out.result(hits);
             for (hits) |hit| {
                 if (hit.id) |id| {
-                    try terminal.write(out.term, .cyan, id);
+                    try terminal.write(out.term, terminal.id_color, id);
                     try writer.writeAll("  ");
                 }
                 try terminal.write(out.term, .bold, hit.path);
@@ -1230,7 +1264,8 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             if (out.json) {
                 try out.result(issues);
             } else for (issues) |issue| {
-                try writer.print("{s}:{d}: ", .{ issue.path, issue.line });
+                try terminal.write(out.term, .bold, issue.path);
+                try writer.print(":{d}: ", .{issue.line});
                 try terminal.write(out.term, .red, issue.reason);
                 if (issue.target) |target| {
                     try writer.writeByte(' ');
@@ -1361,7 +1396,7 @@ fn printTaskSummary(arena: mem.Allocator, record: Record, unresolved: []const St
         if (unresolved.len == 0) try w.writeAll(" None");
         for (unresolved, 0..) |id, i| {
             try w.writeAll(if (i == 0) " " else ", ");
-            try terminal.write(out.term, .cyan, id);
+            try terminal.write(out.term, terminal.id_color, id);
         }
         try w.writeByte('\n');
     }

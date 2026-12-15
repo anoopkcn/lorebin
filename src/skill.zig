@@ -1,5 +1,6 @@
 const std = @import("std");
 const List = @import("List.zig");
+const terminal = @import("terminal.zig");
 const Io = std.Io;
 const Dir = Io.Dir;
 const mem = std.mem;
@@ -79,9 +80,19 @@ const Report = struct {
     conflict: bool,
     steps: []const Step,
 
+    fn changeLabel(report: Report, comptime action: Str, completed: Str) struct { Str, Io.Terminal.Color } {
+        if (report.conflict) return .{ "skipped", .dim };
+        if (report.dry_run) return .{ "would " ++ action, .yellow };
+        return .{ completed, .green };
+    }
+
     pub fn print(report: Report, output: List) !void {
         var list = output;
-        if (report.conflict) try list.term.writer.writeAll("No changes made.\n") else if (report.dry_run) try list.term.writer.writeAll("Dry run.\n");
+        if (report.conflict) {
+            try terminal.line(list.term, .red, "No changes made.", .{});
+        } else if (report.dry_run) {
+            try terminal.line(list.term, .yellow, "Dry run.", .{});
+        }
         list.key_width = 0;
         for (report.steps) |step| {
             var width = step.agents.len - 1;
@@ -95,15 +106,19 @@ const Report = struct {
                 if (i != 0) try names.writeByte(',');
                 try names.writeAll(@tagName(agent));
             }
-            const label: Str = switch (step.change) {
-                .none => @tagName(step.state),
-                .conflict => if (step.state == .unsafe) "unsafe path" else "unmanaged file",
-                .install => if (report.conflict) "skipped" else if (report.dry_run) "would install" else "installed",
-                .upgrade => if (report.conflict) "skipped" else if (report.dry_run) "would upgrade" else "upgraded",
-                .replace => if (report.conflict) "skipped" else if (report.dry_run) "would replace" else "replaced",
-                .remove => if (report.conflict) "skipped" else if (report.dry_run) "would remove" else "removed",
+            const label: Str, const color: Io.Terminal.Color = switch (step.change) {
+                .none => .{ @tagName(step.state), switch (step.state) {
+                    .current => .green,
+                    .missing, .outdated, .unmanaged => .yellow,
+                    .unsafe => .red,
+                } },
+                .conflict => .{ if (step.state == .unsafe) "unsafe path" else "unmanaged file", .red },
+                .install => report.changeLabel("install", "installed"),
+                .upgrade => report.changeLabel("upgrade", "upgraded"),
+                .replace => report.changeLabel("replace", "replaced"),
+                .remove => report.changeLabel("remove", "removed"),
             };
-            try list.item(names.buffered(), label, if (step.change == .conflict) .red else null, step.path);
+            try list.item(names.buffered(), label, color, step.path);
         }
     }
 };

@@ -1,6 +1,7 @@
 const Registry = @This();
 const std = @import("std");
-const diagnostic = @import("terminal.zig").diagnostic;
+const terminal = @import("terminal.zig");
+const diagnostic = terminal.diagnostic;
 const builtin = @import("builtin");
 const mem = std.mem;
 const Io = std.Io;
@@ -431,7 +432,7 @@ pub const Slugs = struct {
         diagnostic(.red, "Ambiguous project slug '{s}'. Use a unique slug or the full project ID.", .{name});
         for (names.entries.items) |entry| {
             if (mem.eql(u8, entry.short, name) or mem.eql(u8, names.paths.get(entry.path).?, name)) {
-                diagnostic(.red, "{s}  {s}", .{ names.forCheckout(entry.id, entry.path) orelse entry.id, entry.path });
+                terminal.diagnosticCandidate(names.forCheckout(entry.id, entry.path) orelse entry.id, entry.path);
             }
         }
         return error.Ambiguous;
@@ -510,8 +511,11 @@ fn resolveMode(r: Registry, id: Str, report: bool) !Project {
         if (selected) |first| {
             p.close();
             if (!report) return error.Ambiguous;
-            if (!ambiguous) diagnostic(.red, "Ambiguous project {s}. Use 'lorebin project prefer DIR'.\n{s}", .{ id, first.path });
-            diagnostic(.red, "{s}", .{p.path});
+            if (!ambiguous) {
+                diagnostic(.red, "Ambiguous project {s}. Use 'lorebin project prefer DIR'.", .{id});
+                diagnostic(.bold, "{s}", .{first.path});
+            }
+            diagnostic(.bold, "{s}", .{p.path});
             ambiguous = true;
         } else selected = p;
     }
