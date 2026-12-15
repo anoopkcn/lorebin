@@ -73,6 +73,7 @@ const Match = struct {
         return writer.write(.{ .record = m.record, .reasons = m.reasons, .passages = m.passages });
     }
 };
+pub const Budget = union(enum) { passage_bytes: usize, titles: usize };
 pub const Result = struct { matches: []const Match, omitted: usize };
 
 fn shared(left: []const Str, right: []const Str, skip: ?Str) ?Str {
@@ -97,7 +98,7 @@ pub const Ranked = struct {
 
 pub const Group = struct { project: Origin, ranked: Ranked };
 
-pub fn merge(arena: mem.Allocator, groups: []const Group, limit: usize) !Result {
+pub fn merge(arena: mem.Allocator, groups: []const Group, budget: Budget) !Result {
     var order: std.ArrayList(*Candidate) = .empty;
     var omitted: usize = 0;
     for (groups) |*group| {
@@ -106,10 +107,10 @@ pub fn merge(arena: mem.Allocator, groups: []const Group, limit: usize) !Result 
         omitted += group.ranked.omitted;
     }
     if (groups.len > 1) mem.sort(*Candidate, order.items, {}, Candidate.before);
-    return assemble(arena, .{ .order = order.items, .omitted = omitted }, limit);
+    return assemble(arena, .{ .order = order.items, .omitted = omitted }, budget);
 }
 
-pub fn rank(arena: mem.Allocator, entries: Candidates, replacements: Replacements, file: ?Str, limit: usize, reader: ?Reader, single: bool) !Ranked {
+pub fn rank(arena: mem.Allocator, entries: Candidates, replacements: Replacements, file: ?Str, budget: Budget, reader: ?Reader, single: bool) !Ranked {
     const candidates = entries.values();
     var anchor: ?*Candidate = null;
     for (candidates) |*candidate| {
@@ -175,8 +176,19 @@ pub fn rank(arena: mem.Allocator, entries: Candidates, replacements: Replacement
         if (candidate.priority != .none) order.appendAssumeCapacity(candidate);
     }
     mem.sort(*Candidate, order.items, {}, Candidate.before);
+    if (budget == .titles) {
+        const selected = order.items[0..@min(order.items.len, budget.titles)];
+        for (selected) |candidate| {
+            if (candidate.source == .pending) {
+                const record = try arena.create(Record);
+                record.* = try reader.?.rows.read(arena, candidate.source.pending.doc, false);
+                candidate.source = .{ .loaded = record };
+            }
+        }
+        return .{ .order = selected, .omitted = 0 };
+    }
     var choices: std.ArrayList(Choice) = .empty;
-    var max_remaining = limit;
+    var max_remaining = budget.passage_bytes;
     var omitted: usize = 0;
     var count: usize = 0;
     for (order.items) |candidate| {
@@ -247,10 +259,22 @@ fn passageStart(arena: mem.Allocator, record: *const Record, text: Str) !usize {
     return @intFromPtr(header.summary.title.ptr) - @intFromPtr(record.text.ptr);
 }
 
-pub fn assemble(arena: mem.Allocator, ranked: Ranked, limit: usize) !Result {
+pub fn assemble(arena: mem.Allocator, ranked: Ranked, budget: Budget) !Result {
+    if (budget == .titles) {
+        const matches = try arena.alloc(Match, @min(budget.titles, ranked.order.len));
+        for (matches, ranked.order[0..matches.len]) |*match, candidate| {
+            match.* = .{
+                .project = candidate.project,
+                .record = candidate.source.loaded.summary,
+                .reasons = &.{},
+                .passages = &.{},
+            };
+        }
+        return .{ .matches = matches, .omitted = 0 };
+    }
     var choices: std.ArrayList(Choice) = .empty;
     var matches: std.ArrayList(Match) = .empty;
-    var remaining = limit;
+    var remaining = budget.passage_bytes;
     var omitted = ranked.omitted;
     for (ranked.order) |candidate| {
         const record = candidate.source.loaded;
@@ -312,9 +336,11 @@ test "per-passage budget bounds match unpruned ranking across limits" {
     const origin_a: Origin = .{ .id = "p-aaaaaaaaaa4f8d3w", .root = "/a", .local = true };
     const origin_b: Origin = .{ .id = "p-bbbbbbbbbb4f8d3w", .root = "/b", .local = false };
 
-    for (0..180) |limit| {
+    const unlimited: Budget = .{ .passage_bytes = std.math.maxInt(usize) };
+    for (0..180) |bytes| {
+        const limit: Budget = .{ .passage_bytes = bytes };
         const single_pruned = try assemble(alloc, try rank(alloc, try build(alloc, &records, &scores_a), .{}, null, limit, null, true), limit);
-        const single_full = try assemble(alloc, try rank(alloc, try build(alloc, &records, &scores_a), .{}, null, std.math.maxInt(usize), null, true), limit);
+        const single_full = try assemble(alloc, try rank(alloc, try build(alloc, &records, &scores_a), .{}, null, unlimited, null, true), limit);
         try testing.expectEqualDeep(single_full, single_pruned);
 
         const groups_pruned = [_]Group{
@@ -322,8 +348,8 @@ test "per-passage budget bounds match unpruned ranking across limits" {
             .{ .project = origin_b, .ranked = try rank(alloc, try build(alloc, &records, &scores_b), .{}, null, limit, null, false) },
         };
         const groups_full = [_]Group{
-            .{ .project = origin_a, .ranked = try rank(alloc, try build(alloc, &records, &scores_a), .{}, null, std.math.maxInt(usize), null, false) },
-            .{ .project = origin_b, .ranked = try rank(alloc, try build(alloc, &records, &scores_b), .{}, null, std.math.maxInt(usize), null, false) },
+            .{ .project = origin_a, .ranked = try rank(alloc, try build(alloc, &records, &scores_a), .{}, null, unlimited, null, false) },
+            .{ .project = origin_b, .ranked = try rank(alloc, try build(alloc, &records, &scores_b), .{}, null, unlimited, null, false) },
         };
         try testing.expectEqualDeep(try merge(alloc, &groups_full, limit), try merge(alloc, &groups_pruned, limit));
     }

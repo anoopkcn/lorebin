@@ -142,7 +142,7 @@ pub const Query = struct {
     kind: ?Record.Kind = null,
     status: ?Str = null,
     tag: ?Str = null,
-    limit: usize = 8000,
+    budget: retrieval.Budget = .{ .passage_bytes = 8000 },
 
     fn includes(q: Query, kind: Record.Kind, status: ?Str, tags: []const Str) bool {
         if (q.kind) |expected| if (kind != expected) return false;
@@ -153,7 +153,7 @@ pub const Query = struct {
 };
 
 pub fn search(project: Project, query: Query) !Result {
-    return retrieval.assemble(project.arena, try collectMode(project, query, true), query.limit);
+    return retrieval.assemble(project.arena, try collectMode(project, query, true), query.budget);
 }
 
 pub fn collect(project: Project, query: Query) !retrieval.Ranked {
@@ -169,7 +169,7 @@ fn collectMode(project: Project, query: Query, single: bool) !retrieval.Ranked {
             if (!query.includes(record.summary.type, record.summary.status, record.tags)) continue;
             try entries.putNoClobber(project.arena, record.summary.id, .loaded(record));
         }
-        return retrieval.rank(project.arena, entries, try .fromCatalog(catalog), query.file, query.limit, null, single);
+        return retrieval.rank(project.arena, entries, try .fromCatalog(catalog), query.file, query.budget, null, single);
     };
 }
 
@@ -407,7 +407,7 @@ fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !re
         candidate.reasons = hit.reasons;
     }
     const replacements: Replacements = if (has_links) try .read(db, arena) else .{};
-    return retrieval.rank(arena, entries, replacements, request.file, request.limit, .{ .rows = reader, .scorer = &scorer }, single);
+    return retrieval.rank(arena, entries, replacements, request.file, request.budget, .{ .rows = reader, .scorer = &scorer }, single);
 }
 
 pub fn openSnapshot(project: Project) !*sql.sqlite3 {

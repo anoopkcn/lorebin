@@ -404,14 +404,19 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
     }
     const file = if (try args.option("--file")) |path| try recordPath(arena, path) else null;
     const limit = try args.limit();
-    const query: index.Query = .{
+    const brief = args.remove("--brief") != null;
+    var query: index.Query = .{
         .file = file,
         .kind = try args.recordType(),
         .status = try Args.taskStatus(try args.option("--status")),
         .tag = try args.option("--tag"),
-        .limit = std.fmt.parseInt(usize, try args.option("--max-bytes") orelse "8000", 10) catch return error.InvalidInput,
-        .text = if (args.values.items.len == 0 and file != null) null else try args.one(),
     };
+    if (brief) {
+        query.budget = .{ .titles = limit orelse 5 };
+    } else if (try args.option("--max-bytes")) |value| {
+        query.budget = .{ .passage_bytes = std.fmt.parseInt(usize, value, 10) catch return error.InvalidInput };
+    }
+    query.text = if (args.values.items.len == 0 and file != null) null else try args.one();
     const current = Project.open(arena, init.io, root, false) catch |err|
         if (err == error.NoProject and selection.allowsNoProject() and root == null) null else return err;
     defer if (current) |p| p.close();
@@ -466,8 +471,23 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
             });
         }
         if (groups.items.len == 0) if (failed) |err| return err;
-        break :blk try retrieval.merge(arena, groups.items, query.limit);
+        break :blk try retrieval.merge(arena, groups.items, query.budget);
     };
+    if (brief) {
+        const Entry = struct { id: Str, title: Str, project: ?Str };
+        var matches: std.ArrayList(Entry) = .empty;
+        for (result.matches) |match| {
+            const project = if (match.project != null and !match.project.?.local) match.project.?.id else null;
+            if (out.json) {
+                try matches.append(arena, .{ .id = match.record.id, .title = match.record.title, .project = project });
+            } else {
+                if (project) |id| try out.term.writer.print("{s}/", .{id});
+                try out.term.writer.print("{s}  {s}\n", .{ match.record.id, match.record.title });
+            }
+        }
+        if (out.json) try out.result(.{ .matches = matches.items });
+        return;
+    }
     if (limit) |n| if (n < result.matches.len) {
         for (result.matches[n..]) |m| result.omitted += m.passages.len;
         result.matches = result.matches[0..n];
@@ -913,7 +933,9 @@ fn printSimilar(init: std.process.Init, current: ?Project, registry: ?Registry, 
 
 fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
     const arena = init.arena.allocator();
-    const view: enum { summary, full, similar, history } = if (args.remove("--full") != null)
+    const view: enum { summary, brief, full, similar, history } = if (args.remove("--brief") != null)
+        .brief
+    else if (args.remove("--full") != null)
         .full
     else if (args.remove("--similar") != null)
         .similar
@@ -959,6 +981,7 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
     if (view == .history) try sqlite.exec(registry.?.db, "BEGIN");
     const target_item = item_here orelse try resolveItem(project, registry, reference);
     if (view == .history and target_item != .suggestion) return error.SuggestionHistory;
+    if (view == .brief and target_item != .record) return error.InvalidInput;
     if (view != .similar and target_item == .suggestion) {
         var item = target_item.suggestion;
         const box: Suggestion.Box = if (mem.eql(u8, item.recipient, project.id.?)) .inbox else .outbox;
@@ -1016,15 +1039,17 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
         var list = try out.list(init.io);
         try list.record(record.summary);
         for (replacements orelse &.{}) |id| try list.idField("Superseded by", id);
-        try list.field("Created", record.summary.created);
-        if (record.tags.len != 0) try list.field("Tags", try mem.join(arena, ", ", record.tags));
-        if (record.files.len != 0) try list.field("Files", try mem.join(arena, ", ", record.files));
-        for (record.links) |link| switch (link.kind) {
-            .SOURCE => try list.idField("Source", link.target),
-            .ORIGIN => try list.idField("Origin", link.target),
-            .SUPERSEDES => try list.idField("Supersedes", link.target),
-            .@"DEPENDS-ON" => try list.idField("Depends on", link.target),
-        };
+        if (view != .brief) {
+            try list.field("Created", record.summary.created);
+            if (record.tags.len != 0) try list.field("Tags", try mem.join(arena, ", ", record.tags));
+            if (record.files.len != 0) try list.field("Files", try mem.join(arena, ", ", record.files));
+            for (record.links) |link| switch (link.kind) {
+                .SOURCE => try list.idField("Source", link.target),
+                .ORIGIN => try list.idField("Origin", link.target),
+                .SUPERSEDES => try list.idField("Supersedes", link.target),
+                .@"DEPENDS-ON" => try list.idField("Depends on", link.target),
+            };
+        }
     }
     if (record.summary.type != .task) {
         var summary: Str = "";
@@ -1033,6 +1058,10 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
             const text = paragraphs.next() orelse continue;
             if (summary.len == 0) summary = text;
             if (std.ascii.eqlIgnoreCase(section.baseHeading(), "Decision") or std.ascii.eqlIgnoreCase(section.baseHeading(), "Findings")) summary = text;
+        }
+        if (view == .brief) {
+            summary = try excerpt(arena, summary, 480, .start);
+            if (out.json) return out.result(.{ .record = briefRecord(record.summary), .summary = summary, .superseded_by = replacements });
         }
         if (out.json) return out.result(.{ .record = record.summary, .summary = summary, .tags = record.tags, .files = record.files, .links = record.links, .superseded_by = replacements });
         if (summary.len != 0) try out.term.writer.print("\n{s}\n", .{summary});
@@ -1052,7 +1081,7 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
         } else try unresolved.append(arena, link.target);
     }
     const changed = try verification_history.changes(project, record, init.environ_map);
-    try printTaskSummary(record, unresolved.items, changed, out);
+    try printTaskSummary(arena, record, unresolved.items, changed, view == .brief, out);
 }
 
 fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
@@ -1175,7 +1204,40 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     }
 }
 
-fn printTaskSummary(record: Record, unresolved: []const Str, changed: []const verification_history.Change, out: Output) !void {
+const BriefRecord = struct { id: Str, title: Str, type: Record.Kind, status: ?Str };
+
+fn briefRecord(s: Record.Summary) BriefRecord {
+    return .{ .id = s.id, .title = s.title, .type = s.type, .status = s.status };
+}
+
+fn excerpt(arena: mem.Allocator, text: Str, bytes: usize, keep: enum { start, end }) !Str {
+    if (text.len <= bytes) return text;
+    const whitespace = " \t\r\n";
+    if (keep == .start) {
+        var end = bytes;
+        while (end > bytes / 2 and !std.ascii.isWhitespace(text[end])) end -= 1;
+        if (end == bytes / 2) end = bytes;
+        while (end > 0 and text[end] & 0xc0 == 0x80) end -= 1;
+        return arena.print("{s} ...", .{mem.trimEnd(u8, text[0..end], whitespace)});
+    }
+    var start = text.len - bytes;
+    while (start < text.len - bytes / 2 and !std.ascii.isWhitespace(text[start - 1])) start += 1;
+    if (start == text.len - bytes / 2) start = text.len - bytes;
+    while (start < text.len and text[start] & 0xc0 == 0x80) start += 1;
+    return arena.print("... {s}", .{mem.trimStart(u8, text[start..], whitespace)});
+}
+
+test "brief excerpts prefer whole words and keep UTF-8 intact" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try std.testing.expectEqualStrings("First ...", try excerpt(a, "First middle last", 8, .start));
+    try std.testing.expectEqualStrings("... last", try excerpt(a, "First middle last", 7, .end));
+    try std.testing.expectEqualStrings("日本 ...", try excerpt(a, "日本語版", 7, .start));
+    try std.testing.expectEqualStrings("... 語版", try excerpt(a, "日本語版", 8, .end));
+}
+
+fn printTaskSummary(arena: mem.Allocator, record: Record, unresolved: []const Str, changed: []const verification_history.Change, brief: bool, out: Output) !void {
     var preamble = record.sections[0].paragraphs();
     var objective = preamble.next();
     var progress: ?Str = null;
@@ -1199,6 +1261,21 @@ fn printTaskSummary(record: Record, unresolved: []const Str, changed: []const ve
         const text = record.sectionBody(i);
         if (text.len != 0) slot.* = text;
     }
+    if (brief) {
+        if (objective) |text| objective = try excerpt(arena, text, 240, .start);
+        if (progress) |text| progress = try excerpt(arena, text, 480, .end);
+        if (verification) |text| verification = try excerpt(arena, text, 320, .end);
+        if (out.json) return out.result(.{
+            .record = briefRecord(record.summary),
+            .objective = objective,
+            .progress = progress,
+            .verification = verification,
+            .verified = record.verified,
+            .changed_files = changed,
+            .unresolved = unresolved,
+            .next_step = next,
+        });
+    }
     if (out.json) {
         inline for (.{ false, true }) |include| {
             if (include == (changed.len != 0)) return out.result(.{
@@ -1216,16 +1293,18 @@ fn printTaskSummary(record: Record, unresolved: []const Str, changed: []const ve
             });
         }
     }
+    if (!brief and objective == null) objective = record.summary.title;
     const missing = "Not recorded";
     const w = out.term.writer;
-    for ([_][2]Str{
-        .{ "Objective:", objective orelse record.summary.title },
-        .{ "Latest progress:", progress orelse missing },
-        .{ "Verification:", verification orelse missing },
-        .{ "Verified:", record.verified orelse missing },
+    for ([_]struct { Str, ?Str }{
+        .{ "Objective:", objective },
+        .{ "Latest progress:", progress },
+        .{ "Verification:", verification },
+        .{ "Verified:", record.verified },
     }) |row| {
+        if (brief and row[1] == null) continue;
         try terminal.write(out.term, .bold, row[0]);
-        try w.print(" {s}\n", .{row[1]});
+        try w.print(" {s}\n", .{row[1] orelse missing});
     }
     for (changed) |change| {
         if (change.commits) |count| {
@@ -1238,13 +1317,16 @@ fn printTaskSummary(record: Record, unresolved: []const Str, changed: []const ve
             try w.print(" {s} (modified {s}, approximate)\n", .{ change.path, change.latest });
         }
     }
-    try terminal.write(out.term, if (unresolved.len == 0) .bold else .yellow, "Unresolved dependencies:");
-    if (unresolved.len == 0) try w.writeAll(" None");
-    for (unresolved, 0..) |id, i| {
-        try w.writeAll(if (i == 0) " " else ", ");
-        try terminal.write(out.term, .cyan, id);
+    if (!brief or unresolved.len != 0) {
+        try terminal.write(out.term, if (unresolved.len == 0) .bold else .yellow, "Unresolved dependencies:");
+        if (unresolved.len == 0) try w.writeAll(" None");
+        for (unresolved, 0..) |id, i| {
+            try w.writeAll(if (i == 0) " " else ", ");
+            try terminal.write(out.term, .cyan, id);
+        }
+        try w.writeByte('\n');
     }
-    try w.writeByte('\n');
+    if (brief and next == null) return;
     try terminal.write(out.term, .bold, "Next step:");
     try w.print(" {s}\n", .{next orelse missing});
 }

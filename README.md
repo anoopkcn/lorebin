@@ -60,6 +60,8 @@ lorebin search "broken link"
 lorebin search --file README.md
 ```
 
+For a quick lookup, `lorebin search --brief "broken link"` lists up to five IDs and titles. Use `-n` to change the limit. Open a promising result with `lorebin show ID --brief` or read the complete task summary with `lorebin show ID`. Copy the whole `PROJECT/ID` for a match from another project.
+
 Once you have tested the fix, record the result, remove the completed next step and close the task in one edit.
 
 ```sh

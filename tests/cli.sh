@@ -42,6 +42,47 @@ done
 expect_error 2 project info
 test ! -e .lorebin
 
+mkdir brief
+(
+    cd brief
+    export XDG_DATA_HOME="$tmp/brief-data"
+    "$bin" init >/dev/null
+    expect_error 2 search --brief
+    expect_error 2 search --brief cache --max-bytes 10
+    expect_error 2 search --brief cache -n 0
+    test -z "$("$bin" search --brief cache)"
+    first=$("$bin" new "Fix cache corruption" -f src/cache --tag io)
+    test "$("$bin" search --brief --file src/cache)" = "$first  Fix cache corruption"
+    "$bin" edit "$first" --status closed >/dev/null
+    for name in alpha beta gamma delta epsilon; do
+        "$bin" new "Cache $name" >/dev/null
+    done
+    "$bin" search --brief --local cache >titles
+    test "$(wc -l <titles)" -eq 5
+    "$bin" search --brief --local cache -n 6 --json | jq -er '
+        .result.matches | select(length == 6 and all(.project == null and (keys == ["id","project","title"]))) | .[:5][] | "\(.id)  \(.title)"' | cmp - titles
+    "$bin" search --brief --local cache --tag io --status closed -n 1 --json |
+        jq -e --arg id "$first" '.result.matches | map(.id) == [$id]' >/dev/null
+    expect_error 2 show "$first" --brief --full
+    blocker=$("$bin" new "Collect versions")
+    task=$("$bin" new "Compare backup directories" --depends-on "$blocker")
+    body=$(awk 'BEGIN { for (i=0;i<500;i++) printf "abc " }')
+    "$bin" edit "$task" --append Objective -m "Goal $body" >/dev/null
+    "$bin" edit "$task" --append Findings -m "${body}Last finding." >/dev/null
+    "$bin" edit "$task" --append Verification -m "${body}Last check." >/dev/null
+    "$bin" edit "$task" --append 'Next step' -m 'Retry on Linux.' >/dev/null
+    "$bin" show "$task" --brief --json | jq -e --arg blocker "$blocker" '
+        .result | (.objective | startswith("Goal ") and endswith("...") and length < 250)
+        and (.progress | startswith("...") and endswith("Last finding.") and length < 490)
+        and (.verification | endswith("Last check.") and length < 330)
+        and .next_step == "Retry on Linux." and .unresolved == [$blocker]' >/dev/null
+    "$bin" show "$task" --brief >summary
+    grep -Fq "Unresolved dependencies: $blocker" summary
+    grep -Fq 'Next step: Retry on Linux.' summary
+    "$bin" show "$task" --json | jq -e '.result.progress | length > 2000' >/dev/null
+    "$bin" show "$blocker" --brief | grep -Fxq "$blocker  [open task]       Collect versions"
+)
+
 mkdir commands
 (
     cd commands
@@ -125,6 +166,7 @@ mkdir commands
     grep -q 'Another writer' "$file"
 
     pending=$("$bin" new "Possible regression" --inbox -t note -m "Check first." --tag check -f src/a)
+    expect_error 2 show "$pending" --brief
     expect_error 2 show "$parent" --history
     expect_error 2 show "$pending" --full --history
     expect_error 2 review "$pending"
@@ -257,6 +299,7 @@ mkdir -p verification/project/src
     GIT_COMMITTER_DATE=2024-03-02T03:00:00Z git commit -qam "Change the same file again"
     "$bin" show "$id" --json | jq -e '.result.changed_files == [{path:"src/a b",source:"git",approximate:false,commits:2,latest:"2024-03-02"}]' >/dev/null
     "$bin" show "$id" | grep -F 'Changed since verification: src/a b (2 commits, latest 2024-03-02)' >/dev/null
+    "$bin" show "$id" --brief | grep -F 'Changed since verification: src/a b (2 commits, latest 2024-03-02)' >/dev/null
     TZ=UTC0 touch -t 202403010000.00 'src/a b'
     PATH=/nonexistent "$bin" show "$id" --json | cmp - approximate
 )
@@ -364,6 +407,11 @@ mkdir project-slugs
     expect_error 2 --root app edit date-lib/restore-zone --title Bad
     "$bin" search quartz --project date-lib --project "$library" --json | jq -e --arg id "$record" '
         .result.matches | map(.record.id) == [$id]' >/dev/null
+    test "$("$bin" search --brief quartz --project date-lib)" = "$library/$record  Quartz dates"
+    "$bin" --root app search --brief quartz --global --json | jq -e --arg id "$record" --arg project "$library" '
+        .result.matches | any(.id == $id and .project == $project) and any(.project == null)' >/dev/null
+    "$bin" --root app search --brief quartz --global -n 1 --json | jq -e '.result.matches | length == 1' >/dev/null
+    "$bin" --root app show "$library/$record" --brief --json | jq -e --arg id "$record" '.result.record.id == $id' >/dev/null
     "$bin" similar quartz --project date-lib --json | jq -e --arg id "$record" '.result | map(.id) == [$id]' >/dev/null
     "$bin" --root app show date-lib/restore-zone --similar --project app --json | jq -e --arg id "$local_id" '
         .result | map(.id) == [$id]' >/dev/null
@@ -1013,6 +1061,7 @@ big=$("$bin" --root clone new "Large record")
 } >>"clone/.lorebin/records/$big/RECORD.md"
 test -z "$("$bin" --root clone search tailmarker)"
 "$bin" --root clone sync "$big" >/dev/null
+test "$("$bin" --root clone search --brief tailmarker)" = "$big  Large record"
 "$bin" --root clone search tailmarker --max-bytes 200000 | grep -q "$big"
 mkdir -p many/.lorebin/records
 i=100
@@ -1024,6 +1073,8 @@ done
 "$bin" --root many list >many.before
 test -f many/.lorebin/cache/index.sqlite
 "$bin" --root many list | cmp - many.before
+"$bin" --root many search --brief tasks --json | jq -e '
+    [.result.matches[].title] == [range(399;394;-1) | "Task \(.)"]' >/dev/null
 "$bin" --root many search tasks --json | jq -e '
     .result | .omitted == 0 and
     [.matches[].record.title] == [range(399;99;-1) | "Task \(.)"] and
@@ -1228,6 +1279,9 @@ mkdir -p multiple-replacements
     "$bin" search --local citation --json | jq -e --arg citation "$citation" --arg a "$replacement" --arg b "$other" '
         [.result.matches[].record.id] | .[0] == $citation and (.[1:] | sort) == ([$a,$b] | sort)' >/dev/null
     "$bin" show old-check --json | jq -e --arg a "$replacement" --arg b "$other" '.result.superseded_by == ([$a,$b] | sort)' >/dev/null
+    "$bin" show old-check --brief --json | jq -e --arg a "$replacement" --arg b "$other" '.result.superseded_by == ([$a,$b] | sort)' >/dev/null
+    "$bin" search --brief --local --type note --file original.zig --json | jq -e --arg a "$replacement" --arg b "$other" '
+        [.result.matches[].id] | sort == ([$a,$b] | sort)' >/dev/null
     "$bin" search --local --type note --file original.zig --json | jq -e --arg a "$replacement" --arg b "$other" '
         [.result.matches[].record.id] | sort == ([$a,$b] | sort)' >/dev/null
     "$bin" list --file original.zig --json | jq -e '.result == []' >/dev/null

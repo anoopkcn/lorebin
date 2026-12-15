@@ -69,7 +69,7 @@ pub const overview =
     \\  todo            Preview or convert TODO comments into tasks
     \\
     \\Search and links:
-    \\  search          Rank passages by query or file
+    \\  search          Rank passages or list matching titles by query or file
     \\  sync            Update this checkout's SQLite index from Markdown
     \\  query           Run read-only SQL on this checkout's index
     \\  ref             Find an ID in records and source files
@@ -248,6 +248,7 @@ pub fn command(cmd: Command) Str {
             \\use 'lorebin show zenv/cache-fix'. A project ID alone shows the checkout.
             \\For a slug alone, local records and suggestions take priority over projects.
             \\
+            \\  --brief          Show a short record summary with warnings and next steps
             \\  --full           Include the full record or the suggestion and its evidence
             \\  --history        Show a suggestion's review history, oldest first
             \\  --similar        Find related records and pending inbox suggestions
@@ -257,7 +258,7 @@ pub fn command(cmd: Command) Str {
             \\For a superseded note or decision, show identifies its current replacements.
             \\In JSON, .result.superseded_by lists their full IDs. An empty list means
             \\no replacement was found. A null value means the check failed.
-            \\Choose only one of --full, --history and --similar. In --history, times
+            \\Use at most one of --brief, --full, --history and --similar. History times
             \\are UTC when known. Inbox reviews stay private to the receiving project.
             \\
             \\Scope flags apply to --similar only and use the current checkout as their base.
@@ -368,6 +369,7 @@ pub fn command(cmd: Command) Str {
         ),
         .search => page("Find ranked passages using a query, a file or both.", "search [QUERY]",
             \\Options:
+            \\      --brief         Print only IDs and titles (default 5 records)
             \\      --local         Search only the current checkout
             \\      --connected     Include this checkout's enabled connections
             \\      --depth N       Follow up to N hops with --connected (default 1)
@@ -380,6 +382,8 @@ pub fn command(cmd: Command) Str {
             \\  -f, --file PATH     Match a project-relative path in a record's FILES
             \\      --max-bytes N   Share N bytes across headings and passages (default 8000)
             \\
+            \\With --brief, external IDs include the project. Use --limit to change
+            \\the record count. Omit --max-bytes because it applies to passages.
             \\A match on a superseded note or decision leads to its current replacements.
             \\Use 'list --all' and 'show ID' to inspect earlier records.
             \\Search includes enabled direct connections by default. Choose one scope
@@ -390,6 +394,7 @@ pub fn command(cmd: Command) Str {
             \\
             \\Examples:
             \\  lorebin search -- --json
+            \\  lorebin search --brief "broken links"
             \\  lorebin search --file README.md
             \\  lorebin search "broken links" --file README.md --max-bytes 2000
             \\  lorebin search "broken links" --connected --depth 2
