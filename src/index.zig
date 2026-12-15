@@ -7,6 +7,7 @@ const Catalog = @import("Catalog.zig");
 const Changes = @import("Changes.zig");
 const sync = @import("sync.zig");
 const Record = @import("Record.zig");
+const Replacements = @import("Replacements.zig");
 const Registry = @import("Registry.zig");
 const Suggestion = @import("Suggestion.zig");
 const ContextQuery = @import("ContextQuery.zig");
@@ -49,6 +50,7 @@ pub const Filter = struct {
     kind: ?Record.Kind = null,
     task_status: ?Str = null,
     ready: bool = false,
+    current_only: bool = false,
     descending: bool = false,
     tag: ?Str = null,
     file: ?Str = null,
@@ -71,8 +73,10 @@ pub fn list(project: Project, filter: Filter) ![]const Record.Summary {
     return sync.query([]const Record.Summary, project, listRows, .{ project.arena, filter }) catch |err| {
         if (!sync.canFallback(err)) return err;
         const catalog = try Catalog.load(project);
+        const replacements: Replacements = if (filter.current_only) try .fromCatalog(catalog) else .{};
         var results: std.ArrayList(Record.Summary) = .empty;
         records: for (catalog.records.values()) |record| {
+            if (replacements.by_predecessor.contains(record.summary.id)) continue;
             if (filter.kind) |kind| if (record.summary.type != kind) continue;
             if (filter.task_status) |status| {
                 if (record.summary.type == .task and !mem.eql(u8, record.summary.status.?, status)) continue;
@@ -93,6 +97,7 @@ pub fn list(project: Project, filter: Filter) ![]const Record.Summary {
 }
 
 fn listRows(db: *sql.sqlite3, arena: mem.Allocator, filter: Filter) ![]const Record.Summary {
+    const replacements: Replacements = if (filter.current_only) try .read(db, arena) else .{};
     const unblocked =
         \\ AND NOT EXISTS (
         \\   SELECT 1 FROM links l
@@ -108,16 +113,27 @@ fn listRows(db: *sql.sqlite3, arena: mem.Allocator, filter: Filter) ![]const Rec
         \\AND (?3 IS NULL OR EXISTS (SELECT 1 FROM tags WHERE doc = r.doc AND tag = ?3))
         \\AND (?4 IS NULL OR EXISTS (SELECT 1 FROM files WHERE doc = r.doc AND path = ?4))
         \\AND (?5 IS NULL OR slug = ?5 OR substr(id, 1, length(?5)) = ?5)
-        \\ORDER BY created {s}, id {s} LIMIT coalesce(?6, -1)
+        \\ORDER BY created {s}, id {s}
     , .{ if (filter.ready) unblocked else "", direction, direction }, 0);
     const stmt = try prepare(db, query);
     defer _ = sql.sqlite3_finalize(stmt);
     const kind: ?Str = if (filter.kind) |k| @tagName(k) else null;
     try sqlite.bindAll(stmt, .{ kind, filter.task_status, filter.tag, filter.file, filter.ref });
-    if (filter.limit) |limit| try check(sql.sqlite3_bind_int64(stmt, 6, @intCast(limit)));
     var results: std.ArrayList(Record.Summary) = .empty;
-    while (try step(stmt)) try results.append(arena, try metadata.summary(arena, stmt));
+    const limit = filter.limit orelse std.math.maxInt(usize);
+    while (results.items.len < limit and try step(stmt)) {
+        if (replacements.by_predecessor.contains(try column(stmt, 0))) continue;
+        try results.append(arena, try metadata.summary(arena, stmt));
+    }
     return results.items;
+}
+
+pub fn supersededBy(project: Project, id: Str) ![]const Str {
+    const replacements = sync.query(Replacements, project, Replacements.read, .{project.arena}) catch |err| blk: {
+        if (!sync.canFallback(err)) return err;
+        break :blk try Replacements.fromCatalog(try Catalog.load(project));
+    };
+    return replacements.forId(id);
 }
 
 pub const Query = struct {
@@ -153,7 +169,7 @@ fn collectMode(project: Project, query: Query, single: bool) !retrieval.Ranked {
             if (!query.includes(record.summary.type, record.summary.status, record.tags)) continue;
             try entries.putNoClobber(project.arena, record.summary.id, .loaded(record));
         }
-        return retrieval.rank(project.arena, entries, query.file, query.limit, null, single);
+        return retrieval.rank(project.arena, entries, try .fromCatalog(catalog), query.file, query.limit, null, single);
     };
 }
 
@@ -221,7 +237,9 @@ fn similarRows(db: *sql.sqlite3, project: Project, registry: ?Registry, request:
     const kind: ?Str = if (request.kind) |k| @tagName(k) else null;
     const files_json = try std.json.Stringify.valueAlloc(arena, request.files, .{});
     try sqlite.bindAll(stmt, .{ try query.expression(), files_json, request.exclude, kind });
+    const replacements: Replacements = if (request.kind == .task) .{} else try .read(db, arena);
     while (try step(stmt)) {
+        if (replacements.by_predecessor.contains(try column(stmt, 0))) continue;
         var hit = try scorer.scoreTitle(try column(stmt, 0), try column(stmt, 1));
         if (try optionalColumn(stmt, 5)) |paths| {
             hit.priority = .file;
@@ -279,8 +297,12 @@ fn copyRows(db: *sql.sqlite3, arena: mem.Allocator, ids: []const Str) ![]const S
     );
     defer _ = sql.sqlite3_finalize(stmt);
     try bind(stmt, 1, try std.json.Stringify.valueAlloc(arena, ids, .{}));
+    const replacements = try Replacements.read(db, arena);
     var records: std.ArrayList(SimilarMatch) = .empty;
-    while (try step(stmt)) try records.append(arena, try SimilarMatch.fromRow(arena, stmt));
+    while (try step(stmt)) {
+        if (replacements.by_predecessor.contains(try column(stmt, 0))) continue;
+        try records.append(arena, try SimilarMatch.fromRow(arena, stmt));
+    }
     return records.items;
 }
 
@@ -325,16 +347,14 @@ fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !re
         \\)
     ;
     const related = direct ++
-        \\, replacements(doc) AS (
+        \\, neighbors(doc) AS (
         \\  SELECT doc FROM direct
-        \\  UNION SELECT l.doc FROM replacements r JOIN records s ON s.doc = r.doc
-        \\    JOIN links l ON l.target = s.id WHERE l.kind = 'SUPERSEDES'
-        \\), wanted(doc) AS (
-        \\  SELECT doc FROM replacements
         \\  UNION SELECT l.doc FROM direct d CROSS JOIN records s ON s.doc = d.doc CROSS JOIN links l ON l.target = s.id
         \\  UNION SELECT s.doc FROM direct d CROSS JOIN links l ON l.doc = d.doc CROSS JOIN records s ON s.id = l.target
-        \\  UNION SELECT s.doc FROM replacements r CROSS JOIN links l ON l.doc = r.doc
-        \\    CROSS JOIN records s ON s.id = l.target WHERE l.kind = 'SUPERSEDES'
+        \\), wanted(doc) AS (
+        \\  SELECT doc FROM neighbors
+        \\  UNION SELECT l.doc FROM wanted w JOIN records s ON s.doc = w.doc
+        \\    JOIN links l ON l.target = s.id WHERE l.kind = 'SUPERSEDES'
         \\)
         \\SELECT w.doc, h.doc IS NOT NULL, h.id, h.estimate, h.kind, h.status, h.created FROM wanted w CROSS JOIN records s ON s.doc = w.doc
         \\LEFT JOIN hits h ON h.doc = w.doc ORDER BY s.id
@@ -362,9 +382,7 @@ fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !re
             if (!request.includes(kind, try optionalColumn(stmt, 5), tags)) continue;
             try entries.putNoClobber(arena, id, .{
                 .id = id,
-                .kind = kind,
                 .created = try sqlite.copyColumn(arena, stmt, 6),
-                .unapproved = Record.isUnapproved(try optionalColumn(stmt, 5)),
                 .source = .{ .pending = .{ .doc = doc, .estimate = estimate } },
                 .files = try reader.strings(arena, .files, doc),
                 .tags = tags,
@@ -388,7 +406,8 @@ fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !re
         candidate.locations = hit.locations;
         candidate.reasons = hit.reasons;
     }
-    return retrieval.rank(arena, entries, request.file, request.limit, .{ .rows = reader, .scorer = &scorer }, single);
+    const replacements: Replacements = if (has_links) try .read(db, arena) else .{};
+    return retrieval.rank(arena, entries, replacements, request.file, request.limit, .{ .rows = reader, .scorer = &scorer }, single);
 }
 
 pub fn openSnapshot(project: Project) !*sql.sqlite3 {
@@ -431,7 +450,11 @@ pub fn open(path: [:0]const u8, mode: sqlite.Mode) !struct { db: *sql.sqlite3, c
         "PRAGMA synchronous = NORMAL; BEGIN IMMEDIATE;");
 
     const ver = try sqlite.userVersion(handle);
-    if (ver == schema_version) return .{ .db = handle, .created = false };
+    const replacements_index = "CREATE INDEX IF NOT EXISTS links_supersedes ON links(target, doc) WHERE kind = 'SUPERSEDES';";
+    if (ver == schema_version) {
+        if (mode == .create) try sqlite.exec(handle, replacements_index);
+        return .{ .db = handle, .created = false };
+    }
     if (mode != .create) return error.IndexFailed;
     if (ver != 0 or blk: {
         const s = try prepare(handle, "SELECT 1 FROM sqlite_master LIMIT 1");
@@ -449,8 +472,9 @@ pub fn open(path: [:0]const u8, mode: sqlite.Mode) !struct { db: *sql.sqlite3, c
         \\CREATE TABLE tags(doc INTEGER, position INTEGER, tag TEXT, PRIMARY KEY(doc, position)) WITHOUT ROWID;
         \\CREATE TABLE links(doc INTEGER, position INTEGER, kind TEXT, target TEXT, line INTEGER, PRIMARY KEY(doc, position)) WITHOUT ROWID;
         \\CREATE INDEX links_target ON links(target, doc);
+        \\{s}
         \\PRAGMA user_version = {d};
-    , .{schema_version}));
+    , .{ replacements_index, schema_version }));
     return .{ .db = handle, .created = true };
 }
 

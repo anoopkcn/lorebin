@@ -842,6 +842,7 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
     const records = try index.list(project, .{
         .kind = if (tasks_only) .task else kind,
         .task_status = if (all) null else try Args.taskStatus(status) orelse "OPEN",
+        .current_only = !all and !tasks_only and kind != .task,
         .ready = ready,
         .descending = !reverse,
         .tag = tag,
@@ -980,13 +981,20 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
             .query = query,
         }, out);
     }
+    const replacements: ?[]const Str = if (record.summary.type == .task) null else index.supersededBy(project, record.summary.id) catch |err| blk: {
+        diagnostic(.yellow, "Could not check for replacements ({t}).", .{err});
+        break :blk null;
+    };
     if (view == .full) {
-        if (out.json) return out.result(.{ .record = record.summary, .text = record.text });
+        if (out.json and record.summary.type == .task) return out.result(.{ .record = record.summary, .text = record.text });
+        if (out.json) return out.result(.{ .record = record.summary, .text = record.text, .superseded_by = replacements });
+        for (replacements orelse &.{}) |id| diagnostic(.yellow, "Superseded by {s}.", .{id});
         return out.term.writer.print("{s}  revision {s}\n{s}", .{ record.summary.id, record.summary.revision, record.text });
     }
     if (!out.json) {
         var list = try out.list(init.io);
         try list.record(record.summary);
+        for (replacements orelse &.{}) |id| try list.idField("Superseded by", id);
         try list.field("Created", record.summary.created);
         if (record.tags.len != 0) try list.field("Tags", try mem.join(arena, ", ", record.tags));
         if (record.files.len != 0) try list.field("Files", try mem.join(arena, ", ", record.files));
@@ -1005,7 +1013,7 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
             if (summary.len == 0) summary = text;
             if (std.ascii.eqlIgnoreCase(section.baseHeading(), "Decision") or std.ascii.eqlIgnoreCase(section.baseHeading(), "Findings")) summary = text;
         }
-        if (out.json) return out.result(.{ .record = record.summary, .summary = summary, .tags = record.tags, .files = record.files, .links = record.links });
+        if (out.json) return out.result(.{ .record = record.summary, .summary = summary, .tags = record.tags, .files = record.files, .links = record.links, .superseded_by = replacements });
         if (summary.len != 0) try out.term.writer.print("\n{s}\n", .{summary});
         return;
     }

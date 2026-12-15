@@ -49,7 +49,7 @@ lorebin edit broken-links --replace "Next step" \
   -m "Test a relative link to install/ under /project/."
 ```
 
-Use `show` to read the latest finding and the next step. If you forget the name, run `lorebin list` to see open tasks, notes and decisions, newest first. Use `lorebin list --type task` for open tasks only. Add `-r` or `--reverse` to start with the oldest records.
+Use `show` to read the latest finding and the next step. If you forget the name, run `lorebin list` to see open tasks and current notes and decisions, newest first. Use `lorebin list --type task` for open tasks only. Add `-r` or `--reverse` to start with the oldest records.
 
 You can also search by symptom or file. The last command finds records that list `README.md` in their `FILES` property.
 
@@ -72,9 +72,13 @@ Closed tasks stay searchable. You can rename the slug with `lorebin edit broken-
 
 The task file is at `.lorebin/records/<ID>/RECORD.md`. Commit `.lorebin/` to share the project ID and records. Its `.gitignore` keeps the local index out of Git.
 
+## Keep guidance current
+
+Edit a note when its instructions change. When an approved decision replaces an earlier one, use `lorebin new "Use UTC for reports" --type decision --supersedes ID`. A note can also replace another note. Search follows the chain to the current guidance even when only the old wording matches. Use `lorebin list --all` to find earlier records and `lorebin show ID` to see what replaced one.
+
 ## Keep the index up to date
 
-Lorebin builds a SQLite index the first time you list records, search, check for similar work or look up a short ID or slug. These commands then read the index without checking for external changes. Lorebin updates the index whenever it saves a record, including when you use `lorebin edit ID` to open your editor.
+Lorebin builds a SQLite index the first time you list records, search, check for similar work or replacements, or look up a short ID or slug. These lookups then read the index without checking for external changes. Lorebin updates the index whenever it saves a record.
 
 If you edit, add or delete a `RECORD.md` directly, run `lorebin sync ID` with the full ID from its directory name. You can pass several IDs at once.
 

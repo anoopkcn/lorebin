@@ -1,6 +1,7 @@
 const std = @import("std");
 const mem = std.mem;
 const Record = @import("Record.zig");
+const Replacements = @import("Replacements.zig");
 const metadata = @import("metadata.zig");
 const preview = @import("preview.zig");
 const ContextQuery = @import("ContextQuery.zig");
@@ -11,8 +12,6 @@ pub const Origin = struct { id: ?Str, root: Str, local: bool };
 pub const Candidate = struct {
     id: Str,
     created: Str,
-    kind: Record.Kind,
-    unapproved: bool,
     project: ?*const Origin = null,
     files: []const Str,
     tags: []const Str,
@@ -25,7 +24,6 @@ pub const Candidate = struct {
     score: usize = 0,
     shared_fields: usize = 0,
     locations: ContextQuery.Locations = .{},
-    superseded: bool = false,
     direct: bool = false,
     matched_text: bool = false,
     reasons: std.ArrayList(Str) = .empty,
@@ -34,17 +32,11 @@ pub const Candidate = struct {
         return .{
             .id = record.summary.id,
             .created = record.summary.created,
-            .kind = record.summary.type,
-            .unapproved = Record.isUnapproved(record.summary.status),
             .files = record.files,
             .tags = record.tags,
             .links = record.links,
             .source = .{ .loaded = record },
         };
-    }
-
-    fn canReplace(source: *const Candidate, target: *const Candidate) bool {
-        return !source.unapproved and source.kind != .task and source.kind == target.kind;
     }
 
     fn textOnly(c: Candidate) bool {
@@ -53,7 +45,6 @@ pub const Candidate = struct {
 
     fn before(_: void, a: *const Candidate, b: *const Candidate) bool {
         if (a.priority != b.priority) return @backingInt(a.priority) < @backingInt(b.priority);
-        if (a.superseded != b.superseded) return !a.superseded;
         if (a.score != b.score) return a.score > b.score;
         if (a.project != b.project and a.project.?.local != b.project.?.local) return a.project.?.local;
         if (a.shared_fields != b.shared_fields) return a.shared_fields > b.shared_fields;
@@ -118,7 +109,7 @@ pub fn merge(arena: mem.Allocator, groups: []const Group, limit: usize) !Result 
     return assemble(arena, .{ .order = order.items, .omitted = omitted }, limit);
 }
 
-pub fn rank(arena: mem.Allocator, entries: Candidates, file: ?Str, limit: usize, reader: ?Reader, single: bool) !Ranked {
+pub fn rank(arena: mem.Allocator, entries: Candidates, replacements: Replacements, file: ?Str, limit: usize, reader: ?Reader, single: bool) !Ranked {
     const candidates = entries.values();
     var anchor: ?*Candidate = null;
     for (candidates) |*candidate| {
@@ -149,37 +140,35 @@ pub fn rank(arena: mem.Allocator, entries: Candidates, file: ?Str, limit: usize,
         first.shared_fields = 2;
     }
 
-    var changed = true;
-    while (changed) {
-        changed = false;
-        for (candidates) |*source| {
-            for (source.links) |link| {
-                if (link.kind != .SUPERSEDES) continue;
-                const target = entries.getPtr(link.target) orelse continue;
-                if (source == target or !source.canReplace(target)) continue;
-                if (source.priority != .none or target.priority != .none) target.superseded = true;
-                const better = @backingInt(target.priority) < @backingInt(source.priority) or
-                    (target.priority == source.priority and target.score > source.score);
-                if (better) {
-                    source.priority = target.priority;
-                    source.score = target.score;
-                    changed = true;
-                }
-            }
-        }
-    }
     for (candidates) |*source| {
         for (source.links) |link| {
             const target = entries.getPtr(link.target) orelse continue;
             if (source == target) continue;
-            const relevant = source.direct or target.direct or
-                (link.kind == .SUPERSEDES and source.canReplace(target) and source.priority != .none and source.priority != .linked);
-            if (!relevant) continue;
+            if (!source.direct and !target.direct) continue;
             if (source.priority == .none) source.priority = .linked;
             if (target.priority == .none) target.priority = .linked;
             try source.reasons.append(arena, try arena.print("{t} {s}", .{ link.kind, target.id }));
             try target.reasons.append(arena, try arena.print("linked from {s}", .{source.id}));
         }
+    }
+    for (candidates) |*older| {
+        if (older.priority == .none) continue;
+        const current = replacements.forId(older.id);
+        if (current.len == 0) continue;
+        for (current) |id| {
+            const newer = entries.getPtr(id) orelse continue;
+            if (@backingInt(older.priority) < @backingInt(newer.priority) or
+                (older.priority == newer.priority and older.score > newer.score))
+            {
+                newer.priority = older.priority;
+                newer.score = older.score;
+                const reason = try arena.print("SUPERSEDES {s}", .{older.id});
+                for (newer.reasons.items) |existing| {
+                    if (mem.eql(u8, existing, reason)) break;
+                } else try newer.reasons.append(arena, reason);
+            }
+        }
+        older.priority = .none;
     }
     var order: std.ArrayList(*Candidate) = try .initCapacity(arena, candidates.len);
     for (candidates) |*candidate| {
@@ -324,17 +313,17 @@ test "per-passage budget bounds match unpruned ranking across limits" {
     const origin_b: Origin = .{ .id = "p-bbbbbbbbbb4f8d3w", .root = "/b", .local = false };
 
     for (0..180) |limit| {
-        const single_pruned = try assemble(alloc, try rank(alloc, try build(alloc, &records, &scores_a), null, limit, null, true), limit);
-        const single_full = try assemble(alloc, try rank(alloc, try build(alloc, &records, &scores_a), null, std.math.maxInt(usize), null, true), limit);
+        const single_pruned = try assemble(alloc, try rank(alloc, try build(alloc, &records, &scores_a), .{}, null, limit, null, true), limit);
+        const single_full = try assemble(alloc, try rank(alloc, try build(alloc, &records, &scores_a), .{}, null, std.math.maxInt(usize), null, true), limit);
         try testing.expectEqualDeep(single_full, single_pruned);
 
         const groups_pruned = [_]Group{
-            .{ .project = origin_a, .ranked = try rank(alloc, try build(alloc, &records, &scores_a), null, limit, null, false) },
-            .{ .project = origin_b, .ranked = try rank(alloc, try build(alloc, &records, &scores_b), null, limit, null, false) },
+            .{ .project = origin_a, .ranked = try rank(alloc, try build(alloc, &records, &scores_a), .{}, null, limit, null, false) },
+            .{ .project = origin_b, .ranked = try rank(alloc, try build(alloc, &records, &scores_b), .{}, null, limit, null, false) },
         };
         const groups_full = [_]Group{
-            .{ .project = origin_a, .ranked = try rank(alloc, try build(alloc, &records, &scores_a), null, std.math.maxInt(usize), null, false) },
-            .{ .project = origin_b, .ranked = try rank(alloc, try build(alloc, &records, &scores_b), null, std.math.maxInt(usize), null, false) },
+            .{ .project = origin_a, .ranked = try rank(alloc, try build(alloc, &records, &scores_a), .{}, null, std.math.maxInt(usize), null, false) },
+            .{ .project = origin_b, .ranked = try rank(alloc, try build(alloc, &records, &scores_b), .{}, null, std.math.maxInt(usize), null, false) },
         };
         try testing.expectEqualDeep(try merge(alloc, &groups_full, limit), try merge(alloc, &groups_pruned, limit));
     }

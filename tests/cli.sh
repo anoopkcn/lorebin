@@ -1195,8 +1195,12 @@ mkdir -p replacements/.lorebin
     printf -- '- STATUS: PROPOSED\n' >>".lorebin/records/$proposal/RECORD.md"
     draft=$("$bin" new "Restore from the cloud" --type note --supersedes "$update")
     printf -- '- STATUS: Draft\n' >>".lorebin/records/$draft/RECORD.md"
-    "$bin" search snapshots --json | jq -e --arg decision "$decision" --arg update "$update" --arg note "$note" --arg mixed "$mixed" --arg proposal "$proposal" '
-        [.result.matches[].record.id] | .[:3] == [$decision, $update, $note] and (.[3:] | sort) == ([$mixed, $proposal] | sort)' >/dev/null
+    "$bin" sync >/dev/null
+    "$bin" search snapshots --json | jq -e --arg decision "$decision" --arg update "$update" --arg mixed "$mixed" --arg proposal "$proposal" '
+        [.result.matches[].record.id] | .[:2] == [$decision, $update] and (.[2:] | sort) == ([$mixed, $proposal] | sort)' >/dev/null
+    "$bin" list --json | jq -e --arg note "$note" '(.result | length) == 7 and all(.result[]; .id != $note)' >/dev/null
+    "$bin" show "$note" --json | jq -e --arg update "$update" '.result.superseded_by == [$update]' >/dev/null
+    "$bin" show "$decision" --json | jq -e '.result.superseded_by == []' >/dev/null
     "$bin" search backups --json | jq -e --arg decision "$decision" --arg proposal "$proposal" '
         [.result.matches[].record.id] == [$proposal, $decision]' >/dev/null
     "$bin" search review --json | jq -e --arg task "$task" --arg followup "$followup" '
@@ -1211,6 +1215,31 @@ EOF
     sort issues | cmp - expected
     expect_problems --json
     jq -r '.result[] | "\(.path):\(.line): \(.reason) \(.target)"' issues | sort | cmp - expected
+)
+
+mkdir -p multiple-replacements
+(
+    cd multiple-replacements
+    "$bin" init >/dev/null
+    note=$("$bin" new "Original check" --type note --slug old-check --file original.zig)
+    replacement=$("$bin" new "Current check" --type note --supersedes "$note")
+    other=$("$bin" new "Another check" --type note --supersedes "$note")
+    citation=$("$bin" new "Record citation" --source "$note")
+    "$bin" search --local citation --json | jq -e --arg citation "$citation" --arg a "$replacement" --arg b "$other" '
+        [.result.matches[].record.id] | .[0] == $citation and (.[1:] | sort) == ([$a,$b] | sort)' >/dev/null
+    "$bin" show old-check --json | jq -e --arg a "$replacement" --arg b "$other" '.result.superseded_by == ([$a,$b] | sort)' >/dev/null
+    "$bin" search --local --type note --file original.zig --json | jq -e --arg a "$replacement" --arg b "$other" '
+        [.result.matches[].record.id] | sort == ([$a,$b] | sort)' >/dev/null
+    "$bin" list --file original.zig --json | jq -e '.result == []' >/dev/null
+    "$bin" list --file original.zig --all --json | jq -e --arg id "$note" '.result | map(.id) == [$id]' >/dev/null
+    "$bin" similar --local check --json | jq -e --arg a "$replacement" --arg b "$other" '
+        [.result[].id] | sort == ([$a,$b] | sort)' >/dev/null
+    mv .lorebin/cache ../saved-cache
+    touch .lorebin/cache
+    "$bin" list --type note --json | jq -e --arg a "$replacement" --arg b "$other" '
+        [.result[].id] | sort == ([$a,$b] | sort)' >/dev/null
+    "$bin" search --local --type note --file original.zig --json | jq -e --arg a "$replacement" --arg b "$other" '
+        [.result.matches[].record.id] | sort == ([$a,$b] | sort)' >/dev/null
 )
 
 mkdir -p snapshots/.lorebin
@@ -1732,17 +1761,25 @@ printf '# Current policy\n\n- TYPE: decision\n- CREATED: 2026-12-12T00:00:00.000
 "$bin" sync >/dev/null
 printf '%s\n' decision decision note decision 'closed task' >labels
 "$bin" list -a | cut -d '[' -f2 | cut -d ']' -f1 | cmp - labels
-"$bin" list -n 2 --json | jq -e --arg mid "$mid" --arg new "$new" '.result | map(.id) == [$mid,$new]' >/dev/null
+"$bin" list -n 2 --json | jq -e --arg new "$new" '.result | map(.id) == [$new,"k7mx4p9q2v8d"]' >/dev/null
 printf '%s\n' "$task" "$old" k7mx4p9q2v8d "$new" "$mid" >"$tmp/reversed"
 "$bin" list -a -r | awk '{print $1}' | cmp - "$tmp/reversed"
-"$bin" list --type decision --reverse -n 2 --json | jq -e --arg old "$old" --arg new "$new" '
+"$bin" list --all --type decision --reverse -n 2 --json | jq -e --arg old "$old" --arg new "$new" '
     .result | map(.id) == [$old,$new]' >/dev/null
-"$bin" search deployment --json | jq -e --arg new "$new" --arg mid "$mid" --arg old "$old" '
-    [.result.matches[].record.id] == [$new, $old, $mid]
+"$bin" list --type decision --reverse --json | jq -e --arg new "$new" '.result | map(.id) == [$new]' >/dev/null
+"$bin" show aaaa | grep -q "Superseded by:.*$new"
+"$bin" show "$old" --full 2>warning | grep -Fxq '# Old deployment rules'
+grep -q "Superseded by $new" warning
+"$bin" show "$old" --full --json | jq -e --arg new "$new" --arg old "$old" '
+    .result | .record.id == $old and .superseded_by == [$new] and (.text | startswith("# Old deployment rules"))' >/dev/null
+"$bin" search deployment --json | jq -e --arg new "$new" '
+    [.result.matches[].record.id] == [$new]
     and (.result.matches[0].passages | any(.text == "Use containers."))' >/dev/null
-"$bin" search containers --json | jq -e --arg new "$new" --arg mid "$mid" '
-    [.result.matches[].record.id] == [$new, $mid]' >/dev/null
+"$bin" search containers --json | jq -e --arg new "$new" '
+    [.result.matches[].record.id] == [$new]' >/dev/null
 printf -- '- SUPERSEDES: %s\n' "$new" >>".lorebin/records/$old/RECORD.md"
+"$bin" sync "$old" >/dev/null
+"$bin" list --type decision --json | jq -e '.result | length == 3' >/dev/null
 expect_problems --json
 jq -e '[.result[].reason] == ["supersedes cycle"]' issues >/dev/null
 rm -rf ".lorebin/records/$old" ".lorebin/records/$mid" ".lorebin/records/$new"

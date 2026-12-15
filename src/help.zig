@@ -216,10 +216,10 @@ pub fn command(cmd: Command) Str {
             \\  lorebin new "Check for stale cache entries" --inbox --source zenv/cache-fix
             \\  lorebin new "Review the build" --outbox PROJECT --source ID --stdin
         ),
-        .list => page("List open tasks, notes and decisions, newest first.", "list [--inbox|--outbox]",
+        .list => page("List open tasks and current notes and decisions, newest first.", "list [--inbox|--outbox]",
             \\      --inbox          Show pending suggestions and acceptances in progress
             \\      --outbox         Show sent suggestions in all states
-            \\  -a, --all            Include all records or all suggestion states
+            \\  -a, --all            Include closed tasks, superseded records or all suggestion states
             \\      --ready          Show open tasks with all dependencies closed
             \\  -t, --type TYPE      Select task, note or decision
             \\      --status STATE   Select open or closed tasks, or a suggestion state
@@ -253,6 +253,9 @@ pub fn command(cmd: Command) Str {
             \\  -n, --limit N    Limit similar matches (default 10)
             \\
             \\For tasks the summary includes progress, verification, blockers and next steps.
+            \\For a superseded note or decision, show identifies its current replacements.
+            \\In JSON, .result.superseded_by lists their full IDs. An empty list means
+            \\no replacement was found. A null value means the check failed.
             \\Choose only one of --full, --history and --similar. In --history, times
             \\are UTC when known. Inbox reviews stay private to the receiving project.
             \\
@@ -268,7 +271,8 @@ pub fn command(cmd: Command) Str {
             \\  -n, --limit N     Show at most N matches (default 10)
             \\
         ++ "\n" ++ similar_scope ++ "\n\n" ++
-            \\Matches include closed tasks. Each record counts once toward the limit.
+            \\Matches include closed tasks and omit superseded notes and decisions.
+            \\Each record counts once toward the limit.
             \\Run 'lorebin sync' in each checkout changed outside Lorebin.
             \\Compare revisions if checkouts disagree. If .incomplete is true in JSON,
             \\read .skipped to see which checkouts or projects were unavailable.
@@ -360,6 +364,8 @@ pub fn command(cmd: Command) Str {
             \\  -f, --file PATH     Match a project-relative path in a record's FILES
             \\      --max-bytes N   Share N bytes across headings and passages (default 8000)
             \\
+            \\A match on a superseded note or decision leads to its current replacements.
+            \\Use 'list --all' and 'show ID' to inspect earlier records.
             \\Search includes enabled direct connections by default. Choose one scope
             \\to override the setting shown by 'lorebin project scope' for this query.
             \\See 'lorebin project list' for project slugs and IDs.
