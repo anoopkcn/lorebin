@@ -106,8 +106,33 @@ pub fn list(project: Project, filter: Filter) ![]const Record.Summary {
     };
 }
 
-fn listRows(db: *sql.sqlite3, arena: mem.Allocator, filter: Filter) ![]const Record.Summary {
+fn overviewCounts(db: *sql.sqlite3, status: ?Str) !Record.Counts {
+    const stmt = try prepare(db,
+        \\SELECT kind, count(*) FROM records
+        \\WHERE ?1 IS NULL OR kind != 'task' OR status = ?1
+        \\GROUP BY kind
+    );
+    defer _ = sql.sqlite3_finalize(stmt);
+    try sqlite.bindAll(stmt, .{status});
+    var counts: Record.Counts = .initFill(0);
+    while (try step(stmt)) {
+        const kind = std.meta.stringToEnum(Record.Kind, try column(stmt, 0)) orelse return error.CorruptIndex;
+        counts.getPtr(kind).* = @intCast(sql.sqlite3_column_int64(stmt, 1));
+    }
+    return counts;
+}
+
+fn listRows(db: *sql.sqlite3, arena: mem.Allocator, requested: Filter) ![]const Record.Summary {
+    var filter = requested;
     const replacements: Replacements = if (filter.current_only) try .read(db, arena) else .{};
+    if (filter.counts) |counts| {
+        if (filter.limit != null and !filter.ready and filter.tag == null and filter.file == null and
+            filter.ref == null and replacements.by_predecessor.count() == 0)
+        {
+            counts.* = try overviewCounts(db, filter.task_status);
+            filter.counts = null;
+        }
+    }
     const unblocked =
         \\ AND NOT EXISTS (
         \\   SELECT 1 FROM links l
@@ -116,15 +141,25 @@ fn listRows(db: *sql.sqlite3, arena: mem.Allocator, filter: Filter) ![]const Rec
         \\     AND (task.kind IS NOT 'task' OR task.status IS NOT 'CLOSED')
         \\ )
     ;
+    const tag: Str = if (filter.tag != null and filter.limit == null)
+        "r.doc IN (SELECT doc FROM tags WHERE tag = ?3)"
+    else
+        "(?3 IS NULL OR EXISTS (SELECT 1 FROM tags WHERE doc = r.doc AND tag = ?3))";
+    const file: Str = if (filter.file != null and filter.limit == null)
+        "r.doc IN (SELECT doc FROM files WHERE path = ?4)"
+    else
+        "(?4 IS NULL OR EXISTS (SELECT 1 FROM files WHERE doc = r.doc AND path = ?4))";
+    const reference: Str = if (filter.ref != null)
+        "(slug = ?5 OR (id >= ?5 AND id < ?5 || char(127)))"
+    else
+        "?5 IS NULL";
     const direction: Str = if (filter.descending) "DESC" else "ASC";
     const query = try arena.printSentinel(
         \\SELECT id, revision, title, kind, status, slug, created, updated FROM records r
         \\WHERE (?1 IS NULL OR kind = ?1) AND (?2 IS NULL OR kind != 'task' OR status = ?2){s}
-        \\AND (?3 IS NULL OR EXISTS (SELECT 1 FROM tags WHERE doc = r.doc AND tag = ?3))
-        \\AND (?4 IS NULL OR EXISTS (SELECT 1 FROM files WHERE doc = r.doc AND path = ?4))
-        \\AND (?5 IS NULL OR slug = ?5 OR substr(id, 1, length(?5)) = ?5)
+        \\AND {s} AND {s} AND {s}
         \\ORDER BY {s} {s}, id {s}
-    , .{ if (filter.ready) unblocked else "", @tagName(filter.sort_by), direction, direction }, 0);
+    , .{ if (filter.ready) unblocked else "", tag, file, reference, @tagName(filter.sort_by), direction, direction }, 0);
     const stmt = try prepare(db, query);
     defer _ = sql.sqlite3_finalize(stmt);
     const kind: ?Str = if (filter.counts == null and filter.kind != null) @tagName(filter.kind.?) else null;
@@ -541,6 +576,9 @@ pub fn commit(db: *sql.sqlite3) !void {
         \\CREATE INDEX IF NOT EXISTS files_path ON files(path, doc);
         \\CREATE INDEX IF NOT EXISTS links_target ON links(target, doc);
         \\CREATE INDEX IF NOT EXISTS links_supersedes ON links(target, doc) WHERE kind = 'SUPERSEDES';
+        \\CREATE INDEX IF NOT EXISTS records_slug ON records(slug) WHERE slug IS NOT NULL;
+        \\CREATE INDEX IF NOT EXISTS records_kind_status ON records(kind, status);
+        \\CREATE INDEX IF NOT EXISTS tags_tag ON tags(tag, doc);
     );
     try sqlite.exec(db, "COMMIT");
 }
@@ -632,12 +670,17 @@ test "task lists count all current records before limiting output with or withou
     _ = try project.update(null, closed.id, closed.revision, &.{.{ .field = .{ .key = "STATUS", .value = "CLOSED" } }});
     const review = try project.createRecord(null, "Review", .task, "");
     _ = try project.createRecord(null, "Publish", .task, try alloc.print("- DEPENDS-ON: {s}\n", .{review.id}));
-    for ([_]Record.Kind{ .note, .decision }) |kind| {
-        const old = try project.createRecord(null, "Original", kind, "");
-        _ = try project.createRecord(null, "Replacement", kind, try alloc.print("- SUPERSEDES: {s}\n", .{old.id}));
-    }
     var counts: Record.Counts = undefined;
     const filter: Filter = .{ .kind = .task, .task_status = "OPEN", .current_only = true, .limit = 1, .counts = &counts };
+    const originals = [_]Record.Summary{
+        try project.createRecord(null, "Original", .note, ""),
+        try project.createRecord(null, "Original", .decision, ""),
+    };
+    try testing.expectEqual(1, (try list(project, filter)).len);
+    try testing.expectEqualDeep(Record.Counts.init(.{ .task = 2, .note = 1, .decision = 1 }), counts);
+    for (originals) |old| {
+        _ = try project.createRecord(null, "Replacement", old.type, try alloc.print("- SUPERSEDES: {s}\n", .{old.id}));
+    }
     for (0..2) |i| {
         if (i == 1) {
             try project.meta.deleteTree(io, "cache");
@@ -648,6 +691,38 @@ test "task lists count all current records before limiting output with or withou
         try testing.expectEqual(.task, tasks[0].type);
         try testing.expectEqualStrings("OPEN", tasks[0].status.?);
         try testing.expectEqualDeep(Record.Counts.init(.{ .task = 2, .note = 1, .decision = 1 }), counts);
+    }
+}
+
+test "older snapshots stay readable and gain lookup indexes on sync" {
+    const testing = std.testing;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const io = testing.io;
+    const alloc = arena.allocator();
+    const project = try Project.open(alloc, io, try tmp.dir.realPathFileAlloc(io, ".", alloc), true);
+    defer project.close();
+    const id = "zzzzzzzzzzzz";
+    _ = try project.publish(null, id, try Record.render(alloc, io, "Last", .note, "- SLUG: endpoint\n- TAGS: end, end\n- FILES: last, last\n"));
+    _ = try sync.refresh(project, &.{});
+    const path = try cachePath(project);
+    {
+        const db = try begin(path, .existing);
+        defer _ = sql.sqlite3_close(db);
+        try sqlite.exec(db, "DROP INDEX records_slug; DROP INDEX records_kind_status; DROP INDEX tags_tag; COMMIT");
+    }
+    for (0..2) |i| {
+        if (i == 1) try testing.expectEqualDeep(Changes.Summary{}, try sync.refresh(project, &.{}));
+        try testing.expectEqualStrings(id, try project.resolve("endpoint"));
+        try testing.expectEqualStrings(id, try project.resolve("zzzz"));
+        try testing.expectEqual(1, (try list(project, .{ .tag = "end", .file = "last" })).len);
+        const db = try openSnapshot(project);
+        defer _ = sql.sqlite3_close(db);
+        for ([_]Str{ "records_slug", "records_kind_status", "tags_tag" }) |name| {
+            try testing.expectEqual(i == 1, try sqlite.hasIndex(db, name));
+        }
     }
 }
 
