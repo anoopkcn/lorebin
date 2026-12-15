@@ -2,7 +2,7 @@
 
 - TYPE: decision
 - CREATED: 2026-12-12T22:27:05.194Z
-- SOURCE: 50br4y8t88vw, wyggq9cprb27
+- SOURCE: 50br4y8t88vw
 
 ## Decision
 

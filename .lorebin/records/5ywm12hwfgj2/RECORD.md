@@ -3,7 +3,7 @@
 - TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-12T18:17:55.423Z
-- SOURCE: xaxm33vpq51m, wyggq9cprb27, e2z4c29cg2bb
+- SOURCE: xaxm33vpq51m, e2z4c29cg2bb
 
 ## Objective
 

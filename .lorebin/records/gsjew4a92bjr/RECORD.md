@@ -5,7 +5,7 @@
 - CREATED: 2026-12-13T21:30:46.988Z
 - FILES: src/main.zig, src/help.zig, src/Suggestion.zig, src/Registry.zig, src/index.zig, tests/cli.sh, skills/lorebin/SKILL.md, README.md, website/docs/index.html, website/index.html
 - VERIFIED: 2026-12-13
-- SOURCE: gjw8p9vkbqhm, 9m43gdjrpaqc, 0fht20a6nxm8, 5xpd9pvgp7gm, sc9tr8825mzq
+- SOURCE: gjw8p9vkbqhm, 0fht20a6nxm8, 5xpd9pvgp7gm, sc9tr8825mzq
 
 ## Objective
 

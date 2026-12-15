@@ -4,7 +4,7 @@
 - STATUS: CLOSED
 - CREATED: 2026-12-12T18:17:55.511Z
 - DEPENDS-ON: kcd7wfje4mt6, xxjjxdf98mmt
-- SOURCE: xaxm33vpq51m, wyggq9cprb27
+- SOURCE: xaxm33vpq51m
 - FILES: src/Suggestion.zig, src/Registry.zig, src/Project.zig, src/Record.zig, src/main.zig, src/help.zig, src/sqlite.zig, src/metadata.zig, tests/cli.sh, skills/lorebin/SKILL.md, README.md
 - VERIFIED: 2026-12-13
 
@@ -17,13 +17,13 @@ Give recipients a way to review suggestions from authorized projects without cha
 - One persistent machine-local SQLite `suggestions` table backs the `inbox` and `outbox` views. Sender and recipient project IDs identify the two sides. Review outcomes appear in both views and survive index rebuilds.
 - Pending suggestions stay out of `ready`. Sending, reading and dismissing suggestions leave both working trees clean.
 - The receiving project's policy controls acceptance. Acceptance creates a self-contained Markdown task or note with `ORIGIN`. The record remains useful without access to the sender.
-- Implement and document the [review policies](../9m43gdjrpaqc/RECORD.md) for acceptance, withdrawal, duplicate detection, dismissal reasons, retention, disconnection and corrections.
+- Implement and document the rules for acceptance, withdrawal, duplicate detection, dismissal reasons, retention, disconnection and corrections.
 
 ## Resolution
 
 Registry version 2 stores each suggestion once. Run `suggest TITLE --to PROJECT --source ID --stdin` to send a self-contained proposal over a direct connection. Both `inbox` and `outbox` read the same row. The sender can withdraw a pending suggestion. The recipient can dismiss it or accept it in the current checkout.
 
-`project acceptance` defaults to `manual`. The bundled guide tells agents when to ask for approval. The CLI enforces `disabled`. The [recovery decision](../0fht20a6nxm8/RECORD.md) lets a retry finish the registry update if the matching Markdown already exists. The record carries both `ORIGIN` and `SUGGESTION` so several contributions can cite the same source.
+The original default for `project acceptance` was `manual`. A [later change](../5xpd9pvgp7gm/RECORD.md) made `agent` the default. The bundled guide tells agents when to ask for approval. The CLI enforces `disabled`. The [recovery decision](../0fht20a6nxm8/RECORD.md) lets a retry finish the registry update if the matching Markdown already exists. The record carries both `ORIGIN` and `SUGGESTION` so several contributions can cite the same source.
 
 An unresolved merge marker in a proposed body could prevent publication after reservation. The sender now checks that the proposed Markdown parses before saving the suggestion.
 

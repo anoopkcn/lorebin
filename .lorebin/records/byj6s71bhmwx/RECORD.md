@@ -6,7 +6,7 @@
 - TAGS: agents, workflow
 - FILES: src/main.zig, src/index.zig, src/Project.zig, src/Record.zig, DESIGN.md
 - VERIFIED: 2026-12-13
-- SOURCE: e2z4c29cg2bb, bmhhrt9nsbg9
+- SOURCE: e2z4c29cg2bb
 
 ## Objective
 
@@ -32,9 +32,9 @@ In [Lauren Tan's interview](https://www.youtube.com/watch?v=JpZvKcq_OPQ), multip
 
 ## Resolution
 
-The maintainer chose to defer task claims on 2026-12-13. `lorebin ready` continues to list unblocked tasks without reserving them. A local claim would leave separate copies uncoordinated and could hide abandoned work.
+The maintainer chose to defer task claims on 2026-12-13. A local claim would leave separate copies uncoordinated and could hide abandoned work.
 
-Use [the coordination note](../0tanb29aqrkg/RECORD.md) to divide work by task ID. Revisit claims if agents regularly duplicate work in the same records directory.
+`lorebin list --ready` lists unblocked tasks without reserving them. Agree on who takes each full task ID before starting work. Revisit claims if agents regularly duplicate work in the same records directory.
 
 ## Verification
 

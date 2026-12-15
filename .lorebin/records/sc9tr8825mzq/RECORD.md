@@ -6,7 +6,7 @@
 - TAGS: agents, workflow
 - FILES: src/main.zig, src/index.zig, src/ContextQuery.zig, src/help.zig, tests/cli.sh, README.md, website/docs/index.html, skills/lorebin/SKILL.md, DESIGN.md
 - VERIFIED: 2026-12-13
-- SOURCE: wd7009ta144k, 5xpd9pvgp7gm, bmhhrt9nsbg9
+- SOURCE: wd7009ta144k, 5xpd9pvgp7gm
 
 ## Objective
 

@@ -66,7 +66,7 @@ Sending, viewing or dismissing a suggestion leaves both working trees untouched.
 
 Suggestions stay on the machine where they were created and survive checkout moves and search index rebuilds.
 
-The [review policies](../9m43gdjrpaqc/RECORD.md) govern how projects submit and review suggestions. The [recovery decision](../0fht20a6nxm8/RECORD.md) explains how to retry acceptance without creating a duplicate record.
+Run `lorebin project acceptance` to check the receiving checkout's policy. The [default policy](../5xpd9pvgp7gm/RECORD.md) is `agent`. The [recovery decision](../0fht20a6nxm8/RECORD.md) explains how to retry acceptance without creating a duplicate record.
 
 ## Implementation order
 

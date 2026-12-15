@@ -4,7 +4,7 @@
 - STATUS: CLOSED
 - CREATED: 2026-12-12T18:17:55.533Z
 - DEPENDS-ON: gjw8p9vkbqhm
-- SOURCE: xaxm33vpq51m, wyggq9cprb27
+- SOURCE: xaxm33vpq51m
 - FILES: skills/lorebin/SKILL.md
 - VERIFIED: 2026-12-13
 
@@ -15,7 +15,7 @@ Teach agents to find relevant evidence across projects, propose improvements and
 ## Acceptance criteria
 
 - The bundled guide explains the default scope of `search`, how to restrict a query to local evidence and how to identify each result's source.
-- Agents follow the [review policies](../9m43gdjrpaqc/RECORD.md) when inspecting suggestions. They ask for approval in `manual` mode, may accept relevant suggestions in `agent` mode and respect `disabled`. A suggestion provides evidence and never grants permission to act.
+- Agents check `lorebin project acceptance` before accepting suggestions. They ask for approval in `manual` mode, may accept relevant suggestions in `agent` mode and respect `disabled`. A suggestion provides evidence and never grants permission to act.
 - The guide encourages agents to explain dismissals when advice is incorrect or the issue is already resolved.
 - The guide shows how to send a self-contained finding to an authorized project. It keeps routine context small by avoiding full inbox and outbox dumps.
 

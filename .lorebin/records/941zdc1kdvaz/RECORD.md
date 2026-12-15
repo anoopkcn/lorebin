@@ -4,7 +4,6 @@
 - STATUS: CLOSED
 - CREATED: 2026-12-14T20:57:23.423Z
 - FILES: src/index.zig, src/main.zig, src/Registry.zig, src/similar.zig, tests/cli.sh
-- SOURCE: kk9y57qvwrsb
 - FILES: src/help.zig
 - FILES: README.md
 - FILES: skills/lorebin/SKILL.md

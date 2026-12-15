@@ -3,7 +3,7 @@
 - TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-12T18:17:55.393Z
-- SOURCE: xaxm33vpq51m, wyggq9cprb27
+- SOURCE: xaxm33vpq51m
 - FILES: src/Catalog.zig, src/index.zig, src/main.zig, src/retrieval.zig, tests/cli.sh
 - VERIFIED: 2026-12-12
 

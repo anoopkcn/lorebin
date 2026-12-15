@@ -4,7 +4,6 @@
 - STATUS: CLOSED
 - CREATED: 2026-12-14T22:30:34.411Z
 - FILES: src/Suggestion.zig, src/Registry.zig, src/main.zig, tests/cli.sh
-- SOURCE: kk9y57qvwrsb
 - FILES: src/Project.zig
 - FILES: src/similar.zig
 - FILES: src/help.zig

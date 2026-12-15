@@ -4,7 +4,6 @@
 - CREATED: 2026-12-15T02:43:28.905Z
 - TAGS: performance
 - FILES: src/sync.zig, src/Changes.zig, src/Project.zig, src/index.zig, tests/cli.sh, skills/lorebin/SKILL.md
-- SUPERSEDES: bmhhrt9nsbg9
 
 ## Decision
 

@@ -4,7 +4,7 @@
 - STATUS: CLOSED
 - CREATED: 2026-12-12T18:17:55.489Z
 - DEPENDS-ON: 5ywm12hwfgj2
-- SOURCE: xaxm33vpq51m, wyggq9cprb27, e2z4c29cg2bb
+- SOURCE: xaxm33vpq51m, e2z4c29cg2bb
 - FILES: src/Record.zig, src/Project.zig, src/Registry.zig, src/Catalog.zig, src/main.zig, src/source.zig, src/index.zig, src/help.zig, tests/cli.sh, README.md
 - VERIFIED: 2026-12-13
 
