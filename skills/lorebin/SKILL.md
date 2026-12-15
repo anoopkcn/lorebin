@@ -40,7 +40,7 @@ Use notes for reusable checks, decisions for approved choices and local inbox su
 
 Check `lorebin project acceptance` before accepting suggestions. Manual mode requires explicit approval. Disabled mode forbids acceptance. Never share across projects without authorization. Appending to an outbox suggestion sends a reply.
 
-Before finishing a change, search for related notes and decisions by behavior and file. Correct outdated notes. Use `--supersedes` for approved replacements. Report unresolved contradictions.
+Before finishing a change, search for related notes and decisions by behavior and file. Correct outdated notes. Use `--supersedes` for approved replacements. Report unresolved contradictions. Read the `records` topic before removal.
 
 Save useful findings without prompting. Omit secrets. Verify updates with `lorebin show ID`. Cite relevant IDs and record only checks you performed.
 
@@ -50,7 +50,7 @@ Use `lorebin skill show TOPIC` for a workflow and `lorebin help COMMAND` for syn
 
 | Topic | When to read it |
 |---|---|
-| `records` | Create, link and maintain records |
+| `records` | Maintain or remove records |
 | `handoff` | Resume or hand off a task |
 | `suggestions` | Submit or review inbox suggestions |
 | `connections` | Search across projects or share a finding |

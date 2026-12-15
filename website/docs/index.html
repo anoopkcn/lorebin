@@ -127,7 +127,7 @@ The date test fails only when the time zone test runs first.</code></pre>
       <h3 id="decision-history">Decision history</h3>
       <p>Run <code>lorebin list --type decision</code> to see current decisions. Add <code>--all</code> to include earlier decisions. While a change is under review, describe it in a task or note and cite the current decision by its slug, for example <code>--source <var>explicit-time-zone</var></code>.</p>
       <p>Use <code>--supersedes <var>explicit-time-zone</var></code> when you create an approved replacement for that decision. A decision can replace only another local decision, and a note can replace only another local note. Both can omit <code>STATUS</code>. See the <a href="#example-links">example of linked records</a>.</p>
-      <p>Search follows the chain to the current guidance even when only the old wording matches. If several replacements remain current, Lorebin shows each one. Run <code>lorebin show <var>explicit-time-zone</var></code> to read the original and find its replacements.</p>
+      <p>Search follows the chain to the current guidance even when only the old wording matches. If several replacements remain current, Lorebin shows each one. Run <code>lorebin show <var>explicit-time-zone</var></code> to read the original and find its replacements. Use <a href="#cmd-remove"><code>remove</code></a> only if you no longer need the record or its history.</p>
       <p>If a replacement fails the <a href="#cmd-doctor">type or status check</a>, search treats its <code>SUPERSEDES</code> link as a citation. For example, a decision marked <code>PROPOSED</code> can appear in the results without displacing the approved decision.</p>
       <h3 id="share-records">Git and attachments</h3>
       <p>Commit <code>.lorebin/id</code>, <code>.lorebin/.gitignore</code> and the records you want to share under <code>.lorebin/records/</code>. Attachments belong beside <code>RECORD.md</code> with relative links from the record. Each checkout builds its own <a href="#records-and-index">search index</a> in <code>.lorebin/cache/</code>. Leave that directory out of Git.</p>
@@ -205,7 +205,7 @@ The date test fails only when the time zone test runs first.</code></pre>
       <p>Titles and tags carry more weight than body text. Within the body, Lorebin favors <code>Symptoms</code>, <code>Cause</code>, <code>Attempts</code>, <code>Findings</code> and <code>Resolution</code>. It follows <a href="#decision-history"><code>SUPERSEDES</code> links</a> to return the current note or decision in place of its predecessors. Local results come first when scores tie. When records in the same project otherwise rank equally, the older record comes first. The full ID breaks any remaining tie.</p>
       <p>Use <code>--limit <var>N</var></code> to cap the number of records and <code>--max-bytes <var>N</var></code> to limit the combined size of headings and passages across projects. The default budget is 8,000 bytes. Lorebin keeps passages whole and reports how many it omitted. Titles, paths and match explanations fall outside the budget. See the <a href="#example-search">sample search results</a>.</p>
       <h3 id="records-and-index">Index updates</h3>
-      <p>Lorebin builds a SQLite index at <code>.lorebin/cache/index.sqlite</code> when you first list records, search, check for similar work or replacements, look up a short ID or slug, or run <a href="#cmd-sync"><code>lorebin sync</code></a>. Once the index exists, <code>new</code> and <code>edit</code> update it automatically.</p>
+      <p>Lorebin builds a SQLite index at <code>.lorebin/cache/index.sqlite</code> when you first list records, search, check for similar work or replacements, look up a short ID or slug, or run <a href="#cmd-sync"><code>lorebin sync</code></a>. Once the index exists, <code>new</code>, <code>edit</code> and <code>remove</code> update it automatically.</p>
       <p>Lists, searches, similarity checks and short ID or slug lookups read the index without checking for external changes. If you add, edit or delete a <code>RECORD.md</code> directly, run <code>lorebin sync <var>ID</var></code> with the full ID from the directory name. Until then, results may show the previous version. With a full record ID, <code>show</code> reads the current Markdown directly. It checks the index for replacements.</p>
       <p>After a merge, pull or branch switch that changes records, run <code>lorebin sync</code> to check the whole checkout. Each checkout has its own index. Use <code>lorebin --root <var>DIR</var> sync</code> for changes in another checkout. See the <a href="#example-cache">batch query example</a>.</p>
 
@@ -427,6 +427,12 @@ The date test fails only when the time zone test runs first.</code></pre>
           <li>Use <code>--clear <var>SECTION</var></code> to remove the heading, its contents and its subsections. All three section options use the last matching heading and ignore case.</li>
         </ul>
       </details>
+      <details id="cmd-remove">
+        <summary><code>lorebin <b>remove</b> <var>ID</var> [--dry-run] [--revision <var>HASH</var>]</code></summary>
+        <p><strong>Removal permanently deletes a record from this checkout.</strong> Use a full ID, a unique prefix or a slug. To keep the history of a changed note or decision, <a href="#decision-history">supersede it</a> instead.</p>
+        <p>Preview with <code>lorebin remove <var>ID</var> --dry-run --json</code>. Check <code>.result.title</code>, <code>.result.references</code> and <code>.result.attachments</code>. Pass <code>.result.id</code> and <code>.result.revision</code> to <code>lorebin remove <var>ID</var> --revision <var>HASH</var></code>. If the record changed, Lorebin exits with code 5 and leaves it in place.</p>
+        <p>Both commands exit with code 2 if the record directory contains other entries or if another local record or a source file scanned by <a href="#cmd-ref"><code>ref</code></a> mentions the full ID. Review those references before retrying. Check other projects and checkouts separately. Removal updates the local index and preserves suggestion history.</p>
+      </details>
       <details id="cmd-todo">
         <summary><code>lorebin <b>todo</b> <span>[--file <var>PATH</var></span> <span>[--line <var>N</var>]</span> <span>[--revision <var>HASH</var>]]</span> <span>[--apply]</span></code></summary>
         <p>Preview source TODOs. <code>--file <var>PATH</var></code> or <code>-f <var>PATH</var></code> selects a file. <code>--line</code> selects a line, counting from 1. <code>--revision</code> checks the file revision from the JSON preview before writing.</p>
@@ -597,7 +603,7 @@ The date test fails only when the time zone test runs first.</code></pre>
         <tbody>
           <tr><td>0</td><td>Success</td></tr>
           <tr><td>1</td><td>File, index or other runtime error</td></tr>
-          <tr><td>2</td><td>Invalid arguments or records, invalid or disallowed SQL, missing project ID, disabled acceptance, missing direct connection for a suggestion or problems reported by <code>lorebin doctor</code></td></tr>
+          <tr><td>2</td><td>Invalid arguments or records, blocked removal, invalid or disallowed SQL, missing project ID, disabled acceptance, missing direct connection for a suggestion or problems reported by <code>lorebin doctor</code></td></tr>
           <tr><td>3</td><td>Missing project, path, record or suggestion in the requested view</td></tr>
           <tr><td>4</td><td>Ambiguous ID or checkout, unresolved merge conflict, conflicting suggestion state or skill installation conflict</td></tr>
           <tr><td>5</td><td>Stale revision</td></tr>

@@ -1242,6 +1242,72 @@ mkdir -p multiple-replacements
         [.result.matches[].record.id] | sort == ([$a,$b] | sort)' >/dev/null
 )
 
+mkdir -p removal/project
+(
+    cd removal
+    run_in_checkout() {
+        "$bin" --root project "$@"
+    }
+    run_in_checkout init >/dev/null
+    project=$(cat project/.lorebin/id)
+    task=$(run_in_checkout new "Disposable task" --slug throwaway)
+    note=$(run_in_checkout new "Original check" --type note --slug old-check)
+    run_in_checkout sync >/dev/null
+    run_in_checkout remove throwaway --dry-run --json >preview
+    jq -e --arg task "$task" '.result | .dry_run and (.removed | not) and .id == $task and .references == [] and .attachments == []' preview >/dev/null
+    revision=$(jq -er .result.revision preview)
+    run_in_checkout edit "$task" --title "Updated task" >/dev/null
+    expect_error 5 --root project remove "$task" --revision "$revision"
+    test -f "project/.lorebin/records/$task/RECORD.md"
+    expect_error 2 --root project remove "$project/$task"
+    expect_error 2 --root project remove "$project"
+    expect_error 2 --root project remove "$task" --force
+    suggestion=$(run_in_checkout new "Keep suggestion" --inbox)
+    expect_error 2 --root project remove "$suggestion"
+    child=$(run_in_checkout new "Check prerequisites" --depends-on "$task")
+    expect_error 2 --root project remove throwaway
+    grep -Fq "$child" err
+    run_in_checkout edit "$child" --remove-dependency "$task" >/dev/null
+    printf '\nSee [this task](../%s/RECORD.md).\n' "$task" >>"project/.lorebin/records/$child/RECORD.md"
+    printf 'See %s/%s\n' "$project" "$task" >project/notes.md
+    printf 'Keep this file.\n' >"project/.lorebin/records/$task/evidence.txt"
+    code=0
+    run_in_checkout remove "$task" --dry-run --json >preview || code=$?
+    test "$code" = 2
+    jq -e --arg child "$child" '.result | .attachments == ["evidence.txt"] and [.references[].id] == [$child,null] and .references[1].path == "notes.md"' preview >/dev/null
+    test "$(run_in_checkout remove "$child")" = "$child"
+    expect_error 2 --root project remove throwaway
+    grep -Fq notes.md err
+    printf 'See p-0000000000000000/%s\n' "$task" >project/notes.md
+    expect_error 2 --root project remove throwaway
+    grep -Fq evidence.txt err
+    mv "project/.lorebin/records/$task/evidence.txt" evidence.txt
+    revision=$(run_in_checkout show "$task" --json | jq -er .result.record.revision)
+    run_in_checkout remove throwaway --revision "$revision" --json | jq -e --arg id "$task" '.result | .removed and .id == $id' >/dev/null
+    test ! -e "project/.lorebin/records/$task"
+    expect_error 3 --root project remove "$task"
+    expect_error 3 --root project show throwaway
+    run_in_checkout search --local Updated --json | jq -e '.result.matches == []' >/dev/null
+    test "$(run_in_checkout sync)" = "Already up to date."
+
+    citation=$(run_in_checkout new "Record citation" --source "$project/$note")
+    expect_error 2 --root project remove "$note"
+    grep -Fq "$citation" err
+    test "$(run_in_checkout remove "$citation")" = "$citation"
+    replacement=$(run_in_checkout new "Current check" --type note --supersedes "$note")
+    expect_error 2 --root project remove old-check
+    test "$(run_in_checkout remove "$(printf '%.10s' "$replacement")")" = "$replacement"
+    test "$(run_in_checkout list --type note --json | jq -r '.result[].id')" = "$note"
+    sed 's/SLUG: old-check/SLUG: renamed/' "project/.lorebin/records/$note/RECORD.md" >edited
+    mv edited "project/.lorebin/records/$note/RECORD.md"
+    expect_error 4 --root project remove old-check
+    run_in_checkout sync "$note" >/dev/null
+    test "$(run_in_checkout remove renamed)" = "$note"
+    test -z "$(run_in_checkout list --all)"
+    test ! -e project/.lorebin/cache/index.pending
+    run_in_checkout doctor
+)
+
 mkdir -p snapshots/.lorebin
 (
     cd snapshots

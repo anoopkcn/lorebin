@@ -3,7 +3,6 @@ const Io = std.Io;
 const sql = @import("sqlite");
 const sqlite = @import("sqlite.zig");
 const Project = @import("Project.zig");
-const Record = @import("Record.zig");
 const Catalog = @import("Catalog.zig");
 const Changes = @import("Changes.zig");
 const index = @import("index.zig");
@@ -130,11 +129,11 @@ pub const Save = struct {
         if (save.owns_marker) try save.cache.deleteFile(save.project.io, "index.pending");
     }
 
-    pub fn finish(save: Save, record: Record) !void {
+    pub fn finish(save: Save, change: index.Change) !void {
         if (!save.indexed) return;
         const db = try index.begin(try index.indexPath(save.project, save.cache), .existing);
         defer _ = sql.sqlite3_close(db);
-        try index.replace(db, save.project.arena, record);
+        try index.updateRecord(db, save.project.arena, change);
         try sqlite.exec(db, "COMMIT");
         try save.clearMarker();
     }

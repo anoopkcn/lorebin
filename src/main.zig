@@ -229,7 +229,8 @@ pub fn main(init: std.process.Init) !u8 {
         error.WrongCheckout => return fail(4, "Retry in the checkout where acceptance started."),
         error.SuggestionConflict => return fail(4, "The record conflicts with this suggestion's acceptance. Check the target and suggestion ID."),
         error.LegacyProject => return fail(2, "This project has no ID. Run 'lorebin project upgrade'."),
-        error.DoctorProblems => 2,
+        error.DoctorProblems, error.RemovalBlocked => 2,
+        error.RecordOnly => return fail(2, "Use 'remove' with a local record ID or slug. Select the checkout with --root DIR."),
         error.NoProject => return fail(3, "No Lorebin project found. Run 'lorebin init'."),
         error.ProjectUnavailable => return fail(3, "Project unavailable. Check 'lorebin project list' or choose a checkout with 'lorebin project prefer DIR'."),
         error.MissingRecord, error.FileNotFound => return fail(3, "Record or path not found."),
@@ -723,6 +724,26 @@ fn resolveItem(project: Project, registry: ?Registry, target: Project.Reference)
     return .{ .record = id orelse return error.MissingItem };
 }
 
+fn runRemove(args: *Args, refs: *Registry.References, out: Output) !void {
+    const dry_run = args.remove("--dry-run") != null;
+    const revision = try args.option("--revision");
+    const ref = try args.one();
+    if (Project.isProjectId(ref) or Project.isSuggestionId(ref) or mem.findScalar(u8, ref, '/') != null) return error.RecordOnly;
+    const item = try resolveItem(refs.local, refs.registry, .{ .ref = ref });
+    if (item != .record) return error.RecordOnly;
+    const report = try @import("remove.zig").run(refs.local, ref, item.record, revision, dry_run);
+    if (out.json) {
+        try out.result(report);
+    } else if (report.blocked()) {
+        diagnostic(.red, "Cannot remove {s}. Resolve the following references or attachments first.", .{report.id});
+        for (report.references) |hit| diagnostic(.yellow, "{s}:{d}", .{ hit.path, hit.line });
+        for (report.attachments) |name| diagnostic(.yellow, "Attachment: {s}", .{name});
+    } else if (dry_run) {
+        try out.term.writer.print("Would remove {s}  {s}\nRevision: {s}\n", .{ report.id, report.title, report.revision });
+    } else try out.term.writer.print("{s}\n", .{report.id});
+    if (report.blocked()) return error.RemovalBlocked;
+}
+
 fn runEdit(init: std.process.Init, args: *Args, refs: *Registry.References, out: Output) !void {
     const p = refs.local;
     const arena = p.arena;
@@ -1103,6 +1124,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             try writer.writeAll("Initialized .lorebin/records/\n");
         },
         .edit => return runEdit(init, args, &refs, out),
+        .remove => return runRemove(args, &refs, out),
         .sync => {
             const counts = try sync.refresh(project, args.values.items);
             if (out.json) return out.result(counts);
@@ -1112,7 +1134,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         },
         .ref, .todo => {
             const request: source.Scan = if (cmd == .ref) .{
-                .ref = try refs.resolveTarget(try args.one()),
+                .ref = .{ .id = try refs.resolveTarget(try args.one()) },
             } else blk: {
                 const file = try args.option("--file");
                 const line = if (try args.option("--line")) |n| std.fmt.parseInt(usize, n, 10) catch return error.InvalidInput else null;

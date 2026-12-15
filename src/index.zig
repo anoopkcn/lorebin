@@ -478,16 +478,18 @@ pub fn open(path: [:0]const u8, mode: sqlite.Mode) !struct { db: *sql.sqlite3, c
     return .{ .db = handle, .created = true };
 }
 
-pub fn replace(db: *sql.sqlite3, arena: mem.Allocator, record: Record) !void {
+pub const Change = union(enum) { put: Record, remove: Str };
+
+pub fn updateRecord(db: *sql.sqlite3, arena: mem.Allocator, change: Change) !void {
     const doc = blk: {
         const lookup = try prepare(db, "SELECT doc FROM records WHERE id = ?");
         defer _ = sql.sqlite3_finalize(lookup);
-        try bind(lookup, 1, record.summary.id);
+        try bind(lookup, 1, if (change == .put) change.put.summary.id else change.remove);
         break :blk if (try step(lookup)) sql.sqlite3_column_int64(lookup, 0) else null;
     };
     try apply(db, arena, .{
         .remove = if (doc) |id| &.{id} else &.{},
-        .put = &.{.{ .record = &record }},
+        .put = if (change == .put) &.{.{ .record = &change.put }} else &.{},
     });
 }
 

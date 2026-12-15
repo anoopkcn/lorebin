@@ -5,8 +5,18 @@ const Catalog = @import("Catalog.zig");
 const Record = @import("Record.zig");
 const Str = []const u8;
 
+const Reference = struct {
+    id: Str,
+    qualified: ?Str = null,
+    catalog: ?Catalog = null,
+
+    fn matches(ref: Reference, line: Str) bool {
+        return mentions(line, ref.id) or (ref.qualified != null and mentions(line, ref.qualified.?));
+    }
+};
+
 pub const Scan = union(enum) {
-    ref: Str,
+    ref: Reference,
     todo: struct { file: ?Str, line: ?usize, revision: ?Str, apply: bool },
 };
 
@@ -100,14 +110,14 @@ pub fn scan(project: Project, request: Scan) ![]const Hit {
     const io = project.io;
     var hits: std.ArrayList(Hit) = .empty;
     if (request == .ref) {
-        const catalog = try Catalog.load(project);
+        const catalog = request.ref.catalog orelse try Catalog.load(project);
         for (catalog.records.values()) |record| {
-            if (mem.find(u8, record.text, request.ref) == null) continue;
+            if (mem.find(u8, record.text, request.ref.id) == null) continue;
             var lines = mem.splitScalar(u8, record.text, '\n');
             var number: usize = 0;
             while (lines.next()) |line| {
                 number += 1;
-                if (!mentions(line, request.ref)) continue;
+                if (!request.ref.matches(line)) continue;
                 try hits.append(arena, .{
                     .id = record.summary.id,
                     .path = record.summary.path,
@@ -168,7 +178,7 @@ pub fn scan(project: Project, request: Scan) ![]const Hit {
         file_buf.clearRetainingCapacity();
         _ = try reader.interface.streamRemaining(&file_buf.writer);
         const text = file_buf.written();
-        if (selected == null and mem.find(u8, text, if (request == .ref) request.ref else "TODO") == null) continue;
+        if (selected == null and mem.find(u8, text, if (request == .ref) request.ref.id else "TODO") == null) continue;
         if (mem.findScalar(u8, text, 0) != null or !std.unicode.utf8ValidateSlice(text)) continue;
         if (apply) if (request.todo.revision) |expected| {
             if (!mem.eql(u8, expected, try Record.revision(arena, text))) return error.StaleRevision;
@@ -185,8 +195,8 @@ pub fn scan(project: Project, request: Scan) ![]const Hit {
             var hit_text = mem.trimEnd(u8, line, "\r");
             var hit_id: ?Str = null;
             const marker = switch (request) {
-                .ref => |id| blk: {
-                    if (!mentions(line, id)) continue;
+                .ref => |ref| blk: {
+                    if (!ref.matches(line)) continue;
                     break :blk null;
                 },
                 .todo => |todo| blk: {

@@ -22,7 +22,7 @@ pub fn write(t: std.Io.Terminal, text: Str) !void {
     }
 }
 
-pub const Command = enum { help, version, @"--version", skill, init, project, new, list, search, similar, sync, query, ref, todo, doctor, show, edit, review, accept, dismiss, withdraw };
+pub const Command = enum { help, version, @"--version", skill, init, project, new, list, search, similar, sync, query, ref, todo, doctor, show, edit, remove, review, accept, dismiss, withdraw };
 pub const ProjectAction = enum { upgrade, fork, list, discover, prefer, forget, connections, connect, disconnect, scope, acceptance };
 
 const global_options =
@@ -64,6 +64,7 @@ pub const overview =
     \\  list            List open tasks, notes and decisions
     \\  show            Read a summary, full record, suggestion or project
     \\  edit            Update a record or annotate a suggestion
+    \\  remove          Delete an unreferenced local record
     \\  similar         Check for related records and suggestions before creating one
     \\  todo            Preview or convert TODO comments into tasks
     \\
@@ -276,6 +277,21 @@ pub fn command(cmd: Command) Str {
             \\Run 'lorebin sync' in each checkout changed outside Lorebin.
             \\Compare revisions if checkouts disagree. If .incomplete is true in JSON,
             \\read .skipped to see which checkouts or projects were unavailable.
+        ),
+        .remove => page("Permanently delete a record from this checkout.", "remove ID",
+            \\Use a full ID, a unique prefix or a slug. Use --root DIR to select a checkout.
+            \\
+            \\  --dry-run          Show what would be removed and any blockers
+            \\  --revision HASH    Require the revision from the preview or show --json
+            \\
+            \\Removal stops if the directory contains attachments or if another local
+            \\record or a source file scanned by 'ref' mentions the full record ID.
+            \\This also blocks a dry run. Both exit with code 2 and list the blockers.
+            \\Check other projects and checkouts separately. Removal preserves
+            \\suggestion history and updates the index.
+            \\
+            \\Example:
+            \\  lorebin remove old-check --dry-run --json
         ),
         .edit => page("Update a record or annotate a suggestion by ID, short ID or slug.", "edit ID",
             \\Like show, edit checks records, the inbox and the outbox. Use the full

@@ -46,3 +46,5 @@ Confirm the resolution and closed status. Check any issues reported by `doctor`.
 ## Maintain notes and decisions
 
 Before finishing, search for the old behavior and run `lorebin search --local --file PATH` for affected files. Check guidance against the implementation. Correct stale notes. For an approved replacement, use `lorebin new TITLE --type decision --supersedes ID` or the equivalent for a note. Both records must have the same type. Use `list --all` for history and follow the replacement IDs in `show ID`.
+
+Remove records only when authorized. Preview with `lorebin remove ID --dry-run --json`. Review references and attachments. Check other projects and checkouts separately. Preserve useful history. Use the preview's full ID and `.result.revision` with `lorebin remove ID --revision HASH`. If blocked, report the reason. Never discard references or attachments to bypass a check.

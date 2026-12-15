@@ -76,9 +76,11 @@ The task file is at `.lorebin/records/<ID>/RECORD.md`. Commit `.lorebin/` to sha
 
 Edit a note when its instructions change. When an approved decision replaces an earlier one, use `lorebin new "Use UTC for reports" --type decision --supersedes ID`. A note can also replace another note. Search follows the chain to the current guidance even when only the old wording matches. Use `lorebin list --all` to find earlier records and `lorebin show ID` to see what replaced one.
 
+To delete an unwanted record, preview `lorebin remove ID --dry-run --json`. Check the title, references and attachments. Use the returned full ID and revision with `lorebin remove ID --revision HASH`. Removal is permanent and stops if the record directory contains other files or Lorebin finds references in this checkout. Check other projects and checkouts separately.
+
 ## Keep the index up to date
 
-Lorebin builds a SQLite index the first time you list records, search, check for similar work or replacements, or look up a short ID or slug. These lookups then read the index without checking for external changes. Lorebin updates the index whenever it saves a record.
+Lorebin builds a SQLite index the first time you list records, search, check for similar work or replacements, or look up a short ID or slug. These lookups then read the index without checking for external changes. Lorebin updates the index whenever it saves or removes a record.
 
 If you edit, add or delete a `RECORD.md` directly, run `lorebin sync ID` with the full ID from its directory name. You can pass several IDs at once.
 
