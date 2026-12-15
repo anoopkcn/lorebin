@@ -15,13 +15,15 @@ Read likely matches with `lorebin show ID --full`. A shared file alone doesn't e
 
 ## Create a record
 
-Keep the ID printed by `new`. Use project-relative paths and full IDs in durable references. Keep secrets out of records and suggestions.
+Keep the full 12-character record ID printed by `lorebin new`. A short prefix can become ambiguous. Suggestion IDs start with `s-` and project IDs start with `p-`. Use project-relative paths and keep secrets out of records and suggestions.
 
 ```sh
 task=$(lorebin new "Fix the install link" --file README.md)
 lorebin edit "$task" --append Symptoms -m "The install link returns 404 on the published site."
 lorebin show "$task" --full
 ```
+
+Every record requires exactly one `CREATED` timestamp. `lorebin new` sets it automatically. If you write the file by hand, include a UTC timestamp with milliseconds, such as `- CREATED: 2026-12-13T04:12:08.321Z`. Preserve it when updating `VERIFIED`. If Lorebin reports `missing CREATED`, restore the original timestamp in `RECORD.md` and run `lorebin sync ID` with the full record ID.
 
 - For a task, record failed approaches in `Attempts`, evidence in `Findings` and the confirmed explanation in `Cause`. Link independent follow-ups with `--source ID`. Use `--depends-on ID` for a prerequisite that must close first.
 - For a reusable check, write a note with `lorebin new TITLE --type note --source ID --stdin`. Explain when to use it and how to verify the result.

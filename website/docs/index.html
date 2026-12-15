@@ -92,7 +92,8 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
         </tbody>
       </table>
       <h3 id="record-format">Markdown format</h3>
-      <p>Every record needs a <code># Title</code>, a <a href="#record-types"><code>TYPE</code></a> and a <code>CREATED</code> timestamp. Lorebin sets the creation time in UTC with millisecond precision. Keep it unchanged when editing the record. Tasks also require <code>STATUS: OPEN</code> or <code>STATUS: CLOSED</code>. Keep the <code>- KEY: value</code> lines together below the title, with no blank lines between properties.</p>
+      <p>Every record needs a <code># Title</code>, a <a href="#record-types"><code>TYPE</code></a> and exactly one <code>CREATED</code> timestamp. Tasks also require <code>STATUS: OPEN</code> or <code>STATUS: CLOSED</code>. Keep the <code>- KEY: value</code> lines together below the title, with no blank lines between properties.</p>
+      <p><code>lorebin new</code> sets <code>CREATED</code> automatically. If you write the file by hand, use UTC in the format <code>YYYY-MM-DDTHH:MM:SS.sssZ</code>. Include all three millisecond digits, even when they are zero.</p>
       <pre><code><b># Date test passes alone but fails in the suite</b>
 
 - <b>TYPE:</b> task
@@ -104,6 +105,7 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
 <b>## Findings</b>
 
 The date test fails only when the time zone test runs first.</code></pre>
+      <p>Keep the original creation time when editing a record. If Lorebin reports <code>missing CREATED</code>, restore the timestamp in <code>RECORD.md</code> and run <a href="#cmd-sync"><code>lorebin sync ID</code></a> with the full ID from the directory name. Sync leaves the Markdown unchanged.</p>
       <p>All other properties are optional. <a href="#link-records"><code>SLUG</code></a> gives the record a short name. List project-relative paths in <code>FILES</code> and labels in <code>TAGS</code>, separating entries with commas. <code>VERIFIED</code> gives the UTC date of the last check in <code>YYYY-MM-DD</code> format. Update it only when you repeat the check.</p>
       <p>Use <a href="#link-records"><code>SOURCE</code></a> to cite supporting records, <a href="#dependencies"><code>DEPENDS-ON</code></a> to list prerequisite tasks and <a href="#decision-history"><code>SUPERSEDES</code></a> to identify a note or decision this record replaces.</p>
       <h3 id="record-headings">Optional headings</h3>
@@ -136,6 +138,7 @@ The date test fails only when the time zone test runs first.</code></pre>
       <table>
         <thead><tr><th>Summary field</th><th>Source</th></tr></thead>
         <tbody>
+          <tr><td>Created</td><td>The UTC timestamp in <code>CREATED</code>.</td></tr>
           <tr><td>Objective</td><td>The <code>Objective</code> section, the opening paragraph or the title, in that order.</td></tr>
           <tr><td>Latest progress</td><td>The last of <code>Attempts</code>, <code>Findings</code>, <code>Progress</code> or <code>Resolution</code> with content.</td></tr>
           <tr><td>Verification</td><td>The <code>Verification</code> section describes what was checked and the result.</td></tr>
@@ -198,7 +201,7 @@ The date test fails only when the time zone test runs first.</code></pre>
       <p>You can use <code>--project</code> and <code>--global</code> outside a checkout, even without enabled connections. Lorebin searches each project once. If a checkout is unavailable or Lorebin cannot choose between several copies, it reports the problem on standard error and searches the remaining projects.</p>
       <h3 id="search-ranking">Ranking and passage limits</h3>
       <p>Full record IDs, references and file matches rank ahead of text matches. Lorebin recognizes related English word forms and splits identifiers into words. An exact word ranks above a related form.</p>
-      <p>Titles and tags carry more weight than body text. Within the body, Lorebin favors <code>Symptoms</code>, <code>Cause</code>, <code>Attempts</code>, <code>Findings</code> and <code>Resolution</code>. It follows <a href="#decision-history"><code>SUPERSEDES</code> links</a> to favor the current note or decision. Local results come first when scores tie.</p>
+      <p>Titles and tags carry more weight than body text. Within the body, Lorebin favors <code>Symptoms</code>, <code>Cause</code>, <code>Attempts</code>, <code>Findings</code> and <code>Resolution</code>. It follows <a href="#decision-history"><code>SUPERSEDES</code> links</a> to favor the current note or decision. Local results come first when scores tie. When records in the same project otherwise rank equally, the older record comes first. The full ID breaks any remaining tie.</p>
       <p>Use <code>--limit N</code> to cap the number of records and <code>--max-bytes N</code> to limit the combined size of headings and passages across projects. The default budget is 8,000 bytes. Lorebin keeps passages whole and reports how many it omitted. Titles, paths and match explanations fall outside the budget. See the <a href="#example-search">sample search results</a>.</p>
       <h3 id="records-and-index">Index updates</h3>
       <p>Lorebin builds a SQLite index at <code>.lorebin/cache/index.sqlite</code> when you first list records, search, check for similar work, look up a short ID or slug, or run <a href="#cmd-sync"><code>lorebin sync</code></a>. Once the index exists, <code>new</code> and <code>edit</code> update it as they save records.</p>
@@ -214,11 +217,11 @@ The date test fails only when the time zone test runs first.</code></pre>
       <p>Inspect the schema with <code>sqlite_schema</code> and check individual columns with <code>PRAGMA table_info</code>.</p>
       <pre><code><b>lorebin</b> query <span class="string">"SELECT name, sql FROM sqlite_schema WHERE type = 'table'"</span>
 <b>lorebin</b> query <span class="string">"PRAGMA table_info(records)"</span></code></pre>
-      <p>Use <code>records.slug</code> for a short name you can pass to <code>lorebin show</code> and <code>records.id</code> for a permanent reference. Use <code>doc</code> for joins within the index. That number can change when Lorebin rebuilds the index.</p>
+      <p>Use <code>records.slug</code> for a short name you can pass to <code>lorebin show</code> and <code>records.id</code> for a permanent reference. Record IDs are random. To match the newest-first order of <code>lorebin list</code>, use <code>ORDER BY created DESC, id DESC</code>. Use <code>doc</code> for joins within the index. That number can change when Lorebin rebuilds the index.</p>
       <table>
         <thead><tr><th>Table</th><th>What to query</th></tr></thead>
         <tbody>
-          <tr><td><code>records</code></td><td>Filter by <code>kind</code> and <code>status</code>. Select the record's <code>id</code>, <code>title</code>, <code>slug</code> or <code>verified</code> date.</td></tr>
+          <tr><td><code>records</code></td><td>Filter by <code>kind</code> and <code>status</code>. Select the record's <code>id</code>, <code>title</code>, <code>slug</code>, creation time (<code>created</code>) or last verification date (<code>verified</code>).</td></tr>
           <tr><td><code>files</code>, <code>tags</code></td><td>Join on <code>doc</code> to filter by <code>path</code> or <code>tag</code>.</td></tr>
           <tr><td><code>links</code></td><td>Join on <code>doc</code> to find the source record. <code>links.kind</code> identifies the relationship and <code>links.target</code> identifies the referenced record.</td></tr>
           <tr><td><code>sections</code>, <code>content</code></td><td>Join on <code>doc</code> to read <code>sections.heading</code> or the full <code>content.markdown</code>.</td></tr>
@@ -323,7 +326,7 @@ The date test fails only when the time zone test runs first.</code></pre>
       <h2 id="scripts">JSON output</h2>
       <p>With <code>--json</code>, Lorebin writes a JSON object to standard output. The top-level <code>version</code> identifies the schema and <code>result</code> holds the command's output. Diagnostics go to standard error. The <a href="#exit-codes">exit code</a> indicates success or the type of failure.</p>
       <h3 id="search-json">Search results</h3>
-      <p><code>.result.matches</code> contains the ranked matches. Each match includes <code>record.id</code>, <code>record.path</code>, <code>reasons</code> and <code>passages</code>. <code>.result.omitted</code> counts passages left out by <a href="#search-ranking"><code>--max-bytes</code> or <code>--limit</code></a>.</p>
+      <p><code>.result.matches</code> contains the ranked matches. Each match includes <code>record.id</code>, <code>record.created</code>, <code>record.path</code>, <code>reasons</code> and <code>passages</code>. <code>.result.omitted</code> counts passages left out by <a href="#search-ranking"><code>--max-bytes</code> or <code>--limit</code></a>.</p>
       <p>Each passage has a <code>heading</code>, <code>text</code> and <code>line</code>. The line number counts from 1 and marks the start of the passage in the version of the file identified by <code>record.revision</code>. If the file changed outside Lorebin, run <code>lorebin sync ID</code> and repeat the search to refresh the line numbers.</p>
       <p>Connected, named and global searches include <code>project.id</code>, <code>project.root</code> and <code>project.local</code>. Local searches omit the <code>project</code> object. A default search can be local when a project has no ID or the registry is unavailable. Scripts that need project details should specify a scope such as <code>--connected</code>. See the <a href="#example-json">passage export example</a>.</p>
       <h3 id="similar-json">Related records and suggestions</h3>
@@ -351,7 +354,7 @@ The date test fails only when the time zone test runs first.</code></pre>
 
       <h3 id="global-options">Global options</h3>
       <pre><code><b>lorebin</b> [<span class="option">--root</span> DIR] [<span class="option">--json</span>] COMMAND [OPTIONS]</code></pre>
-      <p>Brackets mark optional arguments. A vertical bar separates alternatives. Replace uppercase names with your own values. Where <code>ID</code> refers to a record or suggestion, use its <a href="#link-records">slug, full ID or unique short ID</a>. For example, <code>lorebin show ID</code> becomes <code>lorebin show date-test</code>. For <code>PROJECT</code>, use a <a href="#projects">project slug or full project ID</a>.</p>
+      <p>Brackets mark optional arguments. A vertical bar separates alternatives. Replace uppercase names with your own values. Most commands accept a <a href="#link-records">slug, full ID or unique short ID</a> for <code>ID</code>. For example, <code>lorebin show ID</code> becomes <code>lorebin show date-test</code>. Use the full record ID with <a href="#cmd-sync"><code>sync</code></a>. For <code>PROJECT</code>, use a <a href="#projects">project slug or full project ID</a>.</p>
       <ul>
         <li><code>--root DIR</code> selects a checkout. By default, Lorebin searches upward from the working directory for <code>.lorebin/</code>.</li>
         <li><code>--json</code> writes <a href="#scripts">versioned JSON</a> to standard output.</li>
@@ -413,7 +416,7 @@ The date test fails only when the time zone test runs first.</code></pre>
         <summary><code>lorebin <b>edit</b> ID [OPTIONS]</code></summary>
         <p>Both <code>edit</code> and <code>show</code> check this checkout's records and the project's inbox and outbox. If several items match, use a full ID. Use <code>PROJECT/ID</code> to select a record in the current project. To edit in another checkout, select it with <code>--root DIR</code>.</p>
         <p>For a <a href="#annotate-suggestion">suggestion</a>, use <code>--slug NAME</code>, <code>--remove-slug</code>, <code>--add-tag TAG</code> or <code>--remove-tag TAG</code> to change the local name or tags. On a pending suggestion, <code>--append SECTION</code> adds a private inbox note or sends an outbox follow-up. Supply the text with <code>-m TEXT</code>, <code>--message TEXT</code> or <code>--stdin</code>.</p>
-        <p>Run <code>lorebin edit ID</code> to open a temporary copy of a local record. Set <code>VISUAL</code> or <code>EDITOR</code> to choose the editor. If both are set, Lorebin uses <code>VISUAL</code>. When the editor exits, Lorebin checks the Markdown and saves it only if the original record is unchanged. For scripted edits, use <a href="#revisions"><code>--revision HASH</code></a> to check for changes before saving.</p>
+        <p>Run <code>lorebin edit ID</code> to open a temporary copy of a local record. Set <code>VISUAL</code> or <code>EDITOR</code> to choose the editor. If both are set, Lorebin uses <code>VISUAL</code>. When the editor exits, Lorebin checks the Markdown and saves it only if the original record is unchanged. It rejects edits that change or remove <a href="#record-format"><code>CREATED</code></a>. For scripted edits, use <a href="#revisions"><code>--revision HASH</code></a> to check for changes before saving.</p>
         <p>You can update several parts of a record in one edit. For example, <code>lorebin edit date-test --clear "Next step" --status closed</code> removes the next step and closes the task.</p>
         <ul>
           <li>Change the title with <code>--title TITLE</code>. Assign or rename a slug with <code>--slug NAME</code>, or remove it with <code>--remove-slug</code>.</li>
@@ -447,7 +450,7 @@ The date test fails only when the time zone test runs first.</code></pre>
         <summary><code>lorebin <b>show</b> ID [--full | --history | --similar [SCOPE] [--limit N]]</code></summary>
         <p>Look up a record in this checkout or a suggestion in this project's inbox or outbox. If a short ID or slug matches more than one item, use the full ID.</p>
         <ul>
-          <li><code>show ID</code> shows a <a href="#handoff">task summary</a>, an excerpt from a note or decision, or the status and available details of a suggestion.</li>
+          <li><code>show ID</code> shows a <a href="#handoff">task summary</a>, an excerpt from a note or decision, or the status and available details of a suggestion. For records, the <code>Created</code> line gives the UTC creation time. With <code>--json</code>, read <code>.result.record.created</code>.</li>
           <li><code>show ID --full</code> prints the full Markdown and revision for a record or the original submission and any visible evidence for a suggestion. In JSON, use <code>.result.record.revision</code> and <code>.result.text</code> for a record. For a suggestion, use <code>.result.body</code> for the original text and <code>.result.evidence</code> for review notes and follow-ups.</li>
           <li><code>show ID --history</code> shows the <a href="#review-history">review history</a> of an inbox or outbox suggestion, oldest first. With <code>--json</code>, read <a href="#history-json"><code>.result.history</code></a>.</li>
           <li><code>show ID --similar</code> finds <a href="#similar-work">related work</a> using the item's title and files. It excludes the item itself. Use <code>-n N</code> or <code>--limit N</code> to change the default of ten matches.</li>
@@ -483,7 +486,7 @@ The date test fails only when the time zone test runs first.</code></pre>
       </details>
       <details id="cmd-sync">
         <summary><code>lorebin <b>sync</b> [ID ...] <span>[--json]</span></code></summary>
-        <p>Update this checkout's SQLite index from Markdown without changing the files. In JSON, the counts are in <code>.result.added</code>, <code>.result.updated</code> and <code>.result.removed</code>. A timestamp change alone does not count as an update.</p>
+        <p>Update this checkout's SQLite index from Markdown without changing the files. In JSON, the counts are in <code>.result.added</code>, <code>.result.updated</code> and <code>.result.removed</code>. Changing only the file's modification time does not count as an update.</p>
         <p>Give one or more full record IDs to update just those records, including additions and deletions. Repeated IDs count once. If a selected record is invalid, the batch fails without changing the existing index.</p>
         <pre><code><b>lorebin</b> sync k7mx4p9q2v8d r3nw8v2bk5ft</code></pre>
         <p>Without IDs, Lorebin checks all records in this checkout. Initial builds and recovery also check the whole checkout. If a save reports an index warning, Lorebin has already saved the Markdown. Run <code>lorebin sync</code> to repair the index.</p>

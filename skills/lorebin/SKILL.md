@@ -30,6 +30,8 @@ Track work when asked. Otherwise, save findings that change the next step or pre
 
 Before creating a record or suggestion, check for duplicates with `lorebin search --local QUERY` and `lorebin similar TITLE`. Keep one task per problem. Confirm the ID belongs to a record before adding evidence.
 
+`lorebin new` sets the required `CREATED` timestamp. Preserve it when editing. Use full IDs for lasting references.
+
 ```sh
 lorebin edit ID --append Findings -m "What you found"
 ```

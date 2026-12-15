@@ -86,13 +86,15 @@ After a merge, pull or branch switch that changes records, or whenever you are u
 
 ## Record IDs and creation time
 
-A record ID such as `k7mx4p9q2v8d` contains 12 random characters. In a terminal, `lorebin list` shows the first four and adds characters until the prefix is unique. You can run `lorebin show k7mx` or use a slug. Suggestion IDs start with `s-` and project IDs start with `p-`.
+A record ID such as `k7mx4p9q2v8d` contains 12 random characters. In a terminal, lists and local searches show the first four and add characters until the prefix is unique. You can run `lorebin show k7mx` or use a slug. Suggestion IDs start with `s-` and project IDs start with `p-`.
 
 Use the full ID in lasting references. A prefix can become ambiguous as records accumulate. `lorebin new`, piped output and JSON give you the full ID.
 
-Lorebin writes the UTC creation time to `CREATED` in `RECORD.md`, for example `2026-12-13T04:12:08.321Z`. Lists sort by that time and use the full ID to break ties. Keep `CREATED` unchanged when editing a record.
+Every task, note and decision requires a `CREATED` timestamp. `lorebin new` adds it automatically. If you [write a record by hand](https://lorebin.io/docs/#record-format), include exactly one line such as `- CREATED: 2026-12-13T04:12:08.321Z` alongside `TYPE`. Use UTC with three digits for milliseconds. Keep the original timestamp when editing the record.
 
-If your project uses dated IDs, migrate its project ID, record directories, suggestions and links before upgrading. Each record also needs a `CREATED` timestamp. This version cannot read dated IDs, and `lorebin sync` does not convert them.
+`lorebin list` sorts records by creation time, newest first, and breaks ties by full ID. When two search results from the same project rank equally, the older record appears first. Run `lorebin show ID` to see when a record was created.
+
+If your project uses dated IDs, migrate its project ID, record directories, suggestions and links before upgrading. This version cannot read dated IDs. `lorebin sync` updates the index without converting IDs or filling in missing timestamps.
 
 ## Review suggestions and find related work
 
