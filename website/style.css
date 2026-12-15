@@ -158,7 +158,6 @@ footer .brand { margin-right: auto; font-size: 1.45rem; }
 .home footer, .hero { margin-inline: var(--gutter); }
 .hero, .examples, .perspectives, .features, .guide { display: grid; }
 .hero {
-  --lead: clamp(1.2rem, 1.8vw, 1.5rem);
   container-type: inline-size;
   grid-template-columns: 38% 1fr;
   column-gap: 5%;
@@ -181,11 +180,9 @@ footer .brand { margin-right: auto; font-size: 1.45rem; }
   text-wrap: balance;
 }
 .hero p:first-child {
-  margin-top: calc(-.275 * var(--lead));
+  margin-top: -.3em;
   margin-bottom: .65rem;
   color: var(--ink);
-  font: 600 var(--lead)/1.25 var(--display);
-  letter-spacing: -.035em;
 }
 .hero > div { container-type: inline-size; }
 .hero > .headline { display: flex; flex-direction: column; justify-content: center; }
@@ -422,7 +419,6 @@ section article a { margin-top: auto; }
   .terminal { min-height: 31.25rem; }
 }
 @media (min-width: 1024px) {
-  .hero { --lead: 5cqw; }
   .hero p { margin-bottom: .875rem; font-size: 3.5cqw; line-height: 1.3; letter-spacing: normal; }
   .hero p:first-child { margin-bottom: .5rem; }
 }
