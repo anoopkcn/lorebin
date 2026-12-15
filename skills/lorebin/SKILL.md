@@ -15,6 +15,6 @@ Track routine edits only when asked. Review substantial work before finishing.
 - Which approaches failed? Which constraints or trade-offs mattered?
 - What gains or regressions did you measure? What remains unverified?
 
-Update tasks with progress and verification. Save reusable findings as separate notes with `--file PATH`. Suggest unresolved follow-ups with `--inbox`. Use `lorebin new --check TITLE` and review possible duplicates. Correct stale notes. Report new and updated IDs.
+Update tasks with progress and verification. Save reusable findings as separate notes with `--file PATH`. Suggest unresolved follow-ups with `--inbox`. Use `lorebin new --check TITLE` and review possible duplicates. Correct stale notes. Report IDs for new and updated records.
 
 Consult `lorebin skill show TOPIC` before removal, acceptance or sharing (`records`, `handoff`, `suggestions`, `connections`, `query`). Check `lorebin project acceptance`. Manual mode requires approval. Disabled mode forbids acceptance. Sharing, including replies, requires authorization.
