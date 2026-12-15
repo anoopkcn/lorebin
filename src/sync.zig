@@ -1,4 +1,5 @@
 const std = @import("std");
+const Io = std.Io;
 const sql = @import("sqlite");
 const sqlite = @import("sqlite.zig");
 const Project = @import("Project.zig");
@@ -8,51 +9,60 @@ const Changes = @import("Changes.zig");
 const index = @import("index.zig");
 const Str = []const u8;
 
-pub const Policy = enum {
-    automatic,
-    cached,
+pub fn canFallback(err: anyerror) bool {
+    return switch (err) {
+        error.OutOfMemory, error.InvalidRecord, error.Ambiguous => false,
+        else => true,
+    };
+}
 
-    pub fn canFallback(policy: Policy, err: anyerror) bool {
-        if (policy == .cached) return false;
-        return switch (err) {
-            error.OutOfMemory, error.InvalidRecord, error.Ambiguous => false,
-            else => true,
-        };
-    }
-};
-
-pub fn refresh(project: Project) !Changes.Summary {
-    const snapshot = reconcile(project, false) catch |err| switch (err) {
-        error.CorruptIndex => try reconcile(project, true),
+fn exists(io: Io, dir: Io.Dir, name: Str) !bool {
+    _ = dir.statFile(io, name, .{ .follow_symlinks = false }) catch |err| switch (err) {
+        error.FileNotFound => return false,
         else => return err,
     };
-    defer _ = sql.sqlite3_close(snapshot.db);
-    return snapshot.summary;
+    return true;
 }
 
-pub fn query(comptime T: type, project: Project, policy: Policy, comptime read: anytype, args: anytype) !T {
-    return run(T, project, policy, false, read, args) catch |err| {
-        if (policy == .cached) return switch (err) {
-            error.FileNotFound, error.NotDir, error.SymLinkLoop, error.CorruptIndex, error.IndexFailed => error.NoCachedIndex,
-            else => err,
-        };
-        if (err == error.CorruptIndex) return run(T, project, policy, true, read, args);
-        return err;
+pub fn refresh(project: Project, ids: []const Str) !Changes.Summary {
+    var selected: std.StringArrayHashMapUnmanaged(void) = .empty;
+    for (ids) |id| {
+        if (!Project.isId(id)) return error.InvalidInput;
+        try selected.put(project.arena, id, {});
+    }
+    return reconcile(project, .sync, selected.keys());
+}
+
+pub fn query(comptime T: type, project: Project, comptime read: anytype, args: anytype) !T {
+    return run(T, project, true, read, args) catch |err| {
+        switch (err) {
+            error.FileNotFound, error.IndexFailed => _ = try reconcile(project, .ensure, &.{}),
+            error.CorruptIndex => _ = try reconcile(project, .rebuild, &.{}),
+            else => return err,
+        }
+        return run(T, project, false, read, args);
     };
 }
 
-fn run(comptime T: type, project: Project, policy: Policy, rebuild: bool, comptime read: anytype, args: anytype) !T {
-    const db = switch (policy) {
-        .automatic => (try reconcile(project, rebuild)).db,
-        .cached => try index.begin(try index.cachePath(project), .read_only),
-    };
+fn run(comptime T: type, project: Project, check_pending: bool, comptime read: anytype, args: anytype) !T {
+    const cache = try project.meta.openDir(project.io, "cache", .{ .follow_symlinks = false });
+    defer cache.close(project.io);
+    if (check_pending and try exists(project.io, cache, "index.pending")) return error.IndexFailed;
+    const db = try index.begin(try index.indexPath(project, cache), .read_only);
     defer _ = sql.sqlite3_close(db);
     return @call(.auto, read, .{db} ++ args);
 }
 
-const Snapshot = struct { db: *sql.sqlite3, summary: Changes.Summary };
+const Mode = enum { sync, ensure, rebuild };
 
-fn reconcile(project: Project, rebuild: bool) !Snapshot {
+fn reconcile(project: Project, mode: Mode, ids: []const Str) !Changes.Summary {
+    return update(project, mode, ids) catch |err| switch (err) {
+        error.CorruptIndex => if (mode == .rebuild) err else update(project, .rebuild, &.{}),
+        else => err,
+    };
+}
+
+fn update(project: Project, mode: Mode, ids: []const Str) !Changes.Summary {
     const cache = try project.meta.createDirPathOpen(project.io, "cache", .{ .open_options = .{ .follow_symlinks = false } });
     defer cache.close(project.io);
     const lock = Project.lockFile(project.io, cache, "index.lock") catch |err| switch (err) {
@@ -60,39 +70,72 @@ fn reconcile(project: Project, rebuild: bool) !Snapshot {
         else => return err,
     };
     defer if (lock) |file| file.close(project.io);
-    if (rebuild) {
+    if (mode == .rebuild) {
         if (lock == null) return error.IndexFailed;
         for ([_]Str{ "index.sqlite", "index.sqlite-journal", "index.sqlite-wal", "index.sqlite-shm" }) |name| {
             cache.deleteFile(project.io, name) catch |err| if (err != error.FileNotFound) return err;
         }
     }
 
-    const db = try index.begin(try index.indexPath(project, cache), if (lock == null) .read_only else .create);
-    errdefer _ = sql.sqlite3_close(db);
+    const pending = try exists(project.io, cache, "index.pending");
+    const path = try index.indexPath(project, cache);
+    const opened = try index.open(path, if (lock == null) .read_only else .create);
+    const db = opened.db;
+    defer _ = sql.sqlite3_close(db);
+    const complete = !opened.created and !pending;
+    if (mode == .ensure and complete) return .{};
     var current = project;
     current.records = try project.openRecords();
     defer if (current.records) |dir| dir.close(project.io);
-    var loader = try Catalog.scan(current, .search);
-    const changes = try Changes.detect(db, &loader);
+    const changes = if (ids.len != 0 and complete)
+        try Changes.targeted(db, current, ids)
+    else blk: {
+        var loader = try Catalog.scan(current, .search);
+        break :blk try Changes.detect(db, &loader);
+    };
     try index.apply(db, project.arena, changes);
-    try sqlite.exec(db, "COMMIT; BEGIN");
-    return .{ .db = db, .summary = changes.summary };
+    try sqlite.exec(db, "COMMIT");
+    if (pending and lock != null) try cache.deleteFile(project.io, "index.pending");
+    return changes.summary;
 }
 
-pub fn saved(project: Project, record: Record) !void {
-    const cache = project.meta.openDir(project.io, "cache", .{ .follow_symlinks = false }) catch |err| switch (err) {
-        error.FileNotFound => return,
-        else => return err,
-    };
-    defer cache.close(project.io);
-    const lock = try Project.lockFile(project.io, cache, "index.lock");
-    defer lock.close(project.io);
-    _ = cache.statFile(project.io, "index.sqlite", .{ .follow_symlinks = false }) catch |err| switch (err) {
-        error.FileNotFound => return,
-        else => return err,
-    };
-    const db = try index.begin(try index.indexPath(project, cache), .existing);
-    defer _ = sql.sqlite3_close(db);
-    try index.replace(db, project.arena, record);
-    try sqlite.exec(db, "COMMIT");
-}
+pub const Save = struct {
+    project: Project,
+    cache: Io.Dir,
+    lock: Io.File,
+    indexed: bool,
+    owns_marker: bool,
+
+    pub fn begin(project: Project) !Save {
+        const io = project.io;
+        const cache = try project.meta.createDirPathOpen(io, "cache", .{ .open_options = .{ .follow_symlinks = false } });
+        errdefer cache.close(io);
+        const lock = try Project.lockFile(io, cache, "index.lock");
+        errdefer lock.close(io);
+        const indexed = try exists(io, cache, "index.sqlite");
+        const owns_marker = indexed and !try exists(io, cache, "index.pending");
+        if (owns_marker) {
+            const file = try cache.createFile(io, "index.pending", .{ .exclusive = true });
+            file.close(io);
+        }
+        return .{ .project = project, .cache = cache, .lock = lock, .indexed = indexed, .owns_marker = owns_marker };
+    }
+
+    pub fn close(save: Save) void {
+        save.lock.close(save.project.io);
+        save.cache.close(save.project.io);
+    }
+
+    pub fn clearMarker(save: Save) !void {
+        if (save.owns_marker) try save.cache.deleteFile(save.project.io, "index.pending");
+    }
+
+    pub fn finish(save: Save, record: Record) !void {
+        if (!save.indexed) return;
+        const db = try index.begin(try index.indexPath(save.project, save.cache), .existing);
+        defer _ = sql.sqlite3_close(db);
+        try index.replace(db, save.project.arena, record);
+        try sqlite.exec(db, "COMMIT");
+        try save.clearMarker();
+    }
+};

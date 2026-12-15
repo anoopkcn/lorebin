@@ -29,13 +29,13 @@ trap 'rm -rf "$tmp"' EXIT
     wait "$first"
     grep -Fxq 'First writer.' "$file"
     grep -Fxq 'Second writer.' "$file"
-    "$bin" search writer --cached >matches
+    "$bin" search writer >matches
     grep -Fq 'First writer.' matches
     grep -Fq 'Second writer.' matches
     printf '\n## Resolution\n\nExternal change.\n' >>"$file"
-    test -z "$("$bin" search external --cached)"
+    test -z "$("$bin" search external)"
     "$bin" sync
-    "$bin" search external --cached >matches
+    "$bin" search external >matches
     grep -Fq 'External change.' matches
 
     claim_slug() {
@@ -55,7 +55,7 @@ trap 'rm -rf "$tmp"' EXIT
     first=$!
     "$bin" todo --file src/sample.zig --apply
     wait "$first"
-    open=$("$bin" list --cached --type task)
+    open=$("$bin" list --type task)
     task=${open%% *}
     test "$open" = "$task  [open task]       Check concurrent conversion"
     grep -Fq "TASK($task)" src/sample.zig

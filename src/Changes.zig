@@ -4,6 +4,7 @@ const mem = std.mem;
 const sql = @import("sqlite");
 const sqlite = @import("sqlite.zig");
 const Catalog = @import("Catalog.zig");
+const Project = @import("Project.zig");
 const Record = @import("Record.zig");
 const Str = []const u8;
 
@@ -16,6 +17,41 @@ remove: []const i64 = &.{},
 restamp: []const Restamp = &.{},
 put: []const Entry = &.{},
 summary: Summary = .{},
+
+fn fromEntries(remove: []const i64, restamp: []const Restamp, put: []const Entry, updated: usize) Changes {
+    return .{
+        .remove = remove,
+        .restamp = restamp,
+        .put = put,
+        .summary = .{ .added = put.len - updated, .updated = updated, .removed = remove.len - updated },
+    };
+}
+
+pub fn targeted(db: *sql.sqlite3, project: Project, ids: []const Str) !Changes {
+    const arena = project.arena;
+    const row = try sqlite.prepare(db, "SELECT doc, revision FROM records WHERE id = ?");
+    defer _ = sql.sqlite3_finalize(row);
+    var remove: std.ArrayList(i64) = .empty;
+    var put: std.ArrayList(Entry) = .empty;
+    var updated: usize = 0;
+    for (ids) |id| {
+        const current = if (try project.hasRecord(id)) try project.read(id) else null;
+        try sqlite.bind(row, 1, id);
+        const doc = if (try sqlite.step(row)) sql.sqlite3_column_int64(row, 0) else null;
+        const unchanged = doc != null and current != null and mem.eql(u8, current.?.summary.revision, try sqlite.column(row, 1));
+        try sqlite.check(sql.sqlite3_reset(row));
+        if (unchanged) continue;
+
+        if (doc) |key| try remove.append(arena, key);
+        if (current) |value| {
+            const record = try arena.create(Record);
+            record.* = value;
+            try put.append(arena, .{ .record = record });
+            if (doc != null) updated += 1;
+        }
+    }
+    return fromEntries(remove.items, &.{}, put.items, updated);
+}
 
 pub fn detect(db: *sql.sqlite3, loader: *Catalog.Loader) !Changes {
     const arena = loader.project.arena;
@@ -50,7 +86,7 @@ pub fn detect(db: *sql.sqlite3, loader: *Catalog.Loader) !Changes {
             });
         }
     }
-    if (remaining == 0) return .{ .remove = remove.items, .summary = .{ .removed = remove.items.len } };
+    if (remaining == 0) return fromEntries(remove.items, &.{}, &.{}, 0);
 
     try loader.loadRemaining(current, remaining);
     for (pending.items) |row| {
@@ -72,10 +108,5 @@ pub fn detect(db: *sql.sqlite3, loader: *Catalog.Loader) !Changes {
         item.record = try Record.parse(arena, ids[i], item.text, item.revision);
         put.appendAssumeCapacity(.{ .record = &item.record.?, .stamp = item.stamp });
     };
-    return .{
-        .remove = remove.items,
-        .restamp = restamp.items,
-        .put = put.items,
-        .summary = .{ .added = put.items.len - updated, .updated = updated, .removed = remove.items.len - updated },
-    };
+    return fromEntries(remove.items, restamp.items, put.items, updated);
 }

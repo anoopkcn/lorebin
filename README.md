@@ -72,6 +72,18 @@ Closed tasks stay searchable. You can rename the slug with `lorebin edit broken-
 
 The task file is at `.lorebin/records/<ID>/RECORD.md`. Commit `.lorebin/` to share the project ID and records. Its `.gitignore` keeps the local index out of Git.
 
+## Keep the index up to date
+
+Lorebin builds a SQLite index the first time you list records, search, check for similar work or look up a short ID or slug. These commands then read the index without checking for external changes. Lorebin updates the index whenever it saves a record, including when you use `lorebin edit ID` to open your editor.
+
+If you edit, add or delete a `RECORD.md` directly, run `lorebin sync ID` with the full ID from its directory name. You can pass several IDs at once.
+
+```sh
+lorebin sync 20261201-0000000000 20261201-0000000001
+```
+
+After a merge, pull or branch switch that changes records, or whenever you are unsure which records changed, run `lorebin sync` without IDs. It checks all records in this checkout and leaves Markdown untouched. To update another checkout, run `lorebin --root DIR sync`.
+
 ## Review suggestions and find related work
 
 If you spot a possible problem and want a second opinion, leave a suggestion in the [local inbox](https://lorebin.io/docs/#suggestions). You can submit it in one Git worktree and review it in another on the same machine if both share the project ID.

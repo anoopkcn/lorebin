@@ -10,7 +10,7 @@ cp -R tests/ranking/.lorebin/records "$tmp/.lorebin/"
 "$bin" --root "$tmp" sync >/dev/null
 
 while IFS="$(printf '\t')" read -r origin target file query; do
-    set -- --root "$tmp" search --local --cached --max-bytes 8000 --json
+    set -- --root "$tmp" search --local --max-bytes 8000 --json
     if [ "$file" != - ]; then set -- "$@" --file "$file"; fi
     if [ "$query" != - ]; then set -- "$@" -- "$query"; fi
     "$bin" "$@" >"$tmp/result"

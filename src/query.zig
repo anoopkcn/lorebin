@@ -2,7 +2,7 @@ const std = @import("std");
 const diagnostic = @import("terminal.zig").diagnostic;
 const sql = @import("sqlite");
 const sqlite = @import("sqlite.zig");
-const sync = @import("sync.zig");
+const index = @import("index.zig");
 const Project = @import("Project.zig");
 const Str = []const u8;
 
@@ -36,8 +36,12 @@ pub fn run(project: Project, text: Str) !Result {
     if (std.mem.findScalar(u8, text, 0) != null or !std.unicode.utf8ValidateSlice(text))
         return invalid("Expected UTF-8 SQL without NUL bytes.");
     const statement = try project.arena.dupeSentinel(u8, text, 0);
-    return sync.query(Result, project, .cached, read, .{ project.arena, statement }) catch |err|
-        return if (err == error.NoCachedIndex) error.NoQueryIndex else err;
+    const db = index.openSnapshot(project) catch |err| switch (err) {
+        error.FileNotFound, error.NotDir, error.SymLinkLoop, error.CorruptIndex, error.IndexFailed => return error.NoQueryIndex,
+        else => return err,
+    };
+    defer _ = sql.sqlite3_close(db);
+    return read(db, project.arena, statement);
 }
 
 fn authorize(_: ?*anyopaque, action: c_int, name: [*c]const u8, arg: [*c]const u8, _: [*c]const u8, _: [*c]const u8) callconv(.c) c_int {

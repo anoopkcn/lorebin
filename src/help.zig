@@ -227,10 +227,12 @@ pub fn command(cmd: Command) Str {
             \\  -f, --file PATH      Match an associated file
             \\  -n, --limit N        Return at most N items after sorting
             \\  -r, --reverse        Show the oldest items first
-            \\      --cached         Read records from the last index
+            \\
+            \\Record lists use the local index. Run 'lorebin sync' after editing records
+            \\outside Lorebin or switching branches.
             \\
             \\Suggestions appear newest first. Filter by --status pending, accepting,
-            \\accepted, dismissed or withdrawn. Use --ready and --cached only for records.
+            \\accepted, dismissed or withdrawn. Use --ready only for records.
             \\Read a suggestion with 'lorebin show ID --full'.
         ),
         .show => page("Summarize a record, suggestion or project.", "show ID",
@@ -263,6 +265,7 @@ pub fn command(cmd: Command) Str {
             \\
         ++ "\n" ++ similar_scope ++ "\n\n" ++
             \\Matches include closed tasks. Each record counts once toward the limit.
+            \\Run 'lorebin sync' in each checkout changed outside Lorebin.
             \\Compare revisions if checkouts disagree. If .incomplete is true in JSON,
             \\read .skipped to see which checkouts or projects were unavailable.
         ),
@@ -312,11 +315,18 @@ pub fn command(cmd: Command) Str {
             \\  lorebin todo --file src/main.zig
             \\  lorebin todo --file src/main.zig --line 42 --apply
         ),
-        .sync => page("Update this checkout's SQLite index from Markdown.", "sync",
-            \\Report how many records were added, updated and removed.
-            \\This leaves Markdown untouched. The first run builds the index.
-            \\Use this before a batch of cached queries after editing files or switching branches.
-            \\The ls, ready and search commands check for changes unless you pass --cached.
+        .sync => page("Update this checkout's SQLite index from Markdown.", "sync [ID ...]",
+            \\Give full record IDs to check just those records, including deleted ones.
+            \\Without IDs, check all records. Use this after a merge, branch switch
+            \\or other external changes when you do not know every affected ID.
+            \\
+            \\Lorebin saves update the existing index automatically. Initial builds
+            \\and recovery check the entire checkout, even when you supply IDs.
+            \\Sync reports additions, updates and removals and leaves Markdown untouched.
+            \\
+            \\Examples:
+            \\  lorebin sync 20261201-0000000000 20261201-0000000001
+            \\  lorebin --root DIR sync --json
         ),
         .query => page("Run one read-only SQL statement on this checkout's index.", "query (SQL | --stdin)",
             \\Quote the SQL or use --stdin to read it from standard input.
@@ -339,7 +349,6 @@ pub fn command(cmd: Command) Str {
             \\      --depth N       Follow up to N hops with --connected (default 1)
             \\      --project NAME  Search a project by slug or ID (repeatable)
             \\      --global        Search the current and all registered projects
-            \\      --cached        Search the last index without checking for changes
             \\  -t, --type TYPE     Filter by task, note or decision
             \\      --status STATE  Filter by open or closed tasks
             \\      --tag TAG       Match a tag
@@ -350,9 +359,8 @@ pub fn command(cmd: Command) Str {
             \\Search includes enabled direct connections by default. Choose one scope
             \\to override the setting shown by 'lorebin project scope' for this query.
             \\See 'lorebin project list' for project slugs and IDs.
-            \\By default, search checks Markdown in every selected checkout.
-            \\With --cached, edits from an editor or Git can be missing.
-            \\Run 'lorebin sync' in a checkout to update its index before cached queries.
+            \\Search uses each checkout's index. Run 'lorebin sync' in each checkout
+            \\where records changed outside Lorebin.
             \\
             \\Examples:
             \\  lorebin search -- --json

@@ -17,6 +17,10 @@ In a Lorebin project, look for relevant past work and save useful findings witho
 
 Use the project's preferred `lorebin` executable. Pass `--root DIR` to select a different checkout. Run `lorebin init` only when asked to set up a project.
 
+Lists, searches, similarity checks and short ID or slug lookups use the checkout's SQLite index. Lorebin saves update it automatically. Prefer `lorebin new` and `lorebin edit` for record changes.
+
+If you add, edit or delete `RECORD.md` files directly, run `lorebin sync ID [ID ...]` with the full IDs from their directory names before the next lookup or handoff. After a merge, pull or branch switch that changes records, or if you do not know all the affected IDs, run `lorebin sync`. Sync each affected checkout separately with `lorebin --root DIR sync`.
+
 | Goal | Command |
 |---|---|
 | Find earlier work, including closed tasks | `lorebin search "broken links"` or `lorebin search --file README.md` |
@@ -203,8 +207,8 @@ Read each array in `.result.rows` in the order given by `.result.columns`. Use `
 
 - If a command or option fails, check `lorebin version` and `lorebin help COMMAND`. For an ambiguous ID, use the full ID. If a record is missing, verify the checkout with `lorebin project`.
 - If `edit` exits with code 5, reread the record and reconcile intervening edits before retrying with the new revision. If `accept` exits with code 5, check the status with `lorebin show ID`. Only a pending suggestion can get a new preview.
-- If a write reports an index warning, check the Markdown before repeating the write.
-- If cached results look stale, run `lorebin sync` in the affected checkout. By default, `list` and `search` check for changes from an editor or Git. For a batch of local queries, sync once and use `list --cached`, `list --ready --cached` or `search --local --cached`. Refresh after external edits or a branch switch.
+- If a write reports an index warning, check the saved Markdown with `lorebin show ID --full` using the full ID. Run `lorebin sync` and verify the result before repeating the write.
+- If indexed results look stale, run `lorebin sync` in the affected checkout and repeat the lookup.
 
 ## Verify and report results
 

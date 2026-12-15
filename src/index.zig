@@ -34,7 +34,7 @@ pub fn cached(project: Project, ids: []const Str) ?Cache {
     return readCache(project, ids) catch null;
 }
 
-pub fn cachePath(project: Project) ![:0]const u8 {
+fn cachePath(project: Project) ![:0]const u8 {
     const cache = try project.meta.openDir(project.io, "cache", .{ .follow_symlinks = false });
     defer cache.close(project.io);
     return indexPath(project, cache);
@@ -61,9 +61,9 @@ pub fn contains(items: []const Str, value: Str) bool {
     return false;
 }
 
-pub fn list(project: Project, policy: sync.Policy, filter: Filter) ![]const Record.Summary {
-    return sync.query([]const Record.Summary, project, policy, listRows, .{ project.arena, filter }) catch |err| {
-        if (!policy.canFallback(err)) return err;
+pub fn list(project: Project, filter: Filter) ![]const Record.Summary {
+    return sync.query([]const Record.Summary, project, listRows, .{ project.arena, filter }) catch |err| {
+        if (!sync.canFallback(err)) return err;
         const catalog = try Catalog.load(project);
         var results: std.ArrayList(Record.Summary) = .empty;
         const values = catalog.records.values();
@@ -122,7 +122,6 @@ pub const Query = struct {
     status: ?Str = null,
     tag: ?Str = null,
     limit: usize = 8000,
-    policy: sync.Policy = .automatic,
 
     fn includes(q: Query, kind: Record.Kind, status: ?Str, tags: []const Str) bool {
         if (q.kind) |expected| if (kind != expected) return false;
@@ -141,8 +140,8 @@ pub fn collect(project: Project, query: Query) !retrieval.Ranked {
 }
 
 fn collectMode(project: Project, query: Query, single: bool) !retrieval.Ranked {
-    return sync.query(retrieval.Ranked, project, query.policy, matches, .{ project, query, single }) catch |err| {
-        if (query.text != null or !query.policy.canFallback(err)) return err;
+    return sync.query(retrieval.Ranked, project, matches, .{ project, query, single }) catch |err| {
+        if (query.text != null or !sync.canFallback(err)) return err;
         const catalog = try Catalog.load(project);
         var entries: retrieval.Candidates = .empty;
         for (catalog.records.values()) |*record| {
@@ -193,7 +192,7 @@ pub const SimilarMatch = struct {
 };
 
 pub fn similar(project: Project, registry: ?Registry, request: SimilarQuery) ![]const SimilarMatch {
-    return sync.query([]const SimilarMatch, project, .automatic, similarRows, .{ project, registry, request });
+    return sync.query([]const SimilarMatch, project, similarRows, .{ project, registry, request });
 }
 
 fn similarRows(db: *sql.sqlite3, project: Project, registry: ?Registry, request: SimilarQuery) ![]const SimilarMatch {
@@ -265,7 +264,7 @@ fn similarRows(db: *sql.sqlite3, project: Project, registry: ?Registry, request:
 }
 
 pub fn copies(project: Project, ids: []const Str) ![]const SimilarMatch {
-    return sync.query([]const SimilarMatch, project, .cached, copyRows, .{ project.arena, ids });
+    return sync.query([]const SimilarMatch, project, copyRows, .{ project.arena, ids });
 }
 
 fn copyRows(db: *sql.sqlite3, arena: mem.Allocator, ids: []const Str) ![]const SimilarMatch {
@@ -386,8 +385,12 @@ fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !re
     return retrieval.rank(arena, entries, request.file, request.limit, .{ .rows = reader, .scorer = &scorer }, single);
 }
 
+pub fn openSnapshot(project: Project) !*sql.sqlite3 {
+    return begin(try cachePath(project), .read_only);
+}
+
 fn readCache(project: Project, ids: []const Str) !Cache {
-    const db = try begin(try cachePath(project), .read_only);
+    const db = try openSnapshot(project);
     defer _ = sql.sqlite3_close(db);
     const arena = project.arena;
     const rows = try arena.alloc(?Cached, ids.len);
@@ -408,6 +411,10 @@ fn readCache(project: Project, ids: []const Str) !Cache {
 }
 
 pub fn begin(path: [:0]const u8, mode: sqlite.Mode) !*sql.sqlite3 {
+    return (try open(path, mode)).db;
+}
+
+pub fn open(path: [:0]const u8, mode: sqlite.Mode) !struct { db: *sql.sqlite3, created: bool } {
     var db: ?*sql.sqlite3 = null;
     errdefer _ = sql.sqlite3_close(db);
     if (!try sqlite.open(&db, path, mode)) return error.IndexFailed;
@@ -418,7 +425,7 @@ pub fn begin(path: [:0]const u8, mode: sqlite.Mode) !*sql.sqlite3 {
         "PRAGMA synchronous = NORMAL; BEGIN IMMEDIATE;");
 
     const ver = try sqlite.userVersion(handle);
-    if (ver == schema_version) return handle;
+    if (ver == schema_version) return .{ .db = handle, .created = false };
     if (mode != .create) return error.IndexFailed;
     if (ver != 0 or blk: {
         const s = try prepare(handle, "SELECT 1 FROM sqlite_master LIMIT 1");
@@ -437,7 +444,7 @@ pub fn begin(path: [:0]const u8, mode: sqlite.Mode) !*sql.sqlite3 {
         \\CREATE INDEX links_target ON links(target, doc);
         \\PRAGMA user_version = {d};
     , .{schema_version}));
-    return handle;
+    return .{ .db = handle, .created = true };
 }
 
 pub fn replace(db: *sql.sqlite3, arena: mem.Allocator, record: Record) !void {
@@ -512,7 +519,7 @@ test "a failed index replacement leaves the saved file and the previous snapshot
     const alloc = arena.allocator();
     const project = try Project.open(alloc, io, try tmp.dir.realPathFileAlloc(io, ".", alloc), true);
     defer project.close();
-    _ = try sync.refresh(project);
+    _ = try sync.refresh(project, &.{});
     const task = try project.createRecord(null, "Keep the original", .task, "- FILES: example.zig\n- VERIFIED: 2026-12-10\n");
     const path = try cachePath(project);
     {
@@ -523,23 +530,21 @@ test "a failed index replacement leaves the saved file and the previous snapshot
 
     const closed = try project.update(null, task.id, task.revision, &.{.{ .field = .{ .key = "STATUS", .value = "CLOSED" } }});
     try testing.expectEqualDeep(closed, (try project.read(task.id)).summary);
-    const old = try search(project, .{ .file = "example.zig", .policy = .cached });
-    try testing.expectEqualDeep(task, old.matches[0].record);
-    try testing.expectError(error.IndexFailed, sync.refresh(project));
-    const text = try search(project, .{ .text = "original", .policy = .cached });
-    try testing.expectEqualDeep(task, text.matches[0].record);
+    try testing.expectError(error.IndexFailed, sync.refresh(project, &.{}));
+    try testing.expectError(error.IndexFailed, search(project, .{ .text = "original" }));
+    try testing.expectEqualStrings(task.revision, cached(project, &.{task.id}).?[0].?.revision);
     {
         const db = try begin(path, .existing);
         defer _ = sql.sqlite3_close(db);
         try sqlite.exec(db, "DROP TRIGGER reject_content; COMMIT");
     }
 
-    try testing.expectEqualDeep(Changes.Summary{ .added = 0, .updated = 1, .removed = 0 }, try sync.refresh(project));
-    const current = try search(project, .{ .file = "example.zig", .policy = .cached });
+    const current = try search(project, .{ .file = "example.zig" });
     try testing.expectEqualDeep(closed, current.matches[0].record);
+    try testing.expectEqualDeep(Changes.Summary{}, try sync.refresh(project, &.{}));
 }
 
-test "only current queries rebuild incompatible indices" {
+test "search rebuilds incompatible indices" {
     const testing = std.testing;
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
@@ -561,7 +566,7 @@ test "only current queries rebuild incompatible indices" {
         try check(sql.sqlite3_open_v2(db_path, &db, sql.SQLITE_OPEN_READWRITE, null));
         try check(sql.sqlite3_exec(db, version, null, null, null));
         try check(sql.sqlite3_close(db));
-        try testing.expectError(error.NoCachedIndex, search(project, .{ .text = "rebuild", .policy = .cached }));
+        try testing.expect(cached(project, &.{summary.id}) == null);
         const result = try search(project, .{ .text = "rebuild" });
         try testing.expectEqualStrings(summary.id, result.matches[0].record.id);
     }
@@ -637,7 +642,7 @@ test "search restores indexed fields and follows only relevant links" {
     var loader = try Catalog.scan(project, .search);
     loader.now.nanoseconds = 0;
     try write(db_path, &loader);
-    const warm = try collectMode(project, .{ .file = "build.zig", .policy = .cached }, true);
+    const warm = try collectMode(project, .{ .file = "build.zig" }, true);
     for (loader.slots) |slot| try testing.expect(slot.loaded.record == null);
     try testing.expectEqualStrings(task.id, warm.order[0].id);
     try testing.expectEqualDeep((try project.read(task.id)).links, warm.order[0].links);
@@ -645,6 +650,8 @@ test "search restores indexed fields and follows only relevant links" {
 
     const edited = try alloc.print("# New title\n\n- TYPE: note\n- SOURCE: {s}\n- FILES: next.zig\n- TAGS: new\n", .{related.id});
     try project.records.?.writeFile(io, .{ .sub_path = path, .data = edited });
+    try testing.expectEqual(2, (try search(project, .{ .text = "wheels" })).matches.len);
+    try testing.expectEqualDeep(Changes.Summary{ .updated = 1 }, try sync.refresh(project, &.{task.id}));
     try testing.expectEqual(0, (try search(project, .{ .text = "wheels", .file = "build.zig" })).matches.len);
     const changed = try search(project, .{ .file = "next.zig" });
     try testing.expectEqual(2, changed.matches.len);
@@ -657,5 +664,6 @@ test "search restores indexed fields and follows only relevant links" {
     try testing.expectEqualDeep(changed.matches[0].record, (try search(project, .{ .text = "title" })).matches[0].record);
 
     try project.records.?.deleteTree(io, task.id);
+    try testing.expectEqualDeep(Changes.Summary{ .removed = 1 }, try sync.refresh(project, &.{task.id}));
     try testing.expectEqual(@as(usize, 1), (try search(project, .{ .text = "background", .file = "next.zig" })).matches.len);
 }

@@ -98,10 +98,6 @@ const Args = struct {
         return error.InvalidInput;
     }
 
-    fn policy(args: *Args) sync.Policy {
-        return if (args.remove("--cached") != null) .cached else .automatic;
-    }
-
     fn recordType(args: *Args) !?Record.Kind {
         const name = try args.option("--type") orelse return null;
         return std.meta.stringToEnum(Record.Kind, name) orelse error.InvalidInput;
@@ -217,7 +213,6 @@ pub fn main(init: std.process.Init) !u8 {
         error.NoEditor => return fail(2, "Set VISUAL or EDITOR, or supply edit options on the command line."),
         error.EditorFailed => return fail(1, "The editor failed. No changes were saved."),
         error.NoQueryIndex => return fail(1, "No usable index. Run 'lorebin sync' before 'lorebin query'."),
-        error.NoCachedIndex => return fail(1, "No usable cached index. Run 'lorebin sync' or retry without --cached."),
         error.NotConnected => return fail(2, "Enable a direct connection with 'lorebin project connect PROJECT' before sending."),
         error.NoSuggestion => return fail(3, "Suggestion not found in this project and view."),
         error.MissingItem => return fail(3, "No matching record or suggestion in this project."),
@@ -410,7 +405,6 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
         .kind = try args.recordType(),
         .status = try Args.taskStatus(try args.option("--status")),
         .tag = try args.option("--tag"),
-        .policy = args.policy(),
         .limit = std.fmt.parseInt(usize, try args.option("--max-bytes") orelse "8000", 10) catch return error.InvalidInput,
         .text = if (args.values.items.len == 0 and file != null) null else try args.one(),
     };
@@ -830,12 +824,11 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
         return;
     }
     const ready = args.remove("--ready") != null;
-    const policy = args.policy();
     try args.done();
     const tasks_only = ready or status != null;
     if (tasks_only and kind != null and kind != .task) return error.InvalidInput;
     if (ready and (all or status != null)) return error.InvalidInput;
-    const records = try index.list(project, policy, .{
+    const records = try index.list(project, .{
         .kind = if (tasks_only) .task else kind,
         .task_status = if (all) null else try Args.taskStatus(status) orelse "OPEN",
         .ready = ready,
@@ -1084,8 +1077,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         },
         .edit => return runEdit(init, args, &refs, out),
         .sync => {
-            try args.done();
-            const counts = try sync.refresh(project);
+            const counts = try sync.refresh(project, args.values.items);
             if (out.json) return out.result(counts);
             if (counts.added == 0 and counts.updated == 0 and counts.removed == 0)
                 return writer.writeAll("Already up to date.\n");

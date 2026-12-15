@@ -207,8 +207,12 @@ fn save(p: Project, registry: ?Registry, dir: Dir, id: Str, text: Str, permissio
     const record = try Record.parse(p.arena, id, text, null);
     const guard = if (record.summary.slug) |slug| try p.lockSlug(registry, id, slug) else null;
     defer if (guard) |file| file.close(p.io);
+    const writer = sync.Save.begin(p);
+    defer if (writer) |w| w.close() else |_| {};
+    errdefer if (writer) |w| w.clearMarker() catch {} else |_| {};
     try writeAtomic(p.io, dir, "RECORD.md", text, permissions);
-    sync.saved(p, record) catch |err| {
+    const result = if (writer) |w| w.finish(record) else |err| err;
+    result catch |err| {
         diagnostic(.yellow, "Saved {s}, but the index update failed ({t}). Run 'lorebin sync' to retry.", .{ id, err });
     };
     return record.summary;
@@ -269,7 +273,7 @@ pub fn ids(p: Project) ![]const Str {
 }
 
 fn byReference(p: Project, ref: Str) ![]const Record.Summary {
-    return @import("index.zig").list(p, .automatic, .{ .ref = ref });
+    return @import("index.zig").list(p, .{ .ref = ref });
 }
 
 pub const Reference = struct { project: ?Str = null, ref: Str };
