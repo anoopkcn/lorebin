@@ -656,6 +656,29 @@ test "registry upgrade keeps connected searches and explicit acceptance policies
     }
 }
 
+fn interruptBeforeWrite(r: Registry, p: Project, id: Str, target: ?Suggestion.Target) !void {
+    _ = try r.acceptance(p, .agent);
+    try sqlite.exec(r.db,
+        \\CREATE TRIGGER stop_before_write AFTER UPDATE OF status ON suggestions WHEN new.status = 'accepting'
+        \\BEGIN UPDATE acceptance SET policy = 'disabled'; END;
+        \\CREATE TRIGGER stop_cleanup BEFORE UPDATE OF status ON suggestions
+        \\WHEN old.merge_revision IS NOT NULL AND new.status = 'pending'
+        \\BEGIN SELECT RAISE(ABORT, 'interrupted before releasing the reservation'); END;
+    );
+    try std.testing.expectError(error.AcceptanceDisabled, Suggestion.accept(r, p, id, target));
+    try sqlite.exec(r.db, "DROP TRIGGER stop_before_write; DROP TRIGGER stop_cleanup");
+    _ = try r.acceptance(p, .agent);
+}
+
+fn interruptAfterWrite(r: Registry, p: Project, id: Str, target: ?Suggestion.Target) !void {
+    try sqlite.exec(r.db,
+        \\CREATE TRIGGER stop_after_write BEFORE INSERT ON suggestion_events WHEN new.event = 'accepted'
+        \\BEGIN SELECT RAISE(ABORT, 'failed acknowledgement'); END;
+    );
+    try std.testing.expectError(error.IndexFailed, Suggestion.accept(r, p, id, target));
+    try sqlite.exec(r.db, "DROP TRIGGER stop_after_write");
+}
+
 test "a pending suggestion survives the registry upgrade and interrupted acceptance" {
     const testing = std.testing;
     const io = testing.io;
@@ -696,14 +719,7 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
     const sent = try pending.history(r, pending.sender);
     try testing.expectEqual(2, sent.len);
     try testing.expectEqualStrings("Reproduced", sent[1].text.?);
-    _ = try r.acceptance(p, .agent);
-    try sqlite.exec(r.db,
-        \\CREATE TRIGGER stop_before_write AFTER UPDATE OF status ON suggestions WHEN new.status = 'accepting'
-        \\BEGIN UPDATE acceptance SET policy = 'disabled'; END;
-        \\CREATE TRIGGER stop_after_write BEFORE INSERT ON suggestion_events WHEN new.event = 'accepted'
-        \\BEGIN SELECT RAISE(ABORT, 'failed acknowledgement'); END;
-    );
-    try testing.expectError(error.AcceptanceDisabled, Suggestion.accept(r, p, id, null));
+    try r.interruptBeforeWrite(p, id, null);
     const reserved = try Suggestion.get(r, p.id.?, .inbox, id);
     const record = reserved.record_id.?;
     try testing.expect(reserved.status == .accepting and !try p.hasRecord(record));
@@ -718,11 +734,10 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
     try testing.expectEqualStrings("Unrelated", (try p.read(record)).summary.title);
     try p.records.?.deleteTree(io, record);
 
-    try testing.expectError(error.IndexFailed, Suggestion.accept(r, p, id, null));
+    try r.interruptAfterWrite(p, id, null);
     try testing.expectEqual(.accepting, (try Suggestion.get(r, p.id.?, .inbox, id)).status);
     try testing.expect((try p.read(record)).taskHasStatus("OPEN"));
     const edited = try p.update(r, record, null, &.{.{ .append = .{ .section = "Progress", .text = "Reviewed." } }});
-    try sqlite.exec(r.db, "DROP TRIGGER stop_after_write");
     _ = try r.acceptance(p, .disabled);
     const accepted = try Suggestion.accept(r, p, id, null);
     try testing.expectEqual(.accepted, accepted.status);
@@ -740,7 +755,28 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
     try testing.expectEqualStrings(edited.revision, events[3].revision.?);
 }
 
-test "a merge retry acknowledges the existing addition without replacing later edits" {
+fn openTestInbox(dir: Dir, arena: mem.Allocator) !struct { Project, Registry } {
+    const io = std.testing.io;
+    const path = try dir.realPathFileAlloc(io, ".", arena);
+    const p = try Project.open(arena, io, path, true);
+    errdefer p.close();
+    const r = try openWritable(arena, io, try arena.printSentinel("{s}/registry.sqlite", .{path}, 0), p, try stamp(p));
+    return .{ p, r };
+}
+
+fn sendTestSuggestion(r: Registry, p: Project, source: ?Str) !Suggestion {
+    return Suggestion.send(r, p, .{
+        .id = try Project.newId(p.arena, p.io),
+        .sender = p.id.?,
+        .recipient = p.id.?,
+        .source = source,
+        .type = .task,
+        .title = "Check cache",
+        .body = "Inspect expiry.",
+    }, false);
+}
+
+test "a retry needs the local source only while the reserved record is missing" {
     const testing = std.testing;
     const io = testing.io;
     var tmp = testing.tmpDir(.{});
@@ -748,34 +784,83 @@ test "a merge retry acknowledges the existing addition without replacing later e
     var memory = std.heap.ArenaAllocator.init(testing.allocator);
     defer memory.deinit();
     const arena = memory.allocator();
-    const path = try tmp.dir.realPathFileAlloc(io, ".", arena);
-    const p = try Project.open(arena, io, path, true);
+    const p, const r = try openTestInbox(tmp.dir, arena);
     defer p.close();
-    const r = try openWritable(arena, io, try arena.printSentinel("{s}/registry.sqlite", .{path}, 0), p, try stamp(p));
     defer r.close();
-    const item = try Suggestion.send(r, p, .{
-        .id = try Project.newId(arena, io),
-        .sender = p.id.?,
-        .recipient = p.id.?,
-        .source = null,
-        .type = .task,
-        .title = "Check cache",
-        .body = "Inspect expiry.",
-    }, false);
+    const source = try p.createRecord(r, "Evidence", .note, "");
+    const item = try r.sendTestSuggestion(p, try arena.print("{s}/{s}", .{ p.id.?, source.id }));
+    try r.interruptBeforeWrite(p, item.id, null);
+    const reserved = (try Suggestion.get(r, p.id.?, .inbox, item.id)).record_id.?;
+    try p.records.?.rename(source.id, p.meta, "offline", io);
+    try testing.expectError(error.MissingRecord, Suggestion.accept(r, p, item.id, null));
+    try testing.expect(!try p.hasRecord(reserved));
+    const waiting = try Suggestion.get(r, p.id.?, .inbox, item.id);
+    try testing.expectEqual(.accepting, waiting.status);
+    try testing.expectEqualStrings(reserved, waiting.record_id.?);
+
+    try p.meta.rename("offline", p.records.?, source.id, io);
+    try r.interruptAfterWrite(p, item.id, null);
+    const saved = try p.read(reserved);
+    try p.records.?.rename(source.id, p.meta, "offline", io);
+    _ = try r.acceptance(p, .disabled);
+    const accepted = try Suggestion.accept(r, p, item.id, null);
+    try testing.expectEqualStrings(reserved, accepted.record_id.?);
+    try testing.expectEqualStrings(saved.text, (try p.read(reserved)).text);
+    const events = try accepted.history(r, p.id.?);
+    try testing.expectEqual(2, events.len);
+    try testing.expectEqual(.accepted, events[1].event);
+}
+
+test "a reserved merge needs the local source before writing" {
+    const testing = std.testing;
+    const io = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var memory = std.heap.ArenaAllocator.init(testing.allocator);
+    defer memory.deinit();
+    const arena = memory.allocator();
+    const p, const r = try openTestInbox(tmp.dir, arena);
+    defer p.close();
+    defer r.close();
+    const source = try p.createRecord(r, "Evidence", .note, "");
+    const target = try p.createRecord(r, "Cache", .task, "");
+    const item = try r.sendTestSuggestion(p, source.id);
+    const original = try p.read(target.id);
+    const plan = try item.preview(r, p, original);
+    try r.interruptBeforeWrite(p, item.id, .{ .id = target.id, .revision = plan.revision });
+    try p.records.?.rename(source.id, p.meta, "offline", io);
+    try testing.expectError(error.MissingRecord, Suggestion.accept(r, p, item.id, null));
+    try testing.expectEqualStrings(original.text, (try p.read(target.id)).text);
+    try p.meta.rename("offline", p.records.?, source.id, io);
+    _ = try Suggestion.accept(r, p, item.id, null);
+    const accepted = try Suggestion.accept(r, p, item.id, null);
+    try testing.expectEqualStrings(target.id, accepted.record_id.?);
+    try testing.expectEqualStrings(try mem.concat(arena, u8, &.{ original.text, plan.text }), (try p.read(target.id)).text);
+    const events = try accepted.history(r, p.id.?);
+    try testing.expectEqual(2, events.len);
+    try testing.expectEqual(.accepted, events[1].event);
+}
+
+test "a merge retry acknowledges the existing addition without replacing later edits" {
+    const testing = std.testing;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var memory = std.heap.ArenaAllocator.init(testing.allocator);
+    defer memory.deinit();
+    const arena = memory.allocator();
+    const p, const r = try openTestInbox(tmp.dir, arena);
+    defer p.close();
+    defer r.close();
+    const item = try r.sendTestSuggestion(p, null);
     const example = try arena.print("\n## Example\n\n```markdown\n## Suggestion {s}\n", .{item.id});
     const target = try p.createRecord(r, "Cache", .note, example);
     try testing.expectError(error.InvalidRecord, item.preview(r, p, try p.read(target.id)));
     _ = try p.update(r, target.id, null, &.{.{ .append = .{ .section = "Example", .text = "```" } }});
     const plan = try item.preview(r, p, try p.read(target.id));
-    try sqlite.exec(r.db,
-        \\CREATE TRIGGER stop_merge BEFORE INSERT ON suggestion_events WHEN new.event = 'accepted'
-        \\BEGIN SELECT RAISE(ABORT, 'failed acknowledgement'); END;
-    );
-    try testing.expectError(error.IndexFailed, Suggestion.accept(r, p, item.id, .{ .id = target.id, .revision = plan.revision }));
+    try r.interruptAfterWrite(p, item.id, .{ .id = target.id, .revision = plan.revision });
     try testing.expectEqual(.accepting, (try Suggestion.get(r, p.id.?, .inbox, item.id)).status);
     try testing.expect(mem.endsWith(u8, (try p.read(target.id)).text, plan.text));
     const edited = try p.update(r, target.id, null, &.{.{ .append = .{ .section = "Findings", .text = "Verified." } }});
-    try sqlite.exec(r.db, "DROP TRIGGER stop_merge");
     _ = try r.acceptance(p, .disabled);
     const accepted = try Suggestion.accept(r, p, item.id, null);
     try testing.expectEqualStrings(edited.revision, (try p.read(target.id)).summary.revision);

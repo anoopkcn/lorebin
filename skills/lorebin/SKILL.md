@@ -176,7 +176,11 @@ If an existing local task or note covers the same problem, run `lorebin accept I
 
 In manual mode, get approval for this specific addition. Use the preview's `.result.revision` with `lorebin accept ID --into RECORD --revision HASH` in the same checkout. If the preview is stale, review a fresh one. A closed task stays closed.
 
-Retry an interrupted acceptance with `lorebin accept ID` in the original checkout and branch. If the record already has the matching `SUGGESTION` ID or appended suggestion section, the retry only finishes the registry update and needs no further approval. Otherwise apply the current policy before writing. When dismissing incorrect or already resolved advice, explain why with `lorebin dismiss ID -m TEXT`. The sender can read the reason.
+Retry an interrupted acceptance with `lorebin accept ID` in the original checkout and branch. If the record already has the matching `SUGGESTION` ID or appended suggestion section, the retry only finishes the registry update and needs no further approval.
+
+If the retry needs to write Markdown, apply the current policy and check that any local source still exists in this checkout.
+
+When dismissing incorrect or already resolved advice, explain why with `lorebin dismiss ID -m TEXT`. The sender can read the reason.
 
 ## Query the checkout's index
 

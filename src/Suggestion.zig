@@ -380,6 +380,13 @@ pub fn finish(r: Registry, p: Project, id: Str, box: Box, reason: ?Str) !Suggest
 
 pub const Target = struct { id: Str, revision: Str };
 
+fn checkAcceptance(s: Suggestion, r: Registry, p: Project) !void {
+    if (try r.acceptance(p, null) == .disabled) return error.AcceptanceDisabled;
+    if (s.localSource(p.id.?)) |source| {
+        if (!try p.hasRecord(source)) return error.MissingRecord;
+    }
+}
+
 const Merge = struct { revision: Str, text: ?Str = null };
 
 fn prepareMerge(s: Suggestion, r: Registry, p: Project, expected: Str) !Merge {
@@ -426,10 +433,7 @@ pub fn accept(r: Registry, p: Project, id: Str, into: ?Target) !Suggestion {
         switch (row.status) {
             .dismissed, .withdrawn => return error.NotPending,
             .pending => {
-                if (try r.acceptance(project, null) == .disabled) return error.AcceptanceDisabled;
-                if (row.localSource(project.id.?)) |source| {
-                    if (!try project.hasRecord(source)) return error.MissingRecord;
-                }
+                try row.checkAcceptance(r, project);
                 const reserved = if (into) |target| target.id else try Project.newId(project.arena, project.io);
                 if (into) |target| merge_revision = target.revision;
                 try r.write("UPDATE suggestions SET status = 'accepting', record_id = ?, checkout = ?, merge_revision = ? WHERE id = ?", .{ reserved, checkout, merge_revision, id });
@@ -454,7 +458,7 @@ pub fn accept(r: Registry, p: Project, id: Str, into: ?Target) !Suggestion {
         const text = change.text orelse break :blk change.revision;
         errdefer if (s.status == .pending) r.write("UPDATE suggestions SET status = 'pending', record_id = NULL, checkout = NULL, merge_revision = NULL WHERE id = ?", .{id}) catch {};
         if (!mem.eql(u8, p.id.?, try p.readProjectId("id") orelse "")) return error.WrongCheckout;
-        if (try r.acceptance(project, null) == .disabled) return error.AcceptanceDisabled;
+        try s.checkAcceptance(r, project);
         const saved = try project.updateLocked(r, record_id, change.revision, &.{.{ .rewrite = text }});
         break :blk saved.revision;
     } else if (try project.hasRecord(record_id)) blk: {
@@ -463,7 +467,7 @@ pub fn accept(r: Registry, p: Project, id: Str, into: ?Target) !Suggestion {
         break :blk existing.summary.revision;
     } else blk: {
         if (s.status == .accepted) return error.MissingRecord;
-        if (try r.acceptance(project, null) == .disabled) return error.AcceptanceDisabled;
+        try s.checkAcceptance(r, project);
         break :blk (try project.publish(r, record_id, try s.markdown(project.arena))).revision;
     };
     if (s.status != .accepted) {
