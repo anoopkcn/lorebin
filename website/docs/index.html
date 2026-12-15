@@ -92,15 +92,27 @@ $hash = (<b>Get-FileHash</b> $zip <span class="option">-Algorithm</span> SHA256)
         </tbody>
       </table>
       <h3 id="record-format">Markdown format</h3>
-      <p>Each record starts with a <code># Title</code> heading followed by a list of <code>- KEY: value</code> properties. Keep the properties together, with no blank lines between them. The body is ordinary Markdown. Optional headings supply the fields in a <a href="#handoff">task summary</a>.</p>
+      <p>Every record needs a <code># Title</code> and a <a href="#record-types"><code>TYPE</code></a> property. Tasks also require <code>STATUS: OPEN</code> or <code>STATUS: CLOSED</code>. Keep the <code>- KEY: value</code> lines together below the title, with no blank lines between properties.</p>
+      <pre><code><b># Date test passes alone but fails in the suite</b>
+
+- <b>TYPE:</b> task
+- <b>STATUS:</b> OPEN
+- <b>SLUG:</b> date-test
+- <b>FILES:</b> tests/date.zig
+
+<b>## Findings</b>
+
+The date test fails only when the time zone test runs first.</code></pre>
+      <p>All other properties are optional. <a href="#link-records"><code>SLUG</code></a> gives the record a short name. List project-relative paths in <code>FILES</code> and labels in <code>TAGS</code>, separating entries with commas. <code>VERIFIED</code> gives the UTC date of the last check in <code>YYYY-MM-DD</code> format. Update it only when you repeat the check.</p>
+      <p>Use <a href="#link-records"><code>SOURCE</code></a> to cite supporting records, <a href="#dependencies"><code>DEPENDS-ON</code></a> to list prerequisite tasks and <a href="#decision-history"><code>SUPERSEDES</code></a> to identify a note or decision this record replaces.</p>
+      <h3 id="record-headings">Optional headings</h3>
+      <p>The Markdown body is optional. You can use any headings or none at all. All text is searchable.</p>
       <ul>
-        <li><code>TYPE</code> specifies the <a href="#record-types">record type</a>.</li>
-        <li><code>STATUS</code> is required on tasks. Its value is <code>OPEN</code> or <code>CLOSED</code>.</li>
-        <li><code>SLUG</code> gives the record an optional short name.</li>
-        <li><code>FILES</code> lists project-relative paths. <code>TAGS</code> lists labels. Commas separate entries in both lists.</li>
-        <li><code>VERIFIED</code> gives the UTC date of the most recent check in <code>YYYY-MM-DD</code> format. Update it only when you repeat the check.</li>
+        <li>For a <a href="#handoff">task summary</a>, use <code>Objective</code> for the goal, <code>Verification</code> for what you checked and <code>Next step</code> for the remaining work. The last nonempty <code>Attempts</code>, <code>Findings</code>, <code>Progress</code> or <code>Resolution</code> section supplies the latest progress.</li>
+        <li>For notes and decisions, <code>show</code> uses the first paragraph of the last nonempty <code>Findings</code> or <code>Decision</code> section. Otherwise it uses the first paragraph of the body.</li>
+        <li><a href="#search-ranking">Search</a> gives extra weight to matches under <code>Symptoms</code>, <code>Cause</code>, <code>Attempts</code>, <code>Findings</code> and <code>Resolution</code>.</li>
       </ul>
-      <p><a href="#cmd-edit"><code>lorebin edit date-test</code></a> opens a copy of the task in your editor. You can also change properties, append findings or replace sections from the command line. See the <a href="#first-task">sample record and summary</a>.</p>
+      <p>Run <a href="#cmd-edit"><code>lorebin edit date-test</code></a> to open a copy in your editor or follow the <a href="#first-task">example of adding sections from the command line</a>.</p>
       <h3 id="link-records">Slugs, IDs and references</h3>
       <p>Choose a slug when you create a record with <code>lorebin new "Repair cache" --slug repair-cache</code>. You can then run <code>lorebin show repair-cache</code>. Use <code>lorebin edit repair-cache --slug cache-fix</code> to rename it or <code>lorebin edit repair-cache --remove-slug</code> to remove it.</p>
       <p>For a record without a slug, use its full ID or a unique prefix of the part after the dash. To give it a slug, run <code>lorebin edit ID --slug NAME</code>. Lorebin saves links with permanent IDs, so changing a slug leaves existing links intact.</p>
