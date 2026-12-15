@@ -467,6 +467,7 @@ section article a { margin-top: auto; }
   .button { font-size: .92rem; gap: .4rem; padding: .85rem .75rem; }
   header .brand img { width: 24px; }
   .brand { font-size: 1.35rem; }
+  .guide table code { overflow-wrap: anywhere; }
 }
 @container (max-width: 24rem) {
   .actions { gap: .85rem; }
@@ -535,6 +536,8 @@ section article a { margin-top: auto; }
 .guide h2 ~ h2::before { inset: 0 0 auto; opacity: .75; }
 .guide h3 { margin: 1.65rem 0 .8rem; letter-spacing: -.035em; }
 .guide pre { font-size: .95rem; }
+.guide code var { color: #8b315f; font-style: normal; white-space: nowrap; }
+.guide pre var { color: #ffb4d7; }
 .guide article > .install-command code {
   font-size: .8rem;
   letter-spacing: -.03em;
@@ -595,7 +598,6 @@ section article a { margin-top: auto; }
 #powershell p, #powershell pre { margin: 1rem; }
 .guide table { width: 100%; margin-top: 1rem; border-collapse: collapse; text-align: left; }
 .guide th, .guide td { padding: .5rem .75rem; border-bottom: 1px solid var(--rule); }
-.guide td:first-child code { white-space: nowrap; }
 blockquote { border-left: 3px solid var(--blue); margin: 1.5rem 0; padding-left: 1.2rem; }
 @media (min-width: 761px) and (max-height: 820px) {
   .guide { --top-gap: 2.5rem; }
