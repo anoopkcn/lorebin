@@ -313,9 +313,9 @@ The date test fails only when the time zone test runs first.</code></pre>
       </table>
       <p>In JSON, each entry in <code>.result.steps</code> reports the initial state and planned change. For example, setup plans an <code>upgrade</code> for an <code>outdated</code> file. If <code>.result.conflict</code> is true, Lorebin leaves all files unchanged.</p>
       <h3 id="agent-records">When agents write records</h3>
-      <p>In a project with <code>.lorebin/</code>, an agent following the skill checks for useful findings as it works and before it finishes. It saves details that would help someone resume the work or avoid repeating an investigation, even if you never mention Lorebin.</p>
+      <p>For investigations, design decisions and substantial changes, the skill starts with <code>search --brief</code>. Agents can search later if they encounter unexpected constraints. They reuse earlier results and can save useful findings even when they started without a search.</p>
       <p>Read-only requests leave records and suggestions untouched. The agent tracks even small changes when you ask. Otherwise, it skips routine lookups and changes already explained by Git or the documentation.</p>
-      <p>Before creating a record or suggestion, the agent searches local records by symptom or file, including closed tasks. It uses <code>similar</code> to check related titles and files across records and pending suggestions.</p>
+      <p>The agent uses <code>new --check</code> for local records and inbox suggestions. It reviews likely duplicates and corrects outdated notes it encounters. It leaves unrelated records alone.</p>
       <ul>
         <li>If a record covers the problem, the agent adds new evidence or corrections to that record.</li>
         <li>For a new problem, the agent keeps one task across commits and sessions. It links independent follow-up tasks with <code>--source</code> and the original task's slug or ID.</li>

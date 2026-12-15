@@ -2,17 +2,17 @@
 
 ## Choose where to search
 
-Check `lorebin project scope` for this checkout's default. With `connected`, search includes this checkout and its enabled direct connections. With `local`, it stays in this checkout. Flags override the default for one search.
+Check the default with `lorebin project scope` when needed. The `connected` scope adds direct connections to this checkout. Use `--local` for this checkout alone.
 
 ```sh
-lorebin search "interpreter cache" --local
-lorebin search "interpreter cache" --connected --depth 2
-lorebin search "interpreter cache" --project zenv
+lorebin search --brief "interpreter cache" --local
+lorebin search --brief "interpreter cache" --connected --depth 2
+lorebin search --brief "interpreter cache" --project zenv
 ```
 
-The second search follows connections two hops away. Check each match's project and checkout. If records changed outside Lorebin, run `lorebin --root DIR sync` in each affected checkout.
+The second search follows connections two hops away. Use `PROJECT/ID` for external matches. If records changed outside Lorebin, run `lorebin --root DIR sync` in each affected checkout.
 
-Use `lorebin similar TITLE --file PATH` to check for duplicates. By default it checks this project's registered worktrees and shared inbox, plus direct connections when the scope is `connected`. Use `--worktrees` to omit connections or `--local` for this checkout and the shared inbox. Check warnings about skipped locations before ruling out a match. If revisions differ, use `lorebin --root DIR show ID --full` to compare branches.
+Use `lorebin similar TITLE --file PATH` for a wider duplicate check. By default it checks this project's registered worktrees and shared inbox, plus direct connections when the scope is `connected`. Use `--worktrees` to omit connections or `--local` for this checkout and the shared inbox. Check warnings about skipped locations before ruling out a match. If revisions differ, use `lorebin --root DIR show ID --full` to compare branches.
 
 ## Cite another project
 
@@ -20,7 +20,7 @@ Find slugs and full project IDs with `lorebin project list`. If two checkouts sh
 
 ```sh
 lorebin show zenv/cache-fix --full
-lorebin new "Check our interpreter cache" --inbox --source zenv/cache-fix
+lorebin new --check "Check our interpreter cache" --inbox --source zenv/cache-fix
 ```
 
 The suggestion stays local. Lorebin resolves both slugs to full IDs for the link. Use full IDs in handoffs.

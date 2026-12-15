@@ -77,6 +77,7 @@ fn addLorebin(
     }
     mod.addAnonymousImport("stub-v0.md", .{ .root_source_file = b.path("skills/stubs/v0.md") });
     mod.addAnonymousImport("stub-v1.md", .{ .root_source_file = b.path("skills/stubs/v1.md") });
+    mod.addAnonymousImport("stub-v2.md", .{ .root_source_file = b.path("skills/stubs/v2.md") });
     mod.addImport("sqlite", bindings.createModule());
     mod.addCSourceFile(.{
         .file = sqlite.path("sqlite3.c"),

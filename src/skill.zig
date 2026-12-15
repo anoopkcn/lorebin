@@ -20,15 +20,15 @@ pub fn topic(name: Str) ?Str {
     return null;
 }
 
-const legacy_stubs = [_]Str{ @embedFile("stub-v0.md"), @embedFile("stub-v1.md") };
+const legacy_stubs = [_]Str{ @embedFile("stub-v0.md"), @embedFile("stub-v1.md"), @embedFile("stub-v2.md") };
 const stub = skill[0] ++ "\n" ++
     \\metadata:
-    \\  lorebin-stub: "2"
+    \\  lorebin-stub: "3"
     \\---
     \\
-    \\Run `lorebin skill show` and follow the guide it prints. The guide describes the commands available in the installed version.
+    \\Follow the guide from `lorebin skill show`. Reuse it for the same version.
     \\
-    \\If the command fails, check `lorebin version` and `lorebin help`. Use `lorebin help COMMAND` for individual commands.
+    \\Use `lorebin help COMMAND` for syntax.
     \\
 ;
 const max_stub_len = blk: {

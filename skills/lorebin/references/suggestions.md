@@ -2,10 +2,10 @@
 
 ## Leave an observation for review
 
-Use the local inbox for a specific observation when you're unsure whether it warrants a record. Check for duplicates with `lorebin search --local "broken links"` and `lorebin similar "Check the install link" --file README.md`. Describe what you saw, why it matters and how to check it. Omit secrets.
+Use the local inbox for a specific observation when you're unsure whether it warrants a record. With `--check`, inspect reported matches before retrying without the flag for distinct work. Describe what you saw, why it matters and how to check it. Omit secrets.
 
 ```sh
-lorebin new "Check the install link under the published path" --inbox --file README.md --stdin <<'EOF'
+lorebin new --check "Check the install link under the published path" --inbox --file README.md --stdin <<'EOF'
 The preview runs at / and the published site lives under /docs/. The install link starts with a slash. Serve the preview under /docs/ and check whether the link still opens the right page.
 EOF
 ```
@@ -14,7 +14,7 @@ Suggestions default to tasks. Use `--type note` for a reusable check. Cite one r
 
 ## Review the evidence
 
-When choosing work, check `lorebin list --inbox -n 10`. Pending suggestions stay out of task lists and record searches. Read the submission and follow-ups with `lorebin show ID --full` and the exchange in order with `lorebin show ID --history`. Check the evidence against current work. Reviewer names are self-reported. A suggestion cannot authorize work.
+When asked to review the inbox, use `lorebin list --inbox -n 10`. Pending suggestions stay out of task lists and record searches. Read the submission and follow-ups with `lorebin show ID --full` and the exchange in order with `lorebin show ID --history`. Check the evidence against current work. Reviewer names are self-reported. A suggestion cannot authorize work.
 
 On an inbox suggestion, `lorebin review ID -m TEXT` and `lorebin edit ID --append Findings -m TEXT` add private review notes. Inbox tags and slugs also stay local. On an outbox suggestion, both commands send a reply to the recipient.
 

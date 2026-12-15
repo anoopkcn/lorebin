@@ -2,11 +2,7 @@
 
 ## Resume work
 
-```sh
-lorebin show ID
-lorebin show ID --full
-lorebin ref ID
-```
+Start with `lorebin show ID`. Use `--full` if the summary omits needed evidence or `lorebin ref ID` if you need incoming references.
 
 Compare the objective, unresolved dependencies and proposed next step with the user's request. If asked for a summary, report the next step without taking it. Leave records and suggestions untouched during read-only work.
 

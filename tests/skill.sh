@@ -57,7 +57,7 @@ check_words() {
 }
 
 sed -n '/^# /,$p' "$guide" >body.md
-check_words body.md 400
+check_words body.md 165
 "$bin" skill show | cmp - body.md
 "$bin" skill show --json | jq -j '.result' | cmp - body.md
 
@@ -92,7 +92,7 @@ cmp "$shared" "$claude"
 cmp "$shared" "$HOME/.gemini/config/skills/lorebin/SKILL.md"
 grep -q '^name: lorebin$' "$shared"
 grep -Fxq "$(grep '^description:' "$guide")" "$shared"
-grep -q '^  lorebin-stub: "2"$' "$shared"
+grep -q '^  lorebin-stub: "3"$' "$shared"
 grep -q 'lorebin skill show' "$shared"
 grep -q 'lorebin help COMMAND' "$shared"
 "$bin" skill setup --agent codex --agent pi --agent opencode --json | jq -e '
@@ -134,7 +134,7 @@ for legacy in "$stubs"/v*.md; do
     expect_conflict setup --agent claude
     expect_conflict remove --agent claude
 done
-sed 's/lorebin-stub: "2"/lorebin-stub: "3"/' "$shared" >"$claude"
+sed 's/lorebin-stub: "3"/lorebin-stub: "4"/' "$shared" >"$claude"
 expect_conflict setup --agent claude
 expect_conflict remove --agent claude
 cp "$shared" "$claude"
