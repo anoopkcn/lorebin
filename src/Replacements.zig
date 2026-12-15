@@ -54,7 +54,7 @@ pub fn fromCatalog(catalog: Catalog) !Replacements {
         if (newer.type == .task or Record.isUnapproved(newer.status)) continue;
         for (record.links) |link| {
             if (link.kind != .SUPERSEDES) continue;
-            const older = catalog.records.getPtr(link.target) orelse continue;
+            const older = catalog.records.get(link.target) orelse continue;
             if (newer.type == older.summary.type) try graph.add(catalog.arena, newer.id, link.target);
         }
     }

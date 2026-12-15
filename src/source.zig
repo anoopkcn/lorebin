@@ -105,26 +105,35 @@ test "record references exclude suggestions, qualified sources and longer words"
     try std.testing.expect(mentions(source, source));
 }
 
+fn recordHits(arena: mem.Allocator, hits: *std.ArrayList(Hit), ref: Reference, record: *const Record) !void {
+    if (mem.find(u8, record.text, ref.id) == null) return;
+    var lines = mem.splitScalar(u8, record.text, '\n');
+    var number: usize = 0;
+    while (lines.next()) |line| {
+        number += 1;
+        if (!ref.matches(line)) continue;
+        try hits.append(arena, .{
+            .id = record.summary.id,
+            .path = try arena.dupe(u8, record.summary.path),
+            .line = number,
+            .text = try arena.dupe(u8, mem.trimEnd(u8, line, "\r")),
+            .revision = try arena.dupe(u8, record.summary.revision),
+        });
+    }
+}
+
 pub fn scan(project: Project, request: Scan) ![]const Hit {
     const arena = project.arena;
     const io = project.io;
     var hits: std.ArrayList(Hit) = .empty;
     if (request == .ref) {
-        const catalog = request.ref.catalog orelse try Catalog.load(project);
-        for (catalog.records.values()) |record| {
-            if (mem.find(u8, record.text, request.ref.id) == null) continue;
-            var lines = mem.splitScalar(u8, record.text, '\n');
-            var number: usize = 0;
-            while (lines.next()) |line| {
-                number += 1;
-                if (!request.ref.matches(line)) continue;
-                try hits.append(arena, .{
-                    .id = record.summary.id,
-                    .path = record.summary.path,
-                    .line = number,
-                    .text = mem.trimEnd(u8, line, "\r"),
-                    .revision = record.summary.revision,
-                });
+        if (request.ref.catalog) |catalog| {
+            for (catalog.records.values()) |record| try recordHits(arena, &hits, request.ref, record);
+        } else {
+            var batches = try Catalog.Batches.init(project);
+            defer batches.deinit();
+            while (try batches.next(.catalog)) |batch| {
+                for (batch) |item| try recordHits(arena, &hits, request.ref, item.record);
             }
         }
     }

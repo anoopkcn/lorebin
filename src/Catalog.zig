@@ -9,7 +9,7 @@ const index = @import("index.zig");
 const Str = []const u8;
 
 arena: mem.Allocator,
-records: std.StringArrayHashMapUnmanaged(Record) = .empty,
+records: std.StringArrayHashMapUnmanaged(*const Record) = .empty,
 
 pub fn load(project: Project) !Catalog {
     var loader = try scan(project, .catalog);
@@ -24,11 +24,51 @@ pub fn load(project: Project) !Catalog {
     return catalog;
 }
 
-pub fn scan(project: Project, mode: enum { catalog, search }) !Loader {
+const Mode = enum { catalog, search };
+
+pub const Entry = struct { record: *const Record, stamp: ?Str = null };
+
+pub const Batches = struct {
+    const size = 1024;
+
+    project: Project,
+    ids: []const Str,
+    scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator),
+
+    pub fn init(project: Project) !Batches {
+        return .{ .project = project, .ids = try project.ids() };
+    }
+
+    pub fn deinit(batches: *Batches) void {
+        batches.scratch.deinit();
+    }
+
+    pub fn next(batches: *Batches, mode: Mode) !?[]const Entry {
+        if (batches.ids.len == 0) return null;
+        _ = batches.scratch.reset(.retain_capacity);
+        var project = batches.project;
+        project.arena = batches.scratch.allocator();
+        const ids = batches.ids[0..@min(size, batches.ids.len)];
+        batches.ids = batches.ids[ids.len..];
+        var loader = try scanIds(project, mode, ids);
+        try loader.loadRemaining(null, ids.len);
+        var entries: std.ArrayList(Entry) = try .initCapacity(project.arena, ids.len);
+        for (0..ids.len) |i| {
+            const item = loader.loaded(i) orelse continue;
+            entries.appendAssumeCapacity(item.entry());
+        }
+        return entries.items;
+    }
+};
+
+pub fn scan(project: Project, mode: Mode) !Loader {
+    return scanIds(project, mode, try project.ids());
+}
+
+fn scanIds(project: Project, mode: Mode, ids: []const Str) !Loader {
     const arena = project.arena;
     const io = project.io;
     const now = Io.Timestamp.now(io, .real);
-    const ids = try project.ids();
     const slots = try arena.alloc(Slot, ids.len);
     @memset(slots, .missing);
     var loader: Loader = .{ .project = project, .ids = ids, .now = now, .slots = slots };
@@ -79,7 +119,23 @@ fn taskCount(count: usize) usize {
     return @min(max_tasks, @max(1, (count + records_per_task - 1) / records_per_task));
 }
 
-const Loaded = struct { text: Str, revision: Str, stamp: ?Str, record: ?Record };
+const Loaded = struct {
+    text: Str,
+    revision: Str,
+    stamp: ?Str,
+    record: ?*const Record = null,
+
+    pub fn parse(item: *Loaded, arena: mem.Allocator, id: Str) !void {
+        const record = try arena.create(Record);
+        record.* = try Record.parse(arena, id, item.text, item.revision);
+        item.record = record;
+    }
+
+    pub fn entry(item: *const Loaded) Entry {
+        return .{ .record = item.record.?, .stamp = item.stamp };
+    }
+};
+
 const Slot = union(enum) { missing, checked: Io.File.Stat, loaded: Loaded, failed: anyerror };
 
 fn loadRecord(project: Project, id: Str, stat: Io.File.Stat, now: Io.Timestamp, row: ?index.Cached, parse: bool, buffer: *[Project.read_buffer_len]u8) !?Loaded {
@@ -95,12 +151,9 @@ fn loadRecord(project: Project, id: Str, stat: Io.File.Stat, now: Io.Timestamp, 
         };
     const revision = if (hit) row.?.revision else try Record.revision(project.arena, text);
     const stamp = if (hit) row.?.stamp else if (raw_stamp) |s| try project.arena.dupe(u8, s) else null;
-    return .{
-        .text = text,
-        .revision = revision,
-        .stamp = stamp,
-        .record = if (parse) try Record.parse(project.arena, id, text, revision) else null,
-    };
+    var item: Loaded = .{ .text = text, .revision = revision, .stamp = stamp };
+    if (parse) try item.parse(project.arena, id);
+    return item;
 }
 
 pub const Loader = struct {
@@ -181,66 +234,107 @@ pub const Loader = struct {
     }
 };
 
+const Node = struct {
+    path: Str,
+    kind: Record.Kind,
+    unapproved: bool,
+    slug: ?Str,
+    slug_line: usize,
+    stale_lines: []const usize,
+    links: []const Record.Link,
+
+    fn fromRecord(arena: mem.Allocator, record: *const Record) !Node {
+        var stale_lines: std.ArrayList(usize) = .empty;
+        if (record.taskHasStatus("CLOSED")) {
+            for (record.sections, 0..) |section, i| {
+                if (!std.ascii.eqlIgnoreCase(section.baseHeading(), "Next step") or record.sectionBody(i).len == 0) continue;
+                try stale_lines.append(arena, mem.countScalar(u8, record.text[0..section.start], '\n') + 1);
+            }
+        }
+        const links = try arena.dupe(Record.Link, record.links);
+        for (links) |*link| link.target = try arena.dupe(u8, link.target);
+        return .{
+            .path = try arena.dupe(u8, record.summary.path),
+            .kind = record.summary.type,
+            .unapproved = Record.isUnapproved(record.summary.status),
+            .slug = if (record.summary.slug) |slug| try arena.dupe(u8, slug) else null,
+            .slug_line = record.slug_line,
+            .stale_lines = stale_lines.items,
+            .links = links,
+        };
+    }
+};
+
+const Graph = std.StringArrayHashMapUnmanaged(Node);
+
+fn graph(project: Project) !Graph {
+    var batches = try Batches.init(project);
+    defer batches.deinit();
+    var records: Graph = .empty;
+    try records.ensureTotalCapacity(project.arena, batches.ids.len);
+    while (try batches.next(.catalog)) |batch| {
+        for (batch) |item| {
+            records.putAssumeCapacityNoClobber(item.record.summary.id, try .fromRecord(project.arena, item.record));
+        }
+    }
+    return records;
+}
+
 const Problem = struct {
     path: Str,
     line: usize,
     reason: Str,
     target: ?Str = null,
 
-    fn at(record: *const Record, link: Record.Link, reason: Str) Problem {
-        return .{ .path = record.summary.path, .line = link.line, .reason = reason, .target = link.target };
+    fn at(record: *const Node, link: Record.Link, reason: Str) Problem {
+        return .{ .path = record.path, .line = link.line, .reason = reason, .target = link.target };
     }
 };
 const Visit = enum { unseen, visiting, finished };
 const LinkKind = @FieldType(Record.Link, "kind");
 
-pub fn problems(catalog: Catalog, refs: *Registry.References) ![]const Problem {
-    const Check = struct { record: *const Record, link: Record.Link, id: Str };
+pub fn problems(refs: *Registry.References) ![]const Problem {
+    const arena = refs.local.arena;
+    const records = try graph(refs.local);
+    const Check = struct { record: *const Node, link: Record.Link, id: Str };
     var projects: std.StringArrayHashMapUnmanaged(std.ArrayList(Check)) = .empty;
     var issues: std.ArrayList(Problem) = .empty;
     var slugs: std.StringHashMapUnmanaged(void) = .empty;
-    for (catalog.records.values()) |*record| {
-        if (record.summary.slug) |slug| {
-            if ((try slugs.getOrPut(catalog.arena, slug)).found_existing) {
-                try issues.append(catalog.arena, .{ .path = record.summary.path, .line = record.slug_line, .reason = "duplicate slug", .target = slug });
+    for (records.values()) |*record| {
+        if (record.slug) |slug| {
+            if ((try slugs.getOrPut(arena, slug)).found_existing) {
+                try issues.append(arena, .{ .path = record.path, .line = record.slug_line, .reason = "duplicate slug", .target = slug });
             }
         }
-        if (record.taskHasStatus("CLOSED")) {
-            for (record.sections, 0..) |section, i| {
-                if (!std.ascii.eqlIgnoreCase(section.baseHeading(), "Next step") or record.sectionBody(i).len == 0) continue;
-                try issues.append(catalog.arena, .{
-                    .path = record.summary.path,
-                    .line = mem.countScalar(u8, record.text[0..section.start], '\n') + 1,
-                    .reason = "closed task has a nonempty Next step",
-                });
-            }
+        for (record.stale_lines) |line| {
+            try issues.append(arena, .{ .path = record.path, .line = line, .reason = "closed task has a nonempty Next step" });
         }
         for (record.links) |link| {
-            const target = catalog.records.getPtr(link.target);
+            const target = records.getPtr(link.target);
             if (link.kind == .SUPERSEDES) {
-                if (record.summary.type == .task) {
-                    try issues.append(catalog.arena, .at(record, link, "task cannot supersede"));
-                } else if (target != null and target.?.summary.type != record.summary.type) {
-                    try issues.append(catalog.arena, .at(record, link, "cannot supersede a record of another type"));
+                if (record.kind == .task) {
+                    try issues.append(arena, .at(record, link, "task cannot supersede"));
+                } else if (target != null and target.?.kind != record.kind) {
+                    try issues.append(arena, .at(record, link, "cannot supersede a record of another type"));
                 }
-                if (Record.isUnapproved(record.summary.status))
-                    try issues.append(catalog.arena, .at(record, link, "unapproved record cannot supersede"));
+                if (record.unapproved)
+                    try issues.append(arena, .at(record, link, "unapproved record cannot supersede"));
             }
             if (target != null) continue;
             const ref = Project.qualified(link.target) orelse {
                 const malformed = mem.findScalar(u8, link.target, '/') != null or mem.startsWith(u8, link.target, "p-");
-                try issues.append(catalog.arena, .at(record, link, if (malformed) "invalid qualified reference" else "missing target"));
+                try issues.append(arena, .at(record, link, if (malformed) "invalid qualified reference" else "missing target"));
                 continue;
             };
             if (link.kind == .@"DEPENDS-ON" or link.kind == .SUPERSEDES) {
                 const reason = if (link.kind == .SUPERSEDES) "SUPERSEDES must be local" else "DEPENDS-ON must be local";
-                try issues.append(catalog.arena, .at(record, link, reason));
+                try issues.append(arena, .at(record, link, reason));
             } else if (mem.eql(u8, refs.local.id orelse "", ref.project)) {
-                if (!catalog.records.contains(ref.id)) try issues.append(catalog.arena, .at(record, link, "missing target"));
+                if (!records.contains(ref.id)) try issues.append(arena, .at(record, link, "missing target"));
             } else {
-                const group = try projects.getOrPut(catalog.arena, ref.project);
+                const group = try projects.getOrPut(arena, ref.project);
                 if (!group.found_existing) group.value_ptr.* = .empty;
-                try group.value_ptr.append(catalog.arena, .{ .record = record, .link = link, .id = ref.id });
+                try group.value_ptr.append(arena, .{ .record = record, .link = link, .id = ref.id });
             }
         }
     }
@@ -251,41 +345,87 @@ pub fn problems(catalog: Catalog, refs: *Registry.References) ![]const Problem {
                 error.ProjectUnavailable => "project unavailable",
                 else => return err,
             };
-            for (checks.items) |check| try issues.append(catalog.arena, .at(check.record, check.link, reason));
+            for (checks.items) |check| try issues.append(arena, .at(check.record, check.link, reason));
             continue;
         };
         defer project.close();
         for (checks.items) |check| {
-            if (!try project.hasRecord(check.id)) try issues.append(catalog.arena, .at(check.record, check.link, "missing target"));
+            if (!try project.hasRecord(check.id)) try issues.append(arena, .at(check.record, check.link, "missing target"));
         }
     }
-    const marks = try catalog.arena.alloc(Visit, catalog.records.count());
+    const marks = try arena.alloc(Visit, records.count());
     for ([_]LinkKind{ .@"DEPENDS-ON", .SUPERSEDES }) |kind| {
         @memset(marks, .unseen);
         for (marks, 0..) |mark, i| {
-            if (mark == .unseen) try catalog.visit(i, kind, marks, &issues);
+            if (mark == .unseen) try visit(arena, records, i, kind, marks, &issues);
         }
     }
     return issues.items;
 }
 
-fn visit(catalog: Catalog, i: usize, kind: LinkKind, marks: []Visit, issues: *std.ArrayList(Problem)) !void {
+fn visit(arena: mem.Allocator, records: Graph, i: usize, kind: LinkKind, marks: []Visit, issues: *std.ArrayList(Problem)) !void {
     marks[i] = .visiting;
-    const record = &catalog.records.values()[i];
+    const record = &records.values()[i];
     for (record.links) |link| {
         if (link.kind != kind) continue;
-        const j = catalog.records.getIndex(link.target) orelse continue;
-        if (kind == .@"DEPENDS-ON" and catalog.records.values()[j].summary.type != .task) {
-            try issues.append(catalog.arena, .at(record, link, "dependency is not a task"));
+        const j = records.getIndex(link.target) orelse continue;
+        if (kind == .@"DEPENDS-ON" and records.values()[j].kind != .task) {
+            try issues.append(arena, .at(record, link, "dependency is not a task"));
             continue;
         }
         switch (marks[j]) {
-            .visiting => try issues.append(catalog.arena, .at(record, link, if (kind == .SUPERSEDES) "supersedes cycle" else "dependency cycle")),
-            .unseen => try catalog.visit(j, kind, marks, issues),
+            .visiting => try issues.append(arena, .at(record, link, if (kind == .SUPERSEDES) "supersedes cycle" else "dependency cycle")),
+            .unseen => try visit(arena, records, j, kind, marks, issues),
             .finished => {},
         }
     }
     marks[i] = .finished;
+}
+
+test "a failed last batch rolls back the index and cross-batch references survive a retry" {
+    const testing = std.testing;
+    const sync = @import("sync.zig");
+    const source = @import("source.zig");
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const io = testing.io;
+    const project = try Project.open(arena, io, try tmp.dir.realPathFileAlloc(io, ".", arena), true);
+    defer project.close();
+    const records = project.records.?;
+    const first = "000000000000";
+    const last = "zzzzzzzzzzzz";
+    const header = "# Check\n\n- TYPE: task\n- CREATED: 2026-12-01T00:00:00.000Z\n- STATUS: OPEN\n";
+    for (0..Batches.size) |i| {
+        const id = try arena.print("{d:0>12}", .{i});
+        try records.createDir(io, id, .default_dir);
+        try records.writeFile(io, .{
+            .sub_path = try arena.print("{s}/RECORD.md", .{id}),
+            .data = if (i == 0) header ++ "- DEPENDS-ON: " ++ last ++ "\n- SLUG: check\n" else header,
+        });
+    }
+    try records.createDir(io, last, .default_dir);
+    try records.writeFile(io, .{ .sub_path = last ++ "/RECORD.md", .data = "# Broken\n" });
+    try testing.expectError(error.InvalidRecord, sync.refresh(project, &.{}));
+    try testing.expect(index.cached(project, &.{first}) == null);
+    try records.writeFile(io, .{
+        .sub_path = last ++ "/RECORD.md",
+        .data = header ++ "- DEPENDS-ON: " ++ first ++ "\n- SLUG: check\n",
+    });
+    try testing.expectEqual(Batches.size + 1, (try sync.refresh(project, &.{last})).added);
+    var refs: Registry.References = .{ .init = undefined, .local = project, .registry = null };
+    const issues = try problems(&refs);
+    try testing.expectEqual(2, issues.len);
+    try testing.expectEqualStrings("duplicate slug", issues[0].reason);
+    try testing.expectEqualStrings("dependency cycle", issues[1].reason);
+    try testing.expectEqualStrings(first, issues[1].target.?);
+    const hits = try source.scan(project, .{ .ref = .{ .id = last } });
+    try testing.expectEqual(1, hits.len);
+    try testing.expectEqualStrings(first, hits[0].id.?);
+    try testing.expectEqualStrings("- DEPENDS-ON: " ++ last, hits[0].text);
+    try testing.expectEqualStrings((try project.read(first)).summary.revision, hits[0].revision);
 }
 
 test "a record comes from the cache only while its file keeps the cached stamp" {

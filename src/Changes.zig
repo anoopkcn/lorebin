@@ -10,7 +10,7 @@ const Str = []const u8;
 
 const Previous = struct { doc: i64, i: usize, revision: Str, stamp: ?Str };
 const Restamp = struct { doc: i64, stamp: ?Str };
-pub const Entry = struct { record: *const Record, stamp: ?Str = null };
+pub const Entry = Catalog.Entry;
 pub const Summary = struct { added: usize = 0, updated: usize = 0, removed: usize = 0 };
 
 remove: []const i64 = &.{},
@@ -105,8 +105,8 @@ pub fn detect(db: *sql.sqlite3, loader: *Catalog.Loader) !Changes {
     if (remaining != 0) for (current, 0..) |indexed, i| {
         if (indexed) continue;
         const item = loader.loaded(i) orelse continue;
-        item.record = try Record.parse(arena, ids[i], item.text, item.revision);
-        put.appendAssumeCapacity(.{ .record = &item.record.?, .stamp = item.stamp });
+        try item.parse(arena, ids[i]);
+        put.appendAssumeCapacity(item.entry());
     };
     return fromEntries(remove.items, restamp.items, put.items, updated);
 }

@@ -1,7 +1,6 @@
 const std = @import("std");
 const Io = std.Io;
 const sql = @import("sqlite");
-const sqlite = @import("sqlite.zig");
 const Project = @import("Project.zig");
 const Catalog = @import("Catalog.zig");
 const Changes = @import("Changes.zig");
@@ -86,16 +85,35 @@ fn update(project: Project, mode: Mode, ids: []const Str) !Changes.Summary {
     var current = project;
     current.records = try project.openRecords();
     defer if (current.records) |dir| dir.close(project.io);
-    const changes = if (ids.len != 0 and complete)
-        try Changes.targeted(db, current, ids)
+    const summary = if (opened.created)
+        try populate(db, current)
+    else
+        try refreshExisting(db, current, if (pending) &.{} else ids);
+    try index.commit(db);
+    if (pending and lock != null) try cache.deleteFile(project.io, "index.pending");
+    return summary;
+}
+
+fn refreshExisting(db: *sql.sqlite3, project: Project, ids: []const Str) !Changes.Summary {
+    const changes = if (ids.len != 0)
+        try Changes.targeted(db, project, ids)
     else blk: {
-        var loader = try Catalog.scan(current, .search);
+        var loader = try Catalog.scan(project, .search);
         break :blk try Changes.detect(db, &loader);
     };
     try index.apply(db, project.arena, changes);
-    try sqlite.exec(db, "COMMIT");
-    if (pending and lock != null) try cache.deleteFile(project.io, "index.pending");
     return changes.summary;
+}
+
+fn populate(db: *sql.sqlite3, project: Project) !Changes.Summary {
+    var batches = try Catalog.Batches.init(project);
+    defer batches.deinit();
+    var summary: Changes.Summary = .{};
+    while (try batches.next(.search)) |batch| {
+        try index.apply(db, batches.scratch.allocator(), .{ .put = batch });
+        summary.added += batch.len;
+    }
+    return summary;
 }
 
 pub const Save = struct {
@@ -134,7 +152,7 @@ pub const Save = struct {
         const db = try index.begin(try index.indexPath(save.project, save.cache), .existing);
         defer _ = sql.sqlite3_close(db);
         try index.updateRecord(db, save.project.arena, change);
-        try sqlite.exec(db, "COMMIT");
+        try index.commit(db);
         try save.clearMarker();
     }
 };

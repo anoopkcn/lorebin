@@ -180,7 +180,7 @@ fn collectMode(project: Project, query: Query, single: bool) !retrieval.Ranked {
         if (query.text != null or !sync.canFallback(err)) return err;
         const catalog = try Catalog.load(project);
         var entries: retrieval.Candidates = .empty;
-        for (catalog.records.values()) |*record| {
+        for (catalog.records.values()) |record| {
             if (!query.includes(record.summary.type, record.summary.status, record.tags)) continue;
             try entries.putNoClobber(project.arena, record.summary.id, .loaded(record));
         }
@@ -477,13 +477,15 @@ pub fn openSnapshot(project: Project) !*sql.sqlite3 {
 }
 
 fn readCache(project: Project, ids: []const Str) !Cache {
+    if (ids.len == 0) return &.{};
     const db = try openSnapshot(project);
     defer _ = sql.sqlite3_close(db);
     const arena = project.arena;
     const rows = try arena.alloc(?Cached, ids.len);
     @memset(rows, null);
-    const stmt = try prepare(db, "SELECT id, stamp, revision, markdown FROM records LEFT JOIN content USING(doc)");
+    const stmt = try prepare(db, "SELECT id, stamp, revision, markdown FROM records LEFT JOIN content USING(doc) WHERE id BETWEEN ?1 AND ?2");
     defer _ = sql.sqlite3_finalize(stmt);
+    try sqlite.bindAll(stmt, .{ ids[0], ids[ids.len - 1] });
     var cursor: usize = 0;
     while (try step(stmt)) {
         const id = try column(stmt, 0);
@@ -512,11 +514,7 @@ pub fn open(path: [:0]const u8, mode: sqlite.Mode) !struct { db: *sql.sqlite3, c
         "PRAGMA synchronous = NORMAL; BEGIN IMMEDIATE;");
 
     const ver = try sqlite.userVersion(handle);
-    const replacements_index = "CREATE INDEX IF NOT EXISTS links_supersedes ON links(target, doc) WHERE kind = 'SUPERSEDES';";
-    if (ver == schema_version) {
-        if (mode == .create) try sqlite.exec(handle, replacements_index);
-        return .{ .db = handle, .created = false };
-    }
+    if (ver == schema_version) return .{ .db = handle, .created = false };
     if (mode != .create) return error.IndexFailed;
     if (ver != 0 or blk: {
         const s = try prepare(handle, "SELECT 1 FROM sqlite_master LIMIT 1");
@@ -526,19 +524,25 @@ pub fn open(path: [:0]const u8, mode: sqlite.Mode) !struct { db: *sql.sqlite3, c
     try sqlite.exec(handle, std.fmt.comptimePrint(
         \\CREATE VIRTUAL TABLE docs USING fts5(markdown, id, parts, tokenize='porter', content='', contentless_delete=1);
         \\CREATE TABLE records(doc INTEGER PRIMARY KEY, id TEXT UNIQUE, revision TEXT, stamp TEXT, title TEXT, kind TEXT, status TEXT, slug TEXT, verified TEXT, created TEXT NOT NULL, updated TEXT NOT NULL);
-        \\CREATE INDEX records_created ON records(created, id);
-        \\CREATE INDEX records_updated ON records(updated, id);
         \\CREATE TABLE content(doc INTEGER PRIMARY KEY, markdown TEXT, spans BLOB, updated_key INTEGER);
         \\CREATE TABLE sections(doc INTEGER, position INTEGER, heading TEXT, level INTEGER, start INTEGER, body INTEGER, end INTEGER, PRIMARY KEY(doc, position)) WITHOUT ROWID;
         \\CREATE TABLE files(doc INTEGER, position INTEGER, path TEXT, PRIMARY KEY(doc, position)) WITHOUT ROWID;
-        \\CREATE INDEX files_path ON files(path, doc);
         \\CREATE TABLE tags(doc INTEGER, position INTEGER, tag TEXT, PRIMARY KEY(doc, position)) WITHOUT ROWID;
         \\CREATE TABLE links(doc INTEGER, position INTEGER, kind TEXT, target TEXT, line INTEGER, PRIMARY KEY(doc, position)) WITHOUT ROWID;
-        \\CREATE INDEX links_target ON links(target, doc);
-        \\{s}
         \\PRAGMA user_version = {d};
-    , .{ replacements_index, schema_version }));
+    , .{schema_version}));
     return .{ .db = handle, .created = true };
+}
+
+pub fn commit(db: *sql.sqlite3) !void {
+    if (sql.sqlite3_db_readonly(db, "main") == 0) try sqlite.exec(db,
+        \\CREATE INDEX IF NOT EXISTS records_created ON records(created, id);
+        \\CREATE INDEX IF NOT EXISTS records_updated ON records(updated, id);
+        \\CREATE INDEX IF NOT EXISTS files_path ON files(path, doc);
+        \\CREATE INDEX IF NOT EXISTS links_target ON links(target, doc);
+        \\CREATE INDEX IF NOT EXISTS links_supersedes ON links(target, doc) WHERE kind = 'SUPERSEDES';
+    );
+    try sqlite.exec(db, "COMMIT");
 }
 
 pub const Change = union(enum) { put: Record, remove: Str };
@@ -611,7 +615,7 @@ fn write(path: [:0]const u8, loader: *Catalog.Loader) !void {
     const db = try begin(path, .create);
     defer _ = sql.sqlite3_close(db);
     try apply(db, loader.project.arena, try Changes.detect(db, loader));
-    try sqlite.exec(db, "COMMIT");
+    try commit(db);
 }
 
 test "task lists count all current records before limiting output with or without the index" {

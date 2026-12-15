@@ -1259,8 +1259,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         },
         .doctor => {
             try args.done();
-            const catalog = try Catalog.load(project);
-            const issues = try catalog.problems(&refs);
+            const issues = try Catalog.problems(&refs);
             if (out.json) {
                 try out.result(issues);
             } else for (issues) |issue| {

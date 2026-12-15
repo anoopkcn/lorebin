@@ -37,7 +37,7 @@ pub fn run(project: Project, ref: Str, id: Str, revision: ?Str, dry_run: bool) !
     errdefer if (writer) |w| w.clearMarker() catch {};
 
     const catalog = try Catalog.load(project);
-    const summary = (catalog.records.getPtr(id) orelse return error.MissingRecord).summary;
+    const summary = (catalog.records.get(id) orelse return error.MissingRecord).summary;
     if (revision) |expected| {
         if (!mem.eql(u8, summary.revision, expected)) return error.StaleRevision;
     }
