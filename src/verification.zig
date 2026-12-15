@@ -16,14 +16,27 @@ pub const Change = struct {
 const History = struct { count: usize = 0, latest: u64 = 0 };
 const Files = std.StringArrayHashMapUnmanaged(History);
 
-pub fn nextMidnight(value: Str) ?u64 {
+const Date = struct { year: u16, month: u4, day: u8 };
+
+fn parseDate(value: Str) ?Date {
     if (value.len != 10 or value[4] != '-' or value[7] != '-') return null;
     const year = std.fmt.parseUnsigned(u16, value[0..4], 10) catch return null;
     const month = std.fmt.parseUnsigned(u4, value[5..7], 10) catch return null;
     const day = std.fmt.parseUnsigned(u8, value[8..], 10) catch return null;
     if (year < epoch.epoch_year or month < 1 or month > 12) return null;
     if (day == 0 or day > epoch.getDaysInMonth(year, @fromBackingInt(month))) return null;
-    var days: u64 = day;
+    return .{ .year = year, .month = month, .day = day };
+}
+
+pub fn validDate(value: Str) bool {
+    return parseDate(value) != null;
+}
+
+fn nextMidnight(value: Str) ?u64 {
+    const date = parseDate(value) orelse return null;
+    const year = date.year;
+    const month = date.month;
+    var days: u64 = date.day;
     for (epoch.epoch_year..year) |y| days += epoch.getDaysInYear(@intCast(y));
     for (1..month) |m| days += epoch.getDaysInMonth(year, @fromBackingInt(@as(u4, @intCast(m))));
     return days * std.time.s_per_day;

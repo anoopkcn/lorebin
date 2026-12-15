@@ -324,7 +324,6 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
             const enabled = try registry.projectIds(project);
             if (out.json) return out.result(.{ .suggested = suggested, .enabled = enabled });
             var list = try out.list(init.io);
-            list.key_width = 21;
             const names = try registry.slugs();
             for ([_][]const Str{ suggested, enabled }, 0..) |targets, i| {
                 for (targets) |target| {
@@ -379,7 +378,6 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
             for (entries) |*e| e.slug = names.forCheckout(e.id, e.path);
             if (out.json) return out.result(entries);
             var list = try out.list(init.io);
-            list.key_width = 21;
             for (entries) |e| {
                 const preferred = e.preferred orelse false;
                 const label: Str = if (!e.available) "unavailable" else if (preferred) "preferred" else "available";
@@ -476,6 +474,10 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
     if (out.json) return out.result(result);
     var list = try out.list(init.io);
     list.spaced = true;
+    if (out.tty and scope == .local and result.matches.len > 0) {
+        list.abbreviate(current.?, opened);
+        for (result.matches) |match| list.measure(match.record.id);
+    }
     for (result.matches) |match| {
         try list.record(match.record);
         if (match.project) |p| {
@@ -630,7 +632,7 @@ fn runNew(init: std.process.Init, args: *Args, project: Project, out: Output) !v
         const body = if (input) |source_input| try source_input.read(init, project) else "";
         if (refs.registry == null) refs.registry = try Registry.open(init, project, true);
         const result = try Suggestion.send(refs.registry.?, project, .{
-            .id = try Project.newId(arena, init.io),
+            .id = try Project.newSuggestionId(arena, init.io),
             .sender = here,
             .recipient = recipient,
             .source = citation,
@@ -684,7 +686,7 @@ fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Ou
     }
     const box: Suggestion.Box = if (cmd == .withdraw) .outbox else .inbox;
     const scope = if (cmd == .review and !request) null else box;
-    const id = if (Project.isId(ref)) ref else (try Suggestion.get(r, here, scope, ref)).id;
+    const id = if (Project.isSuggestionId(ref)) ref else (try Suggestion.get(r, here, scope, ref)).id;
     if (input) |body| return out.saved(try Suggestion.edit(r, project, id, &.{}, .{
         .request_changes = request,
         .section = if (request) "Changes" else "Evidence",
@@ -709,7 +711,7 @@ fn resolveItem(project: Project, registry: ?Registry, target: Project.Reference)
         return .{ .record = try project.resolve(ref) };
     }
     const id = project.resolve(ref) catch |err| if (err == error.MissingRecord) null else return err;
-    const suggestion = if (registry != null and project.id != null)
+    const suggestion = if (!Project.isId(ref) and registry != null and project.id != null)
         Suggestion.get(registry.?, project.id.?, null, ref) catch |err| if (err == error.NoSuggestion) null else return err
     else
         null;
@@ -735,7 +737,7 @@ fn runEdit(init: std.process.Init, args: *Args, refs: *Registry.References, out:
     }
     if (try Args.taskStatus(try args.option("--status"))) |v| try edits.append(arena, .{ .field = .{ .key = "STATUS", .value = v } });
     if (try args.option("--verified")) |v| {
-        if (verification_history.nextMidnight(v) == null) return error.InvalidInput;
+        if (!verification_history.validDate(v)) return error.InvalidInput;
         try edits.append(arena, .{ .field = .{ .key = "VERIFIED", .value = v } });
     }
     inline for ([_]struct { Str, Field }{
@@ -816,7 +818,7 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
             const item = items[if (reverse) items.len - 1 - i else i];
             if (kind) |k| if (k != item.type) continue;
             if (tag != null or path != null) {
-                const header = try item.header(arena);
+                const header = try item.header(project);
                 if (tag) |v| if (!index.contains(header.tags, v) and !index.contains(item.local_tags, v)) continue;
                 if (path) |v| if (!index.contains(header.files, v)) continue;
             }
@@ -825,6 +827,10 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
             if (limit == filtered.items.len) break;
         }
         if (out.json) return out.result(filtered.items);
+        if (out.tty and filtered.items.len > 0) {
+            list.abbreviate(project, r);
+            for (filtered.items) |item| list.measure(item.id);
+        }
         for (filtered.items) |item| try list.suggestion(item, box, .brief);
         return;
     }
@@ -843,6 +849,12 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
         .limit = limit,
     });
     if (out.json) return out.result(records);
+    if (out.tty and records.len > 0) {
+        const registry = Registry.openLocal(init, project);
+        defer if (registry) |r| r.close();
+        list.abbreviate(project, registry);
+        for (records) |item| list.measure(item.id);
+    }
     for (records) |item| try list.record(item);
 }
 
@@ -873,6 +885,7 @@ fn printSimilar(init: std.process.Init, current: ?Project, registry: ?Registry, 
     });
     var list = try out.list(init.io);
     list.spaced = true;
+    for (result.matches) |match| list.measure(match.best.id);
     for (result.matches) |match| try match.print(init.arena.allocator(), &list);
 }
 
@@ -951,7 +964,7 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
         if (view == .full) list.term.mode = .no_color;
         return list.suggestion(item, box, if (view == .full) .full else .summary);
     }
-    const record = if (target_item == .record) try project.read(target_item.record) else try target_item.suggestion.header(arena);
+    const record = if (target_item == .record) try project.read(target_item.record) else try target_item.suggestion.header(project);
     if (view == .similar) {
         if (!local and selection.mode == null) {
             selection.mode = .projects;
@@ -974,6 +987,7 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
     if (!out.json) {
         var list = try out.list(init.io);
         try list.record(record.summary);
+        try list.field("Created", record.summary.created);
         if (record.tags.len != 0) try list.field("Tags", try mem.join(arena, ", ", record.tags));
         if (record.files.len != 0) try list.field("Files", try mem.join(arena, ", ", record.files));
         for (record.links) |link| switch (link.kind) {

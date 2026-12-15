@@ -23,7 +23,7 @@ const optionalColumn = sqlite.optionalColumn;
 const preview = @import("preview.zig");
 const retrieval = @import("retrieval.zig");
 const Result = retrieval.Result;
-const schema_version: c_int = 10;
+const schema_version: c_int = 11;
 const min_staged_hits = 128;
 
 pub const Cached = struct { stamp: ?Str, revision: Str, text: Str };
@@ -61,30 +61,34 @@ pub fn contains(items: []const Str, value: Str) bool {
     return false;
 }
 
+fn byCreation(descending: bool, a: Record.Summary, b: Record.Summary) bool {
+    const date = mem.order(u8, a.created, b.created);
+    const order = if (date == .eq) mem.order(u8, a.id, b.id) else date;
+    return if (descending) order == .gt else order == .lt;
+}
+
 pub fn list(project: Project, filter: Filter) ![]const Record.Summary {
     return sync.query([]const Record.Summary, project, listRows, .{ project.arena, filter }) catch |err| {
         if (!sync.canFallback(err)) return err;
         const catalog = try Catalog.load(project);
         var results: std.ArrayList(Record.Summary) = .empty;
-        const values = catalog.records.values();
-        records: for (0..values.len) |i| {
-            const record = values[if (filter.descending) values.len - 1 - i else i];
+        records: for (catalog.records.values()) |record| {
             if (filter.kind) |kind| if (record.summary.type != kind) continue;
             if (filter.task_status) |status| {
                 if (record.summary.type == .task and !mem.eql(u8, record.summary.status.?, status)) continue;
             }
             if (filter.tag) |tag| if (!contains(record.tags, tag)) continue;
             if (filter.file) |file| if (!contains(record.files, file)) continue;
-            if (filter.ref) |ref| if (!mem.eql(u8, record.summary.slug orelse "", ref) and !mem.startsWith(u8, record.summary.id[9..], ref)) continue;
+            if (filter.ref) |ref| if (!mem.eql(u8, record.summary.slug orelse "", ref) and !mem.startsWith(u8, record.summary.id, ref)) continue;
             if (filter.ready) for (record.links) |link| {
                 if (link.kind != .@"DEPENDS-ON") continue;
                 const target = catalog.records.get(link.target) orelse continue :records;
                 if (!target.taskHasStatus("CLOSED")) continue :records;
             };
             try results.append(project.arena, record.summary);
-            if (filter.limit == results.items.len) break;
         }
-        return results.items;
+        mem.sort(Record.Summary, results.items, filter.descending, byCreation);
+        return results.items[0..@min(results.items.len, filter.limit orelse results.items.len)];
     };
 }
 
@@ -97,14 +101,15 @@ fn listRows(db: *sql.sqlite3, arena: mem.Allocator, filter: Filter) ![]const Rec
         \\     AND (task.kind IS NOT 'task' OR task.status IS NOT 'CLOSED')
         \\ )
     ;
+    const direction: Str = if (filter.descending) "DESC" else "ASC";
     const query = try arena.printSentinel(
-        \\SELECT id, revision, title, kind, status, slug FROM records r
+        \\SELECT id, revision, title, kind, status, slug, created FROM records r
         \\WHERE (?1 IS NULL OR kind = ?1) AND (?2 IS NULL OR kind != 'task' OR status = ?2){s}
         \\AND (?3 IS NULL OR EXISTS (SELECT 1 FROM tags WHERE doc = r.doc AND tag = ?3))
         \\AND (?4 IS NULL OR EXISTS (SELECT 1 FROM files WHERE doc = r.doc AND path = ?4))
-        \\AND (?5 IS NULL OR slug = ?5 OR substr(id, 10, length(?5)) = ?5)
-        \\ORDER BY id {s} LIMIT coalesce(?6, -1)
-    , .{ if (filter.ready) unblocked else "", if (filter.descending) "DESC" else "ASC" }, 0);
+        \\AND (?5 IS NULL OR slug = ?5 OR substr(id, 1, length(?5)) = ?5)
+        \\ORDER BY created {s}, id {s} LIMIT coalesce(?6, -1)
+    , .{ if (filter.ready) unblocked else "", direction, direction }, 0);
     const stmt = try prepare(db, query);
     defer _ = sql.sqlite3_finalize(stmt);
     const kind: ?Str = if (filter.kind) |k| @tagName(k) else null;
@@ -240,7 +245,7 @@ fn similarRows(db: *sql.sqlite3, project: Project, registry: ?Registry, request:
         if (mem.eql(u8, item.id, request.exclude_suggestion orelse "")) continue;
         var hit = try scorer.scoreTitle(item.id, item.title);
         if (last_match.count() != 0) {
-            for ((try item.header(arena)).files) |path| {
+            for ((try item.header(project)).files) |path| {
                 const seen = last_match.getPtr(path) orelse continue;
                 if (seen.* == i) continue;
                 seen.* = i;
@@ -309,11 +314,11 @@ fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !re
     };
     if (staged) try check(fts.xCreateFunction.?(fts, "preview", null, preview.rank, null));
     const hits_sql = if (staged)
-        \\SELECT docs.rowid, s.id, preview(docs, r.spans, r.markdown, ?3), s.kind, s.status
+        \\SELECT docs.rowid, s.id, preview(docs, r.spans, r.markdown, ?3), s.kind, s.status, s.created
         \\FROM docs CROSS JOIN records s ON docs.rowid = s.doc LEFT JOIN content r ON s.doc = r.doc
         \\WHERE docs MATCH ?1
     else
-        "SELECT rowid, NULL, NULL, NULL, NULL FROM docs WHERE docs MATCH ?1";
+        "SELECT rowid, NULL, NULL, NULL, NULL, NULL FROM docs WHERE docs MATCH ?1";
     const direct =
         \\, direct(doc) AS (
         \\  SELECT doc FROM hits UNION SELECT doc FROM files WHERE path = ?2
@@ -331,13 +336,13 @@ fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !re
         \\  UNION SELECT s.doc FROM replacements r CROSS JOIN links l ON l.doc = r.doc
         \\    CROSS JOIN records s ON s.id = l.target WHERE l.kind = 'SUPERSEDES'
         \\)
-        \\SELECT w.doc, h.doc IS NOT NULL, h.id, h.estimate, h.kind, h.status FROM wanted w CROSS JOIN records s ON s.doc = w.doc
+        \\SELECT w.doc, h.doc IS NOT NULL, h.id, h.estimate, h.kind, h.status, h.created FROM wanted w CROSS JOIN records s ON s.doc = w.doc
         \\LEFT JOIN hits h ON h.doc = w.doc ORDER BY s.id
     ;
-    const with_file = direct ++ " SELECT d.doc, h.doc IS NOT NULL, h.id, h.estimate, h.kind, h.status FROM direct d LEFT JOIN hits h ON d.doc = h.doc";
-    const text_only = " SELECT doc, 1, id, estimate, kind, status FROM hits";
+    const with_file = direct ++ " SELECT d.doc, h.doc IS NOT NULL, h.id, h.estimate, h.kind, h.status, h.created FROM direct d LEFT JOIN hits h ON d.doc = h.doc";
+    const text_only = " SELECT doc, 1, id, estimate, kind, status, created FROM hits";
     const selection = if (has_links) related else if (request.file != null) with_file else text_only;
-    const statement = try arena.printSentinel("WITH RECURSIVE hits(doc, id, estimate, kind, status) AS ({s}){s}", .{ hits_sql, selection }, 0);
+    const statement = try arena.printSentinel("WITH RECURSIVE hits(doc, id, estimate, kind, status, created) AS ({s}){s}", .{ hits_sql, selection }, 0);
     const stmt = try prepare(db, statement);
     defer _ = sql.sqlite3_finalize(stmt);
     try bind(stmt, 1, expression);
@@ -358,6 +363,7 @@ fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !re
             try entries.putNoClobber(arena, id, .{
                 .id = id,
                 .kind = kind,
+                .created = try sqlite.copyColumn(arena, stmt, 6),
                 .unapproved = Record.isUnapproved(try optionalColumn(stmt, 5)),
                 .source = .{ .pending = .{ .doc = doc, .estimate = estimate } },
                 .files = try reader.strings(arena, .files, doc),
@@ -434,7 +440,8 @@ pub fn open(path: [:0]const u8, mode: sqlite.Mode) !struct { db: *sql.sqlite3, c
     }) return error.CorruptIndex;
     try sqlite.exec(handle, std.fmt.comptimePrint(
         \\CREATE VIRTUAL TABLE docs USING fts5(markdown, id, parts, tokenize='porter', content='', contentless_delete=1);
-        \\CREATE TABLE records(doc INTEGER PRIMARY KEY, id TEXT UNIQUE, revision TEXT, stamp TEXT, title TEXT, kind TEXT, status TEXT, slug TEXT, verified TEXT);
+        \\CREATE TABLE records(doc INTEGER PRIMARY KEY, id TEXT UNIQUE, revision TEXT, stamp TEXT, title TEXT, kind TEXT, status TEXT, slug TEXT, verified TEXT, created TEXT NOT NULL);
+        \\CREATE INDEX records_created ON records(created, id);
         \\CREATE TABLE content(doc INTEGER PRIMARY KEY, markdown TEXT, spans BLOB);
         \\CREATE TABLE sections(doc INTEGER, position INTEGER, heading TEXT, level INTEGER, start INTEGER, body INTEGER, end INTEGER, PRIMARY KEY(doc, position)) WITHOUT ROWID;
         \\CREATE TABLE files(doc INTEGER, position INTEGER, path TEXT, PRIMARY KEY(doc, position)) WITHOUT ROWID;
@@ -486,14 +493,14 @@ pub fn apply(db: *sql.sqlite3, arena: mem.Allocator, changes: Changes) !void {
     if (changes.put.len != 0) {
         const fields = try metadata.Rows.init(db, metadata.inserts);
         defer fields.deinit();
-        const insert_record = try prepare(db, "INSERT INTO records(id, revision, stamp, title, kind, status, slug, verified) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+        const insert_record = try prepare(db, "INSERT INTO records(id, revision, stamp, title, kind, status, slug, verified, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
         defer _ = sql.sqlite3_finalize(insert_record);
         const insert_doc = try prepare(db, "INSERT INTO docs(rowid, markdown, id, parts) VALUES (?, ?, ?, ?)");
         defer _ = sql.sqlite3_finalize(insert_doc);
         for (changes.put) |item| {
             const record = item.record.*;
             const s = record.summary;
-            try sqlite.run(insert_record, .{ s.id, s.revision, item.stamp, s.title, @tagName(s.type), s.status, s.slug, record.verified });
+            try sqlite.run(insert_record, .{ s.id, s.revision, item.stamp, s.title, @tagName(s.type), s.status, s.slug, record.verified, s.created });
             const doc = sql.sqlite3_last_insert_rowid(db);
             const parts = try ContextQuery.identifierParts(arena, record.text);
             try sqlite.run(insert_doc, .{ doc, record.text, s.id, parts });
@@ -601,7 +608,7 @@ test "reconciliation loads only changed files" {
     for (scan.slots) |slot| try testing.expect(slot == .checked);
 
     const path = try alloc.print("{s}/RECORD.md", .{one.id});
-    try project.records.?.writeFile(io, .{ .sub_path = path, .data = "# Longer marker\n\n- TYPE: note\n" });
+    try project.records.?.writeFile(io, .{ .sub_path = path, .data = "# Longer marker\n\n- TYPE: note\n- CREATED: 2026-12-01T00:00:00.000Z\n" });
     scan = try Catalog.scan(project, .search);
     scan.now = later;
     try write(db_path, &scan);
@@ -625,9 +632,9 @@ test "search restores indexed fields and follows only relevant links" {
     const task = try project.createRecord(null, "Placeholder", .task, "");
     const path = try alloc.print("{s}/RECORD.md", .{task.id});
     const markdown = try alloc.print(
-        "# Checking packages\r\n\r\n- TYPE: task\r\n- STATUS: CLOSED\r\n- VERIFIED: 2026-12-12\r\n" ++
+        "# Checking packages\r\n\r\n- TYPE: task\r\n- CREATED: 2026-12-01T00:00:00.000Z\r\n- STATUS: CLOSED\r\n- VERIFIED: 2026-12-12\r\n" ++
             "- FILES: src/build.zig, build.zig\r\n- TAGS: uv, cluster\r\n- SOURCE: {s}\r\n" ++
-            "- ORIGIN: p-20261212-k7mx4p9q2v/{s}\r\n" ++
+            "- ORIGIN: p-k7mx4p9q2v4f8d3w/{s}\r\n" ++
             "\r\nIntro.\r\n\r\n## Findings\r\n\r\nUse local wheels.\r\n\r\n### Empty\r\n",
         .{ original.id, related.id },
     );
@@ -648,7 +655,7 @@ test "search restores indexed fields and follows only relevant links" {
     try testing.expectEqualDeep((try project.read(task.id)).links, warm.order[0].links);
     try testing.expectEqualStrings(task.id, (try search(project, .{ .text = "evidence" })).matches[1].record.id);
 
-    const edited = try alloc.print("# New title\n\n- TYPE: note\n- SOURCE: {s}\n- FILES: next.zig\n- TAGS: new\n", .{related.id});
+    const edited = try alloc.print("# New title\n\n- TYPE: note\n- CREATED: 2026-12-01T00:00:00.000Z\n- SOURCE: {s}\n- FILES: next.zig\n- TAGS: new\n", .{related.id});
     try project.records.?.writeFile(io, .{ .sub_path = path, .data = edited });
     try testing.expectEqual(2, (try search(project, .{ .text = "wheels" })).matches.len);
     try testing.expectEqualDeep(Changes.Summary{ .updated = 1 }, try sync.refresh(project, &.{task.id}));

@@ -305,13 +305,13 @@ test "a record comes from the cache only while its file keeps the cached stamp" 
     const initial = (try project.statListed(id)).?;
     const first = (try loadRecord(project, id, initial, later, null, true, &buffer)).?;
     try testing.expect(first.stamp != null);
-    const row: index.Cached = .{ .stamp = first.stamp, .revision = "old", .text = "# From the cache\n\n- TYPE: note\n" };
+    const row: index.Cached = .{ .stamp = first.stamp, .revision = "old", .text = "# From the cache\n\n- TYPE: note\n- CREATED: 2026-12-01T00:00:00.000Z\n" };
     const cached = (try loadRecord(project, id, initial, later, row, true, &buffer)).?;
     try testing.expectEqualStrings("From the cache", cached.record.?.summary.title);
     try testing.expectEqualStrings("old", cached.record.?.summary.revision);
 
     const path = try arena.print("{s}/RECORD.md", .{id});
-    try project.records.?.writeFile(io, .{ .sub_path = path, .data = "# Edited on disk\n\n- TYPE: note\n" });
+    try project.records.?.writeFile(io, .{ .sub_path = path, .data = "# Edited on disk\n\n- TYPE: note\n- CREATED: 2026-12-01T00:00:00.000Z\n" });
     const updated = (try project.statListed(id)).?;
     const edited = (try loadRecord(project, id, updated, later, row, true, &buffer)).?;
     try testing.expectEqualStrings("Edited on disk", edited.record.?.summary.title);

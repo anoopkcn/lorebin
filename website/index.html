@@ -119,26 +119,26 @@
         </div>
         <div class="screen" role="region" aria-label="Terminal output">
         <pre class="projects"><code class="developer"><i>$</i> lorebin search <em>"broken links"</em>
-<samp><span>20261212-wv39stm5qx</span>  <em>[open task]</em>       Fix broken links in the published README</samp>
-<samp>                     <b>Slug:</b>             <span>broken-links</span></samp>
-<samp>                     <b>Project:</b>          <span>p-20261212-bns3gqshpq</span></samp>
-<samp>                     <b>Checkout:</b>         /work/website</samp>
-<samp>                     <b>Matched:</b>          term broken (title), term links (title)</samp>
-<samp>                     <b>Path:</b>             .lorebin/records/<wbr>20261212-wv39stm5qx/<wbr>RECORD.md</samp>
-<samp>                     <b>Verification:</b>     The link works at / but fails at /project/.</samp>
+<samp><span>wv39stm5qx8d</span>  <em>[open task]</em>       Fix broken links in the published README</samp>
+<samp>              <b>Slug:</b>             <span>broken-links</span></samp>
+<samp>              <b>Project:</b>          <span>p-bns3gqshpqqv8d35</span></samp>
+<samp>              <b>Checkout:</b>         /work/website</samp>
+<samp>              <b>Matched:</b>          term broken (title), term links (title)</samp>
+<samp>              <b>Path:</b>             .lorebin/records/<wbr>wv39stm5qx8d/<wbr>RECORD.md</samp>
+<samp>              <b>Verification:</b>     The link works at / but fails at /project/.</samp>
 
-<samp><span>20261211-k7mx4p9q2v</span>  <em>[closed task]</em>     Fix broken links on project sites</samp>
-<samp>                     <b>Slug:</b>             <span>project-links</span></samp>
-<samp>                     <b>Project:</b>          <span>p-20261211-8m3m59asqw</span></samp>
-<samp>                     <b>Checkout:</b>         /work/docs-theme</samp>
-<samp>                     <b>Matched:</b>          term broken (title), term links (title)</samp>
-<samp>                     <b>Path:</b>             .lorebin/records/<wbr>20261211-k7mx4p9q2v/<wbr>RECORD.md</samp>
-<samp>                     <b>Resolution:</b>       Replaced /install/ with install/ to keep the project path.</samp></code><code class="agent"><span class="prompt"><b>You</b>
+<samp><span>k7mx4p9q2v8d</span>  <em>[closed task]</em>     Fix broken links on project sites</samp>
+<samp>              <b>Slug:</b>             <span>project-links</span></samp>
+<samp>              <b>Project:</b>          <span>p-8m3m59asqwqv8d35</span></samp>
+<samp>              <b>Checkout:</b>         /work/docs-theme</samp>
+<samp>              <b>Matched:</b>          term broken (title), term links (title)</samp>
+<samp>              <b>Path:</b>             .lorebin/records/<wbr>k7mx4p9q2v8d/<wbr>RECORD.md</samp>
+<samp>              <b>Resolution:</b>       Replaced /install/ with install/ to keep the project path.</samp></code><code class="agent"><span class="prompt"><b>You</b>
 The install link breaks on the published site. Check whether a connected project has solved this before.</span>
 <b>Agent</b>
 <kbd><i>$</i> lorebin project connections</kbd>
-<samp class="connection"><span>p-20261211-8m3m59asqw</span>  <em>[enabled]</em>         /work/docs-theme</samp>
-<samp class="connection">                       <b>Slug:</b>             <span>docs-theme</span></samp>
+<samp class="connection"><span>p-8m3m59asqwqv8d35</span>  <em>[enabled]</em>         /work/docs-theme</samp>
+<samp class="connection">                    <b>Slug:</b>             <span>docs-theme</span></samp>
 <kbd><i>$</i> lorebin search <em>"broken links"</em> <span>--max-bytes</span> 2000 <span>--json</span></kbd>
 <kbd><i>$</i> lorebin show <span>docs-theme/project-links</span> <span>--full</span> <span>--json</span></kbd>
 
@@ -148,38 +148,39 @@ The theme fixed it with install/ instead.
 
 I'd test that change under /project/ before updating the README.</code></pre>
         <pre class="suggestions"><code class="developer"><i>$</i> lorebin list <span>--inbox</span>
-<samp><span>20261213-1hme1kbhf7</span>  <em>[pending note]</em>    Test links under a subdirectory</samp>
-<samp>                     <b>Slug:</b>             <span>check-links</span></samp>
-<samp>                     <b>From:</b>             <span>p-20261211-8m3m59asqw</span></samp>
+<samp><span>s-1hme</span>  <em>[pending note]</em>    Test links under a subdirectory</samp>
+<samp>        <b>Slug:</b>             <span>check-links</span></samp>
+<samp>        <b>From:</b>             <span>p-8m3m59asqwqv8d35</span></samp>
 
 <i>$</i> lorebin show <span>check-links</span> <span>--full</span>
-<samp><span>20261213-1hme1kbhf7</span>  <em>[pending note]</em>    Test links under a subdirectory</samp>
-<samp>                     <b>Slug:</b>             <span>check-links</span></samp>
-<samp>                     <b>From:</b>             <span>p-20261211-8m3m59asqw</span></samp>
-<samp>                     <b>Origin:</b>           <span>p-20261211-8m3m59asqw</span>/<wbr><span>20261211-k7mx4p9q2v</span></samp>
+<samp><span>s-1hme1kbhf7cf</span>  <em>[pending note]</em>    Test links under a subdirectory</samp>
+<samp>                <b>Slug:</b>             <span>check-links</span></samp>
+<samp>                <b>From:</b>             <span>p-8m3m59asqwqv8d35</span></samp>
+<samp>                <b>Origin:</b>           <span>p-8m3m59asqwqv8d35</span>/<wbr><span>k7mx4p9q2v8d</span></samp>
 
 Serve the preview at /project/. Check that the install link opens /project/install/.
 
 <i>$</i> lorebin accept <span>check-links</span>
-<span>20261213-1hmfzt52xv</span></code><code class="agent"><span class="prompt"><b>You</b>
+<span>1hmfzt52xv8d</span></code><code class="agent"><span class="prompt"><b>You</b>
 Review the suggestion from docs-theme and accept it if it helps us catch broken links.</span>
 <b>Agent</b>
 <kbd><i>$</i> lorebin list <span>--inbox</span></kbd>
-<samp><span>20261213-1hme1kbhf7</span>  <em>[pending note]</em>    Test links under a subdirectory</samp>
-<samp>                     <b>Slug:</b>             <span>check-links</span></samp>
-<samp>                     <b>From:</b>             <span>p-20261211-8m3m59asqw</span></samp>
+<samp><span>s-1hme</span>  <em>[pending note]</em>    Test links under a subdirectory</samp>
+<samp>        <b>Slug:</b>             <span>check-links</span></samp>
+<samp>        <b>From:</b>             <span>p-8m3m59asqwqv8d35</span></samp>
 <kbd><i>$</i> lorebin show <span>check-links</span> <span>--full</span> <span>--json</span></kbd>
 <kbd><i>$</i> lorebin accept <span>check-links</span></kbd>
-<span>20261213-1hmfzt52xv</span>
+<span>1hmfzt52xv8d</span>
 
 Our preview runs at /, so it misses links that break under /project/. I accepted the suggestion as a note on testing links under /project/.</code></pre>
         <pre class="resume"><code class="developer"><i>$</i> lorebin list
-<samp><span>20261212-wv39stm5qx</span>  <em>[open task]</em>       Fix broken links in the published README</samp>
-<samp>                     <b>Slug:</b>             <span>broken-links</span></samp>
+<samp><span>wv39</span>  <em>[open task]</em>       Fix broken links in the published README</samp>
+<samp>      <b>Slug:</b>             <span>broken-links</span></samp>
 
 <i>$</i> lorebin show <span>broken-links</span>
-<samp><span>20261212-wv39stm5qx</span>  <em>[open task]</em>       Fix broken links in the published README</samp>
-<samp>                     <b>Slug:</b>             <span>broken-links</span></samp>
+<samp><span>wv39stm5qx8d</span>  <em>[open task]</em>       Fix broken links in the published README</samp>
+<samp>              <b>Slug:</b>             <span>broken-links</span></samp>
+<samp>              <b>Created:</b>          2026-12-12T21:39:00.000Z</samp>
 <b>Objective:</b> Fix broken links in the published README
 <b>Latest progress:</b> Root-relative links skip the project directory.
 <b>Verification:</b> The link works at / but fails at /project/.
@@ -189,10 +190,10 @@ Our preview runs at /, so it misses links that break under /project/. I accepted
 Save the next check so I can switch agents.</span>
 <b>Codex</b>
 <kbd><i>$</i> lorebin list</kbd>
-<samp><span>20261212-wv39stm5qx</span>  <em>[open task]</em>       Fix broken links in the published README</samp>
-<samp>                     <b>Slug:</b>             <span>broken-links</span></samp>
+<samp><span>wv39</span>  <em>[open task]</em>       Fix broken links in the published README</samp>
+<samp>      <b>Slug:</b>             <span>broken-links</span></samp>
 <kbd><i>$</i> lorebin edit <span>broken-links</span> <span>--replace</span> <em>"Next step"</em> <span>-m</span> <em>"Test the relative link from docs-theme."</em></kbd>
-<span>20261212-wv39stm5qx</span>
+<span>wv39stm5qx8d</span>
 <span class="prompt"><b>You</b>
 Resume task <span>broken-links</span> and check the relative link.</span>
 <b>OpenCode</b>
@@ -200,16 +201,17 @@ Resume task <span>broken-links</span> and check the relative link.</span>
 
 The link fails under /project/. I'll test install/ there and check that it opens /project/install/.</code></pre>
         <pre class="decision"><code class="developer"><i>$</i> lorebin list <span>--type</span> decision
-<samp><span>20261212-wv3ahz7zm9</span>  <em>[decision]</em>        Use relative links in project docs</samp>
-<samp>                     <b>Slug:</b>             <span>relative-links</span></samp>
+<samp><span>wv3a</span>  <em>[decision]</em>        Use relative links in project docs</samp>
+<samp>      <b>Slug:</b>             <span>relative-links</span></samp>
 
 <i>$</i> lorebin show <span>relative-links</span> <span>--full</span>
-<span>20261212-wv3ahz7zm9</span>  revision 151c795a1eb822f2d38f5ecaa6331360d2a506f34fd9dc78af7d4840e26be02a
+<span>wv3ahz7zm98d</span>  revision 8e093c55f850b07a9bc2e6334488919490827ded28e4cdd80cb8dd9b8c94ef8a
 <em># Use relative links in project docs</em>
 
 - <b>TYPE:</b> decision
+- <b>CREATED:</b> 2026-12-12T21:40:00.000Z
 - <b>SLUG:</b> <span>relative-links</span>
-- <b>SOURCE:</b> <span>20261212-wv39stm5qx</span>
+- <b>SOURCE:</b> <span>wv39stm5qx8d</span>
 
 <em>## Rationale</em>
 
@@ -217,10 +219,10 @@ The site can live under a project directory. Links starting with / skip that dir
 Why do we use relative links? Check the original investigation before proposing a change.</span>
 <b>Agent</b>
 <kbd><i>$</i> lorebin list</kbd>
-<samp><span>20261212-wv3ahz7zm9</span>  <em>[decision]</em>        Use relative links in project docs</samp>
-<samp>                     <b>Slug:</b>             <span>relative-links</span></samp>
-<samp><span>20261212-wv39stm5qx</span>  <em>[open task]</em>       Fix broken links in the published README</samp>
-<samp>                     <b>Slug:</b>             <span>broken-links</span></samp>
+<samp><span>wv3a</span>  <em>[decision]</em>        Use relative links in project docs</samp>
+<samp>      <b>Slug:</b>             <span>relative-links</span></samp>
+<samp><span>wv39</span>  <em>[open task]</em>       Fix broken links in the published README</samp>
+<samp>      <b>Slug:</b>             <span>broken-links</span></samp>
 <kbd><i>$</i> lorebin show <span>relative-links</span> <span>--full</span> <span>--json</span></kbd>
 <kbd><i>$</i> lorebin show <span>broken-links</span> <span>--json</span></kbd>
 
@@ -228,35 +230,35 @@ Decision <span>relative-links</span> cites task <span>broken-links</span>. The t
 
 I'd keep that rule unless the deployment path changes.</code></pre>
         <pre class="ready"><code class="developer"><i>$</i> lorebin new <em>"Review the installation guide"</em> <span>--slug</span> <span>review-guide</span>
-<span>20261212-x40r5n8fmb</span>
+<span>x40r5n8fmb8d</span>
 <i>$</i> lorebin new <em>"Publish the docs"</em> <span>--slug</span> <span>publish-docs</span> <span>--depends-on</span> <span>review-guide</span>
-<span>20261212-x40r9ha16n</span>
+<span>x40r9ha16n8d</span>
 
 <i>$</i> lorebin list
-<samp><span>20261212-x40r9ha16n</span>  <em>[open task]</em>       Publish the docs</samp>
-<samp>                     <b>Slug:</b>             <span>publish-docs</span></samp>
-<samp><span>20261212-x40r5n8fmb</span>  <em>[open task]</em>       Review the installation guide</samp>
-<samp>                     <b>Slug:</b>             <span>review-guide</span></samp>
+<samp><span>x40r9</span>  <em>[open task]</em>       Publish the docs</samp>
+<samp>       <b>Slug:</b>             <span>publish-docs</span></samp>
+<samp><span>x40r5</span>  <em>[open task]</em>       Review the installation guide</samp>
+<samp>       <b>Slug:</b>             <span>review-guide</span></samp>
 
 <i>$</i> lorebin list <span>--ready</span>
-<samp><span>20261212-x40r5n8fmb</span>  <em>[open task]</em>       Review the installation guide</samp>
-<samp>                     <b>Slug:</b>             <span>review-guide</span></samp>
+<samp><span>x40r5</span>  <em>[open task]</em>       Review the installation guide</samp>
+<samp>       <b>Slug:</b>             <span>review-guide</span></samp>
 
 <i>$</i> lorebin edit <span>review-guide</span> <span>--status</span> closed
-<span>20261212-x40r5n8fmb</span>
+<span>x40r5n8fmb8d</span>
 <i>$</i> lorebin list <span>--ready</span>
-<samp><span>20261212-x40r9ha16n</span>  <em>[open task]</em>       Publish the docs</samp>
-<samp>                     <b>Slug:</b>             <span>publish-docs</span></samp></code><code class="agent"><span class="prompt"><b>You</b>
+<samp><span>x40r9</span>  <em>[open task]</em>       Publish the docs</samp>
+<samp>       <b>Slug:</b>             <span>publish-docs</span></samp></code><code class="agent"><span class="prompt"><b>You</b>
 Check what we can start before publishing the docs.</span>
 <b>Agent</b>
 <kbd><i>$</i> lorebin list</kbd>
-<samp><span>20261212-x40r9ha16n</span>  <em>[open task]</em>       Publish the docs</samp>
-<samp>                     <b>Slug:</b>             <span>publish-docs</span></samp>
-<samp><span>20261212-x40r5n8fmb</span>  <em>[open task]</em>       Review the installation guide</samp>
-<samp>                     <b>Slug:</b>             <span>review-guide</span></samp>
+<samp><span>x40r9</span>  <em>[open task]</em>       Publish the docs</samp>
+<samp>       <b>Slug:</b>             <span>publish-docs</span></samp>
+<samp><span>x40r5</span>  <em>[open task]</em>       Review the installation guide</samp>
+<samp>       <b>Slug:</b>             <span>review-guide</span></samp>
 <kbd><i>$</i> lorebin list <span>--ready</span></kbd>
-<samp><span>20261212-x40r5n8fmb</span>  <em>[open task]</em>       Review the installation guide</samp>
-<samp>                     <b>Slug:</b>             <span>review-guide</span></samp>
+<samp><span>x40r5</span>  <em>[open task]</em>       Review the installation guide</samp>
+<samp>       <b>Slug:</b>             <span>review-guide</span></samp>
 <kbd><i>$</i> lorebin show <span>publish-docs</span> <span>--json</span></kbd>
 
 The installation guide is ready for review (<span>review-guide</span>).
@@ -264,25 +266,25 @@ Publishing (<span>publish-docs</span>) depends on that review.
 
 Once the review closes, <span>lorebin list --ready</span> will include the publishing task.</code></pre>
         <pre class="search"><code class="developer"><i>$</i> lorebin search <em>"reinstall"</em> <span>--max-bytes</span> 300
-<samp><span>20261030-r3nw8v2bk5</span>  <em>[closed task]</em>     uv reinstalls system packages pulled in as transitive dependencies</samp>
-<samp>                     <b>Slug:</b>             <span>torch-reinstall</span></samp>
-<samp>                     <b>Project:</b>          <span>p-20261030-7c4v2m9q1x</span></samp>
-<samp>                     <b>Checkout:</b>         /work/zenv</samp>
-<samp>                     <b>Matched:</b>          stem reinstall -&gt; reinstalls (title), linked from <span>20261102-m4px9q8k3w</span></samp>
-<samp>                     <b>Attempts:</b>         Pin the PyTorch version installed on the host.</samp>
-<samp>                     <b>Section:</b>          Findings (checked 2026-10-30)</samp>
-<samp>                     <b>Passage:</b>          Pinning failed in CI because the package index lacked torch 2.9.1+cu128.</samp>
-<samp>                     <b>Passage:</b>          Use local metadata-only wheels for preinstalled packages.</samp>
+<samp><span>r3nw8v2bk5ft</span>  <em>[closed task]</em>     uv reinstalls system packages pulled in as transitive dependencies</samp>
+<samp>              <b>Slug:</b>             <span>torch-reinstall</span></samp>
+<samp>              <b>Project:</b>          <span>p-7c4v2m9q1xqv8d35</span></samp>
+<samp>              <b>Checkout:</b>         /work/zenv</samp>
+<samp>              <b>Matched:</b>          stem reinstall -&gt; reinstalls (title), linked from <span>m4px9q8k3w8d</span></samp>
+<samp>              <b>Attempts:</b>         Pin the PyTorch version installed on the host.</samp>
+<samp>              <b>Section:</b>          Findings (checked 2026-10-30)</samp>
+<samp>              <b>Passage:</b>          Pinning failed in CI because the package index lacked torch 2.9.1+cu128.</samp>
+<samp>              <b>Passage:</b>          Use local metadata-only wheels for preinstalled packages.</samp>
 
 Omitted 2 passages.</code><code class="agent"><span class="prompt"><b>You</b>
 check how we fixed the duplicate PyTorch installation last time</span>
 <b>Agent</b>
 <kbd><i>$</i> lorebin search <span>--local --file</span> src/envbuild.zig <span>--max-bytes</span> 150</kbd>
-<samp><span>20261030-r3nw8v2bk5</span>  <em>[closed task]</em>     uv reinstalls system packages pulled in as transitive dependencies</samp>
-<samp>                     <b>Slug:</b>             <span>torch-reinstall</span></samp>
-<samp>                     <b>Matched:</b>          file src/envbuild.zig, linked from <span>20261102-m4px9q8k3w</span></samp>
-<samp>                     <b>Attempts:</b>         Pin the PyTorch version installed on the host.</samp>
-<samp>                     <b>Passage:</b>          Use local metadata-only wheels for preinstalled packages.</samp>
+<samp><span>r3nw</span>  <em>[closed task]</em>     uv reinstalls system packages pulled in as transitive dependencies</samp>
+<samp>      <b>Slug:</b>             <span>torch-reinstall</span></samp>
+<samp>      <b>Matched:</b>          file src/envbuild.zig, linked from <span>m4px9q8k3w8d</span></samp>
+<samp>      <b>Attempts:</b>         Pin the PyTorch version installed on the host.</samp>
+<samp>      <b>Passage:</b>          Use local metadata-only wheels for preinstalled packages.</samp>
 
 Omitted 3 passages.
 <kbd><i>$</i> lorebin show <span>torch-reinstall</span> <span>--json</span></kbd>

@@ -4,13 +4,17 @@ const Io = std.Io;
 const terminal = @import("terminal.zig");
 const Color = Io.Terminal.Color;
 const mem = std.mem;
+const Project = @import("Project.zig");
+const Registry = @import("Registry.zig");
+const ShortIds = @import("ShortIds.zig");
 const Record = @import("Record.zig");
 const Suggestion = @import("Suggestion.zig");
 const Str = []const u8;
 
 term: Io.Terminal,
 columns: usize = 0,
-key_width: usize = 19,
+key_width: usize = Project.id_len,
+short_ids: ?ShortIds = null,
 spaced: bool = false,
 started: bool = false,
 
@@ -30,6 +34,19 @@ pub fn terminalWidth(io: Io) !usize {
         .arg = &size,
     } });
     return if (result.device_io_control < 0) 0 else size.col;
+}
+
+pub fn abbreviate(list: *List, project: Project, registry: ?Registry) void {
+    list.short_ids = ShortIds.load(project, registry) catch return;
+    list.key_width = 0;
+}
+
+fn displayKey(list: List, id: Str) Str {
+    return if (list.short_ids) |ids| ids.shorten(id) else id;
+}
+
+pub fn measure(list: *List, id: Str) void {
+    list.key_width = @max(list.key_width, list.displayKey(id).len);
 }
 
 pub fn recordTitle(list: *List, id: Str, kind: Record.Kind, status: ?Str, title: Str) !void {
@@ -70,7 +87,7 @@ pub fn suggestion(list: *List, s: Suggestion, box: Suggestion.Box, view: enum { 
             if (s.isLocal()) {
                 try list.idField("Source", id);
             } else {
-                var origin: [41]u8 = undefined;
+                var origin: [Project.qualified_len]u8 = undefined;
                 try list.idField("Origin", try std.fmt.bufPrint(&origin, "{s}/{s}", .{ s.sender, id }));
             }
         }
@@ -129,7 +146,9 @@ fn narrow(list: List) bool {
     return list.columns != 0 and list.columns < list.valueColumn() + 16;
 }
 
-pub fn item(list: *List, key: Str, label: Str, color: ?Color, title: Str) !void {
+pub fn item(list: *List, id: Str, label: Str, color: ?Color, title: Str) !void {
+    const key = list.displayKey(id);
+    list.key_width = @max(list.key_width, key.len);
     const w = list.term.writer;
     const stacked = list.narrow();
     if (list.started and (list.spaced or stacked)) try w.writeByte('\n');
@@ -224,18 +243,16 @@ test "titles and details wrap in the same column at 80 columns" {
     var buf: [1024]u8 = undefined;
     var w = Io.Writer.fixed(&buf);
     var list: List = .{ .term = .{ .writer = &w, .mode = .no_color }, .columns = 80 };
-    try list.item("20261214-gtkhc87kpd", "dismissed task", .dim, "Move the JUPITER environment's bytecode cache off scratch");
-    try list.idField("To", "p-20261214-h905zp1km6");
+    try list.item("gtkhc87kpdgg", "dismissed task", .dim, "Move the JUPITER environment's bytecode cache off scratch");
+    try list.idField("To", "p-h905zp1km64f8d3w");
     try list.field("Reason", "Already addressed in the environment setup.");
-    try list.field("Path", ".lorebin/records/20261214-gtkhc87kpd/RECORD.md");
+    try list.field("Path", ".lorebin/records/gtkhc87kpdgg/RECORD.md");
     try std.testing.expectEqualStrings(
-        \\20261214-gtkhc87kpd  [dismissed task]  Move the JUPITER environment's bytecode
-        \\                                       cache off scratch
-        \\                     To:               p-20261214-h905zp1km6
-        \\                     Reason:           Already addressed in the environment
-        \\                                       setup.
-        \\                     Path:             .lorebin/records/20261214-gtkhc87kpd/
-        \\                                       RECORD.md
+        \\gtkhc87kpdgg  [dismissed task]  Move the JUPITER environment's bytecode cache
+        \\                                off scratch
+        \\              To:               p-h905zp1km64f8d3w
+        \\              Reason:           Already addressed in the environment setup.
+        \\              Path:             .lorebin/records/gtkhc87kpdgg/RECORD.md
         \\
     , w.buffered());
 }
@@ -244,10 +261,10 @@ test "narrow terminals stack colored titles and keep passages plain" {
     var buf: [256]u8 = undefined;
     var w = Io.Writer.fixed(&buf);
     var list: List = .{ .term = .{ .writer = &w, .mode = .escape_codes }, .columns = 40 };
-    try list.recordTitle("20261214-gtkhc87kpd", .task, "OPEN", "Move the JUPITER environment's bytecode cache off scratch");
+    try list.recordTitle("gtkhc87kpdgg", .task, "OPEN", "Move the JUPITER environment's bytecode cache off scratch");
     try list.passage("Reason", "Stale");
     try std.testing.expectEqualStrings(
-        "\x1b[36m20261214-gtkhc87kpd\x1b[0m  [\x1b[33mopen task\x1b[0m]\n" ++
+        "\x1b[36mgtkhc87kpdgg\x1b[0m  [\x1b[33mopen task\x1b[0m]\n" ++
             "  \x1b[1mMove the JUPITER environment's\x1b[0m\n" ++
             "  \x1b[1mbytecode cache off scratch\x1b[0m\n" ++
             "  \x1b[1mReason\x1b[0m: Stale\n",
@@ -261,9 +278,9 @@ test "long search headings and multiline passages keep their text" {
     const list: List = .{ .term = .{ .writer = &w, .mode = .no_color } };
     try list.passage("Findings (2026-12-14)", "First line\n  Indented line");
     try std.testing.expectEqualStrings(
-        \\                     Section:          Findings (2026-12-14)
-        \\                     Passage:          First line
-        \\                                         Indented line
+        \\              Section:          Findings (2026-12-14)
+        \\              Passage:          First line
+        \\                                  Indented line
         \\
     , w.buffered());
 }

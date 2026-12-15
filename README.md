@@ -79,10 +79,20 @@ Lorebin builds a SQLite index the first time you list records, search, check for
 If you edit, add or delete a `RECORD.md` directly, run `lorebin sync ID` with the full ID from its directory name. You can pass several IDs at once.
 
 ```sh
-lorebin sync 20261201-0000000000 20261201-0000000001
+lorebin sync k7mx4p9q2v8d r3nw8v2bk5ft
 ```
 
 After a merge, pull or branch switch that changes records, or whenever you are unsure which records changed, run `lorebin sync` without IDs. It checks all records in this checkout and leaves Markdown untouched. To update another checkout, run `lorebin --root DIR sync`.
+
+## Record IDs and creation time
+
+A record ID such as `k7mx4p9q2v8d` contains 12 random characters. In a terminal, `lorebin list` shows the first four and adds characters until the prefix is unique. You can run `lorebin show k7mx` or use a slug. Suggestion IDs start with `s-` and project IDs start with `p-`.
+
+Use the full ID in lasting references. A prefix can become ambiguous as records accumulate. `lorebin new`, piped output and JSON give you the full ID.
+
+Lorebin writes the UTC creation time to `CREATED` in `RECORD.md`, for example `2026-12-13T04:12:08.321Z`. Lists sort by that time and use the full ID to break ties. Keep `CREATED` unchanged when editing a record.
+
+If your project uses dated IDs, migrate its project ID, record directories, suggestions and links before upgrading. Each record also needs a `CREATED` timestamp. This version cannot read dated IDs, and `lorebin sync` does not convert them.
 
 ## Review suggestions and find related work
 

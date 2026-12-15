@@ -231,12 +231,16 @@ pub fn command(cmd: Command) Str {
             \\Record lists use the local index. Run 'lorebin sync' after editing records
             \\outside Lorebin or switching branches.
             \\
+            \\Lists use creation time, with the full ID breaking ties. In a terminal,
+            \\record IDs start at four characters and grow until unique. Suggestion
+            \\prefixes include s-. Pipes and JSON keep full IDs.
+            \\
             \\Suggestions appear newest first. Filter by --status pending, accepting,
             \\accepted, dismissed or withdrawn. Use --ready only for records.
             \\Read a suggestion with 'lorebin show ID --full'.
         ),
         .show => page("Summarize a record, suggestion or project.", "show ID",
-            \\Use a full ID, a unique prefix after the dash or a slug. Both show and
+            \\Use a full ID, a unique ID prefix or a slug. Both show and
             \\edit check this checkout's records and the project's inbox and outbox.
             \\Use PROJECT/ID or PROJECT/SLUG to read another registered project's records.
             \\PROJECT can be a slug or full ID from 'lorebin project list'. For example,
@@ -325,7 +329,7 @@ pub fn command(cmd: Command) Str {
             \\Sync reports additions, updates and removals and leaves Markdown untouched.
             \\
             \\Examples:
-            \\  lorebin sync 20261201-0000000000 20261201-0000000001
+            \\  lorebin sync k7mx4p9q2v8d r3nw8v2bk5ft
             \\  lorebin --root DIR sync --json
         ),
         .query => page("Run one read-only SQL statement on this checkout's index.", "query (SQL | --stdin)",
@@ -370,7 +374,7 @@ pub fn command(cmd: Command) Str {
             \\  lorebin search "broken links" --global
         ),
         .ref => page("Find references in the current checkout's records and source files.", "ref ID",
-            \\Use a full ID, a unique prefix after the dash or a slug.
+            \\Use a full ID, a unique ID prefix or a slug.
             \\Use PROJECT/ID or PROJECT/SLUG to find qualified mentions.
             \\PROJECT can be a slug or full project ID from 'lorebin project list'.
             \\Lorebin checks that the target exists in the selected checkout.

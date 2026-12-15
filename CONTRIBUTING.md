@@ -66,7 +66,7 @@ lorebin --root tests/zenv query --json --stdin <<'SQL'
 SELECT id, kind, status
 FROM records JOIN files USING (doc)
 WHERE path = 'src/envbuild.zig'
-ORDER BY id;
+ORDER BY created, id;
 SQL
 ```
 
@@ -76,8 +76,8 @@ The `result` object shows a closed task and a note. The note has no status, so i
 {
   "columns": ["id", "kind", "status"],
   "rows": [
-    ["20261030-r3nw8v2bk5", "task", "CLOSED"],
-    ["20261211-k7mx4p9q2v", "note", null]
+    ["r3nw8v2bk5ft", "task", "CLOSED"],
+    ["k7mx4p9q2v8d", "note", null]
   ]
 }
 ```

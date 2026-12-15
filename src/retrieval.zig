@@ -10,6 +10,7 @@ pub const Origin = struct { id: ?Str, root: Str, local: bool };
 
 pub const Candidate = struct {
     id: Str,
+    created: Str,
     kind: Record.Kind,
     unapproved: bool,
     project: ?*const Origin = null,
@@ -32,6 +33,7 @@ pub const Candidate = struct {
     pub fn loaded(record: *const Record) Candidate {
         return .{
             .id = record.summary.id,
+            .created = record.summary.created,
             .kind = record.summary.type,
             .unapproved = Record.isUnapproved(record.summary.status),
             .files = record.files,
@@ -56,6 +58,8 @@ pub const Candidate = struct {
         if (a.project != b.project and a.project.?.local != b.project.?.local) return a.project.?.local;
         if (a.shared_fields != b.shared_fields) return a.shared_fields > b.shared_fields;
         if (a.project != b.project) return mem.lessThan(u8, a.project.?.id.?, b.project.?.id.?);
+        const order = mem.order(u8, a.created, b.created);
+        if (order != .eq) return order == .lt;
         return mem.lessThan(u8, a.id, b.id);
     }
 };
@@ -291,10 +295,10 @@ test "per-passage budget bounds match unpruned ranking across limits" {
     const alloc = arena_state.allocator();
 
     const docs = [_]struct { id: Str, text: Str }{
-        .{ .id = "20261201-0000000001", .text = "# Alpha\n\n- TYPE: note\n\n## Findings\n\nOk.\n\nA much longer passage about cache behavior.\n\n## Resolution\n\nFixed cache invalidation.\n" },
-        .{ .id = "20261201-0000000002", .text = "# Beta\n\n- TYPE: note\n\n## Findings\n\nMedium length note.\n\nShort.\n" },
-        .{ .id = "20261201-0000000003", .text = "# Gamma\n\n- TYPE: note\n\n## Findings\n\nTiny.\n\nAnother medium paragraph here.\n" },
-        .{ .id = "20261201-0000000004", .text = "# Delta\n\n- TYPE: note\n\n## Findings\n\nOne.\n" },
+        .{ .id = "000000000001", .text = "# Alpha\n\n- TYPE: note\n- CREATED: 2026-12-01T00:00:00.000Z\n\n## Findings\n\nOk.\n\nA much longer passage about cache behavior.\n\n## Resolution\n\nFixed cache invalidation.\n" },
+        .{ .id = "000000000002", .text = "# Beta\n\n- TYPE: note\n- CREATED: 2026-12-01T00:00:00.000Z\n\n## Findings\n\nMedium length note.\n\nShort.\n" },
+        .{ .id = "000000000003", .text = "# Gamma\n\n- TYPE: note\n- CREATED: 2026-12-01T00:00:00.000Z\n\n## Findings\n\nTiny.\n\nAnother medium paragraph here.\n" },
+        .{ .id = "000000000004", .text = "# Delta\n\n- TYPE: note\n- CREATED: 2026-12-01T00:00:00.000Z\n\n## Findings\n\nOne.\n" },
     };
     var records: [docs.len]Record = undefined;
     for (docs, &records) |doc, *out| out.* = try Record.parse(alloc, doc.id, doc.text, null);
@@ -316,8 +320,8 @@ test "per-passage budget bounds match unpruned ranking across limits" {
 
     const scores_a = [_]usize{ 16, 16, 8, 4 };
     const scores_b = [_]usize{ 16, 12, 8, 2 };
-    const origin_a: Origin = .{ .id = "p-20261201-aaaaaaaaaa", .root = "/a", .local = true };
-    const origin_b: Origin = .{ .id = "p-20261201-bbbbbbbbbb", .root = "/b", .local = false };
+    const origin_a: Origin = .{ .id = "p-aaaaaaaaaa4f8d3w", .root = "/a", .local = true };
+    const origin_b: Origin = .{ .id = "p-bbbbbbbbbb4f8d3w", .root = "/b", .local = false };
 
     for (0..180) |limit| {
         const single_pruned = try assemble(alloc, try rank(alloc, try build(alloc, &records, &scores_a), null, limit, null, true), limit);

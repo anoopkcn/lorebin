@@ -20,6 +20,7 @@ pub const Summary = struct {
     id: Str,
     path: Str,
     revision: Str,
+    created: Str,
     title: Str,
     type: Kind,
     status: ?Str,
@@ -71,7 +72,7 @@ const Property = struct { key: Str, value: Str, span: Str };
 pub fn validSlug(name: Str) bool {
     return name.len != 0 and name[0] != '-' and name[name.len - 1] != '-' and
         mem.findNone(u8, name, "abcdefghijklmnopqrstuvwxyz0123456789-") == null and
-        !Project.isId(name) and !Project.isProjectId(name);
+        !Project.isId(name) and !Project.isProjectId(name) and !Project.isSuggestionId(name);
 }
 
 summary: Summary,
@@ -86,9 +87,38 @@ sections: []const Section,
 unclosed_block: bool = false,
 links: []const Link,
 
-pub fn render(arena: mem.Allocator, title: Str, kind: Kind, properties: Str) !Str {
+fn validCreated(value: Str) bool {
+    const format = "0000-00-00T00:00:00.000Z";
+    if (value.len != format.len) return false;
+    for (value, format) |c, expected| {
+        if (expected == '0') {
+            if (!std.ascii.isDigit(c)) return false;
+        } else if (c != expected) return false;
+    }
+    return @import("verification.zig").validDate(value[0..10]) and
+        mem.order(u8, value[11..13], "24") == .lt and value[14] < '6' and value[17] < '6';
+}
+
+pub fn render(arena: mem.Allocator, io: std.Io, title: Str, kind: Kind, properties: Str) !Str {
+    const ms: u64 = @intCast(std.Io.Timestamp.now(io, .real).toMilliseconds());
+    const time: std.time.epoch.EpochSeconds = .{ .secs = ms / 1000 };
+    const year = time.getEpochDay().calculateYearDay();
+    const day = year.calculateMonthDay();
+    const clock = time.getDaySeconds();
     const status: Str = if (kind == .task) "- STATUS: OPEN\n" else "";
-    return arena.print("# {s}\n\n- TYPE: {t}\n{s}{s}", .{ title, kind, status, properties });
+    return arena.print("# {s}\n\n- TYPE: {t}\n{s}- CREATED: {d:0>4}-{d:0>2}-{d:0>2}T{d:0>2}:{d:0>2}:{d:0>2}.{d:0>3}Z\n{s}", .{
+        title,
+        kind,
+        status,
+        year.year,
+        day.month.numeric(),
+        day.day_index + 1,
+        clock.getHoursIntoDay(),
+        clock.getMinutesIntoHour(),
+        clock.getSecondsIntoMinute(),
+        ms % 1000,
+        properties,
+    });
 }
 
 pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Record {
@@ -97,6 +127,7 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
     var title: ?Str = null;
     var kind: ?Kind = null;
     var status: ?Str = null;
+    var created: ?Str = null;
     var status_line: usize = 1;
     var files: std.ArrayList(Str) = .empty;
     var tags: std.ArrayList(Str) = .empty;
@@ -197,10 +228,14 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
             if (value.len == 0) return invalid(path, line_no, "empty STATUS");
             status = value;
             status_line = line_no;
+        } else if (mem.eql(u8, key, "CREATED")) {
+            if (created != null) return invalid(path, line_no, "duplicate CREATED");
+            if (!validCreated(value)) return invalid(path, line_no, "invalid CREATED. Use YYYY-MM-DDTHH:MM:SS.sssZ");
+            created = value;
         } else if (mem.eql(u8, key, "VERIFIED")) {
             if (value.len != 0) verified = value;
         } else if (mem.eql(u8, key, "SUGGESTION")) {
-            if (suggestion != null or !Project.isId(value)) return invalid(path, line_no, "invalid SUGGESTION");
+            if (suggestion != null or !Project.isSuggestionId(value)) return invalid(path, line_no, "invalid SUGGESTION");
             suggestion = value;
         } else if (mem.eql(u8, key, "FILES") or mem.eql(u8, key, "TAGS")) {
             const list = if (mem.eql(u8, key, "FILES")) &files else &tags;
@@ -239,6 +274,7 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
             .id = id,
             .path = path,
             .revision = known_revision orelse try revision(arena, text),
+            .created = created orelse return invalid(path, header_line, "missing CREATED"),
             .title = title.?,
             .type = kind.?,
             .status = status,
@@ -407,7 +443,7 @@ test "parse keeps preamble bullets, multi-line header comments, inline backticks
 
     const doc =
         "# Title\n\n" ++
-        "- TYPE: task\n" ++
+        "- TYPE: task\n- CREATED: 2026-12-01T00:00:00.000Z\n" ++
         "- STATUS: OPEN <!-- multi\n" ++
         "line -->\n" ++
         "- VERIFIED:   \n" ++
@@ -419,7 +455,7 @@ test "parse keeps preamble bullets, multi-line header comments, inline backticks
         "```foo``` is inline.\n\n" ++
         "## Next step\n\n" ++
         "Ship it.\n";
-    const rec = try parse(alloc, "20261212-aaaaaaaaaa", doc, null);
+    const rec = try parse(alloc, "aaaaaaaaaaaa", doc, null);
     try testing.expect(rec.verified == null);
     try testing.expectEqual(@as(usize, 3), rec.files.len);
     try testing.expectEqualStrings("a.zig", rec.files[0]);
@@ -428,16 +464,16 @@ test "parse keeps preamble bullets, multi-line header comments, inline backticks
     try testing.expectEqual(@as(usize, 3), rec.sections.len);
     try testing.expectEqualStrings("Next step", rec.sections[2].heading);
 
-    try testing.expectError(error.InvalidRecord, parse(alloc, "20261212-aaaaaaaaaa", "# T\n\n- TYPE: task\n- STATUS: open\n", null));
-    try testing.expectError(error.InvalidRecord, parse(alloc, "20261212-aaaaaaaaaa", "# T\n\n- TYPE: task\n- STATUS: OPEN\n\x00", null));
+    try testing.expectError(error.InvalidRecord, parse(alloc, "aaaaaaaaaaaa", "# T\n\n- TYPE: task\n- CREATED: 2026-12-01T00:00:00.000Z\n- STATUS: open\n", null));
+    try testing.expectError(error.InvalidRecord, parse(alloc, "aaaaaaaaaaaa", "# T\n\n- TYPE: task\n- CREATED: 2026-12-01T00:00:00.000Z\n- STATUS: OPEN\n\x00", null));
 
-    const crlf = try parse(alloc, "20261212-aaaaaaaaaa", "# T\r\n\r\n- TYPE: task\r\n- STATUS: OPEN\r\n\r\n## Findings\r\n\r\nOne.\r\n", null);
+    const crlf = try parse(alloc, "aaaaaaaaaaaa", "# T\r\n\r\n- TYPE: task\r\n- CREATED: 2026-12-01T00:00:00.000Z\r\n- STATUS: OPEN\r\n\r\n## Findings\r\n\r\nOne.\r\n", null);
     const updated = try crlf.edited(alloc, .{ .append = .{ .section = "findings", .text = "Two.\n\nThree.\n" } });
-    try testing.expectEqualStrings("# T\r\n\r\n- TYPE: task\r\n- STATUS: OPEN\r\n\r\n## Findings\r\n\r\nOne.\r\n\r\nTwo.\r\n\r\nThree.\r\n", updated);
+    try testing.expectEqualStrings("# T\r\n\r\n- TYPE: task\r\n- CREATED: 2026-12-01T00:00:00.000Z\r\n- STATUS: OPEN\r\n\r\n## Findings\r\n\r\nOne.\r\n\r\nTwo.\r\n\r\nThree.\r\n", updated);
 
-    const lf = try parse(alloc, "20261212-aaaaaaaaaa", "# T\n\n- TYPE: task\n- STATUS: OPEN\n\n## Findings\n\nOne.\n", null);
+    const lf = try parse(alloc, "aaaaaaaaaaaa", "# T\n\n- TYPE: task\n- CREATED: 2026-12-01T00:00:00.000Z\n- STATUS: OPEN\n\n## Findings\n\nOne.\n", null);
     const lf_updated = try lf.edited(alloc, .{ .append = .{ .section = "findings", .text = "Two.\r\nThree.\r\n" } });
-    try testing.expectEqualStrings("# T\n\n- TYPE: task\n- STATUS: OPEN\n\n## Findings\n\nOne.\n\nTwo.\nThree.\n", lf_updated);
+    try testing.expectEqualStrings("# T\n\n- TYPE: task\n- CREATED: 2026-12-01T00:00:00.000Z\n- STATUS: OPEN\n\n## Findings\n\nOne.\n\nTwo.\nThree.\n", lf_updated);
 }
 
 test "section and property edits preserve surrounding Markdown and CRLF" {
@@ -445,13 +481,32 @@ test "section and property edits preserve surrounding Markdown and CRLF" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const alloc = arena.allocator();
-    const header = "# T\r\n\r\n- TYPE: task\r\n- STATUS: OPEN <!-- reviewed -->\r\n- TAGS: one, two\r\n- CUSTOM: keep\r\n\r\n";
+    const header = "# T\r\n\r\n- TYPE: task\r\n- CREATED: 2026-12-01T00:00:00.000Z\r\n- STATUS: OPEN <!-- reviewed -->\r\n- TAGS: one, two\r\n- CUSTOM: keep\r\n\r\n";
     const first = "## Findings\r\n\r\nFirst.\r\n\r\n## Findings\r\n\r\n";
     const last = "## Next step\r\n\r\nShip.\r\n";
-    const record = try parse(alloc, "20261212-aaaaaaaaaa", header ++ first ++ "Old.\r\n\r\n### Details\r\n\r\nOld too.\r\n\r\n" ++ last, null);
+    const record = try parse(alloc, "aaaaaaaaaaaa", header ++ first ++ "Old.\r\n\r\n### Details\r\n\r\nOld too.\r\n\r\n" ++ last, null);
     const replaced = try record.edited(alloc, .{ .replace = .{ .section = "findings", .text = "One.\n\nTwo.\n" } });
     try testing.expectEqualStrings(header ++ first ++ "One.\r\n\r\nTwo.\r\n\r\n" ++ last, replaced);
     const modified = try parse(alloc, record.summary.id, replaced, null);
     const without = try modified.edited(alloc, .{ .field = .{ .key = "TAGS", .value = "one", .action = .remove } });
-    try testing.expectEqualStrings("# T\r\n\r\n- TYPE: task\r\n- STATUS: OPEN <!-- reviewed -->\r\n- TAGS: two\r\n- CUSTOM: keep\r\n\r\n" ++ first ++ "One.\r\n\r\nTwo.\r\n\r\n" ++ last, without);
+    try testing.expectEqualStrings("# T\r\n\r\n- TYPE: task\r\n- CREATED: 2026-12-01T00:00:00.000Z\r\n- STATUS: OPEN <!-- reviewed -->\r\n- TAGS: two\r\n- CUSTOM: keep\r\n\r\n" ++ first ++ "One.\r\n\r\nTwo.\r\n\r\n" ++ last, without);
+}
+
+test "creation time is required and uses a valid UTC date with milliseconds" {
+    const testing = std.testing;
+    try testing.expect(validCreated("2024-02-29T23:59:59.999Z"));
+    for ([_]Str{
+        "2025-02-29T00:00:00.000Z",
+        "2024-02-29T24:00:00.000Z",
+        "2024-02-29T00:60:00.000Z",
+        "2024-02-29T00:00:60.000Z",
+        "2024-02-29T00:00:00.00Z",
+        "2024-02-29T00:00:00.000+01:00",
+    }) |value| try testing.expect(!validCreated(value));
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const header = "# Title\n\n- TYPE: note\n";
+    const field = "- CREATED: 2026-12-01T00:00:00.000Z\n";
+    try testing.expectError(error.InvalidRecord, parse(arena.allocator(), "aaaaaaaaaaaa", header, null));
+    try testing.expectError(error.InvalidRecord, parse(arena.allocator(), "aaaaaaaaaaaa", header ++ field ++ field, null));
 }

@@ -1,22 +1,22 @@
-symptom	20261211-rdjrp9yxvx	-	todo rewrote my ignored scratch file
-symptom	20261211-trt1nm887s	-	matched word missing from short excerpt
-symptom	20261212-0e23vs0s6k	src/index.zig	search fails on a read-only checkout
-symptom	20261212-0fpt64th1s	src/source.zig	todo silently accepts a nonexistent file
-symptom	20261212-0he22d3stq	-	FileNotFound in a fresh clone
-symptom	20261212-0wzqvvmyyf	-	redirected output overwrites the first line
-symptom	20261212-1xm4gpdagw	-	bullets disappear after a blank line
-symptom	20261212-3kpga1w31x	-	resume disagrees with ready about a dependency
-symptom	20261212-442hm6737x	-	ls --type note exits with code 2
-symptom	20261212-fmrdfk91c4	-	help shows the same menu for every command
-commit-5c9156c	20261211-mnjjakv7qm	-	sort IDs created on the same day
-commit-1815a21	20261212-0cn5d0767b	src/retrieval.zig	follow chains of superseded decisions
-commit-2aa53f9	20261212-3p9dgfmewd	src/Catalog.zig	avoid hashing cache hits
-commit-29412b9	20261212-54f0zpyh84	-	show newest tasks first
-commit-17fcd7a	20261212-67t15df8nc	-	manual edit and agent handoff
-commit-ba9f818	20261212-75p2ajhy4d	-	match identifiers across naming conventions
-commit-54daa9d	20261212-89g20wtggd	src/skill.zig	install the skill for OpenCode
-commit-0dcf14a	20261213-mfct0b5fa1	-	default connected search scope
-file	20261212-5r691zbtrz	.github/workflows/release.yml	-
-file	20261212-7p3fskz2cn	src/skill.zig	-
+symptom	jb35acnp3rsa	-	todo rewrote my ignored scratch file
+symptom	pm2dwmw1jamg	-	matched word missing from short excerpt
+symptom	pdanqdpvr8jj	src/index.zig	search fails on a read-only checkout
+symptom	4qs1d3q5aa9t	src/source.zig	todo silently accepts a nonexistent file
+symptom	s6g39sh82hck	-	FileNotFound in a fresh clone
+symptom	gr65c2n409va	-	redirected output overwrites the first line
+symptom	4qa5kbwaeb3t	-	bullets disappear after a blank line
+symptom	mpkgzr77hszp	-	resume disagrees with ready about a dependency
+symptom	3t54b0m44b5x	-	ls --type note exits with code 2
+symptom	2rz9bqw3je9z	-	help shows the same menu for every command
+commit-5c9156c	8hpyejj22aek	-	sort IDs created on the same day
+commit-1815a21	bjgdvm6qg98w	src/retrieval.zig	follow chains of superseded decisions
+commit-2aa53f9	dmgk825xg2g6	src/Catalog.zig	avoid hashing cache hits
+commit-29412b9	g6jps80efx6b	-	show newest tasks first
+commit-17fcd7a	s48vf2rq9zk0	-	manual edit and agent handoff
+commit-ba9f818	tn8s7yza9avh	-	match identifiers across naming conventions
+commit-54daa9d	0scweq2bwe55	src/skill.zig	install the skill for OpenCode
+commit-0dcf14a	5xpd9pvgp7gm	-	default connected search scope
+file	rrbdk9rxgwj7	.github/workflows/release.yml	-
+file	c52v4ctw6b79	src/skill.zig	-
 negative	-	-	ocean salinity
 negative	-	assets/nonexistent.svg	-

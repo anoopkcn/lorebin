@@ -8,6 +8,10 @@ const Record = @import("Record.zig");
 const Registry = @import("Registry.zig");
 const sync = @import("sync.zig");
 const Str = []const u8;
+pub const id_len = 12;
+pub const project_id_len = "p-".len + 16;
+pub const suggestion_id_len = "s-".len + id_len;
+pub const qualified_len = project_id_len + 1 + id_len;
 const alphabet = "0123456789abcdefghjkmnpqrstvwxyz";
 
 arena: mem.Allocator,
@@ -88,7 +92,11 @@ pub fn readProjectId(p: Project, name: Str) !?Str {
 }
 
 pub fn isProjectId(id: Str) bool {
-    return mem.startsWith(u8, id, "p-") and isId(id[2..]);
+    return id.len == project_id_len and mem.startsWith(u8, id, "p-") and validDigits(id[2..]);
+}
+
+pub fn isSuggestionId(id: Str) bool {
+    return mem.startsWith(u8, id, "s-") and isId(id[2..]);
 }
 
 pub fn isProjectRef(value: Str) bool {
@@ -96,8 +104,11 @@ pub fn isProjectRef(value: Str) bool {
 }
 
 pub fn qualified(value: Str) ?struct { project: Str, id: Str } {
-    if (value.len != 41 or value[21] != '/' or !isProjectId(value[0..21]) or !isId(value[22..])) return null;
-    return .{ .project = value[0..21], .id = value[22..] };
+    if (value.len != qualified_len or value[project_id_len] != '/') return null;
+    const project = value[0..project_id_len];
+    const id = value[project_id_len + 1 ..];
+    if (!isProjectId(project) or !isId(id)) return null;
+    return .{ .project = project, .id = id };
 }
 
 pub fn suggestedConnections(p: Project) ![]const Str {
@@ -132,29 +143,27 @@ pub fn assignId(p: *Project, fork: bool) !void {
         const parent = p.id orelse return error.LegacyProject;
         try writeAtomic(p.io, p.meta, "forked-from", try p.arena.print("{s}\n", .{parent}), .default_file);
     } else if (p.id != null) return;
-    const id = try p.arena.print("p-{s}\n", .{try newId(p.arena, p.io)});
+    const id = try p.arena.print("{s}\n", .{try randomId(p.arena, p.io, "p-", project_id_len)});
     try writeAtomic(p.io, p.meta, "id", id, if (fork) .default_file else null);
     p.id = id[0 .. id.len - 1];
 }
 
-pub fn newId(arena: mem.Allocator, io: Io) !Str {
-    var random: [6]u8 = undefined;
-    try io.randomSecure(&random);
-    return formatId(arena, @intCast(Io.Timestamp.now(io, .real).toMilliseconds()), random);
+fn randomId(arena: mem.Allocator, io: Io, comptime prefix: Str, comptime len: usize) !Str {
+    const id = try arena.alloc(u8, len);
+    errdefer arena.free(id);
+    @memcpy(id[0..prefix.len], prefix);
+    const digits = id[prefix.len..];
+    try io.randomSecure(digits);
+    for (digits) |*c| c.* = alphabet[c.* & 31];
+    return id;
 }
 
-fn formatId(arena: mem.Allocator, ms: u64, random: [6]u8) !Str {
-    const ms_per_day = std.time.ms_per_day;
-    const day: std.time.epoch.EpochSeconds = .{ .secs = ms / 1000 };
-    const year = day.getEpochDay().calculateYearDay();
-    const date = year.calculateMonthDay();
-    const step = ms % ms_per_day * (1 << 20) / ms_per_day;
-    var suffix: [10]u8 = undefined;
-    for (suffix[0..4], 0..) |*c, i| c.* = alphabet[(step >> @intCast(15 - 5 * i)) & 31];
-    for (suffix[4..], random) |*c, r| c.* = alphabet[r & 31];
-    return arena.print("{d:0>4}{d:0>2}{d:0>2}-{s}", .{
-        year.year, date.month.numeric(), date.day_index + 1, suffix,
-    });
+pub fn newId(arena: mem.Allocator, io: Io) !Str {
+    return randomId(arena, io, "", id_len);
+}
+
+pub fn newSuggestionId(arena: mem.Allocator, io: Io) !Str {
+    return randomId(arena, io, "s-", suggestion_id_len);
 }
 
 fn reserve(records: Dir, arena: mem.Allocator, io: Io, first: Str) !Str {
@@ -172,7 +181,7 @@ fn reserve(records: Dir, arena: mem.Allocator, io: Io, first: Str) !Str {
 }
 
 pub fn createRecord(p: Project, registry: ?Registry, title: Str, kind: Record.Kind, properties: Str) !Record.Summary {
-    return p.publish(registry, null, try Record.render(p.arena, title, kind, properties));
+    return p.publish(registry, null, try Record.render(p.arena, p.io, title, kind, properties));
 }
 
 pub fn publish(p: Project, registry: ?Registry, reserved: ?Str, text: Str) !Record.Summary {
@@ -187,7 +196,7 @@ pub fn publish(p: Project, registry: ?Registry, reserved: ?Str, text: Str) !Reco
     current.records = records;
     const lock = try current.lockWrite(id);
     defer lock.close(p.io);
-    return current.save(registry, dir, id, text, null);
+    return current.save(registry, dir, try Record.parse(p.arena, id, text, null), null);
 }
 
 pub fn lockSlug(p: Project, registry: ?Registry, id: Str, slug: Str) !Io.File {
@@ -203,14 +212,14 @@ pub fn lockSlug(p: Project, registry: ?Registry, id: Str, slug: Str) !Io.File {
     return guard;
 }
 
-fn save(p: Project, registry: ?Registry, dir: Dir, id: Str, text: Str, permissions: ?Io.File.Permissions) !Record.Summary {
-    const record = try Record.parse(p.arena, id, text, null);
+fn save(p: Project, registry: ?Registry, dir: Dir, record: Record, permissions: ?Io.File.Permissions) !Record.Summary {
+    const id = record.summary.id;
     const guard = if (record.summary.slug) |slug| try p.lockSlug(registry, id, slug) else null;
     defer if (guard) |file| file.close(p.io);
     const writer = sync.Save.begin(p);
     defer if (writer) |w| w.close() else |_| {};
     errdefer if (writer) |w| w.clearMarker() catch {} else |_| {};
-    try writeAtomic(p.io, dir, "RECORD.md", text, permissions);
+    try writeAtomic(p.io, dir, "RECORD.md", record.text, permissions);
     const result = if (writer) |w| w.finish(record) else |err| err;
     result catch |err| {
         diagnostic(.yellow, "Saved {s}, but the index update failed ({t}). Run 'lorebin sync' to retry.", .{ id, err });
@@ -229,10 +238,12 @@ fn writeAtomic(io: Io, dir: Dir, name: Str, text: Str, permissions: ?Io.File.Per
     if (permissions != null) try file.replace(io) else try file.link(io);
 }
 
+fn validDigits(value: Str) bool {
+    return mem.findNone(u8, value, alphabet) == null;
+}
+
 pub fn isId(name: Str) bool {
-    return name.len == 19 and name[8] == '-' and
-        mem.findNone(u8, name[0..8], "0123456789") == null and
-        mem.findNone(u8, name[9..], alphabet) == null;
+    return name.len == id_len and validDigits(name);
 }
 
 fn byId(_: void, a: Str, b: Str) bool {
@@ -286,6 +297,7 @@ pub fn splitReference(value: Str) !Reference {
 
 pub fn resolve(p: Project, ref: Str) !Str {
     if (isId(ref)) return if (try p.hasRecord(ref)) ref else error.MissingRecord;
+    if (isSuggestionId(ref)) return error.MissingRecord;
     if (!Record.validSlug(ref)) return error.InvalidInput;
     const matches = try p.byReference(ref);
     if (matches.len == 0) return error.MissingRecord;
@@ -382,27 +394,29 @@ pub fn updateLocked(p: Project, registry: ?Registry, id: Str, revision: ?Str, ed
         const current = try Record.parse(p.arena, id, text, "");
         text = try current.edited(p.arena, edit);
     }
-    return p.save(registry, dir, id, text, stat.permissions);
+    const updated = try Record.parse(p.arena, id, text, null);
+    if (!mem.eql(u8, record.summary.created, updated.summary.created)) {
+        diagnostic(.red, "CREATED cannot be changed.", .{});
+        return error.InvalidRecord;
+    }
+    return p.save(registry, dir, updated, stat.permissions);
 }
 
-test "IDs from one day sort by creation time" {
+test "record, suggestion and project IDs have distinct formats" {
     const testing = std.testing;
-    var arena = std.heap.ArenaAllocator.init(testing.allocator);
-    defer arena.deinit();
-    const alloc = arena.allocator();
-    const midnight: u64 = 1796947200000;
-    const high: [6]u8 = @splat(31);
-    const low: [6]u8 = @splat(0);
-    try testing.expectEqualStrings("20261211-0000000000", try formatId(alloc, midnight, low));
-    try testing.expectEqualStrings("20261211-zzzzzzzzzz", try formatId(alloc, midnight + std.time.ms_per_day - 1, high));
-    try testing.expectEqualStrings("20261212-0000000000", try formatId(alloc, midnight + std.time.ms_per_day, low));
-    var previous = try formatId(alloc, midnight, high);
-    var ms = midnight + 83;
-    while (ms < midnight + std.time.ms_per_day) : (ms += 83 * 997) {
-        const id = try formatId(alloc, ms, low);
-        try testing.expect(isId(id) and mem.lessThan(u8, previous, id));
-        previous = try formatId(alloc, ms, high);
-    }
+    const id = try newId(testing.allocator, testing.io);
+    defer testing.allocator.free(id);
+    const suggestion = try newSuggestionId(testing.allocator, testing.io);
+    defer testing.allocator.free(suggestion);
+    const project = try randomId(testing.allocator, testing.io, "p-", project_id_len);
+    defer testing.allocator.free(project);
+    try testing.expect(isId(id) and !isId(suggestion) and !isId(project));
+    try testing.expect(isSuggestionId(suggestion) and !isSuggestionId(id));
+    try testing.expect(isProjectId(project) and !isProjectId(suggestion));
+    try testing.expect(!isId("0123456789iu") and !isId("0123456789AZ"));
+    try testing.expect(!isId("20261212-aaaaaaaaaa"));
+    try testing.expect(qualified("p-7mx4p9q2v8dk3nfw/k7mx4p9q2v8d") != null);
+    try testing.expect(qualified("p-7mx4p9q2v8dk3nfw/k7mx") == null);
 }
 
 test "an occupied ID is left intact and creation retries with fresh randomness" {

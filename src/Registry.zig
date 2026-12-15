@@ -375,6 +375,7 @@ pub fn worktrees(r: Registry, project: Project) ![]const Worktree {
 }
 
 pub fn checkout(r: Registry, id: Str, path: Str, key: Str) !?Project {
+    if (!Project.isProjectId(id)) return null;
     const p = Project.open(r.arena, r.io, path, false) catch |err|
         if (err == error.OutOfMemory) return err else return null;
     errdefer p.close();
@@ -691,7 +692,7 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
     const file = try arena.printSentinel("{s}/registry.sqlite", .{path}, 0);
     const p = try Project.open(arena, io, path, true);
     defer p.close();
-    const id = "20261212-0000000001";
+    const id = "s-000000000001";
     {
         const old = try openWritable(arena, io, file, p, try stamp(p));
         defer old.close();
@@ -703,7 +704,7 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
         );
         try old.write(
             \\INSERT INTO suggestions(id, sender, recipient, source, kind, title, body, fingerprint)
-            \\VALUES (?, 'p-20261212-0000000002', ?, '20261212-0000000003', 'task', 'Check build', 'Test it.', 'test')
+            \\VALUES (?, 'p-00000000024f8d3w', ?, '000000000003', 'task', 'Check build', 'Test it.', 'test')
         , .{ id, p.id.? });
         try sqlite.exec(old.db,
             \\INSERT INTO suggestion_evidence SELECT id, recipient, 'Notes', 'Private' FROM suggestions;
@@ -713,7 +714,7 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
     const r = try openWritable(arena, io, file, p, try stamp(p));
     defer r.close();
     const pending = try Suggestion.get(r, p.id.?, .inbox, id);
-    try testing.expectEqualStrings("20261212-0000000003", pending.source.?);
+    try testing.expectEqualStrings("000000000003", pending.source.?);
     try testing.expectEqualStrings("", pending.properties);
     try testing.expectEqualStrings("Test it.", pending.body.?);
     const sent = try pending.history(r, pending.sender);
@@ -729,7 +730,7 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
     try testing.expectEqual(.accepting, matches[0].suggestion.?.status);
     try testing.expectError(error.NotPending, Suggestion.finish(r, p, id, .inbox, null));
     _ = try r.acceptance(p, .manual);
-    _ = try p.publish(r, record, "# Unrelated\n\n- TYPE: note\n");
+    _ = try p.publish(r, record, "# Unrelated\n\n- TYPE: note\n- CREATED: 2026-12-01T00:00:00.000Z\n");
     try testing.expectError(error.SuggestionConflict, Suggestion.accept(r, p, id, null));
     try testing.expectEqualStrings("Unrelated", (try p.read(record)).summary.title);
     try p.records.?.deleteTree(io, record);
@@ -766,7 +767,7 @@ fn openTestInbox(dir: Dir, arena: mem.Allocator) !struct { Project, Registry } {
 
 fn sendTestSuggestion(r: Registry, p: Project, source: ?Str) !Suggestion {
     return Suggestion.send(r, p, .{
-        .id = try Project.newId(p.arena, p.io),
+        .id = try Project.newSuggestionId(p.arena, p.io),
         .sender = p.id.?,
         .recipient = p.id.?,
         .source = source,
@@ -875,4 +876,44 @@ test "a merge retry acknowledges the existing addition without replacing later e
     const events = try accepted.history(r, p.id.?);
     try testing.expectEqual(2, events.len);
     try testing.expectEqualStrings(target.id, events[1].record_id.?);
+}
+
+test "short IDs distinguish all records and suggestions including hidden items and slugs" {
+    const testing = std.testing;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var memory = std.heap.ArenaAllocator.init(testing.allocator);
+    defer memory.deinit();
+    const arena = memory.allocator();
+    const p, const r = try openTestInbox(tmp.dir, arena);
+    defer p.close();
+    defer r.close();
+    _ = try p.publish(r, "abcd01234567", try Record.render(arena, p.io, "Visible", .note, ""));
+    _ = try p.publish(r, "abcd01234568", "# Hidden\n\n- TYPE: task\n- STATUS: CLOSED\n- CREATED: 2026-12-01T00:00:00.000Z\n");
+    _ = try p.publish(r, "abcdn1234567", try Record.render(arena, p.io, "Third", .note, "- SLUG: abcdn\n"));
+    const proposal: Suggestion = .{
+        .id = "s-1234abcdefgh",
+        .source = null,
+        .sender = p.id.?,
+        .recipient = p.id.?,
+        .type = .note,
+        .title = "First",
+        .body = "",
+    };
+    const first = try Suggestion.send(r, p, proposal, false);
+    var second = proposal;
+    second.title = "Second";
+    second.id = "s-1234bcdefghj";
+    _ = try Suggestion.send(r, p, second, false);
+    _ = try Suggestion.finish(r, p, second.id, .inbox, null);
+    const ids = try @import("ShortIds.zig").load(p, r);
+    try testing.expectEqualStrings("abcd01234567", ids.shorten("abcd01234567"));
+    try testing.expectEqualStrings("k7mx", ids.shorten("k7mx4p9q2v8d"));
+    try testing.expectEqualStrings("abcdn1", ids.shorten("abcdn1234567"));
+    try testing.expectEqualStrings("s-1234a", ids.shorten(first.id));
+    try testing.expectEqualStrings(first.id, (try Suggestion.get(r, p.id.?, null, ids.shorten(first.id))).id);
+    try testing.expectEqualStrings("abcdn1234567", try p.resolve("abcdn1"));
+    second.title = "Retry";
+    const retry = try Suggestion.send(r, p, second, false);
+    try testing.expect(Project.isSuggestionId(retry.id) and !mem.eql(u8, retry.id, second.id));
 }

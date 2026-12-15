@@ -59,24 +59,40 @@ fn visibleFiles(project: Project) !?Visible {
     return visible;
 }
 
+fn wordByte(c: u8) bool {
+    return std.ascii.isAlphanumeric(c) or c == '_';
+}
+
+fn boundaryBefore(line: Str, at: usize) bool {
+    return at == 0 or !wordByte(line[at - 1]);
+}
+
 fn mentions(line: Str, ref: Str) bool {
     const qualified = mem.startsWith(u8, ref, "p-");
-    const prefix_len = "p-".len + ref.len + "/".len;
+    const prefix_len = Project.project_id_len + 1;
     var start: usize = 0;
     while (mem.findPos(u8, line, start, ref)) |at| {
         start = at + ref.len;
-        const bound: ?usize = if (qualified)
-            at
-        else if (mem.endsWith(u8, line[0..at], "p-"))
-            at - 2
-        else if (at >= prefix_len and line[at - 1] == '/' and Project.isProjectId(line[at - prefix_len .. at - 1]))
-            at - prefix_len
-        else
-            null;
-        const is_project = if (bound) |pos| pos == 0 or (!std.ascii.isAlphanumeric(line[pos - 1]) and line[pos - 1] != '_') else false;
-        if (qualified == is_project) return true;
+        if (!boundaryBefore(line, at) or (start < line.len and wordByte(line[start]))) continue;
+        if (qualified) return true;
+        if (mem.endsWith(u8, line[0..at], "s-") and boundaryBefore(line, at - 2)) continue;
+        if (at >= prefix_len and line[at - 1] == '/' and boundaryBefore(line, at - prefix_len) and
+            Project.isProjectId(line[at - prefix_len .. at - 1])) continue;
+        return true;
     }
     return false;
+}
+
+test "record references exclude suggestions, qualified sources and longer words" {
+    const id = "k7mx4p9q2v8d";
+    const source = "p-7mx4p9q2v8dk3nfw/" ++ id;
+    try std.testing.expect(mentions("notes-" ++ id ++ ".md", id));
+    try std.testing.expect(mentions("s-" ++ id ++ " " ++ id, id));
+    try std.testing.expect(!mentions("s-" ++ id, id));
+    try std.testing.expect(!mentions("p-" ++ id ++ "abcd", id));
+    try std.testing.expect(!mentions("abc" ++ id, id));
+    try std.testing.expect(!mentions(source, id));
+    try std.testing.expect(mentions(source, source));
 }
 
 pub fn scan(project: Project, request: Scan) ![]const Hit {

@@ -95,7 +95,7 @@ pub fn list(r: Registry, project: Str, box: Box, all: bool, status: ?Status) ![]
 }
 
 pub fn get(r: Registry, project: Str, box: ?Box, ref: Str) !Suggestion {
-    const match: Str = if (Project.isId(ref)) "id = ?2" else "(slug = ?2 OR substr(id, 10, length(?2)) = ?2)";
+    const match: Str = if (Project.isSuggestionId(ref)) "id = ?2" else "(slug = ?2 OR substr(id, 1, length(?2)) = ?2)";
     const scope = if (box) |b| b.filter() else "(sender = ?1 OR recipient = ?1)";
     const query = try r.arena.printSentinel("SELECT " ++ fields ++ ", body" ++ from ++ " WHERE {s} AND {s} LIMIT 2", .{ match, scope }, 0);
     const stmt = try sqlite.prepare(r.db, query);
@@ -110,8 +110,9 @@ pub fn get(r: Registry, project: Str, box: ?Box, ref: Str) !Suggestion {
     return item;
 }
 
-pub fn header(s: Suggestion, arena: mem.Allocator) !Record {
-    return Record.parse(arena, s.id, try Record.render(arena, s.title, s.type, s.properties), "");
+pub fn header(s: Suggestion, project: Project) !Record {
+    const arena = project.arena;
+    return Record.parse(arena, s.id, try Record.render(arena, project.io, s.title, s.type, s.properties), "");
 }
 
 fn checkRecipient(r: Registry, p: Project, recipient: Str) !void {
@@ -272,10 +273,11 @@ fn writeSubmission(s: Suggestion, writer: *std.Io.Writer, format: enum { record,
     if (s.body.?.len != 0) try writer.print("\n{s}\n", .{mem.trimEnd(u8, s.body.?, "\r\n")});
 }
 
-fn markdown(s: Suggestion, arena: mem.Allocator) !Str {
+fn markdown(s: Suggestion, project: Project) !Str {
+    const arena = project.arena;
     var properties = std.Io.Writer.Allocating.init(arena);
     try s.writeSubmission(&properties.writer, .record);
-    return Record.render(arena, s.title, s.type, properties.written());
+    return Record.render(arena, project.io, s.title, s.type, properties.written());
 }
 
 pub const Preview = struct {
@@ -336,7 +338,7 @@ fn previewIfMissing(s: Suggestion, r: Registry, p: Project, record: Record) !?Pr
 }
 
 pub fn send(r: Registry, p: Project, proposal: Suggestion, resubmit: bool) !Suggestion {
-    _ = try Record.parse(r.arena, proposal.id, try proposal.markdown(r.arena), "");
+    _ = try Record.parse(r.arena, proposal.id, try proposal.markdown(p), "");
     const parts = [_]Str{
         proposal.sender, proposal.recipient, proposal.source orelse "", @tagName(proposal.type), proposal.title, proposal.body.?, proposal.properties,
     };
@@ -361,12 +363,17 @@ pub fn send(r: Registry, p: Project, proposal: Suggestion, resubmit: bool) !Sugg
         }
     }
 
-    try r.write("INSERT INTO suggestions(id,sender,recipient,source,kind,title,body,fingerprint,properties) VALUES (?,?,?,?,?,?,?,?,?)", .{
-        proposal.id, proposal.sender, proposal.recipient, proposal.source, @tagName(proposal.type), proposal.title, proposal.body.?, fingerprint, proposal.properties,
-    });
-    try ctx.save(r, proposal.id, proposal.sender, .submitted, null);
+    var item = proposal;
+    while (true) {
+        try r.write("INSERT INTO suggestions(id,sender,recipient,source,kind,title,body,fingerprint,properties) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING", .{
+            item.id, item.sender, item.recipient, item.source, @tagName(item.type), item.title, item.body.?, fingerprint, item.properties,
+        });
+        if (sql.sqlite3_changes(r.db) != 0) break;
+        item.id = try Project.newSuggestionId(r.arena, r.io);
+    }
+    try ctx.save(r, item.id, item.sender, .submitted, null);
     try sqlite.exec(r.db, "COMMIT");
-    return proposal;
+    return item;
 }
 
 pub fn finish(r: Registry, p: Project, id: Str, box: Box, reason: ?Str) !Suggestion {
@@ -440,7 +447,10 @@ pub fn accept(r: Registry, p: Project, id: Str, into: ?Target) !Suggestion {
             .dismissed, .withdrawn => return error.NotPending,
             .pending => {
                 try row.checkAcceptance(r, project);
-                const reserved = if (into) |target| target.id else try Project.newId(project.arena, project.io);
+                const reserved = if (into) |target| target.id else while (true) {
+                    const candidate = try Project.newId(project.arena, project.io);
+                    if (!try project.hasRecord(candidate)) break candidate;
+                };
                 if (into) |target| merge_revision = target.revision;
                 try r.write("UPDATE suggestions SET status = 'accepting', record_id = ?, checkout = ?, merge_revision = ? WHERE id = ?", .{ reserved, checkout, merge_revision, id });
                 row.record_id = reserved;
@@ -474,7 +484,7 @@ pub fn accept(r: Registry, p: Project, id: Str, into: ?Target) !Suggestion {
     } else blk: {
         if (s.status == .accepted) return error.MissingRecord;
         try s.checkAcceptance(r, project);
-        break :blk (try project.publish(r, record_id, try s.markdown(project.arena))).revision;
+        break :blk (try project.publish(r, record_id, try s.markdown(project))).revision;
     };
     if (s.status != .accepted) {
         errdefer diagnostic(.yellow, "Record {s} exists. Retry 'lorebin accept {s}' in this checkout to finish the registry update.", .{ record_id, id });
