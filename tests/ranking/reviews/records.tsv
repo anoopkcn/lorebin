@@ -1,0 +1,5 @@
+001xm4gpdagw	- Ended header parsing on the first blank line after properties, accumulated `- FILES:` into `[]const Str` (simplifying `retrieval.zig`), applied the CommonMark backtick fence rule, tracked multi-line/inline HTML comments, rejected NUL bytes and non-`OPEN`/`CLOSED` task statuses, normalized appended CRLF line endings, and matched `--section` case-insensitively.
+00hfefd6zw2x	Use the repository's own build of Lorebin to track development. A contributor should be able to find open work and resume it from a fresh checkout without a separate task list.
+006jy5vvmyyf	`main` in `src/main.zig` opens standard output with `Io.File.stdout().writer(...)`. That writer uses positional writes when standard output is a regular file. `writerStreaming` writes at the current offset and respects `O_APPEND`.
+006jy5vvmyyf	Switch standard output to a streaming writer. Add a CLI test that appends `lorebin version` to a file with an existing line and checks both lines. Decide how a closed pipe should end the command: a quiet exit is the usual behavior.
+cache1234567	The cache holds too many rows.

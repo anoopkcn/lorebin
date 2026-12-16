@@ -86,3 +86,6 @@ report_tokens "show --brief" "$tmp/summary/"*
 report_tokens "skill show" "$tmp/guide"
 
 sh tests/ranking/locations.sh "$bin"
+if command -v git >/dev/null; then
+    sh tests/ranking/reviews.sh "$bin"
+fi
