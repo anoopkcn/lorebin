@@ -849,6 +849,43 @@ test "reconciliation loads only changed files" {
     try testing.expectEqualStrings(one.id, (try search(project, .{ .text = "longer" })).matches[0].record.id);
 }
 
+test "indexed verification conditions preserve manual text and distinguish repeated checks" {
+    const testing = std.testing;
+    const verification = @import("verification.zig");
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const project = try Project.open(alloc, testing.io, try tmp.dir.realPathFileAlloc(testing.io, ".", alloc), true);
+    defer project.close();
+    const task = try project.createRecord(null, "Checks", .task, "- VERIFIED: 2026-12-10\r\n\r\n## Verification\r\n\r\nBoth checks passed.\r\n\r\n" ++
+        "## Verification conditions (2026-12-10T09:00:00.000Z)\r\n\r\n- Supplied tool: zig=0.17.1\r\n\r\n" ++
+        "The following is an example.\r\n\r\n- Observed local edits: yes\r\n");
+    _ = try project.update(null, task.id, null, &.{.{ .new_section = .{
+        .section = "Verification conditions (2026-12-10T09:00:00.000Z)",
+        .text = "- Observed local edits: no\n- Supplied input: build.zig",
+    } }});
+    _ = try sync.refresh(project, &.{});
+    const db = try openSnapshot(project);
+    defer _ = sql.sqlite3_close(db);
+    const rows = try metadata.Rows.init(db, metadata.selects);
+    defer rows.deinit();
+    const stmt = try prepare(db, "SELECT doc FROM records");
+    defer _ = sql.sqlite3_finalize(stmt);
+    try testing.expect(try step(stmt));
+    const indexed = try rows.read(alloc, sql.sqlite3_column_int64(stmt, 0), false);
+    const file = try project.read(task.id);
+    const checks = try verification.checks(alloc, indexed);
+    try testing.expectEqualDeep(try verification.checks(alloc, file), checks);
+    try testing.expectEqualStrings(file.text, indexed.text);
+    try testing.expectEqual(2, checks.len);
+    try testing.expect(checks[0].observed.local_edits == null);
+    try testing.expectEqualStrings("zig=0.17.1", checks[0].supplied.tools[0]);
+    try testing.expectEqual(false, checks[1].observed.local_edits.?);
+    try testing.expectEqualStrings("build.zig", checks[1].supplied.inputs[0]);
+}
+
 test "search restores indexed fields and follows only relevant links" {
     const testing = std.testing;
     var tmp = testing.tmpDir(.{});

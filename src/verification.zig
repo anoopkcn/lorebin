@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const mem = std.mem;
 const epoch = std.time.epoch;
 const Project = @import("Project.zig");
@@ -32,6 +33,114 @@ pub fn validDate(value: Str) bool {
     return parseDate(value) != null;
 }
 
+const heading_prefix = "Verification conditions (";
+
+const Observed = struct {
+    platform: ?Str = null,
+    commit: ?Str = null,
+    local_edits: ?bool = null,
+};
+
+pub const Check = struct {
+    at: Str,
+    observed: Observed,
+    supplied: struct {
+        tools: []const Str,
+        dependencies: []const Str,
+        inputs: []const Str,
+    },
+
+    pub fn fromSection(arena: mem.Allocator, section: Record.Section) !?Check {
+        if (section.level != 2) return null;
+        const suffix = mem.cutPrefix(u8, section.heading, heading_prefix) orelse return null;
+        const at = mem.cutSuffix(u8, suffix, ")") orelse return null;
+        if (!Record.validTimestamp(at)) return null;
+
+        var observed: Observed = .{};
+        var tools: std.ArrayList(Str) = .empty;
+        var dependencies: std.ArrayList(Str) = .empty;
+        var inputs: std.ArrayList(Str) = .empty;
+        var found = false;
+        var lines = mem.splitScalar(u8, mem.trimStart(u8, section.text, " \t\r\n"), '\n');
+        while (lines.next()) |raw| {
+            const field = mem.cutPrefix(u8, mem.trim(u8, raw, " \t\r"), "- ") orelse break;
+            if (mem.cutPrefix(u8, field, "Observed platform: ")) |platform| {
+                observed.platform = platform;
+            } else if (mem.cutPrefix(u8, field, "Observed commit: ")) |hash| {
+                observed.commit = commitHash(hash);
+            } else if (mem.cutPrefix(u8, field, "Observed local edits: ")) |edits| {
+                observed.local_edits = if (mem.eql(u8, edits, "yes")) true else if (mem.eql(u8, edits, "no")) false else null;
+            } else if (mem.cutPrefix(u8, field, "Supplied tool: ")) |tool| {
+                try tools.append(arena, tool);
+            } else if (mem.cutPrefix(u8, field, "Supplied dependency: ")) |dependency| {
+                try dependencies.append(arena, dependency);
+            } else if (mem.cutPrefix(u8, field, "Supplied input: ")) |input| {
+                try inputs.append(arena, input);
+            } else continue;
+            found = true;
+        }
+        if (!found) return null;
+        return .{
+            .at = at,
+            .observed = observed,
+            .supplied = .{ .tools = tools.items, .dependencies = dependencies.items, .inputs = inputs.items },
+        };
+    }
+};
+
+fn commitHash(value: Str) ?Str {
+    if (value.len != 40 and value.len != 64) return null;
+    return if (mem.findNone(u8, value, "0123456789abcdef") == null) value else null;
+}
+
+fn observe(project: Project, env: *const std.process.Environ.Map) !Observed {
+    var result: Observed = .{ .platform = @tagName(builtin.cpu.arch) ++ "-" ++ @tagName(builtin.os.tag) };
+    const status = try runGit(project, env, &.{
+        "git",          "-c",                       "core.fsmonitor=false", "status", "--porcelain=v2", "--branch",           "--no-ahead-behind",
+        "--no-renames", "--untracked-files=normal", "-z",                   "--",     ".",              ":(exclude).lorebin",
+    }, 1024 * 1024) orelse return result;
+    var entries = mem.tokenizeScalar(u8, status, 0);
+    while (entries.next()) |entry| {
+        if (mem.cutPrefix(u8, entry, "# branch.oid ")) |oid| {
+            result.commit = commitHash(oid);
+            result.local_edits = false;
+        } else if (entry[0] != '#') {
+            result.local_edits = true;
+            break;
+        }
+    }
+    return result;
+}
+
+pub const Capture = struct {
+    date: ?Str = null,
+    conditions: ?Record.SectionText = null,
+
+    pub fn now(project: Project, env: *const std.process.Environ.Map, supplied: Str) !Capture {
+        const arena = project.arena;
+        const observed = try observe(project, env);
+        const at = try Record.timestamp(arena, project.io);
+        const edits: Str = if (observed.local_edits) |dirty| if (dirty) "yes" else "no" else "unknown";
+        return .{
+            .date = at[0..10],
+            .conditions = .{
+                .section = try arena.print(heading_prefix ++ "{s})", .{at}),
+                .text = try arena.print("- Observed platform: {s}\n- Observed commit: {s}\n- Observed local edits: {s}{s}", .{
+                    observed.platform.?, observed.commit orelse "unavailable", edits, supplied,
+                }),
+            },
+        };
+    }
+};
+
+pub fn checks(arena: mem.Allocator, record: Record) ![]const Check {
+    var result: std.ArrayList(Check) = .empty;
+    for (record.sections) |section| {
+        if (try Check.fromSection(arena, section)) |check| try result.append(arena, check);
+    }
+    return result.items;
+}
+
 fn nextMidnight(value: Str) ?u64 {
     const date = parseDate(value) orelse return null;
     const year = date.year;
@@ -42,7 +151,7 @@ fn nextMidnight(value: Str) ?u64 {
     return days * std.time.s_per_day;
 }
 
-fn relative(path: Str) ?Str {
+pub fn relativePath(path: Str) ?Str {
     var name = path;
     while (mem.startsWith(u8, name, "./")) name = name[2..];
     if (mem.findAny(u8, name, "\\:") != null) return null;
@@ -128,7 +237,7 @@ pub fn changes(project: Project, record: Record, env: *const std.process.Environ
     const since = nextMidnight(record.verified orelse return &.{}) orelse return &.{};
     const arena = project.arena;
     var files: Files = .empty;
-    for (record.files) |file| try files.put(arena, relative(file) orelse continue, .{});
+    for (record.files) |file| try files.put(arena, relativePath(file) orelse continue, .{});
     if (files.count() == 0) return &.{};
     const git = try gitHistory(project, env, &files, since);
     var changed: std.ArrayList(Change) = .empty;

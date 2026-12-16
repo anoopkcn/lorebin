@@ -113,7 +113,7 @@ sections: []const Section,
 unclosed_block: bool = false,
 links: []const Link,
 
-fn validTimestamp(value: Str) bool {
+pub fn validTimestamp(value: Str) bool {
     const format = "0000-00-00T00:00:00.000Z";
     if (value.len != format.len) return false;
     for (value, format) |c, expected| {
@@ -149,7 +149,7 @@ pub fn render(arena: mem.Allocator, io: std.Io, title: Str, kind: Kind, properti
 }
 
 pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Record {
-    const path = try mem.concat(arena, u8, &.{ ".lorebin/records/", id, "/RECORD.md" });
+    const path = if (id.len == 0) "the new record" else try mem.concat(arena, u8, &.{ ".lorebin/records/", id, "/RECORD.md" });
     if (mem.findScalar(u8, text, 0) != null) return invalid(path, 1, "NUL byte in record");
     var title: ?Str = null;
     var kind: ?Kind = null;
@@ -367,11 +367,14 @@ pub fn revision(arena: mem.Allocator, text: Str) !Str {
     return arena.dupe(u8, &std.fmt.bytesToHex(hash, .lower));
 }
 
+pub const SectionText = struct { section: Str, text: Str };
+
 pub const Edit = union(enum) {
     rewrite: Str,
     title: Str,
     field: struct { key: Str, value: ?Str, action: enum { set, add, remove } = .set },
-    append: struct { section: Str, text: Str },
+    append: SectionText,
+    new_section: SectionText,
     replace: struct { section: Str, text: ?Str },
 };
 
@@ -439,18 +442,18 @@ pub fn checkNewSection(record: Record) !void {
     }
 }
 
-fn changeSection(record: Record, arena: mem.Allocator, heading: Str, body: ?Str, append: bool) !Str {
+fn changeSection(record: Record, arena: mem.Allocator, heading: Str, body: ?Str, mode: enum { append, replace, create }) !Str {
     const text = record.text;
     const newline: Str = if (mem.find(u8, text, "\r\n") != null) "\r\n" else "\n";
     var end = text.len;
     var start = end;
-    var i = record.sections.len - 1;
+    var i = if (mode == .create) 0 else record.sections.len - 1;
     while (i > 0) : (i -= 1) {
         const section = record.sections[i];
         if (!std.ascii.eqlIgnoreCase(section.heading, heading)) continue;
         end = record.sectionEnd(i);
         if (body == null) return record.splice(arena, text[section.start..end], "");
-        start = if (append) end else record.positionOf(section.text);
+        start = if (mode == .append) end else record.positionOf(section.text);
         break;
     }
     var content = mem.trimEnd(u8, body orelse return text, "\r\n");
@@ -468,8 +471,9 @@ pub fn edited(record: Record, arena: mem.Allocator, edit: Edit) !Str {
         .rewrite => |updated| updated,
         .title => |value| record.splice(arena, record.summary.title, value),
         .field => |field| record.changeField(arena, field),
-        .replace => |change| record.changeSection(arena, change.section, change.text, false),
-        .append => |change| record.changeSection(arena, change.section, change.text, true),
+        .replace => |change| record.changeSection(arena, change.section, change.text, .replace),
+        .append => |change| record.changeSection(arena, change.section, change.text, .append),
+        .new_section => |change| record.changeSection(arena, change.section, change.text, .create),
     };
 }
 

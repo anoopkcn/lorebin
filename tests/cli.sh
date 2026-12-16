@@ -406,6 +406,79 @@ mkdir -p verification/project/src
     PATH=/nonexistent "$bin" show "$id" --json | cmp - approximate
 )
 
+mkdir -p captures/checkout/project/src
+(
+    cd captures/checkout/project
+    export UNRELATED_SECRET=lorebin-private-value-93218
+    "$bin" init >/dev/null
+    plain=$("$bin" new "Date only" --verified 2024-02-29 -m 'Original observation.')
+    "$bin" show "$plain" --json | jq -e '.result.verified == "2024-02-29"' >/dev/null
+    "$bin" edit "$plain" --title "Still date only" --verified 2025-03-01 >/dev/null
+    "$bin" show "$plain" --full --json | jq -e '
+        .result | (has("checks") | not) and (.text | contains("- VERIFIED: 2025-03-01") and contains("Original observation."))
+    ' >/dev/null
+    absent=$("$bin" new "No repository" --type note --verified now --input src/example -m '## Verification conditions (2026-12-10T09:00:00.000Z)
+
+- The failing case required a cold cache.')
+    PATH=/nonexistent "$bin" edit "$absent" --verified now --tool 'builder=$(touch injected)' >/dev/null
+    "$bin" show "$absent" --json | jq -e '.result.summary == "- The failing case required a cold cache."' >/dev/null
+    "$bin" show "$absent" --full --json | jq -e '
+        .result.checks | length == 2 and all(.observed.commit == null and .observed.local_edits == null and
+        (.observed.platform | length > 0)) and .[1].supplied.tools == ["builder=$(touch injected)"]
+    ' >/dev/null
+    git init -q ..
+    git config user.name Tester
+    git config user.email test@example.org
+    git config commit.gpgsign false
+    echo one >'src/a b'
+    git add src
+    git commit -qm 'Add a verification input'
+    head=$(git rev-parse HEAD)
+    "$bin" sync >/dev/null
+    id=$("$bin" new "Two checks" --verified now --tool zig=0.17.1 --tool tar=1.0 --dependency sqlite=3.55 --input './src/a b' -m 'Original text.')
+    file=.lorebin/records/$id/RECORD.md
+    "$bin" show "$id" --full --json >../../first
+    echo two >>'src/a b'
+    git add src
+    cp ../.git/index ../../before
+    "$bin" edit "$id" --verified now --dependency sqlite=3.56 --input 'src/a b' --input build.zig --append Verification -m 'Retested the upgrade.' >/dev/null
+    cmp ../.git/index ../../before
+    "$bin" edit "$id" --add-tag tested >/dev/null
+    "$bin" show "$id" --full --json >../../second
+    jq -e --arg head "$head" --slurpfile first ../../first '
+        .result | (.text | contains("Original text.") and contains("Retested the upgrade.")) and
+        (.checks | length == 2 and all(.observed.commit == $head) and .[0] == $first[0].result.checks[0] and
+        .[0].observed.local_edits == false and .[0].supplied == {tools:["zig=0.17.1","tar=1.0"],dependencies:["sqlite=3.55"],inputs:["src/a b"]} and
+        .[1].observed.local_edits == true and .[1].supplied == {tools:[],dependencies:["sqlite=3.56"],inputs:["src/a b","build.zig"]})
+    ' ../../second >/dev/null
+    "$bin" show "$id" --json | jq -e --slurpfile full ../../second '
+        .result | .verified == $full[0].result.checks[1].at[:10] and .verification == "Retested the upgrade."
+    ' >/dev/null
+    printf '\n## Extra\n\nUnstructured text.\n' >>"$file"
+    "$bin" sync "$id" >/dev/null
+    query="SELECT id, verified, markdown FROM records JOIN content USING(doc) ORDER BY id"
+    "$bin" query "$query" --json >../../indexed
+    jq -e --arg id "$id" --arg plain "$plain" --rawfile md "$file" '
+        .result.rows | any(.[0] == $id and .[2] == $md) and any(.[0] == $plain and .[1] == "2025-03-01")
+    ' ../../indexed >/dev/null
+    mv .lorebin/cache/index.sqlite ../../old-index
+    "$bin" sync >/dev/null
+    "$bin" query "$query" --json | cmp - ../../indexed
+    "$bin" show "$id" --full --json | jq -e --slurpfile prev ../../second '.result.checks == $prev[0].result.checks' >/dev/null
+    expect_error 2 new "Date" --verified 2026-02-29
+    expect_error 2 new "Unclosed" --verified now -m '~~~'
+    grep -q 'the new record' err
+    expect_error 2 edit "$plain" --verified 2025-03-01 --input src/example
+    expect_error 2 edit "$plain" --verified now --input ../outside
+    expect_error 2 edit "$plain" --verified now --tool zig
+    expect_error 2 edit "$plain" --verified now --dependency 'sqlite='
+    expect_error 2 edit "$plain" --verified now --input 'name<!--'
+    test ! -e injected
+    if grep -aFq "$UNRELATED_SECRET" .lorebin/records/*/RECORD.md .lorebin/cache/index.sqlite ../../old-index ../../indexed ../../first ../../second; then
+        exit 1
+    fi
+)
+
 mkdir projects
 (
     cd projects

@@ -26,7 +26,7 @@ Preserve `CREATED`. Lorebin maintains `UPDATED` on edits. For `missing CREATED`,
 
 Read sections before using `--replace` or `--clear`. Both affect subsections too. For concurrent edits, pass `.result.record.revision` from `lorebin show ID --full --json` to `edit ID --revision HASH`. Reconcile changes before retrying.
 
-Describe the fix in `Resolution`. Record checks, results and gaps in `Verification`. Add affected paths with `--add-file PATH`. Set `--verified YYYY-MM-DD` only after checking, using the UTC date.
+Describe the fix in `Resolution` and checks, results and gaps in `Verification`. Add paths with `--add-file PATH`. After checking, use `--verified YYYY-MM-DD` for the UTC date or `--verified now` for current conditions.
 
 ```sh
 lorebin edit ID --clear "Next step" --status closed

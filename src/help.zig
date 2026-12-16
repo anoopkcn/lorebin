@@ -33,6 +33,16 @@ const global_options =
     \\
 ;
 
+const verification_options =
+    \\Use --verified YYYY-MM-DD for a date alone. After running a check, use
+    \\--verified now to save the UTC time and platform. If Git is available,
+    \\Lorebin also records the commit and whether you have local edits.
+    \\You can repeat these options with --verified now.
+    \\  --tool NAME=VERSION          Record a tool version you supply
+    \\  --dependency NAME=VERSION    Record a dependency version you supply
+    \\  --input PATH                 Name a project-relative input file
+;
+
 const similar_scope =
     \\Choose one scope for related work:
     \\      --local         Check this checkout and the shared inbox
@@ -206,6 +216,7 @@ pub fn command(cmd: Command) Str {
             \\      --origin ID       Record a contribution's origin as PROJECT/ID
             \\      --supersedes ID   Replace a note or decision of the same type
             \\
+        ++ "\n" ++ verification_options ++ "\n\n" ++
             \\Before recording a decision, review 'lorebin list --type decision'.
             \\Repeat --supersedes ID for each decision the new choice replaces.
             \\
@@ -275,6 +286,7 @@ pub fn command(cmd: Command) Str {
             \\  -n, --limit N    Limit similar matches (default 10)
             \\
             \\For tasks the summary includes progress, verification, blockers and next steps.
+            \\With --full --json, .result.checks lists captured conditions when present.
             \\For a superseded note or decision, show identifies its current replacements.
             \\In JSON, .result.superseded_by lists their full IDs. An empty list means
             \\no replacement was found. A null value means the check failed.
@@ -330,7 +342,6 @@ pub fn command(cmd: Command) Str {
             \\Records only:
             \\  --title TITLE                     Change the title
             \\  --status open|closed              Reopen or close a task
-            \\  --verified YYYY-MM-DD             Record the verification date
             \\  --revision HASH                   Reject stale edits
             \\  --add-file PATH | --remove-file PATH
             \\  --add-source ID | --remove-source ID
@@ -338,6 +349,7 @@ pub fn command(cmd: Command) Str {
             \\  --replace SECTION                 Supply -m TEXT, --message TEXT or --stdin
             \\  --clear SECTION                   Remove the section and its subsections
             \\
+        ++ "\n" ++ verification_options ++ "\n\n" ++
             \\Close any open code fence or HTML comment before adding a new section.
             \\With no changes specified, edit opens a record in VISUAL or EDITOR.
             \\A changed record gets a new UPDATED timestamp and keeps its original CREATED.
@@ -345,6 +357,7 @@ pub fn command(cmd: Command) Str {
             \\Examples:
             \\  lorebin edit ID --slug fix-cache
             \\  lorebin edit fix-cache --append Findings -m "The cache was stale."
+            \\  lorebin edit fix-cache --verified now --tool zig=0.17.1 --input build.zig
             \\  lorebin edit fix-cache --clear "Next step" --status closed
         ),
         .todo => page("Preview source comments that can become tasks.", "todo",

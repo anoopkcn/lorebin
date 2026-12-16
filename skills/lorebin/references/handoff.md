@@ -12,7 +12,7 @@ Check changes to paths listed in `FILES` before relying on old verification. Git
 
 Keep the task open. Explain what you established, which approaches failed, what remains uncertain and what blocks progress. The summary uses the last nonempty `Attempts`, `Findings`, `Progress` or `Resolution` section in file order. Appending to an earlier section can leave an older conclusion in the summary.
 
-Record how you verified the findings, under what conditions and what remains unchecked. Set `--verified YYYY-MM-DD` to the UTC date of the checks. Update it only when you repeat them.
+Record what you checked and what remains untested. After a check, use `--verified YYYY-MM-DD` for the UTC date or `--verified now` to include the platform and available Git state. Supply relevant versions and paths with `--tool NAME=VERSION`, `--dependency NAME=VERSION` and `--input PATH`. Read `.result.checks` with `show ID --full --json`.
 
 Leave one concrete action in `Next step`. Read the existing section before replacing it because replacement also removes subsections.
 

@@ -774,6 +774,27 @@ fn checkedItem(value: Str) !Str {
     return value;
 }
 
+fn captureVerification(init: std.process.Init, args: *Args, project: Project) !verification_history.Capture {
+    const when = try args.option("--verified") orelse return .{};
+    if (verification_history.validDate(when)) return .{ .date = when };
+    if (!mem.eql(u8, when, "now")) return error.InvalidInput;
+    var supplied = Io.Writer.Allocating.init(project.arena);
+    inline for (.{ "tool", "dependency", "input" }) |kind| {
+        while (try args.option("--" ++ kind)) |value| {
+            if (mem.find(u8, value, "<!--") != null) return error.InvalidInput;
+            const item = if (comptime mem.eql(u8, kind, "input"))
+                verification_history.relativePath(try recordPath(project.arena, value)) orelse return error.InvalidInput
+            else blk: {
+                const pair = mem.cutScalar(u8, value, '=') orelse return error.InvalidInput;
+                if (pair[0].len == 0 or pair[1].len == 0 or mem.findAny(u8, pair[0], " \t") != null) return error.InvalidInput;
+                break :blk value;
+            };
+            try supplied.writer.print("\n- Supplied " ++ kind ++ ": {s}", .{item});
+        }
+    }
+    return verification_history.Capture.now(project, init.environ_map, supplied.written());
+}
+
 const Field = enum {
     TAGS,
     FILES,
@@ -891,10 +912,17 @@ fn runNew(init: std.process.Init, args: *Args, project: Project, out: Output) !v
         const origin = if (Project.qualified(value) != null) value else try refs.resolveTarget(value);
         try properties.writer.print("- ORIGIN: {s}\n", .{origin});
     }
+    const capture = try captureVerification(init, args, project);
+    if (capture.date) |date| try properties.writer.print("- VERIFIED: {s}\n", .{date});
     const title = try args.one();
     if (check) try checkDuplicates(project, refs.registry, title, kind, files.items, out);
     if (input) |body| try properties.writer.print("\n{s}\n", .{mem.trimEnd(u8, try body.read(init, project), "\r\n")});
-    try out.saved(try project.createRecord(refs.registry, title, kind, properties.written()));
+    var text = try Record.render(arena, init.io, title, kind, properties.written());
+    if (capture.conditions) |conditions| {
+        const draft = try Record.parse(arena, "", text, "");
+        text = try draft.edited(arena, .{ .new_section = conditions });
+    }
+    try out.saved(try project.publish(refs.registry, null, text));
 }
 
 fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Output, cmd: Command) !void {
@@ -1000,10 +1028,7 @@ fn runEdit(init: std.process.Init, args: *Args, refs: *Registry.References, out:
         try edits.append(arena, .{ .field = .{ .key = "SLUG", .value = slug } });
     }
     if (try Args.taskStatus(try args.option("--status"))) |v| try edits.append(arena, .{ .field = .{ .key = "STATUS", .value = v } });
-    if (try args.option("--verified")) |v| {
-        if (!verification_history.validDate(v)) return error.InvalidInput;
-        try edits.append(arena, .{ .field = .{ .key = "VERIFIED", .value = v } });
-    }
+    const capture = try captureVerification(init, args, p);
     inline for ([_]struct { Str, Field }{
         .{ "tag", .TAGS },
         .{ "file", .FILES },
@@ -1034,7 +1059,7 @@ fn runEdit(init: std.process.Init, args: *Args, refs: *Registry.References, out:
     }
     const item = try resolveItem(p, refs.registry, target);
     if (item == .suggestion) {
-        if (revision != null or (append == null and (input != null or edits.items.len == 0))) return error.SuggestionEdit;
+        if (revision != null or capture.date != null or (append == null and (input != null or edits.items.len == 0))) return error.SuggestionEdit;
         const review: ?Suggestion.Review = if (append) |section| .{ .section = section, .text = try input.?.read(init, p) } else null;
         const r = try Registry.open(init, p, true);
         defer r.close();
@@ -1048,6 +1073,8 @@ fn runEdit(init: std.process.Init, args: *Args, refs: *Registry.References, out:
             .{ .replace = .{ .section = heading.?, .text = text } });
     }
     const id = item.record;
+    if (capture.date) |date| try edits.append(arena, .{ .field = .{ .key = "VERIFIED", .value = date } });
+    if (capture.conditions) |conditions| try edits.append(arena, .{ .new_section = conditions });
     if (edits.items.len == 0) {
         const record = try p.read(id);
         if (revision) |expected| if (!mem.eql(u8, expected, record.summary.revision)) return error.StaleRevision;
@@ -1265,8 +1292,15 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
         break :blk history.forId(record.summary.id);
     };
     if (view == .full) {
-        if (out.json and record.summary.type == .task) return out.result(.{ .record = record.summary, .text = record.text });
-        if (out.json) return out.result(.{ .record = record.summary, .text = record.text, .superseded_by = replacements });
+        if (out.json) {
+            const checks = try verification_history.checks(arena, record);
+            if (record.summary.type == .task) {
+                if (checks.len == 0) return out.result(.{ .record = record.summary, .text = record.text });
+                return out.result(.{ .record = record.summary, .text = record.text, .checks = checks });
+            }
+            if (checks.len == 0) return out.result(.{ .record = record.summary, .text = record.text, .superseded_by = replacements });
+            return out.result(.{ .record = record.summary, .text = record.text, .superseded_by = replacements, .checks = checks });
+        }
         for (replacements orelse &.{}) |id| diagnostic(.yellow, "Superseded by {s}.", .{id});
         if (record.summary.conflicts_with) |id| diagnostic(.yellow, "Conflicts with {s}. Run 'lorebin doctor'.", .{id});
         return out.term.writer.print("{s}  revision {s}\n{s}", .{ record.summary.id, record.summary.revision, record.text });
@@ -1291,6 +1325,7 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
     if (record.summary.type != .task) {
         var summary: Str = "";
         for (record.sections) |section| {
+            if (try verification_history.Check.fromSection(arena, section) != null) continue;
             var paragraphs = section.paragraphs();
             const text = paragraphs.next() orelse continue;
             if (summary.len == 0) summary = text;
