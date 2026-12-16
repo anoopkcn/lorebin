@@ -123,9 +123,24 @@ The `result` object shows a closed task and a note. The note has no status, so i
 
 ## Package a release
 
-Run `zig build release` with `tar` and `zip` on your `PATH`. It creates five archives in `zig-out/releases/`. Linux and macOS each get `x86_64` and `aarch64` tarballs. Windows x64 gets `lorebin-x86_64-windows.zip`. Each archive contains the executable and the license. The Linux binaries link statically against musl.
+Set the candidate version in `build.zig.zon`. On Linux or macOS, run these checks from the repository root with `tar`, `zip`, `unzip` and `shasum` on your `PATH`.
 
-To publish a release, set `.version` in `build.zig.zon` and commit the change. Prefix that value with `v` to form the Git tag and push the tag. The [release workflow](.github/workflows/release.yml) checks the version, runs the tests and verifies the installer on Linux. It extracts the Windows ZIP on a Windows runner, checks the version and runs the smoke test. Once the checks pass, it publishes all five archives and `SHA256SUMS` on GitHub Releases.
+```sh
+zig build test
+zig build ranking
+zig build release
+(cd zig-out/releases && shasum -a 256 *.tar.gz *.zip > SHA256SUMS)
+version=$(sed -n 's/^ *\.version = "\([^"]*\)",$/\1/p' build.zig.zon)
+sh tests/release.sh "v$version"
+```
+
+The [package test](tests/release.sh) checks five archives in `zig-out/releases/`. Linux and macOS each get `x86_64` and `aarch64` tarballs. Windows x64 gets `lorebin-x86_64-windows.zip`. Each archive must contain only the executable and the license. The Linux binaries link statically against musl.
+
+The test serves the local archives to the installer through a temporary replacement for `curl`. It checks the installed version, runs the smoke test, compares the embedded guides with their sources and verifies that a corrupt download leaves the previous binary intact. Only the package for the host platform runs. [Test the upgrade](#test-an-upgrade) separately on disposable data.
+
+To check a candidate without publishing, run the [Release workflow](.github/workflows/release.yml) manually on its branch. The build job tests the Linux x86-64 package. The other [hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) test Linux ARM64, both macOS packages and Windows x64. Review the ranking report and the results for each platform before tagging.
+
+Publishing requires a separate tag push. The tag must match the committed version prefixed with `v`. After the package checks pass, the tag workflow verifies the checksums again and publishes the five archives and `SHA256SUMS` on GitHub Releases.
 
 ## Edit the website
 

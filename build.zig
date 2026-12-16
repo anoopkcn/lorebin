@@ -35,7 +35,7 @@ pub fn build(b: *std.Build) void {
         const windows = platform.result.os.tag == .windows;
         const ext = if (windows) "zip" else "tar.gz";
         const name = b.fmt("lorebin-{t}-{t}.{s}", .{ platform.result.cpu.arch, platform.result.os.tag, ext });
-        const pack = if (windows) b.addSystemCommand(&.{ "zip", "-qj" }) else b.addSystemCommand(&.{ "tar", "-czf" });
+        const pack = if (windows) b.addSystemCommand(&.{ "zip", "-qj" }) else b.addSystemCommand(&.{ "tar", "--format=ustar", "-czf" });
         const archive = pack.addOutputFileArg(name);
         pack.addFileInput(b.path("LICENSE"));
         pack.addArg("LICENSE");
