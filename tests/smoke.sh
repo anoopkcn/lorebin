@@ -52,6 +52,13 @@ trap 'rm -rf "$tmp"' EXIT
 
     mkdir src
     echo '// TODO: Check concurrent conversion' >src/sample.zig
+    cp src/sample.zig src/two,parts.zig
+    code=0
+    "$bin" todo --apply >out 2>err || code=$?
+    test "$code" -eq 2
+    test ! -s out
+    grep -Fq 'src/two,parts.zig' err
+    cmp src/sample.zig src/two,parts.zig
     "$bin" todo --file src/sample.zig --apply &
     first=$!
     "$bin" todo --file src/sample.zig --apply

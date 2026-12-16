@@ -869,7 +869,7 @@ const Input = union(enum) {
 };
 
 fn checkedItem(value: Str) !Str {
-    if (mem.find(u8, value, "<!--") != null or mem.findScalar(u8, value, ',') != null) return error.InvalidInput;
+    if (!Record.validListItem(value)) return error.InvalidInput;
     return value;
 }
 
@@ -1625,7 +1625,8 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             const request: source.Scan = if (cmd == .ref) .{
                 .ref = .{ .id = try refs.resolveTarget(try args.one()) },
             } else blk: {
-                const file = try args.option("--file");
+                const file = try args.optionValue("--file");
+                if (file != null and file.?.len == 0) return error.InvalidInput;
                 const line = if (try args.once("--line")) |n| std.fmt.parseInt(usize, n, 10) catch return error.InvalidInput else null;
                 const revision = try args.option("--revision");
                 const apply = args.remove("--apply") != null;
@@ -1640,7 +1641,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
                     try terminal.write(out.term, terminal.id_color, id);
                     try writer.writeAll("  ");
                 }
-                try terminal.write(out.term, .bold, hit.path);
+                try terminal.write(out.term, .bold, try displayPath(arena, hit.path));
                 try writer.print(":{d}: {s}\n", .{ hit.line, hit.text });
             }
         },

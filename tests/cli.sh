@@ -2372,6 +2372,53 @@ mkdir -p repo/.lorebin repo/nested/.lorebin
     "$bin" todo --file scratch/demo.zig --json | jq -e '[.result[].path] == ["scratch/demo.zig"]' >/dev/null
 )
 
+for dir in todo-git todo-plain; do
+    mkdir "$dir"
+    (
+        cd "$dir"
+        if test "$dir" = todo-git; then git init -q; fi
+        "$bin" init >/dev/null
+        sample="$tmp/ignored.orig"
+        path=$(printf 'two\nlines.zig')
+        cp "$sample" "a valid.zig"
+        cp "$sample" "$path"
+        "$bin" todo --json | jq -e --arg path "$path" '
+            [.result[].path] == ["a valid.zig", $path]' >/dev/null
+        "$bin" todo --file "$path" | grep -Fq '"two\nlines.zig":1:'
+        expect_error 2 todo --apply --json
+        grep -Fq '"two\nlines.zig"' err
+        grep -Fq 'FILES' err
+        expect_error 2 todo --apply --file "$path"
+        grep -Fq '"two\nlines.zig"' err
+        cmp "$sample" "$path"
+        cmp "$sample" "a valid.zig"
+        "$bin" list --file two --json | jq -e '.result == []' >/dev/null
+        "$bin" list --all --json | jq -e '.result == []' >/dev/null
+        "$bin" todo --file "a valid.zig" --apply --json | jq -e '.result[0].id != null' >/dev/null
+        "$bin" list --file "a valid.zig" --json | jq -e '.result | length == 1' >/dev/null
+        cmp "$sample" "$path"
+        printf 'No markers here.\n' >"$path"
+        cp "$sample" ok.zig
+        "$bin" todo --apply --json | jq -e '[.result[].path] == ["ok.zig"]' >/dev/null
+    )
+done
+
+mkdir todo-paths
+(
+    cd todo-paths
+    "$bin" init >/dev/null
+    cp "$tmp/ignored.orig" file.zig
+    for path in ' file.zig' 'file.zig ' 'two,files.zig' 'before<!--after.zig' "$(printf 'two\rlines.zig')"; do
+        cp file.zig "$path"
+        "$bin" todo --file "$path" --json | jq -e --arg path "$path" '[.result[].path] == [$path]' >/dev/null
+        expect_error 2 todo --file "$path" --apply
+        grep -Fq 'FILES' err
+        cmp "$tmp/ignored.orig" "$path"
+    done
+    cmp "$tmp/ignored.orig" file.zig
+    "$bin" list --all --json | jq -e '.result == []' >/dev/null
+)
+
 cp -R "$fixture" zenv
 cd zenv
 mkdir tasks

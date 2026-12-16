@@ -94,6 +94,12 @@ pub const Link = struct {
 
 const Property = struct { key: Str, value: Str, span: Str };
 
+pub fn validListItem(value: Str) bool {
+    return value.len != 0 and mem.trim(u8, value, " \t").len == value.len and
+        mem.findAny(u8, value, ",\r\n\x00") == null and mem.find(u8, value, "<!--") == null and
+        std.unicode.utf8ValidateSlice(value);
+}
+
 pub fn validSlug(name: Str) bool {
     return name.len != 0 and name[0] != '-' and name[name.len - 1] != '-' and
         mem.findNone(u8, name, "abcdefghijklmnopqrstuvwxyz0123456789-") == null and

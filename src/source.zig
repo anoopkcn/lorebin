@@ -3,6 +3,7 @@ const mem = std.mem;
 const Project = @import("Project.zig");
 const Catalog = @import("Catalog.zig");
 const Record = @import("Record.zig");
+const diagnostic = @import("terminal.zig").diagnostic;
 const Str = []const u8;
 
 pub const scan_limit = 8 * 1024 * 1024;
@@ -89,6 +90,14 @@ const Hit = struct {
 const Visible = struct {
     files: std.StringHashMapUnmanaged(void) = .empty,
     dirs: std.StringHashMapUnmanaged(void) = .empty,
+
+    fn needsPathCheck(self: *const Visible) bool {
+        var files = self.files.keyIterator();
+        while (files.next()) |path| {
+            if (!Record.validListItem(path.*)) return true;
+        }
+        return false;
+    }
 };
 
 fn visibleFiles(project: Project) !?Visible {
@@ -191,8 +200,6 @@ pub fn scan(project: Project, request: Scan) ![]const Hit {
         }
     }
 
-    var walker = try project.root.walkSelectively(arena);
-    defer walker.deinit();
     const apply = request == .todo and request.todo.apply;
     const selected: ?Str = if (request == .todo and request.todo.file != null) blk: {
         var path = request.todo.file.?;
@@ -201,13 +208,29 @@ pub fn scan(project: Project, request: Scan) ![]const Hit {
         while (mem.startsWith(u8, path, "." ++ sep)) path = path[2..];
         break :blk path;
     } else null;
-    var matched_selected = false;
     const visible = if (selected == null) try visibleFiles(project) else null;
+    const lock = if (apply) try project.lockWrite(null) else null;
+    defer if (lock) |file| file.close(io);
+    if (apply and selected == null and (visible == null or visible.?.needsPathCheck())) {
+        try scanFiles(project, request, null, visible, .check_paths, &hits);
+    }
+    try scanFiles(project, request, selected, visible, if (apply) .apply else .read, &hits);
+    mem.sort(Hit, hits.items, {}, Hit.before);
+    return hits.items;
+}
+
+const Pass = enum { read, check_paths, apply };
+
+fn scanFiles(project: Project, request: Scan, selected: ?Str, visible: ?Visible, pass: Pass, hits: *std.ArrayList(Hit)) !void {
+    const arena = project.arena;
+    const io = project.io;
+    const apply = pass == .apply;
+    var walker = try project.root.walkSelectively(arena);
+    defer walker.deinit();
+    var matched_selected = false;
     var file_buf = std.Io.Writer.Allocating.init(std.heap.page_allocator);
     defer file_buf.deinit();
     var read_buf: [8192]u8 = undefined;
-    const lock = if (apply) try project.lockWrite(null) else null;
-    defer if (lock) |file| file.close(io);
     while (try walker.next(io)) |entry| {
         if (entry.kind == .directory) {
             if (selected) |path| {
@@ -225,6 +248,7 @@ pub fn scan(project: Project, request: Scan) ![]const Hit {
         if (visible) |v| {
             if (!v.files.contains(entry.path)) continue;
         }
+        if (pass == .check_paths and Record.validListItem(entry.path)) continue;
         if (selected) |path| {
             if (!mem.eql(u8, path, entry.path)) continue;
             matched_selected = true;
@@ -269,6 +293,10 @@ pub fn scan(project: Project, request: Scan) ![]const Hit {
             const p = path orelse blk: {
                 const duped = try arena.dupe(u8, entry.path);
                 if (std.Io.Dir.path.sep != '/') mem.replaceScalar(u8, duped, std.Io.Dir.path.sep, '/');
+                if (pass != .read and !Record.validListItem(duped)) {
+                    diagnostic(.red, "Cannot store \"{f}\" as one FILES entry. Rename the path or use --file to select another file.", .{std.zig.fmtString(duped)});
+                    return error.UsageError;
+                }
                 path = duped;
                 break :blk duped;
             };
@@ -308,8 +336,6 @@ pub fn scan(project: Project, request: Scan) ![]const Hit {
         }
     }
     if (selected != null and !matched_selected) return error.FileNotFound;
-    mem.sort(Hit, hits.items, {}, Hit.before);
-    return hits.items;
 }
 
 fn todoMarker(line: Str, path: Str) ?struct { at: usize, len: usize, title: Str } {

@@ -452,8 +452,9 @@ pub fn command(cmd: Command) Str {
             \\      --revision HASH   Check the file revision on write (requires --file)
             \\      --apply           Create tasks and replace TODO markers with task IDs
             \\
-            \\Without --file, --apply converts every recognized TODO in the project.
-            \\Check the preview before applying changes.
+            \\Without --file, --apply covers every recognized TODO in the project.
+            \\Check the preview first. If a matching path cannot be stored as one
+            \\FILES entry, --apply stops before creating tasks or changing files.
             \\
             \\Examples:
             \\  lorebin todo --file src/main.zig

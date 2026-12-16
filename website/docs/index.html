@@ -241,7 +241,8 @@ lorebin show date-test --full</code></pre>
       <p>Find closed tasks with <code>search</code>, <code>show</code> or <code>list --status closed</code>. Reopen the task with <code>lorebin edit <var>date-test</var> --status open</code>. For separate follow-up work, cite it with <code>--source <var>date-test</var></code>.</p>
       <h3 id="tasks">TODO conversion</h3>
       <p><a href="#cmd-todo"><code>lorebin todo</code></a> previews source comments that can become tasks. <code>--file <var>PATH</var></code> limits the scan to one file. Adding <code>--line <var>N</var></code> selects one line, counting from 1.</p>
-      <p><strong>Without a file filter, <code>--apply</code> converts every recognized TODO in the project.</strong> Check the preview first. The scanner can mistake sample text for a comment.</p>
+      <p><strong>Without a file filter, <code>--apply</code> covers every recognized TODO in the project.</strong> Check the preview first. The scanner can mistake sample text for a comment.</p>
+      <p>Each path must fit in one <code>FILES</code> entry. If a matching path contains a line break, a comma or a Markdown comment opener, or starts or ends with a space or tab, <code>--apply</code> stops before creating tasks or changing source files. Rename the path or use <code>--file</code> to convert a different file. The JSON preview preserves the original path.</p>
       <p>Lorebin creates each task before replacing its marker with <code>TASK(&lt;<var>ID</var>&gt;)</code>. If a source edit fails, check <code>lorebin list</code> before retrying. See the <a href="#example-todo">single-line conversion example</a>.</p>
       <p>In a Git repository, <code>todo</code> and <a href="#cmd-ref"><code>ref</code></a> skip files that Git ignores. You can still scan an ignored file with <code>todo --file</code>. Both commands always skip directories named <code>.git</code>, <code>.lorebin</code>, <code>tasks</code>, <code>.zig-cache</code>, <code>zig-out</code>, <code>zig-pkg</code> and <code>node_modules</code>, including for a file named with <code>--file</code>.</p>
 
@@ -704,7 +705,7 @@ lorebin show date-test --full</code></pre>
       <details id="cmd-todo">
         <summary><code>lorebin <b>todo</b> <span>[--file <var>PATH</var></span> <span>[--line <var>N</var>]</span> <span>[--revision <var>HASH</var>]]</span> <span>[--apply]</span></code></summary>
         <p>Preview source TODOs. <code>--file <var>PATH</var></code> or <code>-f <var>PATH</var></code> selects a file. <code>--line</code> selects a line, counting from 1. <code>--revision</code> checks the file revision from the JSON preview before writing.</p>
-        <p><strong><code>--apply</code> converts every recognized TODO in the selected file or, without <code>--file</code>, in the entire project.</strong> To limit the change to one line, specify both <code>--file</code> and <code>--line</code> as in the <a href="#example-todo">conversion example</a>.</p>
+        <p><strong><code>--apply</code> checks every matching path before conversion.</strong> Without <code>--file</code>, it covers the entire project. To limit the change to one line, specify both <code>--file</code> and <code>--line</code> as in the <a href="#example-todo">conversion example</a>.</p>
       </details>
 
       <h3 id="maintenance-commands">Maintenance</h3>
