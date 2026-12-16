@@ -6,7 +6,7 @@ Start with `lorebin show ID`. Use `--full` if the summary omits needed evidence 
 
 Compare the objective, unresolved dependencies and proposed next step with the user's request. If asked for a summary, report the next step without taking it. Leave records and suggestions untouched during read-only work.
 
-Use `lorebin show ID --evidence` to check a finding or `lorebin show --stale --limit 5` to find changed inputs. Supply current versions with `--tool NAME=VERSION` or `--dependency NAME=VERSION`. Inspect unknown conditions before relying on a check. Date-only records and file times give approximate results.
+Use `lorebin show ID --evidence` to check a finding or `lorebin show --stale --limit 5` to find changed inputs. Supply current versions with `--tool NAME=VERSION` or `--dependency NAME=VERSION`. Report conflicts and what needs retesting. Check unknowns before relying on approximate dates or file times.
 
 ## Leave work for someone else
 

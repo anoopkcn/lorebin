@@ -2,11 +2,11 @@
 
 ## Find the right record
 
-Search by symptom or file. Inspect matches with `lorebin show ID --brief`. Use `lorebin list --current` for current records.
+Run `lorebin sync` after external edits. Search by symptom or file. Inspect likely matches with `lorebin show ID --brief`. Use `lorebin show ID` for handoffs.
 
-Use `lorebin why PATH:LINE` or `lorebin why COMMIT`. Before committing, use `lorebin why --staged`. Use `--diff` for unstaged edits. Check skipped changes. Text matches alone cannot establish intent.
+`lorebin why PATH:LINE` or `lorebin why COMMIT` shows Git links and possible text matches. Read the passage. Stop if it explains nothing. Review staged and unstaged changes separately. Check skips and recheck affected inputs.
 
-`lorebin new --check TITLE` checks this checkout and the shared inbox. Exit code `4` means nothing was saved. Inspect matches with `lorebin show ID`. Update the same record or retry without `--check` for distinct work. Use `lorebin similar TITLE --file PATH` across projects or worktrees.
+`lorebin new --check TITLE` checks this checkout and inbox. Exit `4` saves nothing. Inspect matches with `lorebin show ID`. Update existing work or omit `--check` for distinct work. Use `lorebin similar TITLE --file PATH` across projects or worktrees.
 
 ## Create a record
 
@@ -36,7 +36,7 @@ Check the summary before a handoff.
 
 ## Maintain notes and decisions
 
-Before creating a decision, run `lorebin list --type decision` and read related records with `lorebin show ID --full`. Compare what each requires under the same conditions, even when the wording differs. If they conflict, report the IDs and explain the contradiction. Wait for maintainer approval before replacing any decision.
+Before recording a decision, run `lorebin list --type decision` and inspect related choices with `lorebin show ID --full`. Compare requirements under identical conditions. Report conflicting IDs and explain the contradiction. Get maintainer approval before replacing any decision.
 
 Correct stale notes. Replacements must keep the original type. Repeat `--supersedes ID` for each record replaced. After merges, run `lorebin doctor` to find competing replacements.
 

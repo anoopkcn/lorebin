@@ -179,3 +179,29 @@ ln -s "$CLAUDE_CONFIG_DIR/skills/lorebin/SKILL.md" .agents/skills/lorebin/SKILL.
 expect_conflict setup --project --agent pi --force
 expect_conflict remove --project --agent pi
 test -f "$CLAUDE_CONFIG_DIR/skills/lorebin/SKILL.md"
+
+for command in 'search --brief' 'show ID --brief' 'why PATH:LINE' 'why --diff' 'why --staged' 'show ID --evidence'; do
+    grep -Fq "$command" body.md
+done
+git init -q review
+cd review
+"$bin" init >/dev/null
+test -z "$("$bin" search --brief "pending writes")"
+echo 'flushCache();' >cache
+git add cache
+git -c user.name=Tester -c user.email=test@example.org commit -qm 'Flush pending writes'
+"$bin" new "Unrelated" -m 'The cache contains no entries.' >/dev/null
+"$bin" why cache:1 --json | jq -e '.result.matches == []' >/dev/null
+id=$("$bin" new "Preserve pending writes" --file cache --verified now --input cache -m 'Use flushCache before closing.')
+cp -R .lorebin/records "$tmp/original"
+"$bin" search --brief 'pending writes' | grep -q "^$id "
+"$bin" show "$id" --brief | grep -q 'flushCache'
+"$bin" why cache:1 --json | jq -e --arg id "$id" '.result.matches[0] | .record.id == $id and .git == null' >/dev/null
+echo 'closeCache();' >cache
+for mode in --diff --staged; do
+    if [ "$mode" = --staged ]; then git add cache; fi
+    "$bin" why "$mode" --json | jq -e --arg id "$id" '.result.warnings | map(.id) == [$id]' >/dev/null
+done
+"$bin" show "$id" --evidence --json | jq -e '.result.changed | any(.name == "cache")' >/dev/null
+diff -r "$tmp/original" .lorebin/records
+test -z "$("$bin" suggestion list)"
