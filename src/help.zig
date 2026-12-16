@@ -22,7 +22,8 @@ pub fn write(t: std.Io.Terminal, text: Str) !void {
     }
 }
 
-pub const Command = enum { help, version, @"--version", skill, init, project, new, list, search, why, similar, sync, query, ref, todo, doctor, show, edit, remove, review, accept, dismiss, withdraw };
+pub const Command = enum { help, version, @"--version", skill, init, project, new, list, search, why, similar, sync, query, ref, todo, doctor, show, edit, remove, suggestion };
+pub const SuggestionAction = enum { new, send, list, edit, history, review, request, reply, accept, dismiss, withdraw };
 pub const ProjectAction = enum { upgrade, fork, list, discover, prefer, forget, connections, connect, disconnect, scope, acceptance };
 
 const global_options =
@@ -57,49 +58,46 @@ const similar_scope =
 ;
 
 pub const overview =
-    \\Track tasks, notes and decisions in your project's Markdown files.
+    \\Lorebin tracks tasks, notes and decisions in Markdown.
     \\
     \\Usage:
-    \\  lorebin [command] [flags]
+    \\  lorebin <command> [arguments] [options]
     \\
-    \\Setup and help:
-    \\  init            Initialize a Lorebin project
-    \\  project         Manage project IDs, checkouts and connections
+    \\Project:
+    \\  init            Initialize a project
+    \\  project         Manage projects, checkouts and connections
     \\  skill           Manage the Lorebin skill for coding agents
-    \\  version         Print the installed version
-    \\  help            Show help for a command
     \\
-    \\Common commands:
-    \\  new             Create a record or submit a task or note for review
-    \\  list, ls        List open tasks by default
-    \\  show            Read a summary, full record, suggestion or project
-    \\  edit            Update a record or annotate a suggestion
+    \\Records:
+    \\  new             Create a task, note or decision
+    \\  list, ls        List open tasks
+    \\  show            Show a record, suggestion or project
+    \\  edit            Update a record
     \\  remove          Delete an unreferenced local record
-    \\  similar         Check for related records and suggestions before creating one
+    \\  suggestion      Manage incoming and outgoing suggestions
+    \\
+    \\Discovery:
+    \\  search          Search records by text or file
+    \\  similar         Find related records and suggestions
+    \\  why             Find evidence for a line, commit or local Git changes
+    \\  ref             Find an ID in records and source files
     \\  todo            Preview or convert TODO comments into tasks
     \\
-    \\Search and links:
-    \\  search          Rank passages or list matching titles by query or file
-    \\  why             Find evidence for a line, commit or local Git changes
+    \\Maintenance:
     \\  sync            Update this checkout's SQLite index from Markdown
-    \\  query           Run read-only SQL on this checkout's index
-    \\  ref             Find an ID in records and source files
     \\  doctor          Check links, decision conflicts and task handoffs
+    \\  query           Run read-only SQL on this checkout's index
     \\
-    \\Suggestions:
-    \\  list --inbox    Review local and incoming suggestions
-    \\  list --outbox   Check suggestions sent to other projects
-    \\  review          Add a review note, request changes or send a follow-up
-    \\  accept          Create a record or add evidence to a task or note
-    \\  dismiss         Decline a pending suggestion
-    \\  withdraw        Retract a pending suggestion you sent
+    \\Help:
+    \\  help            Show help for a command
+    \\  version         Print the installed version
     \\
-    \\Options:
+    \\Global options:
     \\
 ++ global_options ++
     \\      --version   Print the installed version
     \\
-    \\Run 'lorebin help [command]' for details, for example 'lorebin help list'.
+    \\Run 'lorebin help <command>' for details.
     \\
 ;
 
@@ -130,40 +128,166 @@ pub fn projectAction(action: ProjectAction) Str {
     };
 }
 
+pub const ShowView = enum {
+    brief,
+    full,
+    evidence,
+    stale,
+
+    pub const Option = enum {
+        tool,
+        dependency,
+        since,
+        limit,
+
+        fn line(option: Option) Str {
+            return switch (option) {
+                .tool => "      --tool NAME=VERSION        Compare a tool version",
+                .dependency => "      --dependency NAME=VERSION  Compare a dependency version",
+                .since => "      --since REV                Require an input that differs from REV",
+                .limit => "  -n, --limit N                  Return at most N records (default all)",
+            };
+        }
+    };
+
+    pub fn options(view: ShowView) []const Option {
+        return switch (view) {
+            .brief, .full => &.{},
+            .evidence => &.{ .tool, .dependency },
+            .stale => &.{ .tool, .dependency, .since, .limit },
+        };
+    }
+
+    pub fn usage(view: ShowView) Str {
+        return switch (view) {
+            .stale => "show --stale",
+            inline else => |v| "show ID --" ++ @tagName(v),
+        };
+    }
+
+    fn details(comptime view: ShowView) Str {
+        comptime var flags: Str = "";
+        inline for (view.options()) |option| flags = flags ++ option.line() ++ "\n";
+        const compare =
+            \\Repeat --tool or --dependency for different names. Missing versions are
+            \\unknown. Lorebin checks recorded inputs or FILES without running tools
+            \\or updating the check. Date-only checks and file times are approximate.
+        ;
+        return switch (view) {
+            .brief => "Include warnings and the next step when available.",
+            .full => "Include the record revision or visible suggestion evidence.\nWith --json, .result.checks lists recorded conditions when present.",
+            .evidence => flags ++ "\n" ++ compare,
+            .stale => flags ++ "\n" ++ compare ++ "\n\n" ++
+                \\Omit the record ID. Each record keeps its own baseline. The revision
+                \\filter includes local edits and excludes version-only changes.
+                \\Run 'lorebin sync' after editing Markdown outside Lorebin.
+            ,
+        };
+    }
+
+    pub fn help(view: ShowView) Str {
+        return switch (view) {
+            inline else => |v| page(switch (v) {
+                .brief => "Show a short record summary.",
+                .full => "Read a complete record or suggestion.",
+                .evidence => "Compare one record's last check with its checkout.",
+                .stale => "List local records with changed verification conditions.",
+            }, v.usage(), v.details()),
+        };
+    }
+};
+
+pub fn suggestionAction(action: SuggestionAction) Str {
+    const submission =
+        \\  -t, --type TYPE     Choose task (default) or note
+        \\      --source ID     Cite one source record
+        \\      --resubmit      Submit a dismissed suggestion again
+        \\  -m, --message TEXT  Supply a Markdown body
+        \\      --stdin         Read the body from standard input
+        \\  -e, --edit          Write the body in VISUAL or EDITOR
+        \\
+        \\Identical submissions return the pending ID or the existing outcome.
+    ;
+    const message =
+        \\  -m, --message TEXT  Supply the text
+        \\      --stdin         Read the text from standard input
+        \\      --reviewer NAME  Identify the reviewer
+        \\
+        \\Choose one text input. The suggestion stays pending.
+    ;
+    const section = "      --section NAME  Name the section (default Evidence)\n";
+    return switch (action) {
+        .new => page("Propose a task or note for review in this project.", "suggestion new TITLE",
+            \\      --check         Check for duplicates before submitting
+            \\  -f, --file PATH     Associate a project-relative file (repeatable)
+            \\      --tag TAG       Add a label (repeatable)
+            \\
+        ++ "\n" ++ submission ++ "\nA body is optional. The source can also be PROJECT/ID."),
+        .send => page("Send a suggestion to a directly connected project.", "suggestion send PROJECT TITLE", submission ++ "\nProvide one local source and one body. Use a project slug or ID."),
+        .list => page("List incoming and outgoing suggestions together, newest first.", "suggestion list",
+            \\  -a, --all            Include completed inbox items
+            \\      --status STATE   Select pending, accepting, accepted, dismissed or withdrawn
+            \\  -t, --type TYPE      Select task or note
+            \\      --tag TAG        Match a submitted or local tag
+            \\  -f, --file PATH      Match an associated file
+            \\  -n, --limit N        Limit the combined results
+            \\  -r, --reverse        Show the oldest items first
+            \\
+            \\By default, show pending and accepting inbox items and all sent items.
+            \\From marks incoming suggestions and To marks sent ones. Local suggestions
+            \\appear once. Choose either --all or --status. Read one with 'show ID'.
+        ),
+        .edit => page("Update local labels without changing the submission.", "suggestion edit ID",
+            \\  --slug NAME | --remove-slug       Assign, rename or remove a slug
+            \\  --add-tag TAG | --remove-tag TAG  Change local tags (repeatable)
+        ),
+        .history => page("Read a suggestion's history, oldest first.", "suggestion history ID", "Times are UTC when known. Inbox reviews stay private to the receiving project."),
+        .review => page("Save a private review of a pending inbox suggestion.", "suggestion review ID", section ++ message),
+        .request => page("Ask the sender for changes to a pending inbox suggestion.", "suggestion request ID", message ++ "\nThe sender can read this request."),
+        .reply => page("Send a follow-up to the recipient of a pending suggestion.", "suggestion reply ID", section ++ message ++ "\nThe connection must be enabled."),
+        .accept => page("Accept an inbox suggestion and print the local record ID.", "suggestion accept ID [--into RECORD (--preview | --revision HASH)]",
+            \\Check 'similar --id ID' and 'project acceptance' first. Agents need
+            \\explicit approval in manual mode. Private reviews stay in the inbox.
+            \\
+            \\  --into RECORD --preview        Preview evidence for a local task or note
+            \\  --into RECORD --revision HASH  Append it once and keep the record's status
+            \\
+            \\Omit --into to create a record. Use the preview revision (.result.revision
+            \\in JSON) in the same checkout. The branch, commit and record must match.
+            \\On exit 5, check 'show ID'. Preview again only if the item is pending.
+            \\Retry interrupted acceptance in the original checkout.
+        ),
+        .dismiss => page("Decline a pending inbox suggestion.", "suggestion dismiss ID", "Use -m TEXT or --message TEXT to explain the decision to the sender."),
+        .withdraw => page("Retract a pending suggestion you sent.", "suggestion withdraw ID", "Use -m TEXT or --message TEXT to explain the withdrawal to the recipient."),
+    };
+}
+
 pub fn command(cmd: Command) Str {
     return switch (cmd) {
         .help => page("Show the command menu or help for a specific command.", "help [command] [subcommand]",
             \\Examples:
             \\  lorebin help list
-            \\  lorebin help skill setup
+            \\  lorebin help show --stale
+            \\  lorebin help suggestion list
             \\  lorebin skill setup --help
         ),
         .version, .@"--version" => page("Print the installed version.", "version", "Alias: lorebin --version"),
-        .review => page("Respond to a pending suggestion and print its ID.", "review ID",
-            \\  -m, --message TEXT     Supply the review text
-            \\      --stdin            Read the text from standard input
-            \\      --request-changes  Share an inbox request with the sender
-            \\      --reviewer NAME    Show this name to readers of the message
+        .suggestion => page("Manage suggestions for this project.", "suggestion <action> [arguments]",
+            \\  new TITLE           Propose a local task or note
+            \\  send PROJECT TITLE  Send a suggestion to another project
+            \\  list                List incoming and outgoing suggestions together
+            \\  edit ID             Change local tags or the slug
+            \\  history ID          Read the exchange in order
+            \\  review ID           Save a private inbox note
+            \\  request ID          Ask the sender for changes
+            \\  reply ID            Send a follow-up to the recipient
+            \\  accept ID           Create a record or add evidence to an existing one
+            \\  dismiss ID          Decline an incoming suggestion
+            \\  withdraw ID         Retract a suggestion you sent
             \\
-            \\Choose one text input. Inbox notes stay private unless you request changes.
-            \\An outbox reply goes to the recipient over an enabled connection.
-            \\The suggestion stays pending. Read the exchange with 'show ID --history'.
+            \\Read an item with 'lorebin show ID'. Run 'lorebin help suggestion <action>'
+            \\for the options that apply to that action.
         ),
-        .accept => page("Accept an inbox suggestion and print the local record ID.", "accept ID [--into RECORD (--preview | --revision HASH)]",
-            \\Check 'show ID --similar' and 'project acceptance' first. Agents need
-            \\explicit approval in manual mode. Private reviews stay in the inbox.
-            \\
-            \\  accept ID                      Create a new record
-            \\  --into RECORD --preview        Preview evidence for a local task or note
-            \\  --into RECORD --revision HASH  Append it once and keep the record's status
-            \\
-            \\Use the preview revision (.result.revision in JSON) in the same checkout.
-            \\On exit code 5, check 'show ID'. Preview again only if the item is pending.
-            \\Retry interrupted acceptance with 'accept ID' in the original checkout.
-            \\The branch, commit and record must match the preview to append evidence.
-        ),
-        .dismiss => page("Decline a pending suggestion in this project's inbox.", "dismiss ID", "Use -m TEXT or --message TEXT to explain the decision in both views."),
-        .withdraw => page("Retract a pending suggestion from this project's outbox.", "withdraw ID", "Use -m TEXT or --message TEXT to explain the withdrawal."),
         .init => page("Create .lorebin/ with a project ID and preserve existing records.", "init", "Use 'lorebin project upgrade' to add an ID to an existing project."),
         .project => page("Manage project IDs, checkouts and connections.", "project [command]",
             \\Commands:
@@ -190,65 +314,45 @@ pub fn command(cmd: Command) Str {
             \\To suggest connections in Git, list one full ID per line in .lorebin/connections.
             \\Commit .lorebin/id and, after a fork, .lorebin/forked-from.
         ),
-        .new => page("Create a record or submit a suggestion and print its ID.", "new TITLE",
-            \\Options:
-            \\      --check           Check for likely duplicates before writing locally
+        .new => page("Create a task, note or decision and print its ID.", "new TITLE",
+            \\      --check           Check for likely duplicates before writing
             \\  -t, --type TYPE       Choose task (default), note or decision
             \\  -m, --message TEXT    Supply a Markdown body
             \\  -e, --edit            Write the body in VISUAL or EDITOR
             \\      --stdin           Read a Markdown body from standard input
-            \\      --inbox           Submit a task or note for review in this project
-            \\      --outbox PROJECT  Send a task or note to a directly connected project
-            \\      --resubmit        Submit a dismissed suggestion again
             \\      --tag TAG         Add a label
             \\  -f, --file PATH       Associate a project-relative file with the record
             \\      --source ID       Cite a supporting record
-            \\
-            \\With --inbox, you can cite one record with --source ID or --source PROJECT/ID.
-            \\The suggestion stays in this project. Acceptance preserves the SOURCE link.
-            \\With --outbox, provide one local --source and a body. Omit --file and --tag.
-            \\Review a suggestion with 'lorebin show ID --full'.
-            \\Identical submissions return the pending ID or the existing outcome.
-            \\
-            \\Only when creating a record directly:
-            \\      --slug NAME       Choose a unique name using lowercase letters, digits and hyphens
+            \\      --slug NAME       Choose a unique lowercase name
             \\      --depends-on ID   Block this task until the named task closes
             \\      --origin ID       Record a contribution's origin as PROJECT/ID
             \\      --supersedes ID   Replace a note or decision of the same type
             \\
         ++ "\n" ++ verification_options ++ "\n\n" ++
-            \\Before recording a decision, review 'lorebin list --type decision'.
-            \\Repeat --supersedes ID for each decision the new choice replaces.
+            \\Choose at most one body input. Repeat --tag, --file, --depends-on,
+            \\--supersedes or --source for multiple values. Links store full IDs.
+            \\Use PROJECT/ID or PROJECT/SLUG for external records. With full IDs,
+            \\--origin works offline. Review 'list --type decision' before recording
+            \\a decision. Use --supersedes for each decision the new choice replaces.
             \\
             \\With --check, Lorebin checks this checkout and its shared inbox for
             \\the same type and title, or similar titles on a shared file. On a
             \\match it saves nothing and exits 4 with up to three candidates.
-            \\Review them before retrying without --check. Omit --check for --outbox.
+            \\Review them before retrying without --check for distinct work.
             \\Use 'similar TITLE' to check other worktrees and connected projects.
-            \\
-            \\Choose at most one body input.
-            \\You can repeat --tag and --file. Direct records also allow repeated
-            \\--depends-on, --supersedes and --source. Links store full IDs.
-            \\PROJECT can be a slug or full project ID from 'lorebin project list'.
-            \\Use PROJECT/ID or PROJECT/SLUG for external records. With full IDs, --origin works offline.
             \\
             \\Examples:
             \\  lorebin new "Review the docs" --tag docs --file README.md
             \\  lorebin new "Release checklist" --type note
             \\  lorebin new "Keep backups for 14 days" --type decision
-            \\  lorebin new "Check cache expiry" --inbox --file src/cache.zig
-            \\  lorebin new "Check for stale cache entries" --inbox --source zenv/cache-fix
-            \\  lorebin new "Review the build" --outbox PROJECT --source ID --stdin
         ),
-        .list => page("List open tasks by default, newest first.", "list [--current|--inbox|--outbox]",
+        .list => page("List open tasks by default, newest first.", "list",
             \\      --current        Show open tasks, current notes and current decisions
-            \\      --inbox          Show pending suggestions and acceptances in progress
-            \\      --outbox         Show sent suggestions in all states
-            \\  -a, --all            Show all records or all suggestion states
+            \\  -a, --all            Show all records, including superseded ones
             \\      --ready          Show open tasks with all dependencies closed
             \\  -t, --type TYPE      Select task, note or decision
-            \\      --status STATE   Select open or closed tasks, or a suggestion state
-            \\      --tag TAG        Match a tag, including local suggestion tags
+            \\      --status STATE   Select open or closed tasks
+            \\      --tag TAG        Match a tag
             \\  -f, --file PATH      Match an associated file
             \\  -n, --limit N        Return at most N items after sorting
             \\      --updated        Sort records by their last update and show the time
@@ -264,52 +368,33 @@ pub fn command(cmd: Command) Str {
             \\
             \\Records sort by creation time unless you pass --updated. Records without
             \\UPDATED use CREATED. The full ID breaks ties in either order. In a terminal,
-            \\record IDs start at four characters and grow until unique. Suggestion
-            \\prefixes include s-. Pipes and JSON keep full IDs.
-            \\
-            \\Suggestions appear newest first. Filter by --status pending, accepting,
-            \\accepted, dismissed or withdrawn. Use --ready only for records.
-            \\Read a suggestion with 'lorebin show ID --full'.
+            \\record IDs start at four characters and grow until unique.
+            \\Pipes and JSON keep full IDs. Use 'suggestion list' for suggestions.
         ),
         .show => page("Summarize a record, suggestion or project.", "show ID [flags]\n  lorebin show --stale",
-            \\Use a full ID, a unique ID prefix or a slug. Both show and
-            \\edit check this checkout's records and the project's inbox and outbox.
-            \\Use PROJECT/ID or PROJECT/SLUG to read another registered project's records.
-            \\PROJECT can be a slug or full ID from 'lorebin project list'. For example,
-            \\use 'lorebin show zenv/cache-fix'. A project ID alone shows the checkout.
-            \\For a slug alone, local records and suggestions take priority over projects.
+            \\  --brief      Show a short record summary with warnings and next steps
+            \\  --full       Read a complete record or suggestion
+            \\  --evidence   Compare a record's last check with its checkout
+            \\  --stale      List changed verification conditions across this checkout
             \\
-            \\  --brief          Show a short record summary with warnings and next steps
-            \\  --full           Include the full record or the suggestion and its evidence
-            \\  --evidence       Compare a record's verification conditions
-            \\  --stale          List records with changed verification conditions
-            \\  --history        Show a suggestion's review history, oldest first
-            \\  --similar        Find related records and pending inbox suggestions
-            \\  -n, --limit N    Limit --similar (default 10) or --stale (default all)
+            \\Choose a view. Run 'lorebin help show --stale' for report options
+            \\or 'lorebin help show --evidence' for one record.
             \\
-            \\For tasks the summary includes progress, verification, blockers and next steps.
-            \\With --full --json, .result.checks lists captured conditions when present.
-            \\For a superseded note or decision, show identifies its current replacements.
-            \\In JSON, .result.superseded_by lists their full IDs. An empty list means
-            \\no replacement was found. A null value means the check failed.
-            \\Choose one view per invocation. History times
-            \\are UTC when known. Inbox reviews stay private to the receiving project.
-            \\
-            \\For --evidence and --stale, supply current versions with --tool NAME=VERSION
-            \\or --dependency NAME=VERSION. Repeat for different names. Missing versions
-            \\are unknown. Use --stale --since REV to require a changed input that also
-            \\differs from a local Git revision.
-            \\
-            \\Scope flags apply to --similar only and use the current checkout as their base.
-            \\
-        ++ "\n" ++ similar_scope ++ "\n\n" ++
-            \\For an external record, 'show PROJECT/ID --similar' defaults to that
-            \\project's selected checkout. Choose a scope to override this default.
+            \\Use an ID, unique prefix or slug. Local records and suggestions take
+            \\priority over projects. Use PROJECT/ID or PROJECT/SLUG for a registered
+            \\project's records. A project ID alone shows the checkout.
+            \\For a superseded record, .result.superseded_by lists replacements in
+            \\JSON. An empty list means no replacements and null means the check failed.
+            \\Use 'similar --id ID' for related work or 'suggestion history ID' for reviews.
         ),
-        .similar => page("Find related records and inbox suggestions without saving anything.", "similar TITLE",
-            \\  -t, --type TYPE   Restrict matches to task, note or decision
-            \\  -f, --file PATH   Also look for this file (repeatable)
+        .similar => page("Find related records and inbox suggestions.", "similar TITLE [flags]\n  lorebin similar --id ID",
+            \\      --id ID       Use an existing item's title and files, excluding itself
+            \\  -t, --type TYPE   Filter by task, note or decision when supplying a title
+            \\  -f, --file PATH   Add a file when supplying a title (repeatable)
             \\  -n, --limit N     Show at most N matches (default 10)
+            \\
+            \\Use -- before a literal title that starts with a dash. With --id PROJECT/ID
+            \\the default scope is the selected external checkout.
             \\
         ++ "\n" ++ similar_scope ++ "\n\n" ++
             \\Matches include closed tasks and omit superseded notes and decisions.
@@ -333,20 +418,10 @@ pub fn command(cmd: Command) Str {
             \\Example:
             \\  lorebin remove old-check --dry-run --json
         ),
-        .edit => page("Update a record or annotate a suggestion by ID, short ID or slug.", "edit ID",
-            \\Like show, edit checks records, the inbox and the outbox. Use the full
-            \\ID if several items match. Use --root DIR to edit in another checkout.
-            \\
-            \\Records and suggestions:
+        .edit => page("Update a local record by ID, short ID or slug.", "edit ID",
             \\  --slug NAME | --remove-slug       Assign, rename or remove a slug
             \\  --add-tag TAG | --remove-tag TAG
             \\  --append SECTION                  Supply -m TEXT, --message TEXT or --stdin
-            \\
-            \\Suggestion slugs and added tags stay in this project. On pending
-            \\suggestions, --append adds a private inbox review or sends an outbox
-            \\follow-up to the recipient. Read both with 'lorebin show ID --full'.
-            \\
-            \\Records only:
             \\  --title TITLE                     Change the title
             \\  --status open|closed              Reopen or close a task
             \\  --revision HASH                   Reject stale edits
@@ -441,7 +516,7 @@ pub fn command(cmd: Command) Str {
             \\  lorebin search "broken links" --connected --depth 2
             \\  lorebin search "broken links" --global
         ),
-        .why => page("Find evidence for a line, commit or local Git changes.", "why PATH:LINE [flags]\n  lorebin why --file PATH --line LINE [flags]\n  lorebin why [--commit] COMMIT [flags]\n  lorebin why --diff [flags]\n  lorebin why --staged",
+        .why => page("Find evidence for a line, commit or local Git changes.", "why PATH:LINE [flags]\n  lorebin why --file PATH --line LINE [flags]\n  lorebin why COMMIT [flags]\n  lorebin why --diff [flags]\n  lorebin why --staged",
             \\Choose one target:
             \\  PATH:LINE           Read a project-relative file at a line starting at 1
             \\  -f, --file PATH     Pass the path separately with --line LINE
@@ -461,9 +536,7 @@ pub fn command(cmd: Command) Str {
             \\
             \\Git reviews search local records for identifiers on removed and added
             \\lines. Text matches are leads. Check the cited passages and any skips.
-            \\The short forms 'diff' and 'staged' also work. Untracked files and
-            \\the project's .lorebin directory are excluded.
-            \\
+            \\Untracked files and the project's .lorebin directory are excluded.
             \\For --diff and --staged, recheck warnings apply only to returned records.
             \\Supply current versions with --tool NAME=VERSION or --dependency NAME=VERSION.
             \\
@@ -509,7 +582,7 @@ pub const skill_show = page("Print the short agent guide or one topic as Markdow
     \\Topics:
     \\  records      Create, update and close records
     \\  handoff      Resume a task or leave it for someone else
-    \\  suggestions  Submit and review inbox suggestions
+    \\  suggestions  Manage incoming and outgoing suggestions
     \\  connections  Search other projects and share findings
     \\  query        Query the checkout's SQLite index
 );

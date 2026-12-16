@@ -25,9 +25,9 @@ reject 1 deadbeef
 reject 2 --diff --staged
 reject 2 --staged --file code --line 1
 reject 2 --diff code:3
-reject 2 --commit HEAD --staged
-reject 2 --commit --help-me
-reject 2 --commit 'HEAD;touch injected'
+reject 2 HEAD --staged
+reject 2 --help-me
+reject 2 'HEAD;touch injected'
 reject 2 -- '--stat'
 
 git init -q ..
@@ -53,7 +53,7 @@ git commit -qm "$task: Queue writes" -m 'Use a single flush to reduce disk acces
 root=$(git rev-parse HEAD)
 short=$(git rev-parse --short HEAD)
 "$bin" why "$short" --json >"$tmp/root"
-"$bin" why --commit "$root" --json | cmp - "$tmp/root"
+"$bin" why "$root" --json | cmp - "$tmp/root"
 "$bin" why HEAD --json | cmp - "$tmp/root"
 jq -e --arg hash "$root" --arg task "$task" --arg note "$note" '
     .result | .commit.hash == $hash and .commit.parent == null and
@@ -66,7 +66,8 @@ jq -e --arg hash "$root" --arg task "$task" --arg note "$note" '
 grep -Fq 'Use a single flush' "$tmp/text"
 grep -Fq "$note" "$tmp/text"
 reject 3 0000000000000000000000000000000000000000
-reject 2 --commit HEAD~1
+reject 2 HEAD~1
+reject 2 --commit HEAD
 "$bin" why --diff | grep -q 'No changes'
 "$bin" why --staged --json | jq -e '.result | .files == [] and .matches == []' >/dev/null
 printf 'start\nfirst\nsecond\nthird\nfourth\nfifth\nflushCache();\n' >"$path"
@@ -75,9 +76,9 @@ printf 'start\nfirst\nsecond\ncheckQuota();\nfourth\nfifth\nflushCache();\n' >"$
 cp ../.git/index "$tmp/index"
 cp "$path" "$tmp/worktree"
 "$bin" why --staged --json >"$tmp/staged"
-"$bin" why staged --json | cmp - "$tmp/staged"
+reject 2 staged
 "$bin" why --diff --json >"$tmp/diff"
-"$bin" why diff --json | cmp - "$tmp/diff"
+reject 2 diff
 "$bin" why "$short" --json | cmp - "$tmp/root"
 cmp ../.git/index "$tmp/index"
 cmp "$path" "$tmp/worktree"

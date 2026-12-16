@@ -12,7 +12,7 @@ On macOS and Linux, run the installer and make sure `~/.local/bin` is on your `P
 curl -fsSL https://raw.githubusercontent.com/anoopkcn/lorebin/HEAD/install.sh | sh
 ```
 
-On Windows x64, follow the [PowerShell instructions](https://lorebin.io/docs/#windows). Run `lorebin help` to check the installation and see the available commands.
+On Windows x64, follow the [PowerShell instructions](https://lorebin.io/docs/#windows). Run `lorebin help` to check the installation and see the available commands. For focused help, try `lorebin help show --stale` or `lorebin help suggestion list`.
 
 ## Get started
 
@@ -48,6 +48,12 @@ lorebin search --file tests/date.zig
 ```
 
 Lorebin updates its local SQLite index when you save a record. Run [`lorebin sync`](https://lorebin.io/docs/#records-and-index) after editing records by hand or getting changes through Git.
+
+## Review suggestions
+
+Run `lorebin suggestion new "Check the time zone test"` to leave a proposal for review. Use `lorebin suggestion list` to see active inbox items and sent suggestions together. Incoming suggestions show `From`, sent suggestions show `To` and local proposals appear once.
+
+Read a suggestion with `lorebin show ID --full`. Check for related work with `lorebin similar --id ID`. Use `lorebin suggestion review ID -m TEXT` for a private review. Use `suggestion request` to ask the sender for changes or `suggestion reply` to send a follow-up to the recipient. Run `lorebin help suggestion` for all actions.
 
 ## Find the reason for a change
 

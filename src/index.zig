@@ -270,7 +270,7 @@ fn duplicateRows(db: *sql.sqlite3, project: Project, registry: ?Registry, title:
         try results.append(arena, .{ .id = try sqlite.copyColumn(arena, stmt, 0), .title = try arena.dupe(u8, candidate) });
     }
     if (registry != null and project.id != null) {
-        for (try Suggestion.list(registry.?, project.id.?, .inbox, false, null)) |item| {
+        for (try Suggestion.list(registry.?, project.id.?, .active)) |item| {
             if (item.type != kind) continue;
             const same = std.ascii.eqlIgnoreCase(title, item.title);
             if (!same) {
@@ -360,7 +360,7 @@ fn similarRows(db: *sql.sqlite3, project: Project, registry: ?Registry, request:
     }
 
     const inbox = registry orelse return ranked.items;
-    const items = try Suggestion.list(inbox, project.id.?, .inbox, false, null);
+    const items = try Suggestion.list(inbox, project.id.?, .active);
     var last_match: std.StringHashMapUnmanaged(usize) = .empty;
     for (request.files) |path| try last_match.put(arena, path, 0);
     for (items, 1..) |*item, i| {
