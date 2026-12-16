@@ -28,3 +28,33 @@ Run one unscored `retry` pilot per setup. Then run each case twice per setup in 
 | `automatic` | Also run a bounded search using the full request before the agent starts. Keep an empty result empty. |
 
 Report correctness, mistakes, elapsed time and token use for each case and setup. Cached input is part of input. Add input and output once. Compare the record IDs delivered automatically with the IDs requested by the agent, and report which records it opened. Count distinct IDs per session. Precision is the relevant share of returned IDs. Recall is the share of relevant IDs found. For retention the two current decisions are the targets. Report undefined ratios as unavailable. For negative cases report empty lookups separately from sessions without lookups. Inspect the answer and patch for evidence of use independently of retrieval and task correctness.
+
+## Reproduce the comparison
+
+Use Git, a POSIX shell, Node.js 22 or later and the Lorebin executable built at the repository root. The local check creates temporary repositories and runs all five cases through each setup without calling a model.
+
+```sh
+zig build
+node tests/agents/discovery/run.cjs check
+```
+
+The runner uses the same executable for every lookup. Set `LOREBIN` to an absolute path to test another build. The guided and automatic prompts include the output of `lorebin skill show`. The automatic setup runs `search --local --limit 3 --max-bytes 1600` on the complete request. Each trial starts from two commits with fixed dates. The retry finding predates the settings change. The two retention decisions supersede the same original decision. The bucket project has no records.
+
+For live trials, use an authenticated Codex CLI, the `timeout` utility and a private directory outside the checkout. The default model is `gpt-6.2-sol`. Set `TRIAL_MODEL` once before the pilots to use another model. The runner requests medium effort, disables web search and gives each process a workspace sandbox. The prompt asks for at most 12 shell calls. The runner counts them and enforces a 120-second time limit. Live trials use the configured account and may incur charges.
+
+```sh
+runs=$(mktemp -d)
+for setup in git manual guided automatic; do
+    node tests/agents/discovery/run.cjs trial "$runs/pilot-$setup" retry "$setup"
+done
+```
+
+Read each pilot's `prompt`, `commands.json`, `answer` and `result.json` before proceeding. Check the lookup log against the prompt and commands. The Git setup must have no project records, lookup wrapper or supplied skill. The manual setup has a wrapper but no skill. The automatic setup should return the stale retry observation. Use a fresh directory for the scored series.
+
+```sh
+node tests/agents/discovery/run.cjs series "$runs/scored"
+```
+
+Each numbered directory contains the private checkout, answer, patch, commands and measurements. Keep raw logs private. Check for access outside the trial or direct reads of the record store. Exclude contaminated sessions and report them. A service error stops the series. Use `trial DIR CASE SETUP` with a fresh directory for any replacement run. Keep failed attempts separate.
+
+Timing starts before prompt preparation and ends when the CLI exits. The lookup wrapper records each command, source, status, elapsed milliseconds, returned IDs, opened records and verification warnings. IDs mentioned inside passages do not count as additional results. For a diff review, compare the recorded patch hash with the final patch for the same mode. Report stale and missing reviews separately. Logs measure what the tool returned. They cannot establish that the agent read every passage.
