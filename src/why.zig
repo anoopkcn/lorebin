@@ -1,0 +1,274 @@
+const std = @import("std");
+const mem = std.mem;
+const sql = @import("sqlite");
+const sqlite = @import("sqlite.zig");
+const index = @import("index.zig");
+const sync = @import("sync.zig");
+const metadata = @import("metadata.zig");
+const source = @import("source.zig");
+const Project = @import("Project.zig");
+const Record = @import("Record.zig");
+const ContextQuery = @import("ContextQuery.zig");
+const Replacements = @import("Replacements.zig");
+const Passage = @import("retrieval.zig").Passage;
+const identifiers = @import("identifiers.zig");
+const history = @import("history.zig");
+const Str = []const u8;
+
+const Match = struct {
+    record: Record.Summary,
+    passage: Passage,
+    identifier: ?identifiers.Evidence = null,
+    git: ?history.Source = null,
+};
+
+const Matches = std.StringArrayHashMapUnmanaged(Match);
+
+pub const Result = struct {
+    path: Str,
+    line: usize,
+    history: history.Trace,
+    matches: []const Match,
+    omitted: usize,
+};
+
+pub const Options = struct {
+    max_bytes: usize = 8000,
+    limit: usize = 3,
+};
+
+pub fn explain(project: Project, env: *const std.process.Environ.Map, line: source.Line, options: Options) !Result {
+    const trace = try history.trace(project, env, line);
+    return sync.query(Result, project, searchRows, .{ project.arena, line, trace, options });
+}
+
+const Records = struct {
+    arena: mem.Allocator,
+    rows: metadata.Rows,
+    lookup: *sql.sqlite3_stmt,
+    replacements: Replacements,
+    budget: usize,
+
+    fn init(db: *sql.sqlite3, arena: mem.Allocator, budget: usize) !Records {
+        const rows = try metadata.Rows.init(db, metadata.selects);
+        errdefer rows.deinit();
+        const replacements = try Replacements.read(db, arena);
+        return .{
+            .arena = arena,
+            .rows = rows,
+            .lookup = try sqlite.prepare(db, "SELECT doc FROM records WHERE id = ?"),
+            .replacements = replacements,
+            .budget = budget,
+        };
+    }
+
+    fn deinit(records: Records) void {
+        records.rows.deinit();
+        _ = sql.sqlite3_finalize(records.lookup);
+    }
+
+    fn read(records: Records, id: Str) !Record {
+        try sqlite.check(sql.sqlite3_reset(records.lookup));
+        try sqlite.bind(records.lookup, 1, id);
+        if (!try sqlite.step(records.lookup)) return error.CorruptIndex;
+        return records.rows.read(records.arena, sql.sqlite3_column_int64(records.lookup, 0), false);
+    }
+
+    fn passage(records: Records, record: Record) !Passage {
+        var fallback: ?Passage = null;
+        for (record.sections) |section| {
+            const finding = std.ascii.eqlIgnoreCase(section.baseHeading(), "Resolution") or
+                std.ascii.eqlIgnoreCase(section.baseHeading(), "Findings");
+            var paragraphs = section.paragraphs();
+            while (paragraphs.next()) |text| {
+                const fits = section.heading.len + text.len <= records.budget;
+                if (fallback == null or (fits and fallback.?.size() > records.budget))
+                    fallback = try Passage.fromRecord(records.arena, &record, section.heading, text);
+                if (!fits) continue;
+                if (finding) return Passage.fromRecord(records.arena, &record, section.heading, text);
+                break;
+            }
+        }
+        return fallback orelse Passage.fromRecord(records.arena, &record, "", record.summary.title);
+    }
+
+    fn addLink(records: Records, matches: *Matches, link: history.Source) !void {
+        const current = records.replacements.forId(link.id);
+        for (if (current.len == 0) &[_]Str{link.id} else current) |id| {
+            const entry = try matches.getOrPut(records.arena, id);
+            if (!entry.found_existing or entry.value_ptr.passage.size() > records.budget) {
+                const record = try records.read(id);
+                entry.value_ptr.* = .{ .record = record.summary, .passage = try records.passage(record) };
+            }
+            if (entry.value_ptr.git == null) entry.value_ptr.git = link;
+        }
+    }
+
+    fn collect(records: Records, db: *sql.sqlite3, query: identifiers.Query, path: Str, candidates: *Candidates) !void {
+        const arena = records.arena;
+        var scorer = try ContextQuery.Scorer.init(query.context, try index.ftsApi(db));
+        defer scorer.deinit();
+        const stmt = try sqlite.prepare(db, "SELECT rowid FROM docs WHERE docs MATCH ?");
+        defer _ = sql.sqlite3_finalize(stmt);
+        try sqlite.bind(stmt, 1, try query.expression());
+        while (try sqlite.step(stmt)) {
+            const doc = sql.sqlite3_column_int64(stmt, 0);
+            const record = try records.rows.read(arena, doc, false);
+            if (Record.isUnapproved(record.summary.status)) continue;
+            const current = records.replacements.forId(record.summary.id);
+            const budget = if (current.len == 0) records.budget else std.math.maxInt(usize);
+            const best = try identifiers.bestPassage(query, &scorer, record, path, budget) orelse continue;
+            if (current.len == 0) try candidates.append(arena, best);
+            for (current) |id| {
+                const newer = try records.read(id);
+                var candidate = best;
+                candidate.evidence.via = .{ .id = record.summary.id, .line = best.passage.line };
+                candidate.record = newer.summary;
+                candidate.passage = try records.passage(newer);
+                candidate.fits = candidate.passage.size() <= records.budget;
+                try candidates.append(arena, candidate);
+            }
+        }
+    }
+
+    fn select(records: Records, candidates: Candidates, resolved: history.Trace, options: Options) !Selection {
+        const arena = records.arena;
+        mem.sort(identifiers.Candidate, candidates.items, {}, identifiers.Candidate.before);
+        var matches: Matches = .empty;
+        for (candidates.items) |candidate| {
+            const entry = try matches.getOrPut(arena, candidate.record.id);
+            if (entry.found_existing) continue;
+            entry.value_ptr.* = .{
+                .record = candidate.record,
+                .passage = candidate.passage,
+                .identifier = candidate.evidence,
+            };
+        }
+        if (resolved.status == .found) {
+            try records.addLink(&matches, .{ .id = resolved.reference.?, .relation = .subject });
+            for (resolved.sources) |link| try records.addLink(&matches, link);
+        }
+        var remaining = options.max_bytes;
+        var selected: std.ArrayList(Match) = .empty;
+        for ([_]bool{ true, false }) |linked| {
+            for (matches.values()) |*match| {
+                if (selected.items.len == options.limit) break;
+                if ((match.git != null) != linked or match.passage.size() > remaining) continue;
+                match.record = records.replacements.annotate(match.record);
+                try selected.append(arena, match.*);
+                remaining -= match.passage.size();
+            }
+        }
+        return .{ .matches = selected.items, .omitted = matches.count() - selected.items.len };
+    }
+};
+
+const Candidates = std.ArrayList(identifiers.Candidate);
+const Selection = struct { matches: []const Match, omitted: usize };
+
+fn searchRows(db: *sql.sqlite3, arena: mem.Allocator, line: source.Line, trace: history.Trace, options: Options) !Result {
+    const resolved = try history.follow(db, arena, trace);
+    const query = try identifiers.Query.parse(arena, line.text);
+    var result: Result = .{ .path = line.path, .line = line.number, .history = resolved, .matches = &.{}, .omitted = 0 };
+    if (query.names.items.len == 0 and resolved.status != .found) return result;
+    const records = try Records.init(db, arena, options.max_bytes);
+    defer records.deinit();
+    var candidates: Candidates = .empty;
+    if (query.names.items.len > 0) try records.collect(db, query, line.path, &candidates);
+    const selection = try records.select(candidates, resolved, options);
+    result.matches = selection.matches;
+    result.omitted = selection.omitted;
+    return result;
+}
+
+fn search(project: Project, file: Str, number: usize, max_bytes: usize) ![]const Match {
+    const line = try source.readLine(project, file, number);
+    const options: Options = .{ .max_bytes = max_bytes, .limit = std.math.maxInt(usize) };
+    return (try sync.query(Result, project, searchRows, .{ project.arena, line, history.Trace{}, options })).matches;
+}
+
+test "rank exact names, spelling variants and pairs of whole words in a single passage" {
+    const testing = std.testing;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = testing.io;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const project = try Project.open(alloc, io, try tmp.dir.realPathFileAlloc(io, ".", alloc), true);
+    defer project.close();
+    try tmp.dir.writeFile(io, .{ .sub_path = "code.zig", .data = "const HTTPServerLimit = 3;\r\nconst max_cache_rows = 5;\nconst invoice_rows = 7;" });
+    const file = "- FILES: code.zig\n\n";
+    _ = try project.createRecord(null, "Common terms", .note, file ++ "HTTP is sufficient.\n\nThe server is ready.\n\nThe limit changed.\n");
+    _ = try project.createRecord(null, "Other code", .note, file ++ "The max_bytes option controls cache_size and rows.\n");
+    const words = try project.createRecord(null, "Keep memory bounded", .note, file ++ "Earlier attempts failed.\n\n## Findings\n\nThe cache holds too many rows.\n");
+    const plan = try project.createRecord(null, "Collect examples", .task, "\n## Next step\n\nMeasure max_cache_rows.\n");
+    const variant = try project.createRecord(null, "Related code", .note, file ++ "Use http_server_limit to cap concurrency.\n");
+    const exact = try project.createRecord(null, "Thread count", .note, "\nThe HTTPServerLimit setting prevents saturation.\n");
+    const hits = try search(project, "code.zig", 1, 8000);
+    try testing.expectEqual(2, hits.len);
+    try testing.expectEqualStrings(exact.id, hits[0].record.id);
+    try testing.expectEqualStrings("HTTPServerLimit", hits[0].identifier.?.terms[0]);
+    try testing.expectEqualStrings(variant.id, hits[1].record.id);
+    try testing.expectEqualStrings("http_server_limit", hits[1].identifier.?.terms[0]);
+    const split = try search(project, "code.zig", 2, 8000);
+    try testing.expectEqual(2, split.len);
+    try testing.expectEqualStrings(words.id, split[0].record.id);
+    try testing.expectEqualStrings(plan.id, split[1].record.id);
+    try testing.expectEqualStrings("max_cache_rows", split[0].identifier.?.name);
+    try testing.expectEqualDeep(@as([]const Str, &.{ "cache", "rows" }), split[0].identifier.?.terms);
+    try testing.expectEqualStrings("Findings", split[0].passage.heading);
+    try testing.expectEqualStrings("The cache holds too many rows.", split[0].passage.text);
+    try testing.expectEqual(12, split[0].passage.line);
+    try testing.expectEqual(0, (try search(project, "code.zig", 3, 8000)).len);
+}
+
+test "line evidence follows current replacements, orders ties and shares one byte budget" {
+    const testing = std.testing;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = testing.io;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const project = try Project.open(alloc, io, try tmp.dir.realPathFileAlloc(io, ".", alloc), true);
+    defer project.close();
+    try tmp.dir.writeFile(io, .{ .sub_path = "code", .data = "flushCache();" });
+    const old = try project.createRecord(null, "Original", .note, "\nUse flushCache before every write.\n");
+    const middle = try project.createRecord(null, "Intermediate", .note, try alloc.print("- SUPERSEDES: {s}\n\nAnother plan.\n", .{old.id}));
+    const current = try project.createRecord(null, "Latest", .note, try alloc.print("- SUPERSEDES: {s}\n\nWait until shutdown.\n", .{middle.id}));
+    const body = "Call flushCache on exit.";
+    const record = "# Stable\n\n- TYPE: note\n- CREATED: 2026-12-01T00:00:00.000Z\n\n## Findings\n\n" ++ body ++ "\n";
+    for ([_]Str{ "bbbbbbbbbbbb", "aaaaaaaaaaaa" }) |id| _ = try project.publish(null, id, record);
+    const hits = try search(project, "code", 1, 8000);
+    try testing.expectEqual(3, hits.len);
+    try testing.expectEqualStrings("aaaaaaaaaaaa", hits[0].record.id);
+    try testing.expectEqualStrings("bbbbbbbbbbbb", hits[1].record.id);
+    try testing.expectEqualStrings(current.id, hits[2].record.id);
+    try testing.expectEqualStrings(old.id, hits[2].identifier.?.via.?.id);
+    try testing.expectEqualStrings("Wait until shutdown.", hits[2].passage.text);
+    try testing.expectEqualDeep(hits, try search(project, "code", 1, 8000));
+    const size = "Findings".len + body.len;
+    const one = try search(project, "code", 1, size);
+    try testing.expectEqual(1, one.len);
+    try testing.expectEqualStrings(hits[0].record.id, one[0].record.id);
+    try testing.expectEqual(0, (try search(project, "code", 1, 1)).len);
+    try testing.expectEqual(0, (try search(project, "code", 1, 0)).len);
+}
+
+test "retain exact names with short or repeated parts" {
+    const testing = std.testing;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = testing.io;
+    const project = try Project.open(alloc, io, try tmp.dir.realPathFileAlloc(io, ".", alloc), true);
+    defer project.close();
+    try tmp.dir.writeFile(io, .{ .sub_path = "code", .data = "xAxis\nrow_row\nrows_in\nloading" });
+    _ = try project.createRecord(null, "Generic", .note, "\nA row appears in multiple rows. The axis has no label.\n");
+    _ = try project.createRecord(null, "Precise", .note, "\nReverse xAxis to change direction.\n");
+    try testing.expectEqual(1, (try search(project, "./code", 1, 8000)).len);
+    for (2..5) |line| try testing.expectEqual(0, (try search(project, "code", line, 8000)).len);
+}

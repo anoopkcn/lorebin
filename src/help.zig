@@ -22,7 +22,7 @@ pub fn write(t: std.Io.Terminal, text: Str) !void {
     }
 }
 
-pub const Command = enum { help, version, @"--version", skill, init, project, new, list, search, similar, sync, query, ref, todo, doctor, show, edit, remove, review, accept, dismiss, withdraw };
+pub const Command = enum { help, version, @"--version", skill, init, project, new, list, search, why, similar, sync, query, ref, todo, doctor, show, edit, remove, review, accept, dismiss, withdraw };
 pub const ProjectAction = enum { upgrade, fork, list, discover, prefer, forget, connections, connect, disconnect, scope, acceptance };
 
 const global_options =
@@ -70,6 +70,7 @@ pub const overview =
     \\
     \\Search and links:
     \\  search          Rank passages or list matching titles by query or file
+    \\  why             Find evidence for a line of code
     \\  sync            Update this checkout's SQLite index from Markdown
     \\  query           Run read-only SQL on this checkout's index
     \\  ref             Find an ID in records and source files
@@ -419,6 +420,23 @@ pub fn command(cmd: Command) Str {
             \\  lorebin search "broken links" --file README.md --max-bytes 2000
             \\  lorebin search "broken links" --connected --depth 2
             \\  lorebin search "broken links" --global
+        ),
+        .why => page("Find evidence for a line of code.", "why PATH:LINE [flags]\n  lorebin why --file PATH --line LINE",
+            \\  PATH:LINE           Read a project-relative file at a line starting at 1
+            \\  -f, --file PATH     Pass the path separately with --line LINE
+            \\      --line LINE     Give the line number with --file
+            \\
+            \\Options:
+            \\  -n, --limit N       Return at most N records (default 3)
+            \\      --max-bytes N   Share N bytes across headings and passages (default 8000)
+            \\
+            \\Lorebin follows task IDs in Git history and direct SOURCE links.
+            \\It also looks for identifiers on the line, even without Git.
+            \\Use --file and --line when the path contains a colon.
+            \\
+            \\Examples:
+            \\  lorebin why src/index.zig:29
+            \\  lorebin why --file src/index.zig --line 29 --json
         ),
         .ref => page("Find references in the current checkout's records and source files.", "ref ID",
             \\Use a full ID, a unique ID prefix or a slug.

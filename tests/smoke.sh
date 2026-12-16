@@ -61,7 +61,13 @@ trap 'rm -rf "$tmp"' EXIT
     grep -Fq "TASK($task)" src/sample.zig
     grep -Fxq -- '- FILES: src/sample.zig' ".lorebin/records/$task/RECORD.md"
 
+    printf '%s\n' 'flushCache();' >src/cache.zig
     note=$("$bin" new "Flush on exit" --type note -m "Call flushCache on exit.")
+    "$bin" why 'src\cache.zig:1' >matches
+    grep -Fq "$note" matches
+    grep -Fq 'Call flushCache on exit.' matches
+    "$bin" why --file src/cache.zig --line 1 | cmp - matches
+
     policy=$("$bin" new "Keep backups" -t decision)
     for record in "$id" "$note" "$policy"; do
         echo "$record" | grep -Eq '^[0-9a-hjkmnp-tv-z]{12}$'

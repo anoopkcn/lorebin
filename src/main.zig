@@ -5,6 +5,8 @@ const Io = std.Io;
 const terminal = @import("terminal.zig");
 const diagnostic = terminal.diagnostic;
 const Project = @import("Project.zig");
+const why = @import("why.zig");
+const Trace = @import("history.zig").Trace;
 const Registry = @import("Registry.zig");
 const Record = @import("Record.zig");
 const List = @import("List.zig");
@@ -236,6 +238,7 @@ pub fn main(init: std.process.Init) !u8 {
             } else diagnostic(.red, "Invalid arguments. Run 'lorebin help' for usage.", .{});
             return 2;
         },
+        error.InvalidLocation => return fail(2, "Invalid source location. Use a project-relative text file and an existing line, starting at 1."),
         error.InvalidRecord, error.InvalidQuery => return 2,
         error.NoEditor => return fail(2, "Set VISUAL or EDITOR, or supply edit options on the command line."),
         error.EditorFailed => return fail(1, "The editor failed. No changes were saved."),
@@ -418,6 +421,78 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
         },
         else => unreachable,
     }
+}
+
+fn runWhy(init: std.process.Init, args: *Args, project: Project, out: Output) !void {
+    var options: why.Options = .{};
+    if (try args.limit()) |limit| options.limit = limit;
+    if (try args.option("--max-bytes")) |bytes|
+        options.max_bytes = std.fmt.parseUnsigned(usize, bytes, 10) catch return error.InvalidInput;
+    const file = try args.option("--file");
+    const number = try args.option("--line");
+    const path, const digits = if (file) |path| blk: {
+        try args.done();
+        break :blk .{ path, number orelse return error.InvalidInput };
+    } else blk: {
+        if (number != null) return error.InvalidInput;
+        break :blk mem.cutScalarLast(u8, try args.one(), ':') orelse return error.InvalidLocation;
+    };
+    if (path.len == 0 or mem.findNone(u8, digits, "0123456789") != null) return error.InvalidLocation;
+    const n = std.fmt.parseUnsigned(usize, digits, 10) catch return error.InvalidLocation;
+    const line = source.readLine(project, path, n) catch |err| switch (err) {
+        error.InvalidInput, error.SymLinkLoop, error.NotDir, error.IsDir, error.StreamTooLong => return error.InvalidLocation,
+        else => return err,
+    };
+    const result = try why.explain(project, init.environ_map, line, options);
+    if (out.json) return out.result(result);
+    try terminal.line(out.term, .bold, "{s}:{d}", .{ result.path, result.line });
+    try writeTrace(out, result.history);
+    try writeWhyMatches(init, project, out, result);
+}
+
+fn writeTrace(out: Output, trace: Trace) !void {
+    const w = out.term.writer;
+    switch (trace.status) {
+        .unavailable => try w.writeAll("Git history is unavailable for this line.\n"),
+        .shallow => try w.writeAll("Git history is incomplete at the shallow clone boundary.\n"),
+        .uncommitted => try w.writeAll("This line has uncommitted changes.\n"),
+        .no_reference => try w.print("Commit {s} has no task ID prefix.\n", .{trace.commit.?}),
+        .unknown_task => try w.print("Commit {s} names {s}, which is not a local task.\n", .{ trace.commit.?, trace.reference.? }),
+        .found => try w.print("Commit {s} names task {s}.\n", .{ trace.commit.?, trace.reference.? }),
+    }
+}
+
+fn writeWhyMatches(init: std.process.Init, project: Project, out: Output, result: why.Result) !void {
+    var list = try out.list(init.io);
+    list.spaced = true;
+    const arena = project.arena;
+    const w = out.term.writer;
+    const trace = result.history;
+    if (result.matches.len == 0) {
+        if (result.omitted > 0) return w.writeAll("No matching passage fits the byte budget.\n");
+        return w.writeAll("No matching evidence in local records.\n");
+    }
+    try w.writeByte('\n');
+    for (result.matches) |match| {
+        try list.record(match.record);
+        if (match.git) |link| {
+            const reason = switch (link.relation) {
+                .subject => "Named in the commit subject",
+                .cites_task => try arena.print("{s}:{d} cites task {s}", .{ link.id, link.line.?, trace.reference.? }),
+                .cited_by_task => try arena.print("Task {s}:{d} cites {s}", .{ trace.reference.?, link.line.?, link.id }),
+            };
+            try list.field("Git link", reason);
+        }
+        if (match.identifier) |identifier| {
+            const terms = try mem.join(arena, ", ", identifier.terms);
+            const reason = if (mem.eql(u8, identifier.name, terms)) terms else try arena.print("{s} matched {s}", .{ identifier.name, terms });
+            try list.field(if (match.git == null) "Text only" else "Text match", reason);
+            if (identifier.via) |via| try list.field("Earlier record", try arena.print("{s}:{d}", .{ via.id, via.line }));
+        }
+        try list.field("Source", try arena.print("{s}:{d}", .{ match.record.path, match.passage.line }));
+        try list.passage(match.passage.heading, match.passage.text);
+    }
+    if (result.omitted > 0) try w.print("\n{d} more {s} omitted. Use --limit or --max-bytes to show more.\n", .{ result.omitted, if (result.omitted == 1) "match" else "matches" });
 }
 
 fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
@@ -1207,6 +1282,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             const result = try sql_query.run(project, statement);
             return if (out.json) out.result(result) else result.print(writer);
         },
+        .why => return runWhy(init, args, project, out),
         .new => return runNew(init, args, project, out),
         .list => return runList(init, args, project, out),
         .review, .accept, .dismiss, .withdraw => return runSuggestions(init, args, project, out, cmd),
@@ -1215,7 +1291,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     var refs: Registry.References = .{ .init = init, .local = project, .registry = Registry.openLocal(init, project) };
     defer if (refs.registry) |r| r.close();
     switch (cmd) {
-        .help, .version, .@"--version", .skill, .project, .search, .similar, .query, .new, .list, .show, .review, .accept, .dismiss, .withdraw => unreachable,
+        .help, .version, .@"--version", .skill, .project, .search, .why, .similar, .query, .new, .list, .show, .review, .accept, .dismiss, .withdraw => unreachable,
         .init => {
             if (out.json) return out.result(.{ .path = ".lorebin/records" });
             try writer.writeAll("Initialized ");
@@ -1411,6 +1487,7 @@ fn printTaskSummary(arena: mem.Allocator, record: Record, unresolved: []const St
 }
 
 test {
+    _ = why;
     _ = List;
     _ = Project;
     _ = Registry;

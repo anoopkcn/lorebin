@@ -231,7 +231,7 @@ fn collectMode(project: Project, query: Query, single: bool) !retrieval.Ranked {
     };
 }
 
-fn ftsApi(db: *sql.sqlite3) !*sql.fts5_api {
+pub fn ftsApi(db: *sql.sqlite3) !*sql.fts5_api {
     var api: ?*sql.fts5_api = null;
     const get_api = try prepare(db, "SELECT fts5(?)");
     defer _ = sql.sqlite3_finalize(get_api);

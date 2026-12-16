@@ -56,7 +56,20 @@ pub const Candidate = struct {
     }
 };
 
-const Passage = struct { heading: Str, text: Str, line: usize };
+pub const Passage = struct {
+    heading: Str,
+    text: Str,
+    line: usize,
+
+    pub fn fromRecord(arena: mem.Allocator, record: *const Record, heading: Str, text: Str) !Passage {
+        const start = try passageStart(arena, record, text);
+        return .{ .heading = heading, .text = text, .line = 1 + mem.countScalar(u8, record.text[0..start], '\n') };
+    }
+
+    pub fn size(passage: Passage) usize {
+        return passage.heading.len + passage.text.len;
+    }
+};
 const Choice = struct {
     heading: Str,
     text: Str,

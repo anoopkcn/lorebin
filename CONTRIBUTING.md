@@ -30,11 +30,13 @@ The [CI workflow](https://github.com/anoopkcn/lorebin/actions/workflows/ci.yml) 
 
 ## Run the tests
 
-On Linux and macOS, run the full suite from the `lorebin` repository. It uses a POSIX shell, `realpath` and `jq`.
+On Linux and macOS, run the full suite from the `lorebin` repository. It uses Git, a POSIX shell, `realpath` and `jq`.
 
 ```sh
 zig build test
 ```
+
+The [line history test](tests/history.sh) creates a temporary Git repository and a shallow clone on the same machine. It checks that a line still leads to the original task after a rename and that text retrieval works when Git cannot identify the change.
 
 The [decision tests](tests/decisions.sh) check how Lorebin reports competing replacements, follows later revisions and clears the warning after a decision replaces both branches. Run them separately with `sh tests/decisions.sh zig-out/bin/lorebin` after `zig build`.
 
@@ -43,6 +45,12 @@ To compare search ranking across builds, run `zig build ranking`. It copies 32 c
 The report shows where each expected record ranked, how often it appeared in the first three results and the mean reciprocal rank. A first-place result contributes 1, a second-place result contributes 0.5 and a missing result contributes 0. The report counts queries that should return nothing separately. It also checks whether the expected record appears among the five titles from `search --brief`.
 
 For queries with an expected match, the benchmark measures plain text output from both search modes and both summaries of the expected record. It also measures `skill show`. By default it estimates tokens from the byte count at four bytes per token. For model-specific counts, set `LOREBIN_TOKEN_COUNTER` to an executable that accepts file paths as arguments and prints one token count per file, in order, on separate lines. The counts exclude tool calls, agent responses and reasoning.
+
+`zig build ranking` also reports whether a search starting from a line of code finds the passage that explains it. The script adds [seven records, two source excerpts and two synthetic examples](tests/ranking/locations) to two fresh copies of the fixed project. It searches by file alone, then adds the identifier from the line, first intact and then split at underscores. The two copies must produce identical JSON for every search. These results do not affect the original scores.
+
+Each [case](tests/ranking/locations/cases.tsv) lists the location in the excerpt, the expected identifier, the target passage and any other supporting passages. A passage reference uses `RECORD_ID:LINE`. The report shows the target record's rank and whether the search returned the exact text at the target line. It lists a record as unsupported if none of its returned passages match the case. A dash in the target column means the line has no documented explanation, so every match counts as unsupported.
+
+The `why` rows run `lorebin why PATH:LINE` in the same two directories without Git history. The command looks for a compound identifier, another spelling of that name or at least two distinct words from it in the same paragraph. The benchmark fails if the expected passage is missing from the first three results or if a negative case returns any matches. To run just the location cases after `zig build`, use `sh tests/ranking/locations.sh zig-out/bin/lorebin`.
 
 On Windows x64, run the CI smoke test from Git Bash. It checks record updates, search, concurrent writes, file paths and project skill installation in a temporary directory.
 

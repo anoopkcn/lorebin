@@ -49,6 +49,18 @@ lorebin search --file tests/date.zig
 
 Lorebin updates its local SQLite index when you save a record. Run [`lorebin sync`](https://lorebin.io/docs/#records-and-index) after editing records by hand or getting changes through Git.
 
+## Find the reason for a change
+
+Run `lorebin why PATH:LINE` with a path relative to the project root. For example, in this repository you can look up the limit on how many rows Lorebin checks for a tag.
+
+```sh
+lorebin why src/index.zig:29 --limit 2
+```
+
+The first match quotes the measurement behind the limit. When every task had the tag, checking the tag first slowed a five-hit search from 2 ms to 12 ms. The task records the 2,048-row cutoff. The measurement explains why Lorebin limits the work but leaves open which cutoff is best.
+
+[`lorebin why`](https://lorebin.io/docs/#cmd-why) shows which records the line's Git commit links to and which passages match identifiers on the line. It can still find text matches without Git.
+
 ## Review decision changes
 
 Before recording an approved choice, run `lorebin list --type decision` and read related decisions. If the choice changes an earlier rule, link the two records with `--supersedes`.

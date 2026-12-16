@@ -7,7 +7,7 @@ const Project = @import("Project.zig");
 const Record = @import("Record.zig");
 const Str = []const u8;
 
-const Term = struct {
+pub const Term = struct {
     raw: Str,
     stem: ?Str = null,
     part: bool = false,
@@ -36,8 +36,7 @@ pub fn parse(arena: mem.Allocator, text: Str) !Query {
         for (raw) |c| {
             if (!ascii.isAlphanumeric(c) and c != '_' and c != '-') continue :next_word;
         }
-        const split = try identifierParts(arena, raw);
-        var parts = mem.tokenizeAny(u8, if (split.len == 0) raw else split, " _-");
+        var parts = try splitIdentifier(arena, raw);
         while (parts.next()) |part| {
             if (part.len != raw.len) try q.terms.append(arena, .{ .raw = part, .part = true });
         }
@@ -45,11 +44,16 @@ pub fn parse(arena: mem.Allocator, text: Str) !Query {
     return q;
 }
 
+pub fn splitIdentifier(arena: mem.Allocator, raw: Str) !mem.TokenIterator(u8, .any) {
+    const split = try identifierParts(arena, raw);
+    return mem.tokenizeAny(u8, if (split.len == 0) raw else split, " _-");
+}
+
 fn trimWord(word: Str) Str {
     return mem.trimEnd(u8, mem.trim(u8, word, "`'\"()[]{},;!?"), ".:");
 }
 
-fn common(word: Str) bool {
+pub fn common(word: Str) bool {
     var words = mem.tokenizeScalar(u8, "a an the and or of for to from on in with is are was were am be been being do does did have has had why how what when where which who can could would should i my it this that these those", ' ');
     while (words.next()) |w| if (ascii.eqlIgnoreCase(word, w)) return true;
     return false;
@@ -302,6 +306,12 @@ pub const Scorer = struct {
     pub fn scoreTitle(s: *Scorer, id: Str, title: Str) !Hit {
         try s.beginRecord(title);
         return s.finish(id);
+    }
+
+    pub fn scorePassage(s: *Scorer, text: Str) ![]const Evidence {
+        try s.beginRecord("");
+        try s.fieldText(text, "body", Weight.body);
+        return s.best;
     }
 
     pub fn score(s: *Scorer, record: Record) !Hit {

@@ -58,11 +58,17 @@ jq -e --arg next "$next" --arg right "$right" '
 ' >/dev/null
 "$bin" show "$right" --brief --json | jq -e --arg next "$next" '.result.record.conflicts_with == $next' >/dev/null
 "$bin" search backupRetention --limit 1 --json | jq -e --arg next "$next" '.result.matches[0].record.conflicts_with == $next' >/dev/null
+printf 'backupRetention();\n' >policy.zig
+"$bin" why policy.zig:1 -n 1 | grep -Eq "Conflicts with: +$next"
+"$bin" why policy.zig:1 --json | jq -e --arg next "$next" '.result.matches[0].record.conflicts_with == $next' >/dev/null
 merged=$("$bin" new "Keep backups for 21 days" -t decision --supersedes "$next" --supersedes "$right")
 "$bin" doctor
 "$bin" list -t decision --json | jq -e --arg merged "$merged" --arg other "$other" '
     .result | all(has("conflicts_with") | not) and (map(.id) | sort == ([$merged,$other] | sort))' >/dev/null
 "$bin" show "$old" --json | jq -e --arg merged "$merged" '.result.superseded_by == [$merged]' >/dev/null
+"$bin" why policy.zig:1 --json | jq -e --arg merged "$merged" '
+    .result.matches[0].record | .id == $merged and (has("conflicts_with") | not)
+' >/dev/null
 
 evidence=$("$bin" new "Review the proposed policy" -t note --source "$other")
 file=".lorebin/records/$other/RECORD.md"

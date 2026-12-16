@@ -5,6 +5,59 @@ const Catalog = @import("Catalog.zig");
 const Record = @import("Record.zig");
 const Str = []const u8;
 
+pub const scan_limit = 8 * 1024 * 1024;
+pub const Line = struct { path: Str, number: usize, text: Str, file_size: u64 };
+
+fn openSource(project: Project, path: Str) !struct { file: std.Io.File, size: u64 } {
+    if (mem.findScalar(u8, path, 0) != null or std.Io.Dir.path.isAbsoluteWindows(path)) return error.InvalidInput;
+    const io = project.io;
+    var dir = project.root;
+    var owned = false;
+    defer if (owned) dir.close(io);
+    var parts = mem.splitScalar(u8, path, '/');
+    while (parts.next()) |part| {
+        if (part.len == 0 or mem.eql(u8, part, "..") or mem.eql(u8, part, ".") or
+            (std.Io.Dir.path.sep == '\\' and mem.findScalar(u8, part, ':') != null)) return error.InvalidInput;
+        if (parts.index == null) {
+            const stat = try dir.statFile(io, part, .{ .follow_symlinks = false });
+            if (stat.kind != .file) return error.InvalidInput;
+            return .{ .file = try dir.openFile(io, part, .{ .follow_symlinks = false }), .size = stat.size };
+        }
+        const next = try dir.openDir(io, part, .{ .follow_symlinks = false });
+        if (owned) dir.close(io);
+        owned = true;
+        dir = next;
+    }
+    return error.InvalidInput;
+}
+
+pub fn readLine(project: Project, name: Str, number: usize) !Line {
+    if (number == 0) return error.InvalidInput;
+    var path = if (mem.findScalar(u8, name, '\\') != null) try mem.replaceOwned(u8, project.arena, name, "\\", "/") else name;
+    while (mem.startsWith(u8, path, "./")) path = path[2..];
+    const opened = try openSource(project, path);
+    defer opened.file.close(project.io);
+    var buf: [16 * 1024]u8 = undefined;
+    var reader = opened.file.readerStreaming(project.io, &buf);
+    var remaining: usize = scan_limit;
+    for (0..number) |i| {
+        const line = try reader.interface.takeDelimiter('\n') orelse return error.InvalidInput;
+        if (line.len >= remaining) return error.StreamTooLong;
+        remaining -= line.len + 1;
+        if (mem.findScalar(u8, line, 0) != null) return error.InvalidInput;
+        if (i + 1 == number) {
+            if (!std.unicode.utf8ValidateSlice(line)) return error.InvalidInput;
+            return .{
+                .path = path,
+                .number = number,
+                .text = try project.arena.dupe(u8, mem.trimEnd(u8, line, "\r")),
+                .file_size = opened.size,
+            };
+        }
+    }
+    unreachable;
+}
+
 const Reference = struct {
     id: Str,
     qualified: ?Str = null,
@@ -354,4 +407,45 @@ test "todoMarker avoids code and markdown false positives and handles comments a
 
     const trailing_colon = todoMarker("// TODO: support IPv6 ::", "src/a.zig").?;
     try testing.expectEqualStrings("support IPv6 ::", trailing_colon.title);
+}
+
+test "source lookup stops at the requested line and rejects invalid locations" {
+    const testing = std.testing;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = testing.io;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const project = try Project.open(alloc, io, try tmp.dir.realPathFileAlloc(io, ".", alloc), true);
+    defer project.close();
+    try tmp.dir.createDirPath(io, "source files");
+    const path = "source files/test file";
+    try tmp.dir.writeFile(io, .{ .sub_path = path, .data = "first\r\n\nlast" });
+    try testing.expectEqualStrings("first", (try readLine(project, path, 1)).text);
+    try testing.expectEqualStrings("", (try readLine(project, path, 2)).text);
+    try testing.expectEqualStrings("last", (try readLine(project, path, 3)).text);
+    for ([_]usize{ 0, 4, std.math.maxInt(usize) }) |number| {
+        try testing.expectError(error.InvalidInput, readLine(project, path, number));
+    }
+    for ([_]Str{ "/absolute", "source files", "../outside", "source files/../file" }) |bad| {
+        try testing.expectError(error.InvalidInput, readLine(project, bad, 1));
+    }
+    if (@import("builtin").os.tag != .windows) {
+        try tmp.dir.symLink(io, path, "link", .{});
+        try testing.expectError(error.InvalidInput, readLine(project, "link", 1));
+        try tmp.dir.symLink(io, "source files", "alias", .{});
+        if (readLine(project, "alias/test file", 1)) |_| return error.TestUnexpectedResult else |err| switch (err) {
+            error.SymLinkLoop, error.NotDir => {},
+            else => return err,
+        }
+    }
+    const data = try alloc.alloc(u8, 6 + 16384);
+    @memcpy(data[0..6], "first\n");
+    @memset(data[6..], 'x');
+    try tmp.dir.writeFile(io, .{ .sub_path = path, .data = data });
+    try testing.expectEqualStrings("first", (try readLine(project, path, 1)).text);
+    try testing.expectError(error.StreamTooLong, readLine(project, path, 2));
+    try tmp.dir.writeFile(io, .{ .sub_path = path, .data = "bad\x00input\n" });
+    try testing.expectError(error.InvalidInput, readLine(project, path, 1));
 }

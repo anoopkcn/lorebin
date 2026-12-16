@@ -44,6 +44,52 @@ done
 expect_error 2 project info
 test ! -e .lorebin
 
+mkdir -p why/src
+(
+    cd why
+    "$bin" init >/dev/null
+    printf '%s\r\n' 'flushCache();' 'const solar_azimuth = 42;' >src/cache.zig
+    cp src/cache.zig 'src/cache:v2.zig'
+    note=$("$bin" new "Flush on exit" --type note -f src/cache.zig -m "Call flushCache on exit.")
+    "$bin" why 'src\cache.zig:1' --json >first
+    "$bin" why --file src/cache.zig --line 1 --json | cmp - first
+    "$bin" why ./src/cache.zig:1 --json | cmp - first
+    jq -e --arg note "$note" '
+        .version == 1 and (.result | .path == "src/cache.zig" and .line == 1 and
+        .history.status == "unavailable" and .omitted == 0 and (.matches | length == 1) and
+        (.matches[0] | .record.id == $note and .identifier.name == "flushCache" and
+        .identifier.terms == ["flushCache"] and .git == null and .passage.text == "Call flushCache on exit."))
+    ' first >/dev/null
+    "$bin" why --file 'src/cache:v2.zig' --line 1 --json >colon
+    "$bin" why 'src/cache:v2.zig:1' --json | cmp - colon
+    jq -e '.result.path == "src/cache:v2.zig" and .result.line == 1' colon >/dev/null
+    "$bin" why src/cache.zig:2 --json | jq -e '
+        .result | .matches == [] and .omitted == 0 and .history.status == "unavailable"
+    ' >/dev/null
+    "$bin" why src/cache.zig:2 >empty
+    grep -Fq 'Git history is unavailable' empty
+    grep -Fq 'No matching evidence' empty
+    "$bin" why src/cache.zig:1 --max-bytes 1 | grep -Fq 'No matching passage fits'
+    "$bin" why src/cache.zig:1 --max-bytes 0 --json | jq -e '.result | .matches == [] and .omitted == 1' >/dev/null
+    "$bin" new "Another reference" --type note -m "Do not forget flushCache." >/dev/null
+    "$bin" why src/cache.zig:1 -n 1 --json | jq -e --arg note "$note" '
+        .result | .omitted == 1 and (.matches | map(.record.id) == [$note])
+    ' >/dev/null
+    for location in src/cache.zig src/cache.zig: src/cache.zig:0 src/cache.zig:-1 src/cache.zig:1_0 src/cache.zig:3 src:1 :1; do
+        expect_error 2 why --json "$location"
+        grep -Fq 'Invalid source location' err
+    done
+    expect_error 2 why --line 1
+    expect_error 2 why 'C:\src\cache.zig:1'
+    expect_error 2 why --file '\\server\src\cache.zig' --line 1
+    expect_error 2 why --file src/cache.zig
+    expect_error 2 why src/cache.zig:1 --line 1
+    expect_error 2 why --file src/cache.zig --line 1 src/cache.zig:1
+    expect_error 2 why src/cache.zig:1 --max-bytes -1
+    expect_error 2 why src/cache.zig:1 --limit 0
+    expect_error 3 why missing:1
+)
+
 mkdir brief
 (
     cd brief

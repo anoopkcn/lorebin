@@ -84,3 +84,5 @@ report_tokens "search --brief" "$tmp/brief/"*
 report_tokens "show" "$tmp/show/"*
 report_tokens "show --brief" "$tmp/summary/"*
 report_tokens "skill show" "$tmp/guide"
+
+sh tests/ranking/locations.sh "$bin"

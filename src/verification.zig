@@ -73,23 +73,34 @@ fn modified(project: Project, path: Str) ?u64 {
     return null;
 }
 
+pub fn runGit(project: Project, env: *const std.process.Environ.Map, argv: []const Str, limit: usize) !?Str {
+    var local = try env.clone(project.arena);
+    for ([_]Str{ "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES" }) |key| {
+        _ = local.swapRemove(key);
+    }
+    try local.put("GIT_OPTIONAL_LOCKS", "0");
+    try local.put("LC_ALL", "C");
+    try local.put("GIT_NO_LAZY_FETCH", "1");
+    try local.put("GIT_ALLOW_PROTOCOL", "");
+    try local.put("GIT_TERMINAL_PROMPT", "0");
+    const result = std.process.run(project.arena, project.io, .{
+        .argv = argv,
+        .cwd = .{ .dir = project.root },
+        .environ_map = &local,
+        .stdout_limit = .limited(limit),
+        .stderr_limit = .limited(16 * 1024),
+        .timeout = .{ .duration = .{ .clock = .awake, .raw = .fromSeconds(3) } },
+    }) catch return null;
+    return if (result.term.success()) result.stdout else null;
+}
+
 fn gitHistory(project: Project, env: *const std.process.Environ.Map, files: *Files, since: u64) !bool {
     const arena = project.arena;
     var argv: std.ArrayList(Str) = .empty;
     try argv.appendSlice(arena, &.{ "git", "--literal-pathspecs", "log", "--no-show-signature", "--no-renames", "--relative", "--format=%x00%ct", "--name-only", "-z", try arena.print("--since=@{d}", .{since}), "--" });
     try argv.appendSlice(arena, files.keys());
-    var local = try env.clone(arena);
-    try local.put("GIT_NO_LAZY_FETCH", "1");
-    try local.put("GIT_ALLOW_PROTOCOL", "");
-    const result = std.process.run(arena, project.io, .{
-        .argv = argv.items,
-        .cwd = .{ .dir = project.root },
-        .environ_map = &local,
-        .stdout_limit = .limited(8 * 1024 * 1024),
-        .timeout = .{ .duration = .{ .clock = .awake, .raw = .fromSeconds(3) } },
-    }) catch return false;
-    if (!result.term.success()) return false;
-    var fields = mem.splitScalar(u8, result.stdout, 0);
+    const output = try runGit(project, env, argv.items, 8 * 1024 * 1024) orelse return false;
+    var fields = mem.splitScalar(u8, output, 0);
     var timestamp: u64 = 0;
     while (fields.next()) |field| {
         if (field.len == 0) {
