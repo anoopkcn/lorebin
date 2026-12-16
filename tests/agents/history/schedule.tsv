@@ -1,0 +1,16 @@
+1	D4	gpt-6.3-astra	guided	360
+2	D4	gpt-6.3-astra	git	360
+13	V6	gpt-6.3-astra	git	360
+14	V6	gpt-6.3-astra	guided	360
+19	V6	gpt-6.2-sol	guided	360
+20	V6	gpt-6.2-sol	git	360
+23	R1	gpt-6.3-astra	guided	900
+24	R1	gpt-6.3-astra	git	900
+37	R3	gpt-6.2-sol	guided	900
+38	R3	gpt-6.2-sol	git	900
+47	D4	gpt-6.2-sol	git	360
+48	D4	gpt-6.2-sol	guided	360
+55	R3	gpt-6.3-astra	git	900
+56	R3	gpt-6.3-astra	guided	900
+81	R1	gpt-6.2-sol	git	900
+82	R1	gpt-6.2-sol	guided	900

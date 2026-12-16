@@ -1,5 +1,7 @@
 # Compare fresh agent sessions
 
+The [historical task pilot](history/README.md) compares Git alone with guided lookup on four Lorebin revisions. It covers a useful incident report, obsolete advice, competing recommendations and an empty history.
+
 The [discovery comparison](discovery/README.md) tests whether agents can find useful history without a starting line. It uses a separate project and scoring rules.
 
 The pilot asks whether an agent can fix lost output and noisy pipes. An investigation from before the fix describes both symptoms and suggests a writer. The agent still has to implement the change and test it. This case measures whether the agent can use an existing diagnosis. It cannot establish how often retrieval helps on other work.
