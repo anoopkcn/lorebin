@@ -10,10 +10,12 @@ Run `lorebin sync` after external edits. Search by symptom or file. Inspect like
 
 ## Create a record
 
-Keep full record IDs. Short forms can become ambiguous. Suggestion IDs start with `s-` and project IDs start with `p-`. Use project-relative paths and keep secrets out of records and suggestions.
+Keep full IDs to avoid ambiguity. Suggestion IDs start with `s-` and project IDs with `p-`. Omit secrets.
+
+Use project-relative paths in `FILES` and `--file`. For GitHub, link project files from the repository root in record bodies. Link attachments beside `RECORD.md` by filename.
 
 ```sh
-lorebin new --check "Fix the install link" --file README.md -m "The install link returns 404 on the published site."
+lorebin new --check "Update setup" --file docs/guide.md -m "Revise [setup](/docs/guide.md#setup)."
 ```
 
 Preserve `CREATED`. Lorebin maintains `UPDATED` on edits. For `missing CREATED`, restore the original UTC timestamp in `RECORD.md` using milliseconds, such as `- CREATED: 2026-12-13T04:12:08.321Z`. Run `lorebin sync ID` with the full ID.
