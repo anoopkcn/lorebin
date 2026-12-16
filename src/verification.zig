@@ -11,11 +11,11 @@ pub const Change = struct {
     source: enum { git, mtime },
     approximate: bool,
     commits: ?usize,
-    latest: Str,
+    latest: ?Str,
 };
 
 const History = struct { count: usize = 0, latest: u64 = 0 };
-const Files = std.StringArrayHashMapUnmanaged(History);
+pub const Files = std.StringArrayHashMapUnmanaged(History);
 
 const Date = struct { year: u16, month: u4, day: u8 };
 
@@ -33,7 +33,7 @@ pub fn validDate(value: Str) bool {
     return parseDate(value) != null;
 }
 
-const heading_prefix = "Verification conditions (";
+pub const heading_prefix = "Verification conditions (";
 
 const Observed = struct {
     platform: ?Str = null,
@@ -88,13 +88,15 @@ pub const Check = struct {
     }
 };
 
-fn commitHash(value: Str) ?Str {
+pub fn commitHash(value: Str) ?Str {
     if (value.len != 40 and value.len != 64) return null;
     return if (mem.findNone(u8, value, "0123456789abcdef") == null) value else null;
 }
 
+pub const current_platform = @tagName(builtin.cpu.arch) ++ "-" ++ @tagName(builtin.os.tag);
+
 fn observe(project: Project, env: *const std.process.Environ.Map) !Observed {
-    var result: Observed = .{ .platform = @tagName(builtin.cpu.arch) ++ "-" ++ @tagName(builtin.os.tag) };
+    var result: Observed = .{ .platform = current_platform };
     const status = try runGit(project, env, &.{
         "git",          "-c",                       "core.fsmonitor=false", "status", "--porcelain=v2", "--branch",           "--no-ahead-behind",
         "--no-renames", "--untracked-files=normal", "-z",                   "--",     ".",              ":(exclude).lorebin",
@@ -141,7 +143,7 @@ pub fn checks(arena: mem.Allocator, record: Record) ![]const Check {
     return result.items;
 }
 
-fn nextMidnight(value: Str) ?u64 {
+pub fn nextMidnight(value: Str) ?u64 {
     const date = parseDate(value) orelse return null;
     const year = date.year;
     const month = date.month;
@@ -149,6 +151,16 @@ fn nextMidnight(value: Str) ?u64 {
     for (epoch.epoch_year..year) |y| days += epoch.getDaysInYear(@intCast(y));
     for (1..month) |m| days += epoch.getDaysInMonth(year, @fromBackingInt(@as(u4, @intCast(m))));
     return days * std.time.s_per_day;
+}
+
+pub fn checkMillis(check: Check) u64 {
+    const at = check.at;
+    const day = nextMidnight(at[0..10]).? - std.time.s_per_day;
+    const hours = std.fmt.parseUnsigned(u64, at[11..13], 10) catch unreachable;
+    const minutes = std.fmt.parseUnsigned(u64, at[14..16], 10) catch unreachable;
+    const seconds = std.fmt.parseUnsigned(u64, at[17..19], 10) catch unreachable;
+    const millis = std.fmt.parseUnsigned(u64, at[20..23], 10) catch unreachable;
+    return (day + hours * std.time.s_per_hour + minutes * std.time.s_per_min + seconds) * std.time.ms_per_s + millis;
 }
 
 pub fn relativePath(path: Str) ?Str {
@@ -162,7 +174,7 @@ pub fn relativePath(path: Str) ?Str {
     return name;
 }
 
-fn modified(project: Project, path: Str) ?u64 {
+pub fn modifiedMillis(project: Project, path: Str) ?u64 {
     var dir = project.root;
     var owned = false;
     defer if (owned) dir.close(project.io);
@@ -170,9 +182,9 @@ fn modified(project: Project, path: Str) ?u64 {
     while (parts.next()) |part| {
         if (parts.index == null) {
             const stat = dir.statFile(project.io, part, .{ .follow_symlinks = false }) catch return null;
-            const seconds = stat.mtime.toSeconds();
-            if (stat.kind != .file or seconds < 0) return null;
-            return @intCast(seconds);
+            const millis = stat.mtime.toMilliseconds();
+            if (stat.kind != .file or millis < 0) return null;
+            return @intCast(millis);
         }
         const next = dir.openDir(project.io, part, .{ .follow_symlinks = false }) catch return null;
         if (owned) dir.close(project.io);
@@ -213,7 +225,7 @@ pub fn boundedGit(project: Project, env: *const std.process.Environ.Map, argv: [
     return if (result.term.success()) result.stdout else null;
 }
 
-fn gitHistory(project: Project, env: *const std.process.Environ.Map, files: *Files, since: u64) !bool {
+pub fn gitHistory(project: Project, env: *const std.process.Environ.Map, files: *Files, since: u64) !bool {
     const arena = project.arena;
     var argv: std.ArrayList(Str) = .empty;
     try argv.appendSlice(arena, &.{ "git", "--literal-pathspecs", "log", "--no-show-signature", "--no-renames", "--relative", "--format=%x00%ct", "--name-only", "-z", try arena.print("--since=@{d}", .{since}), "--" });
@@ -242,7 +254,7 @@ pub fn changes(project: Project, record: Record, env: *const std.process.Environ
     const git = try gitHistory(project, env, &files, since);
     var changed: std.ArrayList(Change) = .empty;
     for (files.keys(), files.values()) |path, history| {
-        const latest = if (git) history.latest else modified(project, path) orelse continue;
+        const latest = if (git) history.latest else (modifiedMillis(project, path) orelse continue) / std.time.ms_per_s;
         if (latest < since) continue;
         const year = (epoch.EpochSeconds{ .secs = latest }).getEpochDay().calculateYearDay();
         const day = year.calculateMonthDay();

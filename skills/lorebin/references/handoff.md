@@ -6,7 +6,7 @@ Start with `lorebin show ID`. Use `--full` if the summary omits needed evidence 
 
 Compare the objective, unresolved dependencies and proposed next step with the user's request. If asked for a summary, report the next step without taking it. Leave records and suggestions untouched during read-only work.
 
-Check changes to paths listed in `FILES` before relying on old verification. Git warnings cover commits after the UTC day in `VERIFIED`. Check same-day commits and uncommitted changes separately. Without Git history, file modification dates give only an approximate warning.
+Use `lorebin show ID --evidence` to check a finding or `lorebin show --stale --limit 5` to find changed inputs. Supply current versions with `--tool NAME=VERSION` or `--dependency NAME=VERSION`. Inspect unknown conditions before relying on a check. Date-only records and file times give approximate results.
 
 ## Leave work for someone else
 

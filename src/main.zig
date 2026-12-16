@@ -21,6 +21,7 @@ const retrieval = @import("retrieval.zig");
 const similarity = @import("similar.zig");
 const source = @import("source.zig");
 const verification_history = @import("verification.zig");
+const evidence = @import("evidence.zig");
 const skill = @import("skill.zig");
 const help = @import("help.zig");
 const Command = help.Command;
@@ -241,6 +242,7 @@ pub fn main(init: std.process.Init) !u8 {
         },
         error.NoGitWorkTree => return fail(1, "This form of 'why' requires Git and a local working tree. Use PATH:LINE for text searches without Git."),
         error.UnknownCommit => return fail(3, "Commit not found or ambiguous. Use a unique local commit ID or HEAD."),
+        error.UnknownRevision => return fail(3, "Cannot resolve --since to a local Git commit. Check the revision and checkout."),
         error.GitDiffFailed, error.InvalidPatch => return fail(1, "Could not read the selected Git changes. Check the local checkout and its history."),
         error.GitOutputTooLong => return fail(1, "Git output exceeded the size limit."),
         error.InvalidLocation => return fail(2, "Invalid source location. Use a project-relative text file and an existing line, starting at 1."),
@@ -428,6 +430,54 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
     }
 }
 
+fn comparisonOptions(arena: mem.Allocator, args: *Args) !evidence.Options {
+    var options: evidence.Options = .{};
+    inline for (.{ "tool", "dependency" }) |kind| {
+        const values = if (comptime mem.eql(u8, kind, "tool")) &options.tools else &options.dependencies;
+        while (try args.option("--" ++ kind)) |pair| {
+            const name, const value = evidence.version(pair) catch return error.InvalidInput;
+            if (try values.fetchPut(arena, name, value) != null) return error.InvalidInput;
+        }
+    }
+    return options;
+}
+
+fn showStale(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
+    var options = try comparisonOptions(init.arena.allocator(), args);
+    options.since = try args.option("--since");
+    const limit = try args.limit();
+    if (args.values.items.len != 0) return error.InvalidInput;
+    const project = try Project.open(init.arena.allocator(), init.io, root, false);
+    defer project.close();
+    const reports = try evidence.stale(project, init.environ_map, options);
+    const shown = reports[0..@min(limit orelse reports.len, reports.len)];
+    if (out.json) return out.result(shown);
+    const w = out.term.writer;
+    if (shown.len == 0) return w.writeAll("No changed verification conditions found.\n");
+    for (shown) |report| {
+        try terminal.write(out.term, terminal.id_color, report.id);
+        try w.print("  {s}  {s}\n", .{ report.verified orelse "unknown", try report.warning(project.arena) });
+    }
+    if (reports.len > shown.len) try w.print("{d} more records omitted.\n", .{reports.len - shown.len});
+}
+
+fn showEvidence(init: std.process.Init, project: Project, record: Record, options: evidence.Options, out: Output) !void {
+    const arena = project.arena;
+    const report = try evidence.inspect(project, init.environ_map, try .fromRecord(arena, record), options);
+    if (out.json) return out.result(report);
+    var list = try out.list(init.io);
+    try list.showRecord(record.summary);
+    try list.field("Last check", report.at orelse report.verified orelse "Not recorded");
+    if (report.at != null) {
+        try list.field("Commit", report.commit orelse "Unavailable");
+        try list.field("Local edits", if (report.local_edits) |dirty| if (dirty) "Yes" else "No" else "Unknown");
+    }
+    for (report.changed) |condition| try list.warningField("Changed", try condition.describe(arena), null);
+    for (report.unknown) |condition| try list.field("Unknown", try condition.describe(arena));
+    for (report.unchanged) |condition| try list.field("Unchanged", try condition.describe(arena));
+    try list.field("Source", report.path);
+}
+
 fn runWhy(init: std.process.Init, args: *Args, project: Project, out: Output) !void {
     var options: why.Options = .{};
     if (try args.limit()) |limit| options.limit = limit;
@@ -435,6 +485,8 @@ fn runWhy(init: std.process.Init, args: *Args, project: Project, out: Output) !v
         options.max_bytes = std.fmt.parseUnsigned(usize, bytes, 10) catch return error.InvalidInput;
     const file = try args.option("--file");
     const number = try args.option("--line");
+    options.comparison = try comparisonOptions(project.arena, args);
+    const has_versions = options.comparison.tools.count() != 0 or options.comparison.dependencies.count() != 0;
     const target: ?diff.Target = if (args.remove("--diff") != null)
         .diff
     else if (args.remove("--staged") != null)
@@ -444,19 +496,21 @@ fn runWhy(init: std.process.Init, args: *Args, project: Project, out: Output) !v
     else
         null;
     if (target) |selected| {
-        if (file != null or number != null) return error.InvalidInput;
+        if (file != null or number != null or (selected == .commit and has_versions)) return error.InvalidInput;
         try args.done();
         return runReview(init, project, out, selected, options);
     }
     const path, const digits = if (file) |path| blk: {
+        if (has_versions) return error.InvalidInput;
         try args.done();
         break :blk .{ path, number orelse return error.InvalidInput };
     } else blk: {
         if (number != null) return error.InvalidInput;
         const value = try args.one();
-        if (diff.isCommit(value)) return runReview(init, project, out, .{ .commit = value }, options);
         if (mem.eql(u8, value, "staged")) return runReview(init, project, out, .staged, options);
         if (mem.eql(u8, value, "diff")) return runReview(init, project, out, .diff, options);
+        if (has_versions) return error.InvalidInput;
+        if (diff.isCommit(value)) return runReview(init, project, out, .{ .commit = value }, options);
         break :blk mem.cutScalarLast(u8, value, ':') orelse return error.InvalidLocation;
     };
     if (path.len == 0 or mem.findNone(u8, digits, "0123456789") != null) return error.InvalidLocation;
@@ -521,6 +575,7 @@ fn runReview(init: std.process.Init, project: Project, out: Output, target: diff
         try w.print("Skipped files: {d}. Skipped lines: {d}.\n", .{ skipped.files, skipped.lines });
     if (skipped.identifiers) try w.print("Only the first {d} distinct identifiers were searched.\n", .{why.max_review_names});
     if (skipped.candidates) try w.writeAll("Some candidate records were skipped at the search limit.\n");
+    for (result.warnings) |warning| try terminal.line(out.term, .yellow, "Recheck {s}  {s}", .{ warning.id, warning.reason });
     if (skipped.patch != null and result.matches.len == 0 and result.omitted == 0) return;
     try writeWhyMatches(init, project, out, result);
 }
@@ -781,14 +836,13 @@ fn captureVerification(init: std.process.Init, args: *Args, project: Project) !v
     var supplied = Io.Writer.Allocating.init(project.arena);
     inline for (.{ "tool", "dependency", "input" }) |kind| {
         while (try args.option("--" ++ kind)) |value| {
-            if (mem.find(u8, value, "<!--") != null) return error.InvalidInput;
-            const item = if (comptime mem.eql(u8, kind, "input"))
-                verification_history.relativePath(try recordPath(project.arena, value)) orelse return error.InvalidInput
-            else blk: {
-                const pair = mem.cutScalar(u8, value, '=') orelse return error.InvalidInput;
-                if (pair[0].len == 0 or pair[1].len == 0 or mem.findAny(u8, pair[0], " \t") != null) return error.InvalidInput;
-                break :blk value;
-            };
+            var item = value;
+            if (comptime mem.eql(u8, kind, "input")) {
+                if (mem.find(u8, value, "<!--") != null) return error.InvalidInput;
+                item = verification_history.relativePath(try recordPath(project.arena, value)) orelse return error.InvalidInput;
+            } else {
+                _ = try evidence.version(value);
+            }
             try supplied.writer.print("\n- Supplied " ++ kind ++ ": {s}", .{item});
         }
     }
@@ -1191,14 +1245,18 @@ fn printSimilar(init: std.process.Init, current: ?Project, registry: ?Registry, 
 
 fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
     const arena = init.arena.allocator();
-    const view: enum { summary, brief, full, similar, history } = if (args.remove("--brief") != null)
+    if (args.remove("--stale") != null) return showStale(init, args, root, out);
+    const view: enum { summary, brief, full, evidence, similar, history } = if (args.remove("--brief") != null)
         .brief
     else if (args.remove("--full") != null)
         .full
+    else if (args.remove("--evidence") != null)
+        .evidence
     else if (args.remove("--similar") != null)
         .similar
     else if (args.remove("--history") != null) .history else .summary;
     const limit = if (view == .similar) try args.limit() else null;
+    const comparison: evidence.Options = if (view == .evidence) try comparisonOptions(arena, args) else .{};
     var selection: Registry.Selection = if (view == .similar) try args.selection(arena) else .{};
     const value = try args.one();
     var reference = try Project.splitReference(value);
@@ -1239,7 +1297,7 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
     if (view == .history) try sqlite.exec(registry.?.db, "BEGIN");
     const target_item = item_here orelse try resolveItem(project, registry, reference);
     if (view == .history and target_item != .suggestion) return error.SuggestionHistory;
-    if (view == .brief and target_item != .record) return error.InvalidInput;
+    if ((view == .brief or view == .evidence) and target_item != .record) return error.InvalidInput;
     if (view != .similar and target_item == .suggestion) {
         var item = target_item.suggestion;
         const box: Suggestion.Box = if (mem.eql(u8, item.recipient, project.id.?)) .inbox else .outbox;
@@ -1268,6 +1326,7 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
         return list.suggestion(item, box, if (view == .full) .full else .summary);
     }
     var record = if (target_item == .record) try project.read(target_item.record) else try target_item.suggestion.header(project);
+    if (view == .evidence) return showEvidence(init, project, record, comparison, out);
     if (view == .similar) {
         if (!local and selection.mode == null) {
             selection.mode = .projects;
@@ -1352,8 +1411,27 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
             if (mem.eql(u8, seen, link.target)) break;
         } else try unresolved.append(arena, link.target);
     }
-    const changed = try verification_history.changes(project, record, init.environ_map);
+    const changed = try changedInputs(project, record, init.environ_map);
     try printTaskSummary(arena, record, unresolved.items, changed, view == .brief, out, list);
+}
+
+fn changedInputs(project: Project, record: Record, env: *const std.process.Environ.Map) ![]const verification_history.Change {
+    if (record.verified == null) return &.{};
+    const base = try evidence.Baseline.fromRecord(project.arena, record);
+    if (base.check == null) return verification_history.changes(project, record, env);
+    const report = try evidence.inspect(project, env, base, .{});
+    var changed: std.ArrayList(verification_history.Change) = .empty;
+    for (report.changed) |condition| {
+        if (condition.kind != .input) continue;
+        try changed.append(project.arena, .{
+            .path = condition.name,
+            .source = if (condition.approximate) .mtime else .git,
+            .approximate = condition.approximate,
+            .commits = null,
+            .latest = null,
+        });
+    }
+    return changed.items;
 }
 
 fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
@@ -1591,10 +1669,12 @@ fn printTaskSummary(arena: mem.Allocator, record: Record, unresolved: []const St
         try list.field(row[0], row[1] orelse missing);
     }
     for (changed) |change| {
-        const text = if (change.commits) |count|
-            try arena.print("{s} ({d} commit{s}, latest {s})", .{ change.path, count, if (count == 1) "" else "s", change.latest })
+        const text = if (change.latest == null)
+            try arena.print("{s} ({s})", .{ change.path, if (change.approximate) "modified, approximate" else "changed since recorded commit" })
+        else if (change.commits) |count|
+            try arena.print("{s} ({d} commit{s}, latest {s})", .{ change.path, count, if (count == 1) "" else "s", change.latest.? })
         else
-            try arena.print("{s} (modified {s}, approximate)", .{ change.path, change.latest });
+            try arena.print("{s} (modified {s}, approximate)", .{ change.path, change.latest.? });
         try list.warningField("Since check", text, null);
     }
     if (unresolved.len != 0) {

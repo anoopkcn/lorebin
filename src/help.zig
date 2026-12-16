@@ -271,7 +271,7 @@ pub fn command(cmd: Command) Str {
             \\accepted, dismissed or withdrawn. Use --ready only for records.
             \\Read a suggestion with 'lorebin show ID --full'.
         ),
-        .show => page("Summarize a record, suggestion or project.", "show ID",
+        .show => page("Summarize a record, suggestion or project.", "show ID [flags]\n  lorebin show --stale",
             \\Use a full ID, a unique ID prefix or a slug. Both show and
             \\edit check this checkout's records and the project's inbox and outbox.
             \\Use PROJECT/ID or PROJECT/SLUG to read another registered project's records.
@@ -281,17 +281,24 @@ pub fn command(cmd: Command) Str {
             \\
             \\  --brief          Show a short record summary with warnings and next steps
             \\  --full           Include the full record or the suggestion and its evidence
+            \\  --evidence       Compare a record's verification conditions
+            \\  --stale          List records with changed verification conditions
             \\  --history        Show a suggestion's review history, oldest first
             \\  --similar        Find related records and pending inbox suggestions
-            \\  -n, --limit N    Limit similar matches (default 10)
+            \\  -n, --limit N    Limit --similar (default 10) or --stale (default all)
             \\
             \\For tasks the summary includes progress, verification, blockers and next steps.
             \\With --full --json, .result.checks lists captured conditions when present.
             \\For a superseded note or decision, show identifies its current replacements.
             \\In JSON, .result.superseded_by lists their full IDs. An empty list means
             \\no replacement was found. A null value means the check failed.
-            \\Use at most one of --brief, --full, --history and --similar. History times
+            \\Choose one view per invocation. History times
             \\are UTC when known. Inbox reviews stay private to the receiving project.
+            \\
+            \\For --evidence and --stale, supply current versions with --tool NAME=VERSION
+            \\or --dependency NAME=VERSION. Repeat for different names. Missing versions
+            \\are unknown. Use --stale --since REV to require a changed input that also
+            \\differs from a local Git revision.
             \\
             \\Scope flags apply to --similar only and use the current checkout as their base.
             \\
@@ -456,6 +463,9 @@ pub fn command(cmd: Command) Str {
             \\lines. Text matches are leads. Check the cited passages and any skips.
             \\The short forms 'diff' and 'staged' also work. Untracked files and
             \\the project's .lorebin directory are excluded.
+            \\
+            \\For --diff and --staged, recheck warnings apply only to returned records.
+            \\Supply current versions with --tool NAME=VERSION or --dependency NAME=VERSION.
             \\
             \\Examples:
             \\  lorebin why src/index.zig:29

@@ -401,6 +401,10 @@ mkdir -p verification/project/src
     printf '%s\n' "- FILES: ../outside, $tmp/verification/outside, link, parent/outside, missing, src" >>"$record"
     PATH=/nonexistent "$bin" show "$id" --json >approximate
     jq -e '.result.changed_files == [{path:"src/a b",source:"mtime",approximate:true,commits:null,latest:"2024-03-01"}]' approximate >/dev/null
+    PATH=/nonexistent "$bin" show "$id" --evidence --json | jq -e '
+        .result | .at == null and (.changed | length == 1 and .[0].name == "src/a b" and .[0].approximate)
+        and (.unknown | any(.name == "link") and any(.name == "../outside"))
+    ' >/dev/null
     (cd src && "$bin" show "$id") | grep -Fxq 'Since check:   src/a b (modified 2024-03-01, approximate)'
     git init -q ..
     git config user.name Tester
@@ -416,6 +420,7 @@ mkdir -p verification/project/src
     "$bin" show "$id" --json | jq -e '.result.changed_files == [{path:"src/a b",source:"git",approximate:false,commits:2,latest:"2024-03-02"}]' >/dev/null
     "$bin" show "$id" | grep -Fxq 'Since check:   src/a b (2 commits, latest 2024-03-02)'
     "$bin" show "$id" --brief | grep -Fxq 'Since check:   src/a b (2 commits, latest 2024-03-02)'
+    "$bin" show "$id" --evidence --json | jq -e '.result.changed | length == 1 and .[0].approximate' >/dev/null
     TZ=UTC0 touch -t 202403010000.00 'src/a b'
     PATH=/nonexistent "$bin" show "$id" --json | cmp - approximate
 )
@@ -441,6 +446,14 @@ mkdir -p captures/checkout/project/src
         .result.checks | length == 2 and all(.observed.commit == null and .observed.local_edits == null and
         (.observed.platform | length > 0)) and .[1].supplied.tools == ["builder=$(touch injected)"]
     ' >/dev/null
+    PATH=/nonexistent "$bin" show "$absent" --evidence --json | jq -e '
+        .result | .commit == null and .changed == [] and (.unknown | any(.name == "builder") and any(.kind == "revision"))
+    ' >/dev/null
+    echo sample >src/example
+    "$bin" edit "$absent" --verified now --input src/example >/dev/null
+    TZ=UTC0 touch -t 203712310000.00 src/example
+    "$bin" show "$absent" --evidence --json | jq -e '.result.changed | length == 1 and .[0].approximate' >/dev/null
+    mv src/example ../../example
     git init -q ..
     git config user.name Tester
     git config user.email test@example.org
@@ -492,6 +505,138 @@ mkdir -p captures/checkout/project/src
     if grep -aFq "$UNRELATED_SECRET" .lorebin/records/*/RECORD.md .lorebin/cache/index.sqlite ../../old-index ../../indexed ../../first ../../second; then
         exit 1
     fi
+)
+
+mkdir -p evidence/repo/project/src
+(
+    cd evidence/repo/project
+    "$bin" init >/dev/null
+    git init -q ..
+    git config user.name Tester
+    git config user.email test@example.org
+    git config commit.gpgsign false
+    echo 'flushCache();' >'src/a b'
+    echo 'parseDates();' >src/b
+    git add src
+    git commit -qm 'Set the baseline'
+    base=$(git rev-parse HEAD)
+    a=$("$bin" new "Cache" --slug cache --type note --file src/b --verified now --input 'src/a b' --dependency sqlite=3.55 --tool zig=0.17.1 -m 'Call flushCache to clear pending entries.')
+    b=$("$bin" new "Dates" --file src/b --verified now --dependency tzdata=1 -m 'Use parseDates for local times.')
+    cp ".lorebin/records/$a/RECORD.md" ../../original
+    "$bin" show --stale --json | jq -e '.result == []' >/dev/null
+    "$bin" show --stale | grep -q 'No changed'
+    "$bin" show cache --evidence --json | jq -e --arg base "$base" '
+        .result | .commit == $base and .local_edits == false and .changed == [] and
+        (.unchanged | any(.name == "src/a b")) and (.unknown | map(.name) | sort == ["sqlite","zig"])
+    ' >/dev/null
+    "$bin" show "$a" --evidence --dependency sqlite=3.56 --tool zig=0.17.1 --json | jq -e --arg id "$a" '
+        .result | .id == $id and (.path | contains($id)) and .at[:10] == .verified and
+        (.changed | length == 1 and .[0].kind == "dependency" and .[0].recorded == "3.55" and .[0].current == "3.56") and
+        (.unchanged | any(.name == "zig")) and .unknown == []
+    ' >/dev/null
+    "$bin" show --stale --dependency sqlite=3.56 --json | jq -e --arg a "$a" '.result | map(.id) == [$a]' >/dev/null
+    "$bin" show --stale --dependency sqlite=3.56 --since HEAD --json | jq -e '.result == []' >/dev/null
+    "$bin" show --stale --dependency sqlite=3.56 --dependency tzdata=2 --limit 1 --json | jq -e '.result | length == 1' >/dev/null
+    "$bin" show --stale --dependency sqlite=3.56 >../../upgrade
+    grep -F "$a" ../../upgrade | grep -Fq 'sqlite 3.55 -> 3.56'
+    ! grep -Fq "$b" ../../upgrade
+    echo unrelated >other
+    git add other
+    git commit -qm 'Unrelated change'
+    "$bin" show --stale --json | jq -e '.result == []' >/dev/null
+    echo 'releaseCache();' >'src/a b'
+    "$bin" show "$a" --evidence | grep -F 'Changed:' | grep -Fq 'src/a b'
+    "$bin" why --diff --dependency tzdata=2 --json | jq -e --arg a "$a" '
+        .result | (.matches | map(.record.id) == [$a]) and (.warnings | length == 1 and .[0].id == $a and (.[0].reason | contains("src/a b")))
+    ' >/dev/null
+    "$bin" why --diff | grep -F "$a" | grep -Fq 'src/a b'
+    "$bin" why --diff --dependency sqlite=3.56 --json | jq -e --arg a "$a" '
+        .result.warnings | length == 1 and .[0].id == $a and (.[0].reason | contains("+1 more"))
+    ' >/dev/null
+    git add src
+    cp ../.git/index ../../index
+    echo 'flushCache();' >'src/a b'
+    "$bin" show --stale --since HEAD --json | jq -e --arg a "$a" '.result | map(.id) == [$a]' >/dev/null
+    "$bin" why --staged --json | jq -e --arg a "$a" '.result.warnings | map(.id) == [$a]' >/dev/null
+    "$bin" why --staged --max-bytes 1 --json | jq -e '.result.warnings == []' >/dev/null
+    cmp ../.git/index ../../index
+    echo 'releaseCache();' >'src/a b'
+    git commit -qm 'Change one verified input'
+    "$bin" show --stale --since "$base" --json | jq -e --arg a "$a" '.result | map(.id) == [$a]' >/dev/null
+    "$bin" show --stale --since HEAD --json | jq -e '.result == []' >/dev/null
+    "$bin" show "$a" --evidence --json | jq -e '.result.changed | map(.name) == ["src/a b"]' >/dev/null
+    "$bin" show "$b" --evidence --json | jq -e '.result.unchanged | any(.name == "src/b")' >/dev/null
+    cmp ".lorebin/records/$a/RECORD.md" ../../original
+    mv src/b ../../removed
+    "$bin" show "$b" --evidence | grep -F 'src/b' | grep -q 'removed'
+    "$bin" show "$b" --brief --json | jq -e '.result.changed_files | map(.path) == ["src/b"]' >/dev/null
+    dirty=$("$bin" new "Dirty baseline" --verified now --input src/b)
+    "$bin" show "$dirty" --evidence --json | jq -e '.result | .changed == [] and (.unknown | any(.name == "src/b"))' >/dev/null
+    mv ../../removed src/b
+    TZ=UTC0 touch -t 202412120000.00 src/b
+    cp ../.git/index ../../before
+    "$bin" show "$b" --evidence --json | jq -e '.result.changed == []' >/dev/null
+    cmp ../.git/index ../../before
+    "$bin" edit "$a" --verified now --dependency sqlite=3.56 --input 'src/a b' >/dev/null
+    "$bin" show "$a" --evidence --dependency sqlite=3.56 --json | jq -e '.result | .local_edits == false and .changed == [] and .unknown == []' >/dev/null
+    "$bin" show --stale --dependency sqlite=3.56 --since "$base" --json | jq -e '.result == []' >/dev/null
+    echo 'flushCache();' >other
+    git add other
+    echo 'flushCache();' >'src/a b'
+    "$bin" why --staged --json | jq -e --arg a "$a" '
+        .result | (.matches | map(.record.id) == [$a]) and .warnings == []
+    ' >/dev/null
+    "$bin" why --dependency sqlite=3.57 --staged --json | jq -e --arg a "$a" '
+        .result.warnings == [{id:$a,reason:"sqlite 3.56 -> 3.57"}]
+    ' >/dev/null
+    expect_error 2 why HEAD --dependency sqlite=3.57
+    "$bin" edit "$b" --verified 2020-01-01 >/dev/null
+    "$bin" show "$b" --evidence --json | jq -e '.result | .at == null and .changed[0].approximate' >/dev/null
+    file=".lorebin/records/$a/RECORD.md"
+    sed 's/Observed commit: .*/Observed commit: 0000000000000000000000000000000000000000/' "$file" >../../missing
+    cp ../../missing "$file"
+    "$bin" show "$a" --evidence --json | jq -e '
+        .result | .changed == [] and (.unknown | any(.name == "src/a b" and (.reason | contains("unavailable"))))
+    ' >/dev/null
+    expect_error 3 show --stale --since nonexistent
+    expect_error 2 show --stale --dependency sqlite=
+    expect_error 2 show "$a" --evidence --tool zig=1 --tool zig=2
+    expect_error 2 show --evidence
+    expect_error 2 show "$a" --evidence --brief
+    expect_error 2 show "$a" --evidence --full
+    expect_error 2 show "$a" --evidence --since HEAD
+    expect_error 2 show "$a" --stale
+    expect_error 2 show --stale --evidence
+    expect_error 2 show --stale --brief
+)
+
+mkdir batched
+(
+    cd batched
+    "$bin" init >/dev/null
+    git init -q
+    git config user.name Tester
+    git config user.email test@example.org
+    git config commit.gpgsign false
+    echo one >shared
+    git add shared
+    git commit -qm 'Shared input'
+    initial=$("$bin" new "Shared input" --verified now --input shared --type note)
+    i=1
+    while test "$i" -lt 100; do
+        dir=.lorebin/records/$(printf '%012d' "$i")
+        mkdir "$dir"
+        cp ".lorebin/records/$initial/RECORD.md" "$dir/RECORD.md"
+        i=$((i + 1))
+    done
+    "$bin" sync >/dev/null
+    "$bin" new "Replacement" --type note --supersedes "$initial" >/dev/null
+    echo two >shared
+    GIT_TRACE2_EVENT="$tmp/calls" "$bin" show --stale --json >../batched-report
+    jq -e --arg initial "$initial" '.result | length == 99 and all(.id != $initial and .changed[0].name == "shared")' ../batched-report >/dev/null
+    jq -se '[.[] | select(.event == "start")] | length > 0 and length <= 4' ../calls >/dev/null
+    GIT_TRACE2_EVENT="$tmp/search-calls" "$bin" search shared --brief --limit 1 >/dev/null
+    test ! -s ../search-calls
 )
 
 mkdir projects

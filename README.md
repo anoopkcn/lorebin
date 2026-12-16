@@ -72,6 +72,18 @@ lorebin why --diff
 
 The first command reviews what you staged. The second reviews later edits and other unstaged changes to tracked files. Both check removed and added lines, so deleting a limit can still lead you to the measurement behind it. A text match is a lead to investigate. Use `--json` for the file ranges, matching locations and any skipped changes.
 
+## Decide what to retest
+
+After a check passes, record the inputs that matter. When a file or dependency changes, use [`lorebin show --stale`](https://lorebin.io/docs/#recheck) to find affected records. Add `--evidence` to `show ID` to see why.
+
+```sh
+lorebin edit date-test --verified now --input tests/date.zig --dependency sqlite=3.55
+lorebin show --stale --dependency sqlite=3.56
+lorebin show date-test --evidence --dependency sqlite=3.56
+```
+
+You supply the current versions. Lorebin compares tracked files against a clean recorded commit, including staged and unstaged edits. Without Git, a later file modification time gives an approximate warning. A warning is a reason to repeat the check. Only a new check should update the verification date.
+
 ## Review decision changes
 
 Before recording an approved choice, run `lorebin list --type decision` and read related decisions. If the choice changes an earlier rule, link the two records with `--supersedes`.

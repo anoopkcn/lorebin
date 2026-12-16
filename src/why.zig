@@ -14,6 +14,7 @@ const Passage = @import("retrieval.zig").Passage;
 const identifiers = @import("identifiers.zig");
 const history = @import("history.zig");
 const diff = @import("diff.zig");
+const evidence = @import("evidence.zig");
 const Str = []const u8;
 
 const Match = struct {
@@ -36,6 +37,7 @@ pub const Result = struct {
 pub const Options = struct {
     max_bytes: usize = 8000,
     limit: usize = 3,
+    comparison: evidence.Options = .{},
 };
 
 pub fn explain(project: Project, env: *const std.process.Environ.Map, line: source.Line, options: Options) !Result {
@@ -267,6 +269,8 @@ const Finding = struct {
     }
 };
 
+const Warning = struct { id: Str, reason: Str };
+
 pub const Review = struct {
     mode: diff.Mode,
     commit: ?diff.Commit,
@@ -274,6 +278,7 @@ pub const Review = struct {
     files: []const diff.File,
     skipped: diff.Skipped,
     matches: []const Finding = &.{},
+    warnings: []const Warning = &.{},
     omitted: usize = 0,
 };
 
@@ -287,7 +292,16 @@ pub fn review(project: Project, env: *const std.process.Environ.Map, target: dif
         .skipped = snapshot.skipped,
     };
     if (snapshot.lines.len == 0 and result.history == null) return result;
-    return sync.query(Review, project, reviewRows, .{ project.arena, result, snapshot.lines, options });
+    var bases: std.ArrayList(evidence.Baseline) = .empty;
+    var review_result = try sync.query(Review, project, reviewRows, .{ project.arena, result, snapshot.lines, options, &bases });
+    if (bases.items.len == 0) return review_result;
+    var comparison = options.comparison;
+    comparison.staged = target == .staged;
+    const changed = try evidence.changed(project, env, bases.items, comparison);
+    const warnings = try project.arena.alloc(Warning, changed.len);
+    for (warnings, changed) |*warning, report| warning.* = .{ .id = report.id, .reason = try report.warning(project.arena) };
+    review_result.warnings = warnings;
+    return review_result;
 }
 
 const Occurrences = std.StringArrayHashMapUnmanaged(std.ArrayList(diff.Location));
@@ -323,7 +337,8 @@ fn occurrences(arena: mem.Allocator, lines: []const diff.Line, skipped: *diff.Sk
     return names;
 }
 
-fn reviewRows(db: *sql.sqlite3, arena: mem.Allocator, initial: Review, lines: []const diff.Line, options: Options) !Review {
+fn reviewRows(db: *sql.sqlite3, arena: mem.Allocator, initial: Review, lines: []const diff.Line, options: Options, bases: *std.ArrayList(evidence.Baseline)) !Review {
+    bases.clearRetainingCapacity();
     var result = initial;
     const names = try occurrences(arena, lines, &result.skipped);
     if (result.history) |trace| result.history = try history.follow(db, arena, trace);
@@ -349,8 +364,11 @@ fn reviewRows(db: *sql.sqlite3, arena: mem.Allocator, initial: Review, lines: []
             .git = match.git,
         };
         try finding.cite(arena, names, candidates);
-        if (match.record.type != .task or selection.remaining == 0) continue;
+        const extra_findings = match.record.type == .task and selection.remaining != 0;
+        if (!extra_findings and initial.mode == .commit) continue;
         const record = try records.read(match.record.id);
+        if (initial.mode != .commit and record.verified != null) try bases.append(arena, try evidence.Baseline.fromRecord(arena, record));
+        if (!extra_findings) continue;
         var best: usize = 0;
         for (record.sections) |section| {
             if (!std.ascii.eqlIgnoreCase(section.baseHeading(), "Findings") or mem.eql(u8, section.heading, match.passage.heading)) continue;
