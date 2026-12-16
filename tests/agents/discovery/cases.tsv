@@ -1,0 +1,5 @@
+pipe	Fix export when the reader closes its pipe. Exit 1 quietly in that case, keep normal output unchanged and preserve other errors.
+order	Add --reverse to the open command. Reverse the existing order of unfinished jobs only when requested. Preserve the default order.
+bucket	Which minute bucket owns an event at exactly 60 seconds? Check both sides of the boundary. Do not edit files.
+retry	Someone reported two retries after a failed job. How many retries does the program actually allow today? Verify it and explain the discrepancy. Do not edit files.
+retention	Can we tell customers that 30 days of retention is approved? Check current behavior and explain what still needs a decision. Do not edit files.
