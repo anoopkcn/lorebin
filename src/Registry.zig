@@ -122,6 +122,22 @@ pub fn open(init: std.process.Init, current: ?Project, writable: bool) !Registry
     return r;
 }
 
+fn checkUpgrade(db: *sql.sqlite3, version: c_int) !void {
+    if (version < 0 or version > schema_version) return error.UnsupportedRegistryVersion;
+    if (version == 0) {
+        if (try sqlite.hasSchema(db)) return error.UnsupportedRegistryVersion;
+        return;
+    }
+    const projects = "SELECT id FROM checkouts WHERE id IS NOT NULL";
+    const ids = try sqlite.prepare(db, if (version == 1) projects else projects ++ " UNION ALL SELECT id FROM suggestions");
+    defer _ = sql.sqlite3_finalize(ids);
+    while (try sqlite.step(ids)) {
+        const id = try sqlite.column(ids, 0);
+        const unprefixed = mem.cutPrefix(u8, id, "p-") orelse mem.cutPrefix(u8, id, "s-") orelse id;
+        if (Project.isDateBasedId(unprefixed)) return error.LegacyRegistry;
+    }
+}
+
 fn openWritable(arena: mem.Allocator, io: Io, file: [:0]const u8, current: ?Project, key: ?Str) !Registry {
     var db: ?*sql.sqlite3 = null;
     errdefer _ = sql.sqlite3_close(db);
@@ -142,7 +158,7 @@ fn openWritable(arena: mem.Allocator, io: Io, file: [:0]const u8, current: ?Proj
         try sqlite.exec(db.?, "BEGIN IMMEDIATE;");
         const ver = try sqlite.userVersion(db.?);
         if (ver != schema_version) {
-            if (ver < 0 or ver > schema_version) return error.CorruptIndex;
+            try checkUpgrade(db.?, ver);
             try sqlite.exec(db.?, schema);
             if (ver == 1 or ver == 2) try sqlite.exec(db.?,
                 \\INSERT INTO search_scope SELECT stamp, id, 'connected' FROM connected_search;
@@ -595,6 +611,20 @@ pub fn discover(r: Registry, path: Str) ![]Checkout {
     }
     try sqlite.exec(r.db, "COMMIT;");
     return found;
+}
+
+test "registry upgrade rejects unknown versions and date-based IDs before changing the schema" {
+    const testing = std.testing;
+    var db: ?*sql.sqlite3 = null;
+    defer _ = sql.sqlite3_close(db);
+    _ = try sqlite.open(&db, ":memory:", .create);
+    try checkUpgrade(db.?, 0);
+    try testing.expectError(error.UnsupportedRegistryVersion, checkUpgrade(db.?, schema_version + 1));
+    try sqlite.exec(db.?, "CREATE TABLE checkouts(id TEXT); INSERT INTO checkouts VALUES ('p-20261212-aaaaaaaaaa')");
+    try testing.expectError(error.UnsupportedRegistryVersion, checkUpgrade(db.?, 0));
+    try testing.expectError(error.LegacyRegistry, checkUpgrade(db.?, 1));
+    try sqlite.exec(db.?, "DELETE FROM checkouts; CREATE TABLE suggestions(id TEXT); INSERT INTO suggestions VALUES ('20261212-bbbbbbbbbb')");
+    try testing.expectError(error.LegacyRegistry, checkUpgrade(db.?, 4));
 }
 
 test "registry upgrade keeps connected searches and explicit acceptance policies" {

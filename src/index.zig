@@ -573,11 +573,7 @@ pub fn open(path: [:0]const u8, mode: sqlite.Mode) !struct { db: *sql.sqlite3, c
     const ver = try sqlite.userVersion(handle);
     if (ver == schema_version) return .{ .db = handle, .created = false };
     if (mode != .create) return error.IndexFailed;
-    if (ver != 0 or blk: {
-        const s = try prepare(handle, "SELECT 1 FROM sqlite_master LIMIT 1");
-        defer _ = sql.sqlite3_finalize(s);
-        break :blk try step(s);
-    }) return error.CorruptIndex;
+    if (ver != 0 or try sqlite.hasSchema(handle)) return error.CorruptIndex;
     try sqlite.exec(handle, std.fmt.comptimePrint(
         \\CREATE VIRTUAL TABLE docs USING fts5(markdown, id, parts, tokenize='porter', content='', contentless_delete=1);
         \\CREATE TABLE records(doc INTEGER PRIMARY KEY, id TEXT UNIQUE, revision TEXT, stamp TEXT, title TEXT, kind TEXT, status TEXT, slug TEXT, verified TEXT, created TEXT NOT NULL, updated TEXT NOT NULL);

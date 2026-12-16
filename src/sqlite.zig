@@ -61,6 +61,12 @@ pub fn userVersion(db: *sql.sqlite3) !c_int {
     return if (try step(stmt)) sql.sqlite3_column_int(stmt, 0) else 0;
 }
 
+pub fn hasSchema(db: *sql.sqlite3) !bool {
+    const stmt = try prepare(db, "SELECT 1 FROM sqlite_schema LIMIT 1");
+    defer _ = sql.sqlite3_finalize(stmt);
+    return step(stmt);
+}
+
 pub fn hasIndex(db: *sql.sqlite3, name: Str) !bool {
     const stmt = try prepare(db, "SELECT 1 FROM sqlite_schema WHERE type = 'index' AND name = ?");
     defer _ = sql.sqlite3_finalize(stmt);
