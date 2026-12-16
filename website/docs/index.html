@@ -424,6 +424,21 @@ The date test fails only when the time zone test runs first.</code></pre>
       </ul>
       <p>Unfinished tasks stay open with the findings, verification results and one concrete next step. The <a href="#pick-up-a-task">task summary example</a> shows how a second agent can find the task by symptom.</p>
 
+      <h3 id="agent-discovery">Finding evidence without a starting line</h3>
+      <p>In 40 fresh sessions, one model worked on five tasks in a small job reporting CLI. Each setup ran twice per task. The requests gave no source locations or record IDs. With the skill alone, the agent found all eight expected matches and reviewed all four patches. Supplying a search on the whole request added more results without finding any additional evidence.</p>
+      <table class="comparison">
+        <thead><tr><th scope="col">Setup</th><th scope="col">Checks passed</th><th scope="col">Relevant results</th><th scope="col">Total tokens</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Git only</th><td>8/10</td><td>N/A</td><td>788,597</td></tr>
+          <tr><th scope="row">Manual search</th><td>8/10</td><td>8/16</td><td>815,349</td></tr>
+          <tr><th scope="row">With skill</th><td>8/10</td><td>8/14</td><td>840,270</td></tr>
+          <tr><th scope="row">Skill and initial search</th><td>9/10</td><td>8/30</td><td>774,626</td></tr>
+        </tbody>
+      </table>
+      <p>All 16 patches passed. The seven missed checks came from one timing question. All eight answers placed 60 seconds in the correct minute. Seven sessions checked 59.999 and 60.001 seconds. The scoring plan named 59 and 61, although the request left the inputs open. Accepting either pair gives every setup 10/10.</p>
+      <p>The records helped explain a policy conflict. All six sessions with Lorebin identified competing 7-day and 30-day decisions. The two Git-only sessions correctly withheld approval but could only establish the configured 14 days.</p>
+      <p>We counted each returned record once per session, including records from later lookups. Token totals include cached input. This small synthetic test cannot predict performance on larger projects. See the <a href="discovery-trials.csv">individual trials</a> and <a href="https://github.com/anoopkcn/lorebin/blob/HEAD/tests/agents/discovery/README.md">scoring rules</a>.</p>
+
       <h2 id="scripts">JSON output</h2>
       <p>With <code>--json</code>, Lorebin writes a JSON object to standard output. The top-level <code>version</code> identifies the schema and <code>result</code> holds the command's output. Diagnostics go to standard error. The <a href="#exit-codes">exit code</a> indicates success or the type of failure.</p>
       <h3 id="search-json">Search results</h3>

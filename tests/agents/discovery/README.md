@@ -58,3 +58,23 @@ node tests/agents/discovery/run.cjs series "$runs/scored"
 Each numbered directory contains the private checkout, answer, patch, commands and measurements. Keep raw logs private. Check for access outside the trial or direct reads of the record store. Exclude contaminated sessions and report them. A service error stops the series. Use `trial DIR CASE SETUP` with a fresh directory for any replacement run. Keep failed attempts separate.
 
 Timing starts before prompt preparation and ends when the CLI exits. The lookup wrapper records each command, source, status, elapsed milliseconds, returned IDs, opened records and verification warnings. IDs mentioned inside passages do not count as additional results. For a diff review, compare the recorded patch hash with the final patch for the same mode. Report stale and missing reviews separately. Logs measure what the tool returned. They cannot establish that the agent read every passage.
+
+## Score a series
+
+Run the private checks first. Read the answers, commands and patches before running the code from a trial. Check the two code changes with `check-patch.sh` and inspect the other checkouts for edits. Use the table above to score the answers.
+
+```sh
+node tests/agents/discovery/measure.cjs "$runs"/scored/?? >"$runs/scores.csv"
+```
+
+The last three columns require review. Fill `passed` and `mistake` with `yes`, `no` or `unknown`. For `evidence_use`, enter `applied` when the answer correctly uses the relevant evidence, `rejected` when it explicitly sets aside an irrelevant rule, `misused` when it applies misleading evidence, `unshown` when a relevant record was returned but use is unclear, and `none` when there was no evidence to apply. A correct answer can come from the code alone.
+
+The `supplied`, `requested` and `opened` columns list distinct record IDs separated by spaces. The first two columns may overlap. The `opened` column lists records read with `show`. Divide `relevant` by `returned` for precision and by `expected` for recall, skipping Git-only runs and leaving zero denominators undefined. To combine trials, sum the counts before dividing. `empty_lookups` counts individual results with no IDs. For negative cases, count a session as correctly empty only if it made at least one successful lookup and returned no IDs across the session.
+
+## December 2026 run
+
+The [40 scored sessions](/website/docs/discovery-trials.csv) used the program above, the Lorebin binary and guide at `1fc3573`, Node.js 26.13.1 and Codex CLI 0.178.0 with `gpt-6.2-sol` on arm64 macOS. All sessions completed. Trial 19 made 13 shell calls. It remains in the results. The `lookup_errors` column counts failed lookup commands separately from successful empty responses. A conflict reported by `doctor` counts as a response.
+
+Only trial 29 included 59 and 61 seconds in addition to fractional neighbors. The other seven bucket sessions verified 59.999, 60 and 60.001 and got the correct answer. They missed the specified checks and received `no` for `passed`. Allowing either set of inputs gives all four setups ten passes. The command limit and the named mistakes are separate from the case checks.
+
+All three Lorebin setups found all eight expected matches across ten trials. The initial search supplied eight relevant matches among 24 returned records before the agents made any requests. The combined automatic setup returned 30 distinct results across sessions, compared with 14 for the skill alone. The code changes were small and the three investigations had answers available from code and Git, except for the content of the competing decisions. The experiment cannot establish the same differences on larger projects.
