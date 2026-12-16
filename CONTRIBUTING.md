@@ -38,6 +38,8 @@ zig build test
 
 The [line history test](tests/history.sh) creates a temporary Git repository and a shallow clone on the same machine. It checks that a line still leads to the original task after a rename and that text retrieval works when Git cannot identify the change.
 
+The [change review tests](tests/changes.sh) stage one edit and leave another in the same file. They check the exact ranges for each view and confirm that reviewing them preserves the index and working files. The tests also compare removing the worker limit with reindenting the same line. Run `sh tests/changes.sh zig-out/bin/lorebin` to exercise these cases separately.
+
 The [decision tests](tests/decisions.sh) check how Lorebin reports competing replacements, follows later revisions and clears the warning after a decision replaces both branches. Run them separately with `sh tests/decisions.sh zig-out/bin/lorebin` after `zig build`.
 
 To compare search ranking across builds, run `zig build ranking`. It copies 32 closed tasks from [the fixed test project](tests/ranking/.lorebin/records) into a temporary directory. Each [query](tests/ranking/queries.tsv) names its source, expected record, file and search text. A dash marks an unused field. The benchmark uses local search with an 8,000-byte passage budget and does not need Git.

@@ -61,6 +61,17 @@ The first match quotes the measurement behind the limit. When every task had the
 
 [`lorebin why`](https://lorebin.io/docs/#cmd-why) shows which records the line's Git commit links to and which passages match identifiers on the line. It can still find text matches without Git.
 
+If you have the commit ID, run `lorebin why ac689b8` to read the commit message, the linked task and evidence from the changed lines. You can also use `HEAD`.
+
+Before committing, you can check what previous investigations say about the code you changed.
+
+```sh
+lorebin why --staged
+lorebin why --diff
+```
+
+The first command reviews what you staged. The second reviews later edits and other unstaged changes to tracked files. Both check removed and added lines, so deleting a limit can still lead you to the measurement behind it. A text match is a lead to investigate. Use `--json` for the file ranges, matching locations and any skipped changes.
+
 ## Review decision changes
 
 Before recording an approved choice, run `lorebin list --type decision` and read related decisions. If the choice changes an earlier rule, link the two records with `--supersedes`.

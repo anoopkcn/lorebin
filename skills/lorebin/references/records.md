@@ -4,7 +4,7 @@
 
 Search by symptom or file. Inspect matches with `lorebin show ID --brief`. Use `lorebin list --current` for current records.
 
-Use `lorebin why PATH:LINE` to trace a line to local records. Text matches alone cannot establish intent.
+Use `lorebin why PATH:LINE` or `lorebin why COMMIT`. Before committing, use `lorebin why --staged`. Use `--diff` for unstaged edits. Check skipped changes. Text matches alone cannot establish intent.
 
 `lorebin new --check TITLE` checks this checkout and the shared inbox. Exit code `4` means nothing was saved. Inspect matches with `lorebin show ID`. Update the same record or retry without `--check` for distinct work. Use `lorebin similar TITLE --file PATH` across projects or worktrees.
 

@@ -13,6 +13,7 @@ const Replacements = @import("Replacements.zig");
 const Passage = @import("retrieval.zig").Passage;
 const identifiers = @import("identifiers.zig");
 const history = @import("history.zig");
+const diff = @import("diff.zig");
 const Str = []const u8;
 
 const Match = struct {
@@ -104,20 +105,32 @@ const Records = struct {
         }
     }
 
-    fn collect(records: Records, db: *sql.sqlite3, query: identifiers.Query, path: Str, candidates: *Candidates) !void {
+    fn collect(records: Records, db: *sql.sqlite3, query: identifiers.Query, path: Str, candidates: *Candidates, scan: ?*Scan) !void {
         const arena = records.arena;
         var scorer = try ContextQuery.Scorer.init(query.context, try index.ftsApi(db));
         defer scorer.deinit();
         const stmt = try sqlite.prepare(db, "SELECT rowid FROM docs WHERE docs MATCH ?");
         defer _ = sql.sqlite3_finalize(stmt);
         try sqlite.bind(stmt, 1, try query.expression());
+        const start = candidates.items.len;
+        var scanned: usize = 0;
         while (try sqlite.step(stmt)) {
+            if (scan) |work| {
+                if (scanned == 32) {
+                    work.truncated = true;
+                    break;
+                }
+                scanned += 1;
+            }
             const doc = sql.sqlite3_column_int64(stmt, 0);
-            const record = try records.rows.read(arena, doc, false);
+            const record = if (scan) |work| try work.read(records, doc) orelse break else try records.rows.read(arena, doc, false);
             if (Record.isUnapproved(record.summary.status)) continue;
             const current = records.replacements.forId(record.summary.id);
             const budget = if (current.len == 0) records.budget else std.math.maxInt(usize);
-            const best = try identifiers.bestPassage(query, &scorer, record, path, budget) orelse continue;
+            var best = try identifiers.bestPassage(query, &scorer, record, path, budget) orelse continue;
+            if (scan) |work| {
+                if (!best.same_file) best.same_file = work.touches(record.files);
+            }
             if (current.len == 0) try candidates.append(arena, best);
             for (current) |id| {
                 const newer = try records.read(id);
@@ -129,11 +142,15 @@ const Records = struct {
                 try candidates.append(arena, candidate);
             }
         }
+        if (scan != null) {
+            const hits = candidates.items[start..];
+            for (hits) |*candidate| candidate.frequency = hits.len;
+        }
     }
 
-    fn select(records: Records, candidates: Candidates, resolved: history.Trace, options: Options) !Selection {
+    fn select(records: Records, candidates: Candidates, resolved: history.Trace, options: Options, comptime before: anytype) !Selection {
         const arena = records.arena;
-        mem.sort(identifiers.Candidate, candidates.items, {}, identifiers.Candidate.before);
+        mem.sort(identifiers.Candidate, candidates.items, {}, before);
         var matches: Matches = .empty;
         for (candidates.items) |candidate| {
             const entry = try matches.getOrPut(arena, candidate.record.id);
@@ -159,12 +176,12 @@ const Records = struct {
                 remaining -= match.passage.size();
             }
         }
-        return .{ .matches = selected.items, .omitted = matches.count() - selected.items.len };
+        return .{ .matches = selected.items, .omitted = matches.count() - selected.items.len, .remaining = remaining };
     }
 };
 
 const Candidates = std.ArrayList(identifiers.Candidate);
-const Selection = struct { matches: []const Match, omitted: usize };
+const Selection = struct { matches: []const Match, omitted: usize, remaining: usize };
 
 fn searchRows(db: *sql.sqlite3, arena: mem.Allocator, line: source.Line, trace: history.Trace, options: Options) !Result {
     const resolved = try history.follow(db, arena, trace);
@@ -174,9 +191,189 @@ fn searchRows(db: *sql.sqlite3, arena: mem.Allocator, line: source.Line, trace: 
     const records = try Records.init(db, arena, options.max_bytes);
     defer records.deinit();
     var candidates: Candidates = .empty;
-    if (query.names.items.len > 0) try records.collect(db, query, line.path, &candidates);
-    const selection = try records.select(candidates, resolved, options);
+    if (query.names.items.len > 0) try records.collect(db, query, line.path, &candidates, null);
+    const selection = try records.select(candidates, resolved, options, identifiers.Candidate.before);
     result.matches = selection.matches;
+    result.omitted = selection.omitted;
+    return result;
+}
+
+const Scan = struct {
+    cached: std.AutoHashMapUnmanaged(i64, Record) = .empty,
+    remaining: usize = 512,
+    bytes: usize = 8 * 1024 * 1024,
+    truncated: bool = false,
+    locations: []const diff.Location = &.{},
+
+    fn touches(scan: Scan, files: []const Str) bool {
+        for (files) |file| {
+            for (scan.locations) |at| if (mem.eql(u8, file, at.path)) return true;
+        }
+        return false;
+    }
+
+    fn read(scan: *Scan, records: Records, doc: i64) !?Record {
+        if (scan.remaining == 0 or scan.bytes == 0) {
+            scan.truncated = true;
+            return null;
+        }
+        scan.remaining -= 1;
+        const entry = try scan.cached.getOrPut(records.arena, doc);
+        if (!entry.found_existing) entry.value_ptr.* = try records.rows.read(records.arena, doc, false);
+        scan.bytes -|= entry.value_ptr.text.len;
+        return entry.value_ptr.*;
+    }
+};
+
+const Citation = struct {
+    path: Str,
+    line: usize,
+    side: diff.Side,
+    name: Str,
+    record_id: Str,
+    record_line: usize,
+};
+
+const Finding = struct {
+    record: Record.Summary,
+    passage: Passage,
+    identifier: ?identifiers.Evidence,
+    git: ?history.Source,
+    locations: []const Citation = &.{},
+    omitted_locations: usize = 0,
+    findings: ?Passage = null,
+
+    fn cite(finding: *Finding, arena: mem.Allocator, names: Occurrences, candidates: Candidates) !void {
+        var citations: std.ArrayList(Citation) = .empty;
+        var seen: std.StringHashMapUnmanaged(void) = .empty;
+        for (candidates.items) |candidate| {
+            if (!mem.eql(u8, candidate.record.id, finding.record.id)) continue;
+            const name = candidate.evidence.name;
+            if ((try seen.getOrPut(arena, name)).found_existing) continue;
+            const via = candidate.evidence.via;
+            const locations = names.get(name).?.items;
+            const count = @min(64 - citations.items.len, locations.len);
+            finding.omitted_locations += locations.len - count;
+            for (locations[0..count]) |at| try citations.append(arena, .{
+                .path = at.path,
+                .line = at.line,
+                .side = at.side,
+                .name = name,
+                .record_id = if (via) |original| original.id else candidate.record.id,
+                .record_line = if (via) |original| original.line else candidate.passage.line,
+            });
+        }
+        finding.locations = citations.items;
+    }
+};
+
+pub const Review = struct {
+    mode: diff.Mode,
+    commit: ?diff.Commit,
+    history: ?history.Trace,
+    files: []const diff.File,
+    skipped: diff.Skipped,
+    matches: []const Finding = &.{},
+    omitted: usize = 0,
+};
+
+pub fn review(project: Project, env: *const std.process.Environ.Map, target: diff.Target, options: Options) !Review {
+    const snapshot = try diff.read(project, env, target);
+    const result: Review = .{
+        .mode = snapshot.mode,
+        .commit = snapshot.commit,
+        .history = if (snapshot.commit) |commit| history.fromSubject(commit.hash, commit.subject) else null,
+        .files = snapshot.files,
+        .skipped = snapshot.skipped,
+    };
+    if (snapshot.lines.len == 0 and result.history == null) return result;
+    return sync.query(Review, project, reviewRows, .{ project.arena, result, snapshot.lines, options });
+}
+
+const Occurrences = std.StringArrayHashMapUnmanaged(std.ArrayList(diff.Location));
+pub const max_review_names = 64;
+
+fn reviewOrder(_: void, a: identifiers.Candidate, b: identifiers.Candidate) bool {
+    if (a.fits != b.fits) return a.fits;
+    if (a.same_file != b.same_file) return a.same_file;
+    if (a.frequency != b.frequency) return a.frequency < b.frequency;
+    if (a.kind != b.kind) return @backingInt(a.kind) < @backingInt(b.kind);
+    if (a.finding != b.finding) return a.finding;
+    return identifiers.Candidate.before({}, a, b);
+}
+
+fn occurrences(arena: mem.Allocator, lines: []const diff.Line, skipped: *diff.Skipped) !Occurrences {
+    var names: Occurrences = .empty;
+    var scratch = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer scratch.deinit();
+    for (lines) |line| {
+        _ = scratch.reset(.retain_capacity);
+        const query = try identifiers.Query.parseUpTo(scratch.allocator(), line.text, max_review_names + 1);
+        for (query.names.items) |name| {
+            const raw = query.context.terms.items[name.start].raw;
+            if (names.count() >= max_review_names and !names.contains(raw)) {
+                skipped.identifiers = true;
+                continue;
+            }
+            const entry = try names.getOrPut(arena, raw);
+            if (!entry.found_existing) entry.value_ptr.* = .empty;
+            try entry.value_ptr.append(arena, line.at);
+        }
+    }
+    return names;
+}
+
+fn reviewRows(db: *sql.sqlite3, arena: mem.Allocator, initial: Review, lines: []const diff.Line, options: Options) !Review {
+    var result = initial;
+    const names = try occurrences(arena, lines, &result.skipped);
+    if (result.history) |trace| result.history = try history.follow(db, arena, trace);
+    const resolved = result.history orelse history.Trace{};
+    if (names.count() == 0 and resolved.status != .found) return result;
+    const records = try Records.init(db, arena, options.max_bytes);
+    defer records.deinit();
+    var scan: Scan = .{};
+    var candidates: Candidates = .empty;
+    for (names.keys(), names.values()) |name, locations| {
+        const query = try identifiers.Query.parse(arena, name);
+        scan.locations = locations.items;
+        try records.collect(db, query, locations.items[0].path, &candidates, &scan);
+    }
+    result.skipped.candidates = scan.truncated;
+    var selection = try records.select(candidates, resolved, options, reviewOrder);
+    const matches = try arena.alloc(Finding, selection.matches.len);
+    for (matches, selection.matches) |*finding, match| {
+        finding.* = .{
+            .record = match.record,
+            .passage = match.passage,
+            .identifier = match.identifier,
+            .git = match.git,
+        };
+        try finding.cite(arena, names, candidates);
+        if (match.record.type != .task or selection.remaining == 0) continue;
+        const record = try records.read(match.record.id);
+        var best: usize = 0;
+        for (record.sections) |section| {
+            if (!std.ascii.eqlIgnoreCase(section.baseHeading(), "Findings") or mem.eql(u8, section.heading, match.passage.heading)) continue;
+            var paragraphs = section.paragraphs();
+            while (paragraphs.next()) |text| {
+                if (section.heading.len + text.len > selection.remaining) continue;
+                var score: usize = 0;
+                var words = mem.tokenizeAny(u8, record.summary.title, " \t.,:()");
+                while (words.next()) |word| {
+                    if (word.len >= 4 and !ContextQuery.common(word) and std.ascii.findIgnoreCase(text, word) != null) score += 1;
+                }
+                if (score > best) {
+                    best = score;
+                    finding.findings = try Passage.fromRecord(arena, &record, section.heading, text);
+                }
+            }
+            if (finding.findings) |extra| {
+                selection.remaining -= extra.size();
+                break;
+            }
+        }
+    }
+    result.matches = matches;
     result.omitted = selection.omitted;
     return result;
 }

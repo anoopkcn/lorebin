@@ -52,10 +52,14 @@ pub const Query = struct {
     names: std.ArrayList(Name) = .empty,
 
     pub fn parse(arena: mem.Allocator, line: Str) !Query {
+        return parseUpTo(arena, line, max_names);
+    }
+
+    pub fn parseUpTo(arena: mem.Allocator, line: Str, limit: usize) !Query {
         var query: Query = .{ .context = .{ .arena = arena } };
         const terms = &query.context.terms;
         var pos: usize = 0;
-        next: while (pos < line.len and query.names.items.len < max_names) {
+        next: while (pos < line.len and query.names.items.len < limit) {
             const start = pos;
             while (pos < line.len and (ascii.isAlphanumeric(line[pos]) or line[pos] == '_')) pos += 1;
             const raw = line[start..pos];
@@ -107,6 +111,7 @@ pub const Candidate = struct {
     same_file: bool,
     title_hits: usize,
     finding: bool,
+    frequency: usize = 0,
 
     pub fn before(_: void, a: Candidate, b: Candidate) bool {
         if (a.fits != b.fits) return a.fits;

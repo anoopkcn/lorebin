@@ -7,6 +7,7 @@ const diagnostic = terminal.diagnostic;
 const Project = @import("Project.zig");
 const why = @import("why.zig");
 const Trace = @import("history.zig").Trace;
+const diff = @import("diff.zig");
 const Registry = @import("Registry.zig");
 const Record = @import("Record.zig");
 const List = @import("List.zig");
@@ -238,6 +239,10 @@ pub fn main(init: std.process.Init) !u8 {
             } else diagnostic(.red, "Invalid arguments. Run 'lorebin help' for usage.", .{});
             return 2;
         },
+        error.NoGitWorkTree => return fail(1, "This form of 'why' requires Git and a local working tree. Use PATH:LINE for text searches without Git."),
+        error.UnknownCommit => return fail(3, "Commit not found or ambiguous. Use a unique local commit ID or HEAD."),
+        error.GitDiffFailed, error.InvalidPatch => return fail(1, "Could not read the selected Git changes. Check the local checkout and its history."),
+        error.GitOutputTooLong => return fail(1, "Git output exceeded the size limit."),
         error.InvalidLocation => return fail(2, "Invalid source location. Use a project-relative text file and an existing line, starting at 1."),
         error.InvalidRecord, error.InvalidQuery => return 2,
         error.NoEditor => return fail(2, "Set VISUAL or EDITOR, or supply edit options on the command line."),
@@ -430,12 +435,29 @@ fn runWhy(init: std.process.Init, args: *Args, project: Project, out: Output) !v
         options.max_bytes = std.fmt.parseUnsigned(usize, bytes, 10) catch return error.InvalidInput;
     const file = try args.option("--file");
     const number = try args.option("--line");
+    const target: ?diff.Target = if (args.remove("--diff") != null)
+        .diff
+    else if (args.remove("--staged") != null)
+        .staged
+    else if (try args.option("--commit")) |commit|
+        .{ .commit = commit }
+    else
+        null;
+    if (target) |selected| {
+        if (file != null or number != null) return error.InvalidInput;
+        try args.done();
+        return runReview(init, project, out, selected, options);
+    }
     const path, const digits = if (file) |path| blk: {
         try args.done();
         break :blk .{ path, number orelse return error.InvalidInput };
     } else blk: {
         if (number != null) return error.InvalidInput;
-        break :blk mem.cutScalarLast(u8, try args.one(), ':') orelse return error.InvalidLocation;
+        const value = try args.one();
+        if (diff.isCommit(value)) return runReview(init, project, out, .{ .commit = value }, options);
+        if (mem.eql(u8, value, "staged")) return runReview(init, project, out, .staged, options);
+        if (mem.eql(u8, value, "diff")) return runReview(init, project, out, .diff, options);
+        break :blk mem.cutScalarLast(u8, value, ':') orelse return error.InvalidLocation;
     };
     if (path.len == 0 or mem.findNone(u8, digits, "0123456789") != null) return error.InvalidLocation;
     const n = std.fmt.parseUnsigned(usize, digits, 10) catch return error.InvalidLocation;
@@ -450,6 +472,64 @@ fn runWhy(init: std.process.Init, args: *Args, project: Project, out: Output) !v
     try writeWhyMatches(init, project, out, result);
 }
 
+fn runReview(init: std.process.Init, project: Project, out: Output, target: diff.Target, options: why.Options) !void {
+    const result = try why.review(project, init.environ_map, target, options);
+    if (out.json) return out.result(result);
+    const w = out.term.writer;
+    switch (result.mode) {
+        .diff => try terminal.line(out.term, .bold, "Unstaged changes (index to working tree)", .{}),
+        .staged => try terminal.line(out.term, .bold, "Staged changes (Git index for the next commit)", .{}),
+        .commit => {
+            const commit = result.commit.?;
+            try terminal.line(out.term, .bold, "Commit {s}", .{commit.hash});
+            try w.print("{s}\n", .{commit.subject});
+            if (commit.body.len > 0) try w.print("\n{s}\n", .{commit.body});
+            if (commit.truncated) try w.writeAll("Commit message truncated.\n");
+            if (commit.parent) |parent| try w.print("Compared with first parent {s}.\n", .{parent});
+            const trace = result.history.?;
+            switch (trace.status) {
+                .no_reference => try w.writeAll("No task ID in the commit subject.\n"),
+                .unknown_task => try w.print("The subject names {s}, which is not a local task.\n", .{trace.reference.?}),
+                .found => try w.print("Linked task {s}.\n", .{trace.reference.?}),
+                else => unreachable,
+            }
+        },
+    }
+    const skipped = result.skipped;
+    if (skipped.patch) |reason| {
+        try w.writeAll(switch (reason) {
+            .too_large => "Skipped the patch because Git output exceeded the size limit.\n",
+            .shallow => "Skipped the patch at the shallow history boundary.\n",
+            .unmerged => "Skipped the patch because the index contains unmerged paths.\n",
+        });
+    } else if (result.files.len == 0) {
+        if (result.mode != .commit) return w.writeAll("No changes to tracked project files.\n");
+        try w.writeAll("No changes to project files.\n");
+    } else {
+        var total = skipped.files;
+        for (result.files) |file| total += @intFromBool(file.skipped == null);
+        try w.print("{d} changed {s} in this project.\n", .{ total, if (total == 1) "file" else "files" });
+        for (result.files) |file| {
+            if (file.skipped) |reason| {
+                try w.print("Skipped {s} ({t}).\n", .{ try displayPath(project.arena, file.new_path orelse file.old_path orelse "(invalid path)"), reason });
+            } else if (file.old_path != null and file.new_path != null and !mem.eql(u8, file.old_path.?, file.new_path.?)) {
+                try w.print("Renamed {s} to {s}.\n", .{ try displayPath(project.arena, file.old_path.?), try displayPath(project.arena, file.new_path.?) });
+            }
+        }
+    }
+    if (skipped.files != 0 or skipped.lines != 0)
+        try w.print("Skipped files: {d}. Skipped lines: {d}.\n", .{ skipped.files, skipped.lines });
+    if (skipped.identifiers) try w.print("Only the first {d} distinct identifiers were searched.\n", .{why.max_review_names});
+    if (skipped.candidates) try w.writeAll("Some candidate records were skipped at the search limit.\n");
+    if (skipped.patch != null and result.matches.len == 0 and result.omitted == 0) return;
+    try writeWhyMatches(init, project, out, result);
+}
+
+fn displayPath(arena: mem.Allocator, path: Str) !Str {
+    for (path) |byte| if (byte < 32 or byte == 127) return arena.print("\"{f}\"", .{std.zig.fmtString(path)});
+    return path;
+}
+
 fn writeTrace(out: Output, trace: Trace) !void {
     const w = out.term.writer;
     switch (trace.status) {
@@ -462,12 +542,13 @@ fn writeTrace(out: Output, trace: Trace) !void {
     }
 }
 
-fn writeWhyMatches(init: std.process.Init, project: Project, out: Output, result: why.Result) !void {
+fn writeWhyMatches(init: std.process.Init, project: Project, out: Output, result: anytype) !void {
     var list = try out.list(init.io);
     list.spaced = true;
     const arena = project.arena;
     const w = out.term.writer;
-    const trace = result.history;
+    const reviewing = @TypeOf(result) == why.Review;
+    const trace = if (reviewing) result.history orelse Trace{} else result.history;
     if (result.matches.len == 0) {
         if (result.omitted > 0) return w.writeAll("No matching passage fits the byte budget.\n");
         return w.writeAll("No matching evidence in local records.\n");
@@ -475,6 +556,15 @@ fn writeWhyMatches(init: std.process.Init, project: Project, out: Output, result
     try w.writeByte('\n');
     for (result.matches) |match| {
         try list.record(match.record);
+        if (reviewing) {
+            const count = @min(4, match.locations.len);
+            for (match.locations[0..count]) |location| {
+                const text = try arena.print("{s}:{d} ({s})", .{ try displayPath(arena, location.path), location.line, location.name });
+                try list.field(if (location.side == .old) "Removed" else "Added", text);
+            }
+            if (match.locations.len > count) try list.field("Other lines", try arena.print("{d} more in --json", .{match.locations.len - count}));
+            if (match.omitted_locations != 0) try list.field("Omitted lines", try arena.print("{d}", .{match.omitted_locations}));
+        }
         if (match.git) |link| {
             const reason = switch (link.relation) {
                 .subject => "Named in the commit subject",
@@ -491,6 +581,12 @@ fn writeWhyMatches(init: std.process.Init, project: Project, out: Output, result
         }
         try list.field("Source", try arena.print("{s}:{d}", .{ match.record.path, match.passage.line }));
         try list.passage(match.passage.heading, match.passage.text);
+        if (reviewing) {
+            if (match.findings) |extra| {
+                try list.field("Source", try arena.print("{s}:{d}", .{ match.record.path, extra.line }));
+                try list.passage(extra.heading, extra.text);
+            }
+        }
     }
     if (result.omitted > 0) try w.print("\n{d} more {s} omitted. Use --limit or --max-bytes to show more.\n", .{ result.omitted, if (result.omitted == 1) "match" else "matches" });
 }

@@ -74,8 +74,15 @@ fn modified(project: Project, path: Str) ?u64 {
 }
 
 pub fn runGit(project: Project, env: *const std.process.Environ.Map, argv: []const Str, limit: usize) !?Str {
+    return boundedGit(project, env, argv, limit) catch |err| switch (err) {
+        error.GitOutputTooLong => null,
+        else => err,
+    };
+}
+
+pub fn boundedGit(project: Project, env: *const std.process.Environ.Map, argv: []const Str, limit: usize) !?Str {
     var local = try env.clone(project.arena);
-    for ([_]Str{ "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES" }) |key| {
+    for ([_]Str{ "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_DIFF_OPTS", "GIT_EXTERNAL_DIFF", "GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS" }) |key| {
         _ = local.swapRemove(key);
     }
     try local.put("GIT_OPTIONAL_LOCKS", "0");
@@ -90,7 +97,10 @@ pub fn runGit(project: Project, env: *const std.process.Environ.Map, argv: []con
         .stdout_limit = .limited(limit),
         .stderr_limit = .limited(16 * 1024),
         .timeout = .{ .duration = .{ .clock = .awake, .raw = .fromSeconds(3) } },
-    }) catch return null;
+    }) catch |err| switch (err) {
+        error.StreamTooLong => return error.GitOutputTooLong,
+        else => return null,
+    };
     return if (result.term.success()) result.stdout else null;
 }
 

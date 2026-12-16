@@ -70,7 +70,7 @@ pub const overview =
     \\
     \\Search and links:
     \\  search          Rank passages or list matching titles by query or file
-    \\  why             Find evidence for a line of code
+    \\  why             Find evidence for a line, commit or local Git changes
     \\  sync            Update this checkout's SQLite index from Markdown
     \\  query           Run read-only SQL on this checkout's index
     \\  ref             Find an ID in records and source files
@@ -421,22 +421,35 @@ pub fn command(cmd: Command) Str {
             \\  lorebin search "broken links" --connected --depth 2
             \\  lorebin search "broken links" --global
         ),
-        .why => page("Find evidence for a line of code.", "why PATH:LINE [flags]\n  lorebin why --file PATH --line LINE",
+        .why => page("Find evidence for a line, commit or local Git changes.", "why PATH:LINE [flags]\n  lorebin why --file PATH --line LINE [flags]\n  lorebin why [--commit] COMMIT [flags]\n  lorebin why --diff [flags]\n  lorebin why --staged",
+            \\Choose one target:
             \\  PATH:LINE           Read a project-relative file at a line starting at 1
             \\  -f, --file PATH     Pass the path separately with --line LINE
             \\      --line LINE     Give the line number with --file
+            \\  COMMIT              Use HEAD or a unique short or full local commit ID
+            \\      --diff          Compare tracked working files with the Git index
+            \\      --staged        Compare the Git index with HEAD or an empty tree
             \\
             \\Options:
             \\  -n, --limit N       Return at most N records (default 3)
             \\      --max-bytes N   Share N bytes across headings and passages (default 8000)
             \\
-            \\Lorebin follows task IDs in Git history and direct SOURCE links.
-            \\It also looks for identifiers on the line, even without Git.
-            \\Use --file and --line when the path contains a colon.
+            \\A line lookup also works without Git. Use --file and --line when
+            \\the path contains a colon. A commit lookup shows the message and
+            \\compares the commit with its first parent. Lorebin follows the task
+            \\ID at the start of the subject and direct SOURCE links.
+            \\
+            \\Git reviews search local records for identifiers on removed and added
+            \\lines. Text matches are leads. Check the cited passages and any skips.
+            \\The short forms 'diff' and 'staged' also work. Untracked files and
+            \\the project's .lorebin directory are excluded.
             \\
             \\Examples:
             \\  lorebin why src/index.zig:29
             \\  lorebin why --file src/index.zig --line 29 --json
+            \\  lorebin why ac689b8
+            \\  lorebin why --diff
+            \\  lorebin why --staged --json
         ),
         .ref => page("Find references in the current checkout's records and source files.", "ref ID",
             \\Use a full ID, a unique ID prefix or a slug.
