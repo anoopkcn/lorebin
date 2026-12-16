@@ -7,9 +7,9 @@
   <meta name="description" content="Lorebin is an offline command-line tool for developers and coding agents. Save investigations in Markdown and search connected projects by symptom or file.">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="assets/favicon-dark.svg" type="image/svg+xml" media="(prefers-color-scheme: dark)">
-  <link rel="stylesheet" href="style.css?v=30">
+  <link rel="stylesheet" href="style.css?v=34">
   <script defer src="demo.js?v=6"></script>
-  <script defer src="copy.js"></script>
+  <script defer src="copy.js?v=2"></script>
 </head>
 <body class="home">
   <header>
@@ -23,12 +23,12 @@
   </header>
   <main>
     <section class="hero">
-      <div class="headline">
+      <div>
         <h1>Find past fixes<span>.</span><br>Pick up where<br>you left off<span>.</span></h1>
       </div>
       <div>
         <p>Lorebin is an offline command-line tool for developers and coding agents.</p>
-        <p>Save what you tried and what to check next in Markdown alongside your code. Search by symptom or file across connected projects and share fixes for review.</p>
+        <p>Start debugging with one agent and finish with another. Both can read the investigation saved in your repo and search connected projects for fixes to the same error.</p>
         <div class="actions">
           <a class="button" href="#install">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h8"/></svg>
@@ -170,7 +170,7 @@ agent
 
 Our preview at / misses links that break under /project/.
 I saved the check as note <span>1hmfzt52xv8d</span>.</code></pre>
-        <pre class="resume"><code class="developer"><i>$</i> lorebin ls <span>--updated</span>
+        <pre class="resume"><code class="developer"><i>$</i> lorebin list <span>--updated</span>
 <samp><span>wv39</span>  <em>[open task]</em>       Fix broken links in the published README</samp>
 <samp>      <b>Slug:</b>             <span>broken-links</span></samp>
 <samp>      <b>Updated:</b>          2026-12-12T21:46:00.000Z</samp>
@@ -239,7 +239,7 @@ What's ready to start? Can we publish the docs?</span>
 You can review the installation guide now. Once you close <span>review-guide</span>,
 <span>publish-docs</span> will appear in <span>lorebin list --ready</span>.</code></pre>
         <pre class="search"><code class="developer"><i>$</i> lorebin search <span>--local</span> <em>"reinstall"</em> <span>--max-bytes</span> 300
-<samp><span>r3nw</span>  <em>[closed task]</em>     uv reinstalls PyTorch as a transitive dependency</samp>
+<samp><span>r3nw</span>  <em>[closed task]</em>     uv reinstalls module-provided packages pulled in as transitive dependencies</samp>
 <samp>      <b>Matched:</b>          stem reinstall -&gt; reinstalls (title), linked from <span>k7mx4p9q2v8d</span></samp>
 <samp>      <b>Path:</b>             .lorebin/records/<wbr>r3nw8v2bk5ft/<wbr>RECORD.md</samp>
 <samp>      <b>Attempts:</b>         Pin the torch version supplied by EasyBuild.</samp>
@@ -252,7 +252,7 @@ Omitted 2 passages.</code><code class="agent"><span class="prompt"><b>You</b>
 How did we stop uv from installing a second copy of PyTorch?</span>
 <b>Agent</b>
 <kbd><i>$</i> lorebin search <span>--brief --file</span> src/envbuild.zig <span>-n</span> 1</kbd>
-<samp class="brief"><span>r3nw8v2bk5ft</span>  uv reinstalls PyTorch as a transitive dependency</samp>
+<samp class="brief"><span>r3nw8v2bk5ft</span>  uv reinstalls module-provided packages pulled in as transitive dependencies</samp>
 
 <kbd><i>$</i> lorebin show <span>r3nw</span> <span>--full --json</span></kbd>
 
@@ -319,23 +319,24 @@ Task <span>r3nw8v2bk5ft</span> shows the fix. We gave uv a local wheel with just
     </section>
     <section id="install">
       <h2>Install Lorebin</h2>
-      <p>On macOS and Linux, the installer downloads the latest release, checks its SHA-256 checksum and installs Lorebin in <code>~/.local/bin</code>. Make sure that directory is on your <code>PATH</code>.</p>
-      <pre class="install-command"><code><b>curl</b> <span class="option">-fsSL</span> https://raw.githubusercontent.com/anoopkcn/lorebin/HEAD/install.sh | <b>sh</b></code></pre>
-      <p>On Windows x64, follow the <a href="docs/#windows">PowerShell instructions</a> to download and verify the release.</p>
+      <p>On macOS and Linux, the installer verifies the SHA-256 checksum of the latest release and installs Lorebin in <code>~/.local/bin</code>.</p>
+      <pre class="commands"><code><b>curl</b> <span class="option">-fsSL</span> https://raw.githubusercontent.com/<wbr>anoopkcn/<wbr>lorebin/<wbr>HEAD/install.sh | <b>sh</b>
+<b>export</b> PATH=<span class="string">"<var>$HOME</var>/.local/bin:<var>$PATH</var>"</span>
+<b>lorebin</b> version</code></pre>
+      <p>The <code>export</code> command updates <code>PATH</code> for this shell. Add that line to your shell profile to keep the setting.</p>
+      <p>On Windows x64, follow the <a href="docs/#powershell">PowerShell instructions</a> to download and verify the release.</p>
       <h3>Start a project</h3>
-      <p>Run these commands from your project root to check the installation and create the <code>.lorebin/</code> directory for your records.</p>
-      <pre class="install-command"><code><b>lorebin</b> version
-<b>lorebin</b> init</code></pre>
+      <p>Run this command from your project root to create the <code>.lorebin/</code> directory for your records. If it already exists, you can <a href="docs/#pick-up-a-task">pick up a task</a>.</p>
+      <pre class="commands"><code><b>lorebin</b> init</code></pre>
       <h3>Set up the agent skill (optional)</h3>
       <p>Any agent that can run shell commands can use Lorebin. The optional <a href="docs/#agent-skill">skill</a> tells agents when to search and what to save. Setup detects Codex, Claude Code, OpenCode, Pi and Antigravity.</p>
-      <pre class="install-command"><code><b>lorebin</b> skill setup</code></pre>
-      <a class="button" href="docs/#first-task">Create your first task <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></a>
+      <pre class="commands"><code><b>lorebin</b> skill setup</code></pre>
     </section>
   </main>
   <footer>
     <a class="brand" href="./"><img src="assets/lorebin.svg?v=2" width="26" height="26" alt=""><span class="wordmark">lore<span>bin</span></span></a>
     <a href="docs/">Docs</a>
-    <a class="external" href="https://github.com/anoopkcn/lorebin/blob/HEAD/LICENSE">MIT License</a>
+    <a href="https://github.com/anoopkcn/lorebin/blob/HEAD/LICENSE">MIT License</a>
     <a href="https://github.com/anoopkcn/lorebin">GitHub</a>
   </footer>
 </body>
