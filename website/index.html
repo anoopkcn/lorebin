@@ -127,9 +127,10 @@
 <samp class="qualified"><span>p-8m3m59asqwqv8d35</span>/<wbr><span>k7mx4p9q2v8d</span>  Fix broken links on project sites</samp>
 
 <i>$</i> lorebin show <span>docs-theme/k7mx</span> <span>--brief</span>
-<samp class="record"><span>k7mx4p9q2v8d</span>  <em>[closed task]</em>     Fix broken links on project sites</samp>
-<samp class="record">              <b>Slug:</b>             <span>project-links</span></samp>
-<b>Latest progress:</b> Replaced /install/ with install/ to keep the project path.</code><code class="agent"><span class="prompt"><b>You</b>
+<span>k7mx4p9q2v8d</span>  <em>[closed task]</em>
+<samp class="record"><b>Title:</b>         Fix broken links on project sites</samp>
+<samp class="record"><b>Slug:</b>          <span>project-links</span></samp>
+<samp class="record"><b>Progress:</b>      Replaced /install/ with install/ to keep the project path.</samp></code><code class="agent"><span class="prompt"><b>You</b>
 Has a connected project fixed a broken install link?</span>
 <b>Agent</b>
 <kbd><i>$</i> lorebin project connections</kbd>
@@ -177,11 +178,12 @@ I saved the check as note <span>1hmfzt52xv8d</span>.</code></pre>
 1 open task · 0 notes · 0 decisions · 0 inbox
 
 <i>$</i> lorebin show <span>broken-links</span> <span>--brief</span>
-<samp class="record"><span>wv39stm5qx8d</span>  <em>[open task]</em>       Fix broken links in the published README</samp>
-<samp class="record">              <b>Slug:</b>             <span>broken-links</span></samp>
-<b>Latest progress:</b> Root-relative links skip the project directory.
-<b>Verification:</b> The link works at / but fails at /project/.
-<b>Next step:</b> Try install/ in /project/</code><code class="agent"><span class="prompt"><b>You</b>
+<span>wv39stm5qx8d</span>  <em>[open task]</em>
+<samp class="record"><b>Title:</b>         Fix broken links in the published README</samp>
+<samp class="record"><b>Slug:</b>          <span>broken-links</span></samp>
+<samp class="record"><b>Progress:</b>      Root-relative links skip the project directory.</samp>
+<samp class="record"><b>Verification:</b>  The link works at / but fails at /project/.</samp>
+<samp class="record"><b>Next step:</b>     Try install/ in /project/</samp></code><code class="agent"><span class="prompt"><b>You</b>
 Save the next check in <span>broken-links</span> so I can switch agents.</span>
 <b>Codex</b>
 <kbd><i>$</i> lorebin edit <span>broken-links</span> <span>--replace</span> <em>"Next step"</em> <span>-m</span> <em>"Try install/ in /project/"</em></kbd>
@@ -197,12 +199,12 @@ I'll check that install/ opens /project/install/ on the published site.</code></
 <samp>      <b>Slug:</b>             <span>relative-links</span></samp>
 
 <i>$</i> lorebin show <span>relative-links</span>
-<samp class="record"><span>wv3ahz7zm98d</span>  <em>[decision]</em>        Use relative links in project docs</samp>
-<samp class="record">              <b>Slug:</b>             <span>relative-links</span></samp>
-<samp class="record">              <b>Created:</b>          2026-12-12T21:50:00.000Z</samp>
-<samp class="record">              <b>Source:</b>           <span>wv39stm5qx8d</span></samp>
-
-The site can live under /project/. Links starting with / skip that directory.</code><code class="agent"><span class="prompt"><b>You</b>
+<span>wv3ahz7zm98d</span>  <em>[decision]</em>
+<samp class="record"><b>Title:</b>         Use relative links in project docs</samp>
+<samp class="record"><b>Slug:</b>          <span>relative-links</span></samp>
+<samp class="record"><b>Created:</b>       2026-12-12T21:50:00.000Z</samp>
+<samp class="record"><b>Source:</b>        <span>wv39stm5qx8d</span></samp>
+<samp class="record"><b>Summary:</b>       The site can live under /project/. Links starting with / skip that directory.</samp></code><code class="agent"><span class="prompt"><b>You</b>
 Why do we use relative links? Check the original investigation.</span>
 <b>Agent</b>
 <kbd><i>$</i> lorebin list <span>--type</span> decision</kbd>

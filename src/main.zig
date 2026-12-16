@@ -1305,9 +1305,9 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
         if (record.summary.conflicts_with) |id| diagnostic(.yellow, "Conflicts with {s}. Run 'lorebin doctor'.", .{id});
         return out.term.writer.print("{s}  revision {s}\n{s}", .{ record.summary.id, record.summary.revision, record.text });
     }
+    var list = try out.list(init.io);
     if (!out.json) {
-        var list = try out.list(init.io);
-        try list.record(record.summary);
+        try list.showRecord(record.summary);
         for (replacements orelse &.{}) |id| try list.idField("Superseded by", id);
         if (view != .brief) {
             try list.field("Created", record.summary.created);
@@ -1336,7 +1336,7 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
             if (out.json) return out.result(.{ .record = briefRecord(record.summary), .summary = summary, .superseded_by = replacements });
         }
         if (out.json) return out.result(.{ .record = record.summary, .summary = summary, .tags = record.tags, .files = record.files, .links = record.links, .superseded_by = replacements });
-        if (summary.len != 0) try out.term.writer.print("\n{s}\n", .{summary});
+        if (summary.len != 0) try list.field("Summary", summary);
         return;
     }
     var unresolved: std.ArrayList(Str) = .empty;
@@ -1353,7 +1353,7 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
         } else try unresolved.append(arena, link.target);
     }
     const changed = try verification_history.changes(project, record, init.environ_map);
-    try printTaskSummary(arena, record, unresolved.items, changed, view == .brief, out);
+    try printTaskSummary(arena, record, unresolved.items, changed, view == .brief, out, list);
 }
 
 fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
@@ -1523,7 +1523,7 @@ test "brief excerpts prefer whole words and keep UTF-8 intact" {
     try std.testing.expectEqualStrings("... 語版", try excerpt(a, "日本語版", 8, .end));
 }
 
-fn printTaskSummary(arena: mem.Allocator, record: Record, unresolved: []const Str, changed: []const verification_history.Change, brief: bool, out: Output) !void {
+fn printTaskSummary(arena: mem.Allocator, record: Record, unresolved: []const Str, changed: []const verification_history.Change, brief: bool, out: Output, list: List) !void {
     var preamble = record.sections[0].paragraphs();
     var objective = preamble.next();
     var progress: ?Str = null;
@@ -1581,40 +1581,28 @@ fn printTaskSummary(arena: mem.Allocator, record: Record, unresolved: []const St
     }
     if (!brief and objective == null) objective = record.summary.title;
     const missing = "Not recorded";
-    const w = out.term.writer;
     for ([_]struct { Str, ?Str }{
-        .{ "Objective:", objective },
-        .{ "Latest progress:", progress },
-        .{ "Verification:", verification },
-        .{ "Verified:", record.verified },
+        .{ "Objective", objective },
+        .{ "Progress", progress },
+        .{ "Verification", verification },
+        .{ "Verified", record.verified },
     }) |row| {
         if (brief and row[1] == null) continue;
-        try terminal.write(out.term, .bold, row[0]);
-        try w.print(" {s}\n", .{row[1] orelse missing});
+        try list.field(row[0], row[1] orelse missing);
     }
     for (changed) |change| {
-        if (change.commits) |count| {
-            try terminal.write(out.term, .yellow, "Changed since verification:");
-            try w.print(" {s} ({d} commit{s}, latest {s})\n", .{
-                change.path, count, if (count == 1) "" else "s", change.latest,
-            });
-        } else {
-            try terminal.write(out.term, .yellow, "Possibly changed since verification:");
-            try w.print(" {s} (modified {s}, approximate)\n", .{ change.path, change.latest });
-        }
+        const text = if (change.commits) |count|
+            try arena.print("{s} ({d} commit{s}, latest {s})", .{ change.path, count, if (count == 1) "" else "s", change.latest })
+        else
+            try arena.print("{s} (modified {s}, approximate)", .{ change.path, change.latest });
+        try list.warningField("Since check", text, null);
     }
-    if (!brief or unresolved.len != 0) {
-        try terminal.write(out.term, if (unresolved.len == 0) .bold else .yellow, "Unresolved dependencies:");
-        if (unresolved.len == 0) try w.writeAll(" None");
-        for (unresolved, 0..) |id, i| {
-            try w.writeAll(if (i == 0) " " else ", ");
-            try terminal.write(out.term, terminal.id_color, id);
-        }
-        try w.writeByte('\n');
+    if (unresolved.len != 0) {
+        try list.warningField("Unresolved", try mem.join(arena, ", ", unresolved), terminal.id_color);
+    } else if (!brief) {
+        try list.field("Unresolved", "None");
     }
-    if (brief and next == null) return;
-    try terminal.write(out.term, .bold, "Next step:");
-    try w.print(" {s}\n", .{next orelse missing});
+    if (!brief or next != null) try list.field("Next step", next orelse missing);
 }
 
 test {

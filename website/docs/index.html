@@ -92,17 +92,18 @@
   <span class="option">-m</span> <span class="string">"Check whether the time zone test restores the original setting."</span></code></pre>
       <p>Run <code>lorebin ls</code> to list open tasks. Use <code>show</code> to read the <a href="#handoff">task summary</a>. Your ID and timestamps will differ.</p>
       <pre class="install-command"><code><b>lorebin</b> show <var>date-test</var></code></pre>
-      <pre class="output task-summary"><code><span>0cq79w7nt1dh</span>  [open task]       Date test passes alone but fails in the suite
-              <b>Slug:</b>             <span>date-test</span>
-              <b>Created:</b>          2026-12-13T04:12:08.321Z
-              <b>Updated:</b>          2026-12-13T04:18:24.502Z
-              <b>Files:</b>            tests/date.zig
-<b>Objective:</b> Date test passes alone but fails in the suite
-<b>Latest progress:</b> Not recorded
-<b>Verification:</b> The date test fails when the time zone test runs first.
-<b>Verified:</b> Not recorded
-<b>Unresolved dependencies:</b> None
-<b>Next step:</b> Check whether the time zone test restores the original setting.</code></pre>
+      <pre class="output task-summary"><code><span>0cq79w7nt1dh</span>  [open task]
+<b>Title:</b>         Date test passes alone but fails in the suite
+<b>Slug:</b>          <span>date-test</span>
+<b>Created:</b>       2026-12-13T04:12:08.321Z
+<b>Updated:</b>       2026-12-13T04:18:24.502Z
+<b>Files:</b>         tests/date.zig
+<b>Objective:</b>     Date test passes alone but fails in the suite
+<b>Progress:</b>      Not recorded
+<b>Verification:</b>  The date test fails when the time zone test runs first.
+<b>Verified:</b>      Not recorded
+<b>Unresolved:</b>    None
+<b>Next step:</b>     Check whether the time zone test restores the original setting.</code></pre>
       <details>
         <summary><b>See the Markdown behind this summary</b></summary>
         <p>The two edits above add sections to <code>RECORD.md</code> and change <code>UPDATED</code>. The <code>Verification</code> section describes what you tested. The optional <code>VERIFIED</code> property records the date of the check.</p>
@@ -199,14 +200,16 @@ lorebin show date-test --full --json</code></pre>
       <table>
         <thead><tr><th>Summary field</th><th>Source</th></tr></thead>
         <tbody>
+          <tr><td>Title</td><td>The first heading in the record.</td></tr>
+          <tr><td>Slug</td><td>The optional short name in <code>SLUG</code>.</td></tr>
           <tr><td>Created</td><td>The UTC timestamp in <code>CREATED</code>.</td></tr>
           <tr><td>Updated</td><td>The UTC timestamp in <code>UPDATED</code> when it is later than creation.</td></tr>
           <tr><td>Objective</td><td>The <code>Objective</code> section, the opening paragraph or the title, in that order.</td></tr>
-          <tr><td>Latest progress</td><td>The last of <code>Attempts</code>, <code>Findings</code>, <code>Progress</code> or <code>Resolution</code> with content.</td></tr>
+          <tr><td>Progress</td><td>The last of <code>Attempts</code>, <code>Findings</code>, <code>Progress</code> or <code>Resolution</code> with content.</td></tr>
           <tr><td>Verification</td><td>The <code>Verification</code> section describes what was checked and the result.</td></tr>
           <tr><td>Verified</td><td>The date in the <code>VERIFIED</code> property.</td></tr>
-          <tr><td>Changes since verification</td><td>Commits affecting listed files after the verification day, or an approximate warning based on modification dates when Git history is unavailable.</td></tr>
-          <tr><td>Unresolved dependencies</td><td>IDs in <code>DEPENDS-ON</code> that do not resolve to closed tasks.</td></tr>
+          <tr><td>Since check</td><td>Commits affecting listed files after the verification day, or an approximate warning based on modification dates when Git history is unavailable.</td></tr>
+          <tr><td>Unresolved</td><td>IDs in <code>DEPENDS-ON</code> that do not resolve to closed tasks.</td></tr>
           <tr><td>Next step</td><td>The <code>Next step</code> section describes the remaining action.</td></tr>
         </tbody>
       </table>
@@ -520,7 +523,7 @@ lorebin show date-test --full --json</code></pre>
       </details>
 
       <h3 id="browse-records">Lists and summaries</h3>
-      <p>Each entry starts with an ID, a label such as <code>[open task]</code> or <code>[note]</code>, and the title. If the item has a slug, it appears on the next line. Lorebin wraps long titles and details in a terminal. Piped and redirected output stays unwrapped. Use <code>--json</code> to read individual fields in a script.</p>
+      <p>Each list entry starts with an ID, a label such as <code>[open task]</code> or <code>[note]</code>, and the title. In <code>show</code> summaries, the ID and label appear on their own line. The title and other fields line up below them. Lorebin wraps long values in a terminal. Piped and redirected output stays unwrapped. Use <code>--json</code> to read individual fields in a script.</p>
       <details id="cmd-list">
         <summary><code>lorebin <b>list</b> [--current | --inbox | --outbox] [<var>OPTIONS</var>]</code></summary>
         <p><code>lorebin list</code> shows open tasks, including blocked tasks. You can use <code>lorebin ls</code> with the same options. Use <code>--ready</code> for unblocked tasks or <code>--status closed</code> for completed tasks.</p>

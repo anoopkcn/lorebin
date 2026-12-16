@@ -125,10 +125,11 @@ mkdir brief
         and (.verification | endswith("Last check.") and length < 330)
         and .next_step == "Retry on Linux." and .unresolved == [$blocker]' >/dev/null
     "$bin" show "$task" --brief >summary
-    grep -Fq "Unresolved dependencies: $blocker" summary
-    grep -Fq 'Next step: Retry on Linux.' summary
+    grep -Fxq "Unresolved:    $blocker" summary
+    grep -Fxq 'Next step:     Retry on Linux.' summary
     "$bin" show "$task" --json | jq -e '.result.progress | length > 2000' >/dev/null
-    "$bin" show "$blocker" --brief | grep -Fxq "$blocker  [open task]       Collect versions"
+    printf '%s\n' "$blocker  [open task]" 'Title:         Collect versions' >expected
+    "$bin" show "$blocker" --brief | cmp - expected
 )
 
 mkdir activity
@@ -144,6 +145,19 @@ mkdir activity
     done
     old=000000000001
     file=.lorebin/records/$old/RECORD.md
+    "$bin" show "$old" >summary
+    cat <<'END' | cmp - summary
+000000000001  [open task]
+Title:         Check 1
+Created:       2000-01-01T00:00:00.000Z
+Files:         main.zig
+Objective:     Check 1
+Progress:      Not recorded
+Verification:  Not recorded
+Verified:      Not recorded
+Unresolved:    None
+Next step:     Not recorded
+END
     printf '%s\n' '- UPDATED: 2000-01-03T00:00:00.000Z' >>.lorebin/records/000000000002/RECORD.md
     "$bin" sync >/dev/null
     "$bin" list --updated --json | jq -e '
@@ -387,7 +401,7 @@ mkdir -p verification/project/src
     printf '%s\n' "- FILES: ../outside, $tmp/verification/outside, link, parent/outside, missing, src" >>"$record"
     PATH=/nonexistent "$bin" show "$id" --json >approximate
     jq -e '.result.changed_files == [{path:"src/a b",source:"mtime",approximate:true,commits:null,latest:"2024-03-01"}]' approximate >/dev/null
-    (cd src && "$bin" show "$id") | grep -F 'Possibly changed since verification: src/a b (modified 2024-03-01, approximate)' >/dev/null
+    (cd src && "$bin" show "$id") | grep -Fxq 'Since check:   src/a b (modified 2024-03-01, approximate)'
     git init -q ..
     git config user.name Tester
     git config user.email test@example.org
@@ -400,8 +414,8 @@ mkdir -p verification/project/src
     echo again >>'src/a b'
     GIT_COMMITTER_DATE=2024-03-02T03:00:00Z git commit -qam "Change the same file again"
     "$bin" show "$id" --json | jq -e '.result.changed_files == [{path:"src/a b",source:"git",approximate:false,commits:2,latest:"2024-03-02"}]' >/dev/null
-    "$bin" show "$id" | grep -F 'Changed since verification: src/a b (2 commits, latest 2024-03-02)' >/dev/null
-    "$bin" show "$id" --brief | grep -F 'Changed since verification: src/a b (2 commits, latest 2024-03-02)' >/dev/null
+    "$bin" show "$id" | grep -Fxq 'Since check:   src/a b (2 commits, latest 2024-03-02)'
+    "$bin" show "$id" --brief | grep -Fxq 'Since check:   src/a b (2 commits, latest 2024-03-02)'
     TZ=UTC0 touch -t 202403010000.00 'src/a b'
     PATH=/nonexistent "$bin" show "$id" --json | cmp - approximate
 )
@@ -422,6 +436,7 @@ mkdir -p captures/checkout/project/src
 - The failing case required a cold cache.')
     PATH=/nonexistent "$bin" edit "$absent" --verified now --tool 'builder=$(touch injected)' >/dev/null
     "$bin" show "$absent" --json | jq -e '.result.summary == "- The failing case required a cold cache."' >/dev/null
+    "$bin" show "$absent" --brief | grep -Fxq 'Summary:       - The failing case required a cold cache.'
     "$bin" show "$absent" --full --json | jq -e '
         .result.checks | length == 2 and all(.observed.commit == null and .observed.local_edits == null and
         (.observed.platform | length > 0)) and .[1].supplied.tools == ["builder=$(touch injected)"]
@@ -881,6 +896,11 @@ mkdir local-inbox
             "$bin" new "Cache" --inbox --source "$(printf '%.6s' "$accepted")" --type note --file src/a --tag cache --tag checks --stdin "$@"
     }
     note=$(propose_note --file src/b)
+    test "$("$bin" show "$note")" = "$note  [pending note]
+Title:         Cache
+Source:        $accepted
+Tags:          cache, checks
+Files:         src/a, src/b"
     other=$(propose_note)
     test "$other" != "$note"
     "$bin" dismiss "$other" >/dev/null

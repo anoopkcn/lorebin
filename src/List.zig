@@ -13,12 +13,14 @@ const Str = []const u8;
 
 term: Io.Terminal,
 columns: usize = 0,
+summary_column: ?usize = null,
 key_width: usize = Project.id_len,
 short_ids: ?ShortIds = null,
 spaced: bool = false,
 started: bool = false,
 
 const label_width = "[dismissed task]".len;
+const summary_indent = "Verification:  ".len;
 
 pub fn terminalWidth(io: Io) !usize {
     const file = Io.File.stdout();
@@ -85,6 +87,11 @@ pub fn record(list: *List, s: Record.Summary) !void {
     }
 }
 
+pub fn showRecord(list: *List, s: Record.Summary) !void {
+    list.summary_column = if (s.conflicts_with != null) "Conflicts with: ".len else summary_indent;
+    try list.record(s);
+}
+
 pub fn overview(list: List, counts: Record.Counts, inbox: ?usize) !void {
     var buf: [160]u8 = undefined;
     var line = Io.Writer.fixed(&buf);
@@ -99,7 +106,7 @@ pub fn overview(list: List, counts: Record.Counts, inbox: ?usize) !void {
     const separator = " · ";
     var rest = line.buffered();
     while (list.columns != 0) {
-        const end = lineEnd(rest, 0, list.columns);
+        const end = lineEnd(rest, 0, list.columns, .paths);
         if (end == rest.len) break;
         const margin = @min(rest.len, end + separator.len);
         const split = mem.findLast(u8, rest[0..margin], separator) orelse mem.find(u8, rest, separator) orelse break;
@@ -110,6 +117,7 @@ pub fn overview(list: List, counts: Record.Counts, inbox: ?usize) !void {
 }
 
 pub fn suggestion(list: *List, s: Suggestion, box: Suggestion.Box, view: enum { brief, summary, full, history }) !void {
+    if (view == .summary) list.summary_column = summary_indent;
     var buf: [label_width]u8 = undefined;
     const label = std.fmt.bufPrint(&buf, "{t} {t}", .{ s.status, s.type }) catch unreachable;
     try list.item(s.id, label, switch (s.status) {
@@ -188,7 +196,7 @@ pub fn history(list: *List, entries: []const Suggestion.Entry) !void {
 }
 
 fn valueColumn(list: List) usize {
-    return list.key_width + 2 + label_width + 2;
+    return list.summary_column orelse list.key_width + 2 + label_width + 2;
 }
 
 fn narrow(list: List) bool {
@@ -206,11 +214,15 @@ fn row(list: *List, kind: enum { item, event }, key: Str, label: Str, color: ?Co
     if (list.started and (list.spaced or stacked)) try w.writeByte('\n');
     list.started = true;
     try terminal.write(list.term, if (kind == .event) .dim else terminal.id_color, key);
-    if (stacked and key.len + 4 + label.len > list.columns) try w.writeByte('\n');
+    if (list.columns != 0 and key.len + 4 + label.len > list.columns) try w.writeByte('\n');
     try w.splatByteAll(' ', if (stacked) 2 else (list.key_width -| key.len) + 2);
     try w.writeByte('[');
     try terminal.write(list.term, color, label);
     try w.writeByte(']');
+    if (list.summary_column != null) {
+        try w.writeByte('\n');
+        return list.titleField(title);
+    }
     if (stacked) {
         try w.writeAll("\n  ");
     } else {
@@ -220,29 +232,40 @@ fn row(list: *List, kind: enum { item, event }, key: Str, label: Str, color: ?Co
 }
 
 pub fn field(list: List, label: Str, text: Str) !void {
-    try list.detail(label, text, null);
+    try list.detail(label, text, .bold, null);
 }
 
 pub fn idField(list: List, label: Str, text: Str) !void {
-    try list.detail(label, text, terminal.id_color);
+    try list.detail(label, text, .bold, terminal.id_color);
 }
 
 pub fn titleField(list: List, title: Str) !void {
-    try list.detail("Title", title, terminal.title_color);
+    try list.detail("Title", title, .bold, terminal.title_color);
 }
 
 pub fn statusField(list: List, status: Str) !void {
-    try list.detail("Status", status, statusColor(status));
+    try list.detail("Status", status, .bold, statusColor(status));
 }
 
-fn detail(list: List, label: Str, text: Str, color: ?Color) !void {
+pub fn warningField(list: List, label: Str, text: Str, color: ?Color) !void {
+    try list.detail(label, text, .yellow, color);
+}
+
+fn detail(list: List, label: Str, text: Str, label_color: Color, color: ?Color) !void {
     const w = list.term.writer;
     const stacked = list.narrow();
-    try w.splatByteAll(' ', if (stacked) 2 else list.key_width + 2);
-    try terminal.write(list.term, .bold, label);
+    const margin: usize = if (list.summary_column != null) 0 else if (stacked) 2 else list.key_width + 2;
+    try w.splatByteAll(' ', margin);
+    try terminal.write(list.term, label_color, label);
     try w.writeByte(':');
-    try w.splatByteAll(' ', if (stacked) 1 else label_width + 1 - label.len);
-    try list.value(if (stacked) label.len + 4 else list.valueColumn(), text, color);
+    if (stacked and list.summary_column != null) {
+        try w.writeAll("\n  ");
+        return list.value(2, text, color);
+    }
+    const used = margin + label.len + 1;
+    const indent = if (stacked) used + 1 else @max(used + 1, list.valueColumn());
+    try w.splatByteAll(' ', indent - used);
+    try list.value(indent, text, color);
 }
 
 pub fn passage(list: List, heading: Str, text: Str) !void {
@@ -259,11 +282,11 @@ fn value(list: List, indent: usize, text: Str, color: ?Color) !void {
     var lines = mem.splitScalar(u8, text, '\n');
     var first = true;
     while (lines.next()) |line| {
-        var rest = line;
+        var rest = if (list.summary_column != null) mem.trimEnd(u8, line, "\r") else line;
         while (true) {
             if (!first and rest.len != 0) try w.splatByteAll(' ', indent);
             first = false;
-            const end = if (list.columns > indent) lineEnd(rest, indent, list.columns) else rest.len;
+            const end = if (list.columns > indent) lineEnd(rest, indent, list.columns, if (list.summary_column != null) .words else .paths) else rest.len;
             try terminal.write(list.term, color, rest[0..end]);
             try w.writeByte('\n');
             if (end == rest.len) break;
@@ -273,13 +296,17 @@ fn value(list: List, indent: usize, text: Str, color: ?Color) !void {
     }
 }
 
-fn lineEnd(text: Str, indent: usize, columns: usize) usize {
+fn lineEnd(text: Str, indent: usize, columns: usize, prefer: enum { words, paths }) usize {
     var col = indent;
     var pos: usize = 0;
     var boundary: usize = 0;
+    var split_path = true;
     while (pos < text.len) {
         const c = text[pos];
-        if (c == ' ' or c == '\t') boundary = pos;
+        if (c == ' ' or c == '\t') {
+            boundary = pos;
+            split_path = prefer == .paths;
+        }
         const n = std.unicode.utf8ByteSequenceLength(c) catch 1;
         const len: usize = if (n <= text.len - pos) n else 1;
         const cp = if (len == 1) c else std.unicode.utf8Decode(text[pos..][0..len]) catch c;
@@ -294,7 +321,7 @@ fn lineEnd(text: Str, indent: usize, columns: usize) usize {
             return if (pos == 0) len else pos;
         }
         pos += len;
-        if ((c == '/' or c == '\\') and pos > 1) boundary = pos;
+        if (split_path and (c == '/' or c == '\\') and pos > 1) boundary = pos;
     }
     return pos;
 }
@@ -337,6 +364,57 @@ test "titles and details wrap in the same column at 80 columns" {
         \\              To:               p-h905zp1km64f8d3w
         \\              Reason:           Already addressed in the environment setup.
         \\              Path:             .lorebin/records/gtkhc87kpdgg/RECORD.md
+        \\
+    , w.buffered());
+}
+
+test "show aligns the title, file names and multiline text under the same column" {
+    var buf: [1024]u8 = undefined;
+    var w = Io.Writer.fixed(&buf);
+    var list: List = .{ .term = .{ .writer = &w, .mode = .no_color }, .columns = 80 };
+    try list.showRecord(.{
+        .id = "5q9xdm994nrp",
+        .type = .task,
+        .status = "OPEN",
+        .title = "0.10 - Record the revision and conditions of a verification",
+        .slug = "evidence-capture",
+        .path = "",
+        .created = "",
+        .updated = "",
+        .revision = "",
+    });
+    try list.field("Files", "src/Record.zig, src/verification.zig, src/index.zig, tests/cli.sh, build.zig");
+    try list.field("Objective", "Let a maintainer record exactly what they tested. Keep a plain date.\r\n\r\n  Indented text.");
+    try list.warningField("Unresolved", "gtkhc87kpdgg", terminal.id_color);
+    try std.testing.expectEqualStrings(
+        \\5q9xdm994nrp  [open task]
+        \\Title:         0.10 - Record the revision and conditions of a verification
+        \\Slug:          evidence-capture
+        \\Files:         src/Record.zig, src/verification.zig, src/index.zig,
+        \\               tests/cli.sh, build.zig
+        \\Objective:     Let a maintainer record exactly what they tested. Keep a plain
+        \\               date.
+        \\
+        \\                 Indented text.
+        \\Unresolved:    gtkhc87kpdgg
+        \\
+    , w.buffered());
+}
+
+test "show puts values below the labels when the terminal is very narrow" {
+    var buf: [256]u8 = undefined;
+    var w = Io.Writer.fixed(&buf);
+    var list: List = .{ .term = .{ .writer = &w, .mode = .no_color }, .columns = 24, .summary_column = summary_indent };
+    try list.recordTitle("gtkhc87kpdgg", .task, "OPEN", "Check the file locations");
+    try list.field("Next step", "Try again.");
+    try std.testing.expectEqualStrings(
+        \\gtkhc87kpdgg
+        \\  [open task]
+        \\Title:
+        \\  Check the file
+        \\  locations
+        \\Next step:
+        \\  Try again.
         \\
     , w.buffered());
 }
@@ -401,9 +479,9 @@ test "long search headings and multiline passages keep their text" {
 }
 
 test "wraps at the margin without splitting a UTF-8 character" {
-    try std.testing.expectEqual("café".len, lineEnd("café!", 0, 4));
-    try std.testing.expectEqual("東京".len, lineEnd("東京駅", 0, 4));
-    try std.testing.expectEqual("e\u{301}".len, lineEnd("e\u{301}x", 0, 1));
-    try std.testing.expectEqual(4, lineEnd("test words", 0, 4));
-    try std.testing.expectEqual(4, lineEnd("testing", 0, 4));
+    try std.testing.expectEqual("café".len, lineEnd("café!", 0, 4, .paths));
+    try std.testing.expectEqual("東京".len, lineEnd("東京駅", 0, 4, .paths));
+    try std.testing.expectEqual("e\u{301}".len, lineEnd("e\u{301}x", 0, 1, .paths));
+    try std.testing.expectEqual(4, lineEnd("test words", 0, 4, .paths));
+    try std.testing.expectEqual(4, lineEnd("testing", 0, 4, .paths));
 }
