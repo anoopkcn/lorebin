@@ -2,13 +2,13 @@
 
 ## Find the right record
 
-Search by symptom or file and inspect matches with `lorebin show ID --brief`. `lorebin list` shows open tasks. Add `--current` to include current notes and decisions. For recent activity, including closed tasks, use `lorebin list --all --updated -n 10`. For recent notes on a file, use `lorebin list --updated --type note --file PATH`.
+Search by symptom or file. Inspect matches with `lorebin show ID --brief`. Use `lorebin list --current` for current records.
 
 `lorebin new --check TITLE` checks this checkout and the shared inbox. Exit code `4` means nothing was saved. Inspect matches with `lorebin show ID`. Update the same record or retry without `--check` for distinct work. Use `lorebin similar TITLE --file PATH` across projects or worktrees.
 
 ## Create a record
 
-Keep the full 12-character ID from `lorebin new`. Prefixes can become ambiguous. Suggestion IDs start with `s-` and project IDs start with `p-`. Use project-relative paths and keep secrets out of records and suggestions.
+Keep full record IDs. Short forms can become ambiguous. Suggestion IDs start with `s-` and project IDs start with `p-`. Use project-relative paths and keep secrets out of records and suggestions.
 
 ```sh
 lorebin new --check "Fix the install link" --file README.md -m "The install link returns 404 on the published site."
@@ -18,7 +18,7 @@ Preserve `CREATED`. Lorebin maintains `UPDATED` on edits. For `missing CREATED`,
 
 - Record failed approaches in `Attempts`, evidence in `Findings` and the confirmed explanation in `Cause`. Use `--source ID` for follow-ups and `--depends-on ID` for prerequisites.
 - Give each reusable finding a searchable title. Use `lorebin new --check TITLE --type note --file PATH --stdin`. Link an existing task with `--source ID`. Explain the symptom, cause and how to repeat the check. For benchmarks, include the workload, baseline, result and any regressions. Distinguish measurements from suspected causes.
-- Use `--type decision` for approved choices. Explain reasons and trade-offs. Propose changes in a task or note with `--source ID`.
+- Record approved choices and trade-offs with `--type decision`. Describe proposals in a task or note with `--source ID`.
 
 ## Update or close a task
 
@@ -30,10 +30,12 @@ Describe the fix in `Resolution`. Record checks, results and gaps in `Verificati
 lorebin edit ID --clear "Next step" --status closed
 ```
 
-A successful write prints the ID. Check the summary when preparing a handoff or when the outcome is uncertain.
+Check the summary before a handoff.
 
 ## Maintain notes and decisions
 
-Correct stale notes when you encounter them during a change. Leave unrelated records alone. For an approved replacement, use `lorebin new TITLE --type decision --supersedes ID` or the equivalent for a note. Both records must have the same type. Use `list --all` for history and follow the replacement IDs in `show ID`.
+Before creating a decision, run `lorebin list --type decision` and read related records with `lorebin show ID --full`. Compare what each requires under the same conditions, even when the wording differs. If they conflict, report the IDs and explain the contradiction. Wait for maintainer approval before replacing any decision.
 
-Remove records only when authorized. Preview with `lorebin remove ID --dry-run --json`. Review references and attachments. Check other projects and checkouts separately. Preserve useful history. Use the preview's full ID and `.result.revision` with `lorebin remove ID --revision HASH`. If blocked, report the reason. Never discard references or attachments to bypass a check.
+Correct stale notes. Replacements must keep the original type. Repeat `--supersedes ID` for each record replaced. After merges, run `lorebin doctor` to find competing replacements.
+
+Remove records only when authorized. Preview with `lorebin remove ID --dry-run --json`. Review references and attachments. Check other projects and checkouts separately. Use the preview's full ID and `.result.revision` with `lorebin remove ID --revision HASH`. If blocked, report the reason. Never discard references or attachments to bypass a check.

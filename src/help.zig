@@ -73,7 +73,7 @@ pub const overview =
     \\  sync            Update this checkout's SQLite index from Markdown
     \\  query           Run read-only SQL on this checkout's index
     \\  ref             Find an ID in records and source files
-    \\  doctor          Check record links and task handoffs
+    \\  doctor          Check links, decision conflicts and task handoffs
     \\
     \\Suggestions:
     \\  list --inbox    Review local and incoming suggestions
@@ -205,6 +205,9 @@ pub fn command(cmd: Command) Str {
             \\      --origin ID       Record a contribution's origin as PROJECT/ID
             \\      --supersedes ID   Replace a note or decision of the same type
             \\
+            \\Before recording a decision, review 'lorebin list --type decision'.
+            \\Repeat --supersedes ID for each decision the new choice replaces.
+            \\
             \\With --check, Lorebin checks this checkout and its shared inbox for
             \\the same type and title, or similar titles on a shared file. On a
             \\match it saves nothing and exits 4 with up to three candidates.
@@ -220,6 +223,7 @@ pub fn command(cmd: Command) Str {
             \\Examples:
             \\  lorebin new "Review the docs" --tag docs --file README.md
             \\  lorebin new "Release checklist" --type note
+            \\  lorebin new "Keep backups for 14 days" --type decision
             \\  lorebin new "Check cache expiry" --inbox --file src/cache.zig
             \\  lorebin new "Check for stale cache entries" --inbox --source zenv/cache-fix
             \\  lorebin new "Review the build" --outbox PROJECT --source ID --stdin
@@ -422,10 +426,12 @@ pub fn command(cmd: Command) Str {
             \\PROJECT can be a slug or full project ID from 'lorebin project list'.
             \\Lorebin checks that the target exists in the selected checkout.
         ),
-        .doctor => page("Check record links and task handoffs.", "doctor",
+        .doctor => page("Check links, decision conflicts and task handoffs.", "doctor",
             \\Report duplicate slugs, missing targets, invalid dependencies, cycles and closed tasks
             \\with a nonempty Next step section. Flag SUPERSEDES on tasks, between
             \\different record types or on replacements marked as unapproved.
+            \\Flag current decisions that replace the same earlier decision, even
+            \\through a chain of replacements. Review their text before resolving them.
             \\
             \\For qualified SOURCE and ORIGIN links, distinguish unavailable projects
             \\from missing records in the selected checkout. Exit with code 2 on problems.

@@ -266,6 +266,7 @@ const Node = struct {
 };
 
 const Graph = std.StringArrayHashMapUnmanaged(Node);
+const Replacements = @import("Replacements.zig");
 
 fn graph(project: Project) !Graph {
     var batches = try Batches.init(project);
@@ -300,7 +301,8 @@ pub fn problems(refs: *Registry.References) ![]const Problem {
     var projects: std.StringArrayHashMapUnmanaged(std.ArrayList(Check)) = .empty;
     var issues: std.ArrayList(Problem) = .empty;
     var slugs: std.StringHashMapUnmanaged(void) = .empty;
-    for (records.values()) |*record| {
+    var decisions: Replacements.Graph = .{};
+    for (records.keys(), records.values()) |id, *record| {
         if (record.slug) |slug| {
             if ((try slugs.getOrPut(arena, slug)).found_existing) {
                 try issues.append(arena, .{ .path = record.path, .line = record.slug_line, .reason = "duplicate slug", .target = slug });
@@ -319,6 +321,8 @@ pub fn problems(refs: *Registry.References) ![]const Problem {
                 }
                 if (record.unapproved)
                     try issues.append(arena, .at(record, link, "unapproved record cannot supersede"));
+                if (!record.unapproved and record.kind == .decision and target != null and target.?.kind == .decision)
+                    try decisions.add(arena, id, link.target, .decision);
             }
             if (target != null) continue;
             const ref = Project.qualified(link.target) orelse {
@@ -337,6 +341,13 @@ pub fn problems(refs: *Registry.References) ![]const Problem {
                 try group.value_ptr.append(arena, .{ .record = record, .link = link, .id = ref.id });
             }
         }
+    }
+    const replacements = try decisions.resolve(arena);
+    for (decisions.earlier.keys()) |id| {
+        const other = replacements.conflicts.get(id) orelse continue;
+        if (mem.lessThan(u8, id, other) and mem.eql(u8, replacements.conflicts.get(other).?, id)) continue;
+        const path = records.get(id).?.path;
+        try issues.append(arena, .{ .path = path, .line = 1, .reason = "competing current decision", .target = other });
     }
     for (projects.keys(), projects.values()) |id, checks| {
         const project = refs.external(id) catch |err| {

@@ -49,6 +49,17 @@ lorebin search --file tests/date.zig
 
 Lorebin updates its local SQLite index when you save a record. Run [`lorebin sync`](https://lorebin.io/docs/#records-and-index) after editing records by hand or getting changes through Git.
 
+## Review decision changes
+
+Before recording an approved choice, run `lorebin list --type decision` and read related decisions. If the choice changes an earlier rule, link the two records with `--supersedes`.
+
+```sh
+policy=$(lorebin new "Keep backups for 14 days" --type decision)
+lorebin new "Keep backups for 30 days" --type decision --supersedes "$policy"
+```
+
+If two branches replace the same decision, `lorebin doctor` flags both current choices. After review, [record the agreed rule](https://lorebin.io/docs/#decision-history) with `--supersedes` for each one. People and agents still need to compare the wording of decisions that have no shared history.
+
 ## Coding agents
 
 Any agent that can run shell commands can use Lorebin. The optional [skill](https://lorebin.io/docs/#agents) tells agents when to search, what to save and how to hand off a task. Setup installs or updates the skill for the agents it detects.

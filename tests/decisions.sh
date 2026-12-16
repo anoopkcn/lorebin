@@ -1,0 +1,77 @@
+#!/bin/sh
+set -eu
+bin=$(realpath "$1")
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cd "$tmp"
+export XDG_DATA_HOME="$tmp/data"
+"$bin" init >/dev/null
+
+problems() {
+    code=0
+    "$bin" doctor --json >issues || code=$?
+    test "$code" = 2
+}
+
+old=$("$bin" new "Keep backups for 14 days" -t decision)
+"$bin" sync >/dev/null
+other=$("$bin" new "Discard backups after one week" -t decision)
+test "$(grep -Ec 'DECISION-(KEY|SCOPE)' ".lorebin/records/$other/RECORD.md")" = 0
+"$bin" query 'PRAGMA table_info(records)' --json | jq -e '
+    .result.rows | length > 0 and all(.[1] != "decision_key" and .[1] != "decision_scope")
+' >/dev/null
+note=$("$bin" new "Measure disk usage" -t note)
+"$bin" new "Count snapshots" -t note --supersedes "$note" >/dev/null
+"$bin" new "Count bytes" -t note --supersedes "$note" >/dev/null
+left=$("$bin" new "Keep backups for 7 days" -t decision --supersedes "$old")
+"$bin" doctor
+right=$("$bin" new "Keep backups for 30 days" -t decision --supersedes "$old")
+problems
+jq -e --arg left "$left" --arg right "$right" '
+    .result | length == 1 and (.[0] | (.reason | contains("competing current decision")) and
+    ((.target == $left and (.path | contains($right))) or (.target == $right and (.path | contains($left)))))
+' issues >/dev/null
+file=".lorebin/records/$right/RECORD.md"
+cp "$file" approved
+printf -- '- STATUS: Draft\n' >>"$file"
+problems
+jq -e '[.result[].reason] == ["unapproved record cannot supersede"]' issues >/dev/null
+"$bin" sync >/dev/null
+"$bin" show "$old" --json | jq -e --arg left "$left" '.result.superseded_by == [$left]' >/dev/null
+"$bin" show "$left" --json | jq -e '.result.record | has("conflicts_with") | not' >/dev/null
+cp approved "$file"
+printf '\nThe backupRetention rule covers every snapshot.\n' >>"$file"
+problems
+jq -e '.result | length == 1 and (.[0].reason | contains("competing current decision"))' issues >/dev/null
+"$bin" sync >/dev/null
+next=$("$bin" new "Keep backups for 10 days" -t decision --supersedes "$left")
+problems
+jq -e --arg next "$next" --arg right "$right" '
+    .result | length == 1 and (.[0] | (.target == $next and (.path | contains($right))) or
+        (.target == $right and (.path | contains($next))))
+' issues >/dev/null
+"$bin" show "$old" --json | jq -e --arg next "$next" --arg right "$right" '
+    .result.superseded_by == ([$next,$right] | sort)' >/dev/null
+"$bin" list -t decision --json | jq -e --arg next "$next" --arg right "$right" '
+    .result | map(select(.conflicts_with)) | length == 2 and
+    all((.id == $next and .conflicts_with == $right) or (.id == $right and .conflicts_with == $next))
+' >/dev/null
+"$bin" show "$right" --brief --json | jq -e --arg next "$next" '.result.record.conflicts_with == $next' >/dev/null
+"$bin" search backupRetention --limit 1 --json | jq -e --arg next "$next" '.result.matches[0].record.conflicts_with == $next' >/dev/null
+merged=$("$bin" new "Keep backups for 21 days" -t decision --supersedes "$next" --supersedes "$right")
+"$bin" doctor
+"$bin" list -t decision --json | jq -e --arg merged "$merged" --arg other "$other" '
+    .result | all(has("conflicts_with") | not) and (map(.id) | sort == ([$merged,$other] | sort))' >/dev/null
+"$bin" show "$old" --json | jq -e --arg merged "$merged" '.result.superseded_by == [$merged]' >/dev/null
+
+evidence=$("$bin" new "Review the proposed policy" -t note --source "$other")
+file=".lorebin/records/$other/RECORD.md"
+sed 's/^- TYPE: decision$/- TYPE: note/' "$file" >reclassified
+cp reclassified "$file"
+"$bin" sync "$other" >/dev/null
+"$bin" list -t note --json | jq -e --arg id "$other" '.result | any(.id == $id and .type == "note")' >/dev/null
+"$bin" list -t decision --json | jq -e --arg id "$other" '.result | all(.id != $id)' >/dev/null
+"$bin" show "$evidence" --json | jq -e --arg id "$other" '
+    .result.links | any(.kind == "SOURCE" and .target == $id)
+' >/dev/null
+"$bin" doctor

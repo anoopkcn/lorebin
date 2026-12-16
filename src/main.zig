@@ -1069,7 +1069,7 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
         if (view == .full) list.term.mode = .no_color;
         return list.suggestion(item, box, if (view == .full) .full else .summary);
     }
-    const record = if (target_item == .record) try project.read(target_item.record) else try target_item.suggestion.header(project);
+    var record = if (target_item == .record) try project.read(target_item.record) else try target_item.suggestion.header(project);
     if (view == .similar) {
         if (!local and selection.mode == null) {
             selection.mode = .projects;
@@ -1085,14 +1085,19 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
             .query = query,
         }, out);
     }
-    const replacements: ?[]const Str = if (record.summary.type == .task) null else index.supersededBy(project, record.summary.id) catch |err| blk: {
-        diagnostic(.yellow, "Could not check for replacements ({t}).", .{err});
-        break :blk null;
+    const replacements: ?[]const Str = if (record.summary.type == .task) null else blk: {
+        const history = index.replacementHistory(project) catch |err| {
+            diagnostic(.yellow, "Could not check for replacements ({t}).", .{err});
+            break :blk null;
+        };
+        record.summary = history.annotate(record.summary);
+        break :blk history.forId(record.summary.id);
     };
     if (view == .full) {
         if (out.json and record.summary.type == .task) return out.result(.{ .record = record.summary, .text = record.text });
         if (out.json) return out.result(.{ .record = record.summary, .text = record.text, .superseded_by = replacements });
         for (replacements orelse &.{}) |id| diagnostic(.yellow, "Superseded by {s}.", .{id});
+        if (record.summary.conflicts_with) |id| diagnostic(.yellow, "Conflicts with {s}. Run 'lorebin doctor'.", .{id});
         return out.term.writer.print("{s}  revision {s}\n{s}", .{ record.summary.id, record.summary.revision, record.text });
     }
     if (!out.json) {
@@ -1268,10 +1273,20 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     }
 }
 
-const BriefRecord = struct { id: Str, title: Str, type: Record.Kind, status: ?Str };
+const BriefRecord = struct {
+    id: Str,
+    title: Str,
+    type: Record.Kind,
+    status: ?Str,
+    conflicts_with: ?Str,
+
+    pub fn jsonStringify(s: BriefRecord, writer: *std.json.Stringify) !void {
+        try Record.writeSummary(s, writer);
+    }
+};
 
 fn briefRecord(s: Record.Summary) BriefRecord {
-    return .{ .id = s.id, .title = s.title, .type = s.type, .status = s.status };
+    return .{ .id = s.id, .title = s.title, .type = s.type, .status = s.status, .conflicts_with = s.conflicts_with };
 }
 
 fn excerpt(arena: mem.Allocator, text: Str, bytes: usize, keep: enum { start, end }) !Str {

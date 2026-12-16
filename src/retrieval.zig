@@ -26,6 +26,7 @@ pub const Candidate = struct {
     locations: ContextQuery.Locations = .{},
     direct: bool = false,
     matched_text: bool = false,
+    conflicts_with: ?Str = null,
     reasons: std.ArrayList(Str) = .empty,
 
     pub fn loaded(record: *const Record) Candidate {
@@ -115,6 +116,7 @@ pub fn rank(arena: mem.Allocator, entries: Candidates, replacements: Replacement
     var anchor: ?*Candidate = null;
     for (candidates) |*candidate| {
         candidate.matched_text = candidate.priority != .none;
+        if (replacements.conflicts.count() != 0) candidate.conflicts_with = replacements.conflicts.get(candidate.id);
         if (file) |path| {
             for (candidate.files) |item| {
                 if (!mem.eql(u8, path, item)) continue;
@@ -265,7 +267,7 @@ pub fn assemble(arena: mem.Allocator, ranked: Ranked, budget: Budget) !Result {
         for (matches, ranked.order[0..matches.len]) |*match, candidate| {
             match.* = .{
                 .project = candidate.project,
-                .record = candidate.source.loaded.summary,
+                .record = candidate.source.loaded.summary.withConflict(candidate.conflicts_with),
                 .reasons = &.{},
                 .passages = &.{},
             };
@@ -293,7 +295,7 @@ pub fn assemble(arena: mem.Allocator, ranked: Ranked, budget: Budget) !Result {
         omitted += choices.items.len - passages.items.len;
         if (passages.items.len != 0) try matches.append(arena, .{
             .project = candidate.project,
-            .record = record.summary,
+            .record = record.summary.withConflict(candidate.conflicts_with),
             .reasons = candidate.reasons.items,
             .passages = passages.items,
         });

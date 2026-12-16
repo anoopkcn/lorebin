@@ -60,6 +60,10 @@ pub const Filter = struct {
     limit: ?usize = null,
     counts: ?*Record.Counts = null,
 
+    fn needsReplacements(filter: Filter) bool {
+        return filter.current_only or (filter.ref == null and (filter.kind == null or filter.kind == .decision));
+    }
+
     fn countAndMatch(filter: Filter, kind: Record.Kind) bool {
         if (filter.counts) |counts| counts.getPtr(kind).* += 1;
         return filter.kind == null or filter.kind == kind;
@@ -84,11 +88,11 @@ pub fn list(project: Project, filter: Filter) ![]const Record.Summary {
     return sync.query([]const Record.Summary, project, listRows, .{ project.arena, filter }) catch |err| {
         if (!sync.canFallback(err)) return err;
         const catalog = try Catalog.load(project);
-        const replacements: Replacements = if (filter.current_only) try .fromCatalog(catalog) else .{};
+        const replacements: Replacements = if (filter.needsReplacements()) try .fromCatalog(catalog) else .{};
         if (filter.counts) |counts| counts.* = .initFill(0);
         var results: std.ArrayList(Record.Summary) = .empty;
         records: for (catalog.records.values()) |record| {
-            if (replacements.by_predecessor.contains(record.summary.id)) continue;
+            if (filter.current_only and replacements.by_predecessor.contains(record.summary.id)) continue;
             if (filter.task_status) |status| {
                 if (record.summary.type == .task and !mem.eql(u8, record.summary.status.?, status)) continue;
             }
@@ -100,7 +104,7 @@ pub fn list(project: Project, filter: Filter) ![]const Record.Summary {
                 const target = catalog.records.get(link.target) orelse continue :records;
                 if (!target.taskHasStatus("CLOSED")) continue :records;
             };
-            if (filter.countAndMatch(record.summary.type)) try results.append(project.arena, record.summary);
+            if (filter.countAndMatch(record.summary.type)) try results.append(project.arena, replacements.annotate(record.summary));
         }
         mem.sort(Record.Summary, results.items, filter, byTime);
         return results.items[0..@min(results.items.len, filter.limit orelse results.items.len)];
@@ -125,7 +129,7 @@ fn overviewCounts(db: *sql.sqlite3, status: ?Str) !Record.Counts {
 
 fn listRows(db: *sql.sqlite3, arena: mem.Allocator, requested: Filter) ![]const Record.Summary {
     var filter = requested;
-    const replacements: Replacements = if (filter.current_only) try .read(db, arena) else .{};
+    const replacements: Replacements = if (filter.needsReplacements()) try .read(db, arena) else .{};
     if (filter.counts) |counts| {
         if (filter.limit != null and !filter.ready and filter.tag == null and filter.file == null and
             filter.ref == null and replacements.by_predecessor.count() == 0)
@@ -169,22 +173,25 @@ fn listRows(db: *sql.sqlite3, arena: mem.Allocator, requested: Filter) ![]const 
     const limit = filter.limit orelse std.math.maxInt(usize);
     if (filter.counts) |counts| counts.* = .initFill(0);
     while ((results.items.len < limit or filter.counts != null) and try step(stmt)) {
-        if (replacements.by_predecessor.contains(try column(stmt, 0))) continue;
+        if (filter.current_only and replacements.by_predecessor.contains(try column(stmt, 0))) continue;
         if (filter.counts != null) {
             const row_kind = std.meta.stringToEnum(Record.Kind, try column(stmt, 3)) orelse return error.CorruptIndex;
             if (!filter.countAndMatch(row_kind) or results.items.len >= limit) continue;
         }
-        try results.append(arena, try metadata.summary(arena, stmt));
+        try results.append(arena, replacements.annotate(try metadata.summary(arena, stmt)));
     }
     return results.items;
 }
 
-pub fn supersededBy(project: Project, id: Str) ![]const Str {
-    const replacements = sync.query(Replacements, project, Replacements.read, .{project.arena}) catch |err| blk: {
+pub fn replacementHistory(project: Project) !Replacements {
+    return sync.query(Replacements, project, Replacements.read, .{project.arena}) catch |err| {
         if (!sync.canFallback(err)) return err;
-        break :blk try Replacements.fromCatalog(try Catalog.load(project));
+        return Replacements.fromCatalog(try Catalog.load(project));
     };
-    return replacements.forId(id);
+}
+
+pub fn supersededBy(project: Project, id: Str) ![]const Str {
+    return (try replacementHistory(project)).forId(id);
 }
 
 pub const Query = struct {

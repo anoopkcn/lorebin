@@ -79,6 +79,7 @@ fn statusColor(status: Str) ?Color {
 pub fn record(list: *List, s: Record.Summary) !void {
     try list.recordTitle(s.id, s.type, s.status, s.title);
     if (s.slug) |slug| try list.idField("Slug", slug);
+    if (s.conflicts_with) |id| try list.idField("Conflicts with", id);
     if (s.type != .task) {
         if (s.status) |status| try list.statusField(status);
     }

@@ -61,6 +61,14 @@ trap 'rm -rf "$tmp"' EXIT
     grep -Fq "TASK($task)" src/sample.zig
     grep -Fxq -- '- FILES: src/sample.zig' ".lorebin/records/$task/RECORD.md"
 
+    note=$("$bin" new "Flush on exit" --type note -m "Call flushCache on exit.")
+    policy=$("$bin" new "Keep backups" -t decision)
+    for record in "$id" "$note" "$policy"; do
+        echo "$record" | grep -Eq '^[0-9a-hjkmnp-tv-z]{12}$'
+    done
+    "$bin" new "Expire backups" -t decision --supersedes "$policy"
+    "$bin" doctor
+
     case "$bin" in
         *.exe)
             "$bin" search --file 'src\sample.zig' >matches

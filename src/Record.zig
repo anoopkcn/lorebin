@@ -28,7 +28,29 @@ pub const Summary = struct {
     type: Kind,
     status: ?Str,
     slug: ?Str = null,
+    conflicts_with: ?Str = null,
+
+    pub fn withConflict(s: Summary, other: ?Str) Summary {
+        var result = s;
+        result.conflicts_with = other;
+        return result;
+    }
+
+    pub fn jsonStringify(s: Summary, writer: *std.json.Stringify) !void {
+        try writeSummary(s, writer);
+    }
 };
+
+pub fn writeSummary(s: anytype, writer: *std.json.Stringify) !void {
+    try writer.beginObject();
+    inline for (@typeInfo(@TypeOf(s)).@"struct".field_names) |name| {
+        if (!mem.eql(u8, name, "conflicts_with") or s.conflicts_with != null) {
+            try writer.objectField(name);
+            try writer.write(@field(s, name));
+        }
+    }
+    try writer.endObject();
+}
 
 pub const Section = struct {
     heading: Str,
