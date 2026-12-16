@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Lorebin documentation | Records, search and command reference</title>
-  <meta name="description" content="Reference for Lorebin records, tasks, project connections, search, read-only SQL, suggestions and coding agents. Includes command syntax, JSON output, exit codes and examples.">
+  <meta name="description" content="Reference for Lorebin records, tasks, project connections, search, read-only SQL, suggestions and coding agents. Includes agent benchmarks, command syntax, JSON output and examples.">
   <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="../assets/favicon-dark.svg" type="image/svg+xml" media="(prefers-color-scheme: dark)">
-  <link rel="stylesheet" href="../style.css?v=34">
+  <link rel="stylesheet" href="../style.css?v=35">
   <script defer src="navigation.js?v=5"></script>
   <script defer src="../copy.js?v=2"></script>
 </head>
@@ -40,6 +40,7 @@
 
         <p>Automation</p>
         <a href="#agents">Coding agents</a>
+        <a href="#benchmarks">Agent benchmarks</a>
         <a href="#scripts">JSON output</a>
 
         <p>Command line</p>
@@ -423,6 +424,97 @@ The date test fails only when the time zone test runs first.</code></pre>
         <li>When a specific observation needs review, the agent leaves a <a href="#send-suggestion">local suggestion</a>. It explains what it saw, why it might matter and how to check it. You or another agent can review the suggestion.</li>
       </ul>
       <p>Unfinished tasks stay open with the findings, verification results and one concrete next step. The <a href="#pick-up-a-task">task summary example</a> shows how a second agent can find the task by symptom.</p>
+
+      <h2 id="benchmarks">Agent benchmarks</h2>
+      <p>On two tasks with relevant records, agents passed 51 of 56 trials with Lorebin and 20 of 56 with Git alone. Sonnet used 38% fewer tokens with Lorebin. Fable used 27% more.</p>
+      <p>We asked seven models to diagnose a slow search and take over an investigation into ignored files. Each model tried each task four times per setup. Both setups included the source, tests and Git history. The Lorebin sessions also included a saved investigation.</p>
+      <p>Compare the two rows for each model. Median time includes incomplete answers and timeouts. Token totals include cached input and cover pairs where both sessions finished.</p>
+      <table class="comparison benchmarks">
+        <thead><tr><th scope="col">Setup</th><th scope="col">Passed</th><th scope="col">Median time</th><th scope="col">Total tokens</th></tr></thead>
+        <tbody>
+          <tr><th scope="rowgroup" colspan="4">Claude Sonnet 5.5 <span>38% fewer tokens</span></th></tr>
+          <tr><th scope="row">Git only</th><td>4/8</td><td>19.8 s</td><td>322,615</td></tr>
+          <tr><th scope="row">With Lorebin</th><td>6/8</td><td>15.9 s</td><td>198,876</td></tr>
+        </tbody>
+        <tbody>
+          <tr><th scope="rowgroup" colspan="4">Claude Opus 5.5 <span>22% fewer tokens</span></th></tr>
+          <tr><th scope="row">Git only</th><td>4/8</td><td>38.3 s</td><td>586,509</td></tr>
+          <tr><th scope="row">With Lorebin</th><td>8/8</td><td>33.9 s</td><td>456,806</td></tr>
+        </tbody>
+        <tbody>
+          <tr><th scope="rowgroup" colspan="4">Claude Fable 5.2 <span>27% more tokens</span></th></tr>
+          <tr><th scope="row">Git only</th><td>4/8</td><td>51.6 s</td><td>458,164</td></tr>
+          <tr><th scope="row">With Lorebin</th><td>6/8</td><td>54.3 s</td><td>582,221</td></tr>
+        </tbody>
+        <tbody>
+          <tr><th scope="rowgroup" colspan="4">GPT-6.3 Astra <span>18% fewer tokens</span></th></tr>
+          <tr><th scope="row">Git only</th><td>4/8</td><td>29.0 s</td><td>633,675</td></tr>
+          <tr><th scope="row">With Lorebin</th><td>8/8</td><td>30.3 s</td><td>522,414</td></tr>
+        </tbody>
+        <tbody>
+          <tr><th scope="rowgroup" colspan="4">GPT-6.2 Sol <span>13% fewer tokens</span></th></tr>
+          <tr><th scope="row">Git only</th><td>0/8</td><td>29.7 s</td><td>780,290</td></tr>
+          <tr><th scope="row">With Lorebin</th><td>8/8</td><td>28.0 s</td><td>678,211</td></tr>
+        </tbody>
+        <tbody>
+          <tr><th scope="rowgroup" colspan="4">Blablador <code>alias-large</code> <span>26% fewer tokens</span></th></tr>
+          <tr><th scope="row">Git only</th><td>4/8</td><td>79.6 s</td><td>425,187</td></tr>
+          <tr><th scope="row">With Lorebin</th><td>8/8</td><td>70.4 s</td><td>312,821</td></tr>
+        </tbody>
+        <tbody>
+          <tr><th scope="rowgroup" colspan="4">Blablador <code>alias-huge</code> <span>9.1% fewer tokens in 3 pairs</span></th></tr>
+          <tr><th scope="row">Git only</th><td>0/8</td><td>347.0 s</td><td>106,260</td></tr>
+          <tr><th scope="row">With Lorebin</th><td>7/8</td><td>246.4 s</td><td>96,635</td></tr>
+        </tbody>
+      </table>
+      <p>Four Git-only sessions and one Lorebin session hit the six-minute limit on <code>alias-huge</code>. We counted each as a failed trial. The interrupted requests lacked final token counts, so the token comparison excludes those five pairs.</p>
+      <details>
+        <summary>Prior results and tool calls</summary>
+        <p>Each row shows Git only first and Lorebin second. A citation means the answer reported the earlier failure with an empty <code>.git</code> directory or both search timings. Git history alone lacked these results. An answer could pass without citing them.</p>
+        <table class="comparison evidence">
+          <thead><tr><th scope="col">Agent</th><th scope="col">Cited</th><th scope="col">Tool calls</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Claude Sonnet 5.5</th><td>0/8 &rarr; 8/8</td><td>47 &rarr; 33</td></tr>
+            <tr><th scope="row">Claude Opus 5.5</th><td>0/8 &rarr; 8/8</td><td>60 &rarr; 49</td></tr>
+            <tr><th scope="row">Claude Fable 5.2</th><td>0/8 &rarr; 8/8</td><td>60 &rarr; 57</td></tr>
+            <tr><th scope="row">GPT-6.3 Astra</th><td>0/8 &rarr; 4/8</td><td>32 &rarr; 25</td></tr>
+            <tr><th scope="row">GPT-6.2 Sol</th><td>0/8 &rarr; 4/8</td><td>63 &rarr; 54</td></tr>
+            <tr><th scope="row">Blablador <code>alias-large</code></th><td>0/8 &rarr; 8/8</td><td>73 &rarr; 52</td></tr>
+            <tr><th scope="row">Blablador <code>alias-huge</code></th><td>0/8 &rarr; 7/8</td><td>69 &rarr; 51</td></tr>
+          </tbody>
+        </table>
+        <p>Claude Code and Pi used file tools. Codex used a read-only shell. One shell command can read several files.</p>
+      </details>
+      <h3 id="benchmark-handoff">Time to a passing handoff</h3>
+      <p>We compared time only when both handoffs passed. In four pairs per model, median time fell from 21 to 15 seconds for Sonnet, 39 to 32 seconds for Opus, 65 to 55 seconds for Fable and 81 to 68 seconds for <code>alias-large</code>. Astra took slightly longer, from 23 to 24 seconds.</p>
+      <p>Sol missed what happens outside Git in all four Git-only handoffs. With <code>alias-huge</code>, one Git-only answer missed the same check and three sessions timed out. Both models passed all four handoffs with Lorebin, leaving no pair of passing answers to compare for speed.</p>
+      <h3 id="benchmark-search">Diagnosing a slow search</h3>
+      <p>Listing 10,000 records took 220 ms. A repeat search took 228 ms. Both commands read the same Markdown files, and only search used SQLite. Those timings gave the agents a reason to measure file reads first.</p>
+      <p>Agents passed 23 of 28 search trials with Lorebin and 0 of 28 with Git alone. With Lorebin, Opus, Astra, Sol and <code>alias-large</code> passed all four trials each. Astra used 30% fewer tokens on this task, while <code>alias-large</code> used 3.4% more.</p>
+      <p>Sonnet and Fable passed twice each with Lorebin. Their incomplete answers cited the timings but left out a check after editing one record. With <code>alias-huge</code>, three Lorebin answers passed and one timed out.</p>
+      <p><a href="agent-trials.csv" download>Download the individual trials (CSV)</a> for input, cache, output and total tokens, elapsed time, tool calls and missed checks.</p>
+      <details>
+        <summary>How we measured and scored the answers</summary>
+        <p>We ran fresh read-only sessions and varied which setup ran first. Each pair got the same <a href="https://github.com/anoopkcn/lorebin/blob/v0.12.0/tests/agents/cases.tsv">question and source location</a>. In the Lorebin sessions, we ran <code>lorebin why PATH:LINE</code> and supplied the first matching record with <code>lorebin show ID --full</code>. Both tasks had a relevant record. An agent choosing its own search may get different results.</p>
+        <p>We requested medium effort in Claude Code and Codex. Pi used the Blablador defaults. During these trials, <code>alias-large</code> pointed to Qwen3.8-Flash-Next-NVFP4 and <code>alias-huge</code> to MiMo-V2.6-Pro-RL. The aliases can change. Tools, token reporting, reasoning effort and service latency differ across providers.</p>
+        <p>We used the <a href="https://github.com/anoopkcn/lorebin/blob/v0.12.0/tests/agents/README.md#score-the-work">original scoring criteria</a>. A handoff had to explain how scans work inside and outside Git, cover the root and nested tests and propose a reproducible edge case. A search answer had to trace the reads, compare listing with a repeat search, isolate file costs and check result IDs and excerpts before and after an edit.</p>
+        <p>The clock starts before prompt preparation and lookup and stops when the agent finishes. We ran one Pi session at a time and excluded the pauses between sessions. We counted input and output once per request. Cached tokens count toward usage, so the totals alone cannot tell you what a session costs.</p>
+        <p>Five sessions made 11 calls despite the requested limit of 10. We kept them. The CSV identifies each session and reports the number of calls.</p>
+      </details>
+
+      <h3 id="coding-benchmark">Investigations and code changes</h3>
+      <p>In a separate 36-session study, GPT-6.3 Astra used extra-high effort and could run commands and change files. It tackled the two investigations, fixed redirected output and added a reverse sort flag. Each setup ran each task three times.</p>
+      <p>With manual search, the agent chose when to search Lorebin. Automatic lookup also supplied evidence at the starting line and asked the agent to review its changes with <code>lorebin why --diff</code>.</p>
+      <table class="comparison">
+        <thead><tr><th scope="col">Setup</th><th scope="col">Passed</th><th scope="col">Median time</th><th scope="col">Total tokens</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Git only</th><td>7/12</td><td>217.5 s</td><td>8,650,706</td></tr>
+          <tr><th scope="row">Manual search</th><td>9/12</td><td>234 s</td><td>8,635,338</td></tr>
+          <tr><th scope="row">Automatic lookup</th><td>9/12</td><td>174 s</td><td>7,039,088</td></tr>
+        </tbody>
+      </table>
+      <p>All six handoffs with Lorebin explained what happens outside Git. All three Git-only answers missed it. On the reverse flag, every patch passed. Eight of nine output fixes missed an exit code that neither the prompt nor the record specified. Lorebin did not reduce repeated mistakes in this sample.</p>
+      <p>See the <a href="https://github.com/anoopkcn/lorebin/blob/v0.12.0/.lorebin/records/mknpat8q699z/RECORD.md#results-across-36-trials">study results</a> and <a href="https://github.com/anoopkcn/lorebin/blob/v0.12.0/.lorebin/records/mknpat8q699z/trials.tsv">individual trials</a>. The table excludes the three pilot runs.</p>
 
       <h3 id="agent-discovery">Finding evidence without a starting line</h3>
       <p>In 40 fresh sessions, one model worked on five tasks in a small job reporting CLI. Each setup ran twice per task. The requests gave no source locations or record IDs. With the skill alone, the agent found all eight expected matches and reviewed all four patches. Supplying a search on the whole request added more results without finding any additional evidence.</p>

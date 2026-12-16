@@ -123,6 +123,7 @@ lorebin skill setup
 ## Learn more
 
 - The [quick tour](https://lorebin.io/#examples) shows how you and a coding agent can work on the same task.
+- The [agent benchmarks](https://lorebin.io/docs/#benchmarks) compare token use, time and answer quality with and without Lorebin.
 - The [documentation](https://lorebin.io/docs/) includes [worked examples](https://lorebin.io/docs/#examples) and the [command reference](https://lorebin.io/docs/#command-reference).
 - The [contributing guide](CONTRIBUTING.md) explains how to build and test Lorebin.
 
