@@ -31,6 +31,37 @@ fn wholeWord(text: Str, word: Str) bool {
     return false;
 }
 
+fn retainNearbyWords(text: Str, words: []Str) usize {
+    var keep: [max_parts]bool = @splat(false);
+    var clauses = mem.tokenizeAny(u8, text, ".,;:!?/|\n");
+    while (clauses.next()) |clause| {
+        var tokens = mem.tokenizeAny(u8, clause, " \t\r`'\"()[]{}*");
+        var previous: ?usize = null;
+        var gap: usize = 0;
+        while (tokens.next()) |token| {
+            for (words, 0..) |word, i| {
+                if (!ascii.eqlIgnoreCase(token, word)) continue;
+                if (previous) |last| {
+                    if (i != last and gap <= 3) {
+                        keep[i] = true;
+                        keep[last] = true;
+                    }
+                }
+                previous = i;
+                gap = 0;
+                break;
+            } else gap += 1;
+        }
+    }
+    var count: usize = 0;
+    for (words, 0..) |word, i| {
+        if (!keep[i]) continue;
+        words[count] = word;
+        count += 1;
+    }
+    return count;
+}
+
 fn alternateSpelling(text: Str, parts: []const ContextQuery.Term) ?Str {
     var start: usize = 0;
     next: while (ascii.findIgnoreCasePos(text, start, parts[0].raw)) |i| {
@@ -180,15 +211,18 @@ pub fn bestPassage(query: Query, scorer: *ContextQuery.Scorer, record: Record, p
                 } else {
                     next: for (evidence[name.start + 1 .. name.end]) |hit| {
                         if (hit.weight == 0 or hit.word.len < 2 or ascii.isDigit(hit.word[0]) or ContextQuery.common(hit.word)) continue;
-                        if (!wholeWord(text, hit.word)) continue;
                         for (words[0..count]) |word| {
                             if (ascii.eqlIgnoreCase(word, hit.word)) continue :next;
                         }
                         words[count] = hit.word;
                         count += 1;
-                        if (wholeWord(record.summary.title, hit.word)) title_hits += 1;
                     }
                     if (count < 2) continue;
+                    count = retainNearbyWords(text, words[0..count]);
+                    if (count == 0) continue;
+                    for (words[0..count]) |word| {
+                        if (wholeWord(record.summary.title, word)) title_hits += 1;
+                    }
                 }
                 var candidate: Candidate = .{
                     .record = record.summary,
@@ -219,4 +253,12 @@ test "limit the number of distinct compound names from a source line" {
     try testing.expectEqual(max_names, query.names.items.len);
     try testing.expectEqualStrings("xAxis", query.context.terms.items[query.names.items[1].start].raw);
     try testing.expectEqualStrings("HTTPStatus", query.context.terms.items[query.names.items[5].start].raw);
+}
+
+test "only nearby whole words contribute to a prose match" {
+    var words = [_]Str{ "queue", "rows", "cache" };
+    const count = retainNearbyWords("Queue. **Cache** holds too many rows.", &words);
+    try std.testing.expectEqualDeep(@as([]const Str, &.{ "rows", "cache" }), words[0..count]);
+    try std.testing.expectEqual(0, retainNearbyWords("Cache holds far too many rows.", words[0..count]));
+    try std.testing.expectEqual(0, retainNearbyWords("cache_size and rows", words[0..count]));
 }

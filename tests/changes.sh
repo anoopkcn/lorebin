@@ -200,3 +200,23 @@ git add src/link src/next
     .result | .files[0].skipped == "type_change" and .matches[0].record.id == $policy and
     .matches[0].locations[0].path == "src/next"
 ' >/dev/null
+
+mkdir "$tmp/words"
+cd "$tmp/words"
+git init -q
+"$bin" init >/dev/null
+"$bin" new "Status" -m 'Reject unknown OPEN/CLOSED task statuses.' >/dev/null
+"$bin" new "Workflow" -m 'Find open work and resume it without a separate task list.' >/dev/null
+"$bin" new "Coverage" -m 'Run the test. Files must stay intact.' >/dev/null
+writer=$("$bin" new "Output" -m 'Use writerStreaming for pipes.')
+for names in open_tasks test_files 'open_tasks writerStreaming'; do
+    : >probe
+    git add probe
+    echo "$names" >probe
+    for mode in --diff --staged; do
+        if [ "$mode" = --staged ]; then git add probe; fi
+        "$bin" why "$mode" --json | jq -e --arg names "$names" --arg writer "$writer" '
+            .result.matches | map(.record.id) == (if $names | contains("writerStreaming") then [$writer] else [] end)
+        ' >/dev/null
+    done
+done
