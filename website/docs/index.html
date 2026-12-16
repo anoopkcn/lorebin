@@ -52,18 +52,21 @@
       <h2 id="whats-lorebin">Overview</h2>
       <p>Lorebin is an offline command-line tool for developers and coding agents. It stores <a href="#records">tasks, notes and decisions</a> as Markdown files in your project.</p>
       <p id="what-lorebin-does">To find a past fix, <a href="#search">search by symptom or file</a>. Results include closed tasks and records from <a href="#projects">connected projects</a>. To resume an investigation, read the <a href="#handoff">task summary</a> for the latest findings, blockers and next step.</p>
-      <p><a href="#install">Install Lorebin</a> and <a href="#first-task">create your first task</a>, or look up a command in the <a href="#command-reference">reference</a>.</p>
+      <p><a href="#install">Install Lorebin</a> and <a href="#first-task">create your first task</a>. If your checkout already has a <code>.lorebin/</code> directory, you can <a href="#pick-up-a-task">pick up a task</a>.</p>
 
       <h2 id="install">Installation and setup</h2>
-      <p>The <a href="https://github.com/anoopkcn/lorebin/releases/latest">GitHub release</a> includes builds for macOS and Linux on x86-64 and ARM64, and for Windows on x86-64. You can also <a href="https://github.com/anoopkcn/lorebin/blob/HEAD/CONTRIBUTING.md#build-lorebin-from-source">build Lorebin from source</a>. Run <code>lorebin help</code> to check your installation and see the available commands.</p>
+      <p>The <a href="https://github.com/anoopkcn/lorebin/releases/latest">latest release</a> supports macOS and Linux on x64 and ARM64, and Windows on x64. You can also <a href="https://github.com/anoopkcn/lorebin/blob/HEAD/CONTRIBUTING.md#build-lorebin-from-source">build Lorebin from source</a>. After installation, run <code>lorebin help</code> to see the available commands.</p>
       <h3 id="macos-linux">macOS and Linux</h3>
-      <p>The installer downloads the release for your CPU, verifies the SHA-256 checksum and runs <code>lorebin version</code> before replacing an existing copy. The default destination is <code>~/.local/bin</code>.</p>
-      <pre class="install-command"><code><b>curl</b> <span class="option">-fsSL</span> https://raw.githubusercontent.com/anoopkcn/lorebin/HEAD/install.sh | <b>sh</b></code></pre>
-      <p>Make sure <code>~/.local/bin</code> is on your <code>PATH</code>. To choose a different directory, replace the final <code>sh</code> with <code>LOREBIN_INSTALL_DIR="<var>$HOME</var>/bin" sh</code>.</p>
+      <p>The installer downloads the build for your CPU and verifies its SHA-256 checksum. It runs <code>lorebin version</code> before replacing an existing copy. The default installation directory is <code>~/.local/bin</code>.</p>
+      <pre class="install-command"><code><b>curl</b> <span class="option">-fsSL</span> https://raw.githubusercontent.com/<wbr>anoopkcn/<wbr>lorebin/<wbr>HEAD/install.sh | <b>sh</b>
+<b>export</b> PATH=<span class="string">"<var>$HOME</var>/.local/bin:<var>$PATH</var>"</span>
+<b>lorebin</b> version</code></pre>
+      <p>The <code>export</code> command updates <code>PATH</code> for this shell. Add that line to your shell profile to keep the setting.</p>
+      <p>To install elsewhere, replace the final <code>sh</code> on the first line with <code>LOREBIN_INSTALL_DIR="<var>$HOME</var>/bin" sh</code> and adjust <code>PATH</code> to match.</p>
       <h3 id="windows">Windows x64</h3>
-      <p>Download both <code>lorebin-x86_64-windows.zip</code> and <code>SHA256SUMS</code> from the <a href="https://github.com/anoopkcn/lorebin/releases/latest">latest GitHub release</a>.</p>
       <details id="powershell">
         <summary><b>PowerShell instructions</b></summary>
+        <p>Download both <code>lorebin-x86_64-windows.zip</code> and <code>SHA256SUMS</code> from the <a href="https://github.com/anoopkcn/lorebin/releases/latest">latest GitHub release</a>.</p>
         <p>Open PowerShell in the folder containing both files. Run these commands to verify the checksum, extract the ZIP and check the Lorebin version.</p>
         <pre class="install-command"><code><var>$zip</var> = <span class="string">"lorebin-x86_64-windows.zip"</span>
 <var>$hash</var> = (<b>Get-FileHash</b> <var>$zip</var> <span class="option">-Algorithm</span> SHA256).Hash
@@ -81,32 +84,35 @@
       <p>In an existing project, run <code>lorebin project</code> to see which checkout you are using. Run <code>lorebin list</code> to see open tasks or <code>lorebin list --current</code> to include current notes and decisions. Before creating a record, <a href="#similar-work">check for related work</a>.</p>
 
       <h2 id="first-task">Your first task</h2>
-      <p>Suppose a date test passes on its own but fails in the full suite. In a POSIX shell or Git Bash, run these commands from your project root to create a task. The <a href="#link-records">slug</a> gives it a short name you can use in later commands.</p>
+      <p>Suppose a date test passes on its own but fails in the full suite. Open a POSIX shell or Git Bash in an empty directory. The <a href="#link-records">slug</a> gives the task a short name. The <code>--file</code> option records a path, so you can follow along without creating a test file.</p>
       <pre class="install-command"><code><b>lorebin</b> init
 <b>lorebin</b> new <span class="string">"Date test passes alone but fails in the suite"</span> \
   <span class="option">--slug</span> <var>date-test</var> <span class="option">--file</span> tests/date.zig</code></pre>
-      <p>You narrow the failure down to the order of two tests. Save the result and the next check so someone else can continue the investigation.</p>
-      <pre class="install-command"><code><b>lorebin</b> edit <var>date-test</var> <span class="option">--append</span> Verification \
+      <p>Save the failed fix, the order that reproduces the failure and the next check. Leave the task open.</p>
+      <pre class="install-command"><code><b>lorebin</b> edit <var>date-test</var> <span class="option">--append</span> Attempts \
+  <span class="option">-m</span> <span class="string">"Clearing the test cache did not help."</span>
+<b>lorebin</b> edit <var>date-test</var> <span class="option">--append</span> Verification \
   <span class="option">-m</span> <span class="string">"The date test fails when the time zone test runs first."</span>
 <b>lorebin</b> edit <var>date-test</var> <span class="option">--append</span> <span class="string">"Next step"</span> \
   <span class="option">-m</span> <span class="string">"Check whether the time zone test restores the original setting."</span></code></pre>
-      <p>Run <code>lorebin ls</code> to list open tasks. Use <code>show</code> to read the <a href="#handoff">task summary</a>. Your ID and timestamps will differ.</p>
-      <pre class="install-command"><code><b>lorebin</b> show <var>date-test</var></code></pre>
+      <p>To share the task with a teammate, <a href="#share-records">commit the record to Git</a>. You can also try the handoff in the same directory.</p>
+      <h3 id="pick-up-a-task">Pick up a task</h3>
+      <p>After a clone, a pull or a manual edit, run <a href="#records-and-index"><code>lorebin sync</code></a> from the project root to update the local index. Run <code>lorebin list</code> to browse open tasks or search by symptom. In your own project, replace <code>passes alone</code> with words from the problem and <code><var>date-test</var></code> with the ID beside a matching title.</p>
+      <pre class="install-command"><code><b>lorebin</b> search <span class="option">--brief</span> <span class="string">"passes alone"</span>
+<b>lorebin</b> show <var>date-test</var> <span class="option">--brief</span></code></pre>
+      <p>The <a href="#handoff">task summary</a> shows why you can skip clearing the cache and what to check next. Your task ID will differ.</p>
       <pre class="output task-summary"><code><span>0cq79w7nt1dh</span>  [open task]
 <b>Title:</b>         Date test passes alone but fails in the suite
 <b>Slug:</b>          <span>date-test</span>
-<b>Created:</b>       2026-12-13T04:12:08.321Z
-<b>Updated:</b>       2026-12-13T04:18:24.502Z
-<b>Files:</b>         tests/date.zig
-<b>Objective:</b>     Date test passes alone but fails in the suite
-<b>Progress:</b>      Not recorded
+<b>Progress:</b>      Clearing the test cache did not help.
 <b>Verification:</b>  The date test fails when the time zone test runs first.
-<b>Verified:</b>      Not recorded
-<b>Unresolved:</b>    None
 <b>Next step:</b>     Check whether the time zone test restores the original setting.</code></pre>
+      <p>To try the same lookup with a <a href="#agents">coding agent</a>, start a fresh session in this checkout and use this prompt.</p>
+      <blockquote>The date test passes alone but fails in the suite. Run <code>lorebin search --brief</code> once and read one match with <code>lorebin show <var>ID</var> --brief</code>. What failed to fix it, what triggers the failure and what should I check next? Leave files, records and suggestions unchanged.</blockquote>
+      <p>Once you verify a fix, <a href="#finish-task">close the task</a>. You can still find it with <code>lorebin search --file tests/date.zig</code> or <a href="#why">trace a changed line to the record</a>.</p>
       <details>
         <summary><b>See the Markdown behind this summary</b></summary>
-        <p>The two edits above add sections to <code>RECORD.md</code> and change <code>UPDATED</code>. The <code>Verification</code> section describes what you tested. The optional <code>VERIFIED</code> property records the date of the check.</p>
+        <p>The three edits above add sections to <code>RECORD.md</code> and change <code>UPDATED</code>. The <code>Attempts</code> section supplies the progress line. The <code>Verification</code> section describes what you tested. The optional <code>VERIFIED</code> property records the date of the check.</p>
         <pre><code><b># Date test passes alone but fails in the suite</b>
 
 - <b>TYPE:</b> task
@@ -116,6 +122,10 @@
 - <b>SLUG:</b> <var>date-test</var>
 - <b>FILES:</b> tests/date.zig
 
+<b>## Attempts</b>
+
+Clearing the test cache did not help.
+
 <b>## Verification</b>
 
 The date test fails when the time zone test runs first.
@@ -124,9 +134,6 @@ The date test fails when the time zone test runs first.
 
 Check whether the time zone test restores the original setting.</code></pre>
       </details>
-      <p>To hand off the investigation, give a teammate or <a href="#agents">coding agent</a> the task name and a specific check to run.</p>
-      <blockquote>Run <code>lorebin show <var>date-test</var></code>. Try the tests in both orders and add the results to the task.</blockquote>
-      <p>Once you verify a fix, <a href="#finish-task">close the task</a>. You can still find it with <code>lorebin search --file tests/date.zig</code>. To share the investigation, <a href="#share-records">commit the record to Git</a>.</p>
 
       <h2 id="records">Records</h2>
       <p>A record is a Markdown file at <code>.lorebin/records/&lt;<var>ID</var>&gt;/RECORD.md</code>. <a href="#cmd-new"><code>lorebin new</code></a> creates the file and prints its permanent ID. To read the full Markdown for the <a href="#first-task">sample task</a>, including edits made in a text editor, run <a href="#cmd-show"><code>lorebin show <var>date-test</var> --full</code></a>.</p>
@@ -258,11 +265,12 @@ lorebin show date-test --full</code></pre>
       <p>A text query searches the records themselves. <code>--file <var>PATH</var></code> matches the exact path in a record's <code>FILES</code> property. For example, <code>lorebin search "broken link" --file README.md</code> finds records that mention broken links, list <code>README.md</code> or both. Results can also include evidence from directly linked records.</p>
       <p>For a short list, run <code>lorebin search --brief "broken link"</code>. The first five matches show only IDs and titles. Open one with <code>lorebin show <var>ID</var> --brief</code>. For an external match, copy the full <code><var>PROJECT</var>/<var>ID</var></code>. Omit <code>--brief</code> to read matching passages or a complete summary.</p>
       <h3 id="why">Find the reason for a change</h3>
-      <p>Run <a href="#cmd-why"><code>lorebin why <var>PATH</var>:<var>LINE</var></code></a> to find local records about a line. For example, in the Lorebin repository, line 29 of <code>src/index.zig</code> sets <code>max_tag_rows</code> to 2048.</p>
+      <p>When you commit a fix, start the subject with the full task ID and a colon. If the fix restores the time zone on line 3 of <code>tests/date.zig</code>, run <code>lorebin why tests/date.zig:3</code> to find the linked task. Use <code>lorebin show <var>ID</var> --full</code> to read earlier attempts after the summary shows the resolution.</p>
+      <p>To try <a href="#cmd-why"><code>lorebin why <var>PATH</var>:<var>LINE</var></code></a> on an existing change, use the Lorebin repository. Line 29 of <code>src/index.zig</code> sets <code>max_tag_rows</code> to 2048.</p>
       <pre><code><b>lorebin</b> why src/index.zig:29 <span class="option">--limit</span> 2
 <b>lorebin</b> why <span class="option">--file</span> src/index.zig <span class="option">--line</span> 29 <span class="option">--json</span></code></pre>
-      <p>Git traces that line to a commit whose subject names task <code>8z90c28yemj8</code>. Note <code>c8jpvx35wx5f</code> cites the task and explains the cost. When all 100,000 tasks had the tag, enumerating them first slowed a search with five matches from 2 ms to 12 ms. The task records the 2,048-row cutoff. The experiment leaves open whether a different cutoff would work better.</p>
-      <p>To make a change traceable, start the commit subject with the full task ID followed by a colon. Link a note to the task with <code>--source <var>ID</var></code>. Lorebin also looks for compound identifiers from the line in local records. A text match alone suggests a record to read. It cannot establish why someone wrote the line.</p>
+      <p>Git traces that line to a commit whose subject names task <code><var>8z90c28yemj8</var></code>. Note <code><var>c8jpvx35wx5f</var></code> cites the task and explains the cost. When all 100,000 tasks had the tag, enumerating them first slowed a search with five matches from 2 ms to 12 ms. The task records the 2,048-row cutoff. The experiment leaves open whether a different cutoff would work better.</p>
+      <p>Link a note to the task with <code>--source <var>ID</var></code>. Lorebin also looks for compound identifiers from the line in local records. A text match alone suggests a record to read. It cannot establish why someone wrote the line.</p>
       <p>If you already know the commit, run <code>lorebin why <var>ac689b8</var></code>. Lorebin shows the author's message, follows the task link and looks for evidence on both sides of the change. The text search can still find the tag benchmark if the subject has no task ID.</p>
       <p>Before committing, use these commands to review two different sets of changes.</p>
       <pre><code><b>lorebin</b> why <span class="option">--staged</span>
@@ -411,7 +419,7 @@ lorebin show date-test --full</code></pre>
         <li>For an approved choice, the agent records a decision and its trade-offs. Proposals stay in tasks or notes.</li>
         <li>When a specific observation needs review, the agent leaves a <a href="#send-suggestion">local suggestion</a>. It explains what it saw, why it might matter and how to check it. You or another agent can review the suggestion.</li>
       </ul>
-      <p>Unfinished tasks stay open with the findings, verification results and one concrete next step. The <a href="#first-task">task summary example</a> shows how a second agent can pick up the task by its slug.</p>
+      <p>Unfinished tasks stay open with the findings, verification results and one concrete next step. The <a href="#pick-up-a-task">task summary example</a> shows how a second agent can find the task by symptom.</p>
 
       <h2 id="scripts">JSON output</h2>
       <p>With <code>--json</code>, Lorebin writes a JSON object to standard output. The top-level <code>version</code> identifies the schema and <code>result</code> holds the command's output. Diagnostics go to standard error. The <a href="#exit-codes">exit code</a> indicates success or the type of failure.</p>

@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 bin=$(realpath "$1")
+sh "$(dirname "$0")/first-session.sh" "$bin"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 

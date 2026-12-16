@@ -36,6 +36,8 @@ On Linux and macOS, run the full suite from the `lorebin` repository. It uses Gi
 zig build test
 ```
 
+The [first session test](tests/first-session.sh) follows the README example across two local Git checkouts with separate home directories. It checks that one search and one summary recover the failed fix, then traces a changed line back to the closed task. Run it separately with `sh tests/first-session.sh zig-out/bin/lorebin` after `zig build`. The Windows smoke test runs it too.
+
 The [line history test](tests/history.sh) creates a temporary Git repository and a shallow clone on the same machine. It checks that a line still leads to the original task after a rename and that text retrieval works when Git cannot identify the change.
 
 The [change review tests](tests/changes.sh) stage one edit and leave another in the same file. They check the exact ranges for each view and confirm that reviewing them preserves the index and working files. The tests also compare removing the worker limit with reindenting the same line. Run `sh tests/changes.sh zig-out/bin/lorebin` to exercise these cases separately.

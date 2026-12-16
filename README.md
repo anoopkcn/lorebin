@@ -8,17 +8,21 @@ Lorebin stores tasks, notes and decisions as Markdown files in your project's `.
 
 If you already use Lorebin, [check the upgrade steps](UPGRADING.md) before switching binaries. Pending suggestions and review history live outside Git.
 
-On macOS and Linux, run the installer and make sure `~/.local/bin` is on your `PATH`.
+On macOS and Linux, install Lorebin and add it to your current shell's `PATH`.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/anoopkcn/lorebin/HEAD/install.sh | sh
+export PATH="$HOME/.local/bin:$PATH"
+lorebin version
 ```
 
-On Windows x64, follow the [PowerShell instructions](https://lorebin.io/docs/#windows). Run `lorebin help` to check the installation and see the available commands. For focused help, try `lorebin help show --stale` or `lorebin help suggestion list`.
+On Windows x64, follow the [PowerShell instructions](https://lorebin.io/docs/#powershell). Run `lorebin help` to see the available commands or `lorebin help search` for search examples. Once installed, Lorebin works offline.
 
 ## Get started
 
-Suppose a date test passes on its own but fails in the full suite. Open a POSIX shell or Git Bash in your project root. Create a task and give it the short name `date-test`.
+If your checkout already has a `.lorebin/` directory, [pick up a task](#pick-up-a-task). To try the whole example, open a POSIX shell or Git Bash in an empty directory.
+
+Suppose a date test passes on its own but fails in the full suite. Give the task the short name `date-test`. The `--file` option records a path, so you can follow along without creating a test file.
 
 ```sh
 lorebin init
@@ -26,30 +30,33 @@ lorebin new "Date test passes alone but fails in the suite" \
   --slug date-test --file tests/date.zig
 ```
 
-Once you can reproduce the failure, record what you checked and what to try next.
+Save the failed fix, the order that reproduces the failure and the next check. Leave the task open.
 
 ```sh
+lorebin edit date-test --append Attempts \
+  -m "Clearing the test cache did not help."
 lorebin edit date-test --append Verification \
   -m "The date test fails when the time zone test runs first."
 lorebin edit date-test --append "Next step" \
   -m "Check whether the time zone test restores the original setting."
 ```
 
-When you return, list open tasks with `lorebin ls` or `lorebin list`. Run `lorebin show date-test` to see where you left off. You can also hand the task to a coding agent.
+To share the task through Git, [commit the record](https://lorebin.io/docs/#share-records) along with `.lorebin/id` and `.lorebin/.gitignore`. You can also try the handoff in the same directory.
 
-> Run `lorebin show date-test`. Try the tests in both orders and add the results to the task.
+## Pick up a task
 
-After you verify the fix, save the result and close the task. You can still find it by symptom or file.
+After a clone, a pull or a manual edit, run `lorebin sync` from the project root to update the local index. Run `lorebin list` to browse open tasks or search by symptom. In your own project, replace `passes alone` with words from the problem and `date-test` with the ID beside a matching title.
 
 ```sh
-lorebin edit date-test --append Resolution \
-  -m "Restoring the original time zone made the tests pass in both orders." \
-  --clear "Next step" --status closed
-lorebin search "passes alone"
-lorebin search --file tests/date.zig
+lorebin search --brief "passes alone"
+lorebin show date-test --brief
 ```
 
-Lorebin updates its local SQLite index when you save a record. Run [`lorebin sync`](https://lorebin.io/docs/#records-and-index) after editing records by hand or getting changes through Git.
+The summary tells you that clearing the cache did not help. The next check is whether the time zone test restores the original setting. To try the same lookup with a [coding agent](#coding-agents), start a fresh session in this checkout and use this prompt.
+
+> The date test passes alone but fails in the suite. Run `lorebin search --brief` once and read one match with `lorebin show ID --brief`. What failed to fix it, what triggers the failure and what should I check next? Leave files, records and suggestions unchanged.
+
+After you verify a fix, [close the task](https://lorebin.io/docs/#finish-task). You can still find it with `lorebin search --file tests/date.zig` or [trace a changed line to the record](#find-the-reason-for-a-change).
 
 ## Review suggestions
 
@@ -59,10 +66,12 @@ Read a suggestion with `lorebin show ID --full`. Check for related work with `lo
 
 ## Find the reason for a change
 
-Run `lorebin why PATH:LINE` with a path relative to the project root. For example, in this repository you can look up the limit on how many rows Lorebin checks for a tag.
+When you commit a fix, start the subject with the full task ID and a colon. Anyone can then run `lorebin why PATH:LINE` from the project root to find the task. For example, if line 3 restores the time zone, run `lorebin why tests/date.zig:3`. Use `lorebin show ID --full` to read earlier attempts after the summary shows the resolution.
+
+For a working example, [build Lorebin from source](CONTRIBUTING.md#build-lorebin-from-source) and run this command in the Lorebin repository. It looks up the limit on how many rows Lorebin checks for a tag.
 
 ```sh
-lorebin why src/index.zig:29 --limit 2
+zig-out/bin/lorebin why src/index.zig:29 --limit 2
 ```
 
 The first match quotes the measurement behind the limit. When every task had the tag, checking the tag first slowed a five-hit search from 2 ms to 12 ms. The task records the 2,048-row cutoff. The measurement explains why Lorebin limits the work but leaves open which cutoff is best.
