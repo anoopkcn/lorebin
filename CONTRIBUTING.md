@@ -52,7 +52,9 @@ For queries with an expected match, the benchmark measures plain text output fro
 
 Each [case](tests/ranking/locations/cases.tsv) lists the location in the excerpt, the expected identifier, the target passage and any other supporting passages. A passage reference uses `RECORD_ID:LINE`. The report shows the target record's rank and whether the search returned the exact text at the target line. It lists a record as unsupported if none of its returned passages match the case. A dash in the target column means the line has no documented explanation, so every match counts as unsupported.
 
-The `why` rows run `lorebin why PATH:LINE` in the same two directories without Git history. The command looks for a compound identifier, another spelling of that name or at least two distinct words from it in the same paragraph. The benchmark fails if the expected passage is missing from the first three results or if a negative case returns any matches. To run just the location cases after `zig build`, use `sh tests/ranking/locations.sh zig-out/bin/lorebin`.
+The `why` rows run `lorebin why PATH:LINE` in the same two directories without Git history. The command looks for a compound identifier, another spelling of that name or at least two distinct words from it in the same paragraph. If the line has no compound identifier, Lorebin looks for whole dotted calls such as `project.read` and quoted hyphenated names such as `"ls-files"`. The benchmark fails if the expected passage is missing from the first three results or if a negative case returns any matches. To run just the location cases after `zig build`, use `sh tests/ranking/locations.sh zig-out/bin/lorebin`.
+
+The [agent evaluation](tests/agents/README.md) compares fixes and handoffs in fresh sessions with different access to project history. It needs a full clone so it can recreate the source and records available before a historical fix. Run it separately from the ranking tests.
 
 On Windows x64, run the CI smoke test from Git Bash. It checks record updates, search, concurrent writes, file paths and project skill installation in a temporary directory.
 

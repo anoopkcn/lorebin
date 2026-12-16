@@ -52,7 +52,29 @@ pub const Query = struct {
     names: std.ArrayList(Name) = .empty,
 
     pub fn parse(arena: mem.Allocator, line: Str) !Query {
-        return parseUpTo(arena, line, max_names);
+        var query = try parseUpTo(arena, line, max_names);
+        if (query.names.items.len != 0) return query;
+
+        const terms = &query.context.terms;
+        var pos: usize = 0;
+        next: while (pos < line.len and query.names.items.len < max_names) {
+            const start = pos;
+            while (pos < line.len and (wordByte(line[pos]) or line[pos] == '.')) pos += 1;
+            const raw = line[start..pos];
+            const after = if (pos < line.len) line[pos] else 0;
+            if (pos < line.len) pos += 1;
+            if (raw.len < 5 or raw.len > 96 or !ascii.isAlphabetic(raw[0])) continue;
+            const call = after == '(' and mem.findScalar(u8, raw, '.') != null;
+            const quoted = (after == '"' or after == '\'') and start > 0 and line[start - 1] == after and mem.findScalar(u8, raw, '-') != null;
+            if (!call and !quoted) continue;
+            for (query.names.items) |name| {
+                if (ascii.eqlIgnoreCase(terms.items[name.start].raw, raw)) continue :next;
+            }
+            const first = terms.items.len;
+            try terms.append(arena, .{ .raw = raw });
+            try query.names.append(arena, .{ .start = first, .end = terms.items.len });
+        }
+        return query;
     }
 
     pub fn parseUpTo(arena: mem.Allocator, line: Str, limit: usize) !Query {

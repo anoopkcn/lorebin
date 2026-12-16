@@ -438,6 +438,28 @@ test "rank exact names, spelling variants and pairs of whole words in a single p
     try testing.expectEqual(0, (try search(project, "code.zig", 3, 8000)).len);
 }
 
+test "lines without compound identifiers match whole dotted calls and quoted commands" {
+    const testing = std.testing;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = testing.io;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const project = try Project.open(alloc, io, try tmp.dir.realPathFileAlloc(io, ".", alloc), true);
+    defer project.close();
+    try tmp.dir.writeFile(io, .{ .sub_path = "code", .data = "let data = store.read(key);\nrun(\"list-files\");\nstore.count(key);\nlist-files\nstore.read(max_rows);" });
+    const note = try project.createRecord(null, "Call and command", .note, "\nUse Store.read with list-files.\n");
+    _ = try project.createRecord(null, "Unrelated", .note, "\nRestore.read and list-files-all differ. Store count and list files.\n");
+    for ([_]Str{ "store.read", "list-files" }, 1..) |name, line| {
+        const hits = try search(project, "code", line, 8000);
+        try testing.expectEqual(1, hits.len);
+        try testing.expectEqualStrings(note.id, hits[0].record.id);
+        try testing.expectEqualStrings(name, hits[0].identifier.?.name);
+    }
+    for (3..6) |line| try testing.expectEqual(0, (try search(project, "code", line, 8000)).len);
+}
+
 test "line evidence follows current replacements, orders ties and shares one byte budget" {
     const testing = std.testing;
     var tmp = testing.tmpDir(.{});
