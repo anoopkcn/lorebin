@@ -63,6 +63,27 @@ zig build -Dtarget=x86_64-windows-gnu -Doptimize=ReleaseSafe
 bash tests/smoke.sh zig-out/bin/lorebin.exe
 ```
 
+## Test an upgrade
+
+The [upgrade check](tests/upgrade.sh) takes the candidate binary first and a historical binary second. It needs `jq` and the `sqlite3` command. It creates private projects and registries, so it can exercise a failed upgrade without touching your own records. From a clone with the release tags, run the following commands in a POSIX shell.
+
+```sh
+(
+    set -eu
+    zig build
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    for tag in v0.4.6 v0.7.2 v0.7.5 v0.9.0; do
+        mkdir "$tmp/$tag"
+        git archive "$tag" build.zig build.zig.zon skills src | tar -xf - -C "$tmp/$tag"
+        (cd "$tmp/$tag" && zig build -Doptimize=ReleaseSafe)
+        sh tests/upgrade.sh zig-out/bin/lorebin "$tmp/$tag/zig-out/bin/lorebin"
+    done
+)
+```
+
+The `v0.4.6` check expects a refusal and verifies the previous binary can still read the records and inbox. The other cases compare JSON, check that unrelated Markdown and attachments survive an edit, rebuild an incompatible index and restore failed upgrades. See the [upgrade guide](UPGRADING.md) for recovery steps.
+
 ## Try the sample investigation
 
 Run these commands from the repository root. The sample project in `tests/zenv` already contains a closed task and a note, so you can skip `lorebin init`.

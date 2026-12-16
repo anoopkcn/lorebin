@@ -6,6 +6,8 @@ Lorebin stores tasks, notes and decisions as Markdown files in your project's `.
 
 ## Install
 
+If you already use Lorebin, [check the upgrade steps](UPGRADING.md) before switching binaries. Pending suggestions and review history live outside Git.
+
 On macOS and Linux, run the installer and make sure `~/.local/bin` is on your `PATH`.
 
 ```sh
