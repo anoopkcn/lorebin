@@ -22,6 +22,24 @@ expect_problems() {
     test "$code" = 2
 }
 
+(
+    mkdir dated
+    cd dated
+    export XDG_DATA_HOME="$tmp/dated/data"
+    record=.lorebin/records/20261212-aaaaaaaaaa
+    mkdir -p "$record"
+    echo 'Old record' >"$record/RECORD.md"
+    expect_error 2 project upgrade
+    test ! -e .lorebin/id
+    expect_error 2 sync
+    grep -Fq "$record" err
+    expect_error 2 doctor
+    mv "$record/RECORD.md" "$record/attachment.md"
+    "$bin" sync >/dev/null
+    "$bin" project upgrade >/dev/null
+    test -s .lorebin/id
+)
+
 menu=$(env -u NO_COLOR TERM=xterm-256color CLICOLOR_FORCE=1 "$bin" help)
 test "$("$bin" help --json | jq -r .result)" = "$menu"
 test "$("$bin")" = "$menu"

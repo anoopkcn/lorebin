@@ -86,7 +86,11 @@ pub fn readProjectId(p: Project, name: Str) !?Str {
     const bytes = buf[0..try file.readPositionalAll(p.io, &buf, 0)];
     const id = mem.trimEnd(u8, bytes, "\r\n");
     if (bytes.len == buf.len or !isProjectId(id)) {
-        diagnostic(.red, "Invalid project ID in {s}/.lorebin/{s}.", .{ p.path, name });
+        const hint: Str = if (mem.startsWith(u8, id, "p-") and isDateBasedId(id[2..]))
+            " Use the previous Lorebin version until the date-based IDs are migrated."
+        else
+            "";
+        diagnostic(.red, "Invalid project ID in {s}/.lorebin/{s}.{s}", .{ p.path, name, hint });
         return error.InvalidRecord;
     }
     return try p.arena.dupe(u8, id);
@@ -143,7 +147,10 @@ pub fn assignId(p: *Project, fork: bool) !void {
     if (fork) {
         const parent = p.id orelse return error.LegacyProject;
         try writeAtomic(p.io, p.meta, "forked-from", try p.arena.print("{s}\n", .{parent}), .default_file);
-    } else if (p.id != null) return;
+    } else {
+        if (p.id != null) return;
+        try p.scanRecordIds(null);
+    }
     const id = try p.arena.print("{s}\n", .{try randomId(p.arena, p.io, "p-", project_id_len)});
     try writeAtomic(p.io, p.meta, "id", id, if (fork) .default_file else null);
     p.id = id[0 .. id.len - 1];
@@ -247,6 +254,11 @@ pub fn isId(name: Str) bool {
     return name.len == id_len and validDigits(name);
 }
 
+pub fn isDateBasedId(name: Str) bool {
+    return name.len == 19 and name[8] == '-' and
+        mem.findNone(u8, name[0..8], "0123456789") == null and validDigits(name[9..]);
+}
+
 fn byId(_: void, a: Str, b: Str) bool {
     return mem.lessThan(u8, a, b);
 }
@@ -267,8 +279,14 @@ pub fn hasRecord(p: Project, id: Str) !bool {
 }
 
 pub fn ids(p: Project) ![]const Str {
-    const records = p.records orelse return &.{};
     var list: std.ArrayList(Str) = .empty;
+    try p.scanRecordIds(&list);
+    mem.sort(Str, list.items, {}, byId);
+    return list.items;
+}
+
+fn scanRecordIds(p: Project, list: ?*std.ArrayList(Str)) !void {
+    const records = p.records orelse return;
     var buffer: [64 * 1024]u8 align(@alignOf(usize)) = undefined;
     var reader: Dir.Reader = .init(records, &buffer);
     var entries: [256]Dir.Entry = undefined;
@@ -276,12 +294,15 @@ pub fn ids(p: Project) ![]const Str {
         const n = try reader.read(p.io, &entries);
         if (n == 0 and reader.state == .finished) break;
         for (entries[0..n]) |entry| {
-            if (entry.kind == .directory and isId(entry.name))
-                try list.append(p.arena, try p.arena.dupe(u8, entry.name));
+            if (entry.kind != .directory) continue;
+            if (isId(entry.name)) {
+                if (list) |items| try items.append(p.arena, try p.arena.dupe(u8, entry.name));
+            } else if (isDateBasedId(entry.name) and try p.hasRecord(entry.name)) {
+                diagnostic(.red, "Found a date-based record ID in .lorebin/records/{s}. Use the previous Lorebin version until the IDs are migrated.", .{entry.name});
+                return error.InvalidRecord;
+            }
         }
     }
-    mem.sort(Str, list.items, {}, byId);
-    return list.items;
 }
 
 fn byReference(p: Project, ref: Str) ![]const Record.Summary {

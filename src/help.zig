@@ -108,7 +108,10 @@ fn page(comptime summary: Str, comptime usage: Str, comptime details: Str) Str {
 
 pub fn projectAction(action: ProjectAction) Str {
     return switch (action) {
-        .upgrade => page("Assign a project ID if missing.", "project upgrade", "Commit .lorebin/id so other checkouts share this identity."),
+        .upgrade => page("Assign a project ID if missing.", "project upgrade",
+            \\Commit .lorebin/id so other checkouts share this identity.
+            \\Projects with date-based record IDs need a separate migration first.
+        ),
         .fork => page("Give this checkout a new project ID.", "project fork", "The previous ID is saved in .lorebin/forked-from."),
         .list => page("List registered checkouts, project IDs and local slugs.", "project list",
             \\If projects share a directory name, their slugs include the parent directory,
