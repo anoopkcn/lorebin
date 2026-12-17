@@ -39,16 +39,21 @@ if [ "$1" != git ]; then
     git archive "$start" .lorebin/records | tar -xf - -C "$tmp"
     for file in "$tmp"/.lorebin/records/*/RECORD.md; do
         old=$(basename "$(dirname "$file")")
-        dir="$repo/.lorebin/records/00${old#*-}"
+        dir="$trial/manual/.lorebin/records/00${old#*-}"
         mkdir -p "$dir"
         awk -v day="${old%-*}" '
             /^- SOURCE: / { sub(/[0-9]+-/, "00") }
             { print }
             /^- TYPE: task$/ { print "- CREATED: 2026-12-" substr(day, 7) "T00:00:00.000Z" }
         ' "$file" >"$dir/RECORD.md"
+        if [ "$1" = automatic ]; then
+            copy="$repo/.lorebin/records/00${old#*-}"
+            mkdir -p "$copy"
+            sed 's/^- TYPE: task$/- TYPE: work/' "$dir/RECORD.md" >"$copy/RECORD.md"
+        fi
     done
-    "$trial/lorebin" --root "$repo" sync
-    "$trial/lorebin" --root "$repo" list --all --json | jq -e '.result | length == 11' >/dev/null
+    "$trial/lorebin" --root "$trial/manual" sync
+    "$trial/lorebin" --root "$trial/manual" list --all --json | jq -e '.result | length == 11' >/dev/null
     if [ "$1" = automatic ]; then
         cp "$4" "$trial/candidate"
         "$trial/candidate" --root "$repo" sync >/dev/null

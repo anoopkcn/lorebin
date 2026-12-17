@@ -36,7 +36,9 @@ On Linux and macOS, run the full suite from the `lorebin` repository. It uses Gi
 zig build test
 ```
 
-The [first session test](tests/first-session.sh) follows the README example across two local Git checkouts with separate home directories. It checks that one search and one summary recover the failed fix, then traces a changed line back to the closed task. Run it separately with `sh tests/first-session.sh zig-out/bin/lorebin` after `zig build`. The Windows smoke test runs it too.
+The [memory test](tests/memory.sh) saves an incident measurement, replaces the decision based on it and recovers both in a fresh checkout. It checks conflicting advice, verification warnings, handoffs and Git changes with and without matching identifiers. Run it separately with `sh tests/memory.sh zig-out/bin/lorebin` after `zig build`.
+
+The [first session test](tests/first-session.sh) exercises work handoffs across two local Git checkouts with separate home directories. It checks that one search and one summary recover the failed fix, then traces a changed line back to the closed task. Run it separately with `sh tests/first-session.sh zig-out/bin/lorebin` after `zig build`. The Windows smoke test runs it too.
 
 The [line history test](tests/history.sh) creates a temporary Git repository and a shallow clone on the same machine. It checks that a line still leads to the original task after a rename and that text retrieval works when Git cannot identify the change.
 
@@ -46,9 +48,9 @@ The [decision tests](tests/decisions.sh) check how Lorebin reports competing rep
 
 To compare search ranking across builds, run `zig build ranking`. It copies 32 closed tasks from [the fixed test project](tests/ranking/.lorebin/records) into a temporary directory. Each [query](tests/ranking/queries.tsv) names its source, expected record, file and search text. A dash marks an unused field. The benchmark uses local search with an 8,000-byte passage budget and does not need Git.
 
-The report shows where each expected record ranked, how often it appeared in the first three results and the mean reciprocal rank. A first-place result contributes 1, a second-place result contributes 0.5 and a missing result contributes 0. The report counts queries that should return nothing separately. It also checks whether the expected record appears among the five titles from `search --brief`.
+The report shows where each expected record ranked, how often it appeared in the first three results and the mean reciprocal rank. A first-place result contributes 1, a second-place result contributes 0.5 and a missing result contributes 0. The report counts queries that should return nothing separately. It also checks whether the expected record appears among the five titles from `search --brief` and among the three records from `recall` with its default 2,400-byte passage budget.
 
-For queries with an expected match, the benchmark measures plain text output from both search modes and both summaries of the expected record. It also measures `skill show`. By default it estimates tokens from the byte count at four bytes per token. For model-specific counts, set `LOREBIN_TOKEN_COUNTER` to an executable that accepts file paths as arguments and prints one token count per file, in order, on separate lines. The counts exclude tool calls, agent responses and reasoning.
+For queries with an expected match, the benchmark measures plain text output from `recall`, both search modes and both summaries of the expected record. It also measures `skill show`. By default it estimates tokens from the byte count at four bytes per token. For model-specific counts, set `LOREBIN_TOKEN_COUNTER` to an executable that accepts file paths as arguments and prints one token count per file, in order, on separate lines. The counts exclude tool calls, agent responses and reasoning.
 
 `zig build ranking` also reports whether a search starting from a line of code finds the passage that explains it. The script adds [seven records, two source excerpts and two synthetic examples](tests/ranking/locations) to two fresh copies of the fixed project. It searches by file alone, then adds the identifier from the line, first intact and then split at underscores. The two copies must produce identical JSON for every search. These results do not affect the original scores.
 
@@ -67,30 +69,13 @@ zig build -Dtarget=x86_64-windows-gnu -Doptimize=ReleaseSafe
 bash tests/smoke.sh zig-out/bin/lorebin.exe
 ```
 
-## Test an upgrade
+## Check the record model
 
-The [upgrade check](tests/upgrade.sh) takes the candidate binary first and a historical binary second. It needs `jq` and the `sqlite3` command. It creates private projects and registries, so it can exercise a failed upgrade without touching your own records. From a clone with the release tags, run the following commands in a POSIX shell.
-
-```sh
-(
-    set -eu
-    zig build
-    tmp=$(mktemp -d)
-    trap 'rm -rf "$tmp"' EXIT
-    for tag in v0.4.6 v0.7.2 v0.7.5 v0.9.0; do
-        mkdir "$tmp/$tag"
-        git archive "$tag" build.zig build.zig.zon skills src | tar -xf - -C "$tmp/$tag"
-        (cd "$tmp/$tag" && zig build -Doptimize=ReleaseSafe)
-        sh tests/upgrade.sh zig-out/bin/lorebin "$tmp/$tag/zig-out/bin/lorebin"
-    done
-)
-```
-
-The `v0.4.6` check expects a refusal and verifies the previous binary can still read the records and inbox. The other cases compare JSON, check that unrelated Markdown and attachments survive an edit, rebuild an incompatible index and restore failed upgrades. See the [upgrade guide](UPGRADING.md) for recovery steps.
+`zig build test` runs [the graph test](tests/graph.sh) in a temporary project. It checks all five record types, scoped choices, conflicting decisions, traversal in both directions and rebuilding SQLite from Markdown. Use [the conversion guide](UPGRADING.md) for existing projects.
 
 ## Try the sample investigation
 
-Run these commands from the repository root. The sample project in `tests/zenv` already contains a closed task and a note, so you can skip `lorebin init`.
+Run these commands from the repository root. The sample project in `tests/zenv` already contains closed work and a finding, so you can skip `lorebin init`.
 
 ```sh
 lorebin --root tests/zenv search "reinstall" --max-bytes 300
@@ -111,14 +96,14 @@ ORDER BY created, id;
 SQL
 ```
 
-The `result` object shows a closed task and a note. The note has no status, so its third value is `null`.
+The `result` object shows closed work and a finding. The finding has no status, so its third value is `null`.
 
 ```json
 {
   "columns": ["id", "kind", "status"],
   "rows": [
-    ["r3nw8v2bk5ft", "task", "CLOSED"],
-    ["k7mx4p9q2v8d", "note", null]
+    ["r3nw8v2bk5ft", "work", "CLOSED"],
+    ["k7mx4p9q2v8d", "finding", null]
   ]
 }
 ```
@@ -138,7 +123,7 @@ sh tests/release.sh "v$version"
 
 The [package test](tests/release.sh) checks five archives in `zig-out/releases/`. Linux and macOS each get `x86_64` and `aarch64` tarballs. Windows x64 gets `lorebin-x86_64-windows.zip`. Each archive must contain only the executable and the license. The Linux binaries link statically against musl.
 
-The test serves the local archives to the installer through a temporary replacement for `curl`. It checks the installed version, runs the smoke test, compares the embedded guides with their sources and verifies that a corrupt download leaves the previous binary intact. Only the package for the host platform runs. [Test the upgrade](#test-an-upgrade) separately on disposable data.
+The test serves the local archives to the installer through a temporary replacement for `curl`. It checks the installed version, runs the smoke test, compares the embedded guides with their sources and verifies that a corrupt download leaves the previous binary intact. Only the package for the host platform runs.
 
 To check a candidate without publishing, run the [Release workflow](.github/workflows/release.yml) manually on its branch. The build job tests the Linux x86-64 package. The other [hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) test Linux ARM64, both macOS packages and Windows x64. Review the ranking report and the results for each platform before tagging.
 

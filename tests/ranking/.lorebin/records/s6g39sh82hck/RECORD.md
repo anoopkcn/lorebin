@@ -1,6 +1,6 @@
 # Fix project resolution, missing records dir, resume I/O and CLI args
 
-- TYPE: task
+- TYPE: work
 - CREATED: 2026-12-12T00:24:31.510Z
 - STATUS: CLOSED
 - TAGS: bug, performance

@@ -1,6 +1,6 @@
 # Verify manual edits and agent handoff against the design
 
-- TYPE: task
+- TYPE: work
 - CREATED: 2026-12-12T04:40:59.328Z
 - STATUS: CLOSED
 - TAGS: acceptance

@@ -1,6 +1,6 @@
 # Why can miss dotted calls and quoted Git commands without a task prefix
 
-- TYPE: note
+- TYPE: finding
 - CREATED: 2026-12-16T03:44:26.575Z
 - UPDATED: 2026-12-16T03:44:26.575Z
 - FILES: src/identifiers.zig, src/why.zig, tests/agents/cases.tsv

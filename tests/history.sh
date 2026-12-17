@@ -97,9 +97,9 @@ lookup . "$renamed" 5 >"$tmp/result"
 check_fallback no_reference
 jq -e --arg commit "$(git rev-parse HEAD)" '.result.history | .commit == $commit and .reference == null' "$tmp/result" >/dev/null
 
-extra=$("$bin" new "Earlier result" --type note -m '$(touch from-record)')
+extra=$("$bin" remember "Earlier result" --type finding -m '$(touch from-record)')
 "$bin" edit "$task" --add-source "$extra" >/dev/null
-"$bin" new "Follow-up task" --source "$task" >/dev/null
+"$bin" remember --type work "Follow-up task" --source "$task" >/dev/null
 printf '%s\n' 'const max_tag_rows: usize = 1;' >>"$renamed"
 git commit -qam "$task: "'$(touch from-subject)'
 lookup . "$renamed" 6 >"$tmp/result"
@@ -117,8 +117,8 @@ lookup . "$renamed" 7 >"$tmp/result"
 check_fallback unknown_task
 jq -e --arg note "$note" '.result.history.reference == $note' "$tmp/result" >/dev/null
 
-latest=$("$bin" new "Revised result" --type note --supersedes "$extra" -m 'Use the current result.')
-other=$("$bin" new "Text match" --type note -m 'Check max_tag_rows.')
+latest=$("$bin" remember "Revised result" --type finding --supersedes "$extra" -m 'Use the current result.')
+other=$("$bin" remember "Text match" --type finding -m 'Check max_tag_rows.')
 "$bin" why --json --limit 4 --file "$renamed" --line 6 | jq -e \
     --arg task "$task" --arg extra "$extra" --arg note "$note" --arg latest "$latest" --arg other "$other" '
     .result.matches | map(.record.id) == [$note, $task, $latest, $other] and

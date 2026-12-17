@@ -13,19 +13,19 @@ problems() {
     test "$code" = 2
 }
 
-old=$("$bin" new "Keep backups for 14 days" -t decision)
+old=$("$bin" remember "Keep backups for 14 days" -t decision)
 "$bin" sync >/dev/null
-other=$("$bin" new "Discard backups after one week" -t decision)
+other=$("$bin" remember "Discard backups after one week" -t decision)
 test "$(grep -Ec 'DECISION-(KEY|SCOPE)' ".lorebin/records/$other/RECORD.md")" = 0
 "$bin" query 'PRAGMA table_info(records)' --json | jq -e '
     .result.rows | length > 0 and all(.[1] != "decision_key" and .[1] != "decision_scope")
 ' >/dev/null
-note=$("$bin" new "Measure disk usage" -t note)
-"$bin" new "Count snapshots" -t note --supersedes "$note" >/dev/null
-"$bin" new "Count bytes" -t note --supersedes "$note" >/dev/null
-left=$("$bin" new "Keep backups for 7 days" -t decision --supersedes "$old")
+note=$("$bin" remember "Measure disk usage" -t finding)
+"$bin" remember "Count snapshots" -t finding --supersedes "$note" >/dev/null
+"$bin" remember "Count bytes" -t finding --supersedes "$note" >/dev/null
+left=$("$bin" remember "Keep backups for 7 days" -t decision --supersedes "$old")
 "$bin" doctor
-right=$("$bin" new "Keep backups for 30 days" -t decision --supersedes "$old")
+right=$("$bin" remember "Keep backups for 30 days" -t decision --supersedes "$old")
 problems
 jq -e --arg left "$left" --arg right "$right" '
     .result | length == 1 and (.[0] | (.reason | contains("competing current decision")) and
@@ -44,7 +44,7 @@ printf '\nThe backupRetention rule covers every snapshot.\n' >>"$file"
 problems
 jq -e '.result | length == 1 and (.[0].reason | contains("competing current decision"))' issues >/dev/null
 "$bin" sync >/dev/null
-next=$("$bin" new "Keep backups for 10 days" -t decision --supersedes "$left")
+next=$("$bin" remember "Keep backups for 10 days" -t decision --supersedes "$left")
 problems
 jq -e --arg next "$next" --arg right "$right" '
     .result | length == 1 and (.[0] | (.target == $next and (.path | contains($right))) or
@@ -61,7 +61,7 @@ jq -e --arg next "$next" --arg right "$right" '
 printf 'backupRetention();\n' >policy.zig
 "$bin" why policy.zig:1 -n 1 | grep -Eq "Conflicts with: +$next"
 "$bin" why policy.zig:1 --json | jq -e --arg next "$next" '.result.matches[0].record.conflicts_with == $next' >/dev/null
-merged=$("$bin" new "Keep backups for 21 days" -t decision --supersedes "$next" --supersedes "$right")
+merged=$("$bin" remember "Keep backups for 21 days" -t decision --supersedes "$next" --supersedes "$right")
 "$bin" doctor
 "$bin" list -t decision --json | jq -e --arg merged "$merged" --arg other "$other" '
     .result | all(has("conflicts_with") | not) and (map(.id) | sort == ([$merged,$other] | sort))' >/dev/null
@@ -70,12 +70,12 @@ merged=$("$bin" new "Keep backups for 21 days" -t decision --supersedes "$next" 
     .result.matches[0].record | .id == $merged and (has("conflicts_with") | not)
 ' >/dev/null
 
-evidence=$("$bin" new "Review the proposed policy" -t note --source "$other")
+evidence=$("$bin" remember "Review the proposed policy" -t finding --source "$other")
 file=".lorebin/records/$other/RECORD.md"
-sed 's/^- TYPE: decision$/- TYPE: note/' "$file" >reclassified
+sed 's/^- TYPE: decision$/- TYPE: finding/' "$file" >reclassified
 cp reclassified "$file"
 "$bin" sync "$other" >/dev/null
-"$bin" list -t note --json | jq -e --arg id "$other" '.result | any(.id == $id and .type == "note")' >/dev/null
+"$bin" list -t finding --json | jq -e --arg id "$other" '.result | any(.id == $id and .type == "finding")' >/dev/null
 "$bin" list -t decision --json | jq -e --arg id "$other" '.result | all(.id != $id)' >/dev/null
 "$bin" show "$evidence" --json | jq -e --arg id "$other" '
     .result.links | any(.kind == "SOURCE" and .target == $id)

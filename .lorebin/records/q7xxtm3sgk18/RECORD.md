@@ -1,6 +1,6 @@
 # 0.8 - Trace a source line through Git to linked Lorebin records
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-15T22:03:11.717Z
 - UPDATED: 2026-12-15T22:52:19.342Z

@@ -1,6 +1,6 @@
 # Phase 7 - Teach the Lorebin skill to use connected projects
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-12T18:17:55.533Z
 - DEPENDS-ON: gjw8p9vkbqhm

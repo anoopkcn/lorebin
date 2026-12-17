@@ -1,6 +1,6 @@
 # Find recent notes when old tasks fill the file search results
 
-- TYPE: note
+- TYPE: finding
 - CREATED: 2026-12-15T17:17:29.478Z
 - UPDATED: 2026-12-15T17:17:29.478Z
 - FILES: skills/lorebin/references/records.md, src/retrieval.zig

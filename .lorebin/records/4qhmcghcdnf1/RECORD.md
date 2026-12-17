@@ -1,6 +1,6 @@
 # Document all commands and options in the README
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-12T03:24:12.155Z
 - FILES: README.md

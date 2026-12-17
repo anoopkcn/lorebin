@@ -1,6 +1,6 @@
 # Compare automatic Lorebin and Markdown ranking with identical reader tools
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-17T02:00:31.738Z
 - UPDATED: 2026-12-17T02:11:00.110Z

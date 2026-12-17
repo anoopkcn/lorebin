@@ -222,6 +222,15 @@ pub fn lockSlug(p: Project, registry: ?Registry, id: Str, slug: Str) !Io.File {
 
 fn save(p: Project, registry: ?Registry, dir: Dir, record: Record, permissions: ?Io.File.Permissions) !Record.Summary {
     const id = record.summary.id;
+    for (record.links) |link| {
+        if (link.kind != .OVERRIDES and link.kind != .@"CONSTRAINED-BY" and link.kind != .SUPERSEDES) continue;
+        if (mem.eql(u8, link.target, id)) return error.InvalidInput;
+        const target = try p.read(link.target);
+        if (record.domain().issue(link.kind, target.domain())) |reason| {
+            diagnostic(.red, "{s} ({s}).", .{ reason, link.target });
+            return error.InvalidInput;
+        }
+    }
     const guard = if (record.summary.slug) |slug| try p.lockSlug(registry, id, slug) else null;
     defer if (guard) |file| file.close(p.io);
     const writer = sync.Save.begin(p);
@@ -384,7 +393,7 @@ pub fn lockWrite(p: Project, id: ?Str) !Io.File {
         return dir.openFile(p.io, id orelse ".", .{ .lock = .exclusive, .follow_symlinks = false });
     }
 
-    return p.lockInCache(try p.arena.print("{s}.lock", .{id orelse "todo"}));
+    return p.lockInCache(try p.arena.print("{s}.lock", .{id orelse "records"}));
 }
 
 pub fn lockFile(io: Io, cache: Dir, name: Str) !Io.File {
@@ -421,6 +430,7 @@ pub fn updateLocked(p: Project, registry: ?Registry, id: Str, revision: ?Str, ed
         diagnostic(.red, "CREATED cannot be changed.", .{});
         return error.InvalidRecord;
     }
+    try @import("Catalog.zig").validateEdit(p, record, current);
     const now = try Record.timestamp(p.arena, p.io);
     const time = if (mem.lessThan(u8, now, record.summary.updated)) record.summary.updated else now;
     const text = try current.edited(p.arena, .{ .field = .{ .key = "UPDATED", .value = time } });

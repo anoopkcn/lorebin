@@ -1,6 +1,6 @@
 # Keep the matching passage when context has a tight byte limit
 
-- TYPE: task
+- TYPE: work
 - CREATED: 2026-12-11T23:47:53.714Z
 - STATUS: CLOSED
 - TAGS: bug, context

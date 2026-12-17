@@ -1,6 +1,6 @@
 # Append to redirected output instead of overwriting the file
 
-- TYPE: task
+- TYPE: work
 - CREATED: 2026-12-12T00:40:46.150Z
 - STATUS: CLOSED
 - TAGS: bug

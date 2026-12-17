@@ -10,7 +10,7 @@ The preview runs at / and the published site lives under /docs/. The install lin
 EOF
 ```
 
-Suggestions default to tasks. Use `--type note` for a reusable check. Cite one record with `--source ID` or `--source PROJECT/ID`. Checkouts of this project on the same machine share the inbox. Leave your own suggestions for the user or another agent to review.
+Suggestions default to work. Use `--type finding` for a reusable check. Cite one record with `--source ID` or `--source PROJECT/ID`. Checkouts of this project on the same machine share the inbox. Leave your own suggestions for the user or another agent to review.
 
 ## Review the evidence
 
@@ -28,7 +28,7 @@ Just before acceptance, run `lorebin similar --id ID` and `lorebin project accep
 - In `manual` mode, show the user the suggestion and obtain explicit approval for the proposed change.
 - In `disabled` mode, do not accept suggestions.
 
-For new work, run `lorebin suggestion accept ID`. Acceptance creates a record and grants no permission to carry out the work. For evidence about an existing local task or note, preview the addition first.
+For new work, run `lorebin suggestion accept ID`. Acceptance creates a record and grants no permission to carry out the work. For evidence about an existing local work record or finding, preview the addition first.
 
 ```sh
 lorebin suggestion accept ID --into RECORD --preview --json

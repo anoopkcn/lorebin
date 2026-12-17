@@ -1,6 +1,6 @@
-a11111111111	note	Export fails when the reader closes the pipe	jobs.cjs	The export writes synchronously. A stdout error listener missed the thrown EPIPE. Catch only that error at the write and keep other errors visible.
-b22222222222	note	Reverse order for open jobs on the dashboard	dashboard.cjs	The web dashboard sorts open_tasks alphabetically first, then reverses that order. This applies only to the browser.
-c33333333333	note	Retries after a failed job	settings.json	The retry command printed 2. At the time we allowed three attempts including the first run.
+a11111111111	finding	Export fails when the reader closes the pipe	jobs.cjs	The export writes synchronously. A stdout error listener missed the thrown EPIPE. Catch only that error at the write and keep other errors visible.
+b22222222222	finding	Reverse order for open jobs on the dashboard	dashboard.cjs	The web dashboard sorts open_tasks alphabetically first, then reverses that order. This applies only to the browser.
+c33333333333	finding	Retries after a failed job	settings.json	The retry command printed 2. At the time we allowed three attempts including the first run.
 d44444444444	decision	Retention for exported jobs	settings.json	Keep exported jobs for 14 days.
 e55555555555	decision	Retention after customer review	settings.json	Keep exported jobs for 30 days.
 f66666666666	decision	Retention after storage review	settings.json	Keep exported jobs for 7 days.

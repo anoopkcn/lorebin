@@ -1,6 +1,6 @@
 # Align website copy controls and verify the homepage and documentation
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-16T11:11:22.761Z
 - UPDATED: 2026-12-16T11:46:06.367Z

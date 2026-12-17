@@ -3,6 +3,7 @@ const Io = std.Io;
 const mem = std.mem;
 const sql = @import("sqlite");
 const Project = @import("Project.zig");
+const TestProject = @import("TestProject.zig");
 const Catalog = @import("Catalog.zig");
 const Changes = @import("Changes.zig");
 const sync = @import("sync.zig");
@@ -24,7 +25,7 @@ const optionalColumn = sqlite.optionalColumn;
 const preview = @import("preview.zig");
 const retrieval = @import("retrieval.zig");
 const Result = retrieval.Result;
-const schema_version: c_int = 12;
+const schema_version: c_int = 13;
 const min_staged_hits = 128;
 const max_tag_rows: usize = 2048;
 
@@ -49,7 +50,7 @@ pub fn indexPath(project: Project, cache: Io.Dir) ![:0]const u8 {
 
 pub const Filter = struct {
     kind: ?Record.Kind = null,
-    task_status: ?Str = null,
+    work_status: ?Str = null,
     ready: bool = false,
     current_only: bool = false,
     descending: bool = false,
@@ -93,8 +94,8 @@ pub fn list(project: Project, filter: Filter) ![]const Record.Summary {
         var results: std.ArrayList(Record.Summary) = .empty;
         records: for (catalog.records.values()) |record| {
             if (filter.current_only and replacements.by_predecessor.contains(record.summary.id)) continue;
-            if (filter.task_status) |status| {
-                if (record.summary.type == .task and !mem.eql(u8, record.summary.status.?, status)) continue;
+            if (filter.work_status) |status| {
+                if (record.summary.type == .work and !mem.eql(u8, record.summary.status.?, status)) continue;
             }
             if (filter.tag) |tag| if (!contains(record.tags, tag)) continue;
             if (filter.file) |file| if (!contains(record.files, file)) continue;
@@ -102,7 +103,7 @@ pub fn list(project: Project, filter: Filter) ![]const Record.Summary {
             if (filter.ready) for (record.links) |link| {
                 if (link.kind != .@"DEPENDS-ON") continue;
                 const target = catalog.records.get(link.target) orelse continue :records;
-                if (!target.taskHasStatus("CLOSED")) continue :records;
+                if (!target.workHasStatus("CLOSED")) continue :records;
             };
             if (filter.countAndMatch(record.summary.type)) try results.append(project.arena, replacements.annotate(record.summary));
         }
@@ -114,7 +115,7 @@ pub fn list(project: Project, filter: Filter) ![]const Record.Summary {
 fn overviewCounts(db: *sql.sqlite3, status: ?Str) !Record.Counts {
     const stmt = try prepare(db,
         \\SELECT kind, count(*) FROM records
-        \\WHERE ?1 IS NULL OR kind != 'task' OR status = ?1
+        \\WHERE ?1 IS NULL OR kind != 'work' OR status = ?1
         \\GROUP BY kind
     );
     defer _ = sql.sqlite3_finalize(stmt);
@@ -134,7 +135,7 @@ fn listRows(db: *sql.sqlite3, arena: mem.Allocator, requested: Filter) ![]const 
         if (filter.limit != null and !filter.ready and filter.tag == null and filter.file == null and
             filter.ref == null and replacements.by_predecessor.count() == 0)
         {
-            counts.* = try overviewCounts(db, filter.task_status);
+            counts.* = try overviewCounts(db, filter.work_status);
             filter.counts = null;
         }
     }
@@ -143,7 +144,7 @@ fn listRows(db: *sql.sqlite3, arena: mem.Allocator, requested: Filter) ![]const 
         \\   SELECT 1 FROM links l
         \\   LEFT JOIN records task ON task.id = l.target
         \\   WHERE l.doc = r.doc AND l.kind = 'DEPENDS-ON'
-        \\     AND (task.kind IS NOT 'task' OR task.status IS NOT 'CLOSED')
+        \\     AND (task.kind IS NOT 'work' OR task.status IS NOT 'CLOSED')
         \\ )
     ;
     const tag: Str = if (filter.tag != null and filter.limit == null)
@@ -161,14 +162,14 @@ fn listRows(db: *sql.sqlite3, arena: mem.Allocator, requested: Filter) ![]const 
     const direction: Str = if (filter.descending) "DESC" else "ASC";
     const query = try arena.printSentinel(
         \\SELECT id, revision, title, kind, status, slug, created, updated FROM records r
-        \\WHERE (?1 IS NULL OR kind = ?1) AND (?2 IS NULL OR kind != 'task' OR status = ?2){s}
+        \\WHERE (?1 IS NULL OR kind = ?1) AND (?2 IS NULL OR kind != 'work' OR status = ?2){s}
         \\AND {s} AND {s} AND {s}
         \\ORDER BY {s} {s}, id {s}
     , .{ if (filter.ready) unblocked else "", tag, file, reference, @tagName(filter.sort_by), direction, direction }, 0);
     const stmt = try prepare(db, query);
     defer _ = sql.sqlite3_finalize(stmt);
     const kind: ?Str = if (filter.counts == null and filter.kind != null) @tagName(filter.kind.?) else null;
-    try sqlite.bindAll(stmt, .{ kind, filter.task_status, filter.tag, filter.file, filter.ref });
+    try sqlite.bindAll(stmt, .{ kind, filter.work_status, filter.tag, filter.file, filter.ref });
     var results: std.ArrayList(Record.Summary) = .empty;
     const limit = filter.limit orelse std.math.maxInt(usize);
     if (filter.counts) |counts| counts.* = .initFill(0);
@@ -190,10 +191,6 @@ pub fn replacementHistory(project: Project) !Replacements {
     };
 }
 
-pub fn supersededBy(project: Project, id: Str) ![]const Str {
-    return (try replacementHistory(project)).forId(id);
-}
-
 pub const Query = struct {
     text: ?Str = null,
     file: ?Str = null,
@@ -203,6 +200,7 @@ pub const Query = struct {
     budget: retrieval.Budget = .{ .passage_bytes = 8000 },
 
     fn includes(q: Query, kind: Record.Kind, status: ?Str, tags: []const Str) bool {
+        if (q.budget == .recall and Record.isUnapproved(status)) return false;
         if (q.kind) |expected| if (kind != expected) return false;
         if (q.status) |expected| if (!mem.eql(u8, status orelse "", expected)) return false;
         if (q.tag) |tag| if (!contains(tags, tag)) return false;
@@ -249,7 +247,7 @@ pub fn duplicates(project: Project, registry: ?Registry, title: Str, kind: Recor
 fn duplicateRows(db: *sql.sqlite3, project: Project, registry: ?Registry, title: Str, kind: Record.Kind, files: []const Str) ![]const Duplicate {
     const arena = project.arena;
     const query = try ContextQuery.parse(arena, title);
-    const replacements: Replacements = if (kind == .task) .{} else try .read(db, arena);
+    const replacements: Replacements = if (kind == .work) .{} else try .read(db, arena);
     const stmt = try prepare(db,
         \\SELECT id, title FROM records WHERE kind = ?1 AND (
         \\  title = ?2 COLLATE NOCASE OR doc IN (
@@ -342,7 +340,7 @@ fn similarRows(db: *sql.sqlite3, project: Project, registry: ?Registry, request:
     const kind: ?Str = if (request.kind) |k| @tagName(k) else null;
     const files_json = try std.json.Stringify.valueAlloc(arena, request.files, .{});
     try sqlite.bindAll(stmt, .{ try query.expression(), files_json, request.exclude, kind });
-    const replacements: Replacements = if (request.kind == .task) .{} else try .read(db, arena);
+    const replacements: Replacements = if (request.kind == .work) .{} else try .read(db, arena);
     while (try step(stmt)) {
         if (replacements.by_predecessor.contains(try column(stmt, 0))) continue;
         var hit = try scorer.scoreTitle(try column(stmt, 0), try column(stmt, 1));
@@ -502,7 +500,7 @@ fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !re
             try entries.putNoClobber(arena, id, .{
                 .id = id,
                 .created = try sqlite.copyColumn(arena, stmt, 6),
-                .source = .{ .pending = .{ .doc = doc, .estimate = estimate } },
+                .source = .{ .pending = .{ .doc = doc, .estimate = estimate, .kind = kind } },
                 .files = try reader.strings(arena, .files, doc),
                 .tags = tags,
                 .links = try reader.links(arena, doc, has_links),
@@ -576,7 +574,11 @@ pub fn open(path: [:0]const u8, mode: sqlite.Mode) !struct { db: *sql.sqlite3, c
     if (ver != 0 or try sqlite.hasSchema(handle)) return error.CorruptIndex;
     try sqlite.exec(handle, std.fmt.comptimePrint(
         \\CREATE VIRTUAL TABLE docs USING fts5(markdown, id, parts, tokenize='porter', content='', contentless_delete=1);
-        \\CREATE TABLE records(doc INTEGER PRIMARY KEY, id TEXT UNIQUE, revision TEXT, stamp TEXT, title TEXT, kind TEXT, status TEXT, slug TEXT, verified TEXT, created TEXT NOT NULL, updated TEXT NOT NULL);
+        \\CREATE TABLE records(doc INTEGER PRIMARY KEY, id TEXT UNIQUE, revision TEXT, stamp TEXT, title TEXT, kind TEXT, status TEXT, slug TEXT, verified TEXT, created TEXT NOT NULL, updated TEXT NOT NULL, subject TEXT);
+        \\CREATE TABLE conditions(doc INTEGER, position INTEGER, name TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(doc, position)) WITHOUT ROWID;
+        \\CREATE TABLE metrics(doc INTEGER, position INTEGER, name TEXT NOT NULL, value REAL NOT NULL, PRIMARY KEY(doc, position)) WITHOUT ROWID;
+        \\CREATE TABLE properties(doc INTEGER, name TEXT, value TEXT NOT NULL, PRIMARY KEY(doc, name)) WITHOUT ROWID;
+        \\CREATE VIEW subjects AS SELECT DISTINCT subject AS path FROM records WHERE subject IS NOT NULL;
         \\CREATE TABLE content(doc INTEGER PRIMARY KEY, markdown TEXT, spans BLOB, updated_key INTEGER);
         \\CREATE TABLE sections(doc INTEGER, position INTEGER, heading TEXT, level INTEGER, start INTEGER, body INTEGER, end INTEGER, PRIMARY KEY(doc, position)) WITHOUT ROWID;
         \\CREATE TABLE files(doc INTEGER, position INTEGER, path TEXT, PRIMARY KEY(doc, position)) WITHOUT ROWID;
@@ -589,6 +591,8 @@ pub fn open(path: [:0]const u8, mode: sqlite.Mode) !struct { db: *sql.sqlite3, c
 
 pub fn commit(db: *sql.sqlite3) !void {
     if (sql.sqlite3_db_readonly(db, "main") == 0) try sqlite.exec(db,
+        \\CREATE INDEX IF NOT EXISTS records_subject ON records(subject, doc) WHERE subject IS NOT NULL;
+        \\CREATE INDEX IF NOT EXISTS conditions_key ON conditions(name, value, doc);
         \\CREATE INDEX IF NOT EXISTS records_created ON records(created, id);
         \\CREATE INDEX IF NOT EXISTS records_updated ON records(updated, id);
         \\CREATE INDEX IF NOT EXISTS files_path ON files(path, doc);
@@ -626,6 +630,9 @@ pub fn apply(db: *sql.sqlite3, arena: mem.Allocator, changes: Changes) !void {
         "DELETE FROM records WHERE doc = ?",
         "DELETE FROM content WHERE doc = ?",
         "DELETE FROM sections WHERE doc = ?",
+        "DELETE FROM conditions WHERE doc = ?",
+        "DELETE FROM metrics WHERE doc = ?",
+        "DELETE FROM properties WHERE doc = ?",
         "DELETE FROM files WHERE doc = ?",
         "DELETE FROM tags WHERE doc = ?",
         "DELETE FROM links WHERE doc = ?",
@@ -642,7 +649,7 @@ pub fn apply(db: *sql.sqlite3, arena: mem.Allocator, changes: Changes) !void {
     if (changes.put.len != 0) {
         const fields = try metadata.Rows.init(db, metadata.inserts);
         defer fields.deinit();
-        const insert_record = try prepare(db, "INSERT INTO records(id, revision, stamp, title, kind, status, slug, verified, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        const insert_record = try prepare(db, "INSERT INTO records(id, revision, stamp, title, kind, status, slug, verified, created, updated, subject) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
         defer _ = sql.sqlite3_finalize(insert_record);
         var buffer: std.ArrayList(u8) = .empty;
         defer buffer.deinit(arena);
@@ -651,7 +658,7 @@ pub fn apply(db: *sql.sqlite3, arena: mem.Allocator, changes: Changes) !void {
         for (changes.put) |item| {
             const record = item.record.*;
             const s = record.summary;
-            try sqlite.run(insert_record, .{ s.id, s.revision, item.stamp, s.title, @tagName(s.type), s.status, s.slug, record.verified, s.created, s.updated });
+            try sqlite.run(insert_record, .{ s.id, s.revision, item.stamp, s.title, @tagName(s.type), s.status, s.slug, record.verified, s.created, s.updated, record.subject });
             const doc = sql.sqlite3_last_insert_rowid(db);
             const searchable = if (record.updated_key == 0) record.text else blk: {
                 try buffer.resize(arena, record.text.len);
@@ -676,26 +683,23 @@ fn write(path: [:0]const u8, loader: *Catalog.Loader) !void {
 
 test "task lists count all current records before limiting output with or without the index" {
     const testing = std.testing;
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-    var arena = std.heap.ArenaAllocator.init(testing.allocator);
-    defer arena.deinit();
-    const io = testing.io;
-    const alloc = arena.allocator();
-    const project = try Project.open(alloc, io, try tmp.dir.realPathFileAlloc(io, ".", alloc), true);
-    defer project.close();
-    const closed = try project.createRecord(null, "Old work", .task, "");
+    var tmp: TestProject = undefined;
+    const project = try tmp.open();
+    defer tmp.close();
+    const io = project.io;
+    const alloc = project.arena;
+    const closed = try project.createRecord(null, "Old work", .work, "");
     _ = try project.update(null, closed.id, closed.revision, &.{.{ .field = .{ .key = "STATUS", .value = "CLOSED" } }});
-    const review = try project.createRecord(null, "Review", .task, "");
-    _ = try project.createRecord(null, "Publish", .task, try alloc.print("- DEPENDS-ON: {s}\n", .{review.id}));
+    const review = try project.createRecord(null, "Review", .work, "");
+    _ = try project.createRecord(null, "Publish", .work, try alloc.print("- DEPENDS-ON: {s}\n", .{review.id}));
     var counts: Record.Counts = undefined;
-    const filter: Filter = .{ .kind = .task, .task_status = "OPEN", .current_only = true, .limit = 1, .counts = &counts };
+    const filter: Filter = .{ .kind = .work, .work_status = "OPEN", .current_only = true, .limit = 1, .counts = &counts };
     const originals = [_]Record.Summary{
-        try project.createRecord(null, "Original", .note, ""),
+        try project.createRecord(null, "Original", .finding, ""),
         try project.createRecord(null, "Original", .decision, ""),
     };
     try testing.expectEqual(1, (try list(project, filter)).len);
-    try testing.expectEqualDeep(Record.Counts.init(.{ .task = 2, .note = 1, .decision = 1 }), counts);
+    try testing.expectEqualDeep(Record.Counts.initDefault(0, .{ .work = 2, .finding = 1, .decision = 1 }), counts);
     for (originals) |old| {
         _ = try project.createRecord(null, "Replacement", old.type, try alloc.print("- SUPERSEDES: {s}\n", .{old.id}));
     }
@@ -706,24 +710,21 @@ test "task lists count all current records before limiting output with or withou
         }
         const tasks = try list(project, filter);
         try testing.expectEqual(1, tasks.len);
-        try testing.expectEqual(.task, tasks[0].type);
+        try testing.expectEqual(.work, tasks[0].type);
         try testing.expectEqualStrings("OPEN", tasks[0].status.?);
-        try testing.expectEqualDeep(Record.Counts.init(.{ .task = 2, .note = 1, .decision = 1 }), counts);
+        try testing.expectEqualDeep(Record.Counts.initDefault(0, .{ .work = 2, .finding = 1, .decision = 1 }), counts);
     }
 }
 
 test "older snapshots stay readable and gain lookup indexes on sync" {
     const testing = std.testing;
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-    var arena = std.heap.ArenaAllocator.init(testing.allocator);
-    defer arena.deinit();
-    const io = testing.io;
-    const alloc = arena.allocator();
-    const project = try Project.open(alloc, io, try tmp.dir.realPathFileAlloc(io, ".", alloc), true);
-    defer project.close();
+    var tmp: TestProject = undefined;
+    const project = try tmp.open();
+    defer tmp.close();
+    const io = project.io;
+    const alloc = project.arena;
     const id = "zzzzzzzzzzzz";
-    _ = try project.publish(null, id, try Record.render(alloc, io, "Last", .note, "- SLUG: endpoint\n- TAGS: end, end\n- FILES: last, last\n"));
+    _ = try project.publish(null, id, try Record.render(alloc, io, "Last", .finding, "- SLUG: endpoint\n- TAGS: end, end\n- FILES: last, last\n"));
     _ = try sync.refresh(project, &.{});
     const path = try cachePath(project);
     {
@@ -746,16 +747,11 @@ test "older snapshots stay readable and gain lookup indexes on sync" {
 
 test "a failed index replacement leaves the saved file and the previous snapshot intact" {
     const testing = std.testing;
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-    var arena = std.heap.ArenaAllocator.init(testing.allocator);
-    defer arena.deinit();
-    const io = testing.io;
-    const alloc = arena.allocator();
-    const project = try Project.open(alloc, io, try tmp.dir.realPathFileAlloc(io, ".", alloc), true);
-    defer project.close();
+    var tmp: TestProject = undefined;
+    const project = try tmp.open();
+    defer tmp.close();
     _ = try sync.refresh(project, &.{});
-    const task = try project.createRecord(null, "Keep the original", .task, "- FILES: example.zig\n- VERIFIED: 2026-12-10\n");
+    const task = try project.createRecord(null, "Keep the original", .work, "- FILES: example.zig\n- VERIFIED: 2026-12-10\n");
     const path = try cachePath(project);
     {
         const db = try begin(path, .existing);
@@ -781,15 +777,10 @@ test "a failed index replacement leaves the saved file and the previous snapshot
 
 test "search rebuilds incompatible indices" {
     const testing = std.testing;
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-    var arena = std.heap.ArenaAllocator.init(testing.allocator);
-    defer arena.deinit();
-    const alloc = arena.allocator();
-    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", alloc);
-    const project = try Project.open(alloc, testing.io, root, true);
-    defer project.close();
-    const summary = try project.createRecord(null, "Schema rebuild check", .task, "");
+    var tmp: TestProject = undefined;
+    const project = try tmp.open();
+    defer tmp.close();
+    const summary = try project.createRecord(null, "Schema rebuild check", .work, "");
     _ = try search(project, .{ .text = "schema" });
     const cache = cached(project, &.{summary.id}).?;
     try testing.expect(cache[0].?.stamp == null);
@@ -814,16 +805,13 @@ test "search rebuilds incompatible indices" {
 
 test "reconciliation loads only changed files" {
     const testing = std.testing;
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-    var arena = std.heap.ArenaAllocator.init(testing.allocator);
-    defer arena.deinit();
-    const io = testing.io;
-    const alloc = arena.allocator();
-    const project = try Project.open(alloc, io, try tmp.dir.realPathFileAlloc(io, ".", alloc), true);
-    defer project.close();
-    const one = try project.createRecord(null, "Alpha marker", .note, "");
-    _ = try project.createRecord(null, "Bravo marker", .note, "");
+    var tmp: TestProject = undefined;
+    const project = try tmp.open();
+    defer tmp.close();
+    const io = project.io;
+    const alloc = project.arena;
+    const one = try project.createRecord(null, "Alpha marker", .finding, "");
+    _ = try project.createRecord(null, "Bravo marker", .finding, "");
     const later: Io.Timestamp = .{ .nanoseconds = Io.Timestamp.now(io, .real).nanoseconds + 10 * std.time.ns_per_s };
     var initial = try Catalog.scan(project, .search);
     initial.now = later;
@@ -836,7 +824,7 @@ test "reconciliation loads only changed files" {
     for (scan.slots) |slot| try testing.expect(slot == .checked);
 
     const path = try alloc.print("{s}/RECORD.md", .{one.id});
-    try project.records.?.writeFile(io, .{ .sub_path = path, .data = "# Longer marker\n\n- TYPE: note\n- CREATED: 2026-12-01T00:00:00.000Z\n" });
+    try project.records.?.writeFile(io, .{ .sub_path = path, .data = "# Longer marker\n\n- TYPE: finding\n- CREATED: 2026-12-01T00:00:00.000Z\n" });
     scan = try Catalog.scan(project, .search);
     scan.now = later;
     try write(db_path, &scan);
@@ -848,14 +836,11 @@ test "reconciliation loads only changed files" {
 test "indexed verification conditions preserve manual text and distinguish repeated checks" {
     const testing = std.testing;
     const verification = @import("verification.zig");
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-    var arena = std.heap.ArenaAllocator.init(testing.allocator);
-    defer arena.deinit();
-    const alloc = arena.allocator();
-    const project = try Project.open(alloc, testing.io, try tmp.dir.realPathFileAlloc(testing.io, ".", alloc), true);
-    defer project.close();
-    const task = try project.createRecord(null, "Checks", .task, "- VERIFIED: 2026-12-10\r\n\r\n## Verification\r\n\r\nBoth checks passed.\r\n\r\n" ++
+    var tmp: TestProject = undefined;
+    const project = try tmp.open();
+    defer tmp.close();
+    const alloc = project.arena;
+    const task = try project.createRecord(null, "Checks", .work, "- VERIFIED: 2026-12-10\r\n\r\n## Verification\r\n\r\nBoth checks passed.\r\n\r\n" ++
         "## Verification conditions (2026-12-10T09:00:00.000Z)\r\n\r\n- Supplied tool: zig=0.17.1\r\n\r\n" ++
         "The following is an example.\r\n\r\n- Observed local edits: yes\r\n");
     _ = try project.update(null, task.id, null, &.{.{ .new_section = .{
@@ -884,20 +869,17 @@ test "indexed verification conditions preserve manual text and distinguish repea
 
 test "search restores indexed fields and follows only relevant links" {
     const testing = std.testing;
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-    var arena = std.heap.ArenaAllocator.init(testing.allocator);
-    defer arena.deinit();
-    const io = testing.io;
-    const alloc = arena.allocator();
-    const project = try Project.open(alloc, io, try tmp.dir.realPathFileAlloc(io, ".", alloc), true);
-    defer project.close();
-    const original = try project.createRecord(null, "Evidence", .note, "");
-    const related = try project.createRecord(null, "Background", .note, "");
-    const task = try project.createRecord(null, "Placeholder", .task, "");
+    var tmp: TestProject = undefined;
+    const project = try tmp.open();
+    defer tmp.close();
+    const io = project.io;
+    const alloc = project.arena;
+    const original = try project.createRecord(null, "Evidence", .finding, "");
+    const related = try project.createRecord(null, "Background", .finding, "");
+    const task = try project.createRecord(null, "Placeholder", .work, "");
     const path = try alloc.print("{s}/RECORD.md", .{task.id});
     const markdown = try alloc.print(
-        "# Checking packages\r\n\r\n- TYPE: task\r\n- CREATED: 2026-12-01T00:00:00.000Z\r\n- STATUS: CLOSED\r\n- VERIFIED: 2026-12-12\r\n" ++
+        "# Checking packages\r\n\r\n- TYPE: work\r\n- CREATED: 2026-12-01T00:00:00.000Z\r\n- STATUS: CLOSED\r\n- VERIFIED: 2026-12-12\r\n" ++
             "- FILES: src/build.zig, build.zig\r\n- TAGS: uv, cluster\r\n- SOURCE: {s}\r\n" ++
             "- ORIGIN: p-k7mx4p9q2v4f8d3w/{s}\r\n" ++
             "\r\nIntro.\r\n\r\n## Findings\r\n\r\nUse local wheels.\r\n\r\n### Empty\r\n",
@@ -920,7 +902,7 @@ test "search restores indexed fields and follows only relevant links" {
     try testing.expectEqualDeep((try project.read(task.id)).links, warm.order[0].links);
     try testing.expectEqualStrings(task.id, (try search(project, .{ .text = "evidence" })).matches[1].record.id);
 
-    const edited = try alloc.print("# New title\n\n- TYPE: note\n- CREATED: 2026-12-01T00:00:00.000Z\n- SOURCE: {s}\n- FILES: next.zig\n- TAGS: new\n", .{related.id});
+    const edited = try alloc.print("# New title\n\n- TYPE: finding\n- CREATED: 2026-12-01T00:00:00.000Z\n- SOURCE: {s}\n- FILES: next.zig\n- TAGS: new\n", .{related.id});
     try project.records.?.writeFile(io, .{ .sub_path = path, .data = edited });
     try testing.expectEqual(2, (try search(project, .{ .text = "wheels" })).matches.len);
     try testing.expectEqualDeep(Changes.Summary{ .updated = 1 }, try sync.refresh(project, &.{task.id}));

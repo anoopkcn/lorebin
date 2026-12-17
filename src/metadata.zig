@@ -5,10 +5,13 @@ const Record = @import("Record.zig");
 const Str = []const u8;
 const Statement = *sql.sqlite3_stmt;
 
-const Table = enum { records, sections, files, tags, links };
+const Table = enum { records, sections, files, tags, links, conditions, metrics, properties };
 const Queries = std.EnumArray(Table, [:0]const u8);
 
 pub const inserts = Queries.init(.{
+    .conditions = "INSERT INTO conditions VALUES (?,?,?,?)",
+    .metrics = "INSERT INTO metrics VALUES (?,?,?,?)",
+    .properties = "INSERT INTO properties VALUES (?,?,?)",
     .records = "INSERT INTO content VALUES (?,?,?,?)",
     .sections = "INSERT INTO sections VALUES (?,?,?,?,?,?,?)",
     .files = "INSERT INTO files VALUES (?,?,?)",
@@ -17,7 +20,10 @@ pub const inserts = Queries.init(.{
 });
 
 pub const selects = Queries.init(.{
-    .records = "SELECT id, revision, title, kind, status, slug, created, updated, verified, markdown, updated_key FROM records JOIN content USING(doc) WHERE doc = ?",
+    .conditions = "SELECT name, value FROM conditions WHERE doc = ? ORDER BY position",
+    .metrics = "SELECT name, value FROM metrics WHERE doc = ? ORDER BY position",
+    .properties = "SELECT name, value FROM properties WHERE doc = ?",
+    .records = "SELECT id, revision, title, kind, status, slug, created, updated, verified, markdown, updated_key, subject FROM records JOIN content USING(doc) WHERE doc = ?",
     .sections = "SELECT heading, level, start, body, end FROM sections WHERE doc = ? ORDER BY position",
     .files = "SELECT path FROM files WHERE doc = ? ORDER BY position",
     .tags = "SELECT tag FROM tags WHERE doc = ? ORDER BY position",
@@ -49,6 +55,17 @@ pub const Rows = struct {
         } else try sqlite.check(sql.sqlite3_bind_null(stmt, 3));
         try sqlite.check(sql.sqlite3_bind_int64(stmt, 4, @intCast(record.updated_key)));
         try sqlite.run(stmt, .{ doc, record.text });
+        for (record.conditions, 0..) |entry, i| try sqlite.run(rows.statements.get(.conditions), .{ doc, i, entry.name, entry.value });
+        const properties = rows.statements.get(.properties);
+        switch (record.content) {
+            .observation => |o| {
+                if (o.command) |command| try sqlite.run(properties, .{ doc, "COMMAND", command });
+                for (o.metrics, 0..) |metric, i| try sqlite.run(rows.statements.get(.metrics), .{ doc, i, metric.name, metric.value });
+            },
+            .decision => |d| try sqlite.run(properties, .{ doc, "VALUE", d.value }),
+            .constraint => |c| try sqlite.run(properties, .{ doc, "VALUE", c.rule }),
+            .work, .finding => {},
+        }
         for (record.sections, 0..) |section, i| {
             const body = @intFromPtr(section.text.ptr) - @intFromPtr(record.text.ptr);
             try sqlite.run(rows.statements.get(.sections), .{ doc, i, section.heading, section.level, section.start, body, body + section.text.len });
@@ -78,7 +95,7 @@ pub const Rows = struct {
         var list: std.ArrayList(Record.Link) = .empty;
         while (try sqlite.step(edges)) {
             try list.append(arena, .{
-                .kind = std.meta.stringToEnum(@FieldType(Record.Link, "kind"), try sqlite.column(edges, 0)) orelse return error.CorruptIndex,
+                .kind = std.meta.stringToEnum(Record.Relation, try sqlite.column(edges, 0)) orelse return error.CorruptIndex,
                 .target = try text(arena, edges, 1),
                 .line = try number(edges, 2),
             });
@@ -109,8 +126,23 @@ pub const Rows = struct {
         const header = markdown[0 .. @intFromPtr(sections.items[0].text.ptr) - @intFromPtr(markdown.ptr)];
         if (key != 0 and (key >= header.len or !std.mem.startsWith(u8, header[key..], "UPDATED"))) return error.CorruptIndex;
 
+        const info = try summary(arena, row);
+        var fields: Record.model.Fields = .{};
+        const conditions = try rows.select(.conditions, doc);
+        while (try sqlite.step(conditions)) try fields.conditions.append(arena, .{ .name = try text(arena, conditions, 0), .value = try text(arena, conditions, 1) });
+        const properties = try rows.select(.properties, doc);
+        while (try sqlite.step(properties)) {
+            if (!try fields.property(arena, try sqlite.column(properties, 0), try text(arena, properties, 1))) return error.CorruptIndex;
+        }
+        if (info.type == .observation) {
+            const metrics = try rows.select(.metrics, doc);
+            while (try sqlite.step(metrics)) try fields.metrics.append(arena, .{ .name = try text(arena, metrics, 0), .value = sql.sqlite3_column_double(metrics, 1) });
+        }
         return .{
-            .summary = try summary(arena, row),
+            .summary = info,
+            .content = fields.content(info.type, info.title, info.status, sections.items) catch return error.CorruptIndex,
+            .subject = try optionalText(arena, row, 11),
+            .conditions = fields.conditions.items,
             .text = markdown,
             .updated_key = key,
             .verified = try optionalText(arena, row, 8),
@@ -126,7 +158,7 @@ pub fn summary(arena: std.mem.Allocator, row: Statement) !Record.Summary {
     const id = try text(arena, row, 0);
     const kind = std.meta.stringToEnum(Record.Kind, try sqlite.column(row, 3)) orelse return error.CorruptIndex;
     const status = try optionalText(arena, row, 4);
-    if (kind == .task and status == null) return error.CorruptIndex;
+    if (kind == .work and status == null) return error.CorruptIndex;
     return .{
         .id = id,
         .path = try arena.print(".lorebin/records/{s}/RECORD.md", .{id}),

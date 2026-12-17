@@ -18,7 +18,7 @@ pub const Candidate = struct {
     links: []const Record.Link,
     source: union(enum) {
         loaded: *const Record,
-        pending: struct { doc: i64, estimate: preview.Estimate },
+        pending: struct { doc: i64, estimate: preview.Estimate, kind: Record.Kind },
     },
     priority: ContextQuery.MatchPriority = .none,
     score: usize = 0,
@@ -27,6 +27,7 @@ pub const Candidate = struct {
     direct: bool = false,
     matched_text: bool = false,
     conflicts_with: ?Str = null,
+    superseded_by: []const Str = &.{},
     reasons: std.ArrayList(Str) = .empty,
 
     pub fn loaded(record: *const Record) Candidate {
@@ -42,6 +43,22 @@ pub const Candidate = struct {
 
     fn textOnly(c: Candidate) bool {
         return c.matched_text and (c.priority == .text or c.priority == .exact);
+    }
+
+    fn kind(c: Candidate) Record.Kind {
+        return switch (c.source) {
+            .loaded => |record| record.summary.type,
+            .pending => |row| row.kind,
+        };
+    }
+
+    fn recallOrder(_: void, a: *const Candidate, b: *const Candidate) bool {
+        if (a.priority != b.priority or a.score != b.score) return before({}, a, b);
+        if ((a.superseded_by.len == 0) != (b.superseded_by.len == 0)) return a.superseded_by.len == 0;
+        if ((a.kind() == .work) != (b.kind() == .work)) return b.kind() == .work;
+        if (a.shared_fields != b.shared_fields) return a.shared_fields > b.shared_fields;
+        if (!mem.eql(u8, a.created, b.created)) return mem.lessThan(u8, b.created, a.created);
+        return mem.lessThan(u8, a.id, b.id);
     }
 
     fn before(_: void, a: *const Candidate, b: *const Candidate) bool {
@@ -87,7 +104,7 @@ const Match = struct {
         return writer.write(.{ .record = m.record, .reasons = m.reasons, .passages = m.passages });
     }
 };
-pub const Budget = union(enum) { passage_bytes: usize, titles: usize };
+pub const Budget = union(enum) { passage_bytes: usize, titles: usize, recall: usize };
 pub const Result = struct { matches: []const Match, omitted: usize };
 
 fn shared(left: []const Str, right: []const Str, skip: ?Str) ?Str {
@@ -184,23 +201,29 @@ pub fn rank(arena: mem.Allocator, entries: Candidates, replacements: Replacement
                 } else try newer.reasons.append(arena, reason);
             }
         }
-        older.priority = .none;
+        if (budget == .recall and older.matched_text) {
+            older.superseded_by = current;
+        } else older.priority = .none;
     }
     var order: std.ArrayList(*Candidate) = try .initCapacity(arena, candidates.len);
     for (candidates) |*candidate| {
         if (candidate.priority != .none) order.appendAssumeCapacity(candidate);
     }
-    mem.sort(*Candidate, order.items, {}, Candidate.before);
-    if (budget == .titles) {
-        const selected = order.items[0..@min(order.items.len, budget.titles)];
+    if (budget == .recall) {
+        mem.sort(*Candidate, order.items, {}, Candidate.recallOrder);
+    } else mem.sort(*Candidate, order.items, {}, Candidate.before);
+    if (budget == .titles or budget == .recall) {
+        const limit = if (budget == .titles) budget.titles else budget.recall;
+        const selected = order.items[0..@min(order.items.len, limit)];
         for (selected) |candidate| {
             if (candidate.source == .pending) {
                 const record = try arena.create(Record);
                 record.* = try reader.?.rows.read(arena, candidate.source.pending.doc, false);
+                if (budget == .recall) candidate.locations = (try reader.?.scorer.score(record.*)).locations;
                 candidate.source = .{ .loaded = record };
             }
         }
-        return .{ .order = selected, .omitted = 0 };
+        return .{ .order = selected, .omitted = if (budget == .recall) order.items.len - selected.len else 0 };
     }
     var choices: std.ArrayList(Choice) = .empty;
     var max_remaining = budget.passage_bytes;
@@ -323,10 +346,10 @@ test "per-passage budget bounds match unpruned ranking across limits" {
     const alloc = arena_state.allocator();
 
     const docs = [_]struct { id: Str, text: Str }{
-        .{ .id = "000000000001", .text = "# Alpha\n\n- TYPE: note\n- CREATED: 2026-12-01T00:00:00.000Z\n\n## Findings\n\nOk.\n\nA much longer passage about cache behavior.\n\n## Resolution\n\nFixed cache invalidation.\n" },
-        .{ .id = "000000000002", .text = "# Beta\n\n- TYPE: note\n- CREATED: 2026-12-01T00:00:00.000Z\n\n## Findings\n\nMedium length note.\n\nShort.\n" },
-        .{ .id = "000000000003", .text = "# Gamma\n\n- TYPE: note\n- CREATED: 2026-12-01T00:00:00.000Z\n\n## Findings\n\nTiny.\n\nAnother medium paragraph here.\n" },
-        .{ .id = "000000000004", .text = "# Delta\n\n- TYPE: note\n- CREATED: 2026-12-01T00:00:00.000Z\n\n## Findings\n\nOne.\n" },
+        .{ .id = "000000000001", .text = "# Alpha\n\n- TYPE: finding\n- CREATED: 2026-12-01T00:00:00.000Z\n\n## Findings\n\nOk.\n\nA much longer passage about cache behavior.\n\n## Resolution\n\nFixed cache invalidation.\n" },
+        .{ .id = "000000000002", .text = "# Beta\n\n- TYPE: finding\n- CREATED: 2026-12-01T00:00:00.000Z\n\n## Findings\n\nMedium length note.\n\nShort.\n" },
+        .{ .id = "000000000003", .text = "# Gamma\n\n- TYPE: finding\n- CREATED: 2026-12-01T00:00:00.000Z\n\n## Findings\n\nTiny.\n\nAnother medium paragraph here.\n" },
+        .{ .id = "000000000004", .text = "# Delta\n\n- TYPE: finding\n- CREATED: 2026-12-01T00:00:00.000Z\n\n## Findings\n\nOne.\n" },
     };
     var records: [docs.len]Record = undefined;
     for (docs, &records) |doc, *out| out.* = try Record.parse(alloc, doc.id, doc.text, null);

@@ -97,7 +97,7 @@ pub fn trace(project: Project, env: *const std.process.Environ.Map, line: source
 pub fn follow(db: *sql.sqlite3, arena: mem.Allocator, trace_result: Trace) !Trace {
     const id = trace_result.reference orelse return trace_result;
     var result = trace_result;
-    const task = try sqlite.prepare(db, "SELECT doc FROM records WHERE id = ? AND kind = 'task'");
+    const task = try sqlite.prepare(db, "SELECT doc FROM records WHERE id = ? AND kind = 'work'");
     defer _ = sql.sqlite3_finalize(task);
     try sqlite.bind(task, 1, id);
     if (!try sqlite.step(task)) return result;
@@ -105,10 +105,10 @@ pub fn follow(db: *sql.sqlite3, arena: mem.Allocator, trace_result: Trace) !Trac
 
     const stmt = try sqlite.prepare(db,
         \\SELECT r.id, r.status, l.line, 0 AS incoming FROM links l JOIN records r ON r.id = l.target
-        \\WHERE l.doc = ?1 AND l.kind = 'SOURCE' AND r.id != ?2
+        \\WHERE l.doc = ?1 AND l.kind IN ('SOURCE', 'BASED-ON', 'DERIVED-FROM', 'PRODUCES') AND r.id != ?2
         \\UNION ALL
         \\SELECT r.id, r.status, l.line, 1 FROM links l JOIN records r ON r.doc = l.doc
-        \\WHERE l.target = ?2 AND l.kind = 'SOURCE' AND r.kind != 'task'
+        \\WHERE l.target = ?2 AND l.kind IN ('SOURCE', 'BASED-ON', 'DERIVED-FROM', 'PRODUCES') AND r.kind != 'work'
         \\ORDER BY incoming, 1, 3 LIMIT 16
     );
     defer _ = sql.sqlite3_finalize(stmt);

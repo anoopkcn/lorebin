@@ -328,6 +328,52 @@ pub fn inspect(project: Project, env: Env, base: Baseline, options: Options) !Re
     return batch.report(base);
 }
 
+pub const Assessment = struct {
+    id: Str,
+    status: enum { unverified, recorded, unknown, changed, unchanged },
+    verified: ?Str,
+    changed: ?Str = null,
+    unknown: ?Str = null,
+
+    pub fn describe(a: Assessment, arena: mem.Allocator) !Str {
+        const label: Str = switch (a.status) {
+            .unverified => return "Unverified",
+            .recorded => "Check recorded",
+            .unknown => "Comparison incomplete",
+            .changed => "Conditions changed",
+            .unchanged => "Recorded conditions match",
+        };
+        return arena.print("{s} (checked {s})", .{ label, a.verified orelse "date unknown" });
+    }
+};
+
+pub fn assess(project: Project, env: Env, bases: []const Baseline, options: Options) ![]const Assessment {
+    var batch: Batch = .{ .project = project, .options = options };
+    try batch.prepare(env, bases);
+    const results = try project.arena.alloc(Assessment, bases.len);
+    for (bases, results) |base, *result| {
+        const report = try batch.report(base);
+        const date = if (report.at) |at| at[0..10] else report.verified;
+        result.* = .{
+            .id = base.id,
+            .verified = date,
+            .status = if (report.changed.len > 0)
+                .changed
+            else if (report.unknown.len > 0)
+                .unknown
+            else if (date == null)
+                .unverified
+            else if (base.check == null or base.inputs.len == 0)
+                .recorded
+            else
+                .unchanged,
+            .changed = if (report.changed.len > 0) try report.warning(project.arena) else null,
+            .unknown = if (report.unknown.len > 0) try report.unknown[0].describe(project.arena) else null,
+        };
+    }
+    return results;
+}
+
 pub fn changed(project: Project, env: Env, bases: []const Baseline, options: Options) ![]const Report {
     var batch: Batch = .{ .project = project, .options = options };
     try batch.prepare(env, bases);

@@ -1,6 +1,6 @@
 # 0.13 - Run the same agent tasks with four ways to access project history
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-16T21:47:49.042Z
 - UPDATED: 2026-12-16T22:05:00.306Z

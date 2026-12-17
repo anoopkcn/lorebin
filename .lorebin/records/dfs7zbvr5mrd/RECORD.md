@@ -1,6 +1,6 @@
 # Validate four historical tasks for the guided agent benchmark
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-16T23:36:01.375Z
 - UPDATED: 2026-12-16T23:48:57.737Z

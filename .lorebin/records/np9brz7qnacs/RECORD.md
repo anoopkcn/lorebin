@@ -1,6 +1,6 @@
 # Explain a Git commit through its message, task and changed lines
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-16T00:09:43.200Z
 - UPDATED: 2026-12-16T00:22:41.743Z

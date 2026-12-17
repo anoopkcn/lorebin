@@ -1,6 +1,6 @@
 # Keep debugging findings searchable and list recently updated records
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-15T17:03:21.826Z
 - FILES: skills/lorebin/SKILL.md, src/Record.zig, src/index.zig

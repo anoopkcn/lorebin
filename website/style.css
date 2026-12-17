@@ -338,9 +338,13 @@ label svg { stroke-width: 1.8; }
   font: inherit;
 }
 .terminal code { grid-area: 1 / 1; min-width: 0; }
-.terminal .ready { --id-width: 5ch; }
-.terminal .suggestions { --id-width: 6ch; }
-.terminal samp.record { --value-column: 15ch; }
+.terminal .search, .terminal samp.full-id { --id-width: 12ch; }
+.terminal .ready .list-row { --value-column: 20ch; }
+.terminal .resume .list-row { --value-column: 19ch; }
+.terminal .decision .list-row { --value-column: 18ch; }
+.terminal .suggestions .list-row { --value-column: 27ch; }
+.terminal .list-row b { color: #abb2bf; font-weight: normal; }
+.terminal samp.record { --value-column: 20ch; }
 .terminal samp.submission { --id-width: 14ch; }
 .terminal samp.connection { --id-width: 18ch; }
 .terminal samp.brief { --value-column: 14ch; }

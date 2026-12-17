@@ -1,6 +1,6 @@
 # Phase 5 - Resolve cross-project sources and preserve provenance
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-12T18:17:55.489Z
 - DEPENDS-ON: 5ywm12hwfgj2

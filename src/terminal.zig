@@ -29,12 +29,6 @@ pub fn idAndTitle(t: Io.Terminal, id: Str, title: Str) !void {
     try line(t, title_color, "{s}", .{title});
 }
 
-pub fn idField(t: Io.Terminal, label: Str, id: Str) !void {
-    try write(t, .bold, label);
-    try t.writer.writeByte(' ');
-    try line(t, id_color, "{s}", .{id});
-}
-
 fn lockStderr(buffer: []u8) Io.Terminal {
     var t = std.debug.lockStderr(buffer).terminal();
     if (!color_allowed or !(Io.File.stderr().isTty(std.Options.debug_io) catch false)) t.mode = .no_color;
@@ -45,10 +39,7 @@ pub fn diagnostic(color: Color, comptime fmt: Str, args: anytype) void {
     var buffer: [256]u8 = undefined;
     const t = lockStderr(&buffer);
     defer std.debug.unlockStderr();
-    t.setColor(color) catch {};
-    t.writer.print(fmt, args) catch {};
-    t.setColor(.reset) catch {};
-    t.writer.writeByte('\n') catch {};
+    line(t, color, fmt, args) catch {};
 }
 
 pub fn diagnosticCandidate(id: Str, title: Str) void {

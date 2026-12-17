@@ -180,28 +180,28 @@ expect_conflict setup --project --agent pi --force
 expect_conflict remove --project --agent pi
 test -f "$CLAUDE_CONFIG_DIR/skills/lorebin/SKILL.md"
 
-for command in 'search --brief' 'show ID --brief' 'why PATH:LINE' 'why --diff' 'why --staged' 'show ID --evidence'; do
+for command in 'recall QUERY' 'show ID --full' 'recall --line PATH:LINE' 'review --diff' 'review --staged' 'verify ID' 'remember --check' 'resume ID'; do
     grep -Fq "$command" body.md
 done
 git init -q review
 cd review
 "$bin" init >/dev/null
-test -z "$("$bin" search --brief "pending writes")"
+"$bin" recall "pending writes" --json | jq -e '.result.empty_store' >/dev/null
 echo 'flushCache();' >cache
 git add cache
 git -c user.name=Tester -c user.email=test@example.org commit -qm 'Flush pending writes'
-"$bin" new "Unrelated" -m 'The cache contains no entries.' >/dev/null
-"$bin" why cache:1 --json | jq -e '.result.matches == []' >/dev/null
-id=$("$bin" new "Preserve pending writes" --file cache --verified now --input cache -m 'Use flushCache before closing.')
+"$bin" remember --type work "Unrelated" -m 'The cache contains no entries.' >/dev/null
+"$bin" recall --line cache:1 --json | jq -e '.result.matches == []' >/dev/null
+id=$("$bin" remember --check "Preserve pending writes" --file cache --verified now --input cache -m 'Use flushCache before closing.')
 cp -R .lorebin/records "$tmp/original"
-"$bin" search --brief 'pending writes' | grep -q "^$id "
-"$bin" show "$id" --brief | grep -q 'flushCache'
-"$bin" why cache:1 --json | jq -e --arg id "$id" '.result.matches[0] | .record.id == $id and .git == null' >/dev/null
+"$bin" recall 'pending writes' | grep -q "^$id "
+"$bin" show "$id" --full | grep -q 'flushCache'
+"$bin" recall --line cache:1 --json | jq -e --arg id "$id" '.result.matches[0] | .record.id == $id and .git == null' >/dev/null
 echo 'closeCache();' >cache
 for mode in --diff --staged; do
     if [ "$mode" = --staged ]; then git add cache; fi
-    "$bin" why "$mode" --json | jq -e --arg id "$id" '.result.warnings | map(.id) == [$id]' >/dev/null
+    "$bin" review "$mode" --json | jq -e --arg id "$id" '.result.warnings | map(.id) == [$id]' >/dev/null
 done
-"$bin" show "$id" --evidence --json | jq -e '.result.changed | any(.name == "cache")' >/dev/null
+"$bin" verify "$id" --json | jq -e '.result.changed | any(.name == "cache")' >/dev/null
 diff -r "$tmp/original" .lorebin/records
 test -z "$("$bin" suggestion list)"

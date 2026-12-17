@@ -1,6 +1,6 @@
 # uv reinstalls module-provided packages pulled in as transitive dependencies
 
-- TYPE: task
+- TYPE: work
 - CREATED: 2026-10-30T00:00:00.000Z
 - STATUS: CLOSED
 - FILES: src/envbuild.zig

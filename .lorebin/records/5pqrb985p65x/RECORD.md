@@ -1,6 +1,6 @@
 # let agents retrieve detailed instructions on demand
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-15T02:03:46.100Z
 - TAGS: agents

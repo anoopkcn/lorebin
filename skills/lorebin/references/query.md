@@ -11,13 +11,13 @@ lorebin query "SELECT name, sql FROM sqlite_schema WHERE type = 'table'"
 lorebin query "SELECT kind, count(*) FROM records GROUP BY kind"
 ```
 
-Join `records` to `files`, `tags`, `links`, `sections` or `content` on `doc`. Use `records.updated` for the latest activity and `records.created` for creation time. Both are equal when no later edit is recorded. This query lists the 20 newest open tasks associated with `README.md`, breaking ties by full ID.
+Use `subjects.path` to discover names in `records.subject`. Join `records` to `conditions`, `properties`, `metrics`, `files`, `tags`, `links`, `sections` or `content` on `doc`. Use `records.updated` for the latest activity and `records.created` for creation time. Both are equal when no later edit is recorded. This query lists the 20 newest open work records for `README.md`, breaking ties by full ID.
 
 ```sh
 lorebin query --json --stdin <<'SQL'
 SELECT DISTINCT id, title
 FROM records JOIN files USING (doc)
-WHERE kind = 'task' AND status = 'OPEN' AND path = 'README.md'
+WHERE kind = 'work' AND status = 'OPEN' AND path = 'README.md'
 ORDER BY created DESC, id DESC LIMIT 20
 SQL
 ```

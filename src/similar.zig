@@ -107,7 +107,7 @@ const Match = struct {
                 if (i != 0) try list.titleField(item.title);
             }
             if (item.status) |status| {
-                if (multiple or item.type != .task) try list.statusField(status);
+                if (multiple or item.type != .work) try list.statusField(status);
             }
             if (item.reasons.len != 0) {
                 try list.field("Matched", try mem.join(arena, ", ", item.reasons));

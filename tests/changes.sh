@@ -38,9 +38,9 @@ git config core.autocrlf false
 git config diff.external 'touch external'
 git config diff.fake.textconv 'touch textconv'
 printf '*.zig diff=fake\n' >.gitattributes
-task=$("$bin" new "Limit work" -m 'Avoid repeated scans of large inputs.')
-note=$("$bin" new "Check the queue" --type note --source "$task" -m 'Call flushCache to release the queue and clearQueue to reset it.')
-policy=$("$bin" new "Keep the guard" --type decision -m 'Always call checkQuota before writing.')
+task=$("$bin" remember --type work "Limit work" -m 'Avoid repeated scans of large inputs.')
+note=$("$bin" remember "Check the queue" --type finding --source "$task" -m 'Call flushCache to release the queue and clearQueue to reset it.')
+policy=$("$bin" remember "Keep the guard" --type decision -m 'Always call checkQuota before writing.')
 path='src/a file.zig'
 printf 'flushCache();\nfirst\nsecond\nthird\nfourth\nfifth\nlast\n' >"$path"
 echo 'checkQuota();' >../outside.zig
@@ -205,10 +205,10 @@ mkdir "$tmp/words"
 cd "$tmp/words"
 git init -q
 "$bin" init >/dev/null
-"$bin" new "Status" -m 'Reject unknown OPEN/CLOSED task statuses.' >/dev/null
-"$bin" new "Workflow" -m 'Find open work and resume it without a separate task list.' >/dev/null
-"$bin" new "Coverage" -m 'Run the test. Files must stay intact.' >/dev/null
-writer=$("$bin" new "Output" -m 'Use writerStreaming for pipes.')
+"$bin" remember --type work "Status" -m 'Reject unknown OPEN/CLOSED task statuses.' >/dev/null
+"$bin" remember --type work "Workflow" -m 'Find open work and resume it without a separate task list.' >/dev/null
+"$bin" remember --type work "Coverage" -m 'Run the test. Files must stay intact.' >/dev/null
+writer=$("$bin" remember --type work "Output" -m 'Use writerStreaming for pipes.')
 for names in open_tasks test_files 'open_tasks writerStreaming'; do
     : >probe
     git add probe

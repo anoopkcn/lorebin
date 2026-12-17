@@ -1,6 +1,6 @@
 # 0.13 - Define how to score agents that look for evidence on their own
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-16T21:47:38.423Z
 - UPDATED: 2026-12-16T22:00:04.366Z

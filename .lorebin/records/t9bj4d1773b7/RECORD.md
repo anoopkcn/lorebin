@@ -1,6 +1,6 @@
 # Avoid EPERM stack trace and noisy registration warnings in macOS sandboxes
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-13T22:26:38.638Z
 - SUGGESTION: s-brafyh64rc3a

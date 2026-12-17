@@ -35,6 +35,7 @@ pub fn bind(stmt: *sql.sqlite3_stmt, index: c_int, text: Str) !void {
 pub fn bindAll(stmt: *sql.sqlite3_stmt, values: anytype) !void {
     inline for (values, 1..) |value, i| {
         switch (@typeInfo(@TypeOf(value))) {
+            .float => try check(sql.sqlite3_bind_double(stmt, i, value)),
             .int => try check(sql.sqlite3_bind_int64(stmt, i, @intCast(value))),
             .optional => if (value) |s| try bind(stmt, i, s) else try check(sql.sqlite3_bind_null(stmt, i)),
             else => try bind(stmt, i, value),

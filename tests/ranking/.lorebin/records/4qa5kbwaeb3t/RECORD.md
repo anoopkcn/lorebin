@@ -1,6 +1,6 @@
 # Fix Record header, fence, comment and CRLF handling
 
-- TYPE: task
+- TYPE: work
 - CREATED: 2026-12-12T00:14:57.760Z
 - STATUS: CLOSED
 - TAGS: bug

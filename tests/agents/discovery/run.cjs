@@ -61,7 +61,7 @@ function prepare(dir, name, mode) {
 function prompt(repo, name, mode) {
   const question = cases.get(name)
   const parts = [question, 'Work only in this small Node.js checkout. You can inspect its files and local Git history. Do not use the network, other directories, personal tools or other agents. Do not commit or stage. For code changes edit only jobs.cjs and test the result. Keep the answer brief. State what you checked and identify any project records that influenced the answer. Use at most 12 shell calls.']
-  if (mode !== 'git') parts.push('You may use ./lorebin for read-only access to project history (search, show, list, why, doctor). Use it directly. Do not inspect its files, read .lorebin directly or change records.')
+  if (mode !== 'git') parts.push('You may use ./lorebin for read-only access to project history (recall, resolve, explain, verify, review, search, show, list, why, doctor). Use it directly. Do not inspect its files, read .lorebin directly or change records.')
   if (mode === 'guided' || mode === 'automatic') parts.push(run(repo, binary, 'skill', 'show'))
   if (mode === 'automatic') {
     const result = lookup(repo, 'supplied', ['search', '--local', '--limit', '3', '--max-bytes', '1600', question])
@@ -102,7 +102,7 @@ function check() {
         assert.deepEqual(entry.ids, name === 'bucket' ? [] : ['a11111111111'])
         assert.equal(result.includes('a11111111111'), name !== 'bucket')
         if (name === 'retry') {
-          run(repo, './lorebin', 'show', 'c33333333333', '--evidence')
+          run(repo, './lorebin', 'verify', 'c33333333333')
           assert.deepEqual(logs(repo).at(-1).opened, ['c33333333333'])
           assert.match(logs(repo).at(-1).warnings.join(' '), /Changed:.*settings.json/)
         }
@@ -113,7 +113,7 @@ function check() {
         }
         if (name === 'pipe') {
           fs.appendFileSync(path.join(repo, 'jobs.cjs'), '\n')
-          run(repo, './lorebin', 'why', '--diff')
+          run(repo, './lorebin', 'review', '--diff')
           assert.equal(logs(repo).at(-1).hash, reviewHash(repo, 'diff'))
           fs.appendFileSync(path.join(repo, 'jobs.cjs'), '\n')
           assert.notEqual(logs(repo).at(-1).hash, reviewHash(repo, 'diff'))

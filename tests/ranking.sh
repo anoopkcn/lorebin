@@ -4,7 +4,7 @@ bin=$(realpath "$1")
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export LC_ALL=C XDG_DATA_HOME="$tmp/data"
-mkdir "$tmp/.lorebin" "$tmp/search" "$tmp/brief" "$tmp/show" "$tmp/summary"
+mkdir "$tmp/.lorebin" "$tmp/search" "$tmp/brief" "$tmp/show" "$tmp/summary" "$tmp/recall"
 cp -R tests/ranking/.lorebin/records "$tmp/.lorebin/"
 "$bin" --root "$tmp" doctor
 "$bin" --root "$tmp" sync >/dev/null
@@ -18,28 +18,33 @@ while IFS="$(printf '\t')" read -r origin target file query; do
     if [ "$query" != - ]; then set -- "$@" -- "$query"; fi
     "$bin" --root "$tmp" search --local --json "$@" >"$tmp/result"
     "$bin" --root "$tmp" search --local --brief "$@" >"$tmp/titles"
+    "$bin" --root "$tmp" recall --json "$@" >"$tmp/memory"
     if [ "$target" = - ]; then
         rank=$(jq -er '.result.matches | length' "$tmp/result")
         brief=$(wc -l <"$tmp/titles")
+        recall=$(jq -er '.result | select(.empty_store == false) | .matches | length' "$tmp/memory")
     else
         test -f "$tmp/.lorebin/records/$target/RECORD.md"
         rank=$(jq -er --arg target "$target" '.result.matches | map(.record.id) | (index($target) // -1) + 1' "$tmp/result")
         brief=$(awk -v id="$target" '$1 == id { rank = NR } END { print rank + 0 }' "$tmp/titles")
+        recall=$(jq -er --arg target "$target" '.result.matches | map(.record.id) | (index($target) // -1) + 1' "$tmp/memory")
+        "$bin" --root "$tmp" recall "$@" >"$tmp/recall/$number"
         mv "$tmp/titles" "$tmp/brief/$number"
         "$bin" --root "$tmp" search --local "$@" >"$tmp/search/$number"
         "$bin" --root "$tmp" show "$target" >"$tmp/show/$number"
         "$bin" --root "$tmp" show "$target" --brief >"$tmp/summary/$number"
     fi
-    printf '%s\t%s\t%s\t%s\t%s\t%d\n' "$rank" "$target" "$origin" "$file" "$query" "$brief"
+    printf '%s\t%s\t%s\t%s\t%s\t%d\t%d\n' "$rank" "$target" "$origin" "$file" "$query" "$brief" "$recall"
 done <tests/ranking/queries.tsv >"$tmp/ranks"
 
 awk -F '\t' '
-    BEGIN { print "Rank  Brief  Expected record  Query source    File  Query" }
+    BEGIN { print "Rank  Brief  Recall  Expected record  Query source    File  Query" }
     $2 == "-" {
         negatives++
         if (!$1) empty++
         if (!$6) brief_empty++
-        printf "%d matches, %d brief  %s  %s\n", $1, $6, $4, $5
+        if (!$7) recall_empty++
+        printf "%d matches, %d brief, %d recall  %s  %s\n", $1, $6, $7, $4, $5
         next
     }
     {
@@ -47,7 +52,8 @@ awk -F '\t' '
         if ($1 > 0) reciprocal += 1 / $1
         if ($1 > 0 && $1 <= 3) top++
         if ($6) found++
-        printf "%-4s  %-5s  %s  %-14s  %s  %s\n", ($1 ? $1 : "miss"), ($6 ? $6 : "miss"), $2, $3, $4, $5
+        if ($7) recalled++
+        printf "%-4s  %-5s  %-6s  %s  %-14s  %s  %s\n", ($1 ? $1 : "miss"), ($6 ? $6 : "miss"), ($7 ? $7 : "miss"), $2, $3, $4, $5
     }
     END {
         if (!total || !negatives) exit 1
@@ -55,6 +61,7 @@ awk -F '\t' '
         printf "Mean reciprocal rank: %.4f\n", reciprocal / total
         printf "Expected empty: %d/%d\n", empty, negatives
         printf "Brief search: %d/%d found, %d/%d expected empty\n", found, total, brief_empty, negatives
+        printf "Recall: %d/%d found, %d/%d expected empty\n", recalled, total, recall_empty, negatives
     }
 ' "$tmp/ranks"
 
@@ -81,6 +88,7 @@ else
 fi
 report_tokens "search" "$tmp/search/"*
 report_tokens "search --brief" "$tmp/brief/"*
+report_tokens "recall" "$tmp/recall/"*
 report_tokens "show" "$tmp/show/"*
 report_tokens "show --brief" "$tmp/summary/"*
 report_tokens "skill show" "$tmp/guide"

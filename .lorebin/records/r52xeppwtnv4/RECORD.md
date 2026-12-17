@@ -1,6 +1,6 @@
 # 0.10 - Show which findings need another check and why
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-15T22:04:02.125Z
 - UPDATED: 2026-12-16T01:49:21.394Z

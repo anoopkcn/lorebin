@@ -15,7 +15,11 @@ for trial in "$tmp/git" "$tmp/search" "$tmp/automatic"; do
     fi
 done
 test ! -e "$tmp/git/lookup.sh"
-diff -r "$tmp/search/repo/.lorebin/records" "$tmp/automatic/repo/.lorebin/records"
+diff -r "$tmp/search/manual/.lorebin/records" "$tmp/automatic/manual/.lorebin/records"
+for file in "$tmp"/search/manual/.lorebin/records/*/RECORD.md; do
+    id=$(basename "$(dirname "$file")")
+    sed 's/^- TYPE: work$/- TYPE: task/' "$tmp/automatic/repo/.lorebin/records/$id/RECORD.md" | cmp - "$file"
+done
 while IFS="$(printf '\t')" read -r name location query target task; do
     test -n "$(sed -n "${location##*:}p" "$tmp/git/repo/${location%:*}")"
     sh tests/agents/prompt.sh "$tmp/git" "$name" >"$tmp/prompt"

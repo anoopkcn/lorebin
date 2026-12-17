@@ -1,6 +1,6 @@
 # 0.13 - Measure when agents find and use the right evidence
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-16T21:47:58.780Z
 - UPDATED: 2026-12-16T22:21:56.706Z

@@ -1,6 +1,6 @@
 # 0.8 - Test whether a line of code leads to the right investigation
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-15T22:03:11.648Z
 - UPDATED: 2026-12-15T22:29:51.829Z

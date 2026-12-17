@@ -86,26 +86,21 @@ const Report = struct {
         return .{ completed, .green };
     }
 
-    pub fn print(report: Report, output: List) !void {
-        var list = output;
+    pub fn print(report: Report, arena: mem.Allocator, list: *List) !void {
         if (report.conflict) {
             try terminal.line(list.term, .red, "No changes made.", .{});
         } else if (report.dry_run) {
             try terminal.line(list.term, .yellow, "Dry run.", .{});
         }
         list.key_width = 0;
-        for (report.steps) |step| {
-            var width = step.agents.len - 1;
-            for (step.agents) |agent| width += @tagName(agent).len;
-            list.key_width = @max(list.key_width, width);
+        const names = try arena.alloc(Str, report.steps.len);
+        for (report.steps, names) |step, *name| {
+            var agents: [std.enums.values(Agent).len]Str = undefined;
+            for (step.agents, 0..) |agent, i| agents[i] = @tagName(agent);
+            name.* = try mem.join(arena, ",", agents[0..step.agents.len]);
+            list.measure(name.*);
         }
-        for (report.steps) |step| {
-            var buffer: [64]u8 = undefined;
-            var names = Io.Writer.fixed(&buffer);
-            for (step.agents, 0..) |agent, i| {
-                if (i != 0) try names.writeByte(',');
-                try names.writeAll(@tagName(agent));
-            }
+        for (report.steps, names) |step, name| {
             const label: Str, const color: Io.Terminal.Color = switch (step.change) {
                 .none => .{ @tagName(step.state), switch (step.state) {
                     .current => .green,
@@ -118,7 +113,7 @@ const Report = struct {
                 .replace => report.changeLabel("replace", "replaced"),
                 .remove => report.changeLabel("remove", "removed"),
             };
-            try list.item(names.buffered(), label, color, step.path);
+            try list.item(name, label, color, step.path);
         }
     }
 };

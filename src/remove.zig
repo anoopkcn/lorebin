@@ -52,7 +52,7 @@ pub fn run(project: Project, ref: Str, id: Str, revision: ?Str, dry_run: bool) !
         }
     }
     const qualified = if (project.id) |key| try arena.print("{s}/{s}", .{ key, id }) else null;
-    const hits = try source.scan(project, .{ .ref = .{ .id = id, .qualified = qualified, .catalog = catalog } });
+    const hits = try source.scan(project, .{ .id = id, .qualified = qualified, .catalog = catalog });
     var references: std.ArrayList(Reference) = .empty;
     for (hits) |hit| {
         if (mem.eql(u8, hit.id orelse "", id)) continue;

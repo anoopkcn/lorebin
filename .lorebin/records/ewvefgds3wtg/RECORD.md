@@ -1,6 +1,6 @@
 # Serve search and context from structured SQLite records
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-12T18:52:08.076Z
 - FILES: src/index.zig, src/metadata.zig, src/sqlite.zig, src/retrieval.zig, src/Catalog.zig, src/ContextQuery.zig

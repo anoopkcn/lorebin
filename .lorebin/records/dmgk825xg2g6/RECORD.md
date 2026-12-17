@@ -1,6 +1,6 @@
 # Skip redundant hashing on cache hits and sync from a compact metadata table
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-12T02:46:21.086Z
 - TAGS: performance

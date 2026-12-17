@@ -1,6 +1,6 @@
 # Track Lorebin development in this repository
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-11T23:47:23.020Z
 - TAGS: workflow

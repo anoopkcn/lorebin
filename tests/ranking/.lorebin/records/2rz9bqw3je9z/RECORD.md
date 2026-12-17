@@ -1,6 +1,6 @@
 # fix the lorebin help
 
-- TYPE: task
+- TYPE: work
 - CREATED: 2026-12-12T11:44:11.876Z
 - STATUS: CLOSED
 - FILES: src/help.zig, src/main.zig, tests/cli.sh, tests/skill.sh, README.md

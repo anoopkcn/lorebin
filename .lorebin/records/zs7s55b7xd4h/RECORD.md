@@ -1,6 +1,6 @@
 # How Lorebin affected answer quality, token use and time in 112 trials across seven models
 
-- TYPE: note
+- TYPE: finding
 - CREATED: 2026-12-16T14:33:59.305Z
 - UPDATED: 2026-12-16T22:30:02.255Z
 - TAGS: benchmark

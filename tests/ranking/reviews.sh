@@ -18,7 +18,7 @@ for root in "$tmp/first" "$tmp/second"; do
         file="$records/$id/RECORD.md"
         if [ ! -f "$file" ]; then
             mkdir "$records/$id"
-            printf '# Excerpt\n\n- TYPE: note\n- CREATED: 2026-12-12T00:00:00.000Z\n\n## Findings\n' >"$file"
+            printf '# Excerpt\n\n- TYPE: finding\n- CREATED: 2026-12-12T00:00:00.000Z\n\n## Findings\n' >"$file"
         fi
         printf '\n%s\n' "$passage" >>"$file"
     done <"$fixture/records.tsv"

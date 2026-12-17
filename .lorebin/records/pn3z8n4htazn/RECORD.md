@@ -1,6 +1,6 @@
 # give variables a different color in website docs
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-15T03:20:32.856Z
 - FILES: website/docs/index.html

@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Lorebin | Find past fixes and resume investigations</title>
-  <meta name="description" content="Lorebin is an offline command-line tool for developers and coding agents. Save investigations in Markdown and search connected projects by symptom or file.">
+  <title>Lorebin | Engineering memory across agents and sessions</title>
+  <meta name="description" content="Keep engineering memory in your repository. Recall past findings, trace decisions and see what needs another check across agents and sessions.">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="assets/favicon-dark.svg" type="image/svg+xml" media="(prefers-color-scheme: dark)">
-  <link rel="stylesheet" href="style.css?v=35">
+  <link rel="stylesheet" href="style.css?v=36">
   <script defer src="demo.js?v=6"></script>
   <script defer src="copy.js?v=2"></script>
 </head>
@@ -24,11 +24,11 @@
   <main>
     <section class="hero">
       <div>
-        <h1>Find past fixes<span>.</span><br>Pick up where<br>you left off<span>.</span></h1>
+        <h1>Engineering<br>memory for<br>your project<span>.</span></h1>
       </div>
       <div>
-        <p>Lorebin is an offline command-line tool for developers and coding agents.</p>
-        <p>Start debugging with one agent and finish with another. Both can read the investigation saved in your repo and search connected projects for fixes to the same error.</p>
+        <p>Keep what your team learns across agents and sessions.</p>
+        <p>Save a failed approach, a measurement or the reason behind a decision. Lorebin shows the next person what changed and which checks to repeat. It runs offline and stores Markdown in your repository.</p>
         <div class="actions">
           <a class="button" href="#install">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h8"/></svg>
@@ -46,7 +46,7 @@
           <label>
             <input class="hidden" type="radio" name="example" value="search" checked>
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5"/></svg>
-            Find a past fix
+            Recall a finding
           </label>
           <label>
             <input class="hidden" type="radio" name="example" value="resume">
@@ -120,22 +120,21 @@
         <div class="screen" role="region" aria-label="Terminal output">
         <pre class="projects"><code class="developer"><i>$</i> lorebin project connections
 <samp class="connection"><span>p-8m3m59asqwqv8d35</span>  <em>[enabled]</em>         /work/docs-theme</samp>
-<samp class="connection">                    <b>Slug:</b>             <span>docs-theme</span></samp>
+<samp class="record">  <b>Slug:</b>             <span>docs-theme</span></samp>
 
 <i>$</i> lorebin search <span>--brief</span> <em>"broken links"</em>
 <samp class="brief"><span>wv39stm5qx8d</span>  Fix broken links in the published README</samp>
 <samp class="qualified"><span>p-8m3m59asqwqv8d35</span>/<wbr><span>k7mx4p9q2v8d</span>  Fix broken links on project sites</samp>
 
 <i>$</i> lorebin show <span>docs-theme/k7mx</span> <span>--brief</span>
-<span>k7mx4p9q2v8d</span>  <em>[closed task]</em>
-<samp class="record"><b>Title:</b>         Fix broken links on project sites</samp>
-<samp class="record"><b>Slug:</b>          <span>project-links</span></samp>
-<samp class="record"><b>Progress:</b>      Replaced /install/ with install/ to keep the project path.</samp></code><code class="agent"><span class="prompt"><b>You</b>
+<samp class="full-id"><span>k7mx4p9q2v8d</span>  <em>[closed work]</em>     Fix broken links on project sites</samp>
+<samp class="record">  <b>Slug:</b>             <span>project-links</span></samp>
+<samp class="record">  <b>Progress:</b>         Replaced /install/ with install/ to keep the project path.</samp></code><code class="agent"><span class="prompt"><b>You</b>
 Has a connected project fixed a broken install link?</span>
 <b>Agent</b>
 <kbd><i>$</i> lorebin project connections</kbd>
 <samp class="connection"><span>p-8m3m59asqwqv8d35</span>  <em>[enabled]</em>         /work/docs-theme</samp>
-<samp class="connection">                    <b>Slug:</b>             <span>docs-theme</span></samp>
+<samp class="record">  <b>Slug:</b>             <span>docs-theme</span></samp>
 
 <kbd><i>$</i> lorebin search <span>--brief</span> <em>"broken links"</em> <span>--status</span> closed</kbd>
 <samp class="qualified"><span>p-8m3m59asqwqv8d35</span>/<wbr><span>k7mx4p9q2v8d</span>  Fix broken links on project sites</samp>
@@ -144,15 +143,15 @@ Has a connected project fixed a broken install link?</span>
 
 Yes. <em>docs-theme</em> changed /install/ to install/ so the link stays under /project/.</code></pre>
         <pre class="suggestions"><code class="developer"><i>$</i> lorebin suggestion list
-<samp><span>s-1hme</span>  <em>[pending note]</em>    Test links under a subdirectory</samp>
-<samp>        <b>Slug:</b>             <span>check-links</span></samp>
-<samp>        <b>From:</b>             <span>p-8m3m59asqwqv8d35</span></samp>
+<samp class="list-row"><span>s-1hme</span>  <em>[pending finding]</em>  Test links under a subdirectory</samp>
+<samp class="list-row">        <b>Slug:</b>              <span>check-links</span></samp>
+<samp class="list-row">        <b>From:</b>              <span>p-8m3m59asqwqv8d35</span></samp>
 
 <i>$</i> lorebin show <span>check-links</span> <span>--full</span>
-<samp class="submission"><span>s-1hmezt52xv8d</span>  <em>[pending note]</em>    Test links under a subdirectory</samp>
-<samp class="submission">                <b>Slug:</b>             <span>check-links</span></samp>
-<samp class="submission">                <b>From:</b>             <span>p-8m3m59asqwqv8d35</span></samp>
-<samp class="submission">                <b>Origin:</b>           <span>p-8m3m59asqwqv8d35</span>/<wbr><span>k7mx4p9q2v8d</span></samp>
+<samp class="submission"><span>s-1hmezt52xv8d</span>  <em>[pending finding]</em>  Test links under a subdirectory</samp>
+<samp class="record">  <b>Slug:</b>             <span>check-links</span></samp>
+<samp class="record">  <b>From:</b>             <span>p-8m3m59asqwqv8d35</span></samp>
+<samp class="record">  <b>Origin:</b>           <span>p-8m3m59asqwqv8d35</span>/<wbr><span>k7mx4p9q2v8d</span></samp>
 
 Preview at /project/ and check that the install link opens /project/install/.
 
@@ -169,21 +168,20 @@ agent
 <span>1hmfzt52xv8d</span>
 
 Our preview at / misses links that break under /project/.
-I saved the check as note <span>1hmfzt52xv8d</span>.</code></pre>
+I saved the check as finding <span>1hmfzt52xv8d</span>.</code></pre>
         <pre class="resume"><code class="developer"><i>$</i> lorebin list <span>--updated</span>
-<samp><span>wv39</span>  <em>[open task]</em>       Fix broken links in the published README</samp>
-<samp>      <b>Slug:</b>             <span>broken-links</span></samp>
-<samp>      <b>Updated:</b>          2026-12-12T21:46:00.000Z</samp>
+<samp class="list-row"><span>wv39</span>  <em>[open work]</em>  Fix broken links in the published README</samp>
+<samp class="list-row">      <b>Slug:</b>        <span>broken-links</span></samp>
+<samp class="list-row">      <b>Updated:</b>     2026-12-12T21:46:00.000Z</samp>
 
-1 open task · 0 notes · 0 decisions · 0 inbox
+1 open work item · 0 findings · 0 decisions · 0 inbox
 
 <i>$</i> lorebin show <span>broken-links</span> <span>--brief</span>
-<span>wv39stm5qx8d</span>  <em>[open task]</em>
-<samp class="record"><b>Title:</b>         Fix broken links in the published README</samp>
-<samp class="record"><b>Slug:</b>          <span>broken-links</span></samp>
-<samp class="record"><b>Progress:</b>      Root-relative links skip the project directory.</samp>
-<samp class="record"><b>Verification:</b>  The link works at / but fails at /project/.</samp>
-<samp class="record"><b>Next step:</b>     Try install/ in /project/</samp></code><code class="agent"><span class="prompt"><b>You</b>
+<samp class="full-id"><span>wv39stm5qx8d</span>  <em>[open work]</em>       Fix broken links in the published README</samp>
+<samp class="record">  <b>Slug:</b>             <span>broken-links</span></samp>
+<samp class="record">  <b>Progress:</b>         Root-relative links skip the project directory.</samp>
+<samp class="record">  <b>Verification:</b>     The link works at / but fails at /project/.</samp>
+<samp class="record">  <b>Next step:</b>        Try install/ in /project/</samp></code><code class="agent"><span class="prompt"><b>You</b>
 Save the next check in <span>broken-links</span> so I can switch agents.</span>
 <b>Codex</b>
 <kbd><i>$</i> lorebin edit <span>broken-links</span> <span>--replace</span> <em>"Next step"</em> <span>-m</span> <em>"Try install/ in /project/"</em></kbd>
@@ -191,74 +189,74 @@ Saved the next check in <span>wv39stm5qx8d</span>.
 <span class="prompt"><b>You</b>
 Resume <span>broken-links</span>.</span>
 <b>OpenCode</b>
-<kbd><i>$</i> lorebin show <span>broken-links</span> <span>--json</span></kbd>
+<kbd><i>$</i> lorebin resume <span>broken-links</span> <span>--json</span></kbd>
 
 I'll check that install/ opens /project/install/ on the published site.</code></pre>
         <pre class="decision"><code class="developer"><i>$</i> lorebin list <span>--type</span> decision
-<samp><span>wv3a</span>  <em>[decision]</em>        Use relative links in project docs</samp>
-<samp>      <b>Slug:</b>             <span>relative-links</span></samp>
+<samp class="list-row"><span>wv3a</span>  <em>[decision]</em>  Use relative links in project docs</samp>
+<samp class="list-row">      <b>Slug:</b>       <span>relative-links</span></samp>
 
 <i>$</i> lorebin show <span>relative-links</span>
-<span>wv3ahz7zm98d</span>  <em>[decision]</em>
-<samp class="record"><b>Title:</b>         Use relative links in project docs</samp>
-<samp class="record"><b>Slug:</b>          <span>relative-links</span></samp>
-<samp class="record"><b>Created:</b>       2026-12-12T21:50:00.000Z</samp>
-<samp class="record"><b>Source:</b>        <span>wv39stm5qx8d</span></samp>
-<samp class="record"><b>Summary:</b>       The site can live under /project/. Links starting with / skip that directory.</samp></code><code class="agent"><span class="prompt"><b>You</b>
+<samp class="full-id"><span>wv3ahz7zm98d</span>  <em>[decision]</em>        Use relative links in project docs</samp>
+<samp class="record">  <b>Slug:</b>             <span>relative-links</span></samp>
+<samp class="record">  <b>Created:</b>          2026-12-12T21:50:00.000Z</samp>
+<samp class="record">  <b>Source:</b>           <span>wv39stm5qx8d</span></samp>
+<samp class="record">  <b>Summary:</b>          The site can live under /project/. Links starting with / skip that directory.</samp></code><code class="agent"><span class="prompt"><b>You</b>
 Why do we use relative links? Check the original investigation.</span>
 <b>Agent</b>
 <kbd><i>$</i> lorebin list <span>--type</span> decision</kbd>
-<samp><span>wv3a</span>  <em>[decision]</em>        Use relative links in project docs</samp>
-<samp>      <b>Slug:</b>             <span>relative-links</span></samp>
+<samp class="list-row"><span>wv3a</span>  <em>[decision]</em>  Use relative links in project docs</samp>
+<samp class="list-row">      <b>Slug:</b>       <span>relative-links</span></samp>
 
 <kbd><i>$</i> lorebin show <span>relative-links</span> <span>--json</span></kbd>
 <kbd><i>$</i> lorebin show <span>wv39stm5qx8d</span> <span>--json</span></kbd>
 
 Decision <span>relative-links</span> cites task <span>broken-links</span>. The team found that /install/ took visitors out of /project/. Using install/ kept them on the project site.</code></pre>
-        <pre class="ready"><code class="developer"><i>$</i> lorebin new <em>"Publish the docs"</em> <span>--slug</span> <span>publish-docs</span> <span>--depends-on</span> <span>review-guide</span>
+        <pre class="ready"><code class="developer"><i>$</i> lorebin add <em>"Publish the docs"</em> <span>--slug</span> <span>publish-docs</span> <span>--depends-on</span> <span>review-guide</span>
 <span>x40r9ha16n8d</span>
 
 <i>$</i> lorebin list <span>--ready</span>
-<samp><span>x40r5</span>  <em>[open task]</em>       Review the installation guide</samp>
-<samp>       <b>Slug:</b>             <span>review-guide</span></samp>
+<samp class="list-row"><span>x40r5</span>  <em>[open work]</em>  Review the installation guide</samp>
+<samp class="list-row">       <b>Slug:</b>        <span>review-guide</span></samp>
 
-<i>$</i> lorebin edit <span>review-guide</span> <span>--status</span> closed
+<i>$</i> lorebin done <span>review-guide</span>
 <span>x40r5n8fmb8d</span>
 
 <i>$</i> lorebin list <span>--ready</span>
-<samp><span>x40r9</span>  <em>[open task]</em>       Publish the docs</samp>
-<samp>       <b>Slug:</b>             <span>publish-docs</span></samp></code><code class="agent"><span class="prompt"><b>You</b>
+<samp class="list-row"><span>x40r9</span>  <em>[open work]</em>  Publish the docs</samp>
+<samp class="list-row">       <b>Slug:</b>        <span>publish-docs</span></samp></code><code class="agent"><span class="prompt"><b>You</b>
 What's ready to start? Can we publish the docs?</span>
 <b>Agent</b>
 <kbd><i>$</i> lorebin list <span>--ready</span></kbd>
-<samp><span>x40r5</span>  <em>[open task]</em>       Review the installation guide</samp>
-<samp>       <b>Slug:</b>             <span>review-guide</span></samp>
+<samp class="list-row"><span>x40r5</span>  <em>[open work]</em>  Review the installation guide</samp>
+<samp class="list-row">       <b>Slug:</b>        <span>review-guide</span></samp>
 
 <kbd><i>$</i> lorebin show <span>publish-docs</span> <span>--json</span></kbd>
 
 You can review the installation guide now. Once you close <span>review-guide</span>,
 <span>publish-docs</span> will appear in <span>lorebin list --ready</span>.</code></pre>
-        <pre class="search"><code class="developer"><i>$</i> lorebin search <span>--local</span> <em>"reinstall"</em> <span>--max-bytes</span> 300
-<samp><span>r3nw</span>  <em>[closed task]</em>     uv reinstalls module-provided packages pulled in as transitive dependencies</samp>
-<samp>      <b>Matched:</b>          stem reinstall -&gt; reinstalls (title), linked from <span>k7mx4p9q2v8d</span></samp>
-<samp>      <b>Path:</b>             .lorebin/records/<wbr>r3nw8v2bk5ft/<wbr>RECORD.md</samp>
-<samp>      <b>Attempts:</b>         Pin the torch version supplied by EasyBuild.</samp>
-<samp>      <b>Section:</b>          Findings (checked 2026-10-30)</samp>
-<samp>      <b>Passage:</b>          Pinning failed on JURECA because the index lacked torch 2.9.1+cu128.</samp>
-<samp>      <b>Section:</b>          Resolution (2026-10-30)</samp>
-<samp>      <b>Passage:</b>          The resolver used local metadata-only wheels for module packages.</samp>
+        <pre class="search"><code class="developer"><i>$</i> lorebin remember <em>"Third attempts recovered uploads"</em> \
+  <span>--file</span> settings.json <span>-m</span> <em>"89 of 141 third attempts succeeded."</em> \
+  <span>--scope</span> <em>"Uploads during the incident window."</em>
+<span>r3nw8v2bk5ft</span>
 
-Omitted 2 passages.</code><code class="agent"><span class="prompt"><b>You</b>
-How did we stop uv from installing a second copy of PyTorch?</span>
+<i>$</i> lorebin recall <em>"third attempt"</em>
+<samp><span>r3nw8v2bk5ft</span>  <em>[finding]</em>         Third attempts recovered uploads</samp>
+<samp class="record">  <b>Passage:</b>          89 of 141 third attempts succeeded.</samp>
+<samp class="record">  <b>Applicability:</b>    Uploads during the incident window.</samp>
+<samp class="record">  <b>Verification:</b>     Unverified</samp>
+<samp class="record">  <b>Path:</b>             .lorebin/records/<wbr>r3nw8v2bk5ft/<wbr>RECORD.md:8</samp></code><code class="agent"><span class="prompt"><b>You</b>
+How many uploads needed a third attempt to succeed?</span>
 <b>Agent</b>
-<kbd><i>$</i> lorebin search <span>--brief --file</span> src/envbuild.zig <span>-n</span> 1</kbd>
-<samp class="brief"><span>r3nw8v2bk5ft</span>  uv reinstalls module-provided packages pulled in as transitive dependencies</samp>
+<kbd><i>$</i> lorebin recall <em>"third attempt"</em></kbd>
+<samp><span>r3nw8v2bk5ft</span>  <em>[finding]</em>         Third attempts recovered uploads</samp>
+<samp class="record">  <b>Passage:</b>          89 of 141 third attempts succeeded.</samp>
+<samp class="record">  <b>Applicability:</b>    Uploads during the incident window.</samp>
+<samp class="record">  <b>Verification:</b>     Unverified</samp>
+<samp class="record">  <b>Path:</b>             .lorebin/records/<wbr>r3nw8v2bk5ft/<wbr>RECORD.md:8</samp>
 
-<kbd><i>$</i> lorebin show <span>r3nw</span> <span>--full --json</span></kbd>
-
-The package index lacked PyTorch <em>2.9.1+cu128</em>, so pinning failed.
-
-Task <span>r3nw8v2bk5ft</span> shows the fix. We gave uv a local wheel with just the package metadata. That satisfied the dependency without reinstalling PyTorch.</code></pre>
+During the incident, <em>89 uploads</em> succeeded on the third attempt.
+We would need a fresh count to estimate the impact today.</code></pre>
         </div>
         <div class="playback" hidden>
           <button type="button" aria-label="Play">
@@ -287,9 +285,9 @@ Task <span>r3nw8v2bk5ft</span> shows the fix. We gave uv a local wheel with just
     </section>
     <section class="features">
       <article>
-        <h2>Connected projects</h2>
-        <p>Choose which projects to search together on your machine. Each project keeps its own records and search settings.</p>
-        <a href="docs/#connect-projects">Connect two projects</a>
+        <h2>Check past findings</h2>
+        <p>See which files, tools and dependencies have changed since someone last checked a result.</p>
+        <a href="docs/#cmd-verify">Inspect a past check</a>
       </article>
       <article>
         <h2>Markdown and Git</h2>
@@ -298,7 +296,7 @@ Task <span>r3nw8v2bk5ft</span> shows the fix. We gave uv a local wheel with just
       </article>
       <article>
         <h2>Suggestion inbox</h2>
-        <p>Send a finding to a connected project for review. A reviewer can turn it into a task or note, add it to an existing record or dismiss it.</p>
+        <p>Send a finding to a connected project for review. A reviewer can turn it into work or a finding, add it to an existing record or dismiss it.</p>
         <a href="docs/#suggestions">Review suggestions</a>
       </article>
       <article>
@@ -312,9 +310,9 @@ Task <span>r3nw8v2bk5ft</span> shows the fix. We gave uv a local wheel with just
         <a href="docs/#search">Search the records</a>
       </article>
       <article>
-        <h2>Tasks from TODOs</h2>
-        <p>Preview TODO comments in your source files and turn the ones you select into tasks. Use the task ID to find the lines that refer to it.</p>
-        <a href="docs/#tasks">Convert TODOs into tasks</a>
+        <h2>Review a change</h2>
+        <p>Find earlier investigations by the files and identifiers in a Git diff. Check the evidence before removing a workaround.</p>
+        <a href="docs/#cmd-review">Review staged or unstaged edits</a>
       </article>
     </section>
     <section id="install">

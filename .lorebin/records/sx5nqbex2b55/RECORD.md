@@ -1,6 +1,6 @@
 # Simplify Project, main and source checks and speed up source scans
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-12T02:44:48.012Z
 - TAGS: performance

@@ -1,6 +1,6 @@
 # Measure search cost as the number of records grows
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-11T23:47:53.748Z
 - TAGS: performance

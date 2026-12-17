@@ -27,7 +27,7 @@ git config commit.gpgsign false
 git config core.autocrlf false
 "$bin" init >/dev/null
 title="Date test passes alone but fails in the suite"
-id=$("$bin" new "$title" --slug date-test --file tests/date.zig)
+id=$("$bin" remember --type work "$title" --slug date-test --file tests/date.zig)
 "$bin" edit date-test --append Attempts -m "Clearing the test cache did not help." >/dev/null
 "$bin" edit date-test --append Verification -m "The date test fails when the time zone test runs first." >/dev/null
 "$bin" edit date-test --append "Next step" -m "Check whether the time zone test restores the original setting." >/dev/null

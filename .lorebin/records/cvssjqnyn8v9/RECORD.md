@@ -1,6 +1,6 @@
 # Synchronize the search index with Markdown records
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-13T03:04:29.899Z
 - TAGS: performance

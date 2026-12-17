@@ -1,6 +1,6 @@
 # Compare handoff evidence in Markdown and Lorebin with fresh agents
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-17T01:10:02.061Z
 - UPDATED: 2026-12-17T01:25:08.866Z

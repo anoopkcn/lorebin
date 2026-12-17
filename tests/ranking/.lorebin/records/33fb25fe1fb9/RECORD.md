@@ -1,6 +1,6 @@
 # Evaluate the four open design questions against the current CLI
 
-- TYPE: task
+- TYPE: work
 - CREATED: 2026-12-12T02:51:24.056Z
 - STATUS: CLOSED
 - FILES: DESIGN.md

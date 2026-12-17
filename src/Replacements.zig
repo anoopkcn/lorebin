@@ -60,7 +60,7 @@ pub fn fromCatalog(catalog: Catalog) !Replacements {
     var graph: Graph = .{};
     for (catalog.records.values()) |record| {
         const newer = record.summary;
-        if (newer.type == .task or Record.isUnapproved(newer.status)) continue;
+        if (newer.type == .work or Record.isUnapproved(newer.status)) continue;
         for (record.links) |link| {
             if (link.kind != .SUPERSEDES) continue;
             const older = catalog.records.get(link.target) orelse continue;
@@ -74,7 +74,7 @@ pub fn read(db: *sql.sqlite3, arena: mem.Allocator) !Replacements {
     const stmt = try sqlite.prepare(db,
         \\SELECT r.id, l.target, r.status, r.kind FROM links l
         \\JOIN records r ON r.doc = l.doc JOIN records old ON old.id = l.target
-        \\WHERE l.kind = 'SUPERSEDES' AND r.kind != 'task' AND r.kind = old.kind
+        \\WHERE l.kind = 'SUPERSEDES' AND r.kind != 'work' AND r.kind = old.kind
         \\ORDER BY r.id, l.position
     );
     defer _ = sql.sqlite3_finalize(stmt);

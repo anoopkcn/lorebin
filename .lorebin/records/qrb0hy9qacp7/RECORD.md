@@ -1,6 +1,6 @@
 # 0.11 - Verify CLI consistency before v0.12 testing
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-16T02:08:23.080Z
 - UPDATED: 2026-12-16T02:55:07.326Z

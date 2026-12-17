@@ -1,6 +1,6 @@
 # Investigate project identity across clones, worktrees and forks
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-12T18:17:55.554Z
 - SOURCE: xaxm33vpq51m

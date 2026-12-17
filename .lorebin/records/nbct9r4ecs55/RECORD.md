@@ -1,6 +1,6 @@
 # list items from most recent to least recent and change the runction of --reverse
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-14T21:12:16.232Z
 - FILES: src/main.zig

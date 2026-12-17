@@ -1,6 +1,6 @@
 # 0.13 - Measure missed and unrelated matches in line and diff reviews
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-16T04:55:49.713Z
 - UPDATED: 2026-12-16T21:53:38.885Z

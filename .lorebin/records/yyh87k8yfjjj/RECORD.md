@@ -1,6 +1,6 @@
 # Measure Mac search times through 100,000 records
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-13T02:40:24.389Z
 - TAGS: performance

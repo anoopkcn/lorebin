@@ -1,6 +1,6 @@
 # Change some defaults
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-13T15:21:39.446Z
 - FILES: src/Registry.zig, src/help.zig, tests/cli.sh, skills/lorebin/SKILL.md, README.md, website/docs/index.html, website/index.html

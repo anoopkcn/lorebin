@@ -1,6 +1,6 @@
 # 0.11 - Consolidate suggestion operations under one command
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-16T02:08:23.049Z
 - UPDATED: 2026-12-16T02:55:07.271Z

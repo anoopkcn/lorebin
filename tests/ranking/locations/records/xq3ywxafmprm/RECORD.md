@@ -1,6 +1,6 @@
 # Test and benchmark record loading on JUPITER and JURECA
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-12T01:53:40.277Z
 - TAGS: performance

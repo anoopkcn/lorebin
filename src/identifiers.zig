@@ -232,7 +232,7 @@ pub fn bestPassage(query: Query, scorer: *ContextQuery.Scorer, record: Record, p
                     .kind = if (spelling == null) .words else if (ascii.eqlIgnoreCase(spelling.?, identifier)) .exact else .variant,
                     .same_file = same_file,
                     .title_hits = title_hits,
-                    .finding = record.summary.type != .task or ContextQuery.keyHeading(section.heading),
+                    .finding = record.summary.type != .work or ContextQuery.keyHeading(section.heading),
                 };
                 if (best == null or Candidate.before({}, candidate, best.?)) {
                     candidate.evidence.terms = try arena.dupe(Str, candidate.evidence.terms);

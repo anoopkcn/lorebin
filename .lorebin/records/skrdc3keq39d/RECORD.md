@@ -1,6 +1,6 @@
 # Reduce the cost of broad context queries
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-12T20:52:00.001Z
 - FILES: src/ContextQuery.zig, src/index.zig, tests/cli.sh, .lorebin/records/cv3fnmcnt1g0/bench_projects.py

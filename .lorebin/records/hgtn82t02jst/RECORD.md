@@ -1,6 +1,6 @@
 # Dropped proposal for an experiment walkthrough
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-15T22:04:22.236Z
 - UPDATED: 2026-12-16T02:09:40.661Z

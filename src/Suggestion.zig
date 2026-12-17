@@ -336,7 +336,7 @@ fn previewIfMissing(s: Suggestion, r: Registry, p: Project, record: Record) !?Pr
         if (section.level == 2 and mem.eql(u8, section.heading, heading)) return null;
     }
     if (s.status == .accepted) return error.SuggestionConflict;
-    if (record.summary.type == .decision) return error.DecisionTarget;
+    if (record.content != .finding and record.content != .work) return error.DecisionTarget;
     try record.checkNewSection();
     var report = std.Io.Writer.Allocating.init(arena);
     try s.writeSubmission(&report.writer, .quote);
@@ -372,12 +372,16 @@ fn previewIfMissing(s: Suggestion, r: Registry, p: Project, record: Record) !?Pr
     };
 }
 
-pub fn send(r: Registry, p: Project, proposal: Suggestion, resubmit: bool) !Suggestion {
-    _ = try Record.parse(r.arena, proposal.id, try proposal.markdown(p), "");
+pub fn digest(proposal: Suggestion, arena: mem.Allocator) !Str {
     const parts = [_]Str{
         proposal.sender, proposal.recipient, proposal.source orelse "", @tagName(proposal.type), proposal.title, proposal.body.?, proposal.properties,
     };
-    const fingerprint = try Record.revision(r.arena, try mem.join(r.arena, "\x00", if (proposal.properties.len == 0) parts[0..6] else &parts));
+    return Record.revision(arena, try mem.join(arena, "\x00", if (proposal.properties.len == 0) parts[0..6] else &parts));
+}
+
+pub fn send(r: Registry, p: Project, proposal: Suggestion, resubmit: bool) !Suggestion {
+    _ = try Record.parse(r.arena, proposal.id, try proposal.markdown(p), "");
+    const fingerprint = try proposal.digest(r.arena);
     var ctx = Context.capture(p);
     if (proposal.localSource(p.id.?)) |id| {
         const record = p.read(id) catch null;

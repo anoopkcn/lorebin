@@ -1,6 +1,6 @@
 # add opencode support
 
-- TYPE: task
+- TYPE: work
 - CREATED: 2026-12-12T06:13:21.732Z
 - STATUS: CLOSED
 - TAGS: agents

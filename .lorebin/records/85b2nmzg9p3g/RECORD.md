@@ -1,6 +1,6 @@
 # 0.12 - Test upgrades and document compatibility
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-15T22:04:53.578Z
 - UPDATED: 2026-12-16T09:34:13.308Z

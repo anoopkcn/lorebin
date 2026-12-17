@@ -1,6 +1,6 @@
 # Release Lorebin 0.2.0
 
-- TYPE: task
+- TYPE: work
 - CREATED: 2026-12-12T06:04:02.164Z
 - STATUS: CLOSED
 - FILES: build.zig.zon

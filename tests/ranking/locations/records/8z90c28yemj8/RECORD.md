@@ -1,6 +1,6 @@
 # Speed up linked searches, record lookups and terminal lists in large projects
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-15T21:16:24.834Z
 - UPDATED: 2026-12-15T21:33:37.530Z

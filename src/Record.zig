@@ -5,7 +5,9 @@ const Project = @import("Project.zig");
 const mem = std.mem;
 const Str = []const u8;
 
-pub const Kind = enum { task, note, decision };
+pub const model = @import("model.zig");
+pub const Kind = model.Kind;
+pub const Content = model.Content;
 
 pub const Counts = std.EnumArray(Kind, usize);
 
@@ -86,8 +88,36 @@ const Paragraphs = struct {
     }
 };
 
+pub const Relation = enum {
+    @"DEPENDS-ON",
+    SOURCE,
+    SUPERSEDES,
+    ORIGIN,
+    OVERRIDES,
+    @"BASED-ON",
+    @"CONSTRAINED-BY",
+    CONTRADICTS,
+    SUPPORTS,
+    INFORMS,
+    PRODUCES,
+    @"DERIVED-FROM",
+
+    pub fn name(comptime relation: Relation, comptime format: enum { option, label }) Str {
+        return comptime blk: {
+            const key = @tagName(relation);
+            var buf: [key.len]u8 = undefined;
+            _ = std.ascii.lowerString(&buf, key);
+            if (format == .label) {
+                buf[0] = key[0];
+                mem.replaceScalar(u8, &buf, '-', ' ');
+            }
+            break :blk std.fmt.comptimePrint("{s}", .{buf});
+        };
+    }
+};
+
 pub const Link = struct {
-    kind: enum { @"DEPENDS-ON", SOURCE, SUPERSEDES, ORIGIN },
+    kind: Relation,
     target: Str,
     line: usize,
 };
@@ -107,6 +137,9 @@ pub fn validSlug(name: Str) bool {
 }
 
 summary: Summary,
+subject: ?Str = null,
+conditions: []const model.Condition = &.{},
+content: Content,
 properties: []const Property = &.{},
 updated_key: usize = 0,
 slug_line: usize = 1,
@@ -150,7 +183,7 @@ pub fn timestamp(arena: mem.Allocator, io: std.Io) !Str {
 
 pub fn render(arena: mem.Allocator, io: std.Io, title: Str, kind: Kind, properties: Str) !Str {
     const now = try timestamp(arena, io);
-    const status: Str = if (kind == .task) "- STATUS: OPEN\n" else "";
+    const status: Str = if (kind == .work) "- STATUS: OPEN\n" else "";
     return arena.print("# {s}\n\n- TYPE: {t}\n{s}- CREATED: {s}\n- UPDATED: {s}\n{s}", .{ title, kind, status, now, now, properties });
 }
 
@@ -159,6 +192,7 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
     if (mem.findScalar(u8, text, 0) != null) return invalid(path, 1, "NUL byte in record");
     var title: ?Str = null;
     var kind: ?Kind = null;
+    var fields: model.Fields = .{};
     var status: ?Str = null;
     var created: ?Str = null;
     var updated: ?Str = null;
@@ -250,7 +284,10 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
         else
             mem.trimEnd(u8, line[0..end], " \t");
         try properties.append(arena, .{ .key = key, .value = value, .span = span });
-        if (mem.eql(u8, key, "SLUG")) {
+        if (fields.property(arena, key, value) catch |err| switch (err) {
+            error.InvalidInput => return invalid(path, line_no, "invalid or duplicate memory property"),
+            else => return err,
+        }) {} else if (mem.eql(u8, key, "SLUG")) {
             if (slug != null) return invalid(path, line_no, "duplicate SLUG");
             if (!validSlug(value)) return invalid(path, line_no, "invalid SLUG. Use lowercase letters, digits and internal hyphens. IDs are reserved.");
             slug = value;
@@ -284,7 +321,7 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
                 const trimmed = mem.trim(u8, item, " \t");
                 if (trimmed.len != 0) try list.append(arena, trimmed);
             }
-        } else if (std.meta.stringToEnum(@FieldType(Link, "kind"), key)) |relation| {
+        } else if (std.meta.stringToEnum(Relation, key)) |relation| {
             if (relation == .ORIGIN) {
                 if (saw_origin) return invalid(path, line_no, "duplicate ORIGIN");
                 if (Project.qualified(value) == null) return invalid(path, line_no, "ORIGIN requires one qualified record ID");
@@ -303,17 +340,21 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
     try sections.append(arena, current);
     if (title == null) return invalid(path, 1, "missing title");
     if (kind == null) return invalid(path, header_line, "missing TYPE");
-    if (kind == .task) {
+    if (kind == .work) {
         const value = status orelse return invalid(path, header_line, "missing STATUS");
         if (!mem.eql(u8, value, "OPEN") and !mem.eql(u8, value, "CLOSED"))
             return invalid(path, status_line, "invalid STATUS");
     }
 
+    const content = fields.content(kind.?, title.?, status, sections.items) catch return invalid(path, header_line, "property does not apply to this record type");
     const creation = created orelse return invalid(path, header_line, "missing CREATED");
     const last_change = updated orelse creation;
     if (mem.lessThan(u8, last_change, creation))
         return invalid(path, mem.countScalar(u8, text[0..updated_key], '\n') + 1, "UPDATED cannot precede CREATED");
     return .{
+        .content = content,
+        .subject = fields.subject,
+        .conditions = fields.conditions.items,
         .summary = .{
             .id = id,
             .path = path,
@@ -321,7 +362,7 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
             .created = creation,
             .updated = last_change,
             .title = title.?,
-            .type = kind.?,
+            .type = std.meta.activeTag(content),
             .status = status,
             .slug = slug,
         },
@@ -351,8 +392,50 @@ fn fenceLine(fence: *Str, line: Str) bool {
     return true;
 }
 
-pub fn taskHasStatus(record: Record, status: Str) bool {
-    return record.summary.type == .task and mem.eql(u8, record.summary.status.?, status);
+pub const Domain = struct {
+    kind: Kind,
+    subject: ?Str,
+    conditions: []const model.Condition,
+
+    pub fn copy(self: Domain, arena: mem.Allocator) !Domain {
+        const conditions = try arena.dupe(model.Condition, self.conditions);
+        for (conditions) |*c| {
+            c.name = try arena.dupe(u8, c.name);
+            c.value = try arena.dupe(u8, c.value);
+        }
+        return .{ .kind = self.kind, .subject = if (self.subject) |path| try arena.dupe(u8, path) else null, .conditions = conditions };
+    }
+
+    pub fn same(self: Domain, other: Domain) bool {
+        return mem.eql(u8, self.subject orelse "", other.subject orelse "") and self.conditions.len == other.conditions.len and model.compare(self.conditions, other.conditions) == .matches;
+    }
+
+    pub fn issue(self: Domain, relation: Relation, target: Domain) ?Str {
+        switch (relation) {
+            .OVERRIDES => {
+                if (self.kind != .decision or target.kind != .decision or self.subject == null or
+                    !mem.eql(u8, self.subject.?, target.subject orelse "") or
+                    self.conditions.len <= target.conditions.len or model.compare(target.conditions, self.conditions) != .matches)
+                    return "OVERRIDES requires a broader decision on the same subject";
+            },
+            .SUPERSEDES => {
+                if (self.kind == .work) return "work cannot supersede";
+                if (self.kind != target.kind) return "cannot supersede a record of another type";
+                if (!self.same(target)) return "SUPERSEDES requires the same subject and conditions";
+            },
+            .@"CONSTRAINED-BY" => if (target.kind != .constraint) return "CONSTRAINED-BY requires a constraint",
+            else => {},
+        }
+        return null;
+    }
+};
+
+pub fn domain(record: *const Record) Domain {
+    return .{ .kind = std.meta.activeTag(record.content), .subject = record.subject, .conditions = record.conditions };
+}
+
+pub fn workHasStatus(record: Record, status: Str) bool {
+    return record.summary.type == .work and mem.eql(u8, record.summary.status.?, status);
 }
 
 fn sectionEnd(record: *const Record, i: usize) usize {
@@ -395,8 +478,8 @@ fn splice(record: Record, arena: mem.Allocator, old: Str, new: Str) !Str {
 
 fn changeField(record: Record, arena: mem.Allocator, field: @FieldType(Edit, "field")) !Str {
     const key = field.key;
-    if (mem.eql(u8, key, "STATUS") and record.summary.type != .task) {
-        diagnostic(.red, "Only tasks can be opened or closed.", .{});
+    if (mem.eql(u8, key, "STATUS") and record.summary.type != .work) {
+        diagnostic(.red, "Only work can be opened or closed.", .{});
         return error.InvalidInput;
     }
     const separators: Str = if (mem.eql(u8, key, "TAGS") or mem.eql(u8, key, "FILES")) "," else ", \t";
@@ -405,7 +488,11 @@ fn changeField(record: Record, arena: mem.Allocator, field: @FieldType(Edit, "fi
     for (record.properties) |prop| {
         if (!mem.eql(u8, prop.key, key)) continue;
         var replacement = field.value;
-        if (field.action != .set) {
+        if (mem.eql(u8, key, "WHEN") or mem.eql(u8, key, "METRIC")) {
+            const name = mem.sliceTo(field.value.?, '=');
+            if (!mem.eql(u8, mem.sliceTo(prop.value, '='), name)) continue;
+            if (field.action == .remove) replacement = null;
+        } else if (field.action != .set) {
             var matched = false;
             var values: std.ArrayList(Str) = .empty;
             var parts = mem.tokenizeAny(u8, prop.value, separators);
@@ -496,7 +583,7 @@ test "parse keeps preamble bullets, multi-line header comments, inline backticks
 
     const doc =
         "# Title\n\n" ++
-        "- TYPE: task\n- CREATED: 2026-12-01T00:00:00.000Z\n" ++
+        "- TYPE: work\n- CREATED: 2026-12-01T00:00:00.000Z\n" ++
         "- STATUS: OPEN <!-- multi\n" ++
         "line -->\n" ++
         "- VERIFIED:   \n" ++
@@ -523,16 +610,16 @@ test "parse keeps preamble bullets, multi-line header comments, inline backticks
     const stamped = try legacy.edited(alloc, .{ .field = .{ .key = "UPDATED", .value = stamp } });
     try testing.expectEqualStrings(stamp, (try parse(alloc, rec.summary.id, stamped, null)).summary.updated);
 
-    try testing.expectError(error.InvalidRecord, parse(alloc, "aaaaaaaaaaaa", "# T\n\n- TYPE: task\n- CREATED: 2026-12-01T00:00:00.000Z\n- STATUS: open\n", null));
-    try testing.expectError(error.InvalidRecord, parse(alloc, "aaaaaaaaaaaa", "# T\n\n- TYPE: task\n- CREATED: 2026-12-01T00:00:00.000Z\n- STATUS: OPEN\n\x00", null));
+    try testing.expectError(error.InvalidRecord, parse(alloc, "aaaaaaaaaaaa", "# T\n\n- TYPE: work\n- CREATED: 2026-12-01T00:00:00.000Z\n- STATUS: open\n", null));
+    try testing.expectError(error.InvalidRecord, parse(alloc, "aaaaaaaaaaaa", "# T\n\n- TYPE: work\n- CREATED: 2026-12-01T00:00:00.000Z\n- STATUS: OPEN\n\x00", null));
 
-    const crlf = try parse(alloc, "aaaaaaaaaaaa", "# T\r\n\r\n- TYPE: task\r\n- CREATED: 2026-12-01T00:00:00.000Z\r\n- STATUS: OPEN\r\n\r\n## Findings\r\n\r\nOne.\r\n", null);
+    const crlf = try parse(alloc, "aaaaaaaaaaaa", "# T\r\n\r\n- TYPE: work\r\n- CREATED: 2026-12-01T00:00:00.000Z\r\n- STATUS: OPEN\r\n\r\n## Findings\r\n\r\nOne.\r\n", null);
     const updated = try crlf.edited(alloc, .{ .append = .{ .section = "findings", .text = "Two.\n\nThree.\n" } });
-    try testing.expectEqualStrings("# T\r\n\r\n- TYPE: task\r\n- CREATED: 2026-12-01T00:00:00.000Z\r\n- STATUS: OPEN\r\n\r\n## Findings\r\n\r\nOne.\r\n\r\nTwo.\r\n\r\nThree.\r\n", updated);
+    try testing.expectEqualStrings("# T\r\n\r\n- TYPE: work\r\n- CREATED: 2026-12-01T00:00:00.000Z\r\n- STATUS: OPEN\r\n\r\n## Findings\r\n\r\nOne.\r\n\r\nTwo.\r\n\r\nThree.\r\n", updated);
 
-    const lf = try parse(alloc, "aaaaaaaaaaaa", "# T\n\n- TYPE: task\n- CREATED: 2026-12-01T00:00:00.000Z\n- STATUS: OPEN\n\n## Findings\n\nOne.\n", null);
+    const lf = try parse(alloc, "aaaaaaaaaaaa", "# T\n\n- TYPE: work\n- CREATED: 2026-12-01T00:00:00.000Z\n- STATUS: OPEN\n\n## Findings\n\nOne.\n", null);
     const lf_updated = try lf.edited(alloc, .{ .append = .{ .section = "findings", .text = "Two.\r\nThree.\r\n" } });
-    try testing.expectEqualStrings("# T\n\n- TYPE: task\n- CREATED: 2026-12-01T00:00:00.000Z\n- STATUS: OPEN\n\n## Findings\n\nOne.\n\nTwo.\nThree.\n", lf_updated);
+    try testing.expectEqualStrings("# T\n\n- TYPE: work\n- CREATED: 2026-12-01T00:00:00.000Z\n- STATUS: OPEN\n\n## Findings\n\nOne.\n\nTwo.\nThree.\n", lf_updated);
 }
 
 test "section and property edits preserve surrounding Markdown and CRLF" {
@@ -540,7 +627,7 @@ test "section and property edits preserve surrounding Markdown and CRLF" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const alloc = arena.allocator();
-    const header = "# T\r\n\r\n- TYPE: task\r\n- CREATED: 2026-12-01T00:00:00.000Z\r\n- STATUS: OPEN <!-- reviewed -->\r\n- TAGS: one, two\r\n- CUSTOM: keep\r\n\r\n";
+    const header = "# T\r\n\r\n- TYPE: work\r\n- CREATED: 2026-12-01T00:00:00.000Z\r\n- STATUS: OPEN <!-- reviewed -->\r\n- TAGS: one, two\r\n- CUSTOM: keep\r\n\r\n";
     const first = "## Findings\r\n\r\nFirst.\r\n\r\n## Findings\r\n\r\n";
     const last = "## Next step\r\n\r\nShip.\r\n";
     const record = try parse(alloc, "aaaaaaaaaaaa", header ++ first ++ "Old.\r\n\r\n### Details\r\n\r\nOld too.\r\n\r\n" ++ last, null);
@@ -548,7 +635,7 @@ test "section and property edits preserve surrounding Markdown and CRLF" {
     try testing.expectEqualStrings(header ++ first ++ "One.\r\n\r\nTwo.\r\n\r\n" ++ last, replaced);
     const modified = try parse(alloc, record.summary.id, replaced, null);
     const without = try modified.edited(alloc, .{ .field = .{ .key = "TAGS", .value = "one", .action = .remove } });
-    try testing.expectEqualStrings("# T\r\n\r\n- TYPE: task\r\n- CREATED: 2026-12-01T00:00:00.000Z\r\n- STATUS: OPEN <!-- reviewed -->\r\n- TAGS: two\r\n- CUSTOM: keep\r\n\r\n" ++ first ++ "One.\r\n\r\nTwo.\r\n\r\n" ++ last, without);
+    try testing.expectEqualStrings("# T\r\n\r\n- TYPE: work\r\n- CREATED: 2026-12-01T00:00:00.000Z\r\n- STATUS: OPEN <!-- reviewed -->\r\n- TAGS: two\r\n- CUSTOM: keep\r\n\r\n" ++ first ++ "One.\r\n\r\nTwo.\r\n\r\n" ++ last, without);
 }
 
 test "record timestamps require UTC milliseconds and updates cannot precede creation" {
@@ -564,7 +651,7 @@ test "record timestamps require UTC milliseconds and updates cannot precede crea
     }) |value| try testing.expect(!validTimestamp(value));
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
-    const header = "# Title\n\n- TYPE: note\n";
+    const header = "# Title\n\n- TYPE: finding\n";
     const field = "- CREATED: 2026-12-01T00:00:00.000Z\n";
     try testing.expectError(error.InvalidRecord, parse(arena.allocator(), "aaaaaaaaaaaa", header, null));
     try testing.expectError(error.InvalidRecord, parse(arena.allocator(), "aaaaaaaaaaaa", header ++ field ++ field, null));

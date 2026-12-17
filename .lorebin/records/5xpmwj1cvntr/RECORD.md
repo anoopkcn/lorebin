@@ -1,6 +1,6 @@
 # Compare guided history with Git on 24 historical tasks
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-16T23:49:26.477Z
 - UPDATED: 2026-12-17T00:45:59.899Z

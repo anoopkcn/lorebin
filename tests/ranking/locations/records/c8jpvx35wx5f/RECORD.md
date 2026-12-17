@@ -1,6 +1,6 @@
 # When to filter ranked searches by tag in SQLite
 
-- TYPE: note
+- TYPE: finding
 - CREATED: 2026-12-15T21:32:51.860Z
 - UPDATED: 2026-12-15T21:32:51.860Z
 - TAGS: performance

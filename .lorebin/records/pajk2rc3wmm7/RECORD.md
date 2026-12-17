@@ -1,6 +1,6 @@
 # Simplify Catalog, Project, index helpers and redundant CLI test
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-12T03:42:38.112Z
 - FILES: src/Catalog.zig, src/Project.zig, src/index.zig, tests/cli.sh

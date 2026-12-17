@@ -1,0 +1,348 @@
+const std = @import("std");
+const mem = std.mem;
+const sql = @import("sqlite");
+const sqlite = @import("sqlite.zig");
+const sync = @import("sync.zig");
+const metadata = @import("metadata.zig");
+const Project = @import("Project.zig");
+const Catalog = @import("Catalog.zig");
+const Record = @import("Record.zig");
+const Replacements = @import("Replacements.zig");
+const List = @import("List.zig");
+const model = Record.model;
+const Str = []const u8;
+const evidence = @import("evidence.zig");
+
+pub const Context = struct {
+    project: Project,
+    env: *const std.process.Environ.Map,
+    conditions: []const model.Condition,
+    comparison: evidence.Options,
+
+    fn assess(context: Context, nodes: []Node, bases: []const evidence.Baseline) !void {
+        const checks = try evidence.assess(context.project, context.env, bases, context.comparison);
+        for (nodes, checks) |*node, check| node.check = check;
+    }
+};
+
+fn fromIndex(db: *sql.sqlite3, arena: mem.Allocator, subject: Str, descendants: bool) !Catalog {
+    const statement = try sqlite.prepare(db, if (descendants)
+        "SELECT doc FROM records WHERE subject = ?1 OR (subject >= ?1 || '.' AND subject < ?1 || '/') ORDER BY id"
+    else
+        "SELECT doc FROM records WHERE subject = ?1 ORDER BY id");
+    defer _ = sql.sqlite3_finalize(statement);
+    try sqlite.bind(statement, 1, subject);
+    const rows = try metadata.Rows.init(db, metadata.selects);
+    defer rows.deinit();
+    var found = Catalog{ .arena = arena };
+    while (try sqlite.step(statement)) {
+        const record = try arena.create(Record);
+        record.* = try rows.read(arena, sql.sqlite3_column_int64(statement, 0), true);
+        try found.records.put(arena, record.summary.id, record);
+    }
+    return found;
+}
+
+pub fn select(project: Project, subject: Str, descendants: bool) !Catalog {
+    if (!model.validName(subject)) return error.InvalidInput;
+    return sync.query(Catalog, project, fromIndex, .{ project.arena, subject, descendants }) catch |err| {
+        if (!sync.canFallback(err)) return err;
+        const all = try Catalog.load(project);
+        var found = Catalog{ .arena = project.arena };
+        for (all.records.values()) |record| {
+            const path = record.subject orelse continue;
+            if (if (descendants) model.within(path, subject) else mem.eql(u8, path, subject))
+                try found.records.put(project.arena, record.summary.id, record);
+        }
+        return found;
+    };
+}
+
+const Node = struct {
+    record: Record.Summary,
+    subject: ?Str,
+    conditions: []const model.Condition,
+    content: Record.Content,
+    links: []const Record.Link,
+    applicability: model.Applicability,
+    check: evidence.Assessment,
+    summary: ?Str,
+    superseded_by: []const Str,
+    lifecycle: enum { current, superseded, unapproved, overridden, closed },
+    depth: usize = 0,
+
+    fn init(record: *const Record, history: Replacements, applicability: model.Applicability) Node {
+        const summary = history.annotate(record.summary);
+        const replacements = history.forId(summary.id);
+        var intro = record.sections[0].paragraphs();
+        const text = intro.next();
+        return .{
+            .summary = if (text != null and text.?.len <= 640) text else null,
+            .record = summary,
+            .subject = record.subject,
+            .conditions = record.conditions,
+            .content = record.content.preview(640),
+            .links = record.links,
+            .applicability = applicability,
+            .check = .{ .id = record.summary.id, .status = .unverified, .verified = record.verified },
+            .superseded_by = replacements,
+            .lifecycle = if (replacements.len != 0) .superseded else if (Record.isUnapproved(summary.status)) .unapproved else if (record.workHasStatus("CLOSED")) .closed else .current,
+        };
+    }
+
+    fn print(node: Node, arena: mem.Allocator, list: *List) !void {
+        try list.details(arena, node.record, node);
+        if (node.summary) |text| try list.field("Summary", text);
+        switch (node.content) {
+            .decision => |d| if (d.rationale) |text| try list.field("Rationale", text),
+            .finding => |f| if (f.evidence) |text| try list.field("Evidence", text),
+            .work => |w| if (!w.closed) {
+                if (w.next) |text| try list.field("Next step", text);
+            },
+            else => {},
+        }
+        try list.field("State", try arena.print("{t}, {t}", .{ node.lifecycle, node.applicability }));
+        try list.assessment(arena, node.check);
+        try list.replacements(node.superseded_by);
+        try list.links(node.links);
+    }
+};
+
+pub const Result = struct {
+    matches: []const Node,
+    omitted: usize,
+
+    pub fn print(result: Result, arena: mem.Allocator, list: *List) !void {
+        list.spaced = true;
+        for (result.matches) |node| try node.print(arena, list);
+        try list.omitted(result.omitted, .record, false);
+        if (result.matches.len == 0) try list.term.writer.writeAll("No matching records.\n");
+    }
+};
+
+pub fn recall(catalog: Catalog, context: Context, limit: usize) !Result {
+    const history = try Replacements.fromCatalog(catalog);
+    const records = catalog.records.values();
+    const capacity = @min(limit, records.len);
+    const matches = try catalog.arena.alloc(Node, capacity);
+    const bases = try catalog.arena.alloc(evidence.Baseline, capacity);
+    var count: usize = 0;
+    outer: for ([_]model.Applicability{ .matches, .unknown, .changed }) |state| {
+        for ([_]bool{ true, false }) |current| {
+            for (records) |record| {
+                if (count == capacity) break :outer;
+                if (model.compare(record.conditions, context.conditions) != state) continue;
+                const node = Node.init(record, history, state);
+                if ((node.lifecycle == .current) != current) continue;
+                matches[count] = node;
+                bases[count] = try .fromRecord(catalog.arena, record.*);
+                count += 1;
+            }
+        }
+    }
+    try context.assess(matches[0..count], bases[0..count]);
+    return .{ .matches = matches[0..count], .omitted = records.len - count };
+}
+
+pub const Resolution = struct {
+    subject: Str,
+    status: enum { resolved, unknown, conflict } = .unknown,
+    value: ?Str = null,
+    ids: []const Str = &.{},
+    candidates: []const Node,
+
+    pub fn print(result: Resolution, arena: mem.Allocator, list: *List) !void {
+        var heading: List = .{ .term = list.term, .columns = list.columns, .key_width = 0 };
+        try heading.item(result.subject, @tagName(result.status), switch (result.status) {
+            .resolved => .green,
+            .unknown => .dim,
+            .conflict => .yellow,
+        }, result.value);
+        list.started = true;
+        list.spaced = true;
+        for (result.candidates) |node| try node.print(arena, list);
+    }
+};
+
+pub fn resolve(subject: Str, context: Context) !Resolution {
+    const project = context.project;
+    const arena = project.arena;
+    const catalog = try select(project, subject, false);
+    const history = try Replacements.fromCatalog(catalog);
+    var nodes: std.ArrayList(Node) = .empty;
+    var bases: std.ArrayList(evidence.Baseline) = .empty;
+    var overridden: std.StringHashMapUnmanaged(void) = .empty;
+    var uncertain = false;
+    for (catalog.records.values()) |record| {
+        if (record.content != .decision and record.content != .constraint) continue;
+        const node = Node.init(record, history, model.compare(record.conditions, context.conditions));
+        try nodes.append(arena, node);
+        try bases.append(arena, try .fromRecord(arena, record.*));
+        if (node.lifecycle != .current or node.applicability != .matches or record.content != .decision) continue;
+        for (record.links) |link| {
+            if (link.kind != .OVERRIDES) continue;
+            const target = catalog.records.get(link.target);
+            if (target == null or record.domain().issue(.OVERRIDES, target.?.domain()) != null) {
+                @import("terminal.zig").diagnostic(.red, "Invalid OVERRIDES link from {s} to {s}. Run 'lorebin doctor'.", .{ record.summary.id, link.target });
+                return error.InvalidRecord;
+            }
+            try overridden.put(arena, link.target, {});
+        }
+    }
+    try context.assess(nodes.items, bases.items);
+    var result = Resolution{ .subject = subject, .candidates = nodes.items };
+    var chosen: std.StringArrayHashMapUnmanaged(void) = .empty;
+    var conflict = false;
+    for (nodes.items) |*node| {
+        if (node.lifecycle != .current or node.content != .decision) continue;
+        if (overridden.contains(node.record.id)) {
+            node.lifecycle = .overridden;
+            continue;
+        }
+        switch (node.applicability) {
+            .changed => continue,
+            .unknown => {
+                uncertain = true;
+                continue;
+            },
+            .matches => {},
+        }
+        const value = node.content.decision.value;
+        if (result.value) |previous| {
+            if (!mem.eql(u8, previous, value)) conflict = true;
+        }
+        result.value = value;
+        try chosen.put(arena, node.record.id, {});
+    }
+    for (nodes.items) |node| {
+        if (!chosen.contains(node.record.id)) continue;
+        for (node.links) |link| {
+            if (link.kind == .CONTRADICTS and chosen.contains(link.target)) conflict = true;
+        }
+    }
+    if (conflict or uncertain) result.value = null;
+    result.status = if (conflict) .conflict else if (result.value == null) .unknown else .resolved;
+    if (result.status == .resolved) result.ids = chosen.keys();
+    return result;
+}
+
+fn follows(kind: Record.Relation, reverse: bool, outgoing: bool) bool {
+    return switch (kind) {
+        .CONTRADICTS => true,
+        .SUPPORTS, .INFORMS, .PRODUCES => outgoing == reverse,
+        else => outgoing != reverse,
+    };
+}
+
+const Queue = std.StringArrayHashMapUnmanaged(usize);
+
+const Indexed = struct {
+    edges: *sql.sqlite3_stmt,
+    lookup: *sql.sqlite3_stmt,
+    rows: metadata.Rows,
+    reverse: bool,
+
+    fn expand(store: Indexed, arena: mem.Allocator, queue: *Queue, id: Str, level: usize) !void {
+        try sqlite.check(sql.sqlite3_reset(store.edges));
+        try sqlite.bind(store.edges, 1, id);
+        while (try sqlite.step(store.edges)) {
+            const outgoing = sql.sqlite3_column_int(store.edges, 4) != 0;
+            const kind = std.meta.stringToEnum(Record.Relation, try sqlite.column(store.edges, 1)) orelse return error.CorruptIndex;
+            if (!follows(kind, store.reverse, outgoing)) continue;
+            const next = try sqlite.column(store.edges, if (outgoing) 2 else 0);
+            if (!queue.contains(next)) try queue.put(arena, try arena.dupe(u8, next), level);
+        }
+    }
+
+    fn read(store: Indexed, arena: mem.Allocator, id: Str) !Record {
+        try sqlite.check(sql.sqlite3_reset(store.lookup));
+        try sqlite.bind(store.lookup, 1, id);
+        if (!try sqlite.step(store.lookup)) return error.MissingRecord;
+        return store.rows.read(arena, sql.sqlite3_column_int64(store.lookup, 0), true);
+    }
+};
+
+const InMemory = struct {
+    catalog: Catalog,
+    edges: std.StringHashMapUnmanaged(std.ArrayList(Str)) = .empty,
+
+    fn expand(store: InMemory, arena: mem.Allocator, queue: *Queue, id: Str, level: usize) !void {
+        const neighbors = store.edges.get(id) orelse return;
+        for (neighbors.items) |next| _ = try queue.getOrPutValue(arena, next, level);
+    }
+
+    fn read(store: InMemory, _: mem.Allocator, id: Str) !Record {
+        const record = store.catalog.records.get(id) orelse return error.MissingRecord;
+        return record.*;
+    }
+};
+
+const Trace = struct {
+    arena: mem.Allocator,
+    id: Str,
+    context: Context,
+    reverse: bool,
+    depth: usize,
+    limit: usize,
+
+    fn walk(trace: Trace, store: anytype, history: Replacements) !Result {
+        var queue: Queue = .empty;
+        try queue.put(trace.arena, trace.id, 0);
+        var i: usize = 0;
+        while (i < queue.count()) : (i += 1) {
+            const level = queue.values()[i];
+            if (level >= trace.depth) break;
+            try store.expand(trace.arena, &queue, queue.keys()[i], level + 1);
+        }
+        const matches = try trace.arena.alloc(Node, @min(trace.limit, queue.count()));
+        const bases = try trace.arena.alloc(evidence.Baseline, matches.len);
+        for (matches, 0..) |*node, j| {
+            const record = try store.read(trace.arena, queue.keys()[j]);
+            node.* = Node.init(&record, history, model.compare(record.conditions, trace.context.conditions));
+            node.depth = queue.values()[j];
+            bases[j] = try .fromRecord(trace.arena, record);
+        }
+        try trace.context.assess(matches, bases);
+        return .{ .matches = matches, .omitted = queue.count() - matches.len };
+    }
+
+    fn indexed(db: *sql.sqlite3, trace: Trace) !Result {
+        const edges = try sqlite.prepare(db,
+            \\SELECT r.id, l.kind, l.target, l.position, 1 FROM records r JOIN links l USING(doc)
+            \\JOIN records t ON t.id = l.target WHERE r.id = ?1
+            \\UNION ALL
+            \\SELECT r.id, l.kind, l.target, l.position, 0 FROM links l JOIN records r USING(doc)
+            \\WHERE l.target = ?1 ORDER BY 1, 4
+        );
+        defer _ = sql.sqlite3_finalize(edges);
+        const lookup = try sqlite.prepare(db, "SELECT doc FROM records WHERE id = ?");
+        defer _ = sql.sqlite3_finalize(lookup);
+        const rows = try metadata.Rows.init(db, metadata.selects);
+        defer rows.deinit();
+        const store = Indexed{ .edges = edges, .lookup = lookup, .rows = rows, .reverse = trace.reverse };
+        return trace.walk(store, try Replacements.read(db, trace.arena));
+    }
+};
+
+pub fn explain(id: Str, context: Context, reverse: bool, depth: usize, limit: usize) !Result {
+    const project = context.project;
+    const arena = project.arena;
+    const trace = Trace{ .arena = arena, .id = id, .context = context, .reverse = reverse, .depth = depth, .limit = limit };
+    return sync.query(Result, project, Trace.indexed, .{trace}) catch |err| {
+        if (!sync.canFallback(err)) return err;
+        const catalog = try Catalog.load(project);
+        var store = InMemory{ .catalog = catalog };
+        for (catalog.records.values()) |record| {
+            for (record.links) |link| {
+                if (!catalog.records.contains(link.target)) continue;
+                for ([_]bool{ true, false }) |outgoing| {
+                    if (!follows(link.kind, reverse, outgoing)) continue;
+                    const start, const end = if (outgoing) .{ record.summary.id, link.target } else .{ link.target, record.summary.id };
+                    const list = try store.edges.getOrPutValue(arena, start, .empty);
+                    try list.value_ptr.append(arena, end);
+                }
+            }
+        }
+        return trace.walk(store, try Replacements.fromCatalog(catalog));
+    };
+}

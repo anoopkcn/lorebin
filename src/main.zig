@@ -11,6 +11,7 @@ const diff = @import("diff.zig");
 const Registry = @import("Registry.zig");
 const Record = @import("Record.zig");
 const List = @import("List.zig");
+const Output = @import("Output.zig");
 const Suggestion = @import("Suggestion.zig");
 const Catalog = @import("Catalog.zig");
 const index = @import("index.zig");
@@ -22,6 +23,9 @@ const similarity = @import("similar.zig");
 const source = @import("source.zig");
 const verification_history = @import("verification.zig");
 const evidence = @import("evidence.zig");
+const graph = @import("graph.zig");
+const model = Record.model;
+const memory = @import("memory.zig");
 const skill = @import("skill.zig");
 const help = @import("help.zig");
 const Command = help.Command;
@@ -67,7 +71,6 @@ const Args = struct {
         if (args.values.items.len == 0) return null;
         if (args.flag_end > 0) args.flag_end -= 1;
         const name = args.values.orderedRemove(0);
-        if (T == Command and mem.eql(u8, name, "ls")) return .list;
         return std.meta.stringToEnum(T, name) orelse error.InvalidInput;
     }
 
@@ -138,22 +141,22 @@ const Args = struct {
             if (mem.eql(u8, name, "since") or mem.eql(u8, name, "limit"))
                 return invalid("Use {s} with 'show --stale' to filter the project report.", .{arg});
             if (mem.eql(u8, name, "tool") or mem.eql(u8, name, "dependency"))
-                return invalid("Use {s} with 'show ID --evidence' or 'show --stale'.", .{arg});
+                return invalid("Use {s} with 'verify ID' or 'show --stale'.", .{arg});
             return invalid("Remove {s} from '{s}'.", .{ arg, if (view) |mode| mode.usage() else "show ID" });
         }
     }
 
     fn statusFilter(args: *Args, kind: ?Record.Kind) !?Str {
         const state = try args.once("--status") orelse return null;
-        if (kind != null and kind != .task) return invalid("Only tasks have a status. Remove --status or use --type task.", .{});
-        return taskStatus(state);
+        if (kind != null and kind != .work) return invalid("Only work has a status. Remove --status or use --type work.", .{});
+        return workStatus(state);
     }
 
-    fn taskStatus(value: ?Str) !?Str {
+    fn workStatus(value: ?Str) !?Str {
         const v = value orelse return null;
         if (std.ascii.eqlIgnoreCase(v, "open")) return "OPEN";
         if (std.ascii.eqlIgnoreCase(v, "closed")) return "CLOSED";
-        return invalid("Use open or closed for a task status.", .{});
+        return invalid("Use open or closed for work status.", .{});
     }
 
     fn recordType(args: *Args) !?Record.Kind {
@@ -203,73 +206,6 @@ fn singleLine(s: Str) !Str {
     return trimmed;
 }
 
-const Output = struct {
-    term: Io.Terminal,
-    tty: bool,
-    json: bool,
-
-    fn writeJson(out: Output, value: anytype) !void {
-        try std.json.Stringify.value(value, .{}, out.term.writer);
-        try out.term.writer.writeByte('\n');
-    }
-
-    fn result(out: Output, value: anytype) !void {
-        try out.writeJson(.{ .version = 1, .result = value });
-    }
-
-    fn helpPage(out: Output, value: Str) !void {
-        if (out.json) return out.result(value);
-        return help.write(out.term, value);
-    }
-
-    fn saved(out: Output, summary: anytype) !void {
-        if (out.json) return out.result(summary);
-        try out.term.writer.print("{s}\n", .{summary.id});
-    }
-
-    fn list(out: Output, io: Io) !List {
-        return .{ .term = out.term, .columns = if (out.tty) try List.terminalWidth(io) else 0 };
-    }
-
-    fn briefMatch(out: Output, project: ?Str, id: Str, title: Str) !void {
-        var buf: [Project.qualified_len]u8 = undefined;
-        const key = if (project) |p| try std.fmt.bufPrint(&buf, "{s}/{s}", .{ p, id }) else id;
-        try terminal.idAndTitle(out.term, key, title);
-    }
-
-    fn projectInfo(out: Output, project: Project, registry: ?Registry) !void {
-        const parent = try project.readProjectId("forked-from");
-        const slug = if (registry != null and project.id != null)
-            (try registry.?.slugs()).forCheckout(project.id.?, project.path)
-        else
-            null;
-        if (out.json) return out.result(.{ .id = project.id, .slug = slug, .path = project.path, .forked_from = parent });
-        if (project.id) |id| {
-            try terminal.idAndTitle(out.term, id, project.path);
-        } else {
-            try terminal.write(out.term, .yellow, "No project ID");
-            try out.term.writer.writeAll("  ");
-            try terminal.line(out.term, terminal.title_color, "{s}", .{project.path});
-        }
-        if (slug) |name| try terminal.idField(out.term, "Slug:", name);
-        if (parent) |id| try terminal.idField(out.term, "Forked from", id);
-    }
-};
-
-test "brief search styles full local and qualified IDs without wrapping the titles" {
-    var buf: [256]u8 = undefined;
-    var w = Io.Writer.fixed(&buf);
-    const out: Output = .{ .term = .{ .writer = &w, .mode = .escape_codes }, .tty = true, .json = false };
-    try out.briefMatch(null, "gtkhc87kpdgg", "Collect versions");
-    const title = "Investigate how to connect several projects across multiple checkouts";
-    try out.briefMatch("p-h905zp1km64f8d3w", "k7mx4p9q2v8d", title);
-    try std.testing.expectEqualStrings(
-        "\x1b[36mgtkhc87kpdgg\x1b[0m  \x1b[1mCollect versions\x1b[0m\n" ++
-            "\x1b[36mp-h905zp1km64f8d3w/k7mx4p9q2v8d\x1b[0m  \x1b[1m" ++ title ++ "\x1b[0m\n",
-        w.buffered(),
-    );
-}
-
 fn fail(code: u8, message: Str) u8 {
     diagnostic(.red, "{s}", .{message});
     return code;
@@ -290,7 +226,7 @@ pub fn main(init: std.process.Init) !u8 {
             } else diagnostic(.red, "Invalid arguments. Run 'lorebin help' for usage.", .{});
             return 2;
         },
-        error.NoGitWorkTree => return fail(1, "This form of 'why' requires Git and a local working tree. Use PATH:LINE for text searches without Git."),
+        error.NoGitWorkTree => return fail(1, "This operation requires Git and a local working tree. Use PATH:LINE for text searches without Git."),
         error.UnknownCommit => return fail(3, "Commit not found or ambiguous. Use a unique local commit ID or HEAD."),
         error.UnknownRevision => return fail(3, "Cannot resolve --since to a local Git commit. Check the revision and checkout."),
         error.GitDiffFailed, error.InvalidPatch => return fail(1, "Could not read the selected Git changes. Check the local checkout and its history."),
@@ -310,13 +246,12 @@ pub fn main(init: std.process.Init) !u8 {
         error.InvalidSlug => return fail(2, "Use lowercase letters, digits and internal hyphens for a slug. Full IDs are reserved."),
         error.NotPending => return fail(4, "Only pending suggestions can be reviewed or withdrawn."),
         error.AcceptanceDisabled => return fail(2, "Acceptance is disabled in this checkout. See 'lorebin project acceptance'."),
-        error.DecisionTarget => return fail(2, "Choose a local task or note for --into. Decisions require separate review."),
+        error.DecisionTarget => return fail(2, "Choose local work or a finding for --into. Decisions require separate review."),
         error.StaleMerge => return fail(5, "The checkout, Git state, record or evidence changed. Run 'suggestion accept ID --into RECORD --preview' again."),
         error.StaleReservation => return 5,
         error.WrongCheckout => return fail(4, "Retry in the checkout where acceptance started."),
         error.SuggestionConflict => return fail(4, "The record conflicts with this suggestion's acceptance. Check the target and suggestion ID."),
         error.LegacyProject => return fail(2, "This project has no ID. Run 'lorebin project upgrade'."),
-        error.LegacyRegistry => return fail(1, "The project registry still contains date-based IDs. Use the previous Lorebin version until the IDs are migrated."),
         error.UnsupportedRegistryVersion => return fail(1, "Unsupported project registry version. Keep registry.sqlite and use a compatible Lorebin version."),
         error.DoctorProblems, error.RemovalBlocked => 2,
         error.RecordOnly => return fail(2, "Use 'remove' with a local record ID or slug. Select the checkout with --root DIR."),
@@ -367,7 +302,7 @@ fn runSkill(init: std.process.Init, args: *Args, root: ?Str, out: Output, show_h
         (options.dry_run and action == .status)) return error.InvalidInput;
 
     const report = try skill.manage(init, action, options);
-    if (out.json) try out.result(report) else try report.print(try out.list(init.io));
+    try out.render(init.arena.allocator(), report);
     if (report.conflict) return error.SkillConflict;
 }
 
@@ -413,7 +348,7 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
             const suggested = try project.suggestedConnections();
             const enabled = try registry.projectIds(project);
             if (out.json) return out.result(.{ .suggested = suggested, .enabled = enabled });
-            var list = try out.list(init.io);
+            var list = out.list();
             const names = try registry.slugs();
             for ([_][]const Str{ suggested, enabled }, 0..) |targets, i| {
                 for (targets) |target| {
@@ -433,9 +368,8 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
         const enabled = action == .connect;
         try registry.setConnection(project, target, enabled);
         if (out.json) return out.result(.{ .target = target, .enabled = enabled });
-        try terminal.write(out.term, terminal.id_color, target);
-        try out.term.writer.writeAll("  ");
-        return terminal.line(out.term, if (enabled) .green else .dim, "{s}", .{if (enabled) "enabled" else "disabled"});
+        var list = out.list();
+        return list.item(target, if (enabled) "enabled" else "disabled", if (enabled) .green else .dim, null);
     }
 
     if (root != null) return error.InvalidInput;
@@ -469,7 +403,7 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
             const names = try registry.slugs();
             for (entries) |*e| e.slug = names.forCheckout(e.id, e.path);
             if (out.json) return out.result(entries);
-            var list = try out.list(init.io);
+            var list = out.list();
             for (entries) |e| {
                 const preferred = e.preferred orelse false;
                 const label: Str = if (!e.available) "unavailable" else if (preferred) "preferred" else "available";
@@ -498,27 +432,28 @@ fn showStale(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
     var options = try comparisonOptions(init.arena.allocator(), args);
     options.since = try args.once("--since");
     const limit = try args.limit();
-    if (args.values.items.len != 0) return invalid("Use 'show --stale' without an ID. For one record use 'show ID --evidence'.", .{});
+    if (args.values.items.len != 0) return invalid("Use 'show --stale' without an ID. For one record use 'verify ID'.", .{});
     const project = try Project.open(init.arena.allocator(), init.io, root, false);
     defer project.close();
     const reports = try evidence.stale(project, init.environ_map, options);
     const shown = reports[0..@min(limit orelse reports.len, reports.len)];
     if (out.json) return out.result(shown);
-    const w = out.term.writer;
-    if (shown.len == 0) return w.writeAll("No changed verification conditions found.\n");
+    if (shown.len == 0) return out.term.writer.writeAll("No changed verification conditions found.\n");
+    var list = out.list();
     for (shown) |report| {
-        try terminal.write(out.term, terminal.id_color, report.id);
-        try w.print("  {s}  {s}\n", .{ report.verified orelse "unknown", try report.warning(project.arena) });
+        try list.item(report.id, "stale", .yellow, report.title);
+        try list.field("Last check", report.at orelse report.verified orelse "Not recorded");
+        try list.warningField("Recheck", try report.warning(project.arena), null);
     }
-    if (reports.len > shown.len) try w.print("{d} more records omitted.\n", .{reports.len - shown.len});
+    try list.omitted(reports.len - shown.len, .record, false);
 }
 
 fn showEvidence(init: std.process.Init, project: Project, record: Record, options: evidence.Options, out: Output) !void {
     const arena = project.arena;
     const report = try evidence.inspect(project, init.environ_map, try .fromRecord(arena, record), options);
     if (out.json) return out.result(report);
-    var list = try out.list(init.io);
-    try list.showRecord(record.summary);
+    var list = out.list();
+    try list.record(record.summary);
     try list.field("Last check", report.at orelse report.verified orelse "Not recorded");
     if (report.at != null) {
         try list.field("Commit", report.commit orelse "Unavailable");
@@ -527,7 +462,84 @@ fn showEvidence(init: std.process.Init, project: Project, record: Record, option
     for (report.changed) |condition| try list.warningField("Changed", try condition.describe(arena), null);
     for (report.unknown) |condition| try list.field("Unknown", try condition.describe(arena));
     for (report.unchanged) |condition| try list.field("Unchanged", try condition.describe(arena));
-    try list.field("Source", report.path);
+    try list.field("Path", report.path);
+}
+
+fn readContext(init: std.process.Init, project: Project, args: *Args) !graph.Context {
+    const arena = project.arena;
+    const comparison = try comparisonOptions(arena, args);
+    var context: std.ArrayList(model.Condition) = .empty;
+    while (try args.option("--when")) |value| try model.Condition.add(&context, arena, value);
+    if (args.topic == .resolve) {
+        var i: usize = 0;
+        while (i < args.flag_end) {
+            const flag = args.values.items[i];
+            const key = mem.cutPrefix(u8, flag, "--") orelse {
+                i += 1;
+                continue;
+            };
+            if (!model.validName(key)) return error.InvalidInput;
+            const value = (try args.once(flag)).?;
+            try model.Condition.add(&context, arena, try arena.print("{s}={s}", .{ key, value }));
+        }
+    }
+    return .{ .project = project, .env = init.environ_map, .conditions = context.items, .comparison = comparison };
+}
+
+fn runGraph(init: std.process.Init, args: *Args, project: Project, out: Output) !void {
+    const arena = project.arena;
+    const context = try readContext(init, project, args);
+    if (args.topic == .resolve) {
+        const result = try graph.resolve(try args.one(), context);
+        return out.render(arena, result);
+    }
+    const reverse = args.remove("--reverse") != null;
+    const depth = try args.count("--depth", 0) orelse 5;
+    const limit = try args.limit() orelse 30;
+    const id = try project.resolve(try args.one());
+    const result = try graph.explain(id, context, reverse, depth, limit);
+    return out.render(arena, result);
+}
+
+fn runRecall(init: std.process.Init, args: *Args, project: Project, out: Output) !void {
+    const subject = if (args.topic == .recall) try args.once("--subject") else null;
+    const context = try readContext(init, project, args);
+    const requested_limit = try args.limit();
+    const explicit = subject != null or context.conditions.len != 0;
+    const candidate = subject orelse if (args.values.items.len == 1) args.values.items[0] else "";
+    if (explicit or (args.topic == .recall and model.validName(candidate) and mem.findScalar(u8, candidate, '.') != null)) {
+        if (args.topic != .recall) return error.InvalidInput;
+        const catalog = try graph.select(project, candidate, true);
+        if (explicit or catalog.records.count() != 0) {
+            if (subject != null) try args.done() else _ = try args.one();
+            const result = try graph.recall(catalog, context, requested_limit orelse 10);
+            return out.render(project.arena, result);
+        }
+    }
+    const options: why.Options = .{
+        .limit = requested_limit orelse 3,
+        .max_bytes = try args.count("--max-bytes", 0) orelse 2400,
+        .comparison = context.comparison,
+        .memory = true,
+    };
+    if (args.topic == .review) {
+        const staged = args.remove("--staged") != null;
+        if (args.remove("--diff") != null and staged) return invalid("Review --diff and --staged separately.", .{});
+        try args.done();
+        return runReview(init, project, out, if (staged) .staged else .diff, options);
+    }
+    if (try args.once("--line")) |location| {
+        try args.done();
+        const path, const digits = mem.cutScalarLast(u8, location, ':') orelse return error.InvalidLocation;
+        return explainLine(init, project, out, path, digits, options);
+    }
+    const file = if (try args.once("--file")) |value|
+        verification_history.relativePath(try recordPath(project.arena, value)) orelse return error.InvalidInput
+    else
+        null;
+    const text = if (file != null and args.values.items.len == 0) null else try args.one();
+    const result = try memory.recall(project, init.environ_map, text, file, options.limit, options.max_bytes, options.comparison);
+    return out.render(project.arena, result);
 }
 
 fn runWhy(init: std.process.Init, args: *Args, project: Project, out: Output) !void {
@@ -558,6 +570,10 @@ fn runWhy(init: std.process.Init, args: *Args, project: Project, out: Output) !v
         if (diff.isCommit(value)) return runReview(init, project, out, .{ .commit = value }, options);
         break :blk mem.cutScalarLast(u8, value, ':') orelse return error.InvalidLocation;
     };
+    return explainLine(init, project, out, path, digits, options);
+}
+
+fn explainLine(init: std.process.Init, project: Project, out: Output, path: Str, digits: Str, options: why.Options) !void {
     if (path.len == 0 or mem.findNone(u8, digits, "0123456789") != null) return error.InvalidLocation;
     const n = std.fmt.parseUnsigned(usize, digits, 10) catch return error.InvalidLocation;
     const line = source.readLine(project, path, n) catch |err| switch (err) {
@@ -565,14 +581,34 @@ fn runWhy(init: std.process.Init, args: *Args, project: Project, out: Output) !v
         else => return err,
     };
     const result = try why.explain(project, init.environ_map, line, options);
+    const empty = options.memory and result.matches.len == 0 and result.omitted == 0 and try memory.isEmpty(project);
+    if (out.json and options.memory) return out.result(.{
+        .path = result.path,
+        .line = result.line,
+        .history = result.history,
+        .matches = result.matches,
+        .omitted = result.omitted,
+        .empty_store = empty,
+    });
     if (out.json) return out.result(result);
     try terminal.line(out.term, .bold, "{s}:{d}", .{ result.path, result.line });
     try writeTrace(out, result.history);
-    try writeWhyMatches(init, project, out, result);
+    if (empty) return out.term.writer.writeAll("No recorded engineering memory in this checkout.\n");
+    try writeWhyMatches(project, out, result);
 }
 
 fn runReview(init: std.process.Init, project: Project, out: Output, target: diff.Target, options: why.Options) !void {
     const result = try why.review(project, init.environ_map, target, options);
+    const empty = options.memory and result.matches.len == 0 and result.omitted == 0 and try memory.isEmpty(project);
+    if (out.json and options.memory) return out.result(.{
+        .mode = result.mode,
+        .files = result.files,
+        .skipped = result.skipped,
+        .matches = result.matches,
+        .warnings = result.warnings,
+        .omitted = result.omitted,
+        .empty_store = empty,
+    });
     if (out.json) return out.result(result);
     const w = out.term.writer;
     switch (result.mode) {
@@ -620,9 +656,9 @@ fn runReview(init: std.process.Init, project: Project, out: Output, target: diff
         try w.print("Skipped files: {d}. Skipped lines: {d}.\n", .{ skipped.files, skipped.lines });
     if (skipped.identifiers) try w.print("Only the first {d} distinct identifiers were searched.\n", .{why.max_review_names});
     if (skipped.candidates) try w.writeAll("Some candidate records were skipped at the search limit.\n");
-    for (result.warnings) |warning| try terminal.line(out.term, .yellow, "Recheck {s}  {s}", .{ warning.id, warning.reason });
     if (skipped.patch != null and result.matches.len == 0 and result.omitted == 0) return;
-    try writeWhyMatches(init, project, out, result);
+    if (empty) return w.writeAll("No recorded engineering memory in this checkout.\n");
+    try writeWhyMatches(project, out, result);
 }
 
 fn displayPath(arena: mem.Allocator, path: Str) !Str {
@@ -642,8 +678,8 @@ fn writeTrace(out: Output, trace: Trace) !void {
     }
 }
 
-fn writeWhyMatches(init: std.process.Init, project: Project, out: Output, result: anytype) !void {
-    var list = try out.list(init.io);
+fn writeWhyMatches(project: Project, out: Output, result: anytype) !void {
+    var list = out.list();
     list.spaced = true;
     const arena = project.arena;
     const w = out.term.writer;
@@ -656,13 +692,15 @@ fn writeWhyMatches(init: std.process.Init, project: Project, out: Output, result
     try w.writeByte('\n');
     for (result.matches) |match| {
         try list.record(match.record);
-        if (reviewing) {
-            const count = @min(4, match.locations.len);
-            for (match.locations[0..count]) |location| {
+        if (match.check) |check| try list.assessment(arena, check);
+        if (match.file) |file| try list.field("Related file", file);
+        if (match.locations) |locations| {
+            const count = @min(4, locations.len);
+            for (locations[0..count]) |location| {
                 const text = try arena.print("{s}:{d} ({s})", .{ try displayPath(arena, location.path), location.line, location.name });
                 try list.field(if (location.side == .old) "Removed" else "Added", text);
             }
-            if (match.locations.len > count) try list.field("Other lines", try arena.print("{d} more in --json", .{match.locations.len - count}));
+            if (locations.len > count) try list.field("Other lines", try arena.print("{d} more in --json", .{locations.len - count}));
             if (match.omitted_locations != 0) try list.field("Omitted lines", try arena.print("{d}", .{match.omitted_locations}));
         }
         if (match.git) |link| {
@@ -679,16 +717,16 @@ fn writeWhyMatches(init: std.process.Init, project: Project, out: Output, result
             try list.field(if (match.git == null) "Text only" else "Text match", reason);
             if (identifier.via) |via| try list.field("Earlier record", try arena.print("{s}:{d}", .{ via.id, via.line }));
         }
-        try list.field("Source", try arena.print("{s}:{d}", .{ match.record.path, match.passage.line }));
-        try list.passage(match.passage.heading, match.passage.text);
-        if (reviewing) {
-            if (match.findings) |extra| {
-                try list.field("Source", try arena.print("{s}:{d}", .{ match.record.path, extra.line }));
-                try list.passage(extra.heading, extra.text);
-            }
+        try list.field("Path", try arena.print("{s}:{d}", .{ match.record.path, match.passage.line }));
+        if (match.context) |context| {
+            try list.passages(match.record, context.passages, context.omitted);
+        } else try list.passages(match.record, &.{match.passage}, false);
+        if (match.findings) |extra| {
+            try list.field("Path", try arena.print("{s}:{d}", .{ match.record.path, extra.line }));
+            try list.passage(extra.heading, extra.text);
         }
     }
-    if (result.omitted > 0) try w.print("\n{d} more {s} omitted. Use --limit or --max-bytes to show more.\n", .{ result.omitted, if (result.omitted == 1) "match" else "matches" });
+    try list.omitted(result.omitted, .match, true);
 }
 
 fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
@@ -791,7 +829,7 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
         result.matches = result.matches[0..n];
     };
     if (out.json) return out.result(result);
-    var list = try out.list(init.io);
+    var list = out.list();
     list.spaced = true;
     if (out.tty and scope == .local and result.matches.len > 0) list.abbreviate(current.?, opened, result.matches);
     for (result.matches) |match| {
@@ -802,12 +840,9 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
         }
         try list.field("Matched", try mem.join(arena, ", ", match.reasons));
         try list.field("Path", match.record.path);
-        for (match.passages) |passage| try list.passage(passage.heading, passage.text);
+        try list.passages(match.record, match.passages, false);
     }
-    if (result.omitted != 0) {
-        if (result.matches.len != 0) try out.term.writer.writeByte('\n');
-        try terminal.line(out.term, .dim, "Omitted {d} passages.", .{result.omitted});
-    }
+    try list.omitted(result.omitted, .passage, false);
 }
 
 fn openEditor(init: std.process.Init, p: Project, initial: Str) !Str {
@@ -850,6 +885,10 @@ const Input = union(enum) {
     stdin,
     editor,
 
+    fn withEditor(args: *Args) !?Input {
+        return if (args.remove("--edit") != null) .editor else parse(args);
+    }
+
     fn parse(args: *Args) !?Input {
         if (args.remove("--stdin") != null) return .stdin;
         const message = try args.optionValue("--message") orelse return null;
@@ -877,6 +916,10 @@ fn captureVerification(init: std.process.Init, args: *Args, project: Project) !v
     const when = try args.option("--verified") orelse return .{};
     if (verification_history.validDate(when)) return .{ .date = when };
     if (!mem.eql(u8, when, "now")) return error.InvalidInput;
+    return captureNow(init, args, project);
+}
+
+fn captureNow(init: std.process.Init, args: *Args, project: Project) !verification_history.Capture {
     var supplied = Io.Writer.Allocating.init(project.arena);
     inline for (.{ "tool", "dependency", "input" }) |kind| {
         while (try args.option("--" ++ kind)) |value| {
@@ -893,21 +936,52 @@ fn captureVerification(init: std.process.Init, args: *Args, project: Project) !v
     return verification_history.Capture.now(project, init.environ_map, supplied.written());
 }
 
-const Field = enum {
-    TAGS,
-    FILES,
-    SOURCE,
-    @"DEPENDS-ON",
-    SUPERSEDES,
+fn runVerify(init: std.process.Init, args: *Args, refs: *Registry.References, out: Output) !void {
+    const project = refs.local;
+    if (args.remove("--now") == null) {
+        const options = try comparisonOptions(project.arena, args);
+        const id = try project.resolve(try args.one());
+        return showEvidence(init, project, try project.read(id), options, out);
+    }
+    const revision = try args.once("--revision");
+    const capture = try captureNow(init, args, project);
+    const id = try project.resolve(try args.one());
+    try out.saved(try project.update(refs.registry, id, revision, &.{
+        .{ .field = .{ .key = "VERIFIED", .value = capture.date.? } },
+        .{ .new_section = capture.conditions.? },
+    }));
+}
+
+const Field = union(enum) {
+    tag,
+    file,
+    link: Record.Relation,
+
+    fn key(field: Field) Str {
+        return switch (field) {
+            .tag => "TAGS",
+            .file => "FILES",
+            .link => |relation| @tagName(relation),
+        };
+    }
 
     fn resolve(field: Field, refs: *Registry.References, value: Str) !Str {
         return switch (field) {
-            .TAGS => checkedItem(value),
-            .FILES => recordPath(refs.local.arena, try checkedItem(value)),
-            .SOURCE => refs.resolveTarget(value),
-            .@"DEPENDS-ON", .SUPERSEDES => refs.local.resolve(value),
+            .tag => checkedItem(value),
+            .file => recordPath(refs.local.arena, try checkedItem(value)),
+            .link => |relation| if (relation == .SOURCE) refs.resolveTarget(value) else refs.local.resolve(value),
         };
     }
+};
+
+const fields = blk: {
+    const Option = struct { Str, Field };
+    var items: []const Option = &.{ .{ "--tag", .tag }, .{ "--file", .file } };
+    for (std.enums.values(Record.Relation)) |relation| {
+        if (relation == .ORIGIN) continue;
+        items = items ++ [_]Option{.{ "--" ++ relation.name(.option), .{ .link = relation } }};
+    }
+    break :blk items;
 };
 
 fn checkDuplicates(project: Project, registry: ?Registry, title: Str, kind: Record.Kind, files: []const Str, out: Output) !void {
@@ -922,13 +996,24 @@ fn checkDuplicates(project: Project, registry: ?Registry, title: Str, kind: Reco
     return error.PossibleDuplicate;
 }
 
-fn runNew(init: std.process.Init, args: *Args, project: Project, out: Output, destination: enum { record, inbox, send }) !void {
+const attributes = [_]struct { Str, Str }{
+    .{ "subject", "SUBJECT" }, .{ "value", "VALUE" },   .{ "command", "COMMAND" },
+    .{ "when", "WHEN" },       .{ "metric", "METRIC" },
+};
+
+fn attributeValue(text: Str) !Str {
+    if (mem.find(u8, text, "<!--") != null or mem.findScalar(u8, text, 0) != null) return error.InvalidInput;
+    return text;
+}
+
+fn remember(init: std.process.Init, args: *Args, project: Project, out: Output, destination: enum { record, inbox, send }) !void {
     const arena = project.arena;
     const queued = destination != .record;
     const check = destination != .send and args.remove("--check") != null;
     var files: std.ArrayList(Str) = .empty;
-    const kind = try args.recordType() orelse .task;
-    const input: ?Input = if (args.remove("--edit") != null) .editor else try Input.parse(args);
+    const kind: Record.Kind = if (args.topic == .add) .work else try args.recordType() orelse if (queued) .work else .finding;
+    if (queued and kind != .work and kind != .finding) return invalid("Only work and findings can be suggested.", .{});
+    const input = try Input.withEditor(args);
     var refs: Registry.References = .{
         .init = init,
         .local = project,
@@ -940,20 +1025,17 @@ fn runNew(init: std.process.Init, args: *Args, project: Project, out: Output, de
         try properties.writer.print("- SLUG: {s}\n", .{try checkedItem(slug)});
     };
     if (destination != .send) {
-        for ([_]struct { Str, Field }{
-            .{ "--tag", .TAGS },
-            .{ "--file", .FILES },
-            .{ "--depends-on", .@"DEPENDS-ON" },
-            .{ "--source", .SOURCE },
-            .{ "--supersedes", .SUPERSEDES },
-        }) |option| {
+        for (fields) |option| {
             const flag, const field = option;
-            if (queued and field != .TAGS and field != .FILES) continue;
+            if (field == .link and (queued or (field.link == .@"DEPENDS-ON" and kind != .work))) continue;
             var first = true;
             while (try args.option(flag)) |value| {
-                if (first) try properties.writer.print("- {t}: ", .{field}) else try properties.writer.writeAll(", ");
-                const resolved = try field.resolve(&refs, value);
-                if (field == .FILES and check) try files.append(arena, resolved);
+                if (first) try properties.writer.print("- {s}: ", .{field.key()}) else try properties.writer.writeAll(", ");
+                var resolved = try field.resolve(&refs, value);
+                if (field == .file) {
+                    resolved = verification_history.relativePath(resolved) orelse return error.InvalidInput;
+                    if (check) try files.append(arena, resolved);
+                }
                 try properties.writer.writeAll(resolved);
                 first = false;
             }
@@ -965,7 +1047,6 @@ fn runNew(init: std.process.Init, args: *Args, project: Project, out: Output, de
         const here = project.id orelse return error.LegacyProject;
         const source_ref = try args.option("--source");
         const resubmit = args.remove("--resubmit") != null;
-        if (kind == .decision) return invalid("Suggestions must be tasks or notes.", .{});
         const target = if (destination == .send) blk: {
             if (args.values.items.len != 2 or source_ref == null or input == null) return invalid("Use 'suggestion send PROJECT TITLE' with one --source and a message.", .{});
             if (args.flag_end != 0) args.flag_end -= 1;
@@ -1003,22 +1084,44 @@ fn runNew(init: std.process.Init, args: *Args, project: Project, out: Output, de
         }, resubmit);
         if (out.json) return out.result(result);
         if (result.status != .pending) {
-            var list = try out.list(init.io);
+            var list = out.list();
             return list.suggestion(result, result.boxFor(here), .full);
         }
-        return out.term.writer.print("{s}\n", .{result.id});
+        return out.printId(result.id);
     }
 
+    inline for (attributes) |attribute| {
+        const name, const key = attribute;
+        while (try args.option("--" ++ name)) |value| {
+            try properties.writer.print("- " ++ key ++ ": {s}\n", .{try attributeValue(value)});
+        }
+    }
     if (try args.option("--origin")) |value| {
         const origin = if (Project.qualified(value) != null) value else try refs.resolveTarget(value);
         try properties.writer.print("- ORIGIN: {s}\n", .{origin});
     }
     const capture = try captureVerification(init, args, project);
     if (capture.date) |date| try properties.writer.print("- VERIFIED: {s}\n", .{date});
+    const scope = try args.once("--scope");
+    const recheck = try args.once("--recheck");
+    const rationale = if (kind == .decision) try args.once("--rationale") else null;
+    const support = if (kind == .finding) try args.once("--evidence") else null;
+    const next = if (kind == .work) try args.once("--next") else null;
     const title = try args.one();
     if (check) try checkDuplicates(project, refs.registry, title, kind, files.items, out);
     if (input) |body| try properties.writer.print("\n{s}\n", .{mem.trimEnd(u8, try body.read(init, project), "\r\n")});
     var text = try Record.render(arena, init.io, title, kind, properties.written());
+    for ([_]struct { Str, ?Str }{
+        .{ "Applicability", scope },
+        .{ "Evidence", support },
+        .{ "Rationale", rationale },
+        .{ "Recheck when", recheck },
+        .{ "Next step", next },
+    }) |entry| {
+        const value = entry[1] orelse continue;
+        const draft = try Record.parse(arena, "", text, "");
+        text = try draft.edited(arena, .{ .new_section = .{ .section = entry[0], .text = value } });
+    }
     if (capture.conditions) |conditions| {
         const draft = try Record.parse(arena, "", text, "");
         text = try draft.edited(arena, .{ .new_section = conditions });
@@ -1029,9 +1132,9 @@ fn runNew(init: std.process.Init, args: *Args, project: Project, out: Output, de
 fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Output, cmd: help.SuggestionAction) !void {
     const here = project.id orelse return error.LegacyProject;
     switch (cmd) {
-        .new => return runNew(init, args, project, out, .inbox),
-        .send => return runNew(init, args, project, out, .send),
-        .list => return runList(init, args, project, out, true),
+        .new => return remember(init, args, project, out, .inbox),
+        .send => return remember(init, args, project, out, .send),
+        .list => return runList(init, args, project, out),
         .edit => {
             var edits: std.ArrayList(Record.Edit) = .empty;
             try labelEdits(project.arena, args, &edits);
@@ -1061,7 +1164,7 @@ fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Ou
                 .record_id = item.record_id,
                 .history = entries,
             });
-            var list = try out.list(init.io);
+            var list = out.list();
             try list.suggestion(item, item.boxFor(here), .history);
             return list.history(entries);
         },
@@ -1100,7 +1203,7 @@ fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Ou
         const record = try project.read(try project.resolve(into.?));
         const preview = try item.preview(r, project, record);
         if (out.json) return out.result(preview);
-        var list = try out.list(init.io);
+        var list = out.list();
         try list.record(preview.record);
         try list.field("Checkout", preview.root);
         if (preview.branch) |branch| try list.field("Branch", branch);
@@ -1118,7 +1221,7 @@ fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Ou
     else
         try Suggestion.finish(r, project, id, box, reason);
     if (out.json) return out.result(result);
-    try out.term.writer.print("{s}\n", .{if (cmd == .accept) result.record_id.? else result.id});
+    try out.printId(if (cmd == .accept) result.record_id.? else result.id);
 }
 
 const Item = union(enum) { record: Str, suggestion: Suggestion };
@@ -1157,11 +1260,10 @@ fn runRemove(args: *Args, refs: *Registry.References, out: Output) !void {
         for (report.references) |hit| diagnostic(.yellow, "{s}:{d}", .{ hit.path, hit.line });
         for (report.attachments) |name| diagnostic(.yellow, "Attachment: {s}", .{name});
     } else if (dry_run) {
-        try terminal.write(out.term, .yellow, "Would remove");
-        try out.term.writer.writeByte(' ');
-        try terminal.idAndTitle(out.term, report.id, report.title);
-        try terminal.idField(out.term, "Revision:", report.revision);
-    } else try out.term.writer.print("{s}\n", .{report.id});
+        var list = out.list();
+        try list.item(report.id, "would remove", .yellow, report.title);
+        try list.idField("Revision", report.revision);
+    } else try out.printId(report.id);
     if (report.blocked()) return error.RemovalBlocked;
 }
 
@@ -1180,6 +1282,34 @@ fn labelEdits(arena: mem.Allocator, args: *Args, edits: *std.ArrayList(Record.Ed
     }
 }
 
+fn addVerification(arena: mem.Allocator, edits: *std.ArrayList(Record.Edit), capture: verification_history.Capture) !void {
+    if (capture.date) |date| try edits.append(arena, .{ .field = .{ .key = "VERIFIED", .value = date } });
+    if (capture.conditions) |conditions| try edits.append(arena, .{ .new_section = conditions });
+}
+
+fn runDone(init: std.process.Init, args: *Args, refs: *Registry.References, out: Output) !void {
+    const project = refs.local;
+    const arena = project.arena;
+    const revision = try args.once("--revision");
+    const input = try Input.withEditor(args);
+    const capture = try captureVerification(init, args, project);
+    const id = try project.resolve(try args.one());
+    const record = try project.read(id);
+    if (revision) |expected| if (!mem.eql(u8, expected, record.summary.revision)) return error.StaleRevision;
+    if (record.content != .work) return invalid("Only work can be completed.", .{});
+    if (record.content.work.closed) return invalid("Work {s} is already closed.", .{id});
+
+    var edits: std.ArrayList(Record.Edit) = .empty;
+    for (record.sections) |section| {
+        if (std.ascii.eqlIgnoreCase(section.baseHeading(), "Next step"))
+            try edits.append(arena, .{ .replace = .{ .section = section.heading, .text = null } });
+    }
+    if (input) |body| try edits.append(arena, .{ .append = .{ .section = "Resolution", .text = try body.read(init, project) } });
+    try addVerification(arena, &edits, capture);
+    try edits.append(arena, .{ .field = .{ .key = "STATUS", .value = "CLOSED" } });
+    try out.saved(try project.update(refs.registry, id, record.summary.revision, edits.items));
+}
+
 fn runEdit(init: std.process.Init, args: *Args, refs: *Registry.References, out: Output) !void {
     const p = refs.local;
     const arena = p.arena;
@@ -1187,19 +1317,32 @@ fn runEdit(init: std.process.Init, args: *Args, refs: *Registry.References, out:
     var edits: std.ArrayList(Record.Edit) = .empty;
     if (try args.option("--title")) |title| try edits.append(arena, .{ .title = title });
     try labelEdits(arena, args, &edits);
-    if (try Args.taskStatus(try args.once("--status"))) |v| try edits.append(arena, .{ .field = .{ .key = "STATUS", .value = v } });
+    if (try Args.workStatus(try args.once("--status"))) |v| try edits.append(arena, .{ .field = .{ .key = "STATUS", .value = v } });
     const capture = try captureVerification(init, args, p);
-    inline for ([_]struct { Str, Field }{
-        .{ "file", .FILES },
-        .{ "source", .SOURCE },
-        .{ "dependency", .@"DEPENDS-ON" },
-    }) |option| {
-        const name, const field = option;
+    inline for (fields) |option| {
+        const flag, const field = option;
+        if (field == .tag) continue;
+        const name = if (field == .link and field.link == .@"DEPENDS-ON") "dependency" else flag[2..];
         inline for (.{ .add, .remove }) |action| {
             while (try args.option("--" ++ @tagName(action) ++ "-" ++ name)) |v| {
                 const value = if (action == .remove and (Project.isId(v) or Project.qualified(v) != null)) v else try field.resolve(refs, v);
-                try edits.append(arena, .{ .field = .{ .key = @tagName(field), .value = value, .action = action } });
+                try edits.append(arena, .{ .field = .{ .key = field.key(), .value = value, .action = action } });
             }
+        }
+    }
+    inline for (attributes) |attribute| {
+        const name, const key = attribute;
+        const multiple = comptime mem.eql(u8, key, "WHEN") or mem.eql(u8, key, "METRIC");
+        while (try args.option("--" ++ name)) |value| {
+            try edits.append(arena, .{ .field = .{ .key = key, .value = try attributeValue(value) } });
+        }
+        if (multiple) {
+            while (try args.option("--remove-" ++ name)) |value| {
+                if (!model.validName(value)) return error.InvalidInput;
+                try edits.append(arena, .{ .field = .{ .key = key, .value = value, .action = .remove } });
+            }
+        } else if (args.remove("--remove-" ++ name) != null) {
+            try edits.append(arena, .{ .field = .{ .key = key, .value = null } });
         }
     }
     const append = try args.option("--append");
@@ -1226,8 +1369,7 @@ fn runEdit(init: std.process.Init, args: *Args, refs: *Registry.References, out:
             .{ .replace = .{ .section = heading.?, .text = text } });
     }
     const id = item.record;
-    if (capture.date) |date| try edits.append(arena, .{ .field = .{ .key = "VERIFIED", .value = date } });
-    if (capture.conditions) |conditions| try edits.append(arena, .{ .new_section = conditions });
+    try addVerification(arena, &edits, capture);
     if (edits.items.len == 0) {
         const record = try p.read(id);
         if (revision) |expected| if (!mem.eql(u8, expected, record.summary.revision)) return error.StaleRevision;
@@ -1237,9 +1379,11 @@ fn runEdit(init: std.process.Init, args: *Args, refs: *Registry.References, out:
     try out.saved(try p.update(refs.registry, id, revision, edits.items));
 }
 
-fn runList(init: std.process.Init, args: *Args, project: Project, out: Output, suggestions: bool) !void {
+fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !void {
     const arena = project.arena;
-    const kind = try args.recordType();
+    const suggestions = args.topic == .suggestion;
+    const resuming = args.topic == .@"resume";
+    const kind = if (resuming) Record.Kind.work else try args.recordType();
     const all = args.remove("--all") != null;
     const reverse = args.remove("--reverse") != null;
     const tag = try args.option("--tag");
@@ -1247,10 +1391,10 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output, s
     const limit = try args.limit();
     const status = if (suggestions) try args.once("--status") else try args.statusFilter(kind);
     if (all and status != null) return invalid("Choose either --all or --status.", .{});
-    var list = try out.list(init.io);
+    var list = out.list();
     if (suggestions) {
         try args.done();
-        if (kind == .decision) return invalid("Suggestions must be tasks or notes.", .{});
+        if (kind != null and kind != .work and kind != .finding) return invalid("Only work and findings can be suggested.", .{});
         const here = project.id orelse return error.LegacyProject;
         const filter: Suggestion.ListFilter = if (status) |v| .{
             .status = std.meta.stringToEnum(Suggestion.Status, v) orelse return invalid("Use pending, accepting, accepted, dismissed or withdrawn for suggestion status.", .{}),
@@ -1272,36 +1416,41 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output, s
             if (limit == filtered.items.len) break;
         }
         if (out.json) return out.result(filtered.items);
-        if (out.tty and filtered.items.len > 0) list.abbreviate(project, r, filtered.items);
+        if (out.tty and filtered.items.len > 0) {
+            list.abbreviate(project, r, filtered.items);
+            list.fitColumns(filtered.items);
+        }
         for (filtered.items) |item| try list.suggestion(item, item.boxFor(here), .brief);
         return;
     }
-    const current = args.remove("--current") != null;
     const ready = args.remove("--ready") != null;
     const updated = args.remove("--updated") != null;
     try args.done();
-    if (current and (all or ready or status != null)) return invalid("Use --current without --all, --ready or --status.", .{});
-    if (ready and kind != null and kind != .task) return invalid("Use --ready only with tasks.", .{});
+    if (ready and kind != null and kind != .work) return invalid("Use --ready only with work.", .{});
     if (ready and (all or status != null)) return invalid("Use --ready without --all or --status.", .{});
-    const selected: ?Record.Kind = if (all or current) kind else kind orelse .task;
-    const overview = out.tty and !all and !current and !ready and kind == null and status == null and tag == null and path == null;
+    const selected: ?Record.Kind = if (ready or status != null) .work else kind;
+    const overview = out.tty and !all and !ready and kind == null and status == null and tag == null and path == null;
     var counts: Record.Counts = undefined;
     const records = try index.list(project, .{
         .kind = selected,
-        .task_status = if (all) null else status orelse "OPEN",
-        .current_only = !all and (selected != .task or overview),
+        .work_status = if (all) null else status orelse "OPEN",
+        .current_only = !all and (selected != .work or overview),
         .counts = if (overview) &counts else null,
         .ready = ready,
         .descending = !reverse,
-        .sort_by = if (updated) .updated else .created,
+        .sort_by = if (updated or resuming) .updated else .created,
         .tag = tag,
         .file = path,
         .limit = limit,
     });
     if (out.json) return out.result(records);
+    if (resuming and records.len == 0) return out.term.writer.writeAll("No unfinished work in this checkout.\n");
     const registry = if (out.tty and (records.len > 0 or overview)) Registry.openLocal(init, project) else null;
     defer if (registry) |r| r.close();
-    if (out.tty and records.len > 0) list.abbreviate(project, registry, records);
+    if (out.tty and records.len > 0) {
+        list.abbreviate(project, registry, records);
+        list.fitColumns(records);
+    }
     for (records) |item| {
         try list.record(item);
         if (updated) try list.field(if (mem.eql(u8, item.created, item.updated)) "Created" else "Updated", item.updated);
@@ -1341,7 +1490,7 @@ fn printSimilar(init: std.process.Init, current: ?Project, registry: ?Registry, 
         .incomplete = result.skipped.len != 0,
         .skipped = result.skipped,
     });
-    var list = try out.list(init.io);
+    var list = out.list();
     list.spaced = true;
     for (result.matches) |match| list.measure(match.best.id);
     for (result.matches) |match| try match.print(init.arena.allocator(), &list);
@@ -1349,9 +1498,9 @@ fn printSimilar(init: std.process.Init, current: ?Project, registry: ?Registry, 
 
 const ItemView = union(enum) {
     summary,
+    @"resume",
     brief,
     full,
-    evidence: evidence.Options,
     similar: struct { selection: Registry.Selection, limit: ?usize },
 };
 
@@ -1362,7 +1511,6 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
         .stale => return showStale(init, args, root, out),
         .brief => .brief,
         .full => .full,
-        .evidence => .{ .evidence = try comparisonOptions(init.arena.allocator(), args) },
     } else .summary;
     if (args.values.items.len != 1)
         return invalid("Use '{s}' with one ID or slug.", .{if (mode) |v| v.usage() else "show ID"});
@@ -1406,18 +1554,18 @@ fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view: It
         return out.projectInfo(project, registry);
     }
     const target_item = item_here orelse try resolveItem(project, registry, reference);
-    if ((view == .brief or view == .evidence) and target_item != .record) return error.InvalidInput;
+    if ((view == .brief or view == .@"resume") and target_item != .record) return error.InvalidInput;
     if (view != .similar and target_item == .suggestion) {
         var item = target_item.suggestion;
         const box = item.boxFor(project.id.?);
         if (view == .full) try item.loadEvidence(registry.?, project.id.?) else item.body = null;
         if (out.json) return out.result(item);
-        var list = try out.list(init.io);
+        var list = out.list();
         if (view == .full) list.term.mode = .no_color;
         return list.suggestion(item, box, if (view == .full) .full else .summary);
     }
     var record = if (target_item == .record) try project.read(target_item.record) else try target_item.suggestion.header(project);
-    if (view == .evidence) return showEvidence(init, project, record, view.evidence, out);
+    if (view == .@"resume" and !record.workHasStatus("OPEN")) return invalid("Resume open work. Use 'lorebin show ID' to read other records.", .{});
     if (view == .similar) {
         if (!local and selection.mode == null) {
             selection.mode = .projects;
@@ -1433,7 +1581,7 @@ fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view: It
             .query = query,
         }, out);
     }
-    const replacements: ?[]const Str = if (record.summary.type == .task) null else blk: {
+    const replacements: ?[]const Str = if (record.summary.type == .work) null else blk: {
         const history = index.replacementHistory(project) catch |err| {
             diagnostic(.yellow, "Could not check for replacements ({t}).", .{err});
             break :blk null;
@@ -1443,36 +1591,34 @@ fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view: It
     };
     if (view == .full) {
         if (out.json) {
-            const checks = try verification_history.checks(arena, record);
-            if (record.summary.type == .task) {
-                if (checks.len == 0) return out.result(.{ .record = record.summary, .text = record.text });
-                return out.result(.{ .record = record.summary, .text = record.text, .checks = checks });
-            }
-            if (checks.len == 0) return out.result(.{ .record = record.summary, .text = record.text, .superseded_by = replacements });
-            return out.result(.{ .record = record.summary, .text = record.text, .superseded_by = replacements, .checks = checks });
+            return out.result(.{
+                .record = record.summary,
+                .subject = record.subject,
+                .conditions = record.conditions,
+                .content = record.content,
+                .links = record.links,
+                .text = record.text,
+                .superseded_by = replacements,
+                .checks = try verification_history.checks(arena, record),
+            });
         }
         for (replacements orelse &.{}) |id| diagnostic(.yellow, "Superseded by {s}.", .{id});
         if (record.summary.conflicts_with) |id| diagnostic(.yellow, "Conflicts with {s}. Run 'lorebin doctor'.", .{id});
         return out.term.writer.print("{s}  revision {s}\n{s}", .{ record.summary.id, record.summary.revision, record.text });
     }
-    var list = try out.list(init.io);
+    var list = out.list();
     if (!out.json) {
-        try list.showRecord(record.summary);
-        for (replacements orelse &.{}) |id| try list.idField("Superseded by", id);
-        if (view != .brief) {
+        try list.details(arena, record.summary, record);
+        try list.replacements(replacements orelse &.{});
+        if (view != .brief and record.files.len != 0) try list.field("Files", try mem.join(arena, ", ", record.files));
+        if (view == .summary) {
             try list.field("Created", record.summary.created);
             if (!mem.eql(u8, record.summary.created, record.summary.updated)) try list.field("Updated", record.summary.updated);
             if (record.tags.len != 0) try list.field("Tags", try mem.join(arena, ", ", record.tags));
-            if (record.files.len != 0) try list.field("Files", try mem.join(arena, ", ", record.files));
-            for (record.links) |link| switch (link.kind) {
-                .SOURCE => try list.idField("Source", link.target),
-                .ORIGIN => try list.idField("Origin", link.target),
-                .SUPERSEDES => try list.idField("Supersedes", link.target),
-                .@"DEPENDS-ON" => try list.idField("Depends on", link.target),
-            };
+            try list.links(record.links);
         }
     }
-    if (record.summary.type != .task) {
+    if (record.summary.type != .work) {
         var summary: Str = "";
         for (record.sections) |section| {
             if (try verification_history.Check.fromSection(arena, section) != null) continue;
@@ -1485,7 +1631,7 @@ fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view: It
             summary = try excerpt(arena, summary, 480, .start);
             if (out.json) return out.result(.{ .record = briefRecord(record.summary), .summary = summary, .superseded_by = replacements });
         }
-        if (out.json) return out.result(.{ .record = record.summary, .summary = summary, .tags = record.tags, .files = record.files, .links = record.links, .superseded_by = replacements });
+        if (out.json) return out.result(.{ .record = record.summary, .subject = record.subject, .conditions = record.conditions, .content = record.content, .summary = summary, .tags = record.tags, .files = record.files, .links = record.links, .superseded_by = replacements });
         if (summary.len != 0) try list.field("Summary", summary);
         return;
     }
@@ -1493,7 +1639,7 @@ fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view: It
     for (record.links) |link| {
         if (link.kind != .@"DEPENDS-ON") continue;
         if (project.read(link.target)) |dependency| {
-            if (dependency.taskHasStatus("CLOSED")) continue;
+            if (dependency.workHasStatus("CLOSED")) continue;
         } else |err| switch (err) {
             error.FileNotFound, error.NotDir, error.SymLinkLoop, error.IsDir, error.MissingRecord => {},
             else => return err,
@@ -1503,7 +1649,7 @@ fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view: It
         } else try unresolved.append(arena, link.target);
     }
     const changed = try changedInputs(project, record, init.environ_map);
-    try printTaskSummary(arena, record, unresolved.items, changed, view == .brief, out, list);
+    try printWorkSummary(arena, record, unresolved.items, changed, view, out, list);
 }
 
 fn changedInputs(project: Project, record: Record, env: *const std.process.Environ.Map) ![]const verification_history.Change {
@@ -1529,25 +1675,17 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     const arena = init.arena.allocator();
     const io = init.io;
     const json = args.flagIndex("--json") != null;
-    terminal.color_allowed = !json and !init.environ_map.contains("NO_COLOR") and
-        !mem.eql(u8, init.environ_map.get("TERM") orelse "", "dumb");
+    const out = try Output.init(io, init.environ_map, writer, json);
     const root = try args.once("--root");
     if (json) _ = args.remove("--json");
-    const stdout = Io.File.stdout();
-    const tty = !json and try stdout.isTty(io);
-    var color = tty and terminal.color_allowed;
-    if (color and @import("builtin").os.tag == .windows) stdout.enableAnsiEscapeCodes(io) catch {
-        color = false;
-    };
-    const out: Output = .{
-        .term = .{ .writer = writer, .mode = if (color) .escape_codes else .no_color },
-        .tty = tty,
-        .json = json,
-    };
     const help_flag = args.remove("--help") != null;
     const cmd = try args.command(Command) orelse return out.helpPage(help.overview);
     args.topic = cmd;
     if (help_flag or cmd == .help) {
+        if (cmd == .help and args.remove("--all") != null) {
+            try args.done();
+            return out.helpPage(help.overview);
+        }
         const topic = if (help_flag) cmd else try args.command(Command) orelse return out.helpPage(help.overview);
         args.topic = topic;
         if (topic == .skill) return runSkill(init, args, root, out, true);
@@ -1581,6 +1719,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     if (cmd == .search) return runSearch(init, args, root, out);
     if (cmd == .similar) return runSimilar(init, args, root, out);
     if (cmd == .show) return runShow(init, args, root, out);
+    if (cmd == .@"resume" and args.values.items.len != 0) return runItem(init, root, out, try args.one(), .@"resume");
     if (cmd == .suggestion) {
         args.action = try args.command(help.SuggestionAction) orelse return out.helpPage(help.command(.suggestion));
     }
@@ -1597,22 +1736,26 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             const result = try sql_query.run(project, statement);
             return if (out.json) out.result(result) else result.print(writer);
         },
+        .resolve, .explain => return runGraph(init, args, project, out),
         .why => return runWhy(init, args, project, out),
-        .new => return runNew(init, args, project, out, .record),
-        .list => return runList(init, args, project, out, false),
+        .recall, .review => return runRecall(init, args, project, out),
+        .remember, .add => return remember(init, args, project, out, .record),
+        .@"resume", .list => return runList(init, args, project, out),
         .suggestion => return runSuggestions(init, args, project, out, args.action.?),
         else => {},
     }
     var refs: Registry.References = .{ .init = init, .local = project, .registry = Registry.openLocal(init, project) };
     defer if (refs.registry) |r| r.close();
     switch (cmd) {
-        .help, .version, .@"--version", .skill, .project, .search, .why, .similar, .query, .new, .list, .show, .suggestion => unreachable,
+        .help, .version, .@"--version", .skill, .project, .search, .why, .similar, .query, .resolve, .explain, .list, .show, .suggestion, .remember, .add, .recall, .review, .@"resume" => unreachable,
         .init => {
             if (out.json) return out.result(.{ .path = ".lorebin/records" });
             try writer.writeAll("Initialized ");
             try terminal.line(out.term, .bold, ".lorebin/records/", .{});
         },
         .edit => return runEdit(init, args, &refs, out),
+        .done => return runDone(init, args, &refs, out),
+        .verify => return runVerify(init, args, &refs, out),
         .remove => return runRemove(args, &refs, out),
         .sync => {
             const counts = try sync.refresh(project, args.values.items);
@@ -1621,28 +1764,15 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
                 return terminal.line(out.term, .green, "Already up to date.", .{});
             try terminal.line(out.term, .green, "{d} added, {d} updated, {d} removed.", .{ counts.added, counts.updated, counts.removed });
         },
-        .ref, .todo => {
-            const request: source.Scan = if (cmd == .ref) .{
-                .ref = .{ .id = try refs.resolveTarget(try args.one()) },
-            } else blk: {
-                const file = try args.optionValue("--file");
-                if (file != null and file.?.len == 0) return error.InvalidInput;
-                const line = if (try args.once("--line")) |n| std.fmt.parseInt(usize, n, 10) catch return error.InvalidInput else null;
-                const revision = try args.option("--revision");
-                const apply = args.remove("--apply") != null;
-                try args.done();
-                if (line == 0 or (file == null and (line != null or revision != null))) return error.InvalidInput;
-                break :blk .{ .todo = .{ .file = file, .line = line, .revision = revision, .apply = apply } };
-            };
-            const hits = try source.scan(project, request);
+        .ref => {
+            const hits = try source.scan(project, .{ .id = try refs.resolveTarget(try args.one()) });
             if (out.json) return out.result(hits);
             for (hits) |hit| {
                 if (hit.id) |id| {
                     try terminal.write(out.term, terminal.id_color, id);
                     try writer.writeAll("  ");
                 }
-                try terminal.write(out.term, .bold, try displayPath(arena, hit.path));
-                try writer.print(":{d}: {s}\n", .{ hit.line, hit.text });
+                try out.location(try displayPath(arena, hit.path), hit.line, null, hit.text);
             }
         },
         .doctor => {
@@ -1651,14 +1781,8 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             if (out.json) {
                 try out.result(issues);
             } else for (issues) |issue| {
-                try terminal.write(out.term, .bold, issue.path);
-                try writer.print(":{d}: ", .{issue.line});
-                try terminal.write(out.term, .red, issue.reason);
-                if (issue.target) |target| {
-                    try writer.writeByte(' ');
-                    try terminal.write(out.term, .red, target);
-                }
-                try writer.writeByte('\n');
+                const reason = if (issue.target) |target| try arena.print("{s} {s}", .{ issue.reason, target }) else issue.reason;
+                try out.location(try displayPath(arena, issue.path), issue.line, .red, reason);
             }
             if (issues.len != 0) return error.DoctorProblems;
         },
@@ -1708,12 +1832,14 @@ test "brief excerpts prefer whole words and keep UTF-8 intact" {
     try std.testing.expectEqualStrings("... 語版", try excerpt(a, "日本語版", 8, .end));
 }
 
-fn printTaskSummary(arena: mem.Allocator, record: Record, unresolved: []const Str, changed: []const verification_history.Change, brief: bool, out: Output, list: List) !void {
+fn printWorkSummary(arena: mem.Allocator, record: Record, unresolved: []const Str, changed: []const verification_history.Change, view: ItemView, out: Output, list: List) !void {
+    const brief = view == .brief;
     var preamble = record.sections[0].paragraphs();
     var objective = preamble.next();
     var progress: ?Str = null;
     var verification: ?Str = null;
     var next: ?Str = null;
+    var attempts: ?Str = null;
     for (record.sections, 0..) |section, i| {
         const heading = section.baseHeading();
         const slot: *?Str = if (std.ascii.eqlIgnoreCase(heading, "Objective"))
@@ -1731,7 +1857,10 @@ fn printTaskSummary(arena: mem.Allocator, record: Record, unresolved: []const St
             continue;
         const text = record.sectionBody(i);
         if (text.len != 0) slot.* = text;
+        if (text.len != 0 and std.ascii.eqlIgnoreCase(heading, "Attempts")) attempts = text;
     }
+    const handoff = view == .@"resume";
+    if (handoff and attempts != null and progress != null and mem.eql(u8, attempts.?, progress.?)) progress = null;
     if (brief) {
         if (objective) |text| objective = try excerpt(arena, text, 240, .start);
         if (progress) |text| progress = try excerpt(arena, text, 480, .end);
@@ -1748,33 +1877,36 @@ fn printTaskSummary(arena: mem.Allocator, record: Record, unresolved: []const St
         });
     }
     if (out.json) {
-        inline for (.{ false, true }) |include| {
-            if (include == (changed.len != 0)) return out.result(.{
+        const format: enum { summary, changed, handoff } = if (handoff) .handoff else if (changed.len > 0) .changed else .summary;
+        switch (format) {
+            inline else => |mode| return out.result(.{
                 .record = record.summary,
+                .subject = record.subject,
+                .conditions = record.conditions,
+                .content = record.content,
                 .files = record.files,
-                .tags = record.tags,
+                .tags = if (mode == .handoff) {} else record.tags,
                 .links = record.links,
                 .objective = objective orelse record.summary.title,
+                .attempts = if (mode == .handoff) attempts else {},
                 .progress = progress,
                 .verification = verification,
                 .verified = record.verified,
-                .changed_files = if (include) changed else {},
+                .changed_files = if (mode == .summary) {} else changed,
                 .unresolved = unresolved,
                 .next_step = next,
-            });
+            }),
         }
     }
-    if (!brief and objective == null) objective = record.summary.title;
-    const missing = "Not recorded";
-    for ([_]struct { Str, ?Str }{
-        .{ "Objective", objective },
-        .{ "Progress", progress },
-        .{ "Verification", verification },
-        .{ "Verified", record.verified },
-    }) |row| {
-        if (brief and row[1] == null) continue;
-        try list.field(row[0], row[1] orelse missing);
+    if (objective) |text| {
+        if (!mem.eql(u8, text, record.summary.title)) try list.field("Objective", text);
     }
+    if (handoff) {
+        if (attempts) |text| try list.field("Attempts", text);
+    }
+    if (progress) |text| try list.field("Progress", text);
+    if (verification) |text| try list.field("Verification", text);
+    if (record.verified) |date| try list.field("Verified", date);
     for (changed) |change| {
         const text = if (change.latest == null)
             try arena.print("{s} ({s})", .{ change.path, if (change.approximate) "modified, approximate" else "changed since recorded commit" })
@@ -1786,13 +1918,13 @@ fn printTaskSummary(arena: mem.Allocator, record: Record, unresolved: []const St
     }
     if (unresolved.len != 0) {
         try list.warningField("Unresolved", try mem.join(arena, ", ", unresolved), terminal.id_color);
-    } else if (!brief) {
-        try list.field("Unresolved", "None");
     }
-    if (!brief or next != null) try list.field("Next step", next orelse missing);
+    if (next) |text| try list.field("Next step", text);
 }
 
 test {
+    _ = help;
+    _ = Output;
     _ = why;
     _ = List;
     _ = Project;

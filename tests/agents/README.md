@@ -28,7 +28,7 @@ The check prepares disposable copies of all three conditions without running an 
 
 The source comes from `6825ff3f34c67cf10e3b5f1ae36e065daf2b3b00`, immediately before the output fix. The script exports only source, build files, tests, README, license and ignore rules through that commit. It imports the history into a new repository, checks the resulting commit and sole branch and rejects shared or unreachable objects. This removes the project's record history, record-only commits and agent instructions from every condition. The unrelated `tests/zenv` sample stays because the historical CLI suite requires it.
 
-The search tool needs 12-character IDs and creation timestamps. The script reads only the 11 Markdown records from the same commit, prefixes their ten-character suffixes with `00`, adjusts the two source links and uses midnight UTC on the date in each old ID. Those times are placeholders. The original findings and stale next steps remain. The benchmark attachment is outside the search corpus. Git subjects retain the historical IDs, so a failed link from a commit alone cannot establish that the evidence was absent.
+The search tool needs 12-character IDs and creation timestamps. The script reads only the 11 Markdown records from the same commit, prefixes their ten-character suffixes with `00`, adjusts the two source links and uses midnight UTC on the date in each old ID. Those times are placeholders. The manual and automatic tools use separate indexes. The automatic tool reads a copy with `TYPE: work` in place of `TYPE: task`. The original findings and stale next steps remain. The benchmark attachment is outside the search corpus. Git subjects retain the historical IDs, so a failed link from a commit alone cannot establish that the evidence was absent.
 
 ## Run the comparison
 
@@ -38,7 +38,7 @@ Give each fresh session only its generated prompt and the corresponding trial. K
 |---|---|
 | `git` | The agent can inspect the checkout and its filtered Git history. |
 | `search` | The agent can also ask `v0.7.5` for local titles, summaries and full records through `lookup.sh`. |
-| `automatic` | The agent has the same manual lookups. The prompt includes the candidate's `why PATH:LINE` result. If the agent edits files, it must run `sh ../lookup.sh review` for `why --diff` before final review. The command uses the default three records and 8000 bytes. |
+| `automatic` | The agent has the same manual lookups. The prompt includes the candidate's `why PATH:LINE` result. If the agent edits files, it must run `sh ../lookup.sh review` for `why --diff` before final review. The command uses the default three records and 8,000 bytes. |
 
 Use [cases.tsv](cases.tsv) to select a case by name. Its remaining columns give the initial location, a reference query, the expected first result and the exact task. A dash means the query should return no titles. Keep the reference query and expected result out of the prompt. Run reference lookups only on a separate copy.
 
@@ -94,7 +94,7 @@ Report the estimated context from Lorebin separately. The lookup log stores the 
 
 The [paired trials](../../website/docs/agent-trials.csv) use the `handoff` and `cost` questions from [cases.tsv](cases.tsv). Both have a relevant historical record. This measures the value of supplying that record when the source location is known. It does not test whether an agent would find it unaided.
 
-Prepare the tools above with the candidate built from `v0.12.0`. Use a fresh directory for each session. The following example makes a Git-only handoff. Set `condition=lorebin` for its partner. The fixture keeps the records outside the directory the agent reads.
+The original trials used `v0.12.0`. To repeat them exactly, use the scripts and instructions from that tag. The example below uses the current build. Use a fresh directory for each session. The following example makes a Git-only handoff. Set `condition=lorebin` for its partner. The fixture keeps the records outside the directory the agent reads.
 
 ```sh
 trial=$(mktemp -d)

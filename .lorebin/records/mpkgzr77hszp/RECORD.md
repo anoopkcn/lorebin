@@ -1,6 +1,6 @@
 # Fix resume dependency path boundary, SUPERSEDES expansion order and parsing edge cases
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-12T02:42:42.462Z
 - TAGS: bug

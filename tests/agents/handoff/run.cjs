@@ -21,7 +21,7 @@ const notes = [...findings, ...table('background').map(([title, body]) => ({titl
     const id = hash(title).slice(0, 12)
     const name = title.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.md'
     const created = '2026-03-03T10:00:' + String(i).padStart(2, '0') + '.000Z'
-    const text = ['# ' + title, '', '- TYPE: note', '- CREATED: ' + created, '', '## Findings', '', body, ''].join('\n')
+    const text = ['# ' + title, '', '- TYPE: finding', '- CREATED: ' + created, '', '## Findings', '', body, ''].join('\n')
     return {id, name, text}
   })
 

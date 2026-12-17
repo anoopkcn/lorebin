@@ -1,6 +1,6 @@
 # 0.12 - Build a fair test of how Lorebin affects engineering work
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-15T22:04:53.512Z
 - UPDATED: 2026-12-16T03:32:51.678Z

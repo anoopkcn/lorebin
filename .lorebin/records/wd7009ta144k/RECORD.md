@@ -1,6 +1,6 @@
 # Unify ranked search on one SQLite full-text index
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-12T21:10:14.287Z
 - FILES: src/index.zig, src/metadata.zig, src/ContextQuery.zig, src/retrieval.zig, src/main.zig, src/help.zig, tests/cli.sh, tests/smoke.sh, README.md, skills/lorebin/SKILL.md

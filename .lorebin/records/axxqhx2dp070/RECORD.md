@@ -1,6 +1,6 @@
 # Investigate Windows support
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-12T06:05:58.554Z
 - VERIFIED: 2026-12-12

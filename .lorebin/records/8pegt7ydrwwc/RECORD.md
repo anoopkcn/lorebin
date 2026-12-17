@@ -1,6 +1,6 @@
 # 0.12 - Verify the release candidate and document remaining risks
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-15T22:04:53.637Z
 - UPDATED: 2026-12-16T11:44:06.064Z

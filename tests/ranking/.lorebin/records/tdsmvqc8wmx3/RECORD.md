@@ -1,6 +1,6 @@
 # List all records and closed tasks with ls
 
-- TYPE: task
+- TYPE: work
 - CREATED: 2026-12-12T03:02:15.358Z
 - STATUS: CLOSED
 - FILES: src/main.zig, src/Catalog.zig, src/Record.zig, tests/cli.sh, README.md

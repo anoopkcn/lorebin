@@ -1,6 +1,6 @@
 # Keep the measurement available when a recommendation is superseded
 
-- TYPE: note
+- TYPE: finding
 - CREATED: 2026-12-17T02:12:19.409Z
 - UPDATED: 2026-12-17T02:12:43.763Z
 - FILES: tests/agents/handoff/COMPARISON.md, tests/agents/handoff/findings.json

@@ -59,7 +59,7 @@ function history(root, key, bin, env) {
   const rows = table('history').filter(([group]) => group === key || group === 'all')
   if (!key.endsWith('6')) {
     assert(rows.length >= 24)
-    rows.slice(0, 24).forEach(([, title, body], i) => record(service, i + 1, 'note', title, [], body))
+    rows.slice(0, 24).forEach(([, title, body], i) => record(service, i + 1, 'finding', title, [], body))
   }
   fs.copyFileSync(bin, path.join(store, 'bin'))
   fs.copyFileSync(path.join(__dirname, '../discovery/lookup.cjs'), path.join(service, 'lookup'))

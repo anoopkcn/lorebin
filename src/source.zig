@@ -1,9 +1,9 @@
 const std = @import("std");
 const mem = std.mem;
 const Project = @import("Project.zig");
+const TestProject = @import("TestProject.zig");
 const Catalog = @import("Catalog.zig");
 const Record = @import("Record.zig");
-const diagnostic = @import("terminal.zig").diagnostic;
 const Str = []const u8;
 
 pub const scan_limit = 8 * 1024 * 1024;
@@ -69,11 +69,6 @@ const Reference = struct {
     }
 };
 
-pub const Scan = union(enum) {
-    ref: Reference,
-    todo: struct { file: ?Str, line: ?usize, revision: ?Str, apply: bool },
-};
-
 const Hit = struct {
     path: Str,
     line: usize,
@@ -90,14 +85,6 @@ const Hit = struct {
 const Visible = struct {
     files: std.StringHashMapUnmanaged(void) = .empty,
     dirs: std.StringHashMapUnmanaged(void) = .empty,
-
-    fn needsPathCheck(self: *const Visible) bool {
-        var files = self.files.keyIterator();
-        while (files.next()) |path| {
-            if (!Record.validListItem(path.*)) return true;
-        }
-        return false;
-    }
 };
 
 fn visibleFiles(project: Project) !?Visible {
@@ -184,58 +171,34 @@ fn recordHits(arena: mem.Allocator, hits: *std.ArrayList(Hit), ref: Reference, r
     }
 }
 
-pub fn scan(project: Project, request: Scan) ![]const Hit {
+pub fn scan(project: Project, ref: Reference) ![]const Hit {
     const arena = project.arena;
-    const io = project.io;
     var hits: std.ArrayList(Hit) = .empty;
-    if (request == .ref) {
-        if (request.ref.catalog) |catalog| {
-            for (catalog.records.values()) |record| try recordHits(arena, &hits, request.ref, record);
-        } else {
-            var batches = try Catalog.Batches.init(project);
-            defer batches.deinit();
-            while (try batches.next(.catalog)) |batch| {
-                for (batch) |item| try recordHits(arena, &hits, request.ref, item.record);
-            }
+    if (ref.catalog) |catalog| {
+        for (catalog.records.values()) |record| try recordHits(arena, &hits, ref, record);
+    } else {
+        var batches = try Catalog.Batches.init(project);
+        defer batches.deinit();
+        while (try batches.next(.catalog)) |batch| {
+            for (batch) |item| try recordHits(arena, &hits, ref, item.record);
         }
     }
 
-    const apply = request == .todo and request.todo.apply;
-    const selected: ?Str = if (request == .todo and request.todo.file != null) blk: {
-        var path = request.todo.file.?;
-        const sep = std.Io.Dir.path.sep_str;
-        if (std.Io.Dir.path.sep != '/') path = try mem.replaceOwned(u8, arena, path, "/", sep);
-        while (mem.startsWith(u8, path, "." ++ sep)) path = path[2..];
-        break :blk path;
-    } else null;
-    const visible = if (selected == null) try visibleFiles(project) else null;
-    const lock = if (apply) try project.lockWrite(null) else null;
-    defer if (lock) |file| file.close(io);
-    if (apply and selected == null and (visible == null or visible.?.needsPathCheck())) {
-        try scanFiles(project, request, null, visible, .check_paths, &hits);
-    }
-    try scanFiles(project, request, selected, visible, if (apply) .apply else .read, &hits);
+    try scanFiles(project, ref, try visibleFiles(project), &hits);
     mem.sort(Hit, hits.items, {}, Hit.before);
     return hits.items;
 }
 
-const Pass = enum { read, check_paths, apply };
-
-fn scanFiles(project: Project, request: Scan, selected: ?Str, visible: ?Visible, pass: Pass, hits: *std.ArrayList(Hit)) !void {
+fn scanFiles(project: Project, ref: Reference, visible: ?Visible, hits: *std.ArrayList(Hit)) !void {
     const arena = project.arena;
     const io = project.io;
-    const apply = pass == .apply;
     var walker = try project.root.walkSelectively(arena);
     defer walker.deinit();
-    var matched_selected = false;
     var file_buf = std.Io.Writer.Allocating.init(std.heap.page_allocator);
     defer file_buf.deinit();
     var read_buf: [8192]u8 = undefined;
     while (try walker.next(io)) |entry| {
         if (entry.kind == .directory) {
-            if (selected) |path| {
-                if (path.len <= entry.path.len or !mem.startsWith(u8, path, entry.path) or path[entry.path.len] != std.Io.Dir.path.sep) continue;
-            }
             if (visible) |v| {
                 if (!v.dirs.contains(entry.path)) continue;
             }
@@ -248,11 +211,6 @@ fn scanFiles(project: Project, request: Scan, selected: ?Str, visible: ?Visible,
         if (visible) |v| {
             if (!v.files.contains(entry.path)) continue;
         }
-        if (pass == .check_paths and Record.validListItem(entry.path)) continue;
-        if (selected) |path| {
-            if (!mem.eql(u8, path, entry.path)) continue;
-            matched_selected = true;
-        }
         const file = try entry.dir.openFile(io, entry.basename, .{ .follow_symlinks = false });
         defer file.close(io);
         var reader = file.readerStreaming(io, &read_buf);
@@ -264,54 +222,21 @@ fn scanFiles(project: Project, request: Scan, selected: ?Str, visible: ?Visible,
         file_buf.clearRetainingCapacity();
         _ = try reader.interface.streamRemaining(&file_buf.writer);
         const text = file_buf.written();
-        if (selected == null and mem.find(u8, text, if (request == .ref) request.ref.id else "TODO") == null) continue;
-        if (mem.findScalar(u8, text, 0) != null or !std.unicode.utf8ValidateSlice(text)) continue;
-        if (apply) if (request.todo.revision) |expected| {
-            if (!mem.eql(u8, expected, try Record.revision(arena, text))) return error.StaleRevision;
-        };
+        if (mem.find(u8, text, ref.id) == null or mem.findScalar(u8, text, 0) != null or !std.unicode.utf8ValidateSlice(text)) continue;
         var revision: ?Str = null;
         var path: ?Str = null;
-        const file_hit_start = hits.items.len;
         var lines = mem.splitScalar(u8, text, '\n');
         var number: usize = 0;
-        var start: usize = 0;
-        var updated = std.Io.Writer.Allocating.init(arena);
         while (lines.next()) |line| {
             number += 1;
-            var hit_text = mem.trimEnd(u8, line, "\r");
-            var hit_id: ?Str = null;
-            const marker = switch (request) {
-                .ref => |ref| blk: {
-                    if (!ref.matches(line)) continue;
-                    break :blk null;
-                },
-                .todo => |todo| blk: {
-                    if (todo.line != null and todo.line != number) continue;
-                    break :blk todoMarker(line, entry.path) orelse continue;
-                },
-            };
+            if (!ref.matches(line)) continue;
             const p = path orelse blk: {
                 const duped = try arena.dupe(u8, entry.path);
                 if (std.Io.Dir.path.sep != '/') mem.replaceScalar(u8, duped, std.Io.Dir.path.sep, '/');
-                if (pass != .read and !Record.validListItem(duped)) {
-                    diagnostic(.red, "Cannot store \"{f}\" as one FILES entry. Rename the path or use --file to select another file.", .{std.zig.fmtString(duped)});
-                    return error.UsageError;
-                }
                 path = duped;
                 break :blk duped;
             };
-            if (marker) |m| {
-                hit_text = m.title;
-                if (apply) {
-                    const properties = try arena.print("- FILES: {s}\n", .{p});
-                    const task = try project.createRecord(null, hit_text, .task, properties);
-                    hit_id = task.id;
-                    const offset = @intFromPtr(line.ptr) - @intFromPtr(text.ptr) + m.at;
-                    try updated.writer.print("{s}TASK({s})", .{ text[start..offset], task.id });
-                    start = offset + m.len;
-                }
-            }
-            const rev = if (apply) "" else revision orelse blk: {
+            const rev = revision orelse blk: {
                 const computed = try Record.revision(arena, text);
                 revision = computed;
                 break :blk computed;
@@ -320,134 +245,22 @@ fn scanFiles(project: Project, request: Scan, selected: ?Str, visible: ?Visible,
                 .path = p,
                 .line = number,
                 .revision = rev,
-                .text = try arena.dupe(u8, hit_text),
-                .id = hit_id,
+                .text = try arena.dupe(u8, mem.trimEnd(u8, line, "\r")),
             });
         }
-        if (start != 0) {
-            try updated.writer.writeAll(text[start..]);
-            const stat = try file.stat(io);
-            var atomic = try entry.dir.createFileAtomic(io, entry.basename, .{ .replace = true, .permissions = stat.permissions });
-            defer atomic.deinit(io);
-            try atomic.file.writeStreamingAll(io, updated.written());
-            try atomic.replace(io);
-            const new_revision = try Record.revision(arena, updated.written());
-            for (hits.items[file_hit_start..]) |*hit| hit.revision = new_revision;
-        }
     }
-    if (selected != null and !matched_selected) return error.FileNotFound;
-}
-
-fn todoMarker(line: Str, path: Str) ?struct { at: usize, len: usize, title: Str } {
-    var pos: ?usize = mem.find(u8, line, "TODO") orelse return null;
-    if (mem.find(u8, line, "TASK(") != null) return null;
-    const ext = std.Io.Dir.path.extension(path);
-    const allow_hash = !std.ascii.eqlIgnoreCase(ext, ".md") and !std.ascii.eqlIgnoreCase(ext, ".markdown");
-    const allow_semi = for ([_]Str{ ".ini", ".cfg", ".conf", ".asm", ".s", ".lisp", ".el", ".scm", ".clj" }) |e| {
-        if (std.ascii.eqlIgnoreCase(ext, e)) break true;
-    } else false;
-    const allow_dash = for ([_]Str{ ".sql", ".lua", ".hs", ".elm", ".adb", ".ads", ".vhd", ".vhdl" }) |e| {
-        if (std.ascii.eqlIgnoreCase(ext, e)) break true;
-    } else false;
-
-    while (pos) |at| : (pos = mem.findPos(u8, line, at + 4, "TODO")) {
-        const prefix = mem.trimEnd(u8, line[0..at], " \t");
-        const comment: Str = if (mem.endsWith(u8, prefix, "//!"))
-            "//!"
-        else if (mem.endsWith(u8, prefix, "//"))
-            "//"
-        else if (mem.endsWith(u8, prefix, "/*"))
-            "/*"
-        else if (allow_hash and mem.endsWith(u8, prefix, "#"))
-            "#"
-        else if (allow_dash and mem.endsWith(u8, prefix, "--"))
-            "--"
-        else if (allow_semi and mem.endsWith(u8, prefix, ";"))
-            ";"
-        else
-            continue;
-        const before = prefix[0 .. prefix.len - comment.len];
-        var quote: ?u8 = null;
-        var escaped = false;
-        var i: usize = 0;
-        while (i < before.len) : (i += 1) {
-            const c = before[i];
-            if (escaped) {
-                escaped = false;
-            } else if (quote) |q| {
-                if (c == q) quote = null;
-                escaped = c == '\\';
-            } else if (c == '/' and i + 1 < before.len and before[i + 1] == '/') {
-                break;
-            } else if (c == '"' or c == '\'' or c == '`') {
-                quote = c;
-            }
-        }
-        if (quote) |q| {
-            if (q != '\'' or mem.findScalar(u8, line[at + 4 ..], '\'') != null) continue;
-        }
-        var len: usize = 4;
-        var after = line[at + len ..];
-        if (after.len > 2 and after[0] == '(') {
-            if (mem.findScalar(u8, after, ')')) |close| {
-                len += close + 1;
-                after = line[at + len ..];
-            }
-        }
-        if (after.len == 0 or mem.findScalar(u8, ": \t", after[0]) == null) continue;
-        var title = mem.trimEnd(u8, mem.trimStart(u8, after, " \t:"), " \t\r");
-        if (mem.eql(u8, comment, "/*")) {
-            if (mem.find(u8, title, "*/")) |close| title = mem.trimEnd(u8, title[0..close], " \t");
-        }
-        if (title.len == 0) continue;
-        return .{ .at = at, .len = len, .title = title };
-    }
-    return null;
-}
-
-test "todoMarker avoids code and markdown false positives and handles comments accurately" {
-    const testing = std.testing;
-    try testing.expect(todoMarker("case1: doWork(); TODO = 1;", "src/a.zig") == null);
-    try testing.expect(todoMarker("# TODO: Roadmap", "README.md") == null);
-    try testing.expect(todoMarker("Some prose; TODO items.", "README.md") == null);
-    try testing.expect(todoMarker("const s = \"// TODO: string\";", "src/a.zig") == null);
-
-    const second = todoMarker("const TODO_LIMIT = 10; // TODO: make configurable", "src/a.zig").?;
-    try testing.expectEqualStrings("make configurable", second.title);
-
-    const mod_doc = todoMarker("//! TODO(alice): document module", "src/a.zig").?;
-    try testing.expectEqualStrings("document module", mod_doc.title);
-    try testing.expectEqual(@as(usize, 11), mod_doc.len);
-
-    const block = todoMarker("/* TODO: trim block */ const x = 1;", "src/a.c").?;
-    try testing.expectEqualStrings("trim block", block.title);
-
-    const apostrophe = todoMarker("// Don't forget // TODO: keep this", "src/a.zig").?;
-    try testing.expectEqualStrings("keep this", apostrophe.title);
-
-    const lifetime = todoMarker("fn f<'a>(x: &'a str) { // TODO: rust lifetime", "src/a.rs").?;
-    try testing.expectEqualStrings("rust lifetime", lifetime.title);
-
-    const sql_todo = todoMarker("SELECT 1 -- TODO: add index", "db.sql").?;
-    try testing.expectEqualStrings("add index", sql_todo.title);
-
-    const trailing_colon = todoMarker("// TODO: support IPv6 ::", "src/a.zig").?;
-    try testing.expectEqualStrings("support IPv6 ::", trailing_colon.title);
 }
 
 test "source lookup stops at the requested line and rejects invalid locations" {
     const testing = std.testing;
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-    const io = testing.io;
-    var arena = std.heap.ArenaAllocator.init(testing.allocator);
-    defer arena.deinit();
-    const alloc = arena.allocator();
-    const project = try Project.open(alloc, io, try tmp.dir.realPathFileAlloc(io, ".", alloc), true);
-    defer project.close();
-    try tmp.dir.createDirPath(io, "source files");
+    var tmp: TestProject = undefined;
+    const project = try tmp.open();
+    defer tmp.close();
+    const io = project.io;
+    const alloc = project.arena;
+    try project.root.createDirPath(io, "source files");
     const path = "source files/test file";
-    try tmp.dir.writeFile(io, .{ .sub_path = path, .data = "first\r\n\nlast" });
+    try project.root.writeFile(io, .{ .sub_path = path, .data = "first\r\n\nlast" });
     try testing.expectEqualStrings("first", (try readLine(project, path, 1)).text);
     try testing.expectEqualStrings("", (try readLine(project, path, 2)).text);
     try testing.expectEqualStrings("last", (try readLine(project, path, 3)).text);
@@ -458,9 +271,9 @@ test "source lookup stops at the requested line and rejects invalid locations" {
         try testing.expectError(error.InvalidInput, readLine(project, bad, 1));
     }
     if (@import("builtin").os.tag != .windows) {
-        try tmp.dir.symLink(io, path, "link", .{});
+        try project.root.symLink(io, path, "link", .{});
         try testing.expectError(error.InvalidInput, readLine(project, "link", 1));
-        try tmp.dir.symLink(io, "source files", "alias", .{});
+        try project.root.symLink(io, "source files", "alias", .{});
         if (readLine(project, "alias/test file", 1)) |_| return error.TestUnexpectedResult else |err| switch (err) {
             error.SymLinkLoop, error.NotDir => {},
             else => return err,
@@ -469,9 +282,9 @@ test "source lookup stops at the requested line and rejects invalid locations" {
     const data = try alloc.alloc(u8, 6 + 16384);
     @memcpy(data[0..6], "first\n");
     @memset(data[6..], 'x');
-    try tmp.dir.writeFile(io, .{ .sub_path = path, .data = data });
+    try project.root.writeFile(io, .{ .sub_path = path, .data = data });
     try testing.expectEqualStrings("first", (try readLine(project, path, 1)).text);
     try testing.expectError(error.StreamTooLong, readLine(project, path, 2));
-    try tmp.dir.writeFile(io, .{ .sub_path = path, .data = "bad\x00input\n" });
+    try project.root.writeFile(io, .{ .sub_path = path, .data = "bad\x00input\n" });
     try testing.expectError(error.InvalidInput, readLine(project, path, 1));
 }

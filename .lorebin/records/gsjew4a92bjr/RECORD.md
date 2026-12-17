@@ -1,6 +1,6 @@
 # Use new to submit local and cross-project suggestions for review
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-13T21:30:46.988Z
 - FILES: src/main.zig, src/help.zig, src/Suggestion.zig, src/Registry.zig, src/index.zig, tests/cli.sh, skills/lorebin/SKILL.md, README.md, website/docs/index.html, website/index.html

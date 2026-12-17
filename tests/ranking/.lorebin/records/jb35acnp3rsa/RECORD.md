@@ -1,6 +1,6 @@
 # Keep project-wide TODO conversion out of Git-ignored files
 
-- TYPE: task
+- TYPE: work
 - CREATED: 2026-12-11T23:47:53.732Z
 - STATUS: CLOSED
 - TAGS: bug, todo

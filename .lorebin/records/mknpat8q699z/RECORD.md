@@ -1,6 +1,6 @@
 # 0.12 - Measure whether automatic retrieval prevents repeated mistakes
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-15T22:04:53.548Z
 - UPDATED: 2026-12-16T04:59:12.320Z

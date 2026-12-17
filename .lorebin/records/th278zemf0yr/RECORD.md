@@ -1,6 +1,6 @@
 # Compare seven models on handoff and search investigations with and without Lorebin
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-16T12:08:30.895Z
 - UPDATED: 2026-12-16T22:30:23.955Z

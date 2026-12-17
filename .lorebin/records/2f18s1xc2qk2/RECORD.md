@@ -1,6 +1,6 @@
 # Update the README for retrieval and coding agent setup
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-12T06:01:35.966Z
 - FILES: README.md

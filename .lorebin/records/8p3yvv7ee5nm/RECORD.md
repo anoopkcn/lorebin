@@ -1,6 +1,6 @@
 # 0.10 - Detect which verification conditions changed
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-15T22:04:02.089Z
 - UPDATED: 2026-12-16T01:43:18.588Z

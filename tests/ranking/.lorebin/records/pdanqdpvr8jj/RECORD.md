@@ -1,6 +1,6 @@
 # Use read-only SQLite fast path and schema versioning for search index
 
-- TYPE: task
+- TYPE: work
 - CREATED: 2026-12-12T00:19:46.771Z
 - STATUS: CLOSED
 - TAGS: performance, bug

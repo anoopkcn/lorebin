@@ -1,6 +1,6 @@
 # Show the review history of inbox and outbox suggestions
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-14T21:59:27.694Z
 - FILES: src/Suggestion.zig, src/Registry.zig, src/main.zig, src/List.zig, src/help.zig, tests/cli.sh, README.md, skills/lorebin/SKILL.md, website/docs/index.html

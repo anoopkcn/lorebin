@@ -1,6 +1,6 @@
 # Manage the embedded Lorebin skill for coding agents
 
-- TYPE: task
+- TYPE: work
 - CREATED: 2026-12-12T05:46:05.466Z
 - STATUS: CLOSED
 - TAGS: agents

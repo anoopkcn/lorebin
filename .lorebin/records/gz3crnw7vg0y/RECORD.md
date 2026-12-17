@@ -1,6 +1,6 @@
 # Score search ranking against a fixed set of queries
 
-- TYPE: task
+- TYPE: work
 - STATUS: CLOSED
 - CREATED: 2026-12-12T18:36:41.687Z
 - TAGS: retrieval, acceptance

@@ -9,6 +9,7 @@ const Dir = Io.Dir;
 const sql = @import("sqlite");
 const sqlite = @import("sqlite.zig");
 const Project = @import("Project.zig");
+const TestProject = @import("TestProject.zig");
 const Record = @import("Record.zig");
 const Suggestion = @import("Suggestion.zig");
 const Str = []const u8;
@@ -25,7 +26,7 @@ pub const Checkout = struct {
     preferred: ?bool = null,
 };
 
-const schema_version: c_int = 7;
+const schema_version: c_int = 8;
 const schema = std.fmt.comptimePrint(
     \\CREATE TABLE IF NOT EXISTS checkouts (
     \\  id TEXT, stamp TEXT PRIMARY KEY, path TEXT
@@ -122,20 +123,34 @@ pub fn open(init: std.process.Init, current: ?Project, writable: bool) !Registry
     return r;
 }
 
-fn checkUpgrade(db: *sql.sqlite3, version: c_int) !void {
-    if (version < 0 or version > schema_version) return error.UnsupportedRegistryVersion;
-    if (version == 0) {
-        if (try sqlite.hasSchema(db)) return error.UnsupportedRegistryVersion;
-        return;
+fn initialize(r: Registry, version: c_int) !void {
+    switch (version) {
+        0 => if (try sqlite.hasSchema(r.db)) return error.UnsupportedRegistryVersion,
+        7 => {
+            const rows = try sqlite.prepare(r.db, "SELECT id, sender, recipient, source, kind, title, body, properties FROM suggestions WHERE kind IN ('task','note') ORDER BY rowid");
+            defer _ = sql.sqlite3_finalize(rows);
+            const update = try sqlite.prepare(r.db, "UPDATE suggestions SET kind = ?, fingerprint = ? WHERE id = ?");
+            defer _ = sql.sqlite3_finalize(update);
+            var memory = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+            defer memory.deinit();
+            while (try sqlite.step(rows)) {
+                defer _ = memory.reset(.retain_capacity);
+                const item = Suggestion{
+                    .id = try sqlite.column(rows, 0),
+                    .sender = try sqlite.column(rows, 1),
+                    .recipient = try sqlite.column(rows, 2),
+                    .source = try sqlite.optionalColumn(rows, 3),
+                    .type = if (mem.eql(u8, try sqlite.column(rows, 4), "task")) .work else .finding,
+                    .title = try sqlite.column(rows, 5),
+                    .body = try sqlite.column(rows, 6),
+                    .properties = try sqlite.column(rows, 7),
+                };
+                try sqlite.run(update, .{ @tagName(item.type), try item.digest(memory.allocator()), item.id });
+            }
+        },
+        else => return error.UnsupportedRegistryVersion,
     }
-    const projects = "SELECT id FROM checkouts WHERE id IS NOT NULL";
-    const ids = try sqlite.prepare(db, if (version == 1) projects else projects ++ " UNION ALL SELECT id FROM suggestions");
-    defer _ = sql.sqlite3_finalize(ids);
-    while (try sqlite.step(ids)) {
-        const id = try sqlite.column(ids, 0);
-        const unprefixed = mem.cutPrefix(u8, id, "p-") orelse mem.cutPrefix(u8, id, "s-") orelse id;
-        if (Project.isDateBasedId(unprefixed)) return error.LegacyRegistry;
-    }
+    try sqlite.exec(r.db, schema);
 }
 
 fn openWritable(arena: mem.Allocator, io: Io, file: [:0]const u8, current: ?Project, key: ?Str) !Registry {
@@ -157,37 +172,7 @@ fn openWritable(arena: mem.Allocator, io: Io, file: [:0]const u8, current: ?Proj
     if (try sqlite.userVersion(db.?) != schema_version or key != null) {
         try sqlite.exec(db.?, "BEGIN IMMEDIATE;");
         const ver = try sqlite.userVersion(db.?);
-        if (ver != schema_version) {
-            try checkUpgrade(db.?, ver);
-            try sqlite.exec(db.?, schema);
-            if (ver == 1 or ver == 2) try sqlite.exec(db.?,
-                \\INSERT INTO search_scope SELECT stamp, id, 'connected' FROM connected_search;
-                \\DROP TABLE connected_search;
-            );
-            if (ver == 2 or ver == 3) try sqlite.exec(db.?,
-                \\ALTER TABLE suggestions ALTER COLUMN source DROP NOT NULL;
-                \\ALTER TABLE suggestions ADD COLUMN properties TEXT NOT NULL DEFAULT '';
-            );
-            if (ver >= 2) try sqlite.exec(db.?, "ALTER TABLE suggestions ADD COLUMN merge_revision TEXT");
-            if (ver >= 2 and ver < 6) {
-                try sqlite.exec(db.?,
-                    \\INSERT INTO suggestion_events(suggestion, project, event, timestamp)
-                    \\SELECT id, sender, 'submitted', NULL FROM suggestions;
-                );
-                if (ver == 5) try sqlite.exec(db.?,
-                    \\INSERT INTO suggestion_events(suggestion, project, event, timestamp, section, body)
-                    \\SELECT e.suggestion, e.project, CASE WHEN e.project = s.recipient THEN 'review' ELSE 'follow_up' END,
-                    \\       NULL, e.section, e.body
-                    \\FROM suggestion_evidence e JOIN suggestions s ON s.id = e.suggestion ORDER BY e.rowid;
-                    \\DROP TABLE suggestion_evidence;
-                );
-                try sqlite.exec(db.?,
-                    \\INSERT INTO suggestion_events(suggestion, project, event, timestamp)
-                    \\SELECT id, CASE WHEN status = 'withdrawn' THEN sender ELSE recipient END, status, NULL
-                    \\FROM suggestions WHERE status IN ('accepted', 'dismissed', 'withdrawn');
-                );
-            }
-        }
+        if (ver != schema_version) try r.initialize(ver);
         if (key) |k| try r.write(register_sql, .{ current.?.id.?, k, current.?.path });
         try sqlite.exec(db.?, "COMMIT;");
     }
@@ -613,82 +598,16 @@ pub fn discover(r: Registry, path: Str) ![]Checkout {
     return found;
 }
 
-test "registry upgrade rejects unknown versions and date-based IDs before changing the schema" {
+test "registry initialization rejects unknown versions and unversioned data" {
     const testing = std.testing;
     var db: ?*sql.sqlite3 = null;
     defer _ = sql.sqlite3_close(db);
     _ = try sqlite.open(&db, ":memory:", .create);
-    try checkUpgrade(db.?, 0);
-    try testing.expectError(error.UnsupportedRegistryVersion, checkUpgrade(db.?, schema_version + 1));
-    try sqlite.exec(db.?, "CREATE TABLE checkouts(id TEXT); INSERT INTO checkouts VALUES ('p-20261212-aaaaaaaaaa')");
-    try testing.expectError(error.UnsupportedRegistryVersion, checkUpgrade(db.?, 0));
-    try testing.expectError(error.LegacyRegistry, checkUpgrade(db.?, 1));
-    try sqlite.exec(db.?, "DELETE FROM checkouts; CREATE TABLE suggestions(id TEXT); INSERT INTO suggestions VALUES ('20261212-bbbbbbbbbb')");
-    try testing.expectError(error.LegacyRegistry, checkUpgrade(db.?, 4));
-}
-
-test "registry upgrade keeps connected searches and explicit acceptance policies" {
-    const testing = std.testing;
-    const io = testing.io;
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-    var memory = std.heap.ArenaAllocator.init(testing.allocator);
-    defer memory.deinit();
-    const arena = memory.allocator();
-    const path = try tmp.dir.realPathFileAlloc(io, ".", arena);
-    const file = try arena.printSentinel("{s}/registry.sqlite", .{path}, 0);
-    const p = try Project.open(arena, io, path, true);
-    defer p.close();
-    const cases = [_]struct { sql: [:0]const u8, policy: Policy }{
-        .{
-            .sql =
-            \\ALTER TABLE suggestions DROP COLUMN properties;
-            \\ALTER TABLE suggestions DROP COLUMN merge_revision;
-            \\ALTER TABLE suggestions ALTER COLUMN source SET NOT NULL;
-            \\DROP TABLE search_scope;
-            \\CREATE TABLE connected_search (
-            \\  stamp TEXT REFERENCES checkouts ON DELETE CASCADE, id TEXT,
-            \\  PRIMARY KEY (stamp, id)
-            \\);
-            \\INSERT INTO connected_search SELECT stamp, id FROM checkouts;
-            \\PRAGMA user_version = 2;
-            ,
-            .policy = .manual,
-        },
-        .{
-            .sql =
-            \\DROP TABLE search_scope;
-            \\DROP TABLE acceptance;
-            \\DROP TABLE suggestions;
-            \\CREATE TABLE connected_search (
-            \\  stamp TEXT REFERENCES checkouts ON DELETE CASCADE, id TEXT,
-            \\  PRIMARY KEY (stamp, id)
-            \\);
-            \\INSERT INTO connected_search SELECT stamp, id FROM checkouts;
-            \\PRAGMA user_version = 1;
-            ,
-            .policy = .agent,
-        },
-    };
-    for (cases) |case| {
-        {
-            const old = try openWritable(arena, io, file, p, try stamp(p));
-            defer old.close();
-            if (case.policy == .manual) _ = try old.acceptance(p, .manual);
-            try sqlite.exec(old.db, case.sql);
-        }
-        const r = try openWritable(arena, io, file, p, try stamp(p));
-        defer r.close();
-        try testing.expectEqual(schema_version, try sqlite.userVersion(r.db));
-        try testing.expectEqual(case.policy, try r.acceptance(p, null));
-        const saved = try sqlite.prepare(r.db, "SELECT scope FROM search_scope");
-        defer _ = sql.sqlite3_finalize(saved);
-        try testing.expect(try sqlite.step(saved));
-        try testing.expectEqualStrings("connected", try sqlite.column(saved, 0));
-        const legacy = try sqlite.prepare(r.db, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'connected_search'");
-        defer _ = sql.sqlite3_finalize(legacy);
-        try testing.expect(!try sqlite.step(legacy));
-    }
+    const r = Registry{ .db = db.?, .arena = testing.allocator, .io = testing.io };
+    try testing.expectError(error.UnsupportedRegistryVersion, r.initialize(schema_version + 1));
+    try testing.expectError(error.UnsupportedRegistryVersion, r.initialize(5));
+    try sqlite.exec(db.?, "CREATE TABLE unrelated(id TEXT)");
+    try testing.expectError(error.UnsupportedRegistryVersion, r.initialize(0));
 }
 
 fn interruptBeforeWrite(r: Registry, p: Project, id: Str, target: ?Suggestion.Target) !void {
@@ -716,33 +635,25 @@ fn interruptAfterWrite(r: Registry, p: Project, id: Str, target: ?Suggestion.Tar
 
 test "a pending suggestion survives the registry upgrade and interrupted acceptance" {
     const testing = std.testing;
-    const io = testing.io;
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-    var memory = std.heap.ArenaAllocator.init(testing.allocator);
-    defer memory.deinit();
-    const arena = memory.allocator();
-    const path = try tmp.dir.realPathFileAlloc(io, ".", arena);
-    const file = try arena.printSentinel("{s}/registry.sqlite", .{path}, 0);
-    const p = try Project.open(arena, io, path, true);
-    defer p.close();
+    var tmp: TestProject = undefined;
+    const p = try tmp.open();
+    defer tmp.close();
+    const io = p.io;
+    const arena = p.arena;
+    const file = try arena.printSentinel("{s}/registry.sqlite", .{p.path}, 0);
     const id = "s-000000000001";
     {
         const old = try openWritable(arena, io, file, p, try stamp(p));
         defer old.close();
-        try sqlite.exec(old.db,
-            \\DROP TABLE suggestion_events;
-            \\ALTER TABLE suggestions DROP COLUMN merge_revision;
-            \\CREATE TABLE suggestion_evidence(suggestion, project, section, body);
-            \\PRAGMA user_version = 5;
-        );
+        try sqlite.exec(old.db, "PRAGMA user_version = 7");
         try old.write(
             \\INSERT INTO suggestions(id, sender, recipient, source, kind, title, body, fingerprint)
             \\VALUES (?, 'p-00000000024f8d3w', ?, '000000000003', 'task', 'Check build', 'Test it.', 'test')
         , .{ id, p.id.? });
         try sqlite.exec(old.db,
-            \\INSERT INTO suggestion_evidence SELECT id, recipient, 'Notes', 'Private' FROM suggestions;
-            \\INSERT INTO suggestion_evidence SELECT id, sender, 'Evidence', 'Reproduced' FROM suggestions;
+            \\INSERT INTO suggestion_events(suggestion, project, event, timestamp) SELECT id, sender, 'submitted', NULL FROM suggestions;
+            \\INSERT INTO suggestion_events(suggestion, project, event, timestamp, section, body) SELECT id, recipient, 'review', NULL, 'Notes', 'Private' FROM suggestions;
+            \\INSERT INTO suggestion_events(suggestion, project, event, timestamp, section, body) SELECT id, sender, 'follow_up', NULL, 'Evidence', 'Reproduced' FROM suggestions;
         );
     }
     const r = try openWritable(arena, io, file, p, try stamp(p));
@@ -750,6 +661,12 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
     const pending = try Suggestion.get(r, p.id.?, .inbox, id);
     try testing.expectEqual(1, try Suggestion.inboxCount(r, p.id.?));
     try testing.expectEqual(0, try Suggestion.inboxCount(r, pending.sender));
+    try testing.expectEqual(.work, pending.type);
+    const digest = try sqlite.prepare(r.db, "SELECT fingerprint FROM suggestions");
+    defer _ = sql.sqlite3_finalize(digest);
+    try testing.expect(try sqlite.step(digest));
+    try testing.expectEqualStrings(try pending.digest(arena), try sqlite.column(digest, 0));
+    try testing.expect(!try sqlite.step(digest));
     try testing.expectEqualStrings("000000000003", pending.source.?);
     try testing.expectEqualStrings("", pending.properties);
     try testing.expectEqualStrings("Test it.", pending.body.?);
@@ -767,14 +684,14 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
     try testing.expectEqual(.accepting, matches[0].suggestion.?.status);
     try testing.expectError(error.NotPending, Suggestion.finish(r, p, id, .inbox, null));
     _ = try r.acceptance(p, .manual);
-    _ = try p.publish(r, record, "# Unrelated\n\n- TYPE: note\n- CREATED: 2026-12-01T00:00:00.000Z\n");
+    _ = try p.publish(r, record, "# Unrelated\n\n- TYPE: finding\n- CREATED: 2026-12-01T00:00:00.000Z\n");
     try testing.expectError(error.SuggestionConflict, Suggestion.accept(r, p, id, null));
     try testing.expectEqualStrings("Unrelated", (try p.read(record)).summary.title);
     try p.records.?.deleteTree(io, record);
 
     try r.interruptAfterWrite(p, id, null);
     try testing.expectEqual(.accepting, (try Suggestion.get(r, p.id.?, .inbox, id)).status);
-    try testing.expect((try p.read(record)).taskHasStatus("OPEN"));
+    try testing.expect((try p.read(record)).workHasStatus("OPEN"));
     const edited = try p.update(r, record, null, &.{.{ .append = .{ .section = "Progress", .text = "Reviewed." } }});
     _ = try r.acceptance(p, .disabled);
     const accepted = try Suggestion.accept(r, p, id, null);
@@ -794,13 +711,9 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
     try testing.expectEqualStrings(edited.revision, events[3].revision.?);
 }
 
-fn openTestInbox(dir: Dir, arena: mem.Allocator) !struct { Project, Registry } {
-    const io = std.testing.io;
-    const path = try dir.realPathFileAlloc(io, ".", arena);
-    const p = try Project.open(arena, io, path, true);
-    errdefer p.close();
-    const r = try openWritable(arena, io, try arena.printSentinel("{s}/registry.sqlite", .{path}, 0), p, try stamp(p));
-    return .{ p, r };
+fn openTestInbox(p: Project) !Registry {
+    const path = try p.arena.printSentinel("{s}/registry.sqlite", .{p.path}, 0);
+    return openWritable(p.arena, p.io, path, p, try stamp(p));
 }
 
 fn sendTestSuggestion(r: Registry, p: Project, source: ?Str) !Suggestion {
@@ -809,7 +722,7 @@ fn sendTestSuggestion(r: Registry, p: Project, source: ?Str) !Suggestion {
         .sender = p.id.?,
         .recipient = p.id.?,
         .source = source,
-        .type = .task,
+        .type = .work,
         .title = "Check cache",
         .body = "Inspect expiry.",
     }, false);
@@ -817,16 +730,14 @@ fn sendTestSuggestion(r: Registry, p: Project, source: ?Str) !Suggestion {
 
 test "a retry needs the local source only while the reserved record is missing" {
     const testing = std.testing;
-    const io = testing.io;
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-    var memory = std.heap.ArenaAllocator.init(testing.allocator);
-    defer memory.deinit();
-    const arena = memory.allocator();
-    const p, const r = try openTestInbox(tmp.dir, arena);
-    defer p.close();
+    var tmp: TestProject = undefined;
+    const p = try tmp.open();
+    defer tmp.close();
+    const io = p.io;
+    const arena = p.arena;
+    const r = try openTestInbox(p);
     defer r.close();
-    const source = try p.createRecord(r, "Evidence", .note, "");
+    const source = try p.createRecord(r, "Evidence", .finding, "");
     const item = try r.sendTestSuggestion(p, try arena.print("{s}/{s}", .{ p.id.?, source.id }));
     try r.interruptBeforeWrite(p, item.id, null);
     const reserved = (try Suggestion.get(r, p.id.?, .inbox, item.id)).record_id.?;
@@ -852,17 +763,15 @@ test "a retry needs the local source only while the reserved record is missing" 
 
 test "a reserved merge still requires the reviewed target and local source" {
     const testing = std.testing;
-    const io = testing.io;
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-    var memory = std.heap.ArenaAllocator.init(testing.allocator);
-    defer memory.deinit();
-    const arena = memory.allocator();
-    const p, const r = try openTestInbox(tmp.dir, arena);
-    defer p.close();
+    var tmp: TestProject = undefined;
+    const p = try tmp.open();
+    defer tmp.close();
+    const io = p.io;
+    const arena = p.arena;
+    const r = try openTestInbox(p);
     defer r.close();
-    const source = try p.createRecord(r, "Evidence", .note, "");
-    const target = try p.createRecord(r, "Cache", .task, "");
+    const source = try p.createRecord(r, "Evidence", .finding, "");
+    const target = try p.createRecord(r, "Cache", .work, "");
     const item = try r.sendTestSuggestion(p, source.id);
     const original = try p.read(target.id);
     const plan = try item.preview(r, p, original);
@@ -892,17 +801,15 @@ test "a reserved merge still requires the reviewed target and local source" {
 
 test "a merge retry acknowledges the existing addition without replacing later edits" {
     const testing = std.testing;
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-    var memory = std.heap.ArenaAllocator.init(testing.allocator);
-    defer memory.deinit();
-    const arena = memory.allocator();
-    const p, const r = try openTestInbox(tmp.dir, arena);
-    defer p.close();
+    var tmp: TestProject = undefined;
+    const p = try tmp.open();
+    defer tmp.close();
+    const arena = p.arena;
+    const r = try openTestInbox(p);
     defer r.close();
     const item = try r.sendTestSuggestion(p, null);
     const example = try arena.print("\n## Example\n\n```markdown\n## Suggestion {s}\n", .{item.id});
-    const target = try p.createRecord(r, "Cache", .note, example);
+    const target = try p.createRecord(r, "Cache", .finding, example);
     try testing.expectError(error.InvalidRecord, item.preview(r, p, try p.read(target.id)));
     _ = try p.update(r, target.id, null, &.{.{ .append = .{ .section = "Example", .text = "```" } }});
     const plan = try item.preview(r, p, try p.read(target.id));
@@ -920,23 +827,21 @@ test "a merge retry acknowledges the existing addition without replacing later e
 
 test "short IDs distinguish all records and suggestions including hidden items and slugs" {
     const testing = std.testing;
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-    var memory = std.heap.ArenaAllocator.init(testing.allocator);
-    defer memory.deinit();
-    const arena = memory.allocator();
-    const p, const r = try openTestInbox(tmp.dir, arena);
-    defer p.close();
+    var tmp: TestProject = undefined;
+    const p = try tmp.open();
+    defer tmp.close();
+    const arena = p.arena;
+    const r = try openTestInbox(p);
     defer r.close();
-    _ = try p.publish(r, "abcd01234567", try Record.render(arena, p.io, "Visible", .note, ""));
-    _ = try p.publish(r, "abcd01234568", "# Hidden\n\n- TYPE: task\n- STATUS: CLOSED\n- CREATED: 2026-12-01T00:00:00.000Z\n");
-    _ = try p.publish(r, "abcdn1234567", try Record.render(arena, p.io, "Third", .note, "- SLUG: abcdn\n"));
+    _ = try p.publish(r, "abcd01234567", try Record.render(arena, p.io, "Visible", .finding, ""));
+    _ = try p.publish(r, "abcd01234568", "# Hidden\n\n- TYPE: work\n- STATUS: CLOSED\n- CREATED: 2026-12-01T00:00:00.000Z\n");
+    _ = try p.publish(r, "abcdn1234567", try Record.render(arena, p.io, "Third", .finding, "- SLUG: abcdn\n"));
     const proposal: Suggestion = .{
         .id = "s-1234abcdefgh",
         .source = null,
         .sender = p.id.?,
         .recipient = p.id.?,
-        .type = .note,
+        .type = .finding,
         .title = "First",
         .body = "",
     };
