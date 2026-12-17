@@ -7,7 +7,7 @@ pub const Metric = struct { name: Str, value: f64 };
 pub const Content = union(enum) {
     observation: struct { command: ?Str, metrics: []const Metric },
     finding: struct { claim: Str, evidence: ?Str },
-    decision: struct { value: Str, rationale: ?Str },
+    decision: struct { value: Str, rationale: ?Str, recheck: ?Str },
     constraint: struct { rule: Str },
     work: struct { objective: Str, closed: bool, next: ?Str },
 
@@ -91,22 +91,27 @@ pub const Fields = struct {
             if (fields.command != null or value.len == 0) return error.InvalidInput;
             fields.command = value;
         } else if (mem.eql(u8, key, "METRIC")) {
-            const pair = try Condition.parse(value);
-            for (fields.metrics.items) |other| if (mem.eql(u8, pair.name, other.name)) return error.InvalidInput;
-            const number = std.fmt.parseFloat(f64, pair.value) catch return error.InvalidInput;
-            if (!std.math.isFinite(number)) return error.InvalidInput;
+            const pair = Condition.parse(value) catch return error.InvalidMetric;
+            for (fields.metrics.items) |other| if (mem.eql(u8, pair.name, other.name)) return error.DuplicateMetric;
+            const number = std.fmt.parseFloat(f64, pair.value) catch return error.InvalidMetric;
+            if (!std.math.isFinite(number)) return error.InvalidMetric;
             try fields.metrics.append(arena, .{ .name = pair.name, .value = number });
         } else return false;
         return true;
     }
 
     pub fn content(fields: Fields, kind: Kind, title: Str, status: ?Str, sections: anytype) !Content {
-        if (kind != .observation and (fields.command != null or fields.metrics.items.len != 0)) return error.InvalidInput;
-        if (kind != .decision and kind != .constraint and fields.value != null) return error.InvalidInput;
+        if (kind != .observation and fields.metrics.items.len != 0) return error.MetricRequiresObservation;
+        if (kind != .observation and fields.command != null) return error.CommandRequiresObservation;
+        if (kind != .decision and kind != .constraint and fields.value != null) return error.InvalidValueType;
         return switch (kind) {
             .observation => .{ .observation = .{ .command = fields.command, .metrics = fields.metrics.items } },
             .finding => .{ .finding = .{ .claim = title, .evidence = section(sections, "Evidence") } },
-            .decision => .{ .decision = .{ .value = fields.value orelse title, .rationale = section(sections, "Rationale") } },
+            .decision => .{ .decision = .{
+                .value = fields.value orelse title,
+                .rationale = section(sections, "Rationale"),
+                .recheck = section(sections, "Recheck when"),
+            } },
             .constraint => .{ .constraint = .{ .rule = fields.value orelse title } },
             .work => .{ .work = .{ .objective = title, .closed = mem.eql(u8, status.?, "CLOSED"), .next = section(sections, "Next step") } },
         };

@@ -94,7 +94,6 @@ const Node = struct {
         try list.details(arena, node.record, node);
         if (node.summary) |text| try list.field("Summary", text);
         switch (node.content) {
-            .decision => |d| if (d.rationale) |text| try list.field("Rationale", text),
             .finding => |f| if (f.evidence) |text| try list.field("Evidence", text),
             .work => |w| if (!w.closed) {
                 if (w.next) |text| try list.field("Next step", text);

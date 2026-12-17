@@ -379,26 +379,17 @@ pub fn problems(refs: *Registry.References) ![]const Problem {
             }
         }
     }
-    const replacements = try decisions.resolve(arena);
-    for (decisions.earlier.keys()) |id| {
+    var replacements = try decisions.resolve(arena);
+    var choices: Replacements.Choices = .{};
+    for (records.keys(), records.values()) |id, record| {
+        if (record.unapproved) continue;
+        try choices.add(arena, &replacements, id, record.domain, record.choice orelse continue);
+    }
+    for (records.keys()) |id| {
         const other = replacements.conflicts.get(id) orelse continue;
         if (mem.lessThan(u8, id, other) and mem.eql(u8, replacements.conflicts.get(other).?, id)) continue;
         const path = records.get(id).?.path;
         try issues.append(arena, .{ .path = path, .line = 1, .reason = "competing current decision", .target = other });
-    }
-    var by_subject: std.StringHashMapUnmanaged(std.ArrayList(usize)) = .empty;
-    for (records.keys(), records.values(), 0..) |id, record, i| {
-        const value = record.choice orelse continue;
-        if (record.unapproved or decisions.replaced.contains(id)) continue;
-        const group = (try by_subject.getOrPutValue(arena, record.domain.subject.?, .empty)).value_ptr;
-        for (group.items) |j| {
-            const other = records.values()[j];
-            if (!record.domain.same(other.domain)) continue;
-            if (!mem.eql(u8, value, other.choice.?) and !replacements.conflicts.contains(id)) {
-                try issues.append(arena, .{ .path = record.path, .line = 1, .reason = "competing current decision", .target = records.keys()[j] });
-            }
-            break;
-        } else try group.append(arena, i);
     }
     for (projects.keys(), projects.values()) |id, checks| {
         const project = refs.external(id) catch |err| {

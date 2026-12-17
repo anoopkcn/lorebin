@@ -397,7 +397,7 @@ pub fn changed(project: Project, env: Env, bases: []const Baseline, options: Opt
 }
 
 fn verifiedRows(db: *sql.sqlite3, arena: mem.Allocator) ![]const Baseline {
-    const replacements = try Replacements.read(db, arena);
+    const replacements = try Replacements.readLinks(db, arena);
     const stmt = try sqlite.prepare(db, "SELECT doc, id, status FROM records WHERE verified IS NOT NULL ORDER BY verified DESC, id");
     defer _ = sql.sqlite3_finalize(stmt);
     const rows = try metadata.Rows.init(db, metadata.selects);

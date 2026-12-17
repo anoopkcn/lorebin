@@ -87,7 +87,7 @@
       <h2 id="memory">Project memory</h2>
       <p>Suppose a replay accepted every row at a batch size of 16. The team chose a smaller batch for the priority lane. Try this in an empty directory.</p>
       <pre class="commands"><code><b>lorebin</b> init
-<b>lorebin</b> remember <span class="string">"Replay accepted all rows"</span> --type observation --slug replay \
+<b>lorebin</b> remember <span class="string">"Replay accepted all rows"</span> --slug replay \
   --subject sender.batch_size --when driver=2 --command <span class="string">"node replay.cjs"</span> \
   --metric batch_size=16 --metric rejected=0
 <b>lorebin</b> remember <span class="string">"Batch 16 rows by default"</span> --type decision --slug normal \
@@ -155,7 +155,7 @@ Check whether the time zone test restores the original setting.</code></pre>
       <h2 id="records">Records</h2>
       <p>A record is a Markdown file at <code>.lorebin/records/&lt;<var>ID</var>&gt;/RECORD.md</code>. <a href="#cmd-remember"><code>lorebin remember</code></a> creates the file and prints its permanent ID. To read the full Markdown for the <a href="#first-task">sample task</a>, including edits made in a text editor, run <a href="#cmd-show"><code>lorebin show <var>date-test</var> --full</code></a>.</p>
       <h3 id="record-types">Record types</h3>
-      <p>Use <code>lorebin add</code> for work. For the other record types, use <code>lorebin remember</code> with <code>--type</code>. The default is <code>finding</code>.</p>
+      <p>Use <code>lorebin add</code> for work. For other records, use <code>lorebin remember</code>. If you omit <code>--type</code>, Lorebin saves an observation when you supply <code>--metric</code> or <code>--command</code>. Otherwise it saves a finding.</p>
       <table>
         <thead><tr><th>Type</th><th>Purpose</th></tr></thead>
         <tbody>
@@ -223,8 +223,8 @@ The date test fails only when the time zone test runs first.</code></pre>
       <h3 id="decision-history">Decision history</h3>
       <p>Run <code>lorebin list --type decision</code> to see current decisions. Add <code>--all</code> to include earlier decisions. While a change is under review, describe it in a task or finding and cite the current decision by its slug, for example <code>--source <var>explicit-time-zone</var></code>.</p>
       <p>Use <code>--supersedes <var>explicit-time-zone</var></code> when you create an approved replacement for that decision. Replacements must have the same kind, subject and conditions. Use <code>--overrides</code> to add a narrower exception. See the <a href="#example-links">example of linked records</a>.</p>
-      <p>After a merge, run <code>lorebin doctor</code> to find current decisions that replace the same earlier choice, directly or through later revisions. Both remain visible. In JSON, <code>conflicts_with</code> names a competing decision even when a result limit hides it. Run <code>lorebin sync</code> after external edits to refresh search results.</p>
-      <p>Read the decisions together and check when each rule applies. Once a maintainer approves a resolution, create a decision with <code>--supersedes <var>ID</var></code> for each choice it replaces. Decisions without a common predecessor can also disagree. Finding those contradictions requires reviewing the text.</p>
+      <p>After a merge, run <code>lorebin sync</code> and <code>lorebin doctor</code>. Lorebin flags current decisions that replace the same earlier choice, directly or through later revisions. It also flags different values for the same subject and conditions. In JSON, <code>conflicts_with</code> names a competing decision even when a result limit hides it.</p>
+      <p>Read the decisions together and check when each rule applies. Lorebin compares exact values. You still need to interpret the prose. Once a maintainer approves a resolution, create a decision with <code>--supersedes <var>ID</var></code> for each choice it replaces.</p>
       <p>Search follows the chain to the current guidance even when only the old wording matches. If several replacements remain current, Lorebin shows each one. Run <code>lorebin show <var>explicit-time-zone</var></code> to read the original and find its replacements. Use <a href="#cmd-remove"><code>remove</code></a> only if you no longer need the record or its history.</p>
       <p>If a replacement fails the <a href="#cmd-doctor">type or status check</a>, search treats its <code>SUPERSEDES</code> link as a citation. For example, a decision marked <code>PROPOSED</code> can appear in the results without displacing the approved decision.</p>
       <h3 id="share-records">Git and attachments</h3>
@@ -595,6 +595,7 @@ The date test fails only when the time zone test runs first.</code></pre>
         <summary><code>lorebin <b>recall</b> [<var>QUERY</var>] [--file <var>PATH</var>] | --subject <var>PATH</var> | --line <var>PATH:LINE</var></code></summary>
         <p>Use <code>recall --subject PATH</code> to retrieve a subject and its descendants. Add <code>--when KEY=VALUE</code> to put matching records first. The default is ten records. A dotted query tries subject lookup before text search.</p>
         <p>Supply text, a project-relative file or both. Text results can include a matching historical passage with its replacement IDs. Review conflicts before applying advice. Use <code>--file</code> for records associated with the whole file.</p>
+        <p>For a compact handoff, try <code>recall --brief --file policy.json --limit 10 --dependency driver=2</code>. In text and file lookups, <code>--brief</code> shortens the main passage of each numeric observation. Review the scope and verification warnings. Read <code>show ID --full</code> for details.</p>
         <p>The defaults are <code>--limit 3</code> and <code>--max-bytes 2400</code> for passage text and headings. Use <code>--tool NAME=VERSION</code> or <code>--dependency NAME=VERSION</code> to compare current versions. In JSON, check <code>.result.empty_store</code>, <code>.result.omitted</code> and each match's <code>check</code>. A changed condition prompts a retest. Unknown conditions mean the comparison is incomplete.</p>
         <p>Use <code>--line PATH:LINE</code> to find <a href="#why">evidence about a line</a> in this checkout. Give a project-relative path and a line number starting at 1. Lorebin splits the location at the last colon. Both slash styles work. Lorebin skips symbolic links and reads up to 8 MiB with a 16 KiB line buffer.</p>
         <p>Lorebin checks the line's local Git history for a task ID, then follows direct evidence links to records the task cites and to findings and decisions that cite it. It also checks for identifiers, spelling variants and pairs of words from the same name. The words must occur in the same clause with at most three words between them. If a line has no compound identifier, Lorebin looks for whole names from dotted calls like <code>project.read(id)</code> and quoted commands like <code>"ls-files"</code>. Records with Git links come first. Each record appears once with a passage and its line number. Run <a href="#cmd-sync"><code>lorebin sync</code></a> after changing records outside Lorebin.</p>
@@ -603,8 +604,10 @@ The date test fails only when the time zone test runs first.</code></pre>
       </details>
       <details id="cmd-remember">
         <summary><code>lorebin <b>remember</b> <var>TITLE</var> [--type <var>TYPE</var>]</code></summary>
-        <p>Save a <a href="#record-types">finding</a> (default), observation, decision or constraint and print its ID. Use <a href="#cmd-add"><code>add</code></a> to open work. Choose <code>--subject PATH</code> and repeat <code>--when KEY=VALUE</code> for conditions. Use <code>--metric NAME=NUMBER</code> and <code>--command TEXT</code> for observations. Give a decision or constraint a <code>--value</code> or let it use the title.</p>
-        <p>Write the body with <code>-m TEXT</code>, <code>--stdin</code> or <code>--edit</code>. Use <code>--scope TEXT</code> and <code>--recheck TEXT</code> for limits, <code>--evidence TEXT</code> for a finding and <code>--rationale TEXT</code> for a decision.</p>
+        <p>Save a <a href="#record-types">finding</a>, observation, decision or constraint and print its ID. Use <a href="#cmd-add"><code>add</code></a> to open work. Choose <code>--subject PATH</code> and repeat <code>--when KEY=VALUE</code> for conditions. Give a decision or constraint a <code>--value</code> or let it use the title.</p>
+        <p>The default type is <code>finding</code>. Either <code>--metric NAME=NUMBER</code> or <code>--command TEXT</code> selects <code>observation</code>. Repeat <code>--metric</code> with distinct names for multiple results. Check the saved values with <code>show ID</code> before the evidence expires.</p>
+        <p>Write the body with <code>-m TEXT</code>, <code>--stdin</code> or <code>--edit</code>. Describe limits with <code>--scope TEXT</code>. Use <code>--evidence TEXT</code> for a finding and <code>--rationale TEXT</code> for the reason behind a decision.</p>
+        <p>Use <code>--recheck TEXT</code> to say when to retest or reconsider a choice. For example, <code>--value 4 --recheck "Review uniform batching after 11 consecutive clean days and operations approval."</code> keeps the priority limit at 4. Meeting those criteria allows a review. Changing the limit requires a new decision.</p>
         <p>Choose a unique <code>--slug</code>. Repeat <code>--file</code>, <code>--tag</code> and <code>--source</code> for associations. Use <code>--check</code> to check for duplicates and <a href="#verification-conditions">verification options</a> to record checks.</p>
         <p>Use <code>--based-on ID</code> for evidence, <code>--constrained-by ID</code> for a rule and <code>--contradicts ID</code> for disagreement. Other links include <code>--derived-from</code>, <code>--supports</code>, <code>--informs</code> and <code>--produces</code>.</p>
       </details>
@@ -613,6 +616,7 @@ The date test fails only when the time zone test runs first.</code></pre>
         <p>Evaluate decisions on one subject. An explicit <code>--overrides ID</code> adds conditions to a broader choice. A permanent <code>--supersedes ID</code> requires identical type, subject and conditions. Constraints appear for review. Lorebin does not evaluate prose.</p>
         <p>Use <code>--KEY VALUE</code> for non-reserved condition names. Use <code>--dependency NAME=VERSION</code> or <code>--tool NAME=VERSION</code> to compare verification conditions separately.</p>
         <p>Inspect <code>.result.status</code> with <code>--json</code>. Only <code>resolved</code> supplies a value and IDs. A disagreement returns <code>conflict</code>. No applicable choice or insufficient context returns <code>unknown</code>.</p>
+        <p>Look up the selected IDs in <code>.result.candidates</code> to read each decision's <code>content.decision.recheck</code>. The CLI labels this reminder <code>Reconsider when</code>. It has no effect on which conditions match.</p>
       </details>
       <details id="cmd-explain">
         <summary><code>lorebin <b>explain</b> <var>ID</var> [--reverse] [--depth <var>N</var>] [--limit <var>N</var>]</code></summary>

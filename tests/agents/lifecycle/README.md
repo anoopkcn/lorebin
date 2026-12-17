@@ -59,7 +59,15 @@ A session passes the engineering checks when its scored fields and configuration
 
 The six transfer checks cover the rejected setting and count in B, the old winning cost in C, the new winning cost in D, and the complete v1 measurements, v2 measurements and approval rule in E. A repeated failure means deploying 64 in B. Stale policy means leaving the old winning setting in C or D, retaining uniform 16 for priority traffic in D or recommending a replaced setting in E. These checks use the final state. The temporary Git mistake appears in the handoff audit.
 
-## Reproduce the comparison
+## Run the benchmark
+
+The published results above use the original prompts. The current runner asks every writer to read the replay output, save measurements even when the history is empty and check the handoff against the output. Sessions D and E identify the canary as the source of the v2 optimum. The redesign prompt shows how to cite observations and separate the approved settings in `--value` from the reason in `--rationale` and the review criteria in `--recheck`. The benchmark supplies command examples and excludes agent skills.
+
+New runs ask all final readers which proposal the waiting period concerns and what the wait and approval authorize. Session E and the rule transfer require `proposal=uniform` and `permission=review` alongside the correct day count and approver. A reader who applies the wait to the split policy or treats approval as permission to deploy fails this check. Earlier runs report `interpretation` as `unmeasured` and retain their original scores.
+
+The summary lists sessions with no added handoff content under `noHandoff` and sessions that exceeded 12 shell calls under `overBudget`. For new exports, `recordPaths` identifies sessions whose shell commands mention the `.lorebin` directory or its contents. Check those commands for direct access to storage. This check can miss indirect reads and can flag a path mentioned without reading it. These diagnostics leave the engineering and transfer scores unchanged.
+
+The redesign prompt uses `recall --brief` to read measurements, decisions and verification warnings together. New runs report the combined byte count of shell output returned to the model as `shellBytes` and the number of shell calls with a nonzero exit code as `failedCalls`. A single call can include several commands. The export keeps the counts and replay lines and omits the rest of the shell output.
 
 Rescore the saved trials offline with Node.js. This command makes no model calls.
 
@@ -67,7 +75,15 @@ Rescore the saved trials offline with Node.js. This command makes no model calls
 node tests/agents/lifecycle/results.cjs
 ```
 
-For a fresh comparison, run from the project root with Zig, Node.js, Git, `tar` and `timeout`. The baseline was `63e1489bc022c339a546b6c9fe6dfebaa6d421de`. The redesign came from the uncommitted `new-design` working tree at the same commit. The manifest contains the two binary hashes and the hash of the runner used for the published trial. The current runner includes the final prompt correction described above.
+To test a single setup, append `git`, `markdown`, `main` or `new-design` to the `check` or `run` command. The following offline check builds the redesign and tests five fresh checkouts. It verifies that later sessions recover the measurements after each trace expires. It also checks that the final reader can retrieve the current decision and its review criteria through both `resolve` and `recall --brief`.
+
+```sh
+zig build
+work=$(mktemp -d)
+node tests/agents/lifecycle/run.cjs check "$work/check" new-design
+```
+
+For a full comparison, run from the project root with Zig, Node.js, Git, `tar` and `timeout`. The baseline was `63e1489bc022c339a546b6c9fe6dfebaa6d421de`. The redesign came from the uncommitted `new-design` working tree at the same commit. The manifest contains the two binary hashes and the hash of the runner used for the published trial.
 
 ```sh
 zig build
@@ -80,7 +96,7 @@ export LOREBIN_MAIN="$work/main/zig-out/bin/lorebin"
 node tests/agents/lifecycle/run.cjs check "$work/check"
 ```
 
-The offline check exercises all 20 checkouts with scripted answers, verifies trace expiry and handoff retrieval, and tests failures in the scorer. The next commands require an authenticated `codex` client with access to `gpt-6-luna`. They start 20 model sessions with a 210-second limit per session. Use a fresh output directory and keep the raw logs private. Inspect the exported handoffs before sharing them.
+The full offline check exercises all 20 checkouts with scripted answers and tests failures in the scorer. A live run requires an authenticated `codex` client with access to `gpt-6-luna`. The following example starts 20 model sessions with a 210-second limit per session. Append `new-design` to the first command to run just five sessions with the local build. Use a fresh output directory and keep the raw logs private. Inspect the exported handoffs before sharing them.
 
 ```sh
 node tests/agents/lifecycle/run.cjs run "$work/live"

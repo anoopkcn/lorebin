@@ -141,7 +141,10 @@ const Args = struct {
 
     fn recordType(args: *Args) !?Record.Kind {
         const name = try args.once("--type") orelse return null;
-        return std.meta.stringToEnum(Record.Kind, name) orelse error.InvalidInput;
+        return std.meta.stringToEnum(Record.Kind, name) orelse {
+            if (args.topic == .remember) return invalid("Use --type observation for measurements, or choose finding, decision or constraint.", .{});
+            return error.InvalidInput;
+        };
     }
 
     fn selection(args: *Args, arena: mem.Allocator) !Registry.Selection {
@@ -479,18 +482,20 @@ fn runGraph(init: std.process.Init, args: *Args, project: Project, out: Output) 
     return out.render(arena, result);
 }
 
-fn lookupOptions(args: *Args, comparison: evidence.Options, limit: ?usize) !review.Options {
-    var options: review.Options = .{ .comparison = comparison };
+fn lookupOptions(args: *Args, comparison: evidence.Options, limit: ?usize) !memory.Options {
+    var options: memory.Options = .{ .comparison = comparison };
     if (limit) |n| options.limit = n;
     if (try args.count("--max-bytes", 0)) |n| options.max_bytes = n;
     return options;
 }
 
 fn runRecall(init: std.process.Init, args: *Args, project: Project, out: Output) !void {
+    const brief = args.remove("--brief") != null;
     const subject = try args.once("--subject");
     const context = try readContext(init, project, args);
     const requested_limit = try args.limit();
     if (try args.once("--line")) |location| {
+        if (brief) return invalid("Use --brief with a query or --file.", .{});
         if (subject != null or context.conditions.len != 0) return invalid("Use --line without --subject or --when.", .{});
         const options = try lookupOptions(args, context.comparison, requested_limit);
         try args.done();
@@ -502,6 +507,7 @@ fn runRecall(init: std.process.Init, args: *Args, project: Project, out: Output)
     if (explicit or (model.validName(candidate) and mem.findScalar(u8, candidate, '.') != null)) {
         const catalog = try graph.select(project, candidate, true);
         if (explicit or catalog.records.count() != 0) {
+            if (brief) return invalid("Use --brief with a text query or --file.", .{});
             if (subject != null) try args.done() else _ = try args.one();
             const result = try graph.recall(catalog, context, requested_limit orelse 10);
             return out.render(project.arena, result);
@@ -513,11 +519,11 @@ fn runRecall(init: std.process.Init, args: *Args, project: Project, out: Output)
     else
         null;
     const text = if (file != null and args.values.items.len == 0) null else try args.one();
-    const result = try memory.recall(project, init.environ_map, text, file, options.limit, options.max_bytes, options.comparison);
+    const result = try memory.recall(project, init.environ_map, text, file, options, brief);
     return out.render(project.arena, result);
 }
 
-fn recallLine(init: std.process.Init, project: Project, out: Output, path: Str, digits: Str, options: review.Options) !void {
+fn recallLine(init: std.process.Init, project: Project, out: Output, path: Str, digits: Str, options: memory.Options) !void {
     if (path.len == 0 or mem.findNone(u8, digits, "0123456789") != null) return error.InvalidLocation;
     const n = std.fmt.parseUnsigned(usize, digits, 10) catch return error.InvalidLocation;
     const line = source.readLine(project, path, n) catch |err| switch (err) {
@@ -966,7 +972,9 @@ fn createEntry(init: std.process.Init, args: *Args, project: Project, out: Outpu
     const queued = destination != .record;
     const check = destination != .send and args.remove("--check") != null;
     var files: std.ArrayList(Str) = .empty;
-    const kind: Record.Kind = if (args.topic == .add) .work else try args.recordType() orelse if (queued) .work else .finding;
+    const measurement = args.flagIndex("--metric") != null or args.flagIndex("--command") != null;
+    const default_kind: Record.Kind = if (queued) .work else if (measurement) .observation else .finding;
+    const kind = if (args.topic == .add) .work else try args.recordType() orelse default_kind;
     if (args.topic == .remember and kind == .work) return invalid("Use 'lorebin add TITLE' to open work.", .{});
     if (queued and kind != .work and kind != .finding) return invalid("Only work and findings can be suggested.", .{});
     const input = try Input.withEditor(args);
@@ -1545,6 +1553,7 @@ fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view: It
         if (record.summary.conflicts_with) |id| diagnostic(.yellow, "Conflicts with {s}. Run 'lorebin doctor'.", .{id});
         return out.term.writer.print("{s}  revision {s}\n{s}", .{ record.summary.id, record.summary.revision, record.text });
     }
+    if (view == .brief and record.content == .decision) record.content = record.content.preview(480);
     var list = out.list();
     if (!out.json) {
         try list.details(arena, record.summary, record);
@@ -1561,13 +1570,16 @@ fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view: It
         var summary: Str = "";
         for (record.sections) |section| {
             if (try verification_history.Check.fromSection(arena, section) != null) continue;
+            const heading = section.baseHeading();
+            if (record.content == .decision and (std.ascii.eqlIgnoreCase(heading, "Recheck when") or std.ascii.eqlIgnoreCase(heading, "Rationale"))) continue;
             var paragraphs = section.paragraphs();
             const text = paragraphs.next() orelse continue;
             if (summary.len == 0) summary = text;
-            if (std.ascii.eqlIgnoreCase(section.baseHeading(), "Decision") or std.ascii.eqlIgnoreCase(section.baseHeading(), "Findings")) summary = text;
+            if (std.ascii.eqlIgnoreCase(heading, "Decision") or std.ascii.eqlIgnoreCase(heading, "Findings")) summary = text;
         }
         if (view == .brief) {
             summary = try excerpt(arena, summary, 480, .start);
+            if (out.json and record.content == .decision) return out.result(.{ .record = briefRecord(record.summary), .subject = record.subject, .conditions = record.conditions, .content = record.content, .summary = summary, .superseded_by = replacements });
             if (out.json) return out.result(.{ .record = briefRecord(record.summary), .summary = summary, .superseded_by = replacements });
         }
         if (out.json) return out.result(.{ .record = record.summary, .subject = record.subject, .conditions = record.conditions, .content = record.content, .summary = summary, .tags = record.tags, .files = record.files, .links = record.links, .superseded_by = replacements });
@@ -1751,22 +1763,7 @@ fn briefRecord(s: Record.Summary) BriefRecord {
     return .{ .id = s.id, .title = s.title, .type = s.type, .status = s.status, .conflicts_with = s.conflicts_with };
 }
 
-fn excerpt(arena: mem.Allocator, text: Str, bytes: usize, keep: enum { start, end }) !Str {
-    if (text.len <= bytes) return text;
-    const whitespace = " \t\r\n";
-    if (keep == .start) {
-        var end = bytes;
-        while (end > bytes / 2 and !std.ascii.isWhitespace(text[end])) end -= 1;
-        if (end == bytes / 2) end = bytes;
-        while (end > 0 and text[end] & 0xc0 == 0x80) end -= 1;
-        return arena.print("{s} ...", .{mem.trimEnd(u8, text[0..end], whitespace)});
-    }
-    var start = text.len - bytes;
-    while (start < text.len - bytes / 2 and !std.ascii.isWhitespace(text[start - 1])) start += 1;
-    if (start == text.len - bytes / 2) start = text.len - bytes;
-    while (start < text.len and text[start] & 0xc0 == 0x80) start += 1;
-    return arena.print("... {s}", .{mem.trimStart(u8, text[start..], whitespace)});
-}
+const excerpt = memory.excerpt;
 
 test "brief excerpts prefer whole words and keep UTF-8 intact" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);

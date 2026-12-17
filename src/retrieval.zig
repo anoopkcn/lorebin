@@ -45,7 +45,7 @@ pub const Candidate = struct {
         return c.matched_text and (c.priority == .text or c.priority == .exact);
     }
 
-    fn kind(c: Candidate) Record.Kind {
+    pub fn kind(c: Candidate) Record.Kind {
         return switch (c.source) {
             .loaded => |record| record.summary.type,
             .pending => |row| row.kind,
@@ -151,7 +151,7 @@ pub fn rank(arena: mem.Allocator, entries: Candidates, replacements: Replacement
             for (candidate.files) |item| {
                 if (!mem.eql(u8, path, item)) continue;
                 if (candidate.priority != .reference and candidate.priority != .id) candidate.priority = .file;
-                try candidate.reasons.append(arena, try arena.print("file {s}", .{path}));
+                if (budget == .passage_bytes) try candidate.reasons.append(arena, try arena.print("file {s}", .{path}));
                 break;
             }
         }
@@ -163,11 +163,11 @@ pub fn rank(arena: mem.Allocator, entries: Candidates, replacements: Replacement
             if (!candidate.direct or candidate == first) continue;
             if (shared(first.files, candidate.files, file)) |path| {
                 candidate.shared_fields += 1;
-                try candidate.reasons.append(arena, try arena.print("shared file {s} with {s}", .{ path, first.id }));
+                if (budget == .passage_bytes) try candidate.reasons.append(arena, try arena.print("shared file {s} with {s}", .{ path, first.id }));
             }
             if (shared(first.tags, candidate.tags, null)) |tag| {
                 candidate.shared_fields += 1;
-                try candidate.reasons.append(arena, try arena.print("shared tag {s} with {s}", .{ tag, first.id }));
+                if (budget == .passage_bytes) try candidate.reasons.append(arena, try arena.print("shared tag {s} with {s}", .{ tag, first.id }));
             }
         }
         first.shared_fields = 2;
@@ -180,6 +180,7 @@ pub fn rank(arena: mem.Allocator, entries: Candidates, replacements: Replacement
             if (!source.direct and !target.direct) continue;
             if (source.priority == .none) source.priority = .linked;
             if (target.priority == .none) target.priority = .linked;
+            if (budget != .passage_bytes) continue;
             try source.reasons.append(arena, try arena.print("{t} {s}", .{ link.kind, target.id }));
             try target.reasons.append(arena, try arena.print("linked from {s}", .{source.id}));
         }
@@ -195,6 +196,7 @@ pub fn rank(arena: mem.Allocator, entries: Candidates, replacements: Replacement
             {
                 newer.priority = older.priority;
                 newer.score = older.score;
+                if (budget != .passage_bytes) continue;
                 const reason = try arena.print("SUPERSEDES {s}", .{older.id});
                 for (newer.reasons.items) |existing| {
                     if (mem.eql(u8, existing, reason)) break;
@@ -219,7 +221,7 @@ pub fn rank(arena: mem.Allocator, entries: Candidates, replacements: Replacement
             if (candidate.source == .pending) {
                 const record = try arena.create(Record);
                 record.* = try reader.?.rows.read(arena, candidate.source.pending.doc, false);
-                if (budget == .recall) candidate.locations = (try reader.?.scorer.score(record.*)).locations;
+                if (budget == .recall and candidate.matched_text) candidate.locations = (try reader.?.scorer.score(record.*)).locations;
                 candidate.source = .{ .loaded = record };
             }
         }

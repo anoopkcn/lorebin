@@ -4,13 +4,17 @@
 
 `lorebin resume` lists unfinished work. Read a handoff with `lorebin resume ID` or the whole record with `lorebin show ID --full`.
 
-Compare the objective, unresolved dependencies and proposed next step with the user's request. If asked for a summary, report the next step without taking it. Leave records and suggestions untouched during read-only work.
+Compare metrics with `lorebin recall --brief --file PATH --dependency NAME=VERSION`.
+
+Check the objective, dependencies and next step against the request. For summaries, report the next step. Preserve records and suggestions during read-only work.
 
 Use `lorebin verify ID` to check a finding or `lorebin verify --stale --limit 5` to find changed inputs. Supply current versions with `--tool NAME=VERSION` or `--dependency NAME=VERSION`. Report conflicts and what needs retesting. Check unknowns before relying on approximate dates or file times.
 
 ## Leave work for someone else
 
-Keep the task open. Explain what you established, which approaches failed, what remains uncertain and what blocks progress. The last nonempty `Attempts`, `Findings`, `Progress` or `Resolution` section in file order supplies the progress summary. `resume` also shows earlier attempts.
+Name the workload and version in the observation title. Record settings, measurements and failures before evidence expires. Check `show ID` against the output. Cite the observation with `--based-on ID` in decisions.
+
+Keep unfinished work open. Describe failures, unknowns and blockers. The last nonempty `Attempts`, `Findings`, `Progress` or `Resolution` section in file order supplies the progress summary. `resume` also shows earlier attempts.
 
 Record what you checked and what remains untested. After a check, use `--verified YYYY-MM-DD` for the UTC date or `--verified now` to include the platform and available Git state. Supply relevant versions and paths with `--tool NAME=VERSION`, `--dependency NAME=VERSION` and `--input PATH`. Read `.result.checks` with `show ID --full --json`.
 
@@ -22,4 +26,4 @@ lorebin edit ID --replace "Next step" -m "Serve the preview at /docs/ and follow
 lorebin resume ID
 ```
 
-Check that the summary gives the next reader enough to continue. Include the full task ID, next action and any blockers in the handoff. Keep `.lorebin/cache/` out of Git.
+Check the summary. Include the full task ID, next action and blockers. Keep `.lorebin/cache/` out of Git.

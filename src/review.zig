@@ -94,11 +94,7 @@ pub const Result = struct {
     omitted: usize,
 };
 
-pub const Options = struct {
-    max_bytes: usize = 2400,
-    limit: usize = 3,
-    comparison: evidence.Options = .{},
-};
+const Options = memory.Options;
 
 pub fn recallLine(project: Project, env: *const std.process.Environ.Map, line: source.Line, options: Options) !Result {
     const trace = try history.trace(project, env, line);
@@ -296,7 +292,7 @@ fn searchRows(db: *sql.sqlite3, arena: mem.Allocator, line: source.Line, trace: 
     result.omitted = selection.omitted;
     for (result.matches) |*match| {
         const record = try records.read(match.record.id);
-        match.context = try .collect(arena, record, match.passage, &selection.remaining);
+        match.context = try .collect(arena, record, match.passage, &selection.remaining, .review);
         try bases.append(arena, try .fromRecord(arena, record));
     }
     return result;
@@ -439,7 +435,7 @@ fn reviewRows(db: *sql.sqlite3, arena: mem.Allocator, initial: Review, lines: []
     for (selection.matches) |*match| {
         try match.cite(arena, names, candidates);
         const record = try records.read(match.record.id);
-        match.context = try .collect(arena, record, match.passage, &selection.remaining);
+        match.context = try .collect(arena, record, match.passage, &selection.remaining, .review);
         if (initial.mode != .commit) try bases.append(arena, try .fromRecord(arena, record));
         if (match.record.type != .work or selection.remaining == 0) continue;
         var best: usize = 0;

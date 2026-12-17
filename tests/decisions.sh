@@ -81,3 +81,20 @@ cp reclassified "$file"
     .result.links | any(.kind == "SOURCE" and .target == $id)
 ' >/dev/null
 "$bin" doctor
+
+first=$("$bin" remember 'First choice' -t decision --subject sender.limit --value 8 --file settings)
+second=$("$bin" remember 'Same choice' -t decision --subject sender.limit --value 8)
+"$bin" recall --brief --file settings --json | jq -e '.result.matches[0].record.conflicts_with == null' >/dev/null
+third=$("$bin" remember 'Alternative' -t decision --subject sender.limit --value 4)
+"$bin" recall --brief --file settings --limit 1 --json >indexed
+jq -e --arg third "$third" '.result.matches[0].record.conflicts_with == $third' indexed >/dev/null
+"$bin" search 'Same choice' --json | jq -e --arg second "$second" --arg third "$third" '.result.matches | any(.record.id == $second and .record.conflicts_with == $third)' >/dev/null
+"$bin" show "$third" --json | jq -e --arg first "$first" --arg second "$second" '.result.record.conflicts_with | . == $first or . == $second' >/dev/null
+mv .lorebin/cache old-index
+: >.lorebin/cache
+"$bin" recall --brief --file settings --limit 1 --json | cmp - indexed
+mv .lorebin/cache blocked
+printf -- '- STATUS: Draft\n' >>".lorebin/records/$third/RECORD.md"
+"$bin" sync >/dev/null
+"$bin" recall --brief --file settings --json | jq -e '.result.matches[0].record.conflicts_with == null' >/dev/null
+"$bin" doctor

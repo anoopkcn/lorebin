@@ -12,6 +12,12 @@ const Passage = retrieval.Passage;
 
 const Kind = Record.Kind;
 
+pub const Options = struct {
+    max_bytes: usize = 2400,
+    limit: usize = 3,
+    comparison: evidence.Options = .{},
+};
+
 const Sources = struct {
     links: []const Record.Link,
 
@@ -72,11 +78,12 @@ pub const Context = struct {
     passages: []const Passage,
     omitted: bool,
 
-    pub fn collect(arena: mem.Allocator, record: Record, primary: Passage, remaining: *usize) !Context {
+    pub fn collect(arena: mem.Allocator, record: Record, primary: Passage, remaining: *usize, mode: enum { recall, review }) !Context {
         var passages: std.ArrayList(Passage) = .empty;
         try passages.append(arena, primary);
         var omitted = false;
         for (context_headings) |heading| {
+            if (mode == .recall and record.content == .decision and mem.eql(u8, heading, "Recheck when")) continue;
             if (record.workHasStatus("CLOSED") and mem.eql(u8, heading, "Next step")) continue;
             for (record.sections) |section| {
                 if (!std.ascii.eqlIgnoreCase(section.baseHeading(), heading)) continue;
@@ -128,29 +135,53 @@ pub fn selectPassage(arena: mem.Allocator, candidate: *const retrieval.Candidate
     return primary;
 }
 
+pub fn excerpt(arena: mem.Allocator, text: Str, bytes: usize, keep: enum { start, end }) !Str {
+    if (text.len <= bytes) return text;
+    const whitespace = " \t\r\n";
+    if (keep == .start) {
+        var end = bytes;
+        while (end > bytes / 2 and !std.ascii.isWhitespace(text[end])) end -= 1;
+        if (end == bytes / 2) end = bytes;
+        while (end > 0 and text[end] & 0xc0 == 0x80) end -= 1;
+        return arena.print("{s} ...", .{mem.trimEnd(u8, text[0..end], whitespace)});
+    }
+    var start = text.len - bytes;
+    while (start < text.len - bytes / 2 and !std.ascii.isWhitespace(text[start - 1])) start += 1;
+    if (start == text.len - bytes / 2) start = text.len - bytes;
+    while (start < text.len and text[start] & 0xc0 == 0x80) start += 1;
+    return arena.print("... {s}", .{mem.trimStart(u8, text[start..], whitespace)});
+}
+
 pub fn isEmpty(project: Project) !bool {
     return (try index.list(project, .{ .limit = 1 })).len == 0;
 }
 
-pub fn recall(project: Project, env: *const std.process.Environ.Map, text: ?Str, file: ?Str, limit: usize, bytes: usize, options: evidence.Options) !Result {
+pub fn recall(project: Project, env: *const std.process.Environ.Map, text: ?Str, file: ?Str, options: Options, brief: bool) !Result {
     const arena = project.arena;
-    const ranked = try index.collect(project, .{ .text = text, .file = file, .budget = .{ .recall = limit } });
-    var remaining = bytes;
-    const Selection = struct { candidate: *const retrieval.Candidate, primary: Passage };
+    const ranked = try index.collect(project, .{ .text = text, .file = file, .budget = .{ .recall = options.limit } });
+    var remaining = options.max_bytes;
+    const Selection = struct { candidate: *const retrieval.Candidate, primary: Passage, omit_recheck: bool };
     var selected: std.ArrayList(Selection) = .empty;
     var bases: std.ArrayList(evidence.Baseline) = .empty;
     for (ranked.order) |candidate| {
-        const primary = try selectPassage(arena, candidate, remaining) orelse continue;
+        const record = candidate.source.loaded;
+        const summarize = brief and record.content == .observation and record.content.observation.metrics.len != 0;
+        var primary = try selectPassage(arena, candidate, if (summarize) std.math.maxInt(usize) else remaining) orelse continue;
+        if (summarize and primary.text.ptr != record.summary.title.ptr) primary.text = try excerpt(arena, primary.text, 96, .start);
+        if (primary.size() > remaining) continue;
         remaining -= primary.size();
-        try selected.append(arena, .{ .candidate = candidate, .primary = primary });
-        try bases.append(arena, try .fromRecord(arena, candidate.source.loaded.*));
+        const recheck = if (record.content == .decision) record.content.decision.recheck orelse "" else "";
+        const omit_recheck = recheck.len > remaining;
+        if (!omit_recheck) remaining -= recheck.len;
+        try selected.append(arena, .{ .candidate = candidate, .primary = primary, .omit_recheck = omit_recheck });
+        try bases.append(arena, try .fromRecord(arena, record.*));
     }
-    const checks = try evidence.assess(project, env, bases.items, options);
+    const checks = try evidence.assess(project, env, bases.items, options.comparison);
     const matches = try arena.alloc(Match, selected.items.len);
     for (matches, selected.items, checks) |*match, item, check| {
         const candidate = item.candidate;
         const record = candidate.source.loaded;
-        const context = try Context.collect(arena, record.*, item.primary, &remaining);
+        const context = try Context.collect(arena, record.*, item.primary, &remaining, .recall);
         var sources: std.ArrayList(Record.Link) = .empty;
         for (candidate.links) |link| {
             if (link.kind == .SOURCE or link.kind == .@"BASED-ON" or link.kind == .@"DERIVED-FROM") try sources.append(arena, link);
@@ -164,9 +195,10 @@ pub fn recall(project: Project, env: *const std.process.Environ.Map, text: ?Str,
             .superseded_by = candidate.superseded_by,
             .sources = .{ .links = sources.items },
             .passages = context.passages,
-            .omitted_context = context.omitted,
+            .omitted_context = context.omitted or item.omit_recheck,
             .check = check,
         };
+        if (item.omit_recheck) match.content.decision.recheck = null;
     }
     return .{
         .empty_store = ranked.order.len == 0 and try isEmpty(project),

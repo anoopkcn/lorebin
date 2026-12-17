@@ -30,14 +30,15 @@ Suppose a replay showed that the sender can batch 16 rows with driver 2. The tea
 
 ```sh
 lorebin init
-lorebin remember "Replay accepted all rows" --type observation --slug replay \
+lorebin remember "Replay accepted all rows" --slug replay \
   --subject sender.batch_size --when driver=2 --command "node replay.cjs" \
   --metric batch_size=16 --metric rejected=0
 lorebin remember "Batch 16 rows by default" --type decision --slug normal \
   --subject sender.batch_size --when driver=2 --value 16 --based-on replay
 lorebin remember "Keep priority batches small" --type decision --slug priority \
   --subject sender.batch_size --when driver=2 --when lane=priority \
-  --value 4 --overrides normal --rationale "Limit time spent waiting for a full batch."
+  --value 4 --overrides normal --rationale "Limit time spent waiting for a full batch." \
+  --recheck "Review uniform batching after 11 consecutive clean days and operations approval."
 
 lorebin resolve sender.batch_size --driver 2 --lane priority
 lorebin explain priority
@@ -46,7 +47,13 @@ lorebin explain replay --reverse
 
 The priority lane resolves to `4`. For `--lane normal` it resolves to `16`. Omit the lane and Lorebin returns `unknown` because the exception might apply. The two explanations trace the reasons behind the exception and the choices that depend on the replay.
 
-`--command` stores the text you supply. Lorebin never runs it or collects its output. Use `--metric NAME=NUMBER` for measurements. Keep large logs outside the record and cite their location when needed.
+`--recheck` records what to reconsider and when. After 11 clean days and operations approval, the team can review uniform batching. The priority limit stays at `4` until the team approves and records a replacement. Lorebin displays the reminder as `Reconsider when` and uses only `--when` conditions to match the supplied context.
+
+`remember` saves an observation when you supply `--metric NAME=NUMBER` or `--command TEXT`. Otherwise it defaults to a finding. Lorebin stores the command as text and never runs it or captures its output. Keep large logs outside the record.
+
+Check the numbers with `lorebin show replay` before the original evidence expires. Cite the observation with `--based-on replay` when you record a finding or decision.
+
+Use `lorebin search --similar TITLE --file PATH` to find related records before saving. `remember --check` stops a write on a likely duplicate of the same type. Both use titles and file paths. Compare the workload, version and metrics yourself before reusing a measurement.
 
 ## How records fit together
 
@@ -55,7 +62,7 @@ Each record has a permanent ID, a title, a type and timestamps. Use `--subject` 
 | Type | What to keep | Example |
 | --- | --- | --- |
 | `observation` | A measurement or event | `--metric rejected=0` |
-| `finding` (default) | A claim with supporting evidence | `--based-on replay --evidence "All rows arrived."` |
+| `finding` | A claim with supporting evidence | `--based-on replay --evidence "All rows arrived."` |
 | `decision` | An approved choice and its rationale | `--value 16 --based-on replay` |
 | `constraint` | A rule that limits a choice | `--value "No dropped rows"` |
 | `work` | An open or closed objective | `--next "Replay the priority lane."` |
@@ -83,6 +90,8 @@ Use `edit replay --metric rejected=1` to correct a transcription error. Record a
 
 Start with `recall` for evidence in this checkout. Use `search` to look across projects or filter by tag, type or status. Once you have a record ID, `show` reads the record and `explain` follows its links.
 
+To compare measurements across sessions, run `lorebin recall --brief --file policy.json --limit 10 --dependency driver=2`. For text and file lookups, `--brief` shortens the main passage of each numeric observation. You still see metrics, decisions, scope and verification warnings. Use `show ID --full` when you need the original context.
+
 | Command | What it returns |
 | --- | --- |
 | `lorebin recall --subject sender` | The subject and its descendants, including `sender.batch_size` |
@@ -104,7 +113,7 @@ Start with `recall` for evidence in this checkout. Use `search` to look across p
 
 A dotted query such as `recall sender.batch_size` looks up a matching subject first. Subject recall defaults to ten records. Text recall shows up to three records and shares 2,400 bytes among quoted headings and passages. Adjust `--limit` and `--max-bytes` for more context. Use `--json` for scripts. An empty store, a query with no matches and omitted results are distinct outcomes. If the store is empty, skip further searches.
 
-Text recall can show superseded passages as history. Follow the replacements before applying advice. When two decisions replace the same choice, compare both with the maintainers. Use `lorebin doctor` to check for conflicts after merges.
+Text recall can show superseded passages as history. Follow the replacements before applying advice. Lorebin flags competing replacements and current decisions with different values for the same subject and conditions. The `Conflicts with` field identifies the other decision even when it falls outside the result limit. Use `lorebin doctor` to check for conflicts after merges.
 
 To try a real example in the Lorebin repository, run `zig-out/bin/lorebin recall --line src/index.zig:30`. The [original measurement](.lorebin/records/c8jpvx35wx5f/RECORD.md) explains why enumerating a common tag can slow a selective search. It leaves open which cutoff is best.
 

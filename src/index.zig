@@ -247,7 +247,7 @@ pub fn duplicates(project: Project, registry: ?Registry, title: Str, kind: Recor
 fn duplicateRows(db: *sql.sqlite3, project: Project, registry: ?Registry, title: Str, kind: Record.Kind, files: []const Str) ![]const Duplicate {
     const arena = project.arena;
     const query = try ContextQuery.parse(arena, title);
-    const replacements: Replacements = if (kind == .work) .{} else try .read(db, arena);
+    const replacements: Replacements = if (kind == .work) .{} else try .readLinks(db, arena);
     const stmt = try prepare(db,
         \\SELECT id, title FROM records WHERE kind = ?1 AND (
         \\  title = ?2 COLLATE NOCASE OR doc IN (
@@ -340,7 +340,7 @@ fn similarRows(db: *sql.sqlite3, project: Project, registry: ?Registry, request:
     const kind: ?Str = if (request.kind) |k| @tagName(k) else null;
     const files_json = try std.json.Stringify.valueAlloc(arena, request.files, .{});
     try sqlite.bindAll(stmt, .{ try query.expression(), files_json, request.exclude, kind });
-    const replacements: Replacements = if (request.kind == .work) .{} else try .read(db, arena);
+    const replacements: Replacements = if (request.kind == .work) .{} else try .readLinks(db, arena);
     while (try step(stmt)) {
         if (replacements.by_predecessor.contains(try column(stmt, 0))) continue;
         var hit = try scorer.scoreTitle(try column(stmt, 0), try column(stmt, 1));
@@ -400,7 +400,7 @@ fn copyRows(db: *sql.sqlite3, arena: mem.Allocator, ids: []const Str) ![]const S
     );
     defer _ = sql.sqlite3_finalize(stmt);
     try bind(stmt, 1, try std.json.Stringify.valueAlloc(arena, ids, .{}));
-    const replacements = try Replacements.read(db, arena);
+    const replacements = try Replacements.readLinks(db, arena);
     var records: std.ArrayList(SimilarMatch) = .empty;
     while (try step(stmt)) {
         if (replacements.by_predecessor.contains(try column(stmt, 0))) continue;
@@ -469,12 +469,16 @@ fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !re
         \\  UNION SELECT l.doc FROM wanted w JOIN records s ON s.doc = w.doc
         \\    JOIN links l ON l.target = s.id WHERE l.kind = 'SUPERSEDES'
         \\)
-        \\SELECT w.doc, h.doc IS NOT NULL, h.id, h.estimate, h.kind, h.status, h.created FROM wanted w CROSS JOIN records s ON s.doc = w.doc
-        \\LEFT JOIN hits h ON h.doc = w.doc ORDER BY s.id
     ;
-    const with_file = direct ++ " SELECT d.doc, h.doc IS NOT NULL, h.id, h.estimate, h.kind, h.status, h.created FROM direct d LEFT JOIN hits h ON d.doc = h.doc";
+    const candidates = " SELECT s.doc, h.doc IS NOT NULL, s.id, h.estimate, s.kind, s.status, s.created FROM ";
+    const joined = " w CROSS JOIN records s ON s.doc = w.doc LEFT JOIN hits h ON h.doc = w.doc";
     const text_only = " SELECT doc, 1, id, estimate, kind, status, created FROM hits";
-    const selection = if (has_links) related else if (request.file != null) with_file else text_only;
+    const selection = if (has_links)
+        related ++ candidates ++ "wanted" ++ joined ++ " ORDER BY s.id"
+    else if (request.file != null)
+        direct ++ candidates ++ "direct" ++ joined
+    else
+        text_only;
     const reuse_hits = has_links or request.file != null;
     const materialize: Str = if (reuse_hits) "MATERIALIZED " else "";
     const tag = if (staged and !reuse_hits) try selectiveTag(db, request.tag) else null;
@@ -491,11 +495,13 @@ fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !re
     var to_score: std.ArrayList(*const Record) = .empty;
     while (try step(stmt)) {
         const doc = sql.sqlite3_column_int64(stmt, 0);
-        if (sql.sqlite3_column_blob(stmt, 3)) |ptr| {
-            const estimate = @as(*align(1) const preview.Estimate, @ptrCast(ptr)).*;
+        const text_hit = sql.sqlite3_column_int(stmt, 1) != 0;
+        const blob = sql.sqlite3_column_blob(stmt, 3);
+        if (blob != null or (!text_hit and request.budget != .passage_bytes)) {
+            const estimate: preview.Estimate = if (blob) |ptr| @as(*align(1) const preview.Estimate, @ptrCast(ptr)).* else .{};
             const id = try arena.dupe(u8, try column(stmt, 2));
             const kind = std.meta.stringToEnum(Record.Kind, try column(stmt, 4)) orelse return error.CorruptIndex;
-            const tags = try reader.strings(arena, .tags, doc);
+            const tags = if (request.text != null or request.tag != null) try reader.strings(arena, .tags, doc) else &.{};
             if (!request.includes(kind, try optionalColumn(stmt, 5), tags)) continue;
             try entries.putNoClobber(arena, id, .{
                 .id = id,
@@ -505,13 +511,13 @@ fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !re
                 .tags = tags,
                 .links = try reader.links(arena, doc, has_links),
                 .score = estimate.score,
-                .priority = if (estimate.exact != 0) .exact else .text,
+                .priority = if (!text_hit) .none else if (estimate.exact != 0) .exact else .text,
             });
         } else {
             const record = try arena.create(Record);
             record.* = try reader.read(arena, doc, has_links);
             if (!request.includes(record.summary.type, record.summary.status, record.tags)) continue;
-            if (sql.sqlite3_column_int(stmt, 1) != 0) try to_score.append(arena, record);
+            if (text_hit) try to_score.append(arena, record);
             try entries.putNoClobber(arena, record.summary.id, .loaded(record));
         }
     }
@@ -523,7 +529,9 @@ fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !re
         candidate.locations = hit.locations;
         candidate.reasons = hit.reasons;
     }
-    const replacements: Replacements = if (has_links) try .read(db, arena) else .{};
+    const replacements: Replacements = for (entries.values()) |*entry| {
+        if (entry.kind() == .decision) break try .read(db, arena);
+    } else if (has_links) try .readLinks(db, arena) else .{};
     return retrieval.rank(arena, entries, replacements, request.file, request.budget, .{ .rows = reader, .scorer = &scorer }, single);
 }
 
@@ -714,6 +722,29 @@ test "task lists count all current records before limiting output with or withou
         try testing.expectEqualStrings("OPEN", tasks[0].status.?);
         try testing.expectEqualDeep(Record.Counts.initDefault(0, .{ .work = 2, .finding = 1, .decision = 1 }), counts);
     }
+}
+
+test "file recall ranks links and replacements before loading selected bodies" {
+    const testing = std.testing;
+    var tmp: TestProject = undefined;
+    const project = try tmp.open();
+    defer tmp.close();
+    const observation = try project.createRecord(null, "Replay", .observation, "- METRIC: ticks=123\n");
+    const old = try project.createRecord(null, "Previous", .decision, "- FILES: settings\n");
+    const choice = try project.createRecord(null, "Current", .decision, try project.arena.print(
+        "- FILES: settings\n- SUPERSEDES: {s}\n- BASED-ON: {s}\n",
+        .{ old.id, observation.id },
+    ));
+    _ = try sync.refresh(project, &.{});
+    const db = try begin(try cachePath(project), .existing);
+    defer _ = sql.sqlite3_close(db);
+    try sqlite.exec(db, "DELETE FROM content WHERE doc IN (SELECT doc FROM records WHERE kind = 'observation')");
+    const ranked = try matches(db, project, .{ .file = "settings", .budget = .{ .recall = 1 } }, true);
+    try testing.expectEqual(1, ranked.order.len);
+    try testing.expectEqual(1, ranked.omitted);
+    try testing.expectEqualStrings(choice.id, ranked.order[0].source.loaded.summary.id);
+    try testing.expectEqualDeep((try project.read(choice.id)).links, ranked.order[0].links);
+    try testing.expectError(error.CorruptIndex, matches(db, project, .{ .file = "settings", .budget = .{ .recall = 2 } }, true));
 }
 
 test "older snapshots stay readable and gain lookup indexes on sync" {

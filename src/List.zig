@@ -95,9 +95,20 @@ pub fn details(list: *List, arena: mem.Allocator, summary: Record.Summary, data:
     switch (data.content) {
         .observation => |o| {
             if (o.command) |command| try list.field("Command", command);
-            for (o.metrics) |metric| try list.field("Metric", try arena.print("{s}={d}", .{ metric.name, metric.value }));
+            if (o.metrics.len != 0) {
+                var values = Io.Writer.Allocating.init(arena);
+                for (o.metrics, 0..) |metric, i| {
+                    if (i != 0) try values.writer.writeByte(' ');
+                    try values.writer.print("{s}={d}", .{ metric.name, metric.value });
+                }
+                try list.field(if (o.metrics.len == 1) "Metric" else "Metrics", values.written());
+            }
         },
-        .decision => |decision| if (data.subject != null or !mem.eql(u8, summary.title, decision.value)) try list.field("Value", decision.value),
+        .decision => |decision| {
+            if (data.subject != null or !mem.eql(u8, summary.title, decision.value)) try list.field("Value", decision.value);
+            if (decision.recheck) |text| try list.field("Reconsider when", text);
+            if (decision.rationale) |text| try list.field("Rationale", text);
+        },
         .constraint => |constraint| try list.field("Rule", constraint.rule),
         .finding, .work => {},
     }

@@ -128,8 +128,7 @@ pub const Rows = struct {
 
         const info = try summary(arena, row);
         var fields: Record.model.Fields = .{};
-        const conditions = try rows.select(.conditions, doc);
-        while (try sqlite.step(conditions)) try fields.conditions.append(arena, .{ .name = try text(arena, conditions, 0), .value = try text(arena, conditions, 1) });
+        fields.conditions = try readConditions(arena, try rows.select(.conditions, doc));
         const properties = try rows.select(.properties, doc);
         while (try sqlite.step(properties)) {
             if (!try fields.property(arena, try sqlite.column(properties, 0), try text(arena, properties, 1))) return error.CorruptIndex;
@@ -153,6 +152,12 @@ pub const Rows = struct {
         };
     }
 };
+
+pub fn readConditions(arena: std.mem.Allocator, stmt: Statement) !std.ArrayList(Record.model.Condition) {
+    var conditions: std.ArrayList(Record.model.Condition) = .empty;
+    while (try sqlite.step(stmt)) try conditions.append(arena, .{ .name = try text(arena, stmt, 0), .value = try text(arena, stmt, 1) });
+    return conditions;
+}
 
 pub fn summary(arena: std.mem.Allocator, row: Statement) !Record.Summary {
     const id = try text(arena, row, 0);

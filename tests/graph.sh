@@ -19,15 +19,24 @@ reject ls
 reject list --current
 reject remember title --type note
 reject remember title --type task
+reject remember title --type check --metric ticks=195
+grep -Fq -- '--type observation for measurements' err
 reject remember title --subject sender..size
 reject remember title --when driver
 reject remember title --when version=1 --when version=2
 reject remember title --type observation --metric cost=nan
+grep -Fq -- '--metric NAME=NUMBER' err
 reject remember title --type observation --metric ticks=1 --metric ticks=2
+grep -Fq 'duplicate METRIC' err
+reject remember title --type finding --metric ticks=5720 --verified now --dependency driver=2
+grep -Fq -- '--metric requires --type observation' err
 reject remember title --type decision --metric ticks=1
-reject remember title --command 'touch unexpected'
+reject remember title --type finding --command 'touch unexpected'
+grep -Fq -- '--command requires --type observation' err
 reject remember title --type work
 reject add title --value 12
+grep -Fq -- '--value requires --type decision or --type constraint' err
+reject add title --metric ticks=1
 reject resolve sender --when driver=1 --driver 1
 "$bin" list --all --json | jq -e '.result == []' >/dev/null
 "$bin" resolve missing --json | jq -e '.result | .status=="unknown" and .value==null' >/dev/null
@@ -38,10 +47,13 @@ obs=$("$bin" remember 'Canary replay' --type observation --subject "$subject" --
 test ! -e unexpected
 "$bin" edit investigate --add-produces replay >/dev/null
 finding=$("$bin" remember 'Large batches drop rows' --subject "$subject" --based-on replay --evidence 'See the canary.' --slug limit)
+reject edit limit --metric ticks=5720
+grep -Fq -- '--metric requires --type observation' err
 constraint=$("$bin" remember 'No loss' --type constraint --subject "$subject" --value 'rejected=0' --slug lossless)
 old=$("$bin" remember 'Old driver' --type decision --subject "$subject" --when driver=1 --value 32)
 default=$("$bin" remember 'Normal traffic' --type decision --subject "$subject" --when driver=2 --value 16 --based-on limit --constrained-by lossless --slug normal)
-special=$("$bin" remember 'Priority traffic' --type decision --subject "$subject" --when lane=priority --when driver=2 --value 4 --overrides normal --slug priority --rationale "Bound latency.")
+recheck='Review uniform batching after 11 consecutive clean days and operations approval.'
+special=$("$bin" remember 'Priority traffic' --type decision --subject "$subject" --when lane=priority --when driver=2 --value 4 --overrides normal --slug priority --rationale "Bound latency." --recheck "$recheck" --file priority.json)
 "$bin" remember 'Other subsystem' --subject sender2.batch_size >/dev/null
 "$bin" doctor
 "$bin" recall --subject sender --limit 20 --json | jq -e '.result.matches | length == 7 and all(.subject == "sender.batch_size")' >/dev/null
@@ -75,6 +87,21 @@ reject edit investigate --status closed
 "$bin" resolve "$subject" --driver 3 --json | jq -e '.result | .status=="unknown" and .value==null' >/dev/null
 "$bin" resolve "$subject" --when driver=2 --when lane=priority --json >resolved
 jq -e --arg id "$special" '.result | .status=="resolved" and .ids==[$id] and .value=="4" and any(.candidates[]; .lifecycle=="overridden")' resolved >/dev/null
+for days in 7 11 12; do
+    "$bin" resolve "$subject" --driver 2 --lane priority --when cleanDays="$days" --when approval=operations --json | cmp - resolved
+done
+jq -e --arg rule "$recheck" '.result.candidates | map(select(.content.decision.recheck != null)) | length == 1 and .[0].content.decision == {value:"4", rationale:"Bound latency.", recheck:$rule}' resolved >/dev/null
+for args in 'show priority' 'show priority --brief' 'explain priority' 'recall --subject sender.batch_size' 'recall --brief --file priority.json' 'resolve sender.batch_size --driver 2 --lane priority'; do
+    "$bin" $args >output
+    test "$(grep -Fc "$recheck" output)" = 1
+    grep -Fxq "  Reconsider when:  $recheck" output
+    grep -Fxq '  Value:            4' output
+    grep -Fxq '  Rationale:        Bound latency.' output
+done
+"$bin" show priority --brief --json | jq -e --arg rule "$recheck" '.result | .summary == "" and .content.decision.recheck == $rule and .content.decision.value == "4" and (.conditions | length) == 2' >/dev/null
+"$bin" recall --brief --file priority.json --json | jq -e --arg rule "$recheck" '.result.matches[0] | .content.decision.recheck == $rule and (.omitted_context | not) and all(.passages[]; .text != $rule)' >/dev/null
+"$bin" recall --file priority.json --max-bytes 16 --json | jq -e '.result.matches[0] | .omitted_context and .content.decision.recheck == null and .content.decision.value == "4"' >/dev/null
+"$bin" recall --file priority.json --max-bytes 16 | grep -q 'More context'
 "$bin" explain priority --json >reasons
 "$bin" explain priority | grep -q 'Bound latency.'
 "$bin" recall "$subject" --when driver=2 --dependency driver=3 --json | jq -e --arg id "$obs" '.result.matches | any(.record.id==$id and .applicability=="matches" and .check.status=="changed")' >/dev/null
@@ -122,13 +149,44 @@ reject remember bad --type observation --metric value=1e9999
 region=$("$bin" remember "Route to Paris" --type decision --subject transport.region --when environment=staging --value paris)
 "$bin" resolve transport.region --environment staging --json | jq -e --arg id "$region" '.result | .ids==[$id] and .value=="paris"' >/dev/null
 peer=$("$bin" remember 'Another policy' --type decision --subject "$subject" --when driver=2 --when lane=priority --value 8 --overrides normal)
+"$bin" recall --brief --file priority.json --limit 1 --json | jq -e --arg peer "$peer" '.result.matches[0].record.conflicts_with == $peer' >/dev/null
+"$bin" show "$peer" --brief --json | jq -e --arg special "$special" '.result.record.conflicts_with == $special' >/dev/null
+"$bin" show normal --brief --json | jq -e '.result.record.conflicts_with == null' >/dev/null
 "$bin" resolve "$subject" --driver 2 --lane priority --json | jq -e '.result | .status=="conflict" and .value==null and .ids==[]' >/dev/null
 if "$bin" doctor --json >issues; then exit 1; fi
 jq -e '.result | length==1 and .[0].reason=="competing current decision"' issues >/dev/null
 merged=$("$bin" remember 'Approved reconciliation' --type decision --subject "$subject" --when driver=2 --when lane=priority --value 6 --overrides normal --supersedes "$peer" --supersedes priority)
+"$bin" show "$merged" --brief --json | jq -e '.result.record.conflicts_with == null' >/dev/null
 reject edit priority --add-supersedes "$merged"
 reject edit "$merged" --when lane=normal
-"$bin" resolve "$subject" --driver 2 --lane priority --json | jq -e '.result | .status=="resolved" and .value=="6"' >/dev/null
+"$bin" resolve "$subject" --driver 2 --lane priority --json | jq -e --arg rule "$recheck" '.result | .status=="resolved" and .value=="6" and all(.candidates[]; .content.decision.recheck != $rule or .lifecycle == "superseded")' >/dev/null
 "$bin" resolve "$subject" --driver 2 --lane normal | grep -q '^sender.batch_size  \[resolved\]        16$'
+measured=$("$bin" remember 'Canary comparison' --metric ticks=5720 --metric rejected=2007 --verified now --dependency driver=2 --file policy.json --scope 'Canary only.' --recheck 'Repeat after upgrades.' -m 'The smoke workload was smaller than the canary. The sender used the same driver for both traces. Detailed workload description.')
+"$bin" show "$measured" --json | jq -e '.result.content.observation.metrics == [{"name":"ticks","value":5720},{"name":"rejected","value":2007}]' >/dev/null
+choice=$("$bin" remember 'Use the smaller batch' --based-on "$measured" --file policy.json --type decision --value 16 -m 'Require approval for changes.')
+"$bin" recall --file policy.json --dependency driver=3 >expanded
+grep -Fq 'Detailed workload description.' expanded
+"$bin" recall --brief --file policy.json --dependency driver=3 >compact
+test "$(wc -c <compact)" -lt "$(wc -c <expanded)"
+grep -Fxq '  Metrics:          ticks=5720 rejected=2007' compact
+grep -Fq 'driver 2 -> 3' compact
+grep -Fq 'Require approval for changes.' compact
+grep -Fq "Based on:         $measured" compact
+"$bin" recall --brief --file policy.json --dependency driver=3 --json >compact.json
+jq -e --arg id "$measured" --arg choice "$choice" '
+    .result.matches |
+    any(.record.id == $choice and .sources == [$id] and .content.decision.value == "16") and
+    any(.record.id == $id and .check.status == "changed" and
+        .content.observation.metrics[0].value == 5720 and
+        (.passages[0].text | startswith("The smoke workload") and endswith(" ...") and (utf8bytelength <= 100)) and
+        [.passages[1:][].text] == ["Canary only.", "Repeat after upgrades."])
+' compact.json >/dev/null
+"$bin" recall --brief 'Canary comparison' --max-bytes 1 --json | jq -e '.result.matches == []' >/dev/null
+reject recall --brief --line policy.json:1
+reject recall --brief --subject "$subject"
+command=$("$bin" remember 'Replay command' --command 'touch unexpected')
+"$bin" show "$command" --json | jq -e '.result.content.observation.command == "touch unexpected"' >/dev/null
+literal=$("$bin" remember -- --metric)
+"$bin" show "$literal" --json | jq -e '.result.content.finding.claim == "--metric"' >/dev/null
 "$bin" doctor
 test ! -e unexpected

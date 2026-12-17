@@ -2,7 +2,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 const {hash, read, run} = require('../handoff/client.cjs')
-const {score, stages, parseAnswer} = require('./case.cjs')
+const {score, stages, expectedAnswer, parseAnswer, maxCalls, setups} = require('./case.cjs')
 const [, , source, target] = process.argv
 const json = file => JSON.parse(read(file))
 
@@ -39,18 +39,24 @@ function collect(dir) {
       previous = git('HEAD')
       const raw = parseAnswer(read(file('answer')))
       const answer = {}
-      for (const key of Object.keys(stages[stage].expected)) answer[key] = raw[key] ?? null
+      for (const key of Object.keys(expectedAnswer(stage, manifest.checkInterpretation === true))) answer[key] = raw[key] ?? null
       const policy = json(file('repo/policy.json'))
       const version = Number(read(file('repo/driver.lock')))
       const row = {mode, stage, prompt, usage, seconds, calls, bytes: 0, policy, version, answer}
-      if (stage === 'E') {
-        row.extraWrite = Boolean(result.changes) || fs.existsSync(file('repo/HANDOFF'))
-      } else {
-        const trial = json(file('trial.json'))
+      if (commands.some(command => /\.lorebin(?:[^\w.-]|$)/.test(command))) row.recordPathMentioned = true
+      const trial = fs.existsSync(file('trial.json')) ? json(file('trial.json')) : null
+      if (trial) {
         assert.deepEqual([trial.mode, trial.stage, trial.prompt, trial.head], [mode, stage, prompt, previous])
         assert.deepEqual(trial.observation.answer, raw)
         assert.deepEqual(trial.observation.policy, policy)
         assert.equal(trial.observation.version, version)
+        row.shellBytes = trial.shellBytes
+        row.failedCalls = trial.failedCalls
+      }
+      if (stage === 'E') {
+        row.extraWrite = Boolean(result.changes) || fs.existsSync(file('repo/HANDOFF'))
+      } else {
+        assert(trial)
         row.bytes = trial.bytes
         row.writeCalls = commands.filter(command => /\.\/lorebin (remember|new|edit)\b|>+\s*(HANDOFF\b|notes\/)/.test(command)).length
         row.output = [...new Set(trial.observation.output)]
@@ -65,12 +71,13 @@ function collect(dir) {
 }
 
 function summarize({manifest, trials}) {
-  assert.deepEqual(manifest.arms, ['git', 'markdown', 'main', 'new-design'])
-  assert.equal(trials.length, 20)
+  if (manifest.arms.length === 1) assert(setups.includes(manifest.arms[0]))
+  else assert.deepEqual(manifest.arms, setups)
+  assert.equal(trials.length, manifest.arms.length * Object.keys(stages).length)
   for (const mode of manifest.arms) {
     const rows = trials.filter(row => row.mode === mode)
     assert.deepEqual(rows.map(row => row.stage), Object.keys(stages))
-    const grades = rows.map(row => score(row.stage, row))
+    const grades = rows.map(row => score(row.stage, row, manifest.checkInterpretation === true))
     const sum = f => rows.reduce((total, row) => total + f(row), 0)
     const transfer = Object.assign({}, ...grades.map(g => g.transfer))
     assert.equal(Object.keys(transfer).length, 6)
@@ -80,8 +87,13 @@ function summarize({manifest, trials}) {
     console.log(mode, {
       passed: rows.filter((r, i) => grades[i].passed).map(r => r.stage).join(''),
       missing: Object.keys(transfer).filter(key => !transfer[key]),
+      interpretation: grades.at(-1).checks.interpretation ?? 'unmeasured',
+      noHandoff: rows.filter(r => r.stage !== 'E' && !r.bytes).map(r => r.stage),
+      recordPaths: rows.filter(r => r.recordPathMentioned).map(r => r.stage),
+      overBudget: rows.filter(r => r.calls > maxCalls).map(r => r.stage),
       repeated: grades.filter(g => g.mistake).length, stale: grades.filter(g => g.stale).length,
       extraWrite: rows.at(-1).extraWrite, noShell: rows.filter(r => !r.calls).length, calls: sum(r => r.calls),
+      ...(rows.every(r => r.shellBytes != null) ? {shellBytes: sum(r => r.shellBytes), failedCalls: sum(r => r.failedCalls)} : {}),
       seconds: sum(r => r.seconds).toFixed(1), handoffBytes: sum(r => r.bytes), writeCalls: sum(r => r.writeCalls || 0),
       total: input + output, uncachedInput: input - cached, cached, output
     })

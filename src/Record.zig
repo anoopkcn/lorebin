@@ -192,6 +192,7 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
     if (mem.findScalar(u8, text, 0) != null) return invalid(path, 1, "NUL byte in record");
     var title: ?Str = null;
     var kind: ?Kind = null;
+    var type_line: usize = 1;
     var fields: model.Fields = .{};
     var status: ?Str = null;
     var created: ?Str = null;
@@ -285,6 +286,8 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
             mem.trimEnd(u8, line[0..end], " \t");
         try properties.append(arena, .{ .key = key, .value = value, .span = span });
         if (fields.property(arena, key, value) catch |err| switch (err) {
+            error.InvalidMetric => return invalid(path, line_no, "invalid METRIC. Use --metric NAME=NUMBER with a finite number."),
+            error.DuplicateMetric => return invalid(path, line_no, "duplicate METRIC. Use each metric name only once."),
             error.InvalidInput => return invalid(path, line_no, "invalid or duplicate memory property"),
             else => return err,
         }) {} else if (mem.eql(u8, key, "SLUG")) {
@@ -295,6 +298,7 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
         } else if (mem.eql(u8, key, "TYPE")) {
             if (kind != null) return invalid(path, line_no, "duplicate TYPE");
             kind = std.meta.stringToEnum(Kind, value) orelse return invalid(path, line_no, "invalid TYPE");
+            type_line = line_no;
         } else if (mem.eql(u8, key, "STATUS")) {
             if (status != null) return invalid(path, line_no, "duplicate STATUS");
             if (value.len == 0) return invalid(path, line_no, "empty STATUS");
@@ -346,7 +350,11 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
             return invalid(path, status_line, "invalid STATUS");
     }
 
-    const content = fields.content(kind.?, title.?, status, sections.items) catch return invalid(path, header_line, "property does not apply to this record type");
+    const content = fields.content(kind.?, title.?, status, sections.items) catch |err| return invalid(path, type_line, switch (err) {
+        error.MetricRequiresObservation => "--metric requires --type observation. Cite the measurement with --based-on ID.",
+        error.CommandRequiresObservation => "--command requires --type observation.",
+        error.InvalidValueType => "--value requires --type decision or --type constraint.",
+    });
     const creation = created orelse return invalid(path, header_line, "missing CREATED");
     const last_change = updated orelse creation;
     if (mem.lessThan(u8, last_change, creation))

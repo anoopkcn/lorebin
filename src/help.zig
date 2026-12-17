@@ -54,7 +54,7 @@ const creation_options =
     \\      --subject PATH       Group records by dotted name such as sender.batch
     \\      --when KEY=VALUE     Restrict applicability (repeatable)
     \\      --scope TEXT         Describe when this applies
-    \\      --recheck TEXT       Explain when to repeat the check
+    \\      --recheck TEXT       Say when to retest or reconsider a decision
     \\      --check              Exit 4 without saving on a likely duplicate
     \\
     \\Links (repeatable except --origin):
@@ -304,6 +304,7 @@ pub fn command(cmd: Command) Str {
             \\use exact text. Supply --when KEY=VALUE or use --KEY VALUE for
             \\a non-reserved key. Missing context can make the answer unknown.
             \\Conflicting choices return conflict. Neither state supplies a value.
+            \\Reconsideration criteria are reminders. They never change the value.
             \\Use --tool NAME=VERSION or --dependency NAME=VERSION to compare checks.
             \\  lorebin resolve sender.batch_size --when driver=2 --when lane=priority
             \\  lorebin resolve sender.batch_size --driver 2 --lane priority
@@ -320,6 +321,7 @@ pub fn command(cmd: Command) Str {
             \\      --when KEY=VALUE           Supply a subject condition (repeatable)
             \\  -f, --file PATH                Match a project-relative file
             \\      --line PATH:LINE           Trace a source line through Git and identifiers
+            \\      --brief                    Shorten passages for numeric observations
             \\  -n, --limit N                  Limit records (10 for subjects, otherwise 3)
             \\      --max-bytes N              Share N bytes across passages (default 2400)
             \\      --tool NAME=VERSION        Compare a tool version
@@ -329,6 +331,7 @@ pub fn command(cmd: Command) Str {
             \\--subject to select a parent or to disable text fallback.
             \\Supply a query, a file or both. Text matches can include superseded
             \\passages for historical context. Follow the replacement before acting.
+            \\Use --brief with text or files. It keeps scope and check warnings.
             \\Line lookups use Git history and identifiers. Use --file for broader
             \\matches. Line numbers start at 1. Git is optional.
             \\Use 'verify ID' for all conditions. Run 'sync' after external edits.
@@ -336,11 +339,11 @@ pub fn command(cmd: Command) Str {
             \\Examples:
             \\  lorebin recall sender.batch_size --when driver=2
             \\  lorebin recall "third upload attempt"
-            \\  lorebin recall --file src/index.zig
+            \\  lorebin recall --brief --file src/index.zig --dependency sqlite=3
             \\  lorebin recall --line src/index.zig:30
         ),
         .remember => page("Save reusable project knowledge and print its ID.", "remember TITLE",
-            \\  -t, --type TYPE          Choose finding (default), observation, decision
+            \\  -t, --type TYPE          Choose finding, observation, decision
             \\                           or constraint. Use 'add' for work.
             \\      --value TEXT         Set a decision value or constraint rule
             \\      --command TEXT       Record an observation command without running it
@@ -350,13 +353,18 @@ pub fn command(cmd: Command) Str {
             \\      --overrides ID       Override a broader decision on this subject
             \\      --supersedes ID      Replace a record of the same kind (repeatable)
         ++ "\n" ++ creation_options ++ "\n\n" ++
-            \\Keep measurements in observations. Cite them with --based-on.
+            \\Without --type, --metric or --command saves an observation.
+            \\Otherwise the default is a finding. Cite observations with --based-on.
             \\Only record approved decisions. Use --supersedes to revise a choice.
             \\Use --overrides for a narrower exception that leaves the default intact.
+            \\Use --value for today's choice and --rationale for its reason.
+            \\Use --recheck to name what to reconsider and when. Only --when
+            \\sets conditions that resolve evaluates.
             \\
             \\Examples:
-            \\  lorebin remember "Third attempts recovered 89 uploads" --slug retries
-            \\  lorebin remember "Keep three attempts" --type decision --source retries
+            \\  lorebin remember "Third upload attempt" --metric recovered=89 --slug retries
+            \\  lorebin remember "Keep retries" --type decision --based-on retries \
+            \\    --subject upload.attempts --value 3 --recheck "Review fewer attempts after the next outage"
         ),
         .add => page("Create open work and print its ID.", "add TITLE",
             \\      --next TEXT          Leave a concrete next step
@@ -617,7 +625,8 @@ pub fn command(cmd: Command) Str {
             \\with a nonempty Next step section. Flag SUPERSEDES on work, between
             \\different record types or on replacements marked as unapproved.
             \\Flag current decisions that replace the same earlier decision, even
-            \\through a chain of replacements. Review their text before resolving them.
+            \\through a chain of replacements. Also flag different values for
+            \\the same subject and conditions. Review the choices before resolving them.
             \\
             \\For qualified SOURCE and ORIGIN links, distinguish unavailable projects
             \\from missing records in the selected checkout. Exit with code 2 on problems.

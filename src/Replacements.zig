@@ -21,6 +21,43 @@ pub fn forId(replacements: Replacements, id: Str) []const Str {
     return ids.keys();
 }
 
+fn conflict(result: *Replacements, arena: mem.Allocator, a: Str, b: Str) !void {
+    _ = try result.conflicts.getOrPutValue(arena, a, b);
+    _ = try result.conflicts.getOrPutValue(arena, b, a);
+}
+
+pub const Choices = struct {
+    const Group = struct {
+        domain: Record.Domain,
+        value: Str,
+        first: Str,
+        alternate: ?Str = null,
+        agreeing: std.ArrayList(Str) = .empty,
+    };
+
+    by_subject: std.StringHashMapUnmanaged(std.ArrayList(Group)) = .empty,
+
+    pub fn add(choices: *Choices, arena: mem.Allocator, result: *Replacements, id: Str, domain: Record.Domain, value: Str) !void {
+        const subject = domain.subject orelse return;
+        if (result.by_predecessor.contains(id)) return;
+        const groups = (try choices.by_subject.getOrPutValue(arena, subject, .empty)).value_ptr;
+        for (groups.items) |*group| {
+            if (!domain.same(group.domain)) continue;
+            if (!mem.eql(u8, value, group.value)) {
+                try result.conflict(arena, group.first, id);
+                if (group.alternate == null) {
+                    group.alternate = id;
+                    for (group.agreeing.items) |peer| try result.conflict(arena, peer, id);
+                }
+            } else if (group.alternate) |other| {
+                try result.conflict(arena, id, other);
+            } else try group.agreeing.append(arena, id);
+            return;
+        }
+        try groups.append(arena, .{ .domain = domain, .value = value, .first = id });
+    }
+};
+
 pub const Graph = struct {
     earlier: std.StringArrayHashMapUnmanaged(std.ArrayList(Str)) = .empty,
     replaced: std.StringHashMapUnmanaged(Record.Kind) = .empty,
@@ -46,9 +83,7 @@ pub const Graph = struct {
                     if ((try successors.getOrPut(arena, current)).found_existing) continue;
                     try pending.append(arena, older);
                     if (successors.count() < 2 or g.replaced.get(older) != .decision) continue;
-                    const first = successors.keys()[0];
-                    _ = try result.conflicts.getOrPutValue(arena, first, current);
-                    _ = try result.conflicts.getOrPutValue(arena, current, first);
+                    try result.conflict(arena, successors.keys()[0], current);
                 }
             }
         }
@@ -67,10 +102,16 @@ pub fn fromCatalog(catalog: Catalog) !Replacements {
             if (newer.type == older.summary.type) try graph.add(catalog.arena, newer.id, link.target, newer.type);
         }
     }
-    return graph.resolve(catalog.arena);
+    var result = try graph.resolve(catalog.arena);
+    var choices: Choices = .{};
+    for (catalog.records.values()) |record| {
+        if (record.content != .decision or Record.isUnapproved(record.summary.status)) continue;
+        try choices.add(catalog.arena, &result, record.summary.id, record.domain(), record.content.decision.value);
+    }
+    return result;
 }
 
-pub fn read(db: *sql.sqlite3, arena: mem.Allocator) !Replacements {
+pub fn readLinks(db: *sql.sqlite3, arena: mem.Allocator) !Replacements {
     const stmt = try sqlite.prepare(db,
         \\SELECT r.id, l.target, r.status, r.kind FROM links l
         \\JOIN records r ON r.doc = l.doc JOIN records old ON old.id = l.target
@@ -85,4 +126,33 @@ pub fn read(db: *sql.sqlite3, arena: mem.Allocator) !Replacements {
         try graph.add(arena, try sqlite.copyColumn(arena, stmt, 0), try sqlite.copyColumn(arena, stmt, 1), kind);
     }
     return graph.resolve(arena);
+}
+
+pub fn read(db: *sql.sqlite3, arena: mem.Allocator) !Replacements {
+    var result = try readLinks(db, arena);
+    const stmt = try sqlite.prepare(db,
+        \\SELECT r.doc, r.id, r.status, r.subject, p.value FROM records r
+        \\JOIN properties p ON p.doc = r.doc AND p.name = 'VALUE'
+        \\WHERE +r.kind = 'decision' AND r.subject IN (
+        \\  SELECT subject FROM records WHERE +kind = 'decision' AND subject IS NOT NULL
+        \\  GROUP BY subject HAVING count(*) > 1
+        \\) ORDER BY r.id
+    );
+    defer _ = sql.sqlite3_finalize(stmt);
+    const metadata = @import("metadata.zig");
+    const conditions = try sqlite.prepare(db, metadata.selects.get(.conditions));
+    defer _ = sql.sqlite3_finalize(conditions);
+    var choices: Choices = .{};
+    while (try sqlite.step(stmt)) {
+        if (Record.isUnapproved(try sqlite.optionalColumn(stmt, 2)) or result.by_predecessor.contains(try sqlite.column(stmt, 1))) continue;
+        try sqlite.check(sql.sqlite3_reset(conditions));
+        try sqlite.bindAll(conditions, .{sql.sqlite3_column_int64(stmt, 0)});
+        const domain = Record.Domain{
+            .kind = .decision,
+            .subject = try sqlite.copyColumn(arena, stmt, 3),
+            .conditions = (try metadata.readConditions(arena, conditions)).items,
+        };
+        try choices.add(arena, &result, try sqlite.copyColumn(arena, stmt, 1), domain, try sqlite.copyColumn(arena, stmt, 4));
+    }
+    return result;
 }
