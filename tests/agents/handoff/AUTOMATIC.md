@@ -2,6 +2,8 @@
 
 This follow-up to the [first handoff study](README.md) compares Lorebin search with automatic full-text search over the same Markdown files. Each fresh reader gets the results of one search for the full [question](questions.tsv). Both groups can open the same Markdown files with ordinary shell commands. Neither group sees the engine name or has a special lookup tool.
 
+See the [comparison and conclusions](COMPARISON.md), the [reader measurements](automatic.csv) and the [offline rankings](fixed.csv).
+
 ## What changes between readers
 
 Both indexes read the same 24 records. SQLite FTS5 indexes each entire Markdown file as one field with Porter stemming and the Unicode tokenizer. It uses default BM25 ranking with record ID as a tie breaker. The query joins distinct lowercase alphanumeric terms with OR. Lorebin uses local search with the full question. Neither engine gets the answer key, a path hint or a hand-picked query.
@@ -45,3 +47,15 @@ Use the existing [grading instructions](README.md#grade-and-summarize-the-answer
 ```sh
 node tests/agents/handoff/results.cjs blind "$runs/readers" "$runs/review"
 ```
+
+Once every row of `grades.tsv` has a grade and an unsupported claim flag, export with the comparison script. The original four-way study has a different CSV format.
+
+```sh
+node tests/agents/handoff/compare.cjs export "$runs/readers" "$runs/review/grades.tsv" >"$runs/automatic.csv"
+node tests/agents/handoff/compare.cjs summary "$runs/automatic.csv"
+node tests/agents/handoff/compare.cjs fixed "$runs/fixed.csv"
+```
+
+The export lists the three ranked IDs in order, the one-based target rank with zero for a miss, whether the full target body reached the prompt, and the number of bytes in the retrieved block. The prompt hash identifies exact matches. The artifact hash binds each grade to the original session, including its answer, commands and usage.
+
+The summary requires all 32 rows with usage. Report any missing usage separately and keep the affected sessions in the export. For each subset, `md` represents Markdown with BM25 and `lb` represents Lorebin. The `lower` counts show how often each side had a lower value. The remaining pairs tied. The mean absolute gap averages the size of the difference within each pair, regardless of which side was lower.
