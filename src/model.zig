@@ -4,6 +4,33 @@ const Str = []const u8;
 
 pub const Metric = struct { name: Str, value: f64 };
 
+pub const SuggestionState = struct {
+    pub const Status = enum { pending, accepting, accepted, dismissed, withdrawn };
+    pub const Box = enum { inbox, outbox };
+
+    sender: Str,
+    recipient: Str,
+    status: Status = .pending,
+    record_id: ?Str = null,
+
+    pub fn isLocal(s: SuggestionState) bool {
+        return mem.eql(u8, s.sender, s.recipient);
+    }
+
+    pub fn boxFor(s: SuggestionState, project: Str) Box {
+        return if (mem.eql(u8, s.recipient, project)) .inbox else .outbox;
+    }
+};
+
+pub const State = union(enum) {
+    recorded,
+    suggested: SuggestionState,
+
+    pub fn jsonStringify(state: State, writer: *std.json.Stringify) !void {
+        try writer.write(@tagName(state));
+    }
+};
+
 pub const Content = union(enum) {
     observation: struct { command: ?Str, metrics: []const Metric },
     finding: struct { claim: Str, evidence: ?Str },
@@ -113,7 +140,7 @@ pub const Fields = struct {
                 .recheck = section(sections, "Recheck when"),
             } },
             .constraint => .{ .constraint = .{ .rule = fields.value orelse title } },
-            .work => .{ .work = .{ .objective = title, .closed = mem.eql(u8, status.?, "CLOSED"), .next = section(sections, "Next step") } },
+            .work => .{ .work = .{ .objective = title, .closed = mem.eql(u8, status orelse "", "CLOSED"), .next = section(sections, "Next step") } },
         };
     }
 

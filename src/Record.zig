@@ -8,6 +8,7 @@ const Str = []const u8;
 pub const model = @import("model.zig");
 pub const Kind = model.Kind;
 pub const Content = model.Content;
+pub const State = model.State;
 
 pub const Counts = std.EnumArray(Kind, usize);
 
@@ -28,6 +29,7 @@ pub const Summary = struct {
     updated: Str,
     title: Str,
     type: Kind,
+    state: State = .recorded,
     status: ?Str,
     slug: ?Str = null,
     conflicts_with: ?Str = null,
@@ -188,7 +190,11 @@ pub fn render(arena: mem.Allocator, io: std.Io, title: Str, kind: Kind, properti
 }
 
 pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Record {
-    const path = if (id.len == 0) "the new record" else try mem.concat(arena, u8, &.{ ".lorebin/records/", id, "/RECORD.md" });
+    return parseInState(arena, id, text, known_revision, .recorded);
+}
+
+pub fn parseInState(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str, state: State) !Record {
+    const path = if (id.len == 0) "the new record" else if (state == .suggested) id else try mem.concat(arena, u8, &.{ ".lorebin/records/", id, "/RECORD.md" });
     if (mem.findScalar(u8, text, 0) != null) return invalid(path, 1, "NUL byte in record");
     var title: ?Str = null;
     var kind: ?Kind = null;
@@ -344,7 +350,7 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
     try sections.append(arena, current);
     if (title == null) return invalid(path, 1, "missing title");
     if (kind == null) return invalid(path, header_line, "missing TYPE");
-    if (kind == .work) {
+    if (kind == .work and state == .recorded) {
         const value = status orelse return invalid(path, header_line, "missing STATUS");
         if (!mem.eql(u8, value, "OPEN") and !mem.eql(u8, value, "CLOSED"))
             return invalid(path, status_line, "invalid STATUS");
@@ -355,7 +361,7 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
         error.CommandRequiresObservation => "--command requires --type observation.",
         error.InvalidValueType => "--value requires --type decision or --type constraint.",
     });
-    const creation = created orelse return invalid(path, header_line, "missing CREATED");
+    const creation = created orelse if (state == .suggested) "" else return invalid(path, header_line, "missing CREATED");
     const last_change = updated orelse creation;
     if (mem.lessThan(u8, last_change, creation))
         return invalid(path, mem.countScalar(u8, text[0..updated_key], '\n') + 1, "UPDATED cannot precede CREATED");
@@ -371,6 +377,7 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
             .updated = last_change,
             .title = title.?,
             .type = std.meta.activeTag(content),
+            .state = state,
             .status = status,
             .slug = slug,
         },
@@ -443,7 +450,7 @@ pub fn domain(record: *const Record) Domain {
 }
 
 pub fn workHasStatus(record: Record, status: Str) bool {
-    return record.summary.type == .work and mem.eql(u8, record.summary.status.?, status);
+    return record.summary.state == .recorded and record.summary.type == .work and mem.eql(u8, record.summary.status.?, status);
 }
 
 fn sectionEnd(record: *const Record, i: usize) usize {

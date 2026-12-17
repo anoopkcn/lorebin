@@ -24,6 +24,7 @@ started: bool = false,
 const label_width: usize = 16;
 
 fn itemId(entry: anytype) Str {
+    if (@TypeOf(entry) == Suggestion.View) return entry.item.id;
     return if (@hasField(@TypeOf(entry), "id")) entry.id else entry.record.id;
 }
 
@@ -54,8 +55,8 @@ fn recordLabel(kind: Record.Kind, status: ?Str) Str {
 pub fn fitColumns(list: *List, items: anytype) void {
     var width: usize = 0;
     for (items) |entry| {
-        if (@TypeOf(entry) == Suggestion) {
-            width = @max(width, @tagName(entry.status).len + @tagName(entry.type).len + 3);
+        if (@TypeOf(entry) == Suggestion.View) {
+            width = @max(width, @tagName(entry.item.state.status).len + @tagName(entry.item.type).len + 3);
         } else {
             width = @max(width, recordLabel(entry.type, entry.status).len + 2);
             if (entry.conflicts_with != null) width = @max(width, "Conflicts with:".len);
@@ -90,6 +91,10 @@ pub fn record(list: *List, s: Record.Summary) !void {
 
 pub fn details(list: *List, arena: mem.Allocator, summary: Record.Summary, data: anytype) !void {
     try list.record(summary);
+    try list.contentDetails(arena, summary, data, true);
+}
+
+fn contentDetails(list: *List, arena: mem.Allocator, summary: Record.Summary, data: anytype, sections: bool) !void {
     if (data.subject) |name| try list.field("Subject", name);
     for (data.conditions) |c| try list.field("When", try arena.print("{s}={s}", .{ c.name, c.value }));
     switch (data.content) {
@@ -106,6 +111,7 @@ pub fn details(list: *List, arena: mem.Allocator, summary: Record.Summary, data:
         },
         .decision => |decision| {
             if (data.subject != null or !mem.eql(u8, summary.title, decision.value)) try list.field("Value", decision.value);
+            if (!sections) return;
             if (decision.recheck) |text| try list.field("Reconsider when", text);
             if (decision.rationale) |text| try list.field("Rationale", text);
         },
@@ -144,7 +150,7 @@ pub fn omitted(list: List, count: usize, unit: enum { record, match, passage }, 
     try terminal.line(list.term, .dim, "{d} {t}{s} omitted.{s}", .{ count, unit, plural, if (adjustable) " Use --limit or --max-bytes to show more." else "" });
 }
 
-pub fn overview(list: List, counts: Record.Counts, inbox: ?usize) !void {
+pub fn overview(list: List, counts: Record.Counts, boxes: ?Suggestion.Counts) !void {
     var buf: [320]u8 = undefined;
     var line = Io.Writer.fixed(&buf);
     const work = counts.get(.work);
@@ -154,7 +160,7 @@ pub fn overview(list: List, counts: Record.Counts, inbox: ?usize) !void {
         if (n == 0 and (kind == .observation or kind == .constraint)) continue;
         try line.print(" · {d} {t}{s}", .{ n, kind, if (n == 1) "" else "s" });
     }
-    if (inbox) |n| try line.print(" · {d} inbox", .{n}) else try line.writeAll(" · inbox unavailable");
+    if (boxes) |n| try line.print(" · {d} inbox · {d} outbox", .{ n.inbox, n.outbox }) else try line.writeAll(" · inbox and outbox unavailable");
     if (list.started) try list.term.writer.writeByte('\n');
     const separator = " · ";
     var rest = line.buffered();
@@ -169,55 +175,53 @@ pub fn overview(list: List, counts: Record.Counts, inbox: ?usize) !void {
     try list.value(0, rest, .dim);
 }
 
-pub fn suggestion(list: *List, s: Suggestion, box: Suggestion.Box, view: enum { brief, summary, full, history }) !void {
+const SuggestionView = enum { brief, summary, full, history };
+
+pub fn suggestion(list: *List, s: Suggestion, box: Suggestion.Box, view: SuggestionView) !void {
     var buf: [32]u8 = undefined;
-    const label = std.fmt.bufPrint(&buf, "{t} {t}", .{ s.status, s.type }) catch unreachable;
-    try list.item(s.id, label, switch (s.status) {
+    const label = std.fmt.bufPrint(&buf, "{t} {t}", .{ s.state.status, s.type }) catch unreachable;
+    try list.item(s.id, label, switch (s.state.status) {
         .pending, .accepting => .yellow,
         .accepted => .green,
         .dismissed, .withdrawn => .dim,
     }, s.title);
     if (s.slug) |slug| try list.idField("Slug", slug);
-    if (!s.isLocal()) {
-        if (box == .inbox) try list.idField("From", s.sender) else try list.idField("To", s.recipient);
+    if (!s.state.isLocal()) {
+        if (box == .inbox) try list.idField("From", s.state.sender) else try list.idField("To", s.state.recipient);
     }
-    if (view != .history or s.status == .accepting) {
+    if (view != .history or s.state.status == .accepting) {
         if (s.reason) |reason| try list.field("Reason", reason);
-        if (s.record_id) |id| try list.idField("Record", id);
+        if (s.state.record_id) |id| try list.idField("Record", id);
     }
     if (view == .brief or view == .summary) {
         if (s.request) |text| try list.field("Request", text);
     }
-    if (view != .brief) {
-        if (s.source) |id| {
-            if (s.isLocal()) {
-                try list.idField("Source", id);
-            } else {
-                var origin: [Project.qualified_len]u8 = undefined;
-                try list.idField("Origin", try std.fmt.bufPrint(&origin, "{s}/{s}", .{ s.sender, id }));
-            }
-        }
-        var lines = mem.tokenizeScalar(u8, s.properties, '\n');
-        while (lines.next()) |line| {
-            if (mem.cutPrefix(u8, line, "- FILES: ")) |files| {
-                try list.field("Files", files);
-            } else if (mem.cutPrefix(u8, line, "- TAGS: ")) |tags| {
-                try list.field("Tags", tags);
-            } else try list.field("Property", line);
-        }
-        for (s.local_tags) |tag| try list.field("Local tag", tag);
-        if (view == .full) {
-            const body = mem.trimEnd(u8, s.body orelse "", "\r\n");
-            if (body.len != 0) try list.term.writer.print("\n{s}\n", .{body});
-            for (s.evidence orelse &.{}) |entry| {
-                try list.term.writer.writeByte('\n');
-                try list.field(switch (entry.event) {
-                    .changes_requested => "Request",
-                    .follow_up => "Follow-up",
-                    else => "Review",
-                }, entry.section);
-                try list.term.writer.print("\n{s}\n", .{entry.text});
-            }
+}
+
+pub fn suggestionDetails(list: *List, project: Project, s: Suggestion, draft: Record, view: SuggestionView) !void {
+    try list.suggestion(s, s.state.boxFor(project.id.?), view);
+    try list.contentDetails(project.arena, draft.summary, draft, view != .full);
+    if (view == .summary or view == .brief) switch (draft.content) {
+        .finding => |f| if (f.evidence) |e| try list.field("Evidence", e),
+        .work => |w| if (w.next) |next| try list.field("Next step", next),
+        else => {},
+    };
+    if (view == .brief) return;
+    try list.links(draft.links);
+    if (draft.files.len != 0) try list.field("Files", try mem.join(project.arena, ", ", draft.files));
+    if (draft.tags.len != 0) try list.field("Tags", try mem.join(project.arena, ", ", draft.tags));
+    for (s.local_tags) |tag| try list.field("Local tag", tag);
+    if (view == .full) {
+        const body = mem.trimEnd(u8, s.body orelse "", "\r\n");
+        if (body.len != 0) try list.term.writer.print("\n{s}\n", .{body});
+        for (s.evidence orelse &.{}) |entry| {
+            try list.term.writer.writeByte('\n');
+            try list.field(switch (entry.event) {
+                .changes_requested => "Request",
+                .follow_up => "Follow-up",
+                else => "Review",
+            }, entry.section);
+            try list.term.writer.print("\n{s}\n", .{entry.text});
         }
     }
 }
@@ -394,15 +398,15 @@ test "the overview stands alone for an empty list and follows open works" {
     var buf: [256]u8 = undefined;
     var w = Io.Writer.fixed(&buf);
     var list: List = .{ .term = .{ .writer = &w, .mode = .no_color }, .columns = 80 };
-    try list.overview(.initDefault(0, .{ .finding = 9 }), 1);
+    try list.overview(.initDefault(0, .{ .finding = 9 }), .{ .inbox = 1, .outbox = 2 });
     try list.recordTitle("gtkhc87kpdgg", .work, "OPEN", "Check versions");
     try list.overview(.initFill(1), null);
     try std.testing.expectEqualStrings(
-        \\0 open work items · 9 findings · 0 decisions · 1 inbox
+        \\0 open work items · 9 findings · 0 decisions · 1 inbox · 2 outbox
         \\gtkhc87kpdgg  [open work]       Check versions
         \\
         \\1 open work item · 1 finding · 1 decision · 1 observation · 1 constraint
-        \\inbox unavailable
+        \\inbox and outbox unavailable
         \\
     , w.buffered());
 }
@@ -411,8 +415,8 @@ test "a narrow overview keeps each count with its label" {
     var buf: [128]u8 = undefined;
     var w = Io.Writer.fixed(&buf);
     const list: List = .{ .term = .{ .writer = &w, .mode = .no_color }, .columns = 40 };
-    try list.overview(.initDefault(0, .{ .work = 1, .finding = 9 }), 0);
-    try std.testing.expectEqualStrings("1 open work item · 9 findings\n0 decisions · 0 inbox\n", w.buffered());
+    try list.overview(.initDefault(0, .{ .work = 1, .finding = 9 }), .{ .inbox = 0, .outbox = 0 });
+    try std.testing.expectEqualStrings("1 open work item · 9 findings\n0 decisions · 0 inbox · 0 outbox\n", w.buffered());
 }
 
 test "titles and details use stable columns at 80 columns" {

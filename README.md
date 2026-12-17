@@ -2,7 +2,7 @@
 
 Lorebin keeps engineering memory in your repository so developers and coding agents can use it across sessions. Save a measurement, a failed approach or the reason behind a decision. When someone returns to the same problem, Lorebin shows the evidence, what replaced earlier advice and which checks may need repeating.
 
-Lorebin runs offline. It stores readable Markdown in `.lorebin/records/` and builds a local SQLite index. Commit the records to share them through Git. No service, model or chat history is required.
+Lorebin runs offline without a service, model or chat history. It stores readable Markdown in `.lorebin/records/` and builds a local SQLite index. Commit the records to share them through Git. [Suggestions and reviews](#propose-a-record-for-review) stay in a local registry on your machine.
 
 ## Install
 
@@ -57,7 +57,7 @@ Use `lorebin search --similar TITLE --file PATH` to find related records before 
 
 ## How records fit together
 
-Each record has a permanent ID, a title, a type and timestamps. Use `--subject` to group records under a dotted name. The type determines the rest of the record.
+Each record has a permanent ID, a title, a type and timestamps. Use `--subject` to group records under a dotted name. The type determines which fields you can supply. You can save any of the five types directly or propose it for review with `--suggest`.
 
 | Type | What to keep | Example |
 | --- | --- | --- |
@@ -100,7 +100,7 @@ To compare measurements across sessions, run `lorebin recall --brief --file poli
 | `lorebin recall "symptom"` | Matching passages, sources, replacements and verification status |
 | `lorebin recall --file PATH` | Knowledge associated with a file in this checkout |
 | `lorebin recall --line PATH:LINE` | Git links and identifiers on that line |
-| `lorebin show ID --full` | The complete Markdown record and its revision |
+| `lorebin show ID --full` | The complete Markdown record and revision, or a suggestion and its visible reviews |
 | `lorebin resume [ID]` | Unfinished work or one investigation's handoff |
 | `lorebin verify ID` | Recorded conditions and what changed |
 | `lorebin verify --stale` | Records whose checked inputs have changed |
@@ -116,6 +116,34 @@ A dotted query such as `recall sender.batch_size` looks up a matching subject fi
 Text recall can show superseded passages as history. Follow the replacements before applying advice. Lorebin flags competing replacements and current decisions with different values for the same subject and conditions. The `Conflicts with` field identifies the other decision even when it falls outside the result limit. Use `lorebin doctor` to check for conflicts after merges.
 
 To try a real example in the Lorebin repository, run `zig-out/bin/lorebin recall --line src/index.zig:30`. The [original measurement](.lorebin/records/c8jpvx35wx5f/RECORD.md) explains why enumerating a common tag can slow a selective search. It leaves open which cutoff is best.
+
+## Propose a record for review
+
+Use `remember --suggest` to propose knowledge or `add --suggest` to propose work. A new submission prints an ID starting with `s-`. An identical submission returns the pending ID or reports the previous outcome. A proposed decision leaves `resolve` unchanged, and proposed work stays out of `resume`.
+
+```sh
+proposal=$(lorebin remember "Limit upload retries" --type decision --suggest \
+  --subject upload.retries --value 3 --rationale "Bound the wait after a timeout.")
+lorebin list --inbox --type decision
+lorebin show "$proposal" --full
+```
+
+After review, accept the proposal to create a decision in this checkout. Use the new record ID to read the decision and the original suggestion ID to follow the review.
+
+```sh
+record=$(lorebin suggestion accept "$proposal")
+lorebin show "$record" --brief
+lorebin suggestion history "$proposal"
+```
+
+| Command | What it shows |
+| --- | --- |
+| `lorebin list --inbox` | Active proposals made locally or received from another project |
+| `lorebin list --outbox` | Active proposals sent to [connected projects](https://lorebin.io/docs/#example-suggestion) with `suggestion send` |
+| `lorebin list --outbox --status accepted` | Sent proposals the recipient accepted and the resulting record IDs |
+| `lorebin suggestion list` | Active inbox items and all sent proposals together |
+
+Active means `pending` or `accepting`. Add `--all` to either direction to include past outcomes. Local proposals appear only in the inbox. The sender and recipient see the same suggestion ID, but private reviews and local labels stay with the project that added them.
 
 ## Add and complete a task
 
@@ -172,7 +200,7 @@ Save findings that would be expensive to reconstruct. Link approved decisions to
 
 ## Existing projects and commands
 
-Record summaries start with the ID, type or work status, and title. Pipes keep full IDs and unwrapped lines. For scripts, use `--json` to read individual fields. `add`, `remember`, `edit` and `done` print just the record ID on success.
+Record summaries start with the ID, type or work status, and title. Pipes keep full IDs and unwrapped lines. For scripts, use `--json` to read individual fields. In `list --json`, each record has `state` set to `recorded`. In `list --inbox --json` and `list --outbox --json`, each item has `state` set to `suggested`. Check `type` for the proposed content and `status` for the review outcome.
 
 This branch uses the five record types above. [Convert older record headers](UPGRADING.md) before opening an existing checkout. Use `lorebin help` for the local command reference and `lorebin search --connected QUERY` to search [connected projects](https://lorebin.io/docs/#connect-projects).
 

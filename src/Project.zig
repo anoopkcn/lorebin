@@ -220,17 +220,22 @@ pub fn lockSlug(p: Project, registry: ?Registry, id: Str, slug: Str) !Io.File {
     return guard;
 }
 
-fn save(p: Project, registry: ?Registry, dir: Dir, record: Record, permissions: ?Io.File.Permissions) !Record.Summary {
-    const id = record.summary.id;
+pub fn validateLinks(p: Project, record: Record) !void {
     for (record.links) |link| {
+        if (record.summary.state == .suggested and isId(link.target) and !try p.hasRecord(link.target)) return error.MissingRecord;
         if (link.kind != .OVERRIDES and link.kind != .@"CONSTRAINED-BY" and link.kind != .SUPERSEDES) continue;
-        if (mem.eql(u8, link.target, id)) return error.InvalidInput;
+        if (mem.eql(u8, link.target, record.summary.id)) return error.InvalidInput;
         const target = try p.read(link.target);
         if (record.domain().issue(link.kind, target.domain())) |reason| {
             diagnostic(.red, "{s} ({s}).", .{ reason, link.target });
             return error.InvalidInput;
         }
     }
+}
+
+fn save(p: Project, registry: ?Registry, dir: Dir, record: Record, permissions: ?Io.File.Permissions) !Record.Summary {
+    const id = record.summary.id;
+    try p.validateLinks(record);
     const guard = if (record.summary.slug) |slug| try p.lockSlug(registry, id, slug) else null;
     defer if (guard) |file| file.close(p.io);
     const writer = sync.Save.begin(p);

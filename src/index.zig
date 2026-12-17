@@ -268,12 +268,11 @@ fn duplicateRows(db: *sql.sqlite3, project: Project, registry: ?Registry, title:
         try results.append(arena, .{ .id = try sqlite.copyColumn(arena, stmt, 0), .title = try arena.dupe(u8, candidate) });
     }
     if (registry != null and project.id != null) {
-        for (try Suggestion.list(registry.?, project.id.?, .active)) |item| {
-            if (item.type != kind) continue;
+        for (try Suggestion.list(registry.?, project.id.?, .{ .box = .inbox, .kind = kind })) |item| {
             const same = std.ascii.eqlIgnoreCase(title, item.title);
             if (!same) {
                 if (files.len == 0 or !try query.hasSimilarTitle(item.title)) continue;
-                for ((try item.header(project)).files) |path| {
+                for ((try item.asRecord(project)).files) |path| {
                     if (contains(files, path)) break;
                 } else continue;
             }
@@ -358,15 +357,14 @@ fn similarRows(db: *sql.sqlite3, project: Project, registry: ?Registry, request:
     }
 
     const inbox = registry orelse return ranked.items;
-    const items = try Suggestion.list(inbox, project.id.?, .active);
+    const items = try Suggestion.list(inbox, project.id.?, .{ .box = .inbox, .kind = request.kind });
     var last_match: std.StringHashMapUnmanaged(usize) = .empty;
     for (request.files) |path| try last_match.put(arena, path, 0);
     for (items, 1..) |*item, i| {
-        if (request.kind != null and item.type != request.kind.?) continue;
         if (mem.eql(u8, item.id, request.exclude_suggestion orelse "")) continue;
         var hit = try scorer.scoreTitle(item.id, item.title);
         if (last_match.count() != 0) {
-            for ((try item.header(project)).files) |path| {
+            for ((try item.asRecord(project)).files) |path| {
                 const seen = last_match.getPtr(path) orelse continue;
                 if (seen.* == i) continue;
                 seen.* = i;
@@ -379,7 +377,7 @@ fn similarRows(db: *sql.sqlite3, project: Project, registry: ?Registry, request:
             .id = item.id,
             .title = item.title,
             .type = item.type,
-            .status = @tagName(item.status),
+            .status = @tagName(item.state.status),
             .suggestion = item,
             .reasons = hit.reasons.items,
             .priority = hit.priority,

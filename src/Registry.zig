@@ -137,8 +137,7 @@ fn initialize(r: Registry, version: c_int) !void {
                 defer _ = memory.reset(.retain_capacity);
                 const item = Suggestion{
                     .id = try sqlite.column(rows, 0),
-                    .sender = try sqlite.column(rows, 1),
-                    .recipient = try sqlite.column(rows, 2),
+                    .state = .{ .sender = try sqlite.column(rows, 1), .recipient = try sqlite.column(rows, 2) },
                     .source = try sqlite.optionalColumn(rows, 3),
                     .type = if (mem.eql(u8, try sqlite.column(rows, 4), "task")) .work else .finding,
                     .title = try sqlite.column(rows, 5),
@@ -659,8 +658,8 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
     const r = try openWritable(arena, io, file, p, try stamp(p));
     defer r.close();
     const pending = try Suggestion.get(r, p.id.?, .inbox, id);
-    try testing.expectEqual(1, try Suggestion.inboxCount(r, p.id.?));
-    try testing.expectEqual(0, try Suggestion.inboxCount(r, pending.sender));
+    try testing.expectEqual(Suggestion.Counts{ .inbox = 1, .outbox = 0 }, try Suggestion.counts(r, p.id.?));
+    try testing.expectEqual(Suggestion.Counts{ .inbox = 0, .outbox = 1 }, try Suggestion.counts(r, pending.state.sender));
     try testing.expectEqual(.work, pending.type);
     const digest = try sqlite.prepare(r.db, "SELECT fingerprint FROM suggestions");
     defer _ = sql.sqlite3_finalize(digest);
@@ -670,18 +669,18 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
     try testing.expectEqualStrings("000000000003", pending.source.?);
     try testing.expectEqualStrings("", pending.properties);
     try testing.expectEqualStrings("Test it.", pending.body.?);
-    const sent = try pending.history(r, pending.sender);
+    const sent = try pending.history(r, pending.state.sender);
     try testing.expectEqual(2, sent.len);
     try testing.expectEqualStrings("Reproduced", sent[1].text.?);
     try r.interruptBeforeWrite(p, id, null);
     const reserved = try Suggestion.get(r, p.id.?, .inbox, id);
-    const record = reserved.record_id.?;
-    try testing.expect(reserved.status == .accepting and !try p.hasRecord(record));
-    try testing.expectEqual(1, try Suggestion.inboxCount(r, p.id.?));
+    const record = reserved.state.record_id.?;
+    try testing.expect(reserved.state.status == .accepting and !try p.hasRecord(record));
+    try testing.expectEqual(Suggestion.Counts{ .inbox = 1, .outbox = 0 }, try Suggestion.counts(r, p.id.?));
     const matches = try @import("index.zig").similar(p, r, .{ .title = "Check build" });
     try testing.expectEqual(1, matches.len);
     try testing.expectEqualStrings(id, matches[0].id);
-    try testing.expectEqual(.accepting, matches[0].suggestion.?.status);
+    try testing.expectEqual(.accepting, matches[0].suggestion.?.state.status);
     try testing.expectError(error.NotPending, Suggestion.finish(r, p, id, .inbox, null));
     _ = try r.acceptance(p, .manual);
     _ = try p.publish(r, record, "# Unrelated\n\n- TYPE: finding\n- CREATED: 2026-12-01T00:00:00.000Z\n");
@@ -690,19 +689,19 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
     try p.records.?.deleteTree(io, record);
 
     try r.interruptAfterWrite(p, id, null);
-    try testing.expectEqual(.accepting, (try Suggestion.get(r, p.id.?, .inbox, id)).status);
+    try testing.expectEqual(.accepting, (try Suggestion.get(r, p.id.?, .inbox, id)).state.status);
     try testing.expect((try p.read(record)).workHasStatus("OPEN"));
     const edited = try p.update(r, record, null, &.{.{ .append = .{ .section = "Progress", .text = "Reviewed." } }});
     _ = try r.acceptance(p, .disabled);
     const accepted = try Suggestion.accept(r, p, id, null);
-    try testing.expectEqual(.accepted, accepted.status);
-    try testing.expectEqual(0, try Suggestion.inboxCount(r, p.id.?));
-    try testing.expectEqualStrings(record, accepted.record_id.?);
+    try testing.expectEqual(.accepted, accepted.state.status);
+    try testing.expectEqual(0, (try Suggestion.counts(r, p.id.?)).inbox);
+    try testing.expectEqualStrings(record, accepted.state.record_id.?);
     try testing.expectEqualStrings(edited.revision, (try p.read(record)).summary.revision);
     try testing.expectEqual(1, (try p.ids()).len);
     var stale = p;
     stale.records = null;
-    try testing.expectEqualStrings(record, (try Suggestion.accept(r, stale, id, null)).record_id.?);
+    try testing.expectEqualStrings(record, (try Suggestion.accept(r, stale, id, null)).state.record_id.?);
     const events = try accepted.history(r, p.id.?);
     try testing.expectEqual(4, events.len);
     try testing.expectEqualStrings("Private", events[1].text.?);
@@ -716,19 +715,19 @@ fn openTestInbox(p: Project) !Registry {
     return openWritable(p.arena, p.io, path, p, try stamp(p));
 }
 
-fn sendTestSuggestion(r: Registry, p: Project, source: ?Str) !Suggestion {
+fn sendTestSuggestion(r: Registry, p: Project, source: ?Str, properties: Str) !Suggestion {
     return Suggestion.send(r, p, .{
         .id = try Project.newSuggestionId(p.arena, p.io),
-        .sender = p.id.?,
-        .recipient = p.id.?,
+        .state = .{ .sender = p.id.?, .recipient = p.id.? },
         .source = source,
         .type = .work,
         .title = "Check cache",
+        .properties = properties,
         .body = "Inspect expiry.",
     }, false);
 }
 
-test "a retry needs the local source only while the reserved record is missing" {
+test "a retry needs local links only while the reserved record is missing" {
     const testing = std.testing;
     var tmp: TestProject = undefined;
     const p = try tmp.open();
@@ -738,23 +737,30 @@ test "a retry needs the local source only while the reserved record is missing" 
     const r = try openTestInbox(p);
     defer r.close();
     const source = try p.createRecord(r, "Evidence", .finding, "");
-    const item = try r.sendTestSuggestion(p, try arena.print("{s}/{s}", .{ p.id.?, source.id }));
+    const dependency = try p.createRecord(r, "Restore the cache", .work, "");
+    const citation = try arena.print("{s}/{s}", .{ p.id.?, source.id });
+    const properties = try arena.print("- DEPENDS-ON: {s}\n", .{dependency.id});
+    const item = try r.sendTestSuggestion(p, citation, properties);
     try r.interruptBeforeWrite(p, item.id, null);
-    const reserved = (try Suggestion.get(r, p.id.?, .inbox, item.id)).record_id.?;
+    const reserved = (try Suggestion.get(r, p.id.?, .inbox, item.id)).state.record_id.?;
     try p.records.?.rename(source.id, p.meta, "offline", io);
     try testing.expectError(error.MissingRecord, Suggestion.accept(r, p, item.id, null));
     try testing.expect(!try p.hasRecord(reserved));
     const waiting = try Suggestion.get(r, p.id.?, .inbox, item.id);
-    try testing.expectEqual(.accepting, waiting.status);
-    try testing.expectEqualStrings(reserved, waiting.record_id.?);
+    try testing.expectEqual(.accepting, waiting.state.status);
+    try testing.expectEqualStrings(reserved, waiting.state.record_id.?);
 
     try p.meta.rename("offline", p.records.?, source.id, io);
+    try p.records.?.rename(dependency.id, p.meta, "offline", io);
+    try testing.expectError(error.MissingRecord, Suggestion.accept(r, p, item.id, null));
+    try testing.expect(!try p.hasRecord(reserved));
+    try p.meta.rename("offline", p.records.?, dependency.id, io);
     try r.interruptAfterWrite(p, item.id, null);
     const saved = try p.read(reserved);
     try p.records.?.rename(source.id, p.meta, "offline", io);
     _ = try r.acceptance(p, .disabled);
     const accepted = try Suggestion.accept(r, p, item.id, null);
-    try testing.expectEqualStrings(reserved, accepted.record_id.?);
+    try testing.expectEqualStrings(reserved, accepted.state.record_id.?);
     try testing.expectEqualStrings(saved.text, (try p.read(reserved)).text);
     const events = try accepted.history(r, p.id.?);
     try testing.expectEqual(2, events.len);
@@ -772,7 +778,7 @@ test "a reserved merge still requires the reviewed target and local source" {
     defer r.close();
     const source = try p.createRecord(r, "Evidence", .finding, "");
     const target = try p.createRecord(r, "Cache", .work, "");
-    const item = try r.sendTestSuggestion(p, source.id);
+    const item = try r.sendTestSuggestion(p, source.id, "");
     const original = try p.read(target.id);
     const plan = try item.preview(r, p, original);
     try r.interruptBeforeWrite(p, item.id, .{ .id = target.id, .revision = plan.revision });
@@ -780,8 +786,8 @@ test "a reserved merge still requires the reviewed target and local source" {
     try testing.expectError(error.StaleReservation, Suggestion.accept(r, p, item.id, null));
     try testing.expectEqualStrings(edited.revision, (try p.read(target.id)).summary.revision);
     const waiting = try Suggestion.get(r, p.id.?, .inbox, item.id);
-    try testing.expectEqual(.accepting, waiting.status);
-    try testing.expectEqualStrings(target.id, waiting.record_id.?);
+    try testing.expectEqual(.accepting, waiting.state.status);
+    try testing.expectEqualStrings(target.id, waiting.state.record_id.?);
 
     try p.root.writeFile(io, .{ .sub_path = original.summary.path, .data = original.text });
     try p.records.?.rename(source.id, p.meta, "offline", io);
@@ -790,7 +796,7 @@ test "a reserved merge still requires the reviewed target and local source" {
     try p.meta.rename("offline", p.records.?, source.id, io);
     _ = try Suggestion.accept(r, p, item.id, null);
     const accepted = try Suggestion.accept(r, p, item.id, null);
-    try testing.expectEqualStrings(target.id, accepted.record_id.?);
+    try testing.expectEqualStrings(target.id, accepted.state.record_id.?);
     const merged = try p.read(target.id);
     const stamped = try original.edited(arena, .{ .field = .{ .key = "UPDATED", .value = merged.summary.updated } });
     try testing.expectEqualStrings(try mem.concat(arena, u8, &.{ stamped, plan.text }), merged.text);
@@ -807,14 +813,14 @@ test "a merge retry acknowledges the existing addition without replacing later e
     const arena = p.arena;
     const r = try openTestInbox(p);
     defer r.close();
-    const item = try r.sendTestSuggestion(p, null);
+    const item = try r.sendTestSuggestion(p, null, "");
     const example = try arena.print("\n## Example\n\n```markdown\n## Suggestion {s}\n", .{item.id});
     const target = try p.createRecord(r, "Cache", .finding, example);
     try testing.expectError(error.InvalidRecord, item.preview(r, p, try p.read(target.id)));
     _ = try p.update(r, target.id, null, &.{.{ .append = .{ .section = "Example", .text = "```" } }});
     const plan = try item.preview(r, p, try p.read(target.id));
     try r.interruptAfterWrite(p, item.id, .{ .id = target.id, .revision = plan.revision });
-    try testing.expectEqual(.accepting, (try Suggestion.get(r, p.id.?, .inbox, item.id)).status);
+    try testing.expectEqual(.accepting, (try Suggestion.get(r, p.id.?, .inbox, item.id)).state.status);
     try testing.expect(mem.endsWith(u8, (try p.read(target.id)).text, plan.text));
     const edited = try p.update(r, target.id, null, &.{.{ .append = .{ .section = "Findings", .text = "Verified." } }});
     _ = try r.acceptance(p, .disabled);
@@ -839,8 +845,7 @@ test "short IDs distinguish all records and suggestions including hidden items a
     const proposal: Suggestion = .{
         .id = "s-1234abcdefgh",
         .source = null,
-        .sender = p.id.?,
-        .recipient = p.id.?,
+        .state = .{ .sender = p.id.?, .recipient = p.id.? },
         .type = .finding,
         .title = "First",
         .body = "",
@@ -851,7 +856,7 @@ test "short IDs distinguish all records and suggestions including hidden items a
     second.id = "s-1234bcdefghj";
     _ = try Suggestion.send(r, p, second, false);
     _ = try Suggestion.finish(r, p, second.id, .inbox, null);
-    try testing.expectEqual(1, try Suggestion.inboxCount(r, p.id.?));
+    try testing.expectEqual(Suggestion.Counts{ .inbox = 1, .outbox = 0 }, try Suggestion.counts(r, p.id.?));
     const ShortIds = @import("ShortIds.zig");
     const ids = try ShortIds.load(p, r, null);
     try testing.expectEqualStrings("abcd01234567", ids.shorten("abcd01234567"));

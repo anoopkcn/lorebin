@@ -308,7 +308,7 @@ mkdir commands
     grep -q 'Another writer' "$file"
 
     pending=$("$bin" suggestion new "Possible regression" -t finding -m "Check first." --tag check -f src/a)
-    expect_error 2 show "$pending" --brief
+    "$bin" show "$pending" --brief --json | jq -e '.result | .state == "suggested" and .content.finding.claim == "Possible regression" and .body == null' >/dev/null
     expect_error 2 suggestion history "$parent"
     expect_error 2 suggestion review "$pending"
     "$bin" suggestion list --tag check -f src/a -t finding -n 1 --json | jq -e --arg id "$pending" '.result | map(.id) == [$id]' >/dev/null
@@ -910,7 +910,15 @@ mkdir combined
     expect_error 3 suggestion review "$sent" -m Private
     expect_error 3 suggestion reply "$incoming" -m Private
     expect_error 3 suggestion reply "$local_id" -m Private
-    expect_error 2 suggestion list --type decision
+    "$bin" suggestion list --type decision --json | jq -e '.result == []' >/dev/null
+    "$bin" list --inbox --json | jq -e --arg a "$incoming" --arg b "$local_id" '.result | map(.id) == [$a,$b] and all(.box == "inbox")' >/dev/null
+    "$bin" list --outbox --tag fix --json | jq -e --arg id "$sent" '.result | map(.id) == [$id] and .[0].box == "outbox"' >/dev/null
+    expect_error 2 list --inbox --outbox
+    expect_error 2 list --inbox --status open
+    expect_error 2 list --outbox --all --status accepted
+    expect_error 2 list --inbox --ready
+    expect_error 2 suggestion list --outbox
+    expect_error 2 resume --inbox
     expect_error 2 suggestion list --status open
     "$bin" suggestion list --json | cmp - combined
     "$bin" --root ../peer suggestion history "$sent" --json | jq -e '.result.history | length == 1' >/dev/null
@@ -920,6 +928,18 @@ mkdir combined
     "$bin" suggestion list --json | jq -e --arg a "$sent" --arg b "$local_id" '.result | map(.id) == [$a,$b]' >/dev/null
     "$bin" suggestion list --status dismissed --json | jq -e --arg a "$incoming" --arg b "$sent" '.result | map(.id) == [$a,$b]' >/dev/null
     "$bin" suggestion list -a --json | jq -e '.result | length == 3' >/dev/null
+    test -z "$("$bin" list --outbox)"
+    "$bin" list --outbox --status dismissed --json | jq -e --arg id "$sent" '.result | map(.id) == [$id]' >/dev/null
+    "$bin" list --inbox -a -r -n 1 --json | jq -e --arg id "$local_id" '.result | map(.id) == [$id]' >/dev/null
+    proposal=$("$bin" suggestion send peer "Cache expiry" -t decision --subject cache.ttl --value 60 --rationale "Limit staleness" --source cache -m "Review expiry")
+    "$bin" --root ../peer suggestion review "$proposal" -m "Private note" >/dev/null
+    "$bin" --root ../peer list --inbox -t decision --json | jq -e --arg id "$proposal" '.result | map(.id) == [$id]' >/dev/null
+    "$bin" show "$proposal" --full --json | jq -e '.result | .box == "outbox" and .content.decision.value == "60" and .evidence == []' >/dev/null
+    "$bin" --root ../peer show "$proposal" --full --json | jq -e '.result | .box == "inbox" and .evidence[0].text == "Private note"' >/dev/null
+    adopted=$("$bin" --root ../peer suggestion accept "$proposal")
+    "$bin" --root ../peer resolve cache.ttl --json | jq -e '.result.value == "60"' >/dev/null
+    "$bin" resolve cache.ttl --json | jq -e '.result.status == "unknown"' >/dev/null
+    "$bin" list --outbox -t decision --status accepted --json | jq -e --arg id "$adopted" '.result[0].record_id == $id' >/dev/null
     for kind in finding decision; do
         expect_error 2 search cache --type "$kind" --status open
         grep -q 'Only work' err
@@ -978,8 +998,8 @@ mkdir suggestions
         expect_error 2 --root sender suggestion send "$receiver" Bad --source "$source_id"
         expect_error 2 --root sender suggestion send "$receiver" Bad --stdin
         expect_error 2 --root sender suggestion send "$receiver" Bad --source "$source_id" --stdin --file private
-        expect_error 2 --root sender suggestion new Bad --type decision
-        expect_error 2 --root sender suggestion new Bad --depends-on "$source_id"
+        expect_error 2 --root sender suggestion new Bad --type suggestion
+        expect_error 2 --root sender suggestion new Bad --type decision --depends-on "$source_id"
         expect_error 2 --root sender suggestion new Bad --source "$source_id" --source "$source_id"
         expect_error 3 --root sender suggestion new Bad --source 999999999999
         expect_error 2 --root sender suggestion new Bad --stdin </dev/null
@@ -1056,7 +1076,9 @@ $task  [pending work]    Review cache
         test -z "$(git -C "$dir" status --porcelain)"
     done
     "$bin" --root sender suggestion list --json >sent
-    "$bin" --root receiver suggestion list --all --json | cmp sent -
+    "$bin" --root receiver suggestion list --all --json | jq -e --slurpfile sent sent '
+        all(.result[]; .box == "inbox") and all($sent[0].result[]; .box == "outbox")
+        and (.result | map(del(.box))) == ($sent[0].result | map(del(.box)))' >/dev/null
     "$bin" --root sender suggestion list --status dismissed --json | jq -e '
         .result | length == 2 and .[1].reason == "Already fixed"' >/dev/null
     "$bin" --root receiver suggestion list --json | jq -e --arg id "$revised" '.result | map(.id) == [$id]' >/dev/null
@@ -1106,6 +1128,54 @@ $task  [pending work]    Review cache
     test ! -e "moved/$record"
 )
 
+mkdir typed-inbox
+(
+    cd typed-inbox
+    export XDG_DATA_HOME="$tmp/typed-data"
+    "$bin" init >/dev/null
+    decision=$("$bin" remember "Limit retries" --type decision --subject retry.limit --when env=test --value 3 --rationale "Bound delays" --recheck "After an outage" --suggest --file retry --tag policy)
+    observation=$("$bin" remember "Retry counts" --metric retries=2 --command replay --suggest)
+    finding=$("$bin" remember "Retries work" --evidence "Replay passed" --suggest)
+    constraint=$("$bin" remember "Cap the wait" -t constraint --value "10 seconds" --suggest)
+    work=$("$bin" add "Replay errors" --next "Check timeout" --suggest)
+    test -z "$("$bin" list --all)"
+    test -z "$("$bin" list --outbox --all)"
+    "$bin" resume --json | jq -e '.result == []' >/dev/null
+    "$bin" resolve retry.limit --when env=test --json | jq -e '.result.status == "unknown"' >/dev/null
+    "$bin" list --inbox -r --json | jq -e '
+        .result | map(.type) == ["decision","observation","finding","constraint","work"]
+        and all(.state == "suggested" and .status == "pending" and .box == "inbox" and .body == null)' >/dev/null
+    "$bin" list --inbox -t decision --status pending -f retry --tag policy --json | jq -e --arg d "$decision" '.result | map(.id) == [$d]' >/dev/null
+    "$bin" show "$decision" --json | jq -e '
+        .result | .subject == "retry.limit" and .conditions == [{"name":"env","value":"test"}]
+        and .content.decision == {"value":"3","rationale":"Bound delays","recheck":"After an outage"}' >/dev/null
+    "$bin" show "$observation" --json | jq -e '.result.content.observation | .command == "replay" and .metrics == [{"name":"retries","value":2}]' >/dev/null
+    "$bin" show "$finding" --json | jq -e '.result.content.finding.evidence == "Replay passed"' >/dev/null
+    "$bin" show "$constraint" --json | jq -e '.result.content.constraint.rule == "10 seconds"' >/dev/null
+    "$bin" show "$work" --json | jq -e '.result.content.work.next == "Check timeout"' >/dev/null
+    expect_error 2 resume "$work"
+    expect_error 2 remember "Broken" -t decision --metric retries=1 --suggest
+    expect_error 4 remember "Limit retries" -t decision --check
+    "$bin" search --similar "Limit retries" -t decision --json | jq -e --arg d "$decision" '.result[0] | .id == $d and .scope == "inbox"' >/dev/null
+    test "$("$bin" remember "Retries work" --suggest --evidence "Replay passed")" = "$finding"
+    for id in "$decision" "$observation" "$finding" "$constraint" "$work"; do
+        saved=$("$bin" suggestion accept "$id")
+        "$bin" show "$id" --full --json >submission
+        "$bin" show "$saved" --json | jq -e --slurpfile s submission '
+            .result | .record.state == "recorded" and .record.id == $s[0].result.record_id
+            and .content == $s[0].result.content and .subject == $s[0].result.subject
+            and .conditions == $s[0].result.conditions' >/dev/null
+    done
+    test -z "$("$bin" list --inbox)"
+    "$bin" list --inbox --status accepted --json | jq -e '.result | length == 5' >/dev/null
+    old=$("$bin" show "$decision" --json | jq -r .result.record_id)
+    expect_error 2 remember "Other limit" -t decision --subject other --supersedes "$old" --suggest
+    replacement=$("$bin" remember "Reduce retries" -t decision --subject retry.limit --when env=test --value 2 --supersedes "$old" --suggest)
+    "$bin" resolve retry.limit --when env=test --json | jq -e '.result.value == "3"' >/dev/null
+    "$bin" suggestion accept "$replacement" >/dev/null
+    "$bin" resolve retry.limit --when env=test --json | jq -e '.result.value == "2"' >/dev/null
+)
+
 mkdir local-inbox
 (
     cd local-inbox
@@ -1147,15 +1217,15 @@ mkdir local-inbox
     note=$(propose_note --file src/b)
     test "$("$bin" show "$note")" = "$note  [pending finding]  Cache
   Source:           $accepted
-  Tags:             cache, checks
-  Files:            src/a, src/b"
+  Files:            src/a, src/b
+  Tags:             cache, checks"
     other=$(propose_note)
     test "$other" != "$note"
     "$bin" suggestion dismiss "$other" >/dev/null
     test "$("$bin" show "$note" --full)" = "$note  [pending finding]  Cache
   Source:           $accepted
-  Tags:             cache, checks
   Files:            src/a, src/b
+  Tags:             cache, checks
 
 ## Finding
 

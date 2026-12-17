@@ -973,10 +973,9 @@ fn createEntry(init: std.process.Init, args: *Args, project: Project, out: Outpu
     const check = destination != .send and args.remove("--check") != null;
     var files: std.ArrayList(Str) = .empty;
     const measurement = args.flagIndex("--metric") != null or args.flagIndex("--command") != null;
-    const default_kind: Record.Kind = if (queued) .work else if (measurement) .observation else .finding;
+    const default_kind: Record.Kind = if (measurement) .observation else if (args.topic == .suggestion) .work else .finding;
     const kind = if (args.topic == .add) .work else try args.recordType() orelse default_kind;
     if (args.topic == .remember and kind == .work) return invalid("Use 'lorebin add TITLE' to open work.", .{});
-    if (queued and kind != .work and kind != .finding) return invalid("Only work and findings can be suggested.", .{});
     const input = try Input.withEditor(args);
     var refs: Registry.References = .{
         .init = init,
@@ -991,7 +990,8 @@ fn createEntry(init: std.process.Init, args: *Args, project: Project, out: Outpu
     if (destination != .send) {
         for (fields) |option| {
             const flag, const field = option;
-            if (field == .link and (queued or (field.link == .@"DEPENDS-ON" and kind != .work))) continue;
+            if (field == .link and queued and field.link == .SOURCE) continue;
+            if (field == .link and field.link == .@"DEPENDS-ON" and kind != .work) continue;
             var first = true;
             while (try args.option(flag)) |value| {
                 if (first) try properties.writer.print("- {s}: ", .{field.key()}) else try properties.writer.writeAll(", ");
@@ -1007,74 +1007,52 @@ fn createEntry(init: std.process.Init, args: *Args, project: Project, out: Outpu
         }
     }
 
-    if (queued) {
-        const here = project.id orelse return error.LegacyProject;
-        const source_ref = try args.option("--source");
-        const resubmit = args.remove("--resubmit") != null;
-        const target = if (destination == .send) blk: {
-            if (args.values.items.len != 2 or source_ref == null or input == null) return invalid("Use 'suggestion send PROJECT TITLE' with one --source and a message.", .{});
-            if (args.flag_end != 0) args.flag_end -= 1;
-            const name = try singleLine(args.values.orderedRemove(0));
-            if (!Project.isProjectRef(name)) return error.InvalidInput;
-            break :blk name;
-        } else null;
-        const title = try args.one();
-        const recipient = if (target) |name| blk: {
-            if (Project.isProjectId(name)) break :blk name;
-            refs.registry = try Registry.open(init, project, true);
-            break :blk try refs.registry.?.projectId(name);
-        } else here;
-        if (target != null and mem.eql(u8, here, recipient)) return error.InvalidInput;
-        const citation = if (source_ref) |value| blk: {
-            if (target != null or (try Project.splitReference(value)).project == null) break :blk try project.resolve(value);
-            refs.registry = try Registry.open(init, project, true);
-            break :blk try refs.resolveTarget(value);
-        } else null;
-        if (check) {
-            if (refs.registry == null) refs.registry = try Registry.open(init, project, true);
-            try checkDuplicates(project, refs.registry, title, kind, files.items, out);
-        }
-        const body = if (input) |source_input| try source_input.read(init, project) else "";
-        if (refs.registry == null) refs.registry = try Registry.open(init, project, true);
-        const result = try Suggestion.send(refs.registry.?, project, .{
-            .id = try Project.newSuggestionId(arena, init.io),
-            .sender = here,
-            .recipient = recipient,
-            .source = citation,
-            .type = kind,
-            .title = title,
-            .properties = properties.written(),
-            .body = body,
-        }, resubmit);
-        if (out.json) return out.result(result);
-        if (result.status != .pending) {
-            var list = out.list();
-            return list.suggestion(result, result.boxFor(here), .full);
-        }
-        return out.printId(result.id);
-    }
-
     inline for (attributes) |attribute| {
         const name, const key = attribute;
         while (try args.option("--" ++ name)) |value| {
             try properties.writer.print("- " ++ key ++ ": {s}\n", .{try attributeValue(value)});
         }
     }
-    if (try args.option("--origin")) |value| {
+    if (!queued) if (try args.option("--origin")) |value| {
         const origin = if (Project.qualified(value) != null) value else try refs.resolveTarget(value);
         try properties.writer.print("- ORIGIN: {s}\n", .{origin});
-    }
-    const capture = try captureVerification(init, args, project);
+    };
+    const capture: verification_history.Capture = if (queued) .{} else try captureVerification(init, args, project);
     if (capture.date) |date| try properties.writer.print("- VERIFIED: {s}\n", .{date});
     const scope = try args.once("--scope");
     const recheck = try args.once("--recheck");
     const rationale = if (kind == .decision) try args.once("--rationale") else null;
     const support = if (kind == .finding) try args.once("--evidence") else null;
     const next = if (kind == .work) try args.once("--next") else null;
+    const source_ref = if (queued) try args.once("--source") else null;
+    const resubmit = queued and args.remove("--resubmit") != null;
+    const target = if (destination == .send) blk: {
+        if (args.values.items.len != 2 or source_ref == null or input == null) return invalid("Use 'suggestion send PROJECT TITLE' with one --source and a message.", .{});
+        if (args.flag_end != 0) args.flag_end -= 1;
+        const name = try singleLine(args.values.orderedRemove(0));
+        if (!Project.isProjectRef(name)) return error.InvalidInput;
+        break :blk name;
+    } else null;
     const title = try args.one();
-    if (check) try checkDuplicates(project, refs.registry, title, kind, files.items, out);
-    if (input) |body| try properties.writer.print("\n{s}\n", .{mem.trimEnd(u8, try body.read(init, project), "\r\n")});
-    var text = try Record.render(arena, init.io, title, kind, properties.written());
+    const here = if (queued) project.id orelse return error.LegacyProject else "";
+    const recipient = if (target) |name| blk: {
+        if (Project.isProjectId(name)) break :blk name;
+        refs.registry = try Registry.open(init, project, true);
+        break :blk try refs.registry.?.projectId(name);
+    } else here;
+    if (target != null and mem.eql(u8, here, recipient)) return error.InvalidInput;
+    const citation = if (source_ref) |value| blk: {
+        if (target != null or (try Project.splitReference(value)).project == null) break :blk try project.resolve(value);
+        refs.registry = try Registry.open(init, project, true);
+        break :blk try refs.resolveTarget(value);
+    } else null;
+    if (check) {
+        if (queued and refs.registry == null) refs.registry = try Registry.open(init, project, true);
+        try checkDuplicates(project, refs.registry, title, kind, files.items, out);
+    }
+    const header = try Record.render(arena, init.io, title, kind, properties.written());
+    var body = if (input) |src| try src.read(init, project) else "";
+    var text = if (body.len == 0) header else try arena.print("{s}\n{s}\n", .{ header, mem.trimEnd(u8, body, "\r\n") });
     for ([_]struct { Str, ?Str }{
         .{ "Applicability", scope },
         .{ "Evidence", support },
@@ -1085,12 +1063,30 @@ fn createEntry(init: std.process.Init, args: *Args, project: Project, out: Outpu
         const value = entry[1] orelse continue;
         const draft = try Record.parse(arena, "", text, "");
         text = try draft.edited(arena, .{ .new_section = .{ .section = entry[0], .text = value } });
+        body = mem.trim(u8, text[header.len..], "\r\n");
     }
     if (capture.conditions) |conditions| {
         const draft = try Record.parse(arena, "", text, "");
         text = try draft.edited(arena, .{ .new_section = conditions });
     }
-    try out.saved(try project.publish(refs.registry, null, text));
+    if (!queued) return out.saved(try project.publish(refs.registry, null, text));
+
+    if (refs.registry == null) refs.registry = try Registry.open(init, project, true);
+    const result = try Suggestion.send(refs.registry.?, project, .{
+        .id = try Project.newSuggestionId(arena, init.io),
+        .state = .{ .sender = here, .recipient = recipient },
+        .source = citation,
+        .type = kind,
+        .title = title,
+        .properties = properties.written(),
+        .body = body,
+    }, resubmit);
+    if (out.json) return out.result(result.view(here));
+    if (result.state.status != .pending) {
+        var list = out.list();
+        return list.suggestionDetails(project, result, try result.asRecord(project), .full);
+    }
+    return out.printId(result.id);
 }
 
 fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Output, cmd: help.SuggestionAction) !void {
@@ -1106,7 +1102,8 @@ fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Ou
             const ref = try args.one();
             const r = try Registry.open(init, project, true);
             defer r.close();
-            return out.saved(try Suggestion.edit(r, project, ref, edits.items));
+            const result = try Suggestion.edit(r, project, ref, edits.items);
+            return if (out.json) out.result(result.view(here)) else out.printId(result.id);
         },
         .history => {
             const ref = try args.one();
@@ -1121,15 +1118,17 @@ fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Ou
                 .id = item.id,
                 .title = item.title,
                 .type = item.type,
-                .sender = item.sender,
-                .recipient = item.recipient,
+                .state = Record.State{ .suggested = item.state },
+                .box = item.state.boxFor(here),
+                .sender = item.state.sender,
+                .recipient = item.state.recipient,
                 .source = item.source,
-                .status = item.status,
-                .record_id = item.record_id,
+                .status = item.state.status,
+                .record_id = item.state.record_id,
                 .history = entries,
             });
             var list = out.list();
-            try list.suggestion(item, item.boxFor(here), .history);
+            try list.suggestionDetails(project, item, try item.asRecord(project), .history);
             return list.history(entries);
         },
         .review, .request, .reply => {
@@ -1146,11 +1145,12 @@ fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Ou
                 .reply => .follow_up,
                 else => unreachable,
             };
-            return out.saved(try Suggestion.respond(r, project, ref, event, .{
+            const result = try Suggestion.respond(r, project, ref, event, .{
                 .section = section,
                 .reviewer = reviewer,
                 .text = body,
-            }));
+            });
+            return if (out.json) out.result(result.view(here)) else out.printId(result.id);
         },
         .accept, .dismiss, .withdraw => {},
     }
@@ -1163,7 +1163,7 @@ fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Ou
     defer r.close();
     if (preview_only) {
         const item = try Suggestion.get(r, here, .inbox, ref);
-        if (item.status != .pending) return error.NotPending;
+        if (item.state.status != .pending) return error.NotPending;
         const record = try project.read(try project.resolve(into.?));
         const preview = try item.preview(r, project, record);
         if (out.json) return out.result(preview);
@@ -1184,8 +1184,8 @@ fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Ou
         try Suggestion.accept(r, project, id, target)
     else
         try Suggestion.finish(r, project, id, box, reason);
-    if (out.json) return out.result(result);
-    try out.printId(if (cmd == .accept) result.record_id.? else result.id);
+    if (out.json) return out.result(result.view(here));
+    try out.printId(if (cmd == .accept) result.state.record_id.? else result.id);
 }
 
 const Item = union(enum) { record: Str, suggestion: Suggestion };
@@ -1346,8 +1346,12 @@ fn runEdit(init: std.process.Init, args: *Args, refs: *Registry.References, out:
 
 fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !void {
     const arena = project.arena;
-    const suggestions = args.topic == .suggestion;
     const resuming = args.topic == .@"resume";
+    const inbox = args.topic == .list and args.remove("--inbox") != null;
+    const outbox = args.topic == .list and args.remove("--outbox") != null;
+    if (inbox and outbox) return invalid("Choose either --inbox or --outbox.", .{});
+    const box: ?Suggestion.Box = if (inbox) .inbox else if (outbox) .outbox else null;
+    const suggestions = box != null or args.topic == .suggestion;
     const kind = if (resuming) Record.Kind.work else try args.recordType();
     const all = args.remove("--all") != null;
     const reverse = args.remove("--reverse") != null;
@@ -1359,25 +1363,26 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
     var list = out.list();
     if (suggestions) {
         try args.done();
-        if (kind != null and kind != .work and kind != .finding) return invalid("Only work and findings can be suggested.", .{});
         const here = project.id orelse return error.LegacyProject;
-        const filter: Suggestion.ListFilter = if (status) |v| .{
-            .status = std.meta.stringToEnum(Suggestion.Status, v) orelse return invalid("Use pending, accepting, accepted, dismissed or withdrawn for suggestion status.", .{}),
-        } else if (all) .all else .combined;
+        const filter: Suggestion.ListFilter = .{
+            .box = box,
+            .kind = kind,
+            .all = all,
+            .status = if (status) |v| std.meta.stringToEnum(Suggestion.Status, v) orelse return invalid("Use pending, accepting, accepted, dismissed or withdrawn for suggestion status.", .{}) else null,
+        };
         const r = try Registry.open(init, project, false);
         defer r.close();
         const items = try Suggestion.list(r, here, filter);
-        var filtered: std.ArrayList(Suggestion) = .empty;
+        var filtered: std.ArrayList(Suggestion.View) = .empty;
         for (0..items.len) |i| {
-            const item = items[if (reverse) items.len - 1 - i else i];
-            if (kind) |k| if (k != item.type) continue;
+            const item = &items[if (reverse) items.len - 1 - i else i];
             if (tag != null or path != null) {
-                const header = try item.header(project);
+                const header = try item.asRecord(project);
                 if (tag) |v| if (!index.contains(header.tags, v) and !index.contains(item.local_tags, v)) continue;
                 if (path) |v| if (!index.contains(header.files, v)) continue;
             }
-            if (!item.isLocal() or item.slug != null or item.reason != null or item.record_id != null or item.request != null) list.spaced = true;
-            try filtered.append(arena, item);
+            if (!item.state.isLocal() or item.slug != null or item.reason != null or item.state.record_id != null or item.request != null) list.spaced = true;
+            try filtered.append(arena, item.view(here));
             if (limit == filtered.items.len) break;
         }
         if (out.json) return out.result(filtered.items);
@@ -1385,7 +1390,7 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
             list.abbreviate(project, r, filtered.items);
             list.fitColumns(filtered.items);
         }
-        for (filtered.items) |item| try list.suggestion(item, item.boxFor(here), .brief);
+        for (filtered.items) |entry| try list.suggestion(entry.item.*, entry.box, .brief);
         return;
     }
     const ready = args.remove("--ready") != null;
@@ -1421,8 +1426,8 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
         if (updated) try list.field(if (mem.eql(u8, item.created, item.updated)) "Created" else "Updated", item.updated);
     }
     if (overview) {
-        const inbox_count = if (registry) |r| Suggestion.inboxCount(r, project.id.?) catch null else null;
-        try list.overview(counts, inbox_count);
+        const boxes = if (registry) |r| Suggestion.counts(r, project.id.?) catch null else null;
+        try list.overview(counts, boxes);
     }
 }
 
@@ -1500,19 +1505,23 @@ fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view: It
         if (view != .summary) return error.InvalidInput;
         return out.projectInfo(project, registry);
     }
-    const target_item = item_here orelse try resolveItem(project, registry, reference);
-    if ((view == .brief or view == .@"resume") and target_item != .record) return error.InvalidInput;
-    if (view != .similar and target_item == .suggestion) {
-        var item = target_item.suggestion;
-        const box = item.boxFor(project.id.?);
-        if (view == .full) try item.loadEvidence(registry.?, project.id.?) else item.body = null;
-        if (out.json) return out.result(item);
+    var target_item = item_here orelse try resolveItem(project, registry, reference);
+    var record = if (target_item == .record) try project.read(target_item.record) else try target_item.suggestion.asRecord(project);
+    if (view == .@"resume" and !record.workHasStatus("OPEN")) return invalid("Resume open work. Use 'lorebin show ID' to read other records.", .{});
+    if (view != .similar and record.summary.state == .suggested) {
+        const item = &target_item.suggestion;
+        const here = project.id.?;
+        if (view == .brief) record.content = record.content.preview(480);
+        if (view == .full) try item.loadEvidence(registry.?, here) else item.body = null;
+        if (out.json) {
+            var result = item.view(here);
+            result.record = &record;
+            return out.result(result);
+        }
         var list = out.list();
         if (view == .full) list.term.mode = .no_color;
-        return list.suggestion(item, box, if (view == .full) .full else .summary);
+        return list.suggestionDetails(project, item.*, record, if (view == .full) .full else if (view == .brief) .brief else .summary);
     }
-    var record = if (target_item == .record) try project.read(target_item.record) else try target_item.suggestion.header(project);
-    if (view == .@"resume" and !record.workHasStatus("OPEN")) return invalid("Resume open work. Use 'lorebin show ID' to read other records.", .{});
     if (view == .similar) {
         if (!local and selection.mode == null) {
             selection.mode = .projects;
@@ -1520,7 +1529,7 @@ fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view: It
         }
         if (current == null and !selection.allowsNoProject()) return error.NoProject;
         var query: index.SimilarQuery = .{ .title = record.summary.title, .files = record.files };
-        if (target_item == .record) query.exclude = record.summary.id else query.exclude_suggestion = record.summary.id;
+        if (record.summary.state == .recorded) query.exclude = record.summary.id else query.exclude_suggestion = record.summary.id;
         return printSimilar(init, current, registry, .{
             .selection = selection,
             .limit = view.similar.limit,
@@ -1697,7 +1706,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         .resolve, .explain => return runGraph(init, args, project, out),
         .recall => return runRecall(init, args, project, out),
         .review => return runReview(init, args, project, out),
-        .remember, .add => return createEntry(init, args, project, out, .record),
+        .remember, .add => return createEntry(init, args, project, out, if (args.remove("--suggest") != null) .inbox else .record),
         .@"resume", .list => return runList(init, args, project, out),
         .suggestion => return runSuggestions(init, args, project, out, args.action.?),
         else => {},
@@ -1751,6 +1760,7 @@ const BriefRecord = struct {
     id: Str,
     title: Str,
     type: Record.Kind,
+    state: Record.State,
     status: ?Str,
     conflicts_with: ?Str,
 
@@ -1760,7 +1770,7 @@ const BriefRecord = struct {
 };
 
 fn briefRecord(s: Record.Summary) BriefRecord {
-    return .{ .id = s.id, .title = s.title, .type = s.type, .status = s.status, .conflicts_with = s.conflicts_with };
+    return .{ .id = s.id, .title = s.title, .type = s.type, .state = s.state, .status = s.status, .conflicts_with = s.conflicts_with };
 }
 
 const excerpt = memory.excerpt;

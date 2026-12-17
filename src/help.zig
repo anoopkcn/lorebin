@@ -56,6 +56,11 @@ const creation_options =
     \\      --scope TEXT         Describe when this applies
     \\      --recheck TEXT       Say when to retest or reconsider a decision
     \\      --check              Exit 4 without saving on a likely duplicate
+    \\      --suggest            Submit to this project's inbox for review
+    \\      --resubmit           With --suggest, propose a dismissed item again
+    \\
+    \\With --suggest, cite at most one --source. Use 'suggestion edit' to
+    \\name the proposal. Set --origin and verification only on saved records.
     \\
     \\Links (repeatable except --origin):
     \\      --source ID          Link supporting evidence
@@ -109,7 +114,7 @@ pub const overview =
     \\  skill           Manage the Lorebin skill for coding agents
     \\
     \\Records:
-    \\  list            List project records
+    \\  list            Browse records, the inbox or the outbox
     \\  edit            Update a record
     \\  remove          Delete an unreferenced local record
     \\  suggestion      Manage incoming and outgoing suggestions
@@ -202,7 +207,7 @@ pub const ShowView = enum {
 
     pub fn help(view: ShowView) Str {
         return switch (view) {
-            .brief => page("Show a short record summary.", ShowView.brief.usage(), "Include warnings and the next step when available."),
+            .brief => page("Show a short record or suggestion summary.", ShowView.brief.usage(), "Include warnings and the next step when available."),
             .full => page("Read a complete record or suggestion.", ShowView.full.usage(), "Include the record revision or visible suggestion evidence.\nWith --json, .result.checks lists recorded conditions when present."),
         };
     }
@@ -224,13 +229,24 @@ pub const stale = page("List local records with changed verification conditions.
 
 pub fn suggestionAction(action: SuggestionAction) Str {
     const submission =
-        \\  -t, --type TYPE     Choose work (default) or finding
-        \\      --source ID     Cite one source record
-        \\      --resubmit      Submit a dismissed suggestion again
-        \\  -m, --message TEXT  Supply a Markdown body
-        \\      --stdin         Read the body from standard input
-        \\  -e, --edit          Write the body in VISUAL or EDITOR
+        \\  -t, --type TYPE       Choose work, finding, observation, decision or constraint
+        \\      --subject PATH    Group by subject
+        \\      --when KEY=VAL    Set a condition (repeatable)
+        \\      --value TEXT      Set a decision value or constraint rule
+        \\      --rationale TEXT  Explain a decision
+        \\      --metric KEY=N    Add an observation metric (repeatable)
+        \\      --command TEXT    Record a command without running it
+        \\      --evidence TEXT   Give evidence for a finding
+        \\      --next TEXT       Give a next step for work
+        \\      --scope TEXT      Describe when this applies
+        \\      --recheck TEXT    Say when to reconsider
+        \\      --source ID       Cite one source record
+        \\      --resubmit        Submit a dismissed suggestion again
+        \\  -m, --message TEXT    Supply a Markdown body
+        \\      --stdin           Read the body from standard input
+        \\  -e, --edit            Write the body in VISUAL or EDITOR
         \\
+        \\The default is work. A metric or command implies observation.
         \\Identical submissions return the pending ID or the existing outcome.
     ;
     const message =
@@ -242,23 +258,24 @@ pub fn suggestionAction(action: SuggestionAction) Str {
     ;
     const section = "      --section NAME  Name the section (default Evidence)\n";
     return switch (action) {
-        .new => page("Propose work or a finding for review in this project.", "suggestion new TITLE",
-            \\      --check         Check for duplicates before submitting
-            \\  -f, --file PATH     Associate a project-relative file (repeatable)
-            \\      --tag TAG       Add a label (repeatable)
+        .new => page("Propose a record for review in this project.", "suggestion new TITLE",
+            \\      --check           Check for duplicates before submitting
+            \\  -f, --file PATH       Associate a project-relative file (repeatable)
+            \\      --tag TAG         Add a label (repeatable)
             \\
         ++ "\n" ++ submission ++ "\nA body is optional. The source can also be PROJECT/ID."),
         .send => page("Send a suggestion to a directly connected project.", "suggestion send PROJECT TITLE", submission ++ "\nProvide one local source and one body. Use a project slug or ID."),
         .list => page("List incoming and outgoing suggestions together, newest first.", "suggestion list",
             \\  -a, --all            Include completed inbox items
             \\      --status STATE   Select pending, accepting, accepted, dismissed or withdrawn
-            \\  -t, --type TYPE      Select work or finding
+            \\  -t, --type TYPE      Select work, finding, observation, decision or constraint
             \\      --tag TAG        Match a submitted or local tag
             \\  -f, --file PATH      Match an associated file
             \\  -n, --limit N        Limit the combined results
             \\  -r, --reverse        Show the oldest items first
             \\
             \\By default, show pending and accepting inbox items and all sent items.
+            \\Use 'list --inbox' or 'list --outbox' for one direction.
             \\From marks incoming suggestions and To marks sent ones. Local suggestions
             \\appear once. Choose either --all or --status. Read one with 'show ID'.
         ),
@@ -277,8 +294,9 @@ pub fn suggestionAction(action: SuggestionAction) Str {
             \\  --into RECORD --preview        Preview evidence for local work or a finding
             \\  --into RECORD --revision HASH  Append it once and keep the record's status
             \\
-            \\Omit --into to create a record. Use the preview revision (.result.revision
-            \\in JSON) in the same checkout. The branch, commit and record must match.
+            \\Omit --into to create a record of the proposed type. Its local links
+            \\must resolve in this checkout. With --into, use the preview revision
+            \\(.result.revision in JSON) in the same checkout, branch and commit.
             \\On exit 5, check 'show ID'. Preview again only if the item is pending.
             \\Retry interrupted acceptance in the original checkout.
         ),
@@ -355,13 +373,14 @@ pub fn command(cmd: Command) Str {
         ++ "\n" ++ creation_options ++ "\n\n" ++
             \\Without --type, --metric or --command saves an observation.
             \\Otherwise the default is a finding. Cite observations with --based-on.
-            \\Only record approved decisions. Use --supersedes to revise a choice.
+            \\Propose decisions with --suggest. Use --supersedes to revise a choice.
             \\Use --overrides for a narrower exception that leaves the default intact.
             \\Use --value for today's choice and --rationale for its reason.
             \\Use --recheck to name what to reconsider and when. Only --when
             \\sets conditions that resolve evaluates.
             \\
             \\Examples:
+            \\  lorebin remember "Keep retries" --type decision --suggest
             \\  lorebin remember "Third upload attempt" --metric recovered=89 --slug retries
             \\  lorebin remember "Keep retries" --type decision --based-on retries \
             \\    --subject upload.attempts --value 3 --recheck "Review fewer attempts after the next outage"
@@ -373,6 +392,7 @@ pub fn command(cmd: Command) Str {
             \\Use 'remember' for findings, observations, constraints and decisions.
             \\
             \\Examples:
+            \\  lorebin add "Check the retry limit" --suggest
             \\  lorebin add "Fix the retry logic" --slug retry-fix
             \\  lorebin add "Update documentation" --depends-on retry-fix
         ),
@@ -424,7 +444,7 @@ pub fn command(cmd: Command) Str {
             \\  lorebin review --commit HEAD
         ),
         .suggestion => page("Manage suggestions for this project.", "suggestion <action> [arguments]",
-            \\  new TITLE           Propose local work or a finding
+            \\  new TITLE           Propose a local record for review
             \\  send PROJECT TITLE  Send a suggestion to another project
             \\  list                List incoming and outgoing suggestions together
             \\  edit ID             Change local tags or the slug
@@ -436,6 +456,7 @@ pub fn command(cmd: Command) Str {
             \\  dismiss ID          Decline an incoming suggestion
             \\  withdraw ID         Retract a suggestion you sent
             \\
+            \\Use 'list --inbox' or 'list --outbox' for active suggestions.
             \\Read an item with 'lorebin show ID'. Run 'lorebin help suggestion <action>'
             \\for the options that apply to that action.
         ),
@@ -466,19 +487,26 @@ pub fn command(cmd: Command) Str {
             \\Commit .lorebin/id and, after a fork, .lorebin/forked-from.
         ),
         .list => page("List current records by default, newest first.", "list",
-            \\  -a, --all            Show all records, including superseded ones
+            \\      --inbox          Show active local and incoming suggestions
+            \\      --outbox         Show active suggestions sent to other projects
+            \\  -a, --all            Include closed work, older records or past suggestions
             \\      --ready          Show open work items with all dependencies closed
             \\  -t, --type TYPE      Select work, observation, finding, decision or constraint
-            \\      --status STATE   Select open or closed work items
+            \\      --status STATE   Select open or closed work, or a suggestion status
             \\      --tag TAG        Match a tag
             \\  -f, --file PATH      Match an associated file
             \\  -n, --limit N        Return at most N items after sorting
             \\      --updated        Sort records by their last update and show the time
             \\  -r, --reverse        Show the oldest items first
             \\
+            \\Choose --inbox or --outbox to see pending and accepting suggestions.
+            \\Filter either view with --type, --file or --tag. Add --all for history
+            \\or --status pending, accepting, accepted, dismissed or withdrawn.
+            \\Use --ready for recorded work and --updated for recorded items.
+            \\
             \\Use --type finding or --type decision to browse current records of that type.
             \\Add --all to include superseded records. The default list in a terminal
-            \\also counts open work items, current knowledge, and inbox items.
+            \\also counts open work, current knowledge and active items in both boxes.
             \\Pipes and JSON omit these counts.
             \\
             \\Record lists use the local index. Run 'lorebin sync' after editing records
@@ -487,10 +515,10 @@ pub fn command(cmd: Command) Str {
             \\Records sort by creation time unless you pass --updated. Records without
             \\UPDATED use CREATED. The full ID breaks ties in either order. In a terminal,
             \\record IDs start at four characters and grow until unique.
-            \\Pipes and JSON keep full IDs. Use 'suggestion list' for suggestions.
+            \\Pipes and JSON keep full IDs. Use 'suggestion list' for both directions.
         ),
         .show => page("Summarize a record, suggestion or project.", "show ID",
-            \\  --brief      Show a short record summary with warnings and next steps
+            \\  --brief      Show a short record or suggestion summary
             \\  --full       Read a complete record or suggestion
             \\
             \\Use an ID, unique prefix or slug. Local records and suggestions take

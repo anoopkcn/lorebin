@@ -9,28 +9,23 @@ const Record = @import("Record.zig");
 const Registry = @import("Registry.zig");
 const Str = []const u8;
 
-pub const Status = enum { pending, accepting, accepted, dismissed, withdrawn };
-pub const Box = enum {
-    inbox,
-    outbox,
+const SuggestionState = Record.model.SuggestionState;
+pub const Status = SuggestionState.Status;
+pub const Box = SuggestionState.Box;
 
-    fn filter(box: Box) Str {
-        return switch (box) {
-            .inbox => "recipient = ?1",
-            .outbox => "sender = ?1 AND sender != recipient",
-        };
-    }
-};
+fn boxFilter(box: Box) Str {
+    return switch (box) {
+        .inbox => "recipient = ?1",
+        .outbox => "sender = ?1 AND sender != recipient",
+    };
+}
 
 id: Str,
-sender: Str,
-recipient: Str,
+state: SuggestionState,
 source: ?Str,
 type: Record.Kind,
 title: Str,
-status: Status = .pending,
 reason: ?Str = null,
-record_id: ?Str = null,
 properties: Str = "",
 body: ?Str = null,
 slug: ?Str = null,
@@ -48,18 +43,10 @@ const fields = "id, sender, recipient, source, kind, title, status, reason, reco
 ;
 const from = " FROM suggestions LEFT JOIN suggestion_metadata ON suggestion = id AND project = ?1";
 const either_box = "(sender = ?1 OR recipient = ?1)";
-const active_inbox = " AND status IN ('pending','accepting')";
-
-pub fn boxFor(s: Suggestion, project: Str) Box {
-    return if (mem.eql(u8, s.recipient, project)) .inbox else .outbox;
-}
-
-pub fn isLocal(s: Suggestion) bool {
-    return mem.eql(u8, s.sender, s.recipient);
-}
+const active = "status IN ('pending','accepting')";
 
 fn localSource(s: Suggestion, project: Str) ?Str {
-    if (!mem.eql(u8, s.sender, project)) return null;
+    if (!mem.eql(u8, s.state.sender, project)) return null;
     const source = s.source orelse return null;
     const ref = Project.qualified(source) orelse return source;
     return if (mem.eql(u8, ref.project, project)) ref.id else null;
@@ -72,14 +59,16 @@ fn read(r: Registry, stmt: *sql.sqlite3_stmt) !Suggestion {
     while (items.next()) |tag| try tags.append(arena, tag);
     return .{
         .id = try sqlite.copyColumn(arena, stmt, 0),
-        .sender = try sqlite.copyColumn(arena, stmt, 1),
-        .recipient = try sqlite.copyColumn(arena, stmt, 2),
         .source = try sqlite.copyOptionalColumn(arena, stmt, 3),
         .type = std.meta.stringToEnum(Record.Kind, try sqlite.column(stmt, 4)) orelse return error.CorruptIndex,
         .title = try sqlite.copyColumn(arena, stmt, 5),
-        .status = std.meta.stringToEnum(Status, try sqlite.column(stmt, 6)) orelse return error.CorruptIndex,
+        .state = .{
+            .sender = try sqlite.copyColumn(arena, stmt, 1),
+            .recipient = try sqlite.copyColumn(arena, stmt, 2),
+            .status = std.meta.stringToEnum(Status, try sqlite.column(stmt, 6)) orelse return error.CorruptIndex,
+            .record_id = try sqlite.copyOptionalColumn(arena, stmt, 8),
+        },
         .reason = try sqlite.copyOptionalColumn(arena, stmt, 7),
-        .record_id = try sqlite.copyOptionalColumn(arena, stmt, 8),
         .properties = try sqlite.copyColumn(arena, stmt, 9),
         .slug = try sqlite.copyOptionalColumn(arena, stmt, 10),
         .local_tags = tags.items,
@@ -88,29 +77,41 @@ fn read(r: Registry, stmt: *sql.sqlite3_stmt) !Suggestion {
     };
 }
 
-pub fn inboxCount(r: Registry, project: Str) !usize {
-    const stmt = try sqlite.prepare(r.db, comptime "SELECT count(*) FROM suggestions WHERE " ++ Box.inbox.filter() ++ active_inbox);
+pub const Counts = struct { inbox: usize, outbox: usize };
+
+pub fn counts(r: Registry, project: Str) !Counts {
+    const stmt = try sqlite.prepare(r.db, comptime "SELECT count(*) FILTER (WHERE " ++ boxFilter(.inbox) ++
+        "), count(*) FILTER (WHERE " ++ boxFilter(.outbox) ++ ") FROM suggestions WHERE " ++ either_box ++ " AND " ++ active);
     defer _ = sql.sqlite3_finalize(stmt);
     try sqlite.bind(stmt, 1, project);
     if (!try sqlite.step(stmt)) return error.CorruptIndex;
-    return @intCast(sql.sqlite3_column_int64(stmt, 0));
+    return .{ .inbox = @intCast(sql.sqlite3_column_int64(stmt, 0)), .outbox = @intCast(sql.sqlite3_column_int64(stmt, 1)) };
 }
 
-pub const ListFilter = union(enum) { active, combined, all, status: Status };
+pub const ListFilter = struct {
+    box: ?Box = null,
+    status: ?Status = null,
+    all: bool = false,
+    kind: ?Record.Kind = null,
+};
 
 pub fn list(r: Registry, project: Str, selection: ListFilter) ![]const Suggestion {
-    const incoming = comptime Box.inbox.filter() ++ active_inbox;
-    const filter: Str = switch (selection) {
-        .active => incoming,
-        .combined => comptime "(" ++ incoming ++ ") OR (" ++ Box.outbox.filter() ++ ")",
-        .all => either_box,
-        .status => either_box ++ " AND status = ?2",
-    };
-    const query = try r.arena.printSentinel("SELECT " ++ fields ++ ", NULL" ++ from ++ " WHERE {s} ORDER BY suggestions.rowid DESC", .{filter}, 0);
+    const scope = if (selection.box) |box| boxFilter(box) else either_box;
+    const status: Str = if (selection.status != null)
+        " AND status = ?2"
+    else if (selection.all)
+        ""
+    else if (selection.box != null)
+        " AND " ++ active
+    else
+        " AND (recipient != ?1 OR " ++ active ++ ")";
+    const kind: Str = if (selection.kind != null) " AND kind = ?3" else "";
+    const query = try r.arena.printSentinel("SELECT " ++ fields ++ ", NULL" ++ from ++ " WHERE {s}{s}{s} ORDER BY suggestions.rowid DESC", .{ scope, status, kind }, 0);
     const stmt = try sqlite.prepare(r.db, query);
     defer _ = sql.sqlite3_finalize(stmt);
     try sqlite.bind(stmt, 1, project);
-    if (selection == .status) try sqlite.bind(stmt, 2, @tagName(selection.status));
+    if (selection.status) |v| try sqlite.bind(stmt, 2, @tagName(v));
+    if (selection.kind) |v| try sqlite.bind(stmt, 3, @tagName(v));
     var rows: std.ArrayList(Suggestion) = .empty;
     while (try sqlite.step(stmt)) try rows.append(r.arena, try read(r, stmt));
     return rows.items;
@@ -118,7 +119,7 @@ pub fn list(r: Registry, project: Str, selection: ListFilter) ![]const Suggestio
 
 pub fn get(r: Registry, project: Str, box: ?Box, ref: Str) !Suggestion {
     const match: Str = if (Project.isSuggestionId(ref)) "id = ?2" else "(slug = ?2 OR substr(id, 1, length(?2)) = ?2)";
-    const scope = if (box) |b| b.filter() else either_box;
+    const scope = if (box) |b| boxFilter(b) else either_box;
     const query = try r.arena.printSentinel("SELECT " ++ fields ++ ", body" ++ from ++ " WHERE {s} AND {s} LIMIT 2", .{ match, scope }, 0);
     const stmt = try sqlite.prepare(r.db, query);
     defer _ = sql.sqlite3_finalize(stmt);
@@ -132,9 +133,46 @@ pub fn get(r: Registry, project: Str, box: ?Box, ref: Str) !Suggestion {
     return item;
 }
 
-pub fn header(s: Suggestion, project: Project) !Record {
-    const arena = project.arena;
-    return Record.parse(arena, s.id, try Record.render(arena, project.io, s.title, s.type, s.properties), "");
+pub fn asRecord(s: *const Suggestion, project: Project) !Record {
+    var text = std.Io.Writer.Allocating.init(project.arena);
+    try s.writeSubmission(&text.writer, .draft);
+    var record = try Record.parseInState(project.arena, s.id, text.written(), "", .{ .suggested = s.state });
+    record.summary.slug = s.slug;
+    return record;
+}
+
+pub const View = struct {
+    item: *const Suggestion,
+    box: Box,
+    record: ?*const Record = null,
+
+    pub fn jsonStringify(v: View, writer: *std.json.Stringify) !void {
+        try writer.beginObject();
+        try writer.objectField("state");
+        try writer.write(Record.State{ .suggested = v.item.state });
+        try writer.objectField("box");
+        try writer.write(v.box);
+        inline for (@typeInfo(SuggestionState).@"struct".field_names) |name| {
+            try writer.objectField(name);
+            try writer.write(@field(v.item.state, name));
+        }
+        inline for (@typeInfo(Suggestion).@"struct".field_names) |name| {
+            if (comptime mem.eql(u8, name, "state")) continue;
+            try writer.objectField(name);
+            try writer.write(@field(v.item, name));
+        }
+        if (v.record) |record| {
+            inline for (.{ "subject", "conditions", "content", "files", "tags", "links" }) |name| {
+                try writer.objectField(name);
+                try writer.write(@field(record, name));
+            }
+        }
+        try writer.endObject();
+    }
+};
+
+pub fn view(s: *const Suggestion, project: Str) View {
+    return .{ .item = s, .box = s.state.boxFor(project) };
 }
 
 fn checkRecipient(r: Registry, p: Project, recipient: Str) !void {
@@ -214,7 +252,7 @@ pub fn history(s: Suggestion, r: Registry, project: Str) ![]const Entry {
             .section = try sqlite.copyOptionalColumn(r.arena, stmt, 4),
             .text = if (event == .submitted) s.body else try sqlite.copyOptionalColumn(r.arena, stmt, 5),
             .reason = if (event == .dismissed or event == .withdrawn) s.reason else null,
-            .record_id = if (event == .accepted) s.record_id else null,
+            .record_id = if (event == .accepted) s.state.record_id else null,
             .branch = try sqlite.copyOptionalColumn(r.arena, stmt, 6),
             .commit = try sqlite.copyOptionalColumn(r.arena, stmt, 7),
             .revision = try sqlite.copyOptionalColumn(r.arena, stmt, 8),
@@ -254,8 +292,8 @@ pub fn respond(r: Registry, p: Project, ref: Str, event: Event, review: Review) 
     errdefer sqlite.exec(r.db, "ROLLBACK") catch {};
     const here = p.id.?;
     const item = try get(r, here, box, ref);
-    if (item.status != .pending) return error.NotPending;
-    try checkRecipient(r, p, item.recipient);
+    if (item.state.status != .pending) return error.NotPending;
+    try checkRecipient(r, p, item.state.recipient);
     try ctx.save(r, item.id, here, event, review);
     return finishEdit(r, here, item.id);
 }
@@ -296,16 +334,18 @@ pub fn edit(r: Registry, p: Project, ref: Str, edits: []const Record.Edit) !Sugg
     return finishEdit(r, here, id);
 }
 
-fn writeSubmission(s: Suggestion, writer: *std.Io.Writer, format: enum { record, quote }) !void {
+fn writeSubmission(s: Suggestion, writer: *std.Io.Writer, format: enum { draft, record, quote }) !void {
+    if (format == .draft) try writer.print("# {s}\n\n- TYPE: {t}\n", .{ s.title, s.type });
     if (format == .quote) try writer.print("{s}\n", .{s.title});
-    if (s.isLocal()) {
+    if (s.state.isLocal()) {
         if (s.source) |id| try writer.print("- SOURCE: {s}\n", .{id});
     } else {
-        try writer.print("- ORIGIN: {s}/{s}\n", .{ s.sender, s.source orelse return error.CorruptIndex });
+        try writer.print("- ORIGIN: {s}/{s}\n", .{ s.state.sender, s.source orelse return error.CorruptIndex });
     }
     if (format == .record) try writer.print("- SUGGESTION: {s}\n", .{s.id});
     try writer.writeAll(s.properties);
-    if (s.body.?.len != 0) try writer.print("\n{s}\n", .{mem.trimEnd(u8, s.body.?, "\r\n")});
+    const body = s.body orelse "";
+    if (body.len != 0) try writer.print("\n{s}\n", .{mem.trimEnd(u8, body, "\r\n")});
 }
 
 fn markdown(s: Suggestion, project: Project) !Str {
@@ -335,7 +375,7 @@ fn previewIfMissing(s: Suggestion, r: Registry, p: Project, record: Record) !?Pr
     for (record.sections) |section| {
         if (section.level == 2 and mem.eql(u8, section.heading, heading)) return null;
     }
-    if (s.status == .accepted) return error.SuggestionConflict;
+    if (s.state.status == .accepted) return error.SuggestionConflict;
     if (record.content != .finding and record.content != .work) return error.DecisionTarget;
     try record.checkNewSection();
     var report = std.Io.Writer.Allocating.init(arena);
@@ -374,13 +414,13 @@ fn previewIfMissing(s: Suggestion, r: Registry, p: Project, record: Record) !?Pr
 
 pub fn digest(proposal: Suggestion, arena: mem.Allocator) !Str {
     const parts = [_]Str{
-        proposal.sender, proposal.recipient, proposal.source orelse "", @tagName(proposal.type), proposal.title, proposal.body.?, proposal.properties,
+        proposal.state.sender, proposal.state.recipient, proposal.source orelse "", @tagName(proposal.type), proposal.title, proposal.body.?, proposal.properties,
     };
     return Record.revision(arena, try mem.join(arena, "\x00", if (proposal.properties.len == 0) parts[0..6] else &parts));
 }
 
 pub fn send(r: Registry, p: Project, proposal: Suggestion, resubmit: bool) !Suggestion {
-    _ = try Record.parse(r.arena, proposal.id, try proposal.markdown(p), "");
+    try p.validateLinks(try proposal.asRecord(p));
     const fingerprint = try proposal.digest(r.arena);
     var ctx = Context.capture(p);
     if (proposal.localSource(p.id.?)) |id| {
@@ -389,14 +429,14 @@ pub fn send(r: Registry, p: Project, proposal: Suggestion, resubmit: bool) !Sugg
     }
     try sqlite.exec(r.db, "BEGIN IMMEDIATE");
     errdefer sqlite.exec(r.db, "ROLLBACK") catch {};
-    try checkRecipient(r, p, proposal.recipient);
+    try checkRecipient(r, p, proposal.state.recipient);
 
     const lookup = try sqlite.prepare(r.db, "SELECT " ++ fields ++ ", body" ++ from ++ " WHERE fingerprint = ? ORDER BY suggestions.rowid DESC LIMIT 1");
     defer _ = sql.sqlite3_finalize(lookup);
-    try sqlite.bindAll(lookup, .{ proposal.sender, fingerprint });
+    try sqlite.bindAll(lookup, .{ proposal.state.sender, fingerprint });
     if (try sqlite.step(lookup)) {
         const previous = try read(r, lookup);
-        if (previous.status != .withdrawn and !(previous.status == .dismissed and resubmit)) {
+        if (previous.state.status != .withdrawn and !(previous.state.status == .dismissed and resubmit)) {
             try sqlite.exec(r.db, "COMMIT");
             return previous;
         }
@@ -405,12 +445,12 @@ pub fn send(r: Registry, p: Project, proposal: Suggestion, resubmit: bool) !Sugg
     var item = proposal;
     while (true) {
         try r.write("INSERT INTO suggestions(id,sender,recipient,source,kind,title,body,fingerprint,properties) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING", .{
-            item.id, item.sender, item.recipient, item.source, @tagName(item.type), item.title, item.body.?, fingerprint, item.properties,
+            item.id, item.state.sender, item.state.recipient, item.source, @tagName(item.type), item.title, item.body.?, fingerprint, item.properties,
         });
         if (sql.sqlite3_changes(r.db) != 0) break;
         item.id = try Project.newSuggestionId(r.arena, r.io);
     }
-    try ctx.save(r, item.id, item.sender, .submitted, null);
+    try ctx.save(r, item.id, item.state.sender, .submitted, null);
     try sqlite.exec(r.db, "COMMIT");
     return item;
 }
@@ -420,7 +460,7 @@ pub fn finish(r: Registry, p: Project, id: Str, box: Box, reason: ?Str) !Suggest
     const ctx = Context.capture(p);
     try sqlite.exec(r.db, "BEGIN IMMEDIATE");
     errdefer sqlite.exec(r.db, "ROLLBACK") catch {};
-    const update = try r.arena.printSentinel("UPDATE suggestions SET status = ?2, reason = ?3 WHERE status = 'pending' AND id = ?4 AND {s}", .{box.filter()}, 0);
+    const update = try r.arena.printSentinel("UPDATE suggestions SET status = ?2, reason = ?3 WHERE status = 'pending' AND id = ?4 AND {s}", .{boxFilter(box)}, 0);
     const event: Event = if (box == .inbox) .dismissed else .withdrawn;
     try r.write(update, .{ project, @tagName(event), reason, id });
     const result = try get(r, project, box, id);
@@ -442,13 +482,13 @@ fn checkAcceptance(s: Suggestion, r: Registry, p: Project) !void {
 const Merge = struct { revision: Str, text: ?Str = null };
 
 fn prepareMerge(s: Suggestion, r: Registry, p: Project, expected: Str) !Merge {
-    const record = try p.read(s.record_id.?);
-    const plan = if (s.status == .pending)
+    const record = try p.read(s.state.record_id.?);
+    const plan = if (s.state.status == .pending)
         try s.preview(r, p, record)
     else
         try s.previewIfMissing(r, p, record) orelse return .{ .revision = record.summary.revision };
     if (!mem.eql(u8, plan.revision, expected)) {
-        if (s.status == .pending) return error.StaleMerge;
+        if (s.state.status == .pending) return error.StaleMerge;
         diagnostic(.red, "Record {s} or its Git state changed after reservation. Retry 'lorebin suggestion accept {s}' in the original checkout with the reviewed branch, commit and record contents.", .{ record.summary.id, s.id });
         return error.StaleReservation;
     }
@@ -482,36 +522,37 @@ pub fn accept(r: Registry, p: Project, id: Str, into: ?Target) !Suggestion {
             merge_revision = try sqlite.copyOptionalColumn(r.arena, stmt, 15);
             break :row_blk try read(r, stmt);
         };
-        switch (row.status) {
+        switch (row.state.status) {
             .dismissed, .withdrawn => return error.NotPending,
             .pending => {
                 try row.checkAcceptance(r, project);
+                if (into == null) try project.validateLinks(try row.asRecord(project));
                 const reserved = if (into) |target| target.id else while (true) {
                     const candidate = try Project.newId(project.arena, project.io);
                     if (!try project.hasRecord(candidate)) break candidate;
                 };
                 if (into) |target| merge_revision = target.revision;
                 try r.write("UPDATE suggestions SET status = 'accepting', record_id = ?, checkout = ?, merge_revision = ? WHERE id = ?", .{ reserved, checkout, merge_revision, id });
-                row.record_id = reserved;
+                row.state.record_id = reserved;
             },
             .accepting, .accepted => if (into) |target| {
-                if (!mem.eql(u8, row.record_id orelse "", target.id) or !mem.eql(u8, merge_revision orelse "", target.revision))
+                if (!mem.eql(u8, row.state.record_id orelse "", target.id) or !mem.eql(u8, merge_revision orelse "", target.revision))
                     return error.SuggestionConflict;
             },
         }
-        if (!Project.isId(row.record_id orelse "")) return error.CorruptIndex;
+        if (!Project.isId(row.state.record_id orelse "")) return error.CorruptIndex;
         if (merge_revision) |expected| {
-            if (!try project.hasRecord(row.record_id.?)) return error.MissingRecord;
-            guard = try project.lockWrite(row.record_id.?);
+            if (!try project.hasRecord(row.state.record_id.?)) return error.MissingRecord;
+            guard = try project.lockWrite(row.state.record_id.?);
             merge = try row.prepareMerge(r, project, expected);
         }
         try sqlite.exec(r.db, "COMMIT");
         break :blk row;
     };
-    const record_id = s.record_id.?;
+    const record_id = s.state.record_id.?;
     const revision = if (merge) |change| blk: {
         const text = change.text orelse break :blk change.revision;
-        errdefer if (s.status == .pending) r.write("UPDATE suggestions SET status = 'pending', record_id = NULL, checkout = NULL, merge_revision = NULL WHERE id = ?", .{id}) catch {};
+        errdefer if (s.state.status == .pending) r.write("UPDATE suggestions SET status = 'pending', record_id = NULL, checkout = NULL, merge_revision = NULL WHERE id = ?", .{id}) catch {};
         if (!mem.eql(u8, p.id.?, try p.readProjectId("id") orelse "")) return error.WrongCheckout;
         try s.checkAcceptance(r, project);
         const saved = try project.updateLocked(r, record_id, change.revision, &.{.{ .rewrite = text }});
@@ -521,11 +562,12 @@ pub fn accept(r: Registry, p: Project, id: Str, into: ?Target) !Suggestion {
         if (!mem.eql(u8, existing.suggestion orelse "", id)) return error.SuggestionConflict;
         break :blk existing.summary.revision;
     } else blk: {
-        if (s.status == .accepted) return error.MissingRecord;
+        if (s.state.status == .accepted) return error.MissingRecord;
         try s.checkAcceptance(r, project);
+        if (s.state.status == .accepting) try project.validateLinks(try s.asRecord(project));
         break :blk (try project.publish(r, record_id, try s.markdown(project))).revision;
     };
-    if (s.status != .accepted) {
+    if (s.state.status != .accepted) {
         errdefer diagnostic(.yellow, "Record {s} exists. Retry 'lorebin suggestion accept {s}' in this checkout to finish the registry update.", .{ record_id, id });
         var ctx = Context.capture(project);
         ctx.revision = revision;
@@ -534,7 +576,7 @@ pub fn accept(r: Registry, p: Project, id: Str, into: ?Target) !Suggestion {
         try r.write("UPDATE suggestions SET status = 'accepted' WHERE id = ?", .{id});
         try ctx.save(r, id, project.id.?, .accepted, null);
         try sqlite.exec(r.db, "COMMIT");
-        s.status = .accepted;
+        s.state.status = .accepted;
         s.request = null;
     }
     return s;
