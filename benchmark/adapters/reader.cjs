@@ -21,9 +21,10 @@ async function answer({op, question, events, instruction}) {
   })
   const data = await response.json()
   if (!response.ok) throw Error('Reader request failed (' + response.status + ', ' + data.error?.code + ')')
-  const {result, sources} = JSON.parse(data.choices[0].message.content)
+  const {result, sources, query} = JSON.parse(data.choices[0].message.content)
   const {prompt_tokens:input, completion_tokens:output, prompt_tokens_details} = data.usage
-  return {result, sources, usage:{input, cached:prompt_tokens_details?.cached_tokens ?? 0, output}}
+  return {result, sources, query, usage:{input, cached:prompt_tokens_details?.cached_tokens ?? 0, output}}
 }
 
-answer(JSON.parse(fs.readFileSync(0,'utf8'))).then(reply => console.log(JSON.stringify(reply)))
+if (require.main === module) answer(JSON.parse(fs.readFileSync(0,'utf8'))).then(reply => console.log(JSON.stringify(reply)))
+module.exports = answer

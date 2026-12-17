@@ -32,6 +32,38 @@ node benchmark report "$comparison/before.json" "$comparison/candidate.json" --g
 
 You can still score the [archived runs](../../website/docs/benchmark) together. The report rejects comparisons across runner versions.
 
+## Measure spelling recovery and output size
+
+The [CLI measurement](measure.cjs) uses the standard benchmark twice. It first runs the original questions, then swaps two different adjacent letters near the middle of the longest eligible lowercase word in each question. It keeps all histories, answers, evidence requirements and limits unchanged. The four histories of each question get the same typo.
+
+The bulk importer gives the notes stable numeric IDs. Each trial runs a new `recall` process and checks the text printed under each ID against the original note. The saved ranking includes stdout and its byte count. Pass one or more binaries in comparison order.
+
+```sh
+out=$(mktemp -d)/results
+node tests/benchmark/measure.cjs "$out" "$before" zig-out/bin/lorebin
+node benchmark report "$out/clean-build-1-rank.json" "$out/clean-build-2-rank.json" --gate
+node benchmark report "$out/typo-build-1-rank.json" "$out/typo-build-2-rank.json" --pack "$out/typos.json"
+```
+
+Use `--format json` to see each change in the first result and in complete evidence. A typo can accidentally put a useful note first. Restoring the original order in that case can fail `--gate` even when all required notes stay in the top three.
+
+For token counts, add `--tokens`. The optional tokenizer counts the printed output of each command with `o200k_base`. Install it outside the checkout to leave Lorebin and the standalone benchmark dependency-free.
+
+```sh
+tools=$(mktemp -d)
+npm install --prefix "$tools" --ignore-scripts js-tiktoken@1.0.21
+NODE_PATH="$tools/node_modules" node tests/benchmark/measure.cjs --tokens "$tools/results" "$before" zig-out/bin/lorebin
+```
+
+Add `--reader` only if you want to send the synthetic questions and actual CLI output to the OpenAI API. This uses `OPENAI_API_KEY` and incurs usage charges. Each build gets 128 trials. The reader can request one follow-up search per trial. Each lookup has its own three-note and 2,400-byte limit. The answer report includes input and output tokens for both model calls when a follow-up occurs. The ranking always scores the first lookup. Invalid predictions remain in the saved results and cause exit status 1.
+
+```sh
+out=$(mktemp -d)/results
+node tests/benchmark/measure.cjs --reader "$out" "$before" zig-out/bin/lorebin
+node benchmark report "$out/clean-build-1-answer.json" "$out/clean-build-2-answer.json"
+node benchmark report "$out/typo-build-1-answer.json" "$out/typo-build-2-answer.json" --pack "$out/typos.json"
+```
+
 ## Check retrieval in a larger history
 
 Use the [bulk importer](import.cjs) to add 1,000 background notes per history. It writes the Markdown records in source order and runs `sync` once. The same adapter checks the passages returned by `recall`. Use the same importer and seed for both builds. The total time includes the bulk import, so compare read times separately.
