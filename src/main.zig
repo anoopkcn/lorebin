@@ -51,18 +51,7 @@ const Args = struct {
                 flag_end = values.items.len;
                 continue;
             }
-            const value: Str = if (flag_end == null and arg.len == 2 and arg[0] == '-') switch (arg[1]) {
-                'a' => "--all",
-                'e' => "--edit",
-                'f' => "--file",
-                'h' => "--help",
-                'm' => "--message",
-                'n' => "--limit",
-                'r' => "--reverse",
-                't' => "--type",
-                else => arg,
-            } else arg;
-            values.appendAssumeCapacity(value);
+            values.appendAssumeCapacity(if (flag_end == null) help.expandAlias(arg) else arg);
         }
         return .{ .values = values, .flag_end = flag_end orelse values.items.len };
     }
@@ -244,7 +233,6 @@ pub fn main(init: std.process.Init) !u8 {
         error.MissingRecord, error.FileNotFound => return fail(3, "Record or path not found."),
         error.Ambiguous => return 4,
         error.SkillConflict, error.PossibleDuplicate, error.SuggestionType => 4,
-        error.InvalidSkillTopic => return fail(2, "Unknown skill topic. Run 'lorebin help skill show' to list the topics."),
         error.GitFailed => return fail(1, "Git could not list the project's files, so Lorebin cannot tell which ones Git ignores."),
         error.StaleRevision => return fail(5, "Revision changed. Read the record again before updating it."),
         else => {
@@ -264,13 +252,9 @@ pub fn main(init: std.process.Init) !u8 {
 fn runSkill(init: std.process.Init, args: *Args, root: ?Str, out: Output, show_help: bool) !void {
     const arg_count = args.values.items.len;
     if (arg_count > 0 and mem.eql(u8, args.values.items[0], "show")) {
-        const guide = switch (arg_count) {
-            1 => skill.guide,
-            2 => skill.topic(args.values.items[1]) orelse return error.InvalidSkillTopic,
-            else => return error.InvalidInput,
-        };
-        if (show_help) return out.helpPage(help.skill_show);
-        return if (out.json) out.result(guide) else out.term.writer.writeAll(guide);
+        if (arg_count != 1) return error.InvalidInput;
+        if (show_help) return out.helpPage(help.skill_show.full);
+        return if (out.json) out.result(skill.guide) else out.term.writer.writeAll(skill.guide);
     }
     var options: skill.Options = .{ .root = root };
     options.project = args.remove("--project") != null;
@@ -279,9 +263,9 @@ fn runSkill(init: std.process.Init, args: *Args, root: ?Str, out: Output, show_h
     while (try args.option("--agent")) |name| {
         options.agents.insert(std.meta.stringToEnum(skill.Agent, name) orelse return error.InvalidInput);
     }
-    if (args.values.items.len == 0 and (show_help or arg_count == 0)) return out.helpPage(help.command(.skill));
+    if (args.values.items.len == 0 and (show_help or arg_count == 0)) return out.helpPage(help.command(.skill).full);
     const action = std.meta.stringToEnum(skill.Action, try args.one()) orelse return error.InvalidInput;
-    if (show_help) return out.helpPage(help.skillAction(action));
+    if (show_help) return out.helpPage(help.skillAction(action).full);
     if ((root != null and !options.project) or (options.force and action != .setup) or
         (options.dry_run and action == .status)) return error.InvalidInput;
 
@@ -1290,7 +1274,7 @@ fn runEdit(init: std.process.Init, args: *Args, refs: *Registry.References, out:
     inline for (fields) |option| {
         const flag, const field = option;
         if (field == .tag) continue;
-        const name = if (field == .link and field.link == .@"DEPENDS-ON") "dependency" else flag[2..];
+        const name = comptime if (field == .link) field.link.name(.edit) else flag[2..];
         inline for (.{ .add, .remove }) |action| {
             while (try args.option("--" ++ @tagName(action) ++ "-" ++ name)) |v| {
                 const value = if (action == .remove and (Project.isId(v) or Project.qualified(v) != null)) v else try field.resolve(refs, v);
@@ -1647,42 +1631,43 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     const root = try args.once("--root");
     if (json) _ = args.remove("--json");
     const help_flag = args.remove("--help") != null;
+    if (help_flag and args.values.items.len == 1 and args.flagIndex("--all") != null) return out.helpPage(help.all);
     const cmd = try args.command(Command) orelse return out.helpPage(help.overview);
     args.topic = cmd;
     if (help_flag or cmd == .help) {
         if (cmd == .help and args.remove("--all") != null) {
             try args.done();
-            return out.helpPage(help.overview);
+            return out.helpPage(help.all);
         }
         const topic = if (help_flag) cmd else try args.command(Command) orelse return out.helpPage(help.overview);
         args.topic = topic;
         if (topic == .search and args.remove("--similar") != null) {
             if (!help_flag) try args.done();
-            return out.helpPage(help.similar);
+            return out.helpPage(help.similar.full);
         }
         if (topic == .verify and args.remove("--stale") != null) {
             if (!help_flag) try args.done();
-            return out.helpPage(help.stale);
+            return out.helpPage(help.stale.full);
         }
         if (topic == .skill) return runSkill(init, args, root, out, true);
         if (topic == .show) {
             const view = try args.showView();
             if (!help_flag) try args.done();
-            return out.helpPage(if (view) |mode| mode.help() else help.command(.show));
+            return out.helpPage(if (view) |mode| mode.help().full else help.command(.show).full);
         }
         if (topic == .suggestion and args.values.items.len > 0) {
             const action = (try args.command(help.SuggestionAction)).?;
             args.action = action;
             if (!help_flag) try args.done();
-            return out.helpPage(help.suggestionAction(action));
+            return out.helpPage(help.suggestionAction(action).full);
         }
         if (topic == .project and args.values.items.len > 0) {
             const action = (try args.command(help.ProjectAction)).?;
             if (!help_flag) try args.done();
-            return out.helpPage(help.projectAction(action));
+            return out.helpPage(help.projectAction(action).full);
         }
         if (!help_flag) try args.done();
-        return out.helpPage(help.command(topic));
+        return out.helpPage(help.command(topic).full);
     }
     if (cmd == .version or cmd == .@"--version") {
         try args.done();
@@ -1696,7 +1681,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     if (cmd == .show) return runShow(init, args, root, out);
     if (cmd == .@"resume" and args.values.items.len != 0) return runItem(init, root, out, try args.one(), .@"resume");
     if (cmd == .suggestion) {
-        args.action = try args.command(help.SuggestionAction) orelse return out.helpPage(help.command(.suggestion));
+        args.action = try args.command(help.SuggestionAction) orelse return out.helpPage(help.command(.suggestion).full);
     }
     if (cmd == .init) try args.done();
     const project = try Project.open(arena, io, root, cmd == .init);

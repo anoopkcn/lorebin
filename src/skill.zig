@@ -10,32 +10,17 @@ const windows = @import("builtin").os.tag == .windows;
 const separators = if (windows) "/\\" else "/";
 const skill_path = [_]Str{ "skills", "lorebin", "SKILL.md" };
 
-const skill = mem.cut(u8, @embedFile("skill.md"), "\n---\n") orelse @compileError("Missing skill front matter");
+const document = @embedFile("skill.md");
+const skill = mem.cut(u8, document, "\n---\n") orelse @compileError("Missing skill front matter");
 pub const guide = mem.trimStart(u8, skill[1], "\n");
-pub const topics = [_]Str{ "records", "handoff", "suggestions", "connections", "query" };
-
-pub fn topic(name: Str) ?Str {
-    inline for (topics) |key| {
-        if (mem.eql(u8, name, key)) return @embedFile(key ++ ".md");
-    }
-    return null;
-}
-
-const legacy_stubs = [_]Str{ @embedFile("stub-v0.md"), @embedFile("stub-v1.md"), @embedFile("stub-v2.md") };
-const stub = skill[0] ++ "\n" ++
-    \\metadata:
-    \\  lorebin-stub: "3"
-    \\---
-    \\
-    \\Follow the guide from `lorebin skill show`. Reuse it for the same version.
-    \\
-    \\Use `lorebin help COMMAND` for syntax.
-    \\
-;
-const max_stub_len = blk: {
-    var len: usize = stub.len;
-    for (legacy_stubs) |old| len = @max(len, old.len);
-    break :blk len;
+const previous_sha256 = [_]Str{
+    "f99a286e01838d50bb3894b2bb81a9a307d2c33591f1a4cb3df643c3b05d8f37",
+    "a5f185c7f448b97c2287ecc24689716c452aa05a1b3405083e47bfd905f2aa9e",
+    "48a76a4c664764ef64e91223039407e7948456c7cac8d94780f4b750e12179aa",
+    "c428471ff6f6fb51adefd641fe44c7654d493eb503f335104562c99202eb961f",
+    "7e8073579f3bd11ce01c159fc1111673b47699d0a4758cd396db885748f7b2aa",
+    "c06a12b50cf54bf3176bdbbe7e6f31fa646257eb921eea42c48b7fa15e908613",
+    "d2763061bc29eb0e188d52badfffab9959a673113e34b869752ab42dc6aa6479",
 };
 
 pub const Agent = enum { codex, claude, pi, antigravity, opencode };
@@ -249,17 +234,17 @@ fn inspect(io: Io, dir: Dir) !State {
         else => return err,
     };
     if (stat.kind != .file) return .unsafe;
-    for (legacy_stubs) |old| {
-        if (stat.size == old.len) break;
-    } else if (stat.size != stub.len) return .unmanaged;
+    var buf: [@max(document.len, 16 * 1024) + 1]u8 = undefined;
+    if (stat.size >= buf.len) return .unmanaged;
     const file = try dir.openFile(io, "SKILL.md", .{ .follow_symlinks = false });
     defer file.close(io);
-    var buf: [max_stub_len + 1]u8 = undefined;
     const n = try file.readPositionalAll(io, &buf, 0);
-    if (mem.eql(u8, buf[0..n], stub)) return .current;
-    for (legacy_stubs) |old| {
-        if (mem.eql(u8, buf[0..n], old)) return .outdated;
-    }
+    if (n != stat.size) return error.SkillChanged;
+    if (mem.eql(u8, buf[0..n], document)) return .current;
+    var hash: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(buf[0..n], &hash, .{});
+    const digest = std.fmt.bytesToHex(hash, .lower);
+    for (previous_sha256) |old| if (mem.eql(u8, &digest, old)) return .outdated;
     return .unmanaged;
 }
 
@@ -305,7 +290,7 @@ fn visit(io: Io, base: ?Str, path: Str, change: Change) !State {
             const replace = change != .install;
             var file = try dir.createFileAtomic(io, "SKILL.md", .{ .replace = replace });
             defer file.deinit(io);
-            try file.file.writeStreamingAll(io, stub);
+            try file.file.writeStreamingAll(io, document);
             if (replace) try file.replace(io) else try file.link(io);
         },
         .remove => {

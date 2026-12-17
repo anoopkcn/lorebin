@@ -58,10 +58,8 @@ test "$("$bin" version)" = "lorebin $version"
 sh tests/smoke.sh "$bin"
 sed -n '/^# /,$p' skills/lorebin/SKILL.md >"$tmp/guide.md"
 "$bin" skill show | cmp - "$tmp/guide.md"
-for file in skills/lorebin/references/*.md; do
-    topic=${file##*/}
-    "$bin" skill show "${topic%.md}" | cmp - "$file"
-done
+"$bin" --root "$tmp" skill setup --project --agent codex
+cmp skills/lorebin/SKILL.md "$tmp/.agents/skills/lorebin/SKILL.md"
 
 echo previous > "$bin"
 if corrupt=yes sh install.sh 2>"$tmp/error"; then

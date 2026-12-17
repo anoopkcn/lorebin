@@ -108,7 +108,8 @@ pub const Relation = enum {
     PRODUCES,
     @"DERIVED-FROM",
 
-    pub fn name(comptime relation: Relation, comptime format: enum { option, label }) Str {
+    pub fn name(comptime relation: Relation, comptime format: enum { option, edit, label }) Str {
+        if (format == .edit and relation == .@"DEPENDS-ON") return "dependency";
         return comptime blk: {
             const key = @tagName(relation);
             var buf: [key.len]u8 = undefined;

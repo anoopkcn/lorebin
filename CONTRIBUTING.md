@@ -36,6 +36,8 @@ On Linux and macOS, run the full suite from the `lorebin` repository. It uses Gi
 zig build test
 ```
 
+The installer copies [SKILL.md](skills/lorebin/SKILL.md) verbatim. When revising a released guide, add the previous file's SHA-256 digest to `previous_sha256` in [src/skill.zig](src/skill.zig) so setup can upgrade unchanged copies. The [skill tests](tests/skill.sh) also check that setup protects local edits.
+
 The [memory test](tests/memory.sh) saves an incident measurement, replaces the decision based on it and recovers both in a fresh checkout. It checks conflicting advice, verification warnings, handoffs and Git changes with and without matching identifiers. Run it separately with `sh tests/memory.sh zig-out/bin/lorebin` after `zig build`.
 
 The [first session test](tests/first-session.sh) exercises work handoffs across two local Git checkouts with separate home directories. It checks that one search and one summary recover the failed fix, then traces a changed line back to the closed task. Run it separately with `sh tests/first-session.sh zig-out/bin/lorebin` after `zig build`. The Windows smoke test runs it too.

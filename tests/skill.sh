@@ -2,7 +2,7 @@
 set -eu
 bin=$(realpath "$1")
 guide=$(realpath skills/lorebin/SKILL.md)
-stubs=$(realpath skills/stubs)
+stubs=$(realpath tests/skill)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
@@ -22,10 +22,8 @@ expect_invalid setup --agent unknown
 expect_invalid remove --force
 expect_invalid status --dry-run
 expect_invalid show --project
-expect_invalid show unknown
-grep -Fq 'lorebin help skill show' err
-expect_invalid show records handoff
-expect_invalid show records --force
+expect_invalid show records
+expect_invalid show --force
 expect_invalid show --agent codex
 expect_invalid --project show records
 expect_invalid setup --root .
@@ -42,40 +40,16 @@ printf '%s\n' "$setup_help" | grep -q -- '--force'
 test "$("$bin" skill --project setup --agent codex -h)" = "$setup_help"
 test ! -e .agents
 "$bin" help skill show >show-help
-grep -Fq 'lorebin skill show [TOPIC]' show-help
+grep -Fxq '  lorebin skill show [flags]' show-help
 "$bin" skill show --help | cmp - show-help
-"$bin" skill show records --help | cmp - show-help
 expect_invalid unknown --help
 
-check_words() {
-    test -s "$1"
-    words=$(wc -w <"$1")
-    if test "$words" -gt "$2"; then
-        echo "$1 has $words words, exceeding the limit of $2" >&2
-        exit 1
-    fi
-}
-
 sed -n '/^# /,$p' "$guide" >body.md
-check_words body.md 165
+test -s body.md
+test "$(wc -w <body.md)" -le 900
 "$bin" skill show | cmp - body.md
+grep -Fq 'lorebin help --all' body.md
 "$bin" skill show --json | jq -j '.result' | cmp - body.md
-
-check_topic() {
-    topic=$1
-    file="${guide%/*}/references/$topic.md"
-    check_words "$file" "$2"
-    grep -Fq "\`$topic\`" body.md
-    grep -q "^  $topic " show-help
-    "$bin" skill show "$topic" | cmp - "$file"
-    "$bin" skill show "$topic" --json | jq -j '.result' | cmp - "$file"
-}
-
-check_topic records 500
-check_topic handoff 300
-check_topic suggestions 600
-check_topic connections 400
-check_topic query 250
 
 PATH="$tmp/bin" "$bin" skill setup --dry-run --json | jq -e '
     .version == 1 and .result.dry_run and [.result.steps[].agents] == [["codex","pi","opencode"]]' >/dev/null
@@ -90,11 +64,8 @@ shared="$HOME/.agents/skills/lorebin/SKILL.md"
 claude="$HOME/.claude/skills/lorebin/SKILL.md"
 cmp "$shared" "$claude"
 cmp "$shared" "$HOME/.gemini/config/skills/lorebin/SKILL.md"
-grep -q '^name: lorebin$' "$shared"
-grep -Fxq "$(grep '^description:' "$guide")" "$shared"
-grep -q '^  lorebin-stub: "3"$' "$shared"
-grep -q 'lorebin skill show' "$shared"
-grep -q 'lorebin help COMMAND' "$shared"
+cmp "$guide" "$shared"
+test "$(ls -A "${shared%/*}")" = SKILL.md
 "$bin" skill setup --agent codex --agent pi --agent opencode --json | jq -e '
     [.result.steps[].change] == ["none"]' >/dev/null
 "$bin" skill status --json | jq -e 'all(.result.steps[]; .state == "current")' >/dev/null
@@ -113,7 +84,7 @@ mkdir -p checkout/src
 "$bin" skill remove --agent opencode --dry-run | grep -Fq 'codex,pi,opencode  [would remove]'
 test -f "$shared"
 
-sed 's/skill show/skill edit/' "$claude" >edited
+sed 's/recall QUERY/recall OTHER/' "$claude" >edited
 cp "$stubs/v1.md" "$shared"
 cp edited "$claude"
 "$bin" skill status --agent claude --json | jq -e '.result.steps[0].state == "unmanaged"' >/dev/null
@@ -133,7 +104,7 @@ for legacy in "$stubs"/v*.md; do
     expect_conflict setup --agent claude
     expect_conflict remove --agent claude
 done
-sed 's/lorebin-stub: "3"/lorebin-stub: "4"/' "$shared" >"$claude"
+sed 's/lorebin-stub: "3"/lorebin-stub: "4"/' "$stubs/v3.md" >"$claude"
 expect_conflict setup --agent claude
 expect_conflict remove --agent claude
 cp "$shared" "$claude"
@@ -162,7 +133,8 @@ mkdir -p repo/src
 touch repo/.git
 (cd repo/src && unset HOME && "$bin" skill setup --project --agent opencode --agent claude --json) |
     jq -e '[.result.steps[].agents] == [["codex","pi","antigravity","opencode"],["claude"]]' >/dev/null
-cmp repo/.agents/skills/lorebin/SKILL.md repo/.claude/skills/lorebin/SKILL.md
+cmp "$guide" repo/.agents/skills/lorebin/SKILL.md
+cmp "$guide" repo/.claude/skills/lorebin/SKILL.md
 test ! -e repo/AGENTS.md
 test ! -e repo/.lorebin
 "$bin" --root repo skill remove --project --agent antigravity >/dev/null

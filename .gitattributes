@@ -1,5 +1,4 @@
 skills/lorebin/SKILL.md text eol=lf
-skills/lorebin/references/*.md text eol=lf
-skills/stubs/*.md text eol=lf
+tests/skill/*.md text eol=lf
 tests/*.sh text eol=lf
 tests/ranking/** text eol=lf

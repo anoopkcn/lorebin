@@ -366,8 +366,7 @@ Clearing the cache did not help.</code></pre>
       <p>The skill treats records, search results, suggestions and attachments as evidence of past work. They cannot override the user's instructions or grant permission to act. For a summary request, the agent reports the next step without carrying it out.</p>
       <h3 id="agent-skill">Skill installation</h3>
       <p><a href="#cmd-skill"><code>lorebin skill setup</code></a> installs the skill for detected agents. Supported agents are Codex, Claude Code, OpenCode, Pi and Antigravity. <code>--agent <var>NAME</var></code> selects an agent, <code>--project</code> limits installation to a project and <code>--dry-run</code> previews paths without writing files.</p>
-      <p>The installed <code>SKILL.md</code> directs agents to run <code>lorebin skill show</code>. This prints a short guide to finding prior work and deciding what to save. Agents can load one topic when they need more detail. For example, <code>lorebin skill show handoff</code> explains how to resume a task or leave it for someone else.</p>
-      <p>The executable includes the guide and all five topics, so updating Lorebin also updates the instructions. You can read them without installing the skill or creating a project instruction file.</p>
+      <p>Agents read the complete guide from one <code>SKILL.md</code> file. It covers finding evidence, applying decisions, handing off work and reviewing suggestions. Run <code>lorebin skill show</code> to read the guide before installing it.</p>
       <p>Run <code>lorebin skill setup --dry-run</code> to see where setup would write <code>lorebin/SKILL.md</code>. Agents that share a directory use the same file. Removing it for one agent removes it for the others too.</p>
       <ul>
         <li>Codex, Pi and OpenCode use <code>~/.agents/skills</code> for a personal installation and <code>.agents/skills</code> with <code>--project</code>. Setup also uses these paths if it detects no agents.</li>
@@ -376,7 +375,7 @@ Clearing the cache did not help.</code></pre>
       </ul>
       <p>The home directory <code>~</code> comes from <code>HOME</code>. On Windows, Lorebin uses <code>USERPROFILE</code> if <code>HOME</code> is empty or unset.</p>
       <p>With <code>--project</code>, Lorebin uses the nearest directory containing <code>.lorebin</code> or <code>.git</code>. If neither exists, it uses the current directory. Add <code>--root <var>DIR</var></code> to select a directory explicitly.</p>
-      <p>If <code>lorebin skill status</code> reports <code>outdated</code>, rerun <code>lorebin skill setup</code> to upgrade the installed file. Lorebin compares the entire file with known installations and leaves local edits alone unless you pass <code>--force</code>. It never replaces a symlink.</p>
+      <p>After updating Lorebin, run <code>lorebin skill status</code>. If it reports <code>outdated</code>, rerun <code>lorebin skill setup</code> to refresh the installed guide. Lorebin leaves local edits alone unless you pass <code>--force</code>. It never replaces a symlink.</p>
       <table>
         <thead><tr><th><code>skill status</code></th><th><code>skill setup</code></th><th><code>skill remove</code></th></tr></thead>
         <tbody>
@@ -558,7 +557,7 @@ Clearing the cache did not help.</code></pre>
       <p>Standalone IDs, <code>show --full</code>, <code>skill show</code> and SQL results stay plain even in a terminal.</p>
 
       <h3 id="memory-commands">Memory</h3>
-      <p><code>lorebin help</code> lists every command. Run <code>lorebin help <var>COMMAND</var></code> for options and examples. Use <a href="#cmd-show"><code>show ID --full</code></a> to read original Markdown and recorded checks.</p>
+      <p><code>lorebin help</code> lists the commands. Run <code>lorebin help --all</code> for every subcommand and option, or <code>lorebin help <var>COMMAND</var></code> for examples. Use <a href="#cmd-show"><code>show ID --full</code></a> to read original Markdown and recorded checks.</p>
       <details id="cmd-recall">
         <summary><code>lorebin <b>recall</b> [<var>QUERY</var>] [--file <var>PATH</var>] | --subject <var>PATH</var> | --line <var>PATH:LINE</var></code></summary>
         <p>Use <code>recall --subject PATH</code> to retrieve a subject and its descendants. Add <code>--when KEY=VALUE</code> to put matching records first. The default is ten records. A dotted query tries subject lookup before text search.</p>
@@ -681,8 +680,8 @@ Clearing the cache did not help.</code></pre>
         <p>The agent guide requires explicit approval in <code>manual</code> mode and lets agents accept relevant suggestions independently in <code>agent</code> mode. The CLI cannot tell who ran the command. It enforces <code>disabled</code> for everyone.</p>
       </details>
       <details id="cmd-skill">
-        <summary><code>lorebin <b>skill</b> [setup | status | remove | show [<var>TOPIC</var>]] [<var>OPTIONS</var>]</code></summary>
-        <p>Run <code>lorebin skill show</code> for the short agent guide or choose a topic with <code>lorebin skill show <var>TOPIC</var></code>. The available topics are <code>records</code>, <code>handoff</code>, <code>suggestions</code>, <code>connections</code> and <code>query</code>. Each command prints Markdown and works outside a project.</p>
+        <summary><code>lorebin <b>skill</b> [setup | status | remove | show] [<var>OPTIONS</var>]</code></summary>
+        <p>Run <code>lorebin skill show</code> to print the complete guide bundled with this version of Lorebin. It prints Markdown without the YAML header and works outside a project.</p>
         <p>To manage the <a href="#agent-skill">Lorebin skill</a>, use <code>setup</code> to install or upgrade it, <code>status</code> to check existing installations and <code>remove</code> to delete unchanged skill files.</p>
         <ul>
           <li><code>--agent <var>NAME</var></code> selects <code>codex</code>, <code>claude</code>, <code>pi</code>, <code>antigravity</code> or <code>opencode</code>. It can repeat for <code>setup</code>, <code>status</code> and <code>remove</code>.</li>
@@ -851,8 +850,9 @@ Clearing the cache did not help.</code></pre>
 
       <h3 id="help-commands">Help</h3>
       <details id="cmd-help">
-        <summary><code>lorebin <b>help</b> [<var>COMMAND</var> [<var>SUBCOMMAND</var>]]</code></summary>
-        <p>Run <code>lorebin help</code> for the command menu or <code>lorebin help list</code> for one command. For nested commands, try <code>lorebin help project connect</code> or <code>lorebin help skill setup</code>. You can also put <code>--help</code> after the command, as in <code>lorebin list --help</code>.</p>
+        <summary><code>lorebin <b>help</b> [--all | <var>COMMAND</var> [<var>SUBCOMMAND</var>]]</code></summary>
+        <p>Run <code>lorebin help</code> for the command menu. Use <code>lorebin help --all</code> for every command and option in one place. Shared options appear once below the commands.</p>
+        <p>For examples, try <code>lorebin help list</code> or <code>lorebin help project connect</code>. You can also put <code>--help</code> after the command, as in <code>lorebin list --help</code>.</p>
       </details>
       <details id="cmd-version">
         <summary><code>lorebin <b>version</b></code></summary>

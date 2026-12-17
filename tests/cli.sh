@@ -45,7 +45,17 @@ test "$("$bin" help --json | jq -r .result)" = "$menu"
 test "$("$bin")" = "$menu"
 test "$("$bin" --help)" = "$menu"
 test "$("$bin" -h)" = "$menu"
-test "$("$bin" help --all)" = "$menu"
+"$bin" --root missing help --all >reference
+"$bin" help -a | cmp - reference
+"$bin" --help --all | cmp - reference
+"$bin" help --all --json | jq -j .result | cmp - reference
+printf '%s\n' "$menu" | grep -Fq 'lorebin help --all'
+grep -Fq '  search --similar ' reference
+grep -Fq '  verify --stale ' reference
+grep -Fq '  skill show' reference
+grep -Fq -- '--remove-derived-from ID' reference
+grep -Fq -- '--remove-dependency ID' reference
+grep -Fq '  verification: [--verified ' reference
 test "$("$bin" skill)" = "$("$bin" help skill)"
 test "$("$bin" init -h)" = "$("$bin" help init)"
 test ! -e .lorebin
@@ -53,6 +63,8 @@ test ! -e .lorebin
 expect_error 2 help unknown
 expect_error 2 unknown
 expect_error 2 help list unknown
+expect_error 2 help --all list
+expect_error 2 help --all --all
 
 test "$("$bin" project connect --help)" = "$("$bin" help project connect)"
 test "$("$bin" suggestion)" = "$("$bin" help suggestion)"

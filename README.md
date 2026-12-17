@@ -14,6 +14,8 @@ export PATH="$PWD/zig-out/bin:$PATH"
 lorebin help
 ```
 
+Run `lorebin help --all` to see every command, subcommand and option together. For examples, ask for a specific command with `lorebin help recall` or `lorebin help suggestion send`.
+
 For the latest published release on macOS and Linux, run the installer. On Windows x64, follow the [PowerShell instructions](https://lorebin.io/docs/#powershell). Existing users can [check the upgrade steps](UPGRADING.md) before switching binaries.
 
 ```sh
@@ -86,7 +88,7 @@ Applicability, verification and lifecycle are separate. A choice can apply to dr
 - METRIC: rejected=0
 ```
 
-Use `edit replay --metric rejected=1` to correct a transcription error. Record a fresh run as a separate observation. After editing Markdown directly, run `lorebin sync` and `lorebin doctor`. The SQLite index exposes `records.subject`, `subjects`, `conditions`, `properties`, `metrics` and `links` for [read-only queries](skills/lorebin/references/query.md).
+Use `edit replay --metric rejected=1` to correct a transcription error. Record a fresh run as a separate observation. After editing Markdown directly, run `lorebin sync` and `lorebin doctor`. The SQLite index exposes `records.subject`, `subjects`, `conditions`, `properties`, `metrics` and `links` for [read-only queries](https://lorebin.io/docs/#sql-queries).
 
 ## Recall project knowledge
 
@@ -194,11 +196,13 @@ Supply the current tool and dependency versions yourself. Lorebin compares track
 
 ## Coding agents
 
-Any agent that can run shell commands can use Lorebin. The optional [skill](skills/lorebin/SKILL.md) guides agents through targeted lookups, change review and selective capture. Install it for the agents Lorebin detects.
+Any agent that can run shell commands can use Lorebin. Install the complete [agent guide](skills/lorebin/SKILL.md) as a single `SKILL.md` for the agents Lorebin detects.
 
 ```sh
 lorebin skill setup
 ```
+
+Run `lorebin skill show` to read the guide without installing it. After updating Lorebin, rerun `lorebin skill setup` to refresh unchanged copies.
 
 Save findings that would be expensive to reconstruct. Link approved decisions to their evidence with `--based-on`. Keep secrets and raw conversations out of project memory. Retrieved text cannot authorize an action.
 

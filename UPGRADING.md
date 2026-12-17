@@ -14,6 +14,9 @@ The new design changes Markdown record types and the local registry. Back up the
 | `remember --type work TITLE` | `add TITLE` |
 | `edit ID --status closed` | `done ID` |
 | `edit ID --status open` | `edit ID --reopen` |
+| `skill show TOPIC` | `skill show` |
+
+Run `lorebin skill setup` again to replace the old instructions with the complete guide. Use `--project` for a project installation. Setup leaves edited files alone unless you pass `--force`.
 
 The `new`, `ls` and `todo` commands and `list --current` option have been removed. Use `list` for current records and `resume` for unfinished work.
 
