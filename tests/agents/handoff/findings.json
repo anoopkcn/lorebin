@@ -1,0 +1,18 @@
+[
+  {
+    "title": "Retain the third upload attempt for now",
+    "body": "A two-attempt cap would save 141 attempts but lose 89 observed successes. In the incident window, export/sender.jsonl recorded 1,600 uploads and 2,194 attempts. Client successes totaled 1,065 of 1,600 first attempts (66.56%), 284 of 453 second attempts (62.69%) and 89 of 141 third attempts (63.12%). Overall, 1,438 uploads succeeded and 162 failed (10.125%). Final failures included 123 invalid responses, 25 busy responses and 14 timeouts. With a two-attempt cap, 2,053 attempts would yield 1,349 successes and 251 failures (15.6875%). This estimate truncates recorded histories and assumes earlier outcomes remain unchanged. Before changing the retry cap, check that assumption against the observed third-attempt yield."
+  },
+  {
+    "title": "Reconcile duplicate writes before replaying failed uploads",
+    "body": "In the incident window, export/sink.jsonl recorded 1,673 receipts, including 107 redeliveries, leaving 1,566 distinct commits across 1,458 uploads. Multiple commits on 103 uploads produced 108 excess commits. Matching receipts to export/sender.jsonl showed that 1,339 successful uploads had one commit, 94 had two and 5 had three. Of the failed uploads, 142 had no commits, 16 had one and 4 had two. Thus, 20 client failures accounted for 24 writes. Timed-out attempts accounted for 128 distinct writes. A timeout does not establish that a write failed. The worker in upload.cjs combines the upload ID and attempt number into a new key. The service deduplicates by key, so retries can commit independently. Reconcile the 103 multiply committed uploads and 20 failures with writes before replay. Test a stable per-upload idempotency key under timeouts and delayed commits."
+  },
+  {
+    "title": "Measure upload latency across all attempts and retry gaps",
+    "body": "End-to-end p95 was 1,577 ms, compared with 457 ms for the final attempt alone. In the incident window, 151 uploads (9.4375%) exceeded 1,200 ms end to end. Both measurements used all 1,600 uploads in export/sender.jsonl, including failures. Nearest-rank p95 was the 1,520th smallest observation for each metric. Total elapsed time equals the final attempt's start offset plus its duration, including earlier attempts and retry gaps. To verify the timing calculation, independently sum attempt durations and retry gaps for each upload and compare the result with that upload's elapsed time. This check reproduced every elapsed time in the incident window."
+  },
+  {
+    "title": "Hold canary expansion pending a region-balanced comparison",
+    "body": "In the incident window, export/sender.jsonl showed more client failures overall for canary at 97/800 (12.125%) than for control at 65/800 (8.125%). Canary had a lower failure rate in both regions. In the east, canary had 4/140 failures (2.86%) versus 37/668 (5.54%) for control. In the west, canary had 93/660 failures (14.09%) versus 28/132 (21.21%) for control. Canary routed 82.5% of uploads through the higher-failure west region, compared with 16.5% for control. This reversal between aggregate and regional comparisons is Simpson's paradox. The regional results favor canary, but this window alone cannot establish a causal improvement. Investigate west-region failures and repeat the comparison with balanced regional traffic and uncertainty estimates before expanding the rollout."
+  }
+]

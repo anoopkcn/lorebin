@@ -1,5 +1,7 @@
 # Compare fresh agent sessions
 
+The [handoff study](handoff/README.md) compares Git, plain Markdown, manual Lorebin lookup and automatic retrieval. It tests whether a fresh agent can recover another agent's measurements with and without the original logs.
+
 The [historical study](history/README.md) compares Git alone with guided lookup on 24 Lorebin revisions. It pairs 96 sessions across diagnosis, repair, feature work and review.
 
 The [discovery comparison](discovery/README.md) tests whether agents can find useful history without a starting line. It uses a separate project and scoring rules.
