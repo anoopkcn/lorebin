@@ -2,6 +2,8 @@
 
 This benchmark compares four ways to answer follow-up questions about one upload incident. The worker changes the request key on retries. Its code explains why duplicate writes are possible. Only observations or saved measurements can establish how often they occurred.
 
+See the [study results](RESULTS.md), [individual reader measurements](readers.csv) and [cost of writing the notes](producer.csv).
+
 One investigator analyzes the sender and sink logs. A separate timed writing step uses the same model with only the investigator's report as evidence. It turns the report into four notes. Review those notes against the independent calculation before starting any readers. Store the frozen [findings](findings.json) alongside 20 [background notes](background.tsv).
 
 | Setup | Additional material |
@@ -53,3 +55,27 @@ node tests/agents/handoff/run.cjs series "$runs/readers"
 ```
 
 Keep answers, commands and client logs private. Each reader folder contains a prompt, input hashes, commands, answer, usage and lookup log. The manifest contains the schedule and the independent measurements. Inspect commands for prohibited access. Resume a cleanly interrupted series with the same command.
+
+## Grade and summarize the answers
+
+Create a private folder of randomized answers and record the cost of producing the notes.
+
+```sh
+node tests/agents/handoff/results.cjs blind "$runs/readers" "$runs/review"
+node tests/agents/handoff/results.cjs producer "$runs/producer" >"$runs/producer.csv"
+```
+
+Complete each row in `$runs/review/grades.tsv`. Keep the label in the first field. Put `complete`, `unresolved`, `incorrect` or `timeout` in the second field and `yes`, `no` or `unknown` for unsupported claims in the third. Separate fields with tabs. Compare the answers with the [rubric](rubric.tsv) and the results of `measure.cjs`. Withhold the mapping in `labels.json` until the answers are scored. A citation may reveal how an agent found evidence.
+
+```sh
+node tests/agents/handoff/results.cjs export "$runs/readers" "$runs/review/grades.tsv" >"$runs/readers.csv"
+node tests/agents/handoff/results.cjs summary "$runs/readers.csv"
+```
+
+The export counts agent-initiated history calls separately from the initial automatic search. `supplied_rank` is one-based, with zero for a missing target. `supplied_body` records whether the full target paragraph appeared in the initial prompt. `opened_target` counts whether a Lorebin reader issued a successful `show` for that note. Inspect the commands separately for Markdown reads and calculations on the raw logs. `setup_ms` measures file preparation, including the binary and index for Lorebin. It excludes the separate study-wide note writing step.
+
+To reproduce the published totals without using a model account, run the summary against the recorded rows. It groups results by log availability, setup and model. The summary requires all 32 sessions with usage data. If a timeout left usage unknown, keep that row in the export and report the gap separately.
+
+```sh
+node tests/agents/handoff/results.cjs summary tests/agents/handoff/readers.csv
+```
