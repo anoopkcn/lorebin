@@ -122,7 +122,9 @@ fn contentDetails(list: *List, arena: mem.Allocator, summary: Record.Summary, da
 
 pub fn passages(list: List, summary: Record.Summary, items: []const Passage, truncated: bool) !void {
     for (items) |p| {
-        if (p.line != 1 or !mem.eql(u8, p.text, summary.title)) try list.passage(p.heading, p.text);
+        if (p.line == 1 and mem.eql(u8, p.text, summary.title)) continue;
+        const label = if (summary.type == .work and p.heading.len == 0) "Task" else p.heading;
+        try list.passage(label, p.text);
     }
     if (truncated) try list.warningField("More context", "Use show ID --full before relying on this passage.", null);
 }

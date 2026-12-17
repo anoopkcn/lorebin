@@ -4,6 +4,7 @@ const Record = @import("Record.zig");
 const Project = @import("Project.zig");
 const index = @import("index.zig");
 const retrieval = @import("retrieval.zig");
+const Locations = @import("ContextQuery.zig").Locations;
 const verification = @import("verification.zig");
 const evidence = @import("evidence.zig");
 const List = @import("List.zig");
@@ -103,8 +104,16 @@ pub const Context = struct {
     }
 };
 
-pub fn selectPassage(arena: mem.Allocator, candidate: *const retrieval.Candidate, budget: usize) !?Passage {
+fn workStage(name: Str) enum { attempt, resolution, other } {
+    if (std.ascii.eqlIgnoreCase(name, "Resolution")) return .resolution;
+    if (name.len == 0 or std.ascii.eqlIgnoreCase(name, "Attempts") or std.ascii.eqlIgnoreCase(name, "Progress")) return .attempt;
+    return .other;
+}
+
+pub fn selectPassage(arena: mem.Allocator, candidate: *const retrieval.Candidate, budget: usize, previous: ?Passage) !?Passage {
     const record = candidate.source.loaded;
+    const stage = if (previous != null and record.workHasStatus("CLOSED")) workStage(Record.headingName(previous.?.heading)) else .other;
+    const covered: ?Locations.Span = if (previous) |p| .{ .heading = p.heading, .text = p.text } else null;
     var primary: ?Passage = null;
     var best: usize = 0;
     var has_body = false;
@@ -115,12 +124,21 @@ pub fn selectPassage(arena: mem.Allocator, candidate: *const retrieval.Candidate
             if (std.ascii.eqlIgnoreCase(name, heading)) break true;
         } else false;
         if (extra) continue;
+        const other_stage = switch (stage) {
+            .attempt => workStage(name) == .resolution,
+            .resolution => workStage(name) == .attempt,
+            .other => false,
+        };
+        const heading = if (previous == null) section.heading else "";
         var paragraphs = section.paragraphs();
         while (paragraphs.next()) |text| {
             has_body = true;
             if (section.heading.len + text.len > budget) continue;
-            const weight: usize = switch (candidate.locations.priority(section.heading, text)) {
-                .word => 8,
+            if (previous) |first| if (mem.eql(u8, text, first.text)) continue;
+            const coverage = candidate.locations.coverage(heading, text, if (other_stage) null else covered);
+            if (previous != null and coverage.words == 0) continue;
+            const weight: usize = switch (coverage.priority()) {
+                .word => 4 + 4 * coverage.words,
                 .part => 4,
                 .other => 0,
             };
@@ -130,7 +148,7 @@ pub fn selectPassage(arena: mem.Allocator, candidate: *const retrieval.Candidate
             best = score;
         }
     }
-    if (!has_body and record.summary.title.len <= budget)
+    if (!has_body and previous == null and record.summary.title.len <= budget)
         return try Passage.fromRecord(arena, record, "", record.summary.title);
     return primary;
 }
@@ -166,7 +184,7 @@ pub fn recall(project: Project, env: *const std.process.Environ.Map, text: ?Str,
     for (ranked.order) |candidate| {
         const record = candidate.source.loaded;
         const summarize = brief and record.content == .observation and record.content.observation.metrics.len != 0;
-        var primary = try selectPassage(arena, candidate, if (summarize) std.math.maxInt(usize) else remaining) orelse continue;
+        var primary = try selectPassage(arena, candidate, if (summarize) std.math.maxInt(usize) else remaining, null) orelse continue;
         if (summarize and primary.text.ptr != record.summary.title.ptr) primary.text = try excerpt(arena, primary.text, 96, .start);
         if (primary.size() > remaining) continue;
         remaining -= primary.size();
@@ -200,6 +218,16 @@ pub fn recall(project: Project, env: *const std.process.Environ.Map, text: ?Str,
         };
         if (item.omit_recheck) match.content.decision.recheck = null;
     }
+    if (!brief) for (matches, selected.items) |*match, item| {
+        if (item.candidate.locations.terms.items.len == 0) continue;
+        const extra = try selectPassage(arena, item.candidate, std.math.maxInt(usize), item.primary) orelse continue;
+        if (extra.size() > remaining) {
+            match.omitted_context = true;
+            continue;
+        }
+        remaining -= extra.size();
+        match.passages = try mem.concat(arena, Passage, &.{ &.{ item.primary, extra }, match.passages[1..] });
+    };
     return .{
         .empty_store = ranked.order.len == 0 and try isEmpty(project),
         .matches = matches,

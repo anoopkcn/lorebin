@@ -120,6 +120,50 @@ work=$("$bin" add 'Retry investigation' --slug retry --depends-on "$prerequisite
 "$bin" done retry >/dev/null
 reject 2 resume retry
 "$bin" resume --json | jq -e --arg work "$work" 'all(.result[]; .id != $work)' >/dev/null
+
+probe='The earlier probe at 32 rejected 2007 rows.'
+outcome='Smoke passed with rejected=0 and smoke=345.'
+rollout=$("$bin" add 'Deploy the gateway' -m "$probe" --file gateway)
+"$bin" done "$rollout" -m "$outcome" >/dev/null
+for query in 'earlier rejected' 'rejected row count'; do
+    "$bin" recall "$query" --limit 1 --json | jq -e --arg id "$rollout" --arg probe "$probe" --arg outcome "$outcome" '
+        .result.matches[0] | .record.id == $id and (.omitted_context | not) and
+        [.passages[].text] == [$probe, $outcome] and [.passages[].heading] == ["", "Resolution"] and
+        .passages[0].line < .passages[1].line
+    ' >/dev/null
+done
+"$bin" recall 'earlier rejected' >"$tmp/handoff"
+grep -Fq "Task:             $probe" "$tmp/handoff"
+grep -Fq "Resolution:       $outcome" "$tmp/handoff"
+for query in 'rejected' 'smoke rejected'; do
+    "$bin" recall "$query" --json | jq -e --arg probe "$probe" --arg outcome "$outcome" '
+        .result.matches[0].passages | map(.text) == [$outcome, $probe]
+    ' >/dev/null
+done
+"$bin" recall 'earlier rejected' --max-bytes "${#probe}" --json | jq -e --arg probe "$probe" '
+    .result.matches[0] | .omitted_context and [.passages[].text] == [$probe]
+' >/dev/null
+"$bin" recall --file gateway --json | jq -e --arg outcome "$outcome" '
+    .result.matches[0].passages | map(.text) == [$outcome]
+' >/dev/null
+"$bin" recall 'earlier rejected' --brief --json | jq -e --arg probe "$probe" '
+    .result.matches[0].passages | map(.text) == [$probe]
+' >/dev/null
+
+"$bin" remember 'Packet loss' --scope 'Lab only.' -m 'Packet packet packet.
+
+Packet loss reached 12 percent.
+
+The router dropped frames.' >/dev/null
+"$bin" recall 'packet loss router' --json | jq -e '
+    [.result.matches[0].passages[].text] == ["Packet loss reached 12 percent.", "The router dropped frames.", "Lab only."]
+' >/dev/null
+"$bin" recall 'packet loss router' --max-bytes 60 --json | jq -e '
+    .result.matches[0] | .omitted_context and [.passages[].text] == ["Packet loss reached 12 percent.", "Lab only."]
+' >/dev/null
+"$bin" recall 'packet loss' --json | jq -e '
+    .result.matches[0] | (.omitted_context | not) and [.passages[].text] == ["Packet loss reached 12 percent.", "Lab only."]
+' >/dev/null
 "$bin" doctor
 
 file_only=$("$bin" remember 'Retry cap' --file limit -m 'Measure failures before lowering the cap.' --verified now --input limit)

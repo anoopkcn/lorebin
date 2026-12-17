@@ -117,13 +117,37 @@ pub fn expression(q: Query) !Str {
 
 pub const Locations = struct {
     pub const Priority = enum { word, part, other };
-    words: std.ArrayList(usize) = .empty,
-    parts: std.ArrayList(usize) = .empty,
+    const Hits = struct { positions: []const usize, part: bool };
+    terms: std.ArrayList(Hits) = .empty,
 
-    pub fn priority(loc: Locations, heading: Str, text: Str) Priority {
-        if (contains(loc.words.items, text) or contains(loc.words.items, heading)) return .word;
-        if (contains(loc.parts.items, text) or contains(loc.parts.items, heading)) return .part;
-        return .other;
+    pub fn add(loc: *Locations, arena: mem.Allocator, positions: []const usize, part: bool) !void {
+        if (positions.len == 0) return;
+        const sorted = try arena.dupe(usize, positions);
+        mem.sort(usize, sorted, {}, std.sort.asc(usize));
+        try loc.terms.append(arena, .{ .positions = sorted, .part = part });
+    }
+
+    pub const Coverage = struct {
+        words: usize = 0,
+        part: bool = false,
+
+        pub fn priority(c: Coverage) Priority {
+            return if (c.words != 0) .word else if (c.part) .part else .other;
+        }
+    };
+
+    pub const Span = struct { heading: Str, text: Str };
+
+    pub fn coverage(loc: Locations, heading: Str, text: Str, exclude: ?Span) Coverage {
+        var result: Coverage = .{};
+        for (loc.terms.items) |term| {
+            if (!contains(term.positions, text) and !contains(term.positions, heading)) continue;
+            if (exclude) |span| {
+                if (contains(term.positions, span.text) or contains(term.positions, span.heading)) continue;
+            }
+            if (term.part) result.part = true else result.words += 1;
+        }
+        return result;
     }
 
     fn contains(addresses: []const usize, text: Str) bool {
@@ -350,8 +374,7 @@ pub const Scorer = struct {
                 }
                 if (!complete) continue;
             }
-            const positions = if (term.part) &hit.locations.parts else &hit.locations.words;
-            try positions.appendSlice(arena, best.positions.items);
+            try hit.locations.add(arena, best.positions.items, term.part);
             const own_id = term.reference and mem.eql(u8, term.raw, hit.id);
             if (best.weight == 0 and !own_id) continue;
             if (term.reference) {
@@ -369,8 +392,6 @@ pub const Scorer = struct {
                 try arena.print("stem {s} -> {s} ({s})", .{ term.raw, best.word, best.field });
             try hit.reasons.append(arena, reason);
         }
-        mem.sort(usize, hit.locations.words.items, {}, std.sort.asc(usize));
-        mem.sort(usize, hit.locations.parts.items, {}, std.sort.asc(usize));
         return hit;
     }
 };

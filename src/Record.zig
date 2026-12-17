@@ -56,6 +56,10 @@ pub fn writeSummary(s: anytype, writer: *std.json.Stringify) !void {
     try writer.endObject();
 }
 
+pub fn headingName(heading: Str) Str {
+    return heading[0 .. mem.find(u8, heading, " (") orelse heading.len];
+}
+
 pub const Section = struct {
     heading: Str,
     level: usize,
@@ -63,7 +67,7 @@ pub const Section = struct {
     text: Str = "",
 
     pub fn baseHeading(section: Section) Str {
-        return section.heading[0 .. mem.find(u8, section.heading, " (") orelse section.heading.len];
+        return headingName(section.heading);
     }
 
     pub fn paragraphs(section: Section) Paragraphs {

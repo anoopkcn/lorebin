@@ -229,7 +229,7 @@ const Records = struct {
                 if (matches.contains(id) or (try seen.getOrPut(arena, id)).found_existing) continue;
                 if (seen.count() > limit) continue;
                 const record = try records.read(id);
-                const primary = try memory.selectPassage(arena, &.loaded(&record), records.budget) orelse continue;
+                const primary = try memory.selectPassage(arena, &.loaded(&record), records.budget, null) orelse continue;
                 try matches.put(arena, id, .{
                     .record = record.summary,
                     .passage = primary,

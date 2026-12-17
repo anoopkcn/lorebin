@@ -345,7 +345,7 @@ pub fn command(cmd: Command) Str {
             \\      --when KEY=VALUE           Supply a subject condition (repeatable)
             \\  -f, --file PATH                Match a project-relative file
             \\      --line PATH:LINE           Trace a source line through Git and identifiers
-            \\      --brief                    Shorten passages for numeric observations
+            \\      --brief                    Keep one main passage and shorten numeric observations
             \\  -n, --limit N                  Limit records (10 for subjects, otherwise 3)
             \\      --max-bytes N              Share N bytes across passages (default 2400)
             \\      --tool NAME=VERSION        Compare a tool version
@@ -357,7 +357,9 @@ pub fn command(cmd: Command) Str {
             \\Use the heading (.result.resolution in JSON) to check the choice.
             \\Supply a query, a file or both. Text matches can include superseded
             \\passages for historical context. Follow the replacement before acting.
-            \\Use --brief with text or files. It keeps scope and check warnings.
+            \\Text recall favors passages matching more query terms. A second
+            \\passage can add missing terms or show an earlier attempt alongside
+            \\a resolution. Use --brief to skip it and keep scope and check warnings.
             \\Line lookups use Git history and identifiers. Use --file for broader
             \\matches. Line numbers start at 1. Git is optional.
             \\Use 'verify ID' for all conditions. Run 'sync' after external edits.

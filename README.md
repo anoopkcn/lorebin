@@ -115,6 +115,8 @@ To compare measurements across sessions, run `lorebin recall --brief --file poli
 
 A dotted query such as `recall sender.batch_size` looks up a matching subject first. Subject recall defaults to ten records. Text recall shows up to three records and shares 2,400 bytes among quoted headings and passages. Adjust `--limit` and `--max-bytes` for more context. Use `--json` for scripts. An empty store, a query with no matches and omitted results are distinct outcomes. If the store is empty, skip further searches.
 
+Within each record, text recall favors passages that match more of your query terms. It can show a second passage if that adds a missing term or lets you compare an earlier attempt with the resolution. Use `--brief` to skip the second passage and keep the scope and verification warnings.
+
 Text recall can show superseded passages as history. Follow the replacements before applying advice. Lorebin flags competing replacements and current decisions with different values for the same subject and conditions. The `Conflicts with` field identifies the other decision even when it falls outside the result limit. Use `lorebin doctor` to check for conflicts after merges.
 
 To try a real example in the Lorebin repository, run `zig-out/bin/lorebin recall --line src/index.zig:30`. The [original measurement](.lorebin/records/c8jpvx35wx5f/RECORD.md) explains why enumerating a common tag can slow a selective search. It leaves open which cutoff is best.

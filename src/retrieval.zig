@@ -267,7 +267,7 @@ fn fitChoices(arena: mem.Allocator, candidate: *const Candidate, choices: *std.A
         const key = ContextQuery.keyHeading(heading);
         var paragraphs = section.paragraphs();
         while (paragraphs.next()) |text| {
-            const priority = candidate.locations.priority(heading, text);
+            const priority = candidate.locations.coverage(heading, text, null).priority();
             if (text_only and !key and heading.len != 0 and priority == .other) continue;
             try choices.append(arena, .{ .heading = heading, .text = text, .priority = priority });
         }
@@ -364,7 +364,7 @@ test "per-passage budget bounds match unpruned ranking across limits" {
                 c.priority = .exact;
                 c.score = score;
                 if (mem.find(u8, rec.text, "longer")) |pos|
-                    try c.locations.words.append(a, @intFromPtr(rec.text.ptr) + pos);
+                    try c.locations.add(a, &.{@intFromPtr(rec.text.ptr) + pos}, false);
                 try map.putNoClobber(a, rec.summary.id, c);
             }
             return map;
