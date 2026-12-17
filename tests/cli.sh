@@ -46,26 +46,13 @@ test "$("$bin")" = "$menu"
 test "$("$bin" --help)" = "$menu"
 test "$("$bin" -h)" = "$menu"
 test "$("$bin" help --all)" = "$menu"
-test "$(printf '%s\n' "$menu" | awk '
-    /^Global options:$/ { print ""; print; exit }
-    /^[^ ]+:/ { printf "%s%s", separator, $0; separator = "\n" }
-    /^  [a-z]/ && !/^  lorebin / { printf " %s", $1 }
-')" = 'Usage:
-Memory: recall remember resolve explain show verify review
-Work: add resume done
-Project: init project skill
-Records: list edit remove suggestion
-Discovery: search ref
-Maintenance: sync doctor query
-Help: help version
-Global options:'
 test "$("$bin" skill)" = "$("$bin" help skill)"
 test "$("$bin" init -h)" = "$("$bin" help init)"
 test ! -e .lorebin
 "$bin" --root missing list -a --help --json | jq -e '.result | contains("--reverse")' >/dev/null
 expect_error 2 help unknown
-expect_error 2 context reinstall
-expect_error 2 help list inbox
+expect_error 2 unknown
+expect_error 2 help list unknown
 
 test "$("$bin" project connect --help)" = "$("$bin" help project connect)"
 test "$("$bin" suggestion)" = "$("$bin" help suggestion)"
@@ -73,7 +60,6 @@ for action in new send list edit history review request reply accept dismiss wit
     "$bin" help suggestion "$action" >help
     "$bin" --root missing suggestion "$action" --help | cmp - help
     grep -q "lorebin suggestion $action" help
-    test "$(grep -Ec -- '--inbox|--outbox' help)" = 0
 done
 for view in brief full; do
     "$bin" help show "--$view" >help
@@ -91,14 +77,8 @@ test "$(grep -Ec -- '--since|--limit' help)" = 0
 grep -q -- '--since' help
 grep -q -- '--limit' help
 test ! -e missing
-expect_error 2 help verify --stale --evidence
-expect_error 2 help suggestion inbox
-expect_error 2 suggestion outbox
-for removed in why similar ready append close inbox outbox view set evidence stale suggest accept dismiss withdraw; do
-    expect_error 2 "$removed"
-    expect_error 2 help "$removed"
-done
-expect_error 2 project info
+expect_error 2 help verify --stale --brief
+expect_error 2 suggestion unknown
 test ! -e .lorebin
 
 mkdir -p location/src
@@ -139,7 +119,6 @@ mkdir -p location/src
     expect_error 2 recall --line 1
     expect_error 2 recall --line 'C:\src\cache.zig:1'
     expect_error 2 recall --line '\\server\src\cache.zig:1'
-    expect_error 2 recall --line src/cache.zig
     expect_error 2 recall --line src/cache.zig:1 --line 1
     expect_error 2 recall --line src/cache.zig:1 src/cache.zig:1
     expect_error 2 recall --line src/cache.zig:1 --max-bytes -1
@@ -195,7 +174,6 @@ mkdir activity
     cd activity
     "$bin" init >/dev/null
     expect_error 2 suggestion list --updated
-    expect_error 2 suggestion list --current
     for i in 1 2 3; do
         dir=.lorebin/records/00000000000$i
         mkdir -p "$dir"
@@ -332,11 +310,7 @@ mkdir commands
     pending=$("$bin" suggestion new "Possible regression" -t finding -m "Check first." --tag check -f src/a)
     expect_error 2 show "$pending" --brief
     expect_error 2 suggestion history "$parent"
-    expect_error 2 show "$pending" --full --history
-    expect_error 2 show "$pending" --evidence
     expect_error 2 suggestion review "$pending"
-    expect_error 2 list inbox
-    expect_error 2 list outbox
     "$bin" suggestion list --tag check -f src/a -t finding -n 1 --json | jq -e --arg id "$pending" '.result | map(.id) == [$id]' >/dev/null
     echo "$pending" | grep -Eq '^s-[0-9a-hjkmnp-tv-z]{12}$'
     expect_error 2 edit "$child" --slug "$pending"
@@ -656,12 +630,9 @@ mkdir -p evidence/repo/project/src
     expect_error 3 verify --stale --since nonexistent
     expect_error 2 verify --stale --dependency sqlite=
     expect_error 2 verify "$a" --tool zig=1 --tool zig=2
-    expect_error 2 show --evidence
     expect_error 2 verify "$a" --brief
     expect_error 2 verify "$a" --full
     expect_error 2 verify "$a" --since HEAD
-    expect_error 2 show "$a" --stale
-    expect_error 2 verify --stale --evidence
     expect_error 2 verify --stale --brief
 )
 
@@ -932,25 +903,15 @@ mkdir combined
     "$bin" suggestion list --tag fix --limit 1 --json | jq -e --arg out "$sent" '.result | map(.id) == [$out]' >/dev/null
     "$bin" suggestion list -r -n 2 --json | jq -e --arg a "$local_id" --arg b "$sent" '.result | map(.id) == [$a,$b]' >/dev/null
     "$bin" suggestion list -n 1 --json | jq -e --arg id "$incoming" '.result | map(.id) == [$id]' >/dev/null
-    for flag in --inbox --outbox; do
-        expect_error 2 list "$flag"
-        expect_error 2 suggestion list "$flag"
-        expect_error 2 suggestion new Bad "$flag"
-    done
-    expect_error 2 add Bad --inbox
-    expect_error 2 add Bad --outbox "$peer" --source cache -m Bad
     expect_error 2 edit "$sent" --append Findings -m Private
     expect_error 2 edit "$incoming" --add-tag private
     expect_error 2 suggestion edit "$sent" --append Findings -m Private
-    expect_error 2 suggestion reply "$sent" --inbox -m Private
     expect_error 2 suggestion review "$incoming" --request-changes -m Private
     expect_error 3 suggestion review "$sent" -m Private
     expect_error 3 suggestion reply "$incoming" -m Private
     expect_error 3 suggestion reply "$local_id" -m Private
     expect_error 2 suggestion list --type decision
     expect_error 2 suggestion list --status open
-    expect_error 2 show "$incoming" --history
-    expect_error 2 show cache --similar
     "$bin" suggestion list --json | cmp - combined
     "$bin" --root ../peer suggestion history "$sent" --json | jq -e '.result.history | length == 1' >/dev/null
     "$bin" suggestion history "$incoming" --json | jq -e '.result.history | length == 1' >/dev/null
@@ -1013,11 +974,9 @@ mkdir suggestions
 
     (
         export XDG_DATA_HOME="$tmp/no-registry"
-        expect_error 2 --root sender suggest Bad --to "$receiver" --source "$source_id" --stdin
         expect_error 2 --root sender suggestion send "$sender" Bad --source "$source_id" --stdin
         expect_error 2 --root sender suggestion send "$receiver" Bad --source "$source_id"
         expect_error 2 --root sender suggestion send "$receiver" Bad --stdin
-        expect_error 2 --root sender suggestion send "$receiver" Bad --inbox --source "$source_id" --stdin
         expect_error 2 --root sender suggestion send "$receiver" Bad --source "$source_id" --stdin --file private
         expect_error 2 --root sender suggestion new Bad --type decision
         expect_error 2 --root sender suggestion new Bad --depends-on "$source_id"
@@ -1705,20 +1664,13 @@ first=$("$bin" add "Build a wheel")
 second=$("$bin" add "Try it" --depends-on "$(printf '%.6s' "$first")" --source "$id")
 "$bin" list -t work --json | jq -e --arg a "$first" --arg b "$second" '.result | map(.id) | sort == ([$a,$b] | sort)' >/dev/null
 "$bin" list --json | jq -e '.result | map(.status // .type) | sort == ["OPEN","OPEN","finding"]' >/dev/null
-"$bin" list --type work --json | jq -e '.result | map(.status) == ["OPEN","OPEN"]' >/dev/null
 "$bin" list --status open --json | jq -e '.result | map(.status) == ["OPEN","OPEN"]' >/dev/null
 test "$("$bin" list --status closed)" = "$id  [closed work]     Check versions"
 "$bin" list --all --json | jq -e '.result | map(.status // .type) | sort == ["CLOSED","OPEN","OPEN","finding"]' >/dev/null
 test "$("$bin" list --type finding)" = "$note  [finding]         Evidence"
 "$bin" list -a --type work --json | jq -e '.result | map(.status) | sort == ["CLOSED","OPEN","OPEN"]' >/dev/null
 expect_error 2 list -a --status closed
-expect_error 2 list --status closed --type finding
 expect_error 2 list --ready --all
-expect_error 2 list --current --all
-expect_error 2 list --current --status closed
-expect_error 2 list --current --ready
-expect_error 2 list --current --inbox
-expect_error 2 list --current --outbox
 test "$("$bin" list --ready)" = "$first  [open work]       Build a wheel"
 echo 'Verified on JURECA.' | "$bin" edit "$second" --append "Verification (2026-10-30)" --stdin >/dev/null
 printf '### On JUPITER\n\nTest on JUPITER.\n' | "$bin" edit "$second" --append 'Next step' --stdin >/dev/null

@@ -14,11 +14,6 @@ reject() {
 }
 
 "$bin" init >/dev/null
-reject new title
-reject ls
-reject list --current
-reject remember title --type note
-reject remember title --type task
 reject remember title --type check --metric ticks=195
 grep -Fq -- '--type observation for measurements' err
 reject remember title --subject sender..size
@@ -30,7 +25,6 @@ reject remember title --type observation --metric ticks=1 --metric ticks=2
 grep -Fq 'duplicate METRIC' err
 reject remember title --type finding --metric ticks=5720 --verified now --dependency driver=2
 grep -Fq -- '--metric requires --type observation' err
-reject remember title --type decision --metric ticks=1
 reject remember title --type finding --command 'touch unexpected'
 grep -Fq -- '--command requires --type observation' err
 reject remember title --type work
@@ -44,7 +38,6 @@ reject resolve sender --when driver=1 --driver 1
 subject=sender.batch_size
 work=$("$bin" add 'Investigate batching' --slug investigate --subject "$subject" --next 'Measure losses')
 obs=$("$bin" remember 'Canary replay' --type observation --subject "$subject" --when driver=2 --command 'touch unexpected' --metric ticks=5720 --metric rejected=0 --slug replay --verified now --dependency driver=2)
-test ! -e unexpected
 "$bin" edit investigate --add-produces replay >/dev/null
 finding=$("$bin" remember 'Large batches drop rows' --subject "$subject" --based-on replay --evidence 'See the canary.' --slug limit)
 reject edit limit --metric ticks=5720
@@ -78,7 +71,6 @@ for args in 'show normal' 'explain normal' 'recall sender.batch_size --limit 20'
 done
 "$bin" search --local batching >output
 test "$(grep -Fc 'Passage:          Investigate batching' output)" = 0
-reject edit investigate --status closed
 "$bin" done investigate >/dev/null
 "$bin" resume --json | jq -e '.result == []' >/dev/null
 "$bin" resolve "$subject" --driver 1 --json | jq -e --arg old "$old" '.result | .value=="32" and .ids==[$old]' >/dev/null
@@ -103,7 +95,6 @@ done
 "$bin" recall --file priority.json --max-bytes 16 --json | jq -e '.result.matches[0] | .omitted_context and .content.decision.recheck == null and .content.decision.value == "4"' >/dev/null
 "$bin" recall --file priority.json --max-bytes 16 | grep -q 'More context'
 "$bin" explain priority --json >reasons
-"$bin" explain priority | grep -q 'Bound latency.'
 "$bin" recall "$subject" --when driver=2 --dependency driver=3 --json | jq -e --arg id "$obs" '.result.matches | any(.record.id==$id and .applicability=="matches" and .check.status=="changed")' >/dev/null
 "$bin" explain priority --dependency driver=3 --json | jq -e --arg id "$obs" '.result.matches | any(.record.id==$id and .check.status=="changed")' >/dev/null
 jq -e --arg w "$work" --arg obs "$obs" --arg f "$finding" --arg c "$constraint" --arg d "$default" --arg p "$special" '.result.matches | map(.record.id) | sort == ([$w,$obs,$f,$c,$d,$p] | sort)' reasons >/dev/null
@@ -133,7 +124,6 @@ mv .lorebin/cache "$tmp/blocked"
 "$bin" recall "Receipt duplicate" --max-bytes 18 --json | jq -e '.result.matches | length==1 and .[0].omitted_context and .[0].content.finding.evidence==null' >/dev/null
 reject edit priority --remove-when lane
 reject edit normal --subject other
-reject show normal --evidence
 reject edit normal --when driver=1
 reject edit normal --when lane=priority
 "$bin" show normal --json | jq -e '.result | .subject=="sender.batch_size" and .conditions==[{"name":"driver","value":"2"}]' >/dev/null

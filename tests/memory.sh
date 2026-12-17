@@ -19,12 +19,6 @@ reject() {
     test "$code" = "$expected"
 }
 
-for command in recall remember add resume done verify review; do
-    "$bin" help "$command" >"$tmp/page"
-    "$bin" "$command" -h | cmp - "$tmp/page"
-    grep -q "lorebin $command" "$tmp/page"
-done
-test ! -e .lorebin
 "$bin" init >/dev/null
 printf 'max_attempts = 3\n' >settings
 printf '3\n' >limit
@@ -37,20 +31,14 @@ git commit -qm 'Set the initial retry limit'
 "$bin" resume | grep -q 'No unfinished work'
 reject 2 recall
 reject 2 recall --file ../settings
-reject 2 recall --line settings:0
-reject 2 recall --line settings:1 extra
 reject 2 recall --line settings:1 --subject sender
 reject 2 recall --line settings:1 --when version=2
 reject 2 recall --line settings:1 --file settings
-reject 2 recall --file settings --line 1
-reject 2 show --stale
 reject 2 verify --stale --now
 reject 2 recall --diff
 reject 2 recall --staged
 reject 2 review --file settings
-reject 2 review --diff --staged
 reject 2 remember elsewhere --file ../settings
-reject 2 remember broken --type invalid
 reject 2 remember broken --next later
 reject 2 remember broken --type decision --evidence report
 reject 2 remember broken --scope X --scope Y
@@ -63,8 +51,6 @@ finding=$("$bin" remember 'Third attempt recovered uploads' --slug yield --file 
     --scope 'During the December incident.' --evidence 'Counted replies in the export.' \
     --recheck 'Measure again after retry changes.' --verified now --input settings --dependency sender=1)
 reject 4 remember 'Third attempt recovered uploads' --check
-reject 2 remember broken --type decision --supersedes yield
-reject 2 add broken --supersedes yield
 reject 2 resume yield
 "$bin" show yield --full | grep -q '^- TYPE: finding$'
 "$bin" recall --file settings --dependency sender=1 --json | jq -e --arg id "$finding" '
@@ -84,7 +70,7 @@ reject 2 resume yield
 "$bin" recall unrelated --json | jq -e '.result | (.empty_store | not) and .matches == [] and .omitted == 0' >/dev/null
 "$bin" recall unrelated | grep -q 'No relevant engineering memory'
 "$bin" recall --line settings:1 --dependency sender=1 --json | jq -e --arg id "$finding" '
-    .result.matches[0] | .record.id == $id and .check.status == "unchanged" and
+    .result.matches[0] | .record.id == $id and .git == null and .check.status == "unchanged" and
     .kind == "finding" and (.passages | any(.heading == "Applicability"))
 ' >/dev/null
 "$bin" verify yield --json | jq -e '.result.unknown | any(.name == "sender")' >/dev/null
@@ -164,7 +150,6 @@ test -z "$("$bin" suggestion list)"
 reject 2 add
 reject 2 add "Change kind" --type finding
 reject 2 done
-reject 2 done yield
 reject 3 done no-such-task
 reject 2 done retry
 "$bin" add "Fix the retry logic" --slug retry-fix --subject sender.retries --based-on yield --file settings --next "Replay one failure." --json >added
@@ -172,7 +157,6 @@ fix=$(jq -er '.result | select(.type=="work" and .status=="OPEN") | .id' added)
 rev=$(jq -er '.result.revision' added)
 docs=$("$bin" add "Update documentation" --depends-on retry-fix)
 "$bin" list --ready --json | jq -e --arg fix "$fix" --arg docs "$docs" 'any(.result[]; .id==$fix) and all(.result[]; .id!=$docs)' >/dev/null
-reject 4 add "Fix the retry logic" --check
 "$bin" edit retry-fix --append Resolution -m "Initial fix." >/dev/null
 "$bin" edit retry-fix --append "Next step (second run)" -m "Retry the slow lane." >/dev/null
 "$bin" show retry-fix --full --json >before

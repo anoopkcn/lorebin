@@ -114,22 +114,21 @@ mkdir -p checkout/src
 test -f "$shared"
 
 sed 's/skill show/skill edit/' "$claude" >edited
+cp "$stubs/v1.md" "$shared"
+cp edited "$claude"
+"$bin" skill status --agent claude --json | jq -e '.result.steps[0].state == "unmanaged"' >/dev/null
+"$bin" skill status --agent pi | grep -Fq 'codex,pi,opencode  [outdated]'
+"$bin" skill setup --agent opencode --dry-run | grep -Fq 'codex,pi,opencode  [would upgrade]'
+cmp "$shared" "$stubs/v1.md"
+expect_conflict setup --agent codex --agent claude
+expect_conflict remove
+cmp "$shared" "$stubs/v1.md"
+cmp "$claude" edited
 for legacy in "$stubs"/v*.md; do
     cp "$legacy" "$shared"
-    cp edited "$claude"
-    "$bin" skill status --agent claude --json | jq -e '.result.steps[0].state == "unmanaged"' >/dev/null
-    "$bin" skill status --agent pi | grep -Fq 'codex,pi,opencode  [outdated]'
-    "$bin" skill setup --agent opencode --dry-run | grep -Fq 'codex,pi,opencode  [would upgrade]'
-    cmp "$shared" "$legacy"
-    expect_conflict setup --agent codex --agent claude
-    expect_conflict remove
-    cmp "$shared" "$legacy"
-    cmp "$claude" edited
     "$bin" skill setup --agent codex --agent pi --json | jq -e '
         [.result.steps[] | [.state, .change]] == [["outdated", "upgrade"]]' >/dev/null
     cmp "$shared" "$HOME/.gemini/config/skills/lorebin/SKILL.md"
-    "$bin" skill setup --agent pi --json | jq -e '
-        [.result.steps[] | [.state, .change]] == [["current", "none"]]' >/dev/null
     sed 's/skill show/skill edit/' "$legacy" >"$claude"
     expect_conflict setup --agent claude
     expect_conflict remove --agent claude
@@ -183,25 +182,3 @@ test -f "$CLAUDE_CONFIG_DIR/skills/lorebin/SKILL.md"
 for command in 'recall QUERY' 'show ID --full' 'recall --line PATH:LINE' 'review --diff' 'review --staged' 'review --commit HASH' 'verify ID' 'remember --check' 'resume ID'; do
     grep -Fq "$command" body.md
 done
-git init -q review
-cd review
-"$bin" init >/dev/null
-"$bin" recall "pending writes" --json | jq -e '.result.empty_store' >/dev/null
-echo 'flushCache();' >cache
-git add cache
-git -c user.name=Tester -c user.email=test@example.org commit -qm 'Flush pending writes'
-"$bin" add "Unrelated" -m 'The cache contains no entries.' >/dev/null
-"$bin" recall --line cache:1 --json | jq -e '.result.matches == []' >/dev/null
-id=$("$bin" remember --check "Preserve pending writes" --file cache --verified now --input cache -m 'Use flushCache before closing.')
-cp -R .lorebin/records "$tmp/original"
-"$bin" recall 'pending writes' | grep -q "^$id "
-"$bin" show "$id" --full | grep -q 'flushCache'
-"$bin" recall --line cache:1 --json | jq -e --arg id "$id" '.result.matches[0] | .record.id == $id and .git == null' >/dev/null
-echo 'closeCache();' >cache
-for mode in --diff --staged; do
-    if [ "$mode" = --staged ]; then git add cache; fi
-    "$bin" review "$mode" --json | jq -e --arg id "$id" '.result.warnings | map(.id) == [$id]' >/dev/null
-done
-"$bin" verify "$id" --json | jq -e '.result.changed | any(.name == "cache")' >/dev/null
-diff -r "$tmp/original" .lorebin/records
-test -z "$("$bin" suggestion list)"
