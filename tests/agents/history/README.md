@@ -2,6 +2,8 @@
 
 This study compares Git alone with guided Lorebin lookup on 24 historical tasks. The 96 sessions form 48 pairs. Each model gets one fresh session per setup on each task. The result estimates the combined effect of access to the records, CLI and guide on these tasks. Comparing retrieval between releases requires a separate replay on the same records.
 
+Read the [December 2026 results](RESULTS.md) and [per-session measurements](results-2026-12-17.csv) for the first full run.
+
 Each column describes the optional project history. Each cell represents a different task. The first four examples used for offline validation were D4, R1, R3 and V6.
 
 | Work | 1 Current | 2 Split | 3 Stale | 4 Conflicting | 5 Unrelated | 6 Empty |
@@ -49,7 +51,7 @@ The series starts sessions in schedule order, with up to four running at once. R
 
 ## Review and report
 
-Create a private review folder. Each file contains a task key, an answer with history IDs masked and the tracked patch. The random filenames hide the model, setup and order. The answers can still reveal how an agent worked. Keep the mapping in `review-key.json` separate until the first review is complete.
+Create a private review folder. Each file contains a task key, an answer with history IDs masked and the tracked patch. New untracked text files are included alongside the tracked diff. The random filenames hide the model, setup and order. The answers can still reveal how an agent worked. Keep the mapping in `review-key.json` separate until the first review is complete.
 
 ```sh
 node tests/agents/history/measure.cjs "$runs/study" "$runs/review"
@@ -65,10 +67,18 @@ node tests/agents/history/check.cjs R1 "$repo/zig-out/bin/lorebin"
 
 A timeout counts as a failure. Missing usage alone does not invalidate an answer. Preserve contaminated sessions and infrastructure failures separately. Use `trial DIR ID FRESH_DIR` to replace only an invalid session. Keep the replacement linked to the original. Move the invalid directory aside and place the replacement at the scheduled path before resuming. Never retry a valid failure.
 
-After grading, export the measurements. Complete the last three columns with the reviewed outcome, named mistake and evidence use. The first three IDs come from the first successful search. The returned and opened lists count distinct records across the session. An empty field can mean the agent never searched. Use the lookup count, errors and private log to distinguish this from a search with no hits.
+After grading, export the measurements. The first three IDs come from the first successful search. The returned and opened lists count distinct records across the session. An empty field can mean the agent never searched. Use the lookup count, errors and private log to distinguish this from a search with no hits.
 
 ```sh
 node tests/agents/history/measure.cjs "$runs/study" >"$runs/scores.csv"
 ```
 
 Count passes by task and model, including cases where Git alone wins. Each task contributes equally. Separate evidence returned, opened, correctly used, rejected, misused or unshown. A successful answer without a lookup passes. Report paired time and token totals only when both values are present. Include cached tokens in input once. Show successful pairs separately. Keep prompts, answers, commands and raw logs private.
+
+Enter `yes` or `no` for `passed`. Mark `mistake` as `yes` when you observed the named error, `no` when the work avoided it or `unknown` when there is too little evidence. For `evidence_use`, use `applied` for a specific connection to a decision, `rejected` for advice explicitly set aside, `misused` for a wrong application, `unshown` for unclear use and `none` for Git or an empty store. Record the excluded attempt in `retry_of` when applicable. The `empty` count covers successful history calls with no identified records. The `empty_searches` count covers only searches. Diff review covers the tracked patch.
+
+The summary requires every scheduled row in order. It reports paired outcomes, usage, retrieval and a whole-task bootstrap. To reproduce the first study, run the following command from the repository root.
+
+```sh
+node tests/agents/history/summarize.cjs tests/agents/history/results-2026-12-17.csv
+```
