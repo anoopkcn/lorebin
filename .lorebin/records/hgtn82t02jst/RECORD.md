@@ -7,7 +7,7 @@
 - SLUG: experiment-example
 - FILES: website/docs/index.html, skills/lorebin/references/records.md, tests/cli.sh
 - DEPENDS-ON: v3gb2ph8kpv4
-- SOURCE: c8jpvx35wx5f, xq3ywxafmprm
+- SOURCE: c8jpvx35wx5f
 - SOURCE: 21sxdh72g88y
 - TAGS: dropped
 
@@ -17,7 +17,7 @@ Give developers and agents a worked example they can follow offline. Show how a 
 
 ## Acceptance criteria
 
-- Use a small local example with recorded measurements and explain which results are historical. Reproduce the workflow without access to a cluster or a benchmark service.
+- Use a small local example with recorded measurements and explain which results are historical. Reproduce the workflow offline.
 - Show how to save two runs, compare them, find the failed approach from a source change and identify a changed verification input. Link each conclusion to its run.
 - Run the documented commands in a clean fixture and check the returned record IDs, evidence and warnings. Include an example of a conclusion the measurements do not support.
 

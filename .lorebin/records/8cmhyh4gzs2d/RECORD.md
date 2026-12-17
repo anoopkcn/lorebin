@@ -30,6 +30,6 @@ A link that fails either check still supplies related evidence for a direct matc
 
 ## Verification
 
-The new CLI regression test reproduced the incorrect order before the fix. The Debug and ReleaseSafe suites, smoke test and formatting checks passed after the fix. The fixed ranking benchmark retained 18 of 20 targets in the first three results, a mean reciprocal rank of 0.9250 and both expected empty results.
+The new CLI regression test reproduced the incorrect order before the fix. The Debug and ReleaseSafe suites, smoke test and formatting checks passed after the fix.
 
 In a temporary three-decision chain, all ten unapproved labels stopped priority at the middle decision. The same checks passed for cached file searches. The latest decision ranked first with `APPROVED`, a custom status or no status on the middle decision. I also checked the file-only fallback without a writable index.

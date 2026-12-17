@@ -23,9 +23,4 @@
 
 - `zig fmt --check src/` passed.
 - `zig build test --summary all` and `zig build test -Doptimize=ReleaseSafe --summary all` passed (7/7 steps, 7/7 unit tests).
-- Interleaved ReleaseSafe benchmark (`.lorebin/records/xq3ywxafmprm/hpc_bench.py`) against the pre-change baseline (`2eb3583`, medians in ms, identical `ls --json` and `search --json`):
-  - 100 records: `ls` 3.0 -> 3.1, `search` 3.1 -> 3.1, `ls after one edit` 2.8 -> 2.8
-  - 1000 records: `ls` 4.1 -> 4.1, `search` 4.2 -> 4.2, `ls after one edit` 4.6 -> 4.7
-  - 10000 records: `ls` 18.4 -> 18.4, `search` 19.9 -> 19.9, `ls after one edit` 21.2 -> 21.1
 - Net code diff: `+24/-42` (−18 lines).
-

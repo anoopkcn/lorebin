@@ -19,7 +19,7 @@ In a copy of `tests/zenv` containing only the closed task, `context "uv reinstal
 
 Keep the title and `TYPE` mandatory, plus `STATUS` for tasks. Recommend `Findings`, `Resolution`, `Verification` and `Next step` as needed for handoffs. Free text is searchable, but `resume` needs recognized headings to fill those fields. It combines findings and resolution into a single progress field, using the last recognized progress section with content.
 
-All 18 project records at `2aa53f9` were closed tasks. All 18 returned progress and 17 returned verification text. The remaining task, `sy4zby8j0r9z`, reports its tests under `Measurements`. None set the separate `VERIFIED` date.
+All 18 project records at `2aa53f9` were closed tasks. All 18 returned progress and 17 returned verification text. None set the separate `VERIFIED` date.
 
 Eight still returned a next step. In `pm2dwmw1jamg`, the next step asks for a test the same record says passed. At close, retire completed instructions and move outstanding work to a linked task. Requiring every section would still allow stale instructions.
 

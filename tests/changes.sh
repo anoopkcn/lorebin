@@ -1,7 +1,6 @@
 #!/bin/sh
 set -eu
 bin=$(realpath "$1")
-fixture=$(realpath tests/ranking/locations)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export LC_ALL=C XDG_DATA_HOME="$tmp/data"
@@ -129,28 +128,35 @@ test ! -e injected
 test ! -e external
 test ! -e textconv
 
-cp -R "$fixture/records/." .lorebin/records/
-"$bin" sync >/dev/null
+limit=$("$bin" add "Worker limit" --file src/Catalog.zig -m '## Findings
+
+The worker queue has four slots.
+
+## Resolution
+
+Set max_tasks to the number of slots.')
+"$bin" remember "Batch IDs" --type finding -m 'Check IDs before accepting a batch.' >/dev/null
 mkdir -p src
-cp "$fixture/src/Catalog.zig" src/Catalog.zig
+printf '%s\n' 'const min_cached = 256;' 'const max_tasks = 4;' >src/Catalog.zig
 git add src/Catalog.zig
 git commit -qm 'Set the worker limit'
-sed '/^const max_tasks/d' "$fixture/src/Catalog.zig" >src/Catalog.zig
-"$bin" review --diff --json | jq -e '
-    .result.matches[0] | .record.id == "xq3ywxafmprm" and .passages[0].line == 24 and
+cp src/Catalog.zig "$tmp/catalog"
+sed '/^const max_tasks/d' "$tmp/catalog" >src/Catalog.zig
+"$bin" review --diff --json | jq -e --arg limit "$limit" '
+    .result.matches[0] | .record.id == $limit and .passages[0].line == 15 and
     .locations[0].side == "old" and .locations[0].line == 2 and
-    (.findings.text | contains("JUPITER") and contains("JURECA") and contains("10000 records"))
+    (.findings.text | contains("four slots"))
 ' >/dev/null
-sed 's/^const max_tasks/   const max_tasks/' "$fixture/src/Catalog.zig" >src/Catalog.zig
+sed 's/^const max_tasks/   const max_tasks/' "$tmp/catalog" >src/Catalog.zig
 "$bin" review --diff --json | jq -e '.result | (.files | length == 1) and (.matches | length > 0 and all(.file == "src/Catalog.zig" and .identifier == null and .locations == []))' >/dev/null
 printf 'onePart(); twoParts(); threeParts(); fourParts(); fiveParts(); sixParts(); checkQuota();\n' >>src/Catalog.zig
 "$bin" review --diff --json | jq -e --arg policy "$policy" '
     .result | (.skipped.identifiers | not) and any(.matches[]; .record.id == $policy)
 ' >/dev/null
-cp "$fixture/src/Catalog.zig" src/Catalog.zig
+cp "$tmp/catalog" src/Catalog.zig
 printf 'const IDs = batch(maxTasks);\n' >>src/Catalog.zig
-"$bin" review --diff -n 10 --max-bytes 20000 --json | jq -e '
-    .result.matches | .[0].record.id == "xq3ywxafmprm" and any(.identifier.name == "IDs")
+"$bin" review --diff -n 10 --max-bytes 20000 --json | jq -e --arg limit "$limit" '
+    .result.matches | .[0].record.id == $limit and any(.identifier.name == "IDs")
 ' >/dev/null
 awk 'BEGIN { for (i=0;i<2200;i++) print "const example_" i " = 1;" }' >src/Catalog.zig
 "$bin" review --diff --json >"$tmp/large"

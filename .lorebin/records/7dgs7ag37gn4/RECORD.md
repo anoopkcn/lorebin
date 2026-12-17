@@ -7,7 +7,7 @@
 - SLUG: experiment-save
 - FILES: src/Record.zig, src/main.zig, src/index.zig, tests/cli.sh
 - DEPENDS-ON: 8twas93qbzs4
-- SOURCE: xq3ywxafmprm, w0tp5m2hnc4a
+- SOURCE: w0tp5m2hnc4a
 - SOURCE: 21sxdh72g88y
 - TAGS: dropped
 

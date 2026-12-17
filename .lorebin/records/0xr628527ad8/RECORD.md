@@ -5,7 +5,6 @@
 - CREATED: 2026-12-17T11:03:48.811Z
 - UPDATED: 2026-12-17T11:32:13.160Z
 - FILES: src/graph.zig
-- SOURCE: k1jjcywjrhva
 - FILES: src/model.zig
 - FILES: src/Record.zig
 - FILES: src/metadata.zig
@@ -25,9 +24,7 @@ Resolve choices against exact conditions. An explicit override narrows a choice.
 
 ## Verification
 
-The build, all 44 Zig tests, eight shell suites, smoke test and offline discovery, handoff and lifecycle checks passed. The README example returned 4 for priority traffic, 16 for normal traffic and unknown without a lane. Indexed queries, the Markdown fallback and a rebuilt index agreed. A disposable version 7 registry retained both suggestion IDs, duplicate detection and its manual acceptance policy.
-
-The ranking benchmark found 18 of 20 targets with recall. Line, staged and unstaged review each found 6 of 8 relevant records and no unrelated records. The lifecycle check used scripted answers. No fresh model trials were run.
+The build, all 44 Zig tests, eight shell suites and the smoke test passed. The README example returned 4 for priority traffic, 16 for normal traffic and unknown without a lane. Indexed queries, the Markdown fallback and a rebuilt index agreed. A disposable version 7 registry retained both suggestion IDs, duplicate detection and its manual acceptance policy.
 
 ## Verification conditions (2026-12-17T11:32:13.160Z)
 

@@ -21,12 +21,4 @@
 ## Verification (2026-12-12)
 
 - `zig build && zig build test --summary all` and `zig build test -Doptimize=ReleaseSafe --summary all` pass all 7/7 steps and 7/7 unit tests, including an updated `Catalog.zig` unit test checking cached revision reuse.
-- Ran `.lorebin/records/xq3ywxafmprm/stress.sh` (8 concurrent `append`, `ls`, `search` loops of 15 rounds on 1000 records): all 120 lines persisted and matched search, leaving 1000 docs, 1000 stamps, and 0 orphans.
 - Verified seamless v2-to-v3 cache upgrade on this repository with `zig-out/bin/lorebin search performance` (empty stderr) and `zig-out/bin/lorebin doctor`.
-- Interleaved ReleaseSafe benchmark (`.lorebin/records/xq3ywxafmprm/hpc_bench.py`) comparing baseline `87ec64d` vs this change (medians in ms, identical `ls --json` and `search --json`):
-
-| Records | `ls` | `search` | `ls` after one edit | `ls` without index | `search` without index |
-|---|---|---|---|---|---|
-| 100 | 2.8 -> 2.9 | 3.9 -> 3.6 | 2.7 -> 2.7 | 2.9 -> 2.9 | 4.8 -> 4.8 |
-| 1000 | 5.1 -> 4.9 | 5.4 -> 4.8 | 6.1 -> 5.2 | 18.6 -> 18.2 | 19.2 -> 19.0 |
-| 10000 | 23.8 -> 19.5 | 28.4 -> 20.5 | 29.7 -> 21.5 | 163.8 -> 163.4 | 169.2 -> 165.1 |

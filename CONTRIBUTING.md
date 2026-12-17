@@ -48,21 +48,7 @@ The [change review tests](tests/changes.sh) stage one edit and leave another in 
 
 The [decision tests](tests/decisions.sh) check how Lorebin reports competing replacements, follows later revisions and clears the warning after a decision replaces both branches. Run them separately with `sh tests/decisions.sh zig-out/bin/lorebin` after `zig build`.
 
-To compare search ranking across builds, run `zig build ranking`. It copies 32 closed tasks from [the fixed test project](tests/ranking/.lorebin/records) into a temporary directory. Each [query](tests/ranking/queries.tsv) names its source, expected record, file and search text. A dash marks an unused field. The benchmark uses local search with an 8,000-byte passage budget and does not need Git.
-
-The report shows where each expected record ranked, how often it appeared in the first three results and the mean reciprocal rank. A first-place result contributes 1, a second-place result contributes 0.5 and a missing result contributes 0. The report counts queries that should return nothing separately. It also checks whether the expected record appears among the five titles from `search --brief` and among the three records from `recall` with its default 2,400-byte passage budget.
-
-For queries with an expected match, the benchmark measures plain text output from `recall`, both search modes and both summaries of the expected record. It also measures `skill show`. By default it estimates tokens from the byte count at four bytes per token. For model-specific counts, set `LOREBIN_TOKEN_COUNTER` to an executable that accepts file paths as arguments and prints one token count per file, in order, on separate lines. The counts exclude tool calls, agent responses and reasoning.
-
-`zig build ranking` also reports whether a search starting from a line of code finds the passage that explains it. The script adds [seven records, two source excerpts and two synthetic examples](tests/ranking/locations) to two fresh copies of the fixed project. It searches by file alone, then adds the identifier from the line, first intact and then split at underscores. The two copies must produce identical JSON for every search. These results do not affect the original scores.
-
-Each [case](tests/ranking/locations/cases.tsv) lists the location in the excerpt, the expected identifier, the target passage and any other supporting passages. A passage reference uses `RECORD_ID:LINE`. The report shows the target record's rank and whether the search returned the exact text at the target line. It lists a record as unsupported if none of its returned passages match the case. A dash in the target column means the line has no documented explanation, so every match counts as unsupported.
-
-The `recall` rows run `lorebin recall --line PATH:LINE` in the same two directories without Git history. The command looks for a compound identifier, another spelling of that name or two distinct words from it with at most three intervening words in the same clause. If the line has no compound identifier, Lorebin looks for whole dotted calls such as `project.read` and quoted hyphenated names such as `"ls-files"`. The benchmark fails if the expected passage is missing from the first three results or if a negative case returns any matches. To run just the location cases after `zig build`, use `sh tests/ranking/locations.sh zig-out/bin/lorebin`.
-
-With Git installed, `zig build ranking` also compares line, unstaged and staged lookups on the same identifiers in two independent repositories. Run `sh tests/ranking/reviews.sh zig-out/bin/lorebin` for this comparison alone. It uses the seven location records, [short excerpts](tests/ranking/reviews/records.tsv) and the [additional cases](tests/ranking/reviews/cases.tsv). Each lookup returns up to three records within 8,000 bytes. A hit must match both the record ID and the passage line. The report counts how many returned records are relevant (precision), how many expected records were found (recall) and how often a negative case returned nothing. It compares the ordered results across both copies.
-
-The [agent evaluation](tests/agents/README.md) compares fixes and handoffs in fresh sessions with different access to project history. It needs a full clone so it can recreate the source and records available before a historical fix. Run it separately from the ranking tests.
+Run `zig build benchmark` with Node.js 20 or later to compare Lorebin with two file-based baselines on 64 histories and test 16 sequences of writes across restarts. The [benchmark](benchmark/README.md) runs independently of Lorebin. The [integration guide](tests/benchmark/README.md) explains how to check for regressions and refresh the results in the docs.
 
 On Windows x64, run the CI smoke test from Git Bash. It checks record updates, search, concurrent writes, file paths and project skill installation in a temporary directory.
 
@@ -112,11 +98,11 @@ The `result` object shows closed work and a finding. The finding has no status, 
 
 ## Package a release
 
-Set the candidate version in `build.zig.zon`. On Linux or macOS, run these checks from the repository root with `tar`, `zip`, `unzip` and `shasum` on your `PATH`.
+Set the candidate version in `build.zig.zon`. On Linux or macOS, run these checks from the repository root with Node.js 20 or later, `tar`, `zip`, `unzip` and `shasum` on your `PATH`.
 
 ```sh
 zig build test
-zig build ranking
+zig build benchmark
 zig build release
 (cd zig-out/releases && shasum -a 256 *.tar.gz *.zip > SHA256SUMS)
 version=$(sed -n 's/^ *\.version = "\([^"]*\)",$/\1/p' build.zig.zon)
@@ -127,7 +113,7 @@ The [package test](tests/release.sh) checks five archives in `zig-out/releases/`
 
 The test serves the local archives to the installer through a temporary replacement for `curl`. It checks the installed version, runs the smoke test, compares the embedded guides with their sources and verifies that a corrupt download leaves the previous binary intact. Only the package for the host platform runs.
 
-To check a candidate without publishing, run the [Release workflow](.github/workflows/release.yml) manually on its branch. The build job tests the Linux x86-64 package. The other [hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) test Linux ARM64, both macOS packages and Windows x64. Review the ranking report and the results for each platform before tagging.
+To check a candidate without publishing, run the [Release workflow](.github/workflows/release.yml) manually on its branch. The build job tests the Linux x86-64 package. The other [hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) test Linux ARM64, both macOS packages and Windows x64. Review the benchmark report and the results for each platform before tagging.
 
 Publishing requires a separate tag push. The tag must match the committed version prefixed with `v`. After the package checks pass, the tag workflow verifies the checksums again and publishes the five archives and `SHA256SUMS` on GitHub Releases.
 

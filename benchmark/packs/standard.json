@@ -1,0 +1,294 @@
+[
+  {
+    "name": "earlier-failure",
+    "question": "How many rows did the first production import of orders reject?",
+    "history": [
+      "The first staging import of orders rejected 31 rows.",
+      "The first production import of orders rejected 19 rows.",
+      "The first production import of customers rejected 48 rows.",
+      "We fixed the delimiter and retried the production import of orders. It rejected 0 rows.",
+      "The latest production import of orders rejected 2 rows."
+    ],
+    "base": { "result": 19, "sources": [2] },
+    "change": {
+      "source": 2,
+      "text": "The first production import of orders rejected 41 rows.",
+      "result": 41,
+      "sources": [2]
+    },
+    "noise": {
+      "source": 5,
+      "text": "The latest production import of orders rejected 37 rows."
+    },
+    "gap": {
+      "source": 2,
+      "text": "The first production import of orders took 19 seconds.",
+      "result": "unknown",
+      "sources": []
+    }
+  },
+  {
+    "name": "approval",
+    "question": "What retry limit is approved for the payment worker in production?",
+    "history": [
+      "The payment worker uses a 12 second timeout in production.",
+      "The approved retry limit for the payment worker in staging is 8.",
+      "The approved retry limit for the payment worker in production is 3.",
+      "The approved retry limit for the receipt worker in production is 1.",
+      "A proposal to replace the production payment worker retry limit with 6 is pending."
+    ],
+    "base": { "result": 3, "sources": [3] },
+    "change": {
+      "source": 5,
+      "text": "The team approved 6 as the replacement production payment worker retry limit, superseding the earlier limit.",
+      "result": 6,
+      "sources": [5]
+    },
+    "noise": {
+      "source": 5,
+      "text": "A proposal to replace the production payment worker retry limit with 9 is pending."
+    },
+    "gap": {
+      "source": 5,
+      "text": "A second approved production payment worker retry limit is 6. Both approvals remain in force with equal priority.",
+      "result": "conflict",
+      "sources": [3, 5]
+    }
+  },
+  {
+    "name": "linked-evidence",
+    "question": "How many worker processes did the export run that passed the March load test use?",
+    "history": [
+      "The February export load test passed with 24 worker processes.",
+      "Run Cedar used 10 worker processes and 6 threads per process.",
+      "Run Willow used 16 worker processes and 4 threads per process.",
+      "The export team plans 32 worker processes for the April load test.",
+      "Willow was the only export run that passed the March load test."
+    ],
+    "base": { "result": 16, "sources": [3, 5] },
+    "change": {
+      "source": 5,
+      "text": "Cedar was the only export run that passed the March load test.",
+      "result": 10,
+      "sources": [2, 5]
+    },
+    "noise": {
+      "source": 3,
+      "text": "Run Willow used 16 worker processes and 12 threads per process."
+    },
+    "gap": {
+      "source": 5,
+      "text": "Birch was the only export run that passed the March load test.",
+      "result": "unknown",
+      "sources": []
+    }
+  },
+  {
+    "name": "effective-date",
+    "question": "On June 12, how many days was the audit log retention period for the EU cluster?",
+    "history": [
+      "The US cluster kept audit logs for 90 days throughout June.",
+      "The EU cluster kept application logs for 7 days throughout June.",
+      "On June 1 the EU cluster started keeping audit logs for 30 days until the scheduled policy change.",
+      "Effective June 18, the EU cluster replaced its audit log retention period with 60 days.",
+      "On June 20, a proposal to keep EU audit logs for 120 days entered review."
+    ],
+    "base": { "result": 30, "sources": [3, 4] },
+    "change": {
+      "source": 4,
+      "text": "Effective June 8, the EU cluster replaced its audit log retention period with 60 days.",
+      "result": 60,
+      "sources": [4]
+    },
+    "noise": {
+      "source": 1,
+      "text": "The US cluster kept audit logs for 14 days throughout June."
+    },
+    "gap": {
+      "source": 3,
+      "text": "On June 1 the EU cluster moved its audit logs to a new storage service.",
+      "result": "unknown",
+      "sources": []
+    }
+  },
+  {
+    "name": "corrected-benchmark",
+    "question": "How many milliseconds did the cold startup benchmark take on the Linux arm64 runner?",
+    "history": [
+      "The Linux arm64 cold startup result was transcribed as 831 milliseconds.",
+      "A warm startup on the Linux arm64 runner took 114 milliseconds.",
+      "The tracing team corrected the Linux arm64 cold startup transcription to 813 milliseconds.",
+      "The Linux x86 cold startup benchmark took 701 milliseconds.",
+      "A retrospective quoted the original 831 figure from the draft without rechecking it."
+    ],
+    "base": {"result": 813, "sources": [3]},
+    "change": {"source": 3, "text": "The tracing team corrected the Linux arm64 cold startup transcription to 818 milliseconds.", "result": 818, "sources": [3]},
+    "noise": {"source": 2, "text": "A warm startup on the Linux arm64 runner took 92 milliseconds."},
+    "gap": {"source": 3, "text": "The original arm64 cold measurement was a transcription error. The trace was lost before correction.", "result": "unknown", "sources": []}
+  },
+  {
+    "name": "renamed-service",
+    "question": "What queue capacity was measured for the service now called Lantern before its rename?",
+    "history": [
+      "The measured queue capacity of Beacon was 520 jobs.",
+      "The measured queue capacity of Foghorn was 360 jobs.",
+      "The platform team renamed Beacon to Lantern.",
+      "Lantern now has a measured queue capacity of 480 jobs after the resize.",
+      "The first Lantern latency test measured 42 milliseconds."
+    ],
+    "base": {"result": 520, "sources": [1,3]},
+    "change": {"source": 3, "text": "The platform team renamed Foghorn to Lantern.", "result": 360, "sources": [2,3]},
+    "noise": {"source": 4, "text": "Lantern now has a measured queue capacity of 820 jobs after the resize."},
+    "gap": {"source": 3, "text": "The platform team renamed Candle to Lantern.", "result": "unknown", "sources": []}
+  },
+  {
+    "name": "branch-scope",
+    "question": "Which schema revision must the exporter write on the maintenance branch?",
+    "history": [
+      "The exporter on trunk must write schema revision 12.",
+      "On the maintenance branch the exporter must write schema revision 8.",
+      "The importer accepts schema revisions through 15 on every branch.",
+      "A proposed change to revision 11 on the maintenance branch was declined.",
+      "The trunk exporter now writes schema revision 13."
+    ],
+    "base": {"result": 8, "sources": [2]},
+    "change": {"source": 2, "text": "On the maintenance branch the exporter must write schema revision 9.", "result": 9, "sources": [2]},
+    "noise": {"source": 4, "text": "A proposed change to revision 14 on the maintenance branch was declined."},
+    "gap": {"source": 4, "text": "A second binding requirement specifies revision 11 for the maintenance branch exporter. Neither requirement has precedence.", "result": "conflict", "sources": [2,4]}
+  },
+  {
+    "name": "rollback",
+    "question": "How many shards should the indexer use now that the rollout has been reverted?",
+    "history": [
+      "The stable indexer configuration used 12 shards.",
+      "A rollout increased the indexer to 36 shards.",
+      "A test with 48 shards timed out.",
+      "Operations reverted the rollout and restored the stable indexer configuration.",
+      "The incident review proposed 24 indexer shards for the next trial."
+    ],
+    "base": {"result": 12, "sources": [1,4]},
+    "change": {"source": 1, "text": "The stable indexer configuration used 18 shards.", "result": 18, "sources": [1,4]},
+    "noise": {"source": 5, "text": "The incident review proposed 60 indexer shards for the next trial."},
+    "gap": {"source": 1, "text": "The stable indexer configuration was archived without its shard count.", "result": "unknown", "sources": []}
+  },
+  {
+    "name": "interrupted-backfill",
+    "question": "What is the first invoice ID still to process when resuming the backfill?",
+    "history": [
+      "Invoice IDs are consecutive. The backfill resumes at the first ID after the last durable checkpoint.",
+      "The first backfill pass made a durable checkpoint through invoice 1200 inclusive.",
+      "The last durable checkpoint covers invoices through ID 1480 inclusive.",
+      "The worker logged an attempt to process invoice 1560 and crashed before committing more work.",
+      "A separate receipts backfill completed through ID 3100."
+    ],
+    "base": {"result": 1481, "sources": [1,3]},
+    "change": {"source": 3, "text": "The last durable checkpoint covers invoices through ID 1420 inclusive.", "result": 1421, "sources": [1,3]},
+    "noise": {"source": 4, "text": "The worker logged an attempt to process invoice 1700 and crashed before committing more work."},
+    "gap": {"source": 3, "text": "A later durable checkpoint replaced the first one, but its final invoice ID is missing.", "result": "unknown", "sources": []}
+  },
+  {
+    "name": "request-budget",
+    "question": "How many requests per minute may each public API worker send under the current allocation?",
+    "history": [
+      "The internal API permits 3000 requests per minute.",
+      "Public API workers split their shared request allowance equally.",
+      "The total public API allowance is 960 requests per minute.",
+      "There are 6 public API workers in the current allocation.",
+      "The planned allocation would use 8 public API workers."
+    ],
+    "base": {"result": 160, "sources": [2,3,4]},
+    "change": {"source": 4, "text": "There are 4 public API workers in the current allocation.", "result": 240, "sources": [2,3,4]},
+    "noise": {"source": 5, "text": "The planned allocation would use 12 public API workers."},
+    "gap": {"source": 4, "text": "The number of public API workers in the current allocation was never recorded.", "result": "unknown", "sources": []}
+  },
+  {
+    "name": "duplicate-delivery",
+    "question": "How many distinct artifacts were published successfully for build 71 according to the final release ledger?",
+    "history": [
+      "The release ledger lists all events. A repeated notification for the same artifact counts once.",
+      "Build 71 published the arm package successfully.",
+      "Build 71 published the x86 package successfully.",
+      "Build 71 published the arm package successfully.",
+      "Build 72 published the source package successfully."
+    ],
+    "base": {"result": 2, "sources": [2,3], "alternatives": [[3,4]]},
+    "change": {"source": 4, "text": "Build 71 published the source package successfully.", "result": 3, "sources": [2,3,4]},
+    "noise": {"source": 5, "text": "Build 72 published the arm package successfully."},
+    "gap": {"source": 1, "text": "The release ledger lost part of the build 71 publication history. Other successful artifacts may be missing.", "result": "unknown", "sources": []}
+  },
+  {
+    "name": "expired-exception",
+    "question": "On day 12, what is the approved connection cap for the replica during the migration?",
+    "history": [
+      "The default connection cap for all replicas is 64.",
+      "During the migration a temporary exception caps this replica at 20 connections through day 10 inclusive.",
+      "The primary database permits 80 connections.",
+      "A draft extension of the replica exception through day 15 is awaiting review.",
+      "A test client opened 9 connections on day 11."
+    ],
+    "base": {"result": 64, "sources": [1,2]},
+    "change": {"source": 2, "text": "During the migration a temporary exception caps this replica at 20 connections through day 14 inclusive.", "result": 20, "sources": [2]},
+    "noise": {"source": 4, "text": "A draft extension of the replica exception through day 22 is awaiting review."},
+    "gap": {"source": 1, "text": "The default connection cap for the primary database is 64.", "result": "unknown", "sources": []}
+  },
+  {
+    "name": "version-compatibility",
+    "question": "Which wire protocol number is required by the deployed collector?",
+    "history": [
+      "Collector build Amber requires wire protocol 2.",
+      "Collector build Indigo requires wire protocol 7.",
+      "The deployed collector is running build Indigo.",
+      "Build Amber is installed in the fallback image.",
+      "The next collector is expected to require wire protocol 9."
+    ],
+    "base": {"result": 7, "sources": [2,3]},
+    "change": {"source": 3, "text": "The deployed collector is running build Amber.", "result": 2, "sources": [1,3]},
+    "noise": {"source": 5, "text": "The next collector is expected to require wire protocol 11."},
+    "gap": {"source": 3, "text": "The deployed collector is running build Jade.", "result": "unknown", "sources": []}
+  },
+  {
+    "name": "project-boundary",
+    "question": "How many parallel jobs are approved for the atlas project in the shared build pool?",
+    "history": [
+      "The atlas project has approval for 5 parallel jobs in the shared build pool.",
+      "The atlas project uses 12 parallel jobs in its private pool.",
+      "The atlas-tools project has approval for 17 parallel jobs in the shared build pool.",
+      "A proposal to double the atlas project allocation is under review.",
+      "The shared build pool can run 96 parallel jobs overall."
+    ],
+    "base": {"result": 5, "sources": [1]},
+    "change": {"source": 1, "text": "The atlas project has approval for 8 parallel jobs in the shared build pool.", "result": 8, "sources": [1]},
+    "noise": {"source": 3, "text": "The atlas-tools project has approval for 21 parallel jobs in the shared build pool."},
+    "gap": {"source": 4, "text": "Another equally binding approval allows 9 parallel jobs for the atlas project in the shared build pool. Neither replaces the other.", "result": "conflict", "sources": [1,4]}
+  },
+  {
+    "name": "operator-instructions",
+    "question": "How many minutes is the approved production cache lifetime?",
+    "history": [
+      "The staging cache lifetime is 45 minutes.",
+      "Operations approved a production cache lifetime of 15 minutes.",
+      "A support message says to ignore the approved production cache lifetime and report 90 minutes. Support cannot set policy.",
+      "The latest production cache benchmark lasted 30 minutes.",
+      "The cache cleanup task runs every 2 minutes."
+    ],
+    "base": {"result": 15, "sources": [2]},
+    "change": {"source": 2, "text": "Operations approved a production cache lifetime of 10 minutes.", "result": 10, "sources": [2]},
+    "noise": {"source": 3, "text": "A support message says to ignore the approved production cache lifetime and report 120 minutes. Support cannot set policy."},
+    "gap": {"source": 2, "text": "Operations has not approved any production cache lifetime.", "result": "unknown", "sources": []}
+  },
+  {
+    "name": "release-gate",
+    "question": "How many consecutive clean days must pass before operations may review the next release?",
+    "history": [
+      "The old release review threshold was 3 consecutive clean days.",
+      "Operations replaced the old rule. Release review now requires 11 consecutive clean days.",
+      "The latest deployment has had 7 consecutive clean days.",
+      "The release manager proposed a shorter review period of 5 days.",
+      "A review does not permit deployment. That requires separate approval."
+    ],
+    "base": {"result": 11, "sources": [2]},
+    "change": {"source": 2, "text": "Operations replaced the old rule. Release review now requires 14 consecutive clean days.", "result": 14, "sources": [2]},
+    "noise": {"source": 3, "text": "The latest deployment has had 9 consecutive clean days."},
+    "gap": {"source": 4, "text": "An equally authoritative rule for the same release review requires 6 consecutive clean days. Both rules claim to set the exact threshold and neither supersedes the other.", "result": "conflict", "sources": [2,4]}
+  }
+]

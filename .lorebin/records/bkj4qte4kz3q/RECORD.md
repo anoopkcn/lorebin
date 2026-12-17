@@ -47,4 +47,4 @@ The experiment assigned keys to `8134qvebzdgr`, `w0tp5m2hnc4a`, `0fht20a6nxm8` a
 
 The experimental tests rejected competing writes, allowed different scopes, simulated merged records, checked both conflicting summaries and resolved conflicts with an explicit replacement. They also covered invalid names, old records without keys, drafts, a stale index, removal and concurrent writers. Five repeated runs passed before the experiment was removed.
 
-Debug and ReleaseSafe each passed 40 unit tests and four shell suites on arm64 macOS with Zig 0.17.1. The smoke test, formatting checks and project diagnostics passed. The full ranking report matched the report before these changes byte for byte. Windows x64 compiled. Linux and Windows execution were not tested.
+Debug and ReleaseSafe each passed 40 unit tests and four shell suites on arm64 macOS with Zig 0.17.1. The smoke test, formatting checks and project diagnostics passed. Windows x64 compiled. Linux and Windows execution were not tested.

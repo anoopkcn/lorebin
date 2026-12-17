@@ -37,7 +37,7 @@ The `--since REV` filter selects records with a changed input that also differs 
 
 On arm64 macOS, Debug and ReleaseSafe passed 42 unit tests and five shell suites. The CLI tests cover two different dependencies, an empty report, missing revisions, text and JSON, superseded notes and the scope of staged and unstaged warnings. The tests also check that the standalone commands and incompatible views are rejected. The smoke test and Windows x64 cross-build passed. Windows and Linux execution remain untested.
 
-With Git 2.56.0 and 1,000 records sharing a commit and input, Git Trace2 counted three calls for a dependency upgrade in a clean checkout, four for an unstaged edit and zero for brief search. Both `show --stale` reports matched the prototype JSON byte for byte for all 1,000 records. Each additional distinct clean baseline needs its own index comparison. The ranking benchmark kept 18 of 20 expected results in the top three and found all 20 with brief search.
+With Git 2.56.0 and 1,000 records sharing a commit and input, Git Trace2 counted three calls for a dependency upgrade in a clean checkout, four for an unstaged edit and zero for brief search. Both `show --stale` reports matched the prototype JSON byte for byte for all 1,000 records. Each additional distinct clean baseline needs its own index comparison.
 
 ## Verification conditions (2026-12-16T01:43:18.715Z)
 

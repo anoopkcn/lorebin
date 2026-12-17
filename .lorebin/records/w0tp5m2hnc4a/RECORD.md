@@ -14,14 +14,3 @@ The person or agent that changes Markdown outside Lorebin runs `lorebin sync ID`
 ## Why
 
 Checking the metadata of every record dominated the time for selective searches. An in-place file edit left both parent directory timestamps unchanged in a local test. A background watcher would add a process and platform-specific recovery. Explicit synchronization also works in projects that do not use Git.
-
-## Measurements
-
-On an arm64 Mac with Zig 0.17.1 in ReleaseSafe mode, I compared the default commands at `56f3755` and with this change. I used the generator from task sy4zby8j0r9z with 10,000 records and a warm index. These are medians of 11 alternating runs in fresh processes. The list and search JSON matched byte for byte between builds.
-
-| Command | Before | After |
-|---|---:|---:|
-| `search --local zircon --json` | 14.28 ms | 2.75 ms |
-| `list --ready -n 10 --json` | 14.05 ms | 2.61 ms |
-
-After a same-size edit to one matching file, a targeted sync took 3.05 ms and a full sync took 14.91 ms. Each reported one update and the next search returned the changed passage. These measurements cover local storage only.

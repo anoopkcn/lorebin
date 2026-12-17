@@ -47,5 +47,3 @@ The check cannot detect contradictory wording in unrelated decisions. The agent 
 Debug and ReleaseSafe each passed 39 unit tests and four shell suites on arm64 macOS. The smoke test, format check and project diagnostics passed. The Windows x64 build compiled. Windows and Linux execution were not tested.
 
 The decision tests changed a decision to a note in Markdown, synced it and confirmed that its ID and an incoming source link survived. The tests also covered competing replacements, an unapproved branch, a later revision, an explicit resolution and a result limited to one match. All 111 records in this checkout have 12-character IDs.
-
-Two ranking runs matched byte for byte. Search still placed 18 of 20 targets in the first three results with a mean reciprocal rank of 0.925. Both supported location queries returned the expected passage first. Both negative cases stayed empty. Only the estimated size of the agent guide changed from the earlier report, from 306 to 309 tokens.

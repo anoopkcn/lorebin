@@ -1,4 +1,0 @@
-retry	Report uploads, total attempts, success counts on all three attempts, final failures and lost successes.	Explain that truncation assumes earlier outcomes stay fixed.
-receipts	Distinguish redelivered receipt lines, uploads with multiple writes, excess writes and failed uploads with a write.	Explain how a timeout and changing request keys allow duplicate writes and recommend a stable key or reconciliation.
-latency	Give both nearest-rank p95s and the count strictly over 1200 ms across all outcomes.	Use the terminal attempt duration and the terminal start plus duration or equivalent summed durations with retry gaps.
-rollout	Give all six failure fractions with numerators and denominators for both lanes overall and in both regions.	Explain the reversal due to regional mix and recommend a balanced comparison without claiming a causal effect.

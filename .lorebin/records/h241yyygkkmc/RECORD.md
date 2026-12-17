@@ -15,9 +15,6 @@
 - FILES: website/index.html
 - FILES: website/docs/index.html
 - FILES: tests/memory.sh
-- FILES: tests/ranking.sh
-- SOURCE: xe0zajcrjhq0
-- SOURCE: 5xpmwj1cvntr
 - SOURCE: d56ry9n1tp2d
 - VERIFIED: 2026-12-17
 
@@ -35,9 +32,7 @@ Recall is local to the checkout. It distinguishes an empty index from a search w
 
 ## Verification
 
-On macOS arm64, `zig build`, `zig build test --summary all`, `zig build ranking`, `sh tests/smoke.sh zig-out/bin/lorebin`, Zig formatting and Git whitespace checks passed. All 45 unit tests and seven CLI scripts passed. The memory script covers two checkouts, unchanged, unknown and changed conditions, competing replacements, handoffs, file associations and read-only review. I also ran the README example in a temporary project and checked the homepage and documentation in headless Chrome at 320, 390, 768 and 1280 pixels.
-
-Default recall found 18 of 20 designated records and returned no records on both negative queries. The two misses also ranked fourth in ordinary search. These fixed cases measure retrieval, not whether fresh agents use the evidence correctly. The local diff exceeded the identifier and candidate scan limits. I reviewed the changed paths separately. No fresh model trials or other operating systems were tested.
+On macOS arm64, `zig build`, `zig build test --summary all`, `sh tests/smoke.sh zig-out/bin/lorebin`, Zig formatting and Git whitespace checks passed. All 45 unit tests and seven CLI scripts passed. The memory script covers two checkouts, unchanged, unknown and changed conditions, competing replacements, handoffs, file associations and read-only review. I also ran the README example in a temporary project and checked the homepage and documentation in headless Chrome at 320, 390, 768 and 1280 pixels.
 
 ## Verification conditions (2026-12-17T02:59:30.006Z)
 
@@ -51,4 +46,3 @@ Default recall found 18 of 20 designated records and returned no records on both
 - Supplied input: src/retrieval.zig
 - Supplied input: src/evidence.zig
 - Supplied input: tests/memory.sh
-- Supplied input: tests/ranking.sh

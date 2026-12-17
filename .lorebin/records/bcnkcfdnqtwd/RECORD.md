@@ -30,5 +30,3 @@ The local `lorebin.nvim` plugin already consumes ranked passages. Its `lua/loreb
 ## Verification
 
 On macOS with Zig 0.17.1, the Debug and ReleaseSafe suites passed all eight steps, including 13 unit tests, the CLI suite and the embedded skill checks. The new CLI checks cover duplicate paragraphs, CRLF, fences, title-only records, cached edits and tight byte limits across projects. The smoke test and formatting checks passed.
-
-I compared all 22 fixed ranking queries with the executable built at `0aa05c3`. Plain text matched byte for byte and JSON matched after removing the new field. I checked the first line of all 367 returned passages against the fixture files. The separate Neovim plugin was outside this task.

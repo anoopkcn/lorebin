@@ -33,7 +33,7 @@ Each check has its own Markdown section so even identical timestamps keep distin
 
 ## Verification
 
-Debug and ReleaseSafe passed 40 unit tests and five shell suites on arm64 macOS. The smoke test, formatting, diff checks and Windows x64 cross-build passed. The ranking output matched the previous run byte for byte. Windows and Linux execution remain untested.
+Debug and ReleaseSafe passed 40 unit tests and five shell suites on arm64 macOS. The smoke test, formatting, diff checks and Windows x64 cross-build passed. Windows and Linux execution remain untested.
 
 The CLI tests preserved the original text, date-only records and two distinct checks across edits, sync and an index rebuild. They verified that a command-like version stayed literal and an unrelated environment value was absent from the Markdown, both indexes and JSON output. A separate nested checkout test covered unstaged and untracked changes, ignored files and edits outside the project. The Git index stayed unchanged during capture. The index test also recovered two checks with the same timestamp and kept a later example out of the observed fields.
 

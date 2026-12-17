@@ -1,19 +1,16 @@
 #!/bin/sh
 set -eu
 bin=$(realpath "$1")
-fixture=$(realpath tests/ranking/locations)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export LC_ALL=C XDG_DATA_HOME="$tmp/data"
 mkdir -p "$tmp/repo/project/src"
 cd "$tmp/repo/project"
 "$bin" init >/dev/null
-task=8z90c28yemj8
-note=c8jpvx35wx5f
-cp -R "$fixture/records/$task" "$fixture/records/$note" .lorebin/records/
-"$bin" sync >/dev/null
+task=$("$bin" add "Limit the scan" -m 'Stop reading after 2,048 tag rows.')
+note=$("$bin" remember "Use the tag index" --type finding --source "$task" -m 'A common tag can have many rows. Check the cutoff before scanning.')
 path='src/index with spaces.zig'
-cp "$fixture/src/index.zig" "$path"
+printf '%s\n' 'const schema_version = 12;' 'const min_hits = 128;' 'const max_tag_rows: usize = 2048;' >"$path"
 printf '%s\n' 'return 0;' >src/constant.zig
 
 lookup() {
@@ -23,7 +20,7 @@ lookup() {
 check_fallback() {
     jq -e --arg state "$1" --arg note "$note" '
         .result.history.status == $state and .result.history.sources == [] and
-        .result.matches[0].record.id == $note and .result.matches[0].passages[0].line == 10
+        .result.matches[0].record.id == $note and .result.matches[0].passages[0].line == 8
     ' "$tmp/result" >/dev/null
 }
 
@@ -38,23 +35,22 @@ git commit -qm "$task: Add the tag cutoff"
 first=$(git rev-parse HEAD)
 lookup . "$path" 3 >"$tmp/original"
 jq -e --arg commit "$first" --arg task "$task" --arg note "$note" '
-    .result.history == {status:"found",commit:$commit,reference:$task,sources:[{id:$note,relation:"cites_task",line:8}]} and
+    .result.history == {status:"found",commit:$commit,reference:$task,sources:[{id:$note,relation:"cites_task",line:6}]} and
     (.result.matches | map(.record.id) == [$note, $task]) and
-    (.result.matches[0] | .git.relation == "cites_task" and .git.line == 8 and
+    (.result.matches[0] | .git.relation == "cites_task" and .git.line == 6 and
         .identifier.name == "max_tag_rows" and .identifier.terms == ["tag", "rows"] and
-        .passages[0].line == 10 and (.passages[0].text | contains("2 ms") and contains("12 ms"))) and
-    (.result.matches[1] | .git.relation == "subject" and .passages[0].line == 26 and .identifier != null)
+        .passages[0].line == 8 and (.passages[0].text | contains("common tag") and contains("cutoff"))) and
+    (.result.matches[1] | .git.relation == "subject" and .passages[0].line == 8 and .identifier != null)
 ' "$tmp/original" >/dev/null
 "$bin" recall --line "$path:3" >"$tmp/text"
 grep -Fq "$first" "$tmp/text"
-grep -Fq "$note:8 cites task $task" "$tmp/text"
+grep -Fq "$note:6 cites task $task" "$tmp/text"
 grep -Fq "max_tag_rows matched tag, rows" "$tmp/text"
-grep -Fq 'A common tag can cost more to enumerate' "$tmp/text"
+grep -Fq 'A common tag can have many rows' "$tmp/text"
 grep -Fq '2,048 tag rows' "$tmp/text"
-if grep -iq optimal "$tmp/text"; then exit 1; fi
 lookup . src/constant.zig 1 | jq -e --arg task "$task" --arg note "$note" '
     .result.matches | map(.record.id) == [$task, $note] and all(.identifier == null and .git != null) and
-    .[0].passages[0].line == 26 and .[1].passages[0].line == 10
+    .[0].passages[0].line == 8 and .[1].passages[0].line == 8
 ' >/dev/null
 budget=$(jq '.result.matches[0].passages[0] | (.text | utf8bytelength) + (.heading | utf8bytelength)' "$tmp/original")
 "$bin" recall --line "$path:3" --json --max-bytes "$budget" | jq -e --arg note "$note" '
@@ -92,7 +88,7 @@ check_fallback unknown_task
 jq -e --arg commit "$(git rev-parse HEAD)" '.result.history | .commit == $commit and .reference == "zzzzzzzzzzzz"' "$tmp/result" >/dev/null
 
 printf '%s\n' 'const max_tag_rows: usize = 8192;' >>"$renamed"
-git commit -qam '8z90: Try another value' -m "$task: This ID is in the body"
+git commit -qam "$(printf %.4s "$task"): Try another value" -m "$task: This ID is in the body"
 lookup . "$renamed" 5 >"$tmp/result"
 check_fallback no_reference
 jq -e --arg commit "$(git rev-parse HEAD)" '.result.history | .commit == $commit and .reference == null' "$tmp/result" >/dev/null

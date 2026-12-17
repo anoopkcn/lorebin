@@ -32,8 +32,8 @@ jobs:
           version: 0.17.1
       - name: Run unit and CLI tests
         run: zig build test
-      - name: Measure search ranking
-        run: zig build ranking
+      - name: Run the benchmark
+        run: zig build benchmark
       - name: Build and verify the release archives
         env:
           VERSION: ${{ steps.version.outputs.version }}

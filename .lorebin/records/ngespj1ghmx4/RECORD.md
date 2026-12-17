@@ -13,7 +13,7 @@ Make `lorebin doctor` report record mistakes that the skill currently asks agent
 
 ## Findings
 
-Ten closed tasks still showed a next step in `resume`. Some instructions described work the same record said was complete. Others contained benchmark findings worth keeping under their own headings.
+Ten closed tasks still showed a next step in `resume`. Some instructions described work the same record said was complete. Others contained findings worth keeping under their own headings.
 
 The [earlier investigation](../33fb25fe1fb9/RECORD.md) showed that a proposal with `SUPERSEDES` could outrank the decision it cited. Proposals should cite that decision with `SOURCE` until a maintainer approves the replacement.
 

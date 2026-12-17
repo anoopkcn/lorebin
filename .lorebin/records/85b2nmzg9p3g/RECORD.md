@@ -73,7 +73,7 @@ Each compatible project contained two decisions, a note, two tasks and a pending
 
 I forced the index version to 999 and checked that a rebuild recovered all five records. I separately set the registry version to 999 and 0, checked for exit 1 and compared the rejected files byte for byte. I restored the saved registry, removed a required creation time from a record and checked that sync failed with exit 2. Restoring the original file and syncing reproduced all 14 results. The `v0.4.6` test compared the registry and project before and after the refused upgrade.
 
-The main checkout passed `zig build test` with 44 tests and 11 build steps. The ranking suite found 18 of 20 targets in the first three results and all 20 in brief search. Both negative searches stayed empty. The ReleaseSafe smoke test, shell syntax, Zig formatting, `git diff --check` and `lorebin doctor` passed. Linux and Windows execution, a converter for old IDs and rollback after concurrent writes remain untested.
+The main checkout passed `zig build test` with 44 tests and 11 build steps. The ReleaseSafe smoke test, shell syntax, Zig formatting, `git diff --check` and `lorebin doctor` passed. Linux and Windows execution, a converter for old IDs and rollback after concurrent writes remain untested.
 
 I checked the project ID change separately in `e841bc8` and repeated all eight comparisons with the registry checks in `88f34ff`. Project ID assignment now checks the directory names under its write lock without copying or sorting the IDs. The CLI suite covers a checkout missing its project ID and confirms that a directory with only an attachment still allows the upgrade.
 

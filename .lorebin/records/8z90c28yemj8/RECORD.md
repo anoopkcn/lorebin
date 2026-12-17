@@ -31,10 +31,4 @@ Build new indexes in batches of 1,024 records inside one transaction. Create sec
 
 ## Verification
 
-Debug and ReleaseSafe passed 33 unit tests and both shell suites on arm64 macOS with Zig 0.17.1. The smoke test passed. The fixed ranking report matched 895c03f. All 656 additional search comparisons matched byte for byte, as did nine terminal views and eight lookups. Eight concurrent writers made 120 edits. Search found each change once, and sync and doctor reported no issues.
-
-In alternating ReleaseSafe runs against 895c03f, a two-word search on 10,000 generated tasks with one link fell from 674 to 37 ms. Across ten connected projects with 1,000 tasks each, brief search fell from 165 to 39 ms. At 100,000 tasks, showing a slug fell from 71 to 2.3 ms, editing by slug from 142 to 3.4 ms, and listing ten tasks in a terminal from 87 to 6.6 ms. An unfiltered two-word search fell from 580 to 221 ms. Single-word search times were almost unchanged.
-
-At 100,000 tasks the median fresh build fell from 3.22 to 2.95 seconds. Peak memory fell from 355 to 22 MiB for a fresh build, 48 to 25 MiB for an unchanged sync, 393 to 38 MiB for doctor and 393 to 18 MiB for ref. Creating secondary indexes during insertion slowed builds in an earlier trial. Creating them after insertion reduced build time and left the final database about 1.1% larger than the original.
-
-These measurements include process startup with a warm filesystem cache. They do not cover Linux, Windows, network storage or a cold filesystem cache.
+Debug and ReleaseSafe passed 33 unit tests and both shell suites on arm64 macOS with Zig 0.17.1. The smoke test passed. All 656 search comparisons matched byte for byte, as did nine terminal views and eight lookups. Eight concurrent writers made 120 edits. Search found each change once, and sync and doctor reported no issues.

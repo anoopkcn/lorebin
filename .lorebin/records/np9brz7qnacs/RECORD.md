@@ -34,6 +34,6 @@ Pass a full commit ID, a unique prefix of at least four hexadecimal digits or HE
 
 ## Verification
 
-The short ID ac689b8 found task 8z90c28yemj8 and the 2 ms to 12 ms tag-filtering measurement in c8jpvx35wx5f. Tests confirmed equivalent short and full IDs, HEAD, root and merge commits, an empty commit, a commit without a task link, a shallow boundary, invalid inputs and working edits after the commit. The tests used local temporary repositories.
+The short ID ac689b8 found task 8z90c28yemj8 and the tag-filtering finding in c8jpvx35wx5f. Tests confirmed equivalent short and full IDs, HEAD, root and merge commits, an empty commit, a commit without a task link, a shallow boundary, invalid inputs and working edits after the commit. The tests used local temporary repositories.
 
-On arm64 macOS with Zig 0.17.1, Debug and ReleaseSafe passed 39 unit tests and five shell suites. The smoke test and Windows x64 cross-build passed. Windows and Linux execution were not tested. Two ranking reports matched the previous report byte for byte. Both expected line explanations ranked first and both negative cases remained empty.
+On arm64 macOS with Zig 0.17.1, Debug and ReleaseSafe passed 39 unit tests and five shell suites. The smoke test and Windows x64 cross-build passed. Windows and Linux execution were not tested.

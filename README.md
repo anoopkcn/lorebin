@@ -212,6 +212,6 @@ Record summaries start with the ID, type or work status, and title. Pipes keep f
 
 This branch uses the five record types above. [Convert older record headers](UPGRADING.md) before opening an existing checkout. Use `lorebin help` for the local command reference and `lorebin search --connected QUERY` to search [connected projects](https://lorebin.io/docs/#connect-projects).
 
-See the [command reference](https://lorebin.io/docs/#command-reference), [agent benchmarks](tests/agents/README.md) and [contributing guide](CONTRIBUTING.md).
+See the [command reference](https://lorebin.io/docs/#command-reference), [benchmark](benchmark/README.md) and [contributing guide](CONTRIBUTING.md).
 
 Lorebin is available under the [MIT License](LICENSE).

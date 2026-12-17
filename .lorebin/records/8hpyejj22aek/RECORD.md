@@ -4,7 +4,6 @@
 - STATUS: CLOSED
 - CREATED: 2026-12-11T23:53:26.112Z
 
-
  multiple items in a single day should be sortable
 
 ## Resolution (2026-12-12)
@@ -27,6 +26,6 @@ The migration used directory creation times for 86 records. One directory had a 
 
 ## Verification (2026-12-15)
 
-The Debug and ReleaseSafe suites passed all 24 unit tests and both shell suites on macOS. The smoke test passed. The ranking benchmark reproduced the previous ranks for all 20 queries after search started using creation time to break ties before comparing IDs.
+The Debug and ReleaseSafe suites passed all 24 unit tests and both shell suites on macOS. The smoke test passed.
 
 The migration preserved 87 Lorebin records, 94 links, 15 attachments and four suggestions with their review histories. All full IDs and four-character prefixes resolved to the expected records in this checkout. `lorebin doctor` passed in Lorebin, zenv and hay. Connected search found the expected zenv record, and both its project slug and its full project ID resolved to the same record.

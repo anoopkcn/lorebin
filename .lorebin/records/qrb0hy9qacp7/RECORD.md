@@ -6,7 +6,7 @@
 - UPDATED: 2026-12-16T02:55:07.326Z
 - SLUG: cli-consistency
 - TAGS: roadmap, v0.11
-- FILES: README.md, website/docs/index.html, src/help.zig, skills/lorebin/SKILL.md, tests/cli.sh, tests/skill.sh, tests/smoke.sh, tests/ranking.sh
+- FILES: README.md, website/docs/index.html, src/help.zig, skills/lorebin/SKILL.md, tests/cli.sh, tests/skill.sh, tests/smoke.sh
 - DEPENDS-ON: cfg49f6d71kr
 - SOURCE: d56ry9n1tp2d, 21sxdh72g88y, tbk0v4q5hy50
 - FILES: website/index.html
@@ -22,7 +22,7 @@ Check that developers, agents and scripts can use the revised CLI reliably befor
 
 - Compare the v0.10 and v0.11 command lists, counting nested actions and aliases. Show which commands users can stop learning. Document the new commands and check exit codes and JSON results. Remove obsolete command forms without compatibility aliases.
 - Run the documented workflows in temporary projects. Check that CLI help, the README, website and agent guidance agree. Preserve the short path from `search --brief` to `show ID --brief`.
-- Run `zig build test`, the smoke test and `zig build ranking`. Compare output size, help calls and incorrect invocations for the same lookups. Report any regressions or untested cases for v0.12.
+- Run `zig build test` and the smoke test. Compare output size, help calls and incorrect invocations for the same lookups. Report any regressions or untested cases for v0.12.
 
 ## Resolution
 
@@ -30,7 +30,7 @@ The top-level menu has 19 commands, down from 22. Project and skill still have 1
 
 ## Verification
 
-On macOS, `zig build test`, `sh tests/smoke.sh zig-out/bin/lorebin`, `zig build ranking` and `git diff --check` passed. The previous working build and this build produced identical ranking reports. The expected record ranked in the first three for 18 of 20 searches. Brief search found all 20. Both negative queries stayed empty.
+On macOS, `zig build test`, `sh tests/smoke.sh zig-out/bin/lorebin` and `git diff --check` passed.
 
 The same `search --brief` and `show --brief` lookup used two invocations, zero help calls, zero errors and 161 output bytes on each build. The main help fell from 1,971 to 1,502 bytes. Sample JSON matched for normal and brief search and show, both verification views, related work, suggestion history and a single-direction list. Invalid combinations exit 2. All 41 command reference entries resolved and the README example worked in a temporary project. Fresh agent sessions and execution on Linux and Windows remain for v0.12.
 

@@ -7,7 +7,7 @@
 - SLUG: experiment-format
 - FILES: DESIGN.md, src/Record.zig
 - DEPENDS-ON: 5q9xdm994nrp
-- SOURCE: xq3ywxafmprm, c8jpvx35wx5f, 8z90c28yemj8
+- SOURCE: c8jpvx35wx5f, 8z90c28yemj8
 - SOURCE: 21sxdh72g88y
 - TAGS: dropped
 

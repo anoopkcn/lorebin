@@ -24,6 +24,6 @@ The default list selects open tasks, including blocked tasks. Use `--current` fo
 
 ## Verification
 
-On macOS, Debug and ReleaseSafe each passed 28 unit tests and both shell suites. The smoke test, formatting check and whitespace check passed. The ranking check found all 20 expected records in brief search and 18 in the first three results. The tests cover the index and Markdown fallback, superseded notes and decisions, blocked and closed tasks, limits and inbox states.
+On macOS, Debug and ReleaseSafe each passed 28 unit tests and both shell suites. The smoke test, formatting check and whitespace check passed. The tests cover the index and Markdown fallback, superseded notes and decisions, blocked and closed tasks, limits and inbox states.
 
 In a terminal, Hay showed zero open tasks, nine notes and one inbox item. zenv showed its single open task and counted nine notes. At 24 and 40 columns, the counts stayed with their labels. Piped output kept full IDs and JSON returned only the selected records.

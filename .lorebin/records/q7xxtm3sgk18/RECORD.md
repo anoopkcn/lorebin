@@ -13,7 +13,6 @@
 - FILES: src/main.zig
 - FILES: build.zig
 - FILES: tests/history.sh
-- FILES: tests/ranking/locations.zig
 - FILES: CONTRIBUTING.md
 - VERIFIED: 2026-12-15
 
@@ -41,4 +40,4 @@ At `v0.7.5`, Git attributes `src/index.zig:29` to `ac689b8092e852c37dd379a3143c7
 
 The [local Git fixture](../../../tests/history.sh) covers a nested project, spaces and special characters in filenames, a rename, a shallow clone, an untracked file, an uncommitted line, missing Git, a plain directory, unknown and abbreviated IDs, a note ID, an oversized file, both link directions, shell syntax in data and paths outside the project. A separate test with a slow Git substitute checked the offline environment and confirmed that the timeout still allowed text results.
 
-On arm64 macOS with Zig 0.17.1, Debug and ReleaseSafe each passed all 38 unit tests and three shell suites. The `zig build ranking` report stayed identical. Linux and Windows were not tested.
+On arm64 macOS with Zig 0.17.1, Debug and ReleaseSafe each passed all 38 unit tests and three shell suites.

@@ -7,7 +7,7 @@
 - SLUG: experiment-compare
 - FILES: src/main.zig, src/help.zig, tests/cli.sh
 - DEPENDS-ON: 7dgs7ag37gn4
-- SOURCE: xq3ywxafmprm, 8z90c28yemj8
+- SOURCE: 8z90c28yemj8
 - SOURCE: 21sxdh72g88y
 - TAGS: dropped
 
@@ -23,4 +23,4 @@ Let a reader compare an experiment with a baseline and see which differences in 
 
 ## Resolution
 
-Dropped from scope. Compare runs in the benchmark tool and save the conclusion in `Findings`.
+Dropped from scope. Keep the conclusion in `Findings`.

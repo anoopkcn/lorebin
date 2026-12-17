@@ -4,8 +4,6 @@
 - STATUS: CLOSED
 - CREATED: 2026-12-16T10:59:40.285Z
 - UPDATED: 2026-12-16T11:08:05.478Z
-- SOURCE: mknpat8q699z
-- SUGGESTION: s-nt33nakkxkct
 - FILES: src/source.zig, tests/cli.sh
 - FILES: src/Record.zig
 - FILES: src/main.zig
@@ -14,7 +12,7 @@
 - FILES: website/docs/index.html
 - VERIFIED: 2026-12-16
 
-The Git-only handoff trial 07 found a filename that does not fit on a single Markdown property line. I confirmed this on the current checkout using a temporary Git repository on macOS. Put an existing TODO input from the CLI tests in a file named `two` followed by a newline and `lines.zig`. The project-wide JSON preview shows the full path. After `todo --apply`, the task has `- FILES: two` and the rest of the name is on a separate line. A lookup with `list --file two` finds that task.
+A filename containing a newline cannot fit on a single Markdown property line. I confirmed this on the current checkout using a temporary Git repository on macOS. Put an existing TODO input from the CLI tests in a file named `two` followed by a newline and `lines.zig`. The project-wide JSON preview shows the full path. After `todo --apply`, the task has `- FILES: two` and the rest of the name is on a separate line. A lookup with `list --file two` finds that task.
 
 Check the path before converting. If a filename cannot round-trip through the record format, report it and leave both the file and task list unchanged. Cover the preview, apply and file lookup in a disposable project.
 

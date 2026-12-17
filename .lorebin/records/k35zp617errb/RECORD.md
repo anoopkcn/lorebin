@@ -28,6 +28,6 @@ The installer recognizes the original unversioned file and the 477-byte version 
 
 In a temporary project, an independent agent received a shipment report bug without a request to use Lorebin. It found the existing task, recorded how a missing final newline caused data loss and closed the task with a regression check. It left one pending suggestion about a similar loop in the refund report. A read-only follow-up confirmed the second bug. The record checksum and inbox JSON stayed unchanged.
 
-The trial supplied the local skill catalog. It did not test discovery in each supported agent. On macOS with Zig 0.17.1, the Debug and ReleaseSafe suites, smoke test and skill validator passed. The upgrade tests cover both previous versions and preserve edited copies.
+The check supplied the local skill catalog. It did not test discovery in each supported agent. On macOS with Zig 0.17.1, the Debug and ReleaseSafe suites, smoke test and skill validator passed. The upgrade tests cover both previous versions and preserve edited copies.
 
-The agent trial had no `AGENTS.md`. A separate test with only a personal skill installation loaded the guide and found the checkout from a subdirectory. Outside the checkout, `lorebin project info` returned exit code 3 and left the directory uninitialized.
+The agent had no `AGENTS.md`. A separate test with only a personal skill installation loaded the guide and found the checkout from a subdirectory. Outside the checkout, `lorebin project info` returned exit code 3 and left the directory uninitialized.

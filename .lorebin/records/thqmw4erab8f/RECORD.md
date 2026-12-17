@@ -8,7 +8,7 @@
 - TAGS: roadmap, v0.13
 - FILES: skills/lorebin/SKILL.md, skills/lorebin/references/records.md, skills/lorebin/references/handoff.md, tests/skill.sh
 - DEPENDS-ON: 8tahx6we9b88
-- SOURCE: 21sxdh72g88y, k35zp617errb, mknpat8q699z
+- SOURCE: 21sxdh72g88y, k35zp617errb
 - VERIFIED: 2026-12-16
 
 ## Objective

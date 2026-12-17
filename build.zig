@@ -18,9 +18,10 @@ pub fn build(b: *std.Build) void {
         tests.dependOn(&cli.step);
     }
 
-    const ranking = b.addSystemCommand(&.{ "sh", "tests/ranking.sh" });
-    ranking.addArtifactArg(exe);
-    b.step("ranking", "Measure search ranking on fixed queries").dependOn(&ranking.step);
+    const benchmark = b.addSystemCommand(&.{ "node", "tests/benchmark/compare.cjs", "run" });
+    benchmark.addArtifactArg(exe);
+    benchmark.addPassthruArgs();
+    b.step("benchmark", "Compare memory retrieval and persistence").dependOn(&benchmark.step);
 
     const release = b.step("release", "Pack Linux, macOS and Windows binaries in zig-out/releases");
     for ([_]std.Target.Query{

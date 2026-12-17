@@ -31,6 +31,6 @@ The new field name initially matched text searches for `update`. The index now s
 
 ## Verification
 
-On macOS with Zig 0.17.1, the Debug and ReleaseSafe suites passed all 25 unit tests and both shell suites. The smoke test, formatting checks and Git whitespace checks passed. The fixed ranking set found all 20 expected records in brief results and returned no matches on both negative queries.
+On macOS with Zig 0.17.1, the Debug and ReleaseSafe suites passed all 25 unit tests and both shell suites. The smoke test, formatting checks and Git whitespace checks passed.
 
 A separate check rebuilt two project indexes from Markdown. The first run missed two new notes in the top five symptom matches. After revising those titles, the same queries found both. The final set of 17 notes appeared in the first two results for their respective symptoms and in the matching file lists. This tests retrieval after recording. It does not measure how often a new agent will save a finding without a reminder.

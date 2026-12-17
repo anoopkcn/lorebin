@@ -26,17 +26,6 @@ The maintainer chose an opt-in lookup. `new --similar` saves the task and then r
 
 In text mode the reasons go to stderr and stdout still contains just the new ID. With `--json`, `.result.similar` holds the matches. A lookup failure leaves the task saved and returns `null` for that field.
 
-## Measurements
-
-I timed ReleaseSafe binaries built with Zig 0.17.1 on arm64 macOS 27.2.1 using the [record generator](../sy4zby8j0r9z/bench.py). Each cell gives the median milliseconds for seven CLI calls after a warmup. I alternated the order of the builds, closed each generated task between calls and removed the temporary index before each run in the unindexed cases. Each call created `Recheck cache` with `--file src/file2.zig --json`.
-
-| Starting records | Existing index | Prior `new` (ms) | Plain `new` (ms) | `new --similar` (ms) |
-|---:|---|---:|---:|---:|
-| 1,000 | No | 2.28 | 2.25 | 25.97 |
-| 1,000 | Yes | 2.83 | 2.78 | 10.09 |
-| 10,000 | No | 2.38 | 2.26 | 244.31 |
-| 10,000 | Yes | 3.03 | 2.96 | 19.40 |
-
 ## Verification
 
 `zig build test --summary all` passed. CLI fixtures cover text and JSON, repeated files, blocked tasks, exclusion of the new ID, a three-result limit, external edits, connected projects, missing indices and a failed lookup. The default command still creates a task without building an index.
