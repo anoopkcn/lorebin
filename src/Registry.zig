@@ -618,7 +618,7 @@ fn interruptBeforeWrite(r: Registry, p: Project, id: Str, target: ?Suggestion.Ta
         \\WHEN old.merge_revision IS NOT NULL AND new.status = 'pending'
         \\BEGIN SELECT RAISE(ABORT, 'interrupted before releasing the reservation'); END;
     );
-    try std.testing.expectError(error.AcceptanceDisabled, Suggestion.accept(r, p, id, target));
+    try std.testing.expectError(error.AcceptanceDisabled, Suggestion.accept(r, p, id, .{ .into = target }));
     try sqlite.exec(r.db, "DROP TRIGGER stop_before_write; DROP TRIGGER stop_cleanup");
     _ = try r.acceptance(p, .agent);
 }
@@ -628,7 +628,7 @@ fn interruptAfterWrite(r: Registry, p: Project, id: Str, target: ?Suggestion.Tar
         \\CREATE TRIGGER stop_after_write BEFORE INSERT ON suggestion_events WHEN new.event = 'accepted'
         \\BEGIN SELECT RAISE(ABORT, 'failed acknowledgement'); END;
     );
-    try std.testing.expectError(error.IndexFailed, Suggestion.accept(r, p, id, target));
+    try std.testing.expectError(error.IndexFailed, Suggestion.accept(r, p, id, .{ .into = target }));
     try sqlite.exec(r.db, "DROP TRIGGER stop_after_write");
 }
 
@@ -684,7 +684,7 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
     try testing.expectError(error.NotPending, Suggestion.finish(r, p, id, .inbox, null));
     _ = try r.acceptance(p, .manual);
     _ = try p.publish(r, record, "# Unrelated\n\n- TYPE: finding\n- CREATED: 2026-12-01T00:00:00.000Z\n");
-    try testing.expectError(error.SuggestionConflict, Suggestion.accept(r, p, id, null));
+    try testing.expectError(error.SuggestionConflict, Suggestion.accept(r, p, id, .{}));
     try testing.expectEqualStrings("Unrelated", (try p.read(record)).summary.title);
     try p.records.?.deleteTree(io, record);
 
@@ -693,7 +693,7 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
     try testing.expect((try p.read(record)).workHasStatus("OPEN"));
     const edited = try p.update(r, record, null, &.{.{ .append = .{ .section = "Progress", .text = "Reviewed." } }});
     _ = try r.acceptance(p, .disabled);
-    const accepted = try Suggestion.accept(r, p, id, null);
+    const accepted = try Suggestion.accept(r, p, id, .{});
     try testing.expectEqual(.accepted, accepted.state.status);
     try testing.expectEqual(0, (try Suggestion.counts(r, p.id.?)).inbox);
     try testing.expectEqualStrings(record, accepted.state.record_id.?);
@@ -701,7 +701,7 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
     try testing.expectEqual(1, (try p.ids()).len);
     var stale = p;
     stale.records = null;
-    try testing.expectEqualStrings(record, (try Suggestion.accept(r, stale, id, null)).state.record_id.?);
+    try testing.expectEqualStrings(record, (try Suggestion.accept(r, stale, id, .{})).state.record_id.?);
     const events = try accepted.history(r, p.id.?);
     try testing.expectEqual(4, events.len);
     try testing.expectEqualStrings("Private", events[1].text.?);
@@ -744,7 +744,7 @@ test "a retry needs local links only while the reserved record is missing" {
     try r.interruptBeforeWrite(p, item.id, null);
     const reserved = (try Suggestion.get(r, p.id.?, .inbox, item.id)).state.record_id.?;
     try p.records.?.rename(source.id, p.meta, "offline", io);
-    try testing.expectError(error.MissingRecord, Suggestion.accept(r, p, item.id, null));
+    try testing.expectError(error.MissingRecord, Suggestion.accept(r, p, item.id, .{}));
     try testing.expect(!try p.hasRecord(reserved));
     const waiting = try Suggestion.get(r, p.id.?, .inbox, item.id);
     try testing.expectEqual(.accepting, waiting.state.status);
@@ -752,14 +752,14 @@ test "a retry needs local links only while the reserved record is missing" {
 
     try p.meta.rename("offline", p.records.?, source.id, io);
     try p.records.?.rename(dependency.id, p.meta, "offline", io);
-    try testing.expectError(error.MissingRecord, Suggestion.accept(r, p, item.id, null));
+    try testing.expectError(error.MissingRecord, Suggestion.accept(r, p, item.id, .{}));
     try testing.expect(!try p.hasRecord(reserved));
     try p.meta.rename("offline", p.records.?, dependency.id, io);
     try r.interruptAfterWrite(p, item.id, null);
     const saved = try p.read(reserved);
     try p.records.?.rename(source.id, p.meta, "offline", io);
     _ = try r.acceptance(p, .disabled);
-    const accepted = try Suggestion.accept(r, p, item.id, null);
+    const accepted = try Suggestion.accept(r, p, item.id, .{});
     try testing.expectEqualStrings(reserved, accepted.state.record_id.?);
     try testing.expectEqualStrings(saved.text, (try p.read(reserved)).text);
     const events = try accepted.history(r, p.id.?);
@@ -783,7 +783,7 @@ test "a reserved merge still requires the reviewed target and local source" {
     const plan = try item.preview(r, p, original);
     try r.interruptBeforeWrite(p, item.id, .{ .id = target.id, .revision = plan.revision });
     const edited = try p.update(r, target.id, null, &.{.{ .title = "Later edit" }});
-    try testing.expectError(error.StaleReservation, Suggestion.accept(r, p, item.id, null));
+    try testing.expectError(error.StaleReservation, Suggestion.accept(r, p, item.id, .{}));
     try testing.expectEqualStrings(edited.revision, (try p.read(target.id)).summary.revision);
     const waiting = try Suggestion.get(r, p.id.?, .inbox, item.id);
     try testing.expectEqual(.accepting, waiting.state.status);
@@ -791,11 +791,11 @@ test "a reserved merge still requires the reviewed target and local source" {
 
     try p.root.writeFile(io, .{ .sub_path = original.summary.path, .data = original.text });
     try p.records.?.rename(source.id, p.meta, "offline", io);
-    try testing.expectError(error.MissingRecord, Suggestion.accept(r, p, item.id, null));
+    try testing.expectError(error.MissingRecord, Suggestion.accept(r, p, item.id, .{}));
     try testing.expectEqualStrings(original.text, (try p.read(target.id)).text);
     try p.meta.rename("offline", p.records.?, source.id, io);
-    _ = try Suggestion.accept(r, p, item.id, null);
-    const accepted = try Suggestion.accept(r, p, item.id, null);
+    _ = try Suggestion.accept(r, p, item.id, .{});
+    const accepted = try Suggestion.accept(r, p, item.id, .{});
     try testing.expectEqualStrings(target.id, accepted.state.record_id.?);
     const merged = try p.read(target.id);
     const stamped = try original.edited(arena, .{ .field = .{ .key = "UPDATED", .value = merged.summary.updated } });
@@ -824,7 +824,7 @@ test "a merge retry acknowledges the existing addition without replacing later e
     try testing.expect(mem.endsWith(u8, (try p.read(target.id)).text, plan.text));
     const edited = try p.update(r, target.id, null, &.{.{ .append = .{ .section = "Findings", .text = "Verified." } }});
     _ = try r.acceptance(p, .disabled);
-    const accepted = try Suggestion.accept(r, p, item.id, null);
+    const accepted = try Suggestion.accept(r, p, item.id, .{});
     try testing.expectEqualStrings(edited.revision, (try p.read(target.id)).summary.revision);
     const events = try accepted.history(r, p.id.?);
     try testing.expectEqual(2, events.len);

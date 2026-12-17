@@ -110,7 +110,7 @@ fn contentDetails(list: *List, arena: mem.Allocator, summary: Record.Summary, da
             }
         },
         .decision => |decision| {
-            if (data.subject != null or !mem.eql(u8, summary.title, decision.value)) try list.field("Value", decision.value);
+            if (data.subject != null or !mem.eql(u8, summary.title, decision.value)) try list.field(if (summary.state == .suggested) "Proposed value" else "Value", decision.value);
             if (!sections) return;
             if (decision.recheck) |text| try list.field("Reconsider when", text);
             if (decision.rationale) |text| try list.field("Rationale", text);

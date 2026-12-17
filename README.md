@@ -71,6 +71,8 @@ Each record has a permanent ID, a title, a type and timestamps. Use `--subject` 
 
 `resolve` considers decisions for one exact subject. It returns `conflict` when applicable choices disagree without an explicit override. It returns `unknown` when no choice applies or missing context leaves a choice uncertain. Neither result supplies a value. In scripts, inspect `.result.status` before using `.result.value` or `.result.ids` from `--json`. Constraints are shown for review. Lorebin does not evaluate rules written in prose.
 
+For a subject lookup, `recall` shows the choice for that exact subject before listing the evidence. It checks all candidates even with `--limit 1`. For example, `lorebin recall sender.batch_size --when driver=2` names the missing `lane`. Supply `--when lane=priority` to see the exception first. In JSON, read `.result.resolution` from subject recall or `.result` from `resolve`. The `missing` array lists condition names.
+
 Applicability, verification and lifecycle are separate. A choice can apply to driver 2 while its last check needs repeating. Pass `--dependency driver=2` to compare a recorded version. Inspect `explain ID` for changes to the evidence behind the choice.
 
 `.lorebin/records/ID/RECORD.md` holds the source of truth. For example, the observation above includes these Markdown properties alongside its timestamps and slug.
@@ -128,10 +130,10 @@ lorebin list --inbox --type decision
 lorebin show "$proposal" --full
 ```
 
-After review, accept the proposal to create a decision in this checkout. Use the new record ID to read the decision and the original suggestion ID to follow the review.
+Accept only the item you reviewed. Use `--type observation` for a measurement. A type mismatch exits with code 4 and leaves the submission unchanged. Creating a decision requires an explicit `--type decision`. Use it only after the team approves that choice.
 
 ```sh
-record=$(lorebin suggestion accept "$proposal")
+record=$(lorebin suggestion accept "$proposal" --type decision)
 lorebin show "$record" --brief
 lorebin suggestion history "$proposal"
 ```

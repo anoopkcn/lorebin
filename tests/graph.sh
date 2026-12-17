@@ -75,10 +75,18 @@ test "$(grep -Fc 'Passage:          Investigate batching' output)" = 0
 "$bin" resume --json | jq -e '.result == []' >/dev/null
 "$bin" resolve "$subject" --driver 1 --json | jq -e --arg old "$old" '.result | .value=="32" and .ids==[$old]' >/dev/null
 "$bin" resolve "$subject" --driver 2 --lane normal --json | jq -e --arg id "$default" '.result | .value=="16" and .ids==[$id]' >/dev/null
-"$bin" resolve "$subject" --driver 2 --json | jq -e '.result | .status=="unknown" and .value==null' >/dev/null
+"$bin" resolve "$subject" --driver 2 --json | jq -e '.result | .status=="unknown" and .value==null and .missing==["lane"]' >/dev/null
+"$bin" recall "$subject" --when driver=2 --limit 1 --json | jq -e '.result.resolution | .status=="unknown" and .value==null and .missing==["lane"]' >/dev/null
+"$bin" recall --subject sender --json | jq -e '.result.resolution == null' >/dev/null
+"$bin" recall "$subject" --when driver=2 | grep -Eq '^  Missing context: +lane$'
+"$bin" resolve "$subject" --driver 2 | grep -Eq '^  Missing context: +lane$'
 "$bin" resolve "$subject" --driver 3 --json | jq -e '.result | .status=="unknown" and .value==null' >/dev/null
 "$bin" resolve "$subject" --when driver=2 --when lane=priority --json >resolved
 jq -e --arg id "$special" '.result | .status=="resolved" and .ids==[$id] and .value=="4" and any(.candidates[]; .lifecycle=="overridden")' resolved >/dev/null
+"$bin" recall "$subject" --when driver=2 --when lane=priority --json | jq -e --slurpfile r resolved --arg id "$default" '
+    .result | .resolution == ($r[0].result | del(.candidates)) and any(.matches[]; .record.id==$id and .lifecycle=="overridden")' >/dev/null
+"$bin" recall "$subject" --when driver=2 --when lane=priority --limit 1 --json | jq -e --arg id "$special" '
+    .result | .resolution.value=="4" and .matches[0].record.id==$id' >/dev/null
 for days in 7 11 12; do
     "$bin" resolve "$subject" --driver 2 --lane priority --when cleanDays="$days" --when approval=operations --json | cmp - resolved
 done
@@ -143,6 +151,8 @@ peer=$("$bin" remember 'Another policy' --type decision --subject "$subject" --w
 "$bin" show "$peer" --brief --json | jq -e --arg special "$special" '.result.record.conflicts_with == $special' >/dev/null
 "$bin" show normal --brief --json | jq -e '.result.record.conflicts_with == null' >/dev/null
 "$bin" resolve "$subject" --driver 2 --lane priority --json | jq -e '.result | .status=="conflict" and .value==null and .ids==[]' >/dev/null
+"$bin" recall "$subject" --when driver=2 --when lane=priority --limit 1 --json | jq -e '
+    .result.resolution | .status=="conflict" and .value==null and .ids==[]' >/dev/null
 if "$bin" doctor --json >issues; then exit 1; fi
 jq -e '.result | length==1 and .[0].reason=="competing current decision"' issues >/dev/null
 merged=$("$bin" remember 'Approved reconciliation' --type decision --subject "$subject" --when driver=2 --when lane=priority --value 6 --overrides normal --supersedes "$peer" --supersedes priority)

@@ -287,12 +287,17 @@ pub fn suggestionAction(action: SuggestionAction) Str {
         .review => page("Save a private review of a pending inbox suggestion.", "suggestion review ID", section ++ message),
         .request => page("Ask the sender for changes to a pending inbox suggestion.", "suggestion request ID", message ++ "\nThe sender can read this request."),
         .reply => page("Send a follow-up to the recipient of a pending suggestion.", "suggestion reply ID", section ++ message ++ "\nThe connection must be enabled."),
-        .accept => page("Accept an inbox suggestion and print the local record ID.", "suggestion accept ID [--into RECORD (--preview | --revision HASH)]",
+        .accept => page("Accept an inbox suggestion and print the local record ID.", "suggestion accept ID [--type TYPE] [--into RECORD (--preview | --revision HASH)]",
             \\Check 'search --similar --id ID' and 'project acceptance' first. Agents need
             \\explicit approval in manual mode. Private reviews stay in the inbox.
             \\
+            \\  -t, --type TYPE                Require the reviewed suggestion type
             \\  --into RECORD --preview        Preview evidence for local work or a finding
             \\  --into RECORD --revision HASH  Append it once and keep the record's status
+            \\
+            \\Use --type observation to accept a measurement. A type mismatch exits 4
+            \\without accepting anything. Creating a decision requires --type decision
+            \\and approval for that choice. Approval of evidence does not cover policy.
             \\
             \\Omit --into to create a record of the proposed type. Its local links
             \\must resolve in this checkout. With --into, use the preview revision
@@ -321,7 +326,8 @@ pub fn command(cmd: Command) Str {
             \\Only an approved, applicable decision can supply a value. Conditions
             \\use exact text. Supply --when KEY=VALUE or use --KEY VALUE for
             \\a non-reserved key. Missing context can make the answer unknown.
-            \\Conflicting choices return conflict. Neither state supplies a value.
+            \\Check Missing context (.result.missing in JSON) for condition names.
+            \\Resolve each context separately. Conflicts and unknowns supply no value.
             \\Reconsideration criteria are reminders. They never change the value.
             \\Use --tool NAME=VERSION or --dependency NAME=VERSION to compare checks.
             \\  lorebin resolve sender.batch_size --when driver=2 --when lane=priority
@@ -347,6 +353,8 @@ pub fn command(cmd: Command) Str {
             \\
             \\A matching dotted subject takes precedence over plain text. Use
             \\--subject to select a parent or to disable text fallback.
+            \\Decisions on the exact subject are resolved before the result limit.
+            \\Use the heading (.result.resolution in JSON) to check the choice.
             \\Supply a query, a file or both. Text matches can include superseded
             \\passages for historical context. Follow the replacement before acting.
             \\Use --brief with text or files. It keeps scope and check warnings.
@@ -500,6 +508,8 @@ pub fn command(cmd: Command) Str {
             \\  -r, --reverse        Show the oldest items first
             \\
             \\Choose --inbox or --outbox to see pending and accepting suggestions.
+            \\Decision proposals show their subject, conditions and proposed value.
+            \\Check the active choice with 'resolve SUBJECT' for each context.
             \\Filter either view with --type, --file or --tag. Add --all for history
             \\or --status pending, accepting, accepted, dismissed or withdrawn.
             \\Use --ready for recorded work and --updated for recorded items.

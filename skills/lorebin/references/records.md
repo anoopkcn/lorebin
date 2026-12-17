@@ -16,7 +16,7 @@ Use project-relative paths in `FILES` and `--file`. For GitHub, link project fil
 lorebin add --check "Update setup" --file docs/guide.md --next "Revise [setup](/docs/guide.md#setup)."
 ```
 
-Preserve `CREATED`. Lorebin maintains `UPDATED` on edits. For `missing CREATED`, restore the original UTC timestamp in `RECORD.md` using milliseconds, such as `- CREATED: 2026-12-13T04:12:08.321Z`. Run `lorebin sync ID` with the full ID.
+Keep `CREATED` unchanged. Restore missing timestamps from history and run `lorebin sync`.
 
 - After reading the output, save `remember TITLE --command TEXT --metric ticks=345 --metric rejected=0`. Either flag implies `--type observation`. Lorebin never runs the command. Omit raw logs.
 
@@ -26,7 +26,7 @@ Preserve `CREATED`. Lorebin maintains `UPDATED` on edits. For `missing CREATED`,
 
 - Open work with `add TITLE --next TEXT`. Cite prerequisites with `--depends-on ID`. Propose work with `add --suggest TITLE`.
 
-Group records with `--subject sender.batch_size`. Repeat `--when KEY=VALUE` for exact conditions. Check `resolve SUBJECT --when KEY=VALUE`. Missing context can yield `unknown`. Report conflicts. Use `explain ID` for reasons and `--reverse` for consequences.
+Group decisions by `--subject`. Resolve each context separately. For example, run `resolve upload.retries --network mobile` and `resolve upload.retries --network wifi`. Use only the resolved value. For `unknown`, supply the missing conditions. For `conflict`, report competing IDs. Keep existing settings until resolved. Use `explain ID` for reasons and `--reverse` for consequences.
 
 ## Update or close a task
 

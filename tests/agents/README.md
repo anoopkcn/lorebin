@@ -1,5 +1,7 @@
 # Compare fresh agent sessions
 
+The [cross-project review benchmark](review/README.md) follows a correction from one project to another. Three fresh sessions must fix an inaccurate measurement, resume interrupted work and leave an unapproved decision pending. It compares Git, plain Markdown and the current Lorebin with its bundled skill.
+
 The [multi-session benchmark](lifecycle/README.md) follows five agents through one incident, a driver upgrade and a policy change. It compares Git commit messages, plain Markdown and two versions of Lorebin. It checks both the answers and what the agents left for the next session.
 
 The [automatic retrieval comparison](handoff/AUTOMATIC.md) tests how Lorebin and SQLite rank the same Markdown notes. Both groups get the same tools and context limit.

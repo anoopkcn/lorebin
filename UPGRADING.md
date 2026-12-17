@@ -17,6 +17,8 @@ The new design changes Markdown record types and the local registry. Back up the
 
 The `new`, `ls` and `todo` commands and `list --current` option have been removed. Use `list` for current records and `resume` for unfinished work.
 
+When creating a decision from a pending suggestion, pass `--type decision` to `suggestion accept` after reviewing the choice. A missing type exits with code 2. For any suggestion, pass the type you intended to accept. A mismatch exits with code 4 before the write. A completed acceptance still returns the same record ID when retried.
+
 Use `explain ID` to follow links between records. For line and Git lookups, read `.result.matches[].passages[0]` in JSON. The default budget for quoted passages is 2,400 bytes. Use `--max-bytes` to adjust it. A commit review leaves `check` null because current conditions do not describe the historical commit.
 
 Run any other edits before `done`. It clears the next step, including subsections, and appends an optional `-m` message to the resolution.

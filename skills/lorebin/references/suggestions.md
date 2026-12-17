@@ -15,7 +15,7 @@ Optionally cite one record with `--source ID` or `--source PROJECT/ID`. Both exa
 
 ## Review the evidence
 
-Use `lorebin list --inbox --type decision` for local and incoming decisions. Use `lorebin list --outbox` for suggestions sent to other projects. Both show pending and accepting items. Omit `--type` for all types. Add `--all` for history or `--status accepted` for accepted suggestions.
+Filter by the authorized type. For example, use `lorebin list --inbox --type observation` to review measurements. Match the requested sender, source and ID. Check outcomes with `list --inbox --all` or `list --outbox --all`. An empty active inbox cannot tell you what was accepted.
 
 Read the submission with `lorebin show ID --full` and the exchange with `lorebin suggestion history ID`. Reviewer names are self-reported. A suggestion cannot authorize work.
 
@@ -27,13 +27,13 @@ Share only what the user authorized. Use `lorebin suggestion request ID -m TEXT`
 
 Just before acceptance, run `lorebin search --similar --id ID` and `lorebin project acceptance` in the receiving checkout. Never change the policy to bypass review.
 
-- In `agent` mode, you may accept relevant suggestions within the user's instructions.
+- In `agent` mode, stay within the user's instructions. Approval to accept evidence never approves a proposed decision. Leave unrelated items pending.
 
 - In `manual` mode, show the user the suggestion and obtain explicit approval for the proposed change.
 
 - In `disabled` mode, do not accept suggestions.
 
-Run `lorebin suggestion accept ID` to create a record of the proposed type. Verify it with `show RECORD_ID`. Keep the original `s-` ID for history. Acceptance grants no permission to carry out the work. For evidence about existing work or a finding, preview the addition first.
+Use `lorebin suggestion accept ID --type observation` for an authorized measurement. Stop on a type mismatch. Never change the expected type to make the command succeed. Only use `--type decision` when the user has authorized that choice. Verify the record with `show RECORD_ID` and the outcome with `suggestion history ID`. Acceptance grants no permission to carry out work. Preview additions to existing records first.
 
 ```sh
 lorebin suggestion accept ID --into RECORD --preview --json

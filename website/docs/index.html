@@ -562,6 +562,7 @@ Clearing the cache did not help.</code></pre>
       <details id="cmd-recall">
         <summary><code>lorebin <b>recall</b> [<var>QUERY</var>] [--file <var>PATH</var>] | --subject <var>PATH</var> | --line <var>PATH:LINE</var></code></summary>
         <p>Use <code>recall --subject PATH</code> to retrieve a subject and its descendants. Add <code>--when KEY=VALUE</code> to put matching records first. The default is ten records. A dotted query tries subject lookup before text search.</p>
+        <p>When the exact subject has decisions, read the heading first. It shows the applicable choice or explains why Lorebin cannot choose. In JSON, check <code>.result.resolution</code>. A result limit only shortens the list of records.</p>
         <p>Supply text, a project-relative file or both. Text results can include a matching historical passage with its replacement IDs. Review conflicts before applying advice. Use <code>--file</code> for records associated with the whole file.</p>
         <p>For a compact handoff, try <code>recall --brief --file policy.json --limit 10 --dependency driver=2</code>. In text and file lookups, <code>--brief</code> shortens the main passage of each numeric observation. Review the scope and verification warnings. Read <code>show ID --full</code> for details.</p>
         <p>The defaults are <code>--limit 3</code> and <code>--max-bytes 2400</code> for passage text and headings. Use <code>--tool NAME=VERSION</code> or <code>--dependency NAME=VERSION</code> to compare current versions. In JSON, check <code>.result.empty_store</code>, <code>.result.omitted</code> and each match's <code>check</code>. A changed condition prompts a retest. Unknown conditions mean the comparison is incomplete.</p>
@@ -584,6 +585,7 @@ Clearing the cache did not help.</code></pre>
         <summary><code>lorebin <b>resolve</b> <var>SUBJECT</var> [--when <var>KEY=VALUE</var> ...]</code></summary>
         <p>Evaluate decisions on one subject. An explicit <code>--overrides ID</code> adds conditions to a broader choice. A permanent <code>--supersedes ID</code> requires identical type, subject and conditions. Constraints appear for review. Lorebin does not evaluate prose.</p>
         <p>Use <code>--KEY VALUE</code> for non-reserved condition names. Use <code>--dependency NAME=VERSION</code> or <code>--tool NAME=VERSION</code> to compare verification conditions separately.</p>
+        <p>Resolve each context separately. If a condition is missing, supply its name from <code>Missing context</code> or <code>.result.missing</code> and the value for your situation.</p>
         <p>Inspect <code>.result.status</code> with <code>--json</code>. Only <code>resolved</code> supplies a value and IDs. A disagreement returns <code>conflict</code>. No applicable choice or insufficient context returns <code>unknown</code>.</p>
         <p>Look up the selected IDs in <code>.result.candidates</code> to read each decision's <code>content.decision.recheck</code>. The CLI labels this reminder <code>Reconsider when</code>. It has no effect on which conditions match.</p>
       </details>
@@ -772,7 +774,8 @@ Clearing the cache did not help.</code></pre>
         <p>Send a follow-up to the recipient over an enabled connection. Use <code>--section <var>NAME</var></code> to choose a heading.</p>
       </details>
       <details id="cmd-suggestion-accept">
-        <summary><code>lorebin <b>suggestion accept</b> <var>ID</var> [--into <var>RECORD</var> (--preview | --revision <var>HASH</var>)]</code></summary>
+        <summary><code>lorebin <b>suggestion accept</b> <var>ID</var> [--type <var>TYPE</var>] [--into <var>RECORD</var> (--preview | --revision <var>HASH</var>)]</code></summary>
+        <p>Use <code>--type observation</code> when you mean to accept a measurement. A different type stops the command before it changes anything. To create a decision, you must supply <code>--type decision</code> after that choice has been approved.</p>
         <p>Create a local record of the proposed type and print its ID, subject to the checkout's <a href="#review-suggestion">acceptance policy</a>. In JSON, <code>.result.id</code> identifies the suggestion and <code>.result.record_id</code> identifies the local record.</p>
         <p>Use <code>--into <var>RECORD</var> --preview</code> to <a href="#merge-suggestion">preview evidence for a local task or finding</a>. With <code>--json</code>, read the target in <code>.result.record</code>, the proposed Markdown in <code>.result.text</code> and the preview revision in <code>.result.revision</code>.</p>
         <p>Use <code>--into <var>RECORD</var> --revision <var>HASH</var></code> to append the reviewed evidence. Use the revision from the preview. The content revision from <code>show <var>RECORD</var></code> alone cannot identify the checkout or branch.</p>
