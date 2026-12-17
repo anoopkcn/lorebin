@@ -20,19 +20,19 @@ Find slugs and full project IDs with `lorebin project list`. If two checkouts sh
 
 ```sh
 lorebin show zenv/cache-fix --full
-lorebin suggestion new --check "Check our interpreter cache" --source zenv/cache-fix
+lorebin add "Check our interpreter cache" --suggest --check --source zenv/cache-fix
 ```
 
-The suggestion stays local. Lorebin resolves both slugs to full IDs for the link. Use full IDs in handoffs.
+The proposal stays in this project's inbox. Lorebin resolves both slugs to full IDs. The cited project receives nothing.
 
 ## Send an authorized suggestion
 
-Share only what the user authorized. Check `lorebin project connections` and use an enabled direct connection for `PROJECT`. A suggested connection alone cannot receive submissions. Use a local record for `ID`. Explain the finding and how to check it without access to the source project. Omit secrets.
+Share only what the user authorized. Choose an enabled direct connection from `lorebin project connections`. Supply one local source and a message. Specify the intended type. Explain how to check the proposal without access to the source project. Omit secrets.
 
 ```sh
-lorebin suggestion send PROJECT "Check the interpreter after a cache hit" --source ID --stdin <<'EOF'
+lorebin suggestion send PROJECT "Check the interpreter after a cache hit" --type work --source ID --stdin <<'EOF'
 Our CI restored a Python 3.11 environment for a 3.12 job. Both builds use only the lockfile as a cache key. Populate the cache on 3.11, rerun on 3.12 with the same lockfile and check the Python version.
 EOF
 ```
 
-Check `lorebin suggestion list` and `lorebin suggestion history ID` for replies. Use the suggestion ID. With authorization, send a follow-up with `lorebin suggestion reply ID -m TEXT` or retract a pending submission with `lorebin suggestion withdraw ID`.
+Check `lorebin list --outbox` for requests and `lorebin list --outbox --all` for outcomes. Use the same suggestion ID in both projects with `lorebin suggestion history ID`. Private reviews stay with the recipient. With authorization, follow up with `lorebin suggestion reply ID -m TEXT` or retract a pending submission with `lorebin suggestion withdraw ID`.

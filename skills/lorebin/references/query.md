@@ -1,6 +1,6 @@
 # Query the checkout's index
 
-Use `lorebin query` for counts, exact filters and joins. It runs one read-only SQLite statement against the selected checkout's existing index. It cannot query the registry, follow connections or attach other databases.
+Use `lorebin query` for counts, exact filters and joins. It runs one read-only SQLite statement against the selected checkout's existing index. It cannot query the registry, follow connections or attach other databases. For suggestions, use `lorebin list --inbox --json` or `lorebin list --outbox --json`.
 
 Run `lorebin sync` first if the index is missing or records changed outside Lorebin. Use the same `--root DIR` for both commands when selecting another checkout.
 

@@ -4,11 +4,11 @@
 
 Run `lorebin sync` after external edits. Use `recall QUERY`, `recall --file PATH` or `recall --subject PATH`. Follow replacements. Use `resume ID` for handoffs. Trace Git links with `recall --line PATH:LINE` or `review --commit COMMIT`.
 
-`remember --check TITLE` checks this checkout and inbox. Exit `4` saves nothing. Inspect matches with `show ID`. Use `search --similar TITLE --file PATH` across projects. Compare measurements before reusing them.
+`remember --check TITLE` checks this checkout and the active inbox. Exit `4` saves nothing. Inspect matches with `show ID`. Use `search --similar TITLE --file PATH` across projects. Compare measurements before reuse.
 
 ## Create a record
 
-Keep full IDs to avoid ambiguity. Suggestion IDs start with `s-` and project IDs with `p-`. Omit secrets.
+Keep full IDs. Suggestions start with `s-` and projects with `p-`. Omit secrets.
 
 Use project-relative paths in `FILES` and `--file`. For GitHub, link project files from the repository root in record bodies. Link attachments beside `RECORD.md` by filename.
 
@@ -22,9 +22,9 @@ Preserve `CREATED`. Lorebin maintains `UPDATED` on edits. For `missing CREATED`,
 
 - Use `remember TITLE --based-on ID --evidence TEXT` for a finding. Record limits with `--scope` and retest criteria with `--recheck`.
 
-- Save today's choice with `--type decision --value TEXT --rationale TEXT`. Use `--recheck` to name what to reconsider and when. This reminder leaves the choice unchanged. Cite evidence with `--based-on ID` and rules with `--constrained-by ID`. Create rules with `--type constraint --value TEXT`.
+- Record approved choices with `--type decision --value TEXT --rationale TEXT`. Add `--suggest` to propose a choice without changing `resolve`. Use `--recheck` for reconsideration criteria. Cite evidence with `--based-on ID` and rules with `--constrained-by ID`. Create rules with `--type constraint --value TEXT`.
 
-- Use `add TITLE --next TEXT` for open questions and proposals. Cite prerequisites with `--depends-on ID`.
+- Open work with `add TITLE --next TEXT`. Cite prerequisites with `--depends-on ID`. Propose work with `add --suggest TITLE`.
 
 Group records with `--subject sender.batch_size`. Repeat `--when KEY=VALUE` for exact conditions. Check `resolve SUBJECT --when KEY=VALUE`. Missing context can yield `unknown`. Report conflicts. Use `explain ID` for reasons and `--reverse` for consequences.
 

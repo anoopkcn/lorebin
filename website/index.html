@@ -61,7 +61,7 @@
           <label>
             <input class="hidden" type="radio" name="example" value="suggestions">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13 6 4h12l3 9v7H3zM3 13h5l2 3h4l2-3h5"/></svg>
-            Review a suggestion
+            Send and review a finding
           </label>
           <label>
             <input class="hidden" type="radio" name="example" value="decision">
@@ -142,39 +142,37 @@ Has a connected project fixed a broken install link?</span>
 <kbd><i>$</i> lorebin show <span>docs-theme/k7mx</span> <span>--full --json</span></kbd>
 
 Yes. <em>docs-theme</em> changed /install/ to install/ so the link stays under /project/.</code></pre>
-        <pre class="suggestions"><code class="developer"><i>$</i> lorebin suggestion list
+        <pre class="suggestions"><code class="developer"><i>$</i> lorebin list <span>--inbox</span> <span>--type</span> finding
 <samp class="list-row"><span>s-1hme</span>  <em>[pending finding]</em>  Test links under a subdirectory</samp>
-<samp class="list-row">        <b>Slug:</b>              <span>check-links</span></samp>
 <samp class="list-row">        <b>From:</b>              <span>p-8m3m59asqwqv8d35</span></samp>
 
-<i>$</i> lorebin show <span>check-links</span> <span>--full</span>
+<i>$</i> lorebin show <span>s-1hme</span> <span>--full</span>
 <samp class="submission"><span>s-1hmezt52xv8d</span>  <em>[pending finding]</em>  Test links under a subdirectory</samp>
-<samp class="record">  <b>Slug:</b>             <span>check-links</span></samp>
 <samp class="record">  <b>From:</b>             <span>p-8m3m59asqwqv8d35</span></samp>
 <samp class="record">  <b>Origin:</b>           <span>p-8m3m59asqwqv8d35</span>/<wbr><span>k7mx4p9q2v8d</span></samp>
 
-Preview at /project/ and check that the install link opens /project/install/.
+Preview at /project/ and check that install/ opens /project/install/.
 
-<i>$</i> lorebin suggestion accept <span>check-links</span>
+<i>$</i> lorebin suggestion accept <span>s-1hme</span>
 <span>1hmfzt52xv8d</span></code><code class="agent"><span class="prompt"><b>You</b>
-Review <span>check-links</span> and accept it if it catches a case we miss.</span>
+Send the link check from <span>docs-theme</span> to <span>site</span> for review.</span>
 <b>Agent</b>
-<kbd><i>$</i> lorebin show <span>check-links</span> <span>--full</span> <span>--json</span></kbd>
-<kbd><i>$</i> lorebin search <span>--similar --id check-links --json</span></kbd>
-<kbd><i>$</i> lorebin project acceptance</kbd>
-agent
+<kbd><i>$</i> lorebin project connections <span>--json</span></kbd>
+<kbd><i>$</i> lorebin show <span>project-links</span> <span>--full --json</span></kbd>
+<kbd><i>$</i> lorebin suggestion send <span>site</span> <em>"Test links under a subdirectory"</em> <span>--type</span> finding <span>--source</span> <span>project-links</span> <span>-m</span> <em>"Preview at /project/ and check that install/ opens /project/install/."</em></kbd>
+<span>s-1hmezt52xv8d</span>
 
-<kbd><i>$</i> lorebin suggestion accept <span>check-links</span></kbd>
-<span>1hmfzt52xv8d</span>
+<kbd><i>$</i> lorebin list <span>--outbox</span> <span>--type</span> finding</kbd>
+<samp class="list-row"><span>s-1hme</span>  <em>[pending finding]</em>  Test links under a subdirectory</samp>
+<samp class="list-row">        <b>To:</b>                <span>p-4v9q3s0dk569ay7c</span></samp>
 
-Our preview at / misses links that break under /project/.
-I saved the check as finding <span>1hmfzt52xv8d</span>.</code></pre>
+The finding is in the <span>site</span> inbox as <span>s-1hmezt52xv8d</span>.</code></pre>
         <pre class="resume"><code class="developer"><i>$</i> lorebin list <span>--updated</span>
 <samp class="list-row"><span>wv39</span>  <em>[open work]</em>  Fix broken links in the published README</samp>
 <samp class="list-row">      <b>Slug:</b>        <span>broken-links</span></samp>
 <samp class="list-row">      <b>Updated:</b>     2026-12-12T21:46:00.000Z</samp>
 
-1 open work item · 0 findings · 0 decisions · 0 inbox
+1 open work item · 0 findings · 0 decisions · 0 inbox · 0 outbox
 
 <i>$</i> lorebin show <span>broken-links</span> <span>--brief</span>
 <samp class="full-id"><span>wv39stm5qx8d</span>  <em>[open work]</em>       Fix broken links in the published README</samp>
@@ -291,13 +289,13 @@ We would need a fresh count to estimate the impact today.</code></pre>
       </article>
       <article>
         <h2>Markdown and Git</h2>
-        <p>Review tasks, notes and decisions alongside the code they describe. Commit the records to share them with everyone who clones the repository.</p>
+        <p>Review findings and decisions alongside the code they describe. Commit the records to share them with everyone who clones the repository.</p>
         <a href="docs/#share-records">Share records and attachments</a>
       </article>
       <article>
-        <h2>Suggestion inbox</h2>
-        <p>Send a finding to a connected project for review. A reviewer can turn it into work or a finding, add it to an existing record or dismiss it.</p>
-        <a href="docs/#suggestions">Review suggestions</a>
+        <h2>Inbox and outbox</h2>
+        <p>Use <code>--suggest</code> to propose a decision before it takes effect. Review local and incoming proposals in the inbox. Track proposals sent to other projects in the outbox.</p>
+        <a href="docs/#suggestions">Propose and review records</a>
       </article>
       <article>
         <h2>JSON output</h2>
@@ -306,7 +304,7 @@ We would need a fresh count to estimate the impact today.</code></pre>
       </article>
       <article>
         <h2>Offline search</h2>
-        <p>Search tasks, notes and decisions without a network connection. Results include matching passages from closed tasks.</p>
+        <p>Search all five record types without a network connection. Results include matching passages from closed tasks.</p>
         <a href="docs/#search">Search the records</a>
       </article>
       <article>
