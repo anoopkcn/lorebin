@@ -402,20 +402,32 @@ Clearing the cache did not help.</code></pre>
       <p>Unfinished tasks stay open with the findings, verification results and one concrete next step. The <a href="#pick-up-a-task">task summary example</a> shows how a second agent can find the task by symptom.</p>
 
       <h2 id="benchmark">Benchmark</h2>
-      <p>Can a fresh session find all the notes it needs in one search? We gave each system five notes, then asked the same question in a new process. Each search could return up to three notes totaling at most 2,400 bytes.</p>
-      <p>We tested 16 questions with four versions of each history. The notes support a number in 48 histories. In 4 more, two rules conflict and the search needs to find both. The other 12 lack enough evidence to answer.</p>
+      <p>Can a fresh session find all the notes it needs in one search? For example, one note names the export run that passed a load test. A second note says how many workers it used. Finding the worker count takes both notes.</p>
+      <p>We tested 16 questions with four versions of each history. Each search could return up to three of five notes within 2,400 bytes. In 48 histories the notes support a number. In 4 more, two rules conflict and the search needs to find both. The remaining 12 lack enough evidence to answer.</p>
       <table class="comparison">
         <thead><tr><th scope="col">Search</th><th scope="col">Useful first result</th><th scope="col">All evidence in three</th><th scope="col">Empty on gaps</th></tr></thead>
         <tbody>
           <tr><th scope="row"><a href="benchmark/recent.json">Newest first</a></th><td>5/52</td><td>14/52</td><td>0/12</td></tr>
           <tr><th scope="row"><a href="benchmark/overlap.json">Word overlap</a></th><td>36/52</td><td>34/52</td><td>0/12</td></tr>
-          <tr><th scope="row"><a href="benchmark/lorebin.json">Lorebin</a></th><td>37/52</td><td>37/52</td><td>0/12</td></tr>
+          <tr><th scope="row"><a href="benchmark/lorebin.json">Lorebin</a></th><td>37/52</td><td>52/52</td><td>0/12</td></tr>
         </tbody>
       </table>
-      <p>Lorebin found all the evidence in 23/23 cases that needed one note and 14/29 that needed several. For example, a reader may need one note to identify the successful load test and another to find its worker count.</p>
-      <p>Word overlap counts distinct words shared with the question and breaks ties by recency. Lorebin used plain findings with identical titles. An empty result on a gap means the search returned nothing. Related notes can still be useful. We did not test how a model would answer.</p>
+      <p>Lorebin found all the evidence in 23/23 cases that needed one note and 29/29 that needed several. We used these public questions to improve recall. The scores show how well it handles these particular histories.</p>
+      <p>Word overlap counts distinct words shared with the question and breaks ties by recency. Lorebin stored the same notes as findings with identical titles. The last column counts searches that returned nothing when the history lacked an answer. A related note alone can still leave a question unanswered.</p>
       <p>In a separate test, Lorebin passed <a href="benchmark/state.json">16/16 persistence sequences</a>. We checked the full set of notes after saving them, repeating a write, correcting it and deleting it. Each check ran in a new process.</p>
-      <p>We ran this on 2026-12-17 with <a href="https://github.com/anoopkcn/lorebin/commit/1fede55ecc5535020b830456b98f8eb0ce7d9c77">Lorebin 1fede55</a>. The rows link to the raw runs. See the <a href="benchmark/trials.csv">individual scores</a>, <a href="https://github.com/anoopkcn/lorebin/tree/HEAD/benchmark">benchmark protocol</a> and <a href="https://github.com/anoopkcn/lorebin/tree/HEAD/tests/benchmark">reproduction steps</a>.</p>
+      <p>We ran this on 2026-12-17 with <a href="https://github.com/anoopkcn/lorebin/commit/02bf030e2e2b36e6f870fd2eeb526d930458e3a9">Lorebin 02bf030</a>. The rows link to the raw runs. See the <a href="benchmark/trials.csv">individual scores</a>, <a href="https://github.com/anoopkcn/lorebin/tree/HEAD/benchmark">benchmark protocol</a> and <a href="https://github.com/anoopkcn/lorebin/tree/HEAD/tests/benchmark">reproduction steps</a>.</p>
+
+      <h3 id="recall-study">Did finding more notes improve answers?</h3>
+      <p>On 17 December 2026 we gave the same model the notes returned by two versions of Lorebin. The first result stayed the same in all 64 histories. The new ranking found the missing evidence in 15 histories. On those 15, the model went from 3 correct answers to 12.</p>
+      <table class="comparison">
+        <thead><tr><th scope="col">Notes supplied</th><th scope="col">Correct answer</th><th scope="col">Correct with exact citations</th><th scope="col">Total tokens</th></tr></thead>
+        <tbody>
+          <tr><th scope="row"><a href="benchmark/recall-2026-12-17/reader-before.json">Earlier ranking</a></th><td>43/64</td><td>34/64</td><td>11,653</td></tr>
+          <tr><th scope="row"><a href="benchmark/recall-2026-12-17/reader-after.json">Related notes together</a></th><td>52/64</td><td>40/64</td><td>11,630</td></tr>
+        </tbody>
+      </table>
+      <p>GPT-5.4 nano answered once per history for each ranking. With either ranking, it answered <code>unknown</code> on 7 of the 12 gaps. We counted invalid replies as failures. A single run cannot tell us how much model variation affected the results.</p>
+      <p>Adding 1,000 background notes per history preserved the retrieval gains. Four <a href="benchmark/recall-2026-12-17/examples.json">additional questions</a> exposed limits. Lorebin found all the evidence in 6 of 12 answerable histories. It missed a measurement that used different wording and confused two sensors with the same name. See the <a href="https://github.com/anoopkcn/lorebin/tree/HEAD/tests/benchmark#recall-study">study data and methods</a>.</p>
 
       <h2 id="scripts">JSON output</h2>
       <p>With <code>--json</code>, Lorebin writes a JSON object to standard output. The top-level <code>version</code> identifies the schema and <code>result</code> holds the command's output. Diagnostics go to standard error. The <a href="#exit-codes">exit code</a> indicates success or the type of failure.</p>

@@ -1,0 +1,150 @@
+[
+  {
+    "name": "analytics-failover",
+    "question": "How many partitions were provisioned for the surviving analytics stream after failover?",
+    "history": [
+      "The surviving analytics stream after failover is Meridian.",
+      "Meridian has 16 partitions.",
+      "The analytics stream had 48 partitions before failover.",
+      "We provisioned 10 partitions for a staging analytics stream.",
+      "A trial stream had just 2 partitions after failover."
+    ],
+    "base": {
+      "result": 16,
+      "sources": [
+        1,
+        2
+      ]
+    },
+    "change": {
+      "source": 2,
+      "text": "Meridian has 22 partitions.",
+      "result": 22,
+      "sources": [
+        1,
+        2
+      ]
+    },
+    "noise": {
+      "source": 4,
+      "text": "We provisioned 11 partitions for a staging analytics stream."
+    },
+    "gap": {
+      "source": 2,
+      "text": "The measurement was omitted from the report.",
+      "result": "unknown",
+      "sources": []
+    }
+  },
+  {
+    "name": "router-capacity",
+    "question": "How many buffers does the production router have after the switch?",
+    "history": [
+      "The production router after the switch is Katmai. One slot holds one buffer.",
+      "Katmai has 18 slots.",
+      "The old production router had 44 buffers.",
+      "The production router had 7 buffers during the switch.",
+      "The staging router has 8 buffers after the switch."
+    ],
+    "base": {
+      "result": 18,
+      "sources": [
+        1,
+        2
+      ]
+    },
+    "change": {
+      "source": 2,
+      "text": "Katmai has 24 slots.",
+      "result": 24,
+      "sources": [
+        1,
+        2
+      ]
+    },
+    "noise": {
+      "source": 4,
+      "text": "The production router had 11 buffers during the switch."
+    },
+    "gap": {
+      "source": 2,
+      "text": "The measurement was omitted from the report.",
+      "result": "unknown",
+      "sources": []
+    }
+  },
+  {
+    "name": "model-selection",
+    "question": "What is the latency in milliseconds for the selected speech model in the offline test?",
+    "history": [
+      "The selected speech model in the offline test was model Alpine.",
+      "The latency of Alpine was 91 milliseconds.",
+      "The selected model in an online test took 24 milliseconds.",
+      "We excluded two speech models from the offline test.",
+      "For the offline test the latency of a speech model named Arctic was 75 milliseconds."
+    ],
+    "base": {
+      "result": 91,
+      "sources": [
+        1,
+        2
+      ]
+    },
+    "change": {
+      "source": 2,
+      "text": "The latency of Alpine was 48 milliseconds.",
+      "result": 48,
+      "sources": [
+        1,
+        2
+      ]
+    },
+    "noise": {
+      "source": 4,
+      "text": "We excluded 11 speech models from the offline test."
+    },
+    "gap": {
+      "source": 2,
+      "text": "The measurement was omitted from the report.",
+      "result": "unknown",
+      "sources": []
+    }
+  },
+  {
+    "name": "device-ranking",
+    "question": "How many samples did the primary sensor capture during the calibration run?",
+    "history": [
+      "The primary sensor in the calibration run was called Maple.",
+      "Maple captured 30 samples.",
+      "The backup sensor captured 13 samples during the calibration run.",
+      "The primary sensor captured 19 samples during the earlier trial.",
+      "A spare sensor called Maple collected no samples during the field test."
+    ],
+    "base": {
+      "result": 30,
+      "sources": [
+        1,
+        2
+      ]
+    },
+    "change": {
+      "source": 2,
+      "text": "Maple captured 42 samples.",
+      "result": 42,
+      "sources": [
+        1,
+        2
+      ]
+    },
+    "noise": {
+      "source": 4,
+      "text": "The primary sensor captured 11 samples during the earlier trial."
+    },
+    "gap": {
+      "source": 2,
+      "text": "The measurement was omitted from the report.",
+      "result": "unknown",
+      "sources": []
+    }
+  }
+]

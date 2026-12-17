@@ -66,3 +66,40 @@ node tests/benchmark/compare.cjs check
 ```
 
 The check regrades the archived predictions and compares the generated files with the website. It runs before Pages deployment. The local commands do not publish anything. The standard report covers single-query retrieval and persistence. Report model answers and agent workflows separately.
+
+## Recall study
+
+On 17 December 2026 we compared the ranking in `a92ffb5` with the change in `784e86b`. The [saved runs](../../website/docs/benchmark/recall-2026-12-17) used the same five notes, question and limits for each pair. The first result stayed the same in all 64 histories. All 15 gains came from finding supporting notes for five questions.
+
+| What the search returned | Earlier ranking | Related notes together |
+| --- | ---: | ---: |
+| Complete evidence when one note sufficed | 23/23 | 23/23 |
+| Complete evidence when several notes were needed | 14/29 | 29/29 |
+| Complete evidence with 1,000 extra notes per history | 37/52 | 52/52 |
+| Complete evidence on four additional questions | 0/12 | 6/12 |
+
+The longer histories used seed 42. Median read time went from 60 to 61 ms in one run. The additional questions covered failover, speech models, sensors and routers. The new ranking still missed the measurement when two sensors shared a name or when a router's buffer count was expressed in slots. We used both sets of questions during development, so these results cannot predict performance on unseen projects.
+
+### Answers and citations
+
+The [reader](../../benchmark/adapters/reader.cjs) made one request per history and condition with no retries. It received the question and selected notes in rank order. We checked the reader inputs against the saved rankings. The control supplied only the minimum evidence from the answer key.
+
+| Notes supplied | Correct | Correct with exact citations | Invalid replies | Total tokens |
+| --- | ---: | ---: | ---: | ---: |
+| Earlier ranking | 43/64 | 34/64 | 1 | 11,653 |
+| Related notes together | 52/64 | 40/64 | 2 | 11,630 |
+| Minimum evidence | 59/64 | 52/64 | 0 | 9,378 |
+
+On the 15 histories with newly complete evidence, the reader went from 3 correct answers to 12. Six of those 12 cited exactly the required notes. Across all histories, eight answers gained full credit and two lost it. Numbers returned as strings counted as failures. The model could not search for more notes, and its answers can vary between runs.
+
+### Recheck the study offline
+
+Run these commands from the repository root. Each comparison uses the same runner for both sides. The reader runs predate the change to how the runner passes large inputs. These commands score the saved replies without contacting the model.
+
+```sh
+study=website/docs/benchmark/recall-2026-12-17
+node benchmark report "$study/rank-before.json" "$study/rank-after.json" --gate
+node benchmark report "$study/large-before.json" "$study/large-after.json" --gate
+node benchmark report "$study/examples-before.json" "$study/examples-after.json" --pack "$study/examples.json"
+node benchmark report "$study/reader-before.json" "$study/reader-after.json" "$study/reader-support.json"
+```
