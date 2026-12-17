@@ -14,22 +14,25 @@ const index = 'sources.json'
 const records = fs.existsSync(index) ? JSON.parse(fs.readFileSync(index, 'utf8')) : {}
 const hash = text => createHash('sha256').update(text).digest('hex')
 
-function perform() {
+function perform(importNotes) {
   switch (input.op) {
     case 'put':
       if (!fs.existsSync(index)) {
         fs.mkdirSync(project)
         run('init')
       }
+      if (importNotes) assert(input.mode === 'rank' && !fs.existsSync(index))
       for (const {source, text} of input.events) {
         let id = records[source]?.id
-        if (id) run('edit', id, '--replace', 'Note', '-m', text)
+        if (importNotes) id = importNotes(project, source, text)
+        else if (id) run('edit', id, '--replace', 'Note', '-m', text)
         else {
           const content = input.mode === 'state' ? '## Note\n\n' + text : text
           id = run('remember', 'Project note', '--type', 'finding', '-m', content)
         }
         records[source] = {id, hash: hash(text)}
       }
+      if (importNotes) run('sync')
       fs.writeFileSync(index, JSON.stringify(records))
       return {ok: true}
     case 'forget': {
@@ -70,4 +73,5 @@ function sourceOf(id) {
   return Number(key)
 }
 
-console.log(JSON.stringify(perform()))
+if (require.main === module) console.log(JSON.stringify(perform()))
+module.exports = perform

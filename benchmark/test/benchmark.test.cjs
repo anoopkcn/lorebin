@@ -97,6 +97,26 @@ test('answers distinguish correct claims, sufficient citations and available evi
   assert.deepEqual(strings.totals.known, [0,48])
 })
 
+test('reader diagnostics separate missing evidence from errors with complete evidence', () => {
+  const rows = answers(data.cases).map(row => ({...row, seen:row.sources}))
+  const partial = rows.find(row => row.sources.length > 1)
+  partial.seen = partial.sources.slice(1)
+  const packets = rows.map((row, i) => row.seen.map(n => data.cases[i].events[n - 1]))
+  function counts() {
+    const run = external('reader', rows.toReversed(), 'answer')
+    Object.assign(run.manifest, {source:'retrieved', packetHash:digest(packets)})
+    return JSON.parse(report(data, [run], 'json').output).systems[0].totals
+  }
+  const before = counts()
+  assert.deepEqual(before.sufficient, [51,51])
+  assert.deepEqual(before.abstained, [12,13])
+  Object.assign(partial, {result:'unknown', sources:[]})
+  rows.find(row => row.result === 'conflict').sources = []
+  const after = counts()
+  assert.deepEqual(after.abstained, [13,13])
+  assert.deepEqual(after.sufficient, [50,51])
+})
+
 test('a later deletion cannot hide duplicates or a lost correction', () => {
   const item = data.states[0]
   const {id, events, correction} = item
@@ -183,6 +203,9 @@ test('real subprocesses persist state and supply only the selected reader contex
   const state = collect('state','recent','saved')
   assert.deepEqual(verify(state, small).totals.persisted, [1,1])
   assert.equal(state.rows[0].calls, 8)
+  const large = suite({pack:path.join(cwd, pack), extra:1000})
+  const bulk = collect('state','recent','large','--extra','1000')
+  assert.deepEqual(verify(bulk, large).totals.persisted, [1,1])
   const search = collect('rank','overlap','ranked')
   assert(search.rows.every(r => r.calls === 2))
   const reader = collect('answer','abstain','reader','--context','ranked')

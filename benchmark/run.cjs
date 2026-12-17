@@ -74,6 +74,19 @@ function adapter(name, target, mode) {
   return {cmd, args, binary, metadata}
 }
 
+function invoke(impl, options, input) {
+  if (Buffer.byteLength(input) <= 64 * 1024) return spawnSync(impl.cmd, impl.args, {...options, input})
+  const file = path.join(options.cwd, '.benchmark-input')
+  fs.writeFileSync(file, input, {flag: 'wx', mode: 0o600})
+  const fd = fs.openSync(file, 'r')
+  try {
+    fs.unlinkSync(file)
+    return spawnSync(impl.cmd, impl.args, {...options, stdio: [fd, 'pipe', 'pipe']})
+  } finally {
+    fs.closeSync(fd)
+  }
+}
+
 function trial(item, mode, impl, timeout, packet) {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'memory-bench-'))
   const env = {...process.env, HOME: cwd, USERPROFILE: cwd, XDG_DATA_HOME: path.join(cwd, 'data'), TMPDIR: cwd, TMP: cwd, TEMP: cwd}
@@ -85,8 +98,8 @@ function trial(item, mode, impl, timeout, packet) {
     const remaining = Math.floor(timeout - (performance.now() - start))
     if (remaining <= 0) throw Error('timeout')
     row.calls++
-    const child = spawnSync(impl.cmd, impl.args, {cwd, env, input: JSON.stringify({protocol, mode, ...body}) + '\n',
-      encoding: 'utf8', timeout: remaining, killSignal: 'SIGKILL', maxBuffer: 8 * 1024 * 1024})
+    const child = invoke(impl, {cwd, env, encoding: 'utf8', timeout: remaining, killSignal: 'SIGKILL',
+      maxBuffer: 8 * 1024 * 1024}, JSON.stringify({protocol, mode, ...body}) + '\n')
     if (child.error) throw Error(child.error.code === 'ETIMEDOUT' ? 'timeout' : child.error.code)
     if (child.status !== 0) {
       if (child.stderr) process.stderr.write(child.stderr.slice(-1000))

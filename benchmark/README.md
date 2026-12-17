@@ -2,7 +2,7 @@
 
 Can a fresh session recover an engineering decision, cite the right evidence and keep a correction after a restart? Test each ability separately. The same histories work with files, databases, search services and agents.
 
-This directory is a standalone MIT-licensed package. Copy it anywhere and run the commands below from the copy. You need Node.js 20 or later. The included systems run offline with no dependencies, accounts or model calls.
+This directory is a standalone MIT-licensed package. Copy it anywhere and run the commands below from the copy. You need Node.js 20 or later. The built-in baselines and tests run offline with no dependencies, accounts or model calls.
 
 ## Run a comparison
 
@@ -98,9 +98,21 @@ The default answer track lets the system store and read the history itself. To i
 
 - `--context runs/overlap.json` supplies the notes returned by that recorded ranking, in order. The driver rejects an invalid or mismatched ranking.
 
-The report shows how many correct, fully cited answers used only the supplied notes. It records which IDs were sent. This cannot prove that the reader relied on them. Keep model version, settings, prompts, retries and costs with the run. No model is bundled.
+The report separates cases where the reader received a complete evidence set from those where it lacked one. With enough evidence, it counts correct answers that cite exactly one accepted set of supplied notes. With insufficient evidence, it counts `unknown` answers with no citations. This second group includes both gaps in the history and retrieval misses. Abstaining on a retrieval miss still fails the end-to-end accuracy check.
 
 A reply may include `"usage":{"input":100,"cached":40,"output":12}`. Input includes cached tokens. Report usage for every metered operation. The driver sums it across operations. A missing total for any case leaves the system total unavailable. Calls count adapter invocations. Timings include process startup. Read time covers only the final lookup or answer. Total time also includes ingestion.
+
+### Try the optional model reader
+
+The [reader adapter](adapters/reader.cjs) sends the question, selected notes and common instruction to the OpenAI API. It requires `OPENAI_API_KEY` and incurs usage charges. Only use it with data you can send to the provider.
+
+```sh
+node . run answer adapters/reader.cjs --context runs/overlap.json --label Retrieved --out runs/retrieved.json
+node . run answer adapters/reader.cjs --context support --label Support --out runs/support.json
+node . report runs/retrieved.json runs/support.json
+```
+
+The adapter makes one request per case to `gpt-5.4-nano-2026-03-17` with reasoning disabled and a 160-token output limit. It requests JSON and returns the model's values and citations unchanged. The report includes token counts and invalid replies. This measures a reader given fixed notes. It cannot show how an agent would search for more evidence.
 
 ## Bring existing predictions
 
@@ -148,3 +160,5 @@ node . run rank overlap --extra 100 --seed 42 --out runs/large.json
 ```
 
 `--extra` inserts up to 10,000 deterministic background notes per history. The seed fixes their text and positions across variants. The driver remaps all source IDs. This tests history length on the same questions. It adds no independent questions.
+
+Adapters read a single JSON request from standard input. For requests over 64 KiB, the driver uses an open temporary file as standard input to avoid stalls when writing large requests to a pipe. The file has no directory entry by the time the adapter starts.

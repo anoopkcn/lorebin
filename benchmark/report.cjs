@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict')
 const {verify} = require('./run.cjs')
+const {align} = require('./grade.cjs')
 const {phases} = require('./suite.cjs')
 
 const columns = {
@@ -16,6 +17,18 @@ function supportCounts(suite, grades) {
     if (!needed) continue
     const group = needed === 1 ? counts.single : counts.multiple
     if (grade.complete) group[0]++
+    group[1]++
+  }
+  return counts
+}
+
+function readerCounts(suite, grades, rows) {
+  const counts = {sufficient:[0,0], abstained:[0,0]}
+  for (const [i, row] of align(suite.cases, rows).entries()) {
+    const sufficient = suite.cases[i].sets.some(ids => ids.length && ids.every(id => row.seen.includes(id)))
+    const group = sufficient ? counts.sufficient : counts.abstained
+    const abstained = grades[i].valid && row.result === 'unknown' && row.sources.length === 0
+    if (sufficient ? grades[i].delivered : abstained) group[0]++
     group[1]++
   }
   return counts
@@ -95,6 +108,7 @@ function report(suite, runs, format) {
     assert.equal(!!manifest.source, !!source, 'Cannot mix native answers and controlled readers')
     assert.equal(manifest.timeout, timeout, 'Different time limits or collection methods')
     if (mode === 'rank') Object.assign(totals, supportCounts(suite, grades))
+    if (source) Object.assign(totals, readerCounts(suite, grades, rows))
     return {manifest, rows, grades, totals, stats: stats(rows, grades)}
   })
   const pairs = arms.slice(1).map(arm => ({label: arm.manifest.label, ...compare(arms[0].grades, arm.grades, mode)}))
@@ -112,6 +126,7 @@ function report(suite, runs, format) {
   }
   const blocks = [metrics({valid: 'Valid', ...columns[mode]})]
   if (mode === 'rank') blocks.push(metrics({single: 'Complete (one note needed)', multiple: 'Complete (multiple notes needed)'}))
+  if (source) blocks.push(metrics({sufficient: 'Grounded with enough evidence', abstained: 'Abstained with insufficient evidence'}))
   if (mode === 'answer') blocks.push(metrics({change: 'Changed pairs', noise: 'Distraction pairs', gap: 'Gap pairs'}))
   if (pairs.length) {
     blocks.push(table(['Compared with ' + arms[0].manifest.label, 'New passes', 'Lost passes'],
