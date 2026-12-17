@@ -52,8 +52,8 @@
     <article id="getting-started">
       <h1 class="hidden">Lorebin documentation</h1>
       <h2 id="whats-lorebin">Overview</h2>
-      <p>Lorebin keeps engineering memory in your repository. It runs offline and stores <a href="#records">observations, findings, decisions, constraints and work</a> in Markdown so people and coding agents can share them through Git.</p>
-      <p id="what-lorebin-does">Use <a href="#memory"><code>recall</code></a> to see what the project learned and which checks need repeating. Use <a href="#cmd-resume"><code>resume</code></a> to pick up an investigation. For results across connected projects, use <a href="#search"><code>search</code></a>.</p>
+      <p>Use Lorebin to save what you learned, why you made a decision and where to pick up unfinished work. It works offline. You can share the <a href="#records">Markdown records</a> with teammates and coding agents through Git.</p>
+      <p id="what-lorebin-does">Start with <a href="#memory">a finding</a> or <a href="#first-task">a task</a>. If you already have records, use <a href="#search">search</a> to find them.</p>
 
       <h2 id="install">Installation and setup</h2>
       <p>The <a href="https://github.com/anoopkcn/lorebin/releases/latest">latest release</a> supports macOS and Linux on x64 and ARM64, and Windows on x64. You can also <a href="https://github.com/anoopkcn/lorebin/blob/HEAD/CONTRIBUTING.md#build-lorebin-from-source">build Lorebin from source</a>. After installation, run <code class="nowrap">lorebin help</code> to see the available commands.</p>
@@ -79,81 +79,37 @@
         <p>Copy <code>lorebin.exe</code> from the extracted <code>lorebin</code> folder to a directory on your <code>PATH</code> so you can run <code>lorebin</code> from any project.</p>
       </details>
       <p>On Windows, <code>--file</code> accepts both <code>src\main.zig</code> and <code>src/main.zig</code>. Lorebin saves paths with forward slashes, so the same records work on Linux and macOS.</p>
-      <h3 id="project-setup">Project initialization</h3>
-      <p><a href="#cmd-init"><code>lorebin init</code></a> creates <code>.lorebin/</code> in the current directory. A new project contains a project ID, an empty records directory and a <code>.gitignore</code> file that excludes the local cache. Running the command again preserves existing files.</p>
-      <p>For most commands, Lorebin looks for <code>.lorebin/</code> in the current directory and then in each parent directory. Use <code>--root <var>DIR</var></code> to select a specific directory and skip the upward search.</p>
-      <p>In an existing project, run <code>lorebin project</code> to see which checkout you are using. Run <code>lorebin list</code> to see current records or <code>lorebin resume</code> to see unfinished work. Before creating a record, <a href="#similar-work">check for related work</a>.</p>
+      <h3 id="project-setup">Set up a project</h3>
+      <p>Open your project directory, or use an empty folder to try the examples.</p>
+      <pre class="commands"><code><b>lorebin</b> init</code></pre>
+      <p>This creates <code>.lorebin/</code>. Running it again keeps your existing records. In a project you just cloned, run <a href="#records-and-index"><code>lorebin sync</code></a> to build the search index.</p>
+      <p>From a subdirectory, use <code>lorebin project</code> to check which project Lorebin found. Use <code>--root <var>DIR</var></code> to choose a different one.</p>
 
       <h2 id="memory">Project memory</h2>
-      <p>Suppose a replay accepted every row at a batch size of 16. The team chose a smaller batch for the priority lane. Try this in an empty directory.</p>
-      <pre class="commands"><code><b>lorebin</b> init
-<b>lorebin</b> remember <span class="string">"Replay accepted all rows"</span> --slug replay \
-  --subject sender.batch_size --when driver=2 --command <span class="string">"node replay.cjs"</span> \
-  --metric batch_size=16 --metric rejected=0
-<b>lorebin</b> remember <span class="string">"Batch 16 rows by default"</span> --type decision --slug normal \
-  --subject sender.batch_size --when driver=2 --value 16 --based-on replay
-<b>lorebin</b> remember <span class="string">"Keep priority batches small"</span> --type decision --slug priority \
-  --subject sender.batch_size --when driver=2 --when lane=priority \
-  --value 4 --overrides normal
-<b>lorebin</b> resolve sender.batch_size --driver 2 --lane priority
-<b>lorebin</b> explain priority
-<b>lorebin</b> explain replay --reverse</code></pre>
-      <p><a href="#cmd-resolve">Resolution</a> returns <code>4</code> for priority traffic and <code>16</code> for the normal lane. Without the lane the result is <code>unknown</code>. <a href="#cmd-explain">Explanations</a> trace the priority choice to the default and its evidence. Reverse the direction to see what the measurement influenced.</p>
-      <p>Lorebin saves the command as text. It never runs the command or captures its output. Use <code>--metric</code> for numeric results. Save <a href="#verification-conditions">verification conditions</a> separately after a real check.</p>
+      <p>Suppose a date test fails in the full suite. You run it on its own and it passes. Save that finding with the file it concerns.</p>
+      <pre class="commands"><code><b>lorebin</b> remember <span class="string">"The date test passes alone"</span> <span class="option">--file</span> tests/date.zig</code></pre>
+      <p>Lorebin prints the record ID. The file path is a label, so you can try this without creating the test file.</p>
+      <p>In a later session, look up what you learned.</p>
+      <pre class="commands"><code><b>lorebin</b> recall <span class="string">"date test"</span></code></pre>
+      <p>You should see the finding and its location. Use <code>lorebin list</code> to browse your records or <a href="#example-links">link a decision to its evidence</a>.</p>
 
       <h2 id="first-task">Your first handoff</h2>
-      <p>Suppose a date test passes on its own but fails in the full suite. Open a POSIX shell or Git Bash in an empty directory. The <a href="#link-records">slug</a> gives the task a short name. The <code>--file</code> option records a path, so you can follow along without creating a test file.</p>
-      <pre class="commands"><code><b>lorebin</b> init
-<b>lorebin</b> add <span class="string">"Date test passes alone but fails in the suite"</span> \
-  <span class="option">--slug</span> <var>date-test</var> <span class="option">--file</span> tests/date.zig</code></pre>
-      <p>Save the failed fix, the order that reproduces the failure and the next check. Leave the task open.</p>
-      <pre class="commands"><code><b>lorebin</b> edit <var>date-test</var> <span class="option">--append</span> Attempts \
-  <span class="option">-m</span> <span class="string">"Clearing the test cache did not help."</span>
-<b>lorebin</b> edit <var>date-test</var> <span class="option">--append</span> Verification \
-  <span class="option">-m</span> <span class="string">"The date test fails when the time zone test runs first."</span>
-<b>lorebin</b> edit <var>date-test</var> <span class="option">--append</span> <span class="string">"Next step"</span> \
-  <span class="option">-m</span> <span class="string">"Check whether the time zone test restores the original setting."</span></code></pre>
-      <p>To share the task with a teammate, <a href="#share-records">commit the record to Git</a>. You can also try the handoff in the same directory.</p>
+      <p>Open a task for the failing test. Give it a short name with <code>--slug</code> so you can refer to it later.</p>
+      <pre class="commands"><code><b>lorebin</b> add <span class="string">"Fix the date test"</span> <span class="option">--slug</span> <var>date-test</var> <span class="option">--next</span> <span class="string">"Check the time zone"</span></code></pre>
+      <p>Save what you already tried so the next person can skip it.</p>
+      <pre class="commands"><code><b>lorebin</b> edit <var>date-test</var> <span class="option">--append</span> Attempts <span class="option">-m</span> <span class="string">"Clearing the cache did not help."</span></code></pre>
       <h3 id="pick-up-a-task">Pick up a task</h3>
-      <p>After a clone, a pull or a manual edit, run <a href="#records-and-index"><code>lorebin sync</code></a> from the project root to update the local index. Run <code>lorebin resume</code> to browse open tasks or search by symptom. In your own project, replace <code class="nowrap">passes alone</code> with words from the problem and <code><var>date-test</var></code> with the ID beside a matching title.</p>
-      <pre class="commands"><code><b>lorebin</b> search <span class="option">--brief</span> <span class="string">"passes alone"</span>
-<b>lorebin</b> show <var>date-test</var> <span class="option">--brief</span></code></pre>
-      <p>The <a href="#handoff">task summary</a> shows why you can skip clearing the cache and what to check next. Your task ID will differ.</p>
-      <pre class="output task-summary"><code><span>0cq79w7nt1dh</span>  [open work]       Date test passes alone but fails in the suite
+      <p>Run <code>lorebin resume</code> to see all open tasks. If you know the name, go straight to the handoff.</p>
+      <pre class="commands"><code><b>lorebin</b> resume <var>date-test</var></code></pre>
+      <pre class="output task-summary"><code><span>56e2fb96w3eh</span>  [open work]       Fix the date test
   <b>Slug:</b>             <span>date-test</span>
-  <b>Progress:</b>         Clearing the test cache did not help.
-  <b>Verification:</b>     The date test fails when the time zone test runs first.
-  <b>Next step:</b>        Check whether the time zone test restores the original setting.</code></pre>
-      <p>To try the same lookup with a <a href="#agents">coding agent</a>, start a fresh session in this checkout and use this prompt.</p>
-      <blockquote>The date test passes alone but fails in the suite. Run <code>lorebin search --brief</code> once and read one match with <code>lorebin show <var>ID</var> --brief</code>. What failed to fix it, what triggers the failure and what should I check next? Leave files, records and suggestions unchanged.</blockquote>
-      <p>Once you verify a fix, <a href="#finish-task">close the task</a>. You can still find it with <code>lorebin search --file tests/date.zig</code> or <a href="#why">trace a changed line to the record</a>.</p>
-      <details>
-        <summary><b>See the Markdown behind this summary</b></summary>
-        <p>The three edits above add sections to <code>RECORD.md</code> and change <code>UPDATED</code>. The <code>Attempts</code> section supplies the progress line. The <code>Verification</code> section describes what you tested. The optional <code>VERIFIED</code> property records the date of the check.</p>
-        <pre><code><b># Date test passes alone but fails in the suite</b>
-
-- <b>TYPE:</b> work
-- <b>STATUS:</b> OPEN
-- <b>CREATED:</b> 2026-12-13T04:12:08.321Z
-- <b>UPDATED:</b> 2026-12-13T04:18:24.502Z
-- <b>SLUG:</b> <var>date-test</var>
-- <b>FILES:</b> tests/date.zig
-
-<b>## Attempts</b>
-
-Clearing the test cache did not help.
-
-<b>## Verification</b>
-
-The date test fails when the time zone test runs first.
-
-<b>## Next step</b>
-
-Check whether the time zone test restores the original setting.</code></pre>
-      </details>
+  <b>Attempts:</b>         Clearing the cache did not help.
+  <b>Next step:</b>        Check the time zone</code></pre>
+      <p>Your ID will differ. To hand this off, <a href="#share-records">commit the records</a> and share the name <code>date-test</code>. After pulling the changes, your teammate can run <code>lorebin sync</code> and the same <code>resume</code> command.</p>
+      <p>Once you verify a fix, <a href="#finish-task">close the task</a> with a short explanation.</p>
 
       <h2 id="records">Records</h2>
-      <p>A record is a Markdown file at <code>.lorebin/records/&lt;<var>ID</var>&gt;/RECORD.md</code>. <a href="#cmd-remember"><code>lorebin remember</code></a> creates the file and prints its permanent ID. To read the full Markdown for the <a href="#first-task">sample task</a>, including edits made in a text editor, run <a href="#cmd-show"><code>lorebin show <var>date-test</var> --full</code></a>.</p>
+      <p>Each record lives in <code>.lorebin/records/&lt;ID&gt;/RECORD.md</code>. The ID stays the same when you edit or rename the record.</p>
       <h3 id="record-types">Record types</h3>
       <p>Use <code>lorebin add</code> for work. For other records, use <code>lorebin remember</code>. If you omit <code>--type</code>, Lorebin saves an observation when you supply <code>--metric</code> or <code>--command</code>. Otherwise it saves a finding.</p>
       <p>Add <a href="#send-suggestion"><code>--suggest</code></a> to either command when you want a review first. A proposed decision keeps its value, conditions and rationale while it waits in the inbox.</p>
@@ -167,44 +123,47 @@ Check whether the time zone test restores the original setting.</code></pre>
           <tr><td><code>work</code></td><td>Tracks a task, its status and next step.</td></tr>
         </tbody>
       </table>
-      <p>Set <code>SUBJECT</code> to a dotted path such as <code>sender.batch_size</code>. Repeat <code>WHEN</code> for distinct conditions such as <code>driver=2</code> and <code>lane=priority</code>. All must match exactly. <code>--scope</code> adds explanatory text.</p>
+      <p>Use <code>--subject</code> to group decisions about the same setting. Add <code>--when</code> for each condition that must match. See <a href="#decision-history">how to make an exception</a>.</p>
       <h3 id="record-format">Markdown format</h3>
-      <p>Every record needs a <code># <var>Title</var></code>, a <a href="#record-types"><code>TYPE</code></a> and exactly one <code>CREATED</code> timestamp. Tasks also require <code>STATUS: OPEN</code> or <code>STATUS: CLOSED</code>. Keep the <code>- <var>KEY</var>: <var>value</var></code> lines together below the title, with no blank lines between properties.</p>
-      <p><code>lorebin remember</code> sets <code>CREATED</code> automatically. If you write the file by hand, use UTC in the format <code><var>YYYY-MM-DDTHH:MM:SS.sssZ</var></code>. Include all three millisecond digits, even when they are zero.</p>
-      <pre><code><b># Date test passes alone but fails in the suite</b>
+      <p>Lorebin writes the Markdown for you. To see the file behind the <a href="#first-task">sample task</a>, run the following command.</p>
+      <pre class="commands"><code><b>lorebin</b> show <var>date-test</var> <span class="option">--full</span></code></pre>
+      <details>
+        <summary><b>How to edit the Markdown by hand</b></summary>
+        <p>Keep the properties together below the title. Every record needs a type and one creation time. Tasks also need a status of <code>OPEN</code> or <code>CLOSED</code>.</p>
+        <pre><code><b># Fix the date test</b>
 
-- <b>TYPE:</b> work
-- <b>STATUS:</b> OPEN
-- <b>CREATED:</b> 2026-12-13T04:12:08.321Z
-- <b>UPDATED:</b> 2026-12-13T04:18:24.502Z
-- <b>SLUG:</b> <var>date-test</var>
-- <b>FILES:</b> tests/date.zig
+- TYPE: work
+- STATUS: OPEN
+- CREATED: 2026-12-17T18:51:41.321Z
+- UPDATED: 2026-12-17T18:51:41.502Z
+- SLUG: date-test
 
-<b>## Findings</b>
+<b>## Next step</b>
 
-The date test fails only when the time zone test runs first.</code></pre>
-      <p>Keep the original creation time when editing a record. If Lorebin reports <code>missing CREATED</code>, restore the timestamp in <code>RECORD.md</code> and run <a href="#cmd-sync"><code>lorebin sync <var>ID</var></code></a> with the full ID from the directory name. Sync leaves the Markdown unchanged.</p>
-      <p>Lorebin sets <code>UPDATED</code> to the creation time and refreshes it when an edit or an accepted suggestion changes the record. A record without <code>UPDATED</code> uses <code>CREATED</code> until its next edit. When editing Markdown directly, set <code>UPDATED</code> in the same UTC format and run <code>lorebin sync</code>. The update time cannot precede creation.</p>
-      <p>All other properties are optional. <a href="#link-records"><code>SLUG</code></a> gives the record a short name. List project-relative paths in <code>FILES</code> and labels in <code>TAGS</code>, separating entries with commas. <code>VERIFIED</code> gives the UTC date of the last check in <code><var>YYYY-MM-DD</var></code> format. Update it only when you repeat the check.</p>
-      <p>Use <a href="#link-records"><code>SOURCE</code></a> to cite supporting records, <a href="#dependencies"><code>DEPENDS-ON</code></a> to list prerequisite tasks and <a href="#decision-history"><code>SUPERSEDES</code></a> to identify a record this one replaces.</p>
-      <h3 id="verification-conditions">Record the conditions of a check</h3>
-      <p>After running a check, use <code>--verified now</code> with <code>remember</code> or <code>edit</code> in the checkout you tested. Lorebin sets <code>VERIFIED</code> to the current UTC date and appends a timestamped <code>Verification conditions</code> section. Earlier checks stay in the Markdown. Describe the result separately in <code>Verification</code>.</p>
-      <pre class="commands"><code><b>lorebin</b> edit <var>date-test</var> <span class="option">--append</span> Verification <span class="option">-m</span> <span class="string">"The date test passed."</span> \
-  <span class="option">--verified</span> now <span class="option">--tool</span> zig=0.17.1 <span class="option">--dependency</span> sqlite=3.55 \
-  <span class="option">--input</span> tests/date.zig
-<b>lorebin</b> show <var>date-test</var> <span class="option">--full</span> <span class="option">--json</span></code></pre>
-      <p>Lorebin records its platform and the current Git commit. A single flag says whether the project has staged, unstaged or untracked changes. It excludes ignored files and the project's <code>.lorebin</code> directory. Lorebin saves no patch or list of changed files. Without Git, you can still record the platform, time and details you supply.</p>
-      <p>Supply versions with <code>--tool <var>NAME</var>=<var>VERSION</var></code> and <code>--dependency <var>NAME</var>=<var>VERSION</var></code>. Name project-relative input paths with <code>--input <var>PATH</var></code>. You can repeat each option with <code>--verified now</code>. Lorebin saves these values as text, so leave out secrets. It does not save the environment or file contents or run the tools you name.</p>
-      <p>When editing the Markdown by hand, keep the fields together in the first list under each timestamped heading. Leave a blank line before any examples or findings. Run <code>lorebin sync</code> after editing.</p>
-      <p>When checks exist, <code>show --full --json</code> lists them in Markdown order under <code>.result.checks</code>. Each entry separates the UTC timestamp (<code>at</code>), the details Lorebin recorded (<code>observed</code>) and the values you entered (<code>supplied</code>). An unavailable commit or local edit status appears as <code>null</code>. Use <code>--verified <var>YYYY-MM-DD</var></code> to record just the date of a past check.</p>
+Check the time zone
+
+<b>## Attempts</b>
+
+Clearing the cache did not help.</code></pre>
+        <p>Keep <code>CREATED</code> unchanged. Set <code>UPDATED</code> to the edit time in UTC, including three millisecond digits. If you omit <code>UPDATED</code>, Lorebin uses the creation time. Run <code>lorebin sync</code> after saving.</p>
+        <p>Use <code>FILES</code> for project-relative paths and <code>TAGS</code> for labels. Separate entries with commas. <code>SOURCE</code> cites evidence, <code>DEPENDS-ON</code> lists prerequisites and <code>SUPERSEDES</code> names a record this one replaces.</p>
+        <p>If <code>CREATED</code> is missing, restore the original timestamp and run <code>lorebin sync</code> again. Sync leaves your Markdown unchanged.</p>
+      </details>
+      <h3 id="verification-conditions">Record a check</h3>
+      <p>After you run a test, record when you checked it and which dependency you used. This example assumes you tested with SQLite 3.55.</p>
+      <pre class="commands"><code><b>lorebin</b> verify <var>date-test</var> <span class="option">--now</span> <span class="option">--dependency</span> sqlite=3.55</code></pre>
+      <p>Lorebin records the time, platform and available Git details. It never runs the test or captures its output. To save the result as well, add a <a href="#record-headings">Verification section</a>.</p>
       <h3 id="recheck">Decide what to retest</h3>
-      <p>After upgrading SQLite, supply the version you now use. <a href="#cmd-verify"><code>verify --stale</code></a> lists records with changed conditions. Use <code>verify <var>ID</var></code> to see the last check, what changed and what Lorebin could compare.</p>
-      <pre class="commands"><code><b>lorebin</b> verify <span class="option">--stale</span> <span class="option">--dependency</span> sqlite=3.56
-<b>lorebin</b> verify <var>date-test</var> <span class="option">--dependency</span> sqlite=3.56 <span class="option">--tool</span> zig=0.17.1
-<b>lorebin</b> show <var>date-test</var> <span class="option">--full</span></code></pre>
-      <p>With the <a href="#verification-conditions">previous check</a> recorded, the example reports <code>sqlite 3.55 -&gt; 3.56</code>. A record that names a different dependency receives no warning for this upgrade. A change tells you what to check again. The original finding may still hold. These commands leave the verification date unchanged.</p>
-      <p>Lorebin uses the last recorded check in Markdown order when its UTC day matches <code>VERIFIED</code>. It compares the input files you named or falls back to <code>FILES</code>. With a clean recorded commit, it checks the Git index against that commit and checks for unstaged edits. This covers same-day changes and removed files. An unrelated commit leaves those inputs unchanged.</p>
-      <p>If the recorded checkout had local edits, Lorebin cannot reconstruct the tested files. It reports those comparisons as unknown, as it does for an unavailable recorded commit or a missing current version. When the check ran without a commit, a later file modification time gives an approximate warning. A date alone covers commits after that UTC day or later file modification dates if history is unavailable.</p>
+      <p>After an upgrade, supply the new version to see what changed.</p>
+      <pre class="commands"><code><b>lorebin</b> verify <var>date-test</var> <span class="option">--dependency</span> sqlite=3.56</code></pre>
+      <p>Look for <code>sqlite 3.55 -&gt; 3.56</code>. The version changed, so the test is worth repeating. The original check stays on file. Use <code>lorebin verify --stale</code> to check the whole project.</p>
+      <details>
+        <summary><b>What Lorebin can verify</b></summary>
+        <p>Use <code>--input</code> for each file you tested and <code>--tool</code> or <code>--dependency</code> for versions. Lorebin saves these values as text. Leave out secrets. You can also use <code>--verified now</code> with <code>remember</code> or <code>edit</code>.</p>
+        <p>Lorebin compares the latest check with your current checkout. For a clean Git commit, it checks the named files for staged and unstaged changes. Without explicit inputs it checks the record's <code>FILES</code>.</p>
+        <p>Missing versions, unavailable commits and local edits at the time of the check can leave a comparison unknown. Without a recorded commit, file modification times give an approximate warning.</p>
+        <p>Use <code>--verified YYYY-MM-DD</code> with <code>edit</code> for a past check with only a date. To inspect each check, read <code>.result.checks</code> in <code>show --full --json</code>.</p>
+      </details>
       <h3 id="record-headings">Optional headings</h3>
       <p>The Markdown body is optional. You can use any headings or none at all. All text is searchable.</p>
       <ul>
@@ -222,12 +181,23 @@ The date test fails only when the time zone test runs first.</code></pre>
       <p><code>--source <var>date-test</var></code> adds a <code>SOURCE</code> property with the permanent ID of the <code><var>date-test</var></code> task. A citation can link a finding, a decision or a follow-up task to the original investigation. It does not block work. Only <a href="#dependencies">task dependencies</a> affect readiness.</p>
       <p><a href="#cmd-ref"><code>lorebin ref <var>date-test</var></code></a> finds mentions of the task's ID in local records and source files. A reference to <a href="#cite-project">another project</a> includes the project ID as well.</p>
       <h3 id="decision-history">Decision history</h3>
-      <p>Run <code>lorebin list --type decision</code> to see current decisions. Add <code>--all</code> to include earlier decisions. Use <code>remember <var>TITLE</var> --type decision --suggest</code> to propose a change. Review proposed decisions with <code>lorebin list --inbox --type decision</code>.</p>
-      <p>Use <code>--supersedes <var>explicit-time-zone</var></code> when you create an approved replacement for that decision. Replacements must have the same kind, subject and conditions. Use <code>--overrides</code> to add a narrower exception. See the <a href="#example-links">example of linked records</a>.</p>
-      <p>After a merge, run <code>lorebin sync</code> and <code>lorebin doctor</code>. Lorebin flags current decisions that replace the same earlier choice, directly or through later revisions. It also flags different values for the same subject and conditions. In JSON, <code>conflicts_with</code> names a competing decision even when a result limit hides it.</p>
-      <p>Read the decisions together and check when each rule applies. Lorebin compares exact values. You still need to interpret the prose. Once a maintainer approves a resolution, create a decision with <code>--supersedes <var>ID</var></code> for each choice it replaces.</p>
-      <p>Search follows the chain to the current guidance even when only the old wording matches. If several replacements remain current, Lorebin shows each one. Run <code>lorebin show <var>explicit-time-zone</var></code> to read the original and find its replacements. Use <a href="#cmd-remove"><code>remove</code></a> only if you no longer need the record or its history.</p>
-      <p>If a replacement fails the <a href="#cmd-doctor">type or status check</a>, search treats its <code>SUPERSEDES</code> link as a citation. For example, a decision marked <code>PROPOSED</code> can appear in the results without displacing the approved decision.</p>
+      <p>To see what the team has agreed on, list current decisions. Add <code>--all</code> to include earlier choices.</p>
+      <pre class="commands"><code><b>lorebin</b> list <span class="option">--type</span> decision</code></pre>
+      <p>Use <code>--supersedes</code> to replace a decision with the same subject and conditions. Use <code>--overrides</code> for a narrower exception. To ask for review first, <a href="#send-suggestion">propose the change</a>.</p>
+      <details>
+        <summary><b>Try a default with one exception</b></summary>
+        <p>Suppose uploads normally get three retries. Give that decision the name <code>retries</code>.</p>
+        <pre class="commands"><code><b>lorebin</b> remember <span class="string">"Retry uploads"</span> <span class="option">--type</span> decision <span class="option">--slug</span> retries \
+  <span class="option">--subject</span> upload.retries <span class="option">--value</span> 3</code></pre>
+        <p>On mobile, allow one retry to save data.</p>
+        <pre class="commands"><code><b>lorebin</b> remember <span class="string">"Save mobile data"</span> <span class="option">--type</span> decision <span class="option">--overrides</span> retries \
+  <span class="option">--subject</span> upload.retries <span class="option">--when</span> network=mobile <span class="option">--value</span> 1</code></pre>
+        <p>Ask which decision applies. The first command returns 1 and the second returns 3.</p>
+        <pre class="commands"><code><b>lorebin</b> resolve upload.retries <span class="option">--network</span> mobile
+<b>lorebin</b> resolve upload.retries <span class="option">--network</span> wifi</code></pre>
+      </details>
+      <p>After a merge, run <code>lorebin sync</code> and <code>lorebin doctor</code> to find conflicts. Read both decisions and check their conditions. Once the team agrees, use <code>--supersedes</code> once for each decision the new one replaces.</p>
+      <p>Search follows replacements to the current guidance. Use <code>lorebin show <var>ID</var></code> to read the original and find its replacements.</p>
       <h3 id="share-records">Git and attachments</h3>
       <p>Commit <code>.lorebin/id</code>, <code>.lorebin/.gitignore</code> and the records you want to share under <code>.lorebin/records/</code>. Each checkout builds its own <a href="#records-and-index">search index</a> in <code>.lorebin/cache/</code>. Leave that directory out of Git.</p>
       <p>For records on GitHub, link project files from the repository root. Write <code>[setup instructions](/docs/guide.md#setup)</code> in the record body. If the project lives in a subdirectory, include that directory after the leading slash. Keep <code>FILES</code> and <code>--file</code> paths relative to the project root, without a leading slash.</p>
@@ -260,8 +230,7 @@ The date test fails only when the time zone test runs first.</code></pre>
       <p><code>lorebin doctor</code> reports missing targets, invalid dependencies and cycles. See the <a href="#example-dependencies">comparison of <code>list</code> and <code>list --ready</code></a>.</p>
       <h3 id="finish-task">Closed tasks</h3>
       <p>After you verify the fix for the <a href="#first-task">date test</a>, use <a href="#cmd-done"><code>done</code></a> to save the resolution and close the task. This also removes the completed next step.</p>
-      <pre class="commands"><code><b>lorebin</b> done <var>date-test</var> \
-  <span class="option">-m</span> <span class="string">"Restoring the original time zone made the tests pass in both orders."</span></code></pre>
+      <pre class="commands"><code><b>lorebin</b> done <var>date-test</var> <span class="option">-m</span> <span class="string">"Restoring the time zone fixed both test orders."</span></code></pre>
       <p>Find closed tasks with <code>search</code>, <code>show</code> or <code>list --status closed</code>. Reopen the task with <code>lorebin edit <var>date-test</var> --reopen</code>. For separate follow-up work, cite it with <code>--source <var>date-test</var></code>.</p>
       <h2 id="projects">Projects and checkouts</h2>
       <p>You can <a href="#cite-project">cite records</a> from another project on the same machine. <a href="#connect-projects">Connect the projects</a> to include those records in your default searches and <a href="#suggestions">send suggestions</a> for review.</p>
@@ -279,28 +248,23 @@ The date test fails only when the time zone test runs first.</code></pre>
       <p><code>lorebin ref <var>date-lib</var>/<var>restore-time-zone</var></code> checks the target and lists citations in the current checkout. These references leave the search scope and connections unchanged. Dependencies and replacements stay within one project. See the <a href="#example-projects">cross-project search and citation example</a>.</p>
 
       <h2 id="search">Search</h2>
-      <p><a href="#cmd-search"><code>lorebin search</code></a> returns ranked passages from all five record types, including closed tasks. Each match includes the record path and the reasons it matched. Searches across projects also identify the project and checkout.</p>
-      <p>A text query searches the records themselves. <code>--file <var>PATH</var></code> matches the exact path in a record's <code>FILES</code> property. For example, <code>lorebin search "broken link" --file README.md</code> finds records that mention broken links, list <code>README.md</code> or both. Results can also include evidence from directly linked records.</p>
-      <p>For a short list, run <code>lorebin search --brief "broken link"</code>. The first five matches show only IDs and titles. Open one with <code>lorebin show <var>ID</var> --brief</code>. For an external match, copy the full <code><var>PROJECT</var>/<var>ID</var></code>. Omit <code>--brief</code> to read matching passages or a complete summary.</p>
+      <p>Search by a phrase you remember or by the path saved with a record. Results include matching passages and closed tasks.</p>
+      <pre class="commands"><code><b>lorebin</b> search <span class="string">"passes alone"</span>
+<b>lorebin</b> search <span class="option">--file</span> tests/date.zig</code></pre>
+      <p>Add <code>--brief</code> for a short list of IDs and titles. Use <code>lorebin show <var>ID</var></code> to read a match. For another project, copy the full <code><var>PROJECT</var>/<var>ID</var></code>.</p>
       <h3 id="why">Find the reason for a change</h3>
-      <p>When you commit a fix, start the subject with the full task ID and a colon. If the fix restores the time zone on line 3 of <code>tests/date.zig</code>, run <code>lorebin recall --line tests/date.zig:3</code> to find the linked task. Use <code>lorebin show <var>ID</var> --full</code> to read earlier attempts after the summary shows the resolution.</p>
-      <p>To try <a href="#cmd-recall"><code>lorebin recall --line <var>PATH</var>:<var>LINE</var></code></a> on an existing change, use the Lorebin repository. Line 30 of <code>src/index.zig</code> sets <code>max_tag_rows</code> to 2048.</p>
-      <pre class="commands"><code><b>lorebin</b> recall <span class="option">--line</span> src/index.zig:30 <span class="option">--limit</span> 2
-<b>lorebin</b> explain <var>c8jpvx35wx5f</var></code></pre>
-      <p>Git traces that line to a commit whose subject names task <code><var>8z90c28yemj8</var></code>. Finding <code><var>c8jpvx35wx5f</var></code> cites the task and explains the cost. When all 100,000 tasks had the tag, enumerating them first slowed a search with five matches from 2 ms to 12 ms. The task records the 2,048-row cutoff. <code>explain</code> follows the links from the finding to its evidence. The experiment leaves open whether a different cutoff would work better.</p>
-      <p>Link a finding to the task with <code>--source <var>ID</var></code>. Lorebin also looks for compound identifiers from the line in local records. A text match alone suggests a record to read. It cannot establish why someone wrote the line.</p>
-      <p>If you already know the commit, run <code>lorebin review --commit <var>ac689b8</var></code>. Lorebin shows the author's message, follows the task link and looks for evidence on both sides of the change. The text search can still find the tag benchmark if the subject has no task ID.</p>
-      <p>Before committing, use these commands to review two different sets of changes.</p>
-      <pre class="commands"><code><b>lorebin</b> review <span class="option">--staged</span>
-<b>lorebin</b> review <span class="option">--diff</span></code></pre>
-      <p>Suppose you stage the removal of a worker limit and then edit a different line in the same file. The staged review can find the investigation behind the limit by searching for the deleted identifier. The unstaged review checks only the later edit. Read the cited passage to judge whether the earlier conditions still apply.</p>
+      <p>In a Git checkout, point Lorebin at the line you want to understand. Replace the path and line number with your own.</p>
+      <pre class="commands"><code><b>lorebin</b> recall <span class="option">--line</span> tests/date.zig:3</code></pre>
+      <p>Lorebin follows record IDs in commit subjects. It also looks for names from the line in your records. Read the matching passage to check whether it explains the change. To make a future fix easy to trace, start the commit subject with the full task ID and a colon.</p>
+      <p>Before you commit, check the records related to your staged changes.</p>
+      <pre class="commands"><code><b>lorebin</b> review <span class="option">--staged</span></code></pre>
+      <p>Use <code>lorebin review --diff</code> for unstaged edits or <code>lorebin review --commit <var>HASH</var></code> for a past commit.</p>
       <h3 id="similar-work">Check for related work</h3>
-      <p>Use <code>--check</code> with <a href="#cmd-add"><code>add</code></a> or <a href="#cmd-remember"><code>remember</code></a> to check for likely duplicates as you create a record. For a wider check, run <a href="#cmd-search-similar"><code>lorebin search --similar <var>TITLE</var></code></a>. If you already have a record or suggestion, use <a href="#cmd-search-similar"><code>lorebin search --similar --id <var>SLUG</var></code></a> to reuse its title and files. Both search modes compare titles and file paths. They include closed tasks and skip superseded findings and decisions.</p>
-      <pre class="commands"><code><b>lorebin</b> search <span class="option">--similar</span> <span class="string">"Check the published install link"</span> <span class="option">-f</span> README.md <span class="option">-n</span> 5</code></pre>
-      <p>By default, Lorebin checks all registered worktrees and clones with your project ID and one checkout per enabled direct connection. With <code>project scope local</code>, it omits connections. Whenever your project is in scope, Lorebin also checks its active inbox suggestions once. Other projects' inboxes stay private.</p>
-      <p>Read the <code>Matched</code> line to see why a task matched. If you know its slug, you can open it with a command like <code>lorebin show <var>broken-links</var> --full</code>. Otherwise, use the ID from the result. For another worktree, use the path on the <code>Checkout</code> line with <code>lorebin --root <var>DIR</var> show <var>broken-links</var> --full</code>.</p>
-      <p>Identical copies share a list of locations. When revisions differ, you can see each revision even if only one matched. If another branch closed the task, check whether your branch contains the fix.</p>
-      <p>Two tasks can mention the same file for different reasons. Reuse the existing task when the same project already tracks the problem. If only another project has a match, you can <a href="#connect-projects">cite its record</a> in your own task. The lookup leaves records and suggestions unchanged.</p>
+      <p>Before opening another task, look for a similar title.</p>
+      <pre class="commands"><code><b>lorebin</b> search <span class="option">--similar</span> <span class="string">"Fix the date test"</span></code></pre>
+      <p>To check as you save, add <code>--check</code> to <code>add</code> or <code>remember</code>. A likely duplicate stops the write. Read the matches before deciding whether to reuse one.</p>
+      <p>Use <code>--similar --id <var>date-test</var></code> to compare an existing task's title and files. Lorebin checks registered worktrees, the project's active inbox and, when connected search is on, directly connected projects. It includes closed tasks and skips superseded findings and decisions.</p>
+      <p>Copies of a record share a list of locations. If the copies differ, check the revision in each checkout. A fix on another branch may still need to reach yours.</p>
       <h3 id="search-scope">Search scope</h3>
       <p>By default, <code>search</code> checks this checkout and the projects directly connected to it. Run <a href="#cmd-project-scope"><code>lorebin project scope</code></a> to see the setting. Use <code>lorebin project scope local</code> to search only this checkout or <code>lorebin project scope connected</code> to restore the default.</p>
       <p>To change which projects you search for one query, choose one of these options.</p>
@@ -317,22 +281,19 @@ The date test fails only when the time zone test runs first.</code></pre>
       <h3 id="search-ranking">Ranking and passage limits</h3>
       <p>Full record IDs, references and file matches rank ahead of text matches. Lorebin recognizes related English word forms and splits identifiers into words. An exact word ranks above a related form.</p>
       <p>Titles and tags carry more weight than body text. Within the body, Lorebin favors <code>Symptoms</code>, <code>Cause</code>, <code>Attempts</code>, <code>Findings</code> and <code>Resolution</code>. It follows <a href="#decision-history"><code>SUPERSEDES</code> links</a> to return the current finding or decision in place of its predecessors. Local results come first when scores tie. When records in the same project otherwise rank equally, the older record comes first. The full ID breaks any remaining tie.</p>
-      <p>Use <code>--limit <var>N</var></code> to cap the number of records and <code>--max-bytes <var>N</var></code> to limit the combined size of headings and passages across projects. The default budget is 8,000 bytes. Lorebin keeps passages whole and reports how many it omitted. Titles, paths and match explanations fall outside the budget. See the <a href="#example-search">sample search results</a>.</p>
+      <p>Use <code>--limit <var>N</var></code> to cap the number of records and <code>--max-bytes <var>N</var></code> to limit the combined size of headings and passages across projects. The default budget is 8,000 bytes. Lorebin keeps passages whole and reports how many it omitted. Titles, paths and match explanations fall outside the budget. See the <a href="#example-search">search examples</a>.</p>
       <h3 id="records-and-index">Index updates</h3>
       <p>Lorebin builds a SQLite index at <code>.lorebin/cache/index.sqlite</code> when you first list records, search, check for similar work or replacements, look up a short ID or slug, or run <a href="#cmd-sync"><code>lorebin sync</code></a>. Once the index exists, <code>remember</code>, <code>add</code>, <code>done</code>, <code>edit</code> and <code>remove</code> update it automatically.</p>
       <p>Lists, searches, similarity checks and short ID or slug lookups read the index without checking for external changes. If you add, edit or delete a <code>RECORD.md</code> directly, run <code>lorebin sync <var>ID</var></code> with the full ID from the directory name. Until then, results may show the previous version. With a full record ID, <code>show</code> reads the current Markdown directly. It checks the index for replacements.</p>
-      <p>After a merge, pull or branch switch that changes records, run <code>lorebin sync</code> to check the whole checkout. Each checkout has its own index. Use <code>lorebin --root <var>DIR</var> sync</code> for changes in another checkout. See the <a href="#example-cache">batch query example</a>.</p>
+      <p>After a merge, pull or branch switch that changes records, run <code>lorebin sync</code> to check the whole checkout. Each checkout has its own index. Use <code>lorebin --root <var>DIR</var> sync</code> for changes in another checkout. See the <a href="#example-cache">example of updating the index</a>.</p>
 
       <h2 id="sql-queries">Read-only SQL</h2>
-      <p>Use <a href="#cmd-query"><code>lorebin query</code></a> for exact filters, counts and joins. It runs one SQLite statement against the current checkout's <a href="#records-and-index">existing index</a>. It never refreshes the index, opens the project registry or follows connections.</p>
-      <p>The index contains saved records. For suggestions in the local registry, use <a href="#suggestion-json"><code>list --inbox --json</code> or <code>list --outbox --json</code></a>.</p>
-      <p>Run <code>lorebin sync</code> to build the index or pick up changes from an editor or Git. Use the same <code>--root <var>DIR</var></code> on both commands to select another checkout.</p>
-      <pre class="commands"><code><b>lorebin</b> sync
-<b>lorebin</b> query <span class="string">"SELECT kind, count(*) FROM records GROUP BY kind"</span></code></pre>
+      <p>Use <code>query</code> for exact counts and joins. For example, count the records of each type in this checkout.</p>
+      <pre class="commands"><code><b>lorebin</b> query <span class="string">"SELECT kind, count(*) FROM records GROUP BY kind"</span></code></pre>
+      <p>Run <code>lorebin sync</code> first if the index is missing or you edited records outside Lorebin. Each query reads the existing index once. Suggestions live in the <a href="#suggestions">inbox and outbox</a>.</p>
       <h3 id="sql-schema">Tables and record IDs</h3>
-      <p>Inspect the schema with <code>sqlite_schema</code> and check individual columns with <code>PRAGMA table_info</code>.</p>
-      <pre class="commands"><code><b>lorebin</b> query <span class="string">"SELECT name, sql FROM sqlite_schema WHERE type = 'table'"</span>
-<b>lorebin</b> query <span class="string">"PRAGMA table_info(records)"</span></code></pre>
+      <p>To see which columns you can use, inspect a table.</p>
+      <pre class="commands"><code><b>lorebin</b> query <span class="string">"PRAGMA table_info(records)"</span></code></pre>
       <p>Use <code>records.slug</code> for a short name you can pass to <code>lorebin show</code> and <code>records.id</code> for a permanent reference. Record IDs are random. To match the newest-first order of <code>lorebin list</code>, use <code>ORDER BY created DESC, id DESC</code>. Use <code>doc</code> for joins within the index. That number can change when Lorebin rebuilds the index.</p>
       <table>
         <thead><tr><th>Table</th><th>What to query</th></tr></thead>
@@ -346,55 +307,39 @@ The date test fails only when the time zone test runs first.</code></pre>
           <tr><td><code>docs</code></td><td>Join <code>docs.rowid</code> to <code>records.doc</code> for full-text filters such as <code>docs MATCH 'reinstall'</code>.</td></tr>
         </tbody>
       </table>
-      <p>The <a href="#example-query">file query example</a> shows how to join two tables and read the results as JSON.</p>
+      <p>The <a href="#example-query">file query example</a> shows how to list distinct paths and read the result as JSON.</p>
 
       <h2 id="suggestions">Inbox and outbox</h2>
-      <p>A suggestion is a proposal to save an observation, finding, decision, constraint or work item. Checkouts with the same project ID on this machine share suggestions and review history through the <a href="#project-commands">local registry</a>. Acceptance creates or updates a Markdown record in the checkout where you accept it.</p>
-      <table>
-        <thead><tr><th>Command</th><th>What you see</th></tr></thead>
-        <tbody>
-          <tr><td><code>lorebin list</code></td><td>Current records. The terminal overview also counts active suggestions in each direction.</td></tr>
-          <tr><td><code>lorebin list --inbox</code></td><td>Active local proposals and suggestions received from other projects. <code>From</code> identifies the sender.</td></tr>
-          <tr><td><code>lorebin list --outbox</code></td><td>Active suggestions sent to other projects. <code>To</code> identifies the recipient.</td></tr>
-          <tr><td><code>lorebin suggestion list</code></td><td>Active inbox items and all sent suggestions, including past outcomes.</td></tr>
-        </tbody>
-      </table>
-      <p>Active suggestions are <code>pending</code> or <code>accepting</code>. Add <code>--all</code> to either direction to include past outcomes. Use <code>--status</code> to select one review status. Combine either view with <code>--type</code>, <code>--file</code> or <code>--tag</code>.</p>
-      <pre class="commands"><code><b>lorebin</b> list <span class="option">--inbox --type</span> decision
-<b>lorebin</b> list <span class="option">--outbox --status</span> accepted</code></pre>
+      <p>A suggestion is a record waiting for review. Your inbox holds proposals you made locally and those other projects sent you. Your outbox tracks what you sent to other projects.</p>
+      <pre class="commands"><code><b>lorebin</b> list <span class="option">--inbox</span>
+<b>lorebin</b> list <span class="option">--outbox</span></code></pre>
+      <p>Both lists show pending reviews and interrupted acceptances. Add <code>--all</code> for past outcomes, <code>--type decision</code> for decisions or <code>--status accepted</code> for accepted items.</p>
+      <p>Worktrees of the same project share suggestions on this machine through the <a href="#project-commands">local registry</a>. Accepting a suggestion writes a Markdown record in the checkout where you accept it.</p>
       <h3 id="send-suggestion">Propose a record locally</h3>
-      <p>Add <code>--suggest</code> to <code>remember</code> or <code>add</code>. Both print an ID starting with <code>s-</code>. The examples below appear only in your inbox. The proposed limit leaves <code>resolve</code> unchanged, and the proposed task stays out of <code>resume</code>.</p>
-      <pre class="commands"><code><b>lorebin</b> remember <span class="string">"Limit upload retries"</span> <span class="option">--type</span> decision <span class="option">--suggest</span> \
-  <span class="option">--subject</span> upload.retries <span class="option">--value</span> 3 <span class="option">--rationale</span> <span class="string">"Bound the wait after a timeout."</span>
-<b>lorebin</b> add <span class="string">"Replay the timeout"</span> <span class="option">--suggest --next</span> <span class="string">"Check the last failed upload."</span>
-<b>lorebin</b> list <span class="option">--inbox</span></code></pre>
-      <p>Use <code>show <var>ID</var> --full</code> to read a submission. Regular searches and <code>recall</code> look at saved records. To find related suggestions too, use <a href="#similar-work"><code>search --similar</code></a>. The <code>--check</code> flag on <code>remember</code> and <code>add</code> checks the active inbox for likely duplicates.</p>
-      <p>You can also use <a href="#cmd-suggestion-new"><code>lorebin suggestion new <var>TITLE</var></code></a>. A title alone proposes work. You can include file paths, tags, one source record and a message in Markdown.</p>
-      <pre class="commands"><code><b>echo</b> <span class="string">"The link works at /. Check whether it still opens under /project/."</span> |
-  <b>lorebin</b> suggestion new <span class="string">"Check the published install link"</span> <span class="option">--file</span> README.md <span class="option">--stdin</span></code></pre>
-      <p>Use <code>--source <var>date-test</var></code> to cite a local record. If a library you use fixed a similar problem, you can <a href="#cite-project">cite its record</a> in your own inbox. This example cites the <code><var>restore-time-zone</var></code> task in <code><var>date-lib</var></code>.</p>
-      <pre class="commands"><code><b>lorebin</b> add <span class="string">"Check whether our tests restore the time zone"</span> <span class="option">--suggest --source</span> <var>date-lib</var>/<var>restore-time-zone</var></code></pre>
-      <p>Lorebin checks the source when you submit the suggestion. The citation requires no connection and sends nothing to the library project.</p>
+      <p>Add <code>--suggest</code> to ask for review before opening a task.</p>
+      <pre class="commands"><code><b>lorebin</b> add <span class="string">"Check the install link"</span> <span class="option">--suggest</span></code></pre>
+      <p>Copy the ID starting with <code>s-</code>. The proposal appears in your inbox. It becomes a task in <code>resume</code> only after acceptance.</p>
+      <p>You can also propose a finding, decision, observation or constraint. For example, this decision leaves the current retry policy unchanged.</p>
+      <pre class="commands"><code><b>lorebin</b> remember <span class="string">"Retry uploads twice"</span> <span class="option">--type</span> decision <span class="option">--suggest</span></code></pre>
+      <p>To catch duplicates, use <a href="#similar-work"><code>search --similar</code></a> or add <code>--check</code> when proposing a record. Ordinary search and recall only show saved records.</p>
       <h3 id="send-to-project">Send a proposal to another project</h3>
-      <p>To send a suggestion to another project on this machine, use <code>lorebin suggestion send <var>PROJECT</var> <var>TITLE</var> --source <var>SLUG</var> --stdin</code>. You need an <a href="#connect-projects">enabled direct connection</a>, one local source record and a message. The recipient gets the text, typed fields and IDs of your project and source record. Explain how to check the finding without access to the original record or its attachments.</p>
-      <p>The same suggestion ID appears in your outbox and the recipient's inbox. Each project can give it a different slug. Use <code>lorebin suggestion withdraw <var>ID</var></code> to retract a pending suggestion you sent. Follow the <a href="#example-suggestion">example from an app to its library</a> to see both sides.</p>
-      <h3 id="annotate-suggestion">Names, tags and follow-ups</h3>
-      <p>Suggestions start without a slug. Use <a href="#cmd-suggestion-edit"><code>lorebin suggestion edit <var>ID</var> --slug <var>NAME</var></code></a> to name an inbox or outbox suggestion. The slug and any tags you add with <code>suggestion edit</code> belong to your project. Its worktrees share them on this machine. The other project can choose its own name and tags.</p>
-      <p>Replace <code><var>ID</var></code> with the ID of the install link proposal from <code>lorebin list --inbox</code>. These commands give it a name, add a tag and save a private review in this project.</p>
-      <pre class="commands"><code><b>lorebin</b> suggestion edit <var>ID</var> <span class="option">--slug</span> <var>install-link</var> <span class="option">--add-tag</span> docs
-<b>lorebin</b> suggestion review <var>install-link</var> <span class="option">--section</span> Findings <span class="option">-m</span> <span class="string">"The link fails under /project/."</span>
-<b>lorebin</b> show <var>install-link</var> <span class="option">--full</span></code></pre>
-      <p>Use <code>lorebin suggestion reply <var>ID</var> -m <var>TEXT</var></code> to send a follow-up to the recipient of a pending suggestion. The sending checkout needs an enabled direct connection.</p>
-      <p>The submitted title, text, files and tags stay unchanged. Creating a new record copies that original submission. The slug, added tags and private notes stay with the suggestion.</p>
+      <p>Use <a href="#example-suggestion"><code>suggestion send</code></a> with an <a href="#connect-projects">enabled connection</a>, a local source and a message. The other project sees the submission and source ID. Include enough detail to check it without opening your files.</p>
+      <p>Both projects see the same suggestion ID. Use <code>lorebin suggestion withdraw <var>ID</var></code> to retract a pending proposal. Citing another project's record with <code>--source</code> alone keeps the proposal local.</p>
+      <h3 id="annotate-suggestion">Name a suggestion</h3>
+      <p>Replace <code><var>ID</var></code> with the install link proposal's ID. Give it a name you can reuse.</p>
+      <pre class="commands"><code><b>lorebin</b> suggestion edit <var>ID</var> <span class="option">--slug</span> <var>install-link</var></code></pre>
+      <p>Names, tags added during review and private notes stay in your project. The original submission stays intact.</p>
       <h3 id="review-history">Review history</h3>
-      <p>Use <a href="#cmd-suggestion-review"><code>suggestion review</code></a> on a pending inbox suggestion to add a private note. Use <code>suggestion request</code> to ask the sender for more information. Both actions leave the suggestion pending.</p>
-      <pre class="commands"><code><b>lorebin</b> suggestion review <var>install-link</var> <span class="option">-m</span> <span class="string">"I can reproduce this in the preview."</span>
-<b>lorebin</b> suggestion request <var>install-link</var> <span class="option">-m</span> <span class="string">"Which URL did you test?"</span>
+      <p>Leave a private note, then read the review history.</p>
+      <pre class="commands"><code><b>lorebin</b> suggestion review <var>install-link</var> <span class="option">-m</span> <span class="string">"The link fails under /docs/."</span>
 <b>lorebin</b> suggestion history <var>install-link</var></code></pre>
-      <p>If the suggestion came from another project, the sender sees the question in <code>lorebin list --outbox</code>. The sender can reply with <code>lorebin suggestion reply <var>ID</var> -m <var>TEXT</var></code> over an enabled connection. The reply clears the question from the list. Both projects can still read the exchange with <code>suggestion history <var>ID</var></code>. The private review stays with the receiving project.</p>
-      <p>History starts with the submission and includes the reason for a dismissal or withdrawal when supplied. After acceptance, it shows the ID of the record that received the submission. Use the original suggestion ID to read the history from any worktree of your project on this machine.</p>
+      <p>To ask another project a question, use <code>suggestion request <var>ID</var> -m <var>TEXT</var></code>. The sender sees it in the outbox and can answer with <code>suggestion reply</code>. Both projects can read the exchange. A reply clears the question from the list.</p>
+      <p>After acceptance, the history shows the new record ID. Use the original suggestion ID to read the history, including any reason given for dismissal or withdrawal.</p>
       <h3 id="review-suggestion">Review and acceptance</h3>
-      <p>Run <a href="#cmd-list"><code>lorebin list --inbox</code></a> to find pending suggestions and interrupted acceptances. For the suggestion above, read the text with <code>lorebin show <var>install-link</var> --full</code> and check for existing work with <code>lorebin search --similar --id <var>install-link</var></code>. Run <a href="#cmd-project-acceptance"><code>lorebin project acceptance</code></a> to check this checkout's policy.</p>
+      <p>Read the proposal and check whether someone already reported the issue.</p>
+      <pre class="commands"><code><b>lorebin</b> show <var>install-link</var> <span class="option">--full</span>
+<b>lorebin</b> search <span class="option">--similar</span> <span class="option">--id</span> <var>install-link</var></code></pre>
+      <p>Run <a href="#cmd-project-acceptance"><code>lorebin project acceptance</code></a> to see who can accept proposals in this checkout.</p>
       <table>
         <thead><tr><th>Policy</th><th>Effect</th></tr></thead>
         <tbody>
@@ -403,20 +348,17 @@ The date test fails only when the time zone test runs first.</code></pre>
           <tr><td><code>disabled</code></td><td>No one can create or update a record by accepting a suggestion.</td></tr>
         </tbody>
       </table>
-      <p>The <a href="#agent-skill">agent skill</a> defines the difference between <code>agent</code> and <code>manual</code>. The CLI cannot tell who ran the command. To require your approval, run <code>lorebin project acceptance manual</code> in this checkout.</p>
-      <p>Run <a href="#cmd-suggestion-accept"><code>lorebin suggestion accept <var>install-link</var></code></a> to create the record and print its new ID. The record includes the submitted text and the original suggestion ID in <code>SUGGESTION</code>. You can <a href="#share-records">share the record through Git</a>.</p>
-      <p>A new record keeps the suggestion's tags, files and links. The receiving checkout must contain any linked local records, including prerequisites and decisions being replaced. If a link is missing, restore the referenced record before retrying. For an external source, Lorebin preserves the full <code><var>PROJECT</var>/<var>ID</var></code> even if the other checkout is unavailable.</p>
-      <p>For a suggestion from another project, Lorebin records the sender's project ID and source record ID in <code>ORIGIN</code>. You can accept it even if the sender's checkout is unavailable.</p>
-      <p><a href="#cmd-suggestion-dismiss"><code>lorebin suggestion dismiss <var>install-link</var></code></a> declines the suggestion if it is still pending. The optional <code>--message <var>TEXT</var></code> appears with the suggestion. A sending project can also see it in the outbox. See the <a href="#example-suggestion">cross-project example</a>.</p>
-      <h3 id="merge-suggestion">Evidence for an existing record</h3>
-      <p>Refresh the matches with <code>lorebin search --similar --id <var>install-link</var></code> just before acceptance. If a local task or finding already covers the problem, preview the proposed addition in the checkout that owns the record. In this example the existing task has the slug <code><var>broken-links</var></code>.</p>
-      <pre class="commands"><code><b>lorebin</b> suggestion accept <var>install-link</var> <span class="option">--into</span> <var>broken-links</var> <span class="option">--preview</span></code></pre>
-      <p>The preview shows the target, checkout, Git branch and commit when available, and the exact Markdown to append. It quotes the original submission and the sender's follow-ups. Private review notes and requests stay in the registry. The preview leaves the record and suggestion unchanged.</p>
-      <p>Check the addition and replace <code><var>HASH</var></code> with the <a href="#revisions">revision from the preview</a>. Use the same checkout for both commands. You can select it with <code>--root <var>DIR</var></code>.</p>
-      <pre class="commands"><code><b>lorebin</b> suggestion accept <var>install-link</var> <span class="option">--into</span> <var>broken-links</var> <span class="option">--revision</span> <var>HASH</var></code></pre>
-      <p>You can add evidence to tasks and findings only. If the checkout, branch, commit, record or proposed text changes before Lorebin reserves the target, Lorebin exits with code <code>5</code> and leaves the suggestion pending. Review a fresh preview before trying again.</p>
-      <p>A successful merge appends a section headed <code>Suggestion <var>ID</var></code> and prints the existing record ID. The record keeps its text and status. For a pending suggestion, an existing heading with that ID blocks both preview and merge. On <a href="#cmd-suggestion-accept">retry after an interruption</a>, the same heading confirms that the write succeeded. Headings inside code samples or HTML comments do not count. Close any unfinished code fence or comment before previewing.</p>
-      <p>To group duplicate reports, review each suggestion separately and use the same target record. Each addition changes the record revision, so preview the next suggestion after accepting the previous one. Each suggestion keeps its own history.</p>
+      <p>In manual mode the <a href="#agent-skill">skill</a> tells agents to ask you first. The CLI cannot tell who ran the command. Use <code>lorebin project acceptance manual</code> to require your approval.</p>
+      <p>To open a new task, run <code>lorebin suggestion accept install-link</code>. Lorebin prints the new record ID. If someone already fixed the link, use <code>lorebin suggestion dismiss install-link</code> instead. Add <code>-m</code> to explain why.</p>
+      <p>A new record keeps the submission, tags, files and links. Lorebin saves the suggestion ID in <code>SUGGESTION</code> and any external source in <code>ORIGIN</code>. Restore missing local prerequisites before trying again.</p>
+      <h3 id="merge-suggestion">Add evidence to an existing record</h3>
+      <p>If an existing task or finding covers the issue, preview the addition before you accept it. This example assumes you have an open suggestion named <code>install-link</code> and a record named <code>broken-links</code>.</p>
+      <pre class="commands"><code><b>lorebin</b> suggestion accept <var>install-link</var> <span class="option">--into</span> broken-links <span class="option">--preview</span></code></pre>
+      <p>Check the target and the proposed text. The preview includes the submission and sender replies. Private notes stay in the inbox.</p>
+      <p>To apply the change, replace <code><var>HASH</var></code> with the revision from that preview.</p>
+      <pre class="commands"><code><b>lorebin</b> suggestion accept <var>install-link</var> <span class="option">--into</span> broken-links <span class="option">--revision</span> <var>HASH</var></code></pre>
+      <p>Lorebin appends the evidence and prints the existing record ID. Closed tasks stay closed. If the revision changed, run the preview again and check the new text.</p>
+      <p>Review each suggestion separately. If acceptance was interrupted, <a href="#cmd-suggestion-accept">retry in the same checkout and branch</a>.</p>
 
       <h2 id="agents">Coding agents</h2>
       <p>Any coding agent that can run <code>lorebin</code> in your project can read and edit the same records you do. Give the next agent the task's slug to continue an investigation. The optional Lorebin skill tells agents when to search, what to record and how to review suggestions.</p>
@@ -571,7 +513,7 @@ The date test fails only when the time zone test runs first.</code></pre>
       <h3 id="search-json">Search results</h3>
       <p><code>.result.matches</code> contains the ranked matches. Each match includes <code>record.id</code>, <code>record.created</code>, <code>record.updated</code>, <code>record.path</code>, <code>reasons</code> and <code>passages</code>. <code>.result.omitted</code> counts passages left out by <a href="#search-ranking"><code>--max-bytes</code> or <code>--limit</code></a>.</p>
       <p>Each passage has a <code>heading</code>, <code>text</code> and <code>line</code>. The line number counts from 1 and marks the start of the passage in the version of the file identified by <code>record.revision</code>. If the file changed outside Lorebin, run <code>lorebin sync <var>ID</var></code> and repeat the search to refresh the line numbers.</p>
-      <p>Connected, named and global searches include <code>project.id</code>, <code>project.root</code> and <code>project.local</code>. Local searches omit the <code>project</code> object. A default search can be local when a project has no ID or the registry is unavailable. Scripts that need project details should specify a scope such as <code>--connected</code>. See the <a href="#example-json">passage export example</a>.</p>
+      <p>Connected, named and global searches include <code>project.id</code>, <code>project.root</code> and <code>project.local</code>. Local searches omit the <code>project</code> object. A default search can be local when a project has no ID or the registry is unavailable. Scripts that need project details should specify a scope such as <code>--connected</code>. See the <a href="#example-json">example of extracting titles</a>.</p>
       <p>With <code>search --brief --json</code>, each entry in <code>.result.matches</code> contains only <code>id</code>, <code>title</code> and <code>project</code>. Local results have a <code>null</code> project. External results include the project ID. This view omits passage counts.</p>
       <h3 id="similar-json">Related records and suggestions</h3>
       <p>For <code>search --similar <var>TITLE</var> --json</code> and <code>search --similar --id <var>date-test</var> --json</code>, read the array in <code>.result</code> directly. Each match includes an ID, a title, a type, a status, the reasons it matched and a <code>scope</code> of <code>record</code> or <code>inbox</code>. The <code>project</code> object identifies the project and whether it is yours.</p>
@@ -580,9 +522,9 @@ The date test fails only when the time zone test runs first.</code></pre>
       <h3 id="suggestion-json">Inbox and outbox results</h3>
       <p>Read the array in <code>.result</code> from <code>list --inbox --json</code> or <code>list --outbox --json</code>. Each item has <code>state</code> set to <code>suggested</code>. The <code>box</code> field gives the direction for this project. The <code>type</code> describes the content, such as <code>decision</code>, and <code>status</code> tracks review, such as <code>pending</code> or <code>accepted</code>.</p>
       <p>Use <code>show <var>ID</var> --json</code> to inspect <code>.result.subject</code>, <code>.result.conditions</code> and <code>.result.content</code>. For a proposed decision, read <code>.result.content.decision.value</code>. Add <code>--full</code> for the submission body and visible reviews.</p>
-      <p>Check for <code>accepted</code> before using <code>record_id</code>. Lorebin reserves that ID during <code>accepting</code>, before the write finishes. The following command pairs each accepted suggestion with its record in the receiving project.</p>
-      <pre class="commands"><code><b>lorebin</b> list <span class="option">--outbox --status</span> accepted <span class="option">--json</span> |
-  <b>jq</b> <span class="option">-r</span> <span class="string">'.result[] | [.id, (.recipient + "/" + .record_id)] | @tsv'</span></code></pre>
+      <p>Check for <code>accepted</code> before using <code>record_id</code>. Lorebin reserves that ID during <code>accepting</code>, before the write finishes. To get the IDs of records created or updated in other projects, filter the outbox.</p>
+      <pre class="commands"><code><b>lorebin</b> list <span class="option">--outbox</span> <span class="option">--status</span> accepted <span class="option">--json</span></code></pre>
+      <p>Each item's <code>recipient</code> identifies the project and <code>record_id</code> identifies the record in that project.</p>
       <h3 id="history-json">Suggestion history</h3>
       <p>For <code>suggestion history <var>ID</var> --json</code>, read <code>.result.history</code> in order. Each entry gives the acting <code>project</code>, the <code>event</code> and a <code>sequence</code> number within the visible history. The <code>timestamp</code> gives the time in UTC or <code>null</code> if the time is unknown.</p>
       <p>Read <code>text</code> for the submission or a message, <code>reason</code> for a dismissal or withdrawal and <code>record_id</code> for an acceptance. Your project's entries include the Git branch and commit when available. The <code>revision</code> identifies the local source record at submission or the resulting record at acceptance. These details stay in your project.</p>
@@ -884,7 +826,6 @@ The date test fails only when the time zone test runs first.</code></pre>
         <summary><code>lorebin <b>sync</b> [<var>ID</var> ...] <span>[--json]</span></code></summary>
         <p>Update this checkout's SQLite index from Markdown without changing the files. In JSON, the counts are in <code>.result.added</code>, <code>.result.updated</code> and <code>.result.removed</code>. Changing only the file's modification time does not count as an update.</p>
         <p>Give one or more full record IDs to update just those records, including additions and deletions. Repeated IDs count once. If a selected record is invalid, the batch fails without changing the existing index.</p>
-        <pre class="commands"><code><b>lorebin</b> sync <var>k7mx4p9q2v8d</var> <var>r3nw8v2bk5ft</var></code></pre>
         <p>Without IDs, Lorebin checks all records in this checkout. Initial builds and recovery also check the whole checkout. If a save reports an index warning, Lorebin has already saved the Markdown. Run <code>lorebin sync</code> to repair the index.</p>
       </details>
       <details id="cmd-doctor">
@@ -928,118 +869,103 @@ The date test fails only when the time zone test runs first.</code></pre>
       </table>
 
       <h2 id="examples">Examples</h2>
-      <p>These examples use a POSIX shell or Git Bash. Start with <a href="#first-task">your first task</a> to create the <code><var>date-test</var></code> task used below. In an existing project, substitute your own slugs, paths and line numbers.</p>
+      <p>These examples build on the <a href="#memory">date test finding</a> and the <a href="#first-task"><code>date-test</code> task</a>. In your own project, use your own task names and file paths.</p>
 
       <details id="example-links">
-        <summary><b>A finding and a decision that cite the same task</b></summary>
-        <p>Here the team traced a failure to a shared time zone setting and agreed to pass the time zone explicitly. The finding describes a reusable check. Both records point to the investigation, so <code>ref</code> finds both citations.</p>
-        <pre class="commands"><code><b>lorebin</b> remember <span class="string">"Run related tests in both orders"</span> \
-  <span class="option">--type</span> finding <span class="option">--slug</span> <var>test-order</var> <span class="option">--file</span> tests/date.zig <span class="option">--source</span> <var>date-test</var>
-<b>lorebin</b> remember <span class="string">"Pass the time zone explicitly in tests"</span> \
-  <span class="option">--type</span> decision <span class="option">--slug</span> <var>explicit-time-zone</var> <span class="option">--source</span> <var>date-test</var>
-<b>lorebin</b> ref <var>date-test</var></code></pre>
+        <summary><b>Why did we change the tests?</b></summary>
+        <p>Suppose the time zone test leaves the wrong setting behind. Save the finding and cite the task that led you to it.</p>
+        <pre class="commands"><code><b>lorebin</b> remember <span class="string">"The time zone leaks between tests"</span> <span class="option">--source</span> <var>date-test</var></code></pre>
+        <p>Record the team's decision and link it to the same investigation.</p>
+        <pre class="commands"><code><b>lorebin</b> remember <span class="string">"Use UTC in tests"</span> <span class="option">--type</span> decision <span class="option">--source</span> <var>date-test</var></code></pre>
+        <p>See what came out of that investigation.</p>
+        <pre class="commands"><code><b>lorebin</b> explain <var>date-test</var> <span class="option">--reverse</span></code></pre>
       </details>
 
       <details id="example-dependencies">
-        <summary><b>A release that depends on a review</b></summary>
-        <p>Both tasks appear in <code>list</code>. Of the two, only the review appears in <code>list --ready</code> until the review closes.</p>
-        <pre class="commands"><code><b>lorebin</b> add <span class="string">"Review the date fix"</span> <span class="option">--slug</span> <var>review-fix</var>
-<b>lorebin</b> add <span class="string">"Release the fix"</span> <span class="option">--slug</span> <var>release-fix</var> <span class="option">--depends-on</span> <var>review-fix</var>
-<b>lorebin</b> list
-<b>lorebin</b> list <span class="option">--ready</span></code></pre>
-        <p>Closing the review makes the release eligible.</p>
+        <summary><b>What can I start now?</b></summary>
+        <p>Suppose a release needs a review first. Create the review and make it a prerequisite for the release.</p>
+        <pre class="commands"><code><b>lorebin</b> add <span class="string">"Review the fix"</span> <span class="option">--slug</span> <var>review-fix</var>
+<b>lorebin</b> add <span class="string">"Release the fix"</span> <span class="option">--depends-on</span> <var>review-fix</var></code></pre>
+        <p>Both tasks appear in <code>lorebin list</code>. Only the review is ready.</p>
+        <pre class="commands"><code><b>lorebin</b> list <span class="option">--ready</span></code></pre>
+        <p>Once the review is complete, close it. The release now appears in the list.</p>
         <pre class="commands"><code><b>lorebin</b> done <var>review-fix</var>
-<b>lorebin</b> list <span class="option">--ready</span>
-<b>lorebin</b> doctor</code></pre>
+<b>lorebin</b> list <span class="option">--ready</span></code></pre>
       </details>
 
-
       <details id="example-search">
-        <summary><b>Search matches by word, link and file</b></summary>
-        <p>These queries use the sample records in the Lorebin repository. Run them from the repository root.</p>
-        <pre class="commands"><code><b>lorebin</b> <span class="option">--root</span> tests/zenv search reinstall <span class="option">--max-bytes</span> 300
-<b>lorebin</b> <span class="option">--root</span> tests/zenv search constraint
-<b>lorebin</b> <span class="option">--root</span> tests/zenv search <span class="option">--file</span> src/envbuild.zig</code></pre>
-        <p>The first query matches <code>reinstalls</code> in a closed task's title. Its findings explain why pinning PyTorch failed. Two passages fall outside the 300-byte limit.</p>
-        <p>The second query matches a finding about version constraints and follows its <code>SOURCE</code> link to the task. The file query finds both records because both name <code>src/envbuild.zig</code> in <code>FILES</code>.</p>
+        <summary><b>How do I narrow down a search?</b></summary>
+        <p>Start with the three best matches for a symptom.</p>
+        <pre class="commands"><code><b>lorebin</b> search <span class="string">"date test"</span> <span class="option">--limit</span> 3</code></pre>
+        <p>To find records that name the test file, search by its path instead.</p>
+        <pre class="commands"><code><b>lorebin</b> search <span class="option">--file</span> tests/date.zig</code></pre>
       </details>
 
       <details id="example-query">
-        <summary><b>Read-only SQL to find every record for a file</b></summary>
-        <p>In the project from the <a href="#first-task">date test example</a>, build the index and find the records that list <code>tests/date.zig</code> in <code>FILES</code>.</p>
-        <pre class="commands"><code><b>lorebin</b> sync
-<b>lorebin</b> query <span class="option">--json --stdin</span> &lt;&lt;'SQL'
-SELECT slug, kind, status
-FROM records JOIN files USING (doc)
-WHERE path = 'tests/date.zig'
-ORDER BY slug;
-SQL</code></pre>
-        <p>This result shows the open task and the <a href="#example-links">related finding</a>. If you skipped the finding, only the task appears. If you closed the task, its status is <code>CLOSED</code>.</p>
+        <summary><b>Which files have records?</b></summary>
+        <p>List each file path once, even if several records mention it.</p>
+        <pre class="commands"><code><b>lorebin</b> query <span class="string">"SELECT DISTINCT path FROM files"</span></code></pre>
+        <p>Add <code>--json</code> for a script. In a project with just the <a href="#memory">date test finding</a>, the result contains one path.</p>
+        <pre class="commands"><code><b>lorebin</b> query <span class="option">--json</span> <span class="string">"SELECT DISTINCT path FROM files"</span></code></pre>
         <pre class="output"><code>{
-  "columns": ["slug", "kind", "status"],
-  "rows": [
-    ["<span>date-test</span>", "work", "OPEN"],
-    ["<span>test-order</span>", "finding", null]
-  ]
+  "version": 1,
+  "result": {
+    "columns": ["path"],
+    "rows": [["tests/date.zig"]]
+  }
 }</code></pre>
-        <p>Each row gives the slug, kind and status in the order listed by <code>columns</code>. The finding has no status, so its third value is <code>null</code>. Records without a slug have <code>null</code> in the first column.</p>
       </details>
 
       <details id="example-cache">
-        <summary><b>Several queries against one local index</b></summary>
-        <p>Here <code>sync</code> checks Markdown once. All three queries then use the current checkout's index. The <code>--local</code> option keeps the search within the checkout that <code>sync</code> just updated.</p>
+        <summary><b>What should I run after a pull?</b></summary>
+        <p>Update the index once, then check for work you can start.</p>
         <pre class="commands"><code><b>lorebin</b> sync
-<b>lorebin</b> list <span class="option">--ready</span>
-<b>lorebin</b> list <span class="option">--type</span> decision
-<b>lorebin</b> search <span class="option">--local</span> <span class="string">"passes alone"</span></code></pre>
+<b>lorebin</b> list <span class="option">--ready</span></code></pre>
+        <p>Later searches use the updated index. Add <code>--local</code> to search just this checkout.</p>
+        <pre class="commands"><code><b>lorebin</b> search <span class="option">--local</span> <span class="string">"passes alone"</span></code></pre>
       </details>
 
       <details id="example-projects">
-        <summary><b>A search and citation across two projects</b></summary>
-        <p>An app and a library in <code><var>../date-lib</var></code> both use Lorebin. From the app checkout, <code>project</code> shows the library's slug, project ID and path.</p>
-        <pre class="commands"><code><b>lorebin</b> <span class="option">--root</span> <var>../date-lib</var> project</code></pre>
-        <p>If the library's slug is <code><var>date-lib</var></code>, the app can use it to enable a connection and include the library in a search.</p>
+        <summary><b>Has another project seen this problem?</b></summary>
+        <p>Suppose the app uses a library in <code>../date-lib</code>. Both projects use Lorebin. From the app, check the library's project name.</p>
+        <pre class="commands"><code><b>lorebin</b> <span class="option">--root</span> ../<var>date-lib</var> project</code></pre>
+        <p>If its name is <code>date-lib</code>, connect to it and search both projects.</p>
         <pre class="commands"><code><b>lorebin</b> project connect <var>date-lib</var>
-<b>lorebin</b> project connections
 <b>lorebin</b> search <span class="string">"time zone"</span> <span class="option">--connected</span></code></pre>
-        <p>Suppose the search finds a library task with the slug <code><var>restore-time-zone</var></code>. Combine the project and task slugs to read the task and cite it in the app.</p>
-        <pre class="commands"><code><b>lorebin</b> show <var>date-lib</var>/<var>restore-time-zone</var> <span class="option">--full</span>
-<b>lorebin</b> add <span class="string">"Check for shared time zone settings"</span> \
-  <span class="option">--slug</span> <var>shared-time-zone</var> <span class="option">--source</span> <var>date-lib</var>/<var>restore-time-zone</var>
-<b>lorebin</b> ref <var>date-lib</var>/<var>restore-time-zone</var></code></pre>
+        <p>Suppose you find a library record named <code>restore-time-zone</code>. Read it before citing it in your app.</p>
+        <pre class="commands"><code><b>lorebin</b> show <var>date-lib</var>/restore-time-zone</code></pre>
+        <pre class="commands"><code><b>lorebin</b> add <span class="string">"Check our tests"</span> <span class="option">--source</span> <var>date-lib</var>/restore-time-zone</code></pre>
       </details>
 
       <details id="example-suggestion">
-        <summary><b>A suggestion from an app to its library</b></summary>
-        <p>The app has an <a href="#connect-projects">enabled connection</a> to <code><var>../date-lib</var></code>. Use the library's slug as the destination and the app's <a href="#first-task"><code><var>date-test</var></code> task</a> as the source.</p>
-        <pre class="commands"><code><b>echo</b> <span class="string">"Our date test failed after a time zone change. Run the library's date and time zone tests in both orders and compare the dates."</span> |
-  <b>lorebin</b> suggestion send <var>date-lib</var> <span class="string">"Check whether test order changes the date"</span> \
-    <span class="option">--type</span> work <span class="option">--source</span> <var>date-test</var> <span class="option">--stdin</span>
-<b>lorebin</b> list <span class="option">--outbox --type</span> work</code></pre>
-        <p>In the library checkout, find the same ID with <code>list --inbox</code>. Replace <code><var>ID</var></code> with that ID to give the suggestion a local slug. Read the suggestion and check the <a href="#review-suggestion">acceptance policy</a>.</p>
-        <pre class="commands"><code><b>lorebin</b> list <span class="option">--inbox --type</span> work
-<b>lorebin</b> suggestion edit <var>ID</var> <span class="option">--slug</span> <var>date-order</var>
-<b>lorebin</b> show <var>date-order</var> <span class="option">--full</span>
+        <summary><b>How do I send a task to the library?</b></summary>
+        <p>From the <a href="#example-projects">connected app</a>, cite your local task and tell the library maintainer how to reproduce the failure.</p>
+        <pre class="commands"><code><b>lorebin</b> suggestion send <var>date-lib</var> <span class="string">"Check test order"</span> <span class="option">--source</span> <var>date-test</var> \
+  <span class="option">-m</span> <span class="string">"Run the time zone test before the date test."</span></code></pre>
+        <p>Track the suggestion in the app.</p>
+        <pre class="commands"><code><b>lorebin</b> list <span class="option">--outbox</span></code></pre>
+        <p>In the library checkout, find the same ID in the inbox.</p>
+        <pre class="commands"><code><b>lorebin</b> list <span class="option">--inbox</span></code></pre>
+        <p>Replace <code><var>ID</var></code> with the suggestion ID to read the proposal. Check the <a href="#review-suggestion">acceptance policy</a> before accepting it.</p>
+        <pre class="commands"><code><b>lorebin</b> show <var>ID</var> <span class="option">--full</span>
 <b>lorebin</b> project acceptance</code></pre>
-        <p>If the policy allows it, <code>lorebin suggestion accept <var>date-order</var></code> creates the library task. If the library already covers this case, <code>lorebin suggestion dismiss <var>date-order</var> --message "Already covered by the date tests"</code> tells the sender why.</p>
-        <p>Back in the app, use <code>lorebin list --outbox --all</code> to see the outcome. Run <code>lorebin suggestion history <var>ID</var></code> with the original suggestion ID to read the exchange.</p>
+        <p>If approved, run <code>lorebin suggestion accept <var>ID</var></code> in the library. Back in the app, <code>lorebin list --outbox --all</code> shows the outcome.</p>
       </details>
 
       <details id="example-json">
-        <summary><b>Search passages as tab-separated rows</b></summary>
-        <p>This query uses <code>jq</code> to print the checkout path, record path, starting line and text of each passage. The explicit <code>--connected</code> scope includes project details even when the checkout's default scope is <code>local</code>.</p>
-        <pre class="commands"><code><b>lorebin</b> search <span class="string">"passes alone"</span> <span class="option">--connected</span> <span class="option">--max-bytes</span> 2000 <span class="option">--json</span> |
-  <b>jq</b> <span class="option">-r</span> <span class="string">'.result.matches[] as <var>$match</var> | <var>$match</var>.passages[]
-    | [<var>$match</var>.project.root, <var>$match</var>.record.path, .line, .text] | @tsv'</span></code></pre>
+        <summary><b>How do I print just the matching titles?</b></summary>
+        <p>For a quick look, <code>--brief</code> shows IDs and titles.</p>
+        <pre class="commands"><code><b>lorebin</b> search <span class="string">"passes alone"</span> <span class="option">--brief</span></code></pre>
+        <p>For just the titles, use <code>jq</code> to read the JSON.</p>
+        <pre class="commands"><code><b>lorebin</b> search <span class="string">"passes alone"</span> <span class="option">--json</span> | jq <span class="option">-r</span> '.result.matches[].record.title'</code></pre>
       </details>
 
       <details id="example-revision">
-        <summary><b>A verification result with a revision check</b></summary>
-        <p>Here <code>jq</code> extracts the revision of the <a href="#first-task"><code><var>date-test</var></code> task</a>. The append succeeds only if the record still has that revision.</p>
-        <pre class="commands"><code><var>revision</var>=$(<b>lorebin</b> show <var>date-test</var> <span class="option">--json</span> | <b>jq</b> <span class="option">-r</span> .result.record.revision)
-<b>echo</b> <span class="string">"The date test passed in both orders."</span> |
-  <b>lorebin</b> edit <var>date-test</var> <span class="option">--append</span> Verification <span class="option">--stdin</span> \
-    <span class="option">--revision</span> <span class="string">"<var>$revision</var>"</span></code></pre>
+        <summary><b>How do I avoid overwriting a teammate's edit?</b></summary>
+        <p>Read the task and copy the revision printed above its Markdown.</p>
+        <pre class="commands"><code><b>lorebin</b> show <var>date-test</var> <span class="option">--full</span></code></pre>
+        <p>Replace <code><var>HASH</var></code> with that revision. If the task changed, Lorebin stops so you can read the latest version before trying again.</p>
+        <pre class="commands"><code><b>lorebin</b> edit <var>date-test</var> <span class="option">--title</span> <span class="string">"Fix the time zone leak"</span> <span class="option">--revision</span> <var>HASH</var></code></pre>
       </details>
     </article>
   </main>
