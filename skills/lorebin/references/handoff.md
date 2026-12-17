@@ -6,7 +6,7 @@
 
 Compare the objective, unresolved dependencies and proposed next step with the user's request. If asked for a summary, report the next step without taking it. Leave records and suggestions untouched during read-only work.
 
-Use `lorebin verify ID` to check a finding or `lorebin show --stale --limit 5` to find changed inputs. Supply current versions with `--tool NAME=VERSION` or `--dependency NAME=VERSION`. Report conflicts and what needs retesting. Check unknowns before relying on approximate dates or file times.
+Use `lorebin verify ID` to check a finding or `lorebin verify --stale --limit 5` to find changed inputs. Supply current versions with `--tool NAME=VERSION` or `--dependency NAME=VERSION`. Report conflicts and what needs retesting. Check unknowns before relying on approximate dates or file times.
 
 ## Leave work for someone else
 

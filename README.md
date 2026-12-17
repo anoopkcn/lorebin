@@ -81,6 +81,8 @@ Use `edit replay --metric rejected=1` to correct a transcription error. Record a
 
 ## Recall project knowledge
 
+Start with `recall` for evidence in this checkout. Use `search` to look across projects or filter by tag, type or status. Once you have a record ID, `show` reads the record and `explain` follows its links.
+
 | Command | What it returns |
 | --- | --- |
 | `lorebin recall --subject sender` | The subject and its descendants, including `sender.batch_size` |
@@ -88,18 +90,23 @@ Use `edit replay --metric rejected=1` to correct a transcription error. Record a
 | `lorebin explain ID [--reverse]` | The chain of evidence or the affected records |
 | `lorebin recall "symptom"` | Matching passages, sources, replacements and verification status |
 | `lorebin recall --file PATH` | Knowledge associated with a file in this checkout |
-| `lorebin recall --line PATH:LINE` | Git links, matching identifiers and related file records |
+| `lorebin recall --line PATH:LINE` | Git links and identifiers on that line |
 | `lorebin show ID --full` | The complete Markdown record and its revision |
 | `lorebin resume [ID]` | Unfinished work or one investigation's handoff |
 | `lorebin verify ID` | Recorded conditions and what changed |
+| `lorebin verify --stale` | Records whose checked inputs have changed |
 | `lorebin review --diff` | Relevant evidence for unstaged changes to tracked files |
 | `lorebin review --staged` | Relevant evidence for the next commit |
+| `lorebin review --commit HEAD` | Evidence for the latest commit, including links in its subject |
+| `lorebin search QUERY --tag TAG` | Ranked passages from records with that tag |
+| `lorebin search --similar --id ID` | Related records and pending suggestions |
+| `lorebin ref ID` | Exact references in records and source files |
 
 A dotted query such as `recall sender.batch_size` looks up a matching subject first. Subject recall defaults to ten records. Text recall shows up to three records and shares 2,400 bytes among quoted headings and passages. Adjust `--limit` and `--max-bytes` for more context. Use `--json` for scripts. An empty store, a query with no matches and omitted results are distinct outcomes. If the store is empty, skip further searches.
 
 Text recall can show superseded passages as history. Follow the replacements before applying advice. When two decisions replace the same choice, compare both with the maintainers. Use `lorebin doctor` to check for conflicts after merges.
 
-To try a real example in the Lorebin repository, run `zig-out/bin/lorebin recall --line src/index.zig:29`. The [original measurement](.lorebin/records/c8jpvx35wx5f/RECORD.md) explains why enumerating a common tag can slow a selective search. It leaves open which cutoff is best.
+To try a real example in the Lorebin repository, run `zig-out/bin/lorebin recall --line src/index.zig:30`. The [original measurement](.lorebin/records/c8jpvx35wx5f/RECORD.md) explains why enumerating a common tag can slow a selective search. It leaves open which cutoff is best.
 
 ## Add and complete a task
 
@@ -112,7 +119,7 @@ lorebin done retry-fix -m "Fixed the exponential backoff calculation."
 lorebin list --ready
 ```
 
-The documentation task becomes ready when the retry fix closes. Use `lorebin add "Investigate memory leak" --edit` to write a longer description in your editor. Both `add` and `remember --type work` create the same kind of record.
+The documentation task becomes ready when the retry fix closes. Use `lorebin add "Investigate memory leak" --edit` to write a longer description in your editor.
 
 ## Hand off a task
 
@@ -130,7 +137,7 @@ lorebin resume date-test
 
 To share work, commit the record directory with `.lorebin/id` and `.lorebin/.gitignore`. Leave `.lorebin/cache/` out of Git. For a tracked task, start the commit subject with its full ID and a colon so line lookups can trace the change.
 
-After verifying a fix, run `lorebin done date-test -m "Restoring the time zone fixed both test orders."`. This appends the message to `Resolution`, removes the `Next step` sections and their subsections, and closes the work. The task leaves `resume` and stays searchable. Use `lorebin edit date-test --status open` to reopen it.
+After verifying a fix, run `lorebin done date-test -m "Restoring the time zone fixed both test orders."`. This appends the message to `Resolution`, removes the `Next step` sections and their subsections, and closes the work. The task leaves `resume` and stays searchable. Use `lorebin edit date-test --reopen` to reopen it.
 
 ## Decide what to retest
 
@@ -139,7 +146,7 @@ After verifying a fix, run `lorebin done date-test -m "Restoring the time zone f
 ```sh
 lorebin verify date-test --now --input tests/date.zig --dependency sqlite=3.55
 lorebin verify date-test --dependency sqlite=3.56
-lorebin show --stale --dependency sqlite=3.56
+lorebin verify --stale --dependency sqlite=3.56
 ```
 
 Supply the current tool and dependency versions yourself. Lorebin compares tracked inputs against a clean recorded Git revision. Missing versions or a check with local edits can leave the comparison incomplete. A date or file time alone gives only approximate evidence. A changed input is a reason to repeat a check. Matching recorded conditions cannot prove the result still holds.

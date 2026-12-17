@@ -41,12 +41,12 @@ while IFS="$(printf '\t')" read -r location identifier target related; do
         jq -cn --arg ref "$ref" --arg text "$text" '{($ref): $text}'
     done >"$tmp/evidence"
 
-    for query in 'file only' "$name" "$(printf '%s' "$name" | tr _ ' ')" why; do
+    for query in 'file only' "$name" "$(printf '%s' "$name" | tr _ ' ')" recall; do
         set -- --file "$file"
         if [ "$query" != 'file only' ]; then set -- "$@" -- "$query"; fi
         for root in "$tmp/first" "$tmp/second"; do
-            if [ "$query" = why ]; then
-                "$bin" --root "$root" why --json --max-bytes 8000 "$location" >"$root/result"
+            if [ "$query" = recall ]; then
+                "$bin" --root "$root" recall --json --max-bytes 8000 --line "$location" >"$root/result"
             else
                 "$bin" --root "$root" search --local --json --max-bytes 8000 "$@" >"$root/result"
             fi
@@ -59,7 +59,7 @@ while IFS="$(printf '\t')" read -r location identifier target related; do
             ($evidence | add // {}) as $expected |
             .result.matches | map(.record.id as $id | {
                 id: $id,
-                hits: [(.passages // [.passage])[] | "\($id):\(.line)" as $ref | select($expected[$ref] == .text) | $ref]
+                hits: [.passages[] | "\($id):\(.line)" as $ref | select($expected[$ref] == .text) | $ref]
             }) |
             (map(.id) | index($target | split(":")[0])) as $rank |
             (map(select(.hits == []) | .id)) as $unsupported |
@@ -71,7 +71,7 @@ while IFS="$(printf '\t')" read -r location identifier target related; do
         ' "$tmp/first/result" >"$tmp/score"
         IFS="$(printf '\t')" read -r rank passage unsupported <"$tmp/score"
         print_row "$location" "$query" "$target" "$rank" "$passage" "$unsupported"
-        if [ "$query" = why ]; then
+        if [ "$query" = recall ]; then
             if [ "$target" = - ]; then
                 test "$unsupported" = 0
             else

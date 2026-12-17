@@ -10,12 +10,12 @@ case "$1" in
     file) set -- search --local --brief --file "$2" ;;
     show) set -- show --brief -- "$2" ;;
     full) set -- show --full -- "$2" ;;
-    line) root="$trial/repo"; bin="$trial/candidate"; set -- why "$2" ;;
+    line) root="$trial/repo"; bin="$trial/candidate"; set -- recall --line "$2" ;;
     review)
         root="$trial/repo"
         bin="$trial/candidate"
         git -C "$trial/repo" diff --no-ext-diff | git hash-object --stdin >"$trial/reviewed"
-        set -- why --diff
+        set -- review --diff
         ;;
     *) echo "Use search QUERY, file PATH, show ID or full ID." >&2; exit 2 ;;
 esac

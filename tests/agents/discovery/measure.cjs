@@ -17,7 +17,7 @@ for (const dir of process.argv.slice(2)) {
   assert.notEqual(status, 'error')
   if (mode === 'git') assert.equal(lookups.length, 0)
   assert.equal(lookups.filter(call => call.source === 'supplied').length, Number(mode === 'automatic'))
-  const calls = lookups.filter(call => ['search', 'show', 'list', 'why', 'doctor'].includes(call.args[0]))
+  const calls = lookups.filter(call => ['recall', 'resolve', 'explain', 'review', 'verify', 'search', 'show', 'list', 'doctor', 'why'].includes(call.args[0]))
   const responses = calls.filter(call => call.status === 0 || (call.args[0] === 'doctor' && call.status === 2))
   const ids = source => [...new Set(responses.filter(call => call.source === source).flatMap(call => call.ids))]
   const supplied = ids('supplied')

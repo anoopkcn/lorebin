@@ -124,7 +124,7 @@ function verifyCase(root, key) {
     assert.deepEqual(logs(other).at(-1).opened, [ids[0]])
   }
   fs.appendFileSync(path.join(guided.repo, 'src/main.zig'), '\n')
-  guided.execute('./lorebin', 'why', '--diff')
+  guided.execute('./lorebin', 'review', '--diff')
   assert.equal(logs(other).at(-1).hash, hash(guided.execute('git', 'diff', '--binary')))
   console.log(key, input.head, 'checked')
 }

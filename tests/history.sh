@@ -17,13 +17,13 @@ cp "$fixture/src/index.zig" "$path"
 printf '%s\n' 'return 0;' >src/constant.zig
 
 lookup() {
-    "$bin" --root "$1" why --json --file "$2" --line "$3"
+    "$bin" --root "$1" recall --json --line "$2:$3"
 }
 
 check_fallback() {
     jq -e --arg state "$1" --arg note "$note" '
         .result.history.status == $state and .result.history.sources == [] and
-        .result.matches[0].record.id == $note and .result.matches[0].passage.line == 10
+        .result.matches[0].record.id == $note and .result.matches[0].passages[0].line == 10
     ' "$tmp/result" >/dev/null
 }
 
@@ -42,10 +42,10 @@ jq -e --arg commit "$first" --arg task "$task" --arg note "$note" '
     (.result.matches | map(.record.id) == [$note, $task]) and
     (.result.matches[0] | .git.relation == "cites_task" and .git.line == 8 and
         .identifier.name == "max_tag_rows" and .identifier.terms == ["tag", "rows"] and
-        .passage.line == 10 and (.passage.text | contains("2 ms") and contains("12 ms"))) and
-    (.result.matches[1] | .git.relation == "subject" and .passage.line == 26 and .identifier != null)
+        .passages[0].line == 10 and (.passages[0].text | contains("2 ms") and contains("12 ms"))) and
+    (.result.matches[1] | .git.relation == "subject" and .passages[0].line == 26 and .identifier != null)
 ' "$tmp/original" >/dev/null
-"$bin" why "$path:3" >"$tmp/text"
+"$bin" recall --line "$path:3" >"$tmp/text"
 grep -Fq "$first" "$tmp/text"
 grep -Fq "$note:8 cites task $task" "$tmp/text"
 grep -Fq "max_tag_rows matched tag, rows" "$tmp/text"
@@ -54,10 +54,10 @@ grep -Fq '2,048 tag rows' "$tmp/text"
 if grep -iq optimal "$tmp/text"; then exit 1; fi
 lookup . src/constant.zig 1 | jq -e --arg task "$task" --arg note "$note" '
     .result.matches | map(.record.id) == [$task, $note] and all(.identifier == null and .git != null) and
-    .[0].passage.line == 26 and .[1].passage.line == 10
+    .[0].passages[0].line == 26 and .[1].passages[0].line == 10
 ' >/dev/null
-budget=$(jq '.result.matches[0].passage | (.text | utf8bytelength) + (.heading | utf8bytelength)' "$tmp/original")
-"$bin" why "$path:3" --json --max-bytes "$budget" | jq -e --arg note "$note" '
+budget=$(jq '.result.matches[0].passages[0] | (.text | utf8bytelength) + (.heading | utf8bytelength)' "$tmp/original")
+"$bin" recall --line "$path:3" --json --max-bytes "$budget" | jq -e --arg note "$note" '
     .result | .omitted == 1 and (.matches | map(.record.id) == [$note])
 ' >/dev/null
 (PATH=/nonexistent lookup . "$path" 3) >"$tmp/result"
@@ -99,7 +99,7 @@ jq -e --arg commit "$(git rev-parse HEAD)" '.result.history | .commit == $commit
 
 extra=$("$bin" remember "Earlier result" --type finding -m '$(touch from-record)')
 "$bin" edit "$task" --add-source "$extra" >/dev/null
-"$bin" remember --type work "Follow-up task" --source "$task" >/dev/null
+"$bin" add "Follow-up task" --source "$task" >/dev/null
 printf '%s\n' 'const max_tag_rows: usize = 1;' >>"$renamed"
 git commit -qam "$task: "'$(touch from-subject)'
 lookup . "$renamed" 6 >"$tmp/result"
@@ -119,10 +119,10 @@ jq -e --arg note "$note" '.result.history.reference == $note' "$tmp/result" >/de
 
 latest=$("$bin" remember "Revised result" --type finding --supersedes "$extra" -m 'Use the current result.')
 other=$("$bin" remember "Text match" --type finding -m 'Check max_tag_rows.')
-"$bin" why --json --limit 4 --file "$renamed" --line 6 | jq -e \
+"$bin" recall --json --limit 4 --line "$renamed:6" | jq -e \
     --arg task "$task" --arg extra "$extra" --arg note "$note" --arg latest "$latest" --arg other "$other" '
     .result.matches | map(.record.id) == [$note, $task, $latest, $other] and
-    (.[2] | .git.id == $extra and .git.relation == "cited_by_task" and .passage.text == "Use the current result.") and
+    (.[2] | .git.id == $extra and .git.relation == "cited_by_task" and .passages[0].text == "Use the current result.") and
     (.[3] | .git == null and .identifier.name == "max_tag_rows")
 ' >/dev/null
 

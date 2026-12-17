@@ -22,7 +22,7 @@ Share only what the user authorized. Use `lorebin suggestion request ID -m TEXT`
 
 ## Decide whether to accept
 
-Just before acceptance, run `lorebin similar --id ID` and `lorebin project acceptance` in the receiving checkout. Never change the policy to bypass review.
+Just before acceptance, run `lorebin search --similar --id ID` and `lorebin project acceptance` in the receiving checkout. Never change the policy to bypass review.
 
 - In `agent` mode, you may accept relevant suggestions within the user's instructions.
 - In `manual` mode, show the user the suggestion and obtain explicit approval for the proposed change.

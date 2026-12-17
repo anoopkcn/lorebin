@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")"
 service=../tmp/history
 test -x "$service/lookup"
-if test "${1:-}" = why; then
+if test "${1:-}" = review; then
     for dir in src tests skills; do
         test -d "$dir" || continue
         rsync -ac --delete "$dir/" "$service/$dir/"

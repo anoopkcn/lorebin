@@ -5,7 +5,7 @@ const Io = std.Io;
 const terminal = @import("terminal.zig");
 const diagnostic = terminal.diagnostic;
 const Project = @import("Project.zig");
-const why = @import("why.zig");
+const review = @import("review.zig");
 const Trace = @import("history.zig").Trace;
 const diff = @import("diff.zig");
 const Registry = @import("Registry.zig");
@@ -131,31 +131,11 @@ const Args = struct {
         return view;
     }
 
-    fn checkShowOptions(args: Args, view: ?help.ShowView) !void {
-        const options = if (view) |mode| mode.options() else &.{};
-        flags: for (args.values.items[0..args.flag_end]) |arg| {
-            const name = mem.cutPrefix(u8, arg, "--") orelse continue;
-            for (options) |allowed| {
-                if (mem.eql(u8, name, @tagName(allowed))) continue :flags;
-            }
-            if (mem.eql(u8, name, "since") or mem.eql(u8, name, "limit"))
-                return invalid("Use {s} with 'show --stale' to filter the project report.", .{arg});
-            if (mem.eql(u8, name, "tool") or mem.eql(u8, name, "dependency"))
-                return invalid("Use {s} with 'verify ID' or 'show --stale'.", .{arg});
-            return invalid("Remove {s} from '{s}'.", .{ arg, if (view) |mode| mode.usage() else "show ID" });
-        }
-    }
-
     fn statusFilter(args: *Args, kind: ?Record.Kind) !?Str {
         const state = try args.once("--status") orelse return null;
         if (kind != null and kind != .work) return invalid("Only work has a status. Remove --status or use --type work.", .{});
-        return workStatus(state);
-    }
-
-    fn workStatus(value: ?Str) !?Str {
-        const v = value orelse return null;
-        if (std.ascii.eqlIgnoreCase(v, "open")) return "OPEN";
-        if (std.ascii.eqlIgnoreCase(v, "closed")) return "CLOSED";
+        if (std.ascii.eqlIgnoreCase(state, "open")) return "OPEN";
+        if (std.ascii.eqlIgnoreCase(state, "closed")) return "CLOSED";
         return invalid("Use open or closed for work status.", .{});
     }
 
@@ -226,7 +206,7 @@ pub fn main(init: std.process.Init) !u8 {
             } else diagnostic(.red, "Invalid arguments. Run 'lorebin help' for usage.", .{});
             return 2;
         },
-        error.NoGitWorkTree => return fail(1, "This operation requires Git and a local working tree. Use PATH:LINE for text searches without Git."),
+        error.NoGitWorkTree => return fail(1, "This operation requires Git and a local working tree. Use 'recall --line PATH:LINE' without Git."),
         error.UnknownCommit => return fail(3, "Commit not found or ambiguous. Use a unique local commit ID or HEAD."),
         error.UnknownRevision => return fail(3, "Cannot resolve --since to a local Git commit. Check the revision and checkout."),
         error.GitDiffFailed, error.InvalidPatch => return fail(1, "Could not read the selected Git changes. Check the local checkout and its history."),
@@ -428,13 +408,11 @@ fn comparisonOptions(arena: mem.Allocator, args: *Args) !evidence.Options {
     return options;
 }
 
-fn showStale(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
-    var options = try comparisonOptions(init.arena.allocator(), args);
+fn verifyStale(init: std.process.Init, args: *Args, project: Project, out: Output) !void {
+    var options = try comparisonOptions(project.arena, args);
     options.since = try args.once("--since");
     const limit = try args.limit();
-    if (args.values.items.len != 0) return invalid("Use 'show --stale' without an ID. For one record use 'verify ID'.", .{});
-    const project = try Project.open(init.arena.allocator(), init.io, root, false);
-    defer project.close();
+    if (args.values.items.len != 0) return invalid("Remove {s} from 'verify --stale'. Use 'verify ID' for a single record.", .{args.values.items[0]});
     const reports = try evidence.stale(project, init.environ_map, options);
     const shown = reports[0..@min(limit orelse reports.len, reports.len)];
     if (out.json) return out.result(shown);
@@ -501,14 +479,27 @@ fn runGraph(init: std.process.Init, args: *Args, project: Project, out: Output) 
     return out.render(arena, result);
 }
 
+fn lookupOptions(args: *Args, comparison: evidence.Options, limit: ?usize) !review.Options {
+    var options: review.Options = .{ .comparison = comparison };
+    if (limit) |n| options.limit = n;
+    if (try args.count("--max-bytes", 0)) |n| options.max_bytes = n;
+    return options;
+}
+
 fn runRecall(init: std.process.Init, args: *Args, project: Project, out: Output) !void {
-    const subject = if (args.topic == .recall) try args.once("--subject") else null;
+    const subject = try args.once("--subject");
     const context = try readContext(init, project, args);
     const requested_limit = try args.limit();
+    if (try args.once("--line")) |location| {
+        if (subject != null or context.conditions.len != 0) return invalid("Use --line without --subject or --when.", .{});
+        const options = try lookupOptions(args, context.comparison, requested_limit);
+        try args.done();
+        const path, const digits = mem.cutScalarLast(u8, location, ':') orelse return error.InvalidLocation;
+        return recallLine(init, project, out, path, digits, options);
+    }
     const explicit = subject != null or context.conditions.len != 0;
     const candidate = subject orelse if (args.values.items.len == 1) args.values.items[0] else "";
-    if (explicit or (args.topic == .recall and model.validName(candidate) and mem.findScalar(u8, candidate, '.') != null)) {
-        if (args.topic != .recall) return error.InvalidInput;
+    if (explicit or (model.validName(candidate) and mem.findScalar(u8, candidate, '.') != null)) {
         const catalog = try graph.select(project, candidate, true);
         if (explicit or catalog.records.count() != 0) {
             if (subject != null) try args.done() else _ = try args.one();
@@ -516,23 +507,7 @@ fn runRecall(init: std.process.Init, args: *Args, project: Project, out: Output)
             return out.render(project.arena, result);
         }
     }
-    const options: why.Options = .{
-        .limit = requested_limit orelse 3,
-        .max_bytes = try args.count("--max-bytes", 0) orelse 2400,
-        .comparison = context.comparison,
-        .memory = true,
-    };
-    if (args.topic == .review) {
-        const staged = args.remove("--staged") != null;
-        if (args.remove("--diff") != null and staged) return invalid("Review --diff and --staged separately.", .{});
-        try args.done();
-        return runReview(init, project, out, if (staged) .staged else .diff, options);
-    }
-    if (try args.once("--line")) |location| {
-        try args.done();
-        const path, const digits = mem.cutScalarLast(u8, location, ':') orelse return error.InvalidLocation;
-        return explainLine(init, project, out, path, digits, options);
-    }
+    const options = try lookupOptions(args, context.comparison, requested_limit);
     const file = if (try args.once("--file")) |value|
         verification_history.relativePath(try recordPath(project.arena, value)) orelse return error.InvalidInput
     else
@@ -542,73 +517,36 @@ fn runRecall(init: std.process.Init, args: *Args, project: Project, out: Output)
     return out.render(project.arena, result);
 }
 
-fn runWhy(init: std.process.Init, args: *Args, project: Project, out: Output) !void {
-    var options: why.Options = .{};
-    if (try args.limit()) |limit| options.limit = limit;
-    if (try args.count("--max-bytes", 0)) |bytes| options.max_bytes = bytes;
-    const file = try args.option("--file");
-    const number = try args.once("--line");
-    options.comparison = try comparisonOptions(project.arena, args);
-    const has_versions = options.comparison.tools.count() != 0 or options.comparison.dependencies.count() != 0;
-    const target: ?diff.Target = if (args.remove("--diff") != null)
-        .diff
-    else if (args.remove("--staged") != null)
-        .staged
-    else
-        null;
-    if (target) |selected| {
-        if (file != null or number != null or args.values.items.len != 0) return invalid("Choose one target for why, such as --diff or --staged.", .{});
-        return runReview(init, project, out, selected, options);
-    }
-    if (has_versions) return invalid("Use --tool and --dependency only with --diff or --staged.", .{});
-    const path, const digits = if (file) |path| blk: {
-        try args.done();
-        break :blk .{ path, number orelse return invalid("Supply --line with --file.", .{}) };
-    } else blk: {
-        if (number != null) return invalid("Supply --file with --line.", .{});
-        const value = try args.one();
-        if (diff.isCommit(value)) return runReview(init, project, out, .{ .commit = value }, options);
-        break :blk mem.cutScalarLast(u8, value, ':') orelse return error.InvalidLocation;
-    };
-    return explainLine(init, project, out, path, digits, options);
-}
-
-fn explainLine(init: std.process.Init, project: Project, out: Output, path: Str, digits: Str, options: why.Options) !void {
+fn recallLine(init: std.process.Init, project: Project, out: Output, path: Str, digits: Str, options: review.Options) !void {
     if (path.len == 0 or mem.findNone(u8, digits, "0123456789") != null) return error.InvalidLocation;
     const n = std.fmt.parseUnsigned(usize, digits, 10) catch return error.InvalidLocation;
     const line = source.readLine(project, path, n) catch |err| switch (err) {
         error.InvalidInput, error.SymLinkLoop, error.NotDir, error.IsDir, error.StreamTooLong => return error.InvalidLocation,
         else => return err,
     };
-    const result = try why.explain(project, init.environ_map, line, options);
-    const empty = options.memory and result.matches.len == 0 and result.omitted == 0 and try memory.isEmpty(project);
-    if (out.json and options.memory) return out.result(.{
-        .path = result.path,
-        .line = result.line,
-        .history = result.history,
-        .matches = result.matches,
-        .omitted = result.omitted,
-        .empty_store = empty,
-    });
+    var result = try review.recallLine(project, init.environ_map, line, options);
+    result.empty_store = result.matches.len == 0 and result.omitted == 0 and try memory.isEmpty(project);
     if (out.json) return out.result(result);
     try terminal.line(out.term, .bold, "{s}:{d}", .{ result.path, result.line });
     try writeTrace(out, result.history);
-    if (empty) return out.term.writer.writeAll("No recorded engineering memory in this checkout.\n");
-    try writeWhyMatches(project, out, result);
+    if (result.empty_store) return out.term.writer.writeAll("No recorded engineering memory in this checkout.\n");
+    try writeEvidenceMatches(project, out, result);
 }
 
-fn runReview(init: std.process.Init, project: Project, out: Output, target: diff.Target, options: why.Options) !void {
-    const result = try why.review(project, init.environ_map, target, options);
-    const empty = options.memory and result.matches.len == 0 and result.omitted == 0 and try memory.isEmpty(project);
-    if (out.json and options.memory) return out.result(.{
-        .mode = result.mode,
-        .files = result.files,
-        .skipped = result.skipped,
-        .matches = result.matches,
-        .warnings = result.warnings,
-        .omitted = result.omitted,
-        .empty_store = empty,
-    });
+fn runReview(init: std.process.Init, args: *Args, project: Project, out: Output) !void {
+    const commit_id = try args.once("--commit");
+    const staged = args.remove("--staged") != null;
+    const unstaged = args.remove("--diff") != null;
+    if ((staged and unstaged) or (commit_id != null and (staged or unstaged)))
+        return invalid("Choose one of --diff, --staged or --commit COMMIT.", .{});
+    const comparison = try comparisonOptions(project.arena, args);
+    if (commit_id != null and (comparison.tools.count() != 0 or comparison.dependencies.count() != 0))
+        return invalid("Use --tool and --dependency only with --diff or --staged.", .{});
+    const options = try lookupOptions(args, comparison, try args.limit());
+    try args.done();
+    const target: diff.Target = if (commit_id) |id| .{ .commit = id } else if (staged) .staged else .diff;
+    var result = try review.changes(project, init.environ_map, target, options);
+    result.empty_store = result.matches.len == 0 and result.omitted == 0 and try memory.isEmpty(project);
     if (out.json) return out.result(result);
     const w = out.term.writer;
     switch (result.mode) {
@@ -654,11 +592,11 @@ fn runReview(init: std.process.Init, project: Project, out: Output, target: diff
     }
     if (skipped.files != 0 or skipped.lines != 0)
         try w.print("Skipped files: {d}. Skipped lines: {d}.\n", .{ skipped.files, skipped.lines });
-    if (skipped.identifiers) try w.print("Only the first {d} distinct identifiers were searched.\n", .{why.max_review_names});
+    if (skipped.identifiers) try w.print("Only the first {d} distinct identifiers were searched.\n", .{review.max_review_names});
     if (skipped.candidates) try w.writeAll("Some candidate records were skipped at the search limit.\n");
     if (skipped.patch != null and result.matches.len == 0 and result.omitted == 0) return;
-    if (empty) return w.writeAll("No recorded engineering memory in this checkout.\n");
-    try writeWhyMatches(project, out, result);
+    if (result.empty_store) return w.writeAll("No recorded engineering memory in this checkout.\n");
+    try writeEvidenceMatches(project, out, result);
 }
 
 fn displayPath(arena: mem.Allocator, path: Str) !Str {
@@ -678,12 +616,12 @@ fn writeTrace(out: Output, trace: Trace) !void {
     }
 }
 
-fn writeWhyMatches(project: Project, out: Output, result: anytype) !void {
+fn writeEvidenceMatches(project: Project, out: Output, result: anytype) !void {
     var list = out.list();
     list.spaced = true;
     const arena = project.arena;
     const w = out.term.writer;
-    const reviewing = @TypeOf(result) == why.Review;
+    const reviewing = @TypeOf(result) == review.Review;
     const trace = if (reviewing) result.history orelse Trace{} else result.history;
     if (result.matches.len == 0) {
         if (result.omitted > 0) return w.writeAll("No matching passage fits the byte budget.\n");
@@ -718,9 +656,7 @@ fn writeWhyMatches(project: Project, out: Output, result: anytype) !void {
             if (identifier.via) |via| try list.field("Earlier record", try arena.print("{s}:{d}", .{ via.id, via.line }));
         }
         try list.field("Path", try arena.print("{s}:{d}", .{ match.record.path, match.passage.line }));
-        if (match.context) |context| {
-            try list.passages(match.record, context.passages, context.omitted);
-        } else try list.passages(match.record, &.{match.passage}, false);
+        try list.passages(match.record, match.context.passages, match.context.omitted);
         if (match.findings) |extra| {
             try list.field("Path", try arena.print("{s}:{d}", .{ match.record.path, extra.line }));
             try list.passage(extra.heading, extra.text);
@@ -729,16 +665,35 @@ fn writeWhyMatches(project: Project, out: Output, result: anytype) !void {
     try list.omitted(result.omitted, .match, true);
 }
 
+fn openCheckout(init: std.process.Init, root: ?Str, allow_missing: bool) !?Project {
+    return Project.open(init.arena.allocator(), init.io, root, false) catch |err|
+        if (err == error.NoProject and root == null and allow_missing) null else return err;
+}
+
 fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
     const arena = init.arena.allocator();
     var selection = try args.selection(arena);
-    if (selection.mode == .worktrees) return invalid("Use --worktrees with similar. Use --local for this checkout.", .{});
+    const limit = try args.limit();
+    if (args.remove("--similar") != null) {
+        if (try args.once("--id")) |ref| {
+            if (args.values.items.len != 0) return invalid("Use either --id ID or a title with optional --file and --type filters.", .{});
+            return runItem(init, root, out, ref, .{ .similar = .{ .selection = selection, .limit = limit } });
+        }
+        var files: std.ArrayList(Str) = .empty;
+        while (try args.option("--file")) |path| try files.append(arena, try recordPath(arena, path));
+        const query: index.SimilarQuery = .{ .kind = try args.recordType(), .files = files.items, .title = try args.one() };
+        const current = try openCheckout(init, root, selection.allowsNoProject());
+        defer if (current) |p| p.close();
+        const registry = if (selection.allowsNoProject()) try Registry.open(init, current, false) else Registry.openLocal(init, current.?);
+        defer if (registry) |r| r.close();
+        return printSimilar(init, current, registry, .{ .selection = selection, .query = query, .limit = limit }, out);
+    }
+    if (selection.mode == .worktrees) return invalid("Use --worktrees with search --similar. Use --local for this checkout.", .{});
     var scope = selection.mode;
     const steps = try args.count("--depth", 1);
     if (steps != null and scope != .connected) return invalid("Use --depth with --connected.", .{});
     const depth = steps orelse 1;
     const file = if (try args.option("--file")) |path| try recordPath(arena, path) else null;
-    const limit = try args.limit();
     const brief = args.remove("--brief") != null;
     const kind = try args.recordType();
     var query: index.Query = .{
@@ -754,8 +709,7 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
         query.budget = .{ .passage_bytes = bytes };
     }
     query.text = if (args.values.items.len == 0 and file != null) null else try args.one();
-    const current = Project.open(arena, init.io, root, false) catch |err|
-        if (err == error.NoProject and selection.allowsNoProject() and root == null) null else return err;
+    const current = try openCheckout(init, root, selection.allowsNoProject());
     defer if (current) |p| p.close();
     if (scope == .connected and current.?.id == null) return error.LegacyProject;
     const opened = if (scope == null or scope == .local)
@@ -938,6 +892,7 @@ fn captureNow(init: std.process.Init, args: *Args, project: Project) !verificati
 
 fn runVerify(init: std.process.Init, args: *Args, refs: *Registry.References, out: Output) !void {
     const project = refs.local;
+    if (args.remove("--stale") != null) return verifyStale(init, args, project, out);
     if (args.remove("--now") == null) {
         const options = try comparisonOptions(project.arena, args);
         const id = try project.resolve(try args.one());
@@ -1006,12 +961,13 @@ fn attributeValue(text: Str) !Str {
     return text;
 }
 
-fn remember(init: std.process.Init, args: *Args, project: Project, out: Output, destination: enum { record, inbox, send }) !void {
+fn createEntry(init: std.process.Init, args: *Args, project: Project, out: Output, destination: enum { record, inbox, send }) !void {
     const arena = project.arena;
     const queued = destination != .record;
     const check = destination != .send and args.remove("--check") != null;
     var files: std.ArrayList(Str) = .empty;
     const kind: Record.Kind = if (args.topic == .add) .work else try args.recordType() orelse if (queued) .work else .finding;
+    if (args.topic == .remember and kind == .work) return invalid("Use 'lorebin add TITLE' to open work.", .{});
     if (queued and kind != .work and kind != .finding) return invalid("Only work and findings can be suggested.", .{});
     const input = try Input.withEditor(args);
     var refs: Registry.References = .{
@@ -1132,8 +1088,8 @@ fn remember(init: std.process.Init, args: *Args, project: Project, out: Output, 
 fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Output, cmd: help.SuggestionAction) !void {
     const here = project.id orelse return error.LegacyProject;
     switch (cmd) {
-        .new => return remember(init, args, project, out, .inbox),
-        .send => return remember(init, args, project, out, .send),
+        .new => return createEntry(init, args, project, out, .inbox),
+        .send => return createEntry(init, args, project, out, .send),
         .list => return runList(init, args, project, out),
         .edit => {
             var edits: std.ArrayList(Record.Edit) = .empty;
@@ -1317,7 +1273,8 @@ fn runEdit(init: std.process.Init, args: *Args, refs: *Registry.References, out:
     var edits: std.ArrayList(Record.Edit) = .empty;
     if (try args.option("--title")) |title| try edits.append(arena, .{ .title = title });
     try labelEdits(arena, args, &edits);
-    if (try Args.workStatus(try args.once("--status"))) |v| try edits.append(arena, .{ .field = .{ .key = "STATUS", .value = v } });
+    if (args.flagIndex("--status") != null) return invalid("Use 'done ID' to close work or 'edit ID --reopen' to reopen it.", .{});
+    if (args.remove("--reopen") != null) try edits.append(arena, .{ .field = .{ .key = "STATUS", .value = "OPEN" } });
     const capture = try captureVerification(init, args, p);
     inline for (fields) |option| {
         const flag, const field = option;
@@ -1461,25 +1418,6 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
     }
 }
 
-fn runSimilar(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
-    const arena = init.arena.allocator();
-    const selection = try args.selection(arena);
-    const limit = try args.limit();
-    if (try args.once("--id")) |ref| {
-        if (args.values.items.len != 0) return invalid("Use either --id ID or a title with optional --file and --type filters.", .{});
-        return runItem(init, root, out, ref, .{ .similar = .{ .selection = selection, .limit = limit } });
-    }
-    var files: std.ArrayList(Str) = .empty;
-    while (try args.option("--file")) |path| try files.append(arena, try recordPath(arena, path));
-    const query: index.SimilarQuery = .{ .kind = try args.recordType(), .files = files.items, .title = try args.one() };
-    const current = Project.open(arena, init.io, root, false) catch |err|
-        if (err == error.NoProject and selection.allowsNoProject() and root == null) null else return err;
-    defer if (current) |p| p.close();
-    const registry = if (selection.allowsNoProject()) try Registry.open(init, current, false) else Registry.openLocal(init, current.?);
-    defer if (registry) |r| r.close();
-    return printSimilar(init, current, registry, .{ .selection = selection, .query = query, .limit = limit }, out);
-}
-
 fn printSimilar(init: std.process.Init, current: ?Project, registry: ?Registry, request: similarity.Request, out: Output) !void {
     var resolved = request;
     if (resolved.selection.mode == .projects) try resolved.selection.resolve(registry orelse return error.ProjectUnavailable);
@@ -1506,9 +1444,11 @@ const ItemView = union(enum) {
 
 fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
     const mode = try args.showView();
-    try args.checkShowOptions(mode);
+    if (args.flagIndex("--stale") != null or args.flagIndex("--since") != null or args.flagIndex("--limit") != null)
+        return invalid("Use 'verify --stale' to list records with changed conditions.", .{});
+    if (args.flagIndex("--tool") != null or args.flagIndex("--dependency") != null)
+        return invalid("Use 'verify ID' or 'verify --stale' to compare versions.", .{});
     const view: ItemView = if (mode) |selected| switch (selected) {
-        .stale => return showStale(init, args, root, out),
         .brief => .brief,
         .full => .full,
     } else .summary;
@@ -1524,8 +1464,7 @@ fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view: It
     const info = Project.isProjectId(value);
     const bare_slug = view == .summary and Record.validSlug(value);
     const name = if (info) value else reference.project;
-    const current = Project.open(arena, init.io, root, false) catch |err|
-        if (err == error.NoProject and root == null and (name != null or bare_slug)) null else return err;
+    const current = try openCheckout(init, root, name != null or bare_slug);
     defer if (current) |p| p.close();
     const registry = if (current != null and (name == null or mem.eql(u8, current.?.id orelse "", name.?)) and !selection.allowsNoProject())
         Registry.openLocal(init, current.?)
@@ -1688,6 +1627,14 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         }
         const topic = if (help_flag) cmd else try args.command(Command) orelse return out.helpPage(help.overview);
         args.topic = topic;
+        if (topic == .search and args.remove("--similar") != null) {
+            if (!help_flag) try args.done();
+            return out.helpPage(help.similar);
+        }
+        if (topic == .verify and args.remove("--stale") != null) {
+            if (!help_flag) try args.done();
+            return out.helpPage(help.stale);
+        }
         if (topic == .skill) return runSkill(init, args, root, out, true);
         if (topic == .show) {
             const view = try args.showView();
@@ -1717,7 +1664,6 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     if (cmd == .skill) return runSkill(init, args, root, out, false);
     if (cmd == .project) return runProject(init, args, root, out);
     if (cmd == .search) return runSearch(init, args, root, out);
-    if (cmd == .similar) return runSimilar(init, args, root, out);
     if (cmd == .show) return runShow(init, args, root, out);
     if (cmd == .@"resume" and args.values.items.len != 0) return runItem(init, root, out, try args.one(), .@"resume");
     if (cmd == .suggestion) {
@@ -1737,9 +1683,9 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             return if (out.json) out.result(result) else result.print(writer);
         },
         .resolve, .explain => return runGraph(init, args, project, out),
-        .why => return runWhy(init, args, project, out),
-        .recall, .review => return runRecall(init, args, project, out),
-        .remember, .add => return remember(init, args, project, out, .record),
+        .recall => return runRecall(init, args, project, out),
+        .review => return runReview(init, args, project, out),
+        .remember, .add => return createEntry(init, args, project, out, .record),
         .@"resume", .list => return runList(init, args, project, out),
         .suggestion => return runSuggestions(init, args, project, out, args.action.?),
         else => {},
@@ -1747,7 +1693,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     var refs: Registry.References = .{ .init = init, .local = project, .registry = Registry.openLocal(init, project) };
     defer if (refs.registry) |r| r.close();
     switch (cmd) {
-        .help, .version, .@"--version", .skill, .project, .search, .why, .similar, .query, .resolve, .explain, .list, .show, .suggestion, .remember, .add, .recall, .review, .@"resume" => unreachable,
+        .help, .version, .@"--version", .skill, .project, .search, .query, .resolve, .explain, .list, .show, .suggestion, .remember, .add, .recall, .review, .@"resume" => unreachable,
         .init => {
             if (out.json) return out.result(.{ .path = ".lorebin/records" });
             try writer.writeAll("Initialized ");
@@ -1925,7 +1871,7 @@ fn printWorkSummary(arena: mem.Allocator, record: Record, unresolved: []const St
 test {
     _ = help;
     _ = Output;
-    _ = why;
+    _ = review;
     _ = List;
     _ = Project;
     _ = Registry;

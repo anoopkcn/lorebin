@@ -2,9 +2,9 @@
 
 ## Find the right record
 
-Run `lorebin sync` after external edits. Use `recall QUERY`, `recall --file PATH` or `recall --subject PATH`. Follow replacements. Use `resume ID` for handoffs. Trace Git links with `recall --line PATH:LINE` or `why COMMIT`.
+Run `lorebin sync` after external edits. Use `recall QUERY`, `recall --file PATH` or `recall --subject PATH`. Follow replacements. Use `resume ID` for handoffs. Trace Git links with `recall --line PATH:LINE` or `review --commit COMMIT`.
 
-`remember --check TITLE` checks this checkout and inbox. Exit `4` saves nothing. Inspect matches with `show ID`. Update existing work or omit `--check` for distinct work. Use `similar TITLE --file PATH` across projects.
+`remember --check TITLE` checks this checkout and inbox. Exit `4` saves nothing. Inspect matches with `show ID`. Update existing work or omit `--check` for distinct work. Use `search --similar TITLE --file PATH` across projects.
 
 ## Create a record
 
@@ -35,7 +35,7 @@ Describe the fix in `Resolution` and checks, results and gaps in `Verification`.
 lorebin done ID -m "Fixed the setup path."
 ```
 
-The `done` command appends the resolution and removes all `Next step` sections and their subsections. Check the summary before a handoff.
+The `done` command appends the resolution and removes all `Next step` sections and their subsections. Use `edit ID --reopen` to reopen work. Check the summary before a handoff.
 
 ## Maintain decisions
 

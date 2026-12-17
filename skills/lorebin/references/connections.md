@@ -12,7 +12,7 @@ lorebin search --brief "interpreter cache" --project zenv
 
 The second search follows connections two hops away. Use `PROJECT/ID` for external matches. If records changed outside Lorebin, run `lorebin --root DIR sync` in each affected checkout.
 
-Use `lorebin similar TITLE --file PATH` for a wider duplicate check. By default it checks this project's registered worktrees and shared inbox, plus direct connections when the scope is `connected`. Use `--worktrees` to omit connections or `--local` for this checkout and the shared inbox. Check warnings about skipped locations before ruling out a match. If revisions differ, use `lorebin --root DIR show ID --full` to compare branches.
+Use `lorebin search --similar TITLE --file PATH` for a wider duplicate check. By default it checks this project's registered worktrees and shared inbox, plus direct connections when the scope is `connected`. Use `--worktrees` to omit connections or `--local` for this checkout and the shared inbox. Check warnings about skipped locations before ruling out a match. If revisions differ, use `lorebin --root DIR show ID --full` to compare branches.
 
 ## Cite another project
 

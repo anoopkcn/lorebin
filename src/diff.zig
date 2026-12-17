@@ -73,7 +73,7 @@ pub const Snapshot = struct {
     skipped: Skipped = .{},
 };
 
-pub fn isCommit(value: Str) bool {
+fn isCommit(value: Str) bool {
     return mem.eql(u8, value, "HEAD") or (value.len >= 4 and value.len <= 64 and mem.findNone(u8, value, "0123456789abcdefABCDEF") == null);
 }
 

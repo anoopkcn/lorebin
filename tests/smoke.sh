@@ -11,13 +11,13 @@ trap 'rm -rf "$tmp"' EXIT
     case "$bin" in *.exe) export XDG_DATA_HOME="$(cygpath -w "$tmp/data")" ;; esac
     set -x
     "$bin" init
-    id=$("$bin" remember --type work "Check record writes")
+    id=$("$bin" add "Check record writes")
     file=".lorebin/records/$id/RECORD.md"
     grep -Fxq -- '- STATUS: OPEN' "$file"
 
     echo 'Found the smokeprobe marker.' | "$bin" edit "$id" --append Findings --stdin
     grep -Fxq 'Found the smokeprobe marker.' "$file"
-    "$bin" edit --status closed "$id"
+    "$bin" done "$id"
     grep -Fxq -- '- STATUS: CLOSED' "$file"
 
     "$bin" search smokeprobe >matches
@@ -51,7 +51,7 @@ trap 'rm -rf "$tmp"' EXIT
     "$bin" show single-owner --full | grep -Fxq -- '- SLUG: single-owner'
 
     mkdir src
-    task=$("$bin" remember "Exercise scoped decisions" --type work --file src/sample.zig)
+    task=$("$bin" add "Exercise scoped decisions" --file src/sample.zig)
     "$bin" remember "Use batches of 16" --type decision --subject sender.batch --value 16 --slug batch-default
     "$bin" remember "Priority lane" --type decision --subject sender.batch --when lane=priority --value 4 --overrides batch-default
     "$bin" resolve sender.batch --when lane=priority | grep -q '^sender.batch  \[resolved\]        4$'
@@ -59,10 +59,10 @@ trap 'rm -rf "$tmp"' EXIT
 
     printf '%s\n' 'flushCache();' >src/cache.zig
     note=$("$bin" remember "Flush on exit" --type finding -m "Call flushCache on exit.")
-    "$bin" why 'src\cache.zig:1' >matches
+    "$bin" recall --line 'src\cache.zig:1' >matches
     grep -Fq "$note" matches
     grep -Fq 'Call flushCache on exit.' matches
-    "$bin" why --file src/cache.zig --line 1 | cmp - matches
+    "$bin" recall --line src/cache.zig:1 | cmp - matches
 
     policy=$("$bin" remember "Keep backups" -t decision)
     for record in "$id" "$note" "$policy"; do
@@ -81,7 +81,7 @@ trap 'rm -rf "$tmp"' EXIT
         *.exe)
             "$bin" search --file 'src\sample.zig' >matches
             grep -Fq "$task" matches
-            other=$("$bin" remember --type work "Check path separators" --file 'src\other.zig')
+            other=$("$bin" add "Check path separators" --file 'src\other.zig')
             grep -Fxq -- '- FILES: src/other.zig' ".lorebin/records/$other/RECORD.md"
             ;;
     esac

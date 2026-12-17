@@ -180,7 +180,7 @@ expect_conflict setup --project --agent pi --force
 expect_conflict remove --project --agent pi
 test -f "$CLAUDE_CONFIG_DIR/skills/lorebin/SKILL.md"
 
-for command in 'recall QUERY' 'show ID --full' 'recall --line PATH:LINE' 'review --diff' 'review --staged' 'verify ID' 'remember --check' 'resume ID'; do
+for command in 'recall QUERY' 'show ID --full' 'recall --line PATH:LINE' 'review --diff' 'review --staged' 'review --commit HASH' 'verify ID' 'remember --check' 'resume ID'; do
     grep -Fq "$command" body.md
 done
 git init -q review
@@ -190,7 +190,7 @@ cd review
 echo 'flushCache();' >cache
 git add cache
 git -c user.name=Tester -c user.email=test@example.org commit -qm 'Flush pending writes'
-"$bin" remember --type work "Unrelated" -m 'The cache contains no entries.' >/dev/null
+"$bin" add "Unrelated" -m 'The cache contains no entries.' >/dev/null
 "$bin" recall --line cache:1 --json | jq -e '.result.matches == []' >/dev/null
 id=$("$bin" remember --check "Preserve pending writes" --file cache --verified now --input cache -m 'Use flushCache before closing.')
 cp -R .lorebin/records "$tmp/original"

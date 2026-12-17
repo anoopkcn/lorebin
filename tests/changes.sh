@@ -13,7 +13,7 @@ reject() {
     expected=$1
     shift
     code=0
-    "$bin" why --json "$@" >"$tmp/out" 2>"$tmp/err" || code=$?
+    "$bin" review --json "$@" >"$tmp/out" 2>"$tmp/err" || code=$?
     test "$code" -eq "$expected"
     test ! -s "$tmp/out"
 }
@@ -21,13 +21,13 @@ reject() {
 reject 1 --diff
 grep -q 'working tree' "$tmp/err"
 reject 1 --staged
-reject 1 deadbeef
+reject 1 --commit deadbeef
 reject 2 --diff --staged
 reject 2 --staged --file code --line 1
 reject 2 --diff code:3
-reject 2 HEAD --staged
+reject 2 --commit HEAD --staged
 reject 2 --help-me
-reject 2 'HEAD;touch injected'
+reject 2 --commit 'HEAD;touch injected'
 reject 2 -- '--stat'
 
 git init -q ..
@@ -38,48 +38,51 @@ git config core.autocrlf false
 git config diff.external 'touch external'
 git config diff.fake.textconv 'touch textconv'
 printf '*.zig diff=fake\n' >.gitattributes
-task=$("$bin" remember --type work "Limit work" -m 'Avoid repeated scans of large inputs.')
+task=$("$bin" add "Limit work" -m 'Avoid repeated scans of large inputs.')
 note=$("$bin" remember "Check the queue" --type finding --source "$task" -m 'Call flushCache to release the queue and clearQueue to reset it.')
 policy=$("$bin" remember "Keep the guard" --type decision -m 'Always call checkQuota before writing.')
 path='src/a file.zig'
 printf 'flushCache();\nfirst\nsecond\nthird\nfourth\nfifth\nlast\n' >"$path"
 echo 'checkQuota();' >../outside.zig
 git add "$path" ../outside.zig .lorebin .gitattributes
-"$bin" why --staged --json | jq -e --arg note "$note" --arg path "$path" '
+"$bin" review --staged --json | jq -e --arg note "$note" --arg path "$path" '
     .result | .mode == "staged" and .history == null and (.files | length == 2) and
     (.matches | map(.record.id) == [$note]) and .matches[0].locations[0].path == $path
 ' >/dev/null
 git commit -qm "$task: Queue writes" -m 'Use a single flush to reduce disk access.'
 root=$(git rev-parse HEAD)
 short=$(git rev-parse --short HEAD)
-"$bin" why "$short" --json >"$tmp/root"
-"$bin" why "$root" --json | cmp - "$tmp/root"
-"$bin" why HEAD --json | cmp - "$tmp/root"
+"$bin" review --commit "$short" --json >"$tmp/root"
+"$bin" review --commit "$root" --json | cmp - "$tmp/root"
+"$bin" review --commit HEAD --json | cmp - "$tmp/root"
 jq -e --arg hash "$root" --arg task "$task" --arg note "$note" '
-    .result | .commit.hash == $hash and .commit.parent == null and
+    .result | .mode == "commit" and .warnings == [] and all(.matches[]; .check == null and .passages[0].text != null) and
+    .commit.hash == $hash and .commit.parent == null and
     .commit.body == "Use a single flush to reduce disk access." and
     .history.reference == $task and .history.status == "found" and
     (.matches | length == 2 and any(.record.id == $task and .git.relation == "subject") and
         any(.record.id == $note and .git.relation == "cites_task" and .identifier.name == "flushCache"))
 ' "$tmp/root" >/dev/null
-"$bin" why "$root" >"$tmp/text"
+"$bin" review --commit "$root" >"$tmp/text"
 grep -Fq 'Use a single flush' "$tmp/text"
 grep -Fq "$note" "$tmp/text"
-reject 3 0000000000000000000000000000000000000000
-reject 2 HEAD~1
-reject 2 --commit HEAD
-"$bin" why --diff | grep -q 'No changes'
-"$bin" why --staged --json | jq -e '.result | .files == [] and .matches == []' >/dev/null
+reject 3 --commit 0000000000000000000000000000000000000000
+reject 2 --commit HEAD~1
+reject 2 --commit
+reject 2 --commit HEAD --commit HEAD
+reject 2 --diff --commit HEAD
+"$bin" review --diff | grep -q 'No changes'
+"$bin" review --staged --json | jq -e '.result | .files == [] and .matches == []' >/dev/null
 printf 'start\nfirst\nsecond\nthird\nfourth\nfifth\nflushCache();\n' >"$path"
 git add "$path"
 printf 'start\nfirst\nsecond\ncheckQuota();\nfourth\nfifth\nflushCache();\n' >"$path"
 cp ../.git/index "$tmp/index"
 cp "$path" "$tmp/worktree"
-"$bin" why --staged --json >"$tmp/staged"
+"$bin" review --staged --json >"$tmp/staged"
 reject 2 staged
-"$bin" why --diff --json >"$tmp/diff"
+"$bin" review --diff --json >"$tmp/diff"
 reject 2 diff
-"$bin" why "$short" --json | cmp - "$tmp/root"
+"$bin" review --commit "$short" --json | cmp - "$tmp/root"
 cmp ../.git/index "$tmp/index"
 cmp "$path" "$tmp/worktree"
 jq -e --arg path "$path" --arg note "$note" '
@@ -92,11 +95,11 @@ jq -e --arg policy "$policy" '
     .result | .mode == "diff" and .files[0].hunks == [{old:{start:4,count:1},new:{start:4,count:1}}] and
     (.matches | map(.record.id) == [$policy]) and .matches[0].locations[0].line == 4
 ' "$tmp/diff" >/dev/null
-"$bin" why --staged --max-bytes 1 --json | jq -e '.result | .matches == [] and .omitted == 1' >/dev/null
-"$bin" why --diff | grep -Fq "$path:4"
-"$bin" why --staged | grep -Fq "$path:1"
+"$bin" review --staged --max-bytes 1 --json | jq -e '.result | .matches == [] and .omitted == 1' >/dev/null
+"$bin" review --diff | grep -Fq "$path:4"
+"$bin" review --staged | grep -Fq "$path:1"
 git commit -qm 'Move the flush'
-"$bin" why HEAD --json | jq -e --arg note "$note" --arg root "$root" '
+"$bin" review --commit HEAD --json | jq -e --arg note "$note" --arg root "$root" '
     .result | .commit.parent == $root and .history.status == "no_reference" and
     (.matches | map(.record.id) == [$note]) and .matches[0].git == null
 ' >/dev/null
@@ -105,21 +108,21 @@ git mv "$path" "$renamed"
 git add "$renamed"
 printf 'before\0after' >binary
 git add binary
-"$bin" why --staged --json | jq -e --arg a "$path" --arg b "$renamed" --arg policy "$policy" '
+"$bin" review --staged --json | jq -e --arg a "$path" --arg b "$renamed" --arg policy "$policy" '
     .result | .skipped.files == 1 and (.files | any(.skipped == "binary") and
     any(.old_path == $a and .new_path == $b and .hunks[0].new.start == 4)) and
     .matches[0].record.id == $policy and .matches[0].locations[0].path == $b
 ' >/dev/null
 git commit -qm 'Rename the cache'
 git rm -q -- "$renamed"
-"$bin" why --staged -n 1 --json | jq -e --arg path "$renamed" '
+"$bin" review --staged -n 1 --json | jq -e --arg path "$renamed" '
     .result | .files[0].new_path == null and .files[0].old_path == $path and
     .files[0].hunks[0].new.count == 0 and (.matches | length == 1) and .omitted == 1 and
     .matches[0].locations[0].side == "old"
 ' >/dev/null
 git commit -qm 'Remove the cache'
 git commit -q --allow-empty -m "$task: Explain a change" -m 'Do not execute $(touch injected).'
-"$bin" why HEAD --json | jq -e --arg task "$task" '
+"$bin" review --commit HEAD --json | jq -e --arg task "$task" '
     .result | .files == [] and .history.reference == $task and .matches[0].git.relation == "subject"
 ' >/dev/null
 test ! -e injected
@@ -133,31 +136,31 @@ cp "$fixture/src/Catalog.zig" src/Catalog.zig
 git add src/Catalog.zig
 git commit -qm 'Set the worker limit'
 sed '/^const max_tasks/d' "$fixture/src/Catalog.zig" >src/Catalog.zig
-"$bin" why --diff --json | jq -e '
-    .result.matches[0] | .record.id == "xq3ywxafmprm" and .passage.line == 24 and
+"$bin" review --diff --json | jq -e '
+    .result.matches[0] | .record.id == "xq3ywxafmprm" and .passages[0].line == 24 and
     .locations[0].side == "old" and .locations[0].line == 2 and
     (.findings.text | contains("JUPITER") and contains("JURECA") and contains("10000 records"))
 ' >/dev/null
 sed 's/^const max_tasks/   const max_tasks/' "$fixture/src/Catalog.zig" >src/Catalog.zig
-"$bin" why --diff --json | jq -e '.result | (.files | length == 1) and .matches == []' >/dev/null
+"$bin" review --diff --json | jq -e '.result | (.files | length == 1) and (.matches | length > 0 and all(.file == "src/Catalog.zig" and .identifier == null and .locations == []))' >/dev/null
 printf 'onePart(); twoParts(); threeParts(); fourParts(); fiveParts(); sixParts(); checkQuota();\n' >>src/Catalog.zig
-"$bin" why --diff --json | jq -e --arg policy "$policy" '
+"$bin" review --diff --json | jq -e --arg policy "$policy" '
     .result | (.skipped.identifiers | not) and any(.matches[]; .record.id == $policy)
 ' >/dev/null
 cp "$fixture/src/Catalog.zig" src/Catalog.zig
 printf 'const IDs = batch(maxTasks);\n' >>src/Catalog.zig
-"$bin" why --diff -n 10 --max-bytes 20000 --json | jq -e '
+"$bin" review --diff -n 10 --max-bytes 20000 --json | jq -e '
     .result.matches | .[0].record.id == "xq3ywxafmprm" and any(.identifier.name == "IDs")
 ' >/dev/null
 awk 'BEGIN { for (i=0;i<2200;i++) print "const example_" i " = 1;" }' >src/Catalog.zig
-"$bin" why --diff --json >"$tmp/large"
-"$bin" why --diff --json | cmp - "$tmp/large"
+"$bin" review --diff --json >"$tmp/large"
+"$bin" review --diff --json | cmp - "$tmp/large"
 jq -e '.result.skipped | .lines > 0 and .identifiers' "$tmp/large" >/dev/null
 test ! -e ../external
 test ! -e ../textconv
 
 git clone -q --no-local --depth=1 .. "$tmp/shallow"
-"$bin" --root "$tmp/shallow/project" why HEAD --json | jq -e '
+"$bin" --root "$tmp/shallow/project" review --commit HEAD --json | jq -e '
     .result | .skipped.patch == "shallow" and .commit.subject == "Set the worker limit" and .files == []
 ' >/dev/null
 
@@ -165,9 +168,9 @@ printf 'flushCache();\nfirst\nsecond\nthird\nclearQueue();\n' >src/Catalog.zig
 git add src/Catalog.zig
 git commit -qm 'Prepare two calls'
 printf 'start\nfirst\nsecond\nthird\nend\n' >src/Catalog.zig
-"$bin" why --diff --json | jq -e --arg note "$note" '
+"$bin" review --diff --json | jq -e --arg note "$note" '
     .result | (.files[0].hunks | length == 2) and
-    (.matches | map(.record.id) == [$note]) and
+    (.matches | map(select(.identifier != null) | .record.id) == [$note]) and
     (.matches[0].locations | map(.name) | sort == ["clearQueue","flushCache"])
 ' >/dev/null
 git commit -qam 'Replace both calls'
@@ -180,12 +183,12 @@ git commit -qam 'First parent'
 parent=$(git rev-parse HEAD)
 if git merge --no-edit other >"$tmp/merge" 2>&1; then exit 1; fi
 for mode in --diff --staged; do
-    "$bin" why "$mode" --json | jq -e '.result.skipped.patch == "unmerged"' >/dev/null
+    "$bin" review "$mode" --json | jq -e '.result.skipped.patch == "unmerged"' >/dev/null
 done
 printf 'flushCache();\n' >src/Catalog.zig
 git add src/Catalog.zig
 git commit -qm 'Resolve both edits'
-"$bin" why HEAD --json | jq -e --arg parent "$parent" --arg note "$note" '
+"$bin" review --commit HEAD --json | jq -e --arg parent "$parent" --arg note "$note" '
     .result | .commit.parent == $parent and .matches[0].record.id == $note and .matches[0].locations[0].side == "new"
 ' >/dev/null
 
@@ -196,7 +199,7 @@ mv src/link "$tmp/link"
 echo 'flushCache();' >src/link
 echo 'checkQuota();' >src/next
 git add src/link src/next
-"$bin" why --staged --json | jq -e --arg policy "$policy" '
+"$bin" review --staged --json | jq -e --arg policy "$policy" '
     .result | .files[0].skipped == "type_change" and .matches[0].record.id == $policy and
     .matches[0].locations[0].path == "src/next"
 ' >/dev/null
@@ -205,17 +208,17 @@ mkdir "$tmp/words"
 cd "$tmp/words"
 git init -q
 "$bin" init >/dev/null
-"$bin" remember --type work "Status" -m 'Reject unknown OPEN/CLOSED task statuses.' >/dev/null
-"$bin" remember --type work "Workflow" -m 'Find open work and resume it without a separate task list.' >/dev/null
-"$bin" remember --type work "Coverage" -m 'Run the test. Files must stay intact.' >/dev/null
-writer=$("$bin" remember --type work "Output" -m 'Use writerStreaming for pipes.')
+"$bin" add "Status" -m 'Reject unknown OPEN/CLOSED task statuses.' >/dev/null
+"$bin" add "Workflow" -m 'Find open work and resume it without a separate task list.' >/dev/null
+"$bin" add "Coverage" -m 'Run the test. Files must stay intact.' >/dev/null
+writer=$("$bin" add "Output" -m 'Use writerStreaming for pipes.')
 for names in open_tasks test_files 'open_tasks writerStreaming'; do
     : >probe
     git add probe
     echo "$names" >probe
     for mode in --diff --staged; do
         if [ "$mode" = --staged ]; then git add probe; fi
-        "$bin" why "$mode" --json | jq -e --arg names "$names" --arg writer "$writer" '
+        "$bin" review "$mode" --json | jq -e --arg names "$names" --arg writer "$writer" '
             .result.matches | map(.record.id) == (if $names | contains("writerStreaming") then [$writer] else [] end)
         ' >/dev/null
     done

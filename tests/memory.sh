@@ -39,6 +39,12 @@ reject 2 recall
 reject 2 recall --file ../settings
 reject 2 recall --line settings:0
 reject 2 recall --line settings:1 extra
+reject 2 recall --line settings:1 --subject sender
+reject 2 recall --line settings:1 --when version=2
+reject 2 recall --line settings:1 --file settings
+reject 2 recall --file settings --line 1
+reject 2 show --stale
+reject 2 verify --stale --now
 reject 2 recall --diff
 reject 2 recall --staged
 reject 2 review --file settings
@@ -58,7 +64,7 @@ finding=$("$bin" remember 'Third attempt recovered uploads' --slug yield --file 
     --recheck 'Measure again after retry changes.' --verified now --input settings --dependency sender=1)
 reject 4 remember 'Third attempt recovered uploads' --check
 reject 2 remember broken --type decision --supersedes yield
-reject 2 remember broken --type work --supersedes yield
+reject 2 add broken --supersedes yield
 reject 2 resume yield
 "$bin" show yield --full | grep -q '^- TYPE: finding$'
 "$bin" recall --file settings --dependency sender=1 --json | jq -e --arg id "$finding" '
@@ -115,8 +121,8 @@ latest=$("$bin" remember 'Follow the new retry limit' --supersedes "$mixed")
     any(.superseded_by == [$latest] and (.passages[0].text | contains("23 recoveries")))
 ' >/dev/null
 
-prerequisite=$("$bin" remember --type work 'Get the report')
-work=$("$bin" remember 'Retry investigation' --type work --slug retry --depends-on "$prerequisite" --next 'Replay a timeout.')
+prerequisite=$("$bin" add 'Get the report')
+work=$("$bin" add 'Retry investigation' --slug retry --depends-on "$prerequisite" --next 'Replay a timeout.')
 "$bin" edit retry --append Attempts -m 'Purging the cache failed.' >/dev/null
 "$bin" edit retry --append Findings -m 'Only timeouts reproduced.' >/dev/null
 "$bin" resume --json | jq -e --arg work "$work" 'any(.result[]; .id == $work)' >/dev/null
@@ -125,7 +131,7 @@ work=$("$bin" remember 'Retry investigation' --type work --slug retry --depends-
     .progress == "Only timeouts reproduced." and .next_step == "Replay a timeout."
 ' >/dev/null
 "$bin" resume retry | grep -q 'Purging the cache failed.'
-"$bin" edit retry --clear 'Next step' --status closed >/dev/null
+"$bin" done retry >/dev/null
 reject 2 resume retry
 "$bin" resume --json | jq -e --arg work "$work" 'all(.result[]; .id != $work)' >/dev/null
 "$bin" doctor

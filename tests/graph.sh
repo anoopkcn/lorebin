@@ -26,13 +26,14 @@ reject remember title --type observation --metric cost=nan
 reject remember title --type observation --metric ticks=1 --metric ticks=2
 reject remember title --type decision --metric ticks=1
 reject remember title --command 'touch unexpected'
-reject remember title --type work --value 12
+reject remember title --type work
+reject add title --value 12
 reject resolve sender --when driver=1 --driver 1
 "$bin" list --all --json | jq -e '.result == []' >/dev/null
 "$bin" resolve missing --json | jq -e '.result | .status=="unknown" and .value==null' >/dev/null
 
 subject=sender.batch_size
-work=$("$bin" remember 'Investigate batching' --type work --slug investigate --subject "$subject" --next 'Measure losses')
+work=$("$bin" add 'Investigate batching' --slug investigate --subject "$subject" --next 'Measure losses')
 obs=$("$bin" remember 'Canary replay' --type observation --subject "$subject" --when driver=2 --command 'touch unexpected' --metric ticks=5720 --metric rejected=0 --slug replay --verified now --dependency driver=2)
 test ! -e unexpected
 "$bin" edit investigate --add-produces replay >/dev/null
@@ -65,7 +66,8 @@ for args in 'show normal' 'explain normal' 'recall sender.batch_size --limit 20'
 done
 "$bin" search --local batching >output
 test "$(grep -Fc 'Passage:          Investigate batching' output)" = 0
-"$bin" edit investigate --clear "Next step" --status closed >/dev/null
+reject edit investigate --status closed
+"$bin" done investigate >/dev/null
 "$bin" resume --json | jq -e '.result == []' >/dev/null
 "$bin" resolve "$subject" --driver 1 --json | jq -e --arg old "$old" '.result | .value=="32" and .ids==[$old]' >/dev/null
 "$bin" resolve "$subject" --driver 2 --lane normal --json | jq -e --arg id "$default" '.result | .value=="16" and .ids==[$id]' >/dev/null

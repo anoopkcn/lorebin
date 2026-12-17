@@ -40,7 +40,7 @@ Give each fresh session only its generated prompt and the corresponding trial. K
 |---|---|
 | `git` | The agent can inspect the checkout and its filtered Git history. |
 | `search` | The agent can also ask `v0.7.5` for local titles, summaries and full records through `lookup.sh`. |
-| `automatic` | The agent has the same manual lookups. The prompt includes the candidate's `why PATH:LINE` result. If the agent edits files, it must run `sh ../lookup.sh review` for `why --diff` before final review. The command uses the default three records and 8,000 bytes. |
+| `automatic` | The agent has the same manual lookups. The prompt includes the candidate's `recall --line PATH:LINE` result. If the agent edits files, it must run `sh ../lookup.sh review` for `review --diff` before final review. The command uses the default three records and 2,400 bytes. |
 
 Use [cases.tsv](cases.tsv) to select a case by name. Its remaining columns give the initial location, a reference query, the expected first result and the exact task. A dash means the query should return no titles. Keep the reference query and expected result out of the prompt. Run reference lookups only on a separate copy.
 
@@ -119,7 +119,7 @@ printf 'Start at %s. You can read the source, tests and history.txt (the Git com
 if [ "$condition" = lorebin ]; then
     (
         export HOME="$trial/data/home" XDG_DATA_HOME="$trial/data/data"
-        id=$("$candidate" --root "$repo" why "$location" --json | jq -er '.result.matches[0].record.id')
+        id=$("$candidate" --root "$repo" recall --line "$location" --json | jq -er '.result.matches[0].record.id')
         printf '\n\nThe first project record returned by Lorebin for this location follows.\n\n'
         "$candidate" --root "$repo" show "$id" --full
     ) >>"$trial/prompt"

@@ -27,7 +27,7 @@ git config commit.gpgsign false
 git config core.autocrlf false
 "$bin" init >/dev/null
 title="Date test passes alone but fails in the suite"
-id=$("$bin" remember --type work "$title" --slug date-test --file tests/date.zig)
+id=$("$bin" add "$title" --slug date-test --file tests/date.zig)
 "$bin" edit date-test --append Attempts -m "Clearing the test cache did not help." >/dev/null
 "$bin" edit date-test --append Verification -m "The date test fails when the time zone test runs first." >/dev/null
 "$bin" edit date-test --append "Next step" -m "Check whether the time zone test restores the original setting." >/dev/null
@@ -52,17 +52,15 @@ check_unchanged
 use_home author
 cd "$tmp/project"
 printf '%s\n' 'test "time zone" {' '    const original = getTimeZone();' '    defer setTimeZone(original);' '    setTimeZone(.utc);' '}' >tests/date.zig
-"$bin" edit date-test --append Resolution \
-    -m "Restoring the original time zone made the tests pass in both orders." \
-    --clear "Next step" --status closed >/dev/null
+"$bin" done date-test -m "Restoring the original time zone made the tests pass in both orders." >/dev/null
 git commit -qam "$id: Restore the time zone after the test"
 
 use_home reader
 cd "$tmp/checkout"
 git pull -q --ff-only
 "$bin" sync >/dev/null
-"$bin" why tests/date.zig:3 >"$tmp/why"
-grep -Fq "names task $id." "$tmp/why"
+"$bin" recall --line tests/date.zig:3 >"$tmp/line"
+grep -Fq "names task $id." "$tmp/line"
 "$bin" show "$id" --full >"$tmp/record"
 grep -Fxq -- '- STATUS: CLOSED' "$tmp/record"
 grep -Fxq 'Clearing the test cache did not help.' "$tmp/record"

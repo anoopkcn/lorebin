@@ -26,7 +26,7 @@ const Match = struct {
     git: ?history.Source = null,
     file: ?Str = null,
     check: ?evidence.Assessment = null,
-    context: ?memory.Context = null,
+    context: memory.Context = .{ .passages = &.{}, .omitted = false },
 
     locations: ?[]const Citation = null,
     omitted_locations: usize = 0,
@@ -57,17 +57,16 @@ const Match = struct {
 
     pub fn jsonStringify(match: Match, writer: *std.json.Stringify) !void {
         try writer.beginObject();
-        try writeFields(writer, .{ .record = match.record });
-        if (match.context) |context| {
-            try writeFields(writer, .{
-                .kind = match.record.type,
-                .passages = context.passages,
-                .omitted_context = context.omitted,
-                .check = match.check,
-                .file = match.file,
-            });
-        } else try writeFields(writer, .{ .passage = match.passage });
-        try writeFields(writer, .{ .identifier = match.identifier, .git = match.git });
+        try writeFields(writer, .{
+            .record = match.record,
+            .kind = match.record.type,
+            .passages = match.context.passages,
+            .omitted_context = match.context.omitted,
+            .check = match.check,
+            .file = match.file,
+            .identifier = match.identifier,
+            .git = match.git,
+        });
         if (match.locations) |locations| try writeFields(writer, .{
             .locations = locations,
             .omitted_locations = match.omitted_locations,
@@ -87,6 +86,7 @@ fn writeFields(writer: *std.json.Stringify, fields: anytype) !void {
 const Matches = std.StringArrayHashMapUnmanaged(Match);
 
 pub const Result = struct {
+    empty_store: bool = false,
     path: Str,
     line: usize,
     history: history.Trace,
@@ -95,20 +95,17 @@ pub const Result = struct {
 };
 
 pub const Options = struct {
-    max_bytes: usize = 8000,
+    max_bytes: usize = 2400,
     limit: usize = 3,
     comparison: evidence.Options = .{},
-    memory: bool = false,
 };
 
-pub fn explain(project: Project, env: *const std.process.Environ.Map, line: source.Line, options: Options) !Result {
+pub fn recallLine(project: Project, env: *const std.process.Environ.Map, line: source.Line, options: Options) !Result {
     const trace = try history.trace(project, env, line);
     var bases: std.ArrayList(evidence.Baseline) = .empty;
     const result = try sync.query(Result, project, searchRows, .{ project.arena, line, trace, options, &bases });
-    if (options.memory) {
-        const checks = try evidence.assess(project, env, bases.items, options.comparison);
-        for (result.matches, checks) |*match, check| match.check = check;
-    }
+    const checks = try evidence.assess(project, env, bases.items, options.comparison);
+    for (result.matches, checks) |*match, check| match.check = check;
     return result;
 }
 
@@ -289,20 +286,18 @@ fn searchRows(db: *sql.sqlite3, arena: mem.Allocator, line: source.Line, trace: 
     const resolved = try history.follow(db, arena, trace);
     const query = try identifiers.Query.parse(arena, line.text);
     var result: Result = .{ .path = line.path, .line = line.number, .history = resolved, .matches = &.{}, .omitted = 0 };
-    if (!options.memory and query.names.items.len == 0 and resolved.status != .found) return result;
+    if (query.names.items.len == 0 and resolved.status != .found) return result;
     const records = try Records.init(db, arena, options.max_bytes);
     defer records.deinit();
     var candidates: Candidates = .empty;
     if (query.names.items.len > 0) try records.collect(db, query, line.path, &candidates, null);
-    var selection = try records.select(db, candidates, resolved, options, if (options.memory) &.{line.path} else &.{}, identifiers.Candidate.before);
+    var selection = try records.select(db, candidates, resolved, options, &.{}, identifiers.Candidate.before);
     result.matches = selection.matches;
     result.omitted = selection.omitted;
-    if (options.memory) {
-        for (result.matches) |*match| {
-            const record = try records.read(match.record.id);
-            match.context = try .collect(arena, record, match.passage, &selection.remaining);
-            try bases.append(arena, try .fromRecord(arena, record));
-        }
+    for (result.matches) |*match| {
+        const record = try records.read(match.record.id);
+        match.context = try .collect(arena, record, match.passage, &selection.remaining);
+        try bases.append(arena, try .fromRecord(arena, record));
     }
     return result;
 }
@@ -346,6 +341,7 @@ const Citation = struct {
 const Warning = struct { id: Str, reason: Str };
 
 pub const Review = struct {
+    empty_store: bool = false,
     mode: diff.Mode,
     commit: ?diff.Commit,
     history: ?history.Trace,
@@ -356,7 +352,7 @@ pub const Review = struct {
     omitted: usize = 0,
 };
 
-pub fn review(project: Project, env: *const std.process.Environ.Map, target: diff.Target, options: Options) !Review {
+pub fn changes(project: Project, env: *const std.process.Environ.Map, target: diff.Target, options: Options) !Review {
     const snapshot = try diff.read(project, env, target);
     const result: Review = .{
         .mode = snapshot.mode,
@@ -365,7 +361,7 @@ pub fn review(project: Project, env: *const std.process.Environ.Map, target: dif
         .files = snapshot.files,
         .skipped = snapshot.skipped,
     };
-    if (snapshot.lines.len == 0 and result.history == null and (!options.memory or snapshot.files.len == 0)) return result;
+    if (snapshot.lines.len == 0 and result.history == null and snapshot.files.len == 0) return result;
     var bases: std.ArrayList(evidence.Baseline) = .empty;
     var review_result = try sync.query(Review, project, reviewRows, .{ project.arena, result, snapshot.lines, options, &bases });
     if (bases.items.len == 0) return review_result;
@@ -373,12 +369,7 @@ pub fn review(project: Project, env: *const std.process.Environ.Map, target: dif
     comparison.staged = target == .staged;
     const checks = try evidence.assess(project, env, bases.items, comparison);
     var warnings: std.ArrayList(Warning) = .empty;
-    var next: usize = 0;
-    for (review_result.matches) |*match| {
-        if (next == checks.len) break;
-        const check = checks[next];
-        if (!mem.eql(u8, check.id, match.record.id)) continue;
-        next += 1;
+    for (review_result.matches, checks) |*match, check| {
         match.check = check;
         if (check.changed) |reason| try warnings.append(project.arena, .{ .id = check.id, .reason = reason });
     }
@@ -426,7 +417,7 @@ fn reviewRows(db: *sql.sqlite3, arena: mem.Allocator, initial: Review, lines: []
     if (result.history) |trace| result.history = try history.follow(db, arena, trace);
     const resolved = result.history orelse history.Trace{};
     var paths: std.StringArrayHashMapUnmanaged(void) = .empty;
-    if (options.memory) {
+    if (initial.mode != .commit) {
         for (result.files) |file| {
             if (file.skipped != null) continue;
             if (file.old_path) |path| try paths.put(arena, path, {});
@@ -447,13 +438,10 @@ fn reviewRows(db: *sql.sqlite3, arena: mem.Allocator, initial: Review, lines: []
     var selection = try records.select(db, candidates, resolved, options, paths.keys(), reviewOrder);
     for (selection.matches) |*match| {
         try match.cite(arena, names, candidates);
-        const extra_findings = match.record.type == .work and selection.remaining != 0;
-        if (!extra_findings and initial.mode == .commit) continue;
         const record = try records.read(match.record.id);
-        if (options.memory) match.context = try .collect(arena, record, match.passage, &selection.remaining);
-        if (initial.mode != .commit and (record.verified != null or options.memory))
-            try bases.append(arena, try evidence.Baseline.fromRecord(arena, record));
-        if (!extra_findings) continue;
+        match.context = try .collect(arena, record, match.passage, &selection.remaining);
+        if (initial.mode != .commit) try bases.append(arena, try .fromRecord(arena, record));
+        if (match.record.type != .work or selection.remaining == 0) continue;
         var best: usize = 0;
         for (record.sections) |section| {
             if (!std.ascii.eqlIgnoreCase(section.baseHeading(), "Findings") or mem.eql(u8, section.heading, match.passage.heading)) continue;

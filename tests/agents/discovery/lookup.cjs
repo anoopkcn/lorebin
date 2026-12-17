@@ -26,10 +26,9 @@ function lookup(repo, source, args) {
     ids = items.map(item => item.record?.id || item.id).filter(Boolean)
     warnings = data.warnings || data.changed || []
   }
-  const review = ['why', 'review'].includes(args[0]) && (args.find(arg => arg === '--diff' || arg === '--staged') || (args[0] === 'review' && '--diff'))
-  const mode = review ? review.slice(2) : null
+  const mode = status !== 0 || args[0] !== 'review' || args.includes('--commit') ? null : args.includes('--staged') ? 'staged' : 'diff'
   const record = {
-    source, args, status, ids, opened: ['show', 'verify', 'explain'].includes(args[0]) ? ids : [], warnings,
+    source, args, status, ids, opened: ['show', 'verify', 'explain'].includes(args[0]) && !args.includes('--stale') ? ids : [], warnings,
     mode, hash: mode && reviewHash(repo, mode), ms: Math.round(performance.now() - start)
   }
   fs.appendFileSync(path.join(repo, '.lorebin/lookups.jsonl'), JSON.stringify(record) + '\n')
@@ -38,7 +37,7 @@ function lookup(repo, source, args) {
 
 if (require.main === module) {
   const args = process.argv.slice(2)
-  if (!['recall', 'resolve', 'explain', 'review', 'verify', 'search', 'show', 'why', 'list', 'doctor', 'help', '--help', 'skill'].includes(args[0]) ||
+  if (!['recall', 'resolve', 'explain', 'review', 'verify', 'search', 'show', 'list', 'doctor', 'help', '--help', 'skill'].includes(args[0]) ||
       (args[0] === 'verify' && args.includes('--now')) ||
       (args[0] === 'skill' && args[1] !== 'show') || args.some(arg => /^--(root|project|global|connected)/.test(arg))) {
     console.error('Use read-only local memory commands, help or skill show.')

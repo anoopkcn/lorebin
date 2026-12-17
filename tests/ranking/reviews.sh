@@ -35,15 +35,15 @@ for root in "$tmp/first" "$tmp/second"; do
         printf '%s\n' "$names" >"$root/probe"
         for mode in line diff staged; do
             case "$mode" in
-                line) target=probe:1 ;;
-                diff) target=--diff ;;
-                staged) git -C "$root" add probe; target=--staged ;;
+                line) set -- recall --line probe:1 ;;
+                diff) set -- review --diff ;;
+                staged) git -C "$root" add probe; set -- review --staged ;;
             esac
-            "$bin" --root "$root" why "$target" --limit 3 --max-bytes 8000 --json >"$root/result"
+            "$bin" --root "$root" "$@" --limit 3 --max-bytes 8000 --json >"$root/result"
             jq -ce --arg names "$names" --arg mode "$mode" --arg expected "$expected" '
                 select(.result.matches | type == "array") |
                 { $mode, $names, expected: ($expected | split(" ") - ["-"]),
-                  found: [.result.matches[] | "\(.record.id):\(.passage.line)"] }
+                  found: [.result.matches[] | "\(.record.id):\(.passages[0].line)"] }
             ' "$root/result"
         done
     done <"$tmp/cases" >"$root/scores"

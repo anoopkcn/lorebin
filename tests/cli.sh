@@ -55,7 +55,7 @@ Memory: recall remember resolve explain show verify review
 Work: add resume done
 Project: init project skill
 Records: list edit remove suggestion
-Discovery: search similar why ref
+Discovery: search ref
 Maintenance: sync doctor query
 Help: help version
 Global options:'
@@ -75,7 +75,7 @@ for action in new send list edit history review request reply accept dismiss wit
     grep -q "lorebin suggestion $action" help
     test "$(grep -Ec -- '--inbox|--outbox' help)" = 0
 done
-for view in brief full stale; do
+for view in brief full; do
     "$bin" help show "--$view" >help
     "$bin" --root missing show "--$view" -h | cmp - help
     "$bin" show "--$view" --help --json | jq -j .result | cmp - help
@@ -84,63 +84,67 @@ done
 "$bin" help verify >help
 grep -q -- '--tool' help
 test "$(grep -Ec -- '--since|--limit' help)" = 0
-"$bin" --root missing show --stale --help >help
+"$bin" --root missing verify --stale --help >help
+"$bin" help verify --stale | cmp - help
+"$bin" help search --similar >similar-help
+"$bin" --root missing search --similar --help --json | jq -j .result | cmp - similar-help
 grep -q -- '--since' help
 grep -q -- '--limit' help
 test ! -e missing
-expect_error 2 help show --stale --evidence
+expect_error 2 help verify --stale --evidence
 expect_error 2 help suggestion inbox
 expect_error 2 suggestion outbox
-for removed in ready append close inbox outbox view set evidence stale suggest accept dismiss withdraw; do
+for removed in why similar ready append close inbox outbox view set evidence stale suggest accept dismiss withdraw; do
     expect_error 2 "$removed"
+    expect_error 2 help "$removed"
 done
 expect_error 2 project info
 test ! -e .lorebin
 
-mkdir -p why/src
+mkdir -p location/src
 (
-    cd why
+    cd location
     "$bin" init >/dev/null
     printf '%s\r\n' 'flushCache();' 'const solar_azimuth = 42;' >src/cache.zig
     cp src/cache.zig 'src/cache:v2.zig'
     note=$("$bin" remember "Flush on exit" --type finding -f src/cache.zig -m "Call flushCache on exit.")
-    "$bin" why 'src\cache.zig:1' --json >first
-    "$bin" why --file src/cache.zig --line 1 --json | cmp - first
-    "$bin" why ./src/cache.zig:1 --json | cmp - first
+    "$bin" recall --line 'src\cache.zig:1' --json >first
+    "$bin" recall --line src/cache.zig:1 --json | cmp - first
+    "$bin" recall --line ./src/cache.zig:1 --json | cmp - first
     jq -e --arg note "$note" '
         .version == 1 and (.result | .path == "src/cache.zig" and .line == 1 and
         .history.status == "unavailable" and .omitted == 0 and (.matches | length == 1) and
         (.matches[0] | .record.id == $note and .identifier.name == "flushCache" and
-        .identifier.terms == ["flushCache"] and .git == null and .passage.text == "Call flushCache on exit."))
+        .identifier.terms == ["flushCache"] and .git == null and .passages[0].text == "Call flushCache on exit."))
     ' first >/dev/null
-    "$bin" why --file 'src/cache:v2.zig' --line 1 --json >colon
-    "$bin" why 'src/cache:v2.zig:1' --json | cmp - colon
+    "$bin" recall --line 'src/cache:v2.zig:1' --json >colon
+    "$bin" recall --line './src/cache:v2.zig:1' --json | cmp - colon
     jq -e '.result.path == "src/cache:v2.zig" and .result.line == 1' colon >/dev/null
-    "$bin" why src/cache.zig:2 --json | jq -e '
+    "$bin" recall --line src/cache.zig:2 --json | jq -e '
         .result | .matches == [] and .omitted == 0 and .history.status == "unavailable"
     ' >/dev/null
-    "$bin" why src/cache.zig:2 >empty
+    "$bin" recall --line src/cache.zig:2 >empty
     grep -Fq 'Git history is unavailable' empty
     grep -Fq 'No matching evidence' empty
-    "$bin" why src/cache.zig:1 --max-bytes 1 | grep -Fq 'No matching passage fits'
-    "$bin" why src/cache.zig:1 --max-bytes 0 --json | jq -e '.result | .matches == [] and .omitted == 1' >/dev/null
+    "$bin" recall --line src/cache.zig:1 --max-bytes 1 | grep -Fq 'No matching passage fits'
+    "$bin" recall --line src/cache.zig:1 --max-bytes 0 --json | jq -e '.result | .matches == [] and .omitted == 1' >/dev/null
     "$bin" remember "Another reference" --type finding -m "Do not forget flushCache." >/dev/null
-    "$bin" why src/cache.zig:1 -n 1 --json | jq -e --arg note "$note" '
+    "$bin" recall --line src/cache.zig:1 -n 1 --json | jq -e --arg note "$note" '
         .result | .omitted == 1 and (.matches | map(.record.id) == [$note])
     ' >/dev/null
     for location in src/cache.zig src/cache.zig: src/cache.zig:0 src/cache.zig:-1 src/cache.zig:1_0 src/cache.zig:3 src:1 :1; do
-        expect_error 2 why --json "$location"
+        expect_error 2 recall --json --line "$location"
         grep -Fq 'Invalid source location' err
     done
-    expect_error 2 why --line 1
-    expect_error 2 why 'C:\src\cache.zig:1'
-    expect_error 2 why --file '\\server\src\cache.zig' --line 1
-    expect_error 2 why --file src/cache.zig
-    expect_error 2 why src/cache.zig:1 --line 1
-    expect_error 2 why --file src/cache.zig --line 1 src/cache.zig:1
-    expect_error 2 why src/cache.zig:1 --max-bytes -1
-    expect_error 2 why src/cache.zig:1 --limit 0
-    expect_error 3 why missing:1
+    expect_error 2 recall --line 1
+    expect_error 2 recall --line 'C:\src\cache.zig:1'
+    expect_error 2 recall --line '\\server\src\cache.zig:1'
+    expect_error 2 recall --line src/cache.zig
+    expect_error 2 recall --line src/cache.zig:1 --line 1
+    expect_error 2 recall --line src/cache.zig:1 src/cache.zig:1
+    expect_error 2 recall --line src/cache.zig:1 --max-bytes -1
+    expect_error 2 recall --line src/cache.zig:1 --limit 0
+    expect_error 3 recall --line missing:1
 )
 
 mkdir brief
@@ -153,11 +157,11 @@ mkdir brief
     grep -q -- 'Use --limit' err
     expect_error 2 search --brief cache -n 0
     test -z "$("$bin" search --brief cache)"
-    first=$("$bin" remember --type work "Fix cache corruption" -f src/cache --tag io)
+    first=$("$bin" add "Fix cache corruption" -f src/cache --tag io)
     test "$("$bin" search --brief --file src/cache)" = "$first  Fix cache corruption"
-    "$bin" edit "$first" --status closed >/dev/null
+    "$bin" done "$first" >/dev/null
     for name in alpha beta gamma delta epsilon; do
-        "$bin" remember --type work "Cache $name" >/dev/null
+        "$bin" add "Cache $name" >/dev/null
     done
     "$bin" search --brief --local cache >titles
     test "$(wc -l <titles)" -eq 5
@@ -166,8 +170,8 @@ mkdir brief
     "$bin" search --brief --local cache --tag io --status closed -n 1 --json |
         jq -e --arg id "$first" '.result.matches | map(.id) == [$id]' >/dev/null
     expect_error 2 show "$first" --brief --full
-    blocker=$("$bin" remember --type work "Collect versions")
-    task=$("$bin" remember --type work "Compare backup directories" --depends-on "$blocker")
+    blocker=$("$bin" add "Collect versions")
+    task=$("$bin" add "Compare backup directories" --depends-on "$blocker")
     body=$(awk 'BEGIN { for (i=0;i<500;i++) printf "abc " }')
     "$bin" edit "$task" --append Objective -m "Goal $body" >/dev/null
     "$bin" edit "$task" --append Findings -m "${body}Last finding." >/dev/null
@@ -219,7 +223,7 @@ END
     "$bin" query "SELECT updated FROM records WHERE id = '$old'" | grep -Fxq "$updated"
     "$bin" search Reproduced --json | jq -e --arg time "$updated" '.result.matches[0].record.updated == $time' >/dev/null
     cp "$file" before
-    "$bin" edit "$old" --status open >/dev/null
+    "$bin" edit "$old" --reopen >/dev/null
     cmp before "$file"
     check_activity() {
         "$bin" list --json | jq -e '.result | map(.title) == ["Check 3","Check 2","Check 1"]' >/dev/null
@@ -231,12 +235,12 @@ END
     test -z "$("$bin" search --brief updated)"
     "$bin" search 'updated reproduced' --json | jq -e --arg id "$old" '
         .result.matches | map(.record.id) == [$id] and .[0].reasons == ["term reproduced (Findings)"]' >/dev/null
-    "$bin" edit "$old" --append Findings -m 'Updated the fixture.' --status closed >/dev/null
+    "$bin" done "$old" -m 'Updated the fixture.' >/dev/null
     "$bin" list --updated -n 1 --json | jq -e '.result[0].title == "Check 3"' >/dev/null
     "$bin" list --all --updated -n 1 --json | jq -e --arg id "$old" '.result[0].id == $id' >/dev/null
     "$bin" search updated --json | jq -e --arg id "$old" '
         .result.matches | map(.record.id) == [$id] and (.[0].passages | any(.text == "Updated the fixture."))' >/dev/null
-    "$bin" edit "$old" --status open >/dev/null
+    "$bin" edit "$old" --reopen >/dev/null
     updated=$("$bin" show "$old" --json | jq -er '.result.record.updated')
     mv .lorebin/cache saved-cache
     touch .lorebin/cache
@@ -248,8 +252,8 @@ mkdir commands
     cd commands
     export XDG_DATA_HOME="$tmp/command-data"
     "$bin" init >/dev/null
-    parent=$("$bin" remember --type work "Check cache" --slug verify-cache -f src/cache --tag check --tag other -m "Initial text")
-    child=$("$bin" remember --type work "Repair cache" --slug repair --depends-on verify-cache --source verify-cache)
+    parent=$("$bin" add "Check cache" --slug verify-cache -f src/cache --tag check --tag other -m "Initial text")
+    child=$("$bin" add "Repair cache" --slug repair --depends-on verify-cache --source verify-cache)
     echo "$parent" | grep -Eq '^[0-9a-hjkmnp-tv-z]{12}$'
     short=$(printf '%.6s' "$parent")
     created=$("$bin" show "$short" --json | jq -er --arg id "$parent" '.result.record | select(.id == $id) | .created')
@@ -262,12 +266,12 @@ mkdir commands
     grep -Fxq -- "- SOURCE: $parent" "$child_file"
     grep -Fxq -- "- DEPENDS-ON: $parent" "$child_file"
     "$bin" ref verify-cache --json | jq -e --arg id "$child" '.result | any(.id == $id)' >/dev/null
-    expect_error 4 remember --type work "Duplicate" --slug verify-cache
+    expect_error 4 add "Duplicate" --slug verify-cache
     expect_error 4 edit repair --title "Partial failure" --slug verify-cache
-    expect_error 2 remember --type work "Bad slug" --slug Bad_slug
+    expect_error 2 add "Bad slug" --slug Bad_slug
     expect_error 2 edit repair --slug "$parent"
     expect_error 2 suggestion new "Queued slug" --slug queued
-    expect_error 2 remember --type work "Multiple inputs" --stdin -m "Body" </dev/null
+    expect_error 2 add "Multiple inputs" --stdin -m "Body" </dev/null
     expect_error 2 edit repair --verified 2026-02-29
     expect_error 2 edit repair --append Findings --replace Progress -m "No"
     expect_error 2 edit repair --slug renamed --remove-slug
@@ -281,20 +285,19 @@ mkdir commands
     "$bin" list -f src/b --tag tested -r -n 1 --json | jq -e '.result | map(.slug) == ["inspect-cache"]' >/dev/null
     "$bin" edit inspect-cache --replace "Next step" -m "Retest." >/dev/null
     rev=$("$bin" show inspect-cache --json | jq -er '.result | select(.next_step == "Retest.") | .record.revision')
-    "$bin" edit inspect-cache --append Resolution --message "Passed." --clear "Next step" --verified 2026-12-14 \
-        --status closed --revision "$rev" >/dev/null
+    "$bin" done inspect-cache --message "Passed." --verified 2026-12-14 --revision "$rev" >/dev/null
     "$bin" show inspect-cache --json | jq -e '
         .result | .progress == "Passed." and .verified == "2026-12-14" and .next_step == null and .record.status == "CLOSED"' >/dev/null
     "$bin" list --ready --json | jq -e --arg id "$child" '.result | any(.id == $id)' >/dev/null
     "$bin" search cache --tag tested -t work --status closed -n 1 --json | jq -e --arg id "$parent" '
         .result.matches | map(.record.id) == [$id]' >/dev/null
     "$bin" search cache --status open -n 1 --json | jq -e --arg id "$child" '.result.matches | map(.record.id) == [$id]' >/dev/null
-    "$bin" edit inspect-cache --status open --remove-slug >/dev/null
+    "$bin" edit inspect-cache --reopen --remove-slug >/dev/null
     "$bin" edit repair --remove-source "$parent" --remove-dependency "$parent" >/dev/null
     "$bin" show repair --json | jq -e '.result.links == []' >/dev/null
     "$bin" edit repair --add-source "$parent" --add-dependency "$parent" --add-source "$parent" >/dev/null
     test "$(grep -c 'SOURCE' "$child_file")" = 1
-    printf '%s\n' '- SLUG: repair' >>".lorebin/records/$("$bin" remember --type work "Copied")/RECORD.md"
+    printf '%s\n' '- SLUG: repair' >>".lorebin/records/$("$bin" add "Copied")/RECORD.md"
     expect_problems
     grep -q 'duplicate slug repair' issues
     "$bin" sync >/dev/null
@@ -346,7 +349,7 @@ mkdir commands
     expect_error 2 suggestion edit "$pending" --slug Bad_slug
     expect_error 2 edit "$pending"
     "$bin" suggestion edit "$pending_short" --slug shared-inbox-proposal --add-tag review --json | jq -e --arg id "$pending" '.result.id == $id' >/dev/null
-    expect_error 4 remember --type work "Taken" --slug shared-inbox-proposal
+    expect_error 4 add "Taken" --slug shared-inbox-proposal
     expect_error 2 suggestion edit shared-inbox-proposal --remove-slug --replace Findings -m "Overwrite"
     "$bin" suggestion edit shared-inbox-proposal --remove-tag check --add-tag review >/dev/null
     "$bin" suggestion review shared-inbox-proposal --section Findings -m "Reproduced." >/dev/null
@@ -370,12 +373,12 @@ mkdir commands
     peer=$(cat peer/.lorebin/id)
     remote=$("$bin" --root peer remember "Remote decision" --slug storage -t decision -m "Use Markdown.")
     private=$("$bin" --root peer suggestion new "Private")
-    "$bin" --root peer similar "Remote" -t decision --json | jq -e --arg id "$remote" '.result | map(.id) == [$id]' >/dev/null
+    "$bin" --root peer search --similar "Remote" -t decision --json | jq -e --arg id "$remote" '.result | map(.id) == [$id]' >/dev/null
     "$bin" show "$peer/storage" --json | jq -e --arg id "$remote" '.result | .record.id == $id and .summary == "Use Markdown."' >/dev/null
     "$bin" show "$peer/$remote" --full | grep -Fxq 'Use Markdown.'
     (cd .. && "$bin" show "$peer/storage" --full | grep -Fxq 'Use Markdown.')
     "$bin" edit restored --add-source "$peer/storage" >/dev/null
-    contribution=$("$bin" remember --type work "Citation" --origin "$peer/storage")
+    contribution=$("$bin" add "Citation" --origin "$peer/storage")
     grep -Fxq -- "- ORIGIN: $peer/$remote" ".lorebin/records/$contribution/RECORD.md"
     grep -Fxq -- "- SOURCE: $peer/$remote" "$child_file"
     expect_error 3 show "$private"
@@ -431,7 +434,7 @@ mkdir -p verification/project/src
 (
     cd verification/project
     "$bin" init >/dev/null
-    id=$("$bin" remember --type work "Check file history" --file 'src/a b' --file src/b --file './src/a b')
+    id=$("$bin" add "Check file history" --file 'src/a b' --file src/b --file './src/a b')
     record=.lorebin/records/$id/RECORD.md
     echo one >'src/a b'
     echo two >src/b
@@ -478,7 +481,7 @@ mkdir -p captures/checkout/project/src
     cd captures/checkout/project
     export UNRELATED_SECRET=lorebin-private-value-93218
     "$bin" init >/dev/null
-    plain=$("$bin" remember --type work "Date only" --verified 2024-02-29 -m 'Original observation.')
+    plain=$("$bin" add "Date only" --verified 2024-02-29 -m 'Original observation.')
     "$bin" show "$plain" --json | jq -e '.result.verified == "2024-02-29"' >/dev/null
     "$bin" edit "$plain" --title "Still date only" --verified 2025-03-01 >/dev/null
     "$bin" show "$plain" --full --json | jq -e '
@@ -511,7 +514,7 @@ mkdir -p captures/checkout/project/src
     git commit -qm 'Add a verification input'
     head=$(git rev-parse HEAD)
     "$bin" sync >/dev/null
-    id=$("$bin" remember --type work "Two checks" --verified now --tool zig=0.17.1 --tool tar=1.0 --dependency sqlite=3.55 --input './src/a b' -m 'Original text.')
+    id=$("$bin" add "Two checks" --verified now --tool zig=0.17.1 --tool tar=1.0 --dependency sqlite=3.55 --input './src/a b' -m 'Original text.')
     file=.lorebin/records/$id/RECORD.md
     "$bin" show "$id" --full --json >../../first
     echo two >>'src/a b'
@@ -541,8 +544,8 @@ mkdir -p captures/checkout/project/src
     "$bin" sync >/dev/null
     "$bin" query "$query" --json | cmp - ../../indexed
     "$bin" show "$id" --full --json | jq -e --slurpfile prev ../../second '.result.checks == $prev[0].result.checks' >/dev/null
-    expect_error 2 remember --type work "Date" --verified 2026-02-29
-    expect_error 2 remember --type work "Unclosed" --verified now -m '~~~'
+    expect_error 2 add "Date" --verified 2026-02-29
+    expect_error 2 add "Unclosed" --verified now -m '~~~'
     grep -q 'the new record' err
     expect_error 2 edit "$plain" --verified 2025-03-01 --input src/example
     expect_error 2 edit "$plain" --verified now --input ../outside
@@ -569,10 +572,10 @@ mkdir -p evidence/repo/project/src
     git commit -qm 'Set the baseline'
     base=$(git rev-parse HEAD)
     a=$("$bin" remember "Cache" --slug cache --type finding --file src/b --verified now --input 'src/a b' --dependency sqlite=3.55 --tool zig=0.17.1 -m 'Call flushCache to clear pending entries.')
-    b=$("$bin" remember --type work "Dates" --file src/b --verified now --dependency tzdata=1 -m 'Use parseDates for local times.')
+    b=$("$bin" add "Dates" --file src/b --verified now --dependency tzdata=1 -m 'Use parseDates for local times.')
     cp ".lorebin/records/$a/RECORD.md" ../../original
-    "$bin" show --stale --json | jq -e '.result == []' >/dev/null
-    "$bin" show --stale | grep -q 'No changed'
+    "$bin" verify --stale --json | jq -e '.result == []' >/dev/null
+    "$bin" verify --stale | grep -q 'No changed'
     "$bin" verify cache --json | jq -e --arg base "$base" '
         .result | .commit == $base and .local_edits == false and .changed == [] and
         (.unchanged | any(.name == "src/a b")) and (.unknown | map(.name) | sort == ["sqlite","zig"])
@@ -582,46 +585,46 @@ mkdir -p evidence/repo/project/src
         (.changed | length == 1 and .[0].kind == "dependency" and .[0].recorded == "3.55" and .[0].current == "3.56") and
         (.unchanged | any(.name == "zig")) and .unknown == []
     ' >/dev/null
-    "$bin" show --stale --dependency sqlite=3.56 --json | jq -e --arg a "$a" '.result | map(.id) == [$a]' >/dev/null
-    "$bin" show --stale --dependency sqlite=3.56 --since HEAD --json | jq -e '.result == []' >/dev/null
-    "$bin" show --stale --dependency sqlite=3.56 --dependency tzdata=2 --limit 1 --json | jq -e '.result | length == 1' >/dev/null
-    "$bin" show --stale --dependency sqlite=3.56 >../../upgrade
+    "$bin" verify --stale --dependency sqlite=3.56 --json | jq -e --arg a "$a" '.result | map(.id) == [$a]' >/dev/null
+    "$bin" verify --stale --dependency sqlite=3.56 --since HEAD --json | jq -e '.result == []' >/dev/null
+    "$bin" verify --stale --dependency sqlite=3.56 --dependency tzdata=2 --limit 1 --json | jq -e '.result | length == 1' >/dev/null
+    "$bin" verify --stale --dependency sqlite=3.56 >../../upgrade
     grep -Fxq "$a  [stale]           Cache" ../../upgrade
     grep -Fxq '  Recheck:          sqlite 3.55 -> 3.56' ../../upgrade
     ! grep -Fq "$b" ../../upgrade
     echo unrelated >other
     git add other
     git commit -qm 'Unrelated change'
-    "$bin" show --stale --json | jq -e '.result == []' >/dev/null
+    "$bin" verify --stale --json | jq -e '.result == []' >/dev/null
     echo 'releaseCache();' >'src/a b'
     "$bin" verify "$a" | grep -F 'Changed:' | grep -Fq 'src/a b'
-    "$bin" why --diff --dependency tzdata=2 --json | jq -e --arg a "$a" '
+    "$bin" review --diff --dependency tzdata=2 --json | jq -e --arg a "$a" '
         .result | (.matches | map(.record.id) == [$a]) and (.warnings | length == 1 and .[0].id == $a and (.[0].reason | contains("src/a b")))
     ' >/dev/null
-    "$bin" why --diff >../../report
+    "$bin" review --diff >../../report
     grep -Fxq "$a  [finding]         Cache" ../../report
     grep -F '  Recheck:' ../../report | grep -Fq 'src/a b'
-    "$bin" why --diff --dependency sqlite=3.56 --json | jq -e --arg a "$a" '
+    "$bin" review --diff --dependency sqlite=3.56 --json | jq -e --arg a "$a" '
         .result.warnings | length == 1 and .[0].id == $a and (.[0].reason | contains("+1 more"))
     ' >/dev/null
     git add src
     cp ../.git/index ../../index
     echo 'flushCache();' >'src/a b'
-    "$bin" show --stale --since HEAD --json | jq -e --arg a "$a" '.result | map(.id) == [$a]' >/dev/null
-    "$bin" why --staged --json | jq -e --arg a "$a" '.result.warnings | map(.id) == [$a]' >/dev/null
-    "$bin" why --staged --max-bytes 1 --json | jq -e '.result.warnings == []' >/dev/null
+    "$bin" verify --stale --since HEAD --json | jq -e --arg a "$a" '.result | map(.id) == [$a]' >/dev/null
+    "$bin" review --staged --json | jq -e --arg a "$a" '.result.warnings | map(.id) == [$a]' >/dev/null
+    "$bin" review --staged --max-bytes 1 --json | jq -e '.result.warnings == []' >/dev/null
     cmp ../.git/index ../../index
     echo 'releaseCache();' >'src/a b'
     git commit -qm 'Change one verified input'
-    "$bin" show --stale --since "$base" --json | jq -e --arg a "$a" '.result | map(.id) == [$a]' >/dev/null
-    "$bin" show --stale --since HEAD --json | jq -e '.result == []' >/dev/null
+    "$bin" verify --stale --since "$base" --json | jq -e --arg a "$a" '.result | map(.id) == [$a]' >/dev/null
+    "$bin" verify --stale --since HEAD --json | jq -e '.result == []' >/dev/null
     "$bin" verify "$a" --json | jq -e '.result.changed | map(.name) == ["src/a b"]' >/dev/null
     "$bin" verify "$b" --json | jq -e '.result.unchanged | any(.name == "src/b")' >/dev/null
     cmp ".lorebin/records/$a/RECORD.md" ../../original
     mv src/b ../../removed
     "$bin" verify "$b" | grep -F 'src/b' | grep -q 'removed'
     "$bin" show "$b" --brief --json | jq -e '.result.changed_files | map(.path) == ["src/b"]' >/dev/null
-    dirty=$("$bin" remember --type work "Dirty baseline" --verified now --input src/b)
+    dirty=$("$bin" add "Dirty baseline" --verified now --input src/b)
     "$bin" verify "$dirty" --json | jq -e '.result | .changed == [] and (.unknown | any(.name == "src/b"))' >/dev/null
     mv ../../removed src/b
     TZ=UTC0 touch -t 202412120000.00 src/b
@@ -630,18 +633,18 @@ mkdir -p evidence/repo/project/src
     cmp ../.git/index ../../before
     "$bin" edit "$a" --verified now --dependency sqlite=3.56 --input 'src/a b' >/dev/null
     "$bin" verify "$a" --dependency sqlite=3.56 --json | jq -e '.result | .local_edits == false and .changed == [] and .unknown == []' >/dev/null
-    "$bin" show --stale --dependency sqlite=3.56 --since "$base" --json | jq -e '.result == []' >/dev/null
+    "$bin" verify --stale --dependency sqlite=3.56 --since "$base" --json | jq -e '.result == []' >/dev/null
     echo 'flushCache();' >other
     git add other
     echo 'flushCache();' >'src/a b'
-    "$bin" why --staged --json | jq -e --arg a "$a" '
+    "$bin" review --staged --json | jq -e --arg a "$a" '
         .result | (.matches | map(.record.id) == [$a]) and .warnings == []
     ' >/dev/null
-    "$bin" why --dependency sqlite=3.57 --staged --json | jq -e --arg a "$a" '
+    "$bin" review --dependency sqlite=3.57 --staged --json | jq -e --arg a "$a" '
         .result.warnings == [{id:$a,reason:"sqlite 3.56 -> 3.57"}]
     ' >/dev/null
-    "$bin" why --dependency sqlite=3.57 --staged | grep -Fxq '  Recheck:          sqlite 3.56 -> 3.57'
-    expect_error 2 why HEAD --dependency sqlite=3.57
+    "$bin" review --dependency sqlite=3.57 --staged | grep -Fxq '  Recheck:          sqlite 3.56 -> 3.57'
+    expect_error 2 review --commit HEAD --dependency sqlite=3.57
     "$bin" edit "$b" --verified 2020-01-01 >/dev/null
     "$bin" verify "$b" --json | jq -e '.result | .at == null and .changed[0].approximate' >/dev/null
     file=".lorebin/records/$a/RECORD.md"
@@ -650,16 +653,16 @@ mkdir -p evidence/repo/project/src
     "$bin" verify "$a" --json | jq -e '
         .result | .changed == [] and (.unknown | any(.name == "src/a b" and (.reason | contains("unavailable"))))
     ' >/dev/null
-    expect_error 3 show --stale --since nonexistent
-    expect_error 2 show --stale --dependency sqlite=
+    expect_error 3 verify --stale --since nonexistent
+    expect_error 2 verify --stale --dependency sqlite=
     expect_error 2 verify "$a" --tool zig=1 --tool zig=2
     expect_error 2 show --evidence
     expect_error 2 verify "$a" --brief
     expect_error 2 verify "$a" --full
     expect_error 2 verify "$a" --since HEAD
     expect_error 2 show "$a" --stale
-    expect_error 2 show --stale --evidence
-    expect_error 2 show --stale --brief
+    expect_error 2 verify --stale --evidence
+    expect_error 2 verify --stale --brief
 )
 
 mkdir batched
@@ -684,7 +687,7 @@ mkdir batched
     "$bin" sync >/dev/null
     "$bin" remember "Replacement" --type finding --supersedes "$initial" >/dev/null
     echo two >shared
-    GIT_TRACE2_EVENT="$tmp/calls" "$bin" show --stale --json >../batched-report
+    GIT_TRACE2_EVENT="$tmp/calls" "$bin" verify --stale --json >../batched-report
     jq -e --arg initial "$initial" '.result | length == 99 and all(.id != $initial and .changed[0].name == "shared")' ../batched-report >/dev/null
     jq -se '[.[] | select(.event == "start")] | length > 0 and length <= 4' ../calls >/dev/null
     GIT_TRACE2_EVENT="$tmp/search-calls" "$bin" search shared --brief --limit 1 >/dev/null
@@ -699,7 +702,7 @@ mkdir projects
     "$bin" --root upstream init >/dev/null
     project=$(cat upstream/.lorebin/id)
     echo "$project" | grep -Eq '^p-[0-9a-hjkmnp-tv-z]{16}$'
-    task=$("$bin" --root upstream remember --type work "Shared task")
+    task=$("$bin" --root upstream add "Shared task")
     registry=$(realpath "$XDG_DATA_HOME/lorebin")
     for blocked in "$XDG_DATA_HOME" "$registry/registry.sqlite"; do
         chmod 000 "$blocked"
@@ -747,7 +750,7 @@ mkdir projects
     (cd topic && "$bin" show "$project" --json) | jq -e '.result.path | endswith("/topic")' >/dev/null
     mv clone moved
     git clone -q upstream clone
-    "$bin" --root clone edit --status closed "$task" >/dev/null
+    "$bin" --root clone done "$task" >/dev/null
     expect_error 3 show "$project"
     grep -q 'Preferred checkout unavailable' err
     "$bin" --root moved show "$task" >/dev/null
@@ -780,8 +783,8 @@ mkdir project-slugs
     "$bin" --root app init >/dev/null
     "$bin" --root Develop/Date_Lib init >/dev/null
     library=$(cat Develop/Date_Lib/.lorebin/id)
-    record=$("$bin" --root Develop/Date_Lib remember --type work "Quartz dates" --slug restore-zone)
-    local_id=$("$bin" --root app remember --type work "Quartz local" --slug date-lib)
+    record=$("$bin" --root Develop/Date_Lib add "Quartz dates" --slug restore-zone)
+    local_id=$("$bin" --root app add "Quartz local" --slug date-lib)
     "$bin" project list --json | jq -e --arg lib "$library" '
         .result | length == 2 and any(.slug == "date-lib" and .id == $lib)' >/dev/null
     "$bin" --root Develop/Date_Lib project | grep -Fxq '  Slug:             date-lib'
@@ -799,8 +802,8 @@ mkdir project-slugs
         .result.matches | any(.id == $id and .project == $project) and any(.project == null)' >/dev/null
     "$bin" --root app search --brief quartz --global -n 1 --json | jq -e '.result.matches | length == 1' >/dev/null
     "$bin" --root app show "$library/$record" --brief --json | jq -e --arg id "$record" '.result.record.id == $id' >/dev/null
-    "$bin" similar quartz --project date-lib --json | jq -e --arg id "$record" '.result | map(.id) == [$id]' >/dev/null
-    "$bin" --root app similar --id date-lib/restore-zone --project app --json | jq -e --arg id "$local_id" '
+    "$bin" search --similar quartz --project date-lib --json | jq -e --arg id "$record" '.result | map(.id) == [$id]' >/dev/null
+    "$bin" --root app search --similar --id date-lib/restore-zone --project app --json | jq -e --arg id "$local_id" '
         .result | map(.id) == [$id]' >/dev/null
     proposal=$("$bin" --root app suggestion new "Check dates" --source date-lib/restore-zone)
     test "$proposal" = "$("$bin" --root app suggestion new "Check dates" --source "$library/$record")"
@@ -847,7 +850,7 @@ mkdir project-slugs
     "$bin" --root Develop/Calendar project --json | jq -e --arg lib "$library" '
         .result | .id == $lib and .slug == "calendar"' >/dev/null
     "$bin" --root app ref calendar/restore-zone --json | jq -e '.result | length == 2' >/dev/null
-    origin=$("$bin" --root app remember --type work "Check origin" --origin calendar/restore-zone)
+    origin=$("$bin" --root app add "Check origin" --origin calendar/restore-zone)
     grep -Fxq -- "- ORIGIN: $library/$record" "app/.lorebin/records/$origin/RECORD.md"
     "$bin" --root app doctor
     mkdir '___' "$library"
@@ -934,8 +937,8 @@ mkdir combined
         expect_error 2 suggestion list "$flag"
         expect_error 2 suggestion new Bad "$flag"
     done
-    expect_error 2 remember --type work Bad --inbox
-    expect_error 2 remember --type work Bad --outbox "$peer" --source cache -m Bad
+    expect_error 2 add Bad --inbox
+    expect_error 2 add Bad --outbox "$peer" --source cache -m Bad
     expect_error 2 edit "$sent" --append Findings -m Private
     expect_error 2 edit "$incoming" --add-tag private
     expect_error 2 suggestion edit "$sent" --append Findings -m Private
@@ -963,29 +966,29 @@ mkdir combined
         grep -q 'Only work' err
     done
     "$bin" search cache --type finding --local --json | jq -e '.result.matches | length == 1' >/dev/null
-    expect_error 2 similar --id cache --file other
-    expect_error 2 similar cache --id cache
-    expect_error 2 similar --id cache --type finding
-    "$bin" similar --local -- --id >/dev/null
-    "$bin" remember --type work "Old cache" --slug stale >/dev/null
+    expect_error 2 search --similar --id cache --file other
+    expect_error 2 search --similar cache --id cache
+    expect_error 2 search --similar --id cache --type finding
+    "$bin" search --similar --local -- --id >/dev/null
+    "$bin" add "Old cache" --slug stale >/dev/null
     "$bin" show stale --json | jq -e '.result.record.title == "Old cache"' >/dev/null
     expect_error 2 show -- stale --json
     "$bin" --json show -- stale | jq -e '.result.record.slug == "stale"' >/dev/null
     expect_error 2 show stale --limit 1
-    grep -q -- 'show --stale' err
+    grep -q -- 'verify --stale' err
     expect_error 2 show stale --tool zig=1
     grep -q -- 'verify ID' err
-    expect_error 2 show --stale --local
+    expect_error 2 verify --stale --local
     grep -q -- 'Remove --local' err
-    expect_error 2 show --stale --since HEAD --since HEAD
+    expect_error 2 verify --stale --since HEAD --since HEAD
     grep -q 'only once' err
-    expect_error 2 show --stale --limit 1 --limit 2
+    expect_error 2 verify --stale --limit 1 --limit 2
     grep -q 'only once' err
-    expect_error 2 similar cache --limit
+    expect_error 2 search --similar cache --limit
     grep -q 'Expected a value' err
-    expect_error 2 why --diff --max-bytes 1 --max-bytes 2
+    expect_error 2 review --diff --max-bytes 1 --max-bytes 2
     grep -q 'only once' err
-    expect_error 2 why cache.zig:1 --tool zig=1
+    expect_error 2 review --commit HEAD --tool zig=1
     grep -q -- '--diff or --staged' err
 )
 
@@ -996,7 +999,7 @@ mkdir suggestions
     for dir in sender receiver; do
         git init -q "$dir"
         "$bin" --root "$dir" init >/dev/null
-        "$bin" --root "$dir" remember --type work "Evidence" >"$dir.id"
+        "$bin" --root "$dir" add "Evidence" >"$dir.id"
         git -C "$dir" add .lorebin
         git -C "$dir" -c user.name=Tester -c user.email=test@example.org -c commit.gpgsign=false commit -qm "Initial records"
     done
@@ -1153,8 +1156,8 @@ mkdir local-inbox
     git add .lorebin
     git -c user.name=Tester -c user.email=test@example.org -c commit.gpgsign=false commit -qm "Initial project"
     git clone -q . ../inbox-clone
-    expect_error 2 remember --type work Bad --resubmit
-    expect_error 2 remember --type work Bad --stdin </dev/null
+    expect_error 2 add Bad --resubmit
+    expect_error 2 add Bad --stdin </dev/null
     task=$("$bin" suggestion new "Inspect zircon")
     test "$("$bin" suggestion new "Inspect zircon")" = "$task"
     "$bin" show "$task" --full --json | jq -e '
@@ -1249,7 +1252,7 @@ Check the expiry."
     expect_error 5 suggestion accept "$first" --into zircon --revision "$rev"
     grep -Fq -- '--preview' err
     rev=$("$bin" suggestion accept "$first" --into zircon --preview --json | jq -er .result.revision)
-    "$bin" edit zircon --status closed >/dev/null
+    "$bin" done zircon >/dev/null
     expect_error 5 suggestion accept "$first" --into zircon --revision "$rev"
     "$bin" show "$first" --json | jq -e '.result.status == "pending" and .result.record_id == null' >/dev/null
     "$bin" suggestion accept "$first" --into zircon --preview --json >plan
@@ -1278,12 +1281,12 @@ mkdir unfinished-blocks
     "$bin" init >/dev/null
     suggestion=$("$bin" suggestion new "Additional evidence")
     check_unfinished_block() {
-        target=$(printf '## Example\n\n%s\nSample\n' "$1" | "$bin" remember --type work "Check headings" --stdin)
+        target=$(printf '## Example\n\n%s\nSample\n' "$1" | "$bin" add "Check headings" --stdin)
         record=".lorebin/records/$target/RECORD.md"
         cp "$record" before
         expect_error 2 suggestion accept "$suggestion" --into "$target" --preview
         for action in --append --replace; do
-            expect_error 2 edit "$target" --status closed "$action" "Next step" -m "Retry."
+            expect_error 2 edit "$target" "$action" "Next step" -m "Retry."
             grep -Fq "$record" err
             cmp before "$record"
         done
@@ -1304,8 +1307,8 @@ mkdir inbox-citations
     "$bin" init >/dev/null
     "$bin" --root library init >/dev/null
     library=$(cat library/.lorebin/id)
-    source_id=$("$bin" --root library remember --type work "Restore time zone" --slug restore-zone)
-    "$bin" --root library edit "$source_id" --status closed >/dev/null
+    source_id=$("$bin" --root library add "Restore time zone" --slug restore-zone)
+    "$bin" --root library done "$source_id" >/dev/null
     target="$library/$source_id"
     expect_error 2 suggestion new Bad --source "bad_name/$source_id"
     expect_error 3 suggestion new Bad --source "p-bad/$source_id"
@@ -1351,19 +1354,19 @@ mkdir references
         printf '# Evidence in %s\n\n- TYPE: finding\n- CREATED: 2026-12-01T00:00:00.000Z\n' "$dir" >"$dir/$record"
     done
     printf '%s\n%s\n%s and %s\nbackup-%s\napp-%s\n' "$target" "../$id/RECORD.md" "$target" "$id" "$id" "${target#p-}" >local/refs.txt
-    task=$("$bin" --root local remember --type work "Review quartz" --source "$target")
+    task=$("$bin" --root local add "Review quartz" --source "$target")
     "$bin" --root local ref "$target" --json | jq -e --arg task "$task" '.result | map(.id // .line) == [$task,1,3]' >/dev/null
     "$bin" --root local doctor
     test ! -e local/.lorebin/id
     "$bin" --root local project upgrade >/dev/null
     "$bin" --root local ref "$(printf '%.6s' "$id")" --json | jq -e '.result | map(.line) == [2,3,4,5]' >/dev/null
     "$bin" --root local ref "$peer/$(printf '%.6s' "$id")" --json | jq -e --arg task "$task" '.result | map(.id // .line) == [$task,1,3]' >/dev/null
-    expect_error 2 --root local remember --type work Bad --source "bad_name/$id"
-    expect_error 3 --root local remember --type work Bad --source "p-bad/$id"
-    expect_error 2 --root local remember --type work Bad --depends-on "$target"
-    expect_error 2 --root local remember --type work Bad --supersedes "$target"
-    expect_error 2 --root local remember --type work Bad --origin "$id"
-    expect_error 2 --root local remember --type work Bad --origin "$target" --origin "$target"
+    expect_error 2 --root local add Bad --source "bad_name/$id"
+    expect_error 3 --root local add Bad --source "p-bad/$id"
+    expect_error 2 --root local add Bad --depends-on "$target"
+    expect_error 2 --root local add Bad --supersedes "$target"
+    expect_error 2 --root local add Bad --origin "$id"
+    expect_error 2 --root local add Bad --origin "$target" --origin "$target"
 
     check_links() {
         expect_problems --root local --json 2>err
@@ -1374,8 +1377,8 @@ mkdir references
     }
 
     mv peer moved
-    contribution=$("$bin" --root local remember --type work "Offline contribution" --origin "$target")
-    "$bin" --root local edit --status closed "$contribution" >/dev/null
+    contribution=$("$bin" --root local add "Offline contribution" --origin "$target")
+    "$bin" --root local done "$contribution" >/dev/null
     "$bin" --root local show "$contribution" --full | grep -Fxq -- "- ORIGIN: $target"
     check_links "project unavailable"
     expect_error 3 --root local ref "$target"
@@ -1386,12 +1389,12 @@ mkdir references
     cp -R moved other
     "$bin" --root other project >/dev/null
     check_links "ambiguous project"
-    expect_error 4 --root local remember --type work Bad --source "$target"
+    expect_error 4 --root local add Bad --source "$target"
     expect_error 4 --root local suggestion new Bad --source "$target"
     "$bin" project prefer other >/dev/null
     rm "other/$record"
     check_links "missing target"
-    expect_error 3 --root local remember --type work Bad --source "$target"
+    expect_error 3 --root local add Bad --source "$target"
     expect_error 3 --root local suggestion new Bad --source "$target"
     mv other offline
     check_links "project unavailable"
@@ -1411,7 +1414,7 @@ mkdir connections
     mkdir b c
     for dir in a b c; do
         "$bin" --root "$dir" init >/dev/null
-        "$bin" --root "$dir" remember --type work "Quartz in $dir" >"$dir.task"
+        "$bin" --root "$dir" add "Quartz in $dir" >"$dir.task"
     done
     a=$(cat a/.lorebin/id)
     b=$(cat b/.lorebin/id)
@@ -1529,12 +1532,12 @@ expect_error 2 --root clone project fork
 "$bin" --root clone project upgrade >/dev/null
 legacy=$(cat clone/.lorebin/id)
 "$bin" --root clone project upgrade --json | jq -e --arg id "$legacy" '.result.id == $id' >/dev/null
-"$bin" --root clone remember --type work -- "--json flag" >/dev/null
+"$bin" --root clone add -- "--json flag" >/dev/null
 "$bin" --root clone search -- --json | grep -q -- '--json flag'
-literal=$("$bin" --root clone remember --type work -- --help)
+literal=$("$bin" --root clone add -- --help)
 "$bin" --root clone show "$literal" --full | grep -q '^# --help$'
 expect_error 2 --root --json list
-big=$("$bin" --root clone remember --type work "Large record")
+big=$("$bin" --root clone add "Large record")
 {
     printf '\n## Findings\n\n'
     awk 'BEGIN { for (i = 0; i < 2000; i++) print "Padding that pushes the record past the read buffer." }'
@@ -1630,11 +1633,13 @@ grep -q 'lorebin init' err
 project=$(cat .lorebin/id)
 test -z "$("$bin" list)"
 test "$(cat tasks/legacy)" = untouched
-id=$("$bin" remember --type work "Check versions" --tag bug)
+id=$("$bin" add "Check versions" --tag bug)
 note=$("$bin" remember "Evidence" --type finding)
-expect_error 2 edit --status closed "$note"
+expect_error 2 done "$note"
+grep -q 'Only work can be completed' err
+expect_error 2 edit "$note" --reopen
 grep -q 'Only work can be opened or closed' err
-expect_error 3 remember --type work "Broken link" --depends-on 999999999999
+expect_error 3 add "Broken link" --depends-on 999999999999
 "$bin" init >/dev/null
 test "$project" = "$(cat .lorebin/id)"
 printf '%s\n' "$id  [open work]       Check versions" "$note  [finding]         Evidence" | sort >expected
@@ -1671,11 +1676,13 @@ Try a wheel.
 MARKDOWN
 revision=$("$bin" show "$id" --json | jq -r .result.record.revision)
 sed 's/   OPEN/   CLOSED/' "$file" >expected
-"$bin" edit --status closed "$id" --revision "$revision" >/dev/null
+"$bin" done "$id" --revision "$revision" >/dev/null
 expect_error 5 edit "$id" --revision "$revision" --append Findings --stdin <<EOF2
 stale
 EOF2
-sed '/^- UPDATED: /d' "$file" | cmp - expected
+sed '/^- UPDATED: /d' "$file" >closed
+sed '17,20d' expected | cmp - closed
+cp expected "$file"
 echo 'Check CUDA.' | "$bin" edit "$id" --append 'Next step' --stdin >/dev/null
 sed '/^Try a wheel\./a\
 \
@@ -1689,13 +1696,13 @@ jq -e --arg file "$file" '.result == [{path: $file, line: 18, reason: "closed ta
 
 printf '# Broken\n\n- TYPE: work\n- CREATED: 2026-12-01T00:00:00.000Z\n- STATUS: OPEN\n- STATUS: CLOSED\n' >"$file"
 cp "$file" expected
-expect_error 2 edit --status closed "$id"
+expect_error 2 done "$id"
 grep -q "$file:6: duplicate STATUS" err
 cmp expected "$file"
 
 sed '/^Try a wheel\./,/^Check CUDA\./d' appended >"$file"
-first=$("$bin" remember --type work "Build a wheel")
-second=$("$bin" remember --type work "Try it" --depends-on "$(printf '%.6s' "$first")" --source "$id")
+first=$("$bin" add "Build a wheel")
+second=$("$bin" add "Try it" --depends-on "$(printf '%.6s' "$first")" --source "$id")
 "$bin" list -t work --json | jq -e --arg a "$first" --arg b "$second" '.result | map(.id) | sort == ([$a,$b] | sort)' >/dev/null
 "$bin" list --json | jq -e '.result | map(.status // .type) | sort == ["OPEN","OPEN","finding"]' >/dev/null
 "$bin" list --type work --json | jq -e '.result | map(.status) == ["OPEN","OPEN"]' >/dev/null
@@ -1720,12 +1727,12 @@ printf '### On JUPITER\n\nTest on JUPITER.\n' | "$bin" edit "$second" --append '
     and (.next_step | contains("Test on JUPITER.")) and .progress == null' >/dev/null
 mkdir -p "$tmp/outside"
 printf '# Outside\n\n- TYPE: work\n- CREATED: 2026-12-01T00:00:00.000Z\n- STATUS: CLOSED\n' >"$tmp/outside/RECORD.md"
-outside_task=$("$bin" remember --type work "Traversal check")
+outside_task=$("$bin" add "Traversal check")
 printf '%s\n' "- DEPENDS-ON: $tmp/outside" >>".lorebin/records/$outside_task/RECORD.md"
 "$bin" show "$outside_task" --json | jq -e --arg dep "$tmp/outside" '.result.unresolved == [$dep]' >/dev/null
 rm -rf ".lorebin/records/$outside_task" "$tmp/outside"
 "$bin" sync "$outside_task" >/dev/null
-"$bin" edit --status closed "$first" >/dev/null
+"$bin" done "$first" >/dev/null
 test "$("$bin" list --ready)" = "$second  [open work]       Try it"
 "$bin" doctor
 printf '%s\n' "- DEPENDS-ON: $second" "- SOURCE: 999999999999" >>".lorebin/records/$first/RECORD.md"
@@ -1735,16 +1742,16 @@ jq -e '[.result[].reason] | sort == ["dependency cycle", "missing target"]' issu
 mkdir -p replacements/.lorebin
 (
     cd replacements
-    task=$("$bin" remember --type work "Review retention")
+    task=$("$bin" add "Review retention")
     note=$("$bin" remember "Restore a snapshot" --type finding)
     decision=$("$bin" remember "Keep ten snapshots" --type decision)
     update=$("$bin" remember "Restore and verify" --type finding --supersedes "$note")
     printf -- '- STATUS: APPROVED\n' >>".lorebin/records/$update/RECORD.md"
     "$bin" doctor
 
-    expect_error 2 remember --type work "Check retention" --supersedes "$task"
+    expect_error 2 add "Check retention" --supersedes "$task"
     expect_error 2 remember "Change retention" --type finding --supersedes "$decision"
-    followup=$("$bin" remember --type work "Check retention")
+    followup=$("$bin" add "Check retention")
     mixed=$("$bin" remember "Change retention" --type finding)
     printf -- '- SUPERSEDES: %s\n' "$task" >>".lorebin/records/$followup/RECORD.md"
     printf -- '- SUPERSEDES: %s\n' "$decision" >>".lorebin/records/$mixed/RECORD.md"
@@ -1782,7 +1789,7 @@ mkdir -p multiple-replacements
     note=$("$bin" remember "Original check" --type finding --slug old-check --file original.zig)
     replacement=$("$bin" remember "Current check" --type finding --supersedes "$note")
     other=$("$bin" remember "Another check" --type finding --supersedes "$note")
-    citation=$("$bin" remember --type work "Record citation" --source "$note")
+    citation=$("$bin" add "Record citation" --source "$note")
     "$bin" search --local citation --json | jq -e --arg citation "$citation" --arg a "$replacement" --arg b "$other" '
         [.result.matches[].record.id] | .[0] == $citation and (.[1:] | sort) == ([$a,$b] | sort)' >/dev/null
     "$bin" show old-check --json | jq -e --arg a "$replacement" --arg b "$other" '.result.superseded_by == ([$a,$b] | sort)' >/dev/null
@@ -1793,7 +1800,7 @@ mkdir -p multiple-replacements
         [.result.matches[].record.id] | sort == ([$a,$b] | sort)' >/dev/null
     "$bin" list --file original.zig --json | jq -e '.result == []' >/dev/null
     "$bin" list --file original.zig --all --json | jq -e --arg id "$note" '.result | map(.id) == [$id]' >/dev/null
-    "$bin" similar --local check --json | jq -e --arg a "$replacement" --arg b "$other" '
+    "$bin" search --similar --local check --json | jq -e --arg a "$replacement" --arg b "$other" '
         [.result[].id] | sort == ([$a,$b] | sort)' >/dev/null
     mv .lorebin/cache ../saved-cache
     touch .lorebin/cache
@@ -1811,7 +1818,7 @@ mkdir -p removal/project
     }
     run_in_checkout init >/dev/null
     project=$(cat project/.lorebin/id)
-    task=$(run_in_checkout remember --type work "Disposable task" --slug throwaway)
+    task=$(run_in_checkout add "Disposable task" --slug throwaway)
     note=$(run_in_checkout remember "Original check" --type finding --slug old-check)
     run_in_checkout sync >/dev/null
     run_in_checkout remove throwaway --dry-run --json >preview
@@ -1825,7 +1832,7 @@ mkdir -p removal/project
     expect_error 2 --root project remove "$task" --force
     suggestion=$(run_in_checkout suggestion new "Keep suggestion")
     expect_error 2 --root project remove "$suggestion"
-    child=$(run_in_checkout remember --type work "Check prerequisites" --depends-on "$task")
+    child=$(run_in_checkout add "Check prerequisites" --depends-on "$task")
     expect_error 2 --root project remove throwaway
     grep -Fq "$child" err
     run_in_checkout edit "$child" --remove-dependency "$task" >/dev/null
@@ -1851,7 +1858,7 @@ mkdir -p removal/project
     run_in_checkout search --local Updated --json | jq -e '.result.matches == []' >/dev/null
     test "$(run_in_checkout sync)" = "Already up to date."
 
-    citation=$(run_in_checkout remember --type work "Record citation" --source "$project/$note")
+    citation=$(run_in_checkout add "Record citation" --source "$project/$note")
     expect_error 2 --root project remove "$note"
     grep -Fq "$citation" err
     test "$(run_in_checkout remove "$citation")" = "$citation"
@@ -1874,7 +1881,7 @@ mkdir -p snapshots/.lorebin
     cd snapshots
     expect_error 2 sync --cached
     expect_error 2 search --refresh
-    original=$("$bin" remember --type work "Original marker")
+    original=$("$bin" add "Original marker")
     record=".lorebin/records/$original/RECORD.md"
     expect_error 2 list --cached
     expect_error 2 search --cached marker
@@ -1886,12 +1893,12 @@ mkdir -p snapshots/.lorebin
     test "$("$bin" sync)" = "Already up to date."
     test "$("$bin" list)" = "$original  [open work]       Original marker"
     printf '# External marker\n\n- TYPE: work\n- CREATED: 2026-12-01T00:00:00.000Z\n- STATUS: OPEN\n- FILES: external.zig\n' >"$record"
-    saved=$("$bin" remember --type work "Separate task" --file saved.zig)
+    saved=$("$bin" add "Separate task" --file saved.zig)
     "$bin" list --ready | grep -Fxq "$saved  [open work]       Separate task"
     "$bin" search --file saved.zig | grep -q "$saved"
     echo 'Found beryllium.' | "$bin" edit "$saved" --append Findings --stdin >/dev/null
     "$bin" search beryllium | grep -q "$saved"
-    "$bin" edit --status closed "$saved" >/dev/null
+    "$bin" done "$saved" >/dev/null
     test "$("$bin" list --status closed)" = "$saved  [closed work]     Separate task"
     test "$("$bin" list --ready)" = "$original  [open work]       Original marker"
     "$bin" search original | grep -q "$original"
@@ -1914,7 +1921,7 @@ mkdir -p snapshots/.lorebin
     test "$("$bin" list --ready)" = "$original  [open work]       Edited marker"
     "$bin" sync "$saved" >/dev/null
     test "$("$bin" list --ready)" = "$saved  [open work]       Reopened"
-    "$bin" edit --status closed "$saved" >/dev/null
+    "$bin" done "$saved" >/dev/null
     test "$("$bin" list --ready)" = "$original  [open work]       Edited marker"
     printf '# Evidence\n\n- TYPE: finding\n- CREATED: 2026-12-01T00:00:00.000Z\n- STATUS: CLOSED\n' >"$dep"
     "$bin" sync "$saved" >/dev/null
@@ -1940,7 +1947,7 @@ mkdir -p snapshots/.lorebin
     test -z "$("$bin" search marker)"
     mv removed .lorebin/records
     echo corrupt >.lorebin/cache/index.sqlite
-    recovered=$("$bin" remember --type work "Recoverable write" 2>err)
+    recovered=$("$bin" add "Recoverable write" 2>err)
     grep -q "$recovered.*lorebin sync" err
     "$bin" show "$recovered" | grep -q 'Recoverable write'
     test "$(cat .lorebin/cache/index.sqlite)" = corrupt
@@ -1959,9 +1966,9 @@ mkdir -p snapshots/.lorebin
 mkdir -p targeted/.lorebin
 (
     cd targeted
-    one=$("$bin" remember --type work "First entry")
-    two=$("$bin" remember --type work "Second entry")
-    three=$("$bin" remember --type work "Third entry")
+    one=$("$bin" add "First entry")
+    two=$("$bin" add "Second entry")
+    three=$("$bin" add "Third entry")
     test "$("$bin" sync "$one")" = "3 added, 0 updated, 0 removed."
     "$bin" search second | grep -q "$two"
     first=".lorebin/records/$one/RECORD.md"
@@ -2008,7 +2015,7 @@ mkdir reports
     expect_error 1 query 'SELECT * FROM records'
     grep -q 'lorebin sync' err
     test ! -e .lorebin/cache
-    id=$("$bin" remember --type work "Copper relay" --tag tools --file src/a.zig)
+    id=$("$bin" add "Copper relay" --tag tools --file src/a.zig)
     expect_error 1 query 'SELECT * FROM records'
     test ! -e .lorebin/cache/index.sqlite
     "$bin" sync >/dev/null
@@ -2065,35 +2072,35 @@ mkdir duplicates
     cd duplicates
     export XDG_DATA_HOME="$tmp/duplicate-data"
     "$bin" init >/dev/null
-    first=$("$bin" remember --type work --check "Fix cache corruption" -f src/cache)
+    first=$("$bin" add --check "Fix cache corruption" -f src/cache)
     test "${#first}" = 12
-    expect_error 4 remember --type work --check "FIX CACHE CORRUPTION" --edit
+    expect_error 4 add --check "FIX CACHE CORRUPTION" --edit
     grep -Fq "$first  Fix cache corruption" err
-    expect_error 4 remember --type work --check "Repair cache corruption" -f src/cache
+    expect_error 4 add --check "Repair cache corruption" -f src/cache
     grep -Fq "$first  Fix cache corruption" err
     test "$("$bin" list --all --json | jq '.result | length')" = 1
-    "$bin" edit "$first" --status closed >/dev/null
+    "$bin" done "$first" >/dev/null
     code=0
-    "$bin" remember --type work --check "Fix cache corruption" --json >matches 2>err || code=$?
+    "$bin" add --check "Fix cache corruption" --json >matches 2>err || code=$?
     test "$code" = 4
     test ! -s err
     jq -e --arg id "$first" '.result.duplicates == [{id:$id,title:"Fix cache corruption"}]' matches >/dev/null
-    "$bin" remember --type work --check "Repair cache corruption" -f other >/dev/null
-    "$bin" remember --type work --check "Improve cache tests" -f src/cache >/dev/null
+    "$bin" add --check "Repair cache corruption" -f other >/dev/null
+    "$bin" add --check "Improve cache tests" -f src/cache >/dev/null
     "$bin" remember --check "Fix cache corruption" --type finding >/dev/null
-    "$bin" remember --type work "Fix cache corruption" >/dev/null
+    "$bin" add "Fix cache corruption" >/dev/null
     pending=$("$bin" suggestion new --check "Compare backup directories")
-    expect_error 4 remember --type work --check "Compare backup directories"
+    expect_error 4 add --check "Compare backup directories"
     grep -Fq "$pending" err
     expect_error 4 suggestion new --check "Fix cache corruption"
     expect_error 2 suggestion send "$(cat .lorebin/id)" --check "Bad"
     "$bin" suggestion dismiss "$pending" >/dev/null
-    "$bin" remember --type work --check "Compare backup directories" >/dev/null
-    "$bin" remember --type work "Repair cache corruption" -f src/cache >/dev/null
-    "$bin" remember --type work "Review cache corruption" -f src/cache >/dev/null
-    exact=$("$bin" remember --type work "Check cache corruption")
+    "$bin" add --check "Compare backup directories" >/dev/null
+    "$bin" add "Repair cache corruption" -f src/cache >/dev/null
+    "$bin" add "Review cache corruption" -f src/cache >/dev/null
+    exact=$("$bin" add "Check cache corruption")
     code=0
-    "$bin" remember --type work --check "Check cache corruption" -f src/cache --json >matches || code=$?
+    "$bin" add --check "Check cache corruption" -f src/cache --json >matches || code=$?
     test "$code" = 4
     jq -e --arg id "$exact" '.result.duplicates | length == 3 and .[0].id == $id' matches >/dev/null
 )
@@ -2101,39 +2108,39 @@ mkdir duplicates
 mkdir -p similar/.lorebin
 (
     cd similar
-    title=$("$bin" remember --type work "Copper relay")
-    both=$("$bin" remember --type work "Copper relay" --file first --file second --file first 2>err)
+    title=$("$bin" add "Copper relay")
+    both=$("$bin" add "Copper relay" --file first --file second --file first 2>err)
     test ! -s err
-    blocked=$("$bin" remember --type work "Check wiring" --file second --depends-on "$title")
-    "$bin" remember --type work "Relays" >/dev/null
-    linked=$("$bin" remember --type work "Manual" --source "$both")
+    blocked=$("$bin" add "Check wiring" --file second --depends-on "$title")
+    "$bin" add "Relays" >/dev/null
+    linked=$("$bin" add "Manual" --source "$both")
     echo "Beryllium" | "$bin" edit "$linked" --append Findings --stdin >/dev/null
     "$bin" remember "Copper relay" --type finding --file first >/dev/null
-    closed=$("$bin" remember --type work "Copper relay" --file second)
-    "$bin" edit --status closed "$closed" >/dev/null
+    closed=$("$bin" add "Copper relay" --file second)
+    "$bin" done "$closed" >/dev/null
     test ! -e .lorebin/cache/index.sqlite
-    "$bin" similar "Copper relay" --file first --file second --json >matches 2>err
+    "$bin" search --similar "Copper relay" --file first --file second --json >matches 2>err
     test ! -s err
     jq -e --arg both "$both" --arg blocked "$blocked" --arg title "$title" --arg closed "$closed" '
         .result | any(.id == $title) and any(.id == $closed and .status == "CLOSED")
         and any(.type == "finding") and any(.id == $blocked and .reasons == ["file second"])
         and any(.id == $both and .reasons == ["term Copper (title)", "term relay (title)", "file first", "file second"])' matches >/dev/null
-    "$bin" similar "Copper relay" -t work -f first -f second -n 2 --json | jq -e '
+    "$bin" search --similar "Copper relay" -t work -f first -f second -n 2 --json | jq -e '
         .result | length == 2 and all(.type == "work" and .scope == "record")' >/dev/null
-    "$bin" similar "Copper relay" --file first --file second >matches
+    "$bin" search --similar "Copper relay" --file first --file second >matches
     grep -Fxq "  Matched:          term Copper (title), term relay (title), file first, file second" matches
     grep -Fxq "$closed  [closed work]     Copper relay" matches
-    "$bin" similar --id "$both" --json | jq -e --arg id "$both" '.result | length > 0 and all(.id != $id)' >/dev/null
-    test -z "$("$bin" similar "Beryllium")"
+    "$bin" search --similar --id "$both" --json | jq -e --arg id "$both" '.result | length > 0 and all(.id != $id)' >/dev/null
+    test -z "$("$bin" search --similar "Beryllium")"
     "$bin" list --all --json | jq -e '.result | length == 7' >/dev/null
     printf '# Glacier\n\n- TYPE: work\n- CREATED: 2026-12-01T00:00:00.000Z\n- STATUS: OPEN\n' >".lorebin/records/$linked/RECORD.md"
-    test -z "$("$bin" similar "Glacier")"
+    test -z "$("$bin" search --similar "Glacier")"
     "$bin" sync "$linked" >/dev/null
-    "$bin" similar "Glacier" --json | jq -e --arg id "$linked" '.result | map(.id) == [$id]' >/dev/null
-    expect_error 2 remember --type work --similar "Review"
+    "$bin" search --similar "Glacier" --json | jq -e --arg id "$linked" '.result | map(.id) == [$id]' >/dev/null
+    expect_error 2 add --similar "Review"
     printf '# Broken\n\n- TYPE: work\n- CREATED: 2026-12-01T00:00:00.000Z\n' >".lorebin/records/$linked/RECORD.md"
     expect_error 2 sync "$linked"
-    "$bin" similar "Glacier" | grep -q "$linked"
+    "$bin" search --similar "Glacier" | grep -q "$linked"
 )
 
 mkdir similar-inbox
@@ -2147,7 +2154,7 @@ mkdir similar-inbox
     peer=$(cat peer/.lorebin/id)
     "$bin" project connect "$peer" >/dev/null
     "$bin" --root peer project connect "$here" >/dev/null
-    evidence=$("$bin" --root peer remember --type work "Evidence")
+    evidence=$("$bin" --root peer add "Evidence")
     incoming=$(echo "Check both." | "$bin" --root peer suggestion send "$here" "Copper relay" --source "$evidence" --stdin)
     other=$("$bin" suggestion new "Check wiring" --file second --file second)
     both=$("$bin" suggestion new "Copper" --type finding --file first)
@@ -2157,9 +2164,9 @@ mkdir similar-inbox
     "$bin" suggestion dismiss "$dismissed" >/dev/null
     previous=$("$bin" suggestion new "Copper relay" --type finding --file second)
     accepted=$("$bin" suggestion accept "$previous")
-    local_source=$("$bin" remember --type work "Evidence")
+    local_source=$("$bin" add "Evidence")
     echo "Try again." | "$bin" suggestion send "$peer" "Quartz" --source "$local_source" --stdin >/dev/null
-    "$bin" similar "Copper relay" --file first --file second --file first --json >matches 2>err
+    "$bin" search --similar "Copper relay" --file first --file second --file first --json >matches 2>err
     test ! -s err
     jq -e --arg a "$both" --arg b "$other" --arg c "$incoming" --arg dismissed "$dismissed" --arg accepted "$accepted" '
         .result | all(.id != $dismissed) and any(.scope == "record" and .id == $accepted) and
@@ -2167,12 +2174,12 @@ mkdir similar-inbox
         and .[0].reasons == ["term Copper (title)", "file first"]
         and .[1].reasons == ["file second"]
         and .[2].reasons == ["term Copper (title)", "term relay (title)"])' matches >/dev/null
-    "$bin" similar "Copper relay" --file second >matches
+    "$bin" search --similar "Copper relay" --file second >matches
     grep -Fxq "$incoming  [pending work]    Copper relay" matches
     grep -Fxq "  From:             $peer" matches
-    "$bin" similar "Quartz" --json | jq -e '.result == []' >/dev/null
+    "$bin" search --similar "Quartz" --json | jq -e '.result == []' >/dev/null
     touch unavailable
-    XDG_DATA_HOME="$PWD/unavailable" "$bin" similar "Copper relay" --json >matches 2>err
+    XDG_DATA_HOME="$PWD/unavailable" "$bin" search --similar "Copper relay" --json >matches 2>err
     jq -e '.incomplete and (.result | length > 0 and all(.scope == "record"))' matches >/dev/null
     test -s err
 )
@@ -2184,86 +2191,87 @@ mkdir similar-worktrees
     git init -q -b trunk a
     "$bin" --root a init >/dev/null
     here=$(cat a/.lorebin/id)
-    shared=$("$bin" --root a remember --type work "Cobalt relay" -f src/wire)
+    shared=$("$bin" --root a add "Cobalt relay" -f src/wire)
     git -C a add .lorebin
     git -C a -c user.name=Tester -c user.email=test@example.org -c commit.gpgsign=false commit -qm "Share task"
     git -C a worktree add -q -b topic ../b
     pending=$("$bin" --root a suggestion new "Duplicate writes" -f src/cache)
-    "$bin" --root b similar "Duplicate writes" --json | jq -e --arg id "$pending" '
+    "$bin" --root b search --similar "Duplicate writes" --json | jq -e --arg id "$pending" '
         (.incomplete | not) and (.result | length == 1 and .[0].id == $id and .[0].scope == "inbox")' >/dev/null
-    "$bin" --root b similar --id "$pending" --json | jq -e '.result == []' >/dev/null
+    "$bin" --root b search --similar --id "$pending" --json | jq -e '.result == []' >/dev/null
     accepted=$("$bin" --root a suggestion accept "$pending")
-    "$bin" --root b similar "Duplicate writes" --local --json | jq -e '.result == []' >/dev/null
-    "$bin" --root b similar "Duplicate writes" --json | jq -e --arg id "$accepted" --arg root "$(realpath a)" '
+    "$bin" --root b search --similar "Duplicate writes" --local --json | jq -e '.result == []' >/dev/null
+    "$bin" --root b search --similar "Duplicate writes" --json | jq -e --arg id "$accepted" --arg root "$(realpath a)" '
         .result | length == 1 and .[0].id == $id and .[0].scope == "record"
         and .[0].revisions[0].locations == [{root: $root, branch: "trunk"}]' >/dev/null
     "$bin" --root b search "Duplicate writes" --global --json | jq -e '.result.matches == []' >/dev/null
-    "$bin" --root b similar Cobalt --worktrees -n 1 --json | jq -e --arg id "$shared" '
+    "$bin" --root b search --similar Cobalt --worktrees -n 1 --json | jq -e --arg id "$shared" '
         .result | length == 1 and .[0].id == $id and (.[0].revisions | length == 1)
         and ([.[0].revisions[0].locations[].branch] | sort == ["topic","trunk"])' >/dev/null
-    "$bin" --root a edit "$shared" --title "Completed" --remove-file src/wire --status closed >/dev/null
+    "$bin" --root a edit "$shared" --title "Completed" --remove-file src/wire >/dev/null
+    "$bin" --root a done "$shared" >/dev/null
     git -C b switch -q -c other
-    "$bin" --root b similar Cobalt -n 1 --json | jq -e '
+    "$bin" --root b search --similar Cobalt -n 1 --json | jq -e '
         .result[0].revisions | length == 2 and any(.status == "OPEN" and .locations[0].branch == "other")
         and any(.title == "Completed" and .status == "CLOSED" and .reasons == [] and .locations[0].branch == "trunk")' >/dev/null
-    "$bin" --root a similar Cobalt -n 1 >matches
+    "$bin" --root a search --similar Cobalt -n 1 >matches
     grep -Fq '[2 revisions]' matches
     grep -q 'Status: .*OPEN' matches
     grep -q 'Status: .*CLOSED' matches
-    "$bin" --root a similar Completed -f src/wire -n 1 --json | jq -e '
+    "$bin" --root a search --similar Completed -f src/wire -n 1 --json | jq -e '
         .result[0] | .title == "Cobalt relay" and .reasons == ["file src/wire"]
         and (.revisions | map(.status) == ["OPEN","CLOSED"] and all(.reasons | length == 1))' >/dev/null
-    unrelated=$("$bin" --root b remember --type work "Unrelated" -f src/cache)
-    "$bin" --root b similar --id "$unrelated" --json | jq -e --arg id "$accepted" '
+    unrelated=$("$bin" --root b add "Unrelated" -f src/cache)
+    "$bin" --root b search --similar --id "$unrelated" --json | jq -e --arg id "$accepted" '
         .result | length == 1 and .[0].id == $id and .[0].reasons == ["file src/cache"]' >/dev/null
     git clone -q a fork
     peer=$("$bin" --root fork project fork --json | jq -r .result.id)
-    "$bin" --root fork edit "$shared" --status closed >/dev/null
+    "$bin" --root fork done "$shared" >/dev/null
     "$bin" --root fork suggestion new "Cobalt private" >/dev/null
     "$bin" --root b suggestion new "Cobalt local" >/dev/null
     "$bin" --root b project connect "$peer" >/dev/null
-    "$bin" --root b similar Cobalt --worktrees --json | jq -e '.result | length == 2 and all(.project.local)' >/dev/null
-    "$bin" --root b similar Cobalt --json | jq -e --arg here "$here" --arg peer "$peer" --arg id "$shared" '
+    "$bin" --root b search --similar Cobalt --worktrees --json | jq -e '.result | length == 2 and all(.project.local)' >/dev/null
+    "$bin" --root b search --similar Cobalt --json | jq -e --arg here "$here" --arg peer "$peer" --arg id "$shared" '
         .result | length == 3 and (map(select(.scope == "inbox")) | map(.project.id) == [$here])
         and (map(select(.id == $id)) | map(.project.id) == [$here,$peer])
         and any(.project.id == $peer and .status == "CLOSED")' >/dev/null
-    "$bin" --root b similar --id "$shared" --project "$peer" --project "$peer" --json | jq -e --arg id "$shared" '
+    "$bin" --root b search --similar --id "$shared" --project "$peer" --project "$peer" --json | jq -e --arg id "$shared" '
         .result | length == 1 and .[0].id == $id and .[0].project.local == false' >/dev/null
-    "$bin" --root b similar --id "$peer/$shared" --json | jq -e '.result == []' >/dev/null
-    "$bin" --root b similar --id "$peer/$shared" --local --json | jq -e --arg id "$shared" '
+    "$bin" --root b search --similar --id "$peer/$shared" --json | jq -e '.result == []' >/dev/null
+    "$bin" --root b search --similar --id "$peer/$shared" --local --json | jq -e --arg id "$shared" '
         .result | any(.id == $id and .project.local and .status == "OPEN")' >/dev/null
     "$bin" --root b project scope local >/dev/null
-    "$bin" --root b similar Cobalt --json | jq -e '.result | length == 2 and all(.project.local)
+    "$bin" --root b search --similar Cobalt --json | jq -e '.result | length == 2 and all(.project.local)
         and any(.revisions | length == 2)' >/dev/null
-    "$bin" --root b similar Cobalt --project "$here" --project "$peer" --json | jq -e '.result | length == 3' >/dev/null
-    "$bin" similar Cobalt --project "$peer" --json | jq -e '.result | length == 1 and .[0].scope == "record"' >/dev/null
-    expect_error 2 --root b similar Cobalt --connected --project "$here"
-    expect_error 2 --root b similar --id "$shared" --worktrees --global
+    "$bin" --root b search --similar Cobalt --project "$here" --project "$peer" --json | jq -e '.result | length == 3' >/dev/null
+    "$bin" search --similar Cobalt --project "$peer" --json | jq -e '.result | length == 1 and .[0].scope == "record"' >/dev/null
+    expect_error 2 --root b search --similar Cobalt --connected --project "$here"
+    expect_error 2 --root b search --similar --id "$shared" --worktrees --global
     expect_error 2 --root b show "$shared" --worktrees
     expect_error 2 --root b search Cobalt --worktrees
     cp -R fork alternate
     "$bin" --root alternate project >/dev/null
-    "$bin" --root b similar Cobalt --connected --json >matches 2>err
+    "$bin" --root b search --similar Cobalt --connected --json >matches 2>err
     jq -e --arg peer "$peer" '.incomplete and .skipped[0].project == $peer and .skipped[0].reason == "Ambiguous"
         and (.result | length == 2 and all(.project.local))' matches >/dev/null
     "$bin" project prefer alternate >/dev/null
-    "$bin" --root b similar Cobalt --connected --json | jq -e --arg path "$(realpath alternate)" '
+    "$bin" --root b search --similar Cobalt --connected --json | jq -e --arg path "$(realpath alternate)" '
         (.incomplete | not) and (.result | any(.revisions[].locations[].root == $path))' >/dev/null
     mv alternate offline
-    "$bin" --root b similar Cobalt --global --json >matches 2>err
+    "$bin" --root b search --similar Cobalt --global --json >matches 2>err
     jq -e --arg peer "$peer" '.incomplete and .skipped[0].project == $peer and (.result | all(.project.local))' matches >/dev/null
     original=$(realpath b)
     mv b missing
-    "$bin" --root a similar Cobalt --worktrees --json >matches 2>err
+    "$bin" --root a search --similar Cobalt --worktrees --json >matches 2>err
     jq -e --arg path "$original" '.incomplete and .skipped[0].root == $path' matches >/dev/null
     grep -q 'Incomplete results' err
-    "$bin" --root a similar Cobalt --local --json | jq -e '(.incomplete | not) and .skipped == []' >/dev/null
+    "$bin" --root a search --similar Cobalt --local --json | jq -e '(.incomplete | not) and .skipped == []' >/dev/null
 )
 
 mkdir -p budget/.lorebin
 (
     cd budget
-    found=$("$bin" remember --type work "Find the cause of the failure" --file src/main.zig)
+    found=$("$bin" add "Find the cause of the failure" --file src/main.zig)
     echo 'An early observation.' | "$bin" edit "$found" --append Findings --stdin >/dev/null
     echo 'The cache was stale.' | "$bin" edit "$found" --append Resolution --stdin >/dev/null
     "$bin" search stale --file src/main.zig --max-bytes 32 --json | jq -e '
@@ -2296,16 +2304,16 @@ mkdir -p lines/.lorebin/records/000000000000
 mkdir -p retrieval/.lorebin
 (
     cd retrieval
-    title=$("$bin" remember --type work "Checksum error" --file src/a.zig --tag releases)
-    tagged=$("$bin" remember --type work "Validate downloads" --tag checksum)
-    symptoms=$("$bin" remember --type work "Bug report")
+    title=$("$bin" add "Checksum error" --file src/a.zig --tag releases)
+    tagged=$("$bin" add "Validate downloads" --tag checksum)
+    symptoms=$("$bin" add "Bug report")
     echo 'The checksum differs.' | "$bin" edit "$symptoms" --append Symptoms --stdin >/dev/null
-    stem=$("$bin" remember --type work "Archive checksums")
-    prose=$("$bin" remember --type work "Verify checksums" --file src/b.zig)
+    stem=$("$bin" add "Archive checksums")
+    prose=$("$bin" add "Verify checksums" --file src/b.zig)
     echo 'Check the checksum.' | "$bin" edit "$prose" --append Guide --stdin >/dev/null
-    related=$("$bin" remember --type work "Archive script" --file src/a.zig --tag releases)
+    related=$("$bin" add "Archive script" --file src/a.zig --tag releases)
     echo 'Verify the checksum.' | "$bin" edit "$related" --append Guide --stdin >/dev/null
-    "$bin" remember --type work "Unrelated" --tag releases --file src/a.zig >/dev/null
+    "$bin" add "Unrelated" --tag releases --file src/a.zig >/dev/null
     "$bin" search "why is the checksum" --json | jq -e --arg a "$title" --arg b "$tagged" \
         --arg c "$symptoms" --arg d "$related" --arg e "$prose" --arg f "$stem" '
         .result.matches | map(.record.id) == [$a,$b,$c,$d,$e,$f]
@@ -2318,11 +2326,11 @@ mkdir -p retrieval/.lorebin
         jq -e --arg id "$title" '.result.matches[0].record.id == $id' >/dev/null
     test -z "$("$bin" search 'why is the glacier melting?')"
 
-    parser=$("$bin" remember --type work "Inspect the parser")
+    parser=$("$bin" add "Inspect the parser")
     echo 'Earlier finding.' | "$bin" edit "$parser" --append Findings --stdin >/dev/null
     printf 'Retries failed.\n\nUse HTTPServer, dependency_list and write-buffer.\n' |
         "$bin" edit "$parser" --append Details --stdin >/dev/null
-    audit=$("$bin" remember --type work "Dependency audit")
+    audit=$("$bin" add "Dependency audit")
     for query in http_server httpserver dependencyList writeBuffer; do
         "$bin" search "$query" --json | jq -e --arg id "$parser" '
             .result.matches | map(.record.id) == [$id] and
@@ -2469,7 +2477,7 @@ mkdir ".lorebin/records/$other"
 record=.lorebin/records/$other/RECORD.md
 printf '# Different task\n\n- TYPE: work\n- CREATED: 2026-12-01T00:00:00.000Z\n- STATUS: OPEN\n' >"$record"
 "$bin" sync "$other" >/dev/null
-expect_error 4 edit --status closed r3nw8
+expect_error 4 done r3nw8
 grep -q "$task" err
 grep -q "$other" err
 grep -q 'STATUS: OPEN' "$record"
@@ -2477,5 +2485,5 @@ printf '\n<<<<<<< HEAD\nBranch A\n=======\nBranch B\n>>>>>>> topic\n' >>"$record
 expect_error 4 sync "$other"
 grep -q "duplicate ID $other" err
 "$bin" show "$task" >/dev/null
-expect_error 4 edit --status closed "$other"
+expect_error 4 done "$other"
 grep -q 'STATUS: OPEN' "$record"

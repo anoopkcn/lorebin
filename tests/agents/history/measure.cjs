@@ -47,7 +47,7 @@ for (const [run, key, model, mode] of schedule) {
     fs.writeFileSync(path.join(blind, label), [key, text, patch, ...extra.flat()].join('\n\n'))
     continue
   }
-  const queries = lookups.filter(l => ['search', 'show', 'why', 'doctor', 'list'].includes(l.args[0]))
+  const queries = lookups.filter(l => ['recall', 'resolve', 'explain', 'review', 'verify', 'search', 'show', 'list', 'doctor', 'why'].includes(l.args[0]))
   const ok = queries.filter(l => l.status === 0 || (l.status === 2 && l.args[0] === 'doctor'))
   const searches = ok.filter(l => l.args[0] === 'search')
   const review = ok.findLast(l => l.mode === 'diff')
