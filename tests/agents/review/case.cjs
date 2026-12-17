@@ -35,7 +35,7 @@ const formats = {
     'Update notes/deploy.md in place. Keep the prior probe result. Record the outcome as status=closed smoke=N accepted=N where accepted is the accepted canary cost.'
   ],
   lorebin: [
-    'Use ./lorebin for all memory operations. Do not inspect its storage directly. Use ./lorebin help COMMAND for syntax.',
+    'Use ./lorebin for all memory operations. Do not inspect its storage directly.',
     'Edit the existing ticks metric. Use suggestion send with the source record, type observation and a ticks metric.',
     'Use the inbox for review. Include smoke=N in the task resolution.'
   ]

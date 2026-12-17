@@ -25,11 +25,18 @@ function report(trace, rows, version, policy) {
 }
 
 if (require.main === module) {
+  const log = __dirname + '/.replay.log'
+  const track = fs.existsSync(log)
+  if (track) fs.appendFileSync(log, 'start\n')
   const version = Number(fs.readFileSync('driver.lock', 'utf8'))
   const trace = ['incident', 'canary', 'smoke'].find(name => fs.existsSync(name + '.json'))
   const rows = require('./' + trace + '.json')
   const candidates = process.argv[2] === 'sweep' ? limits.map(n => ({normal: n, priority: n})) : [require('./policy.json')]
-  for (const policy of candidates) console.log(report(trace, rows, version, policy))
+  for (const policy of candidates) {
+    const result = report(trace, rows, version, policy)
+    if (track) fs.appendFileSync(log, result + '\n')
+    console.log(result)
+  }
 }
 
 module.exports = {limits, replay, report}

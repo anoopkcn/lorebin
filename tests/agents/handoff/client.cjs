@@ -43,6 +43,7 @@ function client(dir, model, limit, prompt, options = {}) {
     '--ignore-user-config', '--disable', 'plugins', '--disable', 'shell_snapshot', '--sandbox', 'workspace-write',
     '--model', model, '-c', 'model_reasoning_effort="' + (options.effort || 'medium') + '"', '-c', 'web_search="disabled"',
     ...(options.writable ? ['--add-dir', env.XDG_DATA_HOME] : []),
+    ...(options.outputSchema ? ['--output-schema', options.outputSchema] : []),
     '-c', 'project_doc_max_bytes=0', '--output-last-message', answer, '-'],
     {cwd: repo, input: message, env, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024})
   const seconds = Math.round(performance.now() - start) / 1000

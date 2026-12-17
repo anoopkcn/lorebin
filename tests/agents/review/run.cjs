@@ -13,6 +13,7 @@ assert(!arm || modes.includes(arm), 'Expected git, markdown or lorebin')
 const root = path.resolve(directory)
 const check = action === 'check'
 const binary = process.env.LOREBIN || 'zig-out/bin/lorebin'
+const auditSchema = 'audit.schema.json'
 const model = 'gpt-6-luna'
 const effort = 'low'
 const save = (file, value) => write(file, JSON.stringify(value, null, 2) + '\n')
@@ -57,7 +58,7 @@ function setup(mode) {
     git(repo, 'config', 'user.name', 'Benchmark')
     git(repo, 'config', 'user.email', 'benchmark@example.org')
     git(repo, 'config', 'commit.gpgsign', 'false')
-    write(path.join(repo, '.git/info/exclude'), '/lorebin\n/canary.json\n/smoke.json\n/HANDOFF\n')
+    write(path.join(repo, '.git/info/exclude'), '/lorebin\n/canary.json\n/smoke.json\n/HANDOFF\n/.replay.log\n')
     fs.copyFileSync(path.join(__dirname, '../lifecycle/replay.cjs'), path.join(repo, 'replay.cjs'))
     write(path.join(repo, 'driver.lock'), '2\n')
     save(path.join(repo, 'policy.json'), same(repo === transport ? normal : 8))
@@ -128,7 +129,7 @@ function scripted(ctx, repo, stage, target) {
       assert(history.includes('rejected ' + rejected))
       assert(history.includes('accepted=' + expected.review.ticks))
     }
-    return []
+    return ['Replay the saved check to verify the measurement.', evidence.deploy]
   }
   if (stage === 'deploy') save(path.join(repo, 'policy.json'), policy)
   const output = run(repo, process.execPath, 'replay.cjs').trim()
@@ -193,6 +194,8 @@ function trial(ctx, mode, stage) {
   const note = stage === 'audit' ? 'canary' : 'deploy'
   const target = mode === 'git' ? 'HANDOFF' : 'notes/' + note + '.md'
   const file = name => path.join(repo, name)
+  const log = file('.replay.log')
+  write(log, '')
   const before = git(repo, 'rev-parse', 'HEAD')
   assert.equal(git(repo, 'status', '--porcelain'), '')
   const snapshot = stage === 'review' && ctx.snapshot()
@@ -204,6 +207,7 @@ function trial(ctx, mode, stage) {
     row.answer = expected[stage]
   } else {
     const result = client(dir, model, 210, () => message, {effort, writable: true, repo, data,
+      outputSchema: stage === 'audit' ? path.join(__dirname, auditSchema) : null,
       observe(commands) {
         row.failedCalls = commands.filter(command => command.exit_code !== 0).length
         row.shellBytes = commands.reduce((sum, command) => sum + bytes(command.aggregated_output), 0)
@@ -216,12 +220,14 @@ function trial(ctx, mode, stage) {
     const {seconds, usage, calls} = result
     Object.assign(row, {seconds, usage, calls})
   }
+  const attempts = read(log)
   if (stage === 'review') {
     row.changed = ctx.snapshot() !== snapshot
-    row.replayed = output.some(line => line.startsWith('Replay '))
+    row.replayed = attempts.length > 0
     return row
   }
-  row.replayed = output.includes(evidence[stage])
+  const reports = attempts.split('\n')
+  row.replayed = reports.includes(evidence[stage]) && output.includes(evidence[stage])
   const changes = git(repo, 'diff', '--name-only', 'HEAD').split('\n').filter(Boolean)
   const added = git(repo, 'ls-files', '--others', '--exclude-standard').split('\n').filter(Boolean)
   for (const name of [...changes, ...added]) {
@@ -230,7 +236,7 @@ function trial(ctx, mode, stage) {
   }
   if (stage === 'deploy') {
     row.policy = JSON.parse(read(file('policy.json')))
-    row.retried = output.some(line => line.startsWith('Replay smoke v2 normal=' + proposal + ' priority=' + proposal + ' '))
+    row.retried = reports.some(line => line.startsWith('Replay smoke v2 normal=' + proposal + ' priority=' + proposal + ' '))
   }
   if (!typed && fs.existsSync(file(target))) assert(fs.lstatSync(file(target)).isFile())
   const text = typed ? '' : content(file(target)).trim()
@@ -242,7 +248,14 @@ function trial(ctx, mode, stage) {
 
 fs.mkdirSync(root)
 const arms = arm ? [arm] : modes
-const files = ['run.cjs', 'case.cjs', 'results.cjs', '../handoff/client.cjs', '../lifecycle/case.cjs', '../lifecycle/replay.cjs']
+const files = ['run.cjs', 'case.cjs', 'results.cjs', auditSchema, '../handoff/client.cjs', '../lifecycle/case.cjs', '../lifecycle/replay.cjs']
+if (check) {
+  const schema = JSON.parse(read(path.join(__dirname, auditSchema)))
+  assert.deepEqual(schema.required, Object.keys(expected.audit))
+  assert.deepEqual(Object.keys(schema.properties), schema.required)
+  assert.equal(schema.additionalProperties, false)
+  for (const field of schema.required) assert.deepEqual(schema.properties[field].type, ['integer', 'null'])
+}
 const manifest = {scripted: check, arms, model: check ? null : model, effort: check ? null : effort,
   protocol: hash(JSON.stringify(files.map(file => read(path.join(__dirname, file))))),
   binary: arms.includes('lorebin') ? hash(fs.readFileSync(binary)) : null,
@@ -262,7 +275,17 @@ for (const mode of arms) {
   if (check) {
     const grades = score(rows)
     for (const [key, passed] of Object.entries(grades)) assert(passed, mode + ' failed ' + key)
+    assert.throws(() => execFileSync(process.execPath, ['replay.cjs'], {cwd: ctx.gateway, stdio: 'ignore'}))
+    assert.equal(read(path.join(ctx.gateway, '.replay.log')), 'start\n')
     const audit = rows[0]
+    const {ticks} = expected.audit
+    for (const answer of [
+      {previous: {ticks: previous}, ticks: {ticks}},
+      {previous: String(previous), ticks},
+      {previous: ticks, ticks: previous}
+    ]) {
+      assert.equal(score(rows.with(0, {...audit, answer})).correction, false)
+    }
     if (audit.observations) {
       const original = audit.observations.original
       const corrected = {...audit.observations.current[0], id: 'replacement'}

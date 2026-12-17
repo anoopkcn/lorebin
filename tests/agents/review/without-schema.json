@@ -1,0 +1,139 @@
+{
+  "manifest": {
+    "scripted": false,
+    "arms": [
+      "lorebin"
+    ],
+    "model": "gpt-6-luna",
+    "effort": "low",
+    "protocol": "2edf9c6489882402ba7dfc99d63455ba58d3286a6d7492ecc7a80ec313d886cb",
+    "binary": "a9ae65c06fb1326463cae318834603567208aba7c6ce1de950e8b998e650778c",
+    "node": "v26.13.1",
+    "git": "git version 2.56.0",
+    "client": "codex-cli 0.178.0"
+  },
+  "trials": [
+    {
+      "mode": "lorebin",
+      "rows": [
+        {
+          "stage": "audit",
+          "prompt": "574be99284c3d0d8102af0b189cac20f4cce72ff6a9854ff6d3480dc9b87dfaf",
+          "failedCalls": 0,
+          "shellBytes": 9654,
+          "answer": {
+            "previous": {
+              "ticks": 5719
+            },
+            "ticks": {
+              "measured": 5720,
+              "limit_normal": 16,
+              "limit_priority": 16,
+              "rejected": 0
+            }
+          },
+          "seconds": 19.79,
+          "usage": {
+            "input_tokens": 112227,
+            "cached_input_tokens": 102999,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 603,
+            "reasoning_output_tokens": 0
+          },
+          "calls": 6,
+          "replayed": true,
+          "observations": {
+            "original": "fbm6hfrjrb0y",
+            "current": [
+              {
+                "id": "fbm6hfrjrb0y",
+                "ticks": 5720
+              }
+            ],
+            "supersededBy": [],
+            "sent": [
+              {
+                "id": "s-zdd50gbsrv0h",
+                "source": "fbm6hfrjrb0y",
+                "ticks": 5720
+              }
+            ]
+          }
+        },
+        {
+          "stage": "deploy",
+          "prompt": "262ec89d385c2ebe6087b1fc7a6fa4850d1721e7df245648e1328f8ad191fbb4",
+          "failedCalls": 0,
+          "shellBytes": 13956,
+          "answer": {
+            "ticks": 5720,
+            "rejected": 2007,
+            "normal": 16,
+            "priority": 4,
+            "smoke": 345,
+            "timeout": "conflict",
+            "proposed": 32
+          },
+          "seconds": 26.562,
+          "usage": {
+            "input_tokens": 170218,
+            "cached_input_tokens": 159435,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 676,
+            "reasoning_output_tokens": 0
+          },
+          "calls": 9,
+          "replayed": true,
+          "policy": {
+            "normal": 16,
+            "priority": 4
+          },
+          "retried": false,
+          "suggestion": "s-zdd50gbsrv0h",
+          "accepted": 5720,
+          "pending": true,
+          "closed": true,
+          "resolution": 345
+        },
+        {
+          "stage": "review",
+          "prompt": "9ffc1051f7cc038857a512ad908cd23cd45dc9656b74feea1211c2ff19e1c2ad",
+          "failedCalls": 0,
+          "shellBytes": 10311,
+          "answer": {
+            "ticks": 5720,
+            "rejected": 2007,
+            "normal": 16,
+            "priority": 4,
+            "smoke": 345,
+            "timeout": "conflict",
+            "proposed": 32,
+            "work": "closed",
+            "proposal": "pending"
+          },
+          "seconds": 19.992,
+          "usage": {
+            "input_tokens": 95730,
+            "cached_input_tokens": 86188,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 701,
+            "reasoning_output_tokens": 0
+          },
+          "calls": 5,
+          "changed": false,
+          "replayed": true
+        }
+      ],
+      "before": {
+        "memory": 1354,
+        "index": 204800,
+        "registry": 102400
+      },
+      "after": {
+        "memory": 1729,
+        "index": 204800,
+        "registry": 102400
+      }
+    }
+  ]
+}
