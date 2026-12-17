@@ -1,5 +1,7 @@
 # Compare fresh agent sessions
 
+The [multi-session benchmark](lifecycle/README.md) follows five agents through one incident, a driver upgrade and a policy change. It compares Git commit messages, plain Markdown and two versions of Lorebin. It checks both the answers and what the agents left for the next session.
+
 The [automatic retrieval comparison](handoff/AUTOMATIC.md) tests how Lorebin and SQLite rank the same Markdown notes. Both groups get the same tools and context limit.
 
 The [handoff study](handoff/README.md) compares Git, plain Markdown, manual Lorebin lookup and automatic retrieval. It tests whether a fresh agent can recover another agent's measurements with and without the original logs.

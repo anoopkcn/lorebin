@@ -30,7 +30,7 @@ function checkout(dir, snapshot) {
   return repo
 }
 
-function client(dir, model, limit, prompt) {
+function client(dir, model, limit, prompt, options = {}) {
   const repo = path.join(dir, 'repo')
   const env = {...process.env, CODEX_HOME: process.env.CODEX_HOME || path.join(os.homedir(), '.codex'),
     HOME: path.join(dir, 'home'), TMPDIR: path.join(dir, 'tmp'), XDG_DATA_HOME: path.join(dir, 'data')}
@@ -41,7 +41,8 @@ function client(dir, model, limit, prompt) {
   const answer = path.join(dir, 'answer')
   const r = spawnSync('timeout', ['-k', '10', String(limit), 'codex', 'exec', '--ephemeral', '--json',
     '--ignore-user-config', '--disable', 'plugins', '--disable', 'shell_snapshot', '--sandbox', 'workspace-write',
-    '--model', model, '-c', 'model_reasoning_effort="medium"', '-c', 'web_search="disabled"',
+    '--model', model, '-c', 'model_reasoning_effort="' + (options.effort || 'medium') + '"', '-c', 'web_search="disabled"',
+    ...(options.writable ? ['--add-dir', env.XDG_DATA_HOME] : []),
     '-c', 'project_doc_max_bytes=0', '--output-last-message', answer, '-'],
     {cwd: repo, input: message, env, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024})
   const seconds = Math.round(performance.now() - start) / 1000
@@ -57,7 +58,8 @@ function client(dir, model, limit, prompt) {
   write(path.join(dir, 'result.json'), JSON.stringify(result, null, 2))
   console.log(path.basename(dir), model, status, seconds, commands.length)
   if (status === 'error') throw new Error(events.at(-1)?.error?.message || 'Inspect private stderr')
-  assert.equal(result.changes, '')
+  if (!options.writable) assert.equal(result.changes, '')
+  if (options.observe) options.observe(commands)
   return result
 }
 
