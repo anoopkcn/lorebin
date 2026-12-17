@@ -495,7 +495,22 @@ fn prepareMerge(s: Suggestion, r: Registry, p: Project, expected: Str) !Merge {
     return .{ .revision = record.summary.revision, .text = try mem.concat(p.arena, u8, &.{ record.text, plan.text }) };
 }
 
-pub fn accept(r: Registry, p: Project, id: Str, into: ?Target) !Suggestion {
+pub fn checkType(s: Suggestion, expected: ?Record.Kind) !void {
+    if (expected) |kind| {
+        if (s.type != kind) {
+            diagnostic(.red, "Suggestion {s} has type {t}. Expected {t}. Check it with 'lorebin show {s}'.", .{ s.id, s.type, kind, s.id });
+            return error.SuggestionType;
+        }
+    }
+}
+
+pub const Acceptance = struct {
+    expected: ?Record.Kind = null,
+    into: ?Target = null,
+};
+
+pub fn accept(r: Registry, p: Project, id: Str, options: Acceptance) !Suggestion {
+    const into = options.into;
     const lock = try p.lockWrite(null);
     defer lock.close(p.io);
     if (!mem.eql(u8, p.id.?, try p.readProjectId("id") orelse "")) return error.WrongCheckout;
@@ -522,10 +537,12 @@ pub fn accept(r: Registry, p: Project, id: Str, into: ?Target) !Suggestion {
             merge_revision = try sqlite.copyOptionalColumn(r.arena, stmt, 15);
             break :row_blk try read(r, stmt);
         };
+        try row.checkType(options.expected);
         switch (row.state.status) {
             .dismissed, .withdrawn => return error.NotPending,
             .pending => {
                 try row.checkAcceptance(r, project);
+                if (row.type == .decision and into == null and options.expected == null) return error.DecisionApproval;
                 if (into == null) try project.validateLinks(try row.asRecord(project));
                 const reserved = if (into) |target| target.id else while (true) {
                     const candidate = try Project.newId(project.arena, project.io);

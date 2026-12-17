@@ -229,6 +229,7 @@ pub fn main(init: std.process.Init) !u8 {
         error.InvalidSlug => return fail(2, "Use lowercase letters, digits and internal hyphens for a slug. Full IDs are reserved."),
         error.NotPending => return fail(4, "Only pending suggestions can be reviewed or withdrawn."),
         error.AcceptanceDisabled => return fail(2, "Acceptance is disabled in this checkout. See 'lorebin project acceptance'."),
+        error.DecisionApproval => return fail(2, "This would approve a decision. Leave it pending unless the choice is authorized. Use --type decision only for an approved choice."),
         error.DecisionTarget => return fail(2, "Choose local work or a finding for --into. Decisions require separate review."),
         error.StaleMerge => return fail(5, "The checkout, Git state, record or evidence changed. Run 'suggestion accept ID --into RECORD --preview' again."),
         error.StaleReservation => return 5,
@@ -242,7 +243,7 @@ pub fn main(init: std.process.Init) !u8 {
         error.ProjectUnavailable => return fail(3, "Project unavailable. Check 'lorebin project list' or choose a checkout with 'lorebin project prefer DIR'."),
         error.MissingRecord, error.FileNotFound => return fail(3, "Record or path not found."),
         error.Ambiguous => return 4,
-        error.SkillConflict, error.PossibleDuplicate => 4,
+        error.SkillConflict, error.PossibleDuplicate, error.SuggestionType => 4,
         error.InvalidSkillTopic => return fail(2, "Unknown skill topic. Run 'lorebin help skill show' to list the topics."),
         error.GitFailed => return fail(1, "Git could not list the project's files, so Lorebin cannot tell which ones Git ignores."),
         error.StaleRevision => return fail(5, "Revision changed. Read the record again before updating it."),
@@ -509,7 +510,7 @@ fn runRecall(init: std.process.Init, args: *Args, project: Project, out: Output)
         if (explicit or catalog.records.count() != 0) {
             if (brief) return invalid("Use --brief with a text query or --file.", .{});
             if (subject != null) try args.done() else _ = try args.one();
-            const result = try graph.recall(catalog, context, requested_limit orelse 10);
+            const result = try graph.recall(catalog, candidate, context, requested_limit orelse 10);
             return out.render(project.arena, result);
         }
     }
@@ -1154,6 +1155,7 @@ fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Ou
         },
         .accept, .dismiss, .withdraw => {},
     }
+    const expected = if (cmd == .accept) try args.recordType() else null;
     const into = if (cmd == .accept) try args.option("--into") else null;
     const preview_only = into != null and args.remove("--preview") != null;
     const revision = if (into != null and !preview_only) try args.option("--revision") orelse return error.InvalidInput else null;
@@ -1164,6 +1166,7 @@ fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Ou
     if (preview_only) {
         const item = try Suggestion.get(r, here, .inbox, ref);
         if (item.state.status != .pending) return error.NotPending;
+        try item.checkType(expected);
         const record = try project.read(try project.resolve(into.?));
         const preview = try item.preview(r, project, record);
         if (out.json) return out.result(preview);
@@ -1181,7 +1184,7 @@ fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Ou
     const id = if (Project.isSuggestionId(ref)) ref else (try Suggestion.get(r, here, box, ref)).id;
     const target: ?Suggestion.Target = if (into) |name| .{ .id = try project.resolve(name), .revision = revision.? } else null;
     const result = if (cmd == .accept)
-        try Suggestion.accept(r, project, id, target)
+        try Suggestion.accept(r, project, id, .{ .expected = expected, .into = target })
     else
         try Suggestion.finish(r, project, id, box, reason);
     if (out.json) return out.result(result.view(here));
@@ -1381,7 +1384,7 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
                 if (tag) |v| if (!index.contains(header.tags, v) and !index.contains(item.local_tags, v)) continue;
                 if (path) |v| if (!index.contains(header.files, v)) continue;
             }
-            if (!item.state.isLocal() or item.slug != null or item.reason != null or item.state.record_id != null or item.request != null) list.spaced = true;
+            if (item.type == .decision or !item.state.isLocal() or item.slug != null or item.reason != null or item.state.record_id != null or item.request != null) list.spaced = true;
             try filtered.append(arena, item.view(here));
             if (limit == filtered.items.len) break;
         }
@@ -1390,7 +1393,12 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
             list.abbreviate(project, r, filtered.items);
             list.fitColumns(filtered.items);
         }
-        for (filtered.items) |entry| try list.suggestion(entry.item.*, entry.box, .brief);
+        for (filtered.items) |entry| {
+            const item = entry.item;
+            if (item.type == .decision) {
+                try list.suggestionDetails(project, item.*, try item.asRecord(project), .brief);
+            } else try list.suggestion(item.*, entry.box, .brief);
+        }
         return;
     }
     const ready = args.remove("--ready") != null;

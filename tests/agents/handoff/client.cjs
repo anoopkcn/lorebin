@@ -31,9 +31,9 @@ function checkout(dir, snapshot) {
 }
 
 function client(dir, model, limit, prompt, options = {}) {
-  const repo = path.join(dir, 'repo')
+  const repo = options.repo || path.join(dir, 'repo')
   const env = {...process.env, CODEX_HOME: process.env.CODEX_HOME || path.join(os.homedir(), '.codex'),
-    HOME: path.join(dir, 'home'), TMPDIR: path.join(dir, 'tmp'), XDG_DATA_HOME: path.join(dir, 'data')}
+    HOME: path.join(dir, 'home'), TMPDIR: path.join(dir, 'tmp'), XDG_DATA_HOME: options.data || path.join(dir, 'data')}
   for (const key of ['CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'GIT_DIR', 'GIT_INDEX_FILE', 'GIT_WORK_TREE']) delete env[key]
   const start = performance.now()
   const message = prompt()

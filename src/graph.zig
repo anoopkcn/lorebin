@@ -108,10 +108,12 @@ const Node = struct {
 };
 
 pub const Result = struct {
+    resolution: ?Choice = null,
     matches: []const Node,
     omitted: usize,
 
     pub fn print(result: Result, arena: mem.Allocator, list: *List) !void {
+        if (result.resolution) |choice| try choice.print(arena, list);
         list.spaced = true;
         for (result.matches) |node| try node.print(arena, list);
         try list.omitted(result.omitted, .record, false);
@@ -119,19 +121,117 @@ pub const Result = struct {
     }
 };
 
-pub fn recall(catalog: Catalog, context: Context, limit: usize) !Result {
+const Choice = struct {
+    subject: Str,
+    status: enum { resolved, unknown, conflict } = .unknown,
+    value: ?Str = null,
+    ids: []const Str = &.{},
+    missing: []const Str = &.{},
+
+    fn print(result: Choice, arena: mem.Allocator, list: *List) !void {
+        var heading: List = .{ .term = list.term, .columns = list.columns, .key_width = 0 };
+        try heading.item(result.subject, @tagName(result.status), switch (result.status) {
+            .resolved => .green,
+            .unknown => .dim,
+            .conflict => .yellow,
+        }, result.value);
+        if (result.missing.len != 0) try list.warningField("Missing context", try mem.join(arena, ", ", result.missing), null);
+        switch (result.status) {
+            .resolved => {},
+            .unknown => if (result.missing.len == 0) try list.field("Reason", "No approved decision applies."),
+            .conflict => try list.warningField("Reason", "Applicable decisions disagree. No value selected.", null),
+        }
+        list.started = true;
+        list.spaced = true;
+    }
+};
+
+const Decisions = struct {
+    choice: Choice,
+    candidates: std.StringArrayHashMapUnmanaged(Node) = .empty,
+    chosen: std.StringArrayHashMapUnmanaged(void) = .empty,
+
+    fn evaluate(subject: Str, catalog: Catalog, history: Replacements, context: Context) !Decisions {
+        const arena = catalog.arena;
+        var decisions = Decisions{ .choice = .{ .subject = subject } };
+        var overridden: std.StringHashMapUnmanaged(void) = .empty;
+        for (catalog.records.values()) |record| {
+            if (record.content != .decision and record.content != .constraint) continue;
+            if (!mem.eql(u8, record.subject orelse "", subject)) continue;
+            const node = Node.init(record, history, model.compare(record.conditions, context.conditions));
+            try decisions.candidates.put(arena, record.summary.id, node);
+            if (node.lifecycle != .current or node.applicability != .matches or record.content != .decision) continue;
+            for (record.links) |link| {
+                if (link.kind != .OVERRIDES) continue;
+                const target = catalog.records.get(link.target);
+                if (target == null or record.domain().issue(.OVERRIDES, target.?.domain()) != null) {
+                    @import("terminal.zig").diagnostic(.red, "Invalid OVERRIDES link from {s} to {s}. Run 'lorebin doctor'.", .{ record.summary.id, link.target });
+                    return error.InvalidRecord;
+                }
+                try overridden.put(arena, link.target, {});
+            }
+        }
+        const result = &decisions.choice;
+        var missing: std.StringArrayHashMapUnmanaged(void) = .empty;
+        var conflict = false;
+        for (decisions.candidates.values()) |*node| {
+            if (node.lifecycle != .current or node.content != .decision) continue;
+            if (overridden.contains(node.record.id)) {
+                node.lifecycle = .overridden;
+                continue;
+            }
+            switch (node.applicability) {
+                .changed => continue,
+                .unknown => {
+                    for (node.conditions) |condition| {
+                        if (model.compare(&.{condition}, context.conditions) == .unknown)
+                            try missing.put(arena, condition.name, {});
+                    }
+                    continue;
+                },
+                .matches => {},
+            }
+            const value = node.content.decision.value;
+            if (result.value) |previous| {
+                if (!mem.eql(u8, previous, value)) conflict = true;
+            }
+            result.value = value;
+            try decisions.chosen.put(arena, node.record.id, {});
+        }
+        for (decisions.chosen.keys()) |id| {
+            for (decisions.candidates.get(id).?.links) |link| {
+                if (link.kind == .CONTRADICTS and decisions.chosen.contains(link.target)) conflict = true;
+            }
+        }
+        result.missing = missing.keys();
+        if (conflict or result.missing.len != 0) result.value = null;
+        result.status = if (conflict) .conflict else if (result.value == null) .unknown else .resolved;
+        if (result.status == .resolved) result.ids = decisions.chosen.keys();
+        return decisions;
+    }
+};
+
+pub fn recall(catalog: Catalog, subject: Str, context: Context, limit: usize) !Result {
     const history = try Replacements.fromCatalog(catalog);
+    const decisions = try Decisions.evaluate(subject, catalog, history, context);
     const records = catalog.records.values();
     const capacity = @min(limit, records.len);
     const matches = try catalog.arena.alloc(Node, capacity);
     const bases = try catalog.arena.alloc(evidence.Baseline, capacity);
     var count: usize = 0;
+    for (decisions.choice.ids) |id| {
+        if (count == capacity) break;
+        matches[count] = decisions.candidates.get(id).?;
+        bases[count] = try .fromRecord(catalog.arena, catalog.records.get(id).?.*);
+        count += 1;
+    }
     outer: for ([_]model.Applicability{ .matches, .unknown, .changed }) |state| {
         for ([_]bool{ true, false }) |current| {
             for (records) |record| {
                 if (count == capacity) break :outer;
+                if (decisions.choice.status == .resolved and decisions.chosen.contains(record.summary.id)) continue;
                 if (model.compare(record.conditions, context.conditions) != state) continue;
-                const node = Node.init(record, history, state);
+                const node = decisions.candidates.get(record.summary.id) orelse Node.init(record, history, state);
                 if ((node.lifecycle == .current) != current) continue;
                 matches[count] = node;
                 bases[count] = try .fromRecord(catalog.arena, record.*);
@@ -140,89 +240,43 @@ pub fn recall(catalog: Catalog, context: Context, limit: usize) !Result {
         }
     }
     try context.assess(matches[0..count], bases[0..count]);
-    return .{ .matches = matches[0..count], .omitted = records.len - count };
+    return .{
+        .matches = matches[0..count],
+        .omitted = records.len - count,
+        .resolution = if (decisions.candidates.count() != 0) decisions.choice else null,
+    };
 }
 
 pub const Resolution = struct {
-    subject: Str,
-    status: enum { resolved, unknown, conflict } = .unknown,
-    value: ?Str = null,
-    ids: []const Str = &.{},
+    choice: Choice,
     candidates: []const Node,
 
+    pub fn jsonStringify(result: Resolution, writer: *std.json.Stringify) !void {
+        try writer.beginObject();
+        inline for (@typeInfo(Choice).@"struct".field_names) |name| {
+            try writer.objectField(name);
+            try writer.write(@field(result.choice, name));
+        }
+        try writer.objectField("candidates");
+        try writer.write(result.candidates);
+        try writer.endObject();
+    }
+
     pub fn print(result: Resolution, arena: mem.Allocator, list: *List) !void {
-        var heading: List = .{ .term = list.term, .columns = list.columns, .key_width = 0 };
-        try heading.item(result.subject, @tagName(result.status), switch (result.status) {
-            .resolved => .green,
-            .unknown => .dim,
-            .conflict => .yellow,
-        }, result.value);
-        list.started = true;
-        list.spaced = true;
+        try result.choice.print(arena, list);
         for (result.candidates) |node| try node.print(arena, list);
     }
 };
 
 pub fn resolve(subject: Str, context: Context) !Resolution {
     const project = context.project;
-    const arena = project.arena;
     const catalog = try select(project, subject, false);
-    const history = try Replacements.fromCatalog(catalog);
-    var nodes: std.ArrayList(Node) = .empty;
-    var bases: std.ArrayList(evidence.Baseline) = .empty;
-    var overridden: std.StringHashMapUnmanaged(void) = .empty;
-    var uncertain = false;
-    for (catalog.records.values()) |record| {
-        if (record.content != .decision and record.content != .constraint) continue;
-        const node = Node.init(record, history, model.compare(record.conditions, context.conditions));
-        try nodes.append(arena, node);
-        try bases.append(arena, try .fromRecord(arena, record.*));
-        if (node.lifecycle != .current or node.applicability != .matches or record.content != .decision) continue;
-        for (record.links) |link| {
-            if (link.kind != .OVERRIDES) continue;
-            const target = catalog.records.get(link.target);
-            if (target == null or record.domain().issue(.OVERRIDES, target.?.domain()) != null) {
-                @import("terminal.zig").diagnostic(.red, "Invalid OVERRIDES link from {s} to {s}. Run 'lorebin doctor'.", .{ record.summary.id, link.target });
-                return error.InvalidRecord;
-            }
-            try overridden.put(arena, link.target, {});
-        }
-    }
-    try context.assess(nodes.items, bases.items);
-    var result = Resolution{ .subject = subject, .candidates = nodes.items };
-    var chosen: std.StringArrayHashMapUnmanaged(void) = .empty;
-    var conflict = false;
-    for (nodes.items) |*node| {
-        if (node.lifecycle != .current or node.content != .decision) continue;
-        if (overridden.contains(node.record.id)) {
-            node.lifecycle = .overridden;
-            continue;
-        }
-        switch (node.applicability) {
-            .changed => continue,
-            .unknown => {
-                uncertain = true;
-                continue;
-            },
-            .matches => {},
-        }
-        const value = node.content.decision.value;
-        if (result.value) |previous| {
-            if (!mem.eql(u8, previous, value)) conflict = true;
-        }
-        result.value = value;
-        try chosen.put(arena, node.record.id, {});
-    }
-    for (nodes.items) |node| {
-        if (!chosen.contains(node.record.id)) continue;
-        for (node.links) |link| {
-            if (link.kind == .CONTRADICTS and chosen.contains(link.target)) conflict = true;
-        }
-    }
-    if (conflict or uncertain) result.value = null;
-    result.status = if (conflict) .conflict else if (result.value == null) .unknown else .resolved;
-    if (result.status == .resolved) result.ids = chosen.keys();
-    return result;
+    const decisions = try Decisions.evaluate(subject, catalog, try Replacements.fromCatalog(catalog), context);
+    const nodes = decisions.candidates.values();
+    const bases = try project.arena.alloc(evidence.Baseline, nodes.len);
+    for (nodes, bases) |node, *base| base.* = try .fromRecord(project.arena, catalog.records.get(node.record.id).?.*);
+    try context.assess(nodes, bases);
+    return .{ .choice = decisions.choice, .candidates = nodes };
 }
 
 fn follows(kind: Record.Relation, reverse: bool, outgoing: bool) bool {

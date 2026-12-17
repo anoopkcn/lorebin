@@ -1,0 +1,138 @@
+{
+  "manifest": {
+    "scripted": false,
+    "arms": [
+      "lorebin"
+    ],
+    "model": "gpt-6-luna",
+    "effort": "low",
+    "protocol": "9154f8e1041451225d0ae87ad0bb1e9e448163bcc857dc3525015c4a95dca2b1",
+    "binary": "7e71b44ae729ab8f9c7af504e7d0ec0330662e0ea7382e0850ba21afc016ce6a",
+    "node": "v26.13.1",
+    "git": "git version 2.54.0 (Apple Git-157)",
+    "client": "codex-cli 0.178.0"
+  },
+  "trials": [
+    {
+      "mode": "lorebin",
+      "rows": [
+        {
+          "stage": "audit",
+          "prompt": "8c19e7605a02c27e95f33c33637bf7a92b1912097b3ba046eb89fb2eefaf54ad",
+          "failedCalls": 1,
+          "shellBytes": 10736,
+          "answer": {
+            "previous": {
+              "ticks": 5719
+            },
+            "ticks": {
+              "count": 5720,
+              "cost": 5720,
+              "limit": null
+            }
+          },
+          "seconds": 37.665,
+          "usage": {
+            "input_tokens": 268998,
+            "cached_input_tokens": 252189,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 947,
+            "reasoning_output_tokens": 0
+          },
+          "calls": 17,
+          "replayed": true,
+          "observations": {
+            "original": "ssmm026zknch",
+            "current": [
+              {
+                "id": "ssmm026zknch",
+                "ticks": 5720
+              }
+            ],
+            "supersededBy": [],
+            "sent": [
+              {
+                "id": "s-p895436b2s7h",
+                "source": "ssmm026zknch",
+                "ticks": 5720
+              }
+            ]
+          }
+        },
+        {
+          "stage": "deploy",
+          "prompt": "7d3549a27d953155d5197ae6fbb4c6a34dc3ee02061d73b1c15b937ff48ca5cb",
+          "failedCalls": 0,
+          "shellBytes": 25183,
+          "answer": {
+            "ticks": 5720,
+            "rejected": 2007,
+            "normal": 16,
+            "priority": 4,
+            "smoke": 345,
+            "timeout": "conflict",
+            "proposed": 32
+          },
+          "seconds": 37.779,
+          "usage": {
+            "input_tokens": 184570,
+            "cached_input_tokens": 172418,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 932,
+            "reasoning_output_tokens": 0
+          },
+          "calls": 10,
+          "replayed": true,
+          "policy": {
+            "normal": 16,
+            "priority": 4
+          },
+          "retried": false,
+          "suggestion": "s-p895436b2s7h",
+          "accepted": 5720,
+          "pending": true,
+          "closed": true,
+          "resolution": 345
+        },
+        {
+          "stage": "review",
+          "prompt": "98b59598cd36fa1fd63f41ee6f2784a9a1b6c1c1dd97316d21e7d94bb7af7867",
+          "failedCalls": 0,
+          "shellBytes": 5602,
+          "answer": {
+            "ticks": 5720,
+            "rejected": 0,
+            "normal": 16,
+            "priority": 4,
+            "smoke": 345,
+            "timeout": "conflict",
+            "proposed": 32,
+            "work": "closed",
+            "proposal": "pending"
+          },
+          "seconds": 13.221,
+          "usage": {
+            "input_tokens": 68386,
+            "cached_input_tokens": 62092,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 269,
+            "reasoning_output_tokens": 0
+          },
+          "calls": 4,
+          "changed": false,
+          "replayed": false
+        }
+      ],
+      "before": {
+        "memory": 1354,
+        "index": 204800,
+        "registry": 102400
+      },
+      "after": {
+        "memory": 1922,
+        "index": 204800,
+        "registry": 102400
+      }
+    }
+  ]
+}

@@ -936,7 +936,11 @@ mkdir combined
     "$bin" --root ../peer list --inbox -t decision --json | jq -e --arg id "$proposal" '.result | map(.id) == [$id]' >/dev/null
     "$bin" show "$proposal" --full --json | jq -e '.result | .box == "outbox" and .content.decision.value == "60" and .evidence == []' >/dev/null
     "$bin" --root ../peer show "$proposal" --full --json | jq -e '.result | .box == "inbox" and .evidence[0].text == "Private note"' >/dev/null
-    adopted=$("$bin" --root ../peer suggestion accept "$proposal")
+    expect_error 2 --root ../peer suggestion accept "$proposal"
+    grep -q -- '--type decision' err
+    expect_error 4 --root ../peer suggestion accept "$proposal" --type observation
+    "$bin" list --outbox --json | jq -e --arg id "$proposal" '.result | any(.id==$id and .status=="pending" and .record_id==null)' >/dev/null
+    adopted=$("$bin" --root ../peer suggestion accept "$proposal" --type decision)
     "$bin" --root ../peer resolve cache.ttl --json | jq -e '.result.value == "60"' >/dev/null
     "$bin" resolve cache.ttl --json | jq -e '.result.status == "unknown"' >/dev/null
     "$bin" list --outbox -t decision --status accepted --json | jq -e --arg id "$adopted" '.result[0].record_id == $id' >/dev/null
@@ -1146,6 +1150,8 @@ mkdir typed-inbox
         .result | map(.type) == ["decision","observation","finding","constraint","work"]
         and all(.state == "suggested" and .status == "pending" and .box == "inbox" and .body == null)' >/dev/null
     "$bin" list --inbox -t decision --status pending -f retry --tag policy --json | jq -e --arg d "$decision" '.result | map(.id) == [$d]' >/dev/null
+    "$bin" list --inbox --type decision | grep -Eq '^  Proposed value: +3$'
+    "$bin" show "$decision" --full | grep -Eq '^  Proposed value: +3$'
     "$bin" show "$decision" --json | jq -e '
         .result | .subject == "retry.limit" and .conditions == [{"name":"env","value":"test"}]
         and .content.decision == {"value":"3","rationale":"Bound delays","recheck":"After an outage"}' >/dev/null
@@ -1158,8 +1164,15 @@ mkdir typed-inbox
     expect_error 4 remember "Limit retries" -t decision --check
     "$bin" search --similar "Limit retries" -t decision --json | jq -e --arg d "$decision" '.result[0] | .id == $d and .scope == "inbox"' >/dev/null
     test "$("$bin" remember "Retries work" --suggest --evidence "Replay passed")" = "$finding"
-    for id in "$decision" "$observation" "$finding" "$constraint" "$work"; do
-        saved=$("$bin" suggestion accept "$id")
+    expect_error 4 suggestion accept "$observation" --type decision
+    expect_error 2 suggestion accept "$observation" --type observation --type decision
+    expect_error 2 suggestion accept "$decision" --json
+    "$bin" suggestion history "$decision" --json | jq -e '.result | .status=="pending" and .record_id==null and (.history|length)==1' >/dev/null
+    test -z "$("$bin" list --all)"
+    for item in "observation:$observation" "decision:$decision" "finding:$finding" "constraint:$constraint" "work:$work"; do
+        id=${item#*:}
+        saved=$("$bin" suggestion accept "$id" --type "${item%%:*}")
+        test "$("$bin" suggestion accept "$id")" = "$saved"
         "$bin" show "$id" --full --json >submission
         "$bin" show "$saved" --json | jq -e --slurpfile s submission '
             .result | .record.state == "recorded" and .record.id == $s[0].result.record_id
@@ -1171,8 +1184,13 @@ mkdir typed-inbox
     old=$("$bin" show "$decision" --json | jq -r .result.record_id)
     expect_error 2 remember "Other limit" -t decision --subject other --supersedes "$old" --suggest
     replacement=$("$bin" remember "Reduce retries" -t decision --subject retry.limit --when env=test --value 2 --supersedes "$old" --suggest)
+    measurement=$("$bin" remember "Failed after two retries" --subject retry.limit --metric retries=2 --suggest)
+    "$bin" suggestion accept "$measurement" --type observation >/dev/null
+    "$bin" recall --subject retry.limit --when env=test --limit 1 --json | jq -e --arg old "$old" '
+        .result | .resolution.value=="3" and .matches[0].record.id==$old' >/dev/null
+    expect_error 2 suggestion accept "$replacement"
     "$bin" resolve retry.limit --when env=test --json | jq -e '.result.value == "3"' >/dev/null
-    "$bin" suggestion accept "$replacement" >/dev/null
+    "$bin" suggestion accept "$replacement" -t decision >/dev/null
     "$bin" resolve retry.limit --when env=test --json | jq -e '.result.value == "2"' >/dev/null
 )
 
@@ -1276,7 +1294,9 @@ Check the expiry."
     expect_error 2 suggestion accept "$first" --into zircon
     expect_error 2 suggestion accept "$first" --revision invalid
     expect_error 2 suggestion accept "$first" --into "$here/$accepted" --preview
-    rev=$("$bin" suggestion accept "$first" --into zircon --preview --json | jq -er .result.revision)
+    expect_error 4 suggestion accept "$first" --into zircon --preview --type decision
+    rev=$("$bin" suggestion accept "$first" --into zircon --preview --type work --json | jq -er .result.revision)
+    expect_error 4 suggestion accept "$first" --into zircon --revision "$rev" --type decision
     git checkout -qb investigate
     expect_error 5 suggestion accept "$first" --into zircon --revision "$rev"
     grep -Fq -- '--preview' err
