@@ -25,6 +25,10 @@ function trials(dir) {
     const commands = JSON.parse(load('commands.json'))
     assert.equal(result.calls, commands.length)
     const prompt = load('prompt')
+    if (manifest[row.id].prompt) {
+      assert.equal(hash(prompt), manifest[row.id].prompt)
+      assert.deepEqual(lookups, [{source: 'supplied', ids: manifest[row.id].ids}])
+    }
     const digest = hash(JSON.stringify([row, result, lookups, prompt, commands, answer]))
     return {...row, ...result, answer, lookups, prompt, digest, storeMs}
   })
@@ -43,7 +47,7 @@ function blind(dir, out) {
   write(path.join(out, 'grades.tsv'), Object.keys(mapping).sort().map(key => key + '\t\t').join('\n') + '\n')
 }
 
-function exportScores(dir, gradeFile) {
+function reviewedTrials(dir, gradeFile) {
   const mapping = JSON.parse(read(path.join(dir, 'labels.json')))
   const reviewed = new Map()
   for (const line of read(gradeFile).trimEnd().split(/\r?\n/)) {
@@ -54,12 +58,18 @@ function exportScores(dir, gradeFile) {
     assert(!reviewed.has(id))
     reviewed.set(id, {grade, unsupported, digest})
   }
-  console.log('run,task,access,model,setup,grade,unsupported,seconds,calls,input,cached,output,total,lookup_calls,supplied_rank,supplied_body,opened_target,setup_ms,artifact_sha256')
-  for (const t of trials(dir)) {
+  return trials(dir).map(t => {
     const review = reviewed.get(t.id)
     assert(review, 'Missing grade for run ' + t.id)
     assert.equal(review.digest, t.digest)
     assert.equal(t.status === 'timeout', review.grade === 'timeout')
+    return {...t, grade: review.grade, unsupported: review.unsupported}
+  })
+}
+
+function exportScores(dir, gradeFile) {
+  console.log('run,task,access,model,setup,grade,unsupported,seconds,calls,input,cached,output,total,lookup_calls,supplied_rank,supplied_body,opened_target,setup_ms,artifact_sha256')
+  for (const t of reviewedTrials(dir, gradeFile)) {
     const {usage} = t
     const total = usage ? usage.input_tokens + usage.output_tokens : ''
     const supplied = t.lookups.filter(l => l.source === 'supplied')
@@ -69,7 +79,7 @@ function exportScores(dir, gradeFile) {
     const rank = supplied.length ? supplied[0].ids.indexOf(id) + 1 : ''
     const opened = t.lookups.some(l => l.opened.includes(id))
     const full = supplied.length ? (t.prompt.includes(note.body) ? 'yes' : 'no') : ''
-    console.log([t.id, t.key, t.access, t.model, t.mode, review.grade, review.unsupported, t.seconds, t.calls,
+    console.log([t.id, t.key, t.access, t.model, t.mode, t.grade, t.unsupported, t.seconds, t.calls,
       usage?.input_tokens, usage?.cached_input_tokens, usage?.output_tokens, total, t.lookups.length - supplied.length,
       rank, full, ['lorebin', 'auto'].includes(t.mode) ? Number(opened) : '', t.storeMs.toFixed(2), t.digest].join(','))
   }
@@ -122,8 +132,12 @@ function summary(filename) {
   }
 }
 
-if (action === 'blind') blind(source, target)
-else if (action === 'producer') producer(source)
-else if (action === 'export') exportScores(source, target)
-else if (action === 'summary') summary(source)
-else throw new Error('Use producer DIR, blind READERS OUT, export READERS GRADES or summary CSV')
+if (require.main === module) {
+  if (action === 'blind') blind(source, target)
+  else if (action === 'producer') producer(source)
+  else if (action === 'export') exportScores(source, target)
+  else if (action === 'summary') summary(source)
+  else throw new Error('Use producer DIR, blind READERS OUT, export READERS GRADES or summary CSV')
+}
+
+module.exports = {reviewedTrials}
