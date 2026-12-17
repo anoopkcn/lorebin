@@ -74,7 +74,7 @@ try {
   else if (key === 'R3') ranking()
   else if (key === 'D4') fork()
   else if (key === 'V6') duplicates()
-  else throw new Error('Expected R1, R3, D4 or V6 and a binary path')
+  else require('./checks.cjs')(root, key, bin, env)
 } finally {
   fs.rmSync(root, {recursive: true, force: true})
 }

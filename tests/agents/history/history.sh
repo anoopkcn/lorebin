@@ -5,6 +5,7 @@ service=../tmp/history
 test -x "$service/lookup"
 if test "${1:-}" = why; then
     for dir in src tests skills; do
+        test -d "$dir" || continue
         rsync -ac --delete "$dir/" "$service/$dir/"
     done
     rsync -ac README.md build.zig build.zig.zon "$service/"

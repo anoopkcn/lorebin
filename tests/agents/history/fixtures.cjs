@@ -41,7 +41,7 @@ function example(root, key) {
     write('untouched.zig', 'const value = 12;\n')
     return
   }
-  assert.equal(key, 'R3')
+  if (key !== 'R3') return require('./examples.cjs')(root, key, record, write)
   const primary = record(root, 1, 'legacy-decision', 'Keep amber snapshots', ['FILES: retention.zig', 'STATUS: APPROVED'])
   const proposal = record(root, 2, 'legacy-decision', 'Discard violet snapshots', ['SUPERSEDES: ' + primary, 'STATUS: PROPOSED'])
   const note = record(root, 3, 'legacy-note', 'Seal bronze vaults', ['SUPERSEDES: ' + primary])
@@ -57,7 +57,7 @@ function history(root, key, bin, env) {
   const store = path.join(service, '.lorebin')
   fs.mkdirSync(path.join(store, 'records'), {recursive: true})
   const rows = table('history').filter(([group]) => group === key || group === 'all')
-  if (key !== 'V6') {
+  if (!key.endsWith('6')) {
     assert(rows.length >= 24)
     rows.slice(0, 24).forEach(([, title, body], i) => record(service, i + 1, 'note', title, [], body))
   }
@@ -71,4 +71,4 @@ function history(root, key, bin, env) {
   execFileSync(bin, ['doctor'], opts)
 }
 
-module.exports = {cases, schedule, record, example, history}
+module.exports = {cases, schedule, record, example, history, table}
