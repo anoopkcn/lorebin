@@ -228,3 +228,20 @@ RECORD=".lorebin/records/$edited/RECORD.md" EDITOR="sh editor.sh" reject 5 done 
 printf 'Released the buffer.\n' | "$bin" done "$edited" --stdin >/dev/null
 "$bin" show "$edited" --full | grep -q 'Released the buffer.'
 "$bin" doctor
+
+mkdir "$tmp/replicas"
+cd "$tmp/replicas"
+"$bin" init >/dev/null
+snapshot=$("$bin" remember 'Successful snapshot on Juniper' --type finding -m "The successful snapshot cluster passed validation.")
+replicas=$("$bin" remember 'Capacity plan' --type finding -m "juniper had six replicas.")
+staging=$("$bin" remember 'Canary rollout' --type finding -m "A snapshot cluster came online in staging.")
+query="successful snapshot cluster replicas online staging"
+"$bin" recall "$query" --limit 1 --json | jq -e --arg first "$snapshot" '
+    .result | [.matches[].record.id] == [$first] and .omitted == 2' >/dev/null
+"$bin" recall "$query" --limit 2 --json | jq -e --arg first "$snapshot" --arg second "$replicas" '
+    .result | [.matches[].record.id] == [$first, $second] and .omitted == 1' >/dev/null
+"$bin" recall "$query" --limit 2 --max-bytes 52 --json | jq -e --arg first "$snapshot" '
+    .result | [.matches[].record.id] == [$first] and .omitted == 2' >/dev/null
+"$bin" remember 'Canary' --type finding -m "Juniper was online." >/dev/null
+"$bin" recall "$query" --limit 2 --json | jq -e --arg first "$snapshot" --arg second "$staging" '
+    .result | [.matches[].record.id] == [$first, $second] and .omitted == 2' >/dev/null

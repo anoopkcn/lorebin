@@ -4,7 +4,8 @@ const Record = @import("Record.zig");
 const Project = @import("Project.zig");
 const index = @import("index.zig");
 const retrieval = @import("retrieval.zig");
-const Locations = @import("ContextQuery.zig").Locations;
+const Query = @import("ContextQuery.zig");
+const Locations = Query.Locations;
 const verification = @import("verification.zig");
 const evidence = @import("evidence.zig");
 const List = @import("List.zig");
@@ -174,14 +175,84 @@ pub fn isEmpty(project: Project) !bool {
     return (try index.list(project, .{ .limit = 1 })).len == 0;
 }
 
+const SupportMask = u16;
+const support_limit = @bitSizeOf(SupportMask);
+
+fn indexSupportWords(arena: mem.Allocator, postings: *std.StringHashMapUnmanaged(SupportMask), locations: Locations, text: Str, bit: SupportMask) !void {
+    var tokens = mem.tokenizeAny(u8, text[0..@min(text.len, 4096)], " \t\r\n.,;:!?(){}[]'\"`/\\");
+    while (tokens.next()) |token| {
+        var buf: [64]u8 = undefined;
+        if (token.len < 4 or token.len > buf.len or std.ascii.isDigit(token[0]) or
+            locations.wordMask(token) != 0 or Query.common(token)) continue;
+        const key = std.ascii.lowerString(&buf, token);
+        const entry = try postings.getOrPut(arena, key);
+        if (!entry.found_existing) {
+            entry.key_ptr.* = try arena.dupe(u8, key);
+            entry.value_ptr.* = 0;
+        }
+        entry.value_ptr.* |= bit;
+    }
+}
+
+fn rankSupport(arena: mem.Allocator, order: []*retrieval.Candidate, budget: usize) !void {
+    if (order.len < 3) return;
+    const Hit = struct {
+        candidate: *retrieval.Candidate,
+        words: u64,
+        bonus: usize = 0,
+
+        fn support(self: *@This(), other: @This()) void {
+            const extra: usize = @min(3, @popCount(other.words & ~self.words));
+            if (extra == 0) return;
+            const complementary = self.words & ~other.words != 0;
+            self.bonus = @max(self.bonus, 2 * Query.Weight.body * extra + @intFromBool(complementary));
+        }
+
+        fn before(_: void, a: @This(), b: @This()) bool {
+            return a.candidate.score + a.bonus > b.candidate.score + b.bonus;
+        }
+    };
+    var hits: [support_limit]Hit = undefined;
+    var postings: std.StringHashMapUnmanaged(SupportMask) = .empty;
+    var n: usize = 0;
+    for (order[0..@min(order.len, support_limit)]) |candidate| {
+        if (candidate.priority != .exact or !candidate.matched_text or candidate.superseded_by.len != 0) break;
+        const hit = &hits[n];
+        hit.* = .{ .candidate = candidate, .words = 0 };
+        const bit = @as(SupportMask, 1) << @intCast(n);
+        n += 1;
+        const passage = try selectPassage(arena, candidate, budget, null) orelse continue;
+        const title = candidate.source.loaded.summary.title;
+        hit.words = candidate.locations.wordMask(title) | candidate.locations.wordMask(passage.text);
+        if (hit.words == 0) continue;
+        try indexSupportWords(arena, &postings, candidate.locations, title, bit);
+        try indexSupportWords(arena, &postings, candidate.locations, passage.text, bit);
+    }
+    if (n < 3) return;
+    var iter = postings.valueIterator();
+    while (iter.next()) |mask| {
+        if (@popCount(mask.*) != 2) continue;
+        const a = &hits[@ctz(mask.*)];
+        const b = &hits[support_limit - 1 - @clz(mask.*)];
+        if (@popCount(a.words) == @popCount(b.words) or @popCount(a.words ^ b.words) < 2) continue;
+        a.support(b.*);
+        b.support(a.*);
+    }
+    mem.sort(Hit, hits[1..n], {}, Hit.before);
+    for (hits[1..n], order[1..n]) |hit, *candidate| candidate.* = hit.candidate;
+}
+
 pub fn recall(project: Project, env: *const std.process.Environ.Map, text: ?Str, file: ?Str, options: Options, brief: bool) !Result {
     const arena = project.arena;
-    const ranked = try index.collect(project, .{ .text = text, .file = file, .budget = .{ .recall = options.limit } });
+    const expand = options.limit > 1 and file == null and text != null and mem.findAny(u8, text.?, " \t") != null;
+    const limit = if (expand) @max(options.limit, support_limit) else options.limit;
+    const ranked = try index.collect(project, .{ .text = text, .file = file, .budget = .{ .recall = limit } });
+    if (expand) try rankSupport(arena, ranked.order, options.max_bytes);
     var remaining = options.max_bytes;
     const Selection = struct { candidate: *const retrieval.Candidate, primary: Passage, omit_recheck: bool };
     var selected: std.ArrayList(Selection) = .empty;
     var bases: std.ArrayList(evidence.Baseline) = .empty;
-    for (ranked.order) |candidate| {
+    for (ranked.order[0..@min(ranked.order.len, options.limit)]) |candidate| {
         const record = candidate.source.loaded;
         const summarize = brief and record.content == .observation and record.content.observation.metrics.len != 0;
         var primary = try selectPassage(arena, candidate, if (summarize) std.math.maxInt(usize) else remaining, null) orelse continue;

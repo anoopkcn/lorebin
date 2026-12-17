@@ -117,14 +117,23 @@ pub fn expression(q: Query) !Str {
 
 pub const Locations = struct {
     pub const Priority = enum { word, part, other };
-    const Hits = struct { positions: []const usize, part: bool };
+    const Hits = struct { positions: []const usize, part: bool, index: usize };
     terms: std.ArrayList(Hits) = .empty,
 
-    pub fn add(loc: *Locations, arena: mem.Allocator, positions: []const usize, part: bool) !void {
+    pub fn add(loc: *Locations, arena: mem.Allocator, positions: []const usize, part: bool, index: usize) !void {
         if (positions.len == 0) return;
         const sorted = try arena.dupe(usize, positions);
         mem.sort(usize, sorted, {}, std.sort.asc(usize));
-        try loc.terms.append(arena, .{ .positions = sorted, .part = part });
+        try loc.terms.append(arena, .{ .positions = sorted, .part = part, .index = index });
+    }
+
+    pub fn wordMask(loc: Locations, text: Str) u64 {
+        var mask: u64 = 0;
+        for (loc.terms.items) |term| {
+            if (term.index < 64 and !term.part and contains(term.positions, text))
+                mask |= @as(u64, 1) << @intCast(term.index);
+        }
+        return mask;
     }
 
     pub const Coverage = struct {
@@ -374,7 +383,7 @@ pub const Scorer = struct {
                 }
                 if (!complete) continue;
             }
-            try hit.locations.add(arena, best.positions.items, term.part);
+            try hit.locations.add(arena, best.positions.items, term.part, i);
             const own_id = term.reference and mem.eql(u8, term.raw, hit.id);
             if (best.weight == 0 and !own_id) continue;
             if (term.reference) {

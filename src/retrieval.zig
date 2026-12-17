@@ -364,7 +364,7 @@ test "per-passage budget bounds match unpruned ranking across limits" {
                 c.priority = .exact;
                 c.score = score;
                 if (mem.find(u8, rec.text, "longer")) |pos|
-                    try c.locations.add(a, &.{@intFromPtr(rec.text.ptr) + pos}, false);
+                    try c.locations.add(a, &.{@intFromPtr(rec.text.ptr) + pos}, false, 0);
                 try map.putNoClobber(a, rec.summary.id, c);
             }
             return map;
