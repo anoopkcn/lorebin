@@ -20,6 +20,7 @@ table_column: ?usize = null,
 short_ids: ?ShortIds = null,
 spaced: bool = false,
 started: bool = false,
+shared_paths: bool = false,
 
 const label_width: usize = 16;
 
@@ -120,11 +121,24 @@ fn contentDetails(list: *List, arena: mem.Allocator, summary: Record.Summary, da
     }
 }
 
+pub fn pathTemplate(list: List) !void {
+    try list.term.writer.writeByte('\n');
+    try list.field("Paths", ".lorebin/records/<ID>/RECORD.md");
+}
+
 pub fn passages(list: List, summary: Record.Summary, items: []const Passage, truncated: bool) !void {
-    for (items) |p| {
-        if (p.line == 1 and mem.eql(u8, p.text, summary.title)) continue;
+    for (items, 0..) |p, i| {
+        const title = p.line == 1 and mem.eql(u8, p.text, summary.title);
         const label = if (summary.type == .work and p.heading.len == 0) "Task" else p.heading;
-        try list.passage(label, p.text);
+        if (list.shared_paths and i == 0) {
+            var buf: [32]u8 = undefined;
+            if (!title and label.len == 0) {
+                try list.field(std.fmt.bufPrint(&buf, "Line {d}", .{p.line}) catch unreachable, p.text);
+                continue;
+            }
+            try list.field("Line", std.fmt.bufPrint(&buf, "{d}", .{p.line}) catch unreachable);
+        }
+        if (!title) try list.passage(label, p.text);
     }
     if (truncated) try list.warningField("More context", "Use show ID --full before relying on this passage.", null);
 }

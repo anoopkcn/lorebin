@@ -251,6 +251,15 @@ query="successful snapshot cluster replicas online staging"
     .matches[0].record.id == $first and any(.matches[]; .record.id == $second)' >/dev/null
 "$bin" recall 'snaphsot replicas' >paired
 grep -Fxq 'Spelling: snaphsot -> snapshot' paired
+test "$(grep -c 'Verification:' paired)" = 1
+grep -q 'All results unverified' paired
+grep -Fq '.lorebin/records/<ID>/RECORD.md' paired
+grep -Eq 'Line [0-9]+: +juniper had six replicas.' paired
+"$bin" recall snaphsot --limit 1 | grep -Fq ".lorebin/records/$snapshot/RECORD.md:"
+"$bin" verify "$snapshot" --now --dependency engine=1 >/dev/null
+"$bin" recall 'snapshot replicas' --limit 2 --dependency engine=2 >mixed
+test "$(grep -c 'Verification:' mixed)" = 2
+grep -Fq 'engine 1 -> 2' mixed
 "$bin" search --local --brief repilcas >titles 2>notice
 grep -q "$replicas" titles
 grep -Fq 'Spelling: repilcas -> replicas' notice

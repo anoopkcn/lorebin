@@ -780,6 +780,7 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
     if (result.correction) |fix| try list.correction(fix);
     list.spaced = true;
     if (out.tty and scope == .local and result.matches.len > 0) list.abbreviate(current.?, opened, result.matches);
+    list.shared_paths = scope == .local and list.short_ids == null and result.matches.len > 1;
     for (result.matches) |match| {
         try list.record(match.record);
         if (match.project) |p| {
@@ -787,9 +788,10 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
             try list.field("Checkout", p.root);
         }
         try list.field("Matched", try mem.join(arena, ", ", match.reasons));
-        try list.field("Path", match.record.path);
+        if (!list.shared_paths) try list.field("Path", match.record.path);
         try list.passages(match.record, match.passages, false);
     }
+    if (list.shared_paths) try list.pathTemplate();
     try list.omitted(result.omitted, .passage, false);
 }
 

@@ -121,6 +121,8 @@ For a multiword query without a file filter, `recall` keeps the strongest match 
 
 If you type `lorebin recall "cache retreival"`, Lorebin can report `Spelling: retreival -> retrieval` even if `cache` already matches. Both `recall` and `search` try a single correction when an unmatched word has one clear alternative. Check `.result.correction` in JSON. Across projects, only single-word queries qualify and exact matches take priority.
 
+Several local results can share a path template. Replace `<ID>` with the full record ID and use the line beside the passage. When all the results are unverified, Lorebin can say so once. Changes, missing context and conflicts stay with each affected record. JSON keeps the full paths and individual checks.
+
 Within each record, text recall favors passages that match more of your query terms. It can show a second passage if that adds a missing term or lets you compare an earlier attempt with the resolution. Use `--brief` to skip the second passage and keep the scope and verification warnings.
 
 Text recall can show superseded passages as history. Follow the replacements before applying advice. Lorebin flags competing replacements and current decisions with different values for the same subject and conditions. The `Conflicts with` field identifies the other decision even when it falls outside the result limit. Use `lorebin doctor` to check for conflicts after merges.

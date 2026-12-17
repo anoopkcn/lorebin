@@ -55,15 +55,24 @@ pub const Result = struct {
         if (result.empty_store) return w.writeAll("No recorded engineering memory in this checkout.\n");
         if (result.matches.len == 0 and result.omitted == 0) return w.writeAll("No relevant engineering memory found.\n");
         list.spaced = true;
+        list.shared_paths = result.matches.len > 1;
+        var all_unverified = true;
+        for (result.matches) |match| {
+            if (match.record.conflicts_with != null or match.superseded_by.len != 0) list.shared_paths = false;
+            if (match.check.status != .unverified) all_unverified = false;
+        }
+        const shared_verification = list.shared_paths and all_unverified;
         for (result.matches) |match| {
             const record = match.record;
             try list.details(arena, record, match);
             try list.replacements(match.superseded_by);
             try list.passages(record, match.passages, match.omitted_context);
-            try list.assessment(arena, match.check);
+            if (!shared_verification) try list.assessment(arena, match.check);
             try list.links(match.sources.links);
-            try list.field("Path", try arena.print("{s}:{d}", .{ record.path, match.passages[0].line }));
+            if (!list.shared_paths) try list.field("Path", try arena.print("{s}:{d}", .{ record.path, match.passages[0].line }));
         }
+        if (list.shared_paths) try list.pathTemplate();
+        if (shared_verification) try list.field("Verification", "All results unverified");
         try list.omitted(result.omitted, .record, true);
     }
 };

@@ -516,6 +516,7 @@ pub fn command(cmd: Command) Page {
             \\a resolution. Use --brief to skip it and keep scope and check warnings.
             \\A Spelling notice identifies a corrected word. In JSON, check
             \\.result.correction. File and subject lookups keep their exact inputs.
+            \\A shared path uses each record ID and the line beside its passage.
             \\Line lookups use Git history and identifiers. Use --file for broader
             \\matches. Line numbers start at 1. Git is optional.
             \\Use 'verify ID' for all conditions. Run 'sync' after external edits.
