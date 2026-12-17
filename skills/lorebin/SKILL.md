@@ -45,7 +45,7 @@ lorebin recall "slow CSV import"
 lorebin recall --brief --file src/parser.zig
 ```
 
-Follow replacements. Trace a line with `recall --line PATH:LINE`. If memory is empty, investigate the code. Use `search --connected QUERY` across projects or `query SQL` for local counts. Run `sync` after external record edits.
+Check spelling corrections and follow replacements. Trace changes with `recall --line PATH:LINE`. If memory is empty, investigate the code. Use `search --connected QUERY` across projects or `query SQL` for local counts. Run `sync` after external record edits.
 
 ### Save a measurement and explain it
 

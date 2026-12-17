@@ -252,6 +252,10 @@ Clearing the cache did not help.</code></pre>
       <pre class="commands"><code><b>lorebin</b> search <span class="string">"passes alone"</span>
 <b>lorebin</b> search <span class="option">--file</span> tests/date.zig</code></pre>
       <p>Add <code>--brief</code> for a short list of IDs and titles. Use <code>lorebin show <var>ID</var></code> to read a match. For another project, copy the full <code><var>PROJECT</var>/<var>ID</var></code>.</p>
+      <h3 id="spelling">Misspelled words</h3>
+      <p>Try <code>lorebin recall "cache retreival"</code>. If the notes contain <code>retrieval</code> and no other close spelling, Lorebin shows <code>Spelling: retreival -&gt; retrieval</code>. It can do this even when <code>cache</code> already matches.</p>
+      <p>Text recall and search can correct one unmatched word by adding, removing or replacing a letter, or swapping two adjacent letters. Lorebin skips ambiguous corrections. It leaves IDs, paths, subjects and conditions alone. Across projects, only single-word queries qualify and an exact match takes priority.</p>
+      <p>Corrections apply to ordinary words of 5 to 40 ASCII letters. Lorebin skips queries with more than 16 terms, queries with a file filter and spelling checks that would require reading more than 2 MiB of record text. Use <code>--json</code> to see the original and corrected words in <code>.result.correction.from</code> and <code>.result.correction.to</code>. Without a correction, <code>.result.correction</code> is null. A plain <code>search --brief</code> sends the notice to stderr.</p>
       <h3 id="why">Find the reason for a change</h3>
       <p>In a Git checkout, point Lorebin at the line you want to understand. Replace the path and line number with your own.</p>
       <pre class="commands"><code><b>lorebin</b> recall <span class="option">--line</span> tests/date.zig:3</code></pre>

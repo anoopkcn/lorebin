@@ -514,6 +514,8 @@ pub fn command(cmd: Command) Page {
             \\Text recall favors passages matching more query terms. A second
             \\passage can add missing terms or show an earlier attempt alongside
             \\a resolution. Use --brief to skip it and keep scope and check warnings.
+            \\A Spelling notice identifies a corrected word. In JSON, check
+            \\.result.correction. File and subject lookups keep their exact inputs.
             \\Line lookups use Git history and identifiers. Use --file for broader
             \\matches. Line numbers start at 1. Git is optional.
             \\Use 'verify ID' for all conditions. Run 'sync' after external edits.
@@ -760,6 +762,9 @@ pub fn command(cmd: Command) Page {
             \\titles and suggestions by title or ID. See 'lorebin help search --similar'.
             \\With --brief, external IDs include the project. Use --limit to change
             \\the record count (default 5 with --brief).
+            \\A Spelling notice identifies a corrected word. With --brief it goes
+            \\to stderr. JSON includes .result.correction. Across projects, only
+            \\single-word queries can use a spelling correction.
             \\A match on a superseded record leads to its current replacements.
             \\Use 'list --all' and 'show ID' to inspect earlier records.
             \\Use --local for this checkout, --connected for enabled connections

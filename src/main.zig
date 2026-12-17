@@ -741,6 +741,7 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
                     if (!entry.found_existing) entry.value_ptr.* = remaining - 1;
                 }
             }
+            query.multi_project = selected.count() > 1;
             const ranked = index.collect(project, query) catch |err| {
                 if (here or err == error.OutOfMemory) return err;
                 diagnostic(.yellow, "Skipping {s} ({s}): {t}", .{ id, project.path, err });
@@ -757,6 +758,7 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
     };
     if (brief) {
         const Entry = struct { id: Str, title: Str, project: ?Str };
+        if (!out.json) if (result.correction) |fix| diagnostic(.yellow, "Spelling: {s} -> {s}", .{ fix.from, fix.to });
         var matches: std.ArrayList(Entry) = .empty;
         for (result.matches) |match| {
             const project = if (match.project != null and !match.project.?.local) match.project.?.id else null;
@@ -766,7 +768,7 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
                 try out.briefMatch(project, match.record.id, match.record.title);
             }
         }
-        if (out.json) try out.result(.{ .matches = matches.items });
+        if (out.json) try out.result(.{ .matches = matches.items, .correction = result.correction });
         return;
     }
     if (limit) |n| if (n < result.matches.len) {
@@ -775,6 +777,7 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
     };
     if (out.json) return out.result(result);
     var list = out.list();
+    if (result.correction) |fix| try list.correction(fix);
     list.spaced = true;
     if (out.tty and scope == .local and result.matches.len > 0) list.abbreviate(current.?, opened, result.matches);
     for (result.matches) |match| {

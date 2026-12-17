@@ -119,6 +119,8 @@ A dotted query such as `recall sender.batch_size` looks up a matching subject fi
 
 For a multiword query without a file filter, `recall` keeps the strongest match first. It checks up to 16 matches for pairs that share a distinctive word and cover different parts of the question. For example, `lorebin recall "snapshot cluster replicas"` can find one note naming Juniper as the cluster that passed a snapshot test and another giving Juniper's replica count. Both notes must already match the query.
 
+If you type `lorebin recall "cache retreival"`, Lorebin can report `Spelling: retreival -> retrieval` even if `cache` already matches. Both `recall` and `search` try a single correction when an unmatched word has one clear alternative. Check `.result.correction` in JSON. Across projects, only single-word queries qualify and exact matches take priority.
+
 Within each record, text recall favors passages that match more of your query terms. It can show a second passage if that adds a missing term or lets you compare an earlier attempt with the resolution. Use `--brief` to skip the second passage and keep the scope and verification warnings.
 
 Text recall can show superseded passages as history. Follow the replacements before applying advice. Lorebin flags competing replacements and current decisions with different values for the same subject and conditions. The `Conflicts with` field identifies the other decision even when it falls outside the result limit. Use `lorebin doctor` to check for conflicts after merges.

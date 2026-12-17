@@ -145,6 +145,10 @@ pub fn replacements(list: List, ids: []const Str) !void {
     for (ids) |id| try list.warningField("Superseded by", id, terminal.id_color);
 }
 
+pub fn correction(list: List, fix: @import("retrieval.zig").Correction) !void {
+    try terminal.line(list.term, .yellow, "Spelling: {s} -> {s}", .{ fix.from, fix.to });
+}
+
 pub fn omitted(list: List, count: usize, unit: enum { record, match, passage }, adjustable: bool) !void {
     if (count == 0) return;
     if (list.started) try list.term.writer.writeByte('\n');

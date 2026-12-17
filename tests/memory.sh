@@ -245,3 +245,33 @@ query="successful snapshot cluster replicas online staging"
 "$bin" remember 'Canary' --type finding -m "Juniper was online." >/dev/null
 "$bin" recall "$query" --limit 2 --json | jq -e --arg first "$snapshot" --arg second "$staging" '
     .result | [.matches[].record.id] == [$first, $second] and .omitted == 2' >/dev/null
+
+"$bin" recall 'snaphsot replicas' --json | jq -e --arg first "$snapshot" --arg second "$replicas" '
+    .result | .correction == {from:"snaphsot", to:"snapshot"} and
+    .matches[0].record.id == $first and any(.matches[]; .record.id == $second)' >/dev/null
+"$bin" recall 'snaphsot replicas' >paired
+grep -Fxq 'Spelling: snaphsot -> snapshot' paired
+"$bin" search --local --brief repilcas >titles 2>notice
+grep -q "$replicas" titles
+grep -Fq 'Spelling: repilcas -> replicas' notice
+"$bin" search --local --brief repilcas --json | jq -e --arg id "$replicas" '
+    .result | .correction.to == "replicas" and .matches[0].id == $id' >/dev/null
+"$bin" recall 'replica' --json | jq -e '.result | .correction == null and (.matches | length) == 1' >/dev/null
+for literal in 'driver=snaphsot' 'src/snaphsot' 'sender.snaphsot' 'snaphsot1' 'snaphsot_key'; do
+    "$bin" recall "$literal" --json | jq -e '.result.correction == null' >/dev/null
+done
+"$bin" remember 'Marker' --tag first >/dev/null
+"$bin" remember 'Market' --tag second >/dev/null
+"$bin" recall markes --json | jq -e '.result | .correction == null and .matches == []' >/dev/null
+"$bin" search --local markes --tag first --json | jq -e '.result | .correction.to == "marker" and .matches[0].record.title == "Marker"' >/dev/null
+"$bin" remember 'Markes' >/dev/null
+"$bin" recall markes --json | jq -e '.result | .correction == null and .matches[0].record.title == "Markes"' >/dev/null
+mkdir "$tmp/peer"
+"$bin" --root "$tmp/peer" init >/dev/null
+"$bin" search --global repilcas --json | jq -e --arg id "$replicas" '
+    .result | .correction.to == "replicas" and .matches[0].record.id == $id' >/dev/null
+"$bin" --root "$tmp/peer" remember 'Repilcan' >/dev/null
+"$bin" search --global repilcas --json | jq -e '.result | .correction == null and .matches == []' >/dev/null
+literal=$("$bin" --root "$tmp/peer" remember 'Repilcas')
+"$bin" search --global repilcas --json | jq -e --arg id "$literal" '
+    .result | .correction == null and [.matches[].record.id] == [$id]' >/dev/null

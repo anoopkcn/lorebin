@@ -12,6 +12,7 @@ const Replacements = @import("Replacements.zig");
 const Registry = @import("Registry.zig");
 const Suggestion = @import("Suggestion.zig");
 const ContextQuery = @import("ContextQuery.zig");
+const spelling = @import("spelling.zig");
 const Str = []const u8;
 
 const metadata = @import("metadata.zig");
@@ -193,6 +194,7 @@ pub fn replacementHistory(project: Project) !Replacements {
 
 pub const Query = struct {
     text: ?Str = null,
+    multi_project: bool = false,
     file: ?Str = null,
     kind: ?Record.Kind = null,
     status: ?Str = null,
@@ -420,6 +422,7 @@ fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !re
     const arena = project.arena;
     const query = try arena.create(ContextQuery);
     query.* = try ContextQuery.parse(arena, request.text orelse "");
+    const correction = try spelling.correct(db, query, request);
     for (query.terms.items) |*term| {
         if (!Project.isId(term.raw)) continue;
         const lookup = try prepare(db, "SELECT 1 FROM records WHERE id = ?");
@@ -530,7 +533,9 @@ fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !re
     const replacements: Replacements = for (entries.values()) |*entry| {
         if (entry.kind() == .decision) break try .read(db, arena);
     } else if (has_links) try .readLinks(db, arena) else .{};
-    return retrieval.rank(arena, entries, replacements, request.file, request.budget, .{ .rows = reader, .scorer = &scorer }, single);
+    var ranked = try retrieval.rank(arena, entries, replacements, request.file, request.budget, .{ .rows = reader, .scorer = &scorer }, single);
+    ranked.correction = correction;
+    return ranked;
 }
 
 pub fn openSnapshot(project: Project) !*sql.sqlite3 {

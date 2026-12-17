@@ -105,7 +105,8 @@ const Match = struct {
     }
 };
 pub const Budget = union(enum) { passage_bytes: usize, titles: usize, recall: usize };
-pub const Result = struct { matches: []const Match, omitted: usize };
+pub const Correction = @import("spelling.zig").Correction;
+pub const Result = struct { matches: []const Match, omitted: usize, correction: ?Correction = null };
 
 fn shared(left: []const Str, right: []const Str, skip: ?Str) ?Str {
     for (left) |item| {
@@ -125,20 +126,34 @@ pub const Reader = struct {
 pub const Ranked = struct {
     order: []*Candidate,
     omitted: usize,
+    correction: ?Correction = null,
 };
 
 pub const Group = struct { project: Origin, ranked: Ranked };
 
+fn commonCorrection(groups: []const Group) ?Correction {
+    var correction: ?Correction = null;
+    for (groups) |group| {
+        if (group.ranked.order.len == 0 and group.ranked.omitted == 0) continue;
+        const next = group.ranked.correction orelse return null;
+        if (correction) |first| if (!mem.eql(u8, first.to, next.to)) return null;
+        correction = next;
+    }
+    return correction;
+}
+
 pub fn merge(arena: mem.Allocator, groups: []const Group, budget: Budget) !Result {
+    const correction = commonCorrection(groups);
     var order: std.ArrayList(*Candidate) = .empty;
     var omitted: usize = 0;
     for (groups) |*group| {
+        if (correction == null and group.ranked.correction != null) continue;
         for (group.ranked.order) |candidate| candidate.project = &group.project;
         try order.appendSlice(arena, group.ranked.order);
         omitted += group.ranked.omitted;
     }
     if (groups.len > 1) mem.sort(*Candidate, order.items, {}, Candidate.before);
-    return assemble(arena, .{ .order = order.items, .omitted = omitted }, budget);
+    return assemble(arena, .{ .order = order.items, .omitted = omitted, .correction = correction }, budget);
 }
 
 pub fn rank(arena: mem.Allocator, entries: Candidates, replacements: Replacements, file: ?Str, budget: Budget, reader: ?Reader, single: bool) !Ranked {
@@ -310,7 +325,7 @@ pub fn assemble(arena: mem.Allocator, ranked: Ranked, budget: Budget) !Result {
                 .passages = &.{},
             };
         }
-        return .{ .matches = matches, .omitted = 0 };
+        return .{ .matches = matches, .omitted = 0, .correction = ranked.correction };
     }
     var choices: std.ArrayList(Choice) = .empty;
     var matches: std.ArrayList(Match) = .empty;
@@ -338,7 +353,7 @@ pub fn assemble(arena: mem.Allocator, ranked: Ranked, budget: Budget) !Result {
             .passages = passages.items,
         });
     }
-    return .{ .matches = matches.items, .omitted = omitted };
+    return .{ .matches = matches.items, .omitted = omitted, .correction = ranked.correction };
 }
 
 test "per-passage budget bounds match unpruned ranking across limits" {

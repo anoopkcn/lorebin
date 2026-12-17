@@ -47,9 +47,11 @@ pub const Result = struct {
     empty_store: bool,
     matches: []const Match,
     omitted: usize,
+    correction: ?retrieval.Correction = null,
 
     pub fn print(result: Result, arena: mem.Allocator, list: *List) !void {
         const w = list.term.writer;
+        if (result.correction) |fix| try list.correction(fix);
         if (result.empty_store) return w.writeAll("No recorded engineering memory in this checkout.\n");
         if (result.matches.len == 0 and result.omitted == 0) return w.writeAll("No relevant engineering memory found.\n");
         list.spaced = true;
@@ -303,5 +305,6 @@ pub fn recall(project: Project, env: *const std.process.Environ.Map, text: ?Str,
         .empty_store = ranked.order.len == 0 and try isEmpty(project),
         .matches = matches,
         .omitted = ranked.omitted + ranked.order.len - matches.len,
+        .correction = ranked.correction,
     };
 }
