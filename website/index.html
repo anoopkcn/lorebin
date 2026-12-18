@@ -7,7 +7,7 @@
   <meta name="description" content="Keep engineering memory in your repository. Recall past findings, trace decisions and see what needs another check across agents and sessions.">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="assets/favicon-dark.svg" type="image/svg+xml" media="(prefers-color-scheme: dark)">
-  <link rel="stylesheet" href="style.css?v=37">
+  <link rel="stylesheet" href="style.css?v=38">
   <script defer src="demo.js?v=6"></script>
   <script defer src="copy.js?v=2"></script>
 </head>
@@ -37,6 +37,18 @@
           <a class="read" href="docs/">Read the docs <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></a>
         </div>
       </div>
+      <details class="benchmark">
+        <summary>What does Lorebin add when an agent already has Git?</summary>
+        <p>When we added spelling correction, eight more searches found all the evidence they needed. But in three cases a useful result slipped out of first place. Sonnet and Terra both missed that regression count with the code and Git history alone. Both found it with access to the <a href="https://github.com/anoopkcn/lorebin/blob/HEAD/.lorebin/records/8f7nw2bfyc40/RECORD.md">saved measurement</a>.</p>
+        <p>In 180 sessions on Lorebin's own repository, Sonnet 5.5 and GPT-6.1 Terra recovered past measurements in 5 of 12 attempts with Git alone and 12 of 12 with Lorebin. Together they passed all 48 other attempts in every setup. Adding a guide led to more lookups and the same score.</p>
+        <a href="assets/project.svg">
+          <picture>
+            <source media="(max-width: 760px)" srcset="assets/project-mobile.svg" width="390" height="844">
+            <img src="assets/project.svg" width="1120" height="800" alt="Tasks passed by question type and model, with median calls and seconds for questions each model solved in all three setups">
+          </picture>
+        </a>
+        <p><a href="https://github.com/anoopkcn/lorebin/blob/HEAD/tests/benchmark/project/RESULTS.md">View results by question</a> or <a href="https://github.com/anoopkcn/lorebin/tree/HEAD/tests/benchmark/project">repeat the benchmark</a>. An <a href="https://github.com/anoopkcn/lorebin/blob/HEAD/tests/benchmark/history/RESULTS.md">earlier comparison</a> also tested code changes.</p>
+      </details>
     </section>
     <section id="examples" class="examples">
       <div>

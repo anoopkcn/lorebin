@@ -4,6 +4,21 @@ Lorebin keeps engineering memory in your repository so developers and coding age
 
 Lorebin runs offline without a service, model or chat history. It stores readable Markdown in `.lorebin/records/` and builds a local SQLite index. Commit the records to share them through Git. [Suggestions and reviews](#propose-a-record-for-review) stay in a local registry on your machine.
 
+**Did fixing typos ever make search worse?** In one experiment, spelling correction recovered eight incomplete searches but pushed a useful result out of first place in three cases. Sonnet and Terra both missed that regression count with the code and Git history alone. Both found it with access to the [saved measurement](.lorebin/records/8f7nw2bfyc40/RECORD.md).
+
+<details>
+<summary>Compare Git with and without Lorebin on 30 questions</summary>
+
+Sonnet 5.5 and GPT-6.1 Terra answered correctly in 53 of 60 attempts with Git alone and 60 of 60 with Lorebin. **All seven gains came from recovering past measurements.** Both models already passed every code review, investigation and check for missing information with Git alone.
+
+Each model tried the same 30 questions in three setups. All 180 sessions started from the same revision and Git history. With access to the 137 original records, agents tried a lookup in 25 of 60 sessions. Adding a short guide raised that to 60 of 60. The score stayed at 60 of 60. On questions each model solved all three ways, median tool calls stayed the same and timings varied.
+
+![Tasks passed by question type and model, with median calls and seconds for questions each model solved in all three setups](website/assets/project.svg)
+
+[Read the results by question](tests/benchmark/project/RESULTS.md), [inspect individual sessions](tests/benchmark/project/results.json) or [repeat the comparison](tests/benchmark/project/README.md). These sessions were read-only. An [earlier 24-session comparison](tests/benchmark/history/RESULTS.md) also tested code changes.
+
+</details>
+
 ## Install
 
 To try the memory commands on this branch, [build Lorebin from source](CONTRIBUTING.md#build-lorebin-from-source).

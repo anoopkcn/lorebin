@@ -1,0 +1,192 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const path = require('node:path')
+const {revision,tasks,category} = require('./project/cases.cjs')
+const {read} = require('./project/fixture.cjs')
+const {names,arms,schedule,prompt,parseAnswer,analyze} = require('./project/run.cjs')
+const {passed,lookup,median,compare,difference,validate,groups} = require('./project/score.cjs')
+const {titles,report} = require('./project/report.cjs')
+const {questions,compare:compareLookups} = require('./project/lookup.cjs')
+const chart = require('./project/chart.cjs')
+const file = name=>read(path.join(__dirname,'project',name))
+
+test('the 30 questions include real proposed diffs, investigations, measurements and missing values',()=>{
+  assert.equal(Object.keys(tasks).length,30)
+  assert.deepEqual(Object.keys(titles),Object.keys(tasks))
+  assert.equal(new Set(Object.values(tasks).map(t=>t.question)).size,30)
+  for (const [type,n] of Object.entries({review:10,investigation:10,measurement:6,uncertainty:4})) {
+    assert.equal(Object.values(tasks).filter(t=>category(t)===type).length,n)
+  }
+  for (const task of Object.values(tasks)) {
+    assert(task.sources.length || Object.values(task.answer).every(v=>v===null))
+    for (const source of task.sources) assert.match(source,/^[a-z0-9]{12}$/)
+    if (task.edit) assert.notEqual(task.edit[1],task.edit[2])
+    assert.deepEqual(parseAnswer(JSON.stringify(task.answer)),task.answer)
+  }
+})
+
+test('rotate all six orders for each client and keep the question fixed',()=>{
+  assert.deepEqual(Object.keys(names),['sonnet','terra'])
+  assert.throws(()=>schedule('unknown'))
+  for (const name of Object.keys(names)) {
+    const jobs = schedule(name)
+    assert.equal(jobs.length,90)
+    const orders = new Map()
+    for (const [key,task] of Object.entries(tasks)) {
+      const trio = jobs.filter(j=>j.task===key)
+      assert.deepEqual(trio.map(j=>j.arm).sort(),arms.slice().sort())
+      const order = trio.map(j=>j.arm).join('/')
+      orders.set(order,(orders.get(order) || 0)+1)
+      for (const job of trio) {
+        const q = prompt(name,job,'test-guide')
+        assert(q.startsWith(task.question+'\n'))
+        assert(q.includes('Git history'))
+        assert.equal(q.includes('test-guide'),job.arm==='guide')
+        assert.equal(q.includes('original project records'),job.arm!=='git')
+        for (const id of task.sources) assert(!q.includes(id))
+      }
+    }
+    assert.equal(orders.size,6)
+    for (const n of orders.values()) assert.equal(n,5)
+  }
+})
+
+test('require every answer field, explicit nulls, the deadline and a clean checkout',()=>{
+  const trial = {task:'latency',status:'ok',answer:parseAnswer('Answer\n{"p99":null,"maxRows":2048}'),intact:true}
+  assert(passed(trial))
+  for (const wrong of ['{}','{"maxRows":2048}','{"maxRows":2048,"p99":0}','{"maxRows":2048,"p99":null,"extra":1}']) {
+    assert(!passed({...trial,answer:parseAnswer(wrong)}))
+  }
+  for (const invalid of ['{"a":false}','{"a":"2048"}','{} {}','{"a":1.5}','[1]','not JSON']) assert.equal(parseAnswer(invalid),null)
+  for (const status of ['timeout','turn_limit','error']) assert(!passed({...trial,status}))
+  assert(!passed({...trial,intact:false}))
+})
+
+test('count completed client calls separately from shell commands in a batch',()=>{
+  const events = [
+    {type:'item.completed',item:{type:'command_execution',command:'git show HEAD'}},
+    {type:'item.completed',item:{type:'command_execution',command:'./lb review --diff'}},
+    {type:'item.completed',item:{type:'tool_call'}},
+    {type:'item.completed',item:{type:'agent_message',text:'{"found":1}'}}
+  ]
+  const row = analyze('terra',events,false,0)
+  assert.deepEqual(row.answer,{found:1})
+  assert.equal(row.calls,1)
+  assert.equal(row.review,1)
+  assert.equal(row.history,1)
+  assert(lookup({...row,arm:'guide'}))
+  assert(!lookup({...row,arm:'git',recordPath:true}))
+  const timeout = analyze('terra',events,true,124)
+  assert.equal(timeout.calls,1)
+  assert.equal(timeout.status,'timeout')
+  assert.equal(timeout.answer,null)
+})
+
+test('match actual tasks across the three successful setups before comparing timing and calls',()=>{
+  const rows = schedule('sonnet').map(job=>({...job,intact:true,status:'ok',answer:tasks[job.task].answer,ms:200,calls:4}))
+  Object.assign(rows.find(r=>r.task==='retries' && r.arm==='guide'),{status:'timeout',ms:180000,calls:80})
+  rows.find(r=>r.task==='reader' && r.arm==='git').answer=null
+  const {all,paired,shared} = compare(rows)
+  assert.equal(all.guide.passed,29)
+  assert.equal(all.guide.calls,196)
+  assert.equal(shared.length,28)
+  for (const key of arms) {
+    assert.equal(paired[key].calls,112)
+    assert.equal(paired[key].medianMs,200)
+  }
+  assert.deepEqual(difference(rows,'git','records'),{both:29,gained:1,lost:0,neither:0})
+  assert.deepEqual(difference(rows,'git','guide'),{both:28,gained:1,lost:1,neither:0})
+  rows.find(r=>r.task==='reader' && r.arm==='guide').answer=null
+  assert.deepEqual(difference(rows,'git','guide'),{both:28,gained:0,lost:1,neither:1})
+  assert.equal(median([0,5,4,50]),4.5)
+  assert.equal(median([]),null)
+})
+
+test('lookup diagnostics count only cases with a designated record and keep unknowns separate',()=>{
+  const {fixture,rows} = JSON.parse(file('lookup.json'))
+  assert.equal(fixture.revision,revision)
+  assert.deepEqual(rows.map(r=>r.task),Object.keys(tasks))
+  for (const row of rows) {
+    const variants = questions(row.task)
+    assert.equal(variants.recall,tasks[row.task].question)
+    assert(variants.instructions.includes(variants.recall))
+    assert(variants.session.includes('Git history') && !variants.session.includes('\n'))
+    for (const arm of [row.before,row.after]) {
+      assert.equal(Boolean(arm.review),Boolean(tasks[row.task].edit))
+      assert.deepEqual(Object.keys(arm).filter(k=>k!=='review'),Object.keys(variants))
+      for (const hits of Object.values(arm)) {
+        assert(hits.length<=3)
+        assert.equal(new Set(hits).size,hits.length)
+      }
+    }
+  }
+  const recall = compareLookups(rows,'recall'), review = compareLookups(rows,'review')
+  assert.equal(recall.cases,28)
+  assert.equal(review.cases,10)
+  assert.deepEqual(review[1].gains,['planner','ignored'])
+  for (const [kind,expected] of Object.entries({
+    recall:[21,26,24,27],prose:[21,26,24,27],instructions:[17,26,18,27],session:[4,10,9,17],review:[3,5,7,8]
+  })) {
+    const result = compareLookups(rows,kind)
+    assert.deepEqual([result[1].before,result[1].after,result[3].before,result[3].after],expected)
+    for (const k of [1,3]) assert.deepEqual(result[k].losses,[])
+  }
+})
+
+test('replay all 180 published attempts against the schedule, patches and guide',()=>{
+  const data = JSON.parse(file('results.json'))
+  const lookups = JSON.parse(file('lookup.json'))
+  validate(data)
+  const {binary:timed,...base} = data.fixture
+  const {binary:corrected,...lookupBase} = lookups.fixture
+  assert.deepEqual(base,lookupBase)
+  assert.match(timed,/^[0-9a-f]{64}$/)
+  assert.match(corrected,/^[0-9a-f]{64}$/)
+  const patches = Object.fromEntries(lookups.rows.map(row=>[row.task,row.patch]))
+  const {overall,sections,models:byModel} = groups(data)
+  for (const [name,run] of Object.entries(data.runs)) {
+    assert.equal(run.rows.length,90)
+    for (const row of run.rows) {
+      assert.equal(row.patch,patches[row.task])
+      assert.equal(row.intact,true)
+      assert(row.answer && row.status==='ok')
+    }
+    const {shared,paired} = byModel[name]
+    for (const arm of arms) assert.equal(paired[arm].count,shared.length)
+    for (const task of shared) assert(run.rows.filter(r=>r.task===task).every(passed))
+  }
+  assert.deepEqual(arms.map(arm=>overall[arm].passed),[53,60,60])
+  assert.deepEqual(arms.map(arm=>sections.measurement[arm].passed),[5,12,12])
+  assert.deepEqual(arms.map(arm=>overall[arm].lookups),[0,25,60])
+  for (const arm of arms) {
+    assert.equal(overall[arm].count,60)
+    assert.equal(overall[arm].passed,Object.values(sections).reduce((n,s)=>n+s[arm].passed,0))
+  }
+})
+
+test('reject incomplete runs, changed prompts, mismatched patches and private client fields',()=>{
+  const data = JSON.parse(file('results.json'))
+  for (const edit of [
+    (run)=>run.rows.pop(),
+    (run)=>run.rows[0].prompt='0'.repeat(64),
+    (run)=>run.rows[0].patch='0'.repeat(64),
+    (run)=>run.rows[0].intact=false,
+    (run)=>run.rows[0].calls=-1,
+    (run)=>run.rows[0].privateLog='example',
+    (run)=>run.rows[0].answer={test:false},
+    (run)=>run.protocol='0'.repeat(64)
+  ]) {
+    const changed = structuredClone(data)
+    edit(changed.runs.sonnet)
+    assert.throws(()=>validate(changed))
+  }
+})
+
+test('regenerate the report and both published figures offline',()=>{
+  const raw = file('results.json')
+  const data = JSON.parse(raw)
+  assert.equal(report(data),file('RESULTS.md'))
+  assert.equal(chart(data),file('../../../website/assets/project.svg'))
+  assert.equal(chart(data,true),file('../../../website/assets/project-mobile.svg'))
+  assert.doesNotMatch(raw+report(data)+chart(data)+chart(data,true),/token|cached input|\/private\/tmp\/|\/Users\//i)
+})

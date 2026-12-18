@@ -2,6 +2,12 @@
 
 The [standalone benchmark](../../benchmark/README.md) defines the cases, protocol, grader and reports. The [comparison script](compare.cjs) uses the [Lorebin adapter](adapter.cjs) to run the standard comparison locally without an agent, an API key or a network connection.
 
+The [30-task benchmark](project/README.md) tests Sonnet 5.5 and GPT-6.1 Terra on the same Lorebin checkout with Git alone, Git plus the original project records and Git plus records and a guide excerpt. The [results](project/RESULTS.md) cover diff reviews, investigations, past measurements and questions with missing information.
+
+The [earlier historical benchmark](history/README.md) covers [two investigations and two code changes per model](history/RESULTS.md) on three checkouts. Both setups keep Git history. Only one includes the records that existed at each revision.
+
+The [synthetic study](sessions/README.md) separately compares project files alone, searchable Markdown notes and the same notes with one automatic Lorebin search. Those sessions had no Git history. You can [inspect the results](sessions/RESULTS.md) and regrade the answers offline.
+
 ## Run the offline report
 
 Run `zig build benchmark` from the repository root with Node.js 20 or later and the project's Zig toolchain. It builds Lorebin and prints the directory containing `report.md`, `summary.json` and the raw runs.
