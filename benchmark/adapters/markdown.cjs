@@ -1,9 +1,7 @@
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 
-function words(text) {
-  return new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu))
-}
+const words = text => new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu))
 
 function perform({mode, op, events, question, limit, maxBytes}) {
   assert.equal(mode, 'rank')

@@ -1,27 +1,27 @@
 const assert = require('node:assert/strict')
 const {execFileSync} = require('node:child_process')
-const {createHash} = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
+const {hash} = require('../../benchmark/suite.cjs')
 
 const binary = process.env.MEMORY_TARGET
 assert(binary, 'Pass --target with the path to the executable')
 const input = JSON.parse(fs.readFileSync(0, 'utf8'))
 const project = path.resolve('project')
 const run = (...args) => execFileSync(binary, ['--root', project, ...args], {encoding: 'utf8'}).trim()
-const query = (...args) => JSON.parse(run(...args, '--json')).result
+const query = (...args) => JSON.parse(run('--json', ...args)).result
 const index = 'sources.json'
 const records = fs.existsSync(index) ? JSON.parse(fs.readFileSync(index, 'utf8')) : {}
-const hash = text => createHash('sha256').update(text).digest('hex')
 
 function perform(importNotes) {
   switch (input.op) {
-    case 'put':
-      if (!fs.existsSync(index)) {
+    case 'put': {
+      const fresh = !fs.existsSync(index)
+      if (importNotes) assert(input.mode === 'rank' && fresh)
+      if (fresh) {
         fs.mkdirSync(project)
         run('init')
       }
-      if (importNotes) assert(input.mode === 'rank' && !fs.existsSync(index))
       for (const {source, text} of input.events) {
         let id = records[source]?.id
         if (importNotes) id = importNotes(project, source, text)
@@ -35,6 +35,7 @@ function perform(importNotes) {
       if (importNotes) run('sync')
       fs.writeFileSync(index, JSON.stringify(records))
       return {ok: true}
+    }
     case 'forget': {
       const {id} = records[input.source]
       const preview = query('remove', id, '--dry-run')
@@ -54,7 +55,7 @@ function perform(importNotes) {
       return {events}
     }
     case 'rank': {
-      const {matches} = JSON.parse(run('recall', '--limit', String(input.limit), '--max-bytes', String(input.maxBytes), '--json', '--', input.question)).result
+      const {matches} = query('recall', '--limit', String(input.limit), '--max-bytes', String(input.maxBytes), '--', input.question)
       const hits = matches.map(match => {
         const source = sourceOf(match.record.id)
         assert(match.passages.some(p => hash(p.text) === records[source].hash), 'Missing or clipped evidence')

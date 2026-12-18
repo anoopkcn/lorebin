@@ -14,8 +14,8 @@ const adapter = path.join(__dirname, 'adapter.cjs')
 const jobs = [
   ['recent', 'rank', 'Newest first'],
   ['overlap', 'rank', 'Word overlap'],
-  ['lorebin', 'rank', 'Lorebin'],
-  ['state', 'state', 'Lorebin']
+  ['lorebin', 'rank', 'Lorebin', adapter],
+  ['state', 'state', 'Lorebin', adapter]
 ]
 const engineeringJobs = [
   ['git', 'rank', 'Git', path.join(root,'benchmark/adapters/git.cjs')],
@@ -65,12 +65,12 @@ function compare(previousRuns, dir) {
   return {output, losses}
 }
 
-async function collect(args) {
-  const {values, positionals} = parseArgs({args, allowPositionals:true, options:{
+async function collect() {
+  const {values, positionals} = parseArgs({allowPositionals:true, options:{
     reader:{type:'boolean'}, baseline:{type:'string'}, pack:{type:'string', default:'standard'}, extra:{type:'string'}
   }})
-  const [action, binary, output] = positionals
-  assert(action === 'run' && binary && positionals.length <= 3, 'Use run BINARY [NEW_DIR] [--pack standard|engineering] [--extra N] [--reader] [--baseline DIR]')
+  const [binary, output] = positionals
+  assert(binary && positionals.length <= 2, 'Use BINARY [NEW_DIR] [--pack standard|engineering] [--extra N] [--reader] [--baseline DIR]')
   assert(['standard','engineering'].includes(values.pack), 'Use --pack standard or --pack engineering')
   const standard = values.pack === 'standard'
   if (values.extra !== undefined) {
@@ -79,10 +79,9 @@ async function collect(args) {
   const extra = Number(values.extra ?? 0)
   const data = standard ? suite() : suite({pack:path.join(root,'benchmark/packs/engineering.json'), extra, seed:extra ? 42 : 1})
   const target = fs.realpathSync(binary)
-  let dir = output
   if (values.reader) assert(process.env.OPENAI_API_KEY, 'Set OPENAI_API_KEY for --reader')
-  if (dir) fs.mkdirSync(dir)
-  else dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'benchmark-'))
+  if (output) fs.mkdirSync(output)
+  const dir = output || fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'benchmark-'))
   console.log('Benchmark runs saved in', dir)
   const typos = standard && typoSuite(dir)
   const previous = values.baseline && baseline(values.baseline, data, typos)
@@ -92,7 +91,7 @@ async function collect(args) {
   const results = {revision}
   function collectRun(key, mode, label, file, context) {
     const system = !context && label === 'Lorebin'
-    const result = run(data, mode, file || (system ? adapter : key), {label, target:system ? target : undefined, context})
+    const result = run(data, mode, file || key, {label, target:system ? target : undefined, context})
     if (system) result.manifest.revision = revision
     fs.writeFileSync(fileFor(dir,key), format(result), {flag:'wx'})
     const {stats, totals} = summarize(data, result)
@@ -130,4 +129,4 @@ async function collect(args) {
   fs.writeFileSync(path.join(dir,'report.md'), '# Lorebin benchmark\n\n' + sections.join('\n\n') + '\n', {flag:'wx'})
 }
 
-collect(process.argv.slice(2)).catch(error => { console.error(error.message); process.exitCode = 1 })
+collect().catch(error => { console.error(error.message); process.exitCode = 1 })

@@ -39,10 +39,8 @@ function stats(rows, grades) {
     const values = rows.map(fn)
     return values.every(Number.isFinite) ? values.reduce((a, b) => a + b, 0) : null
   }
-  function percentile(key, p) {
-    const values = rows.map(row => row[key]).sort((a,b) => a-b)
-    return values.every(Number.isFinite) ? values[Math.ceil(values.length * p) - 1] : null
-  }
+  const reads = rows.map(row => row.readMs).sort((a, b) => a - b)
+  const pct = p => reads.every(Number.isFinite) ? reads[Math.ceil(reads.length * p) - 1] : null
   const input = sum(row => row.usage?.input)
   const cached = sum(row => row.usage?.cached)
   const output = sum(row => row.usage?.output)
@@ -50,7 +48,7 @@ function stats(rows, grades) {
   return {
     mrr: reciprocal.length ? reciprocal.reduce((a, b) => a + b, 0) / reciprocal.length : null,
     calls: sum(row => row.calls), totalMs: sum(row => row.elapsedMs),
-    medianReadMs: percentile('readMs', 0.5), p95ReadMs: percentile('readMs', 0.95),
+    medianReadMs: pct(0.5), p95ReadMs: pct(0.95),
     input, cached, uncached: input === null ? null : input - cached, output,
     tokens: input === null ? null : input + output
   }
@@ -86,9 +84,8 @@ function csv(arms) {
   const keys = [...new Set(arms.flatMap(arm => arm.grades.flatMap(g => Object.keys(g))))]
   const lines = [['system', ...keys, 'elapsedMs', 'readMs', 'calls', 'input', 'cached', 'output']]
   for (const {manifest, grades, rows} of arms) {
-    const byId = new Map(rows.map(row => [row.id, row]))
-    for (const grade of grades) {
-      const row = byId.get(grade.id)
+    for (const [i, row] of align(grades, rows).entries()) {
+      const grade = grades[i]
       lines.push([manifest.label, ...keys.map(k => grade[k]), row.elapsedMs, row.readMs, row.calls,
         row.usage?.input, row.usage?.cached, row.usage?.output])
     }
@@ -145,4 +142,4 @@ function report(suite, runs, format) {
   return {output: blocks.join('\n\n'), regressed, pairs}
 }
 
-module.exports = {report, summarize, supportCounts, table}
+module.exports = {report, summarize, table}

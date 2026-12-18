@@ -40,18 +40,9 @@ function compareProbes(data, previous, current) {
   const after = probes(data, current)
   const gains = [], losses = []
   for (const [i, grade] of after.grades.entries()) {
-    if (grade.empty === before.grades[i].empty) continue
-    if (grade.empty) gains.push(grade.name)
-    else losses.push(grade.name)
+    if (grade.empty !== before.grades[i].empty) (grade.empty ? gains : losses).push(grade.name)
   }
   return {gains, losses, before:before.rows, after:after.rows}
-}
-
-function outputCost({manifest, rows, totals}) {
-  const bytes = rows.reduce((n,row) => n + row.bytes, 0)
-  const tokens = manifest.encoding ? rows.reduce((n,row) => n + row.tokens, 0) : Math.ceil(bytes / 4)
-  const successes = totals.complete[0]
-  return {bytes, tokens, perSuccess:successes ? tokens / successes : null, encoding:manifest.encoding || 'estimate'}
 }
 
 function reader({data, answers}) {
@@ -71,10 +62,13 @@ function reader({data, answers}) {
 
 function summary(clean, typo) {
   function searches(run) {
-    const {rank} = run
-    return {...rank.totals, ...outputCost(rank), mrr:rank.stats.mrr,
-      medianReadMs:rank.stats.medianReadMs, p95ReadMs:rank.stats.p95ReadMs,
-      reader:run.answers ? reader(run) : undefined}
+    const {manifest, rows, totals, stats} = run.rank
+    const bytes = rows.reduce((n, row) => n + row.bytes, 0)
+    const tokens = manifest.encoding ? rows.reduce((n, row) => n + row.tokens, 0) : Math.ceil(bytes / 4)
+    const successes = totals.complete[0]
+    return {...totals, bytes, tokens, perSuccess:successes ? tokens / successes : null,
+      encoding:manifest.encoding || 'estimate', mrr:stats.mrr, medianReadMs:stats.medianReadMs,
+      p95ReadMs:stats.p95ReadMs, reader:run.answers ? reader(run) : undefined}
   }
   const {empty, irrelevant} = probes(clean.data, clean.rank)
   return {clean:searches(clean), typo:searches(typo), spelling:paired(clean, typo), unrelated:{empty, irrelevant}}

@@ -18,7 +18,7 @@ pub fn build(b: *std.Build) void {
         tests.dependOn(&cli.step);
     }
 
-    const benchmark = b.addSystemCommand(&.{ "node", "tests/benchmark/compare.cjs", "run" });
+    const benchmark = b.addSystemCommand(&.{ "node", "tests/benchmark/compare.cjs" });
     benchmark.addArtifactArg(exe);
     benchmark.addPassthruArgs();
     b.step("benchmark", "Measure retrieval, typo resistance, output costs and persistence").dependOn(&benchmark.step);

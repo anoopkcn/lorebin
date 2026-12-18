@@ -21,13 +21,12 @@ function perform() {
       const query = words(input.question)
       const ranked = notes.reverse().map(e => ({...e, overlap: [...words(e.text)].filter(w => query.has(w)).length}))
       if (process.argv[2] === 'overlap') ranked.sort((a, b) => b.overlap - a.overlap)
-      let used = 0
       const hits = []
       for (const event of ranked) {
         const size = Buffer.byteLength(event.text)
-        if (hits.length === input.limit || used + size > input.maxBytes) break
+        if (hits.length === input.limit || size > input.maxBytes) break
         hits.push(event.source)
-        used += size
+        input.maxBytes -= size
       }
       return {hits}
     }

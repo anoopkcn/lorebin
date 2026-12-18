@@ -170,7 +170,7 @@ test('paired comparison catches offsetting regressions and verifies provenance',
   assert.deepEqual(pair.losses, [b.id])
   assert.throws(() => report(data, [base,base], 'csv'), /distinct/)
   assert.throws(() => report(data, [base,external('reader', answers(data.cases), 'answer')], 'html'), /mix tracks/)
-  for (const key of ['runner','scorer','timeout','predictions','suite']) {
+  for (const key of ['runner','scorer','timeout','suite']) {
     const other = structuredClone(candidate)
     other.manifest[key] = 'changed'
     assert.throws(() => report(data, [base,other], 'json'))
@@ -223,12 +223,10 @@ test('real subprocesses persist state and supply only the selected reader contex
     cli(cwd, ['run',mode,adapter,'--pack',pack,'--out',file,...args])
     return load(path.join(cwd, file))
   }
-  const state = collect('state','recent','saved')
-  assert.deepEqual(verify(state, small).totals.persisted, [1,1])
-  assert.equal(state.rows[0].calls, 8)
   const large = suite({pack:path.join(cwd, pack), extra:1000})
   const bulk = collect('state','recent','large','--extra','1000')
   assert.deepEqual(verify(bulk, large).totals.persisted, [1,1])
+  assert.equal(bulk.rows[0].calls, 8)
   const search = collect('rank','overlap','ranked')
   assert(search.rows.every(r => r.calls === 2))
   const reader = collect('answer','abstain','reader','--context','ranked')

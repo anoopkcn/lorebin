@@ -21,8 +21,7 @@ function perform({mode, op, events, question, limit, maxBytes}) {
   }
   assert.equal(op, 'rank')
   const common = new Set('a an the and or of on in at to for from by with is are was were how what which many did do does should may must can we it'.split(' '))
-  const words = question.toLowerCase().match(/[\p{L}\p{N}]+/gu) || []
-  const terms = words.filter(word => !common.has(word))
+  const terms = (question.toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).filter(word => !common.has(word))
   if (!terms.length) return {hits:[]}
   const pattern = '(^|[^[:alnum:]])(' + terms.join('|') + ')([^[:alnum:]]|$)'
   const log = git(['--git-dir=history', 'log', 'refs/heads/notes', '-i', '-E', '--grep=' + pattern,

@@ -65,7 +65,7 @@ test('a newly noisy history counts as a regression even when another clears up',
 
 test('reader requires a key before collecting data or creating its output directory', t => {
   const dir = path.join(temp(t), 'results')
-  const child = spawnSync(process.execPath, [path.join(__dirname,'compare.cjs'), 'run', process.execPath, '--reader', dir],
+  const child = spawnSync(process.execPath, [path.join(__dirname,'compare.cjs'), process.execPath, '--reader', dir],
     {encoding:'utf8', env:{...process.env, OPENAI_API_KEY:''}})
   assert.equal(child.status, 1)
   assert.match(child.stderr, /OPENAI_API_KEY/)
