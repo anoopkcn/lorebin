@@ -4,7 +4,7 @@ const fs = require('node:fs')
 const {parseArgs} = require('node:util')
 const {table} = require('../../../benchmark/report.cjs')
 const {tasks,category} = require('./cases.cjs')
-const {names,labels,categories,passed,stats,difference,validate,collect,groups} = require('./score.cjs')
+const {names,labels,categories,passed,stats,difference,spread,validate,collect,groups} = require('./score.cjs')
 const {arms} = require('./run.cjs')
 const {read,write} = require('./fixture.cjs')
 
@@ -18,6 +18,7 @@ const titles = {
 }
 const seconds = ms=>ms===null ? '-' : (ms/1000).toFixed(1)
 const ratio = s=>s.passed+'/'+s.count
+const count = n=>n.toLocaleString('en-US')
 
 function report(data) {
   validate(data)
@@ -32,16 +33,16 @@ function report(data) {
     const {all:summary,paired} = models[name]
     for (const k of arms) {
       const r = summary[k], p = paired[k]
-      all.push([label,labels[k],ratio(r),r.timeout,r.turns,r.calls,seconds(r.ms)])
+      all.push([label,labels[k],ratio(r),r.timeout,r.turns,r.calls,seconds(r.ms),count(r.input),count(r.output)])
       pairs.push([label,labels[k],p.count,p.medianCalls ?? '-',seconds(p.medianMs)])
       const m = stats(rows.filter(row=>row.arm===k && category(tasks[row.task])==='measurement'))
-      measurements.push([label,labels[k],ratio(m),m.calls,seconds(m.ms)])
+      measurements.push([label,labels[k],ratio(m),m.calls,seconds(m.ms),count(m.input)])
       if (k!=='git') {
         const reviews = rows.filter(row=>row.arm===k && tasks[row.task].edit)
         use.push([label,labels[k],r.lookups+'/'+r.count,stats(reviews).reviewed+'/'+reviews.length])
       }
     }
-    for (const [from,to] of [['git','records'],['records','guide'],['git','guide']]) {
+    for (const [from,to] of [['git','lorebin'],['git','records'],['lorebin','records']]) {
       const {both,gained,lost,neither} = difference(rows,from,to)
       changes.push([label,labels[from],labels[to],both,gained,lost,neither])
     }
@@ -69,8 +70,8 @@ function report(data) {
     }
   }
   return [
-    '# Git and project memory on 30 Lorebin questions',
-    'Sonnet and Terra answered correctly in '+ratio(overall.git)+' attempts with Git, '+ratio(overall.records)+' with Git and Lorebin, and '+ratio(overall.guide)+' with Git, Lorebin and a guide excerpt. Each answer had to get every field right. Each task ran once per model and setup.',
+    '# Git and Lorebin on 30 Lorebin questions',
+    'Sonnet and Terra answered correctly in '+ratio(overall.git)+' attempts with Git history, '+ratio(overall.lorebin)+' with Lorebin records and no Git history, and '+ratio(overall.records)+' with both. Each answer had to get every field right. Each task ran once per model and setup. Every session used '+data.fixture.version.replace('lorebin','Lorebin')+'.',
     'These were read-only questions about one project. They tested code review, investigations and the recovery of past measurements. The [earlier study](../history/RESULTS.md) also tested code changes.',
     '![Tasks passed and median calls and seconds on the same successful tasks](../../../website/assets/project.svg)',
     '## Where the scores changed',
@@ -79,7 +80,8 @@ function report(data) {
     '## Recovering past measurements',
     'The six measurement questions ask for earlier experimental results. Some values appear only in project records. For example, the [spelling correction experiment](../../../.lorebin/records/8f7nw2bfyc40/RECORD.md) recovered eight incomplete searches but pushed a useful result out of first place in three cases. Each model had to recover both outcomes.',
     'Totals here include all six attempts per model and setup, including unsuccessful searches.',
-    table(['Model','Setup','Passed','Total calls','Total seconds'],measurements),
+    table(['Model','Setup','Passed','Total calls','Total seconds','Input tokens'],measurements),
+    'Input tokens include cached input. On the other 24 questions, the token totals of the two setups with records were within '+spread(data)+'% of the Git setup for each model.',
     '## Same questions, different outcomes',
     table(['Model','From','To','Both passed','Gained','Lost','Neither passed'],changes),
     'A gain means only the second setup passed. A loss means only the first passed. A single pair cannot establish why the answer changed.',
@@ -88,10 +90,10 @@ function report(data) {
     table(['Model','Setup','Shared questions','Median calls','Median seconds'],pairs),
     '## All attempts',
     'Totals include wrong answers and sessions that reached a limit. A limit counts as a failure even if an earlier message contained an answer.',
-    table(['Model','Setup','Passed','Timeouts','Turn limits','Total calls','Total seconds'],all),
-    'The client denied '+denials[0]+' requests from Sonnet with Git, '+denials[1]+' with Lorebin and '+denials[2]+' with the guide. These requests count toward the totals.',
+    table(['Model','Setup','Passed','Timeouts','Turn limits','Total calls','Total seconds','Input tokens','Output tokens'],all),
+    'The client denied '+denials[0]+' requests from Sonnet with Git, '+denials[1]+' with Lorebin and '+denials[2]+' with both. These requests count toward the totals. The clients count tokens differently, so compare a model with itself.',
     '## Use of project records',
-    'The first column of counts includes explicit attempts to run a memory lookup or access a record path. The second counts attempts to run Lorebin review on the ten pending patches. These counts cannot establish that the agent read or used the result. A Git-only agent can follow a documentation link to a missing path.',
+    'The first column of counts includes explicit attempts to run a memory lookup or access a record path. The second counts attempts to run Lorebin review on the ten pending patches. These counts cannot establish that the agent read or used the result. An agent without the records can follow a documentation link to a missing path.',
     table(['Model','Setup','Lookups','Patch reviews'],use),
     '## Results by question',
     'Within each cell Sonnet appears first and Terra second. P means a pass, F a wrong or invalid answer, T a timeout and L a turn limit.',

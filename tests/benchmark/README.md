@@ -12,7 +12,7 @@ The [design experiments](design/README.md) test the revised candidate selection 
 
 The [skill comparison](skills/README.md) tests the complete current and proposed guides on the new CLI. It checks six questions and six changes to project state with GPT-6.1 Terra and Claude Sonnet 5.5.
 
-The [30-task benchmark](project/README.md) tests Sonnet 5.5 and GPT-6.1 Terra on the same Lorebin checkout with Git alone, Git plus the original project records and Git plus records and a guide excerpt. The [results](project/RESULTS.md) cover diff reviews, investigations, past measurements and questions with missing information.
+The [30-task benchmark](project/README.md) tests Sonnet 5.5 and GPT-6.1 Terra on the same Lorebin source with Git history alone, the original project records alone and both together. The [results](project/RESULTS.md) cover diff reviews, investigations, past measurements and questions with missing information.
 
 The [earlier historical benchmark](history/README.md) covers [two investigations and two code changes per model](history/RESULTS.md) on three checkouts. Both setups keep Git history. Only one includes the records that existed at each revision.
 

@@ -1,16 +1,16 @@
 # What does Lorebin add when an agent already has Git?
 
-Sonnet 5.5 and GPT-6.1 Terra recovered past measurements in **5 of 12 attempts with Git and 12 of 12 with Lorebin**. They answered the remaining 48 attempts correctly in every setup. Each model attempted the same 30 read-only tasks in three setups, with a fresh checkout for each attempt. The [results](RESULTS.md) and [chart](../../../website/assets/project.svg) cover all 180 sessions.
+Sonnet 5.5 and GPT-6.1 Terra recovered past measurements in **3 of 12 attempts with Git history, 12 of 12 with Lorebin records and no Git history, and 12 of 12 with both**. They answered the remaining 48 attempts correctly in every setup. Each model attempted the same 30 read-only tasks in three setups, with a fresh checkout for each attempt. The [results](RESULTS.md) and [chart](../../../website/assets/project.svg) cover all 180 sessions. Every session used Lorebin 0.14.0.
 
-Adding a guide increased the number of sessions with an attempted lookup from 25 of 60 to 60 of 60. The score was already 60 of 60 with records alone. Median calls on the questions each model solved in all three setups stayed at four for Sonnet and three for Terra. Median time rose for one model and fell for the other.
+The records alone were enough for these questions. Adding Git history to the records did not change any answer. With records the models also needed less work on the measurement questions. With Lorebin alone they made 36 calls and used 508,476 input tokens. With Git they made 112 calls and used 2,024,998 input tokens. On the other 24 questions the token totals of the setups with records were within 8% of the Git setup for each model.
 
 | Setup | What the agent can use |
 | --- | --- |
-| Git | Source, tests, docs, local Git history and the built CLI |
-| Git + Lorebin | The same checkout plus the 137 original records, a local index and a short description of the available commands |
-| Git + Lorebin + guide | The same records and command description plus the four steps from the updated skill's "Investigate or change code" section |
+| Git | Source, tests, docs, the local Git history of 315 commits and the built CLI |
+| Lorebin | The same files in a single commit with no earlier history, plus the 137 original records, a local index and a short description of the available commands |
+| Git + Lorebin | The Git checkout with its full history plus the same records, index and command description |
 
-No setup supplies lookup results. Agents decide which tools to call. The original source includes an earlier guide in all three setups. The last setup tests adding the new instructions to the prompt. It does not test whether a client discovers an installed skill.
+No setup supplies lookup results. Agents decide which tools to call. The original source includes an earlier guide for agents in all three setups. The prompt adds no other guide.
 
 ## Tasks and grading
 
@@ -29,13 +29,15 @@ The parser accepts surrounding prose only if it contains no other braces. All 18
 
 The agents did not implement patches in this comparison. The [earlier 24-session study](../history/README.md) includes two tasks where the agents wrote code and ran tests.
 
-## How we isolated the records
+## How we separated history and records
 
-The [fixture builder](fixture.cjs) uses [commit f3bdf13](https://github.com/anoopkcn/lorebin/commit/f3bdf135f9cfe85ad5ac169ea5d4309ddd838b38). It removes the root `.lorebin` directory from the entire exported history in every setup. This rewrites commit IDs and drops commits that only changed records. Both the Git and Lorebin checkouts have the same 315 remaining commits. Documentation links, record IDs in commit subjects and explanations already in the source stay in place. Following a documentation link in the Git setup can lead to a missing file.
+The [fixture builder](fixture.cjs) uses [commit f3bdf13](https://github.com/anoopkcn/lorebin/commit/f3bdf135f9cfe85ad5ac169ea5d4309ddd838b38). It removes the root `.lorebin` directory from the entire exported history. This rewrites commit IDs and drops commits that only changed records. The two setups with Git history have the same 315 remaining commits. Documentation links, record IDs in commit subjects and explanations already in the source stay in place. Following a documentation link in the Git setup can lead to a missing file.
 
-The builder checks the exported tree, refs and reachable objects and verifies that the record path has no history. It extracts the original records from the same commit separately. For the two setups with memory, the [runner](run.cjs) copies the records into a fresh trial and runs `./lb sync` before the clock starts. Every setup uses the same candidate executable as `./lb`. The historical checkout contains neither these questions nor the records from the current development session.
+For the Lorebin setup the builder copies the same files into a new repository and commits them once. The builder checks that this commit has the same tree as the last commit of the full history. `git log` shows one import commit there, and `git blame` credits every line to it. The repository remains so that a proposed change can still be an unstaged diff. The prompt for this setup says that the checkout has no Git history. The agents ran no history command in its 60 sessions.
 
-The collector checks the prompt, Git revision, patch, staging area, untracked source files, binary and record text. It replays the client events to verify the recorded answers and tool counts. The [published data](results.json) includes the setup order, answer fields, elapsed times, tool counts, client versions, guide excerpt and hashes. Raw sessions stay outside the repository.
+The builder checks the exported tree, refs and reachable objects and verifies that the record path has no history. It extracts the original records from the same commit separately. For the two setups with records, the [runner](run.cjs) copies the records into a fresh trial and runs `./lb sync` before the clock starts. Every setup uses the same candidate executable as `./lb`. The historical checkout contains neither these questions nor the records from the current development session.
+
+The collector checks the prompt, Git revision, patch, staging area, untracked source files, binary and record text. It replays the client events to verify the recorded answers and tool counts. The [published data](results.json) includes the setup order, answer fields, elapsed times, tool counts, input and output tokens, client versions, Lorebin version and hashes. Raw sessions stay outside the repository.
 
 ## Interpreting calls and time
 
@@ -48,17 +50,27 @@ The chart uses the median calls and seconds for tasks a model solved in all thre
 | Sonnet 5.5 | Claude Code with medium effort and up to 22 turns. Count tool requests. The client can deny commands outside its allowlist. |
 | GPT-6.1 Terra | Codex CLI with medium effort and a read-only sandbox. Count completed tool calls, including a single call that batches commands. |
 
-The runner used a 180-second timeout per session. The two clients ran concurrently with at most one active session per client. A memory lookup counts an explicit command or record path in a tool request. A request can fail, and indirect access can go undetected. A change in the answer need not come from a lookup.
+Input tokens are the client's reported total for a session and include input read from its cache. Output tokens are reported separately. The two clients send different system prompts and count tool output differently. We added the token counts after the run by replaying the stored client logs, and the runner now records them for each session. The comparison does not count the tokens spent writing the records.
 
-This is a development benchmark on one repository. We used the questions to inspect ranking while working on retrieval. We also ran a pilot on the tag filter to check client access before freezing the build. The pilot is excluded. The 180 sessions cover 30 distinct tasks. Changes in latency, caching and model behavior can affect individual pairs.
+The runner used a 180-second timeout per session. No session reached it. The two clients ran concurrently with at most one active session per client. A record lookup counts an explicit command or record path in a tool request. A request can fail, and indirect access can go undetected. A change in the answer need not come from a lookup.
 
-All timed sessions used the build identified by `fixture.binary` in the data. Later fixes handle repeated names and their citation order in a diff, files where only the timestamp changed, punctuation after a quoted file location and record IDs in requests for a particular response format. We compared the frozen build with the corrected build on all 30 questions and 10 diffs. The text and JSON outputs were identical.
+Agents tried a record lookup in 24 of 60 sessions with Lorebin alone and 26 of 60 with Git and Lorebin. All 24 sessions on measurement questions with records included one. The other questions could be answered from the source, so a score of 60 with Lorebin alone does not mean the records replaced the code.
 
-The published data retains the original runner hash. After collection we limited the runner to these two clients and replayed all 180 sessions. The prompts, session order, tool counts, answers and serialized results matched the original audit byte for byte.
+## Limits of this comparison
+
+This is a development benchmark on one repository. We used the questions to inspect ranking while working on retrieval. The 180 sessions cover 30 distinct tasks, and each task ran once per model and setup. Changes in latency, caching and model behavior can affect individual pairs.
+
+The records were written by people and agents who had the Git history. The Lorebin setup shows what the records and the current files preserve. It does not show what a project would record without version control.
+
+The first session of each client ran alone to check client access and is part of the data. We stopped the Terra run after three sessions to move it to another terminal. The session in progress was discarded and repeated.
+
+An [earlier run](https://github.com/anoopkcn/lorebin/blob/70048074e0f400d0d45968606dfde14101fab273/tests/benchmark/project/RESULTS.md) used a build from before 0.14.0 and older client versions. It had no setup without Git history. Its third setup added a guide excerpt to the prompt. The models passed 53 of 60 attempts with Git and 60 of 60 with Git and Lorebin, and recovered measurements in 5 of 12 attempts with Git. The guide led to more lookups and the same score.
+
+All timed sessions used the build identified by `fixture.version` and `fixture.binary` in the data. The data also records the hash of the runner. The scorer accepts that hash or the hash of the current runner.
 
 ## Check retrieval without running an agent
 
-The [lookup comparison](lookup.json) runs four wordings of each problem through `recall --brief` and the ten patches through `review --diff`. The reference build is the CLI from `f3bdf13`. The new build includes the fixes made after the timed sessions began. For each task, we checked for any designated source ID in the results. A matching record might cover only part of the task. A different record might also be useful.
+The [lookup comparison](lookup.json) runs four wordings of each problem through `recall --brief` and the ten patches through `review --diff`. The reference build is the CLI from `f3bdf13`. The new build includes fixes made before 0.14.0. Lorebin 0.14.0 returned the same record IDs as the new build for every lookup in the table. For each task, we checked for any designated source ID in the results. A matching record might cover only part of the task. A different record might also be useful.
 
 | Lookup | First before | First after | First three before | First three after |
 | --- | ---: | ---: | ---: | ---: |
@@ -68,7 +80,7 @@ The [lookup comparison](lookup.json) runs four wordings of each problem through 
 | Whole agent prompt | 4/28 | 10/28 | 9/28 | 17/28 |
 | Proposed diff | 3/10 | 5/10 | 7/10 | 8/10 |
 
-We added the three wording variations as a diagnostic after the live runs started. The [script](lookup.cjs) strips labels such as `(maxRows)`, adds short instructions or uses the entire Git-only prompt, including tool rules and the response schema. It replaces line breaks with spaces so the old CLI can read the entire prompt. For best results, give Lorebin the question and relevant code names. Leave out the instructions to the agent.
+We added the three wording variations as a diagnostic during the earlier run. The [script](lookup.cjs) strips labels such as `(maxRows)`, adds short instructions or uses the entire Git-only prompt, including tool rules and the response schema. It replaces line breaks with spaces so the old CLI can read the entire prompt. For best results, give Lorebin the question and relevant code names. Leave out the instructions to the agent.
 
 The four question rows exclude the two questions with no designated source. Both builds returned text for each original question. Check the cited passage before relying on a result. The lookup comparison measures retrieval separately from the agents' answers.
 

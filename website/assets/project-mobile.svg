@@ -1,115 +1,107 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="390" height="844" viewBox="0 0 390 844" role="img" aria-labelledby="title description">
-<title id="title">Git with and without Lorebin</title>
-<desc id="description">Git passed 53 of 60 attempts. Git + Lorebin passed 60 of 60 attempts. Git + Lorebin + guide passed 60 of 60 attempts. Each model's medians cover questions solved in all three setups.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="390" height="655" viewBox="0 0 390 655" role="img" aria-labelledby="title description">
+<title id="title">Git, Lorebin and both</title>
+<desc id="description">Git passed 51 of 60 attempts. Lorebin passed 60 of 60 attempts. Git + Lorebin passed 60 of 60 attempts. Each model's medians cover questions solved in all three setups.</desc>
 <rect width="100%" height="100%" rx="16" fill="#faf9f2"/>
 <g fill="#092f2e" font-family="Helvetica Neue,Arial,sans-serif" style="font-variant-numeric:tabular-nums">
-<text x="14" y="38" font-size="26" font-weight="700" text-anchor="start" fill="#092f2e">Git with and without Lorebin</text>
-<text x="14" y="66" font-size="17" font-weight="400" text-anchor="start" fill="#3e5955">30 questions in the Lorebin repository.</text>
-<text x="14" y="90" font-size="17" font-weight="400" text-anchor="start" fill="#3e5955">Two models, 180 read-only sessions.</text>
-<text x="14" y="128" font-size="18" font-weight="600" text-anchor="start" fill="#092f2e">Tasks passed across models</text>
-<text x="14" y="157" font-size="15" font-weight="500" text-anchor="start" fill="#3e5955">Questions</text>
-<text x="14" y="191" font-size="17" font-weight="700" text-anchor="start" fill="#092f2e">Overall</text>
-<text x="14" y="222" font-size="15" font-weight="400" text-anchor="start" fill="#3e5955">Diff reviews</text>
-<text x="14" y="250" font-size="15" font-weight="400" text-anchor="start" fill="#3e5955">Investigations</text>
-<text x="14" y="278" font-size="15" font-weight="400" text-anchor="start" fill="#3e5955">Measurements</text>
-<text x="14" y="306" font-size="15" font-weight="400" text-anchor="start" fill="#3e5955">Missing values</text>
-<text x="161" y="157" font-size="15" font-weight="600" text-anchor="middle" fill="#526770">Git</text>
-<rect x="121" y="166" width="80" height="36" rx="6" fill="#e7ecec"/>
-<text x="161" y="191" font-size="19" font-weight="700" text-anchor="middle" fill="#092f2e">53/60</text>
-<text x="161" y="222" font-size="16" font-weight="500" text-anchor="middle" fill="#092f2e">20/20</text>
-<text x="161" y="250" font-size="16" font-weight="500" text-anchor="middle" fill="#092f2e">20/20</text>
-<text x="161" y="278" font-size="16" font-weight="500" text-anchor="middle" fill="#092f2e">5/12</text>
-<text x="161" y="306" font-size="16" font-weight="500" text-anchor="middle" fill="#092f2e">8/8</text>
-<text x="247" y="157" font-size="15" font-weight="600" text-anchor="middle" fill="#1a679f">+ Lorebin</text>
-<rect x="207" y="166" width="80" height="36" rx="6" fill="#e1eef6"/>
-<text x="247" y="191" font-size="19" font-weight="700" text-anchor="middle" fill="#092f2e">60/60</text>
-<text x="247" y="222" font-size="16" font-weight="500" text-anchor="middle" fill="#092f2e">20/20</text>
-<text x="247" y="250" font-size="16" font-weight="500" text-anchor="middle" fill="#092f2e">20/20</text>
-<text x="247" y="278" font-size="16" font-weight="500" text-anchor="middle" fill="#092f2e">12/12</text>
-<text x="247" y="306" font-size="16" font-weight="500" text-anchor="middle" fill="#092f2e">8/8</text>
-<text x="333" y="157" font-size="15" font-weight="600" text-anchor="middle" fill="#a63f1c">+ Guide</text>
-<rect x="293" y="166" width="80" height="36" rx="6" fill="#f6e5da"/>
-<text x="333" y="191" font-size="19" font-weight="700" text-anchor="middle" fill="#092f2e">60/60</text>
-<text x="333" y="222" font-size="16" font-weight="500" text-anchor="middle" fill="#092f2e">20/20</text>
-<text x="333" y="250" font-size="16" font-weight="500" text-anchor="middle" fill="#092f2e">20/20</text>
-<text x="333" y="278" font-size="16" font-weight="500" text-anchor="middle" fill="#092f2e">12/12</text>
-<text x="333" y="306" font-size="16" font-weight="500" text-anchor="middle" fill="#092f2e">8/8</text>
-<rect x="10" y="346" width="370" height="35" rx="5" fill="#dfeee9"/>
-<text x="18" y="370" font-size="17" font-weight="700" text-anchor="start" fill="#092f2e">Sonnet 5.5</text>
-<text x="372" y="370" font-size="15" font-weight="500" text-anchor="end" fill="#3e5955">25 shared</text>
-<text x="161" y="406" font-size="15" font-weight="600" text-anchor="middle" fill="#526770">Git</text>
-<text x="14" y="436" font-size="16" font-weight="500" text-anchor="start" fill="#3e5955">Passed</text>
-<rect x="124" y="442" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
-<rect x="124" y="442" width="61.67" height="5" rx="2.5" fill="#526770"/>
-<text x="161" y="436" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">25/30</text>
-<text x="14" y="471" font-size="16" font-weight="500" text-anchor="start" fill="#3e5955">Calls</text>
-<rect x="124" y="477" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
-<rect x="124" y="477" width="74" height="5" rx="2.5" fill="#526770"/>
-<text x="161" y="471" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">4</text>
-<text x="14" y="506" font-size="16" font-weight="500" text-anchor="start" fill="#3e5955">Seconds</text>
-<rect x="124" y="512" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
-<rect x="124" y="512" width="70.26" height="5" rx="2.5" fill="#526770"/>
-<text x="161" y="506" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">10.8</text>
-<text x="247" y="406" font-size="15" font-weight="600" text-anchor="middle" fill="#1a679f">+ Lorebin</text>
-<rect x="210" y="442" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
-<rect x="210" y="442" width="74" height="5" rx="2.5" fill="#1a679f"/>
-<text x="247" y="436" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">30/30</text>
-<rect x="210" y="477" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
-<rect x="210" y="477" width="74" height="5" rx="2.5" fill="#1a679f"/>
-<text x="247" y="471" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">4</text>
-<rect x="210" y="512" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
-<rect x="210" y="512" width="74" height="5" rx="2.5" fill="#1a679f"/>
-<text x="247" y="506" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">11.4</text>
-<text x="333" y="406" font-size="15" font-weight="600" text-anchor="middle" fill="#a63f1c">+ Guide</text>
-<rect x="296" y="442" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
-<rect x="296" y="442" width="74" height="5" rx="2.5" fill="#a63f1c"/>
-<text x="333" y="436" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">30/30</text>
-<rect x="296" y="477" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
-<rect x="296" y="477" width="74" height="5" rx="2.5" fill="#a63f1c"/>
-<text x="333" y="471" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">4</text>
-<rect x="296" y="512" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
-<rect x="296" y="512" width="67.99" height="5" rx="2.5" fill="#a63f1c"/>
-<text x="333" y="506" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">10.4</text>
-<rect x="10" y="531" width="370" height="35" rx="5" fill="#dfeee9"/>
-<text x="18" y="555" font-size="17" font-weight="700" text-anchor="start" fill="#092f2e">GPT-6.1 Terra</text>
-<text x="372" y="555" font-size="15" font-weight="500" text-anchor="end" fill="#3e5955">28 shared</text>
-<text x="161" y="591" font-size="15" font-weight="600" text-anchor="middle" fill="#526770">Git</text>
-<text x="14" y="621" font-size="16" font-weight="500" text-anchor="start" fill="#3e5955">Passed</text>
-<rect x="124" y="627" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
-<rect x="124" y="627" width="69.07" height="5" rx="2.5" fill="#526770"/>
-<text x="161" y="621" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">28/30</text>
-<text x="14" y="656" font-size="16" font-weight="500" text-anchor="start" fill="#3e5955">Calls</text>
-<rect x="124" y="662" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
-<rect x="124" y="662" width="74" height="5" rx="2.5" fill="#526770"/>
-<text x="161" y="656" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">3</text>
-<text x="14" y="691" font-size="16" font-weight="500" text-anchor="start" fill="#3e5955">Seconds</text>
-<rect x="124" y="697" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
-<rect x="124" y="697" width="56.86" height="5" rx="2.5" fill="#526770"/>
-<text x="161" y="691" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">9.4</text>
-<text x="247" y="591" font-size="15" font-weight="600" text-anchor="middle" fill="#1a679f">+ Lorebin</text>
-<rect x="210" y="627" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
-<rect x="210" y="627" width="74" height="5" rx="2.5" fill="#1a679f"/>
-<text x="247" y="621" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">30/30</text>
-<rect x="210" y="662" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
-<rect x="210" y="662" width="74" height="5" rx="2.5" fill="#1a679f"/>
-<text x="247" y="656" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">3</text>
-<rect x="210" y="697" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
-<rect x="210" y="697" width="54.28" height="5" rx="2.5" fill="#1a679f"/>
-<text x="247" y="691" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">8.9</text>
-<text x="333" y="591" font-size="15" font-weight="600" text-anchor="middle" fill="#a63f1c">+ Guide</text>
-<rect x="296" y="627" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
-<rect x="296" y="627" width="74" height="5" rx="2.5" fill="#a63f1c"/>
-<text x="333" y="621" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">30/30</text>
-<rect x="296" y="662" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
-<rect x="296" y="662" width="74" height="5" rx="2.5" fill="#a63f1c"/>
-<text x="333" y="656" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">3</text>
-<rect x="296" y="697" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
-<rect x="296" y="697" width="74" height="5" rx="2.5" fill="#a63f1c"/>
-<text x="333" y="691" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">12.2</text>
-<rect x="14" y="725" width="362" height="1" rx="4" fill="#c9d7d1"/>
-<text x="14" y="753" font-size="16" font-weight="500" text-anchor="start" fill="#092f2e">Agents tried a lookup in 25/60 sessions</text>
-<text x="14" y="777" font-size="16" font-weight="500" text-anchor="start" fill="#092f2e">with Lorebin and 60/60 with the guide.</text>
-<text x="14" y="799" font-size="16" font-weight="400" text-anchor="start" fill="#3e5955">Calls and seconds are medians for tasks</text>
-<text x="14" y="821" font-size="16" font-weight="400" text-anchor="start" fill="#3e5955">the model passed in all three setups.</text>
+<text x="14" y="24" font-size="17" font-weight="400" text-anchor="start" fill="#3e5955">Two models answered 30 read-only questions.</text>
+<text x="14" y="48" font-size="17" font-weight="400" text-anchor="start" fill="#3e5955">Every field had to be correct.</text>
+<rect x="10" y="74" width="370" height="35" rx="5" fill="#dfeee9"/>
+<text x="18" y="98" font-size="17" font-weight="700" text-anchor="start" fill="#092f2e">Sonnet 5.5</text>
+<text x="372" y="98" font-size="15" font-weight="500" text-anchor="end" fill="#3e5955">24 shared</text>
+<text x="161" y="134" font-size="15" font-weight="600" text-anchor="middle" fill="#526770">Git</text>
+<text x="14" y="164" font-size="16" font-weight="500" text-anchor="start" fill="#3e5955">Passed</text>
+<rect x="124" y="170" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
+<rect x="124" y="170" width="59.2" height="5" rx="2.5" fill="#526770"/>
+<text x="161" y="164" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">24/30</text>
+<text x="14" y="199" font-size="16" font-weight="500" text-anchor="start" fill="#3e5955">Calls</text>
+<rect x="124" y="205" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
+<rect x="124" y="205" width="74" height="5" rx="2.5" fill="#526770"/>
+<text x="161" y="199" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">5</text>
+<text x="14" y="234" font-size="16" font-weight="500" text-anchor="start" fill="#3e5955">Seconds</text>
+<rect x="124" y="240" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
+<rect x="124" y="240" width="70.05" height="5" rx="2.5" fill="#526770"/>
+<text x="161" y="234" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">11.0</text>
+<text x="14" y="269" font-size="16" font-weight="500" text-anchor="start" fill="#3e5955">Tokens</text>
+<rect x="124" y="275" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
+<rect x="124" y="275" width="74" height="5" rx="2.5" fill="#526770"/>
+<text x="161" y="269" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">2.06M</text>
+<text x="247" y="134" font-size="15" font-weight="600" text-anchor="middle" fill="#2e8424">Lorebin</text>
+<rect x="210" y="170" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
+<rect x="210" y="170" width="74" height="5" rx="2.5" fill="#2e8424"/>
+<text x="247" y="164" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">30/30</text>
+<rect x="210" y="205" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
+<rect x="210" y="205" width="59.2" height="5" rx="2.5" fill="#2e8424"/>
+<text x="247" y="199" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">4</text>
+<rect x="210" y="240" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
+<rect x="210" y="240" width="65.89" height="5" rx="2.5" fill="#2e8424"/>
+<text x="247" y="234" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">10.3</text>
+<rect x="210" y="275" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
+<rect x="210" y="275" width="47.42" height="5" rx="2.5" fill="#2e8424"/>
+<text x="247" y="269" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">1.32M</text>
+<text x="333" y="134" font-size="15" font-weight="600" text-anchor="middle" fill="#1a679f">Both</text>
+<rect x="296" y="170" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
+<rect x="296" y="170" width="74" height="5" rx="2.5" fill="#1a679f"/>
+<text x="333" y="164" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">30/30</text>
+<rect x="296" y="205" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
+<rect x="296" y="205" width="59.2" height="5" rx="2.5" fill="#1a679f"/>
+<text x="333" y="199" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">4</text>
+<rect x="296" y="240" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
+<rect x="296" y="240" width="74" height="5" rx="2.5" fill="#1a679f"/>
+<text x="333" y="234" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">11.6</text>
+<rect x="296" y="275" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
+<rect x="296" y="275" width="54.92" height="5" rx="2.5" fill="#1a679f"/>
+<text x="333" y="269" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">1.53M</text>
+<rect x="10" y="294" width="370" height="35" rx="5" fill="#dfeee9"/>
+<text x="18" y="318" font-size="17" font-weight="700" text-anchor="start" fill="#092f2e">GPT-6.1 Terra</text>
+<text x="372" y="318" font-size="15" font-weight="500" text-anchor="end" fill="#3e5955">27 shared</text>
+<text x="161" y="354" font-size="15" font-weight="600" text-anchor="middle" fill="#526770">Git</text>
+<text x="14" y="384" font-size="16" font-weight="500" text-anchor="start" fill="#3e5955">Passed</text>
+<rect x="124" y="390" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
+<rect x="124" y="390" width="66.6" height="5" rx="2.5" fill="#526770"/>
+<text x="161" y="384" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">27/30</text>
+<text x="14" y="419" font-size="16" font-weight="500" text-anchor="start" fill="#3e5955">Calls</text>
+<rect x="124" y="425" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
+<rect x="124" y="425" width="74" height="5" rx="2.5" fill="#526770"/>
+<text x="161" y="419" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">3</text>
+<text x="14" y="454" font-size="16" font-weight="500" text-anchor="start" fill="#3e5955">Seconds</text>
+<rect x="124" y="460" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
+<rect x="124" y="460" width="74" height="5" rx="2.5" fill="#526770"/>
+<text x="161" y="454" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">10.6</text>
+<text x="14" y="489" font-size="16" font-weight="500" text-anchor="start" fill="#3e5955">Tokens</text>
+<rect x="124" y="495" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
+<rect x="124" y="495" width="74" height="5" rx="2.5" fill="#526770"/>
+<text x="161" y="489" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">2.61M</text>
+<text x="247" y="354" font-size="15" font-weight="600" text-anchor="middle" fill="#2e8424">Lorebin</text>
+<rect x="210" y="390" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
+<rect x="210" y="390" width="74" height="5" rx="2.5" fill="#2e8424"/>
+<text x="247" y="384" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">30/30</text>
+<rect x="210" y="425" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
+<rect x="210" y="425" width="49.33" height="5" rx="2.5" fill="#2e8424"/>
+<text x="247" y="419" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">2</text>
+<rect x="210" y="460" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
+<rect x="210" y="460" width="64.99" height="5" rx="2.5" fill="#2e8424"/>
+<text x="247" y="454" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">9.3</text>
+<rect x="210" y="495" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
+<rect x="210" y="495" width="47.82" height="5" rx="2.5" fill="#2e8424"/>
+<text x="247" y="489" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">1.68M</text>
+<text x="333" y="354" font-size="15" font-weight="600" text-anchor="middle" fill="#1a679f">Both</text>
+<rect x="296" y="390" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
+<rect x="296" y="390" width="74" height="5" rx="2.5" fill="#1a679f"/>
+<text x="333" y="384" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">30/30</text>
+<rect x="296" y="425" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
+<rect x="296" y="425" width="74" height="5" rx="2.5" fill="#1a679f"/>
+<text x="333" y="419" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">3</text>
+<rect x="296" y="460" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
+<rect x="296" y="460" width="72.09" height="5" rx="2.5" fill="#1a679f"/>
+<text x="333" y="454" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">10.3</text>
+<rect x="296" y="495" width="74" height="5" rx="2.5" fill="#e1e6e1"/>
+<rect x="296" y="495" width="52.34" height="5" rx="2.5" fill="#1a679f"/>
+<text x="333" y="489" font-size="16" font-weight="600" text-anchor="middle" fill="#092f2e">1.84M</text>
+<rect x="14" y="523" width="362" height="1" rx="4" fill="#c9d7d1"/>
+<text x="14" y="551" font-size="16" font-weight="500" text-anchor="start" fill="#092f2e">Agents looked up records in 24/60 sessions</text>
+<text x="14" y="575" font-size="16" font-weight="500" text-anchor="start" fill="#092f2e">with Lorebin and 26/60 with both.</text>
+<text x="14" y="597" font-size="16" font-weight="400" text-anchor="start" fill="#3e5955">Calls and seconds are medians for tasks the</text>
+<text x="14" y="619" font-size="16" font-weight="400" text-anchor="start" fill="#3e5955">model passed in all three setups. Tokens are</text>
+<text x="14" y="641" font-size="16" font-weight="400" text-anchor="start" fill="#3e5955">input totals for all 30 questions.</text>
 </g>
 </svg>

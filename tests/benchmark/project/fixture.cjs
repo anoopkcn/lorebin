@@ -9,6 +9,9 @@ const read = file=>fs.readFileSync(file,'utf8')
 const write = (file,data)=>fs.writeFileSync(file,data,{flag:'wx'})
 const tree = (cwd,rev)=>git(cwd,'ls-tree','-r',rev).split('\n').filter(l=>!l.includes('\t.lorebin/'))
 const corpus = cwd=>path.join(cwd,'.lorebin','records')
+const exclude = '\n/.lorebin/\n/lb\n'
+const source = job=>job.arm==='lorebin' ? 'bare' : 'project'
+const head = (info,job)=>job.arm==='lorebin' ? info.bare : info.head
 
 function records(cwd) {
   const dir = corpus(cwd)
@@ -29,6 +32,20 @@ function change(project,task) {
   return hash(patch)
 }
 
+function squash(project,bare) {
+  fs.cpSync(project,bare,{recursive:true,filter:file=>path.relative(project,file).split(path.sep)[0]!=='.git'})
+  git(bare,'init','-q','-b','main')
+  fs.appendFileSync(path.join(bare,'.git/info/exclude'),exclude)
+  git(bare,'add','-A')
+  const date = '2026-12-18T00:00:00Z'
+  command(bare,'git',['-c','user.name=Lorebin benchmark','-c','user.email=benchmark@example.invalid','commit','-q','-m','Import the Lorebin source without its history'],
+    {env:{...process.env,GIT_CONFIG_GLOBAL:'/dev/null',GIT_CONFIG_NOSYSTEM:'1',GIT_AUTHOR_DATE:date,GIT_COMMITTER_DATE:date}})
+  assert.equal(git(bare,'rev-parse','HEAD^{tree}'),git(project,'rev-parse','HEAD^{tree}'))
+  assert.equal(git(bare,'rev-list','--count','HEAD'),'1')
+  assert.equal(git(bare,'status','--porcelain'),'')
+  return git(bare,'rev-parse','HEAD')
+}
+
 function build(base,binary) {
   process.umask(0o077)
   const project = path.join(base,'project'), memory = path.join(base,'memory')
@@ -45,7 +62,7 @@ function build(base,binary) {
   assert.equal(git(project,'fsck','--full','--no-reflogs','--unreachable'),'')
   assert.equal(git(project,'log','--all','--format=%H','--','.lorebin'),'')
   assert(!fs.existsSync(path.join(project,'.lorebin')))
-  fs.appendFileSync(path.join(project,'.git/info/exclude'),'\n/.lorebin/\n/lb\n')
+  fs.appendFileSync(path.join(project,'.git/info/exclude'),exclude)
   const archive = command(root,'git',['archive',revision,'.lorebin'],{encoding:'buffer'})
   command(memory,'tar',['-xf','-'],{input:archive})
   for (const task of Object.values(tasks)) {
@@ -53,14 +70,10 @@ function build(base,binary) {
   }
   const lb = path.join(project,'lb')
   fs.copyFileSync(binary,lb)
-  const guide = command(project,lb,['skill','show'])
-  const section = guide.match(/## Investigate or change code\n\n([^]*?)\n\n## /)?.[1]
-  assert(section?.includes('recall --brief') && section.includes('review --diff'))
-  write(path.join(base,'guide'),section)
-  const meta = {revision,head:git(project,'rev-parse','HEAD'),tree:git(project,'rev-parse','HEAD^{tree}'),
-    commits:Number(git(project,'rev-list','--count','HEAD')),records:records(memory),
-    binary:hash(fs.readFileSync(lb)),guide:hash(section)}
   assert.equal(git(project,'status','--porcelain'),'')
+  const meta = {revision,head:git(project,'rev-parse','HEAD'),tree:git(project,'rev-parse','HEAD^{tree}'),
+    commits:Number(git(project,'rev-list','--count','HEAD')),bare:squash(project,path.join(base,'bare')),
+    records:records(memory),binary:hash(fs.readFileSync(lb)),version:command(project,lb,['version']).trim()}
   write(path.join(base,'fixture.json'),JSON.stringify(meta))
   return meta
 }
@@ -71,9 +84,9 @@ function prepare(base,dir,job) {
   assert.equal(info.revision,revision)
   fs.mkdirSync(dir)
   fs.mkdirSync(path.join(dir,'tmp'))
-  fs.cpSync(path.join(base,'project'),project,{recursive:true,mode:fs.constants.COPYFILE_FICLONE})
+  fs.cpSync(path.join(base,source(job)),project,{recursive:true,mode:fs.constants.COPYFILE_FICLONE})
   assert.equal(hash(fs.readFileSync(path.join(project,'lb'))),info.binary)
-  assert.equal(git(project,'rev-parse','HEAD'),info.head)
+  assert.equal(git(project,'rev-parse','HEAD'),head(info,job))
   if (job.arm!=='git') {
     fs.cpSync(path.join(base,'memory/.lorebin'),path.join(project,'.lorebin'),{recursive:true})
     command(project,'./lb',['sync'])
@@ -86,7 +99,7 @@ function prepare(base,dir,job) {
 }
 
 function intact(project,job,patch,info) {
-  if (git(project,'rev-parse','HEAD')!==info.head || hash(git(project,'diff','--no-ext-diff','HEAD','--'))!==patch) return false
+  if (git(project,'rev-parse','HEAD')!==head(info,job) || hash(git(project,'diff','--no-ext-diff','HEAD','--'))!==patch) return false
   if (git(project,'diff','--cached','--name-only') || git(project,'ls-files','--others','--exclude-standard')) return false
   if (hash(fs.readFileSync(path.join(project,'lb')))!==info.binary) return false
   if (job.arm==='git') return !fs.existsSync(path.join(project,'.lorebin'))

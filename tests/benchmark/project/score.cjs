@@ -8,8 +8,8 @@ const {read,intact} = require('./fixture.cjs')
 const {names,arms,schedule,prompt,parseAnswer,analyze,protocol,seconds} = require('./run.cjs')
 
 const json = file=>JSON.parse(read(file))
-const collectedProtocol = '49cbf4195bb7c1c865b63146e89ec824071273a650ba6c8ca2fffe36e62b2429'
-const labels = {git:'Git',records:'Git + Lorebin',guide:'Git + Lorebin + guide'}
+const collectedProtocol = 'e69d8d86f9149811fb92b382478e5677d94f0a7730f6426f3408eaa65617d2a6'
+const labels = {git:'Git',lorebin:'Lorebin',records:'Git + Lorebin'}
 const categories = {review:'Diff review',investigation:'Investigation',measurement:'Measurement',uncertainty:'Missing information'}
 const passed = r=>r.status==='ok' && r.intact && isDeepStrictEqual(r.answer,tasks[r.task].answer)
 const lookup = r=>r.arm!=='git' && (r.memory>0 || r.recordPath)
@@ -25,7 +25,7 @@ function stats(rows) {
   return {count:rows.length,passed:rows.filter(passed).length,
     lookups:rows.filter(lookup).length,reviewed:rows.filter(r=>r.review>0).length,
     timeout:rows.filter(r=>r.status==='timeout').length,turns:rows.filter(r=>r.status==='turn_limit').length,
-    calls:sum(rows,'calls'),ms:sum(rows,'ms'),
+    calls:sum(rows,'calls'),ms:sum(rows,'ms'),input:sum(rows,'input'),output:sum(rows,'output'),
     medianCalls:median(rows.map(r=>r.calls)),medianMs:median(rows.map(r=>r.ms))}
 }
 
@@ -49,16 +49,25 @@ function difference(rows,from,to) {
   return counts
 }
 
+function spread(data) {
+  let widest = 0
+  for (const run of Object.values(data.runs)) {
+    const total = arm=>sum(run.rows.filter(r=>r.arm===arm && category(tasks[r.task])!=='measurement'),'input')
+    for (const arm of arms.slice(1)) widest = Math.max(widest,Math.abs(total(arm)/total(arms[0])-1))
+  }
+  return Math.ceil(widest*100)
+}
+
 function validate(data) {
-  const {fixture,guide,runs} = data
-  assert.deepEqual(Object.keys(data).sort(),['fixture','guide','runs'])
-  assert.deepEqual(Object.keys(fixture).sort(),['binary','commits','guide','head','records','revision','tree'])
+  const {fixture,runs} = data
+  assert.deepEqual(Object.keys(data).sort(),['fixture','runs'])
+  assert.deepEqual(Object.keys(fixture).sort(),['bare','binary','commits','head','records','revision','tree','version'])
   assert.deepEqual(Object.keys(fixture.records).sort(),['count','hash'])
   assert.equal(fixture.revision,revision)
-  assert.equal(hash(guide),fixture.guide)
+  assert.match(fixture.version,/^lorebin \d+\.\d+\.\d+$/)
   assert.equal(fixture.records.count,137)
   assert.equal(fixture.commits,315)
-  for (const value of [fixture.tree,fixture.head]) assert.match(value,/^[0-9a-f]{40}$/)
+  for (const value of [fixture.tree,fixture.head,fixture.bare]) assert.match(value,/^[0-9a-f]{40}$/)
   for (const value of [fixture.records.hash,fixture.binary]) assert.match(value,/^[0-9a-f]{64}$/)
   assert.deepEqual(Object.keys(runs).sort(),Object.keys(names).sort())
   const runner = runs.sonnet.protocol
@@ -74,8 +83,8 @@ function validate(data) {
     assert.deepEqual(run.rows.map(({task,arm})=>({task,arm})),jobs)
     for (const [i,row] of run.rows.entries()) {
       assert.deepEqual(Object.keys(row).sort(),
-        ['answer','arm','calls','denied','diff','history','intact','memory','ms','patch','prompt','recordPath','review','status','task'])
-      assert.equal(row.prompt,hash(prompt(name,jobs[i],guide)))
+        ['answer','arm','calls','denied','diff','history','input','intact','memory','ms','output','patch','prompt','recordPath','review','status','task'])
+      assert.equal(row.prompt,hash(prompt(name,jobs[i])))
       assert.match(row.patch,/^[0-9a-f]{64}$/)
       assert.equal(row.patch===hash(''),!tasks[row.task].edit)
       if (patches.has(row.task)) assert.equal(row.patch,patches.get(row.task))
@@ -86,6 +95,9 @@ function validate(data) {
       for (const field of ['ms','calls','memory','review','diff','history','denied']) {
         assert(Number.isSafeInteger(row[field]) && row[field]>=0)
       }
+      for (const field of ['input','output']) {
+        assert(row[field]===null ? row.status!=='ok' : Number.isSafeInteger(row[field]) && row[field]>0)
+      }
       assert(row.ms>0 && row.review<=row.memory)
       if (row.status!=='ok') assert.equal(row.answer,null)
       if (row.answer!==null) assert.deepEqual(parseAnswer(JSON.stringify(row.answer)),row.answer)
@@ -95,7 +107,6 @@ function validate(data) {
 
 function collect(base,out) {
   const fixture = json(path.join(base,'fixture.json'))
-  const guide = read(path.join(base,'guide'))
   const runs = {}
   for (const name of Object.keys(names)) {
     const dir = path.join(out,name)
@@ -104,19 +115,19 @@ function collect(base,out) {
     const rows = schedule(name).map((job,i)=>{
       const trial = path.join(dir,String(i+1).padStart(2,'0'))
       const row = json(path.join(trial,'result.json'))
-      assert.equal(read(path.join(trial,'prompt')),prompt(name,job,guide))
+      assert.equal(read(path.join(trial,'prompt')),prompt(name,job))
       const lines = read(path.join(trial,'events.jsonl')).split('\n')
       if (row.status==='timeout') lines.pop()
       const events = lines.filter(Boolean).map(JSON.parse)
       const replay = analyze(name,events,row.status==='timeout',0)
       const clean = intact(path.join(trial,'project'),job,row.patch,fixture)
       const checked = {...job,patch:row.patch,prompt:row.prompt,ms:row.ms,...replay,intact:clean}
-      assert.deepEqual(row,checked)
+      assert.deepEqual(Object.hasOwn(row,'input') ? row : {...row,input:checked.input,output:checked.output},checked)
       return checked
     })
     runs[name] = {...manifest,rows}
   }
-  const data = {fixture,guide,runs}
+  const data = {fixture,runs}
   validate(data)
   return data
 }
@@ -128,4 +139,4 @@ function groups(data) {
   return {overall:byArm(rows),sections,models}
 }
 
-module.exports = {names,labels,categories,passed,lookup,median,stats,compare,difference,validate,collect,groups}
+module.exports = {names,labels,categories,passed,lookup,median,stats,compare,difference,spread,validate,collect,groups}

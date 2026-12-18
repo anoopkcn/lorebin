@@ -38,10 +38,10 @@ test('rotate all six orders for each client and keep the question fixed',()=>{
       const order = trio.map(j=>j.arm).join('/')
       orders.set(order,(orders.get(order) || 0)+1)
       for (const job of trio) {
-        const q = prompt(name,job,'test-guide')
+        const q = prompt(name,job)
         assert(q.startsWith(task.question+'\n'))
-        assert(q.includes('Git history'))
-        assert.equal(q.includes('test-guide'),job.arm==='guide')
+        assert.equal(q.includes('local Git history'),job.arm!=='lorebin')
+        assert.equal(q.includes('no Git history'),job.arm==='lorebin')
         assert.equal(q.includes('original project records'),job.arm!=='git')
         for (const id of task.sources) assert(!q.includes(id))
       }
@@ -67,14 +67,18 @@ test('count completed client calls separately from shell commands in a batch',()
     {type:'item.completed',item:{type:'command_execution',command:'git show HEAD'}},
     {type:'item.completed',item:{type:'command_execution',command:'./lb review --diff'}},
     {type:'item.completed',item:{type:'tool_call'}},
-    {type:'item.completed',item:{type:'agent_message',text:'{"found":1}'}}
+    {type:'item.completed',item:{type:'agent_message',text:'{"found":1}'}},
+    {type:'turn.completed',usage:{input_tokens:900,cached_input_tokens:700,output_tokens:40}}
   ]
   const row = analyze('terra',events,false,0)
   assert.deepEqual(row.answer,{found:1})
   assert.equal(row.calls,1)
+  assert.equal(row.input,900)
+  assert.equal(row.output,40)
+  assert.equal(analyze('terra',events.slice(0,4),false,0).input,null)
   assert.equal(row.review,1)
   assert.equal(row.history,1)
-  assert(lookup({...row,arm:'guide'}))
+  assert(lookup({...row,arm:'lorebin'}))
   assert(!lookup({...row,arm:'git',recordPath:true}))
   const timeout = analyze('terra',events,true,124)
   assert.equal(timeout.calls,1)
@@ -84,20 +88,20 @@ test('count completed client calls separately from shell commands in a batch',()
 
 test('match actual tasks across the three successful setups before comparing timing and calls',()=>{
   const rows = schedule('sonnet').map(job=>({...job,intact:true,status:'ok',answer:tasks[job.task].answer,ms:200,calls:4}))
-  Object.assign(rows.find(r=>r.task==='retries' && r.arm==='guide'),{status:'timeout',ms:180000,calls:80})
+  Object.assign(rows.find(r=>r.task==='retries' && r.arm==='records'),{status:'timeout',ms:180000,calls:80})
   rows.find(r=>r.task==='reader' && r.arm==='git').answer=null
   const {all,paired,shared} = compare(rows)
-  assert.equal(all.guide.passed,29)
-  assert.equal(all.guide.calls,196)
+  assert.equal(all.records.passed,29)
+  assert.equal(all.records.calls,196)
   assert.equal(shared.length,28)
   for (const key of arms) {
     assert.equal(paired[key].calls,112)
     assert.equal(paired[key].medianMs,200)
   }
-  assert.deepEqual(difference(rows,'git','records'),{both:29,gained:1,lost:0,neither:0})
-  assert.deepEqual(difference(rows,'git','guide'),{both:28,gained:1,lost:1,neither:0})
-  rows.find(r=>r.task==='reader' && r.arm==='guide').answer=null
-  assert.deepEqual(difference(rows,'git','guide'),{both:28,gained:0,lost:1,neither:1})
+  assert.deepEqual(difference(rows,'git','lorebin'),{both:29,gained:1,lost:0,neither:0})
+  assert.deepEqual(difference(rows,'git','records'),{both:28,gained:1,lost:1,neither:0})
+  rows.find(r=>r.task==='reader' && r.arm==='records').answer=null
+  assert.deepEqual(difference(rows,'git','records'),{both:28,gained:0,lost:1,neither:1})
   assert.equal(median([0,5,4,50]),4.5)
   assert.equal(median([]),null)
 })
@@ -133,15 +137,11 @@ test('lookup diagnostics count only cases with a designated record and keep unkn
   }
 })
 
-test('replay all 180 published attempts against the schedule, patches and guide',()=>{
+test('replay all 180 published attempts against the schedule and patches',()=>{
   const data = JSON.parse(file('results.json'))
   const lookups = JSON.parse(file('lookup.json'))
   validate(data)
-  const {binary:timed,...base} = data.fixture
-  const {binary:corrected,...lookupBase} = lookups.fixture
-  assert.deepEqual(base,lookupBase)
-  assert.match(timed,/^[0-9a-f]{64}$/)
-  assert.match(corrected,/^[0-9a-f]{64}$/)
+  for (const key of ['revision','head','tree','commits','records']) assert.deepEqual(data.fixture[key],lookups.fixture[key])
   const patches = Object.fromEntries(lookups.rows.map(row=>[row.task,row.patch]))
   const {overall,sections,models:byModel} = groups(data)
   for (const [name,run] of Object.entries(data.runs)) {
@@ -155,9 +155,9 @@ test('replay all 180 published attempts against the schedule, patches and guide'
     for (const arm of arms) assert.equal(paired[arm].count,shared.length)
     for (const task of shared) assert(run.rows.filter(r=>r.task===task).every(passed))
   }
-  assert.deepEqual(arms.map(arm=>overall[arm].passed),[53,60,60])
-  assert.deepEqual(arms.map(arm=>sections.measurement[arm].passed),[5,12,12])
-  assert.deepEqual(arms.map(arm=>overall[arm].lookups),[0,25,60])
+  assert.deepEqual(arms.map(arm=>overall[arm].passed),[51,60,60])
+  assert.deepEqual(arms.map(arm=>sections.measurement[arm].passed),[3,12,12])
+  assert.deepEqual(arms.map(arm=>overall[arm].lookups),[0,24,26])
   for (const arm of arms) {
     assert.equal(overall[arm].count,60)
     assert.equal(overall[arm].passed,Object.values(sections).reduce((n,s)=>n+s[arm].passed,0))
@@ -172,6 +172,7 @@ test('reject incomplete runs, changed prompts, mismatched patches and private cl
     (run)=>run.rows[0].patch='0'.repeat(64),
     (run)=>run.rows[0].intact=false,
     (run)=>run.rows[0].calls=-1,
+    (run)=>run.rows[0].input=null,
     (run)=>run.rows[0].privateLog='example',
     (run)=>run.rows[0].answer={test:false},
     (run)=>run.protocol='0'.repeat(64)
@@ -188,5 +189,5 @@ test('regenerate the report and both published figures offline',()=>{
   assert.equal(report(data),file('RESULTS.md'))
   assert.equal(chart(data),file('../../../website/assets/project.svg'))
   assert.equal(chart(data,true),file('../../../website/assets/project-mobile.svg'))
-  assert.doesNotMatch(raw+report(data)+chart(data)+chart(data,true),/token|cached input|\/private\/tmp\/|\/Users\//i)
+  assert.doesNotMatch(raw+report(data)+chart(data)+chart(data,true),/\/private\/tmp\/|\/Users\//i)
 })
