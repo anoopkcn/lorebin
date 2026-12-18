@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="390" height="763" viewBox="0 0 390 763" role="img" aria-labelledby="title description">
+<title id="title">Project memory in 108 fresh agent sessions</title>
+<desc id="description">Compare project files, searchable Markdown notes and the same notes with one automatic Lorebin search. Bars start at zero and use a separate scale for each model and metric.</desc>
+<rect width="100%" height="100%" rx="14" fill="#faf9f2"/>
+<g font-family="Helvetica Neue,Arial,sans-serif" fill="#092f2e" style="font-variant-numeric:tabular-nums">
+<text x="8" y="28" font-size="25" font-weight="700" fill="#092f2e" text-anchor="start">108 fresh sessions</text>
+<text x="8" y="54" font-size="16" font-weight="400" fill="#405b58" text-anchor="start">Six synthetic questions, two rounds per setup.</text>
+<text x="8" y="76" font-size="16" font-weight="400" fill="#405b58" text-anchor="start">Compare the three setups within each model.</text>
+<rect x="0" y="98" width="390" height="34" rx="5" fill="#e2f0ec"/>
+<text x="8" y="122" font-size="20" font-weight="700" fill="#092f2e" text-anchor="start">Sonnet 5.5</text>
+<text x="8" y="185" font-size="15" font-weight="500" fill="#092f2e" text-anchor="start">Correct</text>
+<text x="8" y="224" font-size="15" font-weight="500" fill="#092f2e" text-anchor="start">Tool calls</text>
+<text x="8" y="263" font-size="15" font-weight="500" fill="#092f2e" text-anchor="start">Total time</text>
+<text x="161" y="156" font-size="15" font-weight="600" fill="#657975" text-anchor="middle">Files</text>
+<rect x="127" y="190" width="68" height="5" rx="3" fill="#e3e7e1"/>
+<rect x="127" y="190" width="56.7" height="5" rx="3" fill="#657975"/>
+<text x="161" y="185" font-size="16" font-weight="600" fill="#092f2e" text-anchor="middle">10/12</text>
+<rect x="127" y="229" width="68" height="5" rx="3" fill="#e3e7e1"/>
+<rect x="127" y="229" width="68.0" height="5" rx="3" fill="#657975"/>
+<text x="161" y="224" font-size="16" font-weight="600" fill="#092f2e" text-anchor="middle">80</text>
+<rect x="127" y="268" width="68" height="5" rx="3" fill="#e3e7e1"/>
+<rect x="127" y="268" width="60.3" height="5" rx="3" fill="#657975"/>
+<text x="161" y="263" font-size="16" font-weight="600" fill="#092f2e" text-anchor="middle">93.3s</text>
+<text x="250" y="156" font-size="15" font-weight="600" fill="#206da1" text-anchor="middle">Markdown</text>
+<rect x="216" y="190" width="68" height="5" rx="3" fill="#e3e7e1"/>
+<rect x="216" y="190" width="68.0" height="5" rx="3" fill="#206da1"/>
+<text x="250" y="185" font-size="16" font-weight="600" fill="#092f2e" text-anchor="middle">12/12</text>
+<rect x="216" y="229" width="68" height="5" rx="3" fill="#e3e7e1"/>
+<rect x="216" y="229" width="66.3" height="5" rx="3" fill="#206da1"/>
+<text x="250" y="224" font-size="16" font-weight="600" fill="#092f2e" text-anchor="middle">78</text>
+<rect x="216" y="268" width="68" height="5" rx="3" fill="#e3e7e1"/>
+<rect x="216" y="268" width="68.0" height="5" rx="3" fill="#206da1"/>
+<text x="250" y="263" font-size="16" font-weight="600" fill="#092f2e" text-anchor="middle">105.3s</text>
+<text x="339" y="156" font-size="15" font-weight="600" fill="#bc4b24" text-anchor="middle">+ Lorebin</text>
+<rect x="305" y="190" width="68" height="5" rx="3" fill="#e3e7e1"/>
+<rect x="305" y="190" width="68.0" height="5" rx="3" fill="#bc4b24"/>
+<text x="339" y="185" font-size="16" font-weight="600" fill="#092f2e" text-anchor="middle">12/12</text>
+<rect x="305" y="229" width="68" height="5" rx="3" fill="#e3e7e1"/>
+<rect x="305" y="229" width="66.3" height="5" rx="3" fill="#bc4b24"/>
+<text x="339" y="224" font-size="16" font-weight="600" fill="#092f2e" text-anchor="middle">78</text>
+<rect x="305" y="268" width="68" height="5" rx="3" fill="#e3e7e1"/>
+<rect x="305" y="268" width="63.5" height="5" rx="3" fill="#bc4b24"/>
+<text x="339" y="263" font-size="16" font-weight="600" fill="#092f2e" text-anchor="middle">98.3s</text>
+<rect x="0" y="290" width="390" height="34" rx="5" fill="#e2f0ec"/>
+<text x="8" y="314" font-size="20" font-weight="700" fill="#092f2e" text-anchor="start">GPT-6.1 Terra</text>
+<text x="8" y="377" font-size="15" font-weight="500" fill="#092f2e" text-anchor="start">Correct</text>
+<text x="8" y="416" font-size="15" font-weight="500" fill="#092f2e" text-anchor="start">Tool calls</text>
+<text x="8" y="455" font-size="15" font-weight="500" fill="#092f2e" text-anchor="start">Total time</text>
+<text x="161" y="348" font-size="15" font-weight="600" fill="#657975" text-anchor="middle">Files</text>
+<rect x="127" y="382" width="68" height="5" rx="3" fill="#e3e7e1"/>
+<rect x="127" y="382" width="56.7" height="5" rx="3" fill="#657975"/>
+<text x="161" y="377" font-size="16" font-weight="600" fill="#092f2e" text-anchor="middle">10/12</text>
+<rect x="127" y="421" width="68" height="5" rx="3" fill="#e3e7e1"/>
+<rect x="127" y="421" width="51.0" height="5" rx="3" fill="#657975"/>
+<text x="161" y="416" font-size="16" font-weight="600" fill="#092f2e" text-anchor="middle">30</text>
+<rect x="127" y="460" width="68" height="5" rx="3" fill="#e3e7e1"/>
+<rect x="127" y="460" width="68.0" height="5" rx="3" fill="#657975"/>
+<text x="161" y="455" font-size="16" font-weight="600" fill="#092f2e" text-anchor="middle">109.0s</text>
+<text x="250" y="348" font-size="15" font-weight="600" fill="#206da1" text-anchor="middle">Markdown</text>
+<rect x="216" y="382" width="68" height="5" rx="3" fill="#e3e7e1"/>
+<rect x="216" y="382" width="68.0" height="5" rx="3" fill="#206da1"/>
+<text x="250" y="377" font-size="16" font-weight="600" fill="#092f2e" text-anchor="middle">12/12</text>
+<rect x="216" y="421" width="68" height="5" rx="3" fill="#e3e7e1"/>
+<rect x="216" y="421" width="44.2" height="5" rx="3" fill="#206da1"/>
+<text x="250" y="416" font-size="16" font-weight="600" fill="#092f2e" text-anchor="middle">26</text>
+<rect x="216" y="460" width="68" height="5" rx="3" fill="#e3e7e1"/>
+<rect x="216" y="460" width="55.9" height="5" rx="3" fill="#206da1"/>
+<text x="250" y="455" font-size="16" font-weight="600" fill="#092f2e" text-anchor="middle">89.6s</text>
+<text x="339" y="348" font-size="15" font-weight="600" fill="#bc4b24" text-anchor="middle">+ Lorebin</text>
+<rect x="305" y="382" width="68" height="5" rx="3" fill="#e3e7e1"/>
+<rect x="305" y="382" width="62.3" height="5" rx="3" fill="#bc4b24"/>
+<text x="339" y="377" font-size="16" font-weight="600" fill="#092f2e" text-anchor="middle">11/12</text>
+<rect x="305" y="421" width="68" height="5" rx="3" fill="#e3e7e1"/>
+<rect x="305" y="421" width="68.0" height="5" rx="3" fill="#bc4b24"/>
+<text x="339" y="416" font-size="16" font-weight="600" fill="#092f2e" text-anchor="middle">40</text>
+<rect x="305" y="460" width="68" height="5" rx="3" fill="#e3e7e1"/>
+<rect x="305" y="460" width="66.1" height="5" rx="3" fill="#bc4b24"/>
+<text x="339" y="455" font-size="16" font-weight="600" fill="#092f2e" text-anchor="middle">106.0s</text>
+<rect x="0" y="482" width="390" height="34" rx="5" fill="#e2f0ec"/>
+<text x="8" y="506" font-size="20" font-weight="700" fill="#092f2e" text-anchor="start">Blablador alias-large</text>
+<text x="8" y="569" font-size="15" font-weight="500" fill="#092f2e" text-anchor="start">Correct</text>
+<text x="8" y="608" font-size="15" font-weight="500" fill="#092f2e" text-anchor="start">Tool calls</text>
+<text x="8" y="647" font-size="15" font-weight="500" fill="#092f2e" text-anchor="start">Total time</text>
+<text x="161" y="540" font-size="15" font-weight="600" fill="#657975" text-anchor="middle">Files</text>
+<rect x="127" y="574" width="68" height="5" rx="3" fill="#e3e7e1"/>
+<rect x="127" y="574" width="56.7" height="5" rx="3" fill="#657975"/>
+<text x="161" y="569" font-size="16" font-weight="600" fill="#092f2e" text-anchor="middle">10/12</text>
+<rect x="127" y="613" width="68" height="5" rx="3" fill="#e3e7e1"/>
+<rect x="127" y="613" width="53.6" height="5" rx="3" fill="#657975"/>
+<text x="161" y="608" font-size="16" font-weight="600" fill="#092f2e" text-anchor="middle">104</text>
+<rect x="127" y="652" width="68" height="5" rx="3" fill="#e3e7e1"/>
+<rect x="127" y="652" width="51.3" height="5" rx="3" fill="#657975"/>
+<text x="161" y="647" font-size="16" font-weight="600" fill="#092f2e" text-anchor="middle">258.7s</text>
+<text x="250" y="540" font-size="15" font-weight="600" fill="#206da1" text-anchor="middle">Markdown</text>
+<rect x="216" y="574" width="68" height="5" rx="3" fill="#e3e7e1"/>
+<rect x="216" y="574" width="68.0" height="5" rx="3" fill="#206da1"/>
+<text x="250" y="569" font-size="16" font-weight="600" fill="#092f2e" text-anchor="middle">12/12</text>
+<rect x="216" y="613" width="68" height="5" rx="3" fill="#e3e7e1"/>
+<rect x="216" y="613" width="58.2" height="5" rx="3" fill="#206da1"/>
+<text x="250" y="608" font-size="16" font-weight="600" fill="#092f2e" text-anchor="middle">113</text>
+<rect x="216" y="652" width="68" height="5" rx="3" fill="#e3e7e1"/>
+<rect x="216" y="652" width="68.0" height="5" rx="3" fill="#206da1"/>
+<text x="250" y="647" font-size="16" font-weight="600" fill="#092f2e" text-anchor="middle">343.3s</text>
+<text x="339" y="540" font-size="15" font-weight="600" fill="#bc4b24" text-anchor="middle">+ Lorebin</text>
+<rect x="305" y="574" width="68" height="5" rx="3" fill="#e3e7e1"/>
+<rect x="305" y="574" width="68.0" height="5" rx="3" fill="#bc4b24"/>
+<text x="339" y="569" font-size="16" font-weight="600" fill="#092f2e" text-anchor="middle">12/12</text>
+<rect x="305" y="613" width="68" height="5" rx="3" fill="#e3e7e1"/>
+<rect x="305" y="613" width="68.0" height="5" rx="3" fill="#bc4b24"/>
+<text x="339" y="608" font-size="16" font-weight="600" fill="#092f2e" text-anchor="middle">132</text>
+<rect x="305" y="652" width="68" height="5" rx="3" fill="#e3e7e1"/>
+<rect x="305" y="652" width="56.4" height="5" rx="3" fill="#bc4b24"/>
+<text x="339" y="647" font-size="16" font-weight="600" fill="#092f2e" text-anchor="middle">284.6s</text>
+<text x="8" y="695" font-size="15" font-weight="400" fill="#405b58" text-anchor="start">Lorebin searches the same 16 Markdown notes.</text>
+<text x="8" y="717" font-size="15" font-weight="400" fill="#405b58" text-anchor="start">Calls and time include the automatic search.</text>
+<text x="8" y="739" font-size="15" font-weight="400" fill="#405b58" text-anchor="start">Totals include unsuccessful attempts.</text>
+</g>
+</svg>
