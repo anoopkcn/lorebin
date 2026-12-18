@@ -73,7 +73,9 @@ Each record has a permanent ID, a title, a type and timestamps. Use `--subject` 
 
 `resolve` considers decisions for one exact subject. It returns `conflict` when applicable choices disagree without an explicit override. It returns `unknown` when no choice applies or missing context leaves a choice uncertain. Neither result supplies a value. In scripts, inspect `.result.status` before using `.result.value` or `.result.ids` from `--json`. Constraints are shown for review. Lorebin does not evaluate rules written in prose.
 
-For a subject lookup, `recall` shows the choice for that exact subject before listing the evidence. It checks all candidates even with `--limit 1`. For example, `lorebin recall sender.batch_size --when driver=2` names the missing `lane`. Supply `--when lane=priority` to see the exception first. In JSON, read `.result.resolution` from subject recall or `.result` from `resolve`. The `missing` array lists condition names.
+For a subject lookup, `recall` checks every decision for that exact subject even with `--limit 1`. Try `lorebin recall sender.batch_size --when driver=2`. Lorebin names the missing `lane` and shows the decision that needs it. Add `--when lane=priority` to see the applicable choice.
+
+Both `recall` and `resolve` list competing decisions first when they disagree. For a resolved choice, `recall` follows up to two levels of matching sources within the subject, so you can see a decision, the finding it cites and the measurement behind it. In JSON, read `.result.resolution` from subject recall or `.result` from `resolve`. The `missing` array lists condition names.
 
 Applicability, verification and lifecycle are separate. A choice can apply to driver 2 while its last check needs repeating. Pass `--dependency driver=2` to compare a recorded version. Inspect `explain ID` for changes to the evidence behind the choice.
 

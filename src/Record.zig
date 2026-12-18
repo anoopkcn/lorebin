@@ -12,6 +12,10 @@ pub const State = model.State;
 
 pub const Counts = std.EnumArray(Kind, usize);
 
+pub fn isEvidence(kind: Kind) bool {
+    return kind == .finding or kind == .observation;
+}
+
 pub fn isUnapproved(status: ?Str) bool {
     const value = status orelse return false;
     for ([_]Str{
@@ -107,6 +111,10 @@ pub const Relation = enum {
     INFORMS,
     PRODUCES,
     @"DERIVED-FROM",
+
+    pub fn isSource(kind: Relation) bool {
+        return kind == .SOURCE or kind == .@"BASED-ON" or kind == .@"DERIVED-FROM";
+    }
 
     pub fn name(comptime relation: Relation, comptime format: enum { option, edit, label }) Str {
         if (format == .edit and relation == .@"DEPENDS-ON") return "dependency";

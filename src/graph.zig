@@ -23,6 +23,12 @@ pub const Context = struct {
         const checks = try evidence.assess(context.project, context.env, bases, context.comparison);
         for (nodes, checks) |*node, check| node.check = check;
     }
+
+    fn assessCatalog(context: Context, catalog: Catalog, nodes: []Node) !void {
+        const bases = try catalog.arena.alloc(evidence.Baseline, nodes.len);
+        for (nodes, bases) |node, *base| base.* = try .fromRecord(catalog.arena, catalog.records.get(node.record.id).?.*);
+        try context.assess(nodes, bases);
+    }
 };
 
 fn fromIndex(db: *sql.sqlite3, arena: mem.Allocator, subject: Str, descendants: bool) !Catalog {
@@ -128,6 +134,18 @@ const Choice = struct {
     ids: []const Str = &.{},
     missing: []const Str = &.{},
 
+    fn relevant(choice: Choice, node: Node) bool {
+        if (node.content != .decision or node.lifecycle != .current) return false;
+        return switch (choice.status) {
+            .unknown => node.applicability == .unknown,
+            .resolved, .conflict => node.applicability == .matches,
+        };
+    }
+
+    fn before(choice: Choice, a: Node, b: Node) bool {
+        return choice.relevant(a) and !choice.relevant(b);
+    }
+
     fn print(result: Choice, arena: mem.Allocator, list: *List) !void {
         var heading: List = .{ .term = list.term, .columns = list.columns, .key_width = 0 };
         try heading.item(result.subject, @tagName(result.status), switch (result.status) {
@@ -149,7 +167,6 @@ const Choice = struct {
 const Decisions = struct {
     choice: Choice,
     candidates: std.StringArrayHashMapUnmanaged(Node) = .empty,
-    chosen: std.StringArrayHashMapUnmanaged(void) = .empty,
 
     fn evaluate(subject: Str, catalog: Catalog, history: Replacements, context: Context) !Decisions {
         const arena = catalog.arena;
@@ -172,6 +189,7 @@ const Decisions = struct {
             }
         }
         const result = &decisions.choice;
+        var chosen: std.StringArrayHashMapUnmanaged(void) = .empty;
         var missing: std.StringArrayHashMapUnmanaged(void) = .empty;
         var conflict = false;
         for (decisions.candidates.values()) |*node| {
@@ -196,17 +214,17 @@ const Decisions = struct {
                 if (!mem.eql(u8, previous, value)) conflict = true;
             }
             result.value = value;
-            try decisions.chosen.put(arena, node.record.id, {});
+            try chosen.put(arena, node.record.id, {});
         }
-        for (decisions.chosen.keys()) |id| {
+        for (chosen.keys()) |id| {
             for (decisions.candidates.get(id).?.links) |link| {
-                if (link.kind == .CONTRADICTS and decisions.chosen.contains(link.target)) conflict = true;
+                if (link.kind == .CONTRADICTS and chosen.contains(link.target)) conflict = true;
             }
         }
         result.missing = missing.keys();
         if (conflict or result.missing.len != 0) result.value = null;
         result.status = if (conflict) .conflict else if (result.value == null) .unknown else .resolved;
-        if (result.status == .resolved) result.ids = decisions.chosen.keys();
+        if (result.status == .resolved) result.ids = chosen.keys();
         return decisions;
     }
 };
@@ -216,33 +234,46 @@ pub fn recall(catalog: Catalog, subject: Str, context: Context, limit: usize) !R
     const decisions = try Decisions.evaluate(subject, catalog, history, context);
     const records = catalog.records.values();
     const capacity = @min(limit, records.len);
-    const matches = try catalog.arena.alloc(Node, capacity);
-    const bases = try catalog.arena.alloc(evidence.Baseline, capacity);
-    var count: usize = 0;
-    for (decisions.choice.ids) |id| {
-        if (count == capacity) break;
-        matches[count] = decisions.candidates.get(id).?;
-        bases[count] = try .fromRecord(catalog.arena, catalog.records.get(id).?.*);
-        count += 1;
+    var selected: std.StringArrayHashMapUnmanaged(Node) = .empty;
+    for (decisions.candidates.values()) |node| {
+        if (selected.count() == capacity) break;
+        if (decisions.choice.relevant(node)) try selected.put(catalog.arena, node.record.id, node);
+    }
+    if (decisions.choice.status == .resolved) {
+        var start: usize = 0;
+        sources: for (0..2) |_| {
+            const end = selected.count();
+            for (start..end) |i| {
+                for (selected.values()[i].links) |link| {
+                    if (selected.count() == capacity) break :sources;
+                    if (!link.kind.isSource() or selected.contains(link.target)) continue;
+                    const source = catalog.records.get(link.target) orelse continue;
+                    if (!Record.isEvidence(source.summary.type)) continue;
+                    const node = Node.init(source, history, model.compare(source.conditions, context.conditions));
+                    if (node.lifecycle == .current and node.applicability == .matches)
+                        try selected.put(catalog.arena, link.target, node);
+                }
+            }
+            start = end;
+        }
     }
     outer: for ([_]model.Applicability{ .matches, .unknown, .changed }) |state| {
         for ([_]bool{ true, false }) |current| {
             for (records) |record| {
-                if (count == capacity) break :outer;
-                if (decisions.choice.status == .resolved and decisions.chosen.contains(record.summary.id)) continue;
+                if (selected.count() == capacity) break :outer;
+                if (selected.contains(record.summary.id)) continue;
                 if (model.compare(record.conditions, context.conditions) != state) continue;
                 const node = decisions.candidates.get(record.summary.id) orelse Node.init(record, history, state);
                 if ((node.lifecycle == .current) != current) continue;
-                matches[count] = node;
-                bases[count] = try .fromRecord(catalog.arena, record.*);
-                count += 1;
+                try selected.put(catalog.arena, record.summary.id, node);
             }
         }
     }
-    try context.assess(matches[0..count], bases[0..count]);
+    const matches = selected.values();
+    try context.assessCatalog(catalog, matches);
     return .{
-        .matches = matches[0..count],
-        .omitted = records.len - count,
+        .matches = matches,
+        .omitted = records.len - matches.len,
         .resolution = if (decisions.candidates.count() != 0) decisions.choice else null,
     };
 }
@@ -273,9 +304,8 @@ pub fn resolve(subject: Str, context: Context) !Resolution {
     const catalog = try select(project, subject, false);
     const decisions = try Decisions.evaluate(subject, catalog, try Replacements.fromCatalog(catalog), context);
     const nodes = decisions.candidates.values();
-    const bases = try project.arena.alloc(evidence.Baseline, nodes.len);
-    for (nodes, bases) |node, *base| base.* = try .fromRecord(project.arena, catalog.records.get(node.record.id).?.*);
-    try context.assess(nodes, bases);
+    mem.sort(Node, nodes, decisions.choice, Choice.before);
+    try context.assessCatalog(catalog, nodes);
     return .{ .choice = decisions.choice, .candidates = nodes };
 }
 

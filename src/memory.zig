@@ -316,7 +316,7 @@ pub fn recall(project: Project, env: *const std.process.Environ.Map, text: ?Str,
         const context = try Context.collect(arena, record.*, item.primary, &remaining, .recall);
         var sources: std.ArrayList(Record.Link) = .empty;
         for (candidate.links) |link| {
-            if (link.kind == .SOURCE or link.kind == .@"BASED-ON" or link.kind == .@"DERIVED-FROM") try sources.append(arena, link);
+            if (link.kind.isSource()) try sources.append(arena, link);
         }
         match.* = .{
             .record = record.summary.withConflict(candidate.conflicts_with),
