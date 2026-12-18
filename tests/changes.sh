@@ -227,3 +227,31 @@ for names in open_tasks test_files 'open_tasks writerStreaming'; do
         ' >/dev/null
     done
 done
+
+mkdir "$tmp/metadata"
+cd "$tmp/metadata"
+git init -q
+git config core.autocrlf false
+git config diff.autoRefreshIndex true
+"$bin" init >/dev/null
+tab=$(printf 'b\tquery')
+for f in a "$tab" c d; do printf 'before\n' >"$f"; done
+git add a "$tab" c d
+cp .git/index "$tmp/index-before"
+touch -t 200001020304 a c
+"$bin" review --diff --json | jq -e '.result | .files == [] and .matches == []' >/dev/null
+cmp .git/index "$tmp/index-before"
+echo 'submitData()' >"$tab"
+printf 'binary\0record' >d
+"$bin" review --diff --json | jq -e --arg tab "$tab" '
+    .result | (.files | map(.new_path) == [$tab,"d"]) and
+    .files[0].hunks[0].new.count == 1 and .files[1].skipped == "binary"
+' >/dev/null
+cmp .git/index "$tmp/index-before"
+mv c renamed
+git add -N renamed
+cp .git/index "$tmp/index-before"
+"$bin" review --diff --json | jq -e '
+    .result | (.files | length == 3) and any(.files[]; .old_path == "c" and .new_path == "renamed")
+' >/dev/null
+cmp .git/index "$tmp/index-before"

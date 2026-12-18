@@ -133,7 +133,7 @@ pub fn read(project: Project, env: Env, target: Target) !Snapshot {
         } else try args.append(arena, "diff");
     } else {
         try args.append(arena, "diff");
-        if (target == .staged) try args.append(arena, "--cached");
+        try args.append(arena, if (target == .staged) "--cached" else "--numstat");
     }
     try args.appendSlice(arena, &.{
         "--relative",               "--raw",                    "-z",                           "--patch",        "--unified=0", "--inter-hunk-context=0",
@@ -152,7 +152,10 @@ pub fn read(project: Project, env: Env, target: Target) !Snapshot {
         },
         else => return err,
     };
-    try parse(arena, &snapshot, output orelse return error.GitDiffFailed);
+    parse(arena, &snapshot, output orelse return error.GitDiffFailed) catch |err| switch (err) {
+        error.Unmerged => snapshot.skipped.patch = .unmerged,
+        else => return err,
+    };
     return snapshot;
 }
 
@@ -160,29 +163,56 @@ fn validPath(path: Str) bool {
     return path.len != 0 and path.len <= 4096 and std.unicode.utf8ValidateSlice(path);
 }
 
+const Fields = mem.SplitIterator(u8, .scalar);
+
+fn rawEntry(entries: *Fields) !?struct { Str, u8, Str, Str } {
+    const header = entries.peek() orelse return null;
+    if (header.len == 0 or header[0] != ':') return null;
+    _ = entries.next();
+    const status = (mem.cutScalarLast(u8, header, ' ') orelse return error.InvalidPatch)[1];
+    if (status.len == 0) return error.InvalidPatch;
+    const code = status[0];
+    if (code == 'U' or mem.startsWith(u8, header, "::")) return error.Unmerged;
+    const path = entries.next() orelse return error.InvalidPatch;
+    const dest = if (code == 'R' or code == 'C') entries.next() orelse return error.InvalidPatch else path;
+    return .{ header, code, path, dest };
+}
+
+fn numstatPath(stats: *Fields) !?Str {
+    const row = stats.next() orelse return null;
+    const rest = (mem.cutScalar(u8, row, '\t') orelse return error.InvalidPatch)[1];
+    const path = (mem.cutScalar(u8, rest, '\t') orelse return error.InvalidPatch)[1];
+    if (path.len != 0) return path;
+    _ = stats.next() orelse return error.InvalidPatch;
+    return stats.next() orelse return error.InvalidPatch;
+}
+
 fn parse(arena: mem.Allocator, snapshot: *Snapshot, output: Str) !void {
     if (output.len == 0) return;
     const raw, const patch = mem.cut(u8, output, "\x00\x00") orelse .{ output, "" };
     var entries = mem.splitScalar(u8, raw, 0);
+    var stats = entries;
+    var changed: ?Str = null;
+    if (snapshot.mode == .diff) {
+        while (try rawEntry(&stats)) |_| {}
+        changed = try numstatPath(&stats);
+    }
     var files: std.ArrayList(File) = .empty;
-    while (entries.next()) |entry| {
-        if (entry.len == 0 or entry[0] != ':') return error.InvalidPatch;
-        const status = (mem.cutScalarLast(u8, entry, ' ') orelse return error.InvalidPatch)[1];
-        if (status.len == 0) return error.InvalidPatch;
-        const code = status[0];
-        if (code == 'U' or mem.startsWith(u8, entry, "::")) {
-            snapshot.skipped.patch = .unmerged;
-            return;
+    while (try rawEntry(&entries)) |item| {
+        const entry, const code, const path, const dest = item;
+        if (snapshot.mode == .diff) {
+            if (changed == null or !mem.eql(u8, changed.?, dest)) {
+                if (code == 'M') continue;
+                return error.InvalidPatch;
+            }
+            changed = try numstatPath(&stats);
         }
-        const path = entries.next() orelse return error.InvalidPatch;
-        const two_paths = code == 'R' or code == 'C';
-        const dest = if (two_paths) entries.next() orelse return error.InvalidPatch else path;
         if (files.items.len == max_files) {
             snapshot.skipped.files += 1;
             continue;
         }
         const valid_old = validPath(path);
-        const valid_new = if (two_paths) validPath(dest) else valid_old;
+        const valid_new = validPath(dest);
         var file: File = .{
             .old_path = if (code == 'A' or !valid_old) null else path,
             .new_path = if (code == 'D' or !valid_new) null else dest,
@@ -193,6 +223,8 @@ fn parse(arena: mem.Allocator, snapshot: *Snapshot, output: Str) !void {
             mem.find(u8, entry[0..@min(15, entry.len)], "160000") != null) file.skipped = .unsupported;
         try files.append(arena, file);
     }
+    if (changed != null or (snapshot.mode != .diff and entries.peek() != null)) return error.InvalidPatch;
+    if (files.items.len == 0 and patch.len == 0) return;
     var lines: std.ArrayList(Line) = .empty;
     var hunks_left: usize = max_hunks;
     var parts = mem.splitSequence(u8, mem.cutPrefix(u8, patch, "diff --git ") orelse return error.InvalidPatch, "\ndiff --git ");
