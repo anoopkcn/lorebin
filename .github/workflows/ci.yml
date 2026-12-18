@@ -20,8 +20,6 @@ jobs:
           version: 0.17.1
       - name: Run unit and CLI tests
         run: zig build test
-      - name: Build Lorebin
-        run: zig build
 
   windows:
     runs-on: windows-latest
