@@ -8,6 +8,8 @@ The [discovery experiment](discovery/README.md) lets agents choose their own que
 
 The [corroboration experiment](corroboration/README.md) tests whether connected recall can distinguish copies from independent measurements. It compares 38 reports of 22 SQLite imports and measures the effect of up to 999 reports of one run on a three-record result.
 
+The [design experiments](design/README.md) test the revised candidate selection with up to 10,000 observations, replay historical questions and measure reads during edits. They also exercise two queue prototypes with competing workers, lost replies and a restored database.
+
 The [30-task benchmark](project/README.md) tests Sonnet 5.5 and GPT-6.1 Terra on the same Lorebin checkout with Git alone, Git plus the original project records and Git plus records and a guide excerpt. The [results](project/RESULTS.md) cover diff reviews, investigations, past measurements and questions with missing information.
 
 The [earlier historical benchmark](history/README.md) covers [two investigations and two code changes per model](history/RESULTS.md) on three checkouts. Both setups keep Git history. Only one includes the records that existed at each revision.
