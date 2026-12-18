@@ -6,6 +6,7 @@ const index = @import("index.zig");
 const sql = @import("sqlite");
 const sync = @import("sync.zig");
 const retrieval = @import("retrieval.zig");
+const recall_query = @import("recall_query.zig");
 const Query = @import("ContextQuery.zig");
 const Locations = Query.Locations;
 const verification = @import("verification.zig");
@@ -56,7 +57,7 @@ pub fn selectPassage(arena: mem.Allocator, candidate: *const retrieval.Candidate
             const coverage = candidate.locations.coverage(heading, text, if (other_stage) null else covered);
             if (previous != null and coverage.words == 0) continue;
             const weight: usize = switch (coverage.priority()) {
-                .word => 4 + 4 * coverage.words,
+                .word => 4 + 4 * coverage.words + 8 * coverage.focused,
                 .part => 4,
                 .other => 0,
             };
@@ -344,16 +345,19 @@ fn rankSupport(db: *sql.sqlite3, project: Project, ranked: *retrieval.Ranked, bu
 }
 
 fn expanded(db: *sql.sqlite3, project: Project, text: Str, limit: usize, budget: usize) !retrieval.Ranked {
+    const normalized = try recall_query.normalize(project.arena, text);
     var ranked = try index.matches(db, project, .{
-        .text = text,
+        .text = normalized,
         .budget = .{ .recall = @max(limit, support_limit) },
     }, false);
-    try rankSupport(db, project, &ranked, budget, text);
+    if (mem.findAny(u8, normalized, " \t") != null) try rankSupport(db, project, &ranked, budget, normalized);
+    recall_query.refine(&ranked);
     return ranked;
 }
 
 pub fn collect(project: Project, text: ?Str, file: ?Str, limit: usize, budget: usize) !retrieval.Ranked {
-    const expand = file == null and text != null and mem.findAny(u8, text.?, " \t") != null;
-    if (expand) return sync.query(retrieval.Ranked, project, expanded, .{ project, text.?, limit, budget });
+    if (file == null) {
+        if (text) |prompt| return sync.query(retrieval.Ranked, project, expanded, .{ project, prompt, limit, budget });
+    }
     return index.collect(project, .{ .text = text, .file = file, .budget = .{ .recall = limit } });
 }

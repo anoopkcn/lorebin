@@ -24,6 +24,7 @@ const bind = sqlite.bind;
 const column = sqlite.column;
 const optionalColumn = sqlite.optionalColumn;
 const preview = @import("preview.zig");
+const recall_query = @import("recall_query.zig");
 const retrieval = @import("retrieval.zig");
 const Result = retrieval.Result;
 const schema_version: c_int = 13;
@@ -528,7 +529,8 @@ pub fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool)
         }
     }
     const hits = try scorer.scoreAll(project.io, fts, to_score.items);
-    if (request.budget == .recall and request.file == null and !query.supportsRecall(hits, preview_terms))
+    const text_recall = request.budget == .recall and request.file == null;
+    if (text_recall and !query.supportsRecall(hits, preview_terms))
         return .{ .order = &.{}, .omitted = 0 };
     for (hits) |hit| {
         const candidate = entries.getPtr(hit.id).?;
@@ -537,6 +539,8 @@ pub fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool)
         candidate.locations = hit.locations;
         candidate.reasons = hit.reasons;
     }
+    if (text_recall and request.max_hits == null and !recall_query.weigh(query.*, entries.values()))
+        return .{ .order = &.{}, .omitted = 0 };
     const replacements: Replacements = for (entries.values()) |*entry| {
         if (entry.kind() == .decision) break try .read(db, arena);
     } else if (has_links) try .readLinks(db, arena) else .{};

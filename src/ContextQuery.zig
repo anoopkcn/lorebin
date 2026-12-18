@@ -119,6 +119,7 @@ pub const Locations = struct {
     pub const Priority = enum { word, part, other };
     const Hits = struct { positions: []const usize, part: bool, index: usize };
     terms: std.ArrayList(Hits) = .empty,
+    focus: u64 = 0,
 
     pub fn add(loc: *Locations, arena: mem.Allocator, positions: []const usize, part: bool, index: usize) !void {
         if (positions.len == 0) return;
@@ -150,6 +151,7 @@ pub const Locations = struct {
     pub const Coverage = struct {
         words: usize = 0,
         part: bool = false,
+        focused: usize = 0,
 
         pub fn priority(c: Coverage) Priority {
             return if (c.words != 0) .word else if (c.part) .part else .other;
@@ -166,6 +168,7 @@ pub const Locations = struct {
                 if (contains(term.positions, span.text) or contains(term.positions, span.heading)) continue;
             }
             if (term.part) result.part = true else result.words += 1;
+            if (term.index < 64 and loc.focus & (@as(u64, 1) << @intCast(term.index)) != 0) result.focused += 1;
         }
         return result;
     }

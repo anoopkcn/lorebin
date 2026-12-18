@@ -511,6 +511,8 @@ pub fn command(cmd: Command) Page {
             \\Use the heading (.result.resolution in JSON) to check the choice.
             \\Supply a query, a file or both. Text matches can include superseded
             \\passages for historical context. Follow the replacement before acting.
+            \\Without --file, quote a multiline question as one argument.
+            \\Names, file paths and distinctive phrases help rank the evidence.
             \\Longer questions need several matching words across records.
             \\Use 'search --local QUERY' to see weaker matches.
             \\Text recall favors passages matching more query terms. A second
@@ -525,9 +527,9 @@ pub fn command(cmd: Command) Page {
             \\
             \\Examples:
             \\  lorebin recall sender.batch_size --when driver=2
-            \\  lorebin recall "third upload attempt"
+            \\  lorebin recall --brief "Why did sendPacket fail in src/net.zig:24?"
             \\  lorebin recall --brief --file src/index.zig --dependency sqlite=3
-            \\  lorebin recall --line src/index.zig:30
+            \\  lorebin recall --line src/net.zig:24
         ),
         .remember => sharedPage(&.{ .creation, .verification }, "Save reusable project knowledge and print its ID.", "remember TITLE", &([_]Option{
             .{ "--type TYPE", "Choose finding, observation, decision or constraint" },

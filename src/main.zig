@@ -503,7 +503,13 @@ fn runRecall(init: std.process.Init, args: *Args, project: Project, out: Output)
         verification_history.relativePath(try recordPath(project.arena, value)) orelse return error.InvalidInput
     else
         null;
-    const text = if (file != null and args.values.items.len == 0) null else try args.one();
+    const text: ?Str = if (file != null)
+        if (args.values.items.len == 0) null else try args.one()
+    else blk: {
+        const prompt = mem.trim(u8, try args.raw(), " \t\r\n");
+        if (prompt.len == 0) return error.InvalidInput;
+        break :blk prompt;
+    };
     const result = try memory.recall(project, init.environ_map, text, file, options, brief);
     return out.render(project.arena, result);
 }

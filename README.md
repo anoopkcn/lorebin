@@ -132,6 +132,16 @@ In scripts, check `.result.empty_store` and `.result.omitted` in the [JSON outpu
 
 ### How Lorebin selects evidence
 
+For text recall without `--file`, you can paste a multiline question as one quoted argument. Include the failing expression or the project-relative path if you know it. Leave out tool rules and response instructions. For example, try this in the Lorebin repository.
+
+```sh
+zig-out/bin/lorebin recall --brief "Why keep the unary plus on docs.rowid in src/index.zig when filtering by tag?"
+```
+
+The [SQLite finding](.lorebin/records/c8jpvx35wx5f/RECORD.md) explains why removing the plus can trigger a full-text lookup for each tagged row.
+
+Text recall gives extra weight to code names and distinctive phrases. It can ignore routine instructions about formatting the answer, collapse duplicate findings and drop weak matches. A path such as `src/net.zig:24` in a question helps rank the results. Use `recall --line src/net.zig:24` to read the line and trace its Git history.
+
 Try `lorebin recall "snapshot cluster replicas"`. One note might say that Juniper passed the snapshot test. Another might give Juniper's replica count. When the notes share a distinctive word and cover different parts of the question, either can move into first place.
 
 Sometimes it takes three notes. For `lorebin recall "orchard router latency percentile"`, a deployment note might name image `82fb71`, while a measurement gives the latency for trial `T937`. Lorebin can find the note linking `82fb71` to `T937` even if it contains none of the words in your question. It skips this step if two links look equally strong.
@@ -145,8 +155,6 @@ Several local results can share a path template. Replace `<ID>` with the full re
 Within each record, text recall favors passages that match more of your query terms. It can show a second passage if that adds a missing term or lets you compare an earlier attempt with the resolution. Use `--brief` to skip the second passage and keep the scope and verification warnings.
 
 Text recall can show superseded passages as history. Follow the replacements before applying advice. Lorebin flags competing replacements and current decisions with different values for the same subject and conditions. The `Conflicts with` field identifies the other decision even when it falls outside the result limit. Use `lorebin doctor` to check for conflicts after merges.
-
-To try a real example in the Lorebin repository, run `zig-out/bin/lorebin recall --line src/index.zig:30`. The [original measurement](.lorebin/records/c8jpvx35wx5f/RECORD.md) explains why enumerating a common tag can slow a selective search. It leaves open which cutoff is best.
 
 ## Propose a record for review
 

@@ -372,3 +372,76 @@ done
     .result | .matches[1].record.id == $id and .omitted == 15' >/dev/null
 complete=$("$bin" remember 'Audit' -m 'The orchard router latency percentile was 23.')
 "$bin" recall "$query" --json | jq -e --arg id "$complete" '.result.matches[0].record.id == $id' >/dev/null
+
+mkdir "$tmp/questions"
+cd "$tmp/questions"
+"$bin" init >/dev/null
+weak=$("$bin" remember 'Unrelated transport' -m 'The development server has a timeout.')
+"$bin" remember 'Review tests and check the result' -m 'Review existing tests in this repository. Return JSON with an answer.' >/dev/null
+worker=$("$bin" add 'Check packet timeout in the current repository' -m 'Review the code and run the existing tests.')
+"$bin" done "$worker" -m 'Ran the tests.' >/dev/null
+message='Network measurements are recorded after a timeout.
+
+Wait for the acknowledgement before retrying sendPacket.'
+for i in 1 2; do
+    "$bin" remember 'Transport rule' -m "$message" --file src/net.zig >/dev/null
+done
+guide=$("$bin" remember 'Delivery' -m 'Only one timeout is allowed.' --file src/policy.zig)
+request='I need to make a change in this repository. Why does `sendPacket()` timeout in `./src/net.zig:24`?
+Review the existing tests, check for regressions and explain the result. Return only JSON.'
+"$bin" recall --brief "$request" --json | jq -e --arg weak "$weak" '
+    .result | .matches[0].record.title == "Transport rule" and
+    (.matches[0].passages[0].text | contains("acknowledgement")) and
+    ([.matches[] | select(.record.title == "Transport rule")] | length == 1) and
+    all(.matches[]; .record.id != $weak)
+' >/dev/null
+"$bin" recall 'Why is there a timeout in `.\src\policy.zig:42:2`?' --json | jq -e --arg id "$guide" '
+    .result.matches[0].record.id == $id
+' >/dev/null
+"$bin" search --local --json 'sendPacket timeout' | jq -e '
+    [.result.matches[] | select(.record.title == "Transport rule")] | length == 2
+' >/dev/null
+"$bin" recall --json sendPacket | jq -e '
+    [.result.matches[] | select(.record.title == "Transport rule")] | length == 1
+' >/dev/null
+source=$("$bin" remember 'Background timing' --type finding -m 'This timeout is measured on the server.')
+related=$("$bin" remember 'Linked timeout' --type finding --source "$source" -m 'Always call sendPacket with a timeout.')
+"$bin" recall "$request" -n 10 --json | jq -e --arg source "$source" --arg related "$related" '
+    .result.matches | any(.record.id == $source) and any(.record.id == $related)
+' >/dev/null
+"$bin" recall "Return only JSON. Why is timeout listed in $source?" --json | jq -e --arg id "$source" '
+    .result.matches[0].record.id == $id
+' >/dev/null
+"$bin" recall "Explain the packet rule. Answer in JSON using $source." --json | jq -e --arg id "$source" '
+    .result.matches[0].record.id == $id
+' >/dev/null
+
+mkdir "$tmp/terms"
+cd "$tmp/terms"
+"$bin" init >/dev/null
+i=0
+while [ "$i" -lt 128 ]; do
+    id=$(printf '%012d' "$i")
+    mkdir ".lorebin/records/$id"
+    printf '# Server start %s\n\n- TYPE: finding\n- CREATED: 2026-01-01T00:00:00.000Z\n\nCheck the server start time.\n' "$i" >".lorebin/records/$id/RECORD.md"
+    i=$((i + 1))
+done
+"$bin" sync >/dev/null
+weak='server start kubernetes containers'
+"$bin" recall "$weak" --json | jq -e '.result | .empty_store == false and .matches == [] and .omitted == 0' >/dev/null
+"$bin" search --local --brief "$weak" --json | jq -e '.result.matches | length > 0' >/dev/null
+anchor=$("$bin" remember 'Cluster selection' --file src/runtime.zig -m 'Check the server start time.
+
+Kubernetes containers must use the current runtime.')
+for query in "$weak" 'Please help. Why does the server fail to start Kubernetes containers for the current runtime?'; do
+    "$bin" recall "$query" --brief --json | jq -e --arg id "$anchor" '
+        .result.matches[0] | .record.id == $id and (.passages[0].text | contains("Kubernetes"))
+    ' >/dev/null
+done
+"$bin" recall 'server start timeout src/runtime.zig:17' --json | jq -e --arg id "$anchor" '
+    .result.matches[0].record.id == $id
+' >/dev/null
+"$bin" recall --json "server start kubernetes containers $anchor" | jq -e --arg id "$anchor" '
+    .result.matches[0].record.id == $id
+' >/dev/null
+"$bin" recall 'server start' --limit 1 --json | jq -e '.result.omitted == 128' >/dev/null

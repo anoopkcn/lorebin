@@ -26,6 +26,7 @@ pub const Candidate = struct {
     locations: ContextQuery.Locations = .{},
     direct: bool = false,
     matched_text: bool = false,
+    referenced: bool = false,
     conflicts_with: ?Str = null,
     superseded_by: []const Str = &.{},
     reasons: std.ArrayList(Str) = .empty,
@@ -193,6 +194,7 @@ pub fn rank(arena: mem.Allocator, entries: Candidates, replacements: Replacement
         for (source.links) |link| {
             const target = entries.getPtr(link.target) orelse continue;
             if (source == target) continue;
+            target.referenced = true;
             if (!source.direct and !target.direct) continue;
             if (source.priority == .none) source.priority = .linked;
             if (target.priority == .none) target.priority = .linked;
@@ -237,7 +239,11 @@ pub fn rank(arena: mem.Allocator, entries: Candidates, replacements: Replacement
             if (candidate.source == .pending) {
                 const record = try arena.create(Record);
                 record.* = try reader.?.rows.read(arena, candidate.source.pending.doc, false);
-                if (budget == .recall and candidate.matched_text) candidate.locations = (try reader.?.scorer.score(record.*)).locations;
+                if (budget == .recall and candidate.matched_text) {
+                    const focus = candidate.locations.focus;
+                    candidate.locations = (try reader.?.scorer.score(record.*)).locations;
+                    candidate.locations.focus = focus;
+                }
                 candidate.source = .{ .loaded = record };
             }
         }
