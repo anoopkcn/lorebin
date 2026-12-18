@@ -30,6 +30,32 @@ The CLI replay saves `clean-rank.json`, `typo-rank.json` and the generated `typo
 
 The persistence test stores the text in an editable section. It repeats a write, edits the note, then removes it. After each step a separate process syncs the project and reads the full records. The adapter keeps the source-to-record mapping and text hashes outside the project. It reads the actual text from Lorebin.
 
+## Compare Lorebin with Git and Markdown
+
+The [engineering pack](../../benchmark/README.md#try-the-engineering-cases) tests 12 questions against four histories each. All three methods search the same eight notes per history. Git returns recent matching commit messages. Markdown ranks files by word overlap. Lorebin imports findings with identical titles and runs `recall`. Each search gets three results and 2,400 bytes.
+
+```sh
+zig build benchmark -- --pack engineering
+zig build benchmark -- --pack engineering --extra 1000
+```
+
+Both runs are offline and require Git. The second adds 1,000 background notes per history with seed 42. Use `--baseline DIR` with a matching engineering run to check Lorebin for lost first results or incomplete searches. The default pack still handles persistence, typo recovery and CLI output.
+
+Add `--reader` to an engineering run only if you want to send the synthetic questions and retrieved notes to the paid model API. This requires `OPENAI_API_KEY` and makes 144 requests. The same reader gets one attempt per history and method. The report separates search latency from reader latency and includes input and output tokens. Invalid replies count as failures and cause a nonzero exit after the report is saved.
+
+### Inspect the recorded comparison
+
+The [saved runs](runs/2026-12-18) include the predictions from all three methods and the earlier Lorebin build. Regrade them offline from the repository root.
+
+```sh
+pack=benchmark/packs/engineering.json
+dir=tests/benchmark/runs/2026-12-18
+node benchmark report "$dir/git.json" "$dir/markdown.json" "$dir/previous.json" "$dir/lorebin.json" --pack "$pack"
+node benchmark report "$dir"/*-answer.json --pack "$pack"
+```
+
+We fixed the pack before running the comparison and inspected failures on the first eight questions to improve ranking. We checked the last four separately. All cases are now public. The Git strategy is sensitive to recent distractions. The reader scores measure one response to the selected notes, including correct abstentions on missing evidence. They do not measure an agent exploring a repository.
+
 ## Check a candidate against an earlier build
 
 After making changes, pass the saved directory to the next run.
