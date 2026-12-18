@@ -152,10 +152,11 @@ fn phrases(query: Query, locations: Query.Locations, distinctive: u64) u64 {
         if (pair & distinctive == 0) continue;
         const length = query.terms.items[left.index].raw.len;
         var next: usize = 0;
-        for (left.positions) |start| {
-            while (next < right.positions.len and right.positions[next] <= start) next += 1;
+        for (left.positions) |word| {
+            const start = @intFromPtr(word.ptr);
+            while (next < right.positions.len and @intFromPtr(right.positions[next].ptr) <= start) next += 1;
             if (next == right.positions.len) break;
-            if (right.positions[next] - start <= length + 5) {
+            if (@intFromPtr(right.positions[next].ptr) - start <= length + 5) {
                 matched |= pair;
                 break;
             }

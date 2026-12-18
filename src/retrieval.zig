@@ -95,9 +95,10 @@ const Choice = struct {
     priority: ContextQuery.Locations.Priority,
     fits: bool = false,
 };
-const Match = struct {
+pub const Match = struct {
     project: ?*const Origin,
     record: Record.Summary,
+    locations: ContextQuery.Locations = .{},
     reasons: []const Str,
     passages: []const Passage,
 
@@ -359,6 +360,7 @@ pub fn assemble(arena: mem.Allocator, ranked: Ranked, budget: Budget) !Result {
         }
         omitted += choices.items.len - passages.items.len;
         if (passages.items.len != 0) try matches.append(arena, .{
+            .locations = candidate.locations,
             .project = candidate.project,
             .record = record.summary.withConflict(candidate.conflicts_with),
             .reasons = candidate.reasons.items,
@@ -391,7 +393,7 @@ test "per-passage budget bounds match unpruned ranking across limits" {
                 c.priority = .exact;
                 c.score = score;
                 if (mem.find(u8, rec.text, "longer")) |pos|
-                    try c.locations.add(a, &.{@intFromPtr(rec.text.ptr) + pos}, false, 0);
+                    try c.locations.add(a, &.{rec.text[pos..][0.."longer".len]}, false, 0);
                 try map.putNoClobber(a, rec.summary.id, c);
             }
             return map;

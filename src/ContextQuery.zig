@@ -117,14 +117,14 @@ pub fn expression(q: Query) !Str {
 
 pub const Locations = struct {
     pub const Priority = enum { word, part, other };
-    const Hits = struct { positions: []const usize, part: bool, index: usize };
+    const Hits = struct { positions: []const Str, part: bool, index: usize };
     terms: std.ArrayList(Hits) = .empty,
     focus: u64 = 0,
 
-    pub fn add(loc: *Locations, arena: mem.Allocator, positions: []const usize, part: bool, index: usize) !void {
+    pub fn add(loc: *Locations, arena: mem.Allocator, positions: []const Str, part: bool, index: usize) !void {
         if (positions.len == 0) return;
-        const sorted = try arena.dupe(usize, positions);
-        mem.sort(usize, sorted, {}, std.sort.asc(usize));
+        const sorted = try arena.dupe(Str, positions);
+        mem.sort(Str, sorted, {}, before);
         try loc.terms.append(arena, .{ .positions = sorted, .part = part, .index = index });
     }
 
@@ -173,19 +173,30 @@ pub const Locations = struct {
         return result;
     }
 
-    fn contains(addresses: []const usize, text: Str) bool {
-        return firstOffset(addresses, text) != null;
+    fn contains(positions: []const Str, text: Str) bool {
+        return text.len != 0 and firstOffset(positions, text) != null;
     }
 
-    fn firstOffset(addresses: []const usize, text: Str) ?usize {
+    pub fn within(positions: []const Str, text: Str) []const Str {
         const start = @intFromPtr(text.ptr);
-        const i = std.sort.lowerBound(usize, addresses, start, order);
-        if (i == addresses.len or addresses[i] >= start + text.len) return null;
-        return addresses[i] - start;
+        const from = std.sort.lowerBound(Str, positions, start, order);
+        const to = std.sort.lowerBound(Str, positions[from..], start + text.len, order);
+        return positions[from..][0..to];
     }
 
-    fn order(a: usize, b: usize) std.math.Order {
-        return std.math.order(a, b);
+    fn firstOffset(positions: []const Str, text: Str) ?usize {
+        const start = @intFromPtr(text.ptr);
+        const i = std.sort.lowerBound(Str, positions, start, order);
+        if (i == positions.len or @intFromPtr(positions[i].ptr) >= start + text.len) return null;
+        return @intFromPtr(positions[i].ptr) - start;
+    }
+
+    fn before(_: void, a: Str, b: Str) bool {
+        return @intFromPtr(a.ptr) < @intFromPtr(b.ptr);
+    }
+
+    fn order(a: usize, b: Str) std.math.Order {
+        return std.math.order(a, @intFromPtr(b.ptr));
     }
 };
 
@@ -245,7 +256,7 @@ pub const Evidence = struct {
     word: Str = "",
     exact: bool = false,
     field: Str = "",
-    positions: std.ArrayList(usize) = .empty,
+    positions: std.ArrayList(Str) = .empty,
 
     pub fn consider(best: *Evidence, term: Str, word: Str, field: Str, weight: usize) void {
         const exact = ascii.eqlIgnoreCase(term, word);
@@ -324,7 +335,7 @@ pub const Scorer = struct {
     fn observe(s: *Scorer, i: usize, word: Str) !void {
         const best = &s.best[i];
         best.consider(s.query.terms.items[i].raw, word, s.field, s.weight);
-        try best.positions.append(s.query.arena, @intFromPtr(word.ptr));
+        try best.positions.append(s.query.arena, word);
     }
 
     fn fieldText(s: *Scorer, text: Str, field: Str, weight: usize) !void {

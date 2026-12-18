@@ -40,7 +40,7 @@ pub fn abbreviate(list: *List, project: Project, registry: ?Registry, items: any
     for (items) |entry| list.measure(itemId(entry));
 }
 
-fn displayKey(list: List, id: Str) Str {
+pub fn displayKey(list: List, id: Str) Str {
     return if (list.short_ids) |ids| ids.shorten(id) else id;
 }
 
@@ -48,7 +48,7 @@ pub fn measure(list: *List, id: Str) void {
     list.key_width = @max(list.key_width, list.displayKey(id).len);
 }
 
-fn recordLabel(kind: Record.Kind, status: ?Str) Str {
+pub fn recordLabel(kind: Record.Kind, status: ?Str) Str {
     if (kind != .work) return @tagName(kind);
     return if (mem.eql(u8, status.?, "CLOSED")) "closed work" else "open work";
 }

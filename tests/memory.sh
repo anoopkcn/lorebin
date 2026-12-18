@@ -264,6 +264,10 @@ grep -Fq 'engine 1 -> 2' mixed
 "$bin" search --local --brief repilcas >titles 2>notice
 grep -q "$replicas" titles
 grep -Fq 'Spelling: repilcas -> replicas' notice
+"$bin" search --local repilcas >preview 2>notice
+test ! -s notice
+grep -Fxq 'Spelling: repilcas -> replicas' preview
+grep -Fxq '  juniper had six replicas.' preview
 "$bin" search --local --brief repilcas --json | jq -e --arg id "$replicas" '
     .result | .correction.to == "replicas" and .matches[0].id == $id' >/dev/null
 "$bin" recall 'replica' --json | jq -e '.result | .correction == null and (.matches | length) == 1' >/dev/null

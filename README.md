@@ -127,6 +127,8 @@ Use `record edit replay --metric rejected=1` to correct a transcription error. R
 
 Start with `recall` for evidence in this checkout. Use `recall --connected` to include leads from enabled direct connections. Use `search` for a broader lookup or to filter by tag, type or status. Once you have a record ID, `show` reads the record and `explain` follows its links.
 
+`lorebin search QUERY` shows up to five ranked records. Each preview includes the title, when the record last changed and up to three lines around the matching words. Use `--limit N` to change the count, `--brief` for just IDs and titles, or `--full` for all matching passages, paths and reasons. To read a match from another project, run `lorebin show PROJECT/ID`.
+
 To compare measurements across sessions, run `lorebin recall --brief --file policy.json --limit 10 --dependency driver=2`. For text and file lookups, `--brief` shortens the main passage of each numeric observation. You still see metrics, decisions, scope and verification warnings. Use `show ID --full` when you need the original context.
 
 | Command | What it returns |
@@ -145,7 +147,7 @@ To compare measurements across sessions, run `lorebin recall --brief --file poli
 | `lorebin review --diff` | Relevant evidence for unstaged changes to tracked files |
 | `lorebin review --staged` | Relevant evidence for the next commit |
 | `lorebin review --commit HEAD` | Evidence for the latest commit, including links in its subject |
-| `lorebin search QUERY --tag TAG` | Ranked passages from records with that tag |
+| `lorebin search QUERY --tag TAG` | Ranked previews of records with that tag |
 | `lorebin search --similar --id ID` | Related records and pending proposals |
 | `lorebin ref ID` | Exact references in records and source files |
 

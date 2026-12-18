@@ -791,7 +791,9 @@ pub fn command(cmd: Command) Page {
         ),
         .search => page("Find passages or related records and proposals.", "search [QUERY]", &.{
             .{ "--local | --connected [--depth N] | --project NAME ... | --global", "" },
-            .{ "--brief | --max-bytes N", "Print titles or set the passage budget (default 8000)" },
+            .{ "--brief", "Show only IDs and titles" },
+            .{ "--full", "Show all passages, record paths and reasons for each match" },
+            .{ "--max-bytes N", "Limit the total size of passages and headings" },
             .{ "--type TYPE", "Filter by work, observation, finding, decision or constraint" },
             .{ "--status STATE", "Filter by open or closed work items" },
             .{ "--tag TAG", "Match a tag" },
@@ -800,8 +802,12 @@ pub fn command(cmd: Command) Page {
         },
             \\Supply a query, a file or both. Use 'search --similar' to find related
             \\titles and proposals by title or ID. See 'lorebin help search --similar'.
-            \\With --brief, external IDs include the project. Use --limit to change
-            \\the record count (default 5 with --brief).
+            \\Search shows up to five records with one excerpt of up to three lines
+            \\each. Use --limit to change the count, including with --brief.
+            \\Use 'lorebin show PROJECT/ID' to read a match from another project.
+            \\The default view and --json share 8000 bytes across passages. JSON
+            \\has no default record limit. Use --full for unlimited passages or
+            \\set --max-bytes explicitly. Omit --max-bytes with --brief.
             \\A Spelling notice identifies a corrected word. With --brief it goes
             \\to stderr. JSON includes .result.correction. Across projects, only
             \\single-word queries can use a spelling correction.
@@ -818,6 +824,7 @@ pub fn command(cmd: Command) Page {
             \\Examples:
             \\  lorebin search -- --json
             \\  lorebin search --brief "broken links"
+            \\  lorebin search "broken links" --full --limit 3
             \\  lorebin search --similar --id retry-fix
             \\  lorebin help search --similar
             \\  lorebin search --file README.md

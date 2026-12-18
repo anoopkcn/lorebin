@@ -59,7 +59,7 @@ special=$("$bin" remember 'Priority traffic' --type decision --subject "$subject
 "$bin" query "SELECT value FROM properties JOIN records USING(doc) WHERE slug='normal' AND name='VALUE'" --json | jq -e '.result.rows == [["16"]]' >/dev/null
 "$bin" query "SELECT count(*) FROM conditions WHERE name='driver'" --json | jq -e '.result.rows == [[4]]' >/dev/null
 printf '%s\n' "$work  [open work]       Investigate batching" '  Slug:             investigate' >header
-for args in 'record list --type work' 'work list' 'work inspect investigate' 'record verify investigate' 'recall batching' 'search --local batching' 'explain investigate'; do
+for args in 'record list --type work' 'work list' 'work inspect investigate' 'record verify investigate' 'recall batching' 'search --local batching --full' 'explain investigate'; do
     "$bin" $args >output 2>diagnostics
     test ! -s diagnostics
     head -n 2 output | cmp - header
@@ -85,8 +85,12 @@ for args in 'explain normal' 'recall sender.batch_size --limit 20' 'resolve send
     grep -Fxq "  Based on:         $finding" output
     grep -Fxq "  Constrained by:   $constraint" output
 done
-"$bin" search --local batching >output
+"$bin" search --local batching --full >output
 test "$(grep -Fc 'Passage:          Investigate batching' output)" = 0
+"$bin" search --local batching --limit 1 >output
+grep -Fq "$work  open work" output
+grep -Fq ' · investigate' output
+test "$(grep -Fc 'Investigate batching' output)" = 1
 "$bin" work finish "$("$bin" work claim investigate)" >/dev/null
 "$bin" work list --json | jq -e '.result == []' >/dev/null
 "$bin" resolve "$subject" --driver 1 --json | jq -e --arg old "$old" '.result | .value=="32" and .ids==[$old]' >/dev/null
@@ -173,6 +177,7 @@ region=$("$bin" remember "Route to Paris" --type decision --subject transport.re
 "$bin" resolve transport.region --environment staging --json | jq -e --arg id "$region" '.result | .ids==[$id] and .value=="paris"' >/dev/null
 peer=$("$bin" remember 'Another policy' --type decision --subject "$subject" --when driver=2 --when lane=priority --value 8 --overrides normal)
 "$bin" recall --brief --file priority.json --limit 1 --json | jq -e --arg peer "$peer" '.result.matches[0].record.conflicts_with == $peer' >/dev/null
+"$bin" search --local --file priority.json --limit 1 | grep -Fxq "Conflicts with $peer"
 "$bin" show "$peer" --brief --json | jq -e --arg special "$special" '.result.record.conflicts_with == $special' >/dev/null
 "$bin" show normal --brief --json | jq -e '.result.record.conflicts_with == null' >/dev/null
 "$bin" resolve "$subject" --driver 2 --lane priority --json | jq -e '.result | .status=="conflict" and .value==null and .ids==[]' >/dev/null

@@ -21,8 +21,10 @@ trap 'rm -rf "$tmp"' EXIT
     grep -Fxq -- '- STATUS: CLOSED' "$file"
 
     "$bin" search smokeprobe >matches
-    grep -Fxq "$id  [closed work]     Check record writes" matches
+    grep -Fq "$id  closed work" matches
+    grep -Fxq "Check record writes" matches
     grep -Fq 'Found the smokeprobe marker.' matches
+    grep -Fxq '1 result shown' matches
 
     echo 'First writer.' | "$bin" record edit "$id" --append Findings --stdin &
     first=$!
@@ -30,7 +32,7 @@ trap 'rm -rf "$tmp"' EXIT
     wait "$first"
     grep -Fxq 'First writer.' "$file"
     grep -Fxq 'Second writer.' "$file"
-    "$bin" search writer >matches
+    "$bin" search writer --full >matches
     grep -Fq 'First writer.' matches
     grep -Fq 'Second writer.' matches
     printf '\n## Resolution\n\nExternal change.\n' >>"$file"

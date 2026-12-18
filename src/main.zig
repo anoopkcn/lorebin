@@ -16,6 +16,7 @@ const Registry = @import("Registry.zig");
 const Record = @import("Record.zig");
 const List = @import("List.zig");
 const Show = @import("Show.zig");
+const Search = @import("Search.zig");
 const Output = @import("Output.zig");
 const Suggestion = @import("Suggestion.zig");
 const Catalog = @import("Catalog.zig");
@@ -724,6 +725,8 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
     const depth = steps orelse 1;
     const file = if (try args.option("--file")) |path| try recordPath(arena, path) else null;
     const brief = args.remove("--brief") != null;
+    const full = args.remove("--full") != null;
+    if (full and brief) return invalid("Choose either --brief or --full.", .{});
     const kind = try args.recordType();
     var query: index.Query = .{
         .file = file,
@@ -733,9 +736,11 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
     };
     if (brief) {
         if (args.flagIndex("--max-bytes") != null) return invalid("Remove --max-bytes for --brief. Use --limit to cap titles.", .{});
-        query.budget = .{ .titles = limit orelse 5 };
+        query.budget = .{ .titles = limit orelse Search.default_limit };
     } else if (try args.count("--max-bytes", 0)) |bytes| {
         query.budget = .{ .passage_bytes = bytes };
+    } else if (full) {
+        query.budget = .{ .passage_bytes = std.math.maxInt(usize) };
     }
     query.text = if (args.values.items.len == 0 and file != null) null else try args.one();
     const current = try openCheckout(init, root, selection.allowsNoProject());
@@ -794,43 +799,15 @@ fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
         if (groups.items.len == 0) if (failed) |err| return err;
         break :blk try retrieval.merge(arena, groups.items, query.budget);
     };
-    if (brief) {
-        const Entry = struct { id: Str, title: Str, project: ?Str };
-        if (!out.json) if (result.correction) |fix| diagnostic(.yellow, "Spelling: {s} -> {s}", .{ fix.from, fix.to });
-        var matches: std.ArrayList(Entry) = .empty;
-        for (result.matches) |match| {
-            const project = if (match.project != null and !match.project.?.local) match.project.?.id else null;
-            if (out.json) {
-                try matches.append(arena, .{ .id = match.record.id, .title = match.record.title, .project = project });
-            } else {
-                try out.briefMatch(project, match.record.id, match.record.title);
-            }
-        }
-        if (out.json) try out.result(.{ .matches = matches.items, .correction = result.correction });
-        return;
-    }
-    if (limit) |n| if (n < result.matches.len) {
+    if (brief) return Search.brief(arena, result, out);
+    const cap = if (full or out.json) limit else limit orelse Search.default_limit;
+    if (cap) |n| if (n < result.matches.len) {
         for (result.matches[n..]) |m| result.omitted += m.passages.len;
         result.matches = result.matches[0..n];
     };
     if (out.json) return out.result(result);
-    var list = out.list();
-    if (result.correction) |fix| try list.correction(fix);
-    list.spaced = true;
-    if (out.tty and scope == .local and result.matches.len > 0) list.abbreviate(current.?, opened, result.matches);
-    list.shared_paths = scope == .local and list.short_ids == null and result.matches.len > 1;
-    for (result.matches) |match| {
-        try list.record(match.record);
-        if (match.project) |p| {
-            try list.idField("Project", p.id orelse "local");
-            try list.field("Checkout", p.root);
-        }
-        try list.field("Matched", try mem.join(arena, ", ", match.reasons));
-        if (!list.shared_paths) try list.field("Path", match.record.path);
-        try list.passages(match.record, match.passages, false);
-    }
-    if (list.shared_paths) try list.pathTemplate();
-    try list.omitted(result.omitted, .passage, false);
+    if (full) return Search.full(arena, result, current, opened, scope == .local, out);
+    return Search.print(init, result, current, opened, out);
 }
 
 fn openEditor(init: std.process.Init, p: Project, initial: Str) !Str {
@@ -2288,6 +2265,7 @@ test {
     _ = review;
     _ = List;
     _ = Show;
+    _ = Search;
     _ = Project;
     _ = Registry;
     _ = Record;

@@ -159,6 +159,8 @@ mkdir brief
     expect_error 2 search --brief cache --max-bytes 10
     grep -q -- 'Use --limit' err
     expect_error 2 search --brief cache -n 0
+    expect_error 2 search --brief cache --full
+    grep -q 'either --brief or --full' err
     test -z "$("$bin" search --brief cache)"
     first=$("$bin" work add "Fix cache corruption" -f src/cache --tag io)
     test "$("$bin" search --brief --file src/cache)" = "$first  Fix cache corruption"
@@ -168,6 +170,21 @@ mkdir brief
     done
     "$bin" search --brief --local cache >titles
     test "$(wc -l <titles)" -eq 5
+    "$bin" search --local cache >preview
+    grep -Fxq '5 results shown' preview
+    test "$(grep -c ' work · ' preview)" -eq 5
+    if grep -Eq 'Matched:|Path:|RECORD\.md' preview; then exit 1; fi
+    "$bin" search --local cache --json >ranked
+    jq -e '.result.matches | length == 6 and all(keys == ["passages","reasons","record"])' ranked >/dev/null
+    jq -r '.result.matches[:5][].record.id' ranked >expected
+    awk '/ work · / {print $1}' preview | cmp - expected
+    "$bin" search --local cache --limit 6 | grep -Fxq '6 results shown'
+    "$bin" search --local cache --full >details
+    test "$(grep -c 'Matched:' details)" -eq 6
+    test "$(grep -c 'Path:.*RECORD.md' details)" -eq 6
+    "$bin" search --local cache --full --limit 2 >details
+    test "$(grep -c 'Matched:' details)" -eq 2
+    grep -Fxq '4 passages omitted.' details
     "$bin" search --brief --local cache -n 6 --json | jq -er '
         .result.matches | select(length == 6 and all(.project == null and (keys == ["id","project","title"]))) | .[:5][] | "\(.id)  \(.title)"' | cmp - titles
     "$bin" search --brief --local cache --tag io --status closed -n 1 --json |
@@ -932,6 +949,11 @@ mkdir search
     "$bin" --root peer sync 000000000000 >/dev/null
     "$bin" --root local search argon --global >matches 2>err
     grep -q "$remote" err
+    grep -Fq "$peer/000000000000  finding" matches
+    grep -Fq ' · peer' matches
+    grep -Fxq '  argon found' matches
+    if grep -Eq 'Matched:|Path:|RECORD\.md' matches; then exit 1; fi
+    "$bin" --root local search argon --global --full >matches 2>err
     grep -Fxq "  Project:          $peer" matches
     grep -Fxq "  Path:             $record/RECORD.md" matches
     grep -Fxq "  Findings:         argon found" matches
@@ -1668,7 +1690,13 @@ big=$("$bin" --root clone work add "Large record")
 test -z "$("$bin" --root clone search tailmarker)"
 "$bin" --root clone sync "$big" >/dev/null
 test "$("$bin" --root clone search --brief tailmarker)" = "$big  Large record"
-"$bin" --root clone search tailmarker --max-bytes 200000 | grep -q "$big"
+"$bin" --root clone search tailmarker --max-bytes 200000 >preview
+grep -q "$big" preview
+grep -q 'tailmarker ends it\.' preview
+test "$(grep -c '^  ' preview)" -eq 3
+"$bin" --root clone search tailmarker --full >details
+grep -q 'tailmarker ends it\.' details
+"$bin" --root clone search tailmarker --full --max-bytes 1 | grep -Fxq '1 passage omitted.'
 mkdir -p many/.lorebin/records
 i=100
 while [ "$i" -lt 400 ]; do
@@ -2503,7 +2531,7 @@ chmod 555 .lorebin/cache
     .result.matches | map(.record.id) == [$id, "k7mx4p9q2v8d"]
     and (.[0].reasons | any(. == "stem reinstall -> reinstalls (title)"))
     and (.[1].reasons | any(. == ("SOURCE " + $id)))' >/dev/null
-"$bin" search '2.9.1+cu128' | grep -q 'term 2.9.1+cu128'
+"$bin" search '2.9.1+cu128' --full | grep -q 'term 2.9.1+cu128'
 chmod 755 .lorebin/cache
 chmod 644 .lorebin/cache/index.sqlite
 
