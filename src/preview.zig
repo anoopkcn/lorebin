@@ -81,7 +81,8 @@ pub const Estimate = extern struct {
     all: Stats = .{},
     filtered: Stats = .{},
     score: u32 = 0,
-    exact: u32 = 0,
+    exact: u8 = 0,
+    matched: u8 = 0,
 };
 
 fn bytes(value: ?*sql.sqlite3_value) ?Str {
@@ -89,7 +90,7 @@ fn bytes(value: ?*sql.sqlite3_value) ?Str {
     return ptr[0..@intCast(sql.sqlite3_value_bytes(value))];
 }
 
-const max_terms = 8;
+const max_terms = @bitSizeOf(@FieldType(Estimate, "matched"));
 
 pub fn supports(query: ContextQuery) bool {
     if (query.terms.items.len == 0 or query.terms.items.len > max_terms) return false;
@@ -156,10 +157,11 @@ pub fn rank(api: [*c]const sql.Fts5ExtensionApi, fts: ?*sql.Fts5Context, ctx: ?*
         previous = span.end;
     }
     if (title_size == 0) return;
-    for (phrases) |*phrase| {
+    for (phrases, 0..) |*phrase, i| {
         if (phrase.col >= 0) return;
         result.score += @intCast(phrase.best.weight);
         result.exact |= @intFromBool(phrase.best.exact);
+        if (phrase.best.weight != 0) result.matched |= @as(u8, 1) << @intCast(i);
     }
     if (result.all.count == 0) result.all.add(title_size);
     if (result.filtered.count == 0) result.filtered.add(title_size);

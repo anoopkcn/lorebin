@@ -180,6 +180,39 @@ pub const Hit = struct {
     locations: Locations = .{},
 };
 
+const RecallCoverage = struct {
+    stems: [3]Str = undefined,
+    count: usize = 0,
+    required: usize,
+
+    fn add(self: *RecallCoverage, term: Term) bool {
+        if (term.part) return true;
+        const stem = term.stem orelse return true;
+        for (self.stems[0..self.count]) |seen| if (mem.eql(u8, seen, stem)) return false;
+        self.stems[self.count] = stem;
+        self.count += 1;
+        return self.count >= self.required;
+    }
+};
+
+pub fn supportsRecall(q: Query, hits: []const Hit, preview_terms: u8) bool {
+    var words: usize = 0;
+    for (q.terms.items) |term| words += @intFromBool(!term.part);
+    if (words <= 3) return true;
+    var coverage: RecallCoverage = .{ .required = if (words <= 6) 2 else 3 };
+    var mask = preview_terms;
+    while (mask != 0) : (mask &= mask - 1) {
+        if (coverage.add(q.terms.items[@ctz(mask)])) return true;
+    }
+    for (hits) |hit| {
+        if (hit.priority == .id or hit.priority == .reference) return true;
+        for (hit.locations.terms.items) |term| {
+            if (coverage.add(q.terms.items[term.index])) return true;
+        }
+    }
+    return false;
+}
+
 pub const Weight = struct {
     pub const header = 1;
     pub const body = 2;

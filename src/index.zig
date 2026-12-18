@@ -494,6 +494,7 @@ fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !re
     defer reader.deinit();
     var entries: retrieval.Candidates = .empty;
     var to_score: std.ArrayList(*const Record) = .empty;
+    var preview_terms: u8 = 0;
     while (try step(stmt)) {
         const doc = sql.sqlite3_column_int64(stmt, 0);
         const text_hit = sql.sqlite3_column_int(stmt, 1) != 0;
@@ -504,6 +505,7 @@ fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !re
             const kind = std.meta.stringToEnum(Record.Kind, try column(stmt, 4)) orelse return error.CorruptIndex;
             const tags = if (request.text != null or request.tag != null) try reader.strings(arena, .tags, doc) else &.{};
             if (!request.includes(kind, try optionalColumn(stmt, 5), tags)) continue;
+            preview_terms |= estimate.matched;
             try entries.putNoClobber(arena, id, .{
                 .id = id,
                 .created = try sqlite.copyColumn(arena, stmt, 6),
@@ -523,6 +525,8 @@ fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !re
         }
     }
     const hits = try scorer.scoreAll(project.io, fts, to_score.items);
+    if (request.budget == .recall and request.file == null and !query.supportsRecall(hits, preview_terms))
+        return .{ .order = &.{}, .omitted = 0 };
     for (hits) |hit| {
         const candidate = entries.getPtr(hit.id).?;
         candidate.score = hit.score;
@@ -725,6 +729,23 @@ test "task lists count all current records before limiting output with or withou
         try testing.expectEqualStrings("OPEN", tasks[0].status.?);
         try testing.expectEqualDeep(Record.Counts.initDefault(0, .{ .work = 2, .finding = 1, .decision = 1 }), counts);
     }
+}
+
+test "recall combines distinct terms from previews and fully scored records before limiting results" {
+    const testing = std.testing;
+    var tmp: TestProject = undefined;
+    const project = try tmp.open();
+    defer tmp.close();
+    for (0..min_staged_hits) |_| _ = try project.createRecord(null, "Pilot rollout", .finding, "");
+    _ = try project.createRecord(null, "Zürich gateway", .finding, "");
+    _ = try sync.refresh(project, &.{});
+
+    const weak = try collect(project, .{ .text = "pilot pilots capacity planning", .budget = .{ .recall = 1 } });
+    try testing.expectEqual(0, weak.order.len);
+    try testing.expectEqual(0, weak.omitted);
+    const split = try collect(project, .{ .text = "pilot gateway capacity planning", .budget = .{ .recall = 1 } });
+    try testing.expectEqual(1, split.order.len);
+    try testing.expectEqual(min_staged_hits, split.omitted);
 }
 
 test "file recall ranks links and replacements before loading selected bodies" {

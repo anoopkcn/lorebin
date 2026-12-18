@@ -511,6 +511,8 @@ pub fn command(cmd: Command) Page {
             \\Use the heading (.result.resolution in JSON) to check the choice.
             \\Supply a query, a file or both. Text matches can include superseded
             \\passages for historical context. Follow the replacement before acting.
+            \\Longer questions need several matching words across records.
+            \\Use 'search --local QUERY' to see weaker matches.
             \\Text recall favors passages matching more query terms. A second
             \\passage can add missing terms or show an earlier attempt alongside
             \\a resolution. Use --brief to skip it and keep scope and check warnings.

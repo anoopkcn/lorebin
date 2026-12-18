@@ -266,6 +266,16 @@ grep -Fq 'Spelling: repilcas -> replicas' notice
 "$bin" search --local --brief repilcas --json | jq -e --arg id "$replicas" '
     .result | .correction.to == "replicas" and .matches[0].id == $id' >/dev/null
 "$bin" recall 'replica' --json | jq -e '.result | .correction == null and (.matches | length) == 1' >/dev/null
+weak='Which storage hosts accept replicas from remote clients?'
+"$bin" recall "$weak" --json | jq -e '.result | .empty_store == false and .matches == [] and .omitted == 0' >/dev/null
+"$bin" recall "$weak" --brief | grep -Fxq 'No relevant engineering memory found.'
+"$bin" search --local "$weak" --json | jq -e --arg id "$replicas" '.result.matches[0].record.id == $id' >/dev/null
+"$bin" recall 'remote storage replicas' --json | jq -e --arg id "$replicas" '.result.matches[0].record.id == $id' >/dev/null
+"$bin" recall 'remote storage snapshot replicas' --json | jq -e --arg id "$replicas" 'any(.result.matches[]; .record.id == $id)' >/dev/null
+"$bin" recall "remote storage hosts accept $snapshot" --json | jq -e --arg id "$snapshot" '.result.matches[0].record.id == $id' >/dev/null
+symbol=$("$bin" remember 'Transport' -m 'Use fetchToken before reconnecting.' --file src/token.zig)
+"$bin" recall 'remote storage hosts accept fetchToken' --json | jq -e --arg id "$symbol" '.result.matches[0].record.id == $id' >/dev/null
+"$bin" recall "$weak" --file src/token.zig --json | jq -e --arg id "$symbol" '.result.matches[0].record.id == $id' >/dev/null
 for literal in 'driver=snaphsot' 'src/snaphsot' 'sender.snaphsot' 'snaphsot1' 'snaphsot_key'; do
     "$bin" recall "$literal" --json | jq -e '.result.correction == null' >/dev/null
 done
