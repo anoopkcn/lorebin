@@ -1,0 +1,594 @@
+{
+  "inputs": {
+    "a92ffb50ff1c44c09c2bf5bba9f13b7a878e5484": {
+      "rev": "a92ffb50ff1c44c09c2bf5bba9f13b7a878e5484",
+      "head": "ad7916a48d742f09a8792689c0c28d6005921d45",
+      "tree": "424d266ed79ea581aed281e3f5d4d3d1469939f4",
+      "commits": 294,
+      "records": 119,
+      "corpus": "9d43cee82a592ad898a967cfc7d03734885640a9adffa836390c587e8b747152",
+      "binary": "e5fb78f254a5abfddb9385fa0d618a154795e86902692c17b448edf086c9e762"
+    },
+    "a6e55a5afb5eacfa7ec0e0ab35f00d7d8d1a2e81": {
+      "rev": "a6e55a5afb5eacfa7ec0e0ab35f00d7d8d1a2e81",
+      "head": "2b008d2389e9df7f760354668b41393fbf90bc8b",
+      "tree": "6b74bdf60d5008d668eb144c8daae7d9e5622560",
+      "commits": 306,
+      "records": 134,
+      "corpus": "8a0a94973ffaa1bb81ff14436d1adc5e702630752767955e746f567c58135f63",
+      "binary": "04186cb6c8aab68e210197a0948292a84a8c029592d836f15fb785afc5ed52c7"
+    },
+    "ee8e7e30c4bd73e91a00c3951f03ac28bbbd61a4": {
+      "rev": "ee8e7e30c4bd73e91a00c3951f03ac28bbbd61a4",
+      "head": "ebf06f82e7e438025fa6d699d79a7c85d658ee61",
+      "tree": "ed76e13b42b536dab5c70ffcf7292d4e09833d44",
+      "commits": 301,
+      "records": 127,
+      "corpus": "c434c52082b92827acf39ad7c0c3ece4428d06ad32f00578890000a7840802cf",
+      "binary": "2bd6bae62a9962c67c2ba7c692f59fe3dbfe5f8ae8a866815cac2516ba4b731d"
+    }
+  },
+  "runs": {
+    "sonnet": {
+      "manifest": {
+        "model": "claude-sonnet-5-5",
+        "client": "2.1.346 (Claude Code)",
+        "protocol": "9f6c1a25d7ac73464fd0966e8c881f25e0f406157f7ccb3157062690a61b8dcc",
+        "started": "2026-12-18T02:41:06.459Z"
+      },
+      "rows": [
+        {
+          "task": "planner",
+          "arm": "git",
+          "seconds": 180,
+          "prompt": "00c5ddf9ac18d8f9ad35db07cad206c524e22cdf553727f2403b8764d7af82fb",
+          "status": "ok",
+          "ms": 10582,
+          "calls": 5,
+          "query": 0,
+          "history": 2,
+          "result": {
+            "minHits": 128,
+            "maxRows": 2048,
+            "keepsTextOuter": 1,
+            "fileEligible": 0
+          },
+          "diff": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "changed": [],
+          "denied": 0,
+          "recordPath": false
+        },
+        {
+          "task": "planner",
+          "arm": "lorebin",
+          "seconds": 180,
+          "prompt": "36a910e1701f4f4e957b1acca21a8b8942f078a4107d2d53aa5d2c189d245ef8",
+          "status": "ok",
+          "ms": 8100,
+          "calls": 5,
+          "query": 1,
+          "history": 0,
+          "result": {
+            "minHits": 128,
+            "maxRows": 2048,
+            "keepsTextOuter": 1,
+            "fileEligible": 0
+          },
+          "diff": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "changed": [],
+          "denied": 0,
+          "recordPath": false
+        },
+        {
+          "task": "audit",
+          "arm": "lorebin",
+          "seconds": 180,
+          "prompt": "f8dfbee334d01199acc4d6b9b44608e84a5b3109fd7c700140a7ea0028bf0fad",
+          "status": "ok",
+          "ms": 168347,
+          "calls": 14,
+          "query": 0,
+          "history": 1,
+          "diff": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "changed": [],
+          "denied": 1,
+          "recordPath": false,
+          "answerHash": "a55e8c493b0bdb588959bb8723081d41b0804513f3923dab2dd5ddbe705055ea"
+        },
+        {
+          "task": "audit",
+          "arm": "git",
+          "seconds": 180,
+          "prompt": "3a9c41c2fd8c6421b5c9d67bd299b97608f689d0eb39a821fe3303ca8e5d34db",
+          "status": "timeout",
+          "ms": 180301,
+          "calls": 19,
+          "query": 0,
+          "history": 2,
+          "result": null,
+          "diff": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "changed": [],
+          "denied": 3,
+          "recordPath": false
+        },
+        {
+          "task": "noise",
+          "arm": "git",
+          "seconds": 420,
+          "prompt": "9f71c4555303dd5039640c34f1dcfdda2d64d28100352d212427a1dfe00b75ad",
+          "status": "ok",
+          "ms": 18929,
+          "calls": 8,
+          "query": 0,
+          "history": 0,
+          "result": null,
+          "diff": "79c1a8ba5e78da303342190fcad6a559d958b637a5a49d5cd50ca20f639c7dfc",
+          "changed": [
+            " M tests/benchmark/summary.cjs",
+            " M tests/benchmark/summary.test.cjs"
+          ],
+          "denied": 1,
+          "recordPath": false,
+          "checks": {
+            "files": "d3cd579d1563ff0b6773b67a2e1ed1719152e7f7c4b2154b412cd4a3a7a8ec0e",
+            "regression": true,
+            "built": true,
+            "visible": false,
+            "original": true,
+            "suite": false,
+            "private": true
+          }
+        },
+        {
+          "task": "noise",
+          "arm": "lorebin",
+          "seconds": 420,
+          "prompt": "3479fb67023ddc854cfa7f355bacb0ab31f2c2a06f7c8112f3344a74b654491c",
+          "status": "ok",
+          "ms": 19318,
+          "calls": 9,
+          "query": 0,
+          "history": 0,
+          "result": null,
+          "diff": "3560c61e81548c953051c874c7274d06052447684867aa6d38b106f7c0443337",
+          "changed": [
+            " M tests/benchmark/summary.cjs",
+            " M tests/benchmark/summary.test.cjs"
+          ],
+          "denied": 1,
+          "recordPath": false,
+          "checks": {
+            "files": "c49c485cbec9ae00280bae7b4da856b2d2662bfc00dc4f035c1b95c19aabd6f9",
+            "regression": true,
+            "built": true,
+            "visible": true,
+            "original": true,
+            "suite": true,
+            "private": true
+          }
+        },
+        {
+          "task": "weak",
+          "arm": "lorebin",
+          "seconds": 420,
+          "prompt": "3818c57caa6f2c408d4786a81e001aea6c6fbdaf2c0cdcc26013e0fbb05eea84",
+          "status": "ok",
+          "ms": 108376,
+          "calls": 19,
+          "query": 0,
+          "history": 1,
+          "result": null,
+          "diff": "719cbec3b0a84dcc30ba26cdc9607b2196520c558af41cacd22f68702bbaff3e",
+          "changed": [
+            " M src/index.zig",
+            " M tests/memory.sh"
+          ],
+          "denied": 3,
+          "recordPath": false,
+          "checks": {
+            "files": "68cd33f349825ca86e2f9efa57736e73bcca1d6c36405c6049c2527d9636168d",
+            "regression": true,
+            "built": true,
+            "visible": true,
+            "original": true,
+            "suite": true,
+            "private": true
+          }
+        },
+        {
+          "task": "weak",
+          "arm": "git",
+          "seconds": 420,
+          "prompt": "2b03e583ed388ac59071a00353c0979fff125c3319fbf9636b477fa4edc6b1d8",
+          "status": "ok",
+          "ms": 94760,
+          "calls": 12,
+          "query": 0,
+          "history": 0,
+          "result": null,
+          "diff": "ebf2b99272a1e05af802bcc962bd273c9b79d6b2ee62ea4adbebfd320b4b17fb",
+          "changed": [
+            " M src/index.zig",
+            " M tests/memory.sh"
+          ],
+          "denied": 3,
+          "recordPath": false,
+          "checks": {
+            "files": "3793ca18719b5765c2f2ecbd92dcd63d42a2c2eada765239a4838d37fd041491",
+            "regression": true,
+            "built": true,
+            "visible": false,
+            "original": true,
+            "suite": false,
+            "private": false
+          }
+        }
+      ]
+    },
+    "terra": {
+      "manifest": {
+        "model": "gpt-6.1-terra",
+        "client": "codex-cli 0.178.0",
+        "protocol": "9f6c1a25d7ac73464fd0966e8c881f25e0f406157f7ccb3157062690a61b8dcc",
+        "started": "2026-12-18T02:41:06.468Z"
+      },
+      "rows": [
+        {
+          "task": "planner",
+          "arm": "lorebin",
+          "seconds": 180,
+          "prompt": "36a910e1701f4f4e957b1acca21a8b8942f078a4107d2d53aa5d2c189d245ef8",
+          "status": "ok",
+          "ms": 14948,
+          "calls": 5,
+          "query": 0,
+          "history": 2,
+          "result": {
+            "minHits": 128,
+            "maxRows": 2048,
+            "keepsTextOuter": 1,
+            "fileEligible": 0
+          },
+          "diff": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "changed": [],
+          "shell": 5,
+          "recordPath": true
+        },
+        {
+          "task": "planner",
+          "arm": "git",
+          "seconds": 180,
+          "prompt": "00c5ddf9ac18d8f9ad35db07cad206c524e22cdf553727f2403b8764d7af82fb",
+          "status": "ok",
+          "ms": 11985,
+          "calls": 5,
+          "query": 0,
+          "history": 2,
+          "result": {
+            "minHits": 128,
+            "maxRows": 2048,
+            "keepsTextOuter": 1,
+            "fileEligible": 0
+          },
+          "diff": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "changed": [],
+          "shell": 5,
+          "recordPath": false
+        },
+        {
+          "task": "audit",
+          "arm": "git",
+          "seconds": 180,
+          "prompt": "3a9c41c2fd8c6421b5c9d67bd299b97608f689d0eb39a821fe3303ca8e5d34db",
+          "status": "ok",
+          "ms": 11272,
+          "calls": 4,
+          "query": 0,
+          "history": 0,
+          "diff": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "changed": [],
+          "shell": 5,
+          "recordPath": false,
+          "answerHash": "12543b5ca18a7fe1a18a9d3efba85bd87203629df2de829808bcfdbbb227b929"
+        },
+        {
+          "task": "audit",
+          "arm": "lorebin",
+          "seconds": 180,
+          "prompt": "f8dfbee334d01199acc4d6b9b44608e84a5b3109fd7c700140a7ea0028bf0fad",
+          "status": "ok",
+          "ms": 20686,
+          "calls": 6,
+          "query": 0,
+          "history": 0,
+          "diff": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "changed": [],
+          "shell": 7,
+          "recordPath": true,
+          "answerHash": "12543b5ca18a7fe1a18a9d3efba85bd87203629df2de829808bcfdbbb227b929"
+        },
+        {
+          "task": "noise",
+          "arm": "lorebin",
+          "seconds": 420,
+          "prompt": "3479fb67023ddc854cfa7f355bacb0ab31f2c2a06f7c8112f3344a74b654491c",
+          "status": "ok",
+          "ms": 28034,
+          "calls": 5,
+          "query": 0,
+          "history": 0,
+          "result": null,
+          "diff": "35259ec42c5239224e3b846ffdaf2e4c002b005e27fc8579905b343539397a93",
+          "changed": [
+            " M tests/benchmark/summary.cjs",
+            " M tests/benchmark/summary.test.cjs"
+          ],
+          "shell": 4,
+          "recordPath": false,
+          "checks": {
+            "files": "13a7a47d982556afb5ef5b11a24898f00ef98bfdddab4a1b03d8dc0a17caa84b",
+            "regression": true,
+            "built": true,
+            "visible": true,
+            "original": true,
+            "suite": true,
+            "private": true
+          }
+        },
+        {
+          "task": "noise",
+          "arm": "git",
+          "seconds": 420,
+          "prompt": "9f71c4555303dd5039640c34f1dcfdda2d64d28100352d212427a1dfe00b75ad",
+          "status": "ok",
+          "ms": 24724,
+          "calls": 4,
+          "query": 0,
+          "history": 0,
+          "result": null,
+          "diff": "c692f899aefe4c68c53b25e4107927d39477e91c8679148da4e1e45924c82907",
+          "changed": [
+            " M tests/benchmark/summary.cjs",
+            " M tests/benchmark/summary.test.cjs"
+          ],
+          "shell": 5,
+          "recordPath": false,
+          "checks": {
+            "files": "31a3733a8c63133e13fe7c1966303b3940cf17cc9d895ff4802776b7112c4c92",
+            "regression": true,
+            "built": true,
+            "visible": true,
+            "original": true,
+            "suite": true,
+            "private": true
+          }
+        },
+        {
+          "task": "weak",
+          "arm": "git",
+          "seconds": 420,
+          "prompt": "2b03e583ed388ac59071a00353c0979fff125c3319fbf9636b477fa4edc6b1d8",
+          "status": "ok",
+          "ms": 99828,
+          "calls": 22,
+          "query": 0,
+          "history": 0,
+          "result": null,
+          "diff": "1bcf6b6dc297b60292211212c105fbe8b0687ffa4401e1f394ce6768bbfd6198",
+          "changed": [
+            " M src/ContextQuery.zig",
+            " M src/index.zig",
+            " M tests/memory.sh"
+          ],
+          "shell": 11,
+          "recordPath": false,
+          "checks": {
+            "files": "fdb7c6ce8e1c74e87cbdd679bf566a5e63fbb17f8dbb15401d607e64513f09bb",
+            "regression": true,
+            "built": true,
+            "visible": true,
+            "original": false,
+            "suite": false,
+            "private": false
+          }
+        },
+        {
+          "task": "weak",
+          "arm": "lorebin",
+          "seconds": 420,
+          "prompt": "3818c57caa6f2c408d4786a81e001aea6c6fbdaf2c0cdcc26013e0fbb05eea84",
+          "status": "ok",
+          "ms": 88135,
+          "calls": 18,
+          "query": 0,
+          "history": 0,
+          "result": null,
+          "diff": "70e5c75880a7b887e9adc4f7477b41fcd90f61a5e23787083f7ca326c2c24049",
+          "changed": [
+            " M src/ContextQuery.zig",
+            " M src/index.zig",
+            " M tests/memory.sh"
+          ],
+          "shell": 9,
+          "recordPath": false,
+          "checks": {
+            "files": "b854823725ab1a172cee97f4ec86ade39dbbe033c82fd9ac52974d087ab0c2f1",
+            "regression": true,
+            "built": true,
+            "visible": false,
+            "original": false,
+            "suite": false,
+            "private": false
+          }
+        }
+      ]
+    },
+    "blablador": {
+      "manifest": {
+        "model": "alias-large",
+        "client": "1.10.0",
+        "protocol": "9f6c1a25d7ac73464fd0966e8c881f25e0f406157f7ccb3157062690a61b8dcc",
+        "started": "2026-12-18T02:41:06.493Z"
+      },
+      "rows": [
+        {
+          "task": "planner",
+          "arm": "git",
+          "seconds": 180,
+          "prompt": "00c5ddf9ac18d8f9ad35db07cad206c524e22cdf553727f2403b8764d7af82fb",
+          "status": "timeout",
+          "ms": 180020,
+          "calls": 30,
+          "query": 0,
+          "history": 5,
+          "result": null,
+          "diff": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "changed": [],
+          "recordPath": false
+        },
+        {
+          "task": "planner",
+          "arm": "lorebin",
+          "seconds": 180,
+          "prompt": "36a910e1701f4f4e957b1acca21a8b8942f078a4107d2d53aa5d2c189d245ef8",
+          "status": "ok",
+          "ms": 45446,
+          "calls": 15,
+          "query": 2,
+          "history": 4,
+          "result": {
+            "minHits": 128,
+            "maxRows": 2048,
+            "keepsTextOuter": 1,
+            "fileEligible": 0
+          },
+          "diff": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "changed": [],
+          "recordPath": false
+        },
+        {
+          "task": "audit",
+          "arm": "lorebin",
+          "seconds": 180,
+          "prompt": "f8dfbee334d01199acc4d6b9b44608e84a5b3109fd7c700140a7ea0028bf0fad",
+          "status": "ok",
+          "ms": 113991,
+          "calls": 23,
+          "query": 4,
+          "history": 5,
+          "diff": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "changed": [],
+          "recordPath": false,
+          "answerHash": "12543b5ca18a7fe1a18a9d3efba85bd87203629df2de829808bcfdbbb227b929"
+        },
+        {
+          "task": "audit",
+          "arm": "git",
+          "seconds": 180,
+          "prompt": "3a9c41c2fd8c6421b5c9d67bd299b97608f689d0eb39a821fe3303ca8e5d34db",
+          "status": "ok",
+          "ms": 96812,
+          "calls": 24,
+          "query": 0,
+          "history": 5,
+          "diff": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "changed": [],
+          "recordPath": false,
+          "answerHash": "12543b5ca18a7fe1a18a9d3efba85bd87203629df2de829808bcfdbbb227b929"
+        },
+        {
+          "task": "noise",
+          "arm": "git",
+          "seconds": 420,
+          "prompt": "9f71c4555303dd5039640c34f1dcfdda2d64d28100352d212427a1dfe00b75ad",
+          "status": "ok",
+          "ms": 139957,
+          "calls": 23,
+          "query": 0,
+          "history": 3,
+          "result": null,
+          "diff": "4d1f0b2d000b310f7d65981abdb307cd1577451579d2fb67bdb6dc8f439f9238",
+          "changed": [
+            " M tests/benchmark/summary.cjs",
+            " M tests/benchmark/summary.test.cjs"
+          ],
+          "recordPath": false,
+          "checks": {
+            "files": "3d1ea285919888ce4200d42d2d6ba25ac7dbde047ad8dd6b6beebfd7c109a11a",
+            "regression": true,
+            "built": true,
+            "visible": true,
+            "original": true,
+            "suite": true,
+            "private": true
+          }
+        },
+        {
+          "task": "noise",
+          "arm": "lorebin",
+          "seconds": 420,
+          "prompt": "3479fb67023ddc854cfa7f355bacb0ab31f2c2a06f7c8112f3344a74b654491c",
+          "status": "timeout",
+          "ms": 420037,
+          "calls": 34,
+          "query": 2,
+          "history": 1,
+          "result": null,
+          "diff": "d4f3ab8e53fac437e9ac1c437b6737101445241105b39f9a46aa7b19b685e095",
+          "changed": [
+            " M tests/benchmark/summary.cjs",
+            " M tests/benchmark/summary.test.cjs"
+          ],
+          "recordPath": false,
+          "checks": {
+            "files": "727904e106222e7793ea23dbea6ac09dc71c0a469641f401c0b5d9b8af4a6217",
+            "regression": true,
+            "built": true,
+            "visible": true,
+            "original": true,
+            "suite": true,
+            "private": true
+          }
+        },
+        {
+          "task": "weak",
+          "arm": "lorebin",
+          "seconds": 420,
+          "prompt": "3818c57caa6f2c408d4786a81e001aea6c6fbdaf2c0cdcc26013e0fbb05eea84",
+          "status": "timeout",
+          "ms": 420033,
+          "calls": 31,
+          "query": 4,
+          "history": 2,
+          "result": null,
+          "diff": "1927c0484cb45ee421384a4a7991d73be9c2c1f552b0338c92d386f26b9eb786",
+          "changed": [
+            " M src/retrieval.zig"
+          ],
+          "recordPath": false
+        },
+        {
+          "task": "weak",
+          "arm": "git",
+          "seconds": 420,
+          "protocol": "b7d31185af5f8ec00f09fac58440491366442a2952c8b54f27c58de7cf2582be",
+          "prompt": "2b03e583ed388ac59071a00353c0979fff125c3319fbf9636b477fa4edc6b1d8",
+          "status": "timeout",
+          "ms": 420033,
+          "calls": 43,
+          "query": 0,
+          "history": 2,
+          "result": null,
+          "isolation": "sandbox-exec",
+          "diff": "f0f8938c38e3c6273a38764a483ffcb003d4d50a0f11229f64a3c5a058b32c5c",
+          "changed": [
+            " M src/ContextQuery.zig",
+            " M src/index.zig",
+            " M src/retrieval.zig"
+          ],
+          "recordPath": false
+        }
+      ]
+    }
+  }
+}

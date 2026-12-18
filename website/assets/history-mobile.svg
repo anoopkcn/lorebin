@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="390" height="771" viewBox="0 0 390 771" role="img" aria-labelledby="title description">
+<title id="title">Git alone vs. Git with Lorebin</title>
+<desc id="description">Agents passed 6 of 12 tasks with Git alone and 8 of 12 with Lorebin. Tool calls and time cover tasks solved both ways within each model.</desc>
+<rect width="100%" height="100%" rx="14" fill="#faf9f2"/>
+<g font-family="Helvetica Neue,Arial,sans-serif" fill="#0c3636" style="font-variant-numeric:tabular-nums">
+<text x="12" y="36" font-size="26" font-weight="700" fill="#0c3636" text-anchor="start">Git alone vs. Git with Lorebin</text>
+<text x="12" y="64" font-size="17" font-weight="400" fill="#405b58" text-anchor="start">24 sessions in the Lorebin repository.</text>
+<text x="12" y="88" font-size="17" font-weight="400" fill="#405b58" text-anchor="start">Two investigations and two code changes.</text>
+<text x="12" y="120" font-size="16" font-weight="600" fill="#0c3636" text-anchor="start">Calls and time cover tasks passed both ways.</text>
+<rect x="7" y="138" width="376" height="36" rx="4" fill="#deeee9"/>
+<text x="12" y="163" font-size="18" font-weight="700" fill="#0c3636" text-anchor="start">Sonnet 5.5</text>
+<text x="378" y="162" font-size="15" font-weight="500" fill="#405b58" text-anchor="end">1 shared task</text>
+<text x="177" y="199" font-size="16" font-weight="600" fill="#546d72" text-anchor="middle">Git</text>
+<text x="12" y="228" font-size="16" font-weight="500" fill="#405b58" text-anchor="start">Passed</text>
+<rect x="128" y="233" width="98" height="5" rx="3" fill="#dfe5df"/>
+<rect x="128" y="233" width="24.5" height="5" rx="3" fill="#546d72"/>
+<text x="177" y="228" font-size="16" font-weight="600" fill="#0c3636" text-anchor="middle">1/4</text>
+<text x="12" y="262" font-size="16" font-weight="500" fill="#405b58" text-anchor="start">Tool calls</text>
+<rect x="128" y="267" width="98" height="5" rx="3" fill="#dfe5df"/>
+<rect x="128" y="267" width="98.0" height="5" rx="3" fill="#546d72"/>
+<text x="177" y="262" font-size="16" font-weight="600" fill="#0c3636" text-anchor="middle">5</text>
+<text x="12" y="296" font-size="16" font-weight="500" fill="#405b58" text-anchor="start">Time</text>
+<rect x="128" y="301" width="98" height="5" rx="3" fill="#dfe5df"/>
+<rect x="128" y="301" width="98.0" height="5" rx="3" fill="#546d72"/>
+<text x="177" y="296" font-size="16" font-weight="600" fill="#0c3636" text-anchor="middle">10.6s</text>
+<text x="312" y="199" font-size="16" font-weight="600" fill="#b5431d" text-anchor="middle">Git + Lorebin</text>
+<rect x="263" y="233" width="98" height="5" rx="3" fill="#dfe5df"/>
+<rect x="263" y="233" width="73.5" height="5" rx="3" fill="#b5431d"/>
+<text x="312" y="228" font-size="16" font-weight="600" fill="#0c3636" text-anchor="middle">3/4</text>
+<rect x="263" y="267" width="98" height="5" rx="3" fill="#dfe5df"/>
+<rect x="263" y="267" width="98.0" height="5" rx="3" fill="#b5431d"/>
+<text x="312" y="262" font-size="16" font-weight="600" fill="#0c3636" text-anchor="middle">5</text>
+<rect x="263" y="301" width="98" height="5" rx="3" fill="#dfe5df"/>
+<rect x="263" y="301" width="75.0" height="5" rx="3" fill="#b5431d"/>
+<text x="312" y="296" font-size="16" font-weight="600" fill="#0c3636" text-anchor="middle">8.1s</text>
+<rect x="7" y="326" width="376" height="36" rx="4" fill="#deeee9"/>
+<text x="12" y="351" font-size="18" font-weight="700" fill="#0c3636" text-anchor="start">GPT-6.1 Terra</text>
+<text x="378" y="350" font-size="15" font-weight="500" fill="#405b58" text-anchor="end">3 shared tasks</text>
+<text x="177" y="387" font-size="16" font-weight="600" fill="#546d72" text-anchor="middle">Git</text>
+<text x="12" y="416" font-size="16" font-weight="500" fill="#405b58" text-anchor="start">Passed</text>
+<rect x="128" y="421" width="98" height="5" rx="3" fill="#dfe5df"/>
+<rect x="128" y="421" width="73.5" height="5" rx="3" fill="#546d72"/>
+<text x="177" y="416" font-size="16" font-weight="600" fill="#0c3636" text-anchor="middle">3/4</text>
+<text x="12" y="450" font-size="16" font-weight="500" fill="#405b58" text-anchor="start">Tool calls</text>
+<rect x="128" y="455" width="98" height="5" rx="3" fill="#dfe5df"/>
+<rect x="128" y="455" width="79.6" height="5" rx="3" fill="#546d72"/>
+<text x="177" y="450" font-size="16" font-weight="600" fill="#0c3636" text-anchor="middle">13</text>
+<text x="12" y="484" font-size="16" font-weight="500" fill="#405b58" text-anchor="start">Time</text>
+<rect x="128" y="489" width="98" height="5" rx="3" fill="#dfe5df"/>
+<rect x="128" y="489" width="73.9" height="5" rx="3" fill="#546d72"/>
+<text x="177" y="484" font-size="16" font-weight="600" fill="#0c3636" text-anchor="middle">48.0s</text>
+<text x="312" y="387" font-size="16" font-weight="600" fill="#b5431d" text-anchor="middle">Git + Lorebin</text>
+<rect x="263" y="421" width="98" height="5" rx="3" fill="#dfe5df"/>
+<rect x="263" y="421" width="73.5" height="5" rx="3" fill="#b5431d"/>
+<text x="312" y="416" font-size="16" font-weight="600" fill="#0c3636" text-anchor="middle">3/4</text>
+<rect x="263" y="455" width="98" height="5" rx="3" fill="#dfe5df"/>
+<rect x="263" y="455" width="98.0" height="5" rx="3" fill="#b5431d"/>
+<text x="312" y="450" font-size="16" font-weight="600" fill="#0c3636" text-anchor="middle">16</text>
+<rect x="263" y="489" width="98" height="5" rx="3" fill="#dfe5df"/>
+<rect x="263" y="489" width="98.0" height="5" rx="3" fill="#b5431d"/>
+<text x="312" y="484" font-size="16" font-weight="600" fill="#0c3636" text-anchor="middle">63.7s</text>
+<rect x="7" y="514" width="376" height="36" rx="4" fill="#deeee9"/>
+<text x="12" y="539" font-size="18" font-weight="700" fill="#0c3636" text-anchor="start">Blablador alias-large</text>
+<text x="378" y="538" font-size="15" font-weight="500" fill="#405b58" text-anchor="end">1 shared task</text>
+<text x="177" y="575" font-size="16" font-weight="600" fill="#546d72" text-anchor="middle">Git</text>
+<text x="12" y="604" font-size="16" font-weight="500" fill="#405b58" text-anchor="start">Passed</text>
+<rect x="128" y="609" width="98" height="5" rx="3" fill="#dfe5df"/>
+<rect x="128" y="609" width="49.0" height="5" rx="3" fill="#546d72"/>
+<text x="177" y="604" font-size="16" font-weight="600" fill="#0c3636" text-anchor="middle">2/4</text>
+<text x="12" y="638" font-size="16" font-weight="500" fill="#405b58" text-anchor="start">Tool calls</text>
+<rect x="128" y="643" width="98" height="5" rx="3" fill="#dfe5df"/>
+<rect x="128" y="643" width="98.0" height="5" rx="3" fill="#546d72"/>
+<text x="177" y="638" font-size="16" font-weight="600" fill="#0c3636" text-anchor="middle">24</text>
+<text x="12" y="672" font-size="16" font-weight="500" fill="#405b58" text-anchor="start">Time</text>
+<rect x="128" y="677" width="98" height="5" rx="3" fill="#dfe5df"/>
+<rect x="128" y="677" width="83.2" height="5" rx="3" fill="#546d72"/>
+<text x="177" y="672" font-size="16" font-weight="600" fill="#0c3636" text-anchor="middle">96.8s</text>
+<text x="312" y="575" font-size="16" font-weight="600" fill="#b5431d" text-anchor="middle">Git + Lorebin</text>
+<rect x="263" y="609" width="98" height="5" rx="3" fill="#dfe5df"/>
+<rect x="263" y="609" width="49.0" height="5" rx="3" fill="#b5431d"/>
+<text x="312" y="604" font-size="16" font-weight="600" fill="#0c3636" text-anchor="middle">2/4</text>
+<rect x="263" y="643" width="98" height="5" rx="3" fill="#dfe5df"/>
+<rect x="263" y="643" width="93.9" height="5" rx="3" fill="#b5431d"/>
+<text x="312" y="638" font-size="16" font-weight="600" fill="#0c3636" text-anchor="middle">23</text>
+<rect x="263" y="677" width="98" height="5" rx="3" fill="#dfe5df"/>
+<rect x="263" y="677" width="98.0" height="5" rx="3" fill="#b5431d"/>
+<text x="312" y="672" font-size="16" font-weight="600" fill="#0c3636" text-anchor="middle">114.0s</text>
+<text x="12" y="722" font-size="16" font-weight="400" fill="#405b58" text-anchor="start">Each model tried each setup once per task.</text>
+<text x="12" y="747" font-size="16" font-weight="400" fill="#405b58" text-anchor="start">Compare bars within one model and metric.</text>
+</g>
+</svg>
