@@ -41,6 +41,21 @@ reject() {
 local_bin init >/dev/null
 test "$(local_bin work)" = "$(local_bin help work)"
 test "$(local_bin work list --json | jq -r '.result|length')" = 0
+for old in add done list edit remove verify resume suggestion new ls todo why similar; do
+    reject 2 local_bin "$old" --help
+    reject 2 local_bin help "$old"
+done
+reject 2 local_bin record list --ready
+reject 2 local_bin project acceptance
+reject 2 local_bin remember "Retired flag" --suggest
+reject 2 local_bin help work list extra
+reject 2 local_bin help work claim extra
+for shell in bash zsh fish; do
+    local_bin completion "$shell" >completions
+    grep -q 'claim' completions
+    grep -q 'setup status remove show' completions
+done
+local_bin completion bash | bash -n
 t=$(local_bin work add "First task" --require-check --tag test --request-id create)
 test "$t" = "$(local_bin work add "First task" --require-check --tag test --request-id create)"
 reject 5 local_bin work add "Different" --request-id create

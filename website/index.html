@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Lorebin | Engineering memory across agents and sessions</title>
-  <meta name="description" content="Keep engineering memory in your repository. Recall past findings, trace decisions and see what needs another check across agents and sessions.">
+  <meta name="description" content="Keep engineering memory in your project. Recall past findings, trace decisions and see what needs another check across agents and sessions.">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="assets/favicon-dark.svg" type="image/svg+xml" media="(prefers-color-scheme: dark)">
   <link rel="stylesheet" href="style.css?v=38">
@@ -154,7 +154,7 @@ Has a connected project fixed a broken install link?</span>
 <kbd><i>$</i> lorebin show <span>docs-theme/k7mx</span> <span>--full --json</span></kbd>
 
 Yes. <em>docs-theme</em> changed /install/ to install/ so the link stays under /project/.</code></pre>
-        <pre class="suggestions"><code class="developer"><i>$</i> lorebin list <span>--inbox</span> <span>--type</span> finding
+        <pre class="suggestions"><code class="developer"><i>$</i> lorebin proposal list <span>--type</span> finding
 <samp class="list-row"><span>s-1hme</span>  <em>[pending finding]</em>  Test links under a subdirectory</samp>
 <samp class="list-row">        <b>From:</b>              <span>p-8m3m59asqwqv8d35</span></samp>
 
@@ -165,21 +165,21 @@ Yes. <em>docs-theme</em> changed /install/ to install/ so the link stays under /
 
 Preview at /project/ and check that install/ opens /project/install/.
 
-<i>$</i> lorebin suggestion accept <span>s-1hme</span>
+<i>$</i> lorebin proposal accept <span>s-1hme</span>
 <span>1hmfzt52xv8d</span></code><code class="agent"><span class="prompt"><b>You</b>
 Send the link check from <span>docs-theme</span> to <span>site</span> for review.</span>
 <b>Agent</b>
 <kbd><i>$</i> lorebin project connections <span>--json</span></kbd>
 <kbd><i>$</i> lorebin show <span>project-links</span> <span>--full --json</span></kbd>
-<kbd><i>$</i> lorebin suggestion send <span>site</span> <em>"Test links under a subdirectory"</em> <span>--type</span> finding <span>--source</span> <span>project-links</span> <span>-m</span> <em>"Preview at /project/ and check that install/ opens /project/install/."</em></kbd>
+<kbd><i>$</i> lorebin proposal send <span>site</span> <em>"Test links under a subdirectory"</em> <span>--type</span> finding <span>--source</span> <span>project-links</span> <span>-m</span> <em>"Preview at /project/ and check that install/ opens /project/install/."</em></kbd>
 <span>s-1hmezt52xv8d</span>
 
-<kbd><i>$</i> lorebin list <span>--outbox</span> <span>--type</span> finding</kbd>
+<kbd><i>$</i> lorebin proposal list <span>--sent</span> <span>--type</span> finding</kbd>
 <samp class="list-row"><span>s-1hme</span>  <em>[pending finding]</em>  Test links under a subdirectory</samp>
 <samp class="list-row">        <b>To:</b>                <span>p-4v9q3s0dk569ay7c</span></samp>
 
 The finding is in the <span>site</span> inbox as <span>s-1hmezt52xv8d</span>.</code></pre>
-        <pre class="resume"><code class="developer"><i>$</i> lorebin list <span>--updated</span>
+        <pre class="resume"><code class="developer"><i>$</i> lorebin record list <span>--updated</span>
 <samp class="list-row"><span>wv39</span>  <em>[open work]</em>  Fix broken links in the published README</samp>
 <samp class="list-row">      <b>Slug:</b>        <span>broken-links</span></samp>
 <samp class="list-row">      <b>Updated:</b>     2026-12-12T21:46:00.000Z</samp>
@@ -194,15 +194,15 @@ The finding is in the <span>site</span> inbox as <span>s-1hmezt52xv8d</span>.</c
 <samp class="record">  <b>Next step:</b>        Try install/ in /project/</samp></code><code class="agent"><span class="prompt"><b>You</b>
 Save the next check in <span>broken-links</span> so I can switch agents.</span>
 <b>Codex</b>
-<kbd><i>$</i> lorebin edit <span>broken-links</span> <span>--replace</span> <em>"Next step"</em> <span>-m</span> <em>"Try install/ in /project/"</em></kbd>
+<kbd><i>$</i> lorebin record edit <span>broken-links</span> <span>--replace</span> <em>"Next step"</em> <span>-m</span> <em>"Try install/ in /project/"</em></kbd>
 Saved the next check in <span>wv39stm5qx8d</span>.
 <span class="prompt"><b>You</b>
 Resume <span>broken-links</span>.</span>
 <b>OpenCode</b>
-<kbd><i>$</i> lorebin resume <span>broken-links</span> <span>--json</span></kbd>
+<kbd><i>$</i> lorebin work inspect <span>broken-links</span> <span>--json</span></kbd>
 
 I'll check that install/ opens /project/install/ on the published site.</code></pre>
-        <pre class="decision"><code class="developer"><i>$</i> lorebin list <span>--type</span> decision
+        <pre class="decision"><code class="developer"><i>$</i> lorebin record list <span>--type</span> decision
 <samp class="list-row"><span>wv3a</span>  <em>[decision]</em>  Use relative links in project docs</samp>
 <samp class="list-row">      <b>Slug:</b>       <span>relative-links</span></samp>
 
@@ -214,7 +214,7 @@ I'll check that install/ opens /project/install/ on the published site.</code></
 <samp class="record">  <b>Summary:</b>          The site can live under /project/. Links starting with / skip that directory.</samp></code><code class="agent"><span class="prompt"><b>You</b>
 Why do we use relative links? Check the original investigation.</span>
 <b>Agent</b>
-<kbd><i>$</i> lorebin list <span>--type</span> decision</kbd>
+<kbd><i>$</i> lorebin record list <span>--type</span> decision</kbd>
 <samp class="list-row"><span>wv3a</span>  <em>[decision]</em>  Use relative links in project docs</samp>
 <samp class="list-row">      <b>Slug:</b>       <span>relative-links</span></samp>
 
@@ -222,29 +222,30 @@ Why do we use relative links? Check the original investigation.</span>
 <kbd><i>$</i> lorebin show <span>wv39stm5qx8d</span> <span>--json</span></kbd>
 
 Decision <span>relative-links</span> cites task <span>broken-links</span>. The team found that /install/ took visitors out of /project/. Using install/ kept them on the project site.</code></pre>
-        <pre class="ready"><code class="developer"><i>$</i> lorebin add <em>"Publish the docs"</em> <span>--slug</span> <span>publish-docs</span> <span>--depends-on</span> <span>review-guide</span>
+        <pre class="ready"><code class="developer"><i>$</i> lorebin work add <em>"Publish the docs"</em> <span>--slug</span> <span>publish-docs</span> <span>--depends-on</span> <span>review-guide</span>
 <span>x40r9ha16n8d</span>
 
-<i>$</i> lorebin list <span>--ready</span>
+<i>$</i> lorebin work list <span>--ready</span>
 <samp class="list-row"><span>x40r5</span>  <em>[open work]</em>  Review the installation guide</samp>
 <samp class="list-row">       <b>Slug:</b>        <span>review-guide</span></samp>
 
-<i>$</i> lorebin done <span>review-guide</span>
+<i>$</i> claim=$(lorebin work claim <span>review-guide</span>)
+<i>$</i> lorebin work finish <span>"$claim"</span>
 <span>x40r5n8fmb8d</span>
 
-<i>$</i> lorebin list <span>--ready</span>
+<i>$</i> lorebin work list <span>--ready</span>
 <samp class="list-row"><span>x40r9</span>  <em>[open work]</em>  Publish the docs</samp>
 <samp class="list-row">       <b>Slug:</b>        <span>publish-docs</span></samp></code><code class="agent"><span class="prompt"><b>You</b>
 What's ready to start? Can we publish the docs?</span>
 <b>Agent</b>
-<kbd><i>$</i> lorebin list <span>--ready</span></kbd>
+<kbd><i>$</i> lorebin work list <span>--ready</span></kbd>
 <samp class="list-row"><span>x40r5</span>  <em>[open work]</em>  Review the installation guide</samp>
 <samp class="list-row">       <b>Slug:</b>        <span>review-guide</span></samp>
 
 <kbd><i>$</i> lorebin show <span>publish-docs</span> <span>--json</span></kbd>
 
 You can review the installation guide now. Once you close <span>review-guide</span>,
-<span>publish-docs</span> will appear in <span>lorebin list --ready</span>.</code></pre>
+<span>publish-docs</span> will appear in <span>lorebin work list --ready</span>.</code></pre>
         <pre class="search"><code class="developer"><i>$</i> lorebin remember <em>"Third attempts recovered uploads"</em> \
   <span>--file</span> settings.json <span>-m</span> <em>"89 of 141 third attempts succeeded."</em> \
   <span>--scope</span> <em>"Uploads during the incident window."</em>
@@ -297,7 +298,7 @@ We would need a fresh count to estimate the impact today.</code></pre>
       <article>
         <h2>Check past findings</h2>
         <p>See which files, tools and dependencies have changed since someone last checked a result.</p>
-        <a href="docs/#cmd-verify">Inspect a past check</a>
+        <a href="docs/#cmd-record-verify">Inspect a past check</a>
       </article>
       <article>
         <h2>Markdown and Git</h2>
@@ -306,7 +307,7 @@ We would need a fresh count to estimate the impact today.</code></pre>
       </article>
       <article>
         <h2>Inbox and outbox</h2>
-        <p>Use <code>--suggest</code> to propose a decision before it takes effect. Review local and incoming proposals in the inbox. Track proposals sent to other projects in the outbox.</p>
+        <p>Use <code>--propose</code> to propose a decision before it takes effect. Review local and incoming proposals in the inbox. Track proposals sent to other projects in the outbox.</p>
         <a href="docs/#suggestions">Propose and review records</a>
       </article>
       <article>

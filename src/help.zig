@@ -160,6 +160,7 @@ pub const overview =
     \\  ref             Find references in records and source files
     \\  query           Run read-only SQL on the local index
     \\  skill           Manage agent instructions
+    \\  completion      Generate bash, zsh or fish completion
     \\  help            Show command help
     \\  version         Print the installed version
     \\
@@ -617,6 +618,7 @@ pub fn command(cmd: Command) Page {
         },
         .status => page("Show project and work state.", "status", &.{}, ""),
         .serve => page("Share a project with other machines.", "serve [--listen IP:PORT] [--restore]", &.{}, "Listens on loopback. Grant credentials with policy grant before connecting.\nUse --restore only when bringing a restored backup online to invalidate prior leases.\n\nExample:\n  lorebin serve --listen 127.0.0.1:7474"),
+        .completion => page("Generate shell completion.", "completion bash|zsh|fish", &.{}, ""),
         .help => page("Show the command menu or help for a specific command.", "help [--all | COMMAND [SUBCOMMAND]]", &.{},
             \\Examples:
             \\  lorebin help

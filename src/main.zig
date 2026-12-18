@@ -2028,6 +2028,10 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             try terminal.write(out.term, .cyan, "lorebin");
             return writer.writeAll(" " ++ version ++ "\n");
         },
+        .completion => {
+            const script = try commands.completion(arena, try args.one());
+            return if (out.json) out.result(script) else writer.writeAll(script);
+        },
         .search => return runSearch(init, args, root, out),
         .show => return runShow(init, args, root, out),
         .project => |action| switch (action) {

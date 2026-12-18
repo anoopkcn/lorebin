@@ -59,7 +59,7 @@ bash tests/smoke.sh zig-out/bin/lorebin.exe
 
 ## Check the record model
 
-`zig build test` runs [the graph test](tests/graph.sh) in a temporary project. It checks all five record types, scoped choices, conflicting decisions, traversal in both directions and rebuilding SQLite from Markdown. Use [the conversion guide](UPGRADING.md) for existing projects.
+`zig build test` runs [the graph test](tests/graph.sh) in a temporary project. It checks all five record types, scoped choices, conflicting decisions, traversal in both directions and rebuilding SQLite from Markdown.
 
 ## Try the sample investigation
 
