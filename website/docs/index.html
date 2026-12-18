@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Lorebin documentation | Project memory and command reference</title>
-  <meta name="description" content="Save findings, trace decisions and resume work across coding agents and sessions. Includes verification, command syntax, JSON output, the benchmark and examples.">
+  <meta name="description" content="Save findings, trace decisions and resume work across coding agents and sessions. Includes verification, command syntax, JSON output and examples.">
   <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="../assets/favicon-dark.svg" type="image/svg+xml" media="(prefers-color-scheme: dark)">
-  <link rel="stylesheet" href="../style.css?v=35">
+  <link rel="stylesheet" href="../style.css?v=37">
   <script defer src="navigation.js?v=5"></script>
   <script defer src="../copy.js?v=2"></script>
 </head>
@@ -41,7 +41,6 @@
 
         <p>Automation</p>
         <a href="#agents">Coding agents</a>
-        <a href="#benchmark">Benchmark</a>
         <a href="#scripts">JSON output</a>
 
         <p>Command line</p>
@@ -254,7 +253,6 @@ Clearing the cache did not help.</code></pre>
       <pre class="commands"><code><b>lorebin</b> recall <span class="string">"How many workers handled the export?"</span></code></pre>
       <p>Lorebin prints <code>No relevant engineering memory found.</code> The word "worker" alone gives little evidence about an export. To see the payment note and why it matched, try <code>search --local</code>.</p>
       <pre class="commands"><code><b>lorebin</b> search <span class="option">--local</span> <span class="string">"How many workers handled the export?"</span></code></pre>
-      <p>Several notes can supply matching words together. See the <a href="#benchmark">export example</a> below.</p>
       <h3 id="search-by-phrase">Search by phrase or file</h3>
       <p>Search by a phrase you remember or by the path saved with a record. Results include matching passages and closed tasks.</p>
       <pre class="commands"><code><b>lorebin</b> search <span class="string">"passes alone"</span>
@@ -414,19 +412,6 @@ Clearing the cache did not help.</code></pre>
         <li>When a specific observation needs review, the agent leaves a <a href="#send-suggestion">local suggestion</a>. It explains what it saw, why it might matter and how to check it. You or another agent can review the suggestion.</li>
       </ul>
       <p>Unfinished tasks stay open with the findings, verification results and one concrete next step. The <a href="#pick-up-a-task">task summary example</a> shows how a second agent can find the task by symptom.</p>
-
-      <h2 id="benchmark">Benchmark</h2>
-      <p>Which export passed the load test, and how many workers did it use? One note says Willow passed. Another says Willow used 16 workers.</p>
-      <p>Each test had five notes. A search passed if its first three results included all the notes needed to answer the question.</p>
-      <table class="comparison">
-        <thead><tr><th scope="col">Search method</th><th scope="col">Tests passed</th></tr></thead>
-        <tbody id="benchmark-results">
-          <tr><th scope="row">Lorebin</th><td>52 of 52</td></tr>
-          <tr><th scope="row">Most matching words first</th><td>34 of 52</td></tr>
-          <tr><th scope="row">Newest notes first</th><td>14 of 52</td></tr>
-        </tbody>
-      </table>
-      <p>The table covers cases with enough information to answer. We used these examples to improve Lorebin. <a href="https://github.com/anoopkcn/lorebin/tree/HEAD/benchmark#what-the-tests-measure">How the benchmark works</a></p>
 
       <h2 id="scripts">JSON output</h2>
       <p>With <code>--json</code>, Lorebin writes a JSON object to standard output. The top-level <code>version</code> identifies the schema and <code>result</code> holds the command's output. Diagnostics go to standard error. The <a href="#exit-codes">exit code</a> indicates success or the type of failure.</p>

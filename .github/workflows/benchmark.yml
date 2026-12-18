@@ -1,0 +1,17 @@
+name: Benchmark tests
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: node --test benchmark/test/*.test.cjs tests/benchmark/*.test.cjs

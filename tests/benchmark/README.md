@@ -1,10 +1,10 @@
 # Run the benchmark with Lorebin
 
-The [standalone benchmark](../../benchmark/README.md) owns the cases, protocol, grader and reports. The [Lorebin adapter](adapter.cjs) and [documentation generator](compare.cjs) live here. You can run the standard comparison locally without an agent, an API key or a network connection.
+The [standalone benchmark](../../benchmark/README.md) defines the cases, protocol, grader and reports. The [comparison script](compare.cjs) uses the [Lorebin adapter](adapter.cjs) to run the standard comparison locally without an agent, an API key or a network connection.
 
 ## Run the offline report
 
-Run `zig build benchmark` from the repository root with Node.js 20 or later and the project's Zig toolchain. It builds Lorebin and prints the directory containing `report.md`, `summary.json` and the raw runs. See the [latest comparison](#first-result-accuracy) for an example.
+Run `zig build benchmark` from the repository root with Node.js 20 or later and the project's Zig toolchain. It builds Lorebin and prints the directory containing `report.md`, `summary.json` and the raw runs.
 
 For exact token counts, install the pinned tokenizer once with `npm ci --prefix tests/benchmark --ignore-scripts`. The benchmark itself stays offline. Without the package, it labels estimates based on four bytes per token. Compare token totals only when both runs use the same encoding.
 
@@ -82,7 +82,7 @@ node benchmark run rank tests/benchmark/adapter.cjs \
 node benchmark report "$comparison/before.json" "$comparison/candidate.json" --gate
 ```
 
-You can still score the [archived runs](../../website/docs/benchmark) together. The report rejects comparisons across runner versions.
+The report rejects comparisons across runner versions.
 
 ## Measure spelling recovery and output size
 
@@ -146,94 +146,4 @@ Use the `runs` directory from the standard comparison. The first command makes o
 node benchmark run answer benchmark/adapters/reader.cjs \
   --context "$runs/lorebin.json" --label Lorebin --out "$runs/answers.json"
 node benchmark report "$runs/answers.json"
-```
-
-## Refresh the website
-
-Collect a standard run from a clean version of the application source. Review the raw results first. Run these commands with the same `runs` directory to replace the local table, four run files and [per-history scores](../../website/docs/benchmark/trials.csv).
-
-```sh
-node tests/benchmark/compare.cjs docs "$runs"
-node tests/benchmark/compare.cjs check
-```
-
-The website shows how often each search method found all the necessary notes in the first three results. The check regrades the [archived runs](../../website/docs/benchmark) and verifies the table and CSV before Pages deployment. The local commands leave the surrounding text and the studies below unchanged.
-
-## First-result accuracy
-
-On 18 December 2026 the new ranking put a useful note first in 14 more histories. No history lost a useful first result. The same 14 improved with a typo. The benchmark counts a first result as useful when it supplies at least one piece of the required evidence.
-
-| CLI replay | Useful first | Mean reciprocal rank | Complete in three | Printed tokens |
-| --- | ---: | ---: | ---: | ---: |
-| Original, before | 37/52 | 0.846 | 52/52 | 8,755 |
-| Original, after | 51/52 | 0.990 | 52/52 | 8,755 |
-| One typo, before | 37/52 | 0.846 | 52/52 | 9,283 |
-| One typo, after | 51/52 | 0.990 | 52/52 | 9,283 |
-
-Both builds returned the same set of notes for each of the 128 searches. The order changed in 17 histories for each spelling. The report shows zero new passes because that column counts complete searches. All 16 unrelated searches stayed empty, and all 12 histories with partial evidence still returned related notes.
-
-Eleven gains came from notes that cover different parts of a question and share a distinctive word. Three came from breaking ties in favor of a passage where the matching words appear closer together. In the remaining miss, the old retry limit appeared first and its replacement second. Both notes were plain findings without a `SUPERSEDES` link.
-
-The [per-history results](../../website/docs/benchmark/first-result-2026-12-18.csv) list source numbers in rank order. Blank scores mark histories with insufficient evidence. The CLI comparison used local binaries with SHA-256 prefixes `a39b615c08da` and `fa0464903347`. Token counts use `o200k_base` across all 64 searches per spelling. We used the public cases to develop the ranking. No model answered the questions in this run.
-
-The last two groups in the CSV compare the new build with the [17 December runs](../../website/docs/benchmark/recall-2026-12-17). With 1,000 extra notes per history, useful first results rose from 37/52 to 51/52 and complete searches stayed at 52/52. On four additional questions, useful first results rose from 6/12 to 12/12, while complete searches stayed at 6/12. Those runs measured retrieval only.
-
-## When recall returns nothing
-
-The new word matching rule removed all 13 notes returned by searches on unrelated histories. It left the output of the 64 original searches and the 64 misspelled searches byte for byte identical to the earlier build.
-
-| Unrelated searches | Before | After |
-| --- | ---: | ---: |
-| Searches returning no notes | 9/16 | 16/16 |
-| Irrelevant notes returned | 13 | 0 |
-| Printed tokens | 692 | 96 |
-
-The 86% saving applies to the 16 unrelated searches only. Each empty result still prints a six-token message. The 12 gaps in the standard set are different. They contain related notes but lack enough evidence for an answer. Both builds returned notes for all 12.
-
-| Questions | Useful first | Complete in three | Printed tokens |
-| --- | ---: | ---: | ---: |
-| Original | 37/52 | 52/52 | 8,755 |
-| One typo | 37/52 | 52/52 | 9,283 |
-
-Lorebin corrected the misspelled word in 60 of 64 histories. The original and misspelled queries returned the same notes in the same order in 61 histories. These figures measure retrieval and CLI output. No model answered the questions in this comparison.
-
-The [per-search CSV](../../website/docs/benchmark/recall-2026-12-18.csv) covers two local builds tested on 18 December 2026. The SHA-256 prefixes of the binaries were `1a783043ece3` before and `a39b615c08da` after. Each row lists source numbers in rank order, starting at one. Blank first-result and completeness scores mark questions without sufficient evidence. The `same_output` column compares the two builds for the same query. Token counts use `o200k_base`.
-
-We used the public examples to develop the rule. In a broader check, we paired each of the 16 questions with all 15 other base histories. The number of searches returning notes fell from 97 to 6 out of 240. Different histories can share a topic, so a nonempty result in that check is not necessarily a mistake.
-
-## Recall study
-
-On 17 December 2026 we compared the ranking in `a92ffb5` with the change in `784e86b`. The [saved runs](../../website/docs/benchmark/recall-2026-12-17) used the same five notes, question and limits for each pair. The first result stayed the same in all 64 histories. All 15 gains came from finding supporting notes for five questions.
-
-| What the search returned | Earlier ranking | Related notes together |
-| --- | ---: | ---: |
-| Complete evidence when one note sufficed | 23/23 | 23/23 |
-| Complete evidence when several notes were needed | 14/29 | 29/29 |
-| Complete evidence with 1,000 extra notes per history | 37/52 | 52/52 |
-| Complete evidence on four additional questions | 0/12 | 6/12 |
-
-The longer histories used seed 42. Median read time went from 60 to 61 ms in one run. The additional questions covered failover, speech models, sensors and routers. The new ranking still missed the measurement when two sensors shared a name or when a router's buffer count was expressed in slots. We used both sets of questions during development, so these results cannot predict performance on unseen projects.
-
-### Answers and citations
-
-The [reader](../../benchmark/adapters/reader.cjs) made one request per history and condition with no retries. It received the question and selected notes in rank order. We checked the reader inputs against the saved rankings. The control supplied only the minimum evidence from the answer key.
-
-| Notes supplied | Correct | Correct with exact citations | Invalid replies | Total tokens |
-| --- | ---: | ---: | ---: | ---: |
-| Earlier ranking | 43/64 | 34/64 | 1 | 11,653 |
-| Related notes together | 52/64 | 40/64 | 2 | 11,630 |
-| Minimum evidence | 59/64 | 52/64 | 0 | 9,378 |
-
-On the 15 histories with newly complete evidence, the reader went from 3 correct answers to 12. Six of those 12 cited exactly the required notes. Across all histories, eight answers gained full credit and two lost it. Numbers returned as strings counted as failures. The model could not search for more notes, and its answers can vary between runs.
-
-### Recheck the study offline
-
-Run these commands from the repository root. Each comparison uses the same runner for both sides. The reader runs predate the change to how the runner passes large inputs. These commands score the saved replies without contacting the model.
-
-```sh
-study=website/docs/benchmark/recall-2026-12-17
-node benchmark report "$study/rank-before.json" "$study/rank-after.json" --gate
-node benchmark report "$study/large-before.json" "$study/large-after.json" --gate
-node benchmark report "$study/examples-before.json" "$study/examples-after.json" --pack "$study/examples.json"
-node benchmark report "$study/reader-before.json" "$study/reader-after.json" "$study/reader-support.json"
 ```
