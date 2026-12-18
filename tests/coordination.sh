@@ -41,7 +41,7 @@ reject() {
 local_bin init >/dev/null
 test "$(local_bin work)" = "$(local_bin help work)"
 test "$(local_bin work list --json | jq -r '.result|length')" = 0
-for old in add done list edit remove verify resume suggestion new ls todo why similar; do
+for old in add done edit remove verify resume suggestion new ls todo why similar; do
     reject 2 local_bin "$old" --help
     reject 2 local_bin help "$old"
 done
@@ -52,6 +52,7 @@ reject 2 local_bin help work list extra
 reject 2 local_bin help work claim extra
 for shell in bash zsh fish; do
     local_bin completion "$shell" >completions
+    grep -q 'search list show' completions
     grep -q 'claim' completions
     grep -q 'setup status remove show' completions
 done
@@ -234,6 +235,9 @@ fi
 claim=$(jq -er '.result.attempt.id' "$key")
 test "$actor" = "$(jq -er '.result.attempt.actor' "$key")"
 reader show "$task" | grep -Fq "claimed by $actor"
+reader list --json | jq -e --arg task "$task" --arg actor "$actor" '
+    .result | .work == [.work[0]] and .work[0].id == $task and .work[0].status == "claimed" and .work[0].actor == $actor
+' >/dev/null
 reject 1 "$loser" work finish "$claim"
 reject 4 "$winner" work finish "$claim"
 report=$("$winner" work report "$claim" --check passed --metric rows=10 --request-id verified)
@@ -258,6 +262,15 @@ private=$(east remember "Keep in east" --draft)
 east show "$private" | grep -Fq "$private · private draft"
 east show "$private" --format markdown | grep -Fxq '# Keep in east'
 west show "$later" | grep -Fq "$later · pending proposal · observation"
+east list --json | jq -e --arg draft "$private" '
+    .result | [.drafts[].id] == [$draft] and [.proposals[].direction] == ["sent","sent"]
+' >/dev/null
+west list --limit 1 --json | jq -e --arg later "$later" '
+    .result | .drafts == [] and .counts.proposals == 2 and [.proposals[].id] == [$later] and .proposals[0].direction == "received"
+' >/dev/null
+prefix=$(west list -n 1 --json | jq -er '.result.proposals[0].short_id')
+west show "$prefix" --json | jq -e --arg id "$later" '.result.id == $id' >/dev/null
+reader list --json | jq -e '.result | .drafts == [] and .proposals == [] and .records != []' >/dev/null
 east draft discard "$private" >/dev/null
 test "$later" = "$(west proposal list --limit 1 --quiet)"
 test "$proposal" = "$(west proposal list --reverse --limit 1 --quiet)"

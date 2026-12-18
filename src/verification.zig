@@ -168,7 +168,10 @@ pub fn nextMidnight(value: Str) ?u64 {
 }
 
 pub fn checkMillis(check: Check) u64 {
-    const at = check.at;
+    return timestampMillis(check.at);
+}
+
+pub fn timestampMillis(at: Str) u64 {
     const day = nextMidnight(at[0..10]).? - std.time.s_per_day;
     const hours = std.fmt.parseUnsigned(u64, at[11..13], 10) catch unreachable;
     const minutes = std.fmt.parseUnsigned(u64, at[14..16], 10) catch unreachable;

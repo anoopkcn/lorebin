@@ -193,6 +193,55 @@ mkdir brief
     "$bin" show "$blocker" --brief | cmp - expected
 )
 
+mkdir browse
+(
+    cd browse
+    export XDG_DATA_HOME="$tmp/browse/data"
+    "$bin" init >/dev/null
+    test "$("$bin" list)" = "No matching items in this project."
+    test -z "$("$bin" list --quiet)"
+    expect_error 2 list --limit 0
+    expect_error 2 list --type draft
+    expect_error 2 list --ready
+    expect_error 2 list extra
+    first=$("$bin" work add "First task")
+    second=$("$bin" work add "Waiting task" --depends-on "$first")
+    proposal=$("$bin" remember "Proposed change" --propose)
+    draft=$("$bin" remember "Private change" --draft)
+    old=$("$bin" remember "Original finding")
+    new=$("$bin" remember "Revised finding" --supersedes "$old")
+    decision=$("$bin" remember "Selected method" --type decision)
+    "$bin" list >summary
+    grep -E '^(Work|Proposals|Drafts|Records) ' summary >headings
+    printf 'Work  2\nProposals  1\nDrafts  1\nRecords  2\n' | cmp - headings
+    grep -F "$first" summary | grep -Fq '[ready]'
+    grep -F "$second" summary | grep -Fq '[blocked]'
+    grep -F "$proposal" summary | grep -Fq '[received]'
+    grep -F "$draft" summary | grep -Fq '[finding]'
+    prefix=$(printf '%.6s' "$draft")
+    "$bin" show "$prefix" --json | jq -e '.result.title == "Private change"' >/dev/null
+    "$bin" record edit "$decision" --slug "$prefix" >/dev/null
+    expect_error 4 show "$prefix"
+    longer=$("$bin" list --json | jq -er '.result.drafts[0].short_id')
+    test "$longer" = "$(printf '%.7s' "$draft")"
+    "$bin" show "$longer" --json | jq -e '.result.title == "Private change"' >/dev/null
+    "$bin" show "$(printf '%.6s' "$proposal")" | grep -q 'Proposed change'
+    "$bin" list --limit 1 | grep -Fxq 'Records  1 of 2'
+    "$bin" list -n 1 --json | jq -e '
+        .result | .counts == {work:2, proposals:1, drafts:1, records:2} and
+        all(.work, .proposals, .drafts, .records; length == 1) and
+        .proposals[0].timestamp != null and .drafts[0].timestamp != null
+    ' >/dev/null
+    test "$("$bin" list --type decision --quiet)" = "$decision"
+    "$bin" list -t finding --quiet >ids
+    printf '%s\n' "$proposal" "$draft" "$new" | cmp - ids
+    "$bin" proposal dismiss "$proposal" >/dev/null
+    "$bin" list --json | jq -e '.result | .proposals == [] and all(.records[]; .type != "work")' >/dev/null
+    "$bin" list -a -t finding --json | jq -e --arg old "$old" '
+        .result | .proposals[0].status == "dismissed" and any(.records[]; .id == $old and .status == "superseded")
+    ' >/dev/null
+)
+
 mkdir activity
 (
     cd activity
@@ -231,6 +280,9 @@ END
     "$bin" work reopen "$old" >/dev/null
     cmp before "$file"
     check_activity() {
+        "$bin" list --limit 1 --json | jq -e '.result.work[0] | (.short_id // .id) == "000000000003"' >/dev/null
+        "$bin" list --updated -n 1 --json | jq -e '.result.work[0].title == "Check 1"' >/dev/null
+        "$bin" list -n 1 --json | jq -e '.result.work[0].title == "Check 3"' >/dev/null
         "$bin" record list --json | jq -e '.result | map(.title) == ["Check 3","Check 2","Check 1"]' >/dev/null
         "$bin" work list --updated --ready --file main.zig -n 2 --json | jq -e '.result | map(.title) == ["Check 1","Check 3"]' >/dev/null
         "$bin" record list --updated -r -n 2 --json | jq -e '.result | map(.title) == ["Check 2","Check 3"]' >/dev/null
@@ -243,6 +295,8 @@ END
     "$bin" work finish "$("$bin" work claim "$old")" -m 'Updated the fixture.' >/dev/null
     "$bin" record list --updated -n 1 --json | jq -e '.result[0].title == "Check 3"' >/dev/null
     "$bin" record list --all --updated -n 1 --json | jq -e --arg id "$old" '.result[0].id == $id' >/dev/null
+    "$bin" list --updated --json | jq -e '.result | .counts.work == 2 and .records == []' >/dev/null
+    "$bin" list --all --updated -n 1 --json | jq -e --arg id "$old" '.result.work[0] | .id == $id and .status == "closed"' >/dev/null
     "$bin" search updated --json | jq -e --arg id "$old" '
         .result.matches | map(.record.id) == [$id] and (.[0].passages | any(.text == "Updated the fixture."))' >/dev/null
     "$bin" work reopen "$old" >/dev/null
@@ -903,6 +957,9 @@ mkdir combined
     local_id=$("$bin" work add --propose "Check locally" --file cache.zig --tag fix)
     sent=$("$bin" proposal send peer "Check there" --source cache -m "Reproduce.")
     incoming=$("$bin" --root ../peer proposal send here "Check here" --source cache -m "Reproduce.")
+    "$bin" list --json | jq -e --arg local "$local_id" --arg in "$incoming" --arg out "$sent" '
+        .result.proposals | map(.id) == [$in,$out,$local] and map(.direction) == ["received","sent","received"]
+    ' >/dev/null
     "$bin" proposal edit "$sent" --add-tag fix >/dev/null
     "$bin" proposal list --both --json >combined
     jq -e --arg local "$local_id" --arg in "$incoming" --arg out "$sent" '
@@ -932,6 +989,8 @@ mkdir combined
     "$bin" proposal history "$incoming" --json | jq -e '.result.history | length == 1' >/dev/null
     "$bin" proposal dismiss "$incoming" >/dev/null
     "$bin" --root ../peer proposal dismiss "$sent" >/dev/null
+    "$bin" list --json | jq -e --arg id "$local_id" '[.result.proposals[].id] == [$id]' >/dev/null
+    "$bin" list --all --updated --json | jq -e '.result.counts.proposals == 3' >/dev/null
     "$bin" proposal list --both --json | jq -e --arg a "$sent" --arg b "$local_id" '.result | map(.id) == [$a,$b]' >/dev/null
     "$bin" proposal list --both --status dismissed --json | jq -e --arg a "$incoming" --arg b "$sent" '.result | map(.id) == [$a,$b]' >/dev/null
     "$bin" proposal list --both -a --json | jq -e '.result | length == 3' >/dev/null

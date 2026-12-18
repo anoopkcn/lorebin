@@ -105,6 +105,16 @@ pub fn lineEnd(text: Str, indent: usize, columns: usize) usize {
     return pos;
 }
 
+pub fn age(arena: mem.Allocator, now: u64, timestamp: ?Str) !Str {
+    const at = timestamp orelse return "";
+    if (!@import("Record.zig").validTimestamp(at)) return "";
+    const elapsed = (now -| @import("verification.zig").timestampMillis(at)) / std.time.ms_per_s;
+    if (elapsed < 60) return "now";
+    if (elapsed < 3600) return arena.print("{d}m ago", .{elapsed / 60});
+    if (elapsed < 86400) return arena.print("{d}h ago", .{elapsed / 3600});
+    return arena.print("{d}d ago", .{elapsed / 86400});
+}
+
 pub fn metadata(t: Io.Terminal, columns: usize, after_id: enum { spaced, dotted }, fields: []const ?Str) !void {
     var used: usize = 0;
     for (fields, 0..) |part, i| {

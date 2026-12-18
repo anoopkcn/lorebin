@@ -173,15 +173,13 @@ pub fn omitted(list: List, count: usize, unit: enum { record, match, passage }, 
 pub fn overview(list: List, counts: Record.Counts, boxes: ?Suggestion.Counts) !void {
     var buf: [320]u8 = undefined;
     var line = Io.Writer.fixed(&buf);
-    const work = counts.get(.work);
-    try line.print("{d} open work item{s}", .{ work, if (work == 1) "" else "s" });
+    try line.print("{d} work", .{counts.get(.work)});
     for ([_]Record.Kind{ .finding, .decision, .observation, .constraint }) |kind| {
         const n = counts.get(kind);
         if (n == 0 and (kind == .observation or kind == .constraint)) continue;
         try line.print(" · {d} {t}{s}", .{ n, kind, if (n == 1) "" else "s" });
     }
     if (boxes) |n| try line.print(" · {d} inbox · {d} outbox", .{ n.inbox, n.outbox }) else try line.writeAll(" · inbox and outbox unavailable");
-    if (list.started) try list.term.writer.writeByte('\n');
     const separator = " · ";
     var rest = line.buffered();
     while (list.columns != 0) {
@@ -369,18 +367,15 @@ test "a terminal list aligns slugs and wrapped titles across mixed labels and ID
     , w.buffered());
 }
 
-test "the overview stands alone for an empty list and follows open works" {
+test "the overview handles empty counts and unavailable proposal boxes" {
     var buf: [256]u8 = undefined;
     var w = Io.Writer.fixed(&buf);
-    var list: List = .{ .term = .{ .writer = &w, .mode = .no_color }, .columns = 80 };
+    const list: List = .{ .term = .{ .writer = &w, .mode = .no_color }, .columns = 80 };
     try list.overview(.initDefault(0, .{ .finding = 9 }), .{ .inbox = 1, .outbox = 2 });
-    try list.recordTitle("gtkhc87kpdgg", .work, "OPEN", "Check versions");
     try list.overview(.initFill(1), null);
     try std.testing.expectEqualStrings(
-        \\0 open work items · 9 findings · 0 decisions · 1 inbox · 2 outbox
-        \\gtkhc87kpdgg  [open work]       Check versions
-        \\
-        \\1 open work item · 1 finding · 1 decision · 1 observation · 1 constraint
+        \\0 work · 9 findings · 0 decisions · 1 inbox · 2 outbox
+        \\1 work · 1 finding · 1 decision · 1 observation · 1 constraint
         \\inbox and outbox unavailable
         \\
     , w.buffered());
@@ -391,7 +386,7 @@ test "a narrow overview keeps each count with its label" {
     var w = Io.Writer.fixed(&buf);
     const list: List = .{ .term = .{ .writer = &w, .mode = .no_color }, .columns = 40 };
     try list.overview(.initDefault(0, .{ .work = 1, .finding = 9 }), .{ .inbox = 0, .outbox = 0 });
-    try std.testing.expectEqualStrings("1 open work item · 9 findings\n0 decisions · 0 inbox · 0 outbox\n", w.buffered());
+    try std.testing.expectEqualStrings("1 work · 9 findings · 0 decisions\n0 inbox · 0 outbox\n", w.buffered());
 }
 
 test "record details align file names and multiline text" {

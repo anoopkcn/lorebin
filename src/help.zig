@@ -65,7 +65,7 @@ fn optionList(comptime options: []const Option) Str {
 }
 
 const global_options = optionList(&.{
-    .{ "--quiet", "Print only IDs for record and work commands" },
+    .{ "--quiet", "Print only IDs for lists, records and work" },
     .{ "--agent NAME", "Choose a local worker identity" },
     .{ "--request-id KEY", "Retry a coordinated write with the same key" },
     .{ "--root DIR", "Use this directory as the project root" },
@@ -136,6 +136,7 @@ pub const overview =
     \\  remember        Save an observation, finding, constraint or decision
     \\  recall          Find relevant evidence and decisions
     \\  search          Search across projects or find similar records
+    \\  list            Browse work, proposals, drafts and records
     \\  show            Read a record, proposal, claim or draft
     \\  resolve         Choose the applicable decision for a subject
     \\  explain         Trace evidence and dependencies
@@ -526,9 +527,7 @@ fn recordAction(action: commands.Record) Page {
             \\unclaimed tasks with no open prerequisites.
             \\
             \\Use --type finding or --type decision to browse current records of that type.
-            \\Add --all to include superseded records. The default list in a terminal
-            \\also counts open work, current knowledge and active items in both boxes.
-            \\Pipes and JSON omit these counts.
+            \\Add --all to include superseded records. Use 'lorebin list' for project totals.
             \\
             \\Record lists use the local index. Run 'lorebin sync' after editing records
             \\outside Lorebin or switching branches.
@@ -616,6 +615,24 @@ pub fn command(cmd: Command) Page {
             .grant => page("Issue a credential for a shared project.", "policy grant AGENT --role reader|worker|editor|owner", &.{}, "Store the returned token securely. Granting access again replaces the previous token.\n\nExample:\n  lorebin policy grant tester --role worker"),
             .revoke => page("Revoke an agent's credential.", "policy revoke AGENT", &.{}, ""),
         },
+        .list => page("Browse work, proposals, drafts and records in this project.", "list", &.{
+            .{ "--all", "Include closed work, resolved proposals and superseded records" },
+            .{ "--limit N", "Show at most N items per section" },
+            .{ "--updated", "Sort by last update instead of creation" },
+            .{ "--type TYPE", "Filter every section by work, finding, observation, decision or constraint" },
+        },
+            \\In a terminal, the list starts with project totals before any limit.
+            \\Use --type or --all to omit the summary. Pipes and JSON omit it too.
+            \\
+            \\Each section shows the newest items first. Work includes active claims.
+            \\Proposals include incoming and sent items. Drafts are private to this
+            \\checkout. Records exclude work. Use 'show ID' to inspect an item.
+            \\
+            \\Examples:
+            \\  lorebin list
+            \\  lorebin list --updated --limit 5
+            \\  lorebin list --all --type decision
+        ),
         .status => page("Show project and work state.", "status", &.{}, ""),
         .serve => page("Share a project with other machines.", "serve [--listen IP:PORT] [--restore]", &.{}, "Listens on loopback. Grant credentials with policy grant before connecting.\nUse --restore only when bringing a restored backup online to invalidate prior leases.\n\nExample:\n  lorebin serve --listen 127.0.0.1:7474"),
         .completion => page("Generate shell completion.", "completion bash|zsh|fish", &.{}, ""),

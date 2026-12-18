@@ -41,7 +41,7 @@ lorebin version
 
 ## Get started
 
-If your project already has a `.lorebin/` directory, run `lorebin sync` after a pull, a branch switch or a manual edit. Then try `lorebin recall "a symptom"` or `lorebin work list`. Run the following example in an empty directory.
+If your project already has a `.lorebin/` directory, run `lorebin sync` after a pull, a branch switch or a manual edit. Then run `lorebin list` to browse the project or `lorebin recall "a symptom"` to investigate a problem. Run the following example in an empty directory.
 
 Suppose a replay showed that the sender can batch 16 rows with driver 2. The team chose a smaller batch for the priority lane. Store the measurement and both decisions separately.
 
@@ -73,6 +73,16 @@ Check the numbers with `lorebin show replay` before the original evidence expire
 Use `lorebin search --similar TITLE --file PATH` to find related records before saving. `remember --check` stops a write on a likely duplicate of the same type. Both use titles and file paths. Compare the workload, version and metrics yourself before reusing a measurement.
 
 ## Browse a project
+
+Run `lorebin list` to see what's in the current project. **Work** shows open tasks and who has claimed them. **Proposals** lists pending items you've received or sent. **Drafts** lists private changes in this checkout. **Records** lists current observations, findings, decisions and constraints. Each task appears once, under Work. Empty sections stay hidden.
+
+```sh
+lorebin list
+lorebin list --updated --limit 5
+lorebin list --all --type decision
+```
+
+By default, the newest items come first. Use `--updated` to sort by the latest change. The limit applies separately to each section. For example, `Records  5 of 42` means 37 more records match. Use `--all` to include closed tasks, resolved proposals and superseded records.
 
 Run `lorebin show ID` to read an item. The title appears first, followed by the full ID, type and creation time. For a task, look for the current owner and next step. For an observation, read the summary, compare the metrics and check the command and conditions behind them.
 

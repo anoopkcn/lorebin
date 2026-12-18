@@ -50,6 +50,8 @@ pub fn indexPath(project: Project, cache: Io.Dir) ![:0]const u8 {
     return try project.arena.printSentinel("{s}/index.sqlite", .{dir}, 0);
 }
 
+pub const ListStates = std.StringHashMapUnmanaged(enum { blocked, superseded });
+
 pub const Filter = struct {
     kind: ?Record.Kind = null,
     work_status: ?Str = null,
@@ -61,15 +63,17 @@ pub const Filter = struct {
     file: ?Str = null,
     ref: ?Str = null,
     limit: ?usize = null,
-    counts: ?*Record.Counts = null,
+    states: ?*ListStates = null,
 
     fn needsReplacements(filter: Filter) bool {
-        return filter.current_only or (filter.ref == null and (filter.kind == null or filter.kind == .decision));
+        return filter.states != null or filter.current_only or (filter.ref == null and (filter.kind == null or filter.kind == .decision));
     }
 
-    fn countAndMatch(filter: Filter, kind: Record.Kind) bool {
-        if (filter.counts) |counts| counts.getPtr(kind).* += 1;
-        return filter.kind == null or filter.kind == kind;
+    fn noteState(filter: Filter, arena: mem.Allocator, id: Str, replacements: Replacements, blocked: bool) !void {
+        const states = filter.states orelse return;
+        if (replacements.by_predecessor.contains(id)) {
+            try states.put(arena, id, .superseded);
+        } else if (blocked) try states.put(arena, id, .blocked);
     }
 };
 
@@ -92,9 +96,9 @@ pub fn list(project: Project, filter: Filter) ![]const Record.Summary {
         if (!sync.canFallback(err)) return err;
         const catalog = try Catalog.load(project);
         const replacements: Replacements = if (filter.needsReplacements()) try .fromCatalog(catalog) else .{};
-        if (filter.counts) |counts| counts.* = .initFill(0);
         var results: std.ArrayList(Record.Summary) = .empty;
-        records: for (catalog.records.values()) |record| {
+        for (catalog.records.values()) |record| {
+            if (filter.kind) |kind| if (record.summary.type != kind) continue;
             if (filter.current_only and replacements.by_predecessor.contains(record.summary.id)) continue;
             if (filter.work_status) |status| {
                 if (record.summary.type == .work and !mem.eql(u8, record.summary.status.?, status)) continue;
@@ -102,47 +106,26 @@ pub fn list(project: Project, filter: Filter) ![]const Record.Summary {
             if (filter.tag) |tag| if (!contains(record.tags, tag)) continue;
             if (filter.file) |file| if (!contains(record.files, file)) continue;
             if (filter.ref) |ref| if (!mem.eql(u8, record.summary.slug orelse "", ref) and !mem.startsWith(u8, record.summary.id, ref)) continue;
-            if (filter.ready) for (record.links) |link| {
+            var blocked = false;
+            if (filter.ready or filter.states != null) for (record.links) |link| {
                 if (link.kind != .@"DEPENDS-ON") continue;
-                const target = catalog.records.get(link.target) orelse continue :records;
-                if (!target.workHasStatus("CLOSED")) continue :records;
+                if (catalog.records.get(link.target)) |target| if (target.workHasStatus("CLOSED")) continue;
+                blocked = true;
+                break;
             };
-            if (filter.countAndMatch(record.summary.type)) try results.append(project.arena, replacements.annotate(record.summary));
+            if (filter.ready and blocked) continue;
+            try filter.noteState(project.arena, record.summary.id, replacements, blocked);
+            try results.append(project.arena, replacements.annotate(record.summary));
         }
         mem.sort(Record.Summary, results.items, filter, byTime);
         return results.items[0..@min(results.items.len, filter.limit orelse results.items.len)];
     };
 }
 
-fn overviewCounts(db: *sql.sqlite3, status: ?Str) !Record.Counts {
-    const stmt = try prepare(db,
-        \\SELECT kind, count(*) FROM records
-        \\WHERE ?1 IS NULL OR kind != 'work' OR status = ?1
-        \\GROUP BY kind
-    );
-    defer _ = sql.sqlite3_finalize(stmt);
-    try sqlite.bindAll(stmt, .{status});
-    var counts: Record.Counts = .initFill(0);
-    while (try step(stmt)) {
-        const kind = std.meta.stringToEnum(Record.Kind, try column(stmt, 0)) orelse return error.CorruptIndex;
-        counts.getPtr(kind).* = @intCast(sql.sqlite3_column_int64(stmt, 1));
-    }
-    return counts;
-}
-
-fn listRows(db: *sql.sqlite3, arena: mem.Allocator, requested: Filter) ![]const Record.Summary {
-    var filter = requested;
+fn listRows(db: *sql.sqlite3, arena: mem.Allocator, filter: Filter) ![]const Record.Summary {
     const replacements: Replacements = if (filter.needsReplacements()) try .read(db, arena) else .{};
-    if (filter.counts) |counts| {
-        if (filter.limit != null and !filter.ready and filter.tag == null and filter.file == null and
-            filter.ref == null and replacements.by_predecessor.count() == 0)
-        {
-            counts.* = try overviewCounts(db, filter.work_status);
-            filter.counts = null;
-        }
-    }
-    const unblocked =
-        \\ AND NOT EXISTS (
+    const blocked =
+        \\EXISTS (
         \\   SELECT 1 FROM links l
         \\   LEFT JOIN records task ON task.id = l.target
         \\   WHERE l.doc = r.doc AND l.kind = 'DEPENDS-ON'
@@ -163,25 +146,22 @@ fn listRows(db: *sql.sqlite3, arena: mem.Allocator, requested: Filter) ![]const 
         "?5 IS NULL";
     const direction: Str = if (filter.descending) "DESC" else "ASC";
     const query = try arena.printSentinel(
-        \\SELECT id, revision, title, kind, status, slug, created, updated FROM records r
+        \\SELECT id, revision, title, kind, status, slug, created, updated{s} FROM records r
         \\WHERE (?1 IS NULL OR kind = ?1) AND (?2 IS NULL OR kind != 'work' OR status = ?2){s}
         \\AND {s} AND {s} AND {s}
         \\ORDER BY {s} {s}, id {s}
-    , .{ if (filter.ready) unblocked else "", tag, file, reference, @tagName(filter.sort_by), direction, direction }, 0);
+    , .{ if (filter.states != null) ", kind = 'work' AND " ++ blocked else "", if (filter.ready) " AND NOT " ++ blocked else "", tag, file, reference, @tagName(filter.sort_by), direction, direction }, 0);
     const stmt = try prepare(db, query);
     defer _ = sql.sqlite3_finalize(stmt);
-    const kind: ?Str = if (filter.counts == null and filter.kind != null) @tagName(filter.kind.?) else null;
+    const kind: ?Str = if (filter.kind) |k| @tagName(k) else null;
     try sqlite.bindAll(stmt, .{ kind, filter.work_status, filter.tag, filter.file, filter.ref });
     var results: std.ArrayList(Record.Summary) = .empty;
     const limit = filter.limit orelse std.math.maxInt(usize);
-    if (filter.counts) |counts| counts.* = .initFill(0);
-    while ((results.items.len < limit or filter.counts != null) and try step(stmt)) {
+    while (results.items.len < limit and try step(stmt)) {
         if (filter.current_only and replacements.by_predecessor.contains(try column(stmt, 0))) continue;
-        if (filter.counts != null) {
-            const row_kind = std.meta.stringToEnum(Record.Kind, try column(stmt, 3)) orelse return error.CorruptIndex;
-            if (!filter.countAndMatch(row_kind) or results.items.len >= limit) continue;
-        }
-        try results.append(arena, replacements.annotate(try metadata.summary(arena, stmt)));
+        const row = try metadata.summary(arena, stmt);
+        try filter.noteState(arena, row.id, replacements, filter.states != null and sql.sqlite3_column_int(stmt, 8) != 0);
+        try results.append(arena, replacements.annotate(row));
     }
     return results.items;
 }
@@ -703,38 +683,29 @@ fn write(path: [:0]const u8, loader: *Catalog.Loader) !void {
     try commit(db);
 }
 
-test "task lists count all current records before limiting output with or without the index" {
+test "list states agree with and without the index" {
     const testing = std.testing;
     var tmp: TestProject = undefined;
     const project = try tmp.open();
     defer tmp.close();
-    const io = project.io;
-    const alloc = project.arena;
-    const closed = try project.createRecord(null, "Old work", .work, "");
-    _ = try project.update(null, closed.id, closed.revision, &.{.{ .field = .{ .key = "STATUS", .value = "CLOSED" } }});
+    const arena = project.arena;
     const review = try project.createRecord(null, "Review", .work, "");
-    _ = try project.createRecord(null, "Publish", .work, try alloc.print("- DEPENDS-ON: {s}\n", .{review.id}));
-    var counts: Record.Counts = undefined;
-    const filter: Filter = .{ .kind = .work, .work_status = "OPEN", .current_only = true, .limit = 1, .counts = &counts };
-    const originals = [_]Record.Summary{
-        try project.createRecord(null, "Original", .finding, ""),
-        try project.createRecord(null, "Original", .decision, ""),
-    };
-    try testing.expectEqual(1, (try list(project, filter)).len);
-    try testing.expectEqualDeep(Record.Counts.initDefault(0, .{ .work = 2, .finding = 1, .decision = 1 }), counts);
-    for (originals) |old| {
-        _ = try project.createRecord(null, "Replacement", old.type, try alloc.print("- SUPERSEDES: {s}\n", .{old.id}));
-    }
+    const publish = try project.createRecord(null, "Publish", .work, try arena.print("- DEPENDS-ON: {s}\n", .{review.id}));
+    const original = try project.createRecord(null, "Original", .finding, "");
+    _ = try project.createRecord(null, "Replacement", .finding, try arena.print("- SUPERSEDES: {s}\n", .{original.id}));
     for (0..2) |i| {
         if (i == 1) {
-            try project.meta.deleteTree(io, "cache");
-            try project.meta.writeFile(io, .{ .sub_path = "cache", .data = "" });
+            try project.meta.deleteTree(project.io, "cache");
+            try project.meta.writeFile(project.io, .{ .sub_path = "cache", .data = "" });
         }
-        const tasks = try list(project, filter);
-        try testing.expectEqual(1, tasks.len);
-        try testing.expectEqual(.work, tasks[0].type);
-        try testing.expectEqualStrings("OPEN", tasks[0].status.?);
-        try testing.expectEqualDeep(Record.Counts.initDefault(0, .{ .work = 2, .finding = 1, .decision = 1 }), counts);
+        var states: ListStates = .empty;
+        try testing.expectEqual(4, (try list(project, .{ .states = &states })).len);
+        try testing.expectEqual(2, states.count());
+        try testing.expectEqual(.blocked, states.get(publish.id).?);
+        try testing.expectEqual(.superseded, states.get(original.id).?);
+        const ready = try list(project, .{ .kind = .work, .ready = true });
+        try testing.expectEqual(1, ready.len);
+        try testing.expectEqualStrings(review.id, ready[0].id);
     }
 }
 

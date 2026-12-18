@@ -90,7 +90,7 @@
       <p>Lorebin prints the record ID. The file path is a label, so you can try this without creating the test file.</p>
       <p>In a later session, look up what you learned.</p>
       <pre class="commands"><code><b>lorebin</b> recall <span class="string">"date test"</span></code></pre>
-      <p>You should see the finding and its location. Use <code>lorebin record list</code> to browse your records or <a href="#example-links">link a decision to its evidence</a>.</p>
+      <p>You should see the finding and its location. Use <a href="#cmd-list"><code>lorebin list</code></a> to browse the project or <a href="#example-links">link a decision to its evidence</a>.</p>
 
       <h2 id="first-task">Your first handoff</h2>
       <p>Open a task for the failing test. Give it a short name with <code>--slug</code> so you can refer to it later.</p>
@@ -174,7 +174,7 @@ Clearing the cache did not help.</code></pre>
       <h3 id="link-records">Slugs, IDs and references</h3>
       <p>Choose a slug when you create a record with <code>lorebin remember "Repair cache" --slug <var>repair-cache</var></code>. You can then run <code>lorebin show <var>repair-cache</var></code>. Use <code>lorebin record edit <var>repair-cache</var> --slug <var>cache-fix</var></code> to rename it or <code>lorebin record edit <var>repair-cache</var> --remove-slug</code> to remove it.</p>
       <p>The Markdown <code>TYPE</code> property identifies the record type. Each record ID has 12 random characters, such as <code><var>k7mx4p9q2v8d</var></code>. Proposal IDs start with <code>s-</code> followed by 12 random characters. Project IDs start with <code>p-</code> followed by 16 random characters.</p>
-      <p>In a terminal, <code>record list</code>, <code>proposal list</code> and <code>search --local</code> show at least four random characters and extend each prefix until it is unique. You can use <code>lorebin show <var>k7mx</var></code> for a record or <code>lorebin show <var>s-1hme</var></code> for a proposal. Brief searches, searches across projects, pipes and JSON keep full IDs.</p>
+      <p>In a terminal, <code>list</code>, <code>record list</code>, <code>proposal list</code> and <code>search --local</code> shorten local IDs to at least four random characters. Lorebin extends each prefix until it is unique. Try <code>lorebin show <var>k7mx</var></code> for a record, <code>lorebin show <var>s-1hme</var></code> for a proposal or <code>lorebin show <var>d-4m8q</var></code> for a draft. Brief searches, searches across projects, pipes and JSON keep full IDs.</p>
       <p>For a record without a slug, use its full ID or a unique prefix. To give it a slug, run <code>lorebin record edit <var>ID</var> --slug <var>NAME</var></code>. Lorebin saves links with permanent IDs, so changing a slug leaves existing links intact.</p>
       <p>Slugs accept lowercase letters, digits and internal hyphens. Full IDs are reserved. Choose a slug that is free among this checkout's records and this project's <a href="#suggestions">inbox and outbox proposals</a>. If a slug and a short ID match different items, supply the full ID. Run <code>lorebin doctor</code> to find duplicate record slugs after a merge.</p>
       <p><code>--source <var>date-test</var></code> adds a <code>SOURCE</code> property with the permanent ID of the <code><var>date-test</var></code> task. A citation can link a finding, a decision or a follow-up task to the original investigation. It does not block work. Only <a href="#dependencies">task dependencies</a> affect readiness.</p>
@@ -580,6 +580,14 @@ Clearing the cache did not help.</code></pre>
       </details>
 
       <h3 id="project-commands">Project</h3>
+      <details id="cmd-list">
+        <summary><code>lorebin <b>list</b> [--all] [--limit <var>N</var>] [--updated] [--type <var>TYPE</var>]</code></summary>
+        <p>Browse the current project. Work shows ready, blocked and claimed tasks, including who holds each claim. Proposals shows pending items you can see, marked as sent or received. Drafts shows your private changes in this checkout. Records shows current observations, findings, decisions and constraints. Empty sections stay hidden.</p>
+        <p>In a terminal, the list starts with the number of open tasks, current records by type and pending proposals in your inbox and outbox. These totals include items beyond the display limit. The summary disappears when you use <code>--type</code>, <code>--all</code>, <code>--quiet</code> or <code>--json</code>, or pipe the output.</p>
+        <p>Each section shows the newest items first. Run <code>lorebin list --updated --limit 5</code> to see the five most recently changed items in each section. The heading gives both the number shown and the total when more items match.</p>
+        <p>Use <code>--all</code> to include closed tasks, resolved proposals and superseded records. The type filter applies across sections. For example, <code>lorebin list --type decision</code> includes proposed decisions and private drafts alongside current decisions.</p>
+        <p>Open any entry with <a href="#cmd-show"><code>lorebin show <var>ID</var></code></a>. Use <code>--quiet</code> for full IDs only. With <code>--json</code>, <code>.result</code> contains the arrays <code>work</code>, <code>proposals</code>, <code>drafts</code> and <code>records</code>. The totals in <code>.result.counts</code> reflect the filters before the limit.</p>
+      </details>
       <details id="cmd-status">
         <summary><code>lorebin <b>status</b></code></summary>
         <p>Show the current project, mode, worker, open tasks and active claims.</p>
@@ -669,7 +677,7 @@ Clearing the cache did not help.</code></pre>
         <p>List current records, including open work. Use <code>--status closed</code> for completed tasks or <code>--all</code> to include closed and superseded records. Find available tasks with <a href="#cmd-work-list"><code>work list --ready</code></a>.</p>
         <p>To see recent work across all record types, run <code>lorebin record list --all --updated -n 10</code>. The <code>--updated</code> flag sorts records by the most recent change and shows the time below each title. The label is <code>Created</code> when no later edit is recorded.</p>
         <p>By default, lists show the newest items first. Lorebin sorts records by <code>CREATED</code> unless you pass <code>--updated</code>. The full ID breaks ties in either order. Use <code>-r</code> or <code>--reverse</code> to see the oldest first. Lorebin applies <code>--limit <var>N</var></code> (<code>-n <var>N</var></code>) after filtering and sorting.</p>
-        <p>Filter any list by type (<code>--type <var>TYPE</var></code> or <code>-t <var>TYPE</var></code>), tag (<code>--tag <var>TAG</var></code>) or file (<code>--file <var>PATH</var></code> or <code>-f <var>PATH</var></code>). Lorebin applies all the filters you give it.</p>
+        <p>Filter records by type (<code>--type <var>TYPE</var></code> or <code>-t <var>TYPE</var></code>), tag (<code>--tag <var>TAG</var></code>) or file (<code>--file <var>PATH</var></code> or <code>-f <var>PATH</var></code>). Lorebin applies all the filters you give it.</p>
       </details>
       <details id="cmd-show">
         <summary><code>lorebin <b>show</b> <var>ID</var> <span>[OPTIONS]</span></code></summary>

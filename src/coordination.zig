@@ -2,6 +2,7 @@ const std = @import("std");
 const State = @import("State.zig");
 const Project = @import("Project.zig");
 const Record = @import("Record.zig");
+const Overview = @import("Overview.zig");
 const Capture = @import("verification.zig").Capture;
 const index = @import("index.zig");
 const sql = @import("sqlite");
@@ -40,7 +41,7 @@ pub const Delegation = struct {
 
 pub const Role = enum { reader, worker, editor, owner };
 pub const Principal = struct { name: Str, role: Role = .owner };
-pub const Operation = enum { claim, renew, release, report, finish, create, update, reopen, propose, accept, dismiss, withdraw, proposals, review, request, reply, events, policy, process, list, status, inspect, snapshot, history, remove };
+pub const Operation = enum { claim, renew, release, report, finish, create, update, reopen, propose, accept, dismiss, withdraw, proposals, review, request, reply, events, policy, process, list, overview, status, inspect, snapshot, history, remove };
 pub const Request = struct {
     op: Operation,
     project: ?Str = null,
@@ -90,6 +91,7 @@ pub const Policy = struct {
     }
 };
 pub const Reply = struct {
+    overview: ?Overview = null,
     history: []const Event = &.{},
     policy: ?Policy = null,
     id: ?Str = null,
@@ -222,21 +224,27 @@ fn attempt(s: State, id: Str) !Attempt {
     return a;
 }
 
-fn workList(s: State, actor: Principal, r: Request) !Reply {
+pub fn activeAttempts(s: State, ids_only: bool) !std.StringHashMapUnmanaged(?Attempt) {
     const p = s.project;
-    const ready = r.ready or r.op == .claim;
-    const rows = try index.list(p, .{ .kind = .work, .work_status = if (r.all) null else "OPEN", .ready = ready, .tag = r.tag, .file = r.file, .descending = r.descending, .sort_by = if (r.updated) .updated else .created, .current_only = true });
     var active: std.StringHashMapUnmanaged(?Attempt) = .empty;
     const q = try s.prepare("SELECT id,task,actor,number,expiry,status,revision FROM attempts WHERE status='active' AND expiry>?", .{s.now()});
     defer _ = sql.sqlite3_finalize(q);
     while (try sqlite.step(q)) {
-        if (ready) {
+        if (ids_only) {
             try active.put(p.arena, try sqlite.copyColumn(p.arena, q, 1), null);
         } else {
             const a = try readAttempt(s, q);
             try active.put(p.arena, a.task, a);
         }
     }
+    return active;
+}
+
+fn workList(s: State, actor: Principal, r: Request) !Reply {
+    const p = s.project;
+    const ready = r.ready or r.op == .claim;
+    const rows = try index.list(p, .{ .kind = .work, .work_status = if (r.all) null else "OPEN", .ready = ready, .tag = r.tag, .file = r.file, .descending = r.descending, .sort_by = if (r.updated) .updated else .created, .current_only = true });
+    const active = try activeAttempts(s, ready);
     var list: std.ArrayList(Record.Summary) = .empty;
     var attempts: std.ArrayList(Attempt) = .empty;
     for (rows) |row| {
@@ -345,14 +353,14 @@ fn changeAttempt(s: State, registry: ?Registry, actor: Principal, r: Request) !R
 
 fn authorize(actor: Principal, op: Operation) !void {
     const minimum: Role = switch (op) {
-        .list, .inspect, .history, .snapshot, .status, .policy => .reader,
+        .list, .overview, .inspect, .history, .snapshot, .status, .policy => .reader,
         .claim, .renew, .report, .finish, .release, .propose, .withdraw, .proposals, .reply, .events => .worker,
         else => .editor,
     };
     if (@backingInt(actor.role) < @backingInt(minimum)) return error.AccessDenied;
 }
 
-fn readProposals(s: State, actor: Principal, r: Request) ![]const Proposal {
+pub fn readProposals(s: State, actor: Principal, r: Request) ![]const Proposal {
     var rows: std.ArrayList(Proposal) = .empty;
     const query = "SELECT id,actor,body,status,record FROM proposals ORDER BY rowid";
     const q = try s.prepare(if (r.descending) query ++ " DESC" else query, .{});
@@ -440,6 +448,7 @@ fn apply(s: State, registry: ?Registry, actor: Principal, r: Request) !Reply {
     const p = s.project;
     switch (r.op) {
         .policy => return .{ .policy = try Policy.load(s) },
+        .overview => return .{ .overview = try Overview.load(s, registry, actor, r) },
         .claim => return claim(s, actor, r),
         .renew, .report, .release, .finish => return changeAttempt(s, registry, actor, r),
         .propose, .withdraw, .accept, .dismiss, .proposals, .events, .review, .request, .reply => return proposal(s, registry, actor, r),
@@ -552,7 +561,7 @@ pub fn perform(s: State, registry: ?Registry, actor: Principal, r: Request) anye
         return .{ .proposals = accepted.items };
     }
     const read = switch (r.op) {
-        .inspect, .list, .status, .history, .proposals, .events, .policy => true,
+        .inspect, .list, .overview, .status, .history, .proposals, .events, .policy => true,
         else => false,
     };
     if (read) return apply(s, registry, actor, r);

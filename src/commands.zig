@@ -13,6 +13,7 @@ pub const Command = union(enum) {
     remember,
     recall,
     search,
+    list,
     show,
     resolve,
     explain,

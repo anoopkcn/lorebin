@@ -1496,13 +1496,10 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
     const updated = args.remove("--updated") != null;
     try args.done();
     const selected: ?Record.Kind = if (status != null) .work else kind;
-    const overview = out.tty and !all and kind == null and status == null and tag == null and path == null;
-    var counts: Record.Counts = undefined;
     const records = try index.list(project, .{
         .kind = selected,
         .work_status = if (all) null else status orelse "OPEN",
-        .current_only = !all and (selected != .work or overview),
-        .counts = if (overview) &counts else null,
+        .current_only = !all and selected != .work,
         .descending = !reverse,
         .sort_by = if (updated) .updated else .created,
         .tag = tag,
@@ -1514,19 +1511,15 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
         for (records) |rec| try out.printId(rec.id);
         return;
     }
-    const registry = if (out.tty and (records.len > 0 or overview)) Registry.openLocal(init, project) else null;
-    defer if (registry) |r| r.close();
     if (out.tty and records.len > 0) {
+        const registry = Registry.openLocal(init, project);
+        defer if (registry) |r| r.close();
         list.abbreviate(project, registry, records);
         list.fitColumns(records);
     }
     for (records) |item| {
         try list.record(item);
         if (updated) try list.field(if (mem.eql(u8, item.created, item.updated)) "Created" else "Updated", item.updated);
-    }
-    if (overview) {
-        const boxes = if (registry) |r| Suggestion.counts(r, project.id.?) catch null else null;
-        try list.overview(counts, boxes);
     }
 }
 
@@ -1858,6 +1851,19 @@ fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
     defer c.close();
     const s = c.state;
     const w = out.term.writer;
+    if (cmd == .list) {
+        const request: api.Request = .{
+            .op = .overview,
+            .kind = try args.recordType(),
+            .all = args.remove("--all") != null,
+            .updated = args.remove("--updated") != null,
+            .limit = try args.limit(),
+        };
+        try args.done();
+        var overview = (try c.send(request)).overview orelse return error.InvalidResponse;
+        try overview.addDrafts(c, request);
+        return overview.print(p, out);
+    }
     if (cmd == .project) {
         if (cmd.project == .join) try share.join(s, init.environ_map, try args.one()) else {
             try args.done();
@@ -2107,7 +2113,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         },
         .record => |action| if (action == .history) return runSession(init, args, root, out),
         .proposal => |action| if (action == .process) return runSession(init, args, root, out),
-        .status, .policy, .serve, .draft => return runSession(init, args, root, out),
+        .list, .status, .policy, .serve, .draft => return runSession(init, args, root, out),
         .init => try args.done(),
         else => {},
     }

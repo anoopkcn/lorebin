@@ -11,6 +11,11 @@ blocked: std.StringHashMapUnmanaged(void) = .empty,
 
 pub fn load(project: Project, registry: ?Registry, displayed: ?[]const Str) !ShortIds {
     var ids: ShortIds = .{};
+    try ids.includeProject(project, registry, displayed);
+    return ids;
+}
+
+pub fn includeProject(ids: *ShortIds, project: Project, registry: ?Registry, displayed: ?[]const Str) !void {
     if (registry) |r| if (project.id) |id| {
         const stmt = try sqlite.prepare(r.db,
             \\SELECT id, slug FROM suggestions
@@ -21,8 +26,19 @@ pub fn load(project: Project, registry: ?Registry, displayed: ?[]const Str) !Sho
         try sqlite.bind(stmt, 1, id);
         try ids.collect(project.arena, stmt, Project.suggestion_id_len);
     };
-    try sync.query(void, project, records, .{ &ids, project.arena, displayed });
-    return ids;
+    try sync.query(void, project, records, .{ ids, project.arena, displayed });
+}
+
+pub fn includeDrafts(ids: *ShortIds, state: @import("State.zig")) !void {
+    const stmt = try state.prepare("SELECT id,NULL FROM drafts ORDER BY id", .{});
+    defer _ = sql.sqlite3_finalize(stmt);
+    try ids.collect(state.project.arena, stmt, Project.suggestion_id_len);
+}
+
+pub fn includeProposals(ids: *ShortIds, state: @import("State.zig"), author: ?Str) !void {
+    const stmt = try state.prepare("SELECT id,NULL FROM proposals WHERE ?1 IS NULL OR actor=?1 ORDER BY id", .{author});
+    defer _ = sql.sqlite3_finalize(stmt);
+    try ids.collect(state.project.arena, stmt, Project.suggestion_id_len);
 }
 
 fn records(db: *sql.sqlite3, ids: *ShortIds, arena: std.mem.Allocator, displayed: ?[]const Str) !void {
