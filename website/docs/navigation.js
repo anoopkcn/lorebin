@@ -12,11 +12,9 @@ const entries = menu
 const toggle = document.querySelector(".reference-intro button");
 const commands = [...document.querySelectorAll('details[id^="cmd-"]')];
 const root = document.documentElement;
-let activeIndex = -1;
 let active;
 let pinnedTarget = Boolean(location.hash);
 let frame = 0;
-let pendingHighlight = false;
 let pendingScroll = false;
 let pendingSync = false;
 
@@ -39,35 +37,6 @@ function showActiveLink() {
   menu.scrollTop += (fits ? startTop : top) - viewTop;
 }
 
-function findActiveIndex(line) {
-  const last = entries.length - 1;
-  if (last < 0) return -1;
-  let low = 0;
-  let high = last;
-  if (activeIndex >= 0) {
-    if (entries[activeIndex].heading.getBoundingClientRect().top <= line) {
-      if (activeIndex === last || entries[activeIndex + 1].heading.getBoundingClientRect().top > line) {
-        return activeIndex;
-      }
-      low = activeIndex + 1;
-    } else {
-      if (activeIndex === 0) return 0;
-      high = activeIndex - 1;
-    }
-  }
-  let result = 0;
-  while (low <= high) {
-    const mid = (low + high) >> 1;
-    if (entries[mid].heading.getBoundingClientRect().top <= line) {
-      result = mid;
-      low = mid + 1;
-    } else {
-      high = mid - 1;
-    }
-  }
-  return result;
-}
-
 function highlight(forceShow = false) {
   if (!entries.length) return;
   const style = getComputedStyle(root);
@@ -82,15 +51,17 @@ function highlight(forceShow = false) {
   } else if (document.readyState === "complete") {
     pinnedTarget = false;
   }
-  const index = findActiveIndex(line);
-  if (index < 0) return;
-  const link = entries[index].link;
+  let current = entries[0];
+  for (let i = 1; i < entries.length; i++) {
+    if (entries[i].heading.getBoundingClientRect().top > line) break;
+    current = entries[i];
+  }
+  const link = current.link;
   if (link === active) {
     if (forceShow) showActiveLink();
     return;
   }
   active?.removeAttribute("aria-current");
-  activeIndex = index;
   active = link;
   active.setAttribute("aria-current", "location");
   if (currentSection) currentSection.textContent = link.textContent;
@@ -107,17 +78,14 @@ function syncToggle() {
 function flush() {
   frame = 0;
   const doSync = pendingSync;
-  const doHighlight = pendingHighlight;
   const doScroll = pendingScroll;
   pendingSync = false;
-  pendingHighlight = false;
   pendingScroll = false;
   if (doSync) syncToggle();
-  if (doHighlight) highlight(doScroll);
+  highlight(doScroll);
 }
 
-function schedule({ highlight: h = false, scroll = false, sync = false }) {
-  if (h) pendingHighlight = true;
+function schedule({ scroll = false, sync = false } = {}) {
   if (scroll) pendingScroll = true;
   if (sync) pendingSync = true;
   if (frame) return;
@@ -128,7 +96,6 @@ function cancelScheduled() {
   if (!frame) return;
   cancelAnimationFrame(frame);
   frame = 0;
-  pendingHighlight = false;
   pendingScroll = false;
   pendingSync = false;
 }
@@ -152,17 +119,14 @@ if (toggle && commands.length) {
     const open = !commands.every(item => item.open);
     for (const item of commands) item.open = open;
     syncToggle();
-    schedule({ highlight: true });
+    schedule();
   };
 }
 
 if (article) {
   article.addEventListener("toggle", event => {
     if (event.target instanceof HTMLDetailsElement) {
-      schedule({
-        highlight: true,
-        sync: Boolean(toggle && event.target.id.startsWith("cmd-")),
-      });
+      schedule({ sync: event.target.id.startsWith("cmd-") });
     }
   }, true);
 }
@@ -203,7 +167,7 @@ document.addEventListener("click", event => {
           syncToggle();
         }
         if (hashLink.hash === location.hash) {
-          schedule({ highlight: true, scroll: true });
+          schedule({ scroll: true });
         }
       }
     }
@@ -214,13 +178,13 @@ document.addEventListener("click", event => {
 });
 
 window.addEventListener("hashchange", () => openCommand(true));
-window.addEventListener("scroll", () => schedule({ highlight: true }), { passive: true });
-window.addEventListener("resize", () => schedule({ highlight: true, scroll: true }), { passive: true });
-window.addEventListener("load", () => schedule({ highlight: true, scroll: true }));
+window.addEventListener("scroll", () => schedule(), { passive: true });
+window.addEventListener("resize", () => schedule({ scroll: true }), { passive: true });
+window.addEventListener("load", () => schedule({ scroll: true }));
 window.addEventListener("pageshow", event => {
   if (!event.persisted) return;
   if (contents) contents.open = !mobile.matches;
-  schedule({ highlight: true, scroll: true });
+  schedule({ scroll: true });
 });
-document.fonts?.ready.then(() => schedule({ highlight: true, scroll: true }));
+document.fonts?.ready.then(() => schedule({ scroll: true }));
 openCommand();
