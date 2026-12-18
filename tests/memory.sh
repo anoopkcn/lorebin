@@ -294,3 +294,23 @@ mkdir "$tmp/peer"
 literal=$("$bin" --root "$tmp/peer" remember 'Repilcas')
 "$bin" search --global repilcas --json | jq -e --arg id "$literal" '
     .result | .correction == null and [.matches[].record.id] == [$id]' >/dev/null
+
+mkdir "$tmp/ranking"
+cd "$tmp/ranking"
+"$bin" init >/dev/null
+"$bin" remember 'Lab results' -m 'The crane sensor measured battery voltage.' >/dev/null
+site=$("$bin" remember 'Field test' -m 'The coastal crane tested the sensor on Pelican.')
+reading=$("$bin" remember 'Meter reading' -m 'Pelican reported a battery voltage of 14.')
+query='coastal crane sensor battery voltage'
+"$bin" recall "$query" --limit 1 --json | jq -e --arg id "$site" '
+    .result | [.matches[].record.id] == [$id] and .omitted == 2' >/dev/null
+"$bin" recall "$query" --json | jq -e --arg a "$site" --arg b "$reading" '
+    [.result.matches[:2][].record.id] == [$a, $b]' >/dev/null
+complete=$("$bin" remember 'Final report' -m 'The coastal crane sensor battery voltage was 14.')
+"$bin" recall "$query" --limit 1 --json | jq -e --arg id "$complete" '
+    .result.matches[0].record.id == $id' >/dev/null
+
+"$bin" remember 'Audit' -m 'The gateway logged several warnings about the timeout.' >/dev/null
+compact=$("$bin" remember 'Configuration' -m 'The gateway timeout is 5 seconds.')
+"$bin" recall 'gateway timeout' --limit 1 --json | jq -e --arg id "$compact" '
+    .result.matches[0].record.id == $id' >/dev/null

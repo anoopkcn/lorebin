@@ -127,13 +127,24 @@ pub const Locations = struct {
         try loc.terms.append(arena, .{ .positions = sorted, .part = part, .index = index });
     }
 
-    pub fn wordMask(loc: Locations, text: Str) u64 {
-        var mask: u64 = 0;
+    pub const Words = struct {
+        mask: u64 = 0,
+        spread: usize = 0,
+    };
+
+    pub fn wordsIn(loc: Locations, text: Str) Words {
+        var result: Words = .{};
+        var first = text.len;
+        var last: usize = 0;
         for (loc.terms.items) |term| {
-            if (term.index < 64 and !term.part and contains(term.positions, text))
-                mask |= @as(u64, 1) << @intCast(term.index);
+            if (term.index >= 64 or term.part) continue;
+            const offset = firstOffset(term.positions, text) orelse continue;
+            result.mask |= @as(u64, 1) << @intCast(term.index);
+            first = @min(first, offset);
+            last = @max(last, offset);
         }
-        return mask;
+        result.spread = last -| first;
+        return result;
     }
 
     pub const Coverage = struct {
@@ -160,9 +171,14 @@ pub const Locations = struct {
     }
 
     fn contains(addresses: []const usize, text: Str) bool {
+        return firstOffset(addresses, text) != null;
+    }
+
+    fn firstOffset(addresses: []const usize, text: Str) ?usize {
         const start = @intFromPtr(text.ptr);
         const i = std.sort.lowerBound(usize, addresses, start, order);
-        return i < addresses.len and addresses[i] < start + text.len;
+        if (i == addresses.len or addresses[i] >= start + text.len) return null;
+        return addresses[i] - start;
     }
 
     fn order(a: usize, b: usize) std.math.Order {

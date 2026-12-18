@@ -115,9 +115,24 @@ To compare measurements across sessions, run `lorebin recall --brief --file poli
 | `lorebin search --similar --id ID` | Related records and pending suggestions |
 | `lorebin ref ID` | Exact references in records and source files |
 
-A dotted query such as `recall sender.batch_size` looks up a matching subject first. Subject recall defaults to ten records. Text recall shows up to three records and shares 2,400 bytes among quoted headings and passages. Adjust `--limit` and `--max-bytes` for more context. Use `--json` for scripts. An empty store, a query with no matches and omitted results are distinct outcomes. If the store is empty, skip further searches.
+A dotted query such as `recall sender.batch_size` looks up a matching subject first. Subject recall defaults to ten records. Text recall shows up to three records and shares 2,400 bytes among quoted headings and passages. Adjust `--limit` and `--max-bytes` for more context.
 
-For a multiword query without a file filter, `recall` keeps the strongest match first. It checks up to 16 matches for pairs that share a distinctive word and cover different parts of the question. For example, `lorebin recall "snapshot cluster replicas"` can find one note naming Juniper as the cluster that passed a snapshot test and another giving Juniper's replica count. Both notes must already match the query.
+### When recall returns nothing
+
+Suppose your only note says "The payment worker timed out." The word "worker" alone gives little evidence about an export. The first command returns no results. The second shows the note and explains which word matched.
+
+```sh
+lorebin recall "How many workers handled the export?"
+lorebin search --local "How many workers handled the export?"
+```
+
+In scripts, check `.result.empty_store` and `.result.omitted` in the [JSON output](https://lorebin.io/docs/#recall-json). If the store is empty, skip further searches. If the result omitted records, try a larger limit or byte budget.
+
+### How Lorebin selects evidence
+
+Try `lorebin recall "snapshot cluster replicas"`. One note might say that Juniper passed the snapshot test. Another might give Juniper's replica count. When the notes share a distinctive word and cover different parts of the question, either can move into first place.
+
+For multiword text queries without `--file`, Lorebin checks up to 16 matches before applying the result limit. Even with `--limit 1`, a second note can help identify the best match. When two passages tie on the same query words, Lorebin can favor the one where those words appear closer together.
 
 If you type `lorebin recall "cache retreival"`, Lorebin can report `Spelling: retreival -> retrieval` even if `cache` already matches. Both `recall` and `search` try a single correction when an unmatched word has one clear alternative. Check `.result.correction` in JSON. Across projects, only single-word queries qualify and exact matches take priority.
 
