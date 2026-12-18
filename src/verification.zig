@@ -118,6 +118,11 @@ pub const Capture = struct {
     date: ?Str = null,
     conditions: ?Record.SectionText = null,
 
+    pub fn appendEdits(capture: Capture, arena: mem.Allocator, edits: *std.ArrayList(Record.Edit)) !void {
+        if (capture.date) |date| try edits.append(arena, .{ .field = .{ .key = "VERIFIED", .value = date } });
+        if (capture.conditions) |conditions| try edits.append(arena, .{ .new_section = conditions });
+    }
+
     pub fn now(project: Project, env: *const std.process.Environ.Map, supplied: Str) !Capture {
         const arena = project.arena;
         const observed = try observe(project, env);

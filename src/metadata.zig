@@ -16,7 +16,7 @@ pub const inserts = Queries.init(.{
     .sections = "INSERT INTO sections VALUES (?,?,?,?,?,?,?)",
     .files = "INSERT INTO files VALUES (?,?,?)",
     .tags = "INSERT INTO tags VALUES (?,?,?)",
-    .links = "INSERT INTO links VALUES (?,?,?,?,?)",
+    .links = "INSERT INTO links VALUES (?,?,?,?,?,?)",
 });
 
 pub const selects = Queries.init(.{
@@ -27,7 +27,7 @@ pub const selects = Queries.init(.{
     .sections = "SELECT heading, level, start, body, end FROM sections WHERE doc = ? ORDER BY position",
     .files = "SELECT path FROM files WHERE doc = ? ORDER BY position",
     .tags = "SELECT tag FROM tags WHERE doc = ? ORDER BY position",
-    .links = "SELECT kind, target, line FROM links WHERE doc = ? ORDER BY position",
+    .links = "SELECT kind, target, line, revision FROM links WHERE doc = ? ORDER BY position",
 });
 
 pub const Rows = struct {
@@ -59,6 +59,7 @@ pub const Rows = struct {
         const properties = rows.statements.get(.properties);
         switch (record.content) {
             .observation => |o| {
+                inline for (.{ "producer", "run", "event", "unit" }, .{ "PRODUCER", "RUN", "EVENT", "UNIT" }) |name, label| if (@field(o, name)) |v| try sqlite.run(properties, .{ doc, @as(Str, label), v });
                 if (o.command) |command| try sqlite.run(properties, .{ doc, "COMMAND", command });
                 for (o.metrics, 0..) |metric, i| try sqlite.run(rows.statements.get(.metrics), .{ doc, i, metric.name, metric.value });
             },
@@ -72,7 +73,7 @@ pub const Rows = struct {
         }
         for (record.files, 0..) |file, i| try sqlite.run(rows.statements.get(.files), .{ doc, i, file });
         for (record.tags, 0..) |tag, i| try sqlite.run(rows.statements.get(.tags), .{ doc, i, tag });
-        for (record.links, 0..) |link, i| try sqlite.run(rows.statements.get(.links), .{ doc, i, @tagName(link.kind), link.target, link.line });
+        for (record.links, 0..) |link, i| try sqlite.run(rows.statements.get(.links), .{ doc, i, @tagName(link.kind), link.target, link.line, link.revision });
     }
 
     fn select(rows: Rows, table: Table, doc: i64) !Statement {
@@ -98,6 +99,7 @@ pub const Rows = struct {
                 .kind = std.meta.stringToEnum(Record.Relation, try sqlite.column(edges, 0)) orelse return error.CorruptIndex,
                 .target = try text(arena, edges, 1),
                 .line = try number(edges, 2),
+                .revision = try optionalText(arena, edges, 3),
             });
         }
         return list.items;

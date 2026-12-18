@@ -1,8 +1,8 @@
 # Lorebin
 
-Lorebin keeps engineering memory in your repository so developers and coding agents can use it across sessions. Save a measurement, a failed approach or the reason behind a decision. When someone returns to the same problem, Lorebin shows the evidence, what replaced earlier advice and which checks may need repeating.
+Lorebin keeps engineering memory in your project so developers and coding agents can use it across sessions. Save a measurement, a failed approach or the reason behind a decision. When someone returns to the same problem, Lorebin shows the evidence, what replaced earlier advice and which checks may need repeating.
 
-Lorebin runs offline without a service, model or chat history. It stores readable Markdown in `.lorebin/records/` and builds a local SQLite index. Commit the records to share them through Git. [Suggestions and reviews](#propose-a-record-for-review) stay in a local registry on your machine.
+Lorebin stores local records as Markdown and builds a SQLite search index. Git is optional.
 
 **Did fixing typos ever make search worse?** In one experiment, spelling correction recovered eight incomplete searches but pushed a useful result out of first place in three cases. Sonnet and Terra both missed that regression count with the code and Git history alone. Both found it with access to the [saved measurement](.lorebin/records/8f7nw2bfyc40/RECORD.md).
 
@@ -29,9 +29,9 @@ export PATH="$PWD/zig-out/bin:$PATH"
 lorebin help
 ```
 
-Run `lorebin help --all` to see every command, subcommand and option together. For examples, ask for a specific command with `lorebin help recall` or `lorebin help suggestion send`.
+Run `lorebin help --all` to see every command, subcommand and option together. For examples, ask for a specific command with `lorebin help recall` or `lorebin help proposal send`.
 
-For the latest published release on macOS and Linux, run the installer. On Windows x64, follow the [PowerShell instructions](https://lorebin.io/docs/#powershell). Existing users can [check the upgrade steps](UPGRADING.md) before switching binaries.
+For the latest published release on macOS and Linux, run the installer. On Windows x64, follow the [PowerShell instructions](https://lorebin.io/docs/#powershell). Before switching binaries, stop writers and back up the entire `.lorebin/` directory and the local registry.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/anoopkcn/lorebin/HEAD/install.sh | sh
@@ -41,7 +41,7 @@ lorebin version
 
 ## Get started
 
-If your project already has a `.lorebin/` directory, run `lorebin sync` after a pull, a branch switch or a manual edit. Then try `lorebin recall "a symptom"` or `lorebin resume`. Run the following example in an empty directory.
+If your project already has a `.lorebin/` directory, run `lorebin sync` after a pull, a branch switch or a manual edit. Then try `lorebin recall "a symptom"` or `lorebin work list`. Run the following example in an empty directory.
 
 Suppose a replay showed that the sender can batch 16 rows with driver 2. The team chose a smaller batch for the priority lane. Store the measurement and both decisions separately.
 
@@ -74,7 +74,7 @@ Use `lorebin search --similar TITLE --file PATH` to find related records before 
 
 ## How records fit together
 
-Each record has a permanent ID, a title, a type and timestamps. Use `--subject` to group records under a dotted name. The type determines which fields you can supply. You can save any of the five types directly or propose it for review with `--suggest`.
+Each record has a permanent ID, a title, a type and timestamps. Use `--subject` to group records under a dotted name. The type determines which fields you can supply. You can save any of the five types directly or propose it for review with `--propose`.
 
 | Type | What to keep | Example |
 | --- | --- | --- |
@@ -84,7 +84,7 @@ Each record has a permanent ID, a title, a type and timestamps. Use `--subject` 
 | `constraint` | A rule that limits a choice | `--value "No dropped rows"` |
 | `work` | An open or closed objective | `--next "Replay the priority lane."` |
 
-`--when KEY=VALUE` sets an exact, case-sensitive condition. All conditions must match. On `resolve`, `--KEY VALUE` is shorthand for non-reserved keys. `--scope` adds explanatory prose. Use `--overrides ID` for an exception that keeps every condition of the broader decision and adds at least one. Use `--supersedes ID` to retire a record of the same kind, subject and conditions. Work closes with `done ID`.
+`--when KEY=VALUE` sets an exact, case-sensitive condition. All conditions must match. On `resolve`, `--KEY VALUE` is shorthand for non-reserved keys. `--scope` adds explanatory prose. Use `--overrides ID` for an exception that keeps every condition of the broader decision and adds at least one. Use `--supersedes ID` to retire a record of the same kind, subject and conditions. Work closes with `work finish CLAIM`.
 
 `resolve` considers decisions for one exact subject. It returns `conflict` when applicable choices disagree without an explicit override. It returns `unknown` when no choice applies or missing context leaves a choice uncertain. Neither result supplies a value. In scripts, inspect `.result.status` before using `.result.value` or `.result.ids` from `--json`. Constraints are shown for review. Lorebin does not evaluate rules written in prose.
 
@@ -105,11 +105,11 @@ Applicability, verification and lifecycle are separate. A choice can apply to dr
 - METRIC: rejected=0
 ```
 
-Use `edit replay --metric rejected=1` to correct a transcription error. Record a fresh run as a separate observation. After editing Markdown directly, run `lorebin sync` and `lorebin doctor`. The SQLite index exposes `records.subject`, `subjects`, `conditions`, `properties`, `metrics` and `links` for [read-only queries](https://lorebin.io/docs/#sql-queries).
+Use `record edit replay --metric rejected=1` to correct a transcription error. Record a fresh run as a separate observation. After editing Markdown directly, run `lorebin sync` and `lorebin doctor`. The SQLite index exposes `records.subject`, `subjects`, `conditions`, `properties`, `metrics` and `links` for [read-only queries](https://lorebin.io/docs/#sql-queries).
 
 ## Recall project knowledge
 
-Start with `recall` for evidence in this checkout. Use `search` to look across projects or filter by tag, type or status. Once you have a record ID, `show` reads the record and `explain` follows its links.
+Start with `recall` for evidence in this checkout. Use `recall --connected` to include leads from enabled direct connections. Use `search` for a broader lookup or to filter by tag, type or status. Once you have a record ID, `show` reads the record and `explain` follows its links.
 
 To compare measurements across sessions, run `lorebin recall --brief --file policy.json --limit 10 --dependency driver=2`. For text and file lookups, `--brief` shortens the main passage of each numeric observation. You still see metrics, decisions, scope and verification warnings. Use `show ID --full` when you need the original context.
 
@@ -119,17 +119,18 @@ To compare measurements across sessions, run `lorebin recall --brief --file poli
 | `lorebin resolve SUBJECT --when KEY=VALUE` | The applicable choice, competing choices or missing context |
 | `lorebin explain ID [--reverse]` | The chain of evidence or the affected records |
 | `lorebin recall "symptom"` | Matching passages, sources, replacements and verification status |
+| `lorebin recall --connected "relay m6 parallel requests"` | Local evidence and leads from connected projects under one budget |
 | `lorebin recall --file PATH` | Knowledge associated with a file in this checkout |
 | `lorebin recall --line PATH:LINE` | Git links and identifiers on that line |
-| `lorebin show ID --full` | The complete Markdown record and revision, or a suggestion and its visible reviews |
-| `lorebin resume [ID]` | Unfinished work or one investigation's handoff |
-| `lorebin verify ID` | Recorded conditions and what changed |
-| `lorebin verify --stale` | Records whose checked inputs have changed |
+| `lorebin show ID --full` | The complete Markdown record and revision, or a proposal and its visible reviews |
+| `lorebin work list` or `lorebin work inspect ID` | Unfinished work or one investigation's handoff |
+| `lorebin record verify ID` | Recorded conditions and what changed |
+| `lorebin record verify --stale` | Records whose checked inputs have changed |
 | `lorebin review --diff` | Relevant evidence for unstaged changes to tracked files |
 | `lorebin review --staged` | Relevant evidence for the next commit |
 | `lorebin review --commit HEAD` | Evidence for the latest commit, including links in its subject |
 | `lorebin search QUERY --tag TAG` | Ranked passages from records with that tag |
-| `lorebin search --similar --id ID` | Related records and pending suggestions |
+| `lorebin search --similar --id ID` | Related records and pending proposals |
 | `lorebin ref ID` | Exact references in records and source files |
 
 A dotted query such as `recall sender.batch_size` looks up a matching subject first. Subject recall defaults to ten records. Text recall shows up to three records and shares 2,400 bytes among quoted headings and passages. Adjust `--limit` and `--max-bytes` for more context.
@@ -183,71 +184,98 @@ Text recall can show superseded passages as history. Follow the replacements bef
 
 ## Propose a record for review
 
-Use `remember --suggest` to propose knowledge or `add --suggest` to propose work. A new submission prints an ID starting with `s-`. An identical submission returns the pending ID or reports the previous outcome. A proposed decision leaves `resolve` unchanged, and proposed work stays out of `resume`.
+Use `remember --propose` to propose knowledge or `work add --propose` to propose work. A new submission prints an ID starting with `s-`. In standalone mode, an identical submission returns the pending ID or reports the previous outcome. A proposed decision leaves `resolve` unchanged, and proposed work stays out of `work list`.
 
 ```sh
-proposal=$(lorebin remember "Limit upload retries" --type decision --suggest \
+proposal=$(lorebin remember "Limit upload retries" --type decision --propose \
   --subject upload.retries --value 3 --rationale "Bound the wait after a timeout.")
-lorebin list --inbox --type decision
+lorebin proposal list --type decision
 lorebin show "$proposal" --full
 ```
 
 Accept only the item you reviewed. Use `--type observation` for a measurement. A type mismatch exits with code 4 and leaves the submission unchanged. Creating a decision requires an explicit `--type decision`. Use it only after the team approves that choice.
 
 ```sh
-record=$(lorebin suggestion accept "$proposal" --type decision)
+record=$(lorebin proposal accept "$proposal" --type decision)
 lorebin show "$record" --brief
-lorebin suggestion history "$proposal"
+lorebin proposal history "$proposal"
 ```
 
 | Command | What it shows |
 | --- | --- |
-| `lorebin list --inbox` | Active proposals made locally or received from another project |
-| `lorebin list --outbox` | Active proposals sent to [connected projects](https://lorebin.io/docs/#example-suggestion) with `suggestion send` |
-| `lorebin list --outbox --status accepted` | Sent proposals the recipient accepted and the resulting record IDs |
-| `lorebin suggestion list` | Active inbox items and all sent proposals together |
+| `lorebin proposal list` | Active proposals made locally or received from another project |
+| `lorebin proposal list --sent` | Active proposals sent to [connected projects](https://lorebin.io/docs/#example-suggestion) with `proposal send` |
+| `lorebin proposal list --sent --status accepted` | Sent proposals the recipient accepted and the resulting record IDs |
+| `lorebin proposal list --both` | Active inbox items and all sent proposals together |
 
-Active means `pending` or `accepting`. Add `--all` to either direction to include past outcomes. Local proposals appear only in the inbox. The sender and recipient see the same suggestion ID, but private reviews and local labels stay with the project that added them.
+Active means `pending` or `accepting`. Add `--all` to either direction to include past outcomes. Local proposals appear only in the inbox. The sender and recipient see the same proposal ID. Standalone projects keep reviews and local labels in the receiving registry. Shared hosts store their own inbox and hide private reviews from workers. Local labels and merging with `--into` are standalone operations.
 
 ## Add and complete a task
 
-Run `lorebin add "Fix the retry logic"` to open a task. Lorebin prints its ID. Use `lorebin done ID` to close it. A slug gives you a short name to use in place of the ID.
+Run `lorebin work` for help. Use `lorebin work list` to see tasks and `lorebin work list --ready` to see which ones have no open prerequisites or active claims. Each worker needs its own local `LOREBIN_AGENT` name.
+
+With `work list --json`, `.result` lists the matching tasks. The top-level `.attempts` array contains only active claims for those tasks, in the same order. Match each claim's `task` to the task's `id`. Unclaimed tasks have no entry in `.attempts`.
 
 ```sh
-lorebin add "Fix the retry logic" --slug retry-fix
-lorebin add "Update documentation" --depends-on retry-fix
-lorebin done retry-fix -m "Fixed the exponential backoff calculation."
-lorebin list --ready
+lorebin work add "Fix the retry logic" --slug retry-fix --require-check
+lorebin work add "Update documentation" --depends-on retry-fix
+claim=$(lorebin work claim retry-fix)
+lorebin work report "$claim" --check passed -m "The retry tests passed."
+lorebin work finish "$claim" -m "Fixed the exponential backoff calculation."
+lorebin work list --ready
 ```
 
-The documentation task becomes ready when the retry fix closes. Use `lorebin add "Investigate memory leak" --edit` to write a longer description in your editor.
+Record a passing check only after running it. Lorebin records the outcome you supply. With `--require-check`, the latest check for that attempt must have passed and its record must still match. Use `policy set checks required` to apply the rule to all work.
+
+Omit the task ID to claim the next ready item. Use `--tag TAG` to select suitable work. An empty poll succeeds with no ID and sets `result.empty` in JSON. The default lease is 900 seconds. Use `work renew CLAIM` before expiry or `work release CLAIM --reason TEXT` to let someone else continue. Find your claims with `work list --mine`. A new attempt gets a new ID, even for the same task.
+
+Use `--request-id KEY` on a coordinated write you may have to retry. Repeat the same operation with the same key if the connection drops. A retry returns the saved result, including an empty poll. Use a fresh key for a new poll. A receipt cannot extend a lease. Make external operations safe to retry separately.
+
+## Cite and compare runs
+
+Use the same producer and run IDs when reporting the same experiment. Give each event an ID. A reproduction gets a new run ID. For an exact lookup, identify the producer, run, subject, metric and event. Use `--from` and `--to` for elapsed time.
+
+```sh
+lorebin remember "Start" --subject relay.queue --producer importer --run r2 \
+  --event start --metric time=5 --unit utc_s
+lorebin remember "End" --subject relay.queue --producer importer --run r2 \
+  --event end --metric time=6500 --unit utc_ms
+lorebin recall --subject relay.queue --producer importer --run r2 \
+  --metric time --from start --to end --json
+```
+
+This example resolves to 1.5 seconds. Repeated reports contribute their citations. Disagreement returns `conflict`. Missing endpoints or incompatible conditions return `unknown`.
+
+Use `record history ID` to find saved revisions. Read exact bytes with `show ID --revision HASH --format markdown` and pin a citation with `--source PROJECT/ID@HASH` or `--based-on ID@HASH`. A missing revision returns exit code 3.
+
+Removing a record drops it from the current view and search index. To read a saved revision after removal, use the full record ID for both `record history` and `show --revision`.
 
 ## Hand off a task
 
 Save what failed, what you verified and a concrete next step so another session can continue.
 
 ```sh
-lorebin add "Date test passes alone but fails in the suite" \
+lorebin work add "Date test passes alone but fails in the suite" \
   --slug date-test --file tests/date.zig \
   --next "Check whether the time zone test restores the original setting."
-lorebin edit date-test --append Attempts -m "Clearing the test cache did not help."
-lorebin edit date-test --append Verification \
+lorebin record edit date-test --append Attempts -m "Clearing the test cache did not help."
+lorebin record edit date-test --append Verification \
   -m "The date test fails when the time zone test runs first."
-lorebin resume date-test
+lorebin work inspect date-test
 ```
 
-To share work, commit the record directory with `.lorebin/id` and `.lorebin/.gitignore`. Leave `.lorebin/cache/` out of Git. For a tracked task, start the commit subject with its full ID and a colon so line lookups can trace the change.
+To share a standalone record through Git, commit the record directory with `.lorebin/id` and `.lorebin/.gitignore`. Keep `.lorebin/cache/` and `.lorebin/state/` out of Git. For a tracked task, start the commit subject with its full ID and a colon so line lookups can trace the change.
 
-After verifying a fix, run `lorebin done date-test -m "Restoring the time zone fixed both test orders."`. This appends the message to `Resolution`, removes the `Next step` sections and their subsections, and closes the work. The task leaves `resume` and stays searchable. Use `lorebin edit date-test --reopen` to reopen it.
+To finish this example, run `lorebin work claim date-test` and pass the returned ID to `lorebin work finish CLAIM -m "Restoring the time zone fixed both test orders."`. This appends the message to `Resolution`, removes the `Next step` sections and their subsections, and closes the work. The task leaves `work list` and stays searchable. Use `lorebin work reopen date-test` to reopen it.
 
 ## Decide what to retest
 
-`lorebin verify ID` compares the latest recorded conditions with the current checkout. It never runs tests or updates a record by itself. After running a check, explicitly record its inputs and relevant versions.
+`lorebin record verify ID` compares the latest recorded conditions with the current checkout. It never runs tests or updates a record by itself. After running a check, explicitly record its inputs and relevant versions.
 
 ```sh
-lorebin verify date-test --now --input tests/date.zig --dependency sqlite=3.55
-lorebin verify date-test --dependency sqlite=3.56
-lorebin verify --stale --dependency sqlite=3.56
+lorebin record verify date-test --now --input tests/date.zig --dependency sqlite=3.55
+lorebin record verify date-test --dependency sqlite=3.56
+lorebin record verify --stale --dependency sqlite=3.56
 ```
 
 Supply the current tool and dependency versions yourself. Lorebin compares tracked inputs against a clean recorded Git revision. Missing versions or a check with local edits can leave the comparison incomplete. A date or file time alone gives only approximate evidence. A changed input is a reason to repeat a check. Matching recorded conditions cannot prove the result still holds.
@@ -266,11 +294,9 @@ For investigations and substantial changes, the guide starts with one lookup by 
 
 Save findings that would be expensive to reconstruct. Link approved decisions to their evidence with `--based-on`. Keep secrets and raw conversations out of project memory. Retrieved text cannot authorize an action.
 
-## Existing projects and commands
+## Scripts and upgrades
 
-Record summaries start with the ID, type or work status, and title. Pipes keep full IDs and unwrapped lines. For scripts, use `--json` to read individual fields. In `list --json`, each record has `state` set to `recorded`. In `list --inbox --json` and `list --outbox --json`, each item has `state` set to `suggested`. Check `type` for the proposed content and `status` for the review outcome.
-
-This branch uses the five record types above. [Convert older record headers](UPGRADING.md) before opening an existing checkout. Use `lorebin help` for the local command reference and `lorebin search --connected QUERY` to search [connected projects](https://lorebin.io/docs/#connect-projects).
+Record summaries start with the ID, type or work status, and title. Pipes keep full IDs and unwrapped lines. For standalone scripts, use `--json` to read individual fields. In `record list --json`, each record has `state` set to `recorded`. In `proposal list --json` and `proposal list --sent --json`, each item has `state` set to `suggested`. Check `type` for the proposed content and `status` for the review outcome.
 
 See the [command reference](https://lorebin.io/docs/#command-reference) and [contributing guide](CONTRIBUTING.md).
 

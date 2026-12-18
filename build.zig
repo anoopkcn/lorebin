@@ -12,7 +12,7 @@ pub fn build(b: *std.Build) void {
 
     const tests = b.step("test", "Run unit and CLI tests");
     tests.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = exe.root_module })).step);
-    for ([_][]const u8{ "tests/cli.sh", "tests/skill.sh", "tests/history.sh", "tests/decisions.sh", "tests/changes.sh", "tests/first-session.sh", "tests/memory.sh", "tests/graph.sh" }) |script| {
+    for ([_][]const u8{ "tests/coordination.sh", "tests/smoke.sh", "tests/cli.sh", "tests/skill.sh", "tests/history.sh", "tests/decisions.sh", "tests/changes.sh", "tests/first-session.sh", "tests/memory.sh", "tests/graph.sh" }) |script| {
         const cli = b.addSystemCommand(&.{ "sh", script });
         cli.addArtifactArg(exe);
         tests.dependOn(&cli.step);

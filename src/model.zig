@@ -26,13 +26,19 @@ pub const State = union(enum) {
     recorded,
     suggested: SuggestionState,
 
+    pub fn jsonParse(allocator: mem.Allocator, source: anytype, options: std.json.ParseOptions) !State {
+        const value = try std.json.innerParse(Str, allocator, source, options);
+        if (!mem.eql(u8, value, "recorded")) return error.UnexpectedToken;
+        return .recorded;
+    }
+
     pub fn jsonStringify(state: State, writer: *std.json.Stringify) !void {
         try writer.write(@tagName(state));
     }
 };
 
 pub const Content = union(enum) {
-    observation: struct { command: ?Str, metrics: []const Metric },
+    observation: struct { command: ?Str, metrics: []const Metric, producer: ?Str = null, run: ?Str = null, event: ?Str = null, unit: ?Str = null },
     finding: struct { claim: Str, evidence: ?Str },
     decision: struct { value: Str, rationale: ?Str, recheck: ?Str },
     constraint: struct { rule: Str },
@@ -103,9 +109,20 @@ pub const Fields = struct {
     conditions: std.ArrayList(Condition) = .empty,
     value: ?Str = null,
     command: ?Str = null,
+    producer: ?Str = null,
+    run: ?Str = null,
+    event: ?Str = null,
+    unit: ?Str = null,
     metrics: std.ArrayList(Metric) = .empty,
 
     pub fn property(fields: *Fields, arena: mem.Allocator, key: Str, value: Str) !bool {
+        inline for (.{ "producer", "run", "event", "unit" }, .{ "PRODUCER", "RUN", "EVENT", "UNIT" }) |field, label| {
+            if (mem.eql(u8, key, label)) {
+                if (@field(fields, field) != null or value.len == 0) return error.InvalidInput;
+                @field(fields, field) = value;
+                return true;
+            }
+        }
         if (mem.eql(u8, key, "SUBJECT")) {
             if (fields.subject != null or !validName(value)) return error.InvalidInput;
             fields.subject = value;
@@ -128,11 +145,12 @@ pub const Fields = struct {
     }
 
     pub fn content(fields: Fields, kind: Kind, title: Str, status: ?Str, sections: anytype) !Content {
+        if ((fields.producer == null) != (fields.run == null) or (fields.event != null and fields.run == null) or (kind != .observation and (fields.run != null or fields.unit != null))) return error.InvalidIdentity;
         if (kind != .observation and fields.metrics.items.len != 0) return error.MetricRequiresObservation;
         if (kind != .observation and fields.command != null) return error.CommandRequiresObservation;
         if (kind != .decision and kind != .constraint and fields.value != null) return error.InvalidValueType;
         return switch (kind) {
-            .observation => .{ .observation = .{ .command = fields.command, .metrics = fields.metrics.items } },
+            .observation => .{ .observation = .{ .command = fields.command, .metrics = fields.metrics.items, .producer = fields.producer, .run = fields.run, .event = fields.event, .unit = fields.unit } },
             .finding => .{ .finding = .{ .claim = title, .evidence = section(sections, "Evidence") } },
             .decision => .{ .decision = .{
                 .value = fields.value orelse title,

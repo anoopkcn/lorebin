@@ -1,0 +1,154 @@
+const State = @This();
+const std = @import("std");
+const sql = @import("sqlite");
+const sqlite = @import("sqlite.zig");
+const Project = @import("Project.zig");
+const Record = @import("Record.zig");
+const Str = []const u8;
+const Io = std.Io;
+fn eq(a: Str, b: Str) bool {
+    return std.mem.eql(u8, a, b);
+}
+
+project: Project,
+db: *sql.sqlite3,
+dir: Io.Dir,
+lock: Io.File,
+
+const schema =
+    \\CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+    \\CREATE TABLE IF NOT EXISTS attempts(id TEXT PRIMARY KEY,task TEXT NOT NULL,actor TEXT NOT NULL,number INTEGER NOT NULL,expiry INTEGER NOT NULL,status TEXT NOT NULL,revision TEXT NOT NULL,UNIQUE(task,number));
+    \\CREATE UNIQUE INDEX IF NOT EXISTS running ON attempts(task) WHERE status='active';
+    \\CREATE TABLE IF NOT EXISTS releases(id TEXT PRIMARY KEY,reason TEXT);
+    \\CREATE TABLE IF NOT EXISTS retired(actor TEXT,key TEXT,PRIMARY KEY(actor,key));
+    \\CREATE TABLE IF NOT EXISTS reports(id TEXT PRIMARY KEY,attempt TEXT NOT NULL,revision TEXT NOT NULL,passed INTEGER NOT NULL);
+    \\CREATE TABLE IF NOT EXISTS receipts(actor TEXT,key TEXT,request TEXT,response TEXT,PRIMARY KEY(actor,key));
+    \\CREATE TABLE IF NOT EXISTS intent(slot INTEGER PRIMARY KEY,body TEXT NOT NULL);
+    \\CREATE TABLE IF NOT EXISTS versions(seq INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT NOT NULL,revision TEXT NOT NULL,body TEXT NOT NULL);
+    \\CREATE INDEX IF NOT EXISTS by_record ON versions(id,seq);
+    \\CREATE TABLE IF NOT EXISTS drafts(id TEXT PRIMARY KEY,body TEXT NOT NULL,base TEXT,target TEXT,request TEXT NOT NULL);
+    \\CREATE TABLE IF NOT EXISTS grants(actor TEXT PRIMARY KEY,role TEXT NOT NULL,token TEXT UNIQUE NOT NULL);
+    \\CREATE TABLE IF NOT EXISTS before_join(id TEXT PRIMARY KEY,revision TEXT NOT NULL,body TEXT NOT NULL);
+    \\CREATE TABLE IF NOT EXISTS mirror(id TEXT PRIMARY KEY,revision TEXT NOT NULL);
+    \\CREATE TABLE IF NOT EXISTS events(proposal TEXT,actor TEXT,event TEXT,message TEXT,section TEXT,created INTEGER);
+    \\CREATE INDEX IF NOT EXISTS proposal_events ON events(proposal);
+    \\CREATE TABLE IF NOT EXISTS proposals(id TEXT PRIMARY KEY,actor TEXT,body TEXT,status TEXT,record TEXT,reason TEXT);
+;
+
+pub fn open(p: Project) !State {
+    const dir = try p.meta.createDirPathOpen(p.io, "state", .{ .open_options = .{ .follow_symlinks = false } });
+    errdefer dir.close(p.io);
+    dir.writeFile(p.io, .{ .sub_path = ".gitignore", .data = "*\n", .flags = .{ .exclusive = true } }) catch |err| if (err != error.PathAlreadyExists) return err;
+    const lock = try Project.lockFile(p.io, dir, "state.lock");
+    errdefer lock.close(p.io);
+    const path = try p.arena.printSentinel("{s}/.lorebin/state/lorebin.sqlite", .{p.path}, 0);
+    var db: ?*sql.sqlite3 = null;
+    errdefer _ = sql.sqlite3_close(db);
+    if (!try sqlite.open(&db, path, .create)) return error.IndexFailed;
+    const state = State{ .project = p, .db = db.?, .dir = dir, .lock = lock };
+    try state.exec(schema);
+    return state;
+}
+
+pub fn close(s: State) void {
+    _ = sql.sqlite3_close(s.db);
+    s.lock.close(s.project.io);
+    s.dir.close(s.project.io);
+}
+
+pub fn exec(s: State, statement: [:0]const u8) !void {
+    try sqlite.exec(s.db, statement);
+}
+
+pub fn rollback(s: State) void {
+    s.exec("ROLLBACK") catch {};
+}
+
+pub fn prepare(s: State, statement: [:0]const u8, values: anytype) !*sql.sqlite3_stmt {
+    const q = try sqlite.prepare(s.db, statement);
+    errdefer _ = sql.sqlite3_finalize(q);
+    try sqlite.bindAll(q, values);
+    return q;
+}
+
+pub fn write(s: State, statement: [:0]const u8, values: anytype) !void {
+    const q = try s.prepare(statement, values);
+    defer _ = sql.sqlite3_finalize(q);
+    _ = try sqlite.step(q);
+}
+
+pub fn get(s: State, statement: [:0]const u8, values: anytype) !?Str {
+    const q = try s.prepare(statement, values);
+    defer _ = sql.sqlite3_finalize(q);
+    if (!try sqlite.step(q)) return null;
+    return sqlite.copyOptionalColumn(s.project.arena, q, 0);
+}
+
+pub fn setting(s: State, key: Str) !?Str {
+    return s.get("SELECT value FROM settings WHERE key=?", .{key});
+}
+
+pub const Acceptance = enum { manual, automatic, disabled };
+
+pub fn acceptance(s: State) !Acceptance {
+    const value = try s.setting("acceptance") orelse return .manual;
+    return std.meta.stringToEnum(Acceptance, value) orelse error.CorruptIndex;
+}
+
+pub fn set(s: State, key: Str, value: Str) !void {
+    try s.write("INSERT OR REPLACE INTO settings VALUES(?,?)", .{ key, value });
+}
+
+pub fn id(s: State, prefix: Str) !Str {
+    return s.project.arena.print("{s}{s}", .{ prefix, try Project.newId(s.project.arena, s.project.io) });
+}
+
+pub fn generation(s: State) !Str {
+    if (try s.setting("generation")) |value| return value;
+    const value = try s.id("g-");
+    try s.set("generation", value);
+    return value;
+}
+
+pub fn now(s: State) i64 {
+    return Io.Timestamp.now(s.project.io, .real).toSeconds();
+}
+
+pub fn encode(s: State, data: anytype) !Str {
+    return std.json.Stringify.valueAlloc(s.project.arena, data, .{});
+}
+
+pub fn decode(s: State, comptime T: type, body: Str) !T {
+    return std.json.parseFromSliceLeaky(T, s.project.arena, body, .{ .allocate = .alloc_always }) catch return error.InvalidInput;
+}
+
+pub fn version(s: State, record: Record) !void {
+    const r = record.summary;
+    const latest = try s.get("SELECT revision FROM versions WHERE id=? ORDER BY seq DESC LIMIT 1", .{r.id});
+    if (latest != null and eq(latest.?, r.revision)) return;
+    try s.write("INSERT INTO versions(id,revision,body) VALUES(?,?,?)", .{ r.id, r.revision, record.text });
+}
+
+pub fn history(s: State, record_id: Str) ![]const Record.Summary {
+    const p = s.project;
+    var list: std.ArrayList(Record.Summary) = .empty;
+    const q = try s.prepare("SELECT revision,body FROM versions WHERE id=? AND revision!='' ORDER BY seq DESC", .{record_id});
+    defer _ = sql.sqlite3_finalize(q);
+    while (try sqlite.step(q)) {
+        const record = try Record.parse(p.arena, record_id, try sqlite.copyColumn(p.arena, q, 1), try sqlite.copyColumn(p.arena, q, 0));
+        try list.append(p.arena, record.summary);
+    }
+    if (try p.readIfPresent(record_id)) |r| if (list.items.len == 0 or !eq(list.items[0].revision, r.summary.revision)) {
+        try list.insert(p.arena, 0, r.summary);
+    };
+    if (list.items.len == 0) return error.MissingRecord;
+    return list.items;
+}
+
+pub fn active(s: State, task: Str) !?Str {
+    return s.get("SELECT id FROM attempts WHERE task=? AND status='active' AND expiry>?", .{ task, s.now() });
+}
+
+pub fn validate(s: State, token: Str) !void {
+    if (!std.mem.eql(u8, try s.setting("generation") orelse return error.GenerationChanged, token)) return error.GenerationChanged;
+}

@@ -51,7 +51,7 @@ async function measure(home,bin){
     const expected=7+i%2
     const edit=async()=>{
       const start=performance.now()
-      await run('lab','edit',id,'--title','Quartz replay '+expected,'--metric','accepted='+expected)
+      await run('lab','record','edit',id,'--title','Quartz replay '+expected,'--metric','accepted='+expected)
       writes.push(performance.now()-start)
     }
     const value=i%2?(await Promise.all([edit(),read(overlap)]))[1]:(await Promise.all([read(overlap),edit()]))[0]

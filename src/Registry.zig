@@ -9,6 +9,7 @@ const Dir = Io.Dir;
 const sql = @import("sqlite");
 const sqlite = @import("sqlite.zig");
 const Project = @import("Project.zig");
+const State = @import("State.zig");
 const TestProject = @import("TestProject.zig");
 const Record = @import("Record.zig");
 const Suggestion = @import("Suggestion.zig");
@@ -43,10 +44,6 @@ const schema = std.fmt.comptimePrint(
     \\);
     \\CREATE TABLE IF NOT EXISTS search_scope (
     \\  stamp TEXT REFERENCES checkouts ON DELETE CASCADE, id TEXT, scope TEXT NOT NULL,
-    \\  PRIMARY KEY (stamp, id)
-    \\);
-    \\CREATE TABLE IF NOT EXISTS acceptance (
-    \\  stamp TEXT REFERENCES checkouts ON DELETE CASCADE, id TEXT, policy TEXT NOT NULL,
     \\  PRIMARY KEY (stamp, id)
     \\);
     \\CREATE TABLE IF NOT EXISTS suggestions (
@@ -306,26 +303,16 @@ pub const Selection = struct {
     }
 };
 
-pub const Policy = enum { manual, agent, disabled };
-
-pub fn acceptance(r: Registry, p: Project, update: ?Policy) !Policy {
-    return r.setting(p, Policy, update, .agent, "acceptance", "policy");
-}
-
 pub fn searchScope(r: Registry, p: Project, update: ?Scope) !Scope {
-    return r.setting(p, Scope, update, .connected, "search_scope", "scope");
-}
-
-fn setting(r: Registry, p: Project, comptime T: type, update: ?T, default: T, comptime table: Str, comptime column: Str) !T {
     const stmt = try sqlite.prepare(r.db, if (update != null)
-        "INSERT OR REPLACE INTO " ++ table ++ " VALUES (?, ?, ?)"
+        "INSERT OR REPLACE INTO search_scope VALUES (?, ?, ?)"
     else
-        "SELECT " ++ column ++ " FROM " ++ table ++ " WHERE stamp = ? AND id = ?");
+        "SELECT scope FROM search_scope WHERE stamp = ? AND id = ?");
     defer _ = sql.sqlite3_finalize(stmt);
     try sqlite.bindAll(stmt, .{ try stamp(p), p.id.? });
     if (update) |value| try sqlite.bind(stmt, 3, @tagName(value));
-    if (!try sqlite.step(stmt)) return update orelse default;
-    return std.meta.stringToEnum(T, try sqlite.column(stmt, 0)) orelse error.CorruptIndex;
+    if (!try sqlite.step(stmt)) return update orelse .connected;
+    return std.meta.stringToEnum(Scope, try sqlite.column(stmt, 0)) orelse error.CorruptIndex;
 }
 
 pub fn projectIds(r: Registry, source: ?Project) ![]const Str {
@@ -609,18 +596,32 @@ test "registry initialization rejects unknown versions and unversioned data" {
     try testing.expectError(error.UnsupportedRegistryVersion, r.initialize(0));
 }
 
+fn acceptForTest(r: Registry, p: Project, id: Str, options: Suggestion.Acceptance) !Suggestion {
+    const state = try State.open(p);
+    defer state.close();
+    return Suggestion.accept(r, state, id, options);
+}
+
+fn setTestAcceptance(p: Project, mode: State.Acceptance) !void {
+    const state = try State.open(p);
+    defer state.close();
+    try state.set("acceptance", @tagName(mode));
+}
+
 fn interruptBeforeWrite(r: Registry, p: Project, id: Str, target: ?Suggestion.Target) !void {
-    _ = try r.acceptance(p, .agent);
+    const state = try State.open(p);
+    defer state.close();
+    try r.write("ATTACH DATABASE ? AS project_state", .{mem.span(sql.sqlite3_db_filename(state.db, "main"))});
     try sqlite.exec(r.db,
-        \\CREATE TRIGGER stop_before_write AFTER UPDATE OF status ON suggestions WHEN new.status = 'accepting'
-        \\BEGIN UPDATE acceptance SET policy = 'disabled'; END;
+        \\CREATE TEMP TRIGGER stop_before_write AFTER UPDATE OF status ON suggestions WHEN new.status = 'accepting'
+        \\BEGIN INSERT OR REPLACE INTO settings VALUES ('acceptance','disabled'); END;
         \\CREATE TRIGGER stop_cleanup BEFORE UPDATE OF status ON suggestions
         \\WHEN old.merge_revision IS NOT NULL AND new.status = 'pending'
         \\BEGIN SELECT RAISE(ABORT, 'interrupted before releasing the reservation'); END;
     );
-    try std.testing.expectError(error.AcceptanceDisabled, Suggestion.accept(r, p, id, .{ .into = target }));
-    try sqlite.exec(r.db, "DROP TRIGGER stop_before_write; DROP TRIGGER stop_cleanup");
-    _ = try r.acceptance(p, .agent);
+    try std.testing.expectError(error.AcceptanceDisabled, Suggestion.accept(r, state, id, .{ .into = target }));
+    try sqlite.exec(r.db, "DROP TRIGGER stop_before_write; DROP TRIGGER stop_cleanup; DETACH DATABASE project_state");
+    try state.set("acceptance", "manual");
 }
 
 fn interruptAfterWrite(r: Registry, p: Project, id: Str, target: ?Suggestion.Target) !void {
@@ -628,7 +629,7 @@ fn interruptAfterWrite(r: Registry, p: Project, id: Str, target: ?Suggestion.Tar
         \\CREATE TRIGGER stop_after_write BEFORE INSERT ON suggestion_events WHEN new.event = 'accepted'
         \\BEGIN SELECT RAISE(ABORT, 'failed acknowledgement'); END;
     );
-    try std.testing.expectError(error.IndexFailed, Suggestion.accept(r, p, id, .{ .into = target }));
+    try std.testing.expectError(error.IndexFailed, acceptForTest(r, p, id, .{ .into = target }));
     try sqlite.exec(r.db, "DROP TRIGGER stop_after_write");
 }
 
@@ -682,9 +683,8 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
     try testing.expectEqualStrings(id, matches[0].id);
     try testing.expectEqual(.accepting, matches[0].suggestion.?.state.status);
     try testing.expectError(error.NotPending, Suggestion.finish(r, p, id, .inbox, null));
-    _ = try r.acceptance(p, .manual);
     _ = try p.publish(r, record, "# Unrelated\n\n- TYPE: finding\n- CREATED: 2026-12-01T00:00:00.000Z\n");
-    try testing.expectError(error.SuggestionConflict, Suggestion.accept(r, p, id, .{}));
+    try testing.expectError(error.SuggestionConflict, acceptForTest(r, p, id, .{}));
     try testing.expectEqualStrings("Unrelated", (try p.read(record)).summary.title);
     try p.records.?.deleteTree(io, record);
 
@@ -692,8 +692,8 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
     try testing.expectEqual(.accepting, (try Suggestion.get(r, p.id.?, .inbox, id)).state.status);
     try testing.expect((try p.read(record)).workHasStatus("OPEN"));
     const edited = try p.update(r, record, null, &.{.{ .append = .{ .section = "Progress", .text = "Reviewed." } }});
-    _ = try r.acceptance(p, .disabled);
-    const accepted = try Suggestion.accept(r, p, id, .{});
+    try setTestAcceptance(p, .disabled);
+    const accepted = try acceptForTest(r, p, id, .{});
     try testing.expectEqual(.accepted, accepted.state.status);
     try testing.expectEqual(0, (try Suggestion.counts(r, p.id.?)).inbox);
     try testing.expectEqualStrings(record, accepted.state.record_id.?);
@@ -701,7 +701,7 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
     try testing.expectEqual(1, (try p.ids()).len);
     var stale = p;
     stale.records = null;
-    try testing.expectEqualStrings(record, (try Suggestion.accept(r, stale, id, .{})).state.record_id.?);
+    try testing.expectEqualStrings(record, (try acceptForTest(r, stale, id, .{})).state.record_id.?);
     const events = try accepted.history(r, p.id.?);
     try testing.expectEqual(4, events.len);
     try testing.expectEqualStrings("Private", events[1].text.?);
@@ -744,7 +744,7 @@ test "a retry needs local links only while the reserved record is missing" {
     try r.interruptBeforeWrite(p, item.id, null);
     const reserved = (try Suggestion.get(r, p.id.?, .inbox, item.id)).state.record_id.?;
     try p.records.?.rename(source.id, p.meta, "offline", io);
-    try testing.expectError(error.MissingRecord, Suggestion.accept(r, p, item.id, .{}));
+    try testing.expectError(error.MissingRecord, acceptForTest(r, p, item.id, .{}));
     try testing.expect(!try p.hasRecord(reserved));
     const waiting = try Suggestion.get(r, p.id.?, .inbox, item.id);
     try testing.expectEqual(.accepting, waiting.state.status);
@@ -752,14 +752,14 @@ test "a retry needs local links only while the reserved record is missing" {
 
     try p.meta.rename("offline", p.records.?, source.id, io);
     try p.records.?.rename(dependency.id, p.meta, "offline", io);
-    try testing.expectError(error.MissingRecord, Suggestion.accept(r, p, item.id, .{}));
+    try testing.expectError(error.MissingRecord, acceptForTest(r, p, item.id, .{}));
     try testing.expect(!try p.hasRecord(reserved));
     try p.meta.rename("offline", p.records.?, dependency.id, io);
     try r.interruptAfterWrite(p, item.id, null);
     const saved = try p.read(reserved);
     try p.records.?.rename(source.id, p.meta, "offline", io);
-    _ = try r.acceptance(p, .disabled);
-    const accepted = try Suggestion.accept(r, p, item.id, .{});
+    try setTestAcceptance(p, .disabled);
+    const accepted = try acceptForTest(r, p, item.id, .{});
     try testing.expectEqualStrings(reserved, accepted.state.record_id.?);
     try testing.expectEqualStrings(saved.text, (try p.read(reserved)).text);
     const events = try accepted.history(r, p.id.?);
@@ -783,7 +783,7 @@ test "a reserved merge still requires the reviewed target and local source" {
     const plan = try item.preview(r, p, original);
     try r.interruptBeforeWrite(p, item.id, .{ .id = target.id, .revision = plan.revision });
     const edited = try p.update(r, target.id, null, &.{.{ .title = "Later edit" }});
-    try testing.expectError(error.StaleReservation, Suggestion.accept(r, p, item.id, .{}));
+    try testing.expectError(error.StaleReservation, acceptForTest(r, p, item.id, .{}));
     try testing.expectEqualStrings(edited.revision, (try p.read(target.id)).summary.revision);
     const waiting = try Suggestion.get(r, p.id.?, .inbox, item.id);
     try testing.expectEqual(.accepting, waiting.state.status);
@@ -791,11 +791,11 @@ test "a reserved merge still requires the reviewed target and local source" {
 
     try p.root.writeFile(io, .{ .sub_path = original.summary.path, .data = original.text });
     try p.records.?.rename(source.id, p.meta, "offline", io);
-    try testing.expectError(error.MissingRecord, Suggestion.accept(r, p, item.id, .{}));
+    try testing.expectError(error.MissingRecord, acceptForTest(r, p, item.id, .{}));
     try testing.expectEqualStrings(original.text, (try p.read(target.id)).text);
     try p.meta.rename("offline", p.records.?, source.id, io);
-    _ = try Suggestion.accept(r, p, item.id, .{});
-    const accepted = try Suggestion.accept(r, p, item.id, .{});
+    _ = try acceptForTest(r, p, item.id, .{});
+    const accepted = try acceptForTest(r, p, item.id, .{});
     try testing.expectEqualStrings(target.id, accepted.state.record_id.?);
     const merged = try p.read(target.id);
     const stamped = try original.edited(arena, .{ .field = .{ .key = "UPDATED", .value = merged.summary.updated } });
@@ -823,8 +823,8 @@ test "a merge retry acknowledges the existing addition without replacing later e
     try testing.expectEqual(.accepting, (try Suggestion.get(r, p.id.?, .inbox, item.id)).state.status);
     try testing.expect(mem.endsWith(u8, (try p.read(target.id)).text, plan.text));
     const edited = try p.update(r, target.id, null, &.{.{ .append = .{ .section = "Findings", .text = "Verified." } }});
-    _ = try r.acceptance(p, .disabled);
-    const accepted = try Suggestion.accept(r, p, item.id, .{});
+    try setTestAcceptance(p, .disabled);
+    const accepted = try acceptForTest(r, p, item.id, .{});
     try testing.expectEqualStrings(edited.revision, (try p.read(target.id)).summary.revision);
     const events = try accepted.history(r, p.id.?);
     try testing.expectEqual(2, events.len);

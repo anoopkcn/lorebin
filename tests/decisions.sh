@@ -47,7 +47,7 @@ jq -e --arg next "$next" --arg right "$right" '
 ' issues >/dev/null
 "$bin" show "$old" --json | jq -e --arg next "$next" --arg right "$right" '
     .result.superseded_by == ([$next,$right] | sort)' >/dev/null
-"$bin" list -t decision --json | jq -e --arg next "$next" --arg right "$right" '
+"$bin" record list -t decision --json | jq -e --arg next "$next" --arg right "$right" '
     .result | map(select(.conflicts_with)) | length == 2 and
     all((.id == $next and .conflicts_with == $right) or (.id == $right and .conflicts_with == $next))
 ' >/dev/null
@@ -58,7 +58,7 @@ printf 'backupRetention();\n' >policy.zig
 "$bin" recall --line policy.zig:1 --json | jq -e --arg next "$next" '.result.matches[0].record.conflicts_with == $next' >/dev/null
 merged=$("$bin" remember "Keep backups for 21 days" -t decision --supersedes "$next" --supersedes "$right")
 "$bin" doctor
-"$bin" list -t decision --json | jq -e --arg merged "$merged" --arg other "$other" '
+"$bin" record list -t decision --json | jq -e --arg merged "$merged" --arg other "$other" '
     .result | all(has("conflicts_with") | not) and (map(.id) | sort == ([$merged,$other] | sort))' >/dev/null
 "$bin" show "$old" --json | jq -e --arg merged "$merged" '.result.superseded_by == [$merged]' >/dev/null
 "$bin" recall --line policy.zig:1 --json | jq -e --arg merged "$merged" '
@@ -70,8 +70,8 @@ file=".lorebin/records/$other/RECORD.md"
 sed 's/^- TYPE: decision$/- TYPE: finding/' "$file" >reclassified
 cp reclassified "$file"
 "$bin" sync "$other" >/dev/null
-"$bin" list -t finding --json | jq -e --arg id "$other" '.result | any(.id == $id and .type == "finding")' >/dev/null
-"$bin" list -t decision --json | jq -e --arg id "$other" '.result | all(.id != $id)' >/dev/null
+"$bin" record list -t finding --json | jq -e --arg id "$other" '.result | any(.id == $id and .type == "finding")' >/dev/null
+"$bin" record list -t decision --json | jq -e --arg id "$other" '.result | all(.id != $id)' >/dev/null
 "$bin" show "$evidence" --json | jq -e --arg id "$other" '
     .result.links | any(.kind == "SOURCE" and .target == $id)
 ' >/dev/null

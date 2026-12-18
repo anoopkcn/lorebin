@@ -11,22 +11,22 @@ trap 'rm -rf "$tmp"' EXIT
     case "$bin" in *.exe) export XDG_DATA_HOME="$(cygpath -w "$tmp/data")" ;; esac
     set -x
     "$bin" init
-    id=$("$bin" add "Check record writes")
+    id=$("$bin" work add "Check record writes")
     file=".lorebin/records/$id/RECORD.md"
     grep -Fxq -- '- STATUS: OPEN' "$file"
 
-    echo 'Found the smokeprobe marker.' | "$bin" edit "$id" --append Findings --stdin
+    echo 'Found the smokeprobe marker.' | "$bin" record edit "$id" --append Findings --stdin
     grep -Fxq 'Found the smokeprobe marker.' "$file"
-    "$bin" done "$id"
+    "$bin" work finish "$("$bin" work claim "$id")"
     grep -Fxq -- '- STATUS: CLOSED' "$file"
 
     "$bin" search smokeprobe >matches
     grep -Fxq "$id  [closed work]     Check record writes" matches
     grep -Fq 'Found the smokeprobe marker.' matches
 
-    echo 'First writer.' | "$bin" edit "$id" --append Findings --stdin &
+    echo 'First writer.' | "$bin" record edit "$id" --append Findings --stdin &
     first=$!
-    echo 'Second writer.' | "$bin" edit "$id" --append Findings --stdin
+    echo 'Second writer.' | "$bin" record edit "$id" --append Findings --stdin
     wait "$first"
     grep -Fxq 'First writer.' "$file"
     grep -Fxq 'Second writer.' "$file"
@@ -51,7 +51,7 @@ trap 'rm -rf "$tmp"' EXIT
     "$bin" show single-owner --full | grep -Fxq -- '- SLUG: single-owner'
 
     mkdir src
-    task=$("$bin" add "Exercise scoped decisions" --file src/sample.zig)
+    task=$("$bin" work add "Exercise scoped decisions" --file src/sample.zig)
     "$bin" remember "Use batches of 16" --type decision --subject sender.batch --value 16 --slug batch-default
     "$bin" remember "Priority lane" --type decision --subject sender.batch --when lane=priority --value 4 --overrides batch-default
     "$bin" resolve sender.batch --when lane=priority | grep -q '^sender.batch  \[resolved\]        4$'
@@ -69,19 +69,19 @@ trap 'rm -rf "$tmp"' EXIT
         echo "$record" | grep -Eq '^[0-9a-hjkmnp-tv-z]{12}$'
     done
     "$bin" remember "Expire backups" -t decision --supersedes "$policy"
-    proposal=$("$bin" suggestion new "Check backups")
-    "$bin" suggestion list | grep -Fq "$proposal"
-    "$bin" suggestion review "$proposal" -m "Reproduce locally."
-    "$bin" suggestion history "$proposal" | grep -Fq 'Reproduce locally.'
-    "$bin" suggestion dismiss "$proposal"
-    test -z "$("$bin" suggestion list)"
+    proposal=$("$bin" work add --propose "Check backups")
+    "$bin" proposal list --both | grep -Fq "$proposal"
+    "$bin" proposal review "$proposal" -m "Reproduce locally."
+    "$bin" proposal history "$proposal" | grep -Fq 'Reproduce locally.'
+    "$bin" proposal dismiss "$proposal"
+    test -z "$("$bin" proposal list --both)"
     "$bin" doctor
 
     case "$bin" in
         *.exe)
             "$bin" search --file 'src\sample.zig' >matches
             grep -Fq "$task" matches
-            other=$("$bin" add "Check path separators" --file 'src\other.zig')
+            other=$("$bin" work add "Check path separators" --file 'src\other.zig')
             grep -Fxq -- '- FILES: src/other.zig' ".lorebin/records/$other/RECORD.md"
             ;;
     esac

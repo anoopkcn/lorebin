@@ -58,12 +58,12 @@ async function exercise(bin,rounds) {
     run('second','init')
     assert.equal(get('second'),base)
     assert.equal(fs.readFileSync(path.join(secondMeta,'id'),'utf8').trim(),original)
-    for(const [name,n] of [['first',18],['second',24]])run(name,'edit',id,'--revision',base,'--metric','seconds='+n)
+    for(const [name,n] of [['first',18],['second',24]])run(name,'record','edit',id,'--revision',base,'--metric','seconds='+n)
     assert.notEqual(get('first'),get('second'))
     const untouched=get('second')
     for(let i=0;i<rounds;i++){
       const expected=get('first')
-      const responses=await Promise.allSettled([0,1].map(side=>execute(bin,args('first','edit',id,'--revision',expected,
+      const responses=await Promise.allSettled([0,1].map(side=>execute(bin,args('first','record','edit',id,'--revision',expected,
         '--metric','seconds='+(100+2*i+side)),{env})))
       assert.equal(responses.filter(r=>r.status==='fulfilled').length,1)
       assert.equal(responses.find(r=>r.status==='rejected').reason.code,5)

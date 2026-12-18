@@ -37,7 +37,7 @@ git config core.autocrlf false
 git config diff.external 'touch external'
 git config diff.fake.textconv 'touch textconv'
 printf '*.zig diff=fake\n' >.gitattributes
-task=$("$bin" add "Limit work" -m 'Avoid repeated scans of large inputs.')
+task=$("$bin" work add "Limit work" -m 'Avoid repeated scans of large inputs.')
 note=$("$bin" remember "Check the queue" --type finding --source "$task" -m 'Call flushCache to release the queue and clearQueue to reset it.')
 policy=$("$bin" remember "Keep the guard" --type decision -m 'Always call checkQuota before writing.')
 path='src/a file.zig'
@@ -126,7 +126,7 @@ test ! -e injected
 test ! -e external
 test ! -e textconv
 
-limit=$("$bin" add "Worker limit" --file src/Catalog.zig -m '## Findings
+limit=$("$bin" work add "Worker limit" --file src/Catalog.zig -m '## Findings
 
 The worker queue has four slots.
 
@@ -212,10 +212,10 @@ mkdir "$tmp/words"
 cd "$tmp/words"
 git init -q
 "$bin" init >/dev/null
-"$bin" add "Status" -m 'Reject unknown OPEN/CLOSED task statuses.' >/dev/null
-"$bin" add "Workflow" -m 'Find open work and resume it without a separate task list.' >/dev/null
-"$bin" add "Coverage" -m 'Run the test. Files must stay intact.' >/dev/null
-writer=$("$bin" add "Output" -m 'Use writerStreaming for pipes.')
+"$bin" work add "Status" -m 'Reject unknown OPEN/CLOSED task statuses.' >/dev/null
+"$bin" work add "Workflow" -m 'Find open work and resume it without a separate task list.' >/dev/null
+"$bin" work add "Coverage" -m 'Run the test. Files must stay intact.' >/dev/null
+writer=$("$bin" work add "Output" -m 'Use writerStreaming for pipes.')
 for names in open_tasks test_files 'open_tasks writerStreaming'; do
     : >probe
     git add probe

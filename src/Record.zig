@@ -134,6 +134,7 @@ pub const Relation = enum {
 pub const Link = struct {
     kind: Relation,
     target: Str,
+    revision: ?Str = null,
     line: usize,
 };
 
@@ -146,6 +147,7 @@ pub fn validListItem(value: Str) bool {
 }
 
 pub fn validSlug(name: Str) bool {
+    if ((mem.startsWith(u8, name, "d-") or mem.startsWith(u8, name, "a-")) and Project.isId(name[2..])) return false;
     return name.len != 0 and name[0] != '-' and name[name.len - 1] != '-' and
         mem.findNone(u8, name, "abcdefghijklmnopqrstuvwxyz0123456789-") == null and
         !Project.isId(name) and !Project.isProjectId(name) and !Project.isSuggestionId(name);
@@ -352,7 +354,9 @@ pub fn parseInState(arena: mem.Allocator, id: Str, text: Str, known_revision: ?S
             }
             var targets = mem.tokenizeAny(u8, value, ", \t");
             while (targets.next()) |target| {
-                try links.append(arena, .{ .kind = relation, .target = target, .line = line_no });
+                const pin = if (relation.isSource()) mem.findScalar(u8, target, '@') else null;
+                if (pin) |pos| if (!validRevision(target[pos + 1 ..])) return invalid(path, line_no, "invalid pinned revision");
+                try links.append(arena, .{ .kind = relation, .target = if (pin) |pos| target[0..pos] else target, .revision = if (pin) |pos| target[pos + 1 ..] else null, .line = line_no });
             }
         }
         saw_property = true;
@@ -370,6 +374,7 @@ pub fn parseInState(arena: mem.Allocator, id: Str, text: Str, known_revision: ?S
     }
 
     const content = fields.content(kind.?, title.?, status, sections.items) catch |err| return invalid(path, type_line, switch (err) {
+        error.InvalidIdentity => "Observations require both PRODUCER and RUN when recording an event.",
         error.MetricRequiresObservation => "--metric requires --type observation. Cite the measurement with --based-on ID.",
         error.CommandRequiresObservation => "--command requires --type observation.",
         error.InvalidValueType => "--value requires --type decision or --type constraint.",
@@ -478,6 +483,10 @@ pub fn sectionBody(record: *const Record, i: usize) Str {
     return mem.trim(u8, record.text[start..record.sectionEnd(i)], " \n\t\r");
 }
 
+pub fn validRevision(value: Str) bool {
+    return value.len == 64 and mem.findNone(u8, value, "0123456789abcdef") == null;
+}
+
 pub fn revision(arena: mem.Allocator, text: Str) !Str {
     var hash: [32]u8 = undefined;
     std.crypto.hash.Blake3.hash(text, &hash, .{});
@@ -542,7 +551,9 @@ fn changeField(record: Record, arena: mem.Allocator, field: @FieldType(Edit, "fi
             var parts = mem.tokenizeAny(u8, prop.value, separators);
             while (parts.next()) |part| {
                 const item = mem.trim(u8, part, " \t");
-                if (mem.eql(u8, item, field.value.?)) {
+                const rel = std.meta.stringToEnum(Relation, key);
+                const target = if (rel != null and rel.?.isSource()) mem.sliceTo(item, '@') else item;
+                if (mem.eql(u8, target, field.value.?)) {
                     if (field.action == .add) return record.text;
                     matched = true;
                 } else try values.append(arena, item);

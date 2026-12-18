@@ -13,6 +13,7 @@ columns: usize = 0,
 term: Io.Terminal,
 tty: bool,
 json: bool,
+quiet: bool = false,
 
 pub fn init(io: Io, env: *const std.process.Environ.Map, writer: *Io.Writer, json: bool) !Output {
     terminal.color_allowed = !json and !env.contains("NO_COLOR") and

@@ -248,6 +248,7 @@ pub fn recall(catalog: Catalog, subject: Str, context: Context, limit: usize) !R
                     if (selected.count() == capacity) break :sources;
                     if (!link.kind.isSource() or selected.contains(link.target)) continue;
                     const source = catalog.records.get(link.target) orelse continue;
+                    if (link.revision) |rev| if (!mem.eql(u8, rev, source.summary.revision)) continue;
                     if (!Record.isEvidence(source.summary.type)) continue;
                     const node = Node.init(source, history, model.compare(source.conditions, context.conditions));
                     if (node.lifecycle == .current and node.applicability == .matches)
@@ -417,7 +418,8 @@ pub fn explain(id: Str, context: Context, reverse: bool, depth: usize, limit: us
         var store = InMemory{ .catalog = catalog };
         for (catalog.records.values()) |record| {
             for (record.links) |link| {
-                if (!catalog.records.contains(link.target)) continue;
+                const linked = catalog.records.get(link.target) orelse continue;
+                if (link.revision) |rev| if (!mem.eql(u8, rev, linked.summary.revision)) continue;
                 for ([_]bool{ true, false }) |outgoing| {
                     if (!follows(link.kind, reverse, outgoing)) continue;
                     const start, const end = if (outgoing) .{ record.summary.id, link.target } else .{ link.target, record.summary.id };

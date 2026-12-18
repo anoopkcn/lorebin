@@ -27,7 +27,7 @@ const preview = @import("preview.zig");
 const recall_query = @import("recall_query.zig");
 const retrieval = @import("retrieval.zig");
 const Result = retrieval.Result;
-const schema_version: c_int = 13;
+const schema_version: c_int = 14;
 const min_staged_hits = 128;
 const max_tag_rows: usize = 2048;
 
@@ -604,7 +604,7 @@ pub fn open(path: [:0]const u8, mode: sqlite.Mode) !struct { db: *sql.sqlite3, c
         \\CREATE TABLE sections(doc INTEGER, position INTEGER, heading TEXT, level INTEGER, start INTEGER, body INTEGER, end INTEGER, PRIMARY KEY(doc, position)) WITHOUT ROWID;
         \\CREATE TABLE files(doc INTEGER, position INTEGER, path TEXT, PRIMARY KEY(doc, position)) WITHOUT ROWID;
         \\CREATE TABLE tags(doc INTEGER, position INTEGER, tag TEXT, PRIMARY KEY(doc, position)) WITHOUT ROWID;
-        \\CREATE TABLE links(doc INTEGER, position INTEGER, kind TEXT, target TEXT, line INTEGER, PRIMARY KEY(doc, position)) WITHOUT ROWID;
+        \\CREATE TABLE links(doc INTEGER, position INTEGER, kind TEXT, target TEXT, line INTEGER,revision TEXT, PRIMARY KEY(doc, position)) WITHOUT ROWID;
         \\PRAGMA user_version = {d};
     , .{schema_version}));
     return .{ .db = handle, .created = true };
@@ -613,6 +613,7 @@ pub fn open(path: [:0]const u8, mode: sqlite.Mode) !struct { db: *sql.sqlite3, c
 pub fn commit(db: *sql.sqlite3) !void {
     if (sql.sqlite3_db_readonly(db, "main") == 0) try sqlite.exec(db,
         \\CREATE INDEX IF NOT EXISTS records_subject ON records(subject, doc) WHERE subject IS NOT NULL;
+        \\CREATE INDEX IF NOT EXISTS observation_identity ON properties(name,value,doc);
         \\CREATE INDEX IF NOT EXISTS conditions_key ON conditions(name, value, doc);
         \\CREATE INDEX IF NOT EXISTS records_created ON records(created, id);
         \\CREATE INDEX IF NOT EXISTS records_updated ON records(updated, id);

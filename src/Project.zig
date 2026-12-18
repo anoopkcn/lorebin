@@ -23,7 +23,16 @@ root: Dir,
 meta: Dir,
 records: ?Dir = null,
 
+pub var access: ?*const fn (Project) anyerror!void = null;
+
 pub fn open(arena: mem.Allocator, io: Io, selected: ?Str, create: bool) !Project {
+    const p = try openUnchecked(arena, io, selected, create);
+    errdefer p.close();
+    if (access) |check| try check(p);
+    return p;
+}
+
+pub fn openUnchecked(arena: mem.Allocator, io: Io, selected: ?Str, create: bool) !Project {
     var path: Str = try Dir.cwd().realPathFileAlloc(io, selected orelse ".", arena);
     while (true) {
         const root = try Dir.openDirAbsolute(io, path, .{ .iterate = true });
@@ -249,7 +258,7 @@ fn save(p: Project, registry: ?Registry, dir: Dir, record: Record, permissions: 
     return record.summary;
 }
 
-fn writeAtomic(io: Io, dir: Dir, name: Str, text: Str, permissions: ?Io.File.Permissions) !void {
+pub fn writeAtomic(io: Io, dir: Dir, name: Str, text: Str, permissions: ?Io.File.Permissions) !void {
     var file = try dir.createFileAtomic(
         io,
         name,
@@ -343,8 +352,15 @@ pub fn resolve(p: Project, ref: Str) !Str {
     return error.Ambiguous;
 }
 
+pub fn readIfPresent(p: Project, id: Str) !?Record {
+    return p.read(id) catch |err| switch (err) {
+        error.MissingRecord, error.FileNotFound => null,
+        else => return err,
+    };
+}
+
 pub fn read(p: Project, id: Str) !Record {
-    if (!isId(id)) return error.MissingRecord;
+    if (!isId(id) or p.records == null) return error.MissingRecord;
     const dir = try p.records.?.openDir(p.io, id, .{ .follow_symlinks = false });
     defer dir.close(p.io);
     const file = try dir.openFile(p.io, "RECORD.md", .{ .follow_symlinks = false });
@@ -425,12 +441,31 @@ pub fn updateLocked(p: Project, registry: ?Registry, id: Str, revision: ?Str, ed
     if (revision) |expected| {
         if (!mem.eql(u8, record.summary.revision, expected)) return error.StaleRevision;
     }
+    const changed = try p.revised(record, edits);
+    if (mem.eql(u8, changed.text, record.text)) return record.summary;
+    return p.save(registry, dir, changed, stat.permissions);
+}
+
+pub fn replaceRecord(p: Project, registry: ?Registry, record: Record, base: Str) !void {
+    const id = record.summary.id;
+    const lock = try p.lockWrite(id);
+    defer lock.close(p.io);
+    const prior = try p.read(id);
+    if (!mem.eql(u8, prior.summary.revision, base)) return error.StaleRevision;
+    const dir = try p.records.?.openDir(p.io, id, .{ .follow_symlinks = false });
+    defer dir.close(p.io);
+    const stat = try dir.statFile(p.io, "RECORD.md", .{ .follow_symlinks = false });
+    _ = try p.save(registry, dir, record, stat.permissions);
+}
+
+pub fn revised(p: Project, record: Record, edits: []const Record.Edit) !Record {
+    const id = record.summary.id;
     var current = record;
     for (edits) |edit| {
         const text = try current.edited(p.arena, edit);
         if (!mem.eql(u8, text, current.text)) current = try Record.parse(p.arena, id, text, "");
     }
-    if (mem.eql(u8, current.text, record.text)) return record.summary;
+    if (mem.eql(u8, current.text, record.text)) return record;
     if (!mem.eql(u8, record.summary.created, current.summary.created)) {
         diagnostic(.red, "CREATED cannot be changed.", .{});
         return error.InvalidRecord;
@@ -439,7 +474,7 @@ pub fn updateLocked(p: Project, registry: ?Registry, id: Str, revision: ?Str, ed
     const now = try Record.timestamp(p.arena, p.io);
     const time = if (mem.lessThan(u8, now, record.summary.updated)) record.summary.updated else now;
     const text = try current.edited(p.arena, .{ .field = .{ .key = "UPDATED", .value = time } });
-    return p.save(registry, dir, try Record.parse(p.arena, id, text, null), stat.permissions);
+    return Record.parse(p.arena, id, text, null);
 }
 
 test "record, suggestion and project IDs have distinct formats" {

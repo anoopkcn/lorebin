@@ -5,6 +5,7 @@ const mem = std.mem;
 const sql = @import("sqlite");
 const sqlite = @import("sqlite.zig");
 const Project = @import("Project.zig");
+const State = @import("State.zig");
 const Record = @import("Record.zig");
 const Registry = @import("Registry.zig");
 const Str = []const u8;
@@ -127,7 +128,7 @@ pub fn get(r: Registry, project: Str, box: ?Box, ref: Str) !Suggestion {
     if (!try sqlite.step(stmt)) return error.NoSuggestion;
     const item = try read(r, stmt);
     if (try sqlite.step(stmt)) {
-        diagnostic(.red, "Multiple suggestions match '{s}'. Use the full ID.", .{ref});
+        diagnostic(.red, "Multiple proposals match '{s}'. Use the full ID.", .{ref});
         return error.Ambiguous;
     }
     return item;
@@ -470,8 +471,8 @@ pub fn finish(r: Registry, p: Project, id: Str, box: Box, reason: ?Str) !Suggest
 
 pub const Target = struct { id: Str, revision: Str };
 
-fn checkAcceptance(s: Suggestion, r: Registry, p: Project) !void {
-    if (try r.acceptance(p, null) == .disabled) return error.AcceptanceDisabled;
+fn checkAcceptance(s: Suggestion, state: State, p: Project) !void {
+    if (try state.acceptance() == .disabled) return error.AcceptanceDisabled;
     if (s.localSource(p.id.?)) |source| {
         if (!try p.hasRecord(source)) return error.MissingRecord;
     }
@@ -487,7 +488,7 @@ fn prepareMerge(s: Suggestion, r: Registry, p: Project, expected: Str) !Merge {
         try s.previewIfMissing(r, p, record) orelse return .{ .revision = record.summary.revision };
     if (!mem.eql(u8, plan.revision, expected)) {
         if (s.state.status == .pending) return error.StaleMerge;
-        diagnostic(.red, "Record {s} or its Git state changed after reservation. Retry 'lorebin suggestion accept {s}' in the original checkout with the reviewed branch, commit and record contents.", .{ record.summary.id, s.id });
+        diagnostic(.red, "Record {s} or its Git state changed after reservation. Retry 'lorebin proposal accept {s}' in the original checkout with the reviewed branch, commit and record contents.", .{ record.summary.id, s.id });
         return error.StaleReservation;
     }
     return .{ .revision = record.summary.revision, .text = try mem.concat(p.arena, u8, &.{ record.text, plan.text }) };
@@ -496,7 +497,7 @@ fn prepareMerge(s: Suggestion, r: Registry, p: Project, expected: Str) !Merge {
 pub fn checkType(s: Suggestion, expected: ?Record.Kind) !void {
     if (expected) |kind| {
         if (s.type != kind) {
-            diagnostic(.red, "Suggestion {s} has type {t}. Expected {t}. Check it with 'lorebin show {s}'.", .{ s.id, s.type, kind, s.id });
+            diagnostic(.red, "Proposal {s} has type {t}. Expected {t}. Check it with 'lorebin show {s}'.", .{ s.id, s.type, kind, s.id });
             return error.SuggestionType;
         }
     }
@@ -507,7 +508,8 @@ pub const Acceptance = struct {
     into: ?Target = null,
 };
 
-pub fn accept(r: Registry, p: Project, id: Str, options: Acceptance) !Suggestion {
+pub fn accept(r: Registry, state: State, id: Str, options: Acceptance) !Suggestion {
+    const p = state.project;
     const into = options.into;
     const lock = try p.lockWrite(null);
     defer lock.close(p.io);
@@ -539,7 +541,7 @@ pub fn accept(r: Registry, p: Project, id: Str, options: Acceptance) !Suggestion
         switch (row.state.status) {
             .dismissed, .withdrawn => return error.NotPending,
             .pending => {
-                try row.checkAcceptance(r, project);
+                try row.checkAcceptance(state, project);
                 if (row.type == .decision and into == null and options.expected == null) return error.DecisionApproval;
                 if (into == null) try project.validateLinks(try row.asRecord(project));
                 const reserved = if (into) |target| target.id else while (true) {
@@ -568,7 +570,7 @@ pub fn accept(r: Registry, p: Project, id: Str, options: Acceptance) !Suggestion
     const revision = if (merge) |change| blk: {
         const text = change.text orelse break :blk change.revision;
         errdefer if (s.state.status == .pending) r.write("UPDATE suggestions SET status = 'pending', record_id = NULL, checkout = NULL, merge_revision = NULL WHERE id = ?", .{id}) catch {};
-        try s.checkAcceptance(r, project);
+        try s.checkAcceptance(state, project);
         const saved = try project.updateLocked(r, record_id, change.revision, &.{.{ .rewrite = text }});
         break :blk saved.revision;
     } else if (try project.hasRecord(record_id)) blk: {
@@ -577,12 +579,12 @@ pub fn accept(r: Registry, p: Project, id: Str, options: Acceptance) !Suggestion
         break :blk existing.summary.revision;
     } else blk: {
         if (s.state.status == .accepted) return error.MissingRecord;
-        try s.checkAcceptance(r, project);
+        try s.checkAcceptance(state, project);
         if (s.state.status == .accepting) try project.validateLinks(try s.asRecord(project));
         break :blk (try project.publish(r, record_id, try s.markdown(project))).revision;
     };
     if (s.state.status != .accepted) {
-        errdefer diagnostic(.yellow, "Record {s} exists. Retry 'lorebin suggestion accept {s}' in this checkout to finish the registry update.", .{ record_id, id });
+        errdefer diagnostic(.yellow, "Record {s} exists. Retry 'lorebin proposal accept {s}' in this checkout to finish the registry update.", .{ record_id, id });
         var ctx = Context.capture(project);
         ctx.revision = revision;
         try sqlite.exec(r.db, "BEGIN IMMEDIATE");

@@ -74,7 +74,7 @@ mkdir -p checkout/src
     test ! -e AGENTS.md
     test ! -e .agents
     cd src
-    "$bin" project --json | jq -e --arg root "$(cd .. && pwd -P)" '.result.path == $root' >/dev/null
+    "$bin" project show --json | jq -e --arg root "$(cd .. && pwd -P)" '.result.path == $root' >/dev/null
 )
 
 "$bin" skill remove --agent opencode --dry-run | grep -Fq 'codex,pi,opencode  [would remove]'
@@ -141,6 +141,6 @@ expect_conflict setup --project --agent pi --force
 expect_conflict remove --project --agent pi
 test -f "$CLAUDE_CONFIG_DIR/skills/lorebin/SKILL.md"
 
-for command in 'recall QUERY' 'recall --brief "' 'recall --brief --file' 'show ID --full' 'recall --line PATH:LINE' 'review --diff' 'review --staged' 'review --commit HASH' 'verify ID' 'remember --check' 'resume ID'; do
+for command in 'recall QUERY' 'recall --connected QUERY' 'recall --brief "' 'recall --brief --file' 'show ID --full' 'recall --line PATH:LINE' 'review --diff' 'review --staged' 'review --commit HASH' 'record verify ID' 'remember --check' 'work inspect ID' 'work list --ready' 'work claim' 'work report CLAIM' 'work finish CLAIM' 'proposal list'; do
     grep -Fq "$command" body.md
 done

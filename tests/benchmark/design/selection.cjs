@@ -39,7 +39,7 @@ function check(home,bin,n) {
     assert.equal(new Set(ids(all)).size,n)
     assert.deepEqual(ids(all).slice(0,2),[1,2])
   }
-  run('lab','edit',second.id,'--when','release=r2')
+  run('lab','record','edit',second.id,'--when','release=r2')
   const exact=query('local','--connected','quartz r3','--limit','3')
   assert.deepEqual(exact.matches.slice(1).map(m=>m.conditions[0].value),['r3','r3'])
   return {reports:n,deferred:broad.coverage.deferred,metric:ids(broad),release:ids(exact)}

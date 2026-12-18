@@ -29,27 +29,27 @@ git commit -qm 'Set the initial retry limit'
 "$bin" recall missing --json | jq -e '.version == 1 and (.result | .empty_store and .matches == [] and .omitted == 0)' >/dev/null
 "$bin" recall --file settings | grep -q 'No recorded engineering memory'
 "$bin" recall --line settings:1 --json | jq -e '.result.empty_store' >/dev/null
-"$bin" resume | grep -q 'No unfinished work'
+"$bin" work list | grep -q 'No unfinished work'
 reject 2 recall
 reject 2 recall --file ../settings
 reject 2 recall --line settings:1 --subject sender
 reject 2 recall --line settings:1 --when version=2
 reject 2 recall --line settings:1 --file settings
-reject 2 verify --stale --now
+reject 2 record verify --stale --now
 reject 2 remember elsewhere --file ../settings
 reject 2 remember broken --next later
 reject 2 remember broken --type decision --evidence report
 reject 2 remember broken --scope X --scope Y
 reject 2 remember broken --input settings
-reject 2 verify missing --input settings
-test -z "$("$bin" list --all)"
+reject 2 record verify missing --input settings
+test -z "$("$bin" record list --all)"
 
 finding=$("$bin" remember 'Third attempt recovered uploads' --slug yield --file ./settings \
     -m 'The max_attempts setting allowed 89 of 141 uploads to recover.' \
     --scope 'During the December incident.' --evidence 'Counted replies in the export.' \
     --recheck 'Measure again after retry changes.' --verified now --input settings --dependency sender=1)
 reject 4 remember 'Third attempt recovered uploads' --check
-reject 2 resume yield
+reject 2 work inspect yield
 "$bin" show yield --full | grep -q '^- TYPE: finding$'
 "$bin" recall --file settings --dependency sender=1 --json | jq -e --arg id "$finding" '
     .result | (.empty_store | not) and .matches[0].record.id == $id and
@@ -71,10 +71,10 @@ reject 2 resume yield
     .result.matches[0] | .record.id == $id and .git == null and .check.status == "unchanged" and
     .kind == "finding" and (.passages | any(.heading == "Applicability"))
 ' >/dev/null
-"$bin" verify yield --json | jq -e '.result.unknown | any(.name == "sender")' >/dev/null
+"$bin" record verify yield --json | jq -e '.result.unknown | any(.name == "sender")' >/dev/null
 revision=$("$bin" show yield --json | jq -r .result.record.revision)
-"$bin" verify yield --now --input settings --revision "$revision" >/dev/null
-reject 5 verify yield --now --input settings --revision "$revision"
+"$bin" record verify yield --now --input settings --revision "$revision" >/dev/null
+reject 5 record verify yield --now --input settings --revision "$revision"
 "$bin" show yield --full --json | jq -e '.result.checks | length == 2' >/dev/null
 
 old=$("$bin" remember 'Retain the third upload attempt' --type decision --source yield --slug original)
@@ -105,24 +105,25 @@ latest=$("$bin" remember 'Follow the new retry limit' --supersedes "$mixed")
     any(.superseded_by == [$latest] and (.passages[0].text | contains("23 recoveries")))
 ' >/dev/null
 
-prerequisite=$("$bin" add 'Get the report')
-work=$("$bin" add 'Retry investigation' --slug retry --depends-on "$prerequisite" --next 'Replay a timeout.')
-"$bin" edit retry --append Attempts -m 'Purging the cache failed.' >/dev/null
-"$bin" edit retry --append Findings -m 'Only timeouts reproduced.' >/dev/null
-"$bin" resume --json | jq -e --arg work "$work" 'any(.result[]; .id == $work)' >/dev/null
-"$bin" resume retry --json | jq -e --arg prerequisite "$prerequisite" '
+prerequisite=$("$bin" work add 'Get the report')
+work=$("$bin" work add 'Retry investigation' --slug retry --depends-on "$prerequisite" --next 'Replay a timeout.')
+"$bin" record edit retry --append Attempts -m 'Purging the cache failed.' >/dev/null
+"$bin" record edit retry --append Findings -m 'Only timeouts reproduced.' >/dev/null
+"$bin" work list --json | jq -e --arg work "$work" 'any(.result[]; .id == $work)' >/dev/null
+"$bin" work inspect retry --json | jq -e --arg prerequisite "$prerequisite" '
     .result | .unresolved == [$prerequisite] and .attempts == "Purging the cache failed." and
     .progress == "Only timeouts reproduced." and .next_step == "Replay a timeout."
 ' >/dev/null
-"$bin" resume retry | grep -q 'Purging the cache failed.'
-"$bin" done retry >/dev/null
-reject 2 resume retry
-"$bin" resume --json | jq -e --arg work "$work" 'all(.result[]; .id != $work)' >/dev/null
+"$bin" work inspect retry | grep -q 'Purging the cache failed.'
+"$bin" work finish "$("$bin" work claim "$prerequisite")" >/dev/null
+"$bin" work finish "$("$bin" work claim retry)" >/dev/null
+reject 2 work inspect retry
+"$bin" work list --json | jq -e --arg work "$work" 'all(.result[]; .id != $work)' >/dev/null
 
 probe='The earlier probe at 32 rejected 2007 rows.'
 outcome='Smoke passed with rejected=0 and smoke=345.'
-rollout=$("$bin" add 'Deploy the gateway' -m "$probe" --file gateway)
-"$bin" done "$rollout" -m "$outcome" >/dev/null
+rollout=$("$bin" work add 'Deploy the gateway' -m "$probe" --file gateway)
+"$bin" work finish "$("$bin" work claim "$rollout")" -m "$outcome" >/dev/null
 for query in 'earlier rejected' 'rejected row count'; do
     "$bin" recall "$query" --limit 1 --json | jq -e --arg id "$rollout" --arg probe "$probe" --arg outcome "$outcome" '
         .result.matches[0] | .record.id == $id and (.omitted_context | not) and
@@ -187,42 +188,45 @@ printf '2\n' >limit
 ' >/dev/null
 git diff --exit-code -- .lorebin
 git diff --cached --exit-code -- .lorebin
-test -z "$("$bin" suggestion list)"
+test -z "$("$bin" proposal list --both)"
 
-reject 2 add
-reject 2 add "Change kind" --type finding
-reject 2 done
-reject 3 done no-such-task
-"$bin" add "Fix the retry logic" --slug retry-fix --subject sender.retries --based-on yield --file settings --next "Replay one failure." --json >added
+reject 2 work add
+reject 2 work add "Change kind" --type finding
+reject 2 work finish
+reject 3 work claim no-such-task
+"$bin" work add "Fix the retry logic" --slug retry-fix --subject sender.retries --based-on yield --file settings --next "Replay one failure." --json >added
 fix=$(jq -er '.result | select(.type=="work" and .status=="OPEN") | .id' added)
 rev=$(jq -er '.result.revision' added)
-docs=$("$bin" add "Update documentation" --depends-on retry-fix)
-"$bin" list --ready --json | jq -e --arg fix "$fix" --arg docs "$docs" 'any(.result[]; .id==$fix) and all(.result[]; .id!=$docs)' >/dev/null
-"$bin" edit retry-fix --append Resolution -m "Initial fix." >/dev/null
-"$bin" edit retry-fix --append "Next step (second run)" -m "Retry the slow lane." >/dev/null
+docs=$("$bin" work add "Update documentation" --depends-on retry-fix)
+"$bin" work list --ready --json | jq -e --arg fix "$fix" --arg docs "$docs" 'any(.result[]; .id==$fix) and all(.result[]; .id!=$docs)' >/dev/null
+"$bin" record edit retry-fix --append Resolution -m "Initial fix." >/dev/null
+"$bin" record edit retry-fix --append "Next step (second run)" -m "Retry the slow lane." >/dev/null
 "$bin" show retry-fix --full --json >before
-reject 5 done retry-fix --revision "$rev"
-reject 2 done retry-fix -m "   "
-reject 2 done retry-fix -m "Conflicting inputs" --stdin
+claim=$("$bin" work claim retry-fix)
+reject 5 work finish "$claim" --revision "$rev"
+reject 2 work finish "$claim" -m "   "
+reject 2 work finish "$claim" -m "Conflicting inputs" --stdin
 "$bin" show retry-fix --full --json | cmp - before
-"$bin" done retry-fix -m "Fixed exponential backoff calculation" --verified now --input settings --revision "$(jq -r '.result.record.revision' before)" --json |
+"$bin" work finish "$claim" -m "Fixed exponential backoff calculation" --verified now --input settings --revision "$(jq -r '.result.record.revision' before)" --json |
     jq -e --arg fix "$fix" '.result | .id==$fix and .status=="CLOSED" and .type=="work"' >/dev/null
 "$bin" show "$fix" --full --json | jq -e --arg finding "$finding" '
     .result | .content.work.closed and .content.work.next==null and .subject=="sender.retries" and
     any(.links[]; .kind=="BASED-ON" and .target==$finding) and (.checks|length)==1 and
     (.text | contains("Initial fix.") and contains("Fixed exponential backoff calculation") and (contains("Next step") | not))
 ' >/dev/null
-reject 2 done "$fix" -m "Duplicate resolution"
-"$bin" list --ready --json | jq -e --arg docs "$docs" 'any(.result[]; .id==$docs)' >/dev/null
-test "$("$bin" done "$docs")" = "$docs"
+reject 5 work finish "$claim" -m "Duplicate resolution"
+"$bin" work list --ready --json | jq -e --arg docs "$docs" 'any(.result[]; .id==$docs)' >/dev/null
+test "$("$bin" work finish "$("$bin" work claim "$docs")")" = "$docs"
 unset VISUAL
 printf '%s\n' 'printf "Describe the failure.\n" >"$1"' >editor.sh
-edited=$(EDITOR="sh editor.sh" "$bin" add "Investigate memory leak" --edit)
+edited=$(EDITOR="sh editor.sh" "$bin" work add "Investigate memory leak" --edit)
 "$bin" show "$edited" --full | grep -q 'Describe the failure.'
 printf '%s\n' 'printf "\n## Progress\n\nAnother writer.\n" >>"$RECORD"' 'printf "Stale result.\n" >"$1"' >editor.sh
-RECORD=".lorebin/records/$edited/RECORD.md" EDITOR="sh editor.sh" reject 5 done "$edited" --edit
+lease=$("$bin" work claim "$edited")
+RECORD=".lorebin/records/$edited/RECORD.md" EDITOR="sh editor.sh" reject 5 work finish "$lease" --edit
 "$bin" show "$edited" --full --json | jq -e '.result | .record.status=="OPEN" and (.text | contains("Another writer.") and (contains("Stale result.") | not))' >/dev/null
-printf 'Released the buffer.\n' | "$bin" done "$edited" --stdin >/dev/null
+"$bin" work release "$lease" >/dev/null
+printf 'Released the buffer.\n' | "$bin" work finish "$("$bin" work claim "$edited")" --stdin >/dev/null
 "$bin" show "$edited" --full | grep -q 'Released the buffer.'
 "$bin" doctor
 
@@ -253,7 +257,7 @@ grep -q 'All results unverified' paired
 grep -Fq '.lorebin/records/<ID>/RECORD.md' paired
 grep -Eq 'Line [0-9]+: +juniper had six replicas.' paired
 "$bin" recall snaphsot --limit 1 | grep -Fq ".lorebin/records/$snapshot/RECORD.md:"
-"$bin" verify "$snapshot" --now --dependency engine=1 >/dev/null
+"$bin" record verify "$snapshot" --now --dependency engine=1 >/dev/null
 "$bin" recall 'snapshot replicas' --limit 2 --dependency engine=2 >mixed
 test "$(grep -c 'Verification:' mixed)" = 2
 grep -Fq 'engine 1 -> 2' mixed
@@ -364,7 +368,7 @@ other=$("$bin" remember 'Another log' -m 'Image 82fb71 was excluded from trial T
 "$bin" recall "$query" -n 10 --json | jq -e '.result.matches | length == 3' >/dev/null
 "$bin" remember 'Retraction' --supersedes "$other" -m 'The log was withdrawn.' >/dev/null
 "$bin" recall "$query" --json | jq -e --arg id "$bridge" '.result.matches[1].record.id == $id' >/dev/null
-"$bin" edit "$bridge" --title 'Log' --append Details -m 'Archived router.' >/dev/null
+"$bin" record edit "$bridge" --title 'Log' --append Details -m 'Archived router.' >/dev/null
 for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do
     "$bin" remember "Checklist $i" -m 'Inspect the router.' >/dev/null
 done
@@ -378,8 +382,8 @@ cd "$tmp/questions"
 "$bin" init >/dev/null
 weak=$("$bin" remember 'Unrelated transport' -m 'The development server has a timeout.')
 "$bin" remember 'Review tests and check the result' -m 'Review existing tests in this repository. Return JSON with an answer.' >/dev/null
-worker=$("$bin" add 'Check packet timeout in the current repository' -m 'Review the code and run the existing tests.')
-"$bin" done "$worker" -m 'Ran the tests.' >/dev/null
+worker=$("$bin" work add 'Check packet timeout in the current repository' -m 'Review the code and run the existing tests.')
+"$bin" work finish "$("$bin" work claim "$worker")" -m 'Ran the tests.' >/dev/null
 message='Network measurements are recorded after a timeout.
 
 Wait for the acknowledgement before retrying sendPacket.'
@@ -458,7 +462,7 @@ other=$(cat indirect/.lorebin/id)
 "$bin" --root harbor project connect "$peer" >/dev/null
 "$bin" --root foundry project connect "$other" >/dev/null
 "$bin" --root indirect remember 'Quartz relay' -m 'Private reading.' >/dev/null
-"$bin" --root foundry remember 'Quartz relay' --suggest -m 'Pending reading.' >/dev/null
+"$bin" --root foundry remember 'Quartz relay' --propose -m 'Pending reading.' >/dev/null
 "$bin" --root harbor recall --connected quartz --json | jq -e '.result | .empty_store and .matches == []' >/dev/null
 "$bin" --root foundry remember 'Parallelism' --type decision --subject relay.parallel --value 8 >/dev/null
 i=0
@@ -540,10 +544,10 @@ copy=$("$bin" remember 'Cobalt' --origin "$peer/$lead" --metric size=3 -m 'Abc')
     any(.matches[]; .record.id == $trial and .sources == [$source] and .origin == null)
 ' >/dev/null
 "$bin" --root ../foundry project connect "$here" >/dev/null
-request=$("$bin" --root ../foundry add 'Measure the importer')
+request=$("$bin" --root ../foundry work add 'Measure the importer')
 for duration in 18 24; do
-    proposal=$("$bin" --root ../foundry suggestion send "$here" 'Sapphire import' --source "$request" --metric "seconds=$duration" -m 'Timed the importer.')
-    "$bin" suggestion accept "$proposal" --type observation >/dev/null
+    proposal=$("$bin" --root ../foundry proposal send "$here" 'Sapphire import' --source "$request" --metric "seconds=$duration" -m 'Timed the importer.')
+    "$bin" proposal accept "$proposal" --type observation >/dev/null
 done
 "$bin" recall --connected sapphire --json | jq -e --arg source "$peer/$request" '
     .result | .omitted == 0 and ([.matches[].content.observation.metrics[0].value] | sort) == [18,24] and
@@ -568,7 +572,7 @@ done
     .result | .omitted == 1 and [.matches[].conditions[0].value] == ["r3","r3"]
 ' >/dev/null
 cp -R ../foundry ../alternate
-"$bin" --root ../alternate project >/dev/null
+"$bin" --root ../alternate project show >/dev/null
 "$bin" recall --connected quartz --json 2>"$tmp/error" | jq -e --arg peer "$peer" --arg id "$local_id" '
     .result | [.matches[].record.id] == [$id] and .coverage.skipped == [{project:$peer,reason:"ambiguous"}]
 ' >/dev/null

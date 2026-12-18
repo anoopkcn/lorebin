@@ -7,7 +7,7 @@ export LC_ALL=C XDG_DATA_HOME="$tmp/data"
 mkdir -p "$tmp/repo/project/src"
 cd "$tmp/repo/project"
 "$bin" init >/dev/null
-task=$("$bin" add "Limit the scan" -m 'Stop reading after 2,048 tag rows.')
+task=$("$bin" work add "Limit the scan" -m 'Stop reading after 2,048 tag rows.')
 note=$("$bin" remember "Use the tag index" --type finding --source "$task" -m 'A common tag can have many rows. Check the cutoff before scanning.')
 path='src/index with spaces.zig'
 printf '%s\n' 'const schema_version = 12;' 'const min_hits = 128;' 'const max_tag_rows: usize = 2048;' >"$path"
@@ -94,8 +94,8 @@ check_fallback no_reference
 jq -e --arg commit "$(git rev-parse HEAD)" '.result.history | .commit == $commit and .reference == null' "$tmp/result" >/dev/null
 
 extra=$("$bin" remember "Earlier result" --type finding -m '$(touch from-record)')
-"$bin" edit "$task" --add-source "$extra" >/dev/null
-"$bin" add "Follow-up task" --source "$task" >/dev/null
+"$bin" record edit "$task" --add-source "$extra" >/dev/null
+"$bin" work add "Follow-up task" --source "$task" >/dev/null
 printf '%s\n' 'const max_tag_rows: usize = 1;' >>"$renamed"
 git commit -qam "$task: "'$(touch from-subject)'
 lookup . "$renamed" 6 >"$tmp/result"
