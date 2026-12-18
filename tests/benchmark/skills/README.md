@@ -2,6 +2,8 @@
 
 Both guides reached the same scores when the shell restrictions were clear. Sonnet had trouble with compound shell commands, especially when it followed the draft's example for closing a task. In the comparison below, "current" identifies the guide at `02ccd88` and "proposed" identifies the first draft.
 
+The [bundled skill](../../../skills/lorebin/SKILL.md) now gives one direct command per step. In a separate check with the original prompts, Sonnet passed 12/12 tasks and Terra passed 11/12. Terra again returned the right attempt and owner inside nested objects. Neither client had a shell denial. This check used one round per model and only the revised guide.
+
 ## Results from 144 sessions on December 18, 2026
 
 Each row covers two rounds of 12 tasks per guide. The read and write columns each have 12 trials. The pairs show how often both guides passed, only one passed or neither passed. All scores in this table use exact fields.
@@ -18,13 +20,13 @@ Sonnet scored 20/24 with the current guide and 18/24 with the draft on the first
 
 With the shell restriction explained, Sonnet had zero denials and both guides passed all 24 trials. The repeat shows that both guides can support the workflows under that condition. This follow-up changed the prompt after observing failures. It does not isolate a causal effect of the guide or the added text.
 
-## What to keep from the draft
+## How the results shaped the revised guide
 
-The clearest shared gain was in the connected-project task. Over its two rounds, Terra used 12 CLI calls with the draft and 17 with the current guide. Sonnet in the repeat used 9 and 19. Both guides recovered the right local decision, counted the outside trial once and identified the unreachable peer. Keep the guidance on distinguishing local decisions, copied measurements and independent runs.
+The clearest shared gain was in the connected-project task. Over its two rounds, Terra used 12 CLI calls with the draft and 17 with the current guide. Sonnet in the repeat used 9 and 19. Both guides recovered the right local decision, counted the outside trial once and identified the unreachable peer. The revised guide keeps the guidance on distinguishing local decisions, copied measurements and independent runs.
 
-Keep the instructions for confirming a handoff, and show each operation as a separate direct command with a distinct example request key. On the two finish and two release tasks in the Sonnet repeat, the draft led to distinct keys for both writes in three sessions. The current guide did so in one. Terra used distinct keys in all four with either guide. The extra steps can cost time. For the release task, the draft took four more calls across two rounds on each client.
+The revised handoff examples give each write a separate request key so a worker can retry it safely. On the two finish and two release tasks in the Sonnet repeat, the draft led to distinct keys for both writes in three sessions. The current guide did so in one. Terra used distinct keys in all four with either guide. For the release task, the draft took four more calls across two rounds on each client.
 
-Add a complete timing example that includes `--metric time` alongside `--from` and `--to`. In one Sonnet repeat with the draft, all three duration lookups initially omitted the metric and exited with code 2. Sonnet recovered and answered correctly.
+The timing example now includes `--metric time` alongside `--from` and `--to`. In one Sonnet repeat with the draft, all three duration lookups initially omitted the metric and exited with code 2. Sonnet recovered and answered correctly.
 
 ## Efficiency
 

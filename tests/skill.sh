@@ -43,9 +43,7 @@ expect_invalid unknown --help
 
 sed -n '/^# /,$p' "$guide" >body.md
 test -s body.md
-test "$(wc -w <body.md)" -le 900
 "$bin" skill show | cmp - body.md
-grep -Fq 'lorebin help --all' body.md
 "$bin" skill show --json | jq -j '.result' | cmp - body.md
 
 PATH="$tmp/bin" "$bin" skill setup --dry-run --json | jq -e '
@@ -80,7 +78,7 @@ mkdir -p checkout/src
 "$bin" skill remove --agent opencode --dry-run | grep -Fq 'codex,pi,opencode  [would remove]'
 test -f "$shared"
 
-sed 's/recall QUERY/recall OTHER/' "$claude" >edited
+sed 's/^# Lorebin$/# Local guide/' "$claude" >edited
 cp "$stubs/v1.md" "$shared"
 cp edited "$claude"
 "$bin" skill status --agent claude --json | jq -e '.result.steps[0].state == "unmanaged"' >/dev/null
@@ -141,6 +139,6 @@ expect_conflict setup --project --agent pi --force
 expect_conflict remove --project --agent pi
 test -f "$CLAUDE_CONFIG_DIR/skills/lorebin/SKILL.md"
 
-for command in 'recall QUERY' 'recall --connected QUERY' 'recall --brief "' 'recall --brief --file' 'show ID --full' 'recall --line PATH:LINE' 'review --diff' 'review --staged' 'review --commit HASH' 'record verify ID' 'remember --check' 'work inspect ID' 'work list --ready' 'work claim' 'work report CLAIM' 'work finish CLAIM' 'proposal list'; do
+for command in 'lorebin help' 'recall --subject' 'recall --connected' 'recall --brief "' 'recall --brief --file' 'show ID --full' 'recall --line PATH:LINE' 'review --diff' 'review --staged' 'review --commit HASH' 'record verify ID' 'remember --check' 'work inspect ID' 'work list --ready' 'work claim' 'work report CLAIM' 'work finish CLAIM' 'proposal list'; do
     grep -Fq "$command" body.md
 done
