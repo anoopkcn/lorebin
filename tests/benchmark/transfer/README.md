@@ -78,6 +78,10 @@ node --test tests/benchmark/transfer.test.cjs
 node tests/benchmark/transfer/report.cjs
 ```
 
+To check the current CLI against the six workloads, run `zig build` and then `node tests/benchmark/transfer/recall.cjs`. This offline replay uses the original queries and 2,400-byte passage budget. It prints the IDs from connected search and connected recall without reordering or selecting measurements for the caller. It checks that connected recall returns the local reading and the matching release first with both two and four slots. It does not collect new agent decisions or test how agents choose queries.
+
+To measure lookup time, run `zig build -Doptimize=ReleaseFast` and then `node tests/benchmark/transfer/scale.cjs`. The script spreads 1,000 records across one, ten and 100 projects. Each lookup must find the single matching record in the last project. The script alternates `search` and `recall` with `--connected --brief --limit 3 --json`. It discards five warmup rounds and reports milliseconds across 100 CLI invocations per configuration, including process startup. This selective query does not measure broad searches, cold caches or concurrent writes.
+
 To collect new sessions, use a configured Codex CLI with access to the requested model and the system `timeout` utility. Live runs send synthetic data to the model provider and consume quota. Keep session directories private. The prepare step uses the local CLI and does not request model answers.
 
 ```sh

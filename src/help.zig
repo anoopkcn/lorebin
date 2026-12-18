@@ -498,7 +498,8 @@ pub fn command(cmd: Command) Page {
             \\Use --tool NAME=VERSION or --dependency NAME=VERSION to compare checks.
             \\  lorebin explain retry-policy --reverse
         ),
-        .recall => page("Recall evidence and decisions from this checkout.", "recall [QUERY]", &([_]Option{
+        .recall => page("Recall evidence and decisions. Lookups are local by default.", "recall [QUERY]", &([_]Option{
+            .{ "--connected", "Include leads from enabled direct connections (text only)" },
             .{ "--file PATH | --line PATH:LINE | --subject PATH", "" },
             .{ "--when KEY=VALUE ...", "Supply subject conditions" },
             .{ "--brief", "Keep one main passage and shorten numeric observations" },
@@ -509,6 +510,10 @@ pub fn command(cmd: Command) Page {
             \\--subject to select a parent and its descendants without text fallback.
             \\Decisions on the exact subject are resolved before the result limit.
             \\Use the heading (.result.resolution in JSON) to check the choice.
+            \\With --connected, even a dotted query is text. The best local match
+            \\gets first use of the shared budget. Check outside leads locally.
+            \\Use 'show PROJECT/ID --full' to inspect a lead. In JSON, check
+            \\.result.coverage for skipped projects and limits.
             \\Supply a query, a file or both. Text matches can include superseded
             \\passages for historical context. Follow the replacement before acting.
             \\Without --file, quote a multiline question as one argument.

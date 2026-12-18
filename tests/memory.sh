@@ -445,3 +445,83 @@ done
     .result.matches[0].record.id == $id
 ' >/dev/null
 "$bin" recall 'server start' --limit 1 --json | jq -e '.result.omitted == 128' >/dev/null
+
+mkdir "$tmp/connected"
+cd "$tmp/connected"
+for dir in harbor foundry indirect; do
+    mkdir "$dir"
+    "$bin" --root "$dir" init >/dev/null
+done
+here=$(cat harbor/.lorebin/id)
+peer=$(cat foundry/.lorebin/id)
+other=$(cat indirect/.lorebin/id)
+"$bin" --root harbor project connect "$peer" >/dev/null
+"$bin" --root foundry project connect "$other" >/dev/null
+"$bin" --root indirect remember 'Quartz relay' -m 'Private reading.' >/dev/null
+"$bin" --root foundry remember 'Quartz relay' --suggest -m 'Pending reading.' >/dev/null
+"$bin" --root harbor recall --connected quartz --json | jq -e '.result | .empty_store and .matches == []' >/dev/null
+"$bin" --root foundry remember 'Parallelism' --type decision --subject relay.parallel --value 8 >/dev/null
+i=0
+while [ "$i" -lt 64 ]; do
+    id=$(printf '%012d' "$i")
+    mkdir "foundry/.lorebin/records/$id"
+    printf '# Quartz relay\n\n- TYPE: finding\n- CREATED: 2026-01-01T00:00:00.000Z\n\nQuartz relay ran on one replica.\n' >"foundry/.lorebin/records/$id/RECORD.md"
+    i=$((i + 1))
+done
+"$bin" --root foundry sync >/dev/null
+cd harbor
+reject 2 recall --connected
+reject 2 recall --connected --subject relay.parallel
+reject 2 recall --connected quartz --when release=m6
+reject 2 recall --connected --file settings
+reject 2 recall --connected --line settings:1
+"$bin" recall --connected quartz --json | jq -e --arg peer "$peer" --arg here "$here" '
+    .result | .empty_store == false and .coverage.searched == [$here, $peer] and .coverage.skipped == [] and
+    (.matches | length == 1) and .matches[0].role == "lead" and .matches[0].project.id == $peer
+' >/dev/null
+local_id=$("$bin" remember 'Four replicas' --when release=m6 --subject relay.parallel --metric rejected=0 -m 'Quartz relay shares a quota.')
+"$bin" recall quartz --json | jq -e --arg id "$local_id" '
+    .result | (has("coverage") | not) and [.matches[].record.id] == [$id] and (.matches[0] | has("role") | not)
+' >/dev/null
+"$bin" recall --connected quartz --limit 2 --json | jq -e --arg id "$local_id" --arg peer "$peer" --arg here "$here" '
+    .result | [.matches[].role] == ["local","lead"] and .matches[0].project.id == $here and
+    .matches[0].record.id == $id and .matches[0].conditions[0].value == "m6" and
+    .matches[0].content.observation.metrics[0].value == 0 and .matches[1].project.id == $peer and
+    (.matches[1].record.revision | length == 64) and .matches[1].passages[0].text == "Quartz relay ran on one replica."
+' >/dev/null
+"$bin" recall --connected quartz --limit 1 --json | jq -e --arg id "$local_id" '
+    .result | [.matches[].record.id] == [$id] and .omitted > 0 and .coverage.record_limit_reached
+' >/dev/null
+"$bin" recall --connected quartz --max-bytes 0 --json | jq -e '
+    .result | .matches == [] and .omitted >= 2 and .coverage.byte_limit_reached and (.coverage.record_limit_reached | not)
+' >/dev/null
+"$bin" recall --connected quartz --brief | grep -Fq "$peer/"
+"$bin" resolve relay.parallel --json | jq -e '.result.status == "unknown"' >/dev/null
+lead=$("$bin" --root ../foundry remember 'Cobalt' --verified now --dependency driver=1 --metric size=3 -m 'Abc')
+trial=$("$bin" remember 'Cobalt' --source "$peer/$lead" --verified now --dependency driver=1 --metric size=2 -m 'Longer')
+"$bin" recall --connected cobalt --dependency driver=2 --limit 1 --max-bytes 3 --json | jq -e --arg lead "$lead" '
+    .result | [.matches[].record.id] == [$lead] and .matches[0].check.status == "recorded" and
+    .omitted == 1 and .coverage.byte_limit_reached and (.coverage.record_limit_reached | not)
+' >/dev/null
+"$bin" recall --connected cobalt --dependency driver=2 --max-bytes 9 --json | jq -e --arg trial "$trial" --arg lead "$lead" '
+    .result | [.matches[].record.id] == [$trial,$lead] and .matches[0].check.status == "changed" and
+    [.matches[].passages[].text] == ["Longer","Abc"] and .omitted == 0 and (.coverage.byte_limit_reached | not)
+' >/dev/null
+"$bin" recall --connected cobalt --max-bytes 8 --json | jq -e --arg trial "$trial" '
+    .result | [.matches[].record.id] == [$trial] and .coverage.byte_limit_reached and .omitted == 1
+' >/dev/null
+cp -R ../foundry ../alternate
+"$bin" --root ../alternate project >/dev/null
+"$bin" recall --connected quartz --json 2>"$tmp/error" | jq -e --arg peer "$peer" --arg id "$local_id" '
+    .result | [.matches[].record.id] == [$id] and .coverage.skipped == [{project:$peer,reason:"ambiguous"}]
+' >/dev/null
+"$bin" project prefer ../alternate >/dev/null
+"$bin" recall --connected quartz --json | jq -e '.result.matches[1].project.root | endswith("/alternate")' >/dev/null
+mv ../alternate ../offline
+"$bin" recall --connected quartz --json 2>"$tmp/error" | jq -e --arg peer "$peer" --arg here "$here" '
+    .result.coverage | .searched == [$here] and .skipped == [{project:$peer,reason:"unavailable"}]
+' >/dev/null
+"$bin" project disconnect "$peer" >/dev/null
+"$bin" recall --connected quartz --json | jq -e --arg here "$here" '
+    .result.coverage | .searched == [$here] and .skipped == []
+' >/dev/null

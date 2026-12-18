@@ -134,6 +134,12 @@ To compare measurements across sessions, run `lorebin recall --brief --file poli
 
 A dotted query such as `recall sender.batch_size` looks up a matching subject first. Subject recall defaults to ten records. Text recall shows up to three records and shares 2,400 bytes among quoted headings and passages. Adjust `--limit` and `--max-bytes` for more context.
 
+With `--connected`, the query is always text, even for a dotted name. The best local match gets first use of the budget. A measurement from another project may have used a different version or workload. Inspect it with `lorebin show PROJECT/ID --full` and check it locally before using it. File, line and subject lookups stay local, as does `resolve`.
+
+In connected JSON, each match has a `role` of `local` or `lead`. Use `project.id`, `record.id` and `record.revision` to identify the source. Outside checks report the recorded verification date. Lorebin compares inputs and supplied versions only for local matches.
+
+Check `result.coverage` for searched and skipped projects, spelling corrections in other projects and limits that cut the results. The `deferred` count identifies candidates outside each project's initial ranking window. These contribute to `result.omitted` and may include duplicates. If evidence is missing, try the component name, version and metric in a focused query. Increase `--limit` when you need more sources.
+
 ### When recall returns nothing
 
 Suppose your only note says "The payment worker timed out." The word "worker" alone gives little evidence about an export. The first command returns no results. The second shows the note and explains which word matched.

@@ -476,9 +476,12 @@ fn lookupOptions(args: *Args, comparison: evidence.Options, limit: ?usize) !memo
 
 fn runRecall(init: std.process.Init, args: *Args, project: Project, out: Output) !void {
     const brief = args.remove("--brief") != null;
+    const connected = args.remove("--connected") != null;
     const subject = try args.once("--subject");
     const context = try readContext(init, project, args);
     const requested_limit = try args.limit();
+    if (connected and (subject != null or context.conditions.len != 0 or args.flagIndex("--line") != null or args.flagIndex("--file") != null))
+        return invalid("Use --connected with a text query only. File, line and subject lookups are local.", .{});
     if (try args.once("--line")) |location| {
         if (brief) return invalid("Use --brief with a query or --file.", .{});
         if (subject != null or context.conditions.len != 0) return invalid("Use --line without --subject or --when.", .{});
@@ -489,7 +492,7 @@ fn runRecall(init: std.process.Init, args: *Args, project: Project, out: Output)
     }
     const explicit = subject != null or context.conditions.len != 0;
     const candidate = subject orelse if (args.values.items.len == 1) args.values.items[0] else "";
-    if (explicit or (model.validName(candidate) and mem.findScalar(u8, candidate, '.') != null)) {
+    if (!connected and (explicit or (model.validName(candidate) and mem.findScalar(u8, candidate, '.') != null))) {
         const catalog = try graph.select(project, candidate, true);
         if (explicit or catalog.records.count() != 0) {
             if (brief) return invalid("Use --brief with a text query or --file.", .{});
@@ -510,7 +513,10 @@ fn runRecall(init: std.process.Init, args: *Args, project: Project, out: Output)
         if (prompt.len == 0) return error.InvalidInput;
         break :blk prompt;
     };
-    const result = try memory.recall(project, init.environ_map, text, file, options, brief);
+    if (connected and project.id == null) return error.LegacyProject;
+    const registry = if (connected) try Registry.open(init, project, false) else null;
+    defer if (registry) |r| r.close();
+    const result = try memory.recall(project, init.environ_map, text, file, options, brief, registry);
     return out.render(project.arena, result);
 }
 

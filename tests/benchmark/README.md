@@ -4,6 +4,8 @@ The [standalone benchmark](../../benchmark/README.md) defines the cases, protoco
 
 The [transfer experiment](transfer/README.md) compares local measurements with prose and structured measurements from a connected project. Six synthetic workloads test when a previous optimization helps and when copying it would violate a local requirement.
 
+The [discovery experiment](discovery/README.md) lets agents choose their own queries on six new projects. It compares local recall, connected search and connected recall, then replays the same queries across all three commands.
+
 The [30-task benchmark](project/README.md) tests Sonnet 5.5 and GPT-6.1 Terra on the same Lorebin checkout with Git alone, Git plus the original project records and Git plus records and a guide excerpt. The [results](project/RESULTS.md) cover diff reviews, investigations, past measurements and questions with missing information.
 
 The [earlier historical benchmark](history/README.md) covers [two investigations and two code changes per model](history/RESULTS.md) on three checkouts. Both setups keep Git history. Only one includes the records that existed at each revision.

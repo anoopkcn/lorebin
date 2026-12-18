@@ -53,12 +53,13 @@ pub const Candidate = struct {
         };
     }
 
-    fn recallOrder(_: void, a: *const Candidate, b: *const Candidate) bool {
+    pub fn recallOrder(_: void, a: *const Candidate, b: *const Candidate) bool {
         if (a.priority != b.priority or a.score != b.score) return before({}, a, b);
         if ((a.superseded_by.len == 0) != (b.superseded_by.len == 0)) return a.superseded_by.len == 0;
         if ((a.kind() == .work) != (b.kind() == .work)) return b.kind() == .work;
         if (a.shared_fields != b.shared_fields) return a.shared_fields > b.shared_fields;
         if (!mem.eql(u8, a.created, b.created)) return mem.lessThan(u8, b.created, a.created);
+        if (a.project != b.project) return before({}, a, b);
         return mem.lessThan(u8, a.id, b.id);
     }
 
