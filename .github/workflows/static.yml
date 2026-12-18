@@ -25,7 +25,7 @@ jobs:
           persist-credentials: false
       - name: Check the benchmark report
         run: |
-          node --test benchmark/test/*.test.cjs
+          node --test benchmark/test/*.test.cjs tests/benchmark/*.test.cjs
           node tests/benchmark/compare.cjs check
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5

@@ -21,7 +21,7 @@ pub fn build(b: *std.Build) void {
     const benchmark = b.addSystemCommand(&.{ "node", "tests/benchmark/compare.cjs", "run" });
     benchmark.addArtifactArg(exe);
     benchmark.addPassthruArgs();
-    b.step("benchmark", "Compare memory retrieval and persistence").dependOn(&benchmark.step);
+    b.step("benchmark", "Measure retrieval, typo resistance, output costs and persistence").dependOn(&benchmark.step);
 
     const release = b.step("release", "Pack Linux, macOS and Windows binaries in zig-out/releases");
     for ([_]std.Target.Query{

@@ -5,6 +5,7 @@ async function answer({op, question, events, instruction}) {
   assert(op === 'answer' && Array.isArray(events), 'Use a controlled reader context')
   assert(process.env.OPENAI_API_KEY, 'Set OPENAI_API_KEY to run the optional reader')
   const response = await fetch('https://api.openai.com/v1/chat/completions', {
+    signal: AbortSignal.timeout(30000),
     method: 'POST',
     headers: {Authorization:'Bearer ' + process.env.OPENAI_API_KEY, 'Content-Type':'application/json'},
     body: JSON.stringify({

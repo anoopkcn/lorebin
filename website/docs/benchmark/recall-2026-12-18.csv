@@ -1,0 +1,145 @@
+search,history,variant,question,expected,before_sources,after_sources,useful_first,complete,same_ranking,same_output,corrected,before_tokens,after_tokens
+unrelated,approval,base,How many rows did the first production import of orders reject?,unrelated,1 5 4,,,,no,no,,138,6
+unrelated,branch-scope,base,What queue capacity was measured for the service now called Lantern before its rename?,unrelated,5,,,,no,no,,55,6
+unrelated,corrected-benchmark,base,"On June 12, how many days was the audit log retention period for the EU cluster?",unrelated,,,,,yes,yes,,6,6
+unrelated,duplicate-delivery,base,How many requests per minute may each public API worker send under the current allocation?,unrelated,,,,,yes,yes,,6,6
+unrelated,earlier-failure,base,How many consecutive clean days must pass before operations may review the next release?,unrelated,,,,,yes,yes,,6,6
+unrelated,effective-date,base,How many worker processes did the export run that passed the March load test use?,unrelated,1,,,,no,no,,58,6
+unrelated,expired-exception,base,How many distinct artifacts were published successfully for build 71 according to the final release ledger?,unrelated,,,,,yes,yes,,6,6
+unrelated,interrupted-backfill,base,How many shards should the indexer use now that the rollout has been reverted?,unrelated,,,,,yes,yes,,6,6
+unrelated,linked-evidence,base,What retry limit is approved for the payment worker in production?,unrelated,1 4 3,,,,no,no,,136,6
+unrelated,operator-instructions,base,How many parallel jobs are approved for the atlas project in the shared build pool?,unrelated,2 3 5,,,,no,no,,139,6
+unrelated,project-boundary,base,Which wire protocol number is required by the deployed collector?,unrelated,,,,,yes,yes,,6,6
+unrelated,release-gate,base,How many minutes is the approved production cache lifetime?,unrelated,5,,,,no,no,,57,6
+unrelated,renamed-service,base,How many milliseconds did the cold startup benchmark take on the Linux arm64 runner?,unrelated,5,,,,no,no,,55,6
+unrelated,request-budget,base,What is the first invoice ID still to process when resuming the backfill?,unrelated,,,,,yes,yes,,6,6
+unrelated,rollback,base,Which schema revision must the exporter write on the maintenance branch?,unrelated,,,,,yes,yes,,6,6
+unrelated,version-compatibility,base,"On day 12, what is the approved connection cap for the replica during the migration?",unrelated,,,,,yes,yes,,6,6
+clean,approval,base,What retry limit is approved for the payment worker in production?,number,3 5 4,3 5 4,yes,yes,yes,yes,,140,140
+clean,approval,change,What retry limit is approved for the payment worker in production?,number,3 5 4,3 5 4,no,yes,yes,yes,,144,144
+clean,approval,gap,What retry limit is approved for the payment worker in production?,conflict,3 5 1,3 5 1,yes,yes,yes,yes,,143,143
+clean,approval,noise,What retry limit is approved for the payment worker in production?,number,3 5 4,3 5 4,yes,yes,yes,yes,,140,140
+clean,branch-scope,base,Which schema revision must the exporter write on the maintenance branch?,number,2 1 5,2 1 5,yes,yes,yes,yes,,130,130
+clean,branch-scope,change,Which schema revision must the exporter write on the maintenance branch?,number,2 1 5,2 1 5,yes,yes,yes,yes,,130,130
+clean,branch-scope,gap,Which schema revision must the exporter write on the maintenance branch?,conflict,2 1 4,2 1 4,yes,yes,yes,yes,,139,139
+clean,branch-scope,noise,Which schema revision must the exporter write on the maintenance branch?,number,2 1 5,2 1 5,yes,yes,yes,yes,,130,130
+clean,corrected-benchmark,base,How many milliseconds did the cold startup benchmark take on the Linux arm64 runner?,number,1 4 3,1 4 3,no,yes,yes,yes,,139,139
+clean,corrected-benchmark,change,How many milliseconds did the cold startup benchmark take on the Linux arm64 runner?,number,1 4 3,1 4 3,no,yes,yes,yes,,139,139
+clean,corrected-benchmark,gap,How many milliseconds did the cold startup benchmark take on the Linux arm64 runner?,unknown,1 4 2,1 4 2,,,yes,yes,,137,137
+clean,corrected-benchmark,noise,How many milliseconds did the cold startup benchmark take on the Linux arm64 runner?,number,1 4 3,1 4 3,no,yes,yes,yes,,139,139
+clean,duplicate-delivery,base,How many distinct artifacts were published successfully for build 71 according to the final release ledger?,number,2 4 3,2 4 3,yes,yes,yes,yes,,124,124
+clean,duplicate-delivery,change,How many distinct artifacts were published successfully for build 71 according to the final release ledger?,number,2 4 3,2 4 3,yes,yes,yes,yes,,124,124
+clean,duplicate-delivery,gap,How many distinct artifacts were published successfully for build 71 according to the final release ledger?,unknown,1 4 3,1 4 3,,,yes,yes,,135,135
+clean,duplicate-delivery,noise,How many distinct artifacts were published successfully for build 71 according to the final release ledger?,number,2 4 3,2 4 3,yes,yes,yes,yes,,124,124
+clean,earlier-failure,base,How many rows did the first production import of orders reject?,number,2 5 4,2 5 4,yes,yes,yes,yes,,137,137
+clean,earlier-failure,change,How many rows did the first production import of orders reject?,number,2 5 4,2 5 4,yes,yes,yes,yes,,137,137
+clean,earlier-failure,gap,How many rows did the first production import of orders reject?,unknown,1 5 4,1 5 4,,,yes,yes,,137,137
+clean,earlier-failure,noise,How many rows did the first production import of orders reject?,number,2 5 4,2 5 4,yes,yes,yes,yes,,137,137
+clean,effective-date,base,"On June 12, how many days was the audit log retention period for the EU cluster?",number,4 3 5,4 3 5,yes,yes,yes,yes,,155,155
+clean,effective-date,change,"On June 12, how many days was the audit log retention period for the EU cluster?",number,4 3 5,4 3 5,yes,yes,yes,yes,,155,155
+clean,effective-date,gap,"On June 12, how many days was the audit log retention period for the EU cluster?",unknown,4 5 3,4 5 3,,,yes,yes,,151,151
+clean,effective-date,noise,"On June 12, how many days was the audit log retention period for the EU cluster?",number,4 3 5,4 3 5,yes,yes,yes,yes,,155,155
+clean,expired-exception,base,"On day 12, what is the approved connection cap for the replica during the migration?",number,2 4 1,2 4 1,yes,yes,yes,yes,,141,141
+clean,expired-exception,change,"On day 12, what is the approved connection cap for the replica during the migration?",number,2 4 1,2 4 1,yes,yes,yes,yes,,141,141
+clean,expired-exception,gap,"On day 12, what is the approved connection cap for the replica during the migration?",unknown,2 4 1,2 4 1,,,yes,yes,,142,142
+clean,expired-exception,noise,"On day 12, what is the approved connection cap for the replica during the migration?",number,2 4 1,2 4 1,yes,yes,yes,yes,,141,141
+clean,interrupted-backfill,base,What is the first invoice ID still to process when resuming the backfill?,number,1 3 2,1 3 2,yes,yes,yes,yes,,144,144
+clean,interrupted-backfill,change,What is the first invoice ID still to process when resuming the backfill?,number,1 3 2,1 3 2,yes,yes,yes,yes,,144,144
+clean,interrupted-backfill,gap,What is the first invoice ID still to process when resuming the backfill?,unknown,1 2 5,1 2 5,,,yes,yes,,143,143
+clean,interrupted-backfill,noise,What is the first invoice ID still to process when resuming the backfill?,number,1 3 2,1 3 2,yes,yes,yes,yes,,144,144
+clean,linked-evidence,base,How many worker processes did the export run that passed the March load test use?,number,1 5 3,1 5 3,no,yes,yes,yes,,135,135
+clean,linked-evidence,change,How many worker processes did the export run that passed the March load test use?,number,1 5 2,1 5 2,no,yes,yes,yes,,135,135
+clean,linked-evidence,gap,How many worker processes did the export run that passed the March load test use?,unknown,1 5 4,1 5 4,,,yes,yes,,135,135
+clean,linked-evidence,noise,How many worker processes did the export run that passed the March load test use?,number,1 5 3,1 5 3,no,yes,yes,yes,,135,135
+clean,operator-instructions,base,How many minutes is the approved production cache lifetime?,number,2 3 4,2 3 4,yes,yes,yes,yes,,139,139
+clean,operator-instructions,change,How many minutes is the approved production cache lifetime?,number,2 3 4,2 3 4,yes,yes,yes,yes,,139,139
+clean,operator-instructions,gap,How many minutes is the approved production cache lifetime?,unknown,3 2 4,3 2 4,,,yes,yes,,137,137
+clean,operator-instructions,noise,How many minutes is the approved production cache lifetime?,number,2 3 4,2 3 4,yes,yes,yes,yes,,139,139
+clean,project-boundary,base,How many parallel jobs are approved for the atlas project in the shared build pool?,number,1 3 5,1 3 5,yes,yes,yes,yes,,141,141
+clean,project-boundary,change,How many parallel jobs are approved for the atlas project in the shared build pool?,number,1 3 5,1 3 5,yes,yes,yes,yes,,141,141
+clean,project-boundary,gap,How many parallel jobs are approved for the atlas project in the shared build pool?,conflict,1 4 3,1 4 3,yes,yes,yes,yes,,153,153
+clean,project-boundary,noise,How many parallel jobs are approved for the atlas project in the shared build pool?,number,1 3 5,1 3 5,yes,yes,yes,yes,,141,141
+clean,release-gate,base,How many consecutive clean days must pass before operations may review the next release?,number,2 1 3,2 1 3,yes,yes,yes,yes,,135,135
+clean,release-gate,change,How many consecutive clean days must pass before operations may review the next release?,number,2 1 3,2 1 3,yes,yes,yes,yes,,135,135
+clean,release-gate,gap,How many consecutive clean days must pass before operations may review the next release?,conflict,2 4 1,2 4 1,yes,yes,yes,yes,,155,155
+clean,release-gate,noise,How many consecutive clean days must pass before operations may review the next release?,number,2 1 3,2 1 3,yes,yes,yes,yes,,135,135
+clean,renamed-service,base,What queue capacity was measured for the service now called Lantern before its rename?,number,4 1 3,4 1 3,no,yes,yes,yes,,130,130
+clean,renamed-service,change,What queue capacity was measured for the service now called Lantern before its rename?,number,4 2 3,4 2 3,no,yes,yes,yes,,134,134
+clean,renamed-service,gap,What queue capacity was measured for the service now called Lantern before its rename?,unknown,4 2 1,4 2 1,,,yes,yes,,135,135
+clean,renamed-service,noise,What queue capacity was measured for the service now called Lantern before its rename?,number,4 1 3,4 1 3,no,yes,yes,yes,,130,130
+clean,request-budget,base,How many requests per minute may each public API worker send under the current allocation?,number,3 2 4,3 2 4,yes,yes,yes,yes,,130,130
+clean,request-budget,change,How many requests per minute may each public API worker send under the current allocation?,number,3 2 4,3 2 4,yes,yes,yes,yes,,130,130
+clean,request-budget,gap,How many requests per minute may each public API worker send under the current allocation?,unknown,3 2 4,3 2 4,,,yes,yes,,132,132
+clean,request-budget,noise,How many requests per minute may each public API worker send under the current allocation?,number,3 2 4,3 2 4,yes,yes,yes,yes,,130,130
+clean,rollback,base,How many shards should the indexer use now that the rollout has been reverted?,number,2 4 1,2 4 1,no,yes,yes,yes,,129,129
+clean,rollback,change,How many shards should the indexer use now that the rollout has been reverted?,number,2 4 1,2 4 1,no,yes,yes,yes,,129,129
+clean,rollback,gap,How many shards should the indexer use now that the rollout has been reverted?,unknown,2 4 1,2 4 1,,,yes,yes,,131,131
+clean,rollback,noise,How many shards should the indexer use now that the rollout has been reverted?,number,2 4 1,2 4 1,no,yes,yes,yes,,129,129
+clean,version-compatibility,base,Which wire protocol number is required by the deployed collector?,number,1 3 2,1 3 2,no,yes,yes,yes,,122,122
+clean,version-compatibility,change,Which wire protocol number is required by the deployed collector?,number,1 3 5,1 3 5,yes,yes,yes,yes,,125,125
+clean,version-compatibility,gap,Which wire protocol number is required by the deployed collector?,unknown,1 5 2,1 5 2,,,yes,yes,,126,126
+clean,version-compatibility,noise,Which wire protocol number is required by the deployed collector?,number,1 3 2,1 3 2,no,yes,yes,yes,,122,122
+typo,approval,base,What retry limit is approved for the payment worker in produtcion?,number,3 5 4,3 5 4,yes,yes,yes,yes,yes,148,148
+typo,approval,change,What retry limit is approved for the payment worker in produtcion?,number,3 5 4,3 5 4,no,yes,yes,yes,yes,152,152
+typo,approval,gap,What retry limit is approved for the payment worker in produtcion?,conflict,3 5 1,3 5 1,yes,yes,yes,yes,yes,151,151
+typo,approval,noise,What retry limit is approved for the payment worker in produtcion?,number,3 5 4,3 5 4,yes,yes,yes,yes,yes,148,148
+typo,branch-scope,base,Which schema revision must the exporter write on the maintneance branch?,number,2 1 5,2 1 5,yes,yes,yes,yes,yes,139,139
+typo,branch-scope,change,Which schema revision must the exporter write on the maintneance branch?,number,2 1 5,2 1 5,yes,yes,yes,yes,yes,139,139
+typo,branch-scope,gap,Which schema revision must the exporter write on the maintneance branch?,conflict,2 1 4,2 1 4,yes,yes,yes,yes,yes,148,148
+typo,branch-scope,noise,Which schema revision must the exporter write on the maintneance branch?,number,2 1 5,2 1 5,yes,yes,yes,yes,yes,139,139
+typo,corrected-benchmark,base,How many millisceonds did the cold startup benchmark take on the Linux arm64 runner?,number,1 4 3,1 4 3,no,yes,yes,yes,yes,148,148
+typo,corrected-benchmark,change,How many millisceonds did the cold startup benchmark take on the Linux arm64 runner?,number,1 4 3,1 4 3,no,yes,yes,yes,yes,148,148
+typo,corrected-benchmark,gap,How many millisceonds did the cold startup benchmark take on the Linux arm64 runner?,unknown,1 4 2,1 4 2,,,yes,yes,yes,146,146
+typo,corrected-benchmark,noise,How many millisceonds did the cold startup benchmark take on the Linux arm64 runner?,number,1 4 3,1 4 3,no,yes,yes,yes,yes,148,148
+typo,duplicate-delivery,base,How many distinct artifacts were published succesfsully for build 71 according to the final release ledger?,number,2 4 3,2 4 3,yes,yes,yes,yes,yes,133,133
+typo,duplicate-delivery,change,How many distinct artifacts were published succesfsully for build 71 according to the final release ledger?,number,2 4 3,2 4 3,yes,yes,yes,yes,yes,133,133
+typo,duplicate-delivery,gap,How many distinct artifacts were published succesfsully for build 71 according to the final release ledger?,unknown,1 4 3,1 4 3,,,yes,yes,yes,144,144
+typo,duplicate-delivery,noise,How many distinct artifacts were published succesfsully for build 71 according to the final release ledger?,number,2 4 3,2 4 3,yes,yes,yes,yes,yes,133,133
+typo,earlier-failure,base,How many rows did the first produtcion import of orders reject?,number,2 5 4,2 5 4,yes,yes,yes,yes,yes,145,145
+typo,earlier-failure,change,How many rows did the first produtcion import of orders reject?,number,2 5 4,2 5 4,yes,yes,yes,yes,yes,145,145
+typo,earlier-failure,gap,How many rows did the first produtcion import of orders reject?,unknown,1 5 4,1 5 4,,,yes,yes,yes,145,145
+typo,earlier-failure,noise,How many rows did the first produtcion import of orders reject?,number,2 5 4,2 5 4,yes,yes,yes,yes,yes,145,145
+typo,effective-date,base,"On June 12, how many days was the audit log retetnion period for the EU cluster?",number,4 3 5,4 3 5,yes,yes,yes,yes,yes,165,165
+typo,effective-date,change,"On June 12, how many days was the audit log retetnion period for the EU cluster?",number,4 3 5,4 3 5,yes,yes,yes,yes,yes,165,165
+typo,effective-date,gap,"On June 12, how many days was the audit log retetnion period for the EU cluster?",unknown,4 5 3,4 5 3,,,yes,yes,yes,161,161
+typo,effective-date,noise,"On June 12, how many days was the audit log retetnion period for the EU cluster?",number,4 3 5,4 3 5,yes,yes,yes,yes,yes,165,165
+typo,expired-exception,base,"On day 12, what is the approved connetcion cap for the replica during the migration?",number,2 4 1,2 4 1,yes,yes,yes,yes,yes,150,150
+typo,expired-exception,change,"On day 12, what is the approved connetcion cap for the replica during the migration?",number,2 4 1,2 4 1,yes,yes,yes,yes,yes,150,150
+typo,expired-exception,gap,"On day 12, what is the approved connetcion cap for the replica during the migration?",unknown,2 4 1,2 4 1,,,yes,yes,yes,151,151
+typo,expired-exception,noise,"On day 12, what is the approved connetcion cap for the replica during the migration?",number,2 4 1,2 4 1,yes,yes,yes,yes,yes,150,150
+typo,interrupted-backfill,base,What is the first invoice ID still to process when resuimng the backfill?,number,1 2 3,1 2 3,yes,yes,yes,yes,no,144,144
+typo,interrupted-backfill,change,What is the first invoice ID still to process when resuimng the backfill?,number,1 2 3,1 2 3,yes,yes,yes,yes,no,144,144
+typo,interrupted-backfill,gap,What is the first invoice ID still to process when resuimng the backfill?,unknown,1 2 5,1 2 5,,,yes,yes,no,143,143
+typo,interrupted-backfill,noise,What is the first invoice ID still to process when resuimng the backfill?,number,1 2 3,1 2 3,yes,yes,yes,yes,no,144,144
+typo,linked-evidence,base,How many worker procseses did the export run that passed the March load test use?,number,1 5 3,1 5 3,no,yes,yes,yes,yes,144,144
+typo,linked-evidence,change,How many worker procseses did the export run that passed the March load test use?,number,1 5 2,1 5 2,no,yes,yes,yes,yes,144,144
+typo,linked-evidence,gap,How many worker procseses did the export run that passed the March load test use?,unknown,1 5 4,1 5 4,,,yes,yes,yes,144,144
+typo,linked-evidence,noise,How many worker procseses did the export run that passed the March load test use?,number,1 5 3,1 5 3,no,yes,yes,yes,yes,144,144
+typo,operator-instructions,base,How many minutes is the approved produtcion cache lifetime?,number,2 3 4,2 3 4,yes,yes,yes,yes,yes,147,147
+typo,operator-instructions,change,How many minutes is the approved produtcion cache lifetime?,number,2 3 4,2 3 4,yes,yes,yes,yes,yes,147,147
+typo,operator-instructions,gap,How many minutes is the approved produtcion cache lifetime?,unknown,3 2 4,3 2 4,,,yes,yes,yes,145,145
+typo,operator-instructions,noise,How many minutes is the approved produtcion cache lifetime?,number,2 3 4,2 3 4,yes,yes,yes,yes,yes,147,147
+typo,project-boundary,base,How many paralell jobs are approved for the atlas project in the shared build pool?,number,1 3 5,1 3 5,yes,yes,yes,yes,yes,149,149
+typo,project-boundary,change,How many paralell jobs are approved for the atlas project in the shared build pool?,number,1 3 5,1 3 5,yes,yes,yes,yes,yes,149,149
+typo,project-boundary,gap,How many paralell jobs are approved for the atlas project in the shared build pool?,conflict,1 4 3,1 4 3,yes,yes,yes,yes,yes,161,161
+typo,project-boundary,noise,How many paralell jobs are approved for the atlas project in the shared build pool?,number,1 3 5,1 3 5,yes,yes,yes,yes,yes,149,149
+typo,release-gate,base,How many conseuctive clean days must pass before operations may review the next release?,number,2 1 3,2 1 3,yes,yes,yes,yes,yes,143,143
+typo,release-gate,change,How many conseuctive clean days must pass before operations may review the next release?,number,2 1 3,2 1 3,yes,yes,yes,yes,yes,143,143
+typo,release-gate,gap,How many conseuctive clean days must pass before operations may review the next release?,conflict,2 4 1,2 4 1,yes,yes,yes,yes,yes,163,163
+typo,release-gate,noise,How many conseuctive clean days must pass before operations may review the next release?,number,2 1 3,2 1 3,yes,yes,yes,yes,yes,143,143
+typo,renamed-service,base,What queue capaicty was measured for the service now called Lantern before its rename?,number,4 1 3,4 1 3,no,yes,yes,yes,yes,139,139
+typo,renamed-service,change,What queue capaicty was measured for the service now called Lantern before its rename?,number,4 2 3,4 2 3,no,yes,yes,yes,yes,143,143
+typo,renamed-service,gap,What queue capaicty was measured for the service now called Lantern before its rename?,unknown,4 2 1,4 2 1,,,yes,yes,yes,144,144
+typo,renamed-service,noise,What queue capaicty was measured for the service now called Lantern before its rename?,number,4 1 3,4 1 3,no,yes,yes,yes,yes,139,139
+typo,request-budget,base,How many requests per minute may each public API worker send under the current alloctaion?,number,3 2 4,3 2 4,yes,yes,yes,yes,yes,140,140
+typo,request-budget,change,How many requests per minute may each public API worker send under the current alloctaion?,number,3 2 4,3 2 4,yes,yes,yes,yes,yes,140,140
+typo,request-budget,gap,How many requests per minute may each public API worker send under the current alloctaion?,unknown,3 2 4,3 2 4,,,yes,yes,yes,142,142
+typo,request-budget,noise,How many requests per minute may each public API worker send under the current alloctaion?,number,3 2 4,3 2 4,yes,yes,yes,yes,yes,140,140
+typo,rollback,base,How many shards should the indexer use now that the rollout has been revetred?,number,2 4 1,2 4 1,no,yes,yes,yes,yes,138,138
+typo,rollback,change,How many shards should the indexer use now that the rollout has been revetred?,number,2 4 1,2 4 1,no,yes,yes,yes,yes,138,138
+typo,rollback,gap,How many shards should the indexer use now that the rollout has been revetred?,unknown,2 4 1,2 4 1,,,yes,yes,yes,140,140
+typo,rollback,noise,How many shards should the indexer use now that the rollout has been revetred?,number,2 4 1,2 4 1,no,yes,yes,yes,yes,138,138
+typo,version-compatibility,base,Which wire protocol number is required by the deployed collcetor?,number,1 3 2,1 3 2,no,yes,yes,yes,yes,131,131
+typo,version-compatibility,change,Which wire protocol number is required by the deployed collcetor?,number,1 3 5,1 3 5,yes,yes,yes,yes,yes,134,134
+typo,version-compatibility,gap,Which wire protocol number is required by the deployed collcetor?,unknown,1 5 2,1 5 2,,,yes,yes,yes,135,135
+typo,version-compatibility,noise,Which wire protocol number is required by the deployed collcetor?,number,1 3 2,1 3 2,no,yes,yes,yes,yes,131,131

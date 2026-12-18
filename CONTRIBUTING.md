@@ -48,7 +48,7 @@ The [change review tests](tests/changes.sh) stage one edit and leave another in 
 
 The [decision tests](tests/decisions.sh) check how Lorebin reports competing replacements, follows later revisions and clears the warning after a decision replaces both branches. Run them separately with `sh tests/decisions.sh zig-out/bin/lorebin` after `zig build`.
 
-Run `zig build benchmark` with Node.js 20 or later to compare Lorebin with two file-based baselines on 64 histories and test 16 sequences of writes across restarts. The [benchmark](benchmark/README.md) runs independently of Lorebin. The [integration guide](tests/benchmark/README.md) explains how to check for regressions and refresh the results in the docs.
+Run `zig build benchmark` with Node.js 20 or later to compare Lorebin with two file-based baselines, replay misspelled questions and check persistence across restarts. Run `npm ci --prefix tests/benchmark --ignore-scripts` once for exact token counts. The [benchmark](benchmark/README.md) runs independently of Lorebin. The [integration guide](tests/benchmark/README.md) explains how to compare a saved run with `--baseline` and refresh the results in the docs.
 
 On Windows x64, run the CI smoke test from Git Bash. It checks record updates, search, concurrent writes, file paths and project skill installation in a temporary directory.
 

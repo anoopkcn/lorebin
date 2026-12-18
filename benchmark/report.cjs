@@ -96,20 +96,25 @@ function csv(arms) {
   return lines.map(row => row.join(',')).join('\n')
 }
 
+function summarize(suite, run) {
+  const {manifest, rows} = run
+  const {totals, grades} = verify(run, suite)
+  if (manifest.mode === 'rank') Object.assign(totals, supportCounts(suite, grades))
+  if (manifest.source) Object.assign(totals, readerCounts(suite, grades, rows))
+  return {manifest, rows, grades, totals, stats: stats(rows, grades)}
+}
+
 function report(suite, runs, format) {
   assert(['json', 'csv', 'markdown', 'html'].includes(format), 'Unexpected report format')
   assert.equal(new Set(runs.map(r => r.manifest.label)).size, runs.length, 'Give each run a distinct label')
   const {mode, source, timeout, runner} = runs[0].manifest
   const arms = runs.map(run => {
-    const {manifest, rows} = run
-    const {totals, grades} = verify(run, suite)
+    const {manifest} = run
     assert.equal(manifest.mode, mode, 'Cannot mix tracks')
     assert.equal(manifest.runner, runner, 'Different runner versions')
     assert.equal(!!manifest.source, !!source, 'Cannot mix native answers and controlled readers')
     assert.equal(manifest.timeout, timeout, 'Different time limits or collection methods')
-    if (mode === 'rank') Object.assign(totals, supportCounts(suite, grades))
-    if (source) Object.assign(totals, readerCounts(suite, grades, rows))
-    return {manifest, rows, grades, totals, stats: stats(rows, grades)}
+    return summarize(suite, run)
   })
   const pairs = arms.slice(1).map(arm => ({label: arm.manifest.label, ...compare(arms[0].grades, arm.grades, mode)}))
   const regressed = pairs.some(p => p.regressions.length) || arms.some(a => a.grades.some(g => !g.valid))
@@ -140,4 +145,4 @@ function report(suite, runs, format) {
   return {output: blocks.join('\n\n'), regressed, pairs}
 }
 
-module.exports = {report, supportCounts}
+module.exports = {report, summarize, supportCounts, table}

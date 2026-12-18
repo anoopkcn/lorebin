@@ -2,21 +2,47 @@
 
 The [standalone benchmark](../../benchmark/README.md) owns the cases, protocol, grader and reports. The [Lorebin adapter](adapter.cjs) and [documentation generator](compare.cjs) live here. You can run the standard comparison locally without an agent, an API key or a network connection.
 
-## Compare Lorebin with two file baselines
+## Run the offline report
 
-From the repository root, use Node.js 20 or later and the project's Zig toolchain. Run `zig build benchmark` for a temporary directory, or choose a new directory as shown below. The benchmark builds Lorebin and tests the working tree. The final command shows which cases changed relative to word overlap.
+Run `zig build benchmark` from the repository root with Node.js 20 or later and the project's Zig toolchain. It builds Lorebin and prints the directory containing `report.md`, `summary.json` and the raw runs. See the [latest comparison](#first-result-accuracy) for an example.
+
+For exact token counts, install the pinned tokenizer once with `npm ci --prefix tests/benchmark --ignore-scripts`. The benchmark itself stays offline. Without the package, it labels estimates based on four bytes per token. Compare token totals only when both runs use the same encoding.
+
+To keep a baseline, choose a new directory.
 
 ```sh
 runs=$(mktemp -d)/runs
 zig build benchmark -- "$runs"
-node benchmark report "$runs/overlap.json" "$runs/lorebin.json" --format json
 ```
 
+| What the report measures | How to read it |
+| --- | --- |
+| Retrieval | The first result should help answer the question. A complete search finds all required notes in the first three. Mean reciprocal rank (MRR) rewards finding a useful note early. |
+| Typo resistance | Each original question gets one spelling mistake. The report counts exact corrections, identical rankings and searches that lost a useful first result or complete evidence. |
+| Output | Bytes and tokens cover everything printed by the first lookup on all 64 histories, including headings and notices. Divide that total by the number of complete searches to get the cost per success. |
+| Knowledge gaps | Twelve histories lack a complete answer but can still contain related notes. A separate control asks a question about another project. Every note returned in that control counts as irrelevant. |
+| Persistence | Each of 16 sequences checks the saved notes after an initial write, a repeated write, a correction and a deletion. |
+| Latency | The adapter timings include the adapter process. The CLI timings cover just the `recall` process. Both report the median and 95th percentile in milliseconds. |
+
 Each history gets a separate project. The adapter saves each note as a finding titled `Project note`. It sends the original question to `recall` once and checks that every returned passage contains the complete note. Both file baselines get the same five notes, question, three-result limit and 2,400-byte budget.
+
+The CLI replay saves `clean-rank.json`, `typo-rank.json` and the generated `typos.json` pack. For each of the 16 base histories, the benchmark also asks the previous question in the [standard pack](../../benchmark/packs/standard.json). The first history gets the last question. The `unrelated` field in the clean rows stores those extra searches. They do not affect the main retrieval scores, latency, output totals or reader inputs.
 
 The persistence test stores the text in an editable section. It repeats a write, edits the note, then removes it. After each step a separate process syncs the project and reads the full records. The adapter keeps the source-to-record mapping and text hashes outside the project. It reads the actual text from Lorebin.
 
 ## Check a candidate against an earlier build
+
+After making changes, pass the saved directory to the next run.
+
+```sh
+zig build benchmark -- --baseline "$runs"
+```
+
+The command fails if any case loses a useful first result, complete evidence or a persistence check. It also fails if an unrelated search that previously returned nothing starts returning notes. Older directories without CLI replay files still support the original retrieval and persistence checks. A positive byte or token change means more output. A dash means the runs lack comparable measurements.
+
+For a case-by-case comparison against word overlap in a single run, use `node benchmark report "$runs/overlap.json" "$runs/lorebin.json" --format json`.
+
+### Compare two executables
 
 Save a copy of the earlier executable before rebuilding. Set `before` to its path. Run both binaries with the same benchmark. The gate prints the case IDs and lost checks, including losses hidden by improvements elsewhere. Replace `rank` with `state` in both runs to check persistence.
 
@@ -47,15 +73,23 @@ node benchmark report "$out/typo-build-1-rank.json" "$out/typo-build-2-rank.json
 
 Use `--format json` to see each change in the first result and in complete evidence. A typo can accidentally put a useful note first. Restoring the original order in that case can fail `--gate` even when all required notes stay in the top three.
 
-For token counts, add `--tokens`. The optional tokenizer counts the printed output of each command with `o200k_base`. Install it outside the checkout to leave Lorebin and the standalone benchmark dependency-free.
+For exact `o200k_base` counts in this separate replay, install the tokenizer as described above and add `--tokens`.
 
 ```sh
-tools=$(mktemp -d)
-npm install --prefix "$tools" --ignore-scripts js-tiktoken@1.0.21
-NODE_PATH="$tools/node_modules" node tests/benchmark/measure.cjs --tokens "$tools/results" "$before" zig-out/bin/lorebin
+node tests/benchmark/measure.cjs --tokens "$(mktemp -d)/results" "$before" zig-out/bin/lorebin
 ```
 
-Add `--reader` only if you want to send the synthetic questions and actual CLI output to the OpenAI API. This uses `OPENAI_API_KEY` and incurs usage charges. Each build gets 128 trials. The reader can request one follow-up search per trial. Each lookup has its own three-note and 2,400-byte limit. The answer report includes input and output tokens for both model calls when a follow-up occurs. The ranking always scores the first lookup. Invalid predictions remain in the saved results and cause exit status 1.
+## Run the optional paid reader
+
+Use `--reader` only if you want to send the synthetic questions and actual CLI output to the OpenAI API. This uses `OPENAI_API_KEY` and incurs usage charges. The benchmark makes 128 initial requests. The reader can ask for one follow-up search per trial, for a maximum of 256 requests. Each lookup has its own three-note and 2,400-byte limit.
+
+```sh
+zig build benchmark -- --reader
+```
+
+The reader table counts valid correct answers and checks whether each answer cites exactly the required evidence from the records shown. On gaps the reader must return `unknown` with no citations to count as an abstention. Usage includes both calls when a follow-up occurs. Invalid predictions remain in `clean-answer.json` and `typo-answer.json` and cause exit status 1. The ranking always scores the first lookup.
+
+To run only the reader replay for two binaries, use the same flag with `measure.cjs`. Each binary incurs its own charges.
 
 ```sh
 out=$(mktemp -d)/results
@@ -76,7 +110,7 @@ node benchmark run rank tests/benchmark/import.cjs --target zig-out/bin/lorebin 
 node benchmark report "$large"
 ```
 
-## Check how a reader uses the notes
+## Give the reader a fixed set of notes
 
 The [optional reader](../../benchmark/README.md#try-the-optional-model-reader) sends the questions and retrieved notes to the OpenAI API. It requires `OPENAI_API_KEY` and incurs usage charges. The regular benchmark stays offline.
 
@@ -97,7 +131,49 @@ node tests/benchmark/compare.cjs docs "$runs"
 node tests/benchmark/compare.cjs check
 ```
 
-The check regrades the archived predictions and compares the generated files with the website. It runs before Pages deployment. The local commands do not publish anything. The standard report covers single-query retrieval and persistence. Report model answers and agent workflows separately.
+The website shows how often each search method found all the necessary notes in the first three results. The check regrades the [archived runs](../../website/docs/benchmark) and verifies the table and CSV before Pages deployment. The local commands leave the surrounding text and the studies below unchanged.
+
+## First-result accuracy
+
+On 18 December 2026 the new ranking put a useful note first in 14 more histories. No history lost a useful first result. The same 14 improved with a typo. The benchmark counts a first result as useful when it supplies at least one piece of the required evidence.
+
+| CLI replay | Useful first | Mean reciprocal rank | Complete in three | Printed tokens |
+| --- | ---: | ---: | ---: | ---: |
+| Original, before | 37/52 | 0.846 | 52/52 | 8,755 |
+| Original, after | 51/52 | 0.990 | 52/52 | 8,755 |
+| One typo, before | 37/52 | 0.846 | 52/52 | 9,283 |
+| One typo, after | 51/52 | 0.990 | 52/52 | 9,283 |
+
+Both builds returned the same set of notes for each of the 128 searches. The order changed in 17 histories for each spelling. The report shows zero new passes because that column counts complete searches. All 16 unrelated searches stayed empty, and all 12 histories with partial evidence still returned related notes.
+
+Eleven gains came from notes that cover different parts of a question and share a distinctive word. Three came from breaking ties in favor of a passage where the matching words appear closer together. In the remaining miss, the old retry limit appeared first and its replacement second. Both notes were plain findings without a `SUPERSEDES` link.
+
+The [per-history results](../../website/docs/benchmark/first-result-2026-12-18.csv) list source numbers in rank order. Blank scores mark histories with insufficient evidence. The CLI comparison used local binaries with SHA-256 prefixes `a39b615c08da` and `fa0464903347`. Token counts use `o200k_base` across all 64 searches per spelling. We used the public cases to develop the ranking. No model answered the questions in this run.
+
+The last two groups in the CSV compare the new build with the [17 December runs](../../website/docs/benchmark/recall-2026-12-17). With 1,000 extra notes per history, useful first results rose from 37/52 to 51/52 and complete searches stayed at 52/52. On four additional questions, useful first results rose from 6/12 to 12/12, while complete searches stayed at 6/12. Those runs measured retrieval only.
+
+## When recall returns nothing
+
+The new word matching rule removed all 13 notes returned by searches on unrelated histories. It left the output of the 64 original searches and the 64 misspelled searches byte for byte identical to the earlier build.
+
+| Unrelated searches | Before | After |
+| --- | ---: | ---: |
+| Searches returning no notes | 9/16 | 16/16 |
+| Irrelevant notes returned | 13 | 0 |
+| Printed tokens | 692 | 96 |
+
+The 86% saving applies to the 16 unrelated searches only. Each empty result still prints a six-token message. The 12 gaps in the standard set are different. They contain related notes but lack enough evidence for an answer. Both builds returned notes for all 12.
+
+| Questions | Useful first | Complete in three | Printed tokens |
+| --- | ---: | ---: | ---: |
+| Original | 37/52 | 52/52 | 8,755 |
+| One typo | 37/52 | 52/52 | 9,283 |
+
+Lorebin corrected the misspelled word in 60 of 64 histories. The original and misspelled queries returned the same notes in the same order in 61 histories. These figures measure retrieval and CLI output. No model answered the questions in this comparison.
+
+The [per-search CSV](../../website/docs/benchmark/recall-2026-12-18.csv) covers two local builds tested on 18 December 2026. The SHA-256 prefixes of the binaries were `1a783043ece3` before and `a39b615c08da` after. Each row lists source numbers in rank order, starting at one. Blank first-result and completeness scores mark questions without sufficient evidence. The `same_output` column compares the two builds for the same query. Token counts use `o200k_base`.
+
+We used the public examples to develop the rule. In a broader check, we paired each of the 16 questions with all 15 other base histories. The number of searches returning notes fell from 97 to 6 out of 240. Different histories can share a topic, so a nonempty result in that check is not necessarily a mistake.
 
 ## Recall study
 

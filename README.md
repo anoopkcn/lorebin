@@ -222,9 +222,7 @@ See the [command reference](https://lorebin.io/docs/#command-reference) and [con
 
 ## Benchmark
 
-The [benchmark results](https://lorebin.io/docs/#benchmark) show how often a fresh session finds every note it needs in one search. A separate [reader study](https://lorebin.io/docs/#recall-study) checks whether those notes lead to correct answers and citations.
-
-Run `zig build benchmark` for the offline comparison. It requires Node.js 20 or later. See the [Lorebin instructions](tests/benchmark/README.md) to compare builds or the [standalone benchmark](benchmark/README.md) to test another memory system.
+In our [search benchmark](https://lorebin.io/docs/#benchmark), 52 cases had enough information to answer the question or spot conflicting advice. In all 52, Lorebin's first three results included every note needed.
 
 ## License
 

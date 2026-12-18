@@ -2,9 +2,12 @@ const assert = require('node:assert/strict')
 const {execFileSync} = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
-const {suite, hash} = require('../../benchmark/suite.cjs')
+const {parseArgs} = require('node:util')
+const {suite, hash, limit} = require('../../benchmark/suite.cjs')
 const {run, verify, load} = require('../../benchmark/run.cjs')
-const {report, supportCounts} = require('../../benchmark/report.cjs')
+const {report, summarize, table} = require('../../benchmark/report.cjs')
+const {measure, tokenizer, typoSuite} = require('./measure.cjs')
+const {summary, render:renderCLI, compareProbes} = require('./summary.cjs')
 
 const data = suite()
 const root = path.resolve(__dirname, '../..')
@@ -22,24 +25,92 @@ const fileFor = (dir, key) => path.join(dir, key + '.json')
 const format = ({manifest,rows}) => '{\n  "manifest": ' + JSON.stringify(manifest) +
   ',\n  "rows": [\n    ' + rows.map(row => JSON.stringify(row)).join(',\n    ') + '\n  ]\n}\n'
 
-function collect(target, dir) {
+function baseline(dir, typos) {
+  const tracks = [['lorebin',data], ['state',data]]
+  if (['clean-rank','typo-rank','summary'].some(key => fs.existsSync(fileFor(dir,key)))) {
+    tracks.push(['clean-rank',data], ['typo-rank',typos])
+  }
+  return tracks.map(([key,pack]) => {
+    const previous = load(fileFor(dir,key))
+    const {grades} = verify(previous, pack)
+    assert(grades.every(g => g.valid), 'Invalid baseline in ' + key)
+    previous.manifest.label = 'Previous'
+    return {key, pack, previous}
+  })
+}
+
+function compare(previousRuns, dir) {
+  const rows = [], losses = []
+  const sum = (items, field) => items.reduce((n,r) => n+r[field], 0)
+  for (const {key, pack, previous} of previousRuns) {
+    const current = load(fileFor(dir,key))
+    const {pairs:[pair]} = report(pack, [previous,current], 'markdown')
+    const measured = current.manifest.encoding && current.manifest.encoding === previous.manifest.encoding
+    const change = (before,after) => [sum(after,'bytes') - sum(before,'bytes'), measured ? sum(after,'tokens') - sum(before,'tokens') : '-']
+    rows.push([key, pair.wins.length, pair.losses.length, pair.regressions.length,
+      ...current.manifest.external ? change(previous.rows,current.rows) : ['-','-']])
+    for (const {name,variant,lost} of pair.regressions) {
+      losses.push(key + ' lost ' + lost.join(', ') + ' on ' + [name,variant].filter(Boolean).join('/') + '.')
+    }
+    if (key === 'clean-rank') {
+      const probes = compareProbes(pack, previous, current)
+      rows.push(['unrelated', probes.gains.length, probes.losses.length, probes.losses.length, ...change(probes.before,probes.after)])
+      for (const name of probes.losses) losses.push('Unrelated search returned notes on ' + name + '.')
+    }
+  }
+  const output = ['## Changes from the previous build',
+    table(['Run','New passes','Lost passes','Regressed cases','Byte change','Token change'], rows), ...losses].join('\n\n')
+  return {output, losses}
+}
+
+async function collect(args) {
+  const {values, positionals} = parseArgs({args, allowPositionals:true, options:{reader:{type:'boolean'}, baseline:{type:'string'}}})
+  assert(positionals.length === 1 || positionals.length === 2, 'Use run BINARY [NEW_DIR] [--reader] [--baseline DIR]')
+  const target = fs.realpathSync(positionals[0])
+  let dir = positionals[1]
+  if (values.reader) assert(process.env.OPENAI_API_KEY, 'Set OPENAI_API_KEY for --reader')
+  const encoding = tokenizer()
   if (dir) fs.mkdirSync(dir)
   else dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'benchmark-'))
   console.log('Benchmark runs saved in', dir)
+  const typos = typoSuite(dir)
+  const previous = values.baseline && baseline(values.baseline, typos)
   const git = (...args) => execFileSync('git', args, {cwd:root, encoding:'utf8'}).trim()
   const changed = git('status', '--porcelain', '--', 'src', 'build.zig', 'build.zig.zon', 'skills')
   const revision = changed ? 'local' : git('rev-parse', 'HEAD')
+  const runs = [], results = {revision}
   for (const [key,mode,label] of jobs) {
     const system = label === 'Lorebin'
     const result = run(data, mode, system ? adapter : key, {label, target:system ? target : undefined})
     if (system) result.manifest.revision = revision
     fs.writeFileSync(fileFor(dir,key), format(result), {flag:'wx'})
-    const {totals} = verify(result, data)
-    console.log(label, mode, JSON.stringify(totals))
+    const {stats, totals} = summarize(data, result)
+    results[key] = {...totals, stats}
     if (totals.valid[0] !== totals.valid[1]) process.exitCode = 1
+    runs.push(result)
   }
-  const ranks = jobs.slice(0,3).map(([key]) => load(fileFor(dir,key)))
-  console.log(report(data, ranks, 'markdown').output)
+  const ranks = runs.slice(0,3)
+  const state = runs[3]
+  const sections = []
+  function print(section) {
+    sections.push(section)
+    console.log('\n' + section)
+  }
+  print('## Retrieval through the benchmark adapters\n\n' + report(data, ranks, 'markdown').output)
+  print('## Persistence\n\n' + report(data, [state], 'markdown').output)
+  const options = {encoding, reader:values.reader}
+  const clean = await measure(data, target, 'Original', path.join(dir,'clean'), {...options, probeGaps:true})
+  const typo = await measure(typos, target, 'One typo', path.join(dir,'typo'), options)
+  const cli = summary(clean, typo)
+  print(renderCLI(cli))
+  if (previous) {
+    const {output, losses} = compare(previous, dir)
+    if (losses.length) process.exitCode = 1
+    results.regressions = losses
+    print(output)
+  }
+  fs.writeFileSync(fileFor(dir,'summary'), JSON.stringify({...results, ...cli}, null, 2) + '\n', {flag:'wx'})
+  fs.writeFileSync(path.join(dir,'report.md'), '# Lorebin benchmark\n\n' + sections.join('\n\n') + '\n', {flag:'wx'})
 }
 
 function render(dir, check) {
@@ -54,46 +125,24 @@ function render(dir, check) {
     }
     const {totals, grades} = verify(result, data)
     assert(grades.every(g => g.valid), 'Run contains invalid predictions')
-    return {result, totals, grades, key}
+    return {result, totals, key}
   })
   const ranks = runs.slice(0,3)
-  const {revision, created, target:binary} = runs[2].result.manifest
+  const {revision, target:binary} = runs[2].result.manifest
   assert(/^[a-f0-9]{64}$/.test(binary))
   assert(/^[a-f0-9]{40}$/.test(revision), 'Collect from a clean build for the docs')
   for (const key of ['target','revision','adapter','runner']) {
     assert.equal(runs[2].result.manifest[key], runs[3].result.manifest[key], 'Different builds or drivers')
   }
   const csv = report(data, ranks.map(r => r.result), 'csv').output + '\n'
-  const date = new Date(created).toISOString().slice(0,10)
-  const url = 'https://github.com/anoopkcn/lorebin'
-  const ratio = pair => pair.join('/')
-  const {single, multiple} = supportCounts(data, ranks[2].grades)
-  const questions = data.states.length
-  const known = data.cases.filter(c => Number.isInteger(c.result)).length
-  const conflicts = data.cases.filter(c => c.result === 'conflict').length
-  const unknown = data.cases.length - known - conflicts
-  assert(data.cases.every(c => c.events.length === 5))
-  const rows = ranks.map(({result,totals,key}) =>
-    '    <tr><th scope="row"><a href="benchmark/' + key + '.json">' + result.manifest.label +
-    '</a></th><td>' + ratio(totals.first) + '</td><td>' + ratio(totals.complete) + '</td><td>' + ratio(totals.empty) + '</td></tr>')
-  const section = [
-    '<h2 id="benchmark">Benchmark</h2>',
-    '<p>Can a fresh session find all the notes it needs in one search? For example, one note names the export run that passed a load test. A second note says how many workers it used. Finding the worker count takes both notes.</p>',
-    '<p>We tested ' + questions + ' questions with four versions of each history. Each search could return up to three of five notes within 2,400 bytes. In ' + known + ' histories the notes support a number. In ' + conflicts + ' more, two rules conflict and the search needs to find both. The remaining ' + unknown + ' lack enough evidence to answer.</p>',
-    '<table class="comparison">',
-    '  <thead><tr><th scope="col">Search</th><th scope="col">Useful first result</th><th scope="col">All evidence in three</th><th scope="col">Empty on gaps</th></tr></thead>',
-    '  <tbody>', ...rows, '  </tbody>',
-    '</table>',
-    '<p>Lorebin found all the evidence in ' + ratio(single) + ' cases that needed one note and ' + ratio(multiple) + ' that needed several. We used these public questions to improve recall. The scores show how well it handles these particular histories.</p>',
-    '<p>Word overlap counts distinct words shared with the question and breaks ties by recency. Lorebin stored the same notes as findings with identical titles. The last column counts searches that returned nothing when the history lacked an answer. A related note alone can still leave a question unanswered.</p>',
-    '<p>In a separate test, Lorebin passed <a href="benchmark/state.json">' + ratio(runs[3].totals.persisted) + ' persistence sequences</a>. We checked the full set of notes after saving them, repeating a write, correcting it and deleting it. Each check ran in a new process.</p>',
-    '<p>We ran this on ' + date + ' with <a href="' + url + '/commit/' + revision + '">Lorebin ' + revision.slice(0,7) + '</a>. The rows link to the raw runs. See the <a href="benchmark/trials.csv">individual scores</a>, <a href="' + url + '/tree/HEAD/benchmark">benchmark protocol</a> and <a href="' + url + '/tree/HEAD/tests/benchmark">reproduction steps</a>.</p>'
-  ].map(line => '      ' + line).join('\n')
+  assert(limit === 3 && data.cases.every(c => c.events.length === 5))
+  const methods = {lorebin:'Lorebin', overlap:'Most matching words first', recent:'Newest notes first'}
+  const rows = ranks.toReversed().map(({key,totals}) =>
+    '          <tr><th scope="row">' + methods[key] + '</th><td>' + totals.complete.join(' of ') + '</td></tr>')
   const file = path.join(docs,'index.html')
   const html = read(file)
-  const start = html.indexOf('      <h2 id="benchmark">')
-  const end = html.indexOf('      <h3 id="recall-study">')
-  assert(start > 0 && end > start, 'Missing benchmark headings')
+  const body = /(<tbody id="benchmark-results">)[\s\S]*?(<\/tbody>)/
+  assert(body.test(html), 'Missing benchmark results table')
   function emit(file, text) {
     if (check) assert(read(file) === text, 'Stale report: ' + file)
     else fs.writeFileSync(file, text)
@@ -101,12 +150,12 @@ function render(dir, check) {
   if (!check) fs.mkdirSync(archive, {recursive:true})
   for (const {result,key} of runs) emit(fileFor(archive,key), format(result))
   emit(path.join(archive,'trials.csv'), csv)
-  emit(file, html.slice(0,start) + section + '\n\n' + html.slice(end))
+  emit(file, html.replace(body, '$1\n' + rows.join('\n') + '\n        $2'))
   console.log(check ? 'Benchmark report matches the archived runs.' : 'Updated the local benchmark report.')
 }
 
 const [action, ...args] = process.argv.slice(2)
-if (action === 'run' && (args.length === 1 || args.length === 2)) collect(...args)
+if (action === 'run') collect(args).catch(error => { console.error(error.message); process.exitCode = 1 })
 else if (action === 'docs' && args.length === 1) render(args[0], false)
 else if (action === 'check' && !args.length) render(archive, true)
-else throw Error('Use run BINARY [NEW_DIR], docs DIR or check')
+else throw Error('Use run BINARY [NEW_DIR] [--reader] [--baseline DIR], docs DIR or check')
