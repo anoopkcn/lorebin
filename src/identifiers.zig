@@ -2,6 +2,7 @@ const std = @import("std");
 const mem = std.mem;
 const ascii = std.ascii;
 const Record = @import("Record.zig");
+const Edit = @import("diff.zig").Edit;
 const ContextQuery = @import("ContextQuery.zig");
 const Passage = @import("retrieval.zig").Passage;
 const Str = []const u8;
@@ -15,17 +16,20 @@ pub const Evidence = struct {
     via: ?struct { id: Str, line: usize } = null,
 };
 
-const Name = struct { start: usize, end: usize };
+const Name = struct { start: usize, end: usize, edited: bool };
 
 fn wordByte(c: u8) bool {
     return ascii.isAlphanumeric(c) or c == '_' or c == '-';
 }
 
 fn wholeWord(text: Str, word: Str) bool {
+    const qualified = mem.findScalar(u8, word, '.') != null;
     var start: usize = 0;
     while (ascii.findIgnoreCasePos(text, start, word)) |i| {
         start = i + word.len;
         if (i > 0 and wordByte(text[i - 1])) continue;
+        if (qualified and i >= 2 and text[i - 1] == '.' and wordByte(text[i - 2])) continue;
+        if (qualified and start + 1 < text.len and text[start] == '.' and wordByte(text[start + 1])) continue;
         if (start == text.len or !wordByte(text[start])) return true;
     }
     return false;
@@ -82,13 +86,63 @@ pub const Query = struct {
     context: ContextQuery,
     names: std.ArrayList(Name) = .empty,
 
+    fn mergeDuplicate(query: *Query, raw: Str, edited: bool) bool {
+        for (query.names.items) |*name| {
+            if (!ascii.eqlIgnoreCase(query.context.terms.items[name.start].raw, raw)) continue;
+            name.edited = name.edited or edited;
+            return true;
+        }
+        return false;
+    }
+
+    fn addLiteral(query: *Query, raw: Str, edited: bool) !void {
+        if (query.mergeDuplicate(raw, edited)) return;
+        const first = query.context.terms.items.len;
+        try query.context.terms.append(query.context.arena, .{ .raw = raw });
+        try query.names.append(query.context.arena, .{ .start = first, .end = first + 1, .edited = edited });
+    }
+
+    pub fn identifier(arena: mem.Allocator, name: Str) !Query {
+        if (mem.findScalar(u8, name, '.') == null and !mem.startsWith(u8, name, "--")) return parse(arena, name);
+        var q: Query = .{ .context = .{ .arena = arena } };
+        try q.addLiteral(name, false);
+        return q;
+    }
+
+    pub fn forReview(arena: mem.Allocator, line: Str, limit: usize, edit: ?Edit) !Query {
+        var q = try parseUpTo(arena, line, limit, edit);
+        var pos: usize = 0;
+        while (pos < line.len and q.names.items.len < limit) {
+            const start = pos;
+            if (mem.startsWith(u8, line[start..], "--")) {
+                pos += 2;
+                while (pos < line.len and wordByte(line[pos])) pos += 1;
+                const option = line[start..pos];
+                if (option.len < 5 or option.len > 96 or !ascii.isAlphabetic(option[2])) continue;
+                if (start > 0 and wordByte(line[start - 1])) continue;
+                try q.addLiteral(option, Edit.touches(edit, start, option.len));
+                continue;
+            }
+            while (pos < line.len and (ascii.isAlphanumeric(line[pos]) or line[pos] == '_' or line[pos] == '.')) pos += 1;
+            const raw = mem.trimEnd(u8, line[start..pos], ".");
+            if (pos < line.len) pos += 1;
+            if (raw.len < 5 or raw.len > 96 or !ascii.isAlphabetic(raw[0])) continue;
+            if (start > 0 and (line[start - 1] == '/' or line[start - 1] == '\\')) continue;
+            if (mem.findScalar(u8, raw, '.') == null) continue;
+            var parts = mem.splitScalar(u8, raw, '.');
+            while (parts.next()) |part| {
+                if (part.len == 0 or ascii.isDigit(part[0])) break;
+            } else try q.addLiteral(raw, Edit.touches(edit, start, raw.len));
+        }
+        return q;
+    }
+
     pub fn parse(arena: mem.Allocator, line: Str) !Query {
-        var query = try parseUpTo(arena, line, max_names);
+        var query = try parseUpTo(arena, line, max_names, null);
         if (query.names.items.len != 0) return query;
 
-        const terms = &query.context.terms;
         var pos: usize = 0;
-        next: while (pos < line.len and query.names.items.len < max_names) {
+        while (pos < line.len and query.names.items.len < max_names) {
             const start = pos;
             while (pos < line.len and (wordByte(line[pos]) or line[pos] == '.')) pos += 1;
             const raw = line[start..pos];
@@ -98,29 +152,23 @@ pub const Query = struct {
             const call = after == '(' and mem.findScalar(u8, raw, '.') != null;
             const quoted = (after == '"' or after == '\'') and start > 0 and line[start - 1] == after and mem.findScalar(u8, raw, '-') != null;
             if (!call and !quoted) continue;
-            for (query.names.items) |name| {
-                if (ascii.eqlIgnoreCase(terms.items[name.start].raw, raw)) continue :next;
-            }
-            const first = terms.items.len;
-            try terms.append(arena, .{ .raw = raw });
-            try query.names.append(arena, .{ .start = first, .end = terms.items.len });
+            try query.addLiteral(raw, false);
         }
         return query;
     }
 
-    pub fn parseUpTo(arena: mem.Allocator, line: Str, limit: usize) !Query {
+    fn parseUpTo(arena: mem.Allocator, line: Str, limit: usize, edit: ?Edit) !Query {
         var query: Query = .{ .context = .{ .arena = arena } };
         const terms = &query.context.terms;
         var pos: usize = 0;
-        next: while (pos < line.len and query.names.items.len < limit) {
+        while (pos < line.len and query.names.items.len < limit) {
             const start = pos;
             while (pos < line.len and (ascii.isAlphanumeric(line[pos]) or line[pos] == '_')) pos += 1;
             const raw = line[start..pos];
             if (pos < line.len) pos += 1;
             if (raw.len < 3 or raw.len > 96 or ascii.isDigit(raw[0])) continue;
-            for (query.names.items) |name| {
-                if (ascii.eqlIgnoreCase(terms.items[name.start].raw, raw)) continue :next;
-            }
+            const edited = Edit.touches(edit, start, raw.len);
+            if (query.mergeDuplicate(raw, edited)) continue;
             var parts = try ContextQuery.splitIdentifier(arena, raw);
             const first_part = parts.next() orelse continue;
             if (first_part.len == raw.len) continue;
@@ -134,7 +182,7 @@ pub const Query = struct {
                 }
                 try terms.append(arena, .{ .raw = word, .part = true });
             }
-            try query.names.append(arena, .{ .start = first, .end = terms.items.len });
+            try query.names.append(arena, .{ .start = first, .end = terms.items.len, .edited = edited });
         }
         return query;
     }
@@ -165,6 +213,7 @@ pub const Candidate = struct {
     title_hits: usize,
     finding: bool,
     frequency: usize = 0,
+    edited: bool = false,
 
     pub fn before(_: void, a: Candidate, b: Candidate) bool {
         if (a.fits != b.fits) return a.fits;
@@ -261,4 +310,17 @@ test "only nearby whole words contribute to a prose match" {
     try std.testing.expectEqualDeep(@as([]const Str, &.{ "rows", "cache" }), words[0..count]);
     try std.testing.expectEqual(0, retainNearbyWords("Cache holds far too many rows.", words[0..count]));
     try std.testing.expectEqual(0, retainNearbyWords("cache_size and rows", words[0..count]));
+}
+
+test "review distinguishes qualified names from longer chains, paths and versions" {
+    const testing = std.testing;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const query = try Query.forReview(arena.allocator(), "filter_rows +sales.rowid src/db.zig 1.2.3 v1.2 bad..word --use-index=1", 8, null);
+    try testing.expectEqual(3, query.names.items.len);
+    try testing.expectEqualStrings("sales.rowid", query.context.terms.items[query.names.items[1].start].raw);
+    try testing.expectEqualStrings("--use-index", query.context.terms.items[query.names.items[2].start].raw);
+    try testing.expect(!wholeWord("--use-indexes use-index --use-index-at-start", "--use-index"));
+    try testing.expect(wholeWord("Run SALES.rowid.", "sales.rowid"));
+    try testing.expect(!wholeWord("db.sales.rowid sales.rowid.old sales.rowids", "sales.rowid"));
 }

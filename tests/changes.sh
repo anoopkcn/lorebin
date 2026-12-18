@@ -228,6 +228,88 @@ for names in open_tasks test_files 'open_tasks writerStreaming'; do
     done
 done
 
+mkdir "$tmp/qualified"
+cd "$tmp/qualified"
+git init -q
+git config user.name Tester
+git config user.email test@example.org
+git config commit.gpgsign false
+"$bin" init >/dev/null
+printf 'lookup_table("café +sales.rowid IN (next_batch)");\n' >query
+git add query
+git commit -qm 'Keep the query plan'
+incidental=$("$bin" remember 'Name the lookup' --type finding --file query -m 'Use lookup_table for the active database.')
+plan=$("$bin" remember 'Guard the join order' --type finding --file query -m 'Keep the plus on sales.rowid to avoid a scan.
+
+Recheck rare and common inputs after changing the query.')
+"$bin" remember 'Other table' --type finding -m 'The unrelated string schema.sales.rowid is longer.' >/dev/null
+printf 'lookup_table("café sales.rowid IN (next_batch)");\n' >query
+for mode in --diff --staged --commit; do
+    set -- "$mode"
+    if [ "$mode" = --staged ]; then git add query; fi
+    if [ "$mode" = --commit ]; then git commit -qm 'Drop the plus'; set -- "$mode" HEAD; fi
+    "$bin" review "$@" --json | jq -e --arg plan "$plan" --arg other "$incidental" '
+        .result.matches |
+        map(.record.id) == [$plan,$other] and
+        .[0].edited_identifier and (.[1].edited_identifier | not) and
+        .[0].identifier.name == "sales.rowid" and
+        (.[0].locations | map(.side) == ["old","new"] and all(.path == "query" and .line == 1)) and
+        (.[0].passages | length == 2 and .[1].line == .[0].line + 2 and (.[1].text | startswith("Recheck rare")))
+    ' >/dev/null
+    "$bin" review "$@" -n 1 --max-bytes 60 --json | jq -e --arg plan "$plan" '
+        .result.matches[0] | .record.id == $plan and .omitted_context and (.passages | length == 1)
+    ' >/dev/null
+done
+
+printf 'options = ["--use-cache", "--follow-links"];\n' >flags
+git add flags
+git commit -qm 'Keep both options'
+cache=$("$bin" remember 'Reuse' --type finding --file flags -m 'Pass --use-cache for repeated calls.')
+links=$("$bin" remember 'Follow' --type finding --file flags -m 'Use --follow-links to walk external trees.')
+"$bin" remember 'Different option' --type finding -m 'Use --follow-links-only for a narrower search.' >/dev/null
+printf 'options = ["--use-cache"];\n' >flags
+"$bin" review --diff --json | jq -e --arg links "$links" --arg cache "$cache" '
+    .result.matches | map(.record.id) == [$links,$cache] and
+    .[0].identifier.name == "--follow-links" and .[0].edited_identifier and
+    (.[0].locations | length == 1 and .[0].side == "old") and (.[1].edited_identifier | not)
+' >/dev/null
+
+printf 'options = ["--use-cache", "--follow-links"];\n' >flags
+awk 'BEGIN { for (i=0;i<80;i++) printf "rec.total --use-cache "; print "sales.rowid" }' >query
+"$bin" review --diff --json | jq -e --arg plan "$plan" '
+    .result | (.skipped.identifiers | not) and
+    any(.matches[]; .record.id == $plan and .identifier.name == "sales.rowid" and
+        (.locations | map(.side) == ["old","new"]))
+' >/dev/null
+
+repeat=$("$bin" remember 'Use the right packet' --type finding --file query -m 'Use submitData for this request.')
+echo 'doWork(submitData, +submitData)' >query
+git add query
+echo 'doWork(submitData, submitData)' >query
+"$bin" review --diff --json | jq -e --arg id "$repeat" '
+    .result.matches[0] | .record.id == $id and .identifier.name == "submitData" and
+    .edited_identifier and (.locations | map(.side) == ["old","new"])
+' >/dev/null
+
+echo 'doWork(submitData, 1)' >query
+echo 'doWork(+submitData, 1)' >other
+git add query other
+echo 'doWork(submitData, 2)' >query
+echo 'doWork(submitData, 1)' >other
+"$bin" review --diff --json | jq -e --arg id "$repeat" '
+    .result.matches[0] | .record.id == $id and (.edited_identifier | not) and
+    (.locations | map(.path) == ["other","other","query","query"])
+' >/dev/null
+
+awk 'BEGIN { for (i=0;i<70;i++) print "doWork(submitData, " i ")"; print "doWork(+submitData, last)" }' >query
+git add other query
+awk 'BEGIN { for (i=0;i<70;i++) print "doWork(submitData, " i+100 ")"; print "doWork(submitData, last)" }' >query
+"$bin" review --diff --json | jq -e --arg id "$repeat" '
+    .result.matches[0] | .record.id == $id and .edited_identifier and
+    (.locations | length == 64) and .omitted_locations == 78 and
+    (.locations[:2] | map(.line) == [71,71] and map(.side) == ["old","new"])
+' >/dev/null
+
 mkdir "$tmp/metadata"
 cd "$tmp/metadata"
 git init -q

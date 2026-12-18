@@ -649,7 +649,7 @@ fn writeEvidenceMatches(project: Project, out: Output, result: anytype) !void {
         if (match.identifier) |identifier| {
             const terms = try mem.join(arena, ", ", identifier.terms);
             const reason = if (mem.eql(u8, identifier.name, terms)) terms else try arena.print("{s} matched {s}", .{ identifier.name, terms });
-            try list.field(if (match.git == null) "Text only" else "Text match", reason);
+            try list.field(if (match.edited_identifier) "Check change" else if (match.git == null) "Text only" else "Text match", reason);
             if (identifier.via) |via| try list.field("Earlier record", try arena.print("{s}:{d}", .{ via.id, via.line }));
         }
         try list.field("Path", try arena.print("{s}:{d}", .{ match.record.path, match.passage.line }));

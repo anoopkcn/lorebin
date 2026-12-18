@@ -140,6 +140,8 @@ zig-out/bin/lorebin recall --brief "Why keep the unary plus on docs.rowid in src
 
 The [SQLite finding](.lorebin/records/c8jpvx35wx5f/RECORD.md) explains why removing the plus can trigger a full-text lookup for each tagged row.
 
+With that edit in the working tree, run `zig-out/bin/lorebin review --diff`. The `Check change` line points to `docs.rowid`. The finding also tells you to retest rare and common tags.
+
 Text recall gives extra weight to code names and distinctive phrases. It can ignore routine instructions about formatting the answer, collapse duplicate findings and drop weak matches. A path such as `src/net.zig:24` in a question helps rank the results. Use `recall --line src/net.zig:24` to read the line and trace its Git history.
 
 Try `lorebin recall "snapshot cluster replicas"`. One note might say that Juniper passed the snapshot test. Another might give Juniper's replica count. When the notes share a distinctive word and cover different parts of the question, either can move into first place.

@@ -80,7 +80,21 @@ pub const Context = struct {
     passages: []const Passage,
     omitted: bool,
 
-    pub fn collect(arena: mem.Allocator, record: Record, primary: Passage, remaining: *usize, mode: enum { recall, review }) !Context {
+    fn retest(arena: mem.Allocator, record: *const Record, primary: Passage) !?Passage {
+        for (record.sections) |section| {
+            var paragraphs = section.paragraphs();
+            while (paragraphs.next()) |text| {
+                if (!mem.eql(u8, text, primary.text)) continue;
+                if ((try Passage.fromRecord(arena, record, section.heading, text)).line != primary.line) continue;
+                const next = paragraphs.next() orelse return null;
+                if (!std.ascii.startsWithIgnoreCase(next, "Recheck ") and !std.ascii.startsWithIgnoreCase(next, "Retest ")) return null;
+                return try Passage.fromRecord(arena, record, section.heading, next);
+            }
+        }
+        return null;
+    }
+
+    pub fn collect(arena: mem.Allocator, record: Record, primary: Passage, remaining: *usize, mode: enum { recall, review, edited }) !Context {
         var passages: std.ArrayList(Passage) = .empty;
         try passages.append(arena, primary);
         var omitted = false;
@@ -101,6 +115,14 @@ pub const Context = struct {
                 try passages.append(arena, passage);
             }
         }
+        if (mode == .edited) if (try retest(arena, &record, primary)) |passage| {
+            if (passage.size() > remaining.*) {
+                omitted = true;
+            } else {
+                remaining.* -= passage.size();
+                try passages.append(arena, passage);
+            }
+        };
         return .{ .passages = passages.items, .omitted = omitted };
     }
 };

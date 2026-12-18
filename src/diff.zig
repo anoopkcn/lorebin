@@ -55,8 +55,45 @@ pub const File = struct {
     skipped: ?enum { binary, type_change, unsupported, limit } = null,
 };
 
-pub const Location = struct { path: Str, line: usize, side: Side };
-pub const Line = struct { at: Location, text: Str };
+pub const Location = struct {
+    path: Str,
+    line: usize,
+    side: Side,
+    edited: bool = false,
+
+    pub fn associated(at: Location, files: []const Str) bool {
+        for (files) |file| if (mem.eql(u8, file, at.path)) return true;
+        return false;
+    }
+};
+
+pub const Edit = struct {
+    start: usize,
+    end: usize,
+
+    pub fn touches(edit: ?Edit, offset: usize, len: usize) bool {
+        const change = edit orelse return false;
+        return offset <= change.end and offset + len >= change.start;
+    }
+};
+
+pub const Line = struct {
+    at: Location,
+    text: Str,
+    edit: ?Edit = null,
+
+    fn markEdit(old: *Line, new: *Line) void {
+        const start = mem.findDiff(u8, old.text, new.text) orelse return;
+        var a = old.text.len;
+        var b = new.text.len;
+        while (a > start and b > start and old.text[a - 1] == new.text[b - 1]) {
+            a -= 1;
+            b -= 1;
+        }
+        old.edit = .{ .start = start, .end = a };
+        new.edit = .{ .start = start, .end = b };
+    }
+};
 pub const Skipped = struct {
     patch: ?enum { too_large, shallow, unmerged } = null,
     files: usize = 0,
@@ -294,9 +331,12 @@ fn readFile(arena: mem.Allocator, file: *File, section: Str, lines: *std.ArrayLi
             const before = hunk.old.count;
             const changed = lines.items[first..];
             if (before == hunk.new.count and before == changed.len / 2 and changed.len % 2 == 0) {
-                for (changed[0..before], changed[before..]) |a, b| {
-                    if (!mem.eql(u8, mem.trim(u8, a.text, " \t"), mem.trim(u8, b.text, " \t"))) break;
-                } else lines.shrinkRetainingCapacity(first);
+                var whitespace_only = true;
+                for (changed[0..before], changed[before..]) |*a, *b| {
+                    Line.markEdit(a, b);
+                    whitespace_only = whitespace_only and mem.eql(u8, mem.trim(u8, a.text, " \t"), mem.trim(u8, b.text, " \t"));
+                }
+                if (whitespace_only) lines.shrinkRetainingCapacity(first);
             }
         }
     }

@@ -595,6 +595,8 @@ pub fn command(cmd: Command) Page {
             \\of the subject and compares the commit with its first parent.
             \\Local reviews also check records tied to changed files. Untracked
             \\files and .lorebin are excluded. Check cited passages and skipped lines.
+            \\Check change marks an exact name near an edit in a file associated
+            \\with the record. Check the original assumption against the new code.
             \\
             \\  lorebin review
             \\  lorebin review --staged

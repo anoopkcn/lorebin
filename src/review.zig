@@ -23,6 +23,7 @@ const Match = struct {
     record: Record.Summary,
     passage: Passage,
     identifier: ?identifiers.Evidence = null,
+    edited_identifier: bool = false,
     git: ?history.Source = null,
     file: ?Str = null,
     check: ?evidence.Assessment = null,
@@ -32,7 +33,7 @@ const Match = struct {
     omitted_locations: usize = 0,
     findings: ?Passage = null,
 
-    fn cite(match: *Match, arena: mem.Allocator, names: Occurrences, candidates: Candidates) !void {
+    fn cite(match: *Match, arena: mem.Allocator, names: Occurrences, candidates: Candidates, files: []const Str) !void {
         var citations: std.ArrayList(Citation) = .empty;
         var seen: std.StringHashMapUnmanaged(void) = .empty;
         for (candidates.items) |candidate| {
@@ -41,16 +42,24 @@ const Match = struct {
             if ((try seen.getOrPut(arena, name)).found_existing) continue;
             const via = candidate.evidence.via;
             const locations = names.get(name).?.items;
-            const count = @min(64 - citations.items.len, locations.len);
-            match.omitted_locations += locations.len - count;
-            for (locations[0..count]) |at| try citations.append(arena, .{
-                .path = at.path,
-                .line = at.line,
-                .side = at.side,
-                .name = name,
-                .record_id = if (via) |original| original.id else candidate.record.id,
-                .record_line = if (via) |original| original.line else candidate.passage.line,
-            });
+            const start = citations.items.len;
+            const prioritize = candidate.edited and via == null;
+            for ([_]bool{ true, false }) |edited| {
+                if (edited and !prioritize) continue;
+                for (locations) |at| {
+                    if (citations.items.len == 64) break;
+                    if ((prioritize and at.edited and at.associated(files)) != edited) continue;
+                    try citations.append(arena, .{
+                        .path = at.path,
+                        .line = at.line,
+                        .side = at.side,
+                        .name = name,
+                        .record_id = if (via) |original| original.id else candidate.record.id,
+                        .record_line = if (via) |original| original.line else candidate.passage.line,
+                    });
+                }
+            }
+            match.omitted_locations += locations.len - (citations.items.len - start);
         }
         match.locations = citations.items;
     }
@@ -69,6 +78,7 @@ const Match = struct {
         });
         if (match.locations) |locations| try writeFields(writer, .{
             .locations = locations,
+            .edited_identifier = match.edited_identifier,
             .omitted_locations = match.omitted_locations,
             .findings = match.findings,
         });
@@ -190,9 +200,12 @@ const Records = struct {
             const current = records.replacements.forId(record.summary.id);
             const budget = if (current.len == 0) records.budget else std.math.maxInt(usize);
             var best = try identifiers.bestPassage(query, &scorer, record, path, budget) orelse continue;
-            if (scan) |work| {
-                if (!best.same_file) best.same_file = work.touches(record.files);
-            }
+            if (scan) |work| for (work.locations) |at| {
+                if (!at.associated(record.files)) continue;
+                best.same_file = true;
+                if (at.edited and best.kind == .exact) best.edited = true;
+                if (best.edited or best.kind != .exact) break;
+            };
             if (current.len == 0) try candidates.append(arena, best);
             for (current) |id| {
                 const newer = try records.read(id);
@@ -252,6 +265,7 @@ const Records = struct {
                 .record = candidate.record,
                 .passage = candidate.passage,
                 .identifier = candidate.evidence,
+                .edited_identifier = candidate.edited and candidate.evidence.via == null,
             };
         }
         if (resolved.status == .found) {
@@ -304,13 +318,6 @@ const Scan = struct {
     bytes: usize = 8 * 1024 * 1024,
     truncated: bool = false,
     locations: []const diff.Location = &.{},
-
-    fn touches(scan: Scan, files: []const Str) bool {
-        for (files) |file| {
-            for (scan.locations) |at| if (mem.eql(u8, file, at.path)) return true;
-        }
-        return false;
-    }
 
     fn read(scan: *Scan, records: Records, doc: i64) !?Record {
         if (scan.remaining == 0 or scan.bytes == 0) {
@@ -379,8 +386,9 @@ pub const max_review_names = 64;
 fn reviewOrder(_: void, a: identifiers.Candidate, b: identifiers.Candidate) bool {
     if (a.fits != b.fits) return a.fits;
     if (a.same_file != b.same_file) return a.same_file;
-    if (a.frequency != b.frequency) return a.frequency < b.frequency;
+    if (a.edited != b.edited) return a.edited;
     if (a.kind != b.kind) return @backingInt(a.kind) < @backingInt(b.kind);
+    if (a.frequency != b.frequency) return a.frequency < b.frequency;
     if (a.finding != b.finding) return a.finding;
     return identifiers.Candidate.before({}, a, b);
 }
@@ -391,7 +399,7 @@ fn occurrences(arena: mem.Allocator, lines: []const diff.Line, skipped: *diff.Sk
     defer scratch.deinit();
     for (lines) |line| {
         _ = scratch.reset(.retain_capacity);
-        const query = try identifiers.Query.parseUpTo(scratch.allocator(), line.text, max_review_names + 1);
+        const query = try identifiers.Query.forReview(scratch.allocator(), line.text, max_review_names + 1, line.edit);
         for (query.names.items) |name| {
             const raw = query.context.terms.items[name.start].raw;
             if (names.count() >= max_review_names and !names.contains(raw)) {
@@ -400,7 +408,9 @@ fn occurrences(arena: mem.Allocator, lines: []const diff.Line, skipped: *diff.Sk
             }
             const entry = try names.getOrPut(arena, raw);
             if (!entry.found_existing) entry.value_ptr.* = .empty;
-            try entry.value_ptr.append(arena, line.at);
+            var at = line.at;
+            at.edited = name.edited;
+            try entry.value_ptr.append(arena, at);
         }
     }
     return names;
@@ -426,16 +436,16 @@ fn reviewRows(db: *sql.sqlite3, arena: mem.Allocator, initial: Review, lines: []
     var scan: Scan = .{};
     var candidates: Candidates = .empty;
     for (names.keys(), names.values()) |name, locations| {
-        const query = try identifiers.Query.parse(arena, name);
+        const query = try identifiers.Query.identifier(arena, name);
         scan.locations = locations.items;
         try records.collect(db, query, locations.items[0].path, &candidates, &scan);
     }
     result.skipped.candidates = scan.truncated;
     var selection = try records.select(db, candidates, resolved, options, paths.keys(), reviewOrder);
     for (selection.matches) |*match| {
-        try match.cite(arena, names, candidates);
         const record = try records.read(match.record.id);
-        match.context = try .collect(arena, record, match.passage, &selection.remaining, .review);
+        try match.cite(arena, names, candidates, record.files);
+        match.context = try .collect(arena, record, match.passage, &selection.remaining, if (match.edited_identifier) .edited else .review);
         if (initial.mode != .commit) try bases.append(arena, try .fromRecord(arena, record));
         if (match.record.type != .work or selection.remaining == 0) continue;
         var best: usize = 0;
