@@ -7,7 +7,7 @@
   <meta name="description" content="Keep engineering memory in your project. Recall past findings, trace decisions and see what needs another check across agents and sessions.">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="assets/favicon-dark.svg" type="image/svg+xml" media="(prefers-color-scheme: dark)">
-  <link rel="stylesheet" href="style.css?v=38">
+  <link rel="stylesheet" href="style.css?v=43">
   <script defer src="demo.js?v=6"></script>
   <script defer src="copy.js?v=2"></script>
 </head>
@@ -39,12 +39,11 @@
       </div>
       <details class="benchmark">
         <summary>What does Lorebin add when an agent already has Git?</summary>
-        <p>When we added spelling correction, eight more searches found all the evidence they needed. But in three cases a useful result slipped out of first place. Sonnet and Terra both missed that regression count with the code and Git history alone. Both found it with access to the <a href="https://github.com/anoopkcn/lorebin/blob/HEAD/.lorebin/records/8f7nw2bfyc40/RECORD.md">saved measurement</a>.</p>
-        <p>In 180 sessions on Lorebin's own repository, Sonnet 5.5 and GPT-6.1 Terra recovered past measurements in 5 of 12 attempts with Git alone and 12 of 12 with Lorebin. Together they passed all 48 other attempts in every setup. Adding a guide led to more lookups and the same score.</p>
-        <a href="assets/project.svg">
+        <p>In 180 sessions with Lorebin 0.14.0 on its own repository, Claude Sonnet 5.5 and GPT-6.1 Terra recovered past measurements in 3 of 12 attempts with the Git history, 12 of 12 with the Lorebin records and no Git history, and 12 of 12 with both. Together they passed all 48 other attempts in every setup. On the measurement questions, sessions with the records alone used about a quarter of the input tokens of sessions with Git alone.</p>
+        <a href="assets/project.svg?v=9">
           <picture>
-            <source media="(max-width: 760px)" srcset="assets/project-mobile.svg" width="390" height="844">
-            <img src="assets/project.svg" width="1120" height="800" alt="Tasks passed by question type and model, with median calls and seconds for questions each model solved in all three setups">
+            <source media="(max-width: 760px)" srcset="assets/project-mobile.svg?v=9" width="390" height="655">
+            <img src="assets/project.svg?v=9" width="1120" height="541" alt="Tasks passed, median calls, median seconds and input tokens for each model and setup">
           </picture>
         </a>
         <p><a href="https://github.com/anoopkcn/lorebin/blob/HEAD/tests/benchmark/project/RESULTS.md">View results by question</a> or <a href="https://github.com/anoopkcn/lorebin/tree/HEAD/tests/benchmark/project">repeat the benchmark</a>. An <a href="https://github.com/anoopkcn/lorebin/blob/HEAD/tests/benchmark/history/RESULTS.md">earlier comparison</a> also tested code changes.</p>
@@ -63,17 +62,7 @@
           <label>
             <input class="hidden" type="radio" name="example" value="resume">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v5h5M3 10a9 9 0 1 1 1 7m8-10v6l4 2"/></svg>
-            Resume an investigation
-          </label>
-          <label>
-            <input class="hidden" type="radio" name="example" value="projects">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>
-            Search across projects
-          </label>
-          <label>
-            <input class="hidden" type="radio" name="example" value="suggestions">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13 6 4h12l3 9v7H3zM3 13h5l2 3h4l2-3h5"/></svg>
-            Send and review a finding
+            Hand off a task
           </label>
           <label>
             <input class="hidden" type="radio" name="example" value="decision">
@@ -81,9 +70,19 @@
             Trace a decision
           </label>
           <label>
-            <input class="hidden" type="radio" name="example" value="ready">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 6 3 3 5-6M13 7h9M2 16l3 3 5-6m3 4h9"/></svg>
-            Find unblocked tasks
+            <input class="hidden" type="radio" name="example" value="retest">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5v5h-5M20 10a8.5 8.5 0 1 0 .4 4.5M8.5 12.5l2.5 2.5 4.5-5"/></svg>
+            Check what to retest
+          </label>
+          <label>
+            <input class="hidden" type="radio" name="example" value="review">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM12 8v5m-2.5-2.5h5M9.5 17h5"/></svg>
+            Review a change
+          </label>
+          <label>
+            <input class="hidden" type="radio" name="example" value="projects">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>
+            Search other projects
           </label>
         </fieldset>
       </div>
@@ -130,155 +129,152 @@
           </fieldset>
         </div>
         <div class="screen" role="region" aria-label="Terminal output">
-        <pre class="projects"><code class="developer"><i>$</i> lorebin project connections
-<samp class="connection"><span>p-8m3m59asqwqv8d35</span>  <em>[enabled]</em>         /work/docs-theme</samp>
-<samp class="record">  <b>Slug:</b>             <span>docs-theme</span></samp>
+        <pre class="projects"><code class="developer"><i>$</i> lorebin search <em>"time zone"</em> <span>--project</span> <span>date-lib</span>
+<samp class="plain"><span>date-lib/79x02e9kexnh</span>  finding · 46d ago · <span>restore-time-zone</span></samp>
+<samp class="plain">Restore the time zone in test teardown</samp>
 
-<i>$</i> lorebin search <span>--brief</span> <em>"broken links"</em>
-<samp class="brief"><span>wv39stm5qx8d</span>  Fix broken links in the published README</samp>
-<samp class="qualified"><span>p-8m3m59asqwqv8d35</span>/<wbr><span>k7mx4p9q2v8d</span>  Fix broken links on project sites</samp>
+<samp class="plain">  A test that sets TZ changes every later test in the same process.</samp>
 
-<i>$</i> lorebin show <span>docs-theme/k7mx</span> <span>--brief</span>
-<b>Fix broken links on project sites</b>
+<samp class="plain">1 result shown</samp>
 
-<span>k7mx4p9q2v8d</span> · closed work · project-links
+<i>$</i> lorebin show <span>date-lib/restore-time-zone</span>
+<samp class="plain"><b>Restore the time zone in test teardown</b></samp>
 
-<b>Progress</b>
-  Replaced /install/ with install/ to keep the project path.</code><code class="agent"><span class="prompt"><b>You</b>
-Has a connected project fixed a broken install link?</span>
+<samp class="plain"><span>79x02e9kexnh</span> · finding · <span>restore-time-zone</span> · 2 Nov 2026, 22:39 UTC</samp>
+
+<samp class="plain">A test that sets TZ changes every later test in the same process.</samp></code><code class="agent"><span class="prompt"><b>You</b>
+Has <span>date-lib</span> seen this time zone problem?</span>
 <b>Agent</b>
-<kbd><i>$</i> lorebin project connections</kbd>
-<samp class="connection"><span>p-8m3m59asqwqv8d35</span>  <em>[enabled]</em>         /work/docs-theme</samp>
-<samp class="record">  <b>Slug:</b>             <span>docs-theme</span></samp>
+<kbd><i>$</i> lorebin search <em>"time zone"</em> <span>--project</span> <span>date-lib</span></kbd>
+<samp class="plain"><span>date-lib/79x02e9kexnh</span>  finding · 46d ago · <span>restore-time-zone</span></samp>
+<samp class="plain">Restore the time zone in test teardown</samp>
 
-<kbd><i>$</i> lorebin search <span>--brief</span> <em>"broken links"</em> <span>--status</span> closed</kbd>
-<samp class="qualified"><span>p-8m3m59asqwqv8d35</span>/<wbr><span>k7mx4p9q2v8d</span>  Fix broken links on project sites</samp>
+<samp class="plain">  A test that sets TZ changes every later test in the same process.</samp>
 
-<kbd><i>$</i> lorebin show <span>docs-theme/k7mx</span> <span>--full --json</span></kbd>
+<samp class="plain">1 result shown</samp>
 
-Yes. <em>docs-theme</em> changed /install/ to install/ so the link stays under /project/.</code></pre>
-        <pre class="suggestions"><code class="developer"><i>$</i> lorebin proposal list <span>--type</span> finding
-<samp class="list-row"><span>s-1hme</span>  <em>[pending finding]</em>  Test links under a subdirectory</samp>
-<samp class="list-row">        <b>From:</b>              <span>p-8m3m59asqwqv8d35</span></samp>
+Yes. <em>date-lib</em> found that a test which sets TZ changes every later test in the same process. That is another project's result, so I'll confirm it in our suite before relying on it.</code></pre>
+        <pre class="review"><code class="developer"><i>$</i> git add tests/timezone.zig
+<i>$</i> lorebin review <span>--staged</span>
+<samp class="plain">Staged changes (Git index for the next commit)</samp>
+<samp class="plain">1 changed file in this project.</samp>
 
-<i>$</i> lorebin show <span>s-1hme</span> <span>--full</span>
-<samp class="submission"><span>s-1hmezt52xv8d</span>  <em>[pending finding]</em>  Test links under a subdirectory</samp>
-<samp class="record">  <b>From:</b>             <span>p-8m3m59asqwqv8d35</span></samp>
-<samp class="record">  <b>Origin:</b>           <span>p-8m3m59asqwqv8d35</span>/<wbr><span>k7mx4p9q2v8d</span></samp>
-
-Preview at /project/ and check that install/ opens /project/install/.
-
-<i>$</i> lorebin proposal accept <span>s-1hme</span>
-<span>1hmfzt52xv8d</span></code><code class="agent"><span class="prompt"><b>You</b>
-Send the link check from <span>docs-theme</span> to <span>site</span> for review.</span>
+<samp><span>svxt5hp4kewe</span>  <em>[closed work]</em>     Fix the date test</samp>
+<samp class="record">  <b>Slug:</b>             <span>date-test</span></samp>
+<samp class="record">  <b>Verification:</b>     Unverified</samp>
+<samp class="record">  <b>Removed:</b>          tests/timezone.zig:5 (restoreTZ)</samp>
+<samp class="record">  <b>Text only:</b>        restoreTZ</samp>
+<samp class="record">  <b>Path:</b>             .lorebin/records/<wbr>svxt5hp4kewe/<wbr>RECORD.md:16</samp>
+<samp class="record">  <b>Resolution:</b>       Calling restoreTZ after the time zone test fixed both test orders.</samp></code><code class="agent"><span class="prompt"><b>You</b>
+I removed an unused call from tests/timezone.zig. Is it safe to commit?</span>
 <b>Agent</b>
-<kbd><i>$</i> lorebin project connections <span>--json</span></kbd>
-<kbd><i>$</i> lorebin show <span>project-links</span> <span>--full --json</span></kbd>
-<kbd><i>$</i> lorebin proposal send <span>site</span> <em>"Test links under a subdirectory"</em> <span>--type</span> finding <span>--source</span> <span>project-links</span> <span>-m</span> <em>"Preview at /project/ and check that install/ opens /project/install/."</em></kbd>
-<span>s-1hmezt52xv8d</span>
+<kbd><i>$</i> lorebin review <span>--staged</span></kbd>
+<samp class="plain">Staged changes (Git index for the next commit)</samp>
+<samp class="plain">1 changed file in this project.</samp>
 
-<kbd><i>$</i> lorebin proposal list <span>--sent</span> <span>--type</span> finding</kbd>
-<samp class="list-row"><span>s-1hme</span>  <em>[pending finding]</em>  Test links under a subdirectory</samp>
-<samp class="list-row">        <b>To:</b>                <span>p-4v9q3s0dk569ay7c</span></samp>
+<samp><span>svxt5hp4kewe</span>  <em>[closed work]</em>     Fix the date test</samp>
+<samp class="record">  <b>Slug:</b>             <span>date-test</span></samp>
+<samp class="record">  <b>Verification:</b>     Unverified</samp>
+<samp class="record">  <b>Removed:</b>          tests/timezone.zig:5 (restoreTZ)</samp>
+<samp class="record">  <b>Text only:</b>        restoreTZ</samp>
+<samp class="record">  <b>Path:</b>             .lorebin/records/<wbr>svxt5hp4kewe/<wbr>RECORD.md:16</samp>
+<samp class="record">  <b>Resolution:</b>       Calling restoreTZ after the time zone test fixed both test orders.</samp>
 
-The finding is in the <span>site</span> inbox as <span>s-1hmezt52xv8d</span>.</code></pre>
-        <pre class="resume"><code class="developer"><i>$</i> lorebin record list <span>--updated</span>
-<samp class="list-row"><span>wv39</span>  <em>[open work]</em>  Fix broken links in the published README</samp>
-<samp class="list-row">      <b>Slug:</b>        <span>broken-links</span></samp>
-<samp class="list-row">      <b>Updated:</b>     2026-12-12T21:46:00.000Z</samp>
+Not yet. The line you removed calls <em>restoreTZ</em>, and task <span>date-test</span> was closed by adding that call. Without it the date test should fail again.</code></pre>
+        <pre class="retest"><code class="developer"><i>$</i> lorebin record verify <span>g7h75w36ngpn</span> <span>--now</span> \
+  <span>--input</span> tests/date.zig <span>--tool</span> zig=0.17
+<span>g7h75w36ngpn</span>
 
-<i>$</i> lorebin show <span>broken-links</span> <span>--brief</span>
-<b>Fix broken links in the published README</b>
+<i>$</i> lorebin record verify <span>--stale</span> <span>--tool</span> zig=0.18
+<samp><span>g7h75w36ngpn</span>  <em>[stale]</em>           The time zone test leaks its setting</samp>
+<samp class="record">  <b>Last check:</b>       2026-12-18T22:39:57.191Z</samp>
+<samp class="record">  <b>Recheck:</b>          zig 0.17 -&gt; 0.18</samp></code><code class="agent"><span class="prompt"><b>You</b>
+We upgraded Zig to 0.18. Which results should we check again?</span>
+<b>Agent</b>
+<kbd><i>$</i> lorebin record verify <span>--stale</span> <span>--tool</span> zig=0.18</kbd>
+<samp><span>g7h75w36ngpn</span>  <em>[stale]</em>           The time zone test leaks its setting</samp>
+<samp class="record">  <b>Last check:</b>       2026-12-18T22:39:57.191Z</samp>
+<samp class="record">  <b>Recheck:</b>          zig 0.17 -&gt; 0.18</samp>
 
-<span>wv39stm5qx8d</span> · open work · broken-links
+One finding was last checked with <em>Zig 0.17</em>: the time zone test leaks its setting. Run the date test after the time zone test to confirm that it still holds.</code></pre>
+        <pre class="decision"><code class="developer"><i>$</i> lorebin remember <em>"Run tests in UTC"</em> <span>--type</span> decision <span>--slug</span> <span>utc-tests</span> \
+  <span>--based-on</span> <span>g7h75w36ngpn</span> <span>--rationale</span> <em>"A fixed zone keeps test order stable."</em>
+<span>vmqaycg1qj5q</span>
 
-<b>Next step</b>
-  Try install/ in /project/
+<i>$</i> lorebin explain <span>utc-tests</span>
+<samp><span>vmqaycg1qj5q</span>  <em>[decision]</em>        Run tests in UTC</samp>
+<samp class="record">  <b>Slug:</b>             <span>utc-tests</span></samp>
+<samp class="record">  <b>Rationale:</b>        A fixed zone keeps test order stable.</samp>
+<samp class="record">  <b>State:</b>            current, matches</samp>
+<samp class="record">  <b>Verification:</b>     Unverified</samp>
+<samp class="record">  <b>Based on:</b>         <span>g7h75w36ngpn</span></samp>
 
-<b>Progress</b>
-  Root-relative links skip the project directory.
+<samp><span>g7h75w36ngpn</span>  <em>[finding]</em>         The time zone test leaks its setting</samp>
+<samp class="record">  <b>Summary:</b>          The date test fails when the time zone test runs first.</samp>
+<samp class="record">  <b>State:</b>            current, matches</samp>
+<samp class="record">  <b>Verification:</b>     Unverified</samp></code><code class="agent"><span class="prompt"><b>You</b>
+Why do our tests run in UTC?</span>
+<b>Agent</b>
+<kbd><i>$</i> lorebin explain <span>utc-tests</span></kbd>
+<samp><span>vmqaycg1qj5q</span>  <em>[decision]</em>        Run tests in UTC</samp>
+<samp class="record">  <b>Slug:</b>             <span>utc-tests</span></samp>
+<samp class="record">  <b>Rationale:</b>        A fixed zone keeps test order stable.</samp>
+<samp class="record">  <b>State:</b>            current, matches</samp>
+<samp class="record">  <b>Verification:</b>     Unverified</samp>
+<samp class="record">  <b>Based on:</b>         <span>g7h75w36ngpn</span></samp>
 
-<b>Verification</b>
-  The link works at / but fails at /project/.</code><code class="agent"><span class="prompt"><b>You</b>
-Save the next check in <span>broken-links</span> so I can switch agents.</span>
+<samp><span>g7h75w36ngpn</span>  <em>[finding]</em>         The time zone test leaks its setting</samp>
+<samp class="record">  <b>Summary:</b>          The date test fails when the time zone test runs first.</samp>
+<samp class="record">  <b>State:</b>            current, matches</samp>
+<samp class="record">  <b>Verification:</b>     Unverified</samp>
+
+The team chose UTC so that test order cannot change the results. The decision rests on finding <span>g7h75w36ngpn</span>: the date test failed whenever the time zone test ran first.</code></pre>
+        <pre class="resume"><code class="developer"><i>$</i> lorebin work add <em>"Fix the date test"</em> <span>--slug</span> <span>date-test</span> \
+  <span>--next</span> <em>"Restore the time zone after the time zone test."</em>
+<span>svxt5hp4kewe</span>
+
+<i>$</i> lorebin record edit <span>date-test</span> <span>--append</span> Attempts \
+  <span>-m</span> <em>"Clearing the test cache did not help."</em>
+<span>svxt5hp4kewe</span>
+
+<i>$</i> lorebin work inspect <span>date-test</span>
+<samp><span>svxt5hp4kewe</span>  <em>[open work]</em>       Fix the date test</samp>
+<samp class="record">  <b>Slug:</b>             <span>date-test</span></samp>
+<samp class="record">  <b>Attempts:</b>         Clearing the test cache did not help.</samp>
+<samp class="record">  <b>Next step:</b>        Restore the time zone after the time zone test.</samp></code><code class="agent"><span class="prompt"><b>You</b>
+I have to stop. Save what we ruled out in <span>date-test</span>.</span>
 <b>Codex</b>
-<kbd><i>$</i> lorebin record edit <span>broken-links</span> <span>--replace</span> <em>"Next step"</em> <span>-m</span> <em>"Try install/ in /project/"</em></kbd>
-Saved the next check in <span>wv39stm5qx8d</span>.
+<kbd><i>$</i> lorebin record edit <span>date-test</span> <span>--append</span> Attempts <span>-m</span> <em>"Clearing the test cache did not help."</em></kbd>
+Saved in <span>svxt5hp4kewe</span>.
 <span class="prompt"><b>You</b>
-Resume <span>broken-links</span>.</span>
+Resume <span>date-test</span>.</span>
 <b>OpenCode</b>
-<kbd><i>$</i> lorebin work inspect <span>broken-links</span> <span>--json</span></kbd>
+<kbd><i>$</i> lorebin work inspect <span>date-test</span></kbd>
+<samp><span>svxt5hp4kewe</span>  <em>[open work]</em>       Fix the date test</samp>
+<samp class="record">  <b>Slug:</b>             <span>date-test</span></samp>
+<samp class="record">  <b>Attempts:</b>         Clearing the test cache did not help.</samp>
+<samp class="record">  <b>Next step:</b>        Restore the time zone after the time zone test.</samp>
 
-I'll check that install/ opens /project/install/ on the published site.</code></pre>
-        <pre class="decision"><code class="developer"><i>$</i> lorebin record list <span>--type</span> decision
-<samp class="list-row"><span>wv3a</span>  <em>[decision]</em>  Use relative links in project docs</samp>
-<samp class="list-row">      <b>Slug:</b>       <span>relative-links</span></samp>
+Clearing the cache is ruled out, so I'll skip it. Next I'll make the time zone test restore its setting and run both test orders.</code></pre>
+        <pre class="search"><code class="developer"><i>$</i> lorebin remember <em>"The time zone test leaks its setting"</em> \
+  <span>--file</span> tests/date.zig \
+  <span>-m</span> <em>"The date test fails when the time zone test runs first."</em>
+<span>g7h75w36ngpn</span>
 
-<i>$</i> lorebin show <span>relative-links</span>
-<b>Use relative links in project docs</b>
-
-<span>wv3ahz7zm98d</span> · decision · relative-links · 12 Dec 2026, 21:50 UTC
-
-The site can live under /project/. Links starting with / skip that directory.
-
-<b>Source</b>
-  <span>wv39stm5qx8d</span></code><code class="agent"><span class="prompt"><b>You</b>
-Why do we use relative links? Check the original investigation.</span>
-<b>Agent</b>
-<kbd><i>$</i> lorebin record list <span>--type</span> decision</kbd>
-<samp class="list-row"><span>wv3a</span>  <em>[decision]</em>  Use relative links in project docs</samp>
-<samp class="list-row">      <b>Slug:</b>       <span>relative-links</span></samp>
-
-<kbd><i>$</i> lorebin show <span>relative-links</span> <span>--json</span></kbd>
-<kbd><i>$</i> lorebin show <span>wv39stm5qx8d</span> <span>--json</span></kbd>
-
-Decision <span>relative-links</span> cites task <span>broken-links</span>. The team found that /install/ took visitors out of /project/. Using install/ kept them on the project site.</code></pre>
-        <pre class="ready"><code class="developer"><i>$</i> lorebin work add <em>"Publish the docs"</em> <span>--slug</span> <span>publish-docs</span> <span>--depends-on</span> <span>review-guide</span>
-<span>x40r9ha16n8d</span>
-
-<i>$</i> lorebin work list <span>--ready</span>
-<samp class="list-row"><span>x40r5</span>  <em>[open work]</em>  Review the installation guide</samp>
-<samp class="list-row">       <b>Slug:</b>        <span>review-guide</span></samp>
-
-<i>$</i> claim=$(lorebin work claim <span>review-guide</span>)
-<i>$</i> lorebin work finish <span>"$claim"</span>
-<span>x40r5n8fmb8d</span>
-
-<i>$</i> lorebin work list <span>--ready</span>
-<samp class="list-row"><span>x40r9</span>  <em>[open work]</em>  Publish the docs</samp>
-<samp class="list-row">       <b>Slug:</b>        <span>publish-docs</span></samp></code><code class="agent"><span class="prompt"><b>You</b>
-What's ready to start? Can we publish the docs?</span>
-<b>Agent</b>
-<kbd><i>$</i> lorebin work list <span>--ready</span></kbd>
-<samp class="list-row"><span>x40r5</span>  <em>[open work]</em>  Review the installation guide</samp>
-<samp class="list-row">       <b>Slug:</b>        <span>review-guide</span></samp>
-
-<kbd><i>$</i> lorebin show <span>publish-docs</span> <span>--json</span></kbd>
-
-You can review the installation guide now. Once you close <span>review-guide</span>,
-<span>publish-docs</span> will appear in <span>lorebin work list --ready</span>.</code></pre>
-        <pre class="search"><code class="developer"><i>$</i> lorebin remember <em>"Third attempts recovered uploads"</em> \
-  <span>--file</span> settings.json <span>-m</span> <em>"89 of 141 third attempts succeeded."</em> \
-  <span>--scope</span> <em>"Uploads during the incident window."</em>
-<span>r3nw8v2bk5ft</span>
-
-<i>$</i> lorebin recall <em>"third attempt"</em>
-<samp><span>r3nw8v2bk5ft</span>  <em>[finding]</em>         Third attempts recovered uploads</samp>
-<samp class="record">  <b>Passage:</b>          89 of 141 third attempts succeeded.</samp>
-<samp class="record">  <b>Applicability:</b>    Uploads during the incident window.</samp>
+<i>$</i> lorebin recall <em>"date test fails"</em>
+<samp><span>g7h75w36ngpn</span>  <em>[finding]</em>         The time zone test leaks its setting</samp>
+<samp class="record">  <b>Passage:</b>          The date test fails when the time zone test runs first.</samp>
 <samp class="record">  <b>Verification:</b>     Unverified</samp>
-<samp class="record">  <b>Path:</b>             .lorebin/records/<wbr>r3nw8v2bk5ft/<wbr>RECORD.md:8</samp></code><code class="agent"><span class="prompt"><b>You</b>
-How many uploads needed a third attempt to succeed?</span>
+<samp class="record">  <b>Path:</b>             .lorebin/records/<wbr>g7h75w36ngpn/<wbr>RECORD.md:8</samp></code><code class="agent"><span class="prompt"><b>You</b>
+Why does the date test fail only in the full suite?</span>
 <b>Agent</b>
-<kbd><i>$</i> lorebin recall <em>"third attempt"</em></kbd>
-<samp><span>r3nw8v2bk5ft</span>  <em>[finding]</em>         Third attempts recovered uploads</samp>
-<samp class="record">  <b>Passage:</b>          89 of 141 third attempts succeeded.</samp>
-<samp class="record">  <b>Applicability:</b>    Uploads during the incident window.</samp>
+<kbd><i>$</i> lorebin recall <em>"date test fails in the full suite"</em></kbd>
+<samp><span>g7h75w36ngpn</span>  <em>[finding]</em>         The time zone test leaks its setting</samp>
+<samp class="record">  <b>Passage:</b>          The date test fails when the time zone test runs first.</samp>
 <samp class="record">  <b>Verification:</b>     Unverified</samp>
-<samp class="record">  <b>Path:</b>             .lorebin/records/<wbr>r3nw8v2bk5ft/<wbr>RECORD.md:8</samp>
+<samp class="record">  <b>Path:</b>             .lorebin/records/<wbr>g7h75w36ngpn/<wbr>RECORD.md:8</samp>
 
-During the incident, <em>89 uploads</em> succeeded on the third attempt.
-We would need a fresh count to estimate the impact today.</code></pre>
+An earlier session found that the date test fails when the <em>time zone test</em> runs first. Nobody has recorded a check of that finding, so I'll reproduce it before changing code.</code></pre>
         </div>
         <div class="playback" hidden>
           <button type="button" aria-label="Play">
@@ -297,7 +293,7 @@ We would need a fresh count to estimate the impact today.</code></pre>
       <article>
         <h2>Trace a decision</h2>
         <p>See why your team made a decision and which investigation led to it. If the decision changed, follow the link to its replacement.</p>
-        <a href="docs/#decision-history">Link decisions to investigations</a>
+        <a href="docs/#decisions">Link decisions to investigations</a>
       </article>
       <article>
         <h2>Hand off a task</h2>
@@ -309,32 +305,32 @@ We would need a fresh count to estimate the impact today.</code></pre>
       <article>
         <h2>Check past findings</h2>
         <p>See which files, tools and dependencies have changed since someone last checked a result.</p>
-        <a href="docs/#cmd-record-verify">Inspect a past check</a>
+        <a href="docs/#retest">Inspect a past check</a>
       </article>
       <article>
         <h2>Markdown and Git</h2>
         <p>Review findings and decisions alongside the code they describe. Commit the records to share them with everyone who clones the repository.</p>
-        <a href="docs/#share-records">Share records and attachments</a>
+        <a href="docs/#git">Share records and attachments</a>
       </article>
       <article>
         <h2>Inbox and outbox</h2>
         <p>Use <code>--propose</code> to propose a decision before it takes effect. Review local and incoming proposals in the inbox. Track proposals sent to other projects in the outbox.</p>
-        <a href="docs/#suggestions">Propose and review records</a>
+        <a href="docs/#proposals">Propose and review records</a>
       </article>
       <article>
         <h2>JSON output</h2>
         <p>Scripts can read the file, line number and text of each match as JSON. You can limit results by record count or byte size.</p>
-        <a href="docs/#search-json">See the JSON fields</a>
+        <a href="docs/#scripts">See the JSON fields</a>
       </article>
       <article>
         <h2>Offline search</h2>
         <p>Search all five record types without a network connection. Results include matching passages from closed tasks.</p>
-        <a href="docs/#search">Search the records</a>
+        <a href="docs/#find">Search the records</a>
       </article>
       <article>
         <h2>Review a change</h2>
         <p>Find earlier investigations by the files and identifiers in a Git diff. Check the evidence before removing a workaround.</p>
-        <a href="docs/#cmd-review">Review staged or unstaged edits</a>
+        <a href="docs/#review">Review staged or unstaged edits</a>
       </article>
     </section>
     <section id="install">
@@ -346,10 +342,10 @@ We would need a fresh count to estimate the impact today.</code></pre>
       <p>The <code>export</code> command updates <code>PATH</code> for this shell. Add that line to your shell profile to keep the setting.</p>
       <p>On Windows x64, follow the <a href="docs/#powershell">PowerShell instructions</a> to download and verify the release.</p>
       <h3>Start a project</h3>
-      <p>Run this command from your project root to create the <code>.lorebin/</code> directory for your records. If it already exists, you can <a href="docs/#pick-up-a-task">pick up a task</a>.</p>
+      <p>Run this command from your project root to create the <code>.lorebin/</code> directory for your records. If it already exists, you can <a href="docs/#handoff">pick up a task</a>.</p>
       <pre class="commands"><code><b>lorebin</b> init</code></pre>
       <h3>Set up the agent skill (optional)</h3>
-      <p>Any agent that can run shell commands can use Lorebin. The optional <a href="docs/#agent-skill">skill</a> tells agents when to search and what to save. Setup detects Codex, Claude Code, OpenCode, Pi and Antigravity.</p>
+      <p>Any agent that can run shell commands can use Lorebin. The optional <a href="docs/#agents">skill</a> tells agents when to search and what to save. Setup detects Codex, Claude Code, OpenCode, Pi and Antigravity.</p>
       <pre class="commands"><code><b>lorebin</b> skill setup</code></pre>
     </section>
   </main>
