@@ -2,7 +2,7 @@
 
 Lorebin keeps engineering memory in your project so developers and coding agents can use it across sessions. Save a measurement, a failed approach or the reason behind a decision. When someone returns to the same problem, Lorebin shows the evidence, what replaced earlier advice and which checks may need repeating.
 
-Lorebin stores local records as Markdown and builds a SQLite search index. Git is optional.
+Lorebin stores local records as Markdown and builds a SQLite search index. Use it offline or [share one project across machines](#share-a-project-across-machines) with the optional service. Git is optional.
 
 **Did fixing typos ever make search worse?** In one experiment, spelling correction recovered eight incomplete searches but pushed a useful result out of first place in three cases. Sonnet and Terra both missed that regression count with the code and Git history alone. Both found it with access to the [saved measurement](.lorebin/records/8f7nw2bfyc40/RECORD.md).
 
@@ -208,11 +208,13 @@ lorebin proposal history "$proposal"
 | `lorebin proposal list --sent --status accepted` | Sent proposals the recipient accepted and the resulting record IDs |
 | `lorebin proposal list --both` | Active inbox items and all sent proposals together |
 
+Use `lorebin policy set acceptance automatic --from tester --type observation --require metric` on a shared host to delegate review of measurements from one agent. Preview with `lorebin proposal process --dry-run` and apply with `lorebin proposal process`. Possible duplicates and decisions stay pending. Manual review is the default.
+
 Active means `pending` or `accepting`. Add `--all` to either direction to include past outcomes. Local proposals appear only in the inbox. The sender and recipient see the same proposal ID. Standalone projects keep reviews and local labels in the receiving registry. Shared hosts store their own inbox and hide private reviews from workers. Local labels and merging with `--into` are standalone operations.
 
 ## Add and complete a task
 
-Run `lorebin work` for help. Use `lorebin work list` to see tasks and `lorebin work list --ready` to see which ones have no open prerequisites or active claims. Each worker needs its own local `LOREBIN_AGENT` name.
+Run `lorebin work` for help. Use `lorebin work list` to see tasks and `lorebin work list --ready` to see which ones have no open prerequisites or active claims. Each worker needs its own local `LOREBIN_AGENT` name or shared credential.
 
 With `work list --json`, `.result` lists the matching tasks. The top-level `.attempts` array contains only active claims for those tasks, in the same order. Match each claim's `task` to the task's `id`. Unclaimed tasks have no entry in `.attempts`.
 
@@ -231,6 +233,39 @@ Omit the task ID to claim the next ready item. Use `--tag TAG` to select suitabl
 
 Use `--request-id KEY` on a coordinated write you may have to retry. Repeat the same operation with the same key if the connection drops. A retry returns the saved result, including an empty poll. Use a fresh key for a new poll. A receipt cannot extend a lease. Make external operations safe to retry separately.
 
+## Share a project across machines
+
+Standalone Lorebin needs neither Git nor a service. Separate copies can diverge. For a common queue and accepted history, choose one reviewed checkout as the host. Run these commands there and deliver each token privately to its worker.
+
+```sh
+lorebin policy grant importer --role worker
+lorebin policy grant reviewer --role editor
+lorebin serve --listen 127.0.0.1:7474
+```
+
+The server listens on loopback. On another machine, forward the port with `ssh -N -L 7474:127.0.0.1:7474 HOST` in a separate terminal, or use an HTTPS reverse proxy. Set `LOREBIN_TOKEN` through your secret manager. In an empty checkout run the following commands.
+
+```sh
+lorebin project join http://127.0.0.1:7474
+lorebin status
+lorebin work claim --json --request-id importer-poll-001
+```
+
+| Role | Permissions within this project |
+| --- | --- |
+| Reader | Read accepted records and queue state |
+| Worker | Also claim work, submit proposals, report and finish its own attempts |
+| Editor | Also publish and revise records, review proposals and manage tasks |
+| Owner | Also approve decisions and change decision records |
+
+The host operator manages credentials and policy. A grant covers the whole project. Keep the required inputs for shared findings and decisions in that project. An independent local reproduction can cite an outside source. Keep material requiring different access in a separate project. Use `policy revoke NAME` to revoke access. Reissuing a grant replaces its token.
+
+Shared clients keep a local snapshot and search index. The default requires a live credential check before reading. To allow cached reads for up to 15 minutes after a refresh, run `lorebin policy set offline 900` on the host. Previously disclosed files can still be read outside Lorebin. Use a private checkout and keep its snapshot out of version control. Run `lorebin sync` for a fresh snapshot, especially after a restore. Edit shared records through Lorebin. Sync stops if it encounters conflicting files in the checkout.
+
+Use `remember TITLE --draft` or `work add TITLE --draft` to keep new material offline. Use `record edit ID --draft` to prepare a correction against a known revision. Inspect drafts with `draft list` and `show DRAFT`. Use `draft submit DRAFT` to publish or add `--propose` for a new proposal. Stale submissions keep their original draft. You can also join from a copy with the same project ID. Lorebin saves differing records as drafts for review. Use `project leave` to restore the previous local records while keeping drafts.
+
+Back up the host's entire `.lorebin/` with writers stopped. The durable `.lorebin/state/` contains history, grants, claims, receipts and pending writes. Only `.lorebin/cache/` is disposable. Restart a restored host with `lorebin serve --restore` to start a new generation and invalidate previous attempts.
+
 ## Cite and compare runs
 
 Use the same producer and run IDs when reporting the same experiment. Give each event an ID. A reproduction gets a new run ID. For an exact lookup, identify the producer, run, subject, metric and event. Use `--from` and `--to` for elapsed time.
@@ -248,7 +283,7 @@ This example resolves to 1.5 seconds. Repeated reports contribute their citation
 
 Use `record history ID` to find saved revisions. Read exact bytes with `show ID --revision HASH --format markdown` and pin a citation with `--source PROJECT/ID@HASH` or `--based-on ID@HASH`. A missing revision returns exit code 3.
 
-Removing a record drops it from the current view and search index. To read a saved revision after removal, use the full record ID for both `record history` and `show --revision`.
+Removing a record drops it from the current view and search index. To read a saved revision after removal, use the full record ID for both `record history` and `show --revision`. A joined checkout needs access to its host to fetch older revisions.
 
 ## Hand off a task
 

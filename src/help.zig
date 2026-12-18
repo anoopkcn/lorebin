@@ -149,9 +149,10 @@ pub const overview =
     \\
     \\Projects:
     \\  init            Initialize a local project
-    \\  project         Manage checkouts and connections
-    \\  policy          Manage checks and acceptance
-    \\  sync            Refresh the search index
+    \\  project         Manage checkouts, connections and sharing
+    \\  policy          Manage permissions, checks and acceptance
+    \\  serve           Share this project through an optional service
+    \\  sync            Refresh shared records and the search index
     \\
     \\Tools:
     \\  doctor          Check links and report conflicts
@@ -338,6 +339,8 @@ const edit_links = blk: {
 fn projectAction(action: commands.Project) Page {
     return switch (action) {
         .show => page("Describe this checkout.", "project show", &.{}, ""),
+        .join => page("Join a shared project from an empty or matching checkout.", "project join URL", &.{}, "Set LOREBIN_TOKEN before joining. Use HTTPS or an SSH tunnel to reach a remote host.\n\nExample:\n  lorebin project join http://127.0.0.1:7474"),
+        .leave => page("Detach from the service and keep private drafts.", "project leave", &.{}, ""),
         .upgrade => page("Assign a project ID if missing.", "project upgrade", &.{},
             \\Commit .lorebin/id so other checkouts share this identity.
             \\Projects with date-based record IDs need a separate migration first.
@@ -603,14 +606,17 @@ pub fn command(cmd: Command) Page {
             .discard => page("Discard a private draft.", "draft discard ID", &.{}, ""),
         },
         .policy => |a| switch (a) {
-            .show => page("Show automation rules.", "policy show", &.{}, ""),
+            .show => page("Show automation rules and access grants.", "policy show", &.{}, ""),
             .set => page("Change an automation rule.", "policy set SETTING VALUE", &.{
                 .{ "--from NAME", "Accept only from this sender" },
                 .{ "--type TYPE", "Accept only work or observation" },
                 .{ "--require CHECK", "Require a metric, command or subject" },
-            }, "Use acceptance manual|automatic|disabled, or checks optional|required.\n Limit automatic acceptance to work or observations.\n\nPossible duplicates stay pending.\n\nExample:\n  lorebin policy set acceptance automatic --from tester --type observation --require metric"),
+            }, "Use acceptance manual|automatic|disabled, checks optional|required or\noffline SECONDS. Limit automatic acceptance to work or observations.\n\nPossible duplicates stay pending.\n\nExample:\n  lorebin policy set acceptance automatic --from tester --type observation --require metric"),
+            .grant => page("Issue a credential for a shared project.", "policy grant AGENT --role reader|worker|editor|owner", &.{}, "Store the returned token securely. Granting access again replaces the previous token.\n\nExample:\n  lorebin policy grant tester --role worker"),
+            .revoke => page("Revoke an agent's credential.", "policy revoke AGENT", &.{}, ""),
         },
         .status => page("Show project and work state.", "status", &.{}, ""),
+        .serve => page("Share a project with other machines.", "serve [--listen IP:PORT] [--restore]", &.{}, "Listens on loopback. Grant credentials with policy grant before connecting.\nUse --restore only when bringing a restored backup online to invalidate prior leases.\n\nExample:\n  lorebin serve --listen 127.0.0.1:7474"),
         .help => page("Show the command menu or help for a specific command.", "help [--all | COMMAND [SUBCOMMAND]]", &.{},
             \\Examples:
             \\  lorebin help
@@ -730,7 +736,8 @@ pub fn command(cmd: Command) Page {
             \\Use 'search --similar --id ID' for related work. Read proposal reviews
             \\with 'proposal history ID'.
         ),
-        .sync => page("Refresh the local search index.", "sync [ID ...]", &.{},
+        .sync => page("Refresh a shared snapshot or rebuild the local search index.", "sync [ID ...]", &.{},
+            \\On a joined checkout, run 'sync' without IDs to fetch the latest snapshot.
             \\In standalone mode, supply full IDs to check just those records.
             \\Without IDs, check all records. Use this after a merge, branch switch
             \\or other external changes when you do not know every affected ID.

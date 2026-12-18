@@ -39,6 +39,7 @@ pub fn send(c: Session, request: api.Request) !api.Reply {
     var r = request;
     const s = c.state;
     r.key = r.key orelse c.key;
+    if (try s.setting("url")) |url| return @import("share.zig").send(s, c.init.environ_map, url, r);
     const reg = Registry.openLocal(c.init, s.project);
     defer if (reg) |g| g.close();
     return api.perform(s, reg, .{ .name = c.actor }, r);
@@ -149,6 +150,25 @@ pub fn policy(c: Session, out: Output, cmd: commands.Policy, name: ?Str, value: 
         errdefer s.rollback();
         if (eq(setting, "acceptance")) try s.set("delegation", try s.encode(rule));
         try s.set(setting, v);
+        try s.exec("COMMIT");
+    } else if (cmd == .grant) {
+        try validateName(name.?);
+        const role = std.meta.stringToEnum(api.Role, value.?) orelse return error.InvalidInput;
+        var secret: [32]u8 = undefined;
+        try p.io.randomSecure(&secret);
+        const token = try p.arena.print("lb_{s}", .{std.fmt.bytesToHex(secret, .lower)});
+        try s.exec("BEGIN IMMEDIATE");
+        errdefer s.rollback();
+        try s.write("UPDATE attempts SET status='revoked' WHERE actor=? AND status='active'", .{name.?});
+        try s.write("INSERT OR REPLACE INTO grants VALUES(?,?,?)", .{ name.?, @tagName(role), try Record.revision(p.arena, token) });
+        try s.exec("COMMIT");
+        if (out.json) return out.result(.{ .agent = name.?, .role = role, .token = token });
+        return out.printId(token);
+    } else if (cmd == .revoke) {
+        try s.exec("BEGIN IMMEDIATE");
+        errdefer s.rollback();
+        try s.write("DELETE FROM grants WHERE actor=?", .{name.?});
+        try s.write("UPDATE attempts SET status='revoked' WHERE actor=? AND status='active'", .{name.?});
         try s.exec("COMMIT");
     }
     const rules = if (remote) (try c.send(.{ .op = .policy })).policy.? else try api.Policy.load(s);

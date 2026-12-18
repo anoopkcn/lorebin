@@ -192,7 +192,7 @@ fn fail(code: u8, message: Str) u8 {
 
 pub fn main(init: std.process.Init) !u8 {
     const arena = init.arena.allocator();
-    Project.access = share.checkAccess;
+    share.install(init.environ_map);
     const argv = try init.minimal.args.toSlice(arena);
     var args = try Args.init(arena, argv);
     var buffer: [4096]u8 = undefined;
@@ -1784,12 +1784,27 @@ fn eq(a: Str, b: Str) bool {
 
 fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
     const cmd = args.topic;
-    const p = try Project.openUnchecked(init.arena.allocator(), init.io, root, false);
+    const p = try Project.openUnchecked(init.arena.allocator(), init.io, root, cmd == .project and cmd.project == .join);
     defer p.close();
+    if (cmd == .serve) {
+        const listen = try args.once("--listen") orelse "127.0.0.1:7474";
+        const restore = args.remove("--restore") != null;
+        try args.done();
+        return share.serve(init, p, listen, restore);
+    }
     const c = try args.session(init, p);
     defer c.close();
     const s = c.state;
     const w = out.term.writer;
+    if (cmd == .project) {
+        if (cmd.project == .join) try share.join(s, init.environ_map, try args.one()) else {
+            try args.done();
+            try share.leave(s);
+        }
+        const id = try p.readProjectId("id");
+        if (out.json) return out.result(.{ .project = id, .url = try s.setting("url") });
+        return out.printId(id.?);
+    }
     if (cmd == .policy) {
         const sub = cmd.policy;
         var rule: api.Delegation = .{};
@@ -1805,7 +1820,10 @@ fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
             if (args.values.items.len != 2) return error.InvalidInput;
             setting = args.take();
             value = try args.one();
-        } else try args.done();
+        } else if (sub == .grant) {
+            value = try args.once("--role") orelse return error.InvalidInput;
+            setting = try args.one();
+        } else if (sub == .revoke) setting = try args.one() else try args.done();
         return c.policy(out, sub, setting, value, rule);
     }
     if (cmd == .draft) {
@@ -2012,7 +2030,10 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         },
         .search => return runSearch(init, args, root, out),
         .show => return runShow(init, args, root, out),
-        .project => return runProject(init, args, root, out),
+        .project => |action| switch (action) {
+            .join, .leave => return runSession(init, args, root, out),
+            else => return runProject(init, args, root, out),
+        },
         .work => |action| switch (action) {
             .inspect => return runItem(init, root, out, try args.one(), .inspect, .{}),
             .add => {},
@@ -2020,7 +2041,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         },
         .record => |action| if (action == .history) return runSession(init, args, root, out),
         .proposal => |action| if (action == .process) return runSession(init, args, root, out),
-        .status, .policy, .draft => return runSession(init, args, root, out),
+        .status, .policy, .serve, .draft => return runSession(init, args, root, out),
         .init => try args.done(),
         else => {},
     }
@@ -2063,6 +2084,12 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         .sync => {
             const client = try args.session(init, project);
             defer client.close();
+            if (try client.state.setting("url") != null) {
+                try args.done();
+                try share.refresh(client.state, init.environ_map, true);
+                if (out.json) return out.result(.{ .project = project.id, .generation = try client.state.setting("generation"), .sequence = try client.state.setting("sequence") });
+                return writer.writeAll("Shared snapshot refreshed.\n");
+            }
             try api.recover(client.state, refs.registry);
             const counts = try sync.refresh(project, args.values.items);
             if (out.json) return out.result(counts);

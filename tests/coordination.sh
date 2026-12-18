@@ -2,13 +2,33 @@
 set -eu
 bin=$(realpath "$1")
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+pid=
+cleanup() {
+    if [ -n "$pid" ]; then
+        kill "$pid" 2>/dev/null || true
+        wait "$pid" 2>/dev/null || true
+    fi
+    rm -rf "$tmp"
+}
+trap cleanup EXIT
 export HOME="$tmp/home" XDG_DATA_HOME="$tmp/data"
 unset LOREBIN_TOKEN LOREBIN_AGENT
-mkdir -p "$HOME" "$tmp/local"
+mkdir -p "$HOME" "$tmp/local" "$tmp/host" "$tmp/east" "$tmp/west" "$tmp/reader"
 cd "$tmp"
 local_bin() {
     "$bin" --root local "$@"
+}
+host() {
+    "$bin" --root host "$@"
+}
+east() {
+    LOREBIN_TOKEN="$alpha" "$bin" --root east "$@"
+}
+west() {
+    LOREBIN_TOKEN="$beta" "$bin" --root west "$@"
+}
+reader() {
+    LOREBIN_TOKEN="$readonly" "$bin" --root reader "$@"
 }
 reject() {
     expected=$1
@@ -129,3 +149,135 @@ local_bin work claim "$t" >/dev/null
 local_bin work claim "$last" >/dev/null
 local_bin work list --json | jq -e --arg first "$t" --arg last "$last" '[.attempts[].task] == [.result[].id | select(. == $first or . == $last)]' >/dev/null
 local_bin work list --mine --reverse --limit 1 --json | jq -e '(.result | length) == 1 and [.attempts[].task] == [.result[].id]' >/dev/null
+host init >/dev/null
+task=$(host work add "Shared task" --require-check)
+alpha=$(host policy grant alpha --role worker)
+beta=$(host policy grant beta --role editor)
+readonly=$(host policy grant observer --role reader)
+port=$((21500 + $$ % 18000))
+url="http://127.0.0.1:$port"
+start() {
+    host_log="$tmp/server.log"
+    : >"$host_log"
+    "$bin" --root host serve --listen "127.0.0.1:$port" "$@" 2>"$host_log" &
+    pid=$!
+    for attempt in 1 2 3 4 5 6 7 8 9 10; do
+        if grep -q Serving "$host_log"; then return; fi
+        sleep 0.1
+    done
+    cat "$host_log"
+    exit 1
+}
+stop() {
+    kill "$pid"
+    wait "$pid" 2>/dev/null || true
+    pid=
+}
+start
+reject 1 "$bin" --root reader project join "$url"
+east project join "$url" >/dev/null
+west project join "$url" >/dev/null
+west status --json | jq -e '.result.mode=="joined" and .result.actor=="beta"' >/dev/null
+reader project join "$url" >/dev/null
+mkdir copy
+cp -R host/.lorebin/records copy/records
+mkdir copy/.lorebin
+mv copy/records copy/.lorebin/
+cp host/.lorebin/id copy/.lorebin/id
+"$bin" --root copy record edit "$task" --title "Unpublished correction" >/dev/null
+LOREBIN_TOKEN="$beta" "$bin" --root copy project join "$url" >/dev/null
+"$bin" --root copy draft list --json | jq -e '.result[0].title=="Unpublished correction"' >/dev/null
+LOREBIN_TOKEN="$beta" "$bin" --root copy show "$task" --json | jq -e '.result.record.title=="Shared task"' >/dev/null
+"$bin" --root copy project leave >/dev/null
+"$bin" --root copy show "$task" --json | jq -e '.result.record.title=="Unpublished correction"' >/dev/null
+reject 4 env LOREBIN_TOKEN="$beta" "$bin" --root local project join "$url"
+reject 1 reader work claim
+reject 4 west remember "Restricted derivation" --source "$(cat local/.lorebin/id)/$begin"
+reject 1 east work add "Direct write"
+reject 1 east policy grant mallory --role owner
+reject 1 east project fork
+east work claim --request-id a --agent forged --json >a &
+a=$!
+west work claim --request-id b --json >b &
+b=$!
+wait "$a"
+wait "$b"
+jq -es 'map(.result.empty)|sort == [false,true]' a b >/dev/null
+if jq -e '.result.empty' a >/dev/null; then
+    winner=west
+    loser=east
+    key=b
+    actor=beta
+else
+    winner=east
+    loser=west
+    key=a
+    actor=alpha
+fi
+claim=$(jq -er '.result.attempt.id' "$key")
+test "$actor" = "$(jq -er '.result.attempt.actor' "$key")"
+reject 1 "$loser" work finish "$claim"
+reject 4 "$winner" work finish "$claim"
+report=$("$winner" work report "$claim" --check passed --metric rows=10 --request-id verified)
+stop
+mv "host/.lorebin/records/$report" previous-projection
+start
+test -s "host/.lorebin/records/$report/RECORD.md"
+test "$claim" = "$("$winner" work claim --request-id "$key")"
+test "$task" = "$("$winner" work finish "$claim" --request-id closed)"
+test "$task" = "$("$winner" work finish "$claim" --request-id closed)"
+reader show "$task" --format markdown | grep -q 'STATUS: CLOSED'
+reader show "$report" --format markdown | grep -Fq -- "- PRODUCER: $actor"
+archived=$(west remember "Shared revision")
+revision=$(reader record history "$archived" --quiet)
+west record remove "$archived" --revision "$revision" >/dev/null
+reject 3 reader show "$archived"
+reader show "$archived" --revision "$revision" --format markdown | grep -q 'Shared revision'
+reject 3 reader show "$archived" --revision missing
+proposal=$(east remember "Applied delta" --metric delta=3 --propose)
+later=$(east remember "Second observation" --metric delta=4 --propose)
+test "$later" = "$(west proposal list --limit 1 --quiet)"
+test "$proposal" = "$(west proposal list --reverse --limit 1 --quiet)"
+east proposal withdraw "$later" >/dev/null
+reject 1 east proposal accept "$proposal"
+west proposal review "$proposal" -m "Private assessment" >/dev/null
+west proposal request "$proposal" -m "Please confirm units" >/dev/null
+east proposal reply "$proposal" -m "Counted rows" >/dev/null
+east proposal history "$proposal" --json | jq -e '[.result.history[].event]==["propose","request","reply"]' >/dev/null
+west proposal history "$proposal" --json | jq -e '[.result.history[].event]==["propose","review","request","reply"]' >/dev/null
+reader policy show --json | jq -e '.result.acceptance=="manual" and .result.grants==null' >/dev/null
+accepted=$(west proposal accept "$proposal" --type observation)
+reader show "$accepted" --format markdown | grep -Fq 'delta=3'
+host policy set acceptance automatic --from alpha --type observation --require metric >/dev/null
+auto=$(east remember "Candidate observation" --metric samples=9 --propose)
+east remember "Needs a metric" --type observation --propose >/dev/null
+west remember "Other sender" --metric samples=9 --propose >/dev/null
+east remember "Policy proposal" --type decision --value 12 --propose >/dev/null
+test "$auto" = "$(west proposal process --dry-run --quiet)"
+test "$auto" = "$(west proposal process --quiet)"
+west proposal list --json | jq -e '.result|length==3' >/dev/null
+host policy set offline 60 >/dev/null
+east sync >/dev/null
+stop
+east show "$task" --format markdown | grep -q 'STATUS: CLOSED'
+reject 1 reader show "$task"
+reject 1 east work claim
+draft=$(east remember "Offline draft" --metric offline=1 --draft)
+east draft edit "$draft" --title "Offline observation" >/dev/null
+reject 1 east draft submit "$draft" --propose
+test "$draft" = "$(east draft list --quiet)"
+start --restore
+reject 5 east work claim --request-id a
+east sync >/dev/null
+reject 5 east work claim --request-id a
+east draft submit "$draft" --propose >/dev/null
+test -z "$(east draft list --quiet)"
+host policy revoke alpha >/dev/null
+reject 1 east sync
+reject 1 east show "$task"
+west sync >/dev/null
+private=$(west remember "Keep local" --draft)
+west project leave >/dev/null
+test "$private" = "$(west draft list --quiet)"
+test -z "$(west record list --all --quiet)"
+stop

@@ -5,8 +5,8 @@ pub const Work = enum { add, list, inspect, claim, renew, report, release, finis
 pub const Record = enum { list, edit, history, verify, remove };
 pub const Proposal = enum { list, send, edit, history, review, request, reply, accept, dismiss, withdraw, process };
 pub const Draft = enum { list, edit, submit, discard };
-pub const Project = enum { show, list, connections, connect, disconnect, scope, discover, prefer, forget, fork, upgrade };
-pub const Policy = enum { show, set };
+pub const Project = enum { show, list, join, leave, connections, connect, disconnect, scope, discover, prefer, forget, fork, upgrade };
+pub const Policy = enum { show, set, grant, revoke };
 
 pub const Command = union(enum) {
     remember,
@@ -23,6 +23,7 @@ pub const Command = union(enum) {
     init,
     project: Project,
     policy: Policy,
+    serve,
     sync,
     doctor,
     review,
