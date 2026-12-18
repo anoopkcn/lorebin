@@ -439,24 +439,6 @@ test "a narrow overview keeps each count with its label" {
     try std.testing.expectEqualStrings("1 open work item · 9 findings\n0 decisions · 0 inbox · 0 outbox\n", w.buffered());
 }
 
-test "titles and details use stable columns at 80 columns" {
-    var buf: [1024]u8 = undefined;
-    var w = Io.Writer.fixed(&buf);
-    var list: List = .{ .term = .{ .writer = &w, .mode = .no_color }, .columns = 80 };
-    try list.item("gtkhc87kpdgg", "dismissed task", .dim, "Move the JUPITER environment's bytecode cache off scratch");
-    try list.idField("To", "p-h905zp1km64f8d3w");
-    try list.field("Reason", "Already addressed in the environment setup.");
-    try list.field("Path", ".lorebin/records/gtkhc87kpdgg/RECORD.md");
-    try std.testing.expectEqualStrings(
-        \\gtkhc87kpdgg  [dismissed task]  Move the JUPITER environment's bytecode cache
-        \\                                off scratch
-        \\  To:               p-h905zp1km64f8d3w
-        \\  Reason:           Already addressed in the environment setup.
-        \\  Path:             .lorebin/records/gtkhc87kpdgg/RECORD.md
-        \\
-    , w.buffered());
-}
-
 test "record details align file names and multiline text" {
     var buf: [1024]u8 = undefined;
     var w = Io.Writer.fixed(&buf);

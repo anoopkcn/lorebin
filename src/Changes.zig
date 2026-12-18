@@ -10,7 +10,7 @@ const Str = []const u8;
 
 const Previous = struct { doc: i64, i: usize, revision: Str, stamp: ?Str };
 const Restamp = struct { doc: i64, stamp: ?Str };
-pub const Entry = Catalog.Entry;
+const Entry = Catalog.Entry;
 pub const Summary = struct { added: usize = 0, updated: usize = 0, removed: usize = 0 };
 
 remove: []const i64 = &.{},

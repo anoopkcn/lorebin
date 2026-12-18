@@ -40,9 +40,7 @@ pub fn fromSubject(commit: Str, subject: Str) Trace {
 fn parseBlame(output: Str, number: usize, text: Str) ?Blame {
     var lines = mem.splitScalar(u8, output, '\n');
     var header = mem.tokenizeScalar(u8, lines.next() orelse return null, ' ');
-    const commit = header.next() orelse return null;
-    if (commit.len != 40 and commit.len != 64) return null;
-    if (mem.findNone(u8, commit, "0123456789abcdef") != null) return null;
+    const commit = verification.commitHash(header.next() orelse return null) orelse return null;
     const original = std.fmt.parseUnsigned(usize, header.next() orelse return null, 10) catch return null;
     const final = std.fmt.parseUnsigned(usize, header.next() orelse return null, 10) catch return null;
     if (original == 0 or final != number or !mem.eql(u8, header.next() orelse return null, "1") or header.next() != null) return null;

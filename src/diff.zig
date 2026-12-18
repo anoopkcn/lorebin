@@ -96,12 +96,11 @@ fn readCommit(project: Project, env: Env, value: Str) !Commit {
         "--format=%H%x00%P%x00%s%x00%b", "--end-of-options", revision, "--",
     }, 1024 * 1024) orelse return error.UnknownCommit;
     var fields = mem.splitScalar(u8, message, 0);
-    const hash = fields.first();
-    if ((hash.len != 40 and hash.len != 64) or mem.findNone(u8, hash, "0123456789abcdef") != null or
-        (!mem.eql(u8, value, "HEAD") and !std.ascii.startsWithIgnoreCase(hash, value))) return error.UnknownCommit;
+    const hash = git.commitHash(fields.first()) orelse return error.UnknownCommit;
+    if (!mem.eql(u8, value, "HEAD") and !std.ascii.startsWithIgnoreCase(hash, value)) return error.UnknownCommit;
     var parents = mem.tokenizeScalar(u8, fields.next() orelse return error.InvalidPatch, ' ');
     const parent = parents.next();
-    if (parent) |id| if (id.len != hash.len or !isCommit(id)) return error.InvalidPatch;
+    if (parent) |id| if (id.len != hash.len or git.commitHash(id) == null) return error.InvalidPatch;
     const subject = fields.next() orelse return error.InvalidPatch;
     const body = mem.trimEnd(u8, fields.next() orelse return error.InvalidPatch, "\r\n");
     return .{

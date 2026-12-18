@@ -315,18 +315,16 @@ pub fn edit(r: Registry, p: Project, ref: Str, edits: []const Record.Edit) !Sugg
     for (item.local_tags) |tag| try tags.put(r.arena, tag, {});
     var guard: ?std.Io.File = null;
     defer if (guard) |file| file.close(p.io);
-    for (edits) |change| switch (change) {
-        .field => |field| {
-            if (mem.eql(u8, field.key, "SLUG")) {
-                if (field.value) |slug| guard = try p.lockSlug(r, id, slug);
-                item.slug = field.value;
-            } else if (mem.eql(u8, field.key, "TAGS")) {
-                const tag = field.value.?;
-                if (field.action == .add) try tags.put(r.arena, tag, {}) else _ = tags.orderedRemove(tag);
-            } else return error.SuggestionEdit;
-        },
-        else => return error.SuggestionEdit,
-    };
+    for (edits) |change| {
+        const field = change.field;
+        if (mem.eql(u8, field.key, "SLUG")) {
+            if (field.value) |slug| guard = try p.lockSlug(r, id, slug);
+            item.slug = field.value;
+        } else {
+            const tag = field.value.?;
+            if (field.action == .add) try tags.put(r.arena, tag, {}) else _ = tags.orderedRemove(tag);
+        }
+    }
     try r.write(
         \\INSERT INTO suggestion_metadata(project, suggestion, slug, tags) VALUES (?, ?, ?, ?)
         \\ON CONFLICT(project, suggestion) DO UPDATE SET slug = excluded.slug, tags = excluded.tags
@@ -570,7 +568,6 @@ pub fn accept(r: Registry, p: Project, id: Str, options: Acceptance) !Suggestion
     const revision = if (merge) |change| blk: {
         const text = change.text orelse break :blk change.revision;
         errdefer if (s.state.status == .pending) r.write("UPDATE suggestions SET status = 'pending', record_id = NULL, checkout = NULL, merge_revision = NULL WHERE id = ?", .{id}) catch {};
-        if (!mem.eql(u8, p.id.?, try p.readProjectId("id") orelse "")) return error.WrongCheckout;
         try s.checkAcceptance(r, project);
         const saved = try project.updateLocked(r, record_id, change.revision, &.{.{ .rewrite = text }});
         break :blk saved.revision;

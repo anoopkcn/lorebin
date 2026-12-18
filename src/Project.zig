@@ -268,7 +268,7 @@ pub fn isId(name: Str) bool {
     return name.len == id_len and validDigits(name);
 }
 
-pub fn isDateBasedId(name: Str) bool {
+fn isDateBasedId(name: Str) bool {
     return name.len == 19 and name[8] == '-' and
         mem.findNone(u8, name[0..8], "0123456789") == null and validDigits(name[9..]);
 }
