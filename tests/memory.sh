@@ -314,3 +314,13 @@ complete=$("$bin" remember 'Final report' -m 'The coastal crane sensor battery v
 compact=$("$bin" remember 'Configuration' -m 'The gateway timeout is 5 seconds.')
 "$bin" recall 'gateway timeout' --limit 1 --json | jq -e --arg id "$compact" '
     .result.matches[0].record.id == $id' >/dev/null
+
+plan=$("$bin" remember 'Design goal' -m 'The museum facade renovation budget is a draft.')
+job=$("$bin" remember 'Contract' -m 'The museum renovation was awarded to Bluebell.')
+invoice=$("$bin" remember 'Invoice' -m 'Bluebell billed 4000 dollars for the facade.')
+query='museum facade renovation budget dollars'
+"$bin" recall "$query" --limit 2 --json | jq -e --arg job "$job" --arg invoice "$invoice" '
+    [.result.matches[].record.id] | sort == ([$job, $invoice] | sort)' >/dev/null
+"$bin" remember 'Paint' -m 'The museum ordered bluebell paint.' >/dev/null
+"$bin" recall "$query" --limit 1 --json | jq -e --arg id "$plan" '
+    .result.matches[0].record.id == $id' >/dev/null

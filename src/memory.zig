@@ -188,8 +188,14 @@ pub fn isEmpty(project: Project) !bool {
 
 const SupportMask = u16;
 const support_limit = @bitSizeOf(SupportMask);
+const SupportWord = struct {
+    hits: SupportMask = 0,
+    capitalized: SupportMask = 0,
+    inside: bool = false,
+};
+const SupportWords = std.StringHashMapUnmanaged(SupportWord);
 
-fn indexSupportWords(arena: mem.Allocator, postings: *std.StringHashMapUnmanaged(SupportMask), locations: Locations, text: Str, bit: SupportMask) !void {
+fn indexSupportWords(arena: mem.Allocator, postings: *SupportWords, locations: Locations, text: Str, bit: SupportMask) !void {
     var tokens = mem.tokenizeAny(u8, text[0..@min(text.len, 4096)], " \t\r\n.,;:!?(){}[]'\"`/\\");
     while (tokens.next()) |token| {
         var buf: [64]u8 = undefined;
@@ -199,9 +205,13 @@ fn indexSupportWords(arena: mem.Allocator, postings: *std.StringHashMapUnmanaged
         const entry = try postings.getOrPut(arena, key);
         if (!entry.found_existing) {
             entry.key_ptr.* = try arena.dupe(u8, key);
-            entry.value_ptr.* = 0;
+            entry.value_ptr.* = .{};
         }
-        entry.value_ptr.* |= bit;
+        entry.value_ptr.hits |= bit;
+        if (std.ascii.isUpper(token[0])) {
+            entry.value_ptr.capitalized |= bit;
+            if (token.ptr != text.ptr) entry.value_ptr.inside = true;
+        }
     }
 }
 
@@ -218,11 +228,16 @@ fn rankSupport(arena: mem.Allocator, order: []*retrieval.Candidate, budget: usiz
         passage: Locations.Words = .{},
         score: usize,
 
-        fn support(self: *@This(), other: @This(), leader: @This()) void {
+        fn support(self: *@This(), other: @This(), leader: @This(), named: bool) void {
             const extra: usize = @min(3, @popCount(other.words & ~self.words));
             if (extra == 0) return;
             const complementary = self.words & ~other.words != 0;
-            var boosted = self.candidate.score + 2 * Query.Weight.body * extra + @intFromBool(complementary);
+            var boosted = self.candidate.score + 2 * Query.Weight.body * extra;
+            if (named and complementary) {
+                const coverage: usize = @popCount(self.words | other.words);
+                boosted = @max(boosted, 2 * Query.Weight.body * (coverage + 1));
+            }
+            boosted += @intFromBool(complementary);
             if ((self.words | other.words) & ~leader.words == 0) boosted = @min(boosted, leader.candidate.score);
             self.score = @max(self.score, boosted);
         }
@@ -232,7 +247,7 @@ fn rankSupport(arena: mem.Allocator, order: []*retrieval.Candidate, budget: usiz
         }
     };
     var hits: [support_limit]Hit = undefined;
-    var postings: std.StringHashMapUnmanaged(SupportMask) = .empty;
+    var postings: SupportWords = .empty;
     for (order[0..n], hits[0..n], 0..) |candidate, *hit, i| {
         hit.* = .{ .candidate = candidate, .score = candidate.score };
         const passage = try selectPassage(arena, candidate, budget, null) orelse continue;
@@ -246,13 +261,14 @@ fn rankSupport(arena: mem.Allocator, order: []*retrieval.Candidate, budget: usiz
     }
     if (hits[0].words == 0) return;
     var iter = postings.valueIterator();
-    while (iter.next()) |mask| {
-        if (@popCount(mask.*) != 2) continue;
-        const a = &hits[@ctz(mask.*)];
-        const b = &hits[support_limit - 1 - @clz(mask.*)];
-        if (a.candidate.score == b.candidate.score or @popCount(a.words ^ b.words) < 2) continue;
-        a.support(b.*, hits[0]);
-        b.support(a.*, hits[0]);
+    while (iter.next()) |word| {
+        if (@popCount(word.hits) != 2) continue;
+        const a = &hits[@ctz(word.hits)];
+        const b = &hits[support_limit - 1 - @clz(word.hits)];
+        const named = word.inside and word.capitalized == word.hits;
+        if (@popCount(a.words ^ b.words) < 2 or (!named and a.candidate.score == b.candidate.score)) continue;
+        a.support(b.*, hits[0], named);
+        b.support(a.*, hits[0], named);
     }
     mem.sort(Hit, hits[0..n], {}, Hit.before);
     for (hits[0..n], order[0..n]) |hit, *candidate| candidate.* = hit.candidate;
