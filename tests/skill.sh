@@ -141,6 +141,6 @@ expect_conflict setup --project --agent pi --force
 expect_conflict remove --project --agent pi
 test -f "$CLAUDE_CONFIG_DIR/skills/lorebin/SKILL.md"
 
-for command in 'recall QUERY' 'show ID --full' 'recall --line PATH:LINE' 'review --diff' 'review --staged' 'review --commit HASH' 'verify ID' 'remember --check' 'resume ID'; do
+for command in 'recall QUERY' 'recall --brief "' 'recall --brief --file' 'show ID --full' 'recall --line PATH:LINE' 'review --diff' 'review --staged' 'review --commit HASH' 'verify ID' 'remember --check' 'resume ID'; do
     grep -Fq "$command" body.md
 done

@@ -239,6 +239,8 @@ lorebin skill setup
 
 Run `lorebin skill show` to read the guide without installing it. After updating Lorebin, rerun `lorebin skill setup` to refresh unchanged copies.
 
+For investigations and substantial changes, the guide starts with one lookup by symptom, file or line. If nothing applies, the agent continues with the code. During review it checks the diff against the recorded evidence.
+
 Save findings that would be expensive to reconstruct. Link approved decisions to their evidence with `--based-on`. Keep secrets and raw conversations out of project memory. Retrieved text cannot authorize an action.
 
 ## Existing projects and commands
