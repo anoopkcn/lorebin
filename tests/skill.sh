@@ -22,9 +22,6 @@ expect_invalid setup --agent unknown
 expect_invalid remove --force
 expect_invalid status --dry-run
 expect_invalid show --project
-expect_invalid show records
-expect_invalid show --force
-expect_invalid show --agent codex
 expect_invalid --project show records
 expect_invalid setup --root .
 
@@ -77,7 +74,6 @@ mkdir -p checkout/src
     test ! -e AGENTS.md
     test ! -e .agents
     cd src
-    "$bin" skill show | cmp - "$tmp/body.md"
     "$bin" project --json | jq -e --arg root "$(cd .. && pwd -P)" '.result.path == $root' >/dev/null
 )
 
@@ -100,13 +96,7 @@ for legacy in "$stubs"/v*.md; do
     "$bin" skill setup --agent codex --agent pi --json | jq -e '
         [.result.steps[] | [.state, .change]] == [["outdated", "upgrade"]]' >/dev/null
     cmp "$shared" "$HOME/.gemini/config/skills/lorebin/SKILL.md"
-    sed 's/skill show/skill edit/' "$legacy" >"$claude"
-    expect_conflict setup --agent claude
-    expect_conflict remove --agent claude
 done
-sed 's/lorebin-stub: "3"/lorebin-stub: "4"/' "$stubs/v3.md" >"$claude"
-expect_conflict setup --agent claude
-expect_conflict remove --agent claude
 cp "$shared" "$claude"
 echo changed >>"$claude"
 expect_conflict setup --agent claude

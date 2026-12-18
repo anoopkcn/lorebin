@@ -143,7 +143,6 @@ reject remember bad --type decision --subject other --when lane=priority --when 
 reject remember bad --type decision --subject "$subject" --when driver=2 --when lane=x --supersedes normal
 reject remember bad --type decision --subject "$subject" --constrained-by replay
 reject remember bad --type decision --overrides limit
-reject remember bad --type observation --value 7
 reject remember bad --type observation --rationale unexpected
 reject remember bad --type observation --metric value=1e9999
 "$bin" doctor

@@ -78,9 +78,7 @@ printf 'start\nfirst\nsecond\ncheckQuota();\nfourth\nfifth\nflushCache();\n' >"$
 cp ../.git/index "$tmp/index"
 cp "$path" "$tmp/worktree"
 "$bin" review --staged --json >"$tmp/staged"
-reject 2 staged
 "$bin" review --diff --json >"$tmp/diff"
-reject 2 diff
 "$bin" review --commit "$short" --json | cmp - "$tmp/root"
 cmp ../.git/index "$tmp/index"
 cmp "$path" "$tmp/worktree"

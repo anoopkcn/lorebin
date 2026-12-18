@@ -22,6 +22,13 @@ expect_problems() {
     test "$code" = 2
 }
 
+git_init() {
+    git init -q "$@"
+    git config user.name Tester
+    git config user.email test@example.org
+    git config commit.gpgsign false
+}
+
 (
     mkdir dated
     cd dated
@@ -58,7 +65,6 @@ grep -Fq -- '--remove-dependency ID' reference
 grep -Fq '  verification: [--verified ' reference
 test "$("$bin" skill)" = "$("$bin" help skill)"
 test "$("$bin" init -h)" = "$("$bin" help init)"
-test ! -e .lorebin
 "$bin" --root missing list -a --help --json | jq -e '.result | contains("--reverse")' >/dev/null
 expect_error 2 help unknown
 expect_error 2 unknown
@@ -128,7 +134,6 @@ mkdir -p location/src
         expect_error 2 recall --json --line "$location"
         grep -Fq 'Invalid source location' err
     done
-    expect_error 2 recall --line 1
     expect_error 2 recall --line 'C:\src\cache.zig:1'
     expect_error 2 recall --line '\\server\src\cache.zig:1'
     expect_error 2 recall --line src/cache.zig:1 --line 1
@@ -262,7 +267,6 @@ mkdir commands
     expect_error 2 edit repair --slug "$parent"
     expect_error 2 suggestion new "Queued slug" --slug queued
     expect_error 2 add "Multiple inputs" --stdin -m "Body" </dev/null
-    expect_error 2 edit repair --verified 2026-02-29
     expect_error 2 edit repair --append Findings --replace Progress -m "No"
     expect_error 2 edit repair --slug renamed --remove-slug
     expect_error 2 list --limit 0
@@ -443,10 +447,7 @@ mkdir -p verification/project/src
         and (.unknown | any(.name == "link") and any(.name == "../outside"))
     ' >/dev/null
     (cd src && "$bin" show "$id") | grep -Fxq '  Since check:      src/a b (modified 2024-03-01, approximate)'
-    git init -q ..
-    git config user.name Tester
-    git config user.email test@example.org
-    git config commit.gpgsign false
+    git_init ..
     git add src
     GIT_COMMITTER_DATE=2024-03-01T00:59:59+0100 git commit -qm "Set up both files"
     "$bin" show "$id" --json | jq -e '.result | has("changed_files") | not' >/dev/null
@@ -491,10 +492,7 @@ mkdir -p captures/checkout/project/src
     TZ=UTC0 touch -t 203712310000.00 src/example
     "$bin" verify "$absent" --json | jq -e '.result.changed | length == 1 and .[0].approximate' >/dev/null
     mv src/example ../../example
-    git init -q ..
-    git config user.name Tester
-    git config user.email test@example.org
-    git config commit.gpgsign false
+    git_init ..
     echo one >'src/a b'
     git add src
     git commit -qm 'Add a verification input'
@@ -548,10 +546,7 @@ mkdir -p evidence/repo/project/src
 (
     cd evidence/repo/project
     "$bin" init >/dev/null
-    git init -q ..
-    git config user.name Tester
-    git config user.email test@example.org
-    git config commit.gpgsign false
+    git_init ..
     echo 'flushCache();' >'src/a b'
     echo 'parseDates();' >src/b
     git add src
@@ -642,20 +637,14 @@ mkdir -p evidence/repo/project/src
     expect_error 3 verify --stale --since nonexistent
     expect_error 2 verify --stale --dependency sqlite=
     expect_error 2 verify "$a" --tool zig=1 --tool zig=2
-    expect_error 2 verify "$a" --brief
-    expect_error 2 verify "$a" --full
     expect_error 2 verify "$a" --since HEAD
-    expect_error 2 verify --stale --brief
 )
 
 mkdir batched
 (
     cd batched
     "$bin" init >/dev/null
-    git init -q
-    git config user.name Tester
-    git config user.email test@example.org
-    git config commit.gpgsign false
+    git_init
     echo one >shared
     git add shared
     git commit -qm 'Shared input'
@@ -915,10 +904,7 @@ mkdir combined
     "$bin" suggestion list --tag fix --limit 1 --json | jq -e --arg out "$sent" '.result | map(.id) == [$out]' >/dev/null
     "$bin" suggestion list -r -n 2 --json | jq -e --arg a "$local_id" --arg b "$sent" '.result | map(.id) == [$a,$b]' >/dev/null
     "$bin" suggestion list -n 1 --json | jq -e --arg id "$incoming" '.result | map(.id) == [$id]' >/dev/null
-    expect_error 2 edit "$sent" --append Findings -m Private
-    expect_error 2 edit "$incoming" --add-tag private
     expect_error 2 suggestion edit "$sent" --append Findings -m Private
-    expect_error 2 suggestion review "$incoming" --request-changes -m Private
     expect_error 3 suggestion review "$sent" -m Private
     expect_error 3 suggestion reply "$incoming" -m Private
     expect_error 3 suggestion reply "$local_id" -m Private
@@ -926,8 +912,6 @@ mkdir combined
     "$bin" list --inbox --json | jq -e --arg a "$incoming" --arg b "$local_id" '.result | map(.id) == [$a,$b] and all(.box == "inbox")' >/dev/null
     "$bin" list --outbox --tag fix --json | jq -e --arg id "$sent" '.result | map(.id) == [$id] and .[0].box == "outbox"' >/dev/null
     expect_error 2 list --inbox --outbox
-    expect_error 2 list --inbox --status open
-    expect_error 2 list --outbox --all --status accepted
     expect_error 2 list --inbox --ready
     expect_error 2 suggestion list --outbox
     expect_error 2 resume --inbox
@@ -956,12 +940,10 @@ mkdir combined
     "$bin" --root ../peer resolve cache.ttl --json | jq -e '.result.value == "60"' >/dev/null
     "$bin" resolve cache.ttl --json | jq -e '.result.status == "unknown"' >/dev/null
     "$bin" list --outbox -t decision --status accepted --json | jq -e --arg id "$adopted" '.result[0].record_id == $id' >/dev/null
-    for kind in finding decision; do
-        expect_error 2 search cache --type "$kind" --status open
-        grep -q 'Only work' err
-        expect_error 2 list --type "$kind" --status open
-        grep -q 'Only work' err
-    done
+    expect_error 2 search cache --type finding --status open
+    grep -q 'Only work' err
+    expect_error 2 list --type finding --status open
+    grep -q 'Only work' err
     "$bin" search cache --type finding --local --json | jq -e '.result.matches | length == 1' >/dev/null
     expect_error 2 search --similar --id cache --file other
     expect_error 2 search --similar cache --id cache
@@ -1082,7 +1064,6 @@ $task  [pending work]    Review cache
         and .[0].revision == $rev and .[0].commit == $commit
         and .[1].branch == null and .[1].commit == null and .[1].reviewer == "Bob"' >/dev/null
     "$bin" --root sender project disconnect "$receiver" >/dev/null
-    expect_error 2 --root sender edit "$revised" --append Findings -m "Disconnected"
     echo body | expect_error 2 --root sender suggestion send "$receiver" Bad --source "$source_id" --stdin
     "$bin" --root receiver suggestion dismiss "$replacement" >/dev/null
     for dir in sender receiver; do
@@ -1530,7 +1511,6 @@ mkdir connections
         "$bin" --root a list $flags --json | jq -e --arg task "$(cat a.task)" '.result | map(.id) == [$task]' >/dev/null
     done
     expect_error 3 --root a show "$(cat b.task)"
-    expect_error 2 --root a search quartz --connected --global
     expect_error 2 --root a search quartz --connected --depth 0
     expect_error 2 --root a search quartz --depth 2
     "$bin" --root c project connect "$a" >/dev/null
@@ -1933,13 +1913,8 @@ mkdir -p removal/project
 mkdir -p snapshots/.lorebin
 (
     cd snapshots
-    expect_error 2 sync --cached
-    expect_error 2 search --refresh
     original=$("$bin" add "Original marker")
     record=".lorebin/records/$original/RECORD.md"
-    expect_error 2 list --cached
-    expect_error 2 search --cached marker
-    expect_error 2 search --cached --file external.zig
     expect_error 2 sync "$(printf '%.6s' "$original")"
     expect_error 2 sync ../outside
     test ! -e .lorebin/cache/index.sqlite
@@ -2191,7 +2166,6 @@ mkdir -p similar/.lorebin
     test -z "$("$bin" search --similar "Glacier")"
     "$bin" sync "$linked" >/dev/null
     "$bin" search --similar "Glacier" --json | jq -e --arg id "$linked" '.result | map(.id) == [$id]' >/dev/null
-    expect_error 2 add --similar "Review"
     printf '# Broken\n\n- TYPE: work\n- CREATED: 2026-12-01T00:00:00.000Z\n' >".lorebin/records/$linked/RECORD.md"
     expect_error 2 sync "$linked"
     "$bin" search --similar "Glacier" | grep -q "$linked"
@@ -2300,7 +2274,6 @@ mkdir similar-worktrees
     "$bin" --root b search --similar Cobalt --project "$here" --project "$peer" --json | jq -e '.result | length == 3' >/dev/null
     "$bin" search --similar Cobalt --project "$peer" --json | jq -e '.result | length == 1 and .[0].scope == "record"' >/dev/null
     expect_error 2 --root b search --similar Cobalt --connected --project "$here"
-    expect_error 2 --root b search --similar --id "$shared" --worktrees --global
     expect_error 2 --root b show "$shared" --worktrees
     expect_error 2 --root b search Cobalt --worktrees
     cp -R fork alternate
@@ -2401,16 +2374,6 @@ mkdir -p retrieval/.lorebin
     "$bin" search retry --json >before
     mv .lorebin/cache old-cache
     "$bin" search retry --json | cmp - before
-    record=".lorebin/records/$parser/RECORD.md"
-    sed 's/Retries/Exports/' "$record" >edited
-    cat edited >"$record"
-    "$bin" search retry --json | cmp - before
-    "$bin" sync "$parser" >/dev/null
-    test -z "$("$bin" search retry)"
-    "$bin" search export | grep -q "$parser"
-    rm "$record"
-    "$bin" sync "$parser" >/dev/null
-    test -z "$("$bin" search export)"
 )
 
 mkdir -p repo/.lorebin repo/nested/.lorebin

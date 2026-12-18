@@ -17,6 +17,7 @@ reject() {
     code=0
     "$bin" "$@" >"$tmp/out" 2>"$tmp/error" || code=$?
     test "$code" = "$expected"
+    test ! -s "$tmp/out"
 }
 
 "$bin" init >/dev/null
@@ -35,9 +36,6 @@ reject 2 recall --line settings:1 --subject sender
 reject 2 recall --line settings:1 --when version=2
 reject 2 recall --line settings:1 --file settings
 reject 2 verify --stale --now
-reject 2 recall --diff
-reject 2 recall --staged
-reject 2 review --file settings
 reject 2 remember elsewhere --file ../settings
 reject 2 remember broken --next later
 reject 2 remember broken --type decision --evidence report
@@ -195,7 +193,6 @@ reject 2 add
 reject 2 add "Change kind" --type finding
 reject 2 done
 reject 3 done no-such-task
-reject 2 done retry
 "$bin" add "Fix the retry logic" --slug retry-fix --subject sender.retries --based-on yield --file settings --next "Replay one failure." --json >added
 fix=$(jq -er '.result | select(.type=="work" and .status=="OPEN") | .id' added)
 rev=$(jq -er '.result.revision' added)

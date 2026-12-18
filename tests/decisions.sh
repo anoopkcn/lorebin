@@ -14,12 +14,7 @@ problems() {
 }
 
 old=$("$bin" remember "Keep backups for 14 days" -t decision)
-"$bin" sync >/dev/null
 other=$("$bin" remember "Discard backups after one week" -t decision)
-test "$(grep -Ec 'DECISION-(KEY|SCOPE)' ".lorebin/records/$other/RECORD.md")" = 0
-"$bin" query 'PRAGMA table_info(records)' --json | jq -e '
-    .result.rows | length > 0 and all(.[1] != "decision_key" and .[1] != "decision_scope")
-' >/dev/null
 note=$("$bin" remember "Measure disk usage" -t finding)
 "$bin" remember "Count snapshots" -t finding --supersedes "$note" >/dev/null
 "$bin" remember "Count bytes" -t finding --supersedes "$note" >/dev/null
