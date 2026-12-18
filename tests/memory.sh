@@ -324,3 +324,54 @@ query='museum facade renovation budget dollars'
 "$bin" remember 'Paint' -m 'The museum ordered bluebell paint.' >/dev/null
 "$bin" recall "$query" --limit 1 --json | jq -e --arg id "$plan" '
     .result.matches[0].record.id == $id' >/dev/null
+
+mkdir "$tmp/changes"
+cd "$tmp/changes"
+"$bin" init >/dev/null
+original=$("$bin" remember 'Policy' -m 'The original approved quota for the nightly export was 12 files.')
+query='approved nightly export quota'
+for phrase in 'has not replaced' 'proposed a rule that supersedes' 'never corrected'; do
+    "$bin" remember 'Policy' -m "The team $phrase the nightly export quota." >/dev/null
+done
+"$bin" recall "$query" --limit 1 --json | jq -e --arg id "$original" '.result.matches[0].record.id == $id' >/dev/null
+revision=$("$bin" remember 'Policy' --subject export.quota -m 'The team replaced the nightly export quota with a cap of 7 files.')
+"$bin" recall "$query" --limit 1 --json | jq -e --arg id "$revision" '
+    .result | .matches[0].record.id == $id and .matches[0].superseded_by == [] and .omitted == 4' >/dev/null
+"$bin" recall "original $query" --limit 1 --json | jq -e --arg id "$original" '.result.matches[0].record.id == $id' >/dev/null
+"$bin" resolve export.quota --json | jq -e '.result | .status == "unknown" and .value == null' >/dev/null
+"$bin" remember 'Quota' -m 'The west wing lab scanner may send images to the backup gateway.' >/dev/null
+"$bin" remember 'Quota' -m 'The east wing lab scanner may send images to the primary gateway.' >/dev/null
+scope=$("$bin" remember 'Quota' -m 'The west wing lab scanner has a primary gateway limit of 80 images.')
+"$bin" recall 'How many images may the west wing lab scanner send to the primary gateway?' -n 1 --json | jq -e --arg id "$scope" '
+    .result.matches[0].record.id == $id' >/dev/null
+
+mkdir "$tmp/identifiers"
+cd "$tmp/identifiers"
+"$bin" init >/dev/null
+query='orchard router latency percentile'
+left=$("$bin" remember 'Deployment' -m 'The orchard router runs image 82fb71.')
+right=$("$bin" remember 'Measurement' -m 'Trial T937 measured a latency percentile of 23.')
+"$bin" remember 'Target' -m 'The warehouse router has a latency percentile target of 17.' >/dev/null
+"$bin" remember 'Catalog' -m 'Image 82fb71 was archived.
+
+Trial T937 is a rerun.' >/dev/null
+bridge=$("$bin" remember 'Trial log' -m 'Trial T937 used image 82fb71.')
+"$bin" recall "$query" --json | jq -e --arg left "$left" --arg mid "$bridge" --arg right "$right" '
+    .result | ([.matches[].record.id] == [$left, $mid, $right]) and .omitted == 1 and
+    .matches[1].passages[0].text == "Trial T937 used image 82fb71."' >/dev/null
+"$bin" recall "$query" --brief --limit 1 --json | jq -e --arg id "$left" '
+    .result | [.matches[].record.id] == [$id] and .omitted == 3' >/dev/null
+"$bin" recall "$query" --max-bytes 80 --json | jq -e --arg left "$left" --arg mid "$bridge" '
+    .result | [.matches[].record.id] == [$left, $mid] and .omitted == 2' >/dev/null
+other=$("$bin" remember 'Another log' -m 'Image 82fb71 was excluded from trial T937.')
+"$bin" recall "$query" -n 10 --json | jq -e '.result.matches | length == 3' >/dev/null
+"$bin" remember 'Retraction' --supersedes "$other" -m 'The log was withdrawn.' >/dev/null
+"$bin" recall "$query" --json | jq -e --arg id "$bridge" '.result.matches[1].record.id == $id' >/dev/null
+"$bin" edit "$bridge" --title 'Log' --append Details -m 'Archived router.' >/dev/null
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do
+    "$bin" remember "Checklist $i" -m 'Inspect the router.' >/dev/null
+done
+"$bin" recall "$query" --json | jq -e --arg id "$bridge" '
+    .result | .matches[1].record.id == $id and .omitted == 15' >/dev/null
+complete=$("$bin" remember 'Audit' -m 'The orchard router latency percentile was 23.')
+"$bin" recall "$query" --json | jq -e --arg id "$complete" '.result.matches[0].record.id == $id' >/dev/null

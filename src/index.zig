@@ -200,6 +200,7 @@ pub const Query = struct {
     status: ?Str = null,
     tag: ?Str = null,
     budget: retrieval.Budget = .{ .passage_bytes = 8000 },
+    max_hits: ?usize = null,
 
     fn includes(q: Query, kind: Record.Kind, status: ?Str, tags: []const Str) bool {
         if (q.budget == .recall and Record.isUnapproved(status)) return false;
@@ -418,7 +419,7 @@ fn selectiveTag(db: *sql.sqlite3, tag: ?Str) !?Str {
     return if (try step(probe)) null else value;
 }
 
-fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !retrieval.Ranked {
+pub fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !retrieval.Ranked {
     const arena = project.arena;
     const query = try arena.create(ContextQuery);
     query.* = try ContextQuery.parse(arena, request.text orelse "");
@@ -441,12 +442,14 @@ fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !re
     };
     const expression = try query.expression();
     const staged = blk: {
-        if (!preview.supports(query.*)) break :blk false;
+        if (request.max_hits == null and !preview.supports(query.*)) break :blk false;
         const probe = try prepare(db, "SELECT 1 FROM docs WHERE docs MATCH ? LIMIT 1 OFFSET ?");
         defer _ = sql.sqlite3_finalize(probe);
         try bind(probe, 1, expression);
-        try check(sql.sqlite3_bind_int(probe, 2, min_staged_hits - 1));
-        break :blk try step(probe);
+        try check(sql.sqlite3_bind_int64(probe, 2, @intCast(request.max_hits orelse (min_staged_hits - 1))));
+        const exceeded = try step(probe);
+        if (exceeded and request.max_hits != null) return .{ .order = &.{}, .omitted = 0 };
+        break :blk exceeded;
     };
     if (staged) try check(fts.xCreateFunction.?(fts, "preview", query, preview.rank, null));
     const hits_sql = if (staged)

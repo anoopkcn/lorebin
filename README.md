@@ -134,7 +134,9 @@ In scripts, check `.result.empty_store` and `.result.omitted` in the [JSON outpu
 
 Try `lorebin recall "snapshot cluster replicas"`. One note might say that Juniper passed the snapshot test. Another might give Juniper's replica count. When the notes share a distinctive word and cover different parts of the question, either can move into first place.
 
-For multiword text queries without `--file`, Lorebin checks up to 16 matches before applying the result limit. Even with `--limit 1`, a second note can help identify the best match. When two passages tie on the same query words, Lorebin can favor the one where those words appear closer together.
+Sometimes it takes three notes. For `lorebin recall "orchard router latency percentile"`, a deployment note might name image `82fb71`, while a measurement gives the latency for trial `T937`. Lorebin can find the note linking `82fb71` to `T937` even if it contains none of the words in your question. It skips this step if two links look equally strong.
+
+For multiword text queries without `--file`, Lorebin compares up to 16 initial matches. It favors related phrases and can bring an explicit correction or withdrawal into view. These clues affect the order of results. Use `resolve` to check which decision applies.
 
 If you type `lorebin recall "cache retreival"`, Lorebin can report `Spelling: retreival -> retrieval` even if `cache` already matches. Both `recall` and `search` try a single correction when an unmatched word has one clear alternative. Check `.result.correction` in JSON. Across projects, only single-word queries qualify and exact matches take priority.
 

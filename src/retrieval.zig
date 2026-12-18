@@ -126,6 +126,7 @@ pub const Reader = struct {
 pub const Ranked = struct {
     order: []*Candidate,
     omitted: usize,
+    deferred: []const *Candidate = &.{},
     correction: ?Correction = null,
 };
 
@@ -240,7 +241,8 @@ pub fn rank(arena: mem.Allocator, entries: Candidates, replacements: Replacement
                 candidate.source = .{ .loaded = record };
             }
         }
-        return .{ .order = selected, .omitted = if (budget == .recall) order.items.len - selected.len else 0 };
+        const deferred = if (budget == .recall) order.items[selected.len..] else &.{};
+        return .{ .order = selected, .omitted = deferred.len, .deferred = deferred };
     }
     var choices: std.ArrayList(Choice) = .empty;
     var max_remaining = budget.passage_bytes;
