@@ -1,6 +1,6 @@
 # Contributing to `lorebin`
 
-This guide explains how to build `lorebin` from source, run the tests and publish a release. To try Lorebin in your own project, start with the [README walkthrough](README.md#get-started) or the [command reference](https://lorebin.io/docs/#command-reference).
+This guide explains how to build `lorebin` from source, run the tests and publish a release. To try Lorebin in your own project, start with the [README quick start](README.md#quick-start) or the [documentation](https://lorebin.io/docs/).
 
 ## Build `lorebin` from source
 
@@ -119,6 +119,6 @@ Publishing requires a separate tag push. The tag must match the committed versio
 
 ## Edit the website
 
-The website and documentation at [lorebin.io](https://lorebin.io) are the static files in `website/`. The [Pages workflow](.github/workflows/static.yml) publishes them on every push to `main`. The command reference in `website/docs/index.html` is written by hand, so update it when a command, option or output changes.
+The website and documentation at [lorebin.io](https://lorebin.io) are the static files in `website/`. The [Pages workflow](.github/workflows/static.yml) publishes them on every push to `main`. The documentation in `website/docs/index.html` is written by hand for people who use Lorebin. It follows one example from start to finish, so run the commands of a section you change and paste their real output. Detailed syntax belongs in `lorebin help`, and guidance for coding agents belongs in `skills/lorebin/SKILL.md`.
 
 Describe current behavior in the documentation and README. Leave out release numbers, changes from past releases and backward compatibility notes.
