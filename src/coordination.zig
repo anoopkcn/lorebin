@@ -366,7 +366,11 @@ fn readProposals(s: State, actor: Principal, r: Request) ![]const Proposal {
         if (r.status) |state| {
             if (!eq(state, status)) continue;
         } else if (!r.all and !eq(status, "pending") and r.id == null) continue;
-        if (r.id) |key| if (!eq(key, id)) continue;
+        if (r.id) |key| {
+            if (r.op == .proposals and std.mem.startsWith(u8, key, "s-") and Project.isIdPrefix(key[2..])) {
+                if (!std.mem.startsWith(u8, id, key)) continue;
+            } else if (!eq(key, id)) continue;
+        }
         const body = try sqlite.copyColumn(p.arena, q, 2);
         const rec = try Record.parse(p.arena, "", body, null);
         if (r.kind) |kind| if (kind != rec.summary.type) continue;

@@ -169,6 +169,40 @@ sections: []const Section,
 unclosed_block: bool = false,
 links: []const Link,
 
+pub const WorkSummary = struct {
+    objective: ?Str = null,
+    progress: ?Str = null,
+    verification: ?Str = null,
+    next: ?Str = null,
+    attempts: ?Str = null,
+};
+
+pub fn workSummary(record: Record) WorkSummary {
+    var preamble = record.sections[0].paragraphs();
+    var work: WorkSummary = .{ .objective = preamble.next() };
+    for (record.sections, 0..) |section, i| {
+        const heading = section.baseHeading();
+        const slot: *?Str = if (std.ascii.eqlIgnoreCase(heading, "Objective"))
+            &work.objective
+        else if (std.ascii.eqlIgnoreCase(heading, "Next step"))
+            &work.next
+        else if (std.ascii.eqlIgnoreCase(heading, "Verification"))
+            &work.verification
+        else if (std.ascii.eqlIgnoreCase(heading, "Progress") or
+            std.ascii.eqlIgnoreCase(heading, "Attempts") or
+            std.ascii.eqlIgnoreCase(heading, "Findings") or
+            std.ascii.eqlIgnoreCase(heading, "Resolution"))
+            &work.progress
+        else
+            continue;
+        const text = record.sectionBody(i);
+        if (text.len == 0) continue;
+        slot.* = text;
+        if (std.ascii.eqlIgnoreCase(heading, "Attempts")) work.attempts = text;
+    }
+    return work;
+}
+
 pub fn validTimestamp(value: Str) bool {
     const format = "0000-00-00T00:00:00.000Z";
     if (value.len != format.len) return false;

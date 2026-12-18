@@ -185,7 +185,7 @@ pub fn overview(list: List, counts: Record.Counts, boxes: ?Suggestion.Counts) !v
     const separator = " · ";
     var rest = line.buffered();
     while (list.columns != 0) {
-        const end = lineEnd(rest, 0, list.columns);
+        const end = terminal.lineEnd(rest, 0, list.columns);
         if (end == rest.len) break;
         const margin = @min(rest.len, end + separator.len);
         const split = mem.findLast(u8, rest[0..margin], separator) orelse mem.find(u8, rest, separator) orelse break;
@@ -195,7 +195,7 @@ pub fn overview(list: List, counts: Record.Counts, boxes: ?Suggestion.Counts) !v
     try list.value(0, rest, .dim);
 }
 
-const SuggestionView = enum { brief, summary, full, history };
+const SuggestionView = enum { brief, full, history };
 
 pub fn suggestion(list: *List, s: Suggestion, box: Suggestion.Box, view: SuggestionView) !void {
     var buf: [32]u8 = undefined;
@@ -213,7 +213,7 @@ pub fn suggestion(list: *List, s: Suggestion, box: Suggestion.Box, view: Suggest
         if (s.reason) |reason| try list.field("Reason", reason);
         if (s.state.record_id) |id| try list.idField("Record", id);
     }
-    if (view == .brief or view == .summary) {
+    if (view == .brief) {
         if (s.request) |text| try list.field("Request", text);
     }
 }
@@ -221,7 +221,7 @@ pub fn suggestion(list: *List, s: Suggestion, box: Suggestion.Box, view: Suggest
 pub fn suggestionDetails(list: *List, project: Project, s: Suggestion, draft: Record, view: SuggestionView) !void {
     try list.suggestion(s, s.state.boxFor(project.id.?), view);
     try list.contentDetails(project.arena, draft.summary, draft, view != .full);
-    if (view == .summary or view == .brief) switch (draft.content) {
+    if (view == .brief) switch (draft.content) {
         .finding => |f| if (f.evidence) |e| try list.field("Evidence", e),
         .work => |w| if (w.next) |next| try list.field("Next step", next),
         else => {},
@@ -346,52 +346,7 @@ pub fn passage(list: List, heading: Str, text: Str) !void {
 }
 
 fn value(list: List, indent: usize, text: Str, color: ?Color) !void {
-    const w = list.term.writer;
-    var lines = mem.splitScalar(u8, text, '\n');
-    var first = true;
-    while (lines.next()) |line| {
-        var rest = mem.trimEnd(u8, line, "\r");
-        while (true) {
-            if (!first and rest.len != 0) try w.splatByteAll(' ', indent);
-            first = false;
-            const end = if (list.columns > indent) lineEnd(rest, indent, list.columns) else rest.len;
-            try terminal.write(list.term, color, rest[0..end]);
-            try w.writeByte('\n');
-            if (end == rest.len) break;
-            rest = mem.trimStart(u8, rest[end..], " \t");
-            if (rest.len == 0) break;
-        }
-    }
-}
-
-fn lineEnd(text: Str, indent: usize, columns: usize) usize {
-    var col = indent;
-    var pos: usize = 0;
-    var boundary: usize = 0;
-    var split_path = true;
-    while (pos < text.len) {
-        const c = text[pos];
-        if (c == ' ' or c == '\t') {
-            boundary = pos;
-            split_path = false;
-        }
-        const n = std.unicode.utf8ByteSequenceLength(c) catch 1;
-        const len: usize = if (n <= text.len - pos) n else 1;
-        const cp = if (len == 1) c else std.unicode.utf8Decode(text[pos..][0..len]) catch c;
-        col += switch (cp) {
-            '\t' => 8 - col % 8,
-            0x300...0x36f, 0x200d, 0xfe00...0xfe0f => 0,
-            0x1100...0x115f, 0x2e80...0xa4cf, 0xac00...0xd7a3, 0xf900...0xfaff, 0xff01...0xff60, 0x1f300...0x1faff, 0x20000...0x3fffd => 2,
-            else => 1,
-        };
-        if (col > columns) {
-            if (boundary != 0) return boundary;
-            return if (pos == 0) len else pos;
-        }
-        pos += len;
-        if (split_path and (c == '/' or c == '\\') and pos > 1) boundary = pos;
-    }
-    return pos;
+    try terminal.wrapped(list.term, list.columns, indent, text, color);
 }
 
 test "a terminal list aligns slugs and wrapped titles across mixed labels and ID lengths" {
@@ -549,9 +504,9 @@ test "long search headings and multiline passages keep their text" {
 }
 
 test "wraps at the margin without splitting a UTF-8 character" {
-    try std.testing.expectEqual("café".len, lineEnd("café!", 0, 4));
-    try std.testing.expectEqual("東京".len, lineEnd("東京駅", 0, 4));
-    try std.testing.expectEqual("e\u{301}".len, lineEnd("e\u{301}x", 0, 1));
-    try std.testing.expectEqual(4, lineEnd("test words", 0, 4));
-    try std.testing.expectEqual(4, lineEnd("testing", 0, 4));
+    try std.testing.expectEqual("café".len, terminal.lineEnd("café!", 0, 4));
+    try std.testing.expectEqual("東京".len, terminal.lineEnd("東京駅", 0, 4));
+    try std.testing.expectEqual("e\u{301}".len, terminal.lineEnd("e\u{301}x", 0, 1));
+    try std.testing.expectEqual(4, terminal.lineEnd("test words", 0, 4));
+    try std.testing.expectEqual(4, terminal.lineEnd("testing", 0, 4));
 }

@@ -349,7 +349,7 @@ label { cursor: pointer; }
   font: inherit;
 }
 .terminal code { grid-area: 1 / 1; min-width: 0; }
-.terminal .search, .terminal samp.full-id { --id-width: 12ch; }
+.terminal .search { --id-width: 12ch; }
 .terminal .ready .list-row { --value-column: 20ch; }
 .terminal .resume .list-row { --value-column: 19ch; }
 .terminal .decision .list-row { --value-column: 18ch; }

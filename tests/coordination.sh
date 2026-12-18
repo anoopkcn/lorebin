@@ -70,6 +70,8 @@ wait "$two"
 jq -es 'map(.result.empty)|sort == [false,true]' one two >/dev/null
 owner=$(jq -r '.result.attempt.actor // empty' one two)
 claim=$(jq -r '.result.id // empty' one two)
+local_bin show "$t" | grep -Fq "claimed by $owner"
+local_bin show "$claim" | grep -Fq "active claim #1 · $owner"
 test "$claim" = "$(local_bin work claim --agent "$owner" --request-id "$owner" --tag test)"
 test "$t" = "$(local_bin work list --mine --agent "$owner" --quiet)"
 local_bin work list --ready --json | jq -e '.result == [] and .attempts == []' >/dev/null
@@ -231,6 +233,7 @@ else
 fi
 claim=$(jq -er '.result.attempt.id' "$key")
 test "$actor" = "$(jq -er '.result.attempt.actor' "$key")"
+reader show "$task" | grep -Fq "claimed by $actor"
 reject 1 "$loser" work finish "$claim"
 reject 4 "$winner" work finish "$claim"
 report=$("$winner" work report "$claim" --check passed --metric rows=10 --request-id verified)
@@ -251,6 +254,11 @@ reader show "$archived" --revision "$revision" --format markdown | grep -q 'Shar
 reject 3 reader show "$archived" --revision missing
 proposal=$(east remember "Applied delta" --metric delta=3 --propose)
 later=$(east remember "Second observation" --metric delta=4 --propose)
+private=$(east remember "Keep in east" --draft)
+east show "$private" | grep -Fq "$private · private draft"
+east show "$private" --format markdown | grep -Fxq '# Keep in east'
+west show "$later" | grep -Fq "$later · pending proposal · observation"
+east draft discard "$private" >/dev/null
 test "$later" = "$(west proposal list --limit 1 --quiet)"
 test "$proposal" = "$(west proposal list --reverse --limit 1 --quiet)"
 east proposal withdraw "$later" >/dev/null

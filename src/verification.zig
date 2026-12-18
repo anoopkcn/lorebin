@@ -12,6 +12,15 @@ pub const Change = struct {
     approximate: bool,
     commits: ?usize,
     latest: ?Str,
+
+    pub fn describe(change: Change, arena: mem.Allocator) !Str {
+        return if (change.latest == null)
+            try arena.print("{s} ({s})", .{ change.path, if (change.approximate) "modified, approximate" else "changed since recorded commit" })
+        else if (change.commits) |count|
+            try arena.print("{s} ({d} commit{s}, latest {s})", .{ change.path, count, if (count == 1) "" else "s", change.latest.? })
+        else
+            try arena.print("{s} (modified {s}, approximate)", .{ change.path, change.latest.? });
+    }
 };
 
 const History = struct { count: usize = 0, latest: u64 = 0 };

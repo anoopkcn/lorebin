@@ -729,7 +729,11 @@ pub fn command(cmd: Command) Page {
         ),
         .init => page("Initialize a project in this directory.", "init", &.{}, "Use --root DIR to initialize a different directory."),
         .show => page("Show a record, proposal, draft, claim or project.", "show ID [--brief | --full]", &.{ .{ "--revision HASH", "Read an exact record revision" }, .{ "--format markdown", "Print the stored Markdown" } },
-            \\Use --brief for a short summary or --full for the complete item.
+            \\Read the title and summary first, followed by details for the item.
+            \\Tasks show the next step and any blockers. Observations show metrics
+            \\and the recorded command. Use --brief for a short summary, --full for
+            \\the complete item or --json for scripts.
+            \\
             \\Use an ID, unique prefix or slug. Local records and proposals take
             \\priority over projects. Use PROJECT/ID or PROJECT/SLUG for a registered
             \\project's records. A project ID alone shows the checkout.

@@ -674,6 +674,8 @@ Clearing the cache did not help.</code></pre>
       <details id="cmd-show">
         <summary><code>lorebin <b>show</b> <var>ID</var> <span>[OPTIONS]</span></code></summary>
         <p>Look up a record, proposal, draft, claim or project. If a short ID or slug matches more than one item, use the full ID.</p>
+        <p>Each record starts with its title, full ID, type and creation time in UTC. An open task shows who holds the current claim and what to do next. Observations put the summary above the metrics and command. Metrics appear in one column on narrow terminals. Decisions show the chosen value, rationale and conditions. Files and linked IDs appear at the end.</p>
+        <p>Use <code>--json</code> for scripts. Redirected text keeps the same section order without terminal colors or wrapping.</p>
         <ul>
           <li>Use <code>show <var>ID</var> --revision <var>HASH</var> --format markdown</code> to read the exact bytes of a saved record. Find the hash with <a href="#cmd-record-history"><code>record history</code></a>. Omit <code>--revision</code> for the current text.</li>
           <li>Use a claim ID starting with <code>a-</code> to check ownership and status. With <code>--json</code>, read <code>.result.attempt</code>. A draft ID starting with <code>d-</code> shows the private draft in this checkout.</li>

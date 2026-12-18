@@ -15,6 +15,7 @@ const diff = @import("diff.zig");
 const Registry = @import("Registry.zig");
 const Record = @import("Record.zig");
 const List = @import("List.zig");
+const Show = @import("Show.zig");
 const Output = @import("Output.zig");
 const Suggestion = @import("Suggestion.zig");
 const Catalog = @import("Catalog.zig");
@@ -1562,25 +1563,18 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
         const ref = args.values.items[0];
         const draft = mem.startsWith(u8, ref, "d-");
         const attempt = mem.startsWith(u8, ref, "a-");
-        if (ref.len == 14 and Project.isId(ref[2..]) and (draft or attempt or Project.isSuggestionId(ref))) {
-            if (rev != null or (attempt and format != null)) return error.InvalidInput;
-            const p = try Project.openUnchecked(init.arena.allocator(), init.io, root, false);
-            defer p.close();
-            const c = try args.session(init, p);
-            defer c.close();
-            if (draft) return c.drafts(out, null, ref, null, null, false);
-            if (attempt) {
-                const result = try c.send(.{ .op = .inspect, .id = ref });
-                if (out.json) return out.result(result);
-                const a = result.attempt.?;
-                return out.term.writer.print("{s}  {s}  {s}  {s}  #{d}\n", .{ a.id, a.task, a.actor, a.status, a.number });
-            }
-            if (try c.shared()) {
-                const result = try c.send(.{ .op = .proposals, .id = ref });
-                if (result.proposals.len == 0) return error.NoSuggestion;
-                const proposal = result.proposals[0];
-                if (out.json) return out.result(proposal);
-                return out.term.writer.writeAll(proposal.body.?);
+        const proposal = mem.startsWith(u8, ref, "s-");
+        const partial = (draft or proposal) and Project.isIdPrefix(ref[2..]);
+        if (partial or ((draft or attempt or proposal) and Project.isId(ref[2..]))) {
+            const project = if (partial)
+                try openCheckout(init, root, true)
+            else
+                try Project.openUnchecked(init.arena.allocator(), init.io, root, false);
+            if (project) |p| {
+                defer p.close();
+                const c = try args.session(init, p);
+                defer c.close();
+                if (try showSessionItem(c, out, ref, partial, rev, format, mode)) return;
             }
         }
     }
@@ -1595,6 +1589,71 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
     if (args.values.items.len != 1)
         return invalid("Use '{s}' with one ID or slug.", .{if (mode) |v| v.usage() else "show ID"});
     return runItem(init, root, out, try args.one(), view, .{ .revision = rev, .markdown = format != null });
+}
+
+fn showSessionItem(c: Session, out: Output, ref: Str, partial: bool, rev: ?Str, format: ?Str, mode: ?help.ShowView) !bool {
+    const arena = c.state.project.arena;
+    const show = Show.init(arena, out, mode == .brief);
+    if (mem.startsWith(u8, ref, "a-")) {
+        if (rev != null or format != null) return error.InvalidInput;
+        const result = try c.send(.{ .op = .inspect, .id = ref });
+        if (out.json) {
+            try out.result(result);
+        } else if (out.quiet) {
+            try out.printId(ref);
+        } else if (mode == .full) {
+            const a = result.attempt.?;
+            try out.term.writer.print("{s}  {s}  {s}  {s}  #{d}\n", .{ a.id, a.task, a.actor, a.status, a.number });
+        } else try show.claim(result.record.?.title, result.attempt.?);
+        return true;
+    }
+    const draft = mem.startsWith(u8, ref, "d-");
+    if (!draft and !try c.shared()) return false;
+    const id = if (draft and partial) try c.draftId(ref) orelse return false else ref;
+    if (partial) {
+        const p = c.state.project;
+        const reg = Registry.openLocal(c.init, p);
+        defer if (reg) |registry| registry.close();
+        if (resolveItem(p, reg, .{ .ref = ref })) |_| {
+            if (!draft) return false;
+            diagnostic(.red, "Multiple items match '{s}'. Use the full ID.", .{ref});
+            return error.Ambiguous;
+        } else |err| if (err != error.MissingItem) return err;
+    }
+    if (rev != null) return error.InvalidInput;
+    if (draft) {
+        const data = try c.draftData(id);
+        if (out.json) {
+            try out.result(data.item);
+        } else if (format != null or mode == .full) {
+            try out.term.writer.writeAll(data.record.text);
+        } else if (out.quiet) {
+            try out.printId(id);
+        } else try show.render(data.record, .{ .origin = "private draft", .target = data.item.target });
+    } else {
+        const result = try c.send(.{ .op = .proposals, .id = ref, .limit = 2 });
+        if (result.proposals.len == 0) return if (partial) false else error.NoSuggestion;
+        if (result.proposals.len > 1) {
+            diagnostic(.red, "Multiple proposals match '{s}'. Use the full ID.", .{ref});
+            return error.Ambiguous;
+        }
+        const proposal = result.proposals[0];
+        if (out.json) {
+            try out.result(proposal);
+        } else if (format != null or mode == .full) {
+            try out.term.writer.writeAll(proposal.body.?);
+        } else if (out.quiet) {
+            try out.printId(proposal.id);
+        } else {
+            const rec = try Record.parse(arena, proposal.id, proposal.body.?, null);
+            try show.render(rec, .{
+                .origin = try arena.print("{s} proposal", .{proposal.status}),
+                .submitted_by = proposal.actor,
+                .target = proposal.record,
+            });
+        }
+    }
+    return true;
 }
 
 fn readRevision(init: std.process.Init, project: Project, id: Str, revision: Str) !Record {
@@ -1658,16 +1717,22 @@ fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view: It
     if (view != .similar and record.summary.state == .suggested) {
         const item = &target_item.suggestion;
         const here = project.id.?;
-        if (view == .brief) record.content = record.content.preview(480);
+        if (view == .brief and out.json) record.content = record.content.preview(480);
         if (view == .full) try item.loadEvidence(registry.?, here) else item.body = null;
         if (out.json) {
             var result = item.view(here);
             result.record = &record;
             return out.result(result);
         }
-        var list = out.list();
-        if (view == .full) list.term.mode = .no_color;
-        return list.suggestionDetails(project, item.*, record, if (view == .full) .full else if (view == .brief) .brief else .summary);
+        if (view == .full) {
+            var list = out.list();
+            list.term.mode = .no_color;
+            return list.suggestionDetails(project, item.*, record, .full);
+        }
+        return Show.init(arena, out, view == .brief).render(record, .{
+            .origin = try arena.print("{t} proposal", .{item.state.status}),
+            .proposal = item.view(here),
+        });
     }
     if (view == .similar) {
         if (!local and selection.mode == null) {
@@ -1709,20 +1774,9 @@ fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view: It
         if (record.summary.conflicts_with) |id| diagnostic(.yellow, "Conflicts with {s}. Run 'lorebin doctor'.", .{id});
         return out.term.writer.print("{s}  revision {s}\n{s}", .{ record.summary.id, record.summary.revision, record.text });
     }
-    if (view == .brief and record.content == .decision) record.content = record.content.preview(480);
-    var list = out.list();
-    if (!out.json) {
-        try list.details(arena, record.summary, record);
-        try list.replacements(replacements orelse &.{});
-        if (view != .brief and record.files.len != 0) try list.field("Files", try mem.join(arena, ", ", record.files));
-        if (view == .summary) {
-            try list.field("Created", record.summary.created);
-            if (!mem.eql(u8, record.summary.created, record.summary.updated)) try list.field("Updated", record.summary.updated);
-            if (record.tags.len != 0) try list.field("Tags", try mem.join(arena, ", ", record.tags));
-            try list.links(record.links);
-        }
-    }
     if (record.summary.type != .work) {
+        if (!out.json) return Show.init(arena, out, view == .brief).render(record, .{ .replacements = replacements orelse &.{} });
+        if (view == .brief and record.content == .decision) record.content = record.content.preview(480);
         var summary: Str = "";
         for (record.sections) |section| {
             if (try verification_history.Check.fromSection(arena, section) != null) continue;
@@ -1735,12 +1789,10 @@ fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view: It
         }
         if (view == .brief) {
             summary = try excerpt(arena, summary, 480, .start);
-            if (out.json and record.content == .decision) return out.result(.{ .record = briefRecord(record.summary), .subject = record.subject, .conditions = record.conditions, .content = record.content, .summary = summary, .superseded_by = replacements });
-            if (out.json) return out.result(.{ .record = briefRecord(record.summary), .summary = summary, .superseded_by = replacements });
+            if (record.content == .decision) return out.result(.{ .record = briefRecord(record.summary), .subject = record.subject, .conditions = record.conditions, .content = record.content, .summary = summary, .superseded_by = replacements });
+            return out.result(.{ .record = briefRecord(record.summary), .summary = summary, .superseded_by = replacements });
         }
-        if (out.json) return out.result(.{ .record = record.summary, .subject = record.subject, .conditions = record.conditions, .content = record.content, .summary = summary, .tags = record.tags, .files = record.files, .links = record.links, .superseded_by = replacements });
-        if (summary.len != 0) try list.field("Summary", summary);
-        return;
+        return out.result(.{ .record = record.summary, .subject = record.subject, .conditions = record.conditions, .content = record.content, .summary = summary, .tags = record.tags, .files = record.files, .links = record.links, .superseded_by = replacements });
     }
     var unresolved: std.ArrayList(Str) = .empty;
     for (record.links) |link| {
@@ -1756,7 +1808,17 @@ fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view: It
         } else try unresolved.append(arena, link.target);
     }
     const changed = try changedInputs(project, record, init.environ_map);
-    try printWorkSummary(arena, record, unresolved.items, changed, view, out, list);
+    if (!out.json and view != .inspect) {
+        const owner = if (options.revision == null and record.workHasStatus("OPEN"))
+            Session.workOwner(init, project, record.summary.id) catch |err| blk: {
+                diagnostic(.yellow, "Could not check the current claim ({t}).", .{err});
+                break :blk null;
+            }
+        else
+            null;
+        return Show.init(arena, out, view == .brief).render(record, .{ .owner = owner, .unresolved = unresolved.items, .changed = changed });
+    }
+    try printWorkSummary(arena, record, unresolved.items, changed, view, out);
 }
 
 fn changedInputs(project: Project, record: Record, env: *const std.process.Environ.Map) ![]const verification_history.Change {
@@ -2155,50 +2217,23 @@ test "brief excerpts prefer whole words and keep UTF-8 intact" {
     try std.testing.expectEqualStrings("... 語版", try excerpt(a, "日本語版", 8, .end));
 }
 
-fn printWorkSummary(arena: mem.Allocator, record: Record, unresolved: []const Str, changed: []const verification_history.Change, view: ItemView, out: Output, list: List) !void {
-    const brief = view == .brief;
-    var preamble = record.sections[0].paragraphs();
-    var objective = preamble.next();
-    var progress: ?Str = null;
-    var verification: ?Str = null;
-    var next: ?Str = null;
-    var attempts: ?Str = null;
-    for (record.sections, 0..) |section, i| {
-        const heading = section.baseHeading();
-        const slot: *?Str = if (std.ascii.eqlIgnoreCase(heading, "Objective"))
-            &objective
-        else if (std.ascii.eqlIgnoreCase(heading, "Next step"))
-            &next
-        else if (std.ascii.eqlIgnoreCase(heading, "Verification"))
-            &verification
-        else if (std.ascii.eqlIgnoreCase(heading, "Progress") or
-            std.ascii.eqlIgnoreCase(heading, "Attempts") or
-            std.ascii.eqlIgnoreCase(heading, "Findings") or
-            std.ascii.eqlIgnoreCase(heading, "Resolution"))
-            &progress
-        else
-            continue;
-        const text = record.sectionBody(i);
-        if (text.len != 0) slot.* = text;
-        if (text.len != 0 and std.ascii.eqlIgnoreCase(heading, "Attempts")) attempts = text;
-    }
-    const handoff = view == .inspect;
-    if (handoff and attempts != null and progress != null and mem.eql(u8, attempts.?, progress.?)) progress = null;
-    if (brief) {
-        if (objective) |text| objective = try excerpt(arena, text, 240, .start);
-        if (progress) |text| progress = try excerpt(arena, text, 480, .end);
-        if (verification) |text| verification = try excerpt(arena, text, 320, .end);
-        if (out.json) return out.result(.{
+fn printWorkSummary(arena: mem.Allocator, record: Record, unresolved: []const Str, changed: []const verification_history.Change, view: ItemView, out: Output) !void {
+    const work = record.workSummary();
+    if (view == .brief) {
+        return out.result(.{
             .record = briefRecord(record.summary),
-            .objective = objective,
-            .progress = progress,
-            .verification = verification,
+            .objective = if (work.objective) |text| try excerpt(arena, text, 240, .start) else null,
+            .progress = if (work.progress) |text| try excerpt(arena, text, 480, .end) else null,
+            .verification = if (work.verification) |text| try excerpt(arena, text, 320, .end) else null,
             .verified = record.verified,
             .changed_files = changed,
             .unresolved = unresolved,
-            .next_step = next,
+            .next_step = work.next,
         });
     }
+    const handoff = view == .inspect;
+    var progress = work.progress;
+    if (handoff and work.attempts != null and progress != null and mem.eql(u8, work.attempts.?, progress.?)) progress = null;
     if (out.json) {
         const format: enum { summary, changed, handoff } = if (handoff) .handoff else if (changed.len > 0) .changed else .summary;
         switch (format) {
@@ -2210,39 +2245,34 @@ fn printWorkSummary(arena: mem.Allocator, record: Record, unresolved: []const St
                 .files = record.files,
                 .tags = if (mode == .handoff) {} else record.tags,
                 .links = record.links,
-                .objective = objective orelse record.summary.title,
-                .attempts = if (mode == .handoff) attempts else {},
+                .objective = work.objective orelse record.summary.title,
+                .attempts = if (mode == .handoff) work.attempts else {},
                 .progress = progress,
-                .verification = verification,
+                .verification = work.verification,
                 .verified = record.verified,
                 .changed_files = if (mode == .summary) {} else changed,
                 .unresolved = unresolved,
-                .next_step = next,
+                .next_step = work.next,
             }),
         }
     }
-    if (objective) |text| {
+    var list = out.list();
+    try list.details(arena, record.summary, record);
+    if (record.files.len != 0) try list.field("Files", try mem.join(arena, ", ", record.files));
+    if (work.objective) |text| {
         if (!mem.eql(u8, text, record.summary.title)) try list.field("Objective", text);
     }
-    if (handoff) {
-        if (attempts) |text| try list.field("Attempts", text);
-    }
+    if (work.attempts) |text| try list.field("Attempts", text);
     if (progress) |text| try list.field("Progress", text);
-    if (verification) |text| try list.field("Verification", text);
+    if (work.verification) |text| try list.field("Verification", text);
     if (record.verified) |date| try list.field("Verified", date);
     for (changed) |change| {
-        const text = if (change.latest == null)
-            try arena.print("{s} ({s})", .{ change.path, if (change.approximate) "modified, approximate" else "changed since recorded commit" })
-        else if (change.commits) |count|
-            try arena.print("{s} ({d} commit{s}, latest {s})", .{ change.path, count, if (count == 1) "" else "s", change.latest.? })
-        else
-            try arena.print("{s} (modified {s}, approximate)", .{ change.path, change.latest.? });
-        try list.warningField("Since check", text, null);
+        try list.warningField("Since check", try change.describe(arena), null);
     }
     if (unresolved.len != 0) {
         try list.warningField("Unresolved", try mem.join(arena, ", ", unresolved), terminal.id_color);
     }
-    if (next) |text| try list.field("Next step", text);
+    if (work.next) |text| try list.field("Next step", text);
 }
 
 test {
@@ -2251,6 +2281,7 @@ test {
     _ = Output;
     _ = review;
     _ = List;
+    _ = Show;
     _ = Project;
     _ = Registry;
     _ = Record;

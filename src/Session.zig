@@ -80,36 +80,87 @@ pub fn publish(c: Session, out: Output, r: api.Request, draft: bool) !void {
     try out.printId(result.id.?);
 }
 
-pub fn drafts(c: Session, out: Output, cmd: ?commands.Draft, id: ?Str, title: ?Str, message: ?Str, propose: bool) !void {
+pub fn draftId(c: Session, prefix: Str) !?Str {
+    const q = try c.state.prepare("SELECT id FROM drafts WHERE substr(id,1,length(?1))=?1 LIMIT 2", .{prefix});
+    defer _ = sql.sqlite3_finalize(q);
+    if (!try sqlite.step(q)) return null;
+    const id = try sqlite.copyColumn(c.state.project.arena, q, 0);
+    if (try sqlite.step(q)) {
+        @import("terminal.zig").diagnostic(.red, "Multiple drafts match '{s}'. Use the full ID.", .{prefix});
+        return error.Ambiguous;
+    }
+    return id;
+}
+
+pub fn workOwner(start: std.process.Init, project: Project, id: Str) !?Str {
+    _ = project.meta.statFile(project.io, "state/lorebin.sqlite", .{ .follow_symlinks = false }) catch |err| switch (err) {
+        error.FileNotFound => return null,
+        else => return err,
+    };
+    const c = try Session.open(start, project, null, null);
+    defer c.close();
+    if (try c.state.setting("url") == null) {
+        const active = try c.state.active(id) orelse return null;
+        return c.state.get("SELECT actor FROM attempts WHERE id=?", .{active});
+    }
+    const reply = try c.send(.{ .op = .list, .id = id });
+    for (reply.attempts) |a| if (eq(a.task, id)) return a.actor;
+    return null;
+}
+
+const Draft = struct {
+    id: Str,
+    title: Str,
+    kind: Record.Kind,
+    target: ?Str,
+    base: ?Str,
+    body: ?Str,
+};
+
+const DraftData = struct { item: Draft, record: Record, request: Str };
+
+fn readDraft(c: Session, q: *sql.sqlite3_stmt, full: bool) !DraftData {
+    const arena = c.state.project.arena;
+    const key = try sqlite.copyColumn(arena, q, 0);
+    const body = try sqlite.copyColumn(arena, q, 1);
+    const rec = try Record.parse(arena, key, body, null);
+    return .{
+        .record = rec,
+        .request = try sqlite.copyColumn(arena, q, 4),
+        .item = .{
+            .id = key,
+            .title = rec.summary.title,
+            .kind = rec.summary.type,
+            .base = try sqlite.copyOptionalColumn(arena, q, 2),
+            .target = try sqlite.copyOptionalColumn(arena, q, 3),
+            .body = if (full) body else null,
+        },
+    };
+}
+
+pub fn draftData(c: Session, id: Str) !DraftData {
+    const q = try c.state.prepare("SELECT id,body,base,target,request FROM drafts WHERE id=?", .{id});
+    defer _ = sql.sqlite3_finalize(q);
+    if (!try sqlite.step(q)) return error.MissingRecord;
+    return c.readDraft(q, true);
+}
+
+pub fn drafts(c: Session, out: Output, cmd: commands.Draft, id: ?Str, title: ?Str, message: ?Str, propose: bool) !void {
     const s = c.state;
     const p = s.project;
-    const Item = struct { id: Str, title: Str, kind: Record.Kind, target: ?Str, base: ?Str, body: ?Str };
-    var items: std.ArrayList(Item) = .empty;
-    const q = try s.prepare("SELECT id,body,base,target,request FROM drafts WHERE ? IS NULL OR id=? ORDER BY rowid", .{ id, id });
-    var request: ?Str = null;
-    {
+    if (cmd == .list) {
+        var items: std.ArrayList(Draft) = .empty;
+        const q = try s.prepare("SELECT id,body,base,target,request FROM drafts ORDER BY rowid", .{});
         defer _ = sql.sqlite3_finalize(q);
-        while (try sqlite.step(q)) {
-            const key = try sqlite.copyColumn(p.arena, q, 0);
-            const body = try sqlite.copyColumn(p.arena, q, 1);
-            const rec = try Record.parse(p.arena, key, body, null);
-            request = try sqlite.copyColumn(p.arena, q, 4);
-            try items.append(p.arena, .{ .id = key, .title = rec.summary.title, .kind = rec.summary.type, .base = try sqlite.copyOptionalColumn(p.arena, q, 2), .target = try sqlite.copyOptionalColumn(p.arena, q, 3), .body = if (id != null) body else null });
-        }
-    }
-    if (id == null) {
+        while (try sqlite.step(q)) try items.append(p.arena, (try c.readDraft(q, false)).item);
         if (out.json) return out.result(items.items);
         for (items.items) |item| if (out.quiet) try out.printId(item.id) else try out.briefMatch(null, item.id, item.title);
         return;
     }
-    if (items.items.len == 0) return error.MissingRecord;
-    const d = items.items[0];
-    if (cmd == null) {
-        if (out.json) return out.result(d);
-        return out.term.writer.writeAll(d.body.?);
-    }
+    const data = try c.draftData(id.?);
+    const d = data.item;
     if (cmd == .edit) {
-        var rec = try Record.parse(p.arena, d.id, d.body.?, null);
+        var rec = data.record;
         if (title) |value| rec = try p.revised(rec, &.{.{ .title = value }});
         if (message) |value| rec = try p.revised(rec, &.{.{ .append = .{ .section = "Notes", .text = value } }});
         if (title == null and message == null) return error.InvalidInput;
@@ -117,7 +168,7 @@ pub fn drafts(c: Session, out: Output, cmd: ?commands.Draft, id: ?Str, title: ?S
     } else {
         if (cmd == .submit) {
             if (d.target != null and propose) return error.InvalidInput;
-            try c.publish(out, .{ .op = if (d.target != null) .update else if (propose) .propose else .create, .text = d.body, .id = d.target, .revision = d.base, .key = request }, false);
+            try c.publish(out, .{ .op = if (d.target != null) .update else if (propose) .propose else .create, .text = d.body, .id = d.target, .revision = d.base, .key = data.request }, false);
             return s.write("DELETE FROM drafts WHERE id=?", .{d.id});
         }
         if (cmd != .discard) return error.InvalidInput;

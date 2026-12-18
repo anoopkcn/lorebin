@@ -72,6 +72,12 @@ Check the numbers with `lorebin show replay` before the original evidence expire
 
 Use `lorebin search --similar TITLE --file PATH` to find related records before saving. `remember --check` stops a write on a likely duplicate of the same type. Both use titles and file paths. Compare the workload, version and metrics yourself before reusing a measurement.
 
+## Browse a project
+
+Run `lorebin show ID` to read an item. The title appears first, followed by the full ID, type and creation time. For a task, look for the current owner and next step. For an observation, read the summary, compare the metrics and check the command and conditions behind them.
+
+Use `lorebin show ID --brief` for a short handoff or `lorebin show ID --full` for the complete record and revision. Use `--json` in scripts. To narrow a list, try `lorebin work list`, `lorebin proposal list`, `lorebin draft list` or `lorebin record list`.
+
 ## How records fit together
 
 Each record has a permanent ID, a title, a type and timestamps. Use `--subject` to group records under a dotted name. The type determines which fields you can supply. You can save any of the five types directly or propose it for review with `--propose`.

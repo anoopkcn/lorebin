@@ -186,10 +186,10 @@ mkdir brief
         and (.verification | endswith("Last check.") and length < 330)
         and .next_step == "Retry on Linux." and .unresolved == [$blocker]' >/dev/null
     "$bin" show "$task" --brief >summary
-    grep -Fxq "  Unresolved:       $blocker" summary
-    grep -Fxq '  Next step:        Retry on Linux.' summary
+    grep -A1 -Fx 'Blocked by' summary | grep -Fxq "  $blocker"
+    grep -A1 -Fx 'Next step' summary | grep -Fxq '  Retry on Linux.'
     "$bin" show "$task" --json | jq -e '.result.progress | length > 2000' >/dev/null
-    printf '%s\n' "$blocker  [open work]       Collect versions" >expected
+    printf 'Collect versions\n\n%s · open work\n' "$blocker" >expected
     "$bin" show "$blocker" --brief | cmp - expected
 )
 
@@ -207,9 +207,12 @@ mkdir activity
     file=.lorebin/records/$old/RECORD.md
     "$bin" show "$old" >summary
     cat <<'END' | cmp - summary
-000000000001  [open work]       Check 1
-  Files:            main.zig
-  Created:          2000-01-01T00:00:00.000Z
+Check 1
+
+000000000001 · open work · 1 Jan 2000, 00:00 UTC
+
+Files
+  main.zig
 END
     printf '%s\n' '- UPDATED: 2000-01-03T00:00:00.000Z' >>.lorebin/records/000000000002/RECORD.md
     "$bin" sync >/dev/null
@@ -221,7 +224,7 @@ END
     "$bin" record edit "$old" --append Findings -m "Reproduced." >/dev/null
     updated=$("$bin" show "$old" --json | jq -er '.result.record | select(.updated > .created) | .updated')
     grep -Fxq -- "- UPDATED: $updated" "$file"
-    "$bin" show "$old" | grep -F 'Updated:' | grep -Fq "$updated"
+    "$bin" show "$old" | grep -E '^Updated .* UTC$' | grep -Fq "$(printf '%s' "$updated" | cut -c12-16)"
     "$bin" query "SELECT updated FROM records WHERE id = '$old'" | grep -Fxq "$updated"
     "$bin" search Reproduced --json | jq -e --arg time "$updated" '.result.matches[0].record.updated == $time' >/dev/null
     cp "$file" before
@@ -454,7 +457,7 @@ mkdir -p verification/project/src
         .result | .at == null and (.changed | length == 1 and .[0].name == "src/a b" and .[0].approximate)
         and (.unknown | any(.name == "link") and any(.name == "../outside"))
     ' >/dev/null
-    (cd src && "$bin" show "$id") | grep -Fxq '  Since check:      src/a b (modified 2024-03-01, approximate)'
+    (cd src && "$bin" show "$id") | grep -A1 -Fx 'Since check' | grep -Fxq '  src/a b (modified 2024-03-01, approximate)'
     git_init ..
     git add src
     GIT_COMMITTER_DATE=2024-03-01T00:59:59+0100 git commit -qm "Set up both files"
@@ -464,8 +467,8 @@ mkdir -p verification/project/src
     echo again >>'src/a b'
     GIT_COMMITTER_DATE=2024-03-02T03:00:00Z git commit -qam "Change the same file again"
     "$bin" show "$id" --json | jq -e '.result.changed_files == [{path:"src/a b",source:"git",approximate:false,commits:2,latest:"2024-03-02"}]' >/dev/null
-    "$bin" show "$id" | grep -Fxq '  Since check:      src/a b (2 commits, latest 2024-03-02)'
-    "$bin" show "$id" --brief | grep -Fxq '  Since check:      src/a b (2 commits, latest 2024-03-02)'
+    "$bin" show "$id" | grep -A1 -Fx 'Since check' | grep -Fxq '  src/a b (2 commits, latest 2024-03-02)'
+    "$bin" show "$id" --brief | grep -A1 -Fx 'Since check' | grep -Fxq '  src/a b (2 commits, latest 2024-03-02)'
     "$bin" record verify "$id" --json | jq -e '.result.changed | length == 1 and .[0].approximate' >/dev/null
     TZ=UTC0 touch -t 202403010000.00 'src/a b'
     PATH=/nonexistent "$bin" show "$id" --json | cmp - approximate
@@ -487,7 +490,7 @@ mkdir -p captures/checkout/project/src
 - The failing case required a cold cache.')
     PATH=/nonexistent "$bin" record edit "$absent" --verified now --tool 'builder=$(touch injected)' >/dev/null
     "$bin" show "$absent" --json | jq -e '.result.summary == "- The failing case required a cold cache."' >/dev/null
-    "$bin" show "$absent" --brief | grep -Fxq '  Summary:          - The failing case required a cold cache.'
+    "$bin" show "$absent" --brief | grep -Fxq -- '- The failing case required a cold cache.'
     "$bin" show "$absent" --full --json | jq -e '
         .result.checks | length == 2 and all(.observed.commit == null and .observed.local_edits == null and
         (.observed.platform | length > 0)) and .[1].supplied.tools == ["builder=$(touch injected)"]
@@ -1234,10 +1237,21 @@ mkdir local-inbox
             "$bin" remember --propose "Cache" --source "$(printf '%.6s' "$accepted")" --type finding --file src/a --tag cache --tag checks --stdin "$@"
     }
     note=$(propose_note --file src/b)
-    test "$("$bin" show "$note")" = "$note  [pending finding]  Cache
-  Source:           $accepted
-  Files:            src/a, src/b
-  Tags:             cache, checks"
+    test "$("$bin" show "$note")" = "Cache
+
+$note · pending proposal · finding
+
+Check the expiry.
+
+Files
+  src/a
+  src/b
+
+Tags
+  cache, checks
+
+Source
+  $accepted"
     other=$(propose_note)
     test "$other" != "$note"
     "$bin" proposal dismiss "$other" >/dev/null
@@ -2463,7 +2477,7 @@ printf '%s\n' "$task" "$old" k7mx4p9q2v8d "$new" "$mid" >"$tmp/reversed"
 "$bin" record list --all --type decision --reverse -n 2 --json | jq -e --arg old "$old" --arg new "$new" '
     .result | map(.id) == [$old,$new]' >/dev/null
 "$bin" record list --type decision --reverse --json | jq -e --arg new "$new" '.result | map(.id) == [$new]' >/dev/null
-"$bin" show aaaa | grep -q "Superseded by:.*$new"
+"$bin" show aaaa | grep -Fxq "Superseded by $new"
 "$bin" show "$old" --full 2>warning | grep -Fxq '# Old deployment rules'
 grep -q "Superseded by $new" warning
 "$bin" show "$old" --full --json | jq -e --arg new "$new" --arg old "$old" '

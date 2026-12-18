@@ -59,12 +59,28 @@ special=$("$bin" remember 'Priority traffic' --type decision --subject "$subject
 "$bin" query "SELECT value FROM properties JOIN records USING(doc) WHERE slug='normal' AND name='VALUE'" --json | jq -e '.result.rows == [["16"]]' >/dev/null
 "$bin" query "SELECT count(*) FROM conditions WHERE name='driver'" --json | jq -e '.result.rows == [[4]]' >/dev/null
 printf '%s\n' "$work  [open work]       Investigate batching" '  Slug:             investigate' >header
-for args in 'record list --type work' 'work list' 'work inspect investigate' 'show investigate' 'show investigate --brief' 'record verify investigate' 'recall batching' 'search --local batching' 'explain investigate'; do
+for args in 'record list --type work' 'work list' 'work inspect investigate' 'record verify investigate' 'recall batching' 'search --local batching' 'explain investigate'; do
     "$bin" $args >output 2>diagnostics
     test ! -s diagnostics
     head -n 2 output | cmp - header
 done
-for args in 'show normal' 'explain normal' 'recall sender.batch_size --limit 20' 'resolve sender.batch_size --driver 2 --lane normal'; do
+for args in 'show investigate' 'show investigate --brief'; do
+    "$bin" $args >output 2>diagnostics
+    test ! -s diagnostics
+    test "$(head -n 1 output)" = 'Investigate batching'
+    grep -Fq "$work · open work · investigate" output
+    grep -A1 -Fx 'Next step' output | grep -Fxq '  Measure losses'
+done
+"$bin" show replay >output
+grep -A1 -Fx 'Command' output | grep -Fxq '  touch unexpected'
+grep -A1 -Fx 'Metrics' output | grep -Eq '^  ticks +5720 +rejected +0$'
+test ! -e unexpected
+"$bin" show limit | grep -A1 -Fx 'Evidence' | grep -Fxq '  See the canary.'
+"$bin" show lossless | grep -A1 -Fx 'Rule' | grep -Fxq '  rejected=0'
+"$bin" show normal >output
+grep -A1 -Fx 'Based on' output | grep -Fxq "  $finding"
+grep -A1 -Fx 'Constrained by' output | grep -Fxq "  $constraint"
+for args in 'explain normal' 'recall sender.batch_size --limit 20' 'resolve sender.batch_size --driver 2 --lane normal'; do
     "$bin" $args >output
     grep -Fxq "  Based on:         $finding" output
     grep -Fxq "  Constrained by:   $constraint" output
@@ -94,7 +110,14 @@ for days in 7 11 12; do
     "$bin" resolve "$subject" --driver 2 --lane priority --when cleanDays="$days" --when approval=operations --json | cmp - resolved
 done
 jq -e --arg rule "$recheck" '.result.candidates | map(select(.content.decision.recheck != null)) | length == 1 and .[0].content.decision == {value:"4", rationale:"Bound latency.", recheck:$rule}' resolved >/dev/null
-for args in 'show priority' 'show priority --brief' 'explain priority' 'recall --subject sender.batch_size' 'recall --brief --file priority.json' 'resolve sender.batch_size --driver 2 --lane priority'; do
+for args in 'show priority' 'show priority --brief'; do
+    "$bin" $args >output
+    test "$(grep -Fc "$recheck" output)" = 1
+    grep -A1 -Fx 'Reconsider when' output | grep -Fxq "  $recheck"
+    grep -A1 -Fx 'Value' output | grep -Fxq '  4'
+    grep -A1 -Fx 'Rationale' output | grep -Fxq '  Bound latency.'
+done
+for args in 'explain priority' 'recall --subject sender.batch_size' 'recall --brief --file priority.json' 'resolve sender.batch_size --driver 2 --lane priority'; do
     "$bin" $args >output
     test "$(grep -Fc "$recheck" output)" = 1
     grep -Fxq "  Reconsider when:  $recheck" output
