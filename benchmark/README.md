@@ -26,6 +26,20 @@ node . run answer abstain --context runs/overlap.json --out runs/reader.json
 node . report runs/reader.json
 ```
 
+### Try the engineering cases
+
+The [engineering pack](packs/engineering.json) adds 12 questions with four histories of eight notes each. Cases include similar service names, measurements recorded under a different name, retracted results and decisions that apply to one region. Of the 48 histories, 36 have a numeric answer, three have conflicting rules and nine lack enough evidence.
+
+```sh
+pack=packs/engineering.json
+node . check --pack "$pack"
+node . run rank adapters/markdown.cjs --pack "$pack" --out markdown.json
+node . run rank adapters/git.cjs --pack "$pack" --out git.json
+node . report markdown.json git.json --pack "$pack"
+```
+
+The [Markdown adapter](adapters/markdown.cjs) writes one file per note and ranks files by word overlap. The [Git adapter](adapters/git.cjs) requires Git. It stores one note per commit and uses `git log --grep` to return the newest messages matching any whole query word after dropping common words. These tests compare specific search strategies. Changing the note order can change the results.
+
 ## What the tests measure
 
 The standard pack contains 16 engineering questions. Each has four histories of five notes. We change one note at a time and keep the question fixed. The original, changed and distracting histories have numeric answers. The fourth history either lacks sufficient evidence or contains conflicting rules of equal authority. These 64 histories share 16 underlying problems.

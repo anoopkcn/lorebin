@@ -29,18 +29,21 @@ function cli(cwd, args, status = 0, input) {
 test('each variant changes one event and exports no key', () => {
   assert.equal(data.cases.length, 64)
   assert.equal(data.states.length, 16)
-  for (const c of data.cases) {
-    const base = data.cases.find(b => b.variant === 'base' && b.name === c.name)
-    assert.equal(c.events.filter((e,i) => e.text !== base.events[i].text).length, c === base ? 0 : 1)
-    assert.deepEqual(Object.keys(publicInput(c)), ['protocol','id','events','question'])
-  }
-  const expanded = suite({extra: 17, seed: 8})
-  assert.deepEqual(expanded, suite({extra: 17, seed: 8}))
-  assert.notEqual(expanded.spec.inputs, suite({extra: 17, seed: 9}).spec.inputs)
-  for (const c of expanded.cases) {
-    const original = data.cases.find(item => item.name === c.name && item.variant === c.variant)
-    const evidence = item => item.sets.map(ids => ids.map(n => item.events[n - 1].text))
-    assert.deepEqual(evidence(c), evidence(original))
+  const engineering = path.join(__dirname, '../packs/engineering.json')
+  assert.equal(suite({pack:engineering}).states.length, 12)
+  const evidence = item => item.sets.map(ids => ids.map(n => item.events[n - 1].text))
+  for (const pack of ['standard',engineering]) {
+    const {cases} = suite({pack})
+    const expanded = suite({pack, extra:17, seed:8})
+    assert.deepEqual(expanded, suite({pack, extra:17, seed:8}))
+    assert.notEqual(expanded.spec.inputs, suite({pack, extra:17, seed:9}).spec.inputs)
+    for (const c of cases) {
+      const base = cases.find(b => b.variant === 'base' && b.name === c.name)
+      assert.equal(c.events.filter((e,i) => e.text !== base.events[i].text).length, c === base ? 0 : 1)
+      assert.deepEqual(Object.keys(publicInput(c)), ['protocol','id','events','question'])
+      const larger = expanded.cases.find(item => item.name === c.name && item.variant === c.variant)
+      assert.deepEqual(evidence(c), evidence(larger))
+    }
   }
 })
 
@@ -59,6 +62,26 @@ test('custom packs reject impossible or contradictory keys', t => {
     assert.throws(() => suite({pack}))
   }
 })
+
+for (const name of ['git','markdown']) {
+  test(name + ' searches the saved notes and respects both limits', t => {
+    if (name === 'git' && spawnSync('git',['--version']).error) return t.skip('Git is unavailable')
+    const cwd = temp(t)
+    function ask(body) {
+      const input = JSON.stringify({mode:'rank',...body})
+      const result = spawnSync(process.execPath, [path.join(__dirname,'../adapters',name+'.cjs')], {cwd, input, encoding:'utf8'})
+      assert.equal(result.status, 0, result.stderr)
+      return JSON.parse(result.stdout)
+    }
+    const events = ['Build delay','Slow build','The rebuild','The delay'].map((text,i) => ({source:i+1,text}))
+    assert.deepEqual(ask({op:'put',events}), {ok:true})
+    const search = (limit,maxBytes) => ask({op:'rank', question:'The BUILD delay?', limit, maxBytes}).hits
+    const order = name === 'git' ? [4,2,1] : [4,1,3]
+    assert.deepEqual(search(3,2400), order)
+    assert.deepEqual(search(1,2400), order.slice(0,1))
+    assert.deepEqual(search(3,9), [4])
+  })
+}
 
 test('ranking requires full support within both limits and keeps unknowns separate', () => {
   const predictions = rank(data.cases)

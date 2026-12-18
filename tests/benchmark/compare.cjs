@@ -9,7 +9,6 @@ const {report, summarize, table} = require('../../benchmark/report.cjs')
 const {measure, tokenizer, typoSuite} = require('./measure.cjs')
 const {summary, render:renderCLI, compareProbes} = require('./summary.cjs')
 
-const data = suite()
 const root = path.resolve(__dirname, '../..')
 const docs = path.join(root, 'website/docs')
 const archive = path.join(docs, 'benchmark')
@@ -20,14 +19,20 @@ const jobs = [
   ['lorebin', 'rank', 'Lorebin'],
   ['state', 'state', 'Lorebin']
 ]
+const engineeringJobs = [
+  ['git', 'rank', 'Git', path.join(root,'benchmark/adapters/git.cjs')],
+  ['markdown', 'rank', 'Markdown', path.join(root,'benchmark/adapters/markdown.cjs')],
+  ['lorebin', 'rank', 'Lorebin', path.join(__dirname,'import.cjs')]
+]
 const read = file => fs.readFileSync(file, 'utf8')
 const fileFor = (dir, key) => path.join(dir, key + '.json')
 const format = ({manifest,rows}) => '{\n  "manifest": ' + JSON.stringify(manifest) +
   ',\n  "rows": [\n    ' + rows.map(row => JSON.stringify(row)).join(',\n    ') + '\n  ]\n}\n'
 
-function baseline(dir, typos) {
-  const tracks = [['lorebin',data], ['state',data]]
-  if (['clean-rank','typo-rank','summary'].some(key => fs.existsSync(fileFor(dir,key)))) {
+function baseline(dir, data, typos) {
+  const tracks = [['lorebin',data]]
+  if (typos) tracks.push(['state',data])
+  if (typos && ['clean-rank','typo-rank','summary'].some(key => fs.existsSync(fileFor(dir,key)))) {
     tracks.push(['clean-rank',data], ['typo-rank',typos])
   }
   return tracks.map(([key,pack]) => {
@@ -64,56 +69,71 @@ function compare(previousRuns, dir) {
 }
 
 async function collect(args) {
-  const {values, positionals} = parseArgs({args, allowPositionals:true, options:{reader:{type:'boolean'}, baseline:{type:'string'}}})
-  assert(positionals.length === 1 || positionals.length === 2, 'Use run BINARY [NEW_DIR] [--reader] [--baseline DIR]')
+  const {values, positionals} = parseArgs({args, allowPositionals:true, options:{
+    reader:{type:'boolean'}, baseline:{type:'string'}, pack:{type:'string', default:'standard'}, extra:{type:'string'}
+  }})
+  assert(positionals.length === 1 || positionals.length === 2, 'Use run BINARY [NEW_DIR] [--pack standard|engineering] [--extra N] [--reader] [--baseline DIR]')
+  assert(['standard','engineering'].includes(values.pack), 'Use --pack standard or --pack engineering')
+  const standard = values.pack === 'standard'
+  if (values.extra !== undefined) {
+    assert(!standard && /^\d+$/.test(values.extra) && Number(values.extra) <= 10000, 'Use --extra 0..10000 with --pack engineering')
+  }
+  const extra = Number(values.extra ?? 0)
+  const data = standard ? suite() : suite({pack:path.join(root,'benchmark/packs/engineering.json'), extra, seed:extra ? 42 : 1})
   const target = fs.realpathSync(positionals[0])
   let dir = positionals[1]
   if (values.reader) assert(process.env.OPENAI_API_KEY, 'Set OPENAI_API_KEY for --reader')
-  const encoding = tokenizer()
   if (dir) fs.mkdirSync(dir)
   else dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'benchmark-'))
   console.log('Benchmark runs saved in', dir)
-  const typos = typoSuite(dir)
-  const previous = values.baseline && baseline(values.baseline, typos)
+  const typos = standard && typoSuite(dir)
+  const previous = values.baseline && baseline(values.baseline, data, typos)
   const git = (...args) => execFileSync('git', args, {cwd:root, encoding:'utf8'}).trim()
   const changed = git('status', '--porcelain', '--', 'src', 'build.zig', 'build.zig.zon', 'skills')
   const revision = changed ? 'local' : git('rev-parse', 'HEAD')
-  const runs = [], results = {revision}
-  for (const [key,mode,label] of jobs) {
-    const system = label === 'Lorebin'
-    const result = run(data, mode, system ? adapter : key, {label, target:system ? target : undefined})
+  const results = {revision}
+  function collectRun(key, mode, label, file, context) {
+    const system = !context && label === 'Lorebin'
+    const result = run(data, mode, file || (system ? adapter : key), {label, target:system ? target : undefined, context})
     if (system) result.manifest.revision = revision
     fs.writeFileSync(fileFor(dir,key), format(result), {flag:'wx'})
     const {stats, totals} = summarize(data, result)
     results[key] = {...totals, stats}
     if (totals.valid[0] !== totals.valid[1]) process.exitCode = 1
-    runs.push(result)
+    return result
   }
-  const ranks = runs.slice(0,3)
-  const state = runs[3]
+  const runs = (standard ? jobs : engineeringJobs).map(job => collectRun(...job))
   const sections = []
   function print(section) {
     sections.push(section)
     console.log('\n' + section)
   }
-  print('## Retrieval through the benchmark adapters\n\n' + report(data, ranks, 'markdown').output)
-  print('## Persistence\n\n' + report(data, [state], 'markdown').output)
-  const options = {encoding, reader:values.reader}
-  const clean = await measure(data, target, 'Original', path.join(dir,'clean'), {...options, probeGaps:true})
-  const typo = await measure(typos, target, 'One typo', path.join(dir,'typo'), options)
-  const cli = summary(clean, typo)
-  print(renderCLI(cli))
+  print('## Retrieval through the benchmark adapters\n\n' + report(data, runs.slice(0,3), 'markdown').output)
+  if (standard) {
+    print('## Persistence\n\n' + report(data, [runs[3]], 'markdown').output)
+    const options = {encoding:tokenizer(), reader:values.reader}
+    const clean = await measure(data, target, 'Original', path.join(dir,'clean'), {...options, probeGaps:true})
+    const typo = await measure(typos, target, 'One typo', path.join(dir,'typo'), options)
+    const cli = summary(clean, typo)
+    Object.assign(results, cli)
+    print(renderCLI(cli))
+  } else if (values.reader && !process.exitCode) {
+    const reader = path.join(root,'benchmark/adapters/reader.cjs')
+    const answers = engineeringJobs.map(([key,,label]) => collectRun(key+'-answer', 'answer', label, reader, fileFor(dir,key)))
+    print('## Answers from the retrieved notes\n\n' + report(data, answers, 'markdown').output)
+  }
   if (previous) {
     const {output, losses} = compare(previous, dir)
     if (losses.length) process.exitCode = 1
     results.regressions = losses
     print(output)
   }
-  fs.writeFileSync(fileFor(dir,'summary'), JSON.stringify({...results, ...cli}, null, 2) + '\n', {flag:'wx'})
+  fs.writeFileSync(fileFor(dir,'summary'), JSON.stringify(results, null, 2) + '\n', {flag:'wx'})
   fs.writeFileSync(path.join(dir,'report.md'), '# Lorebin benchmark\n\n' + sections.join('\n\n') + '\n', {flag:'wx'})
 }
 
 function render(dir, check) {
+  const data = suite()
   const runs = jobs.map(([key, mode, label]) => {
     const result = load(fileFor(dir,key))
     const {manifest:m} = result

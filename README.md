@@ -237,7 +237,7 @@ See the [command reference](https://lorebin.io/docs/#command-reference) and [con
 
 ## Benchmark
 
-In our [search benchmark](https://lorebin.io/docs/#benchmark), 52 cases had enough information to answer the question or spot conflicting advice. In all 52, Lorebin's first three results included every note needed.
+In our [standard search benchmark](https://lorebin.io/docs/#benchmark), 52 cases had enough information to answer the question or spot conflicting advice. In all 52, Lorebin's first three results included every note needed.
 
 ## License
 

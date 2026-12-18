@@ -1,0 +1,218 @@
+[
+  {
+    "name": "archive-window",
+    "question": "How many days can customers recover a deleted workspace on the Business plan?",
+    "history": [
+      "The Business plan includes 60 days of usage charts.",
+      "Cypress retains tombstones for 28 days before permanent removal.",
+      "Enterprise customers can recover a deleted workspace for 90 days.",
+      "On Business subscriptions a deleted workspace is recoverable while Cypress keeps its tombstone.",
+      "Birch retains tombstones for 14 days before permanent removal.",
+      "Free subscriptions use Birch for workspace deletion.",
+      "The proposal to extend the Business plan recovery window to 45 days was declined.",
+      "Customers have 7 days to recover a deleted attachment on any plan."
+    ],
+    "base": {"result": 28, "sources": [2, 4]},
+    "change": {"source": 4, "text": "On Business subscriptions a deleted workspace is recoverable while Birch keeps its tombstone.", "result": 14, "sources": [4, 5]},
+    "noise": {"source": 8, "text": "Business plan customers have 10 days to recover a deleted attachment."},
+    "gap": {"source": 2, "text": "Cypress retains tombstones until permanent removal. The interval was omitted.", "result": "unknown", "sources": []}
+  },
+  {
+    "name": "regional-twins",
+    "question": "How many connections may the north region Atlas proxy open to the billing database?",
+    "history": [
+      "The north region Atlas proxy may open 80 connections to the catalog database.",
+      "The Atlas proxy in the south region may open 96 connections to the billing database.",
+      "The north region Atlas proxy has a billing database pool limit of 32 connections.",
+      "Atlas Admin in the north region has a billing database pool limit of 6 connections.",
+      "Billing database maintenance lasts 20 minutes in the north region.",
+      "The Atlas proxy may open 12 connections to the billing replica for reports.",
+      "The north region Beacon proxy may open 18 connections to the billing database.",
+      "The billing database accepts 600 total connections across all applications."
+    ],
+    "base": {"result": 32, "sources": [3]},
+    "change": {"source": 3, "text": "The north region Atlas proxy has a billing database pool limit of 40 connections.", "result": 40, "sources": [3]},
+    "noise": {"source": 2, "text": "The Atlas proxy in the south region may open 128 connections to the billing database."},
+    "gap": {"source": 8, "text": "An equally binding policy sets the north region Atlas proxy billing database pool limit to exactly 24 connections. Neither policy takes precedence.", "result": "conflict", "sources": [3, 8]}
+  },
+  {
+    "name": "cutover",
+    "question": "What is the current approved maximum size in MiB for a production map upload?",
+    "history": [
+      "The original approved maximum size for a production map upload was 64 MiB.",
+      "A test of 256 MiB uploads on staging completed.",
+      "The production map renderer has 512 MiB of working memory.",
+      "Release engineering replaced the old production map upload limit with an approved cap of 128 MiB, effective immediately.",
+      "A draft to increase the map upload maximum to 300 MiB has no approval.",
+      "The current approved maximum size for a production icon upload is 4 MiB.",
+      "The mobile client warns at 24 MiB for any upload.",
+      "An old incident report still quotes the 64 MiB production map upload limit."
+    ],
+    "base": {"result": 128, "sources": [4]},
+    "change": {"source": 4, "text": "Release engineering replaced the old production map upload limit with an approved cap of 96 MiB, effective immediately.", "result": 96, "sources": [4]},
+    "noise": {"source": 8, "text": "The old runbook labels 64 MiB as the current approved maximum size for a production map upload. The runbook predates the change."},
+    "gap": {"source": 4, "text": "Release engineering retired the old production map upload limit. The replacement value was redacted.", "result": "unknown", "sources": []}
+  },
+  {
+    "name": "build-provenance",
+    "question": "How many warnings did the compiler emit for the binary shipped to the ferry fleet?",
+    "history": [
+      "Build R740 emitted 19 compiler warnings.",
+      "The ferry fleet received the binary with digest f8ab91.",
+      "Build R742 emitted 4 compiler warnings.",
+      "The binary with digest 998ade came from build R740.",
+      "The compiler emitted 31 warnings for the binary shipped to the freight fleet.",
+      "The release ledger maps digest f8ab91 to build R742.",
+      "The ferry fleet simulator logs 7 warnings at startup.",
+      "The compiler emitted 2 warnings for the unshipped ferry prototype."
+    ],
+    "base": {"result": 4, "sources": [2, 3, 6]},
+    "change": {"source": 2, "text": "The ferry fleet received the binary with digest 998ade.", "result": 19, "sources": [1, 2, 4]},
+    "noise": {"source": 5, "text": "The compiler emitted 14 warnings for the binary shipped to the freight fleet."},
+    "gap": {"source": 6, "text": "The release ledger has no build number for digest f8ab91.", "result": "unknown", "sources": []}
+  },
+  {
+    "name": "migration-rate",
+    "question": "How many rows per second did the ledger migration sustain after the index rebuild?",
+    "history": [
+      "The ledger migration sustained 650 rows per second before the index rebuild.",
+      "The first ledger migration after the index rebuild was run Silverfin.",
+      "Run Starling transferred 90000 rows in 30 seconds.",
+      "The index rebuild took 110 seconds.",
+      "The customer migration sustained 5000 rows per second after the index rebuild.",
+      "Run Silverfin transferred 72000 rows in 40 seconds.",
+      "The ledger migration target after the index rebuild was 2500 rows per second.",
+      "No further ledger migration ran after that first attempt."
+    ],
+    "base": {"result": 1800, "sources": [2, 6]},
+    "change": {"source": 6, "text": "Run Silverfin transferred 72000 rows in 60 seconds.", "result": 1200, "sources": [2, 6]},
+    "noise": {"source": 7, "text": "The ledger migration target after the index rebuild was 1700 rows per second."},
+    "gap": {"source": 6, "text": "Run Silverfin transferred 72000 rows. The timing trace is missing.", "result": "unknown", "sources": []}
+  },
+  {
+    "name": "config-key",
+    "question": "What value in seconds should we set for syncIdleTimeout on the kiosk?",
+    "history": [
+      "The kiosk uses 12 seconds for syncConnectTimeout.",
+      "Set syncIdleTimeout to 120 seconds on desktop installations.",
+      "The kiosk must set asyncIdleTimeout to 9 seconds.",
+      "The tablet and kiosk share a 6 second boot delay.",
+      "The kiosk must set syncIdleTimeout to 35 seconds.",
+      "The kiosk uses 8 seconds for syncIdleTimeoutGrace.",
+      "The kiosk simulator should set syncIdleTimeout to 5 seconds.",
+      "The manufacturer recommends 90 seconds of screen idle time."
+    ],
+    "base": {"result": 35, "sources": [5]},
+    "change": {"source": 5, "text": "The kiosk must set syncIdleTimeout to 42 seconds.", "result": 42, "sources": [5]},
+    "noise": {"source": 3, "text": "On the kiosk we should set the value for asyncIdleTimeout to 19 seconds."},
+    "gap": {"source": 4, "text": "A second mandatory rule says to set syncIdleTimeout to 45 seconds on the kiosk. The two rules have equal priority.", "result": "conflict", "sources": [4, 5]}
+  },
+  {
+    "name": "renamed-lane",
+    "question": "How many minutes did the nightly packaging job take before the team renamed it Harbor?",
+    "history": [
+      "The nightly packaging job took 27 minutes on the new Harbor runner after the rename.",
+      "Dovetail completed in 18 minutes on its last run under that name.",
+      "The team renamed the nightly packaging job from Dovetail to Harbor.",
+      "The nightly signing job kept the name Harbor East.",
+      "The team renamed the weekly packaging job from Cotton to Delta.",
+      "Cotton completed in 34 minutes on its last run under that name.",
+      "A nightly packaging job on the Windows team took 60 minutes.",
+      "The Harbor deployment takes 13 minutes after packaging completes."
+    ],
+    "base": {"result": 18, "sources": [2, 3]},
+    "change": {"source": 2, "text": "Dovetail completed in 23 minutes on its last run under that name.", "result": 23, "sources": [2, 3]},
+    "noise": {"source": 1, "text": "The nightly packaging job took 40 minutes on the Harbor runner after the team renamed it."},
+    "gap": {"source": 2, "text": "Dovetail completed on the last run under that name but the timer was disabled.", "result": "unknown", "sources": []}
+  },
+  {
+    "name": "recovery-drill",
+    "question": "How many minutes did it take to restore the orders database in the July drill?",
+    "history": [
+      "In the June drill it took 44 minutes to restore the orders database.",
+      "The July drill had a target of 15 minutes to restore the orders database.",
+      "The July drill restored the invoices database in 21 minutes.",
+      "Recovery of the orders database started at 09:12 UTC during the July exercise.",
+      "July backup creation for the orders database took 7 minutes.",
+      "The invoices database returned at 09:33 UTC during the July drill.",
+      "The orders database was back online at 09:39 UTC in the July recovery exercise.",
+      "A tabletop drill predicted a 10 minute restore for the orders database."
+    ],
+    "base": {"result": 27, "sources": [4, 7]},
+    "change": {"source": 7, "text": "The orders database was back online at 09:46 UTC in the July recovery exercise.", "result": 34, "sources": [4, 7]},
+    "noise": {"source": 2, "text": "The July drill had a target of 25 minutes to restore the orders database."},
+    "gap": {"source": 4, "text": "The orders database recovery exercise in July has no recorded start time.", "result": "unknown", "sources": []}
+  },
+  {
+    "name": "flight-recorder",
+    "question": "How many packets did the telemetry decoder drop on the certified flight?",
+    "history": [
+      "The telemetry decoder dropped 17 packets on the training flight.",
+      "Flight Kestrel was certified by the review board.",
+      "The telemetry decoder dropped 8 packets on the last uncertified flight.",
+      "Sparrow lost 41 packets at the decoder.",
+      "Hardware certification allows up to 100 dropped packets.",
+      "Kestrel lost 23 packets at the decoder.",
+      "The telemetry encoder dropped 4 packets on the certified flight.",
+      "The certified flight covered 560 kilometers."
+    ],
+    "base": {"result": 23, "sources": [2, 6]},
+    "change": {"source": 2, "text": "Flight Sparrow was certified by the review board.", "result": 41, "sources": [2, 4]},
+    "noise": {"source": 7, "text": "The telemetry encoder dropped 14 packets on the certified flight."},
+    "gap": {"source": 2, "text": "The name of the certified flight is absent from the review board report.", "result": "unknown", "sources": []}
+  },
+  {
+    "name": "retention-scope",
+    "question": "How many days must the west warehouse keep raw temperature readings?",
+    "history": [
+      "The east warehouse must keep raw temperature readings for 15 days.",
+      "The west warehouse must keep raw humidity readings for 7 days.",
+      "The west warehouse keeps temperature summaries for 360 days.",
+      "The west warehouse must keep raw temperature readings for 30 days.",
+      "The west warehouse planned to request a 10 day exemption but never applied.",
+      "The warehouse dashboard displays 3 days of raw temperature readings.",
+      "The west laboratory must keep raw temperature readings for 90 days.",
+      "Cold storage capacity covers 120 days."
+    ],
+    "base": {"result": 30, "sources": [4]},
+    "change": {"source": 4, "text": "The west warehouse must keep raw temperature readings for 45 days.", "result": 45, "sources": [4]},
+    "noise": {"source": 7, "text": "The west laboratory must keep raw temperature readings for 100 days."},
+    "gap": {"source": 8, "text": "A second policy of equal authority requires the west warehouse to keep raw temperature readings for 60 days. Both policies apply.", "result": "conflict", "sources": [4, 8]}
+  },
+  {
+    "name": "fleet-budget",
+    "question": "How many rendering slots are available to each production node in the studio fleet?",
+    "history": [
+      "The studio fleet splits its production rendering slots equally across its production nodes.",
+      "The studio fleet has 9 production nodes.",
+      "Staging has 3 rendering nodes.",
+      "The studio fleet has 180 production rendering slots in total.",
+      "The studio fleet previously had 8 production nodes.",
+      "Each production node in the video fleet has 12 rendering slots.",
+      "Each production node in the studio fleet also has 6 encoding slots.",
+      "Staging has 24 rendering slots available in total."
+    ],
+    "base": {"result": 20, "sources": [1, 2, 4]},
+    "change": {"source": 2, "text": "The studio fleet has 12 production nodes.", "result": 15, "sources": [1, 2, 4]},
+    "noise": {"source": 6, "text": "Each production node in the video fleet has 8 rendering slots."},
+    "gap": {"source": 4, "text": "The studio fleet production rendering slot allocation has yet to be determined.", "result": "unknown", "sources": []}
+  },
+  {
+    "name": "retracted-result",
+    "question": "How many milliseconds was the median checkout latency in the mobile release test?",
+    "history": [
+      "The first report listed 720 milliseconds as median checkout latency in the mobile release test.",
+      "The desktop release test measured median checkout latency of 210 milliseconds.",
+      "The mobile release test measured a checkout p99 latency of 990 milliseconds.",
+      "The mobile release test dashboard repeated the first report before verification.",
+      "The service team withdrew the first report and certified 470 milliseconds as the corrected mobile release test median checkout latency.",
+      "The mobile checkout latency budget is 500 milliseconds.",
+      "The mobile release test took 24 minutes.",
+      "The median sign-in latency was 88 milliseconds in the mobile release test."
+    ],
+    "base": {"result": 470, "sources": [5]},
+    "change": {"source": 5, "text": "The service team withdrew the first report and certified 430 milliseconds as the corrected mobile release test median checkout latency.", "result": 430, "sources": [5]},
+    "noise": {"source": 2, "text": "Median checkout latency in the desktop release test was 184 milliseconds."},
+    "gap": {"source": 5, "text": "The service team withdrew the first report after losing the mobile checkout traces. No replacement median is available.", "result": "unknown", "sources": []}
+  }
+]
