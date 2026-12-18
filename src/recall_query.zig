@@ -71,6 +71,75 @@ fn mask(candidate: *const retrieval.Candidate) u64 {
     return bits;
 }
 
+const Candidate = retrieval.Candidate;
+
+fn observationKey(candidate: *const Candidate) u64 {
+    return switch (candidate.source) {
+        .loaded => |record| record.observationKey(),
+        .pending => |row| row.estimate.observation_key,
+    };
+}
+
+fn sameGroup(first: *const Candidate, terms: u64, next: *const Candidate) bool {
+    return next.kind() == .observation and next.superseded_by.len == 0 and
+        next.priority == first.priority and mask(next) == terms;
+}
+
+pub fn selectObservations(arena: mem.Allocator, order: []*Candidate, limit: usize) !void {
+    if (limit < 2 or limit >= order.len) return;
+    const edge = order[limit - 1];
+    if (edge.kind() != .observation or edge.superseded_by.len != 0 or !edge.matched_text) return;
+    const terms = mask(edge);
+    if (!sameGroup(edge, terms, order[limit])) return;
+    var start = limit - 1;
+    while (start > 0 and sameGroup(edge, terms, order[start - 1])) start -= 1;
+    if (limit - start < 2) return;
+
+    var seen: std.AutoHashMapUnmanaged(u64, void) = .empty;
+    var repeats: std.ArrayList(usize) = .empty;
+    for (order[start..limit], start..) |candidate, i| {
+        if ((try seen.getOrPut(arena, observationKey(candidate))).found_existing)
+            try repeats.append(arena, i);
+    }
+    const original = repeats.items.len;
+    for (order[limit..]) |*slot| {
+        if (repeats.items.len == 0 or !sameGroup(edge, terms, slot.*)) break;
+        if ((try seen.getOrPut(arena, observationKey(slot.*))).found_existing) continue;
+        mem.swap(*Candidate, &order[repeats.pop().?], slot);
+    }
+    if (repeats.items.len != original) mem.sort(*Candidate, order[start..limit], {}, Candidate.recallOrder);
+}
+
+pub fn preferDistinctObservations(arena: mem.Allocator, order: []*Candidate) !void {
+    var seen: std.AutoHashMapUnmanaged(u64, void) = .empty;
+    var repeats: std.ArrayList(*Candidate) = .empty;
+    var start: usize = 0;
+    while (start < order.len) {
+        const first = order[start];
+        var end = start + 1;
+        defer start = end;
+        if (first.kind() != .observation or first.superseded_by.len != 0) continue;
+        const terms = mask(first);
+        while (end < order.len) : (end += 1) {
+            const next = order[end];
+            if (!sameGroup(first, terms, next)) break;
+        }
+        if (end - start < 3) continue;
+        seen.clearRetainingCapacity();
+        repeats.clearRetainingCapacity();
+        var kept = start;
+        for (order[start..end]) |candidate| {
+            if ((try seen.getOrPut(arena, observationKey(candidate))).found_existing) {
+                try repeats.append(arena, candidate);
+            } else {
+                order[kept] = candidate;
+                kept += 1;
+            }
+        }
+        @memcpy(order[kept..end], repeats.items);
+    }
+}
+
 fn phrases(query: Query, locations: Query.Locations, distinctive: u64) u64 {
     const hits = locations.terms.items;
     var matched: u64 = 0;

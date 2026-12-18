@@ -499,6 +499,22 @@ fn positionOf(record: Record, value: Str) usize {
     return @intFromPtr(value.ptr) - @intFromPtr(record.text.ptr);
 }
 
+pub fn observationHash(text: Str, body: usize) u64 {
+    var lines = mem.splitScalar(u8, text[0..body], '\n');
+    var hash = std.hash.Wyhash.init(0);
+    while (lines.next()) |line| {
+        if (mem.startsWith(u8, line, "- CREATED:") or mem.startsWith(u8, line, "- UPDATED:") or mem.startsWith(u8, line, "- ORIGIN:")) continue;
+        hash.update(line);
+        hash.update("\n");
+    }
+    hash.update(text[body..]);
+    return hash.final();
+}
+
+pub fn observationKey(record: *const Record) u64 {
+    return observationHash(record.text, record.positionOf(record.sections[0].text));
+}
+
 fn splice(record: Record, arena: mem.Allocator, old: Str, new: Str) !Str {
     const start = record.positionOf(old);
     return mem.concat(arena, u8, &.{ record.text[0..start], new, record.text[start + old.len ..] });

@@ -3,6 +3,7 @@ const mem = std.mem;
 const Project = @import("Project.zig");
 const Registry = @import("Registry.zig");
 const ranking = @import("recall_rank.zig");
+const query = @import("recall_query.zig");
 const retrieval = @import("retrieval.zig");
 const index = @import("index.zig");
 const Str = []const u8;
@@ -30,7 +31,7 @@ fn compare(_: void, a: []*Candidate, b: []*Candidate) std.math.Order {
 }
 
 fn read(peer: Project, text: Str, limit: usize, budget: usize, empty: *bool) !retrieval.Ranked {
-    const matches = try ranking.collect(peer, text, null, limit, budget);
+    const matches = try ranking.collect(peer, text, null, .{ .limit = limit, .connected = true }, budget);
     if (empty.*) empty.* = matches.order.len == 0 and (try index.list(peer, .{ .limit = 1 })).len == 0;
     return matches;
 }
@@ -80,6 +81,7 @@ pub fn collect(project: Project, registry: Registry, text: Str, limit: usize, bu
         if (items.len > 1) try queue.push(arena, items[1..]);
         try order.append(arena, items[0]);
     }
+    if (order.items.len > 1) try query.preferDistinctObservations(arena, order.items);
     ranked.order = order.items;
     return .{
         .empty_store = empty and skipped.items.len == 0 and (try index.list(project, .{ .limit = 1 })).len == 0,

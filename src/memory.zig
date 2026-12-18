@@ -196,7 +196,7 @@ pub fn isEmpty(project: Project) !bool {
 
 pub fn recall(project: Project, env: *const std.process.Environ.Map, text: ?Str, file: ?Str, options: Options, brief: bool, registry: ?Registry) !Result {
     const arena = project.arena;
-    var ranked = try ranking.collect(project, text, file, options.limit, options.max_bytes);
+    var ranked = try ranking.collect(project, text, file, .{ .limit = options.limit, .connected = registry != null }, options.max_bytes);
     const scope = if (registry) |r| try connected.collect(project, r, text.?, options.limit, options.max_bytes, &ranked) else null;
     var coverage = if (scope) |s| s.coverage else null;
     var remaining = options.max_bytes;

@@ -454,9 +454,8 @@ pub fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool)
     };
     if (staged) try check(fts.xCreateFunction.?(fts, "preview", query, preview.rank, null));
     const hits_sql = if (staged)
-        \\SELECT docs.rowid, s.id, preview(docs, r.spans, r.markdown), s.kind, s.status, s.created
-        \\FROM docs CROSS JOIN records s ON docs.rowid = s.doc LEFT JOIN content r ON s.doc = r.doc
-        \\WHERE docs MATCH ?1
+        try arena.print("SELECT docs.rowid, s.id, preview(docs, r.spans, r.markdown{s}), s.kind, s.status, s.created " ++
+            "FROM docs CROSS JOIN records s ON docs.rowid = s.doc LEFT JOIN content r ON s.doc = r.doc WHERE docs MATCH ?1", .{if (request.budget == .recall and request.budget.recall.connected) ", s.kind" else ""})
     else
         "SELECT rowid, NULL, NULL, NULL, NULL, NULL FROM docs WHERE docs MATCH ?1";
     const direct =
@@ -747,10 +746,10 @@ test "recall combines distinct terms from previews and fully scored records befo
     _ = try project.createRecord(null, "Zürich gateway", .finding, "");
     _ = try sync.refresh(project, &.{});
 
-    const weak = try collect(project, .{ .text = "pilot pilots capacity planning", .budget = .{ .recall = 1 } });
+    const weak = try collect(project, .{ .text = "pilot pilots capacity planning", .budget = .{ .recall = .{ .limit = 1 } } });
     try testing.expectEqual(0, weak.order.len);
     try testing.expectEqual(0, weak.omitted);
-    const split = try collect(project, .{ .text = "pilot gateway capacity planning", .budget = .{ .recall = 1 } });
+    const split = try collect(project, .{ .text = "pilot gateway capacity planning", .budget = .{ .recall = .{ .limit = 1 } } });
     try testing.expectEqual(1, split.order.len);
     try testing.expectEqual(min_staged_hits, split.omitted);
 }
@@ -770,12 +769,12 @@ test "file recall ranks links and replacements before loading selected bodies" {
     const db = try begin(try cachePath(project), .existing);
     defer _ = sql.sqlite3_close(db);
     try sqlite.exec(db, "DELETE FROM content WHERE doc IN (SELECT doc FROM records WHERE kind = 'observation')");
-    const ranked = try matches(db, project, .{ .file = "settings", .budget = .{ .recall = 1 } }, true);
+    const ranked = try matches(db, project, .{ .file = "settings", .budget = .{ .recall = .{ .limit = 1 } } }, true);
     try testing.expectEqual(1, ranked.order.len);
     try testing.expectEqual(1, ranked.omitted);
     try testing.expectEqualStrings(choice.id, ranked.order[0].source.loaded.summary.id);
     try testing.expectEqualDeep((try project.read(choice.id)).links, ranked.order[0].links);
-    try testing.expectError(error.CorruptIndex, matches(db, project, .{ .file = "settings", .budget = .{ .recall = 2 } }, true));
+    try testing.expectError(error.CorruptIndex, matches(db, project, .{ .file = "settings", .budget = .{ .recall = .{ .limit = 2 } } }, true));
 }
 
 test "older snapshots stay readable and gain lookup indexes on sync" {

@@ -138,6 +138,8 @@ With `--connected`, the query is always text, even for a dotted name. The best l
 
 In connected JSON, each match has a `role` of `local` or `lead`. Use `project.id`, `record.id` and `record.revision` to identify the source. Outside checks report the recorded verification date. Lorebin compares inputs and supplied versions only for local matches.
 
+Two observations can cite the same task in `origin` and report different measurements. Connected recall makes room for distinct observations before each project's cutoff and again when combining projects. Repeated reports remain available. Check how the data was collected before counting matching reports as independent runs.
+
 Check `result.coverage` for searched and skipped projects, spelling corrections in other projects and limits that cut the results. The `deferred` count identifies candidates outside each project's initial ranking window. These contribute to `result.omitted` and may include duplicates. If evidence is missing, try the component name, version and metric in a focused query. Increase `--limit` when you need more sources.
 
 ### When recall returns nothing

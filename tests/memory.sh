@@ -468,7 +468,27 @@ while [ "$i" -lt 64 ]; do
     printf '# Quartz relay\n\n- TYPE: finding\n- CREATED: 2026-01-01T00:00:00.000Z\n\nQuartz relay ran on one replica.\n' >"foundry/.lorebin/records/$id/RECORD.md"
     i=$((i + 1))
 done
+i=1
+while [ "$i" -le 128 ]; do
+    id=$(printf '9%011d' "$i")
+    mkdir "foundry/.lorebin/records/$id"
+    accepted=8
+    note=standard
+    if [ "$i" = 2 ]; then accepted=7; fi
+    if [ "$i" = 3 ]; then note=exception; fi
+    printf '# Zircon import\n\n- TYPE: observation\n- CREATED: 2026-01-01T00:00:00.%03dZ\n- METRIC: accepted=%s\n\n- CREATED: %s\n' "$i" "$accepted" "$note" >"foundry/.lorebin/records/$id/RECORD.md"
+    i=$((i + 1))
+done
 "$bin" --root foundry sync >/dev/null
+"$bin" --root foundry recall zircon --limit 3 --json | jq -e '
+    [.result.matches[].content.observation.metrics[0].value] == [8,8,8]
+' >/dev/null
+"$bin" --root harbor recall --connected zircon --limit 3 --json | jq -e '
+    .result | .coverage.deferred == 112 and .omitted == 125 and .coverage.record_limit_reached and
+    [.matches[].record.id] == ["900000000001","900000000003","900000000002"] and
+    [.matches[].content.observation.metrics[0].value] == [8,8,7] and
+    .matches[1].passages[0].text == "- CREATED: exception"
+' >/dev/null
 cd harbor
 reject 2 recall --connected
 reject 2 recall --connected --subject relay.parallel
@@ -509,6 +529,43 @@ trial=$("$bin" remember 'Cobalt' --source "$peer/$lead" --verified now --depende
 ' >/dev/null
 "$bin" recall --connected cobalt --max-bytes 8 --json | jq -e --arg trial "$trial" '
     .result | [.matches[].record.id] == [$trial] and .coverage.byte_limit_reached and .omitted == 1
+' >/dev/null
+copy=$("$bin" remember 'Cobalt' --origin "$peer/$lead" --metric size=3 -m 'Abc')
+"$bin" recall --connected cobalt --limit 2 --json | jq -e --arg trial "$trial" --arg copy "$copy" --arg lead "$lead" '
+    .result | .omitted == 1 and (.matches | length == 2 and any(.[]; .record.id == $trial) and any(.[]; .record.id == $copy or .record.id == $lead))
+' >/dev/null
+"$bin" recall --connected cobalt --json | jq -e --arg trial "$trial" --arg copy "$copy" --arg lead "$lead" --arg source "$peer/$lead" '
+    .result | .omitted == 0 and ([.matches[].record.id] | sort) == ([$copy,$trial,$lead] | sort) and
+    any(.matches[]; .record.id == $copy and .origin == $source) and
+    any(.matches[]; .record.id == $trial and .sources == [$source] and .origin == null)
+' >/dev/null
+"$bin" --root ../foundry project connect "$here" >/dev/null
+request=$("$bin" --root ../foundry add 'Measure the importer')
+for duration in 18 24; do
+    proposal=$("$bin" --root ../foundry suggestion send "$here" 'Sapphire import' --source "$request" --metric "seconds=$duration" -m 'Timed the importer.')
+    "$bin" suggestion accept "$proposal" --type observation >/dev/null
+done
+"$bin" recall --connected sapphire --json | jq -e --arg source "$peer/$request" '
+    .result | .omitted == 0 and ([.matches[].content.observation.metrics[0].value] | sort) == [18,24] and
+    all(.matches[]; .role == "local" and .origin == $source)
+' >/dev/null
+"$bin" recall --connected sapphire --limit 1 --json | jq -e '
+    .result | .omitted == 1 and .coverage.record_limit_reached
+' >/dev/null
+for size in 8 7 8 8; do
+    "$bin" --root ../foundry remember 'Garnet reading' --metric "accepted=$size" -m 'Submitted eight rows.' >/dev/null
+done
+"$bin" recall --connected garnet --limit 2 --json | jq -e '
+    .result | .omitted == 2 and ([.matches[].content.observation.metrics[0].value] | sort) == [7,8]
+' >/dev/null
+"$bin" recall --connected garnet --limit 4 --json | jq -e '
+    .result | .omitted == 0 and ([.matches[].record.id] | unique | length) == 4
+' >/dev/null
+for release in r3 r2 r3; do
+    "$bin" --root ../foundry remember "Amethyst import $release" --when "release=$release" --subject import.count --metric accepted=8 -m 'Submitted eight rows.' >/dev/null
+done
+"$bin" recall --connected 'amethyst r3' --limit 2 --json | jq -e '
+    .result | .omitted == 1 and [.matches[].conditions[0].value] == ["r3","r3"]
 ' >/dev/null
 cp -R ../foundry ../alternate
 "$bin" --root ../alternate project >/dev/null

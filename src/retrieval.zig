@@ -106,7 +106,8 @@ const Match = struct {
         return writer.write(.{ .record = m.record, .reasons = m.reasons, .passages = m.passages });
     }
 };
-pub const Budget = union(enum) { passage_bytes: usize, titles: usize, recall: usize };
+pub const RecallBudget = struct { limit: usize, connected: bool = false };
+pub const Budget = union(enum) { passage_bytes: usize, titles: usize, recall: RecallBudget };
 pub const Correction = @import("spelling.zig").Correction;
 pub const Result = struct { matches: []const Match, omitted: usize, correction: ?Correction = null };
 
@@ -234,7 +235,9 @@ pub fn rank(arena: mem.Allocator, entries: Candidates, replacements: Replacement
         mem.sort(*Candidate, order.items, {}, Candidate.recallOrder);
     } else mem.sort(*Candidate, order.items, {}, Candidate.before);
     if (budget == .titles or budget == .recall) {
-        const limit = if (budget == .titles) budget.titles else budget.recall;
+        const limit = if (budget == .titles) budget.titles else budget.recall.limit;
+        if (budget == .recall and budget.recall.connected and order.items.len > limit)
+            try @import("recall_query.zig").selectObservations(arena, order.items, limit);
         const selected = order.items[0..@min(order.items.len, limit)];
         for (selected) |candidate| {
             if (candidate.source == .pending) {

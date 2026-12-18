@@ -78,6 +78,7 @@ const Stats = extern struct {
 };
 
 pub const Estimate = extern struct {
+    observation_key: u64 = 0,
     all: Stats = .{},
     filtered: Stats = .{},
     score: u32 = 0,
@@ -108,7 +109,7 @@ const Phrase = struct {
 };
 
 pub fn rank(api: [*c]const sql.Fts5ExtensionApi, fts: ?*sql.Fts5Context, ctx: ?*sql.sqlite3_context, n: c_int, args: [*c]?*sql.sqlite3_value) callconv(.c) void {
-    if (n != 2) return;
+    if (n != 2 and n != 3) return;
     const data = bytes(args[0]) orelse return;
     if (data.len % @sizeOf(Span) != 0) return;
     const spans = mem.bytesAsSlice(Span, data);
@@ -125,10 +126,12 @@ pub fn rank(api: [*c]const sql.Fts5ExtensionApi, fts: ?*sql.Fts5Context, ctx: ?*
     var result: Estimate = .{};
     var heading_hit = false;
     var title_size: u32 = 0;
+    var body: u32 = 0;
     var previous: u32 = 0;
     var ordinal: u32 = 0;
     for (spans) |span| {
         if (span.end < previous or span.end > text.len) return;
+        if (span.weight == Weight.header) body = span.end;
         if (span.weight == Weight.title) title_size = span.end - previous;
         var hit = false;
         for (phrases, terms) |*phrase, term| {
@@ -157,6 +160,8 @@ pub fn rank(api: [*c]const sql.Fts5ExtensionApi, fts: ?*sql.Fts5Context, ctx: ?*
         previous = span.end;
     }
     if (title_size == 0) return;
+    if (n == 3 and mem.eql(u8, bytes(args[2]) orelse return, "observation"))
+        result.observation_key = Record.observationHash(text, body);
     for (phrases, 0..) |*phrase, i| {
         if (phrase.col >= 0) return;
         result.score += @intCast(phrase.best.weight);

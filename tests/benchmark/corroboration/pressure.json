@@ -1,0 +1,62 @@
+[
+  {
+    "binary": "aa6c4d7b235797f5ccf896658d1670656899d51d844b9a984af0932d681eecc5",
+    "reports": 7,
+    "ids": [
+      1,
+      7
+    ],
+    "runs": 1,
+    "deferred": 0,
+    "specific": 2,
+    "expanded": 8,
+    "n": 100,
+    "p50": 2.311,
+    "p95": 2.4
+  },
+  {
+    "binary": "aa6c4d7b235797f5ccf896658d1670656899d51d844b9a984af0932d681eecc5",
+    "reports": 1000,
+    "ids": [
+      1,
+      1000
+    ],
+    "runs": 1,
+    "deferred": 984,
+    "specific": 2,
+    "expanded": null,
+    "n": 100,
+    "p50": 2.87,
+    "p95": 2.963
+  },
+  {
+    "binary": "511374eed9174cb0d34a08f667a1ea11afabf633a83f71c0290e56766dbfbefe",
+    "reports": 7,
+    "ids": [
+      1,
+      2
+    ],
+    "runs": 2,
+    "deferred": 0,
+    "specific": 2,
+    "expanded": 3,
+    "n": 100,
+    "p50": 2.324,
+    "p95": 2.417
+  },
+  {
+    "binary": "511374eed9174cb0d34a08f667a1ea11afabf633a83f71c0290e56766dbfbefe",
+    "reports": 1000,
+    "ids": [
+      1,
+      1000
+    ],
+    "runs": 1,
+    "deferred": 984,
+    "specific": 2,
+    "expanded": 3,
+    "n": 100,
+    "p50": 2.881,
+    "p95": 3.017
+  }
+]

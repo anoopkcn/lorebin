@@ -236,7 +236,7 @@ fn findEvidencePath(db: *sql.sqlite3, project: Project, hits: []const Hit, posti
     if (count < 2) return null;
     const candidates = try index.matches(db, project, .{
         .text = try mem.join(arena, " ", ids[0..count]),
-        .budget = .{ .recall = support_limit },
+        .budget = .{ .recall = .{ .limit = support_limit } },
         .max_hits = support_limit,
     }, false);
     if (candidates.omitted != 0) return null;
@@ -344,20 +344,20 @@ fn rankSupport(db: *sql.sqlite3, project: Project, ranked: *retrieval.Ranked, bu
     if (best != 0) mem.rotate(*retrieval.Candidate, order[0 .. best + 1], best);
 }
 
-fn expanded(db: *sql.sqlite3, project: Project, text: Str, limit: usize, budget: usize) !retrieval.Ranked {
+fn expanded(db: *sql.sqlite3, project: Project, text: Str, window: retrieval.RecallBudget, budget: usize) !retrieval.Ranked {
     const normalized = try recall_query.normalize(project.arena, text);
     var ranked = try index.matches(db, project, .{
         .text = normalized,
-        .budget = .{ .recall = @max(limit, support_limit) },
+        .budget = .{ .recall = .{ .limit = @max(window.limit, support_limit), .connected = window.connected } },
     }, false);
     if (mem.findAny(u8, normalized, " \t") != null) try rankSupport(db, project, &ranked, budget, normalized);
     recall_query.refine(&ranked);
     return ranked;
 }
 
-pub fn collect(project: Project, text: ?Str, file: ?Str, limit: usize, budget: usize) !retrieval.Ranked {
+pub fn collect(project: Project, text: ?Str, file: ?Str, window: retrieval.RecallBudget, budget: usize) !retrieval.Ranked {
     if (file == null) {
-        if (text) |prompt| return sync.query(retrieval.Ranked, project, expanded, .{ project, prompt, limit, budget });
+        if (text) |prompt| return sync.query(retrieval.Ranked, project, expanded, .{ project, prompt, window, budget });
     }
-    return index.collect(project, .{ .text = text, .file = file, .budget = .{ .recall = limit } });
+    return index.collect(project, .{ .text = text, .file = file, .budget = .{ .recall = window } });
 }
