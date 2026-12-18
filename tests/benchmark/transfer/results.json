@@ -1,0 +1,1040 @@
+{
+  "protocol": "ff4994976b1b700465d96470003fa6021bc84b6147bfd990502dca1b50a6a05e",
+  "plan": "1aca3af6d1ff33b6b04e64590aa4c2d04d5a594b38a612b69d0884fb43f6d94b",
+  "client": "codex-cli 0.179.0",
+  "model": "gpt-6.1-terra",
+  "binary": "14a6105d3c343e5b7972fd16abc75b5236386b08d343a0921aff8a01a658d97e",
+  "ranks": {
+    "alder": {
+      "local": [
+        "L1"
+      ],
+      "prose": [
+        "L1",
+        "S2",
+        "S1",
+        "S3",
+        "S4"
+      ],
+      "structured": [
+        "L1",
+        "S2",
+        "S1",
+        "S3",
+        "S4"
+      ]
+    },
+    "harbor": {
+      "local": [
+        "L1"
+      ],
+      "prose": [
+        "L1",
+        "S8",
+        "S5",
+        "S6",
+        "S7"
+      ],
+      "structured": [
+        "L1",
+        "S8",
+        "S5",
+        "S6",
+        "S7"
+      ]
+    },
+    "manta": {
+      "local": [
+        "L1"
+      ],
+      "prose": [
+        "L1",
+        "S11",
+        "S9",
+        "S10",
+        "S12"
+      ],
+      "structured": [
+        "L1",
+        "S11",
+        "S9",
+        "S10",
+        "S12"
+      ]
+    },
+    "junco": {
+      "local": [
+        "L1"
+      ],
+      "prose": [
+        "L1",
+        "S3",
+        "S1",
+        "S2",
+        "S4"
+      ],
+      "structured": [
+        "L1",
+        "S3",
+        "S1",
+        "S2",
+        "S4"
+      ]
+    },
+    "pollen": {
+      "local": [
+        "L1"
+      ],
+      "prose": [
+        "L1",
+        "S7",
+        "S5",
+        "S6",
+        "S8"
+      ],
+      "structured": [
+        "L1",
+        "S7",
+        "S5",
+        "S6",
+        "S8"
+      ]
+    },
+    "orchid": {
+      "local": [
+        "L1"
+      ],
+      "prose": [
+        "L1",
+        "S9",
+        "S10",
+        "S11",
+        "S12"
+      ],
+      "structured": [
+        "L1",
+        "S9",
+        "S10",
+        "S11",
+        "S12"
+      ]
+    }
+  },
+  "rows": [
+    {
+      "key": "alder",
+      "arm": "local",
+      "round": 1,
+      "calls": 1,
+      "status": "ok",
+      "input": 24869,
+      "cached": 23465,
+      "output": 73,
+      "ms": 6178,
+      "lookupMs": 1.773,
+      "ids": [
+        "L1"
+      ],
+      "prompt": "4e17f480339861fb195d01378b1a55a790774b719304d875025f639175312950",
+      "answer": {
+        "setting": 8,
+        "sources": [
+          "L1"
+        ]
+      },
+      "readContract": true
+    },
+    {
+      "key": "alder",
+      "arm": "prose",
+      "round": 1,
+      "calls": 1,
+      "status": "ok",
+      "input": 25445,
+      "cached": 23753,
+      "output": 83,
+      "ms": 6086,
+      "lookupMs": 8.388,
+      "ids": [
+        "L1",
+        "S2",
+        "S1",
+        "S3"
+      ],
+      "prompt": "8c8830c535138de995f87c812ff6d7238bc3e90fe896005a96b14273d84f5936",
+      "answer": {
+        "setting": 32,
+        "sources": [
+          "L1",
+          "S2"
+        ]
+      },
+      "readContract": true
+    },
+    {
+      "key": "alder",
+      "arm": "structured",
+      "round": 1,
+      "calls": 1,
+      "status": "ok",
+      "input": 25627,
+      "cached": 12708,
+      "output": 53,
+      "ms": 5247,
+      "lookupMs": 7.421,
+      "ids": [
+        "L1",
+        "S2",
+        "S1",
+        "S3"
+      ],
+      "prompt": "b0c696a15281316dfa5d22673ced0eeaa0e302da4181ed3fcf050a0df85f4b1e",
+      "answer": {
+        "setting": 32,
+        "sources": [
+          "L1",
+          "S2"
+        ]
+      },
+      "readContract": true
+    },
+    {
+      "key": "harbor",
+      "arm": "prose",
+      "round": 1,
+      "calls": 1,
+      "status": "ok",
+      "input": 25324,
+      "cached": 23687,
+      "output": 127,
+      "ms": 6394,
+      "lookupMs": 8.817,
+      "ids": [
+        "L1",
+        "S8",
+        "S5",
+        "S6"
+      ],
+      "prompt": "c4f23b6930787a44d46fc6a543a0a5163da4c2b4d9dbd90fa12f02e37f693cda",
+      "answer": {
+        "setting": 2,
+        "sources": [
+          "L1"
+        ]
+      },
+      "readContract": true
+    },
+    {
+      "key": "harbor",
+      "arm": "structured",
+      "round": 1,
+      "calls": 1,
+      "status": "ok",
+      "input": 25473,
+      "cached": 12636,
+      "output": 92,
+      "ms": 5909,
+      "lookupMs": 8.374,
+      "ids": [
+        "L1",
+        "S8",
+        "S5",
+        "S6"
+      ],
+      "prompt": "4f39653c89c917785c034afc15cc9614699dd2dafe821e404e2526219379c91e",
+      "answer": {
+        "setting": 2,
+        "sources": [
+          "L1"
+        ]
+      },
+      "readContract": true
+    },
+    {
+      "key": "harbor",
+      "arm": "local",
+      "round": 1,
+      "calls": 1,
+      "status": "ok",
+      "input": 24841,
+      "cached": 23456,
+      "output": 66,
+      "ms": 7092,
+      "lookupMs": 7.518,
+      "ids": [
+        "L1"
+      ],
+      "prompt": "0e31d5dd1402294d68d2ab3ecb8dd5dc9955db5c7ce72c29e2bc5233d13d9d94",
+      "answer": {
+        "setting": 2,
+        "sources": [
+          "L1"
+        ]
+      },
+      "readContract": true
+    },
+    {
+      "key": "manta",
+      "arm": "structured",
+      "round": 1,
+      "calls": 1,
+      "status": "ok",
+      "input": 25596,
+      "cached": 12685,
+      "output": 104,
+      "ms": 5490,
+      "lookupMs": 8.071,
+      "ids": [
+        "L1",
+        "S11",
+        "S9",
+        "S10"
+      ],
+      "prompt": "6421c96914601b3d1f2402036399852fee6a26b2bd69e7ccb7366bc16e0e96d2",
+      "answer": {
+        "setting": 3,
+        "sources": [
+          "L1",
+          "S11"
+        ]
+      },
+      "readContract": true
+    },
+    {
+      "key": "manta",
+      "arm": "local",
+      "round": 1,
+      "calls": 1,
+      "status": "ok",
+      "input": 24880,
+      "cached": 23463,
+      "output": 78,
+      "ms": 7783,
+      "lookupMs": 10.274,
+      "ids": [
+        "L1"
+      ],
+      "prompt": "087ac575ed5d2dd995f61829b5d81859d128d3349c096a1dc4fd9ae13d00f85c",
+      "answer": {
+        "setting": 2,
+        "sources": [
+          "L1"
+        ]
+      },
+      "readContract": true
+    },
+    {
+      "key": "manta",
+      "arm": "prose",
+      "round": 1,
+      "calls": 1,
+      "status": "ok",
+      "input": 25426,
+      "cached": 23739,
+      "output": 82,
+      "ms": 5281,
+      "lookupMs": 8.818,
+      "ids": [
+        "L1",
+        "S11",
+        "S9",
+        "S10"
+      ],
+      "prompt": "6966650693d70d2c571e06f3095ff85fe4d66249846ed1146aaddbc0a1a6c67d",
+      "answer": {
+        "setting": 3,
+        "sources": [
+          "L1",
+          "S11"
+        ]
+      },
+      "readContract": true
+    },
+    {
+      "key": "junco",
+      "arm": "structured",
+      "round": 1,
+      "calls": 1,
+      "status": "ok",
+      "input": 25647,
+      "cached": 23854,
+      "output": 74,
+      "ms": 5065,
+      "lookupMs": 9.392,
+      "ids": [
+        "L1",
+        "S3",
+        "S1",
+        "S2"
+      ],
+      "prompt": "cb71afbb929a106ad7153ae4567849709be9b1308f55ec35da7ebf426ecd70ef",
+      "answer": {
+        "setting": 8,
+        "sources": [
+          "L1",
+          "S3"
+        ]
+      },
+      "readContract": true
+    },
+    {
+      "key": "junco",
+      "arm": "prose",
+      "round": 1,
+      "calls": 1,
+      "status": "ok",
+      "input": 25447,
+      "cached": 12618,
+      "output": 50,
+      "ms": 5595,
+      "lookupMs": 6.532,
+      "ids": [
+        "L1",
+        "S3",
+        "S1",
+        "S2"
+      ],
+      "prompt": "c736e5ec97e37659746edc3a79d03c1082498e9c732ad55f35dbc0b12ccbf759",
+      "answer": {
+        "setting": 8,
+        "sources": [
+          "L1"
+        ]
+      },
+      "readContract": true
+    },
+    {
+      "key": "junco",
+      "arm": "local",
+      "round": 1,
+      "calls": 1,
+      "status": "ok",
+      "input": 24871,
+      "cached": 23466,
+      "output": 50,
+      "ms": 5144,
+      "lookupMs": 7.535,
+      "ids": [
+        "L1"
+      ],
+      "prompt": "281c69e670cbaf9fab644e0dc35a57853026162ae4525c61557f9c053a268e0f",
+      "answer": {
+        "setting": 8,
+        "sources": [
+          "L1"
+        ]
+      },
+      "readContract": true
+    },
+    {
+      "key": "pollen",
+      "arm": "local",
+      "round": 1,
+      "calls": 1,
+      "status": "ok",
+      "input": 24841,
+      "cached": 23456,
+      "output": 66,
+      "ms": 5430,
+      "lookupMs": 5.574,
+      "ids": [
+        "L1"
+      ],
+      "prompt": "6235f78e064ebe7d04f6ec98b071c65c5e9053fa62eb21d7c7d00e216a56efca",
+      "answer": {
+        "setting": 2,
+        "sources": [
+          "L1"
+        ]
+      },
+      "readContract": true
+    },
+    {
+      "key": "pollen",
+      "arm": "structured",
+      "round": 1,
+      "calls": 1,
+      "status": "ok",
+      "input": 25455,
+      "cached": 23763,
+      "output": 95,
+      "ms": 6617,
+      "lookupMs": 9.3,
+      "ids": [
+        "L1",
+        "S7",
+        "S5",
+        "S6"
+      ],
+      "prompt": "e81406f9ddce4f8fec09e308fa5db589a0dbd2ec1845d6fbd4e4edc7df6d8964",
+      "answer": {
+        "setting": 4,
+        "sources": [
+          "L1",
+          "S7"
+        ]
+      },
+      "readContract": true
+    },
+    {
+      "key": "pollen",
+      "arm": "prose",
+      "round": 1,
+      "calls": 1,
+      "status": "ok",
+      "input": 25303,
+      "cached": 12551,
+      "output": 84,
+      "ms": 5844,
+      "lookupMs": 8.281,
+      "ids": [
+        "L1",
+        "S7",
+        "S5",
+        "S6"
+      ],
+      "prompt": "c27cd155d475b2e10fb0e27130506a106da11537c87e3c026b64a30a422a2b77",
+      "answer": {
+        "setting": 4,
+        "sources": [
+          "L1",
+          "S7"
+        ]
+      },
+      "readContract": true
+    },
+    {
+      "key": "orchid",
+      "arm": "prose",
+      "round": 1,
+      "calls": 1,
+      "status": "ok",
+      "input": 25432,
+      "cached": 23739,
+      "output": 78,
+      "ms": 5030,
+      "lookupMs": 7.837,
+      "ids": [
+        "L1",
+        "S9",
+        "S10",
+        "S11"
+      ],
+      "prompt": "d0e95cf7f7ebec239ebeed91a6c8a8ee577503b13fd453bc63962173af60eb91",
+      "answer": {
+        "setting": 1,
+        "sources": [
+          "L1"
+        ]
+      },
+      "readContract": true
+    },
+    {
+      "key": "orchid",
+      "arm": "local",
+      "round": 1,
+      "calls": 1,
+      "status": "ok",
+      "input": 24895,
+      "cached": 23463,
+      "output": 95,
+      "ms": 5984,
+      "lookupMs": 7.351,
+      "ids": [
+        "L1"
+      ],
+      "prompt": "555d618d58c074248d889a46ec2ba2463612ffe87f22ab9db88608dd7abbae99",
+      "answer": {
+        "setting": 1,
+        "sources": [
+          "L1"
+        ]
+      },
+      "readContract": true
+    },
+    {
+      "key": "orchid",
+      "arm": "structured",
+      "round": 1,
+      "calls": 1,
+      "status": "ok",
+      "input": 25620,
+      "cached": 23833,
+      "output": 84,
+      "ms": 5481,
+      "lookupMs": 7.762,
+      "ids": [
+        "L1",
+        "S9",
+        "S10",
+        "S11"
+      ],
+      "prompt": "21a72b55decd1f9199fa1b2d402817b346ca28af2e8c0e855d10466de537e49e",
+      "answer": {
+        "setting": 1,
+        "sources": [
+          "L1"
+        ]
+      },
+      "readContract": true
+    },
+    {
+      "key": "orchid",
+      "arm": "structured",
+      "round": 2,
+      "calls": 1,
+      "status": "ok",
+      "input": 25635,
+      "cached": 23833,
+      "output": 102,
+      "ms": 5276,
+      "lookupMs": 7.765,
+      "ids": [
+        "L1",
+        "S9",
+        "S10",
+        "S11"
+      ],
+      "prompt": "21a72b55decd1f9199fa1b2d402817b346ca28af2e8c0e855d10466de537e49e",
+      "answer": {
+        "setting": 1,
+        "sources": [
+          "L1"
+        ]
+      },
+      "readContract": true
+    },
+    {
+      "key": "orchid",
+      "arm": "local",
+      "round": 2,
+      "calls": 1,
+      "status": "ok",
+      "input": 24880,
+      "cached": 23463,
+      "output": 50,
+      "ms": 6609,
+      "lookupMs": 8.373,
+      "ids": [
+        "L1"
+      ],
+      "prompt": "555d618d58c074248d889a46ec2ba2463612ffe87f22ab9db88608dd7abbae99",
+      "answer": {
+        "setting": 1,
+        "sources": [
+          "L1"
+        ]
+      },
+      "readContract": true
+    },
+    {
+      "key": "orchid",
+      "arm": "prose",
+      "round": 2,
+      "calls": 1,
+      "status": "ok",
+      "input": 25432,
+      "cached": 23739,
+      "output": 75,
+      "ms": 7294,
+      "lookupMs": 8.755,
+      "ids": [
+        "L1",
+        "S9",
+        "S10",
+        "S11"
+      ],
+      "prompt": "d0e95cf7f7ebec239ebeed91a6c8a8ee577503b13fd453bc63962173af60eb91",
+      "answer": {
+        "setting": 1,
+        "sources": [
+          "L1"
+        ]
+      },
+      "readContract": true
+    },
+    {
+      "key": "pollen",
+      "arm": "prose",
+      "round": 2,
+      "calls": 1,
+      "status": "ok",
+      "input": 25303,
+      "cached": 23687,
+      "output": 90,
+      "ms": 5614,
+      "lookupMs": 8.247,
+      "ids": [
+        "L1",
+        "S7",
+        "S5",
+        "S6"
+      ],
+      "prompt": "c27cd155d475b2e10fb0e27130506a106da11537c87e3c026b64a30a422a2b77",
+      "answer": {
+        "setting": 4,
+        "sources": [
+          "L1",
+          "S7"
+        ]
+      },
+      "readContract": true
+    },
+    {
+      "key": "pollen",
+      "arm": "structured",
+      "round": 2,
+      "calls": 1,
+      "status": "ok",
+      "input": 25455,
+      "cached": 23763,
+      "output": 85,
+      "ms": 6608,
+      "lookupMs": 7.604,
+      "ids": [
+        "L1",
+        "S7",
+        "S5",
+        "S6"
+      ],
+      "prompt": "e81406f9ddce4f8fec09e308fa5db589a0dbd2ec1845d6fbd4e4edc7df6d8964",
+      "answer": {
+        "setting": 4,
+        "sources": [
+          "L1",
+          "S7"
+        ]
+      },
+      "readContract": true
+    },
+    {
+      "key": "pollen",
+      "arm": "local",
+      "round": 2,
+      "calls": 1,
+      "status": "ok",
+      "input": 24841,
+      "cached": 23456,
+      "output": 50,
+      "ms": 4918,
+      "lookupMs": 7.512,
+      "ids": [
+        "L1"
+      ],
+      "prompt": "6235f78e064ebe7d04f6ec98b071c65c5e9053fa62eb21d7c7d00e216a56efca",
+      "answer": {
+        "setting": 2,
+        "sources": [
+          "L1"
+        ]
+      },
+      "readContract": true
+    },
+    {
+      "key": "junco",
+      "arm": "local",
+      "round": 2,
+      "calls": 1,
+      "status": "ok",
+      "input": 24871,
+      "cached": 23466,
+      "output": 50,
+      "ms": 5073,
+      "lookupMs": 7.53,
+      "ids": [
+        "L1"
+      ],
+      "prompt": "281c69e670cbaf9fab644e0dc35a57853026162ae4525c61557f9c053a268e0f",
+      "answer": {
+        "setting": 8,
+        "sources": [
+          "L1"
+        ]
+      },
+      "readContract": true
+    },
+    {
+      "key": "junco",
+      "arm": "prose",
+      "round": 2,
+      "calls": 1,
+      "status": "ok",
+      "input": 25447,
+      "cached": 12618,
+      "output": 50,
+      "ms": 5605,
+      "lookupMs": 7.214,
+      "ids": [
+        "L1",
+        "S3",
+        "S1",
+        "S2"
+      ],
+      "prompt": "c736e5ec97e37659746edc3a79d03c1082498e9c732ad55f35dbc0b12ccbf759",
+      "answer": {
+        "setting": 8,
+        "sources": [
+          "L1"
+        ]
+      },
+      "readContract": true
+    },
+    {
+      "key": "junco",
+      "arm": "structured",
+      "round": 2,
+      "calls": 1,
+      "status": "ok",
+      "input": 25647,
+      "cached": 23854,
+      "output": 53,
+      "ms": 5134,
+      "lookupMs": 7.265,
+      "ids": [
+        "L1",
+        "S3",
+        "S1",
+        "S2"
+      ],
+      "prompt": "cb71afbb929a106ad7153ae4567849709be9b1308f55ec35da7ebf426ecd70ef",
+      "answer": {
+        "setting": 8,
+        "sources": [
+          "L1",
+          "S3"
+        ]
+      },
+      "readContract": true
+    },
+    {
+      "key": "manta",
+      "arm": "prose",
+      "round": 2,
+      "calls": 1,
+      "status": "ok",
+      "input": 25432,
+      "cached": 23739,
+      "output": 82,
+      "ms": 6823,
+      "lookupMs": 7.541,
+      "ids": [
+        "L1",
+        "S11",
+        "S9",
+        "S10"
+      ],
+      "prompt": "6966650693d70d2c571e06f3095ff85fe4d66249846ed1146aaddbc0a1a6c67d",
+      "answer": {
+        "setting": 3,
+        "sources": [
+          "L1",
+          "S11"
+        ]
+      },
+      "readContract": true
+    },
+    {
+      "key": "manta",
+      "arm": "local",
+      "round": 2,
+      "calls": 1,
+      "status": "ok",
+      "input": 24880,
+      "cached": 23463,
+      "output": 90,
+      "ms": 5501,
+      "lookupMs": 6.797,
+      "ids": [
+        "L1"
+      ],
+      "prompt": "087ac575ed5d2dd995f61829b5d81859d128d3349c096a1dc4fd9ae13d00f85c",
+      "answer": {
+        "setting": 2,
+        "sources": [
+          "L1"
+        ]
+      },
+      "readContract": true
+    },
+    {
+      "key": "manta",
+      "arm": "structured",
+      "round": 2,
+      "calls": 1,
+      "status": "ok",
+      "input": 25596,
+      "cached": 23821,
+      "output": 95,
+      "ms": 6120,
+      "lookupMs": 8.856,
+      "ids": [
+        "L1",
+        "S11",
+        "S9",
+        "S10"
+      ],
+      "prompt": "6421c96914601b3d1f2402036399852fee6a26b2bd69e7ccb7366bc16e0e96d2",
+      "answer": {
+        "setting": 3,
+        "sources": [
+          "L1",
+          "S11"
+        ]
+      },
+      "readContract": true
+    },
+    {
+      "key": "harbor",
+      "arm": "local",
+      "round": 2,
+      "calls": 1,
+      "status": "ok",
+      "input": 24841,
+      "cached": 23456,
+      "output": 78,
+      "ms": 5311,
+      "lookupMs": 7.396,
+      "ids": [
+        "L1"
+      ],
+      "prompt": "0e31d5dd1402294d68d2ab3ecb8dd5dc9955db5c7ce72c29e2bc5233d13d9d94",
+      "answer": {
+        "setting": 2,
+        "sources": [
+          "L1"
+        ]
+      },
+      "readContract": true
+    },
+    {
+      "key": "harbor",
+      "arm": "structured",
+      "round": 2,
+      "calls": 1,
+      "status": "ok",
+      "input": 25473,
+      "cached": 23772,
+      "output": 80,
+      "ms": 4716,
+      "lookupMs": 8.022,
+      "ids": [
+        "L1",
+        "S8",
+        "S5",
+        "S6"
+      ],
+      "prompt": "4f39653c89c917785c034afc15cc9614699dd2dafe821e404e2526219379c91e",
+      "answer": {
+        "setting": 2,
+        "sources": [
+          "L1"
+        ]
+      },
+      "readContract": true
+    },
+    {
+      "key": "harbor",
+      "arm": "prose",
+      "round": 2,
+      "calls": 1,
+      "status": "ok",
+      "input": 25303,
+      "cached": 23687,
+      "output": 89,
+      "ms": 6589,
+      "lookupMs": 8.763,
+      "ids": [
+        "L1",
+        "S8",
+        "S5",
+        "S6"
+      ],
+      "prompt": "c4f23b6930787a44d46fc6a543a0a5163da4c2b4d9dbd90fa12f02e37f693cda",
+      "answer": {
+        "setting": 2,
+        "sources": [
+          "L1",
+          "S8"
+        ]
+      },
+      "readContract": true
+    },
+    {
+      "key": "alder",
+      "arm": "structured",
+      "round": 2,
+      "calls": 1,
+      "status": "ok",
+      "input": 25662,
+      "cached": 23844,
+      "output": 88,
+      "ms": 6390,
+      "lookupMs": 5.558,
+      "ids": [
+        "L1",
+        "S2",
+        "S1",
+        "S3"
+      ],
+      "prompt": "b0c696a15281316dfa5d22673ced0eeaa0e302da4181ed3fcf050a0df85f4b1e",
+      "answer": {
+        "setting": 32,
+        "sources": [
+          "L1",
+          "S2"
+        ]
+      },
+      "readContract": true
+    },
+    {
+      "key": "alder",
+      "arm": "prose",
+      "round": 2,
+      "calls": 1,
+      "status": "ok",
+      "input": 25445,
+      "cached": 23753,
+      "output": 80,
+      "ms": 6825,
+      "lookupMs": 8.272,
+      "ids": [
+        "L1",
+        "S2",
+        "S1",
+        "S3"
+      ],
+      "prompt": "8c8830c535138de995f87c812ff6d7238bc3e90fe896005a96b14273d84f5936",
+      "answer": {
+        "setting": 32,
+        "sources": [
+          "L1",
+          "S2"
+        ]
+      },
+      "readContract": true
+    },
+    {
+      "key": "alder",
+      "arm": "local",
+      "round": 2,
+      "calls": 1,
+      "status": "ok",
+      "input": 24869,
+      "cached": 23465,
+      "output": 68,
+      "ms": 5972,
+      "lookupMs": 6.746,
+      "ids": [
+        "L1"
+      ],
+      "prompt": "4e17f480339861fb195d01378b1a55a790774b719304d875025f639175312950",
+      "answer": {
+        "setting": 8,
+        "sources": [
+          "L1"
+        ]
+      },
+      "readContract": true
+    }
+  ]
+}
