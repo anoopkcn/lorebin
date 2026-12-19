@@ -628,6 +628,9 @@ pub fn command(cmd: Command) Page {
             \\Proposals include incoming and sent items. Drafts are private to this
             \\checkout. Records exclude work. Use 'show ID' to inspect an item.
             \\
+            \\Without --limit, --type or --all, Records shows only the 5 newest. This
+            \\applies to pipes, --quiet and JSON too. Use 'record list' for all records.
+            \\
             \\Examples:
             \\  lorebin list
             \\  lorebin list --updated --limit 5

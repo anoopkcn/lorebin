@@ -49,6 +49,7 @@ const Row = struct {
 };
 
 const Rows = std.ArrayList(Row);
+const default_records: usize = 5;
 const sections = .{ "work", "proposals", "drafts", "records" };
 
 items: struct {
@@ -98,6 +99,7 @@ pub fn load(s: State, registry: ?Registry, actor: api.Principal, r: api.Request)
         .states = &states,
     });
     const attempts = try api.activeAttempts(s, false);
+    const record_limit = r.limit orelse if (overview.summary != null) default_records else null;
     var work: Rows = .empty;
     var records: Rows = .empty;
     for (items) |rec| {
@@ -105,7 +107,7 @@ pub fn load(s: State, registry: ?Registry, actor: api.Principal, r: api.Request)
         const is_work = rec.type == .work;
         const count = if (is_work) &result.counts.work else &result.counts.records;
         count.* += 1;
-        if (r.limit) |limit| if (count.* > limit) continue;
+        if (if (is_work) r.limit else record_limit) |limit| if (count.* > limit) continue;
         var row: Row = .{
             .id = rec.id,
             .title = rec.title,
@@ -269,6 +271,25 @@ pub fn print(overview: Overview, p: Project, out: Output) !void {
         }
     }
     if (!started and !out.quiet) try w.writeAll("No matching items in this project.\n");
+}
+
+test "a plain overview shows the five newest records and a filter or limit shows more" {
+    const testing = std.testing;
+    var tmp: @import("TestProject.zig") = undefined;
+    const p = try tmp.open();
+    defer tmp.close();
+    for (0..6) |_| _ = try p.createRecord(null, "Result", .finding, "");
+    _ = try p.createRecord(null, "Run checks", .work, "");
+    const s = try State.open(p);
+    defer s.close();
+    const reader: api.Principal = .{ .name = "reader" };
+    const plain = (try load(s, null, reader, .{ .op = .overview })).items;
+    try testing.expectEqual(5, plain.records.len);
+    try testing.expectEqual(6, plain.counts.records);
+    try testing.expectEqual(1, plain.work.len);
+    try testing.expectEqual(6, (try load(s, null, reader, .{ .op = .overview, .kind = .finding })).items.records.len);
+    try testing.expectEqual(6, (try load(s, null, reader, .{ .op = .overview, .all = true })).items.records.len);
+    try testing.expectEqual(6, (try load(s, null, reader, .{ .op = .overview, .limit = 6 })).items.records.len);
 }
 
 test "the terminal overview starts with totals for all visible items before limiting each section" {
