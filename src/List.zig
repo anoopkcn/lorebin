@@ -21,6 +21,7 @@ short_ids: ?ShortIds = null,
 spaced: bool = false,
 started: bool = false,
 shared_paths: bool = false,
+title_field: bool = false,
 
 const label_width: usize = 16;
 
@@ -66,7 +67,7 @@ pub fn fitColumns(list: *List, items: anytype) void {
     list.table_column = list.key_width + width + 4;
 }
 
-pub fn recordTitle(list: *List, id: Str, kind: Record.Kind, status: ?Str, title: Str) !void {
+pub fn recordTitle(list: *List, id: Str, kind: Record.Kind, status: ?Str, title: ?Str) !void {
     try list.item(id, recordLabel(kind, status), if (kind == .work) statusColor(status.?) else null, title);
 }
 
@@ -82,7 +83,8 @@ fn statusColor(status: Str) ?Color {
 }
 
 pub fn record(list: *List, s: Record.Summary) !void {
-    try list.recordTitle(s.id, s.type, s.status, s.title);
+    try list.recordTitle(s.id, s.type, s.status, if (list.title_field) null else s.title);
+    if (list.title_field) try list.titleField(s.title);
     if (s.slug) |slug| try list.idField("Slug", slug);
     if (s.conflicts_with) |id| try list.warningField("Conflicts with", id, terminal.id_color);
     if (s.type != .work) {

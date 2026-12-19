@@ -121,14 +121,17 @@
       <h2 id="find">Find it again</h2>
       <p>In a later session, ask about the problem in your own words.</p>
       <pre class="commands"><code><b>lorebin</b> recall <span class="string">"date test"</span></code></pre>
-      <pre class="output"><code><span>86rvt6tmrj5c</span>  [finding]         The date test passes alone
+      <pre class="output"><code><span>86rvt6tmrj5c</span>  [finding]
+  <b>Title:</b>            The date test passes alone
   <b>Line 8:</b>           It fails only when the whole suite runs.
 
-<span>9fn4r3f764d3</span>  [finding]         The time zone test leaks its setting
+<span>9fn4r3f764d3</span>  [finding]
+  <b>Title:</b>            The time zone test leaks its setting
   <b>Slug:</b>             <span>tz-leak</span>
   <b>Line 9:</b>           The date test fails when the time zone test runs first.
 
-<span>sc9z90p0mdg3</span>  [observation]     Full suite run
+<span>sc9z90p0mdg3</span>  [observation]
+  <b>Title:</b>            Full suite run
   <b>Command:</b>          zig build test
   <b>Metrics:</b>          failed=1 seconds=41
   <b>Line:</b>             1

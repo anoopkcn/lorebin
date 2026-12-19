@@ -61,7 +61,8 @@ lorebin recall "date test"
 ```
 
 ```text
-86rvt6tmrj5c  [finding]         The date test passes alone
+86rvt6tmrj5c  [finding]
+  Title:            The date test passes alone
   Passage:          It fails only when the whole suite runs.
   Verification:     Unverified
   Path:             .lorebin/records/86rvt6tmrj5c/RECORD.md:8
