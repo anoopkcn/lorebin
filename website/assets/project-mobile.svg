@@ -3,8 +3,8 @@
 <desc id="description">Git passed 51 of 60 attempts. Lorebin passed 60 of 60 attempts. Git + Lorebin passed 60 of 60 attempts. Each model's medians cover questions solved in all three setups.</desc>
 <rect width="100%" height="100%" rx="16" fill="#faf9f2"/>
 <g fill="#092f2e" font-family="Helvetica Neue,Arial,sans-serif" style="font-variant-numeric:tabular-nums">
-<text x="14" y="24" font-size="17" font-weight="400" text-anchor="start" fill="#3e5955">Two models answered 30 read-only questions.</text>
-<text x="14" y="48" font-size="17" font-weight="400" text-anchor="start" fill="#3e5955">Every field had to be correct.</text>
+<text x="14" y="24" font-size="16" font-weight="400" text-anchor="start" fill="#3e5955">Two models answered 30 read-only questions.</text>
+<text x="14" y="48" font-size="16" font-weight="400" text-anchor="start" fill="#3e5955">Every field had to be correct.</text>
 <rect x="10" y="74" width="370" height="35" rx="5" fill="#dfeee9"/>
 <text x="18" y="98" font-size="17" font-weight="700" text-anchor="start" fill="#092f2e">Sonnet 5.5</text>
 <text x="372" y="98" font-size="15" font-weight="500" text-anchor="end" fill="#3e5955">24 shared</text>

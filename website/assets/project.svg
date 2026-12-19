@@ -3,7 +3,7 @@
 <desc id="description">Git passed 51 of 60 attempts. Lorebin passed 60 of 60 attempts. Git + Lorebin passed 60 of 60 attempts. Each model's medians cover questions solved in all three setups.</desc>
 <rect width="100%" height="100%" rx="16" fill="#faf9f2"/>
 <g fill="#092f2e" font-family="Helvetica Neue,Arial,sans-serif" style="font-variant-numeric:tabular-nums">
-<text x="32" y="28" font-size="20" font-weight="400" text-anchor="start" fill="#3e5955">Two models answered the same 30 read-only questions. Every field had to be correct.</text>
+<text x="32" y="28" font-size="18" font-weight="400" text-anchor="start" fill="#3e5955">Two models answered the same 30 read-only questions. Every field had to be correct.</text>
 <text x="32" y="72" font-size="18" font-weight="600" text-anchor="start" fill="#3e5955">Setup</text>
 <text x="222" y="72" font-size="18" font-weight="600" text-anchor="start" fill="#3e5955">Tasks passed</text>
 <text x="452" y="72" font-size="18" font-weight="600" text-anchor="start" fill="#3e5955">Median tool calls</text>

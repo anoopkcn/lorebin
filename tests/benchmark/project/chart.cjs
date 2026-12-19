@@ -40,10 +40,10 @@ module.exports = function chart(data,narrow=false) {
   }
 
   if (narrow) {
-    words(pad,24,'Two models answered '+questions+' read-only questions.',17,400,text)
-    words(pad,48,'Every field had to be correct.',17,400,text)
+    words(pad,24,'Two models answered '+questions+' read-only questions.',16,400,text)
+    words(pad,48,'Every field had to be correct.',16,400,text)
   } else {
-    words(pad,28,'Two models answered the same '+questions+' read-only questions. Every field had to be correct.',20,400,text)
+    words(pad,28,'Two models answered the same '+questions+' read-only questions. Every field had to be correct.',18,400,text)
   }
 
   if (!narrow) {
