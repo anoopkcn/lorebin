@@ -188,7 +188,7 @@ Yes. <em>date-lib</em> found that a test which sets TZ changes every later test 
 <samp class="record">  <b>Verification:</b>     Unverified</samp>
 <samp class="record">  <b>Removed:</b>          tests/timezone.zig:5 (restoreTZ)</samp>
 <samp class="record">  <b>Text only:</b>        restoreTZ</samp>
-<samp class="record">  <b>Path:</b>             .lorebin/records/<wbr>svxt5hp4kewe/<wbr>RECORD.md:16</samp>
+<samp class="record">  <b>Path:</b>             .lorebin/records/<wbr>svxt5hp4kewe/<wbr>RECORD.md:15</samp>
 <samp class="record">  <b>Resolution:</b>       Calling restoreTZ after the time zone test fixed both test orders.</samp></code><code class="agent"><span class="prompt"><b>You</b>
 I removed an unused call from tests/timezone.zig. Is it safe to commit?</span>
 <b>Agent</b>
@@ -202,7 +202,7 @@ I removed an unused call from tests/timezone.zig. Is it safe to commit?</span>
 <samp class="record">  <b>Verification:</b>     Unverified</samp>
 <samp class="record">  <b>Removed:</b>          tests/timezone.zig:5 (restoreTZ)</samp>
 <samp class="record">  <b>Text only:</b>        restoreTZ</samp>
-<samp class="record">  <b>Path:</b>             .lorebin/records/<wbr>svxt5hp4kewe/<wbr>RECORD.md:16</samp>
+<samp class="record">  <b>Path:</b>             .lorebin/records/<wbr>svxt5hp4kewe/<wbr>RECORD.md:15</samp>
 <samp class="record">  <b>Resolution:</b>       Calling restoreTZ after the time zone test fixed both test orders.</samp>
 
 Not yet. The line you removed calls <em>restoreTZ</em>, and task <span>date-test</span> was closed by adding that call. Without it the date test should fail again.</code></pre>
