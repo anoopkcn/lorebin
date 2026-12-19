@@ -6,6 +6,8 @@ These were read-only questions about one project. They tested code review, inves
 
 ![Tasks passed and median calls and seconds on the same successful tasks](../../../website/assets/project.svg)
 
+The medians cover only tasks the model passed in all three setups. Compare bars within one model and metric. Input tokens are totals for all 30 questions.
+
 ## Where the scores changed
 
 | Question type | Git | Lorebin | Git + Lorebin |

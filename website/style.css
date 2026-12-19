@@ -169,40 +169,49 @@ footer, .hero, .guide { margin-inline: var(--gutter); }
   text-wrap: balance;
 }
 .hero h1 span { color: var(--orange); }
-.hero p {
+.hero > div p {
   margin: 0;
   font-size: clamp(1rem, 3cqw, 1.25rem);
   line-height: 1.5;
   letter-spacing: -.018em;
   text-wrap: balance;
 }
-.hero p:first-child {
+.hero > div p:first-child {
   margin-bottom: .65rem;
   color: var(--ink);
 }
 .hero > div { container-type: inline-size; }
 .hero .actions { margin-top: 1.25rem; }
 .benchmark {
+  --chart: min(100%, 45rem);
   grid-column: 1 / -1;
   margin-top: 1rem;
   border-top: 1px solid var(--rule);
 }
 .benchmark summary {
-  padding-block: .9rem;
-  color: var(--blue-ink);
-  font-weight: 600;
-  cursor: pointer;
+  display: flex;
+  align-items: baseline;
+  gap: .7rem;
+  padding-block: .75rem;
+  color: var(--ink);
+  font: 600 1.07rem/1.3 var(--display);
+  letter-spacing: -.025em;
 }
-.benchmark summary:hover { color: var(--ink); }
-.benchmark p { text-wrap: wrap; }
-.benchmark p + p { margin-top: .75rem; }
-.benchmark p:last-child { font-size: .9rem; }
+.benchmark summary::before { flex-shrink: 0; }
+.benchmark summary:hover { color: var(--blue-ink); }
+.benchmark > div { padding-block: .5rem; }
+.benchmark p {
+  max-width: 45rem;
+  margin: 0;
+  text-wrap: pretty;
+}
+.benchmark a ~ p { margin-top: 1rem; font-size: .92rem; }
 .benchmark img {
   display: block;
-  width: calc(100% * 1120 / 1056);
+  width: calc(var(--chart) * 680 / 632);
   max-width: none;
   height: auto;
-  margin: 0 calc(-100% * 32 / 1056);
+  margin: 1rem 0 0 calc(var(--chart) * -24 / 632);
 }
 .actions { gap: 2rem; flex-wrap: wrap; }
 .button, .read {
@@ -453,7 +462,21 @@ section article a { margin-top: auto; }
   .home .examples { padding-top: 3.25rem; }
 }
 @media (min-width: 1024px) {
-  .hero p { line-height: 1.4; letter-spacing: normal; }
+  .hero > div p { line-height: 1.4; letter-spacing: normal; }
+}
+@media (min-width: 1200px) {
+  .benchmark > div {
+    display: grid;
+    grid-template-columns: 38% 1fr;
+    column-gap: 5%;
+    container-type: inline-size;
+  }
+  .benchmark p:first-child { font-size: min(1.08rem, 1.49cqi); }
+  .benchmark > div > a { grid-area: 1 / 2 / span 2; }
+  .benchmark a ~ p { font-size: min(.92rem, 1.269cqi); }
+  .benchmark a + p { align-self: end; }
+  .benchmark p:last-child { grid-column: 1 / -1; }
+  .benchmark img { margin-block: -.2rem calc(var(--chart) * -8 / 632); }
 }
 @media (min-width: 1440px) and (min-height: 840px) {
   .terminal { font-size: 1rem; }
@@ -469,9 +492,12 @@ section article a { margin-top: auto; }
   .features h2 { font-size: 1.5rem; }
 }
 @media (max-width: 760px) {
+  .benchmark { --chart: min(100%, 22.625rem); }
+  .benchmark p { max-width: 22.625rem; line-height: 1.5; }
+  .benchmark p:first-child { font-size: 1rem; }
   .benchmark img {
-    width: min(100% * 390 / 362, 460px);
-    margin-inline: max(-100% * 14 / 362, -16.5px) auto;
+    width: calc(var(--chart) * 390 / 362);
+    margin-left: calc(var(--chart) * -14 / 362);
   }
   body { --page-width: min(89%, 540px); }
   header, footer { font-size: .9rem; }
@@ -573,9 +599,9 @@ pre var { color: #ffb4d7; }
 .guide :is(h2:first-of-type, h3)[id] { scroll-margin-top: 1.25rem; }
 .guide h3 + details { scroll-margin-top: 3.75rem; }
 .guide article details + details { scroll-margin-top: 1.25rem; }
-.guide summary { cursor: pointer; list-style: none; }
-.guide summary::-webkit-details-marker { display: none; }
-.guide summary::before {
+:is(.guide, .benchmark) summary { cursor: pointer; list-style: none; }
+:is(.guide, .benchmark) summary::-webkit-details-marker { display: none; }
+:is(.guide, .benchmark) summary::before {
   content: "";
   width: .4em;
   height: .4em;
@@ -583,7 +609,7 @@ pre var { color: #ffb4d7; }
   border-width: 2px 2px 0 0;
   transform: rotate(45deg);
 }
-.guide details[open] > summary::before { transform: rotate(135deg); }
+details[open] > summary::before { transform: rotate(135deg); }
 .reference-intro {
   display: flex;
   align-items: center;

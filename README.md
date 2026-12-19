@@ -19,6 +19,8 @@ Claude Sonnet 5.5 and GPT-6.1 Terra each tried the same 30 questions in three se
 
 ![Tasks passed, median calls, median seconds and input tokens for each model and setup](website/assets/project.svg)
 
+Every field of an answer had to be correct. The medians cover only tasks the model passed in all three setups. Compare bars within one model and metric. Input tokens are totals for all 30 questions.
+
 You can [read the results by question](tests/benchmark/project/RESULTS.md), [inspect individual sessions](tests/benchmark/project/results.json) or [repeat the comparison](tests/benchmark/project/README.md). An [earlier 24-session comparison](tests/benchmark/history/RESULTS.md) also tested code changes.
 
 </details>
