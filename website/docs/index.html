@@ -201,7 +201,8 @@ The date test fails when the time zone test runs first.
       <h3 id="handoff">Hand off a task</h3>
       <p>Anyone who has the records can read where you stopped. They do not need the original conversation.</p>
       <pre class="commands"><code><b>lorebin</b> work inspect <var>date-test</var></code></pre>
-      <pre class="output task-summary"><code><span>aqx8vpy6ngfh</span>  [open work]       Fix the date test
+      <pre class="output task-summary"><code><span>aqx8vpy6ngfh</span>  [open work]
+  <b>Title:</b>            Fix the date test
   <b>Slug:</b>             <span>date-test</span>
   <b>Files:</b>            tests/date.zig
   <b>Attempts:</b>         Clearing the test cache did not help.
@@ -231,14 +232,16 @@ The date test fails when the time zone test runs first.
   <span class="option">--rationale</span> <span class="string">"A fixed zone keeps test order stable."</span></code></pre>
       <p>Months later, someone asks why the tests run in UTC. One command shows the decision and the evidence behind it.</p>
       <pre class="commands"><code><b>lorebin</b> explain <var>utc-tests</var></code></pre>
-      <pre class="output"><code><span>ny41m730s8za</span>  [decision]        Run tests in UTC
+      <pre class="output"><code><span>ny41m730s8za</span>  [decision]
+  <b>Title:</b>            Run tests in UTC
   <b>Slug:</b>             <span>utc-tests</span>
   <b>Rationale:</b>        A fixed zone keeps test order stable.
   <b>State:</b>            current, matches
   <b>Verification:</b>     Unverified
   <b>Based on:</b>         <span>9fn4r3f764d3</span>
 
-<span>9fn4r3f764d3</span>  [finding]         The time zone test leaks its setting
+<span>9fn4r3f764d3</span>  [finding]
+  <b>Title:</b>            The time zone test leaks its setting
   <b>Slug:</b>             <span>tz-leak</span>
   <b>Summary:</b>          The date test fails when the time zone test runs first.
   <b>State:</b>            current, matches
@@ -274,7 +277,8 @@ upload.retries  [resolved]        3</code></pre>
       <pre class="output"><code>tests/date.zig:3
 Commit 7f93f488e4bac71970db1bd53ea63618c4c3136c names task <span>aqx8vpy6ngfh</span>.
 
-<span>aqx8vpy6ngfh</span>  [closed work]     Fix the date test
+<span>aqx8vpy6ngfh</span>  [closed work]
+  <b>Title:</b>            Fix the date test
   <b>Slug:</b>             <span>date-test</span>
   <b>Verification:</b>     Unverified
   <b>Git link:</b>         Named in the commit subject
@@ -297,7 +301,8 @@ Commit 7f93f488e4bac71970db1bd53ea63618c4c3136c names task <span>aqx8vpy6ngfh</s
       <p>Lorebin saves the time, the platform, the Git commit and the files and versions you name. It does not run the test for you. Use <code class="nowrap">--tool</code> for a program you ran and <code class="nowrap">--dependency</code> for a library.</p>
       <p>After an upgrade, give the new version to see what changed since the check.</p>
       <pre class="commands"><code><b>lorebin</b> record verify <var>tz-leak</var> <span class="option">--tool</span> zig=0.18</code></pre>
-      <pre class="output"><code><span>9fn4r3f764d3</span>  [finding]         The time zone test leaks its setting
+      <pre class="output"><code><span>9fn4r3f764d3</span>  [finding]
+  <b>Title:</b>            The time zone test leaks its setting
   <b>Slug:</b>             <span>tz-leak</span>
   <b>Last check:</b>       2026-12-18T22:22:25.069Z
   <b>Commit:</b>           7f93f488e4bac71970db1bd53ea63618c4c3136c

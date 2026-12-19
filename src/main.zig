@@ -426,7 +426,7 @@ fn verifyStale(init: std.process.Init, args: *Args, project: Project, out: Outpu
     if (shown.len == 0) return out.term.writer.writeAll("No changed verification conditions found.\n");
     var list = out.list();
     for (shown) |report| {
-        try list.item(report.id, "stale", .yellow, report.title);
+        try list.header(report.id, "stale", .yellow, report.title);
         try list.field("Last check", report.at orelse report.verified orelse "Not recorded");
         try list.warningField("Recheck", try report.warning(project.arena), null);
     }
@@ -1308,7 +1308,7 @@ fn runRemove(args: *Args, refs: *Registry.References, out: Output) !void {
         for (report.attachments) |name| diagnostic(.yellow, "Attachment: {s}", .{name});
     } else if (dry_run) {
         var list = out.list();
-        try list.item(report.id, "would remove", .yellow, report.title);
+        try list.header(report.id, "would remove", .yellow, report.title);
         try list.idField("Revision", report.revision);
     } else try out.printId(report.id);
     if (report.blocked()) return error.RemovalBlocked;
@@ -1417,6 +1417,7 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
     const status = if (proposals) try args.once("--status") else try args.statusFilter(kind);
     if (all and status != null) return invalid("Choose either --all or --status.", .{});
     var list = out.list();
+    list.title_field = false;
     if (proposals) {
         const box: ?Suggestion.Box = if (args.remove("--sent") != null) .outbox else if (args.remove("--both") != null) null else .inbox;
         try args.done();
@@ -1978,6 +1979,7 @@ fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
             if (out.json and r.op == .list) return out.writeJson(.{ .version = 1, .result = reply.items, .attempts = reply.attempts });
             if (out.json) return out.result(reply.items);
             var rows = out.list();
+            rows.title_field = false;
             var attempts = reply.attempts;
             for (reply.items) |rec| {
                 if (r.op == .history) {

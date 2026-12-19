@@ -182,7 +182,8 @@ Yes. <em>date-lib</em> found that a test which sets TZ changes every later test 
 <samp class="plain">Staged changes (Git index for the next commit)</samp>
 <samp class="plain">1 changed file in this project.</samp>
 
-<samp><span>svxt5hp4kewe</span>  <em>[closed work]</em>     Fix the date test</samp>
+<samp><span>svxt5hp4kewe</span>  <em>[closed work]</em></samp>
+<samp class="record">  <b>Title:</b>            Fix the date test</samp>
 <samp class="record">  <b>Slug:</b>             <span>date-test</span></samp>
 <samp class="record">  <b>Verification:</b>     Unverified</samp>
 <samp class="record">  <b>Removed:</b>          tests/timezone.zig:5 (restoreTZ)</samp>
@@ -195,7 +196,8 @@ I removed an unused call from tests/timezone.zig. Is it safe to commit?</span>
 <samp class="plain">Staged changes (Git index for the next commit)</samp>
 <samp class="plain">1 changed file in this project.</samp>
 
-<samp><span>svxt5hp4kewe</span>  <em>[closed work]</em>     Fix the date test</samp>
+<samp><span>svxt5hp4kewe</span>  <em>[closed work]</em></samp>
+<samp class="record">  <b>Title:</b>            Fix the date test</samp>
 <samp class="record">  <b>Slug:</b>             <span>date-test</span></samp>
 <samp class="record">  <b>Verification:</b>     Unverified</samp>
 <samp class="record">  <b>Removed:</b>          tests/timezone.zig:5 (restoreTZ)</samp>
@@ -209,13 +211,15 @@ Not yet. The line you removed calls <em>restoreTZ</em>, and task <span>date-test
 <span>g7h75w36ngpn</span>
 
 <i>$</i> lorebin record verify <span>--stale</span> <span>--tool</span> zig=0.18
-<samp><span>g7h75w36ngpn</span>  <em>[stale]</em>           The time zone test leaks its setting</samp>
+<samp><span>g7h75w36ngpn</span>  <em>[stale]</em></samp>
+<samp class="record">  <b>Title:</b>            The time zone test leaks its setting</samp>
 <samp class="record">  <b>Last check:</b>       2026-12-18T22:39:57.191Z</samp>
 <samp class="record">  <b>Recheck:</b>          zig 0.17 -&gt; 0.18</samp></code><code class="agent"><span class="prompt"><b>You</b>
 We upgraded Zig to 0.18. Which results should we check again?</span>
 <b>Agent</b>
 <kbd><i>$</i> lorebin record verify <span>--stale</span> <span>--tool</span> zig=0.18</kbd>
-<samp><span>g7h75w36ngpn</span>  <em>[stale]</em>           The time zone test leaks its setting</samp>
+<samp><span>g7h75w36ngpn</span>  <em>[stale]</em></samp>
+<samp class="record">  <b>Title:</b>            The time zone test leaks its setting</samp>
 <samp class="record">  <b>Last check:</b>       2026-12-18T22:39:57.191Z</samp>
 <samp class="record">  <b>Recheck:</b>          zig 0.17 -&gt; 0.18</samp>
 
@@ -225,28 +229,32 @@ One finding was last checked with <em>Zig 0.17</em>: the time zone test leaks it
 <span>vmqaycg1qj5q</span>
 
 <i>$</i> lorebin explain <span>utc-tests</span>
-<samp><span>vmqaycg1qj5q</span>  <em>[decision]</em>        Run tests in UTC</samp>
+<samp><span>vmqaycg1qj5q</span>  <em>[decision]</em></samp>
+<samp class="record">  <b>Title:</b>            Run tests in UTC</samp>
 <samp class="record">  <b>Slug:</b>             <span>utc-tests</span></samp>
 <samp class="record">  <b>Rationale:</b>        A fixed zone keeps test order stable.</samp>
 <samp class="record">  <b>State:</b>            current, matches</samp>
 <samp class="record">  <b>Verification:</b>     Unverified</samp>
 <samp class="record">  <b>Based on:</b>         <span>g7h75w36ngpn</span></samp>
 
-<samp><span>g7h75w36ngpn</span>  <em>[finding]</em>         The time zone test leaks its setting</samp>
+<samp><span>g7h75w36ngpn</span>  <em>[finding]</em></samp>
+<samp class="record">  <b>Title:</b>            The time zone test leaks its setting</samp>
 <samp class="record">  <b>Summary:</b>          The date test fails when the time zone test runs first.</samp>
 <samp class="record">  <b>State:</b>            current, matches</samp>
 <samp class="record">  <b>Verification:</b>     Unverified</samp></code><code class="agent"><span class="prompt"><b>You</b>
 Why do our tests run in UTC?</span>
 <b>Agent</b>
 <kbd><i>$</i> lorebin explain <span>utc-tests</span></kbd>
-<samp><span>vmqaycg1qj5q</span>  <em>[decision]</em>        Run tests in UTC</samp>
+<samp><span>vmqaycg1qj5q</span>  <em>[decision]</em></samp>
+<samp class="record">  <b>Title:</b>            Run tests in UTC</samp>
 <samp class="record">  <b>Slug:</b>             <span>utc-tests</span></samp>
 <samp class="record">  <b>Rationale:</b>        A fixed zone keeps test order stable.</samp>
 <samp class="record">  <b>State:</b>            current, matches</samp>
 <samp class="record">  <b>Verification:</b>     Unverified</samp>
 <samp class="record">  <b>Based on:</b>         <span>g7h75w36ngpn</span></samp>
 
-<samp><span>g7h75w36ngpn</span>  <em>[finding]</em>         The time zone test leaks its setting</samp>
+<samp><span>g7h75w36ngpn</span>  <em>[finding]</em></samp>
+<samp class="record">  <b>Title:</b>            The time zone test leaks its setting</samp>
 <samp class="record">  <b>Summary:</b>          The date test fails when the time zone test runs first.</samp>
 <samp class="record">  <b>State:</b>            current, matches</samp>
 <samp class="record">  <b>Verification:</b>     Unverified</samp>
@@ -261,7 +269,8 @@ The team chose UTC so that test order cannot change the results. The decision re
 <span>svxt5hp4kewe</span>
 
 <i>$</i> lorebin work inspect <span>date-test</span>
-<samp><span>svxt5hp4kewe</span>  <em>[open work]</em>       Fix the date test</samp>
+<samp><span>svxt5hp4kewe</span>  <em>[open work]</em></samp>
+<samp class="record">  <b>Title:</b>            Fix the date test</samp>
 <samp class="record">  <b>Slug:</b>             <span>date-test</span></samp>
 <samp class="record">  <b>Attempts:</b>         Clearing the test cache did not help.</samp>
 <samp class="record">  <b>Next step:</b>        Restore the time zone after the time zone test.</samp></code><code class="agent"><span class="prompt"><b>You</b>
@@ -273,7 +282,8 @@ Saved in <span>svxt5hp4kewe</span>.
 Resume <span>date-test</span>.</span>
 <b>OpenCode</b>
 <kbd><i>$</i> lorebin work inspect <span>date-test</span></kbd>
-<samp><span>svxt5hp4kewe</span>  <em>[open work]</em>       Fix the date test</samp>
+<samp><span>svxt5hp4kewe</span>  <em>[open work]</em></samp>
+<samp class="record">  <b>Title:</b>            Fix the date test</samp>
 <samp class="record">  <b>Slug:</b>             <span>date-test</span></samp>
 <samp class="record">  <b>Attempts:</b>         Clearing the test cache did not help.</samp>
 <samp class="record">  <b>Next step:</b>        Restore the time zone after the time zone test.</samp>

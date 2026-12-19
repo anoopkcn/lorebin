@@ -96,7 +96,6 @@ pub const Result = struct {
         if (result.empty_store) return w.writeAll(if (result.coverage == null) "No recorded engineering memory in this checkout.\n" else "No recorded engineering memory in the searched projects.\n");
         if (result.matches.len == 0 and result.omitted == 0) return w.writeAll("No relevant engineering memory found.\n");
         list.spaced = true;
-        list.title_field = true;
         list.shared_paths = result.coverage == null and result.matches.len > 1;
         var all_unverified = true;
         for (result.matches) |match| {

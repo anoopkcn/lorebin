@@ -83,7 +83,8 @@ lorebin work inspect date-test
 ```
 
 ```text
-aqx8vpy6ngfh  [open work]       Fix the date test
+aqx8vpy6ngfh  [open work]
+  Title:            Fix the date test
   Slug:             date-test
   Attempts:         Clearing the test cache did not help.
   Next step:        Restore the time zone after the time zone test.

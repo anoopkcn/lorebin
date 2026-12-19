@@ -59,15 +59,20 @@ special=$("$bin" remember 'Priority traffic' --type decision --subject "$subject
 "$bin" query "SELECT value FROM properties JOIN records USING(doc) WHERE slug='normal' AND name='VALUE'" --json | jq -e '.result.rows == [["16"]]' >/dev/null
 "$bin" query "SELECT count(*) FROM conditions WHERE name='driver'" --json | jq -e '.result.rows == [[4]]' >/dev/null
 printf '%s\n' "$work  [open work]       Investigate batching" '  Slug:             investigate' >header
-for args in 'record list --type work' 'work list' 'work inspect investigate' 'record verify investigate' 'search --local batching --full' 'explain investigate'; do
+for args in 'record list --type work' 'work list'; do
     "$bin" $args >output 2>diagnostics
     test ! -s diagnostics
     head -n 2 output | cmp - header
 done
 printf '%s\n' "$work  [open work]" '  Title:            Investigate batching' '  Slug:             investigate' >header
-"$bin" recall batching >output 2>diagnostics
+for args in 'recall batching' 'work inspect investigate' 'record verify investigate' 'search --local batching --full' 'explain investigate'; do
+    "$bin" $args >output 2>diagnostics
+    test ! -s diagnostics
+    head -n 3 output | cmp - header
+done
+"$bin" recall --subject sender --limit 20 >output 2>diagnostics
 test ! -s diagnostics
-head -n 3 output | cmp - header
+grep -A2 -Fx "$work  [open work]" output | cmp - header
 for args in 'show investigate' 'show investigate --brief'; do
     "$bin" $args >output 2>diagnostics
     test ! -s diagnostics

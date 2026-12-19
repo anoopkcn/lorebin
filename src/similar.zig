@@ -93,7 +93,7 @@ const Match = struct {
         if (h.suggestion) |s| {
             try list.suggestion(s.*, .inbox, .brief);
         } else if (multiple) {
-            try list.item(h.id, try arena.print("{d} revisions", .{m.revisions.items.len}), .yellow, h.title);
+            try list.header(h.id, try arena.print("{d} revisions", .{m.revisions.items.len}), .yellow, h.title);
         } else {
             try list.recordTitle(h.id, h.type, h.status, h.title);
         }

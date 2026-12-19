@@ -652,7 +652,7 @@ mkdir -p evidence/repo/project/src
     "$bin" record verify --stale --dependency sqlite=3.56 --since HEAD --json | jq -e '.result == []' >/dev/null
     "$bin" record verify --stale --dependency sqlite=3.56 --dependency tzdata=2 --limit 1 --json | jq -e '.result | length == 1' >/dev/null
     "$bin" record verify --stale --dependency sqlite=3.56 >../../upgrade
-    grep -Fxq "$a  [stale]           Cache" ../../upgrade
+    grep -A1 -Fx "$a  [stale]" ../../upgrade | grep -Fxq '  Title:            Cache'
     grep -Fxq '  Recheck:          sqlite 3.55 -> 3.56' ../../upgrade
     ! grep -Fq "$b" ../../upgrade
     echo unrelated >other
@@ -665,7 +665,7 @@ mkdir -p evidence/repo/project/src
         .result | (.matches | map(.record.id) == [$a]) and (.warnings | length == 1 and .[0].id == $a and (.[0].reason | contains("src/a b")))
     ' >/dev/null
     "$bin" review --diff >../../report
-    grep -Fxq "$a  [finding]         Cache" ../../report
+    grep -A1 -Fx "$a  [finding]" ../../report | grep -Fxq '  Title:            Cache'
     grep -F '  Recheck:' ../../report | grep -Fq 'src/a b'
     "$bin" review --diff --dependency sqlite=3.56 --json | jq -e --arg a "$a" '
         .result.warnings | length == 1 and .[0].id == $a and (.[0].reason | contains("+1 more"))
@@ -1336,7 +1336,8 @@ Source
     other=$(propose_note)
     test "$other" != "$note"
     "$bin" proposal dismiss "$other" >/dev/null
-    test "$("$bin" show "$note" --full)" = "$note  [pending finding]  Cache
+    test "$("$bin" show "$note" --full)" = "$note  [pending finding]
+  Title:            Cache
   Source:           $accepted
   Files:            src/a, src/b
   Tags:             cache, checks
@@ -2267,7 +2268,7 @@ mkdir -p similar/.lorebin
         .result | length == 2 and all(.type == "work" and .scope == "record")' >/dev/null
     "$bin" search --similar "Copper relay" --file first --file second >matches
     grep -Fxq "  Matched:          term Copper (title), term relay (title), file first, file second" matches
-    grep -Fxq "$closed  [closed work]     Copper relay" matches
+    grep -A1 -Fx "$closed  [closed work]" matches | grep -Fxq '  Title:            Copper relay'
     "$bin" search --similar --id "$both" --json | jq -e --arg id "$both" '.result | length > 0 and all(.id != $id)' >/dev/null
     test -z "$("$bin" search --similar "Beryllium")"
     "$bin" record list --all --json | jq -e '.result | length == 7' >/dev/null
@@ -2312,7 +2313,7 @@ mkdir similar-inbox
         and .[1].reasons == ["file second"]
         and .[2].reasons == ["term Copper (title)", "term relay (title)"])' matches >/dev/null
     "$bin" search --similar "Copper relay" --file second >matches
-    grep -Fxq "$incoming  [pending work]    Copper relay" matches
+    grep -A1 -Fx "$incoming  [pending work]" matches | grep -Fxq '  Title:            Copper relay'
     grep -Fxq "  From:             $peer" matches
     "$bin" search --similar "Quartz" --json | jq -e '.result == []' >/dev/null
     touch unavailable

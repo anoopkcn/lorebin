@@ -21,7 +21,7 @@ short_ids: ?ShortIds = null,
 spaced: bool = false,
 started: bool = false,
 shared_paths: bool = false,
-title_field: bool = false,
+title_field: bool = true,
 
 const label_width: usize = 16;
 
@@ -67,8 +67,13 @@ pub fn fitColumns(list: *List, items: anytype) void {
     list.table_column = list.key_width + width + 4;
 }
 
-pub fn recordTitle(list: *List, id: Str, kind: Record.Kind, status: ?Str, title: ?Str) !void {
-    try list.item(id, recordLabel(kind, status), if (kind == .work) statusColor(status.?) else null, title);
+pub fn recordTitle(list: *List, id: Str, kind: Record.Kind, status: ?Str, title: Str) !void {
+    try list.header(id, recordLabel(kind, status), if (kind == .work) statusColor(status.?) else null, title);
+}
+
+pub fn header(list: *List, id: Str, label: Str, color: ?Color, title: Str) !void {
+    try list.item(id, label, color, if (list.title_field) null else title);
+    if (list.title_field) try list.titleField(title);
 }
 
 fn statusColor(status: Str) ?Color {
@@ -83,8 +88,7 @@ fn statusColor(status: Str) ?Color {
 }
 
 pub fn record(list: *List, s: Record.Summary) !void {
-    try list.recordTitle(s.id, s.type, s.status, if (list.title_field) null else s.title);
-    if (list.title_field) try list.titleField(s.title);
+    try list.recordTitle(s.id, s.type, s.status, s.title);
     if (s.slug) |slug| try list.idField("Slug", slug);
     if (s.conflicts_with) |id| try list.warningField("Conflicts with", id, terminal.id_color);
     if (s.type != .work) {
@@ -200,7 +204,7 @@ const SuggestionView = enum { brief, full, history };
 pub fn suggestion(list: *List, s: Suggestion, box: Suggestion.Box, view: SuggestionView) !void {
     var buf: [32]u8 = undefined;
     const label = std.fmt.bufPrint(&buf, "{t} {t}", .{ s.state.status, s.type }) catch unreachable;
-    try list.item(s.id, label, switch (s.state.status) {
+    try list.header(s.id, label, switch (s.state.status) {
         .pending, .accepting => .yellow,
         .accepted => .green,
         .dismissed, .withdrawn => .dim,
@@ -352,7 +356,7 @@ fn value(list: List, indent: usize, text: Str, color: ?Color) !void {
 test "a terminal list aligns slugs and wrapped titles across mixed labels and ID lengths" {
     var buf: [256]u8 = undefined;
     var w = Io.Writer.fixed(&buf);
-    var list: List = .{ .term = .{ .writer = &w, .mode = .no_color }, .columns = 36, .key_width = 0 };
+    var list: List = .{ .term = .{ .writer = &w, .mode = .no_color }, .columns = 36, .key_width = 0, .title_field = false };
     const records = [_]Record.Summary{
         mem.zeroInit(Record.Summary, .{ .id = "zs7s", .type = .finding, .title = "Investigate slow builds", .slug = "slow-builds" }),
         mem.zeroInit(Record.Summary, .{ .id = "d56r7", .type = .decision, .title = "Use a cache" }),
@@ -410,8 +414,8 @@ test "record details align file names and multiline text" {
     try list.field("Objective", "Let a maintainer record exactly what they tested. Keep a plain date.\r\n\r\n  Indented text.");
     try list.warningField("Unresolved", "gtkhc87kpdgg", terminal.id_color);
     try std.testing.expectEqualStrings(
-        \\5q9xdm994nrp  [open work]       0.10 - Record the revision and conditions of a
-        \\                                verification
+        \\5q9xdm994nrp  [open work]
+        \\  Title:            0.10 - Record the revision and conditions of a verification
         \\  Slug:             evidence-capture
         \\  Files:            src/Record.zig, src/verification.zig, src/index.zig,
         \\                    tests/cli.sh, build.zig
@@ -433,6 +437,7 @@ test "show puts values below the labels when the terminal is very narrow" {
     try std.testing.expectEqualStrings(
         \\gtkhc87kpdgg
         \\  [open work]
+        \\  Title:
         \\  Check the file
         \\  locations
         \\  Next step:
@@ -444,7 +449,7 @@ test "show puts values below the labels when the terminal is very narrow" {
 test "narrow terminals stack colored titles and keep passages plain" {
     var buf: [256]u8 = undefined;
     var w = Io.Writer.fixed(&buf);
-    var list: List = .{ .term = .{ .writer = &w, .mode = .escape_codes }, .columns = 40 };
+    var list: List = .{ .term = .{ .writer = &w, .mode = .escape_codes }, .columns = 40, .title_field = false };
     try list.recordTitle("gtkhc87kpdgg", .work, "OPEN", "Move the JUPITER environment's bytecode cache off scratch");
     try list.passage("Reason", "Stale");
     try std.testing.expectEqualStrings(
