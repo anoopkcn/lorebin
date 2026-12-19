@@ -75,6 +75,30 @@ pub fn titleWidth(title: Str, columns: usize) usize {
     return if (end < title.len and title.len - end < 16) columns - 16 else columns;
 }
 
+fn glyph(text: Str, pos: usize, col: usize) struct { len: usize, width: usize } {
+    const c = text[pos];
+    const n = std.unicode.utf8ByteSequenceLength(c) catch 1;
+    const len: usize = if (n <= text.len - pos) n else 1;
+    const cp = if (len == 1) c else std.unicode.utf8Decode(text[pos..][0..len]) catch c;
+    return .{ .len = len, .width = switch (cp) {
+        '\t' => 8 - col % 8,
+        0x300...0x36f, 0x200d, 0xfe00...0xfe0f => 0,
+        0x1100...0x115f, 0x2e80...0xa4cf, 0xac00...0xd7a3, 0xf900...0xfaff, 0xff01...0xff60, 0x1f300...0x1faff, 0x20000...0x3fffd => 2,
+        else => 1,
+    } };
+}
+
+pub fn endColumn(text: Str, start: usize) usize {
+    var col = start;
+    var pos: usize = 0;
+    while (pos < text.len) {
+        const g = glyph(text, pos, col);
+        col += g.width;
+        pos += g.len;
+    }
+    return col;
+}
+
 pub fn lineEnd(text: Str, indent: usize, columns: usize) usize {
     var col = indent;
     var pos: usize = 0;
@@ -86,20 +110,13 @@ pub fn lineEnd(text: Str, indent: usize, columns: usize) usize {
             boundary = pos;
             split_path = false;
         }
-        const n = std.unicode.utf8ByteSequenceLength(c) catch 1;
-        const len: usize = if (n <= text.len - pos) n else 1;
-        const cp = if (len == 1) c else std.unicode.utf8Decode(text[pos..][0..len]) catch c;
-        col += switch (cp) {
-            '\t' => 8 - col % 8,
-            0x300...0x36f, 0x200d, 0xfe00...0xfe0f => 0,
-            0x1100...0x115f, 0x2e80...0xa4cf, 0xac00...0xd7a3, 0xf900...0xfaff, 0xff01...0xff60, 0x1f300...0x1faff, 0x20000...0x3fffd => 2,
-            else => 1,
-        };
+        const g = glyph(text, pos, col);
+        col += g.width;
         if (col > columns) {
             if (boundary != 0) return boundary;
-            return if (pos == 0) len else pos;
+            return if (pos == 0) g.len else pos;
         }
-        pos += len;
+        pos += g.len;
         if (split_path and (c == '/' or c == '\\') and pos > 1) boundary = pos;
     }
     return pos;

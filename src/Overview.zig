@@ -20,6 +20,7 @@ const Row = struct {
     id: Str,
     short_id: ?Str = null,
     title: Str,
+    slug: ?Str = null,
     type: Record.Kind,
     timestamp: ?Str,
     status: ?Str = null,
@@ -108,6 +109,7 @@ pub fn load(s: State, registry: ?Registry, actor: api.Principal, r: api.Request)
         var row: Row = .{
             .id = rec.id,
             .title = rec.title,
+            .slug = rec.slug,
             .type = rec.type,
             .timestamp = if (r.updated) rec.updated else rec.created,
         };
@@ -153,9 +155,10 @@ pub fn load(s: State, registry: ?Registry, actor: api.Principal, r: api.Request)
 fn localProposals(rows: *Rows, reg: Registry, here: Str, r: api.Request) !void {
     const q = try sqlite.prepare(reg.db,
         \\SELECT s.id,s.kind,s.title,s.status,s.recipient,
-        \\  CASE WHEN ?2 THEN max(e.timestamp) ELSE min(e.timestamp) END
+        \\  CASE WHEN ?2 THEN max(e.timestamp) ELSE min(e.timestamp) END,m.slug
         \\FROM suggestions s LEFT JOIN suggestion_events e ON e.suggestion=s.id
         \\  AND (e.project=?1 OR e.event!='review')
+        \\LEFT JOIN suggestion_metadata m ON m.suggestion=s.id AND m.project=?1
         \\WHERE (s.sender=?1 OR s.recipient=?1) AND (?3 OR s.status IN ('pending','accepting'))
         \\  AND (?4 IS NULL OR s.kind=?4)
         \\GROUP BY s.id ORDER BY s.rowid DESC
@@ -171,6 +174,7 @@ fn localProposals(rows: *Rows, reg: Registry, here: Str, r: api.Request) !void {
             .status = try sqlite.copyColumn(reg.arena, q, 3),
             .direction = if (mem.eql(u8, try sqlite.column(q, 4), here)) .received else .sent,
             .timestamp = try sqlite.copyOptionalColumn(reg.arena, q, 5),
+            .slug = try sqlite.copyOptionalColumn(reg.arena, q, 6),
         });
     }
 }
@@ -258,10 +262,9 @@ pub fn print(overview: Overview, p: Project, out: Output) !void {
                     continue;
                 }
                 const label = try row.label(p.arena);
-                const title = if (row.actor) |owner| try p.arena.print("{s}  ({s})", .{ row.title, owner }) else row.title;
                 const when = try terminal.age(p.arena, now, row.timestamp);
-                const text = if (when.len == 0) title else try p.arena.print("{s}  {s}", .{ title, when });
-                try list.item(row.key(out.tty), label, null, text);
+                const note = if (row.actor) |owner| try p.arena.print("({s}){s}{s}", .{ owner, if (when.len == 0) "" else "  ", when }) else when;
+                try list.annotated(row.key(out.tty), label, row.title, row.slug, if (note.len == 0) null else note);
             }
         }
     }

@@ -93,9 +93,9 @@ const Match = struct {
         if (h.suggestion) |s| {
             try list.suggestion(s.*, .inbox, .brief);
         } else if (multiple) {
-            try list.header(h.id, try arena.print("{d} revisions", .{m.revisions.items.len}), .yellow, h.title);
+            try list.header(h.id, try arena.print("{d} revisions", .{m.revisions.items.len}), .yellow, h.title, null);
         } else {
-            try list.recordTitle(h.id, h.type, h.status, h.title);
+            try list.recordTitle(h.id, h.type, h.status, h.title, null);
         }
         if (m.project.id) |id| try list.idField("Project", id);
         if (h.suggestion != null) return list.field("Matched", try mem.join(arena, ", ", h.reasons));

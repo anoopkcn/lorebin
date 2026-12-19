@@ -58,11 +58,10 @@ special=$("$bin" remember 'Priority traffic' --type decision --subject "$subject
 "$bin" query "SELECT value FROM metrics WHERE name='ticks'" --json | jq -e '.result.rows == [[5720]]' >/dev/null
 "$bin" query "SELECT value FROM properties JOIN records USING(doc) WHERE slug='normal' AND name='VALUE'" --json | jq -e '.result.rows == [["16"]]' >/dev/null
 "$bin" query "SELECT count(*) FROM conditions WHERE name='driver'" --json | jq -e '.result.rows == [[4]]' >/dev/null
-printf '%s\n' "$work  [open work]       Investigate batching" '  Slug:             investigate' >header
 for args in 'record list --type work' 'work list'; do
     "$bin" $args >output 2>diagnostics
     test ! -s diagnostics
-    head -n 2 output | cmp - header
+    test "$(cat output)" = "$work  [open work]       Investigate batching · investigate"
 done
 printf '%s\n' "$work  [open work]" '  Title:            Investigate batching' '  Slug:             investigate' >header
 for args in 'recall batching' 'work inspect investigate' 'record verify investigate' 'search --local batching --full' 'explain investigate'; do

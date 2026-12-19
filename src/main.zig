@@ -426,7 +426,7 @@ fn verifyStale(init: std.process.Init, args: *Args, project: Project, out: Outpu
     if (shown.len == 0) return out.term.writer.writeAll("No changed verification conditions found.\n");
     var list = out.list();
     for (shown) |report| {
-        try list.header(report.id, "stale", .yellow, report.title);
+        try list.header(report.id, "stale", .yellow, report.title, null);
         try list.field("Last check", report.at orelse report.verified orelse "Not recorded");
         try list.warningField("Recheck", try report.warning(project.arena), null);
     }
@@ -1308,7 +1308,7 @@ fn runRemove(args: *Args, refs: *Registry.References, out: Output) !void {
         for (report.attachments) |name| diagnostic(.yellow, "Attachment: {s}", .{name});
     } else if (dry_run) {
         var list = out.list();
-        try list.header(report.id, "would remove", .yellow, report.title);
+        try list.header(report.id, "would remove", .yellow, report.title, null);
         try list.idField("Revision", report.revision);
     } else try out.printId(report.id);
     if (report.blocked()) return error.RemovalBlocked;

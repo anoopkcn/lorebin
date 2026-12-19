@@ -166,7 +166,7 @@
 
 <b>Records  3</b>
 <span>sc9z</span>  [observation]     Full suite run  now
-<span>9fn4</span>  [finding]         The time zone test leaks its setting  now
+<span>9fn4</span>  [finding]         The time zone test leaks its setting · <span>tz-leak</span>  now
 <span>86rv</span>  [finding]         The date test passes alone  now
 
 The time zone test leaks its setting
@@ -214,8 +214,7 @@ The date test fails when the time zone test runs first.
       <pre class="commands"><code><b>lorebin</b> work add <span class="string">"Release the fix"</span> <span class="option">--slug</span> <var>release-fix</var> \
   <span class="option">--depends-on</span> <var>date-test</var>
 <b>lorebin</b> work list <span class="option">--ready</span></code></pre>
-      <pre class="output"><code><span>aqx8vpy6ngfh</span>  [open work]       Fix the date test
-  <b>Slug:</b>             <span>date-test</span></code></pre>
+      <pre class="output"><code><span>aqx8vpy6ngfh</span>  [open work]       Fix the date test · <span>date-test</span></code></pre>
       <p>The <code class="nowrap">--ready</code> list shows only tasks you can start now. A task is ready when the tasks it depends on are closed and nobody else is working on it.</p>
       <h3 id="finish">Claim and finish a task</h3>
       <p>Claim a task before you start, so others can see that someone is on it. When the fix is verified, close the task with the claim and a short explanation.</p>
