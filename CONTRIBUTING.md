@@ -121,4 +121,6 @@ Publishing requires a separate tag push. The tag must match the committed versio
 
 The website and documentation at [lorebin.io](https://lorebin.io) are the static files in `website/`. The [Pages workflow](.github/workflows/static.yml) publishes them on every push to `main`. The documentation in `website/docs/index.html` is written by hand for people who use Lorebin. It follows one example from start to finish, so run the commands of a section you change and paste their real output. Detailed syntax belongs in `lorebin help`, and guidance for coding agents belongs in `skills/lorebin/SKILL.md`.
 
+The site has a light and a dark theme. Colors in `website/style.css` are `light-dark()` pairs, so check a visual change in both themes with the switch in the header.
+
 Describe current behavior in the documentation and README. Leave out release numbers, changes from past releases and backward compatibility notes.

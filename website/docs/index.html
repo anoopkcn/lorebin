@@ -3,11 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
   <title>Lorebin documentation | Save, find and share what your project learns</title>
   <meta name="description" content="A step-by-step guide to Lorebin. Save a finding, find it later, record decisions, hand off tasks and share project memory with your team and coding agents.">
   <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="../assets/favicon-dark.svg" type="image/svg+xml" media="(prefers-color-scheme: dark)">
-  <link rel="stylesheet" href="../style.css?v=46">
+  <script src="../theme.js?v=1"></script>
+  <link rel="stylesheet" href="../style.css?v=47">
   <script defer src="navigation.js?v=5"></script>
   <script defer src="../copy.js?v=2"></script>
 </head>
@@ -20,6 +22,24 @@
       <a href="#install">Install</a>
       <a href="https://github.com/anoopkcn/lorebin">GitHub</a>
     </nav>
+    <fieldset class="theme">
+      <legend class="hidden">Theme</legend>
+      <label title="Match system">
+        <input class="hidden" type="radio" name="theme" value="system" checked>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4.5h18v11.5H3zM8 20h8m-4-4v4"/></svg>
+        <span class="hidden">Match system</span>
+      </label>
+      <label title="Light">
+        <input class="hidden" type="radio" name="theme" value="light">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 1.5v3m0 15v3M1.5 12h3m15 0h3M4.6 4.6l2.1 2.1m10.6 10.6 2.1 2.1m-14.8 0 2.1-2.1m10.6-10.6 2.1-2.1"/></svg>
+        <span class="hidden">Light</span>
+      </label>
+      <label title="Dark">
+        <input class="hidden" type="radio" name="theme" value="dark">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14A8.5 8.5 0 1 1 10 3.5a9 9 0 0 0 10.5 10.5Z"/></svg>
+        <span class="hidden">Dark</span>
+      </label>
+    </fieldset>
   </header>
   <main class="guide">
     <details class="contents" open>
