@@ -6,7 +6,7 @@ module.exports = function chart(data,narrow=false) {
   const [width,height,pad] = narrow ? [390,419,14] : [680,406,24]
   const base = 15, small = 14, heading = 16
   const ink = '#092f2e', text = '#3e5955', rule = '#c9d7d1'
-  const colors = {git:'#526770',lorebin:'#b5431d',records:'#1a679f'}
+  const colors = {git:'#8c2f4d',lorebin:'#296da5',records:'#308242'}
   const short = {git:'Git',lorebin:'Lorebin',records:'Both'}
   const title = 'Git, Lorebin and both'
   const n = overall.git.count
@@ -26,8 +26,8 @@ module.exports = function chart(data,narrow=false) {
     svg.push('<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="'+r+'" fill="'+fill+'"/>')
   }
   function bar(x,y,w,h,value,max,color) {
-    rect(x,y,w,h,'#e1e6e1',h/2)
-    if (value>0 && max>0) rect(x,y,Number((w*value/max).toFixed(2)),h,color,h/2)
+    rect(x,y,w,h,'#bfcdc7',0)
+    if (value>0 && max>0) rect(x,y,Number((w*value/max).toFixed(2)),h,color,0)
   }
 
   if (!narrow) {
@@ -35,7 +35,7 @@ module.exports = function chart(data,narrow=false) {
     words(128,22,'Tasks passed',small,600,text)
     words(260,22,'Median tool calls',small,600,text)
     words(392,22,'Median seconds',small,600,text)
-    words(524,22,'Input tokens',small,600,text)
+    words(524,22,'Input token count',small,600,text)
   }
 
   for (const [i,[name,label]] of Object.entries(names).entries()) {
