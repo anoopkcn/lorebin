@@ -39,11 +39,10 @@ module.exports = function chart(data,narrow=false) {
   }
 
   for (const [i,[name,label]] of Object.entries(names).entries()) {
-    const {all,paired,shared} = models[name]
+    const {all,paired} = models[name]
     const y = narrow ? 10+i*206 : 36+i*196
     rect(pad-4,y,width-2*pad+8,30,'#dfeee9',5)
     words(pad+4,y+21,label,heading,700)
-    words(width-pad-4,y+21,shared.length+(narrow?' shared':' passed in all three setups'),small,500,text,'end')
     const metrics = [
       ['Passed',128,68,k=>all[k].passed,v=>v+'/'+questions],
       ['Calls',260,68,k=>paired[k].medianCalls,v=>v],
