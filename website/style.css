@@ -303,14 +303,21 @@ footer, .hero, .guide { margin-inline: var(--gutter); }
 }
 .examples, .guide { grid-template-columns: min(30%, 19rem) minmax(0, 1fr); gap: 4%; }
 .examples { grid-template-columns: max-content minmax(0, 1fr); }
-.examples > div:first-child { display: grid; grid-template-rows: auto 1fr; }
-.examples h2 { font-size: clamp(1.65rem, 2.6vw, 2.25rem); }
+.examples > div:first-child { display: flex; flex-direction: column; }
+.captions { display: grid; flex-grow: 1; width: 0; min-width: 100%; padding: 1.25rem .6em 0; }
+.captions p {
+  grid-area: 1 / 1;
+  align-self: end;
+  max-width: 34rem;
+  margin: 0;
+  visibility: hidden;
+  font-size: .92rem;
+  text-wrap: pretty;
+}
 fieldset { border: 0; padding: 0; margin: 0; }
 .scenarios {
   display: grid;
-  align-content: space-between;
   gap: .5rem;
-  margin-top: 1rem;
   min-width: 0;
 }
 .hidden { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
@@ -556,7 +563,9 @@ section article a { margin-top: auto; }
   .hero { gap: 1rem; }
   .features h2 { font-size: 1.7rem; }
   .examples { gap: 3.6rem; }
-  .scenarios { margin-top: .75rem; gap: .25rem; }
+  .scenarios { gap: .25rem; }
+  .captions { padding-top: .9rem; }
+  .captions p { align-self: start; }
   .scenarios label { padding-block: .45em; }
   .terminal pre, .bar, .playback:not([hidden]), pre, .commands { padding-inline: 1rem; }
   footer .brand { font-size: 0; }

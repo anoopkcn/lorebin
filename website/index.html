@@ -9,7 +9,7 @@
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="assets/favicon-dark.svg" type="image/svg+xml" media="(prefers-color-scheme: dark)">
   <script src="theme.js?v=1"></script>
-  <link rel="stylesheet" href="style.css?v=47">
+  <link rel="stylesheet" href="style.css?v=50">
   <script defer src="demo.js?v=6"></script>
   <script defer src="copy.js?v=2"></script>
 </head>
@@ -74,40 +74,48 @@
     </section>
     <section id="examples" class="examples">
       <div>
-        <h2>Quick tour</h2>
+        <h2 class="hidden">Quick tour</h2>
         <fieldset class="scenarios">
           <legend class="hidden">Choose a command example</legend>
           <label>
-            <input class="hidden" type="radio" name="example" value="search" checked>
+            <input class="hidden" type="radio" name="example" value="search" aria-describedby="about-search" checked>
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5"/></svg>
             Recall a finding
           </label>
           <label>
-            <input class="hidden" type="radio" name="example" value="resume">
+            <input class="hidden" type="radio" name="example" value="resume" aria-describedby="about-resume">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v5h5M3 10a9 9 0 1 1 1 7m8-10v6l4 2"/></svg>
             Hand off a task
           </label>
           <label>
-            <input class="hidden" type="radio" name="example" value="decision">
+            <input class="hidden" type="radio" name="example" value="decision" aria-describedby="about-decision">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8v8m0-2c0-4 12 0 12-6"/><circle cx="6" cy="5" r="2.7"/><circle cx="6" cy="19" r="2.7"/><circle cx="18" cy="5" r="2.7"/></svg>
             Trace a decision
           </label>
           <label>
-            <input class="hidden" type="radio" name="example" value="retest">
+            <input class="hidden" type="radio" name="example" value="retest" aria-describedby="about-retest">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5v5h-5M20 10a8.5 8.5 0 1 0 .4 4.5M8.5 12.5l2.5 2.5 4.5-5"/></svg>
             Check what to retest
           </label>
           <label>
-            <input class="hidden" type="radio" name="example" value="review">
+            <input class="hidden" type="radio" name="example" value="review" aria-describedby="about-review">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM12 8v5m-2.5-2.5h5M9.5 17h5"/></svg>
             Review a change
           </label>
           <label>
-            <input class="hidden" type="radio" name="example" value="projects">
+            <input class="hidden" type="radio" name="example" value="projects" aria-describedby="about-projects">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>
             Search other projects
           </label>
         </fieldset>
+        <div class="captions">
+          <p class="search" id="about-search">Ask in plain words. Lorebin returns the finding, whether anyone has checked it and where it is stored.</p>
+          <p class="resume" id="about-resume">One session saves what it ruled out. The next one opens the task and starts from the next step.</p>
+          <p class="decision" id="about-decision">Each decision links to the finding behind it, so the reason is one command away.</p>
+          <p class="retest" id="about-retest">Record the tool version with each check. After an upgrade, list the results that need another look.</p>
+          <p class="review" id="about-review">Before a commit, Lorebin matches the diff against past work and shows what a removed line was for.</p>
+          <p class="projects" id="about-projects">Search another project's records from your own checkout, then open the one you need.</p>
+        </div>
       </div>
       <div class="terminal">
         <div class="bar">Example
