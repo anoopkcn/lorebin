@@ -314,6 +314,16 @@ Agent     dana
 Open      1
 Claimed   0</code></pre>
       <p>From here the commands in this guide work as before. Claims and finished tasks go to the host, so everyone sees the same queue.</p>
+      <h3 id="socket">Use a Unix socket</h3>
+      <p>On a machine that other people log in to, every user can reach a port on <code>127.0.0.1</code>, and only the token keeps them out. A Unix socket is a file that only your user can open, and it needs no port number.</p>
+      <pre class="commands"><code><b>lorebin</b> serve <span class="option">--listen</span> unix</code></pre>
+      <p>The server creates the socket at <code>.lorebin/state/serve.sock</code> in the host checkout. To put it somewhere else, use <code class="nowrap">--listen unix:<var>PATH</var></code>. A socket path can hold about 100 characters, so choose a short one if the checkout sits deep in the file system.</p>
+      <p>A checkout on the same machine joins with the path of the socket. The token is still required.</p>
+      <pre class="commands"><code><b>lorebin</b> project join unix:<var>CHECKOUT</var>/.lorebin/state/serve.sock</code></pre>
+      <p>SSH can carry a socket in either direction, so it does not matter which machine can log in to the other. Run the first command on a client that can log in to the host. Run the second on a host that can log in to the client.</p>
+      <pre class="commands"><code><b>ssh</b> <span class="option">-N</span> <span class="option">-L</span> /tmp/lorebin.sock:<var>CHECKOUT</var>/.lorebin/state/serve.sock <var>HOST</var>
+<b>ssh</b> <span class="option">-N</span> <span class="option">-R</span> /tmp/lorebin.sock:<var>CHECKOUT</var>/.lorebin/state/serve.sock <var>CLIENT</var></code></pre>
+      <p>Both create <code>/tmp/lorebin.sock</code> on the client, which then joins with <code class="nowrap">lorebin project join unix:/tmp/lorebin.sock</code>. SSH will not replace a socket file that already exists, so remove a leftover file before you reconnect.</p>
       <h3 id="roles">Roles</h3>
       <p>Each role includes the permissions of the one above it.</p>
       <table>

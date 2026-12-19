@@ -341,7 +341,7 @@ const edit_links = blk: {
 fn projectAction(action: commands.Project) Page {
     return switch (action) {
         .show => page("Describe this checkout.", "project show", &.{}, ""),
-        .join => page("Join a shared project from an empty or matching checkout.", "project join URL", &.{}, "Set LOREBIN_TOKEN before joining. Use HTTPS or an SSH tunnel to reach a remote host.\n\nExample:\n  lorebin project join http://127.0.0.1:7474"),
+        .join => page("Join a shared project from an empty or matching checkout.", "project join URL|unix:PATH", &.{}, "Set LOREBIN_TOKEN before joining. Use HTTPS or an SSH tunnel to reach a remote host.\nUse unix:PATH to join through a Unix socket on this machine.\n\nExamples:\n  lorebin project join http://127.0.0.1:7474\n  lorebin project join unix:/tmp/lorebin.sock"),
         .leave => page("Detach from the service and keep private drafts.", "project leave", &.{}, ""),
         .upgrade => page("Assign a project ID if missing.", "project upgrade", &.{},
             \\Commit .lorebin/id so other checkouts share this identity.
@@ -634,7 +634,7 @@ pub fn command(cmd: Command) Page {
             \\  lorebin list --all --type decision
         ),
         .status => page("Show project and work state.", "status", &.{}, ""),
-        .serve => page("Share a project with other machines.", "serve [--listen IP:PORT] [--restore]", &.{}, "Listens on loopback. Grant credentials with policy grant before connecting.\nUse --restore only when bringing a restored backup online to invalidate prior leases.\n\nExample:\n  lorebin serve --listen 127.0.0.1:7474"),
+        .serve => page("Share a project with other machines.", "serve [--listen IP:PORT|unix[:PATH]] [--restore]", &.{}, "Listens on loopback by default. Use --listen unix:PATH to listen on a Unix\nsocket that only your user can open. Plain unix selects\n.lorebin/state/serve.sock. Grant credentials with policy grant before\nconnecting. Use --restore only when bringing a restored backup online to\ninvalidate prior leases.\n\nExamples:\n  lorebin serve --listen 127.0.0.1:7474\n  lorebin serve --listen unix"),
         .completion => page("Generate shell completion.", "completion bash|zsh|fish", &.{}, ""),
         .help => page("Show the command menu or help for a specific command.", "help [--all | COMMAND [SUBCOMMAND]]", &.{},
             \\Examples:

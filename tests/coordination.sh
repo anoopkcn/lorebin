@@ -30,6 +30,9 @@ west() {
 reader() {
     LOREBIN_TOKEN="$readonly" "$bin" --root reader "$@"
 }
+south() {
+    LOREBIN_TOKEN="$gamma" "$bin" --root south "$@"
+}
 reject() {
     expected=$1
     shift
@@ -174,10 +177,11 @@ beta=$(host policy grant beta --role editor)
 readonly=$(host policy grant observer --role reader)
 port=$((21500 + $$ % 18000))
 url="http://127.0.0.1:$port"
+listen="127.0.0.1:$port"
 start() {
     host_log="$tmp/server.log"
     : >"$host_log"
-    "$bin" --root host serve --listen "127.0.0.1:$port" "$@" 2>"$host_log" &
+    "$bin" --root host serve --listen "$listen" "$@" 2>"$host_log" &
     pid=$!
     for attempt in 1 2 3 4 5 6 7 8 9 10; do
         if grep -q Serving "$host_log"; then return; fi
@@ -316,4 +320,31 @@ private=$(west remember "Keep local" --draft)
 west project leave >/dev/null
 test "$private" = "$(west draft list --quiet)"
 test -z "$(west record list --all --quiet)"
+stop
+gamma=$(host policy grant gamma --role worker)
+socket_task=$(host work add "Socket task")
+mkdir south
+reject 2 host serve --listen "unix:$(printf '%0120d' 0)"
+reject 1 south project join unix:host.sock
+listen=unix:host.sock
+start
+test "$(ls -ld host.sock | cut -c1-10)" = "srw-------"
+reject 1 host serve --listen unix:host.sock
+south project join unix:host.sock >/dev/null
+south status --json | jq -e --arg url "unix:$(pwd -P)/host.sock" '.result.mode=="joined" and .result.actor=="gamma" and .result.url==$url' >/dev/null
+south work claim "$socket_task" --json | jq -e '.result.attempt.actor=="gamma"' >/dev/null
+stop
+test -S host.sock
+reject 1 south serve --listen unix:south.sock
+test ! -e south.sock
+start
+south work list --mine --json | jq -e --arg task "$socket_task" '.attempts[0].task==$task' >/dev/null
+stop
+rm host.sock
+echo keep >host.sock
+reject 1 host serve --listen unix:host.sock
+test "$(cat host.sock)" = keep
+listen=unix
+start
+test -S host/.lorebin/state/serve.sock
 stop

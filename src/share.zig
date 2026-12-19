@@ -11,6 +11,8 @@ const Registry = @import("Registry.zig");
 const api = @import("coordination.zig");
 const sync = @import("sync.zig");
 const endpoint = "/v1/project";
+const socket_scheme = "unix:";
+const socket_path_max = if (@import("builtin").os.tag == .windows) Io.net.UnixAddress.max_len else @typeInfo(@FieldType(std.posix.sockaddr.un, "path")).array.len - 1;
 const Envelope = struct { reply: ?api.Reply = null, failure: ?Str = null };
 const Env = std.process.Environ.Map;
 var environment: ?*const Env = null;
@@ -22,6 +24,34 @@ pub fn install(env: *const Env) void {
 
 fn eq(a: Str, b: Str) bool {
     return mem.eql(u8, a, b);
+}
+
+fn socketPath(address: Str) ?Str {
+    return if (mem.startsWith(u8, address, socket_scheme)) address[socket_scheme.len..] else null;
+}
+
+fn socketAddress(path: Str) !Io.net.UnixAddress {
+    if (path.len == 0) return error.InvalidInput;
+    if (path.len > socket_path_max) return error.SocketPathTooLong;
+    return .{ .path = path };
+}
+
+fn bindSocket(p: Project, path: Str) !struct { Io.net.Server, Io.File } {
+    const address = try socketAddress(path);
+    const cwd = Io.Dir.cwd();
+    const guard = cwd.createFile(p.io, try p.arena.print("{s}.lock", .{path}), .{ .truncate = false, .lock = .exclusive, .lock_nonblocking = true }) catch |err| switch (err) {
+        error.WouldBlock => return error.AddressInUse,
+        else => return err,
+    };
+    errdefer guard.close(p.io);
+    if (cwd.statFile(p.io, path, .{ .follow_symlinks = false })) |stat| {
+        if (stat.kind != .unix_domain_socket) return error.AddressInUse;
+        try cwd.deleteFile(p.io, path);
+    } else |err| if (err != error.FileNotFound) return err;
+    var listener = try address.listen(p.io, .{});
+    errdefer listener.deinit(p.io);
+    if (@hasDecl(Io.File.Permissions, "fromMode")) try cwd.setFilePermissions(p.io, path, .fromMode(0o600), .{});
+    return .{ listener, guard };
 }
 
 fn checkAccess(p: Project) anyerror!void {
@@ -160,9 +190,21 @@ fn handle(init: std.process.Init, p: Project, stream: Io.net.Stream) !void {
 
 pub fn serve(init: std.process.Init, p: Project, listen: Str, restore: bool) !void {
     if (p.id == null) return error.LegacyProject;
-    if (!mem.startsWith(u8, listen, "127.0.0.1:") and !mem.startsWith(u8, listen, "[::1]:")) return error.InvalidInput;
-    const address = Io.net.IpAddress.parseLiteral(listen) catch return error.InvalidInput;
-    var listener = try address.listen(p.io, .{ .reuse_address = true });
+    const socket: ?Str = if (eq(listen, "unix")) blk: {
+        try p.meta.createDirPath(p.io, "state");
+        break :blk try p.arena.print("{s}/.lorebin/state/serve.sock", .{p.path});
+    } else socketPath(listen);
+    var guard: ?Io.File = null;
+    defer if (guard) |file| file.close(p.io);
+    defer if (guard != null) Io.Dir.cwd().deleteFile(p.io, socket.?) catch {};
+    var listener = if (socket) |path| blk: {
+        const bound, guard = try bindSocket(p, path);
+        break :blk bound;
+    } else blk: {
+        if (!mem.startsWith(u8, listen, "127.0.0.1:") and !mem.startsWith(u8, listen, "[::1]:")) return error.InvalidInput;
+        const address = Io.net.IpAddress.parseLiteral(listen) catch return error.InvalidInput;
+        break :blk try address.listen(p.io, .{ .reuse_address = true });
+    };
     defer listener.deinit(p.io);
     {
         const s = try State.open(p);
@@ -179,7 +221,7 @@ pub fn serve(init: std.process.Init, p: Project, listen: Str, restore: bool) !vo
             try s.exec("UPDATE attempts SET status='expired' WHERE status='active'; INSERT OR IGNORE INTO retired SELECT actor,key FROM receipts; DELETE FROM receipts; COMMIT");
         }
     }
-    @import("terminal.zig").diagnostic(.green, "Serving {s} on http://{s}", .{ p.id.?, listen });
+    @import("terminal.zig").diagnostic(.green, "Serving {s} on {s}{s}", .{ p.id.?, if (socket == null) "http://" else socket_scheme, socket orelse listen });
     var group: Io.Group = .init;
     defer group.cancel(p.io);
     while (true) {
@@ -210,15 +252,41 @@ fn credential(s: State, env: *const Env) !Str {
     return token;
 }
 
+fn exchange(p: Project, address: Io.net.UnixAddress, bearer: Str, payload: Str, out: *Io.Writer) !std.http.Status {
+    const stream = try address.connect(p.io);
+    defer stream.close(p.io);
+    var read_buffer: [16384]u8 = undefined;
+    var write_buffer: [4096]u8 = undefined;
+    var reader = stream.reader(p.io, &read_buffer);
+    var writer = stream.writer(p.io, &write_buffer);
+    const w = &writer.interface;
+    try w.print("POST " ++ endpoint ++ " HTTP/1.1\r\nhost: localhost\r\nauthorization: {s}\r\ncontent-length: {d}\r\nconnection: close\r\n\r\n", .{ bearer, payload.len });
+    try w.writeAll(payload);
+    try w.flush();
+    var incoming: std.http.Reader = .{ .in = &reader.interface, .interface = undefined, .state = .ready, .max_head_len = read_buffer.len, .side = .response };
+    const head = try std.http.Client.Response.Head.parse(try incoming.receiveHead());
+    var transfer_buffer: [64]u8 = undefined;
+    _ = try incoming.bodyReader(&transfer_buffer, head.transfer_encoding, head.content_length).streamRemaining(out);
+    return head.status;
+}
+
 fn fetch(s: State, url: Str, token: Str, r: api.Request) !api.Reply {
     const p = s.project;
     const a = p.arena;
-    if (!mem.startsWith(u8, url, "https://") and !mem.startsWith(u8, url, "http://127.0.0.1:") and !mem.startsWith(u8, url, "http://[::1]:")) return error.InvalidInput;
-    if (mem.findAny(u8, url, "@?#\\\r\n") != null) return error.InvalidInput;
-    var client = std.http.Client{ .allocator = a, .io = p.io };
-    defer client.deinit();
+    const bearer = try a.print("Bearer {s}", .{token});
+    const payload = try s.encode(r);
     var response = Io.Writer.Allocating.init(a);
-    const result = client.fetch(.{ .method = .POST, .location = .{ .url = try a.print("{s}" ++ endpoint, .{url}) }, .redirect_behavior = .not_allowed, .headers = .{ .authorization = .{ .override = try a.print("Bearer {s}", .{token}) } }, .payload = try s.encode(r), .response_writer = &response.writer }) catch return error.Offline;
+    const status = if (socketPath(url)) |path| blk: {
+        const address = try socketAddress(path);
+        break :blk exchange(p, address, bearer, payload, &response.writer) catch return error.Offline;
+    } else blk: {
+        if (!mem.startsWith(u8, url, "https://") and !mem.startsWith(u8, url, "http://127.0.0.1:") and !mem.startsWith(u8, url, "http://[::1]:")) return error.InvalidInput;
+        if (mem.findAny(u8, url, "@?#\\\r\n") != null) return error.InvalidInput;
+        var client = std.http.Client{ .allocator = a, .io = p.io };
+        defer client.deinit();
+        const result = client.fetch(.{ .method = .POST, .location = .{ .url = try a.print("{s}" ++ endpoint, .{url}) }, .redirect_behavior = .not_allowed, .headers = .{ .authorization = .{ .override = bearer } }, .payload = payload, .response_writer = &response.writer }) catch return error.Offline;
+        break :blk result.status;
+    };
     const envelope = s.decode(Envelope, response.written()) catch return error.InvalidResponse;
     if (envelope.failure) |message| {
         inline for (.{ error.AccessDenied, error.GenerationChanged, error.StaleRevision, error.StaleAttempt, error.UnknownAttempt, error.AlreadyClaimed, error.CheckRequired, error.KeyReused, error.NotReady, error.MissingRecord, error.NotPending, error.NoSuggestion, error.AcceptanceDisabled, error.DecisionApproval, error.PendingConflict, error.RestrictedEvidence, error.InvalidInput, error.Ambiguous, error.SuggestionType }) |err| {
@@ -229,7 +297,7 @@ fn fetch(s: State, url: Str, token: Str, r: api.Request) !api.Reply {
         }
         return error.InvalidResponse;
     }
-    if (result.status != .ok) return error.InvalidResponse;
+    if (status != .ok) return error.InvalidResponse;
     return envelope.reply orelse error.InvalidResponse;
 }
 
@@ -304,7 +372,11 @@ pub fn join(s: State, env: *const Env, address: Str) !void {
     const p = s.project;
     const local = p.id orelse return error.LegacyProject;
     if (try s.setting("hosted") != null or try s.setting("url") != null) return error.NonemptyProject;
-    const url = mem.trimEnd(u8, address, "/");
+    const url = if (socketPath(address)) |path| blk: {
+        if (path.len == 0) return error.InvalidInput;
+        const dir = try Io.Dir.cwd().realPathFileAlloc(p.io, Io.Dir.path.dirname(path) orelse ".", p.arena);
+        break :blk try p.arena.print(socket_scheme ++ "{s}", .{try Io.Dir.path.join(p.arena, &.{ dir, Io.Dir.path.basename(path) })});
+    } else mem.trimEnd(u8, address, "/");
     const token = try credential(s, env);
     const packet = try fetch(s, url, token, .{ .op = .snapshot });
     try verify(s, packet, token);

@@ -210,6 +210,8 @@ pub fn main(init: std.process.Init) !u8 {
         error.NonemptyProject => return fail(4, "Use an empty checkout or a copy of the same project. Existing records were left intact."),
         error.Offline => return fail(1, "Service unavailable. Save private changes with --draft. Retry uncertain writes with the same --request-id."),
         error.InvalidResponse => return fail(1, "The service returned an invalid response."),
+        error.AddressInUse => return fail(1, "The address is in use. Another server may be running, or the socket path names an existing file."),
+        error.SocketPathTooLong => return fail(2, "The socket path is too long for this system. Choose a shorter one with unix:PATH."),
         error.UnknownAttempt => return fail(3, "Claim not found. Run 'lorebin work list --mine'."),
         error.NotReady, error.AlreadyClaimed => return fail(4, "Work is unavailable. Check 'lorebin work list --ready'."),
         error.CheckRequired => return fail(4, "This attempt needs a passing check. Use 'lorebin work report CLAIM --check passed' after checking."),
