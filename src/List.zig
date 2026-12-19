@@ -316,22 +316,22 @@ fn row(list: *List, kind: enum { item, event }, key: Str, label: Str, color: ?Co
         rest = mem.trimStart(u8, rest[end..], " \t");
     }
     var col = terminal.endColumn(rest, indent);
-    if (slug) |name| col = try list.trailing(indent, col, " · ", name, terminal.id_color);
-    if (note) |extra| _ = try list.trailing(indent, col, "  ", extra, tint);
+    if (slug) |name| col = try list.trailing(indent, col, name, terminal.id_color);
+    if (note) |extra| _ = try list.trailing(indent, col, extra, .dim);
     try w.writeByte('\n');
 }
 
-fn trailing(list: List, indent: usize, col: usize, gap: Str, text: Str, color: ?Color) !usize {
+fn trailing(list: List, indent: usize, col: usize, text: Str, color: Color) !usize {
     const w = list.term.writer;
-    var lead = gap;
+    var lead: Str = " · ";
     var start = col;
-    if (list.columns > indent and terminal.endColumn(text, terminal.endColumn(gap, col)) > list.columns) {
+    if (list.columns > indent and terminal.endColumn(text, terminal.endColumn(lead, col)) > list.columns) {
         try w.writeByte('\n');
         try w.splatByteAll(' ', indent);
-        lead = mem.trimStart(u8, gap, " ");
+        lead = "· ";
         start = indent;
     }
-    try terminal.write(list.term, if (mem.trim(u8, lead, " ").len == 0) null else .dim, lead);
+    try terminal.write(list.term, .dim, lead);
     try terminal.write(list.term, color, text);
     return terminal.endColumn(text, terminal.endColumn(lead, start));
 }

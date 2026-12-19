@@ -239,7 +239,7 @@ mkdir browse
     "$bin" show "$prefix" --json | jq -e '.result.title == "Private change"' >/dev/null
     "$bin" record edit "$decision" --slug "$prefix" >/dev/null
     expect_error 4 show "$prefix"
-    "$bin" list | grep -F "$decision" | grep -Fq "Selected method · $prefix  "
+    "$bin" list | grep -F "$decision" | grep -Fq "Selected method · $prefix · "
     "$bin" list --json | jq -e --arg slug "$prefix" '.result.records | any(.slug == $slug)' >/dev/null
     longer=$("$bin" list --json | jq -er '.result.drafts[0].short_id')
     test "$longer" = "$(printf '%.7s' "$draft")"

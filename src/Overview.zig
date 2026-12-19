@@ -265,7 +265,7 @@ pub fn print(overview: Overview, p: Project, out: Output) !void {
                 }
                 const label = try row.label(p.arena);
                 const when = try terminal.age(p.arena, now, row.timestamp);
-                const note = if (row.actor) |owner| try p.arena.print("({s}){s}{s}", .{ owner, if (when.len == 0) "" else "  ", when }) else when;
+                const note = if (row.actor) |owner| try p.arena.print("({s}){s}{s}", .{ owner, if (when.len == 0) "" else " · ", when }) else when;
                 try list.annotated(row.key(out.tty), label, row.title, row.slug, if (note.len == 0) null else note);
             }
         }
