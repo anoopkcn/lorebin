@@ -52,7 +52,7 @@ The [change review tests](tests/changes.sh) stage one edit and leave another in 
 
 The [rule tests](tests/rules.sh) check how Lorebin reports competing replacements, follows later revisions and clears the warning after a decision replaces both branches. Run them separately with `sh tests/rules.sh zig-out/bin/lorebin` after `zig build`.
 
-The [relation tests](tests/relations.sh) check link types, task prerequisites and impact traces. They compare graph results before and after a cited revision changes, with and without the SQLite index.
+The [relation tests](tests/relations.sh) check link types, task prerequisites, impact traces and optional advice. They compare graph results before and after a cited revision changes, with and without the SQLite index.
 
 Run `zig build benchmark` with Node.js 20 or later to compare Lorebin with two file-based baselines, replay misspelled questions and check persistence across restarts. Run `npm ci --prefix tests/benchmark --ignore-scripts` once for exact token counts. The [benchmark](benchmark/README.md) runs independently of Lorebin. The [integration guide](tests/benchmark/README.md) explains how to compare a saved run with `--baseline`.
 

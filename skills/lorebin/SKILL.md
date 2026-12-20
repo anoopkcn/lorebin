@@ -44,7 +44,7 @@ Use `lorebin timeline ID --json` for live ownership in `.result.claim`. The time
 
 Use `link SOURCE TARGET` to infer the verb from the two types. Order matters. `link RULE FACT` means the rule assumes the fact. Check the claim with `--dry-run` when unsure. Use `link SOURCE VERB TARGET` for another meaning, such as `link FACT based-on NOTE@HASH`. Use `unlink SOURCE TARGET` in the same order. Specify the verb if several links match. Only the source changes.
 
-Use `show FACT --relation assumes` to find rules that rely on a fact.
+Use `show FACT --relation assumes` to find rules that rely on a fact. Use `doctor --advice --json` to distinguish structural issues in `.result.issues` from optional checks in `.result.advice`.
 
 For a cited measurement, find `kind` equal to `BASED-ON` in `.result.memory.links`. Read its `target` at the cited `revision` with `lorebin show ID --revision HASH --format markdown`. Compare with `lorebin show ID --format markdown` for today's value. Without a pin, history may leave the exact value uncertain.
 

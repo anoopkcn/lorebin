@@ -138,7 +138,7 @@ pub fn completion(arena: std.mem.Allocator, shell: Str) !Str {
     try completeGroup(w, fish, "link", link_args);
     try completeGroup(w, fish, "unlink", link_args);
     try completeGroup(w, fish, "show", "--brief --full --handoff --history --references --evidence --explain --impact --relation --revision --format --depth --limit --context --tool --dependency");
-    try completeGroup(w, fish, "doctor", "--stale --since --limit --tool --dependency");
+    try completeGroup(w, fish, "doctor", "--advice --stale --since --limit --tool --dependency");
     try completeGroup(w, fish, "timeline", "--verify --input --plan --due --changed --closed --data --start --complete --cancel --outcome --note --context --tool --dependency --revision");
     try completeGroup(w, fish, "claim", "--review --lease --tag --renew --release --reason");
     try completeGroup(w, fish, "review", "--request --reply --message --stdin --section --reviewer --revision --diff --staged --commit --limit --max-bytes --tool --dependency");

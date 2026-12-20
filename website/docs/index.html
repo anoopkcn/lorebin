@@ -391,6 +391,7 @@ Commit 7f93f488e4bac71970db1bd53ea63618c4c3136c names task <span>aqx8vpy6ngfh</s
       <pre class="commands"><code><b>lorebin</b> sync
 <b>lorebin</b> doctor</code></pre>
       <p><code>sync</code> rebuilds the index from the Markdown files. <code>doctor</code> reports broken links, invalid type combinations, cycles in prerequisites, duplicate names and conflicting decisions. It prints nothing when everything is in order.</p>
+      <p>Run <code>lorebin doctor --advice</code> to review missing evidence, closed tests without results and rules that still assume superseded facts. Advice alone leaves the exit code at zero.</p>
       <p>Git shares the record files. Each standalone clone or worktree keeps its own claims, so two workers can claim the same task. On one machine, use the same <code>--root DIR</code> for all queue commands or join a shared project. Capture the implementation commit in its own worktree before passing it to <code>finish --commit</code>.</p>
 
       <h2 id="shared">Run a shared project</h2>

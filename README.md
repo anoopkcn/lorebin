@@ -213,7 +213,13 @@ Supply a verb when you mean something else. For example, `lorebin link batch-lim
 
 Use `lorebin link FACT based-on NOTE@HASH` to cite an exact revision. When the note changes, traces skip the newer revision. Read the original with `lorebin show NOTE --revision HASH`. If several citations match, use `lorebin unlink FACT based-on NOTE@HASH` to remove one pin.
 
-`lorebin doctor` reports invalid links and cycles in prerequisites or replacements.
+### Review links and evidence
+
+`lorebin doctor` reports invalid links and cycles in prerequisites or replacements. Add `--advice` to find facts without evidence, rules without rationales and closed test tasks without results. A fact counts as tested when it has a recorded verification or a closed task linked to it with `tests`.
+
+Advice also flags rules that assume superseded facts, contradictions between current facts and reported violations. To report a violation, link a note to the rule with `assesses` and set `--data '{"compliance":"violation"}'` on the note.
+
+`lorebin doctor --advice --json` returns structural problems in `.result.issues` and suggestions in `.result.advice`. Only structural problems cause exit code 2. Reviewing advice leaves records unchanged.
 
 ## Where to go next
 

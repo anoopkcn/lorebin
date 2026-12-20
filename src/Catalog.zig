@@ -246,10 +246,18 @@ const Node = struct {
     stale_lines: []const usize,
     links: []const Record.Link,
     invalid_status_line: ?usize,
+    closed: bool,
+    evidence: bool,
+    rationale: bool,
+    verified: bool,
+    has_result: bool,
+    report: bool,
+    violation: bool,
 
     fn fromRecord(arena: mem.Allocator, record: *const Record) !Node {
         var stale_lines: std.ArrayList(usize) = .empty;
-        if (record.taskHasStatus("CLOSED")) {
+        const closed = record.taskHasStatus("CLOSED");
+        if (closed) {
             for (record.sections, 0..) |section, i| {
                 if (!std.ascii.eqlIgnoreCase(section.baseHeading(), "Next step") or record.sectionBody(i).len == 0) continue;
                 try stale_lines.append(arena, mem.countScalar(u8, record.text[0..section.start], '\n') + 1);
@@ -260,8 +268,23 @@ const Node = struct {
             link.target = try arena.dupe(u8, link.target);
             if (link.revision) |rev| link.revision = try arena.dupe(u8, rev);
         }
+        const has_result = for (record.actions) |action| {
+            const end = action.completed orelse continue;
+            if (end.outcome != .cancelled and action.get("note") != null) break true;
+        } else false;
+        const report = for (record.properties) |prop| {
+            if (mem.eql(u8, prop.key, "ATTEMPT")) break true;
+        } else false;
+        const compliance = record.content.data.value.object.get("compliance");
         return .{
             .invalid_status_line = if (record.invalidTaskStatus()) record.status_line else null,
+            .closed = closed,
+            .evidence = if (record.content.evidence) |s| s.len != 0 else false,
+            .rationale = if (record.content.rationale) |s| s.len != 0 else false,
+            .verified = record.verified != null,
+            .has_result = has_result,
+            .report = report,
+            .violation = if (compliance) |v| v == .string and mem.eql(u8, v.string, "violation") else false,
             .path = try arena.dupe(u8, record.summary.path),
             .domain = try record.domain().copy(arena),
             .choice = if (record.summary.type == .rule and record.subject != null) try arena.dupe(u8, record.content.data.bytes) else null,
@@ -348,14 +371,79 @@ const Problem = struct {
 
 const Visit = enum { unseen, visiting, finished };
 
-pub fn problems(refs: *Registry.References) ![]const Problem {
+const Advice = struct {
+    id: Str,
+    kind: enum { missing_evidence, untested_fact, missing_rationale, superseded_assumption, missing_result, contradiction, violation },
+    reason: Str,
+    target: ?Str = null,
+};
+
+fn review(arena: mem.Allocator, records: Graph, history: Replacements) ![]const Advice {
+    var advice: std.ArrayList(Advice) = .empty;
+    const Flags = struct {
+        supported: bool = false,
+        has_closed_test: bool = false,
+        is_test_task: bool = false,
+        has_result_note: bool = false,
+    };
+    const flags = try arena.alloc(Flags, records.count());
+    @memset(flags, .{});
+    for (records.keys(), records.values(), 0..) |id, record, i| {
+        if (record.unapproved or history.forId(id).len != 0) continue;
+        for (record.links) |link| {
+            if (link.kind.isSource()) flags[i].supported = true;
+            const j = records.getIndex(link.target) orelse continue;
+            const other = &records.values()[j];
+            if (other.unapproved or i == j or record.domain.issue(link.kind, other.domain) != null) continue;
+            if (link.kind == .TESTS) flags[i].is_test_task = true;
+            if (history.forId(link.target).len != 0) {
+                if (link.kind == .ASSUMES) try advice.append(arena, .{ .id = id, .kind = .superseded_assumption, .reason = "Rule assumes a superseded fact", .target = link.target });
+                continue;
+            }
+            switch (link.kind) {
+                .SUPPORTS => flags[j].supported = true,
+                .TESTS => {
+                    if (record.closed) flags[j].has_closed_test = true;
+                },
+                .PRODUCES => flags[i].has_result_note = true,
+                .SOURCE => if (record.report and record.domain.kind == .note and other.domain.kind == .task) {
+                    flags[j].has_result_note = true;
+                },
+                .CONTRADICTS => if (record.domain.kind == .fact and other.domain.kind == .fact) {
+                    try advice.append(arena, .{ .id = id, .kind = .contradiction, .reason = "Fact contradicts another current fact", .target = link.target });
+                },
+                .ASSESSES => if (record.violation) {
+                    try advice.append(arena, .{ .id = id, .kind = .violation, .reason = "Note reports a violation of the rule", .target = link.target });
+                },
+                else => {},
+            }
+        }
+    }
+    for (records.keys(), records.values(), flags) |id, record, flag| {
+        if (record.unapproved or history.forId(id).len != 0) continue;
+        switch (record.domain.kind) {
+            .fact => {
+                if (!record.evidence and !flag.supported) try advice.append(arena, .{ .id = id, .kind = .missing_evidence, .reason = "Fact has no evidence section or supporting link" });
+                if (!record.verified and !flag.has_closed_test) try advice.append(arena, .{ .id = id, .kind = .untested_fact, .reason = "Fact has no recorded verification or closed test task" });
+            },
+            .rule => if (!record.rationale) try advice.append(arena, .{ .id = id, .kind = .missing_rationale, .reason = "Rule has no rationale section" }),
+            .task => if (record.closed and flag.is_test_task and !record.has_result and !flag.has_result_note) try advice.append(arena, .{ .id = id, .kind = .missing_result, .reason = "Closed test task has no linked result note" }),
+            .note => {},
+        }
+    }
+    return advice.items;
+}
+
+pub const Report = struct { issues: []const Problem, advice: []const Advice };
+
+pub fn diagnose(refs: *Registry.References, include_advice: bool) !Report {
     const arena = refs.local.arena;
     const records = try graph(refs.local);
     const Check = struct { record: *const Node, link: Record.Link, id: Str };
     var projects: std.StringArrayHashMapUnmanaged(std.ArrayList(Check)) = .empty;
     var issues: std.ArrayList(Problem) = .empty;
     var slugs: std.StringHashMapUnmanaged(void) = .empty;
-    var rules: Replacements.Graph = .{};
+    var history: Replacements.Graph = .{};
     for (records.keys(), records.values()) |id, *record| {
         if (record.invalid_status_line) |line| try issues.append(arena, .{ .path = record.path, .line = line, .reason = "only a task can be OPEN or CLOSED" });
         if (record.slug) |slug| {
@@ -374,8 +462,8 @@ pub fn problems(refs: *Registry.References) ![]const Problem {
                     try issues.append(arena, .at(record, link, "relation requires two different memories"));
                 } else if (record.domain.issue(link.kind, other.domain)) |reason| {
                     try issues.append(arena, .at(record, link, reason));
-                } else if (link.kind == .SUPERSEDES and !record.unapproved and record.domain.kind == .rule)
-                    try rules.add(arena, id, link.target, .rule);
+                } else if (link.kind == .SUPERSEDES and !record.unapproved)
+                    try history.add(arena, id, link.target, record.domain.kind);
             }
             if ((link.kind == .SUPERSEDES or link.kind == .OVERRIDES) and record.unapproved)
                 try issues.append(arena, .at(record, link, if (link.kind == .SUPERSEDES) "unapproved record cannot supersede" else "unapproved record cannot override"));
@@ -397,7 +485,7 @@ pub fn problems(refs: *Registry.References) ![]const Problem {
             }
         }
     }
-    var replacements = try rules.resolve(arena);
+    var replacements = try history.resolve(arena);
     var choices: Replacements.Choices = .{};
     for (records.keys(), records.values()) |id, record| {
         if (record.unapproved) continue;
@@ -431,7 +519,7 @@ pub fn problems(refs: *Registry.References) ![]const Problem {
             if (mark == .unseen) try visit(arena, records, i, kind, marks, &issues);
         }
     }
-    return issues.items;
+    return .{ .issues = issues.items, .advice = if (include_advice) try review(arena, records, replacements) else &.{} };
 }
 
 fn visit(arena: mem.Allocator, records: Graph, i: usize, kind: Record.Relation, marks: []Visit, issues: *std.ArrayList(Problem)) !void {
@@ -481,7 +569,7 @@ test "a failed last batch rolls back the index and cross-batch references surviv
     });
     try testing.expectEqual(Batches.size + 1, (try sync.refresh(project, &.{last})).added);
     var refs: Registry.References = .{ .init = undefined, .local = project, .registry = null };
-    const issues = try problems(&refs);
+    const issues = (try diagnose(&refs, false)).issues;
     try testing.expectEqual(2, issues.len);
     try testing.expectEqualStrings("duplicate slug", issues[0].reason);
     try testing.expectEqualStrings("dependency cycle", issues[1].reason);

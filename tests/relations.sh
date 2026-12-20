@@ -79,6 +79,8 @@ reject link peak requires trace
 reject link peak corroborates peak
 "$bin" show peak --full --json | cmp - before
 "$bin" doctor --json | jq -e '.result == []' >/dev/null
+"$bin" doctor --advice --json | jq -e '
+    .result | .issues == [] and (.advice | map(.kind) | sort) == ["missing_evidence","missing_rationale","untested_fact"]' >/dev/null
 
 rev=$(jq -r .result.record.revision before)
 test "$("$bin" link peak trace --revision "$rev")" = "$note prompts $task"
@@ -125,7 +127,15 @@ grep -q 'cycle' err
 "$bin" link ship trace --dry-run --json | jq -e '.result.relation=="requires"' >/dev/null
 "$bin" show ship --explain --depth 1 | grep -Eq "^  Requires: +$work$"
 
-second=$("$bin" add 'Repeat measurement' --type note --slug repeat --link peak --link batches)
+claim=$("$bin" claim trace)
+"$bin" finish "$claim" >/dev/null
+"$bin" add 'Planning context' --type note --source trace >/dev/null
+reported=$("$bin" add 'Trace allocations again' --link retained)
+claim=$("$bin" claim "$reported")
+"$bin" report "$claim" --check passed >/dev/null
+"$bin" finish "$claim" >/dev/null
+"$bin" doctor --advice --json | jq -e '.result.advice | map(.kind) | sort == ["missing_rationale","missing_result"]' >/dev/null
+second=$("$bin" add 'Repeat measurement' --type note --slug repeat --link peak --link batches --data '{"compliance":"violation"}')
 "$bin" link trace repeat >/dev/null
 "$bin" link retained batches >/dev/null
 "$bin" link retained split >/dev/null
@@ -135,7 +145,12 @@ second=$("$bin" add 'Repeat measurement' --type note --slug repeat --link peak -
 "$bin" edit batches --replace Rationale --message 'Bound memory' >/dev/null
 "$bin" add 'Rows are released immediately' --type fact --link retained --slug streams >/dev/null
 "$bin" link peak contradicts trace >/dev/null
+"$bin" doctor --advice --json | jq -e --arg r "$rule" --arg n "$second" '
+    .result.issues == [] and (.result.advice | any(.kind=="contradiction") and
+    any(.kind=="violation" and .id==$n and .target==$r) and all(.kind!="missing_result" and .kind!="missing_rationale"))' >/dev/null
 "$bin" link streams supersedes retained >/dev/null
+"$bin" doctor --advice --json | jq -e --arg r "$rule" --arg f "$fact" '
+    .result.advice | any(.kind=="superseded_assumption" and .id==$r and .target==$f) and all(.kind!="contradiction")' >/dev/null
 "$bin" resolve csv --json | jq -e --slurpfile b resolved '.result | .status=="resolved" and .data==$b[0].result.data' >/dev/null
 
 "$bin" add 'Limit small machines to 100 rows' --type rule --slug small --subject csv --context ram=low --data '{"limit":100}' >/dev/null
@@ -191,8 +206,8 @@ mv original "$status_file"
 file=".lorebin/records/$next/RECORD.md"
 printf -- '- REQUIRES: %s\n' "$note" >>"$file"
 printf -- '- ASSUMES: %s\n' "$fact" >>".lorebin/records/$work/RECORD.md"
-if "$bin" doctor --json >issues; then exit 1; fi
-jq -e '.result | length==2 and all(.line>1) and any(.reason|contains("ASSUMES")) and any(.reason|contains("DEPENDS-ON"))' issues >/dev/null
+if "$bin" doctor --advice --json >issues; then exit 1; fi
+jq -e '.result.issues | length==2 and all(.line>1) and any(.reason|contains("ASSUMES")) and any(.reason|contains("DEPENDS-ON"))' issues >/dev/null
 "$bin" unlink split assumes retained >/dev/null
 "$bin" unlink ship requires peak >/dev/null
 "$bin" doctor

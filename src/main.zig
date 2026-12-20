@@ -2622,15 +2622,22 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             try terminal.line(out.term, .green, "{d} added, {d} updated, {d} removed.", .{ counts.added, counts.updated, counts.removed });
         },
         .doctor => {
+            const advice = args.remove("--advice") != null;
             try args.done();
-            const issues = try Catalog.problems(&refs);
+            const report = try Catalog.diagnose(&refs, advice);
             if (out.json) {
-                try out.result(issues);
-            } else for (issues) |issue| {
-                const reason = if (issue.target) |target| try arena.print("{s} {s}", .{ issue.reason, target }) else issue.reason;
-                try out.location(try displayPath(arena, issue.path), issue.line, .red, reason);
+                if (advice) try out.result(report) else try out.result(report.issues);
+            } else {
+                for (report.issues) |issue| {
+                    const reason = if (issue.target) |target| try arena.print("{s} {s}", .{ issue.reason, target }) else issue.reason;
+                    try out.location(try displayPath(arena, issue.path), issue.line, .red, reason);
+                }
+                for (report.advice) |item| {
+                    const reason = if (item.target) |target| try arena.print("{s} {s}", .{ item.reason, target }) else item.reason;
+                    try terminal.line(out.term, .yellow, "{s}  {s}", .{ item.id, reason });
+                }
             }
-            if (issues.len != 0) return error.DoctorProblems;
+            if (report.issues.len != 0) return error.DoctorProblems;
         },
     }
 }

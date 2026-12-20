@@ -882,6 +882,7 @@ pub fn command(cmd: Command) Page {
             \\  lorebin search "broken links" --global
         ),
         .doctor => page("Check links, rule conflicts and task handoffs.", "doctor", &.{
+            .{ "--advice", "Include optional checks for evidence and review" },
             .{ "--stale", "List records with changed verification conditions" },
         },
             \\Report duplicate slugs, missing targets, invalid dependencies, cycles and closed task items
@@ -893,9 +894,12 @@ pub fn command(cmd: Command) Page {
             \\
             \\For qualified SOURCE and ORIGIN links, distinguish unavailable projects
             \\from missing records in the selected checkout. Exit with code 2 on problems.
+            \\With --advice, JSON separates issues from advice. Advice alone
+            \\leaves the exit status at zero and never changes a memory.
             \\Use 'doctor --stale' separately to compare saved checks.
             \\Run 'lorebin doctor --stale --help' for filters and examples.
             \\
+            \\  lorebin doctor --advice --json
         ),
         .skill => page("Read the bundled agent guide or manage its installation.", "skill", &.{
             .{ "--setup", "Install or upgrade the guide for detected or selected agents" },
