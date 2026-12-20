@@ -67,6 +67,7 @@ pub const Filter = struct {
     limit: ?usize = null,
     states: ?*ListStates = null,
     workflows: ?*Workflows = null,
+    counts_by_kind: ?*Record.Counts = null,
 
     fn needsReplacements(filter: Filter) bool {
         return filter.states != null or filter.current_only or (filter.ref == null and (filter.kind == null or filter.kind == .decision));
@@ -100,12 +101,14 @@ pub fn list(project: Project, filter: Filter) ![]const Record.Summary {
         const catalog = try Catalog.load(project);
         const replacements: Replacements = if (filter.needsReplacements()) try .fromCatalog(catalog) else .{};
         var results: std.ArrayList(Record.Summary) = .empty;
+        if (filter.counts_by_kind) |counts| counts.* = .initFill(0);
         for (catalog.records.values()) |record| {
-            if (filter.kind) |kind| if (record.summary.type != kind) continue;
             if (filter.current_only and replacements.by_predecessor.contains(record.summary.id)) continue;
             if (filter.work_status) |status| {
                 if (record.summary.type == .work and !mem.eql(u8, record.summary.status.?, status)) continue;
             }
+            if (filter.counts_by_kind) |counts| counts.getPtr(record.summary.type).* += 1;
+            if (filter.kind) |kind| if (record.summary.type != kind) continue;
             if (filter.tag) |tag| if (!contains(record.tags, tag)) continue;
             if (filter.file) |file| if (!contains(record.files, file)) continue;
             if (filter.ref) |ref| if (!mem.eql(u8, record.summary.slug orelse "", ref) and !mem.startsWith(u8, record.summary.id, ref)) continue;
@@ -130,6 +133,18 @@ pub fn list(project: Project, filter: Filter) ![]const Record.Summary {
 
 fn listRows(db: *sql.sqlite3, arena: mem.Allocator, filter: Filter) ![]const Record.Summary {
     const replacements: Replacements = if (filter.needsReplacements()) try .read(db, arena) else .{};
+    if (filter.counts_by_kind) |counts| {
+        counts.* = .initFill(0);
+        const totals = try prepare(db, "SELECT kind, count(*) FROM records WHERE ?1 IS NULL OR kind != 'work' OR status = ?1 GROUP BY kind");
+        defer _ = sql.sqlite3_finalize(totals);
+        try sqlite.bindAll(totals, .{filter.work_status});
+        while (try step(totals)) {
+            const kind = std.meta.stringToEnum(Record.Kind, try column(totals, 0)) orelse return error.CorruptIndex;
+            const total: usize = @intCast(sql.sqlite3_column_int64(totals, 1));
+            const excluded = if (filter.current_only) replacements.superseded_counts.get(kind) else 0;
+            counts.set(kind, total - excluded);
+        }
+    }
     const blocked =
         \\EXISTS (
         \\   SELECT 1 FROM links l
@@ -707,20 +722,30 @@ test "list states agree with and without the index" {
     const review = try project.createRecord(null, "Review", .work, "");
     const publish = try project.createRecord(null, "Publish", .work, try arena.print("- DEPENDS-ON: {s}\n", .{review.id}));
     const original = try project.createRecord(null, "Original", .finding, "");
-    _ = try project.createRecord(null, "Replacement", .finding, try arena.print("- SUPERSEDES: {s}\n", .{original.id}));
+    const supersedes = try arena.print("- SUPERSEDES: {s}\n", .{original.id});
+    _ = try project.createRecord(null, "Replacement", .finding, supersedes);
+    _ = try project.createRecord(null, "Other replacement", .finding, supersedes);
+    const closed = try project.createRecord(null, "Prepare", .work, "");
+    _ = try project.update(null, closed.id, null, &.{.{ .field = .{ .key = "STATUS", .value = "CLOSED" } }});
     for (0..2) |i| {
         if (i == 1) {
             try project.meta.deleteTree(project.io, "cache");
             try project.meta.writeFile(project.io, .{ .sub_path = "cache", .data = "" });
         }
         var states: ListStates = .empty;
-        try testing.expectEqual(4, (try list(project, .{ .states = &states })).len);
+        try testing.expectEqual(6, (try list(project, .{ .states = &states })).len);
         try testing.expectEqual(2, states.count());
         try testing.expectEqual(.blocked, states.get(publish.id).?);
         try testing.expectEqual(.superseded, states.get(original.id).?);
-        const ready = try list(project, .{ .kind = .work, .ready = true });
+        const ready = try list(project, .{ .kind = .work, .work_status = "OPEN", .ready = true });
         try testing.expectEqual(1, ready.len);
         try testing.expectEqualStrings(review.id, ready[0].id);
+        for ([_]bool{ true, false }) |current| {
+            var counts: Record.Counts = undefined;
+            const records = try list(project, .{ .work_status = "CLOSED", .current_only = current, .limit = 1, .counts_by_kind = &counts });
+            try testing.expectEqual(1, records.len);
+            try testing.expectEqual(Record.Counts.initDefault(0, .{ .work = 1, .finding = if (current) 2 else 3 }), counts);
+        }
     }
 }
 

@@ -93,6 +93,36 @@ pub fn record(list: *List, s: Record.Summary) !void {
     }
 }
 
+pub fn overviewCounts(list: List, tasks: usize, inbox: ?usize) !void {
+    var buf: [96]u8 = undefined;
+    var line = Io.Writer.fixed(&buf);
+    try line.print("{d} open task{s}", .{ tasks, if (tasks == 1) "" else "s" });
+    if (inbox) |n| {
+        try line.print(" · {d} inbox item{s}", .{ n, if (n == 1) "" else "s" });
+        if (list.columns != 0 and terminal.endColumn(line.buffered(), 0) > list.columns)
+            return terminal.line(list.term, .dim, "{d} open · {d} inbox", .{ tasks, n });
+    }
+    try terminal.line(list.term, .dim, "{s}", .{line.buffered()});
+}
+
+pub fn recordCounts(list: List, counts: Record.Counts) !void {
+    var buf: [256]u8 = undefined;
+    var line = Io.Writer.fixed(&buf);
+    const kinds = [_]Record.Kind{ .work, .finding, .decision, .observation, .constraint };
+    var total: usize = 0;
+    for (kinds) |kind| total += counts.get(kind);
+    try line.print("{d} record{s}", .{ total, if (total == 1) "" else "s" });
+    const prefix = line.end;
+    for (kinds) |kind| {
+        const n = counts.get(kind);
+        if (n == 0) continue;
+        const label = if (kind == .work) "closed task" else @tagName(kind);
+        try line.print(" · {d} {s}{s}", .{ n, label, if (n == 1) "" else "s" });
+    }
+    if (list.columns != 0 and terminal.endColumn(line.buffered(), 0) > list.columns) line.end = prefix;
+    try terminal.line(list.term, .dim, "{s}", .{line.buffered()});
+}
+
 pub fn details(list: *List, arena: mem.Allocator, summary: Record.Summary, data: anytype) !void {
     try list.record(summary);
     try list.contentDetails(arena, summary, data, true);
@@ -389,6 +419,27 @@ test "a terminal list aligns slugs and wrapped titles across mixed labels and ID
         \\                      builds
         \\                      · slow-builds
         \\d56r7  [decision   ]  Use a cache · lru
+        \\
+    , w.buffered());
+}
+
+test "each view has one summary line even in a narrow terminal" {
+    var buf: [256]u8 = undefined;
+    var w = Io.Writer.fixed(&buf);
+    var list: List = .{ .term = .{ .writer = &w, .mode = .no_color }, .columns = 100 };
+    const counts = Record.Counts.initDefault(0, .{ .work = 2, .decision = 1, .observation = 3, .constraint = 1 });
+    try list.overviewCounts(0, 1);
+    try list.recordCounts(counts);
+    try list.recordCounts(.initFill(0));
+    list.columns = 24;
+    try list.overviewCounts(2, 0);
+    try list.recordCounts(counts);
+    try std.testing.expectEqualStrings(
+        \\0 open tasks · 1 inbox item
+        \\7 records · 2 closed tasks · 1 decision · 3 observations · 1 constraint
+        \\0 records
+        \\2 open · 0 inbox
+        \\7 records
         \\
     , w.buffered());
 }

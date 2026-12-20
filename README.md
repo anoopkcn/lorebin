@@ -75,7 +75,9 @@ lorebin recall "date test"
   Path:             .lorebin/records/86rvt6tmrj5c/RECORD.md:8
 ```
 
-Run `lorebin list --records` to see the finding. To edit it, pass its ID or a unique prefix to `lorebin edit`. For the example above, that would be `lorebin edit 86rv`.
+Run `lorebin list --records` to see the finding. In a terminal, the first line shows the total number of records and, when space allows, a count for each type.
+
+To edit the finding, pass its ID or a unique prefix to `lorebin edit`. For the example above, that would be `lorebin edit 86rv`.
 
 ### Track a task
 
@@ -87,7 +89,9 @@ lorebin add "Fix the date test" --slug date-test \
 lorebin edit date-test --append Attempts --message "Clearing the test cache did not help."
 ```
 
-Run `lorebin list` to see the task in the overview. Anyone working in this project can use its short name, `date-test`, to read the handoff.
+Run `lorebin list` to see the task in the overview. In a terminal, the first line shows how many tasks are open and how many suggestions are in your inbox. The totals include items beyond `--limit`.
+
+Anyone working in this project can use the task's short name, `date-test`, to read the handoff.
 
 ```sh
 lorebin show date-test --handoff

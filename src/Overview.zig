@@ -82,7 +82,7 @@ pub fn load(s: State, registry: ?Registry, actor: api.Principal, r: api.Request)
     var states: index.ListStates = .empty;
     var workflows: index.Workflows = .empty;
     const items = try index.list(p, .{
-        .kind = r.kind,
+        .kind = if (!r.all and r.kind == null) .work else r.kind,
         .work_status = if (r.all) null else "OPEN",
         .current_only = !r.all,
         .descending = r.descending,
@@ -91,12 +91,12 @@ pub fn load(s: State, registry: ?Registry, actor: api.Principal, r: api.Request)
         .sort_by = if (r.updated) .updated else .created,
         .states = &states,
         .workflows = &workflows,
+        .counts_by_kind = if (overview.summary) |*summary| &summary.records else null,
     });
     const attempts = try api.activeAttempts(s, false);
     var work: Rows = .empty;
     var records: Rows = .empty;
     for (items) |rec| {
-        if (overview.summary) |*summary| summary.records.getPtr(rec.type).* += 1;
         const is_work = rec.type == .work and mem.eql(u8, rec.status.?, "OPEN");
         if (!is_work and !r.all) continue;
         const flow = if (is_work) workflows.get(rec.id).? else null;
@@ -138,13 +138,7 @@ pub fn load(s: State, registry: ?Registry, actor: api.Principal, r: api.Request)
     const can_list_suggestions = if (hosted) actor.role != .reader else registry != null and p.id != null;
     if (can_list_suggestions) {
         if (hosted) try sharedSuggestions(&suggestions, s, actor, r) else try localSuggestions(&suggestions, registry.?, p, r);
-        if (overview.summary) |*summary| {
-            var inbox: usize = 0;
-            for (suggestions.items) |row| {
-                if (row.direction == .received) inbox += 1;
-            }
-            summary.boxes = .{ .inbox = inbox, .outbox = suggestions.items.len - inbox };
-        }
+        if (overview.summary) |*summary| summary.boxes = .{ .inbox = suggestions.items.len, .outbox = 0 };
     }
     mem.sort(Row, suggestions.items, {}, Row.newer);
     if (!r.descending) mem.reverse(Row, suggestions.items);
@@ -275,6 +269,11 @@ pub fn print(overview: Overview, p: Project, out: Output, request: api.Request) 
         shown += rows.len;
         for (rows.*) |row| list.measure(row.key(out.tty));
     }
+    if (out.tty) if (overview.summary) |summary| {
+        try list.overviewCounts(summary.records.get(.work), if (summary.boxes) |boxes| boxes.inbox else null);
+        if (shown == 0) return;
+        try out.term.writer.writeByte('\n');
+    };
     if (shown == 0) return out.term.writer.writeAll(if (request.all) "No matching items in this project.\n" else "No matching tasks or suggestions.\n");
     const now: u64 = @intCast(std.Io.Timestamp.now(p.io, .real).toMilliseconds());
     inline for (sections) |field| {
@@ -316,7 +315,7 @@ test "the overview shows active work and only the combined view includes saved k
     try testing.expectEqual(2, (try load(s, null, reader, .{ .op = .overview, .all = true, .limit = 2 })).items.records.len);
 }
 
-test "a shared overview starts with the first visible item in terminals and pipes" {
+test "a shared overview counts only incoming suggestions before limiting terminal rows" {
     const testing = std.testing;
     var tmp: @import("TestProject.zig") = undefined;
     const p = try tmp.open();
@@ -334,20 +333,35 @@ test "a shared overview starts with the first visible item in terminals and pipe
         _ = try api.perform(s, null, author, .{ .op = .suggest, .text = body });
     }
 
-    const request: api.Request = .{ .op = .overview, .updated = true };
+    const body = try Record.render(p.arena, p.io, "Check the results", .work, "");
+    _ = try api.perform(s, null, worker, .{ .op = .suggest, .text = body });
+    const request: api.Request = .{ .op = .overview, .updated = true, .limit = 1 };
     const overview = try load(s, null, editor, request);
+    try testing.expectEqual(2, overview.summary.?.records.get(.finding));
     var buffer: [1024]u8 = undefined;
-    for ([_]bool{ true, false }) |tty| {
-        var w = std.Io.Writer.fixed(&buffer);
-        const out: Output = .{ .term = .{ .writer = &w, .mode = .no_color }, .tty = tty, .json = false };
-        try overview.print(p, out, request);
-        try testing.expect(mem.startsWith(u8, w.buffered(), overview.items.work[0].key(tty)));
-        try testing.expectEqual(2, mem.count(u8, w.buffered(), "\n"));
-        try testing.expect(mem.find(u8, w.buffered(), "[work       ]  Run checks · ready") != null);
-        try testing.expect(mem.find(u8, w.buffered(), "[finding    ]  worker · received") != null);
-    }
+    var w = std.Io.Writer.fixed(&buffer);
+    var out: Output = .{ .term = .{ .writer = &w, .mode = .no_color }, .tty = true, .json = false };
+    try overview.print(p, out, request);
+    const header = "1 open task · 2 inbox items\n\n";
+    try testing.expect(mem.startsWith(u8, w.buffered(), header));
+    try testing.expect(mem.startsWith(u8, w.buffered()[header.len..], overview.items.work[0].key(true)));
+    try testing.expect(mem.find(u8, w.buffered(), "[work       ]  Run checks · ready") != null);
+    try testing.expect(mem.find(u8, w.buffered(), " · received") == null);
+    w.end = 0;
+    out.tty = false;
+    try overview.print(p, out, request);
+    try testing.expect(mem.startsWith(u8, w.buffered(), overview.items.work[0].id));
+    try testing.expectEqual(1, mem.count(u8, w.buffered(), "\n"));
     const own = try load(s, null, worker, request);
     try testing.expectEqual(Suggestion.Counts{ .inbox = 0, .outbox = 0 }, own.summary.?.boxes.?);
-    try testing.expect((try load(s, null, editor, .{ .op = .overview, .all = true })).summary == null);
-    try testing.expect((try load(s, null, editor, .{ .op = .overview, .kind = .finding })).summary == null);
+    const reader = try load(s, null, .{ .name = "reader", .role = .reader }, request);
+    w.end = 0;
+    out.tty = true;
+    try reader.print(p, out, request);
+    try testing.expect(mem.startsWith(u8, w.buffered(), "1 open task\n\n"));
+    for ([_]api.Request{
+        .{ .op = .overview, .all = true },
+        .{ .op = .overview, .kind = .finding },
+        .{ .op = .overview, .needs_me = true },
+    }) |filtered| try testing.expect((try load(s, null, editor, filtered)).summary == null);
 }

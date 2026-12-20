@@ -1607,6 +1607,8 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
     }
     const updated = args.remove("--updated") != null;
     try args.done();
+    const show_counts = out.tty and !out.quiet and kind == null and tag == null and path == null;
+    var counts: Record.Counts = undefined;
     const records = try index.list(project, .{
         .kind = kind,
         .work_status = "CLOSED",
@@ -1616,11 +1618,16 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
         .tag = tag,
         .file = path,
         .limit = limit,
+        .counts_by_kind = if (show_counts) &counts else null,
     });
     if (out.json) return out.result(records);
     if (out.quiet) {
         for (records) |rec| try out.printId(rec.id);
         return;
+    }
+    if (show_counts) {
+        try list.recordCounts(counts);
+        if (records.len > 0) try out.term.writer.writeByte('\n');
     }
     if (out.tty and records.len > 0) {
         const registry = Registry.openLocal(init, project);

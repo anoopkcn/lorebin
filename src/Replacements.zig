@@ -9,6 +9,7 @@ const Str = []const u8;
 const Ids = std.StringArrayHashMapUnmanaged(void);
 
 by_predecessor: std.StringHashMapUnmanaged(Ids) = .empty,
+superseded_counts: Record.Counts = .initFill(0),
 conflicts: std.StringHashMapUnmanaged(Str) = .empty,
 
 pub fn annotate(result: Replacements, s: Record.Summary) Record.Summary {
@@ -82,8 +83,10 @@ pub const Graph = struct {
                     const successors = (try result.by_predecessor.getOrPutValue(arena, older, .empty)).value_ptr;
                     if ((try successors.getOrPut(arena, current)).found_existing) continue;
                     try pending.append(arena, older);
-                    if (successors.count() < 2 or g.replaced.get(older) != .decision) continue;
-                    try result.conflict(arena, successors.keys()[0], current);
+                    const kind = g.replaced.get(older).?;
+                    if (successors.count() == 1) {
+                        result.superseded_counts.getPtr(kind).* += 1;
+                    } else if (kind == .decision) try result.conflict(arena, successors.keys()[0], current);
                 }
             }
         }

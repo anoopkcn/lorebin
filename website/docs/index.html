@@ -160,10 +160,12 @@
   <b>Paths:</b>            .lorebin/records/&lt;ID&gt;/RECORD.md
   <b>Verification:</b>     All results unverified</code></pre>
       <p>Each result shows the passage that matched and where it sits in the record's file. <code>Unverified</code> means nobody has recorded a check for that record yet. <a href="#retest">Know what to retest</a> explains how to record one.</p>
-      <p>To browse the records you just saved, use <code>list --records</code>. Open the finding about the time zone test by its slug.</p>
+      <p>To browse the records you just saved, use <code>list --records</code>. In a terminal, the first line shows the total number of records, including closed tasks. It also shows counts by type when they fit. Open the finding about the time zone test by its slug.</p>
       <pre class="commands"><code><b>lorebin</b> list <span class="option">--records</span>
 <b>lorebin</b> show <var>tz-leak</var></code></pre>
-      <pre class="output"><code><span>sc9z</span>  [observation]  Full suite run
+      <pre class="output"><code>3 records · 2 findings · 1 observation
+
+<span>sc9z</span>  [observation]  Full suite run
 <span>9fn4</span>  [finding    ]  The time zone test leaks its setting · <span>tz-leak</span>
 <span>86rv</span>  [finding    ]  The date test passes alone
 
@@ -210,8 +212,12 @@ The date test fails when the time zone test runs first.
   <b>Next step:</b>        Restore the time zone after the time zone test.</code></pre>
       <p>Give your teammate or coding agent the name <code>date-test</code>. They can also find the task in the overview. Use <code>list --type work</code> to see just the tasks or <code>list --mine</code> to see the ones you hold.</p>
       <pre class="commands"><code><b>lorebin</b> list</code></pre>
-      <pre class="output"><code><span>aqx8</span>  [work       ]  Fix the date test · <span>date-test</span> · ready · now</code></pre>
+      <pre class="output"><code>1 open task · 0 inbox items
+
+<span>aqx8</span>  [work       ]  Fix the date test · <span>date-test</span> · ready · now</code></pre>
       <p>Brackets show the content type. The status and direction follow the title and slug. For example, an incoming suggestion to open a task shows <code>work</code> in brackets and <code>received</code> after the title.</p>
+      <p>In a terminal, the overview starts with the number of open tasks and incoming suggestions. If you have no inbox access, you see only the task count.</p>
+      <p>In the overview and the records list, <code>--limit</code> changes how many rows you see. The totals stay the same. Filtering by type, tag or file hides the summary. Lorebin also omits it when you pipe the output or use <code>--quiet</code> or <code>--json</code>.</p>
       <h3 id="dependencies">Put tasks in order</h3>
       <p>A task can wait for another one. Here the release depends on the fix.</p>
       <pre class="commands"><code><b>lorebin</b> add <span class="string">"Release the fix"</span> <span class="option">--slug</span> <var>release-fix</var> \
