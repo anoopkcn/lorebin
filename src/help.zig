@@ -556,6 +556,10 @@ pub fn command(cmd: Command) Page {
             \\and private drafts. Use --records for knowledge and closed tasks.
             \\Use --records --all to include superseded records.
             \\
+            \\Brackets show the content type. Status and direction follow the
+            \\title and slug. An incoming task suggestion appears in the overview
+            \\with [work] before the title and 'received' after it.
+            \\
             \\In the overview and combined view, --limit caps the whole display.
             \\With --json or --quiet, the limit applies separately to each group.
             \\

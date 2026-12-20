@@ -1152,7 +1152,7 @@ fn createEntry(init: std.process.Init, args: *Args, project: Project, out: Outpu
         if (out.json) return out.result(.{ .id = id, .status = "pending", .type = kind, .title = title });
         if (!out.tty or out.quiet) return out.printId(id);
         var list = out.list();
-        list.title_field = false;
+        list.layout = .compact;
         return list.header(id, try arena.print("pending {t}", .{kind}), .yellow, title, null);
     }
 
@@ -1170,10 +1170,9 @@ fn createEntry(init: std.process.Init, args: *Args, project: Project, out: Outpu
     if (target == null) {
         if (!out.tty or out.quiet) return out.printId(result.id);
         var list = out.list();
-        list.title_field = false;
+        list.layout = .compact;
         const items = [_]Suggestion.View{result.view(here)};
         list.abbreviate(project, refs.registry, &items);
-        list.fitColumns(&items);
         return list.suggestion(result, .inbox, .brief, try result.senderLabel(project));
     }
     if (result.state.status != .pending) {
@@ -1551,7 +1550,7 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
     const path = if (try args.option("--file")) |v| try recordPath(arena, v) else null;
     const limit = try args.limit();
     var list = out.list();
-    list.title_field = false;
+    list.layout = .listing;
     if (args.topic == .suggestion) {
         const box = try args.action(Suggestion.Box, null);
         const status = try args.once("--status");
@@ -1566,7 +1565,7 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
         };
         const client = try args.session(init, project);
         defer client.close();
-        if (try client.shared()) return displaySuggestions(out, try client.send(.{
+        if (try client.shared()) return displaySuggestions(out, .list, try client.send(.{
             .op = .suggestions,
             .box = box,
             .kind = kind,
@@ -1593,10 +1592,7 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
             if (limit == filtered.items.len) break;
         }
         if (out.json) return out.result(filtered.items);
-        if (out.tty and filtered.items.len > 0) {
-            list.abbreviate(project, r, filtered.items);
-            list.fitColumns(filtered.items);
-        }
+        if (out.tty and filtered.items.len > 0) list.abbreviate(project, r, filtered.items);
         for (filtered.items) |entry| {
             const item = entry.item;
             if (out.quiet) {
@@ -1630,7 +1626,6 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
         const registry = Registry.openLocal(init, project);
         defer if (registry) |r| r.close();
         list.abbreviate(project, registry, records);
-        list.fitColumns(records);
     }
     for (records) |item| {
         try list.record(item);
@@ -2056,7 +2051,7 @@ fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
     if (cmd == .suggestion) {
         const dry = args.remove("--dry-run") != null;
         try args.done();
-        if (try c.shared()) return displaySuggestions(out, try c.send(.{ .op = .process, .dry_run = dry }));
+        if (try c.shared()) return displaySuggestions(out, .process, try c.send(.{ .op = .process, .dry_run = dry }));
         if (try s.acceptance() != .automatic) return error.AcceptanceDisabled;
         const reg = try Registry.open(init, p, !dry);
         defer reg.close();
@@ -2069,7 +2064,7 @@ fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
             const accepted = if (dry) item else try Suggestion.accept(reg, s, item.id, .{ .expected = item.type, .reviewed = item.content() });
             try rows.append(p.arena, .{ .id = item.id, .kind = item.type, .title = item.title, .actor = item.state.sender, .status = @tagName(accepted.state.status), .record = accepted.state.record_id });
         }
-        return displaySuggestions(out, .{ .suggestions = rows.items });
+        return displaySuggestions(out, .process, .{ .suggestions = rows.items });
     }
     var r = api.Request{ .op = switch (cmd) {
         .work => |action| switch (action) {
@@ -2158,7 +2153,7 @@ fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
                 .reports = reply.reports,
             });
             var rows = out.list();
-            rows.title_field = false;
+            rows.layout = .listing;
             var attempts = reply.attempts;
             for (reply.items, 0..) |rec, i| {
                 if (r.op == .history) {
@@ -2215,9 +2210,16 @@ fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
     }
 }
 
-fn displaySuggestions(out: Output, reply: api.Reply) !void {
+fn displaySuggestions(out: Output, action: enum { list, process }, reply: api.Reply) !void {
     if (out.json) return out.result(reply.suggestions);
-    for (reply.suggestions) |row| if (out.quiet) try out.printId(row.id) else try out.term.writer.print("{s}  {s}  {s}  {s}\n", .{ row.id, row.status, row.actor, row.title });
+    var list = out.list();
+    for (reply.suggestions) |row| {
+        if (out.quiet) {
+            try out.printId(row.id);
+        } else if (action == .list) {
+            try list.typedRow(row.id, row.kind, row.title, null, &.{ row.status, row.actor });
+        } else try out.term.writer.print("{s}  {s}  {s}  {s}\n", .{ row.id, row.status, row.actor, row.title });
+    }
 }
 
 fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {

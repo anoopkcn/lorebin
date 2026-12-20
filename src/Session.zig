@@ -154,7 +154,10 @@ pub fn drafts(c: Session, out: Output, cmd: commands.Draft, id: ?Str, title: ?St
         defer _ = sql.sqlite3_finalize(q);
         while (try sqlite.step(q)) try items.append(p.arena, (try c.readDraft(q, false)).item);
         if (out.json) return out.result(items.items);
-        for (items.items) |item| if (out.quiet) try out.printId(item.id) else try out.briefMatch(null, item.id, item.title);
+        var list = out.list();
+        for (items.items) |item| {
+            if (out.quiet) try out.printId(item.id) else try list.typedRow(item.id, item.kind, item.title, null, &.{"draft"});
+        }
         return;
     }
     const data = try c.draftData(id.?);

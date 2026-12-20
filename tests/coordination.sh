@@ -298,6 +298,7 @@ suggested=$(east add --inbox "Review the workflow" --request-id suggest-work --j
     .result | select(.type == "work" and .status == "pending") | .id')
 test "$suggested" = "$(east add --inbox "Review the workflow" --request-id suggest-work --quiet)"
 west list --inbox --json | jq -e --arg id "$suggested" '.result | any(.id == $id and .kind == "work")' >/dev/null
+test "$(west list --inbox)" = "$suggested  [work       ]  Review the workflow · pending · alpha"
 test -z "$(east list --inbox --quiet)"
 test "$suggested" = "$(east list --outbox --type work --quiet)"
 test -z "$(west list --outbox --quiet)"
@@ -305,6 +306,7 @@ west list --type work --json | jq -e '.result | all(.title != "Review the workfl
 east dismiss "$suggested" --withdraw >/dev/null
 test -z "$(east list --outbox --quiet)"
 test "$suggested" = "$(east list --outbox --all --quiet)"
+test "$(east list --outbox --all)" = "$suggested  [work       ]  Review the workflow · withdrawn · alpha"
 test "$suggested" = "$(west list --inbox --status withdrawn --quiet)"
 suggestion=$(east add "Applied delta" --metric delta=3 --inbox)
 later=$(east add "Second observation" --metric delta=4 --inbox)

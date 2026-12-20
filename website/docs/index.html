@@ -164,8 +164,8 @@
       <pre class="commands"><code><b>lorebin</b> list <span class="option">--records</span>
 <b>lorebin</b> show <var>tz-leak</var></code></pre>
       <pre class="output"><code><span>sc9z</span>  [observation]  Full suite run
-<span>9fn4</span>  [finding]      The time zone test leaks its setting · <span>tz-leak</span>
-<span>86rv</span>  [finding]      The date test passes alone
+<span>9fn4</span>  [finding    ]  The time zone test leaks its setting · <span>tz-leak</span>
+<span>86rv</span>  [finding    ]  The date test passes alone
 
 The time zone test leaks its setting
 
@@ -176,7 +176,7 @@ The date test fails when the time zone test runs first.
 <b>Files</b>
   tests/date.zig</code></pre>
       <p>Use <code class="nowrap">list --all</code> to see tasks, records, private drafts and all suggestions, including archived ones. Filter results with <code class="nowrap">--type</code>, <code class="nowrap">--tag</code> or <code class="nowrap">--file</code>.</p>
-      <p>Lists shorten each ID to its first few characters. You can pass a short ID, a full ID or a slug to any command.</p>
+      <p>In a terminal, the overview and records list shorten each ID to its first few characters. You can pass a short ID, a full ID or a slug to any command.</p>
       <h3 id="search">Three ways to look</h3>
       <p>Use <code>recall</code> when you have a question. It returns the few passages most likely to answer it. Use <code>search</code> when you remember a phrase and want every record that contains it. Use <code class="nowrap">recall --file</code> when you are about to work on a file and want to know what has been learned about it.</p>
       <pre class="commands"><code><b>lorebin</b> recall <span class="string">"Why does the date test fail in the suite?"</span>
@@ -210,14 +210,14 @@ The date test fails when the time zone test runs first.
   <b>Next step:</b>        Restore the time zone after the time zone test.</code></pre>
       <p>Give your teammate or coding agent the name <code>date-test</code>. They can also find the task in the overview. Use <code>list --type work</code> to see just the tasks or <code>list --mine</code> to see the ones you hold.</p>
       <pre class="commands"><code><b>lorebin</b> list</code></pre>
-      <pre class="output"><code><span>aqx8</span>  [ready]           Fix the date test · <span>date-test</span> · now</code></pre>
-      <p>The overview lists open tasks and incoming suggestions together. The label on each row tells you which tasks are ready, which are blocked and which suggestions you received.</p>
+      <pre class="output"><code><span>aqx8</span>  [work       ]  Fix the date test · <span>date-test</span> · ready · now</code></pre>
+      <p>Brackets show the content type. The status and direction follow the title and slug. For example, an incoming suggestion to open a task shows <code>work</code> in brackets and <code>received</code> after the title.</p>
       <h3 id="dependencies">Put tasks in order</h3>
       <p>A task can wait for another one. Here the release depends on the fix.</p>
       <pre class="commands"><code><b>lorebin</b> add <span class="string">"Release the fix"</span> <span class="option">--slug</span> <var>release-fix</var> \
   <span class="option">--depends-on</span> <var>date-test</var>
 <b>lorebin</b> list <span class="option">--ready</span></code></pre>
-      <pre class="output"><code><span>aqx8vpy6ngfh</span>  [open work]       Fix the date test · <span>date-test</span></code></pre>
+      <pre class="output"><code><span>aqx8vpy6ngfh</span>  [work       ]  Fix the date test · <span>date-test</span> · open</code></pre>
       <p>Use <code class="nowrap">list --ready</code> to see which tasks you can claim and <code class="nowrap">list --blocked</code> for work waiting on a prerequisite. The release waits until the date test task closes.</p>
       <h3 id="finish">Claim and finish a task</h3>
       <p>Claim the task so others can see who is working on it. The task keeps its ID. The claim ID identifies your attempt.</p>

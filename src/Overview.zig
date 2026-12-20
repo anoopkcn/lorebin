@@ -37,19 +37,6 @@ const Row = struct {
     fn newer(_: void, a: Row, b: Row) bool {
         return mem.order(u8, a.timestamp orelse "", b.timestamp orelse "") == .gt;
     }
-
-    fn label(row: Row, arena: mem.Allocator, comptime section: Str) !Str {
-        if (comptime mem.eql(u8, section, "drafts")) return arena.print("draft {t}", .{row.type});
-        if (row.direction) |direction| {
-            if (mem.eql(u8, row.status.?, "pending")) return @tagName(direction);
-            return arena.print("{t} {s}", .{ direction, row.status.? });
-        }
-        if (row.status) |status| {
-            if (row.type == .work) return status;
-            return arena.print("{t} {s}", .{ row.type, status });
-        }
-        return @tagName(row.type);
-    }
 };
 
 const Rows = std.ArrayList(Row);
@@ -292,16 +279,20 @@ pub fn print(overview: Overview, p: Project, out: Output, request: api.Request) 
     const now: u64 = @intCast(std.Io.Timestamp.now(p.io, .real).toMilliseconds());
     inline for (sections) |field| {
         for (@field(result, field)) |row| {
-            const label = try row.label(p.arena, field);
             const when = try terminal.age(p.arena, now, row.timestamp);
-            const separator = if (when.len == 0) "" else " · ";
-            const note = if (row.actor) |owner|
-                try p.arena.print("({s}){s}{s}", .{ owner, separator, when })
-            else if (row.direction == .received and row.sender != null and !mem.eql(u8, row.sender.?, p.id orelse "")) blk: {
+            const direction = if (row.direction == .received and row.sender != null and !mem.eql(u8, row.sender.?, p.id orelse "")) blk: {
                 const sender = try Suggestion.formatSender(p.arena, row.sender.?, row.sender_name);
-                break :blk try p.arena.print("from {s}{s}{s}", .{ sender, separator, when });
-            } else when;
-            try list.annotated(row.key(out.tty), label, row.title, row.slug, if (note.len == 0) null else note);
+                break :blk try p.arena.print("received from {s}", .{sender});
+            } else if (row.direction) |d| @tagName(d) else null;
+            const status = if (comptime mem.eql(u8, field, "drafts"))
+                "draft"
+            else if (row.actor) |owner|
+                try p.arena.print("{s} ({s})", .{ row.status.?, owner })
+            else if (row.direction != null and mem.eql(u8, row.status.?, "pending"))
+                null
+            else
+                row.status;
+            try list.typedRow(row.key(out.tty), row.type, row.title, row.slug, &.{ direction, status, when });
         }
     }
 }
@@ -352,8 +343,8 @@ test "a shared overview starts with the first visible item in terminals and pipe
         try overview.print(p, out, request);
         try testing.expect(mem.startsWith(u8, w.buffered(), overview.items.work[0].key(tty)));
         try testing.expectEqual(2, mem.count(u8, w.buffered(), "\n"));
-        try testing.expect(mem.find(u8, w.buffered(), "[ready]") != null);
-        try testing.expect(mem.find(u8, w.buffered(), "[received]") != null);
+        try testing.expect(mem.find(u8, w.buffered(), "[work       ]  Run checks · ready") != null);
+        try testing.expect(mem.find(u8, w.buffered(), "[finding    ]  worker · received") != null);
     }
     const own = try load(s, null, worker, request);
     try testing.expectEqual(Suggestion.Counts{ .inbox = 0, .outbox = 0 }, own.summary.?.boxes.?);
