@@ -1,9 +1,9 @@
 # Measure whether the session hook makes agents load the Lorebin skill
 
 - TYPE: work
-- STATUS: OPEN
+- STATUS: CLOSED
 - CREATED: 2026-12-19T16:16:36.043Z
-- UPDATED: 2026-12-20T04:04:40.341Z
+- UPDATED: 2026-12-20T16:52:56.888Z
 - SLUG: session-hook-check
 - TAGS: agents
 - FILES: src/skill.zig, tests/skill.sh, skills/lorebin/SKILL.md
@@ -44,6 +44,6 @@ The first Antigravity session received nothing. Antigravity runs a hook in the d
 - Whether the hook commands run on Windows. Claude Code's command assumes a POSIX shell. Codex gets a plain `commandWindows` entry. Antigravity uses `cmd.exe` there and gets a plain command.
 - Whether to write a Pi extension and an OpenCode plugin. Neither agent has a command hook. Pi documents a `before_agent_start` event that can add a message. OpenCode's way to add context at session start is not in its published plugin page, and community reports disagree. Pi failed to start on the development machine and OpenCode was not installed, so neither could be tested on 2026-12-19.
 
-## Next step
+## Resolution
 
-Rebuild the shipment report fixture from ydpykmmmjkf6. In the fixture, run `lorebin skill --setup --agent claude --project` and check `lorebin skill --status --agent claude --project` before running three sessions.
+In `w16tszde0ebn`, all three sessions with the hook loaded Lorebin and found the existing task before reading the code. One of the three controls did so after reading the code but before editing. All six fixes passed and no session wrote a record. The comparison used the notice from `253cc92`. The wording changed in `38e8426` and has not been measured. The attached `warehouse.sh` recreates the fixture and prompt.
