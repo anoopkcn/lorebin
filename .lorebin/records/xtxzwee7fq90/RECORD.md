@@ -2,7 +2,7 @@
 
 - TYPE: finding
 - CREATED: 2026-12-20T00:35:31.963Z
-- UPDATED: 2026-12-20T00:35:31.963Z
+- UPDATED: 2026-12-20T04:04:42.729Z
 - SLUG: zenv-deactivate-path
 - TAGS: agents
 - BASED-ON: 86bvg9jrrbz1
@@ -27,7 +27,7 @@ The entry now sits in the `path=( … )` array at the top of `~/.zshrc`, above t
 
 ## Why it matters for Lorebin
 
-The session hook from `lorebin skill setup` runs `lorebin skill hook`, and that command fails silently when `lorebin` is not on `PATH` (see 86bvg9jrrbz1). An agent started from a shell in this state receives no notice that the project has records.
+The session hook installed by `lorebin skill --setup` runs `lorebin skill --hook`. That command fails silently when `lorebin` is missing from `PATH` (see 86bvg9jrrbz1). An agent started from a shell in this state receives no notice that the project has records.
 
 ## Limits
 

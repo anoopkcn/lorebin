@@ -1,0 +1,16 @@
+# Save measurements as observations and link findings to their evidence
+
+- TYPE: decision
+- CREATED: 2026-12-20T04:06:14.352Z
+- UPDATED: 2026-12-20T04:06:14.352Z
+- FILES: src/model.zig, skills/lorebin/SKILL.md
+- SOURCE: c8jpvx35wx5f
+- SUPERSEDES: 21sxdh72g88y
+
+Use `lorebin add TITLE --type observation` for a measurement or event. A metric, command or producer also selects an observation when the type is omitted. Record units, conditions and the actual result. When a measurement belongs to a claimed attempt, use `report CLAIM` to attach it to the task. The tool that runs the check remains responsible for running and comparing experiments.
+
+Use `add TITLE --type finding` to explain what the evidence means. Link it with `--based-on ID`. Use a decision for an approved choice and a constraint for a rule that limits it. Keep unfinished work in the inbox.
+
+## Rationale
+
+Separating measurements from conclusions lets people and agents recheck the evidence when conditions change. Start with `recall --brief QUERY` for a question or `search --brief QUERY` for a text match. Read `show ID --full` when the summary leaves out a condition, value or limitation.

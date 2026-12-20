@@ -3,7 +3,7 @@
 - TYPE: work
 - STATUS: OPEN
 - CREATED: 2026-12-19T16:16:36.043Z
-- UPDATED: 2026-12-20T00:48:17.939Z
+- UPDATED: 2026-12-20T04:04:40.341Z
 - SLUG: session-hook-check
 - TAGS: agents
 - FILES: src/skill.zig, tests/skill.sh, skills/lorebin/SKILL.md
@@ -11,7 +11,7 @@
 
 ## Symptoms
 
-`lorebin skill setup` now registers a session hook for Claude Code, Codex and Antigravity. The hook runs `lorebin skill hook`. Inside a project it prints a notice that names the `.lorebin` directory and asks the agent to use the skill before it investigates or changes code. The notice reaches a real session in all three agents (see Findings). Nobody has measured whether it changes what an agent does.
+`lorebin skill --setup` registers a session hook for Claude Code, Codex and Antigravity. The hook runs `lorebin skill --hook`. Inside a project it prints a notice that names the `.lorebin` directory and asks the agent to use the skill before it investigates or changes code. The notice reaches a real session in all three agents (see Findings). Nobody has measured whether it changes what an agent does.
 
 ## Findings
 
@@ -19,23 +19,23 @@ In ydpykmmmjkf6, 0 of 3 sessions with the bundled skill loaded it, and none list
 
 The hook targets the first of those gaps. It puts the directory in the context before the first prompt. Whether an agent then loads the skill before editing is unknown.
 
-The shell tests cover the edits to `settings.json` and `hooks.json` and the output of `lorebin skill hook`. They do not start an agent.
+The shell tests cover the edits to `settings.json` and `hooks.json` and the output of `lorebin skill --hook`. They do not start an agent.
 
-On 2026-12-20 the notice reached one real session of each agent in this repository, with the hooks that `lorebin skill setup` wrote to the personal configuration. Each check was a single session, and the hooks from `--project` were not run.
+On 2026-12-20 the notice reached one real session of each agent in this repository, with the personal hooks installed at the time. Each check was a single session, and the hooks from `--project` were not run.
 
 - Claude Code printed the notice as the output of its `SessionStart` hook when the session opened.
 - Codex (codex-cli 0.179.0) quoted the notice from a `codex exec -s read-only --ephemeral` session and said it arrived as a developer message. The hook had already been approved with `/hooks`. `codex debug prompt-input` does not run session hooks, so it cannot show this.
 - Antigravity (agy 1.6.1) quoted the notice from `agy --mode plan -p` sessions, with and without `--no-server`, and answered NONE in a directory outside any project. The hook file shape and the `injectSteps` output work as written.
 
-The first Antigravity session received nothing. Antigravity runs a hook in the directory that holds `hooks.json`, which is `~/.gemini/config` for the personal hook, so the command searched for `.lorebin` from there and printed `{}`. A logging stand-in for `lorebin` on `PATH` showed that working directory and a JSON object on standard input whose `cwd` field held the session's directory. `lorebin skill hook --agent antigravity` now reads `cwd` from standard input and uses the current directory only when standard input is a terminal or holds no such object. The hooks documentation embedded in the `agy` binary states the working directory rule.
+The first Antigravity session received nothing. Antigravity runs a hook in the directory that holds `hooks.json`, which is `~/.gemini/config` for the personal hook, so the command searched for `.lorebin` from there and printed `{}`. A logging stand-in for `lorebin` on `PATH` showed that working directory and a JSON object on standard input whose `cwd` field held the session's directory. `lorebin skill --hook --agent antigravity` now reads `cwd` from standard input and uses the current directory only when standard input is a terminal or holds no such object. The hooks documentation embedded in the `agy` binary states the working directory rule.
 
 ## Acceptance criteria
 
 - Repeat the setup from ydpykmmmjkf6 with the bundled skill and the hook installed. Use the same model, effort, prompt and at least three sessions. The fixture lived in a temporary directory, so rebuild it from that record.
-- Confirm in each transcript that the notice reached the session. The earlier run used `--setting-sources project`, so install with `--project` or the hook in the personal settings will not load.
+- Confirm in each transcript that the notice reached the session. The earlier run used `--setting-sources project`, so install the hook in the fixture with `lorebin skill --setup --agent claude --project`.
 - Make `lorebin` resolve on `PATH` in the sessions. The hook command fails silently when it does not.
 - Count the sessions that loaded the skill, the sessions that loaded it before the first edit, the sessions that found the open task and the records written.
-- Run the same number of sessions with `--no-hook` on the same day as the comparison.
+- For comparison, run the same number of sessions on the same day in a fresh fixture with `lorebin skill --setup --agent claude --project --no-hook`. This flag skips hook installation and leaves existing hooks in place.
 - Save the counts as an observation that cites ydpykmmmjkf6, and state the limits of one client, one model and one synthetic bug.
 
 ## Open questions
@@ -46,4 +46,4 @@ The first Antigravity session received nothing. Antigravity runs a hook in the d
 
 ## Next step
 
-Rebuild the shipment report fixture from ydpykmmmjkf6, install the skill with the hook and run three sessions.
+Rebuild the shipment report fixture from ydpykmmmjkf6. In the fixture, run `lorebin skill --setup --agent claude --project` and check `lorebin skill --status --agent claude --project` before running three sessions.
