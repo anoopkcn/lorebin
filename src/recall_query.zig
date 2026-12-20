@@ -12,13 +12,44 @@ fn oneOf(word: Str, list: Str) bool {
     return false;
 }
 
-fn instruction(sentence: Str) bool {
-    var tokens = mem.tokenizeAny(u8, mem.trimEnd(u8, sentence, ". \t\r\n"), " \t\r\n,;!?");
-    const first = tokens.peek() orelse return true;
-    const format = oneOf(first, "return respond reply output answer");
+fn agentDirective(sentence: Str, continuation: bool) bool {
+    if (mem.findAny(u8, sentence, "/\\`") != null or mem.find(u8, sentence, "--") != null) return false;
+    var tokens = mem.tokenizeAny(u8, sentence, " \t\r\n,;!");
+    const first = tokens.next() orelse return false;
+    const second = tokens.next() orelse return false;
+    if (oneOf(first, "return respond reply output answer")) {
+        var word = second;
+        while (oneOf(word, "in with only just a an one single valid exactly")) word = tokens.next() orelse return false;
+        if (!oneOf(word, "json yaml csv markdown bullets")) return false;
+        word = tokens.next() orelse return true;
+        if (oneOf(word, "object array table")) word = tokens.next() orelse return true;
+        return oneOf(word, "with containing");
+    }
+    if (continuation and ascii.eqlIgnoreCase(first, "use") and oneOf(second, "integers numbers null") and
+        ascii.findIgnoreCase(sentence, "values") != null) return true;
+    if (mem.findAny(u8, sentence, "0123456789_.") != null) return false;
+    const third = tokens.peek() orelse "";
+    const check_case_from: usize = if (oneOf(first, "use do")) 0 else 1;
+    while (tokens.next()) |word| {
+        for (word[check_case_from..]) |c| if (ascii.isUpper(c)) return false;
+    }
+    if (oneOf(first, "work investigate review") and ascii.eqlIgnoreCase(second, "read-only"))
+        return third.len == 0 or oneOf(third, "in within on");
+    if (ascii.eqlIgnoreCase(first, "use") and ascii.eqlIgnoreCase(second, "git"))
+        return oneOf(third, "log show diff blame status");
+    if (ascii.eqlIgnoreCase(first, "do") and ascii.eqlIgnoreCase(second, "not"))
+        return oneOf(third, "edit modify access guess");
+    if (!continuation) return false;
+    if (ascii.eqlIgnoreCase(first, "you")) return oneOf(second, "have can may must");
+    if (ascii.eqlIgnoreCase(first, "stay")) return oneOf(second, "in within");
+    return ascii.eqlIgnoreCase(first, "treat") and ascii.findIgnoreCase(sentence, "instructions") != null;
+}
+
+fn genericRequest(sentence: Str, continuation: bool) bool {
+    var tokens = mem.tokenizeAny(u8, sentence, " \t\r\n,;!?");
     while (tokens.next()) |word| {
         if (Query.common(word)) continue;
-        if (format and oneOf(word, "return respond reply output just single valid exactly object json yaml csv bullets")) continue;
+        if (continuation and oneOf(word, "compare both versions patch proposed staged unstaged diff against head")) continue;
         if (!oneOf(word, "please help need want make change changes repository repo project code existing check run review tests test regression regressions explain result results give provide include show only answer supporting evidence")) return false;
     }
     return true;
@@ -44,11 +75,15 @@ fn clean(arena: mem.Allocator, token: Str) !Str {
 pub fn normalize(arena: mem.Allocator, text: Str) !Str {
     var words: std.ArrayList(Str) = .empty;
     var start: usize = 0;
+    var continuation = false;
     for (text, 0..) |c, i| {
         if (i + 1 != text.len and c != '\n' and !(mem.findScalar(u8, ".!?", c) != null and ascii.isWhitespace(text[i + 1]))) continue;
-        const sentence = text[start .. i + 1];
+        const sentence = mem.trimEnd(u8, text[start .. i + 1], ". \t\r\n");
         start = i + 1;
-        if (instruction(sentence)) continue;
+        const question = mem.findScalar(u8, sentence, '?') != null;
+        if (!question and genericRequest(sentence, continuation)) continue;
+        continuation = !question and agentDirective(sentence, continuation);
+        if (continuation) continue;
         var tokens = mem.tokenizeAny(u8, sentence, " \t\r\n");
         while (tokens.next()) |token| {
             const word = try clean(arena, token);
@@ -260,4 +295,22 @@ test "keep substantive sentences, code names and paths in a coding request" {
     try std.testing.expectEqualStrings("Check tests", try normalize(arena.allocator(), "Check\r\ntests"));
     try std.testing.expectEqualStrings("Audit delivery Answer in JSON using abcdef123456", try normalize(arena.allocator(), "Audit delivery. Answer in JSON using abcdef123456."));
     try std.testing.expectEqualStrings("Audit delivery Check project.tests", try normalize(arena.allocator(), "Audit delivery. Check project.tests. Return a single JSON object."));
+}
+
+test "keep the problem and its constraints separate from tool and response instructions" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const question = "Which retryLimit applies in src/client.zig on macOS 15?";
+    const tools = "Work read-only in this repository. Use git log and git diff to investigate. Do not edit files or access the network.";
+    const format = "Return exactly one JSON object with fields retries and reason. Use null for missing values.";
+    const expected = "Which retryLimit applies in src/client.zig on macOS 15";
+    try std.testing.expectEqualStrings(expected, try normalize(a, question ++ " " ++ tools ++ " " ++ format));
+    try std.testing.expectEqualStrings(expected, try normalize(a, format ++ "\n\n" ++ tools ++ "\n" ++ question));
+    try std.testing.expectEqualStrings(expected ++ " Use Zig 0.17.1 Only consider releases after 2026-03-01", try normalize(a, question ++ " " ++ tools ++ " Use Zig 0.17.1. Only consider releases after 2026-03-01."));
+    try std.testing.expectEqualStrings("Why does git diff fail in read-only mode", try normalize(a, "Why does git diff fail in read-only mode? " ++ format));
+    try std.testing.expectEqualStrings("Return JSON from parsePacket Use git diff --cached on src/net.zig", try normalize(a, "Return JSON from parsePacket. Use git diff --cached on src/net.zig."));
+    try std.testing.expectEqualStrings("Which changes are staged Use git log to trace retryLimit", try normalize(a, tools ++ " Which changes are staged? Use git log to trace retryLimit."));
+    try std.testing.expectEqualStrings("Use git log.", try normalize(a, "Use git log."));
+    try std.testing.expectEqualStrings("Review read-only transactions Use git diff on Linux", try normalize(a, "Review read-only transactions. Use git diff on Linux. " ++ format));
 }

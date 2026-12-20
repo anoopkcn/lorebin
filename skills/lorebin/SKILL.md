@@ -23,9 +23,11 @@ Run one direct command per tool call. Read the result and exit status before con
 | Where did this worker stop? | `lorebin list --mine --json` then `lorebin show ID --handoff --json` with the task ID |
 | What did the project finish or learn? | `lorebin list --records`, optionally with `--type task`, `note`, `fact` or `rule` |
 
-Search for the symptom, identifier or affected file. Follow replacements and read the passage, context and check history. For a patch, relate the changed lines to a specific assumption and a way to test it. `--diff` covers unstaged changes to tracked files. Check untracked files separately.
+Give `recall` the question itself. Keep symptoms, identifiers, paths and conditions such as versions, platforms and dates. Leave out tool instructions and the requested answer format. For a patch, relate the changed lines to a specific assumption and a way to test it. `--diff` covers unstaged changes to tracked files. Check untracked files separately.
 
-If a match only answers part of the question, say what remains unknown. Try a term from the passage, `search --local QUERY` or a larger `--limit` or `--max-bytes`. Check `.result.correction` and `.result.omitted` in recall JSON. Continue from the code or tests when the records run out.
+Check each requested answer against the passage, its context, replacements and check history. Use `resolve` for approved settings and an exact run lookup for measurements. A benchmark duration cannot establish an approved cache lifetime. Cite what the evidence supports, leave missing values unknown and report conflicting sources together.
+
+For gaps, try a term from the passage, `search --local QUERY` or a larger `--limit` or `--max-bytes`. Check `.result.correction` and `.result.omitted` in recall JSON. Continue from the code or tests when the records run out.
 
 ### Read the memory and its timeline
 
