@@ -210,11 +210,15 @@ test ! -e "$tmp/custom codex/hooks.json"
 test -z "$("$bin" skill --hook)"
 test "$("$bin" skill --hook --agent antigravity </dev/null)" = '{}'
 test -z "$("$bin" skill --hook --agent codex)"
+notice=$(cd checkout/src && "$bin" skill --hook)
+printf '%s\n' "$notice" | grep -Fq "Lorebin records in $(cd checkout && pwd -P)/.lorebin. Check relevant records"
+printf '%s\n' "$notice" | grep -Fq 'Read the lorebin skill once per conversation. On later turns, reuse it without announcing it.'
+printf '%s\n' "$notice" | grep -Fq 'Reread only sections missing from context.'
+test "$(cd checkout/src && "$bin" skill --hook --agent codex)" = "$notice"
 jq -n --arg cwd "$tmp/checkout/src" '{hookEventName: "SessionStart", cwd: $cwd}' | "$bin" skill --hook --agent antigravity |
-    jq -e --arg root "$(cd checkout && pwd -P)" '.injectSteps[0].systemMessage.systemMessage | startswith("This project has Lorebin records in \($root)/.lorebin. ")' >/dev/null
+    jq -e --arg notice "$notice" '.injectSteps[0].systemMessage.systemMessage == $notice' >/dev/null
 expect_invalid --hook --agent unknown
 expect_invalid --hook --agent codex --agent pi
-(cd checkout/src && "$bin" skill --hook) | grep -Fq "Lorebin records in $(cd checkout && pwd -P)/.lorebin. Use the lorebin skill"
 "$bin" skill --hook --help | grep -Fq -- '--agent'
 expect_invalid --hook --project
 

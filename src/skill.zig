@@ -510,7 +510,10 @@ pub fn notice(arena: mem.Allocator, io: Io, agent: ?Agent) !Str {
     while (!exists(io, try Dir.path.join(arena, &.{ path, ".lorebin" }), false)) {
         path = Dir.path.dirname(path) orelse return if (structured) "{}\n" else "";
     }
-    const text = try std.fmt.allocPrint(arena, "This project has Lorebin records in {s}{c}.lorebin. Use the lorebin skill before you investigate or change code here. Skip routine edits unless asked to track them.", .{ path, Dir.path.sep });
+    const text = try std.fmt.allocPrint(arena, "This project has Lorebin records in {s}{c}.lorebin. " ++
+        "Check relevant records before investigating or changing code. Skip routine edits unless asked to track them. " ++
+        "Read the lorebin skill once per conversation. On later turns, reuse it without announcing it. " ++
+        "Reread only sections missing from context.", .{ path, Dir.path.sep });
     if (!structured) return mem.concat(arena, u8, &.{ text, "\n" });
     const steps = [_]struct { systemMessage: struct { systemMessage: Str } }{.{ .systemMessage = .{ .systemMessage = text } }};
     return mem.concat(arena, u8, &.{ try std.json.Stringify.valueAlloc(arena, .{ .injectSteps = &steps }, .{}), "\n" });
