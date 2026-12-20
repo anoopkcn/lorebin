@@ -9,16 +9,16 @@ Records are Markdown files in a `.lorebin/` directory. Lorebin works offline and
 
 ## Does it help when the history is already in Git?
 
-It helped with questions about past measurements. On Lorebin's own repository, two coding models answered 30 questions about the project. With the Git history they were right in 51 of 60 attempts. With the project's Lorebin records they were right in 60 of 60, both with the Git history and without it.
+Two coding models answered 30 questions about Lorebin's own repository. They passed 52 of 60 attempts with Git history alone, 58 of 60 with Lorebin records alone and 60 of 60 with both.
 
-All nine misses were questions about a past measurement. One example is how many searches got worse when spelling correction was added. Git kept the code change, and the [saved measurement](.lorebin/records/8f7nw2bfyc40/RECORD.md) kept the count. Code reviews, investigations and questions with missing information were answered correctly in every setup.
+The biggest difference was in recovering past measurements. The models passed 5 of 12 attempts with Git alone, 11 of 12 with Lorebin alone and 12 of 12 with both. For example, with Git alone neither model could say how often spelling correction pushed a useful result out of first place. With the [saved measurement](.lorebin/records/8f7nw2bfyc40/RECORD.md) available, both recovered the count of three.
 
-The records also made those answers cheaper to find. On the measurement questions, sessions with the records alone used about a quarter of the input tokens of sessions with Git alone. On the other 24 questions the setups used about the same number of tokens.
+On the measurement questions, each setup with records used about a quarter of the input tokens used with Git alone. On the other 24 questions, each model's input totals with records were within 10% of its total with Git alone.
 
 <details>
 <summary>See the chart and the method</summary>
 
-Claude Sonnet 5.5 and GPT-6.1 Terra each tried the same 30 questions in three setups, which makes 180 sessions. Every session used Lorebin 0.14.0, started from the same source files and only read the project. The setups were the Git history alone, the 137 original records without the Git history, and both together. Each question ran once per model and setup, so a single answer can change from run to run.
+Claude Sonnet 5.5 and GPT-6.1 Terra each tried the same 30 questions in three setups, which makes 180 sessions. Every session used a development build after 0.14.3, started from the same source files and only read the project. The setups were the Git history alone, the 137 original records without the Git history, and both together. Each question ran once per model and setup, so a single answer can change from run to run.
 
 ![Tasks passed, median calls, median seconds and input tokens for each model and setup](website/assets/project.svg)
 

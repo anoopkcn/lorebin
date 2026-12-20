@@ -115,49 +115,55 @@ test('lookup diagnostics count only cases with a designated record and keep unkn
     assert.equal(variants.recall,tasks[row.task].question)
     assert(variants.instructions.includes(variants.recall))
     assert(variants.session.includes('Git history') && !variants.session.includes('\n'))
-    for (const arm of [row.before,row.after]) {
-      assert.equal(Boolean(arm.review),Boolean(tasks[row.task].edit))
-      assert.deepEqual(Object.keys(arm).filter(k=>k!=='review'),Object.keys(variants))
-      for (const hits of Object.values(arm)) {
-        assert(hits.length<=3)
-        assert.equal(new Set(hits).size,hits.length)
-      }
+    assert.deepEqual(row.after,row.before)
+    assert.equal(Boolean(row.after.review),Boolean(tasks[row.task].edit))
+    assert.deepEqual(Object.keys(row.after).filter(k=>k!=='review'),Object.keys(variants))
+    for (const hits of Object.values(row.after)) {
+      assert(hits.length<=3)
+      assert.equal(new Set(hits).size,hits.length)
     }
   }
-  const recall = compareLookups(rows,'recall'), review = compareLookups(rows,'review')
-  assert.equal(recall.cases,28)
-  assert.equal(review.cases,10)
-  assert.deepEqual(review[1].gains,['planner','ignored'])
-  for (const [kind,expected] of Object.entries({
-    recall:[21,26,24,27],prose:[21,26,24,27],instructions:[17,26,18,27],session:[4,10,9,17],review:[3,5,7,8]
+  for (const [kind,[first,topThree]] of Object.entries({
+    recall:[26,27],prose:[26,27],instructions:[26,27],session:[10,17],review:[5,8]
   })) {
     const result = compareLookups(rows,kind)
-    assert.deepEqual([result[1].before,result[1].after,result[3].before,result[3].after],expected)
-    for (const k of [1,3]) assert.deepEqual(result[k].losses,[])
+    assert.equal(result.cases,kind==='review'?10:28)
+    assert.deepEqual([result[1].after,result[3].after],[first,topThree])
   }
+})
+
+test('equal first-hit counts can hide different questions gained and lost',()=>{
+  const planner = tasks.planner.sources[0], boundary = tasks.boundary.sources[0]
+  const result = compareLookups([
+    {task:'planner',before:{review:[boundary,planner]},after:{review:[planner]}},
+    {task:'boundary',before:{review:[boundary]},after:{review:[]}}
+  ],'review')
+  assert.deepEqual(result[1],{before:1,after:1,gains:['planner'],losses:['boundary']})
+  assert.deepEqual(result[3],{before:2,after:1,gains:[],losses:['boundary']})
 })
 
 test('replay all 180 published attempts against the schedule and patches',()=>{
   const data = JSON.parse(file('results.json'))
   const lookups = JSON.parse(file('lookup.json'))
   validate(data)
-  for (const key of ['revision','head','tree','commits','records']) assert.deepEqual(data.fixture[key],lookups.fixture[key])
+  assert.deepEqual(data.fixture,lookups.fixture)
   const patches = Object.fromEntries(lookups.rows.map(row=>[row.task,row.patch]))
   const {overall,sections,models:byModel} = groups(data)
+  const invalid = []
   for (const [name,run] of Object.entries(data.runs)) {
-    assert.equal(run.rows.length,90)
     for (const row of run.rows) {
       assert.equal(row.patch,patches[row.task])
-      assert.equal(row.intact,true)
-      assert(row.answer && row.status==='ok')
+      assert.equal(row.status,'ok')
+      if (row.answer===null) invalid.push([name,row.task,row.arm])
     }
     const {shared,paired} = byModel[name]
     for (const arm of arms) assert.equal(paired[arm].count,shared.length)
     for (const task of shared) assert(run.rows.filter(r=>r.task===task).every(passed))
   }
-  assert.deepEqual(arms.map(arm=>overall[arm].passed),[51,60,60])
-  assert.deepEqual(arms.map(arm=>sections.measurement[arm].passed),[3,12,12])
-  assert.deepEqual(arms.map(arm=>overall[arm].lookups),[0,24,26])
+  assert.deepEqual(invalid,[['sonnet','append','lorebin']])
+  assert.deepEqual(arms.map(arm=>overall[arm].passed),[52,58,60])
+  assert.deepEqual(arms.map(arm=>sections.measurement[arm].passed),[5,11,12])
+  assert.deepEqual(arms.map(arm=>overall[arm].lookups),[0,24,27])
   for (const arm of arms) {
     assert.equal(overall[arm].count,60)
     assert.equal(overall[arm].passed,Object.values(sections).reduce((n,s)=>n+s[arm].passed,0))

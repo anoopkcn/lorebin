@@ -8,7 +8,10 @@ const {read,intact} = require('./fixture.cjs')
 const {names,arms,schedule,prompt,parseAnswer,analyze,protocol,seconds} = require('./run.cjs')
 
 const json = file=>JSON.parse(read(file))
-const collectedProtocol = 'e69d8d86f9149811fb92b382478e5677d94f0a7730f6426f3408eaa65617d2a6'
+const collectedProtocols = new Set([
+  'e69d8d86f9149811fb92b382478e5677d94f0a7730f6426f3408eaa65617d2a6',
+  '3650f9051d24fec1dc6da274b2acafab0c24abcfdb2bd0508b8b67c3216c0f68'
+])
 const labels = {git:'Git',lorebin:'Lorebin',records:'Git + Lorebin'}
 const categories = {review:'Diff review',investigation:'Investigation',measurement:'Measurement',uncertainty:'Missing information'}
 const passed = r=>r.status==='ok' && r.intact && isDeepStrictEqual(r.answer,tasks[r.task].answer)
@@ -71,7 +74,7 @@ function validate(data) {
   for (const value of [fixture.records.hash,fixture.binary]) assert.match(value,/^[0-9a-f]{64}$/)
   assert.deepEqual(Object.keys(runs).sort(),Object.keys(names).sort())
   const runner = runs.sonnet.protocol
-  assert(runner===collectedProtocol || runner===protocol())
+  assert(collectedProtocols.has(runner) || runner===protocol())
   const patches = new Map()
   for (const [name,run] of Object.entries(runs)) {
     assert.deepEqual(Object.keys(run).sort(),['client','model','protocol','rows','seconds'])

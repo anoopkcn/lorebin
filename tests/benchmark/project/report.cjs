@@ -71,9 +71,9 @@ function report(data) {
   }
   return [
     '# Git and Lorebin on 30 Lorebin questions',
-    'Sonnet and Terra answered correctly in '+ratio(overall.git)+' attempts with Git history, '+ratio(overall.lorebin)+' with Lorebin records and no Git history, and '+ratio(overall.records)+' with both. Each answer had to get every field right. Each task ran once per model and setup. Every session used '+data.fixture.version.replace('lorebin','Lorebin')+'.',
+    'Sonnet and Terra answered correctly in '+ratio(overall.git)+' attempts with Git history, '+ratio(overall.lorebin)+' with Lorebin records and no Git history, and '+ratio(overall.records)+' with both. Each answer had to get every field right. Each task ran once per model and setup. The [build used in every session](README.md#limits-of-this-comparison) reported `'+data.fixture.version+'`.',
     'These were read-only questions about one project. They tested code review, investigations and the recovery of past measurements. The [earlier study](../history/RESULTS.md) also tested code changes.',
-    '![Tasks passed and median calls and seconds on the same successful tasks](../../../website/assets/project.svg)',
+    '![Tasks passed, median tool calls, median seconds and input tokens by model and setup](../../../website/assets/project.svg)',
     'The medians cover only tasks the model passed in all three setups. Compare bars within one model and metric. Input tokens are totals for all 30 questions.',
     '## Where the scores changed',
     table(['Question type',...Object.values(labels)],breakdown),
