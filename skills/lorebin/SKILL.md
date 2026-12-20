@@ -40,7 +40,11 @@ Use `lorebin show ID --full --json` for a saved record. An ID, unique prefix or 
 | `memory.revision` | Compare with an action's `revision` to tell whether it concerns the current content. |
 | `record.revision` | Use this exact Markdown revision for `--revision HASH` and citations such as `--based-on ID@HASH`. Timeline changes can change this hash. |
 
-Use `lorebin timeline ID --json` for live ownership in `.result.claim`. The timeline in `show` contains saved actions only. Use `show ID --history` for saved revisions and task attempts. To trace a conclusion, use `show ID --explain` or add `--reverse` to see what depends on it.
+Use `lorebin timeline ID --json` for live ownership in `.result.claim`. The timeline in `show` contains saved actions only. Use `show ID --history` for saved revisions and task attempts. Use `show ID --explain` to trace a conclusion or `show ID --impact` to find memories that may need review. Each `via` entry keeps the original link direction. Traces skip pins to older revisions.
+
+Use `link SOURCE TARGET` to infer the verb from the two types. Order matters. `link RULE FACT` means the rule assumes the fact. Check the claim with `--dry-run` when unsure. Use `link SOURCE VERB TARGET` for another meaning, such as `link FACT based-on NOTE@HASH`. Use `unlink SOURCE TARGET` in the same order. Specify the verb if several links match. Only the source changes.
+
+Use `show FACT --relation assumes` to find rules that rely on a fact.
 
 For a cited measurement, find `kind` equal to `BASED-ON` in `.result.memory.links`. Read its `target` at the cited `revision` with `lorebin show ID --revision HASH --format markdown`. Compare with `lorebin show ID --format markdown` for today's value. Without a pin, history may leave the exact value uncertain.
 
@@ -118,7 +122,7 @@ Use `lorebin list` for open tasks and incoming suggestions. For a status request
 | What can I take? | `list --ready --tag TAG --json` shows eligible tasks in `.result`. Omit the tag for all eligible tasks. `list --blocked` shows tasks waiting on prerequisites. |
 | Is my claim still live? | `show CLAIM --json` gives `.result.attempt`. Check actor, status and expiry before publishing. |
 
-Use `--depends-on TASK` for prerequisites, `--require-check` for a passing check and `--review human`, `independent` or `both` for review of a task's result.
+Use `add TITLE --link TASK` to create work that requires a prerequisite task to close first. Use `--require-check` for a passing check and `--review human`, `independent` or `both` for review of a task's result.
 
 1. For authorized work, run `lorebin claim TASK --request-id KEY --json`. Use `.result.attempt.id` as `CLAIM` and `.result.attempt.task` as `TASK`. Omit the task only to take the next eligible job. `.result.empty` means a poll took nothing. Renew a live lease with `claim CLAIM --renew`.
 2. Read `show TASK --handoff`. Run the check or use a verified result supplied for this attempt. Save a note with `report CLAIM --check passed --metric rows=2 --message TEXT --json` using the actual outcome and measurements. Confirm the report with `show REPORT --format markdown` using `.result.id`.

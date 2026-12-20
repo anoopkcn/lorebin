@@ -230,13 +230,20 @@ pub fn lockSlug(p: Project, registry: ?Registry, id: Str, slug: Str) !Io.File {
 }
 
 pub fn validateLinks(p: Project, record: Record) !void {
+    if (record.invalidTaskStatus()) {
+        diagnostic(.red, "Only a task can be OPEN or CLOSED.", .{});
+        return error.InvalidInput;
+    }
     for (record.links) |link| {
         if (record.summary.state == .suggested and isId(link.target) and !try p.hasRecord(link.target)) return error.MissingRecord;
-        if (link.kind != .OVERRIDES and link.kind != .@"CONSTRAINED-BY" and link.kind != .SUPERSEDES) continue;
-        if (mem.eql(u8, link.target, record.summary.id)) return error.InvalidInput;
+        if (!link.kind.checksTarget()) continue;
+        if (mem.eql(u8, link.target, record.summary.id)) {
+            diagnostic(.red, "{t} requires two different memories.", .{link.kind});
+            return error.InvalidInput;
+        }
         const target = try p.read(link.target);
         if (record.domain().issue(link.kind, target.domain())) |reason| {
-            diagnostic(.red, "{s} ({s}).", .{ reason, link.target });
+            diagnostic(.red, "{s}. Received {t} -> {t} ({s}).", .{ reason, record.summary.type, target.summary.type, link.target });
             return error.InvalidInput;
         }
     }

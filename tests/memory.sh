@@ -106,7 +106,7 @@ latest=$("$bin" add --type fact 'Follow the new retry limit' --supersedes "$mixe
 ' >/dev/null
 
 prerequisite=$("$bin" add 'Get the report')
-work=$("$bin" add 'Retry investigation' --slug retry --depends-on "$prerequisite" --next 'Replay a timeout.')
+work=$("$bin" add 'Retry investigation' --slug retry --requires "$prerequisite" --next 'Replay a timeout.')
 "$bin" edit retry --append Attempts --message 'Purging the cache failed.' >/dev/null
 "$bin" edit retry --append Findings --message 'Only timeouts reproduced.' >/dev/null
 "$bin" list --type task --json | jq -e --arg work "$work" 'any(.result[]; .id == $work)' >/dev/null
@@ -197,7 +197,7 @@ reject 3 claim no-such-task
 "$bin" add "Fix the retry logic" --slug retry-fix --subject sender.retries --based-on yield --file settings --next "Replay one failure." --json >added
 fix=$(jq -er '.result | select(.type=="task" and .status=="OPEN") | .id' added)
 rev=$(jq -er '.result.revision' added)
-docs=$("$bin" add "Update documentation" --depends-on retry-fix)
+docs=$("$bin" add "Update documentation" --requires retry-fix)
 "$bin" list --ready --json | jq -e --arg fix "$fix" --arg docs "$docs" 'any(.result[]; .id==$fix) and all(.result[]; .id!=$docs)' >/dev/null
 "$bin" edit retry-fix --append Resolution --message "Initial fix." >/dev/null
 "$bin" edit retry-fix --append "Next step (second run)" --message "Retry the slow lane." >/dev/null

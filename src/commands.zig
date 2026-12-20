@@ -2,7 +2,7 @@ const std = @import("std");
 const Str = []const u8;
 
 pub const Task = enum { list, claim, renew, report, release, finish, reopen };
-pub const Show = enum { item, handoff, history, references, evidence, explain };
+pub const Show = enum { item, handoff, history, references, evidence, explain, impact };
 pub const Suggestion = enum { list, history, review, request, reply, accept, dismiss, withdraw, process };
 pub const Draft = enum { list, edit, submit, discard };
 pub const Project = enum { show, init, status, list, join, leave, connections, connect, disconnect, scope, discover, prefer, forget, fork, upgrade };
@@ -16,6 +16,8 @@ pub const Command = union(enum) {
     show: Show,
     edit,
     remove,
+    link,
+    unlink,
     resolve,
     timeline,
     task: Task,
@@ -49,6 +51,8 @@ pub const public_commands: []const Command = &.{
     .{ .list = .overview },
     .{ .show = .item },
     .edit,
+    .link,
+    .unlink,
     .remove,
     .search,
     .recall,
@@ -91,6 +95,13 @@ fn completeGroup(w: *std.Io.Writer, fish: bool, group: Str, actions: Str) !void 
     }
 }
 
+const Relation = @import("Record.zig").Relation;
+
+pub const creation_links = [_]Relation{
+    .SOURCE,     .@"BASED-ON", .@"DERIVED-FROM", .@"CONSTRAINED-BY", .CONTRADICTS,
+    .SUPERSEDES, .OVERRIDES,   .@"DEPENDS-ON",
+};
+
 pub fn completion(arena: std.mem.Allocator, shell: Str) !Str {
     const names = comptime blk: {
         var text: Str = "";
@@ -108,8 +119,25 @@ pub fn completion(arena: std.mem.Allocator, shell: Str) !Str {
         try w.writeAll(if (zsh) "_lorebin() {\n local topic=$words[2] choices\n case $topic in\n" else "_lorebin() {\n local topic=\u{24}{COMP_WORDS[1]} choices\n case \"$topic\" in\n");
     }
     try completeGroup(w, fish, "list", "--context --tool --dependency --inbox --outbox --records --all --ready --mine --blocked --needs-me --drafts --status --type --tag --file --limit --updated --reverse");
-    try completeGroup(w, fish, "add", "--data --context --type --review --require-check --depends-on --tag --slug --message --source --inbox --draft --to");
-    try completeGroup(w, fish, "show", "--brief --full --handoff --history --references --evidence --explain --revision --format --reverse --depth --limit --context --tool --dependency");
+    const add_links = comptime blk: {
+        @setEvalBranchQuota(5000);
+        var flags: Str = " --link --origin";
+        for (creation_links) |kind| flags = flags ++ " --" ++ kind.name(.option);
+        break :blk flags;
+    };
+    try completeGroup(w, fish, "add", "--data --context --type --review --require-check --tag --slug --message --inbox --draft --to" ++ add_links);
+    try completeGroup(w, fish, "edit", "--title --append --replace --revision --draft --data --context --add-tag --remove-tag --add-file --remove-file");
+    const link_args = comptime blk: {
+        @setEvalBranchQuota(5000);
+        var args: Str = "--dry-run --revision";
+        for (std.enums.values(Relation)) |kind| {
+            if (kind != .ORIGIN) args = args ++ " " ++ kind.name(.option);
+        }
+        break :blk args;
+    };
+    try completeGroup(w, fish, "link", link_args);
+    try completeGroup(w, fish, "unlink", link_args);
+    try completeGroup(w, fish, "show", "--brief --full --handoff --history --references --evidence --explain --impact --relation --revision --format --depth --limit --context --tool --dependency");
     try completeGroup(w, fish, "doctor", "--stale --since --limit --tool --dependency");
     try completeGroup(w, fish, "timeline", "--verify --input --plan --due --changed --closed --data --start --complete --cancel --outcome --note --context --tool --dependency --revision");
     try completeGroup(w, fish, "claim", "--review --lease --tag --renew --release --reason");

@@ -195,7 +195,7 @@ pub const Inputs = struct {
         defer _ = inputs.path.remove(id);
         for (rec.links) |link| {
             switch (link.kind) {
-                .@"BASED-ON", .@"DERIVED-FROM", .@"CONSTRAINED-BY", .@"DEPENDS-ON" => {},
+                .@"BASED-ON", .@"DERIVED-FROM", .@"CONSTRAINED-BY", .@"DEPENDS-ON", .ASSUMES => {},
                 .SOURCE => if (rec.summary.type == .note) continue,
                 else => continue,
             }
@@ -578,6 +578,7 @@ fn handleSuggestion(s: State, registry: ?Registry, actor: Principal, r: Request)
         if (rec.summary.type == .task and !rec.taskHasStatus("OPEN")) return error.InvalidInput;
         if (rec.actions.len != 0) return error.InvalidInput;
         try Workflow.validateWrite(null, rec);
+        try p.validateLinks(rec);
         const id = try s.id("s-");
         try logEvent(s, actor, r, id);
         try s.write("INSERT INTO proposals VALUES(?,?,?,'pending',NULL,NULL)", .{ id, actor.name, body });

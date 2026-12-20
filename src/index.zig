@@ -28,7 +28,7 @@ const preview = @import("preview.zig");
 const recall_query = @import("recall_query.zig");
 const retrieval = @import("retrieval.zig");
 const Result = retrieval.Result;
-const schema_version: c_int = 17;
+const schema_version: c_int = 18;
 const min_staged_hits = 128;
 const max_tag_rows: usize = 2048;
 
@@ -494,7 +494,7 @@ pub fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool)
         \\    JOIN links l ON l.target = s.id WHERE l.kind = 'SUPERSEDES'
         \\)
     ;
-    const candidates = " SELECT s.doc, h.doc IS NOT NULL, s.id, h.estimate, s.kind, s.status, s.created FROM ";
+    const candidates = " SELECT s.doc, h.doc IS NOT NULL, s.id, h.estimate, s.kind, s.status, s.created, s.revision FROM ";
     const joined = " w CROSS JOIN records s ON s.doc = w.doc LEFT JOIN hits h ON h.doc = w.doc";
     const text_only = " SELECT doc, 1, id, estimate, kind, status, created FROM hits";
     const selection = if (has_links)
@@ -531,6 +531,7 @@ pub fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool)
             preview_terms |= estimate.matched;
             try entries.putNoClobber(arena, id, .{
                 .id = id,
+                .revision = if (has_links) try sqlite.copyColumn(arena, stmt, 7) else "",
                 .created = try sqlite.copyColumn(arena, stmt, 6),
                 .source = .{ .pending = .{ .doc = doc, .estimate = estimate, .kind = kind } },
                 .files = try reader.strings(arena, .files, doc),

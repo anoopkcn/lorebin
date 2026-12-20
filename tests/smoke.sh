@@ -57,7 +57,7 @@ trap 'rm -rf "$tmp"' EXIT
     "$bin" add "Use batches of 16" --type rule --subject sender.batch --data '{"limit":16}' --slug batch-default
     "$bin" add "Priority lane" --type rule --subject sender.batch --context lane=priority --data '{"limit":4}' --overrides batch-default
     "$bin" resolve sender.batch --context lane=priority | grep -q '^sender.batch  \[resolved\]        {"limit":4}$'
-    "$bin" show batch-default --explain --reverse | grep -q 'Priority lane'
+    "$bin" show batch-default --impact | grep -q 'Priority lane'
 
     printf '%s\n' 'flushCache();' >src/cache.zig
     note=$("$bin" add "Flush on exit" --type fact --message "Call flushCache on exit.")

@@ -112,13 +112,102 @@ pub const Relation = enum {
     INFORMS,
     PRODUCES,
     @"DERIVED-FROM",
+    MANDATES,
+    ASSUMES,
+    GOVERNS,
+    IMPLEMENTS,
+    TESTS,
+    GUIDES,
+    EXPLAINS,
+    ASSESSES,
+    PROMPTS,
+    CORROBORATES,
+
+    pub const Signature = struct {
+        source: Kind,
+        target: Kind,
+        impact: enum { forward, backward, both },
+    };
+
+    pub fn signature(relation: Relation) ?Signature {
+        return switch (relation) {
+            .OVERRIDES => .{ .source = .rule, .target = .rule, .impact = .backward },
+            .MANDATES => .{ .source = .rule, .target = .task, .impact = .forward },
+            .ASSUMES => .{ .source = .rule, .target = .fact, .impact = .backward },
+            .GOVERNS => .{ .source = .rule, .target = .note, .impact = .forward },
+            .IMPLEMENTS => .{ .source = .task, .target = .rule, .impact = .backward },
+            .@"DEPENDS-ON" => .{ .source = .task, .target = .task, .impact = .backward },
+            .TESTS => .{ .source = .task, .target = .fact, .impact = .backward },
+            .PRODUCES => .{ .source = .task, .target = .note, .impact = .forward },
+            .INFORMS => .{ .source = .fact, .target = .rule, .impact = .forward },
+            .GUIDES => .{ .source = .fact, .target = .task, .impact = .forward },
+            .CONTRADICTS => .{ .source = .fact, .target = .fact, .impact = .both },
+            .EXPLAINS => .{ .source = .fact, .target = .note, .impact = .forward },
+            .ASSESSES => .{ .source = .note, .target = .rule, .impact = .forward },
+            .PROMPTS => .{ .source = .note, .target = .task, .impact = .forward },
+            .SUPPORTS => .{ .source = .note, .target = .fact, .impact = .forward },
+            .CORROBORATES => .{ .source = .note, .target = .note, .impact = .forward },
+            .SOURCE, .@"BASED-ON", .@"DERIVED-FROM", .ORIGIN, .SUPERSEDES, .@"CONSTRAINED-BY" => null,
+        };
+    }
+
+    pub fn suggest(source: Kind, target: Kind) Relation {
+        for (std.enums.values(Relation)) |relation| {
+            const sig = relation.signature() orelse continue;
+            if (sig.source == source and sig.target == target) return relation;
+        }
+        unreachable;
+    }
+
+    pub fn verb(relation: Relation) Str {
+        return switch (relation) {
+            inline else => |kind| kind.name(.option),
+        };
+    }
+
+    pub fn parseVerb(value: Str) ?Relation {
+        for (std.enums.values(Relation)) |relation| {
+            if (std.ascii.eqlIgnoreCase(value, relation.verb())) return relation;
+        }
+        return null;
+    }
+
+    pub fn checksTarget(relation: Relation) bool {
+        return relation.signature() != null or relation == .SUPERSEDES or relation == .@"CONSTRAINED-BY";
+    }
+
+    pub fn follows(relation: Relation, impact: bool, outgoing: bool) bool {
+        const sig = relation.signature() orelse return outgoing != impact;
+        return switch (sig.impact) {
+            .forward => outgoing == impact,
+            .backward => outgoing != impact,
+            .both => true,
+        };
+    }
+
+    fn typeIssue(relation: Relation, source: Kind, target: Kind) ?Str {
+        if (relation == .CONTRADICTS) return null;
+        switch (relation) {
+            inline else => |kind| if (comptime kind.signature()) |sig| {
+                if (source != sig.source or target != sig.target) {
+                    if (kind == .@"DEPENDS-ON" and target != .task) return "DEPENDS-ON requires task -> task. Use --based-on to cite evidence";
+                    return @tagName(kind) ++ " requires " ++ @tagName(sig.source) ++ " -> " ++ @tagName(sig.target);
+                }
+            },
+        }
+        return null;
+    }
 
     pub fn isSource(kind: Relation) bool {
         return kind == .SOURCE or kind == .@"BASED-ON" or kind == .@"DERIVED-FROM";
     }
 
-    pub fn name(comptime relation: Relation, comptime format: enum { option, edit, label }) Str {
-        if (format == .edit and relation == .@"DEPENDS-ON") return "dependency";
+    pub fn isBasis(kind: Relation) bool {
+        return kind.isSource() or kind == .ASSUMES;
+    }
+
+    pub fn name(comptime relation: Relation, comptime format: enum { option, label }) Str {
+        if (relation == .@"DEPENDS-ON") return if (format == .label) "Requires" else "requires";
         return comptime blk: {
             const key = @tagName(relation);
             var buf: [key.len]u8 = undefined;
@@ -137,7 +226,41 @@ pub const Link = struct {
     target: Str,
     revision: ?Str = null,
     line: usize,
+
+    pub fn fromReference(kind: Relation, value: Str, line: usize) !Link {
+        const target = if (kind.isSource()) mem.sliceTo(value, '@') else value;
+        const pin = if (target.len < value.len) value[target.len + 1 ..] else null;
+        if (pin) |rev| if (!validRevision(rev)) return error.InvalidInput;
+        return .{ .kind = kind, .target = target, .revision = pin, .line = line };
+    }
+
+    pub fn reference(link: Link, arena: mem.Allocator) !Str {
+        const revision_id = link.revision orelse return link.target;
+        return arena.print("{s}@{s}", .{ link.target, revision_id });
+    }
 };
+
+test "each pair of memory types suggests exactly one verb and checks its direction" {
+    const kinds = [_]Kind{ .rule, .task, .fact, .note };
+    const matrix = [_][4]Str{
+        .{ "overrides", "mandates", "assumes", "governs" },
+        .{ "implements", "requires", "tests", "produces" },
+        .{ "informs", "guides", "contradicts", "explains" },
+        .{ "assesses", "prompts", "supports", "corroborates" },
+    };
+    for (kinds, matrix) |from, row| {
+        for (kinds, row) |to, verb| {
+            const suggested = Relation.suggest(from, to);
+            try std.testing.expectEqualStrings(verb, suggested.verb());
+            try std.testing.expectEqual(suggested, Relation.parseVerb(verb).?);
+            for (std.enums.values(Relation)) |other| {
+                const sig = other.signature() orelse continue;
+                try std.testing.expectEqual(other == suggested, sig.source == from and sig.target == to);
+                try std.testing.expectEqual(other == suggested or other == .CONTRADICTS, other.typeIssue(from, to) == null);
+            }
+        }
+    }
+}
 
 const Property = struct { key: Str, value: Str, span: Str };
 
@@ -162,6 +285,7 @@ actions: []const Timeline.Action = &.{},
 properties: []const Property = &.{},
 updated_key: usize = 0,
 slug_line: usize = 1,
+status_line: usize = 1,
 text: Str,
 files: []const Str,
 tags: []const Str,
@@ -436,7 +560,8 @@ pub fn parseInState(arena: mem.Allocator, id: Str, text: Str, known_revision: ?S
             content_start = lines.index orelse text.len;
             continue;
         }
-        const key = mem.trim(u8, line[2..colon.?], " \t");
+        const name = mem.trim(u8, line[2..colon.?], " \t");
+        const key = if (mem.eql(u8, name, "REQUIRES")) "DEPENDS-ON" else name;
         const end = if (mem.eql(u8, key, "DATA") or mem.eql(u8, key, "ACTION")) line.len else mem.findPos(u8, line, colon.? + 1, "<!--") orelse line.len;
         if (end < line.len and mem.findPos(u8, line, end + 4, "-->") == null) comment = true;
         const value = mem.trim(u8, line[colon.? + 1 .. end], " \t");
@@ -497,9 +622,8 @@ pub fn parseInState(arena: mem.Allocator, id: Str, text: Str, known_revision: ?S
             }
             var targets = mem.tokenizeAny(u8, value, ", \t");
             while (targets.next()) |target| {
-                const pin = if (relation.isSource()) mem.findScalar(u8, target, '@') else null;
-                if (pin) |pos| if (!validRevision(target[pos + 1 ..])) return invalid(path, line_no, "invalid pinned revision");
-                try links.append(arena, .{ .kind = relation, .target = if (pin) |pos| target[0..pos] else target, .revision = if (pin) |pos| target[pos + 1 ..] else null, .line = line_no });
+                const link = Link.fromReference(relation, target, line_no) catch return invalid(path, line_no, "invalid pinned revision");
+                try links.append(arena, link);
             }
         }
         saw_property = true;
@@ -543,6 +667,7 @@ pub fn parseInState(arena: mem.Allocator, id: Str, text: Str, known_revision: ?S
         .verified = verified,
         .properties = properties.items,
         .slug_line = slug_line,
+        .status_line = status_line,
         .suggestion = suggestion,
         .files = files.items,
         .tags = tags.items,
@@ -583,9 +708,10 @@ pub const Domain = struct {
     }
 
     pub fn issue(self: Domain, relation: Relation, target: Domain) ?Str {
+        if (relation.typeIssue(self.kind, target.kind)) |reason| return reason;
         switch (relation) {
             .OVERRIDES => {
-                if (self.kind != .rule or target.kind != .rule or self.subject == null or
+                if (self.subject == null or
                     !mem.eql(u8, self.subject.?, target.subject orelse "") or
                     self.conditions.len <= target.conditions.len or model.compare(target.conditions, self.conditions) != .matches)
                     return "OVERRIDES requires a broader rule on the same subject";
@@ -608,6 +734,11 @@ pub fn domain(record: *const Record) Domain {
 
 pub fn taskHasStatus(record: Record, status: Str) bool {
     return record.summary.state == .recorded and record.summary.type == .task and mem.eql(u8, record.summary.status.?, status);
+}
+
+pub fn invalidTaskStatus(record: Record) bool {
+    const status = record.summary.status orelse return false;
+    return record.summary.type != .task and (mem.eql(u8, status, "OPEN") or mem.eql(u8, status, "CLOSED"));
 }
 
 fn sectionEnd(record: *const Record, i: usize) usize {
@@ -690,9 +821,7 @@ fn changeField(record: Record, arena: mem.Allocator, field: @FieldType(Edit, "fi
             var parts = mem.tokenizeAny(u8, prop.value, separators);
             while (parts.next()) |part| {
                 const item = mem.trim(u8, part, " \t");
-                const rel = std.meta.stringToEnum(Relation, key);
-                const target = if (rel != null and rel.?.isSource()) mem.sliceTo(item, '@') else item;
-                if (mem.eql(u8, target, field.value.?)) {
+                if (mem.eql(u8, item, field.value.?)) {
                     if (field.action == .add) return record.text;
                     matched = true;
                 } else try values.append(arena, item);

@@ -220,7 +220,7 @@ fn references(s: Show, rec: Record, info: Context) !void {
                 try s.heading(kind.name(.label));
                 started = true;
             }
-            const id = if (link.revision) |rev| try s.arena.print("{s}@{s}", .{ link.target, rev }) else link.target;
+            const id = try link.reference(s.arena);
             try s.line(2, id, terminal.id_color);
         }
     }

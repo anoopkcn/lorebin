@@ -146,7 +146,7 @@ reject 1 reviewer timeline "$socket_fact" --cancel "$plan"
 author timeline "$socket_fact" --complete "$plan" --outcome failed >/dev/null
 host timeline "$socket_fact" --json | jq -e '.result.actions[-1] | .completed.actor=="alice" and .completed.outcome=="failed"' >/dev/null
 task=$(host add "Load config" --slug config --tag cfg --review both --require-check)
-dependent=$(host add "Start CLI" --depends-on config)
+dependent=$(host add "Start CLI" --requires config)
 implementation=$(author claim --tag cfg)
 reject 4 author finish "$implementation"
 printf 'name=demo\r\n' >author/config

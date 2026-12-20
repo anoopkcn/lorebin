@@ -115,7 +115,7 @@ pub const Result = struct {
             try list.replacements(match.superseded_by);
             try list.passages(record, match.passages, match.omitted_context);
             if (!shared_verification) try list.assessment(arena, match.check);
-            try list.links(match.sources.links);
+            try list.links(arena, match.sources.links);
             if (!list.shared_paths) try list.field("Path", try arena.print("{s}:{d}", .{ record.path, match.passages[0].line }));
         }
         if (list.shared_paths) try list.pathTemplate();
@@ -238,7 +238,7 @@ pub fn recall(project: Project, env: *const std.process.Environ.Map, text: ?Str,
         const context = try Context.collect(arena, record.*, item.primary, &remaining, .recall);
         var sources: std.ArrayList(Record.Link) = .empty;
         for (candidate.links) |link| {
-            if (link.kind.isSource() or (coverage != null and link.kind == .ORIGIN)) try sources.append(arena, link);
+            if (link.kind.isBasis() or (coverage != null and link.kind == .ORIGIN)) try sources.append(arena, link);
         }
         match.* = .{
             .project = candidate.project,

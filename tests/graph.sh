@@ -40,7 +40,7 @@ reject resolve sender --context driver=1 --context driver=1
 subject=sender.batch_size
 work=$("$bin" add 'Investigate batching' --slug investigate --subject "$subject" --next 'Measure losses')
 obs=$("$bin" add 'Canary replay' --type note --subject "$subject" --context driver=2 --command 'touch unexpected' --metric ticks=5720 --metric rejected=0 --slug replay --verified now --dependency driver=2)
-"$bin" edit investigate --add-produces replay >/dev/null
+"$bin" link investigate replay >/dev/null
 finding=$("$bin" add --type fact 'Large batches drop rows' --subject "$subject" --based-on replay --evidence 'See the canary.' --slug limit)
 reject edit limit --data false
 constraint=$("$bin" add 'No loss' --type fact --subject "$subject" --data '{"rejected":0}' --slug lossless)
@@ -145,12 +145,12 @@ done
 "$bin" recall "$subject" --context driver=2 --dependency driver=3 --json | jq -e --arg id "$obs" '.result.matches | any(.record.id==$id and .applicability=="matches" and .check.status=="changed")' >/dev/null
 "$bin" show priority --explain --dependency driver=3 --json | jq -e --arg id "$obs" '.result.matches | any(.record.id==$id and .check.status=="changed")' >/dev/null
 jq -e --arg w "$work" --arg obs "$obs" --arg f "$finding" --arg c "$constraint" --arg d "$default" --arg p "$special" '.result.matches | map(.record.id) | sort == ([$w,$obs,$f,$c,$d,$p] | sort)' reasons >/dev/null
-"$bin" show investigate --explain --reverse --json | jq -e --arg id "$special" '.result.matches | any(.record.id==$id and .depth==4)' >/dev/null
+"$bin" show investigate --impact --json | jq -e --arg id "$special" '.result.matches | any(.record.id==$id and .depth==4)' >/dev/null
 "$bin" show priority --explain --depth 0 --json | jq -e '.result.matches|length==1' >/dev/null
 "$bin" show priority --explain --limit 2 --json | jq -e '.result.omitted==4' >/dev/null
-"$bin" edit replay --add-based-on priority >/dev/null
+"$bin" link replay based-on priority >/dev/null
 "$bin" show priority --explain --json | jq -e '.result.matches|length==6' >/dev/null
-"$bin" edit replay --remove-based-on priority >/dev/null
+"$bin" unlink replay based-on priority >/dev/null
 "$bin" recall "$subject" --json >before
 "$bin" show priority --explain --json >reasons
 mv .lorebin/cache "$tmp/old-index"
@@ -201,7 +201,7 @@ if "$bin" doctor --json >issues; then exit 1; fi
 jq -e '.result | length==1 and .[0].reason=="competing current rule"' issues >/dev/null
 merged=$("$bin" add 'Approved reconciliation' --type rule --subject "$subject" --context driver=2 --context lane=priority --data '{"limit":6}' --overrides normal --supersedes "$peer" --supersedes priority)
 "$bin" show "$merged" --brief --json | jq -e '.result.record.conflicts_with == null' >/dev/null
-reject edit priority --add-supersedes "$merged"
+reject link priority supersedes "$merged"
 reject edit "$merged" --context lane=normal
 "$bin" resolve "$subject" --context driver=2 --context lane=priority --json | jq -e --arg rule "$recheck" '.result | .status=="resolved" and .data.limit==6 and all(.candidates[]; .content.recheck != $rule or .lifecycle == "superseded")' >/dev/null
 "$bin" resolve "$subject" --context driver=2 --context lane=normal | grep -q '^sender.batch_size  \[resolved\]        {"limit":16}$'

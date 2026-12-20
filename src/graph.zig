@@ -76,6 +76,7 @@ const Node = struct {
     superseded_by: []const Str,
     lifecycle: enum { current, superseded, unapproved, overridden, closed },
     depth: usize = 0,
+    via: ?Edge = null,
 
     fn init(record: *const Record, history: Replacements, applicability: model.Applicability) Node {
         const summary = history.annotate(record.summary);
@@ -98,6 +99,7 @@ const Node = struct {
 
     fn print(node: Node, arena: mem.Allocator, list: *List) !void {
         try list.details(arena, node.record, node);
+        if (node.via) |via| try list.field("Via", try arena.print("{s} {s} {s}", .{ via.source, via.relation, via.target }));
         if (node.summary) |text| try list.field("Summary", text);
         if (node.content.evidence) |text| try list.field("Evidence", text);
         if (node.lifecycle != .closed) {
@@ -106,7 +108,7 @@ const Node = struct {
         try list.field("State", try arena.print("{t}, {t}", .{ node.lifecycle, node.applicability }));
         try list.assessment(arena, node.check);
         try list.replacements(node.superseded_by);
-        try list.links(node.links);
+        try list.links(arena, node.links);
     }
 };
 
@@ -245,7 +247,7 @@ pub fn recall(catalog: Catalog, subject: Str, context: Context, limit: usize) !R
             for (start..end) |i| {
                 for (selected.values()[i].links) |link| {
                     if (selected.count() == capacity) break :sources;
-                    if (!link.kind.isSource() or selected.contains(link.target)) continue;
+                    if (!link.kind.isBasis() or selected.contains(link.target)) continue;
                     const source = catalog.records.get(link.target) orelse continue;
                     if (link.revision) |rev| if (!mem.eql(u8, rev, source.summary.revision)) continue;
                     if (!Record.isEvidence(source.summary.type)) continue;
@@ -310,21 +312,43 @@ pub fn resolve(subject: Str, context: Context) !Resolution {
     return .{ .choice = rules.choice, .candidates = nodes };
 }
 
-fn follows(kind: Record.Relation, reverse: bool, outgoing: bool) bool {
-    return switch (kind) {
-        .CONTRADICTS => true,
-        .SUPPORTS, .INFORMS, .PRODUCES => outgoing == reverse,
-        else => outgoing != reverse,
-    };
-}
+pub const Direction = enum { explain, impact, direct };
 
-const Queue = std.StringArrayHashMapUnmanaged(usize);
+const Edge = struct {
+    source: Str,
+    relation: Str,
+    target: Str,
+};
+
+const Step = struct {
+    depth: usize,
+    via: ?Edge = null,
+};
+
+const Filter = struct {
+    direction: Direction,
+    relation: ?Record.Relation,
+
+    fn follows(filter: Filter, kind: Record.Relation, outgoing: bool) bool {
+        if (filter.relation) |only| if (kind != only) return false;
+        return filter.direction == .direct or kind.follows(filter.direction == .impact, outgoing);
+    }
+};
+
+const Queue = std.StringArrayHashMapUnmanaged(Step);
+
+fn enqueue(arena: mem.Allocator, queue: *Queue, id: Str, next: Str, kind: Record.Relation, outgoing: bool, depth: usize) !void {
+    if (queue.contains(next)) return;
+    const neighbor = try arena.dupe(u8, next);
+    const via = Edge{ .source = if (outgoing) id else neighbor, .relation = kind.verb(), .target = if (outgoing) neighbor else id };
+    try queue.put(arena, neighbor, .{ .depth = depth, .via = via });
+}
 
 const Indexed = struct {
     edges: *sql.sqlite3_stmt,
     lookup: *sql.sqlite3_stmt,
     rows: metadata.Rows,
-    reverse: bool,
+    filter: Filter,
 
     fn expand(store: Indexed, arena: mem.Allocator, queue: *Queue, id: Str, level: usize) !void {
         try sqlite.check(sql.sqlite3_reset(store.edges));
@@ -332,9 +356,9 @@ const Indexed = struct {
         while (try sqlite.step(store.edges)) {
             const outgoing = sql.sqlite3_column_int(store.edges, 4) != 0;
             const kind = std.meta.stringToEnum(Record.Relation, try sqlite.column(store.edges, 1)) orelse return error.CorruptIndex;
-            if (!follows(kind, store.reverse, outgoing)) continue;
+            if (!store.filter.follows(kind, outgoing)) continue;
             const next = try sqlite.column(store.edges, if (outgoing) 2 else 0);
-            if (!queue.contains(next)) try queue.put(arena, try arena.dupe(u8, next), level);
+            try enqueue(arena, queue, id, next, kind, outgoing, level);
         }
     }
 
@@ -347,12 +371,13 @@ const Indexed = struct {
 };
 
 const InMemory = struct {
+    const Neighbor = struct { id: Str, kind: Record.Relation, outgoing: bool };
     catalog: Catalog,
-    edges: std.StringHashMapUnmanaged(std.ArrayList(Str)) = .empty,
+    edges: std.StringHashMapUnmanaged(std.ArrayList(Neighbor)) = .empty,
 
     fn expand(store: InMemory, arena: mem.Allocator, queue: *Queue, id: Str, level: usize) !void {
         const neighbors = store.edges.get(id) orelse return;
-        for (neighbors.items) |next| _ = try queue.getOrPutValue(arena, next, level);
+        for (neighbors.items) |next| try enqueue(arena, queue, id, next.id, next.kind, next.outgoing, level);
     }
 
     fn read(store: InMemory, _: mem.Allocator, id: Str) !Record {
@@ -365,53 +390,56 @@ const Trace = struct {
     arena: mem.Allocator,
     id: Str,
     context: Context,
-    reverse: bool,
+    filter: Filter,
     depth: usize,
     limit: usize,
 
     fn walk(trace: Trace, store: anytype, history: Replacements) !Result {
         var queue: Queue = .empty;
-        try queue.put(trace.arena, trace.id, 0);
+        try queue.put(trace.arena, trace.id, .{ .depth = 0 });
         var i: usize = 0;
         while (i < queue.count()) : (i += 1) {
-            const level = queue.values()[i];
+            const level = queue.values()[i].depth;
             if (level >= trace.depth) break;
             try store.expand(trace.arena, &queue, queue.keys()[i], level + 1);
         }
-        const matches = try trace.arena.alloc(Node, @min(trace.limit, queue.count()));
+        const skip = @intFromBool(trace.filter.direction == .direct);
+        const matches = try trace.arena.alloc(Node, @min(trace.limit, queue.count() - skip));
         const bases = try trace.arena.alloc(evidence.Baseline, matches.len);
         for (matches, 0..) |*node, j| {
-            const record = try store.read(trace.arena, queue.keys()[j]);
+            const record = try store.read(trace.arena, queue.keys()[j + skip]);
             node.* = Node.init(&record, history, model.compare(record.conditions, trace.context.conditions));
-            node.depth = queue.values()[j];
+            const step = queue.values()[j + skip];
+            node.depth = step.depth;
+            node.via = step.via;
             bases[j] = try .fromRecord(trace.arena, record);
         }
         try trace.context.assess(matches, bases);
-        return .{ .matches = matches, .omitted = queue.count() - matches.len };
+        return .{ .matches = matches, .omitted = queue.count() - skip - matches.len };
     }
 
     fn indexed(db: *sql.sqlite3, trace: Trace) !Result {
         const edges = try sqlite.prepare(db,
             \\SELECT r.id, l.kind, l.target, l.position, 1 FROM records r JOIN links l USING(doc)
-            \\JOIN records t ON t.id = l.target WHERE r.id = ?1
+            \\JOIN records t ON t.id = l.target WHERE r.id = ?1 AND (l.revision IS NULL OR l.revision = t.revision)
             \\UNION ALL
             \\SELECT r.id, l.kind, l.target, l.position, 0 FROM links l JOIN records r USING(doc)
-            \\WHERE l.target = ?1 ORDER BY 1, 4
+            \\JOIN records t ON t.id = l.target WHERE l.target = ?1 AND (l.revision IS NULL OR l.revision = t.revision) ORDER BY 1, 4
         );
         defer _ = sql.sqlite3_finalize(edges);
         const lookup = try sqlite.prepare(db, "SELECT doc FROM records WHERE id = ?");
         defer _ = sql.sqlite3_finalize(lookup);
         const rows = try metadata.Rows.init(db, metadata.selects);
         defer rows.deinit();
-        const store = Indexed{ .edges = edges, .lookup = lookup, .rows = rows, .reverse = trace.reverse };
+        const store = Indexed{ .edges = edges, .lookup = lookup, .rows = rows, .filter = trace.filter };
         return trace.walk(store, try Replacements.read(db, trace.arena));
     }
 };
 
-pub fn explain(id: Str, context: Context, reverse: bool, depth: usize, limit: usize) !Result {
+pub fn explain(id: Str, context: Context, direction: Direction, relation: ?Record.Relation, depth: usize, limit: usize) !Result {
     const project = context.project;
     const arena = project.arena;
-    const trace = Trace{ .arena = arena, .id = id, .context = context, .reverse = reverse, .depth = depth, .limit = limit };
+    const trace = Trace{ .arena = arena, .id = id, .context = context, .filter = .{ .direction = direction, .relation = relation }, .depth = depth, .limit = limit };
     return sync.query(Result, project, Trace.indexed, .{trace}) catch |err| {
         if (!sync.canFallback(err)) return err;
         const catalog = try Catalog.load(project);
@@ -421,10 +449,10 @@ pub fn explain(id: Str, context: Context, reverse: bool, depth: usize, limit: us
                 const linked = catalog.records.get(link.target) orelse continue;
                 if (link.revision) |rev| if (!mem.eql(u8, rev, linked.summary.revision)) continue;
                 for ([_]bool{ true, false }) |outgoing| {
-                    if (!follows(link.kind, reverse, outgoing)) continue;
+                    if (!trace.filter.follows(link.kind, outgoing)) continue;
                     const start, const end = if (outgoing) .{ record.summary.id, link.target } else .{ link.target, record.summary.id };
                     const list = try store.edges.getOrPutValue(arena, start, .empty);
-                    try list.value_ptr.append(arena, end);
+                    try list.value_ptr.append(arena, .{ .id = end, .kind = link.kind, .outgoing = outgoing });
                 }
             }
         }

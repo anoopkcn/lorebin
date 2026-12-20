@@ -62,7 +62,7 @@ grep -Fq 'default type is task' help
 printf '%s\n' "$menu" | grep -Eq '^  edit +Update an item'
 grep -Fq '  edit ID' reference
 printf '%s\n' "$menu" | grep -Eq '^  list +Show open tasks and incoming suggestions'
-test "$(printf '%s\n' "$menu" | grep -Ec '^  [a-z]+  +')" = 16
+test "$(printf '%s\n' "$menu" | grep -Ec '^  [a-z]+  +')" = 18
 grep -Fq '  project [--init]' reference
 grep -Fq '  doctor' reference
 "$bin" edit --help >help
@@ -72,8 +72,10 @@ grep -Fq '  search --similar ' reference
 grep -Fq '  show ID --evidence ' reference
 grep -Fq '  doctor --stale ' reference
 grep -Fq '  skill ' reference
-grep -Fq -- '--remove-derived-from ID' reference
-grep -Fq -- '--remove-dependency ID' reference
+grep -Fq '  link SOURCE [VERB] TARGET' reference
+grep -Fq '  unlink SOURCE [VERB] TARGET' reference
+grep -Fq -- '--link TARGET' reference
+test "$(grep -Ec -- '--add-assumes|--remove-dependency|--infer-link|--explain --reverse' reference)" = 0
 grep -Fq '  verification: [--verified ' reference
 "$bin" --root missing list --help --json | jq -e '.result | contains("--reverse")' >/dev/null
 expect_error 2 unknown
@@ -81,7 +83,7 @@ expect_error 2 unknown --help
 expect_error 2 --help --all --all
 expect_error 2 -h
 expect_error 2 project --init -h
-for command in add list show edit remove search recall accept dismiss review draft timeline claim report finish reopen resolve project policy serve sync doctor query skill completion; do
+for command in add list show edit link unlink remove search recall accept dismiss review draft timeline claim report finish reopen resolve project policy serve sync doctor query skill completion; do
     "$bin" "$command" --help >help
     "$bin" --root missing "$command" --help --json | jq -j .result | cmp - help
     grep -q "lorebin $command" help
@@ -189,7 +191,7 @@ mkdir brief
         jq -e --arg id "$first" '.result.matches | map(.id) == [$id]' >/dev/null
     expect_error 2 show "$first" --brief --full
     blocker=$("$bin" add "Collect versions")
-    task=$("$bin" add "Compare backup directories" --depends-on "$blocker")
+    task=$("$bin" add "Compare backup directories" --requires "$blocker")
     body=$(awk 'BEGIN { for (i=0;i<500;i++) printf "abc " }')
     "$bin" edit "$task" --append Objective --message "Goal $body" >/dev/null
     "$bin" edit "$task" --append Findings --message "${body}Last finding." >/dev/null
@@ -223,7 +225,7 @@ mkdir browse
     expect_error 2 list --ready --mine
     expect_error 2 list extra
     first=$("$bin" add "First task")
-    second=$("$bin" add "Waiting task" --depends-on "$first")
+    second=$("$bin" add "Waiting task" --requires "$first")
     suggestion=$("$bin" add --type fact "Suggested change" --inbox)
     draft=$("$bin" add --type fact "Private change" --draft)
     old=$("$bin" add --type fact "Original finding")
@@ -354,7 +356,7 @@ mkdir commands
     export XDG_DATA_HOME="$tmp/command-data"
     "$bin" project --init >/dev/null
     parent=$("$bin" add "Check cache" --slug verify-cache --file src/cache --tag check --tag other --message "Initial text")
-    child=$("$bin" add "Repair cache" --slug repair --depends-on verify-cache --source verify-cache)
+    child=$("$bin" add "Repair cache" --slug repair --requires verify-cache --source verify-cache)
     echo "$parent" | grep -Eq '^[0-9a-hjkmnp-tv-z]{12}$'
     short=$(printf '%.6s' "$parent")
     created=$("$bin" show "$short" --json | jq -er --arg id "$parent" '.result.record | select(.id == $id) | .created')
@@ -394,9 +396,12 @@ mkdir commands
     "$bin" search cache --status open --limit 1 --json | jq -e --arg id "$child" '.result.matches | map(.record.id) == [$id]' >/dev/null
     "$bin" reopen inspect-cache >/dev/null
     "$bin" edit inspect-cache --remove-slug >/dev/null
-    "$bin" edit repair --remove-source "$parent" --remove-dependency "$parent" >/dev/null
+    "$bin" unlink repair source "$parent" >/dev/null
+    "$bin" unlink repair requires "$parent" >/dev/null
     "$bin" show repair --json | jq -e '.result.links == []' >/dev/null
-    "$bin" edit repair --add-source "$parent" --add-dependency "$parent" --add-source "$parent" >/dev/null
+    "$bin" link repair source "$parent" >/dev/null
+    "$bin" link repair "$parent" >/dev/null
+    "$bin" link repair source "$parent" >/dev/null
     test "$(grep -c 'SOURCE' "$child_file")" = 1
     printf '%s\n' '- SLUG: repair' >>".lorebin/records/$("$bin" add "Copied")/RECORD.md"
     expect_problems
@@ -485,7 +490,7 @@ mkdir commands
     "$bin" show "$peer/storage" --json | jq -e --arg id "$remote" '.result | .record.id == $id and .summary == "Use Markdown."' >/dev/null
     "$bin" show "$peer/$remote" --full | grep -Fxq 'Use Markdown.'
     (cd .. && "$bin" show "$peer/storage" --full | grep -Fxq 'Use Markdown.')
-    "$bin" edit restored --add-source "$peer/storage" >/dev/null
+    "$bin" link restored source "$peer/storage" >/dev/null
     contribution=$("$bin" add "Citation" --origin "$peer/storage")
     grep -Fxq -- "- ORIGIN: $peer/$remote" ".lorebin/records/$contribution/RECORD.md"
     grep -Fxq -- "- SOURCE: $peer/$remote" "$child_file"
@@ -887,7 +892,7 @@ mkdir project-slugs
     "$bin" show date-lib --json | jq -e --arg lib "$library" '.result.id == $lib and .result.slug == "date-lib"' >/dev/null
     "$bin" --root app show date-lib --json | jq -e --arg id "$local_id" '.result.record.id == $id' >/dev/null
     "$bin" --root app show date-lib/restore-zone --json | jq -e --arg id "$record" '.result.record.id == $id' >/dev/null
-    "$bin" --root app edit app/date-lib --add-source date-lib/restore-zone >/dev/null
+    "$bin" --root app link app/date-lib source date-lib/restore-zone >/dev/null
     grep -Fxq -- "- SOURCE: $library/$record" "app/.lorebin/records/$local_id/RECORD.md"
     "$bin" --root app show date-lib/restore-zone --references --json | jq -e --arg id "$local_id" '.result | any(.id == $id)' >/dev/null
     expect_error 2 --root app edit date-lib/restore-zone --title Bad
@@ -1154,7 +1159,7 @@ mkdir suggestions
         expect_error 2 --root sender add --to "$receiver" Bad --stdin
         expect_error 2 --root sender add --to "$receiver" Bad --source "$source_id" --stdin --file private
         expect_error 2 --root sender add --inbox Bad --type suggestion
-        expect_error 2 --root sender add --inbox Bad --type rule --depends-on "$source_id"
+        expect_error 2 --root sender add --inbox Bad --type rule --requires "$source_id"
         expect_error 2 --root sender add --inbox Bad --source "$source_id" --source "$source_id"
         expect_error 3 --root sender add --inbox Bad --source 999999999999
         expect_error 2 --root sender add --inbox Bad --stdin </dev/null
@@ -1731,7 +1736,7 @@ mkdir references
     "$bin" --root local show --references "$peer/$(printf '%.6s' "$id")" --json | jq -e --arg task "$task" '.result | map(.id // .line) == [$task,1,3]' >/dev/null
     expect_error 2 --root local add Bad --source "bad_name/$id"
     expect_error 3 --root local add Bad --source "p-bad/$id"
-    expect_error 2 --root local add Bad --depends-on "$target"
+    expect_error 2 --root local add Bad --requires "$target"
     expect_error 2 --root local add Bad --supersedes "$target"
     expect_error 2 --root local add Bad --origin "$id"
     expect_error 2 --root local add Bad --origin "$target" --origin "$target"
@@ -2012,7 +2017,7 @@ expect_error 4 claim "$note"
 grep -q 'Work is unavailable' err
 expect_error 2 reopen "$note"
 grep -q 'lorebin reopen --help' err
-expect_error 3 add "Broken link" --depends-on 999999999999
+expect_error 3 add "Broken link" --requires 999999999999
 "$bin" project --init >/dev/null
 test "$project" = "$(cat .lorebin/id)"
 test "$(cd sub && "$bin" list --type task)" = "$id  [task]  Check versions · open"
@@ -2074,7 +2079,7 @@ cmp expected "$file"
 
 sed '/^Try a wheel\./,/^Check CUDA\./d' appended >"$file"
 first=$("$bin" add "Build a wheel")
-second=$("$bin" add "Try it" --depends-on "$(printf '%.6s' "$first")" --source "$id")
+second=$("$bin" add "Try it" --requires "$(printf '%.6s' "$first")" --source "$id")
 "$bin" list --type task --json | jq -e --arg a "$first" --arg b "$second" '.result | map(.id) | sort == ([$a,$b] | sort)' >/dev/null
 "$bin" list --records --json | jq -e '.result | map(.status // .type) | sort == ["CLOSED","fact"]' >/dev/null
 "$bin" list --type task --json | jq -e '.result | map(.status) == ["OPEN","OPEN"]' >/dev/null
@@ -2197,10 +2202,10 @@ mkdir -p removal/project
     expect_error 2 --root project remove "$task" --force
     suggestion=$(run_in_checkout add --inbox "Keep suggestion")
     expect_error 2 --root project remove "$suggestion"
-    child=$(run_in_checkout add "Check prerequisites" --depends-on "$task")
+    child=$(run_in_checkout add "Check prerequisites" --requires "$task")
     expect_error 2 --root project remove throwaway
     grep -Fq "$child" err
-    run_in_checkout edit "$child" --remove-dependency "$task" >/dev/null
+    run_in_checkout unlink "$child" "$task" >/dev/null
     printf '\nSee [this task](../%s/RECORD.md).\n' "$task" >>"project/.lorebin/records/$child/RECORD.md"
     printf 'See %s/%s\n' "$project" "$task" >project/notes.md
     printf 'Keep this file.\n' >"project/.lorebin/records/$task/evidence.txt"
@@ -2471,7 +2476,7 @@ mkdir -p similar/.lorebin
     title=$("$bin" add "Copper relay")
     both=$("$bin" add "Copper relay" --file first --file second --file first 2>err)
     test ! -s err
-    blocked=$("$bin" add "Check wiring" --file second --depends-on "$title")
+    blocked=$("$bin" add "Check wiring" --file second --requires "$title")
     "$bin" add "Relays" >/dev/null
     linked=$("$bin" add "Manual" --source "$both")
     echo "Beryllium" | "$bin" edit "$linked" --append Findings --stdin >/dev/null

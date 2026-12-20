@@ -119,6 +119,8 @@ pub const overview =
     \\  list        Show open tasks and incoming suggestions
     \\  show        Read an item
     \\  edit        Update an item
+    \\  link        Connect two memories in the order you give them
+    \\  unlink      Remove a connection
     \\  remove      Remove an unreferenced record
     \\  search      Find items
     \\  recall      Retrieve relevant knowledge
@@ -138,6 +140,7 @@ pub const overview =
     \\
     \\Examples:
     \\  lorebin list
+    \\  lorebin link batch-limit memory-use
     \\  lorebin list --records
     \\  lorebin list --ready
     \\  lorebin list --needs-me
@@ -168,11 +171,11 @@ pub const all = blk: {
 
 test "the menu highlights everyday commands and the reference covers every command" {
     @setEvalBranchQuota(500000);
-    try std.testing.expectEqual(25, commands.public_commands.len);
+    try std.testing.expectEqual(27, commands.public_commands.len);
     inline for (commands.public_commands) |cmd| {
         const name = comptime cmd.path();
         const featured = switch (cmd) {
-            .add, .list, .show, .edit, .search, .recall, .suggestion, .review, .draft, .timeline, .task, .remove => true,
+            .add, .list, .show, .edit, .link, .unlink, .search, .recall, .suggestion, .review, .draft, .timeline, .task, .remove => true,
             else => false,
         };
         try std.testing.expectEqual(@as(usize, @intFromBool(featured)), mem.count(u8, overview, "\n  " ++ name ++ "  "));
@@ -221,13 +224,11 @@ const local = [_]Option{
     .{ "--check", "Exit 4 without saving on a likely duplicate" },
 };
 const links = [_]Option{
-    .{ "--based-on ID", "Cite a reason for this record" },
-    .{ "--constrained-by ID", "Link a fact describing a limit" },
-    .{ "--contradicts ID", "Link a competing claim" },
-    .{ "--derived-from ID", "Link the original record" },
-    .{ "--supports ID", "Connect evidence to a claim" },
-    .{ "--informs ID", "Connect a fact to a rule" },
-    .{ "--produces ID", "Connect work to an outcome" },
+    .{ "--link TARGET", "Infer a link from the two memory types (repeatable)" },
+    .{ "--based-on ID[@HASH]", "Cite a reason for this record" },
+    .{ "--derived-from ID[@HASH]", "Cite the original record" },
+    .{ "--constrained-by ID", "Cite a fact that limits the choice" },
+    .{ "--contradicts ID", "Dispute another memory across types" },
 };
 const rules = [_]Option{
     .{ "--overrides ID", "Override a broader rule on this subject" },
@@ -240,7 +241,7 @@ const note = [_]Option{
 const task = [_]Option{
     .{ "--review human|independent|both", "Require review before closing work" },
     .{ "--require-check", "Require a passing check on this attempt" },
-    .{ "--depends-on ID", "Name a prerequisite (repeatable)" },
+    .{ "--requires ID", "Name a prerequisite task (repeatable)" },
     .{ "--next TEXT", "Leave a concrete next step" },
 };
 const creation = body ++ local ++ applicability ++ [_]Option{
@@ -257,14 +258,9 @@ const labels = [_]Option{
     .{ "--add-tag TAG", "Add a tag (repeatable)" },
     .{ "--remove-tag TAG", "Remove a tag (repeatable)" },
 };
-const edit_links = blk: {
-    var options: []const Option = &.{};
-    for (std.enums.values(Record.Relation)) |relation| {
-        if (relation == .ORIGIN) continue;
-        const name = relation.name(.edit);
-        options = options ++ [_]Option{ .{ "--add-" ++ name ++ " ID", "" }, .{ "--remove-" ++ name ++ " ID", "" } };
-    }
-    break :blk options[0..options.len].*;
+const link_flags = [_]Option{
+    .{ "--dry-run", "Preview the link without changing either memory" },
+    .{ "--revision HASH", "Require this revision of the source" },
 };
 
 const project = page("Show this checkout or choose a project action.", "project", &.{
@@ -640,10 +636,13 @@ pub fn command(cmd: Command) Page {
             \\For rules, --data sets the choice and --rationale explains it.
             \\Use --context for conditions, --supersedes to revise a choice and
             \\--overrides for a narrower exception.
+            \\Use --link TARGET to infer the verb from the two types. Only a
+            \\task requiring another task blocks work. For a different meaning,
+            \\use 'link SOURCE VERB TARGET'. See 'lorebin link --help'.
             \\
             \\Examples:
             \\  lorebin add "Fix the retry logic" --slug retry-fix --review both
-            \\  lorebin add "Update documentation" --depends-on retry-fix
+            \\  lorebin add "Update documentation" --requires retry-fix
             \\  lorebin add "Investigate timeouts" --inbox
             \\  lorebin add "Retries cause delays" --type fact --evidence "Replay took 8s."
             \\  lorebin add "Limit retries" --type rule --subject upload --data '{"retries":3}'
@@ -690,10 +689,11 @@ pub fn command(cmd: Command) Page {
             .{ "--references", "Find mentions in records and source files" },
             .{ "--evidence", "Compare the conditions of the last recorded check" },
             .{ "--explain", "Trace evidence and dependencies" },
-            .{ "--reverse", "Follow links to affected items with --explain" },
-            .{ "--depth N", "Follow at most N levels with --explain (default 5)" },
-            .{ "--limit N", "Show at most N items with --explain (default 30)" },
-            .{ "--context KEY=VALUE ...", "Set conditions for --explain" },
+            .{ "--impact", "Trace memories that a change could affect" },
+            .{ "--relation VERB", "List direct neighbors or filter a trace by verb" },
+            .{ "--depth N", "Follow at most N levels in a trace (default 5)" },
+            .{ "--limit N", "Show at most N related items (default 30)" },
+            .{ "--context KEY=VALUE ...", "Set conditions for a trace" },
         } ++ versions),
             \\Read the title and summary first, followed by details for the item.
             \\Tasks show the next step and any blockers. Notes show metrics
@@ -717,10 +717,15 @@ pub fn command(cmd: Command) Page {
             \\With --references, use PROJECT/ID to find qualified mentions in
             \\this checkout. With --explain, follow supporting records and earlier
             \\rules. Use --tool and --dependency to compare versions.
+            \\Use --impact to see what may need review. Via shows the original
+            \\direction of each link. A trace skips pins to older revisions.
+            \\Use --relation alone for direct links in either direction.
             \\
             \\  lorebin show config --history
             \\  lorebin show config --references
-            \\  lorebin show retry-policy --explain --reverse
+            \\  lorebin show retry-policy --explain
+            \\  lorebin show memory-use --relation assumes
+            \\  lorebin show memory-use --impact --depth 2
         ),
         .edit => sharedPage(&.{.verification}, "Edit a record, suggestion or draft.", "edit ID", &(labels ++ [_]Option{
             .{ "--draft", "Save changes privately" },
@@ -735,10 +740,11 @@ pub fn command(cmd: Command) Page {
             .{ "--command TEXT | --remove-command", "" },
             .{ "--add-file PATH", "" },
             .{ "--remove-file PATH", "" },
-        } ++ edit_links), verification_details ++ "\n\n" ++
+        }), verification_details ++ "\n\n" ++
             \\Use a full ID, unique prefix or slug. With no changes specified,
             \\Lorebin opens VISUAL or EDITOR for records and pending local suggestions.
             \\Keep the original CREATED value when editing a record.
+            \\Use 'link SOURCE TARGET' or 'unlink SOURCE TARGET' for connections.
             \\
             \\Update context by key. Replace data as a whole. Close any code fence
             \\or HTML comment before adding a new section. A changed record gets a
@@ -770,6 +776,37 @@ pub fn command(cmd: Command) Page {
             \\
             \\Example:
             \\  lorebin remove old-check --dry-run --json
+        ),
+        .link => page("Connect two memories. Only the source changes.", "link SOURCE [VERB] TARGET", &link_flags,
+            \\Use IDs, unique prefixes or slugs. Read the source first. A rule
+            \\linked to a fact assumes it. A fact linked to a rule informs it.
+            \\Use --dry-run to check the verb before saving.
+            \\
+            \\From / To       rule         task        fact          note
+            \\rule            overrides    mandates    assumes       governs
+            \\task            implements   requires    tests         produces
+            \\fact            informs      guides      contradicts   explains
+            \\note            assesses     prompts     supports      corroborates
+            \\
+            \\When a task requires another task, the target must close first.
+            \\An override needs a narrower rule on the same subject.
+            \\Name the verb to cite a source, replace a memory or dispute a
+            \\claim across types. Other verbs include source, based-on,
+            \\derived-from, constrained-by and supersedes. A citation can
+            \\pin a revision with TARGET@HASH. Use source for PROJECT/ID.
+            \\
+            \\  lorebin link batch-limit memory-use
+            \\  lorebin link batch-limit memory-use --dry-run
+            \\  lorebin link memory-use based-on run-42
+            \\  lorebin show memory-use --impact
+        ),
+        .unlink => page("Remove one link and keep both memories.", "unlink SOURCE [VERB] TARGET", &link_flags,
+            \\Use the same order as 'link'. If more than one link points
+            \\to the target, specify the verb. Add @HASH to select one of
+            \\several citations. Use 'show SOURCE --full' to see saved links.
+            \\
+            \\  lorebin unlink batch-limit memory-use
+            \\  lorebin unlink memory-use based-on run-42 --dry-run
         ),
         .sync => page("Refresh a shared snapshot or rebuild the local search index.", "sync [ID ...]", &.{},
             \\On a joined checkout, run 'sync' without IDs to fetch the latest snapshot.

@@ -522,6 +522,109 @@ fn versionContext(context: graph.Context) !graph.Context {
     return result;
 }
 
+fn parseRelation(name: Str) !Record.Relation {
+    return Record.Relation.parseVerb(name) orelse invalid("Unknown relation '{s}'. Run 'lorebin link --help' to see the verbs.", .{name});
+}
+
+fn inferLink(project: Project, from: Record.Kind, to: Str) !Record.Link {
+    if (mem.findScalar(u8, to, '@') != null) return invalid("For a pinned citation, use 'link SOURCE based-on TARGET@HASH'.", .{});
+    const target = try project.read(try project.resolve(to));
+    return .{ .kind = Record.Relation.suggest(from, target.summary.type), .target = target.summary.id, .line = 0 };
+}
+
+fn resolveLink(refs: *Registry.References, kind: Record.Relation, value: Str) !Record.Link {
+    const project = refs.local;
+    var link = try Record.Link.fromReference(kind, value, 0);
+    link.target = if (kind == .SOURCE) try refs.resolveTarget(link.target) else try project.resolve(link.target);
+    if (link.revision) |rev| {
+        const qualified = Project.qualified(link.target);
+        const foreign = qualified != null and !eq(qualified.?.project, project.id orelse "");
+        const other = if (foreign) try refs.external(qualified.?.project) else project;
+        defer if (foreign) other.close();
+        const rec = try other.read(if (qualified) |t| t.id else link.target);
+        if (!eq(rec.summary.revision, rev)) return error.StaleRevision;
+    }
+    return link;
+}
+
+fn existingLink(refs: *Registry.References, original: Record, kind: ?Record.Relation, to: Str) !Record.Link {
+    const ref = try Record.Link.fromReference(kind orelse .SOURCE, to, 0);
+    const target = if (Project.isId(ref.target) or Project.qualified(ref.target) != null) ref.target else try refs.resolveTarget(ref.target);
+    var found: ?Record.Link = null;
+    for (original.links) |link| {
+        if (link.kind == .ORIGIN or !eq(link.target, target)) continue;
+        if (kind) |only| if (link.kind != only) continue;
+        if (ref.revision) |rev| if (!eq(link.revision orelse "", rev)) continue;
+        if (found) |other| {
+            if (other.kind != link.kind)
+                return invalid("Both '{s}' and '{s}' link these memories. Use 'unlink SOURCE VERB TARGET'.", .{ other.kind.verb(), link.kind.verb() });
+            if (!eq(link.revision orelse "", other.revision orelse ""))
+                return invalid("Several revisions are linked. Use 'unlink SOURCE {s} TARGET@HASH'.", .{link.kind.verb()});
+        }
+        found = link;
+    }
+    return found orelse invalid("No matching link from {s} to {s}. Check the direction with 'show {s} --full'.", .{ original.summary.id, to, original.summary.id });
+}
+
+fn runLink(args: *Args, refs: *Registry.References, out: Output) !void {
+    const project = refs.local;
+    const remove = args.topic == .unlink;
+    const preview = args.remove("--dry-run") != null;
+    const revision = try args.once("--revision");
+    const values = args.values.items;
+    if (values.len != 2 and values.len != 3) return invalid("Use 'lorebin {s} SOURCE [VERB] TARGET'.", .{args.verb});
+    for (values[0..args.flag_end]) |arg| if (mem.startsWith(u8, arg, "-")) return error.InvalidInput;
+    const verb = if (values.len == 3) try parseRelation(try singleLine(values[1])) else null;
+    if (verb == .ORIGIN) return invalid("Origin is recorded when the memory is created.", .{});
+    const from = switch (try editTarget(refs, try singleLine(values[0]))) {
+        .record => |id| id,
+        .suggestion => return invalid("Link a saved memory after accepting the suggestion.", .{}),
+    };
+    const original = try project.read(from);
+    if (revision) |rev| if (!eq(rev, original.summary.revision)) return error.StaleRevision;
+    const to = try singleLine(values[values.len - 1]);
+    const link: Record.Link = if (remove)
+        try existingLink(refs, original, verb, to)
+    else if (verb) |kind|
+        try resolveLink(refs, kind, to)
+    else
+        try inferLink(project, original.summary.type, to);
+    if (!remove and eq(from, link.target)) return invalid("Choose two different memories.", .{});
+    const target = try link.reference(project.arena);
+    const updated = try project.revised(original, &.{.{ .field = .{
+        .key = @tagName(link.kind),
+        .value = target,
+        .action = if (remove) .remove else .add,
+    } }});
+    const changed = !eq(updated.summary.revision, original.summary.revision);
+    var result = original.summary;
+    if (preview) {
+        try project.validateLinks(updated);
+        try @import("Workflow.zig").validateWrite(original, updated);
+    } else if (changed) {
+        const client = try args.session(refs.init, project);
+        defer client.close();
+        const reply = try client.send(.{ .op = .update, .id = from, .revision = original.summary.revision, .text = updated.text });
+        result = reply.record orelse return error.InvalidResponse;
+    }
+    if (out.json) return out.result(.{
+        .source = from,
+        .relation = link.kind.verb(),
+        .target = link.target,
+        .target_revision = link.revision,
+        .revision = result.revision,
+        .operation = args.verb,
+        .dry_run = preview,
+        .already_linked = !remove and !changed,
+        .changed = changed and !preview,
+    });
+    if (out.quiet) return out.printId(from);
+    const suffix: Str = if (!changed) " (already linked)" else if (preview)
+        if (remove) " (would remove)" else " (would add)"
+    else if (remove) " (removed)" else "";
+    try out.term.writer.print("{s} {s} {s}{s}\n", .{ from, link.kind.verb(), target, suffix });
+}
+
 fn runGraph(init: std.process.Init, args: *Args, project: Project, out: Output) !void {
     const arena = project.arena;
     const context = try versionContext(try readContext(init, project, args));
@@ -529,11 +632,17 @@ fn runGraph(init: std.process.Init, args: *Args, project: Project, out: Output) 
         const result = try graph.resolve(try args.one(), context);
         return out.render(arena, result);
     }
-    const reverse = args.remove("--reverse") != null;
-    const depth = try args.count("--depth", 0) orelse 5;
+    const relation = if (try args.once("--relation")) |name| try parseRelation(name) else null;
+    const direction: graph.Direction = switch (args.topic.show) {
+        .explain => .explain,
+        .impact => .impact,
+        .item => .direct,
+        else => unreachable,
+    };
+    const depth = if (direction == .direct) 1 else try args.count("--depth", 0) orelse 5;
     const limit = try args.limit() orelse 30;
     const id = try project.resolve(try args.one());
-    const result = try graph.explain(id, context, reverse, depth, limit);
+    const result = try graph.explain(id, context, direction, relation, depth, limit);
     return out.render(arena, result);
 }
 
@@ -987,17 +1096,17 @@ const Field = union(enum) {
         return switch (field) {
             .tag => checkedItem(value),
             .file => recordPath(refs.local.arena, try checkedItem(value)),
-            .link => |relation| if (relation == .SOURCE) refs.resolveTarget(value) else refs.local.resolve(value),
+            .link => |kind| (try resolveLink(refs, kind, value)).reference(refs.local.arena),
         };
     }
 };
 
 const fields = blk: {
+    @setEvalBranchQuota(5000);
     const Option = struct { Str, Field };
     var items: []const Option = &.{ .{ "--tag", .tag }, .{ "--file", .file } };
-    for (std.enums.values(Record.Relation)) |relation| {
-        if (relation == .ORIGIN) continue;
-        items = items ++ [_]Option{.{ "--" ++ relation.name(.option), .{ .link = relation } }};
+    for (commands.creation_links) |kind| {
+        items = items ++ [_]Option{.{ "--" ++ kind.name(.option), .{ .link = kind } }};
     }
     break :blk items;
 };
@@ -1094,25 +1203,19 @@ fn createEntry(init: std.process.Init, args: *Args, project: Project, out: Outpu
         try properties.writer.print("- SLUG: {s}\n", .{try checkedItem(slug)});
     };
     if (target == null) {
+        while (try args.option("--link")) |to| {
+            const link = try inferLink(project, kind, to);
+            try properties.writer.print("- {t}: {s}\n", .{ link.kind, link.target });
+        }
         for (fields) |option| {
             const flag, const field = option;
             if (field == .link and queued and field.link == .SOURCE) continue;
-            if (field == .link and field.link == .@"DEPENDS-ON" and kind != .task) continue;
+            if (field == .link and field.link == .@"DEPENDS-ON" and kind != .task and args.flagIndex(flag) != null)
+                return invalid("{s} requires task -> task.", .{flag});
             var first = true;
             while (try args.option(flag)) |value| {
                 if (first) try properties.writer.print("- {s}: ", .{field.key()}) else try properties.writer.writeAll(", ");
-                const pin = if (field == .link and field.link.isSource()) mem.findScalar(u8, value, '@') else null;
-                var resolved = try field.resolve(&refs, if (pin) |pos| value[0..pos] else value);
-                if (pin) |pos| {
-                    const rev = value[pos + 1 ..];
-                    if (!Record.validRevision(rev)) return error.InvalidInput;
-                    const qualified = Project.qualified(resolved);
-                    const foreign = qualified != null and !eq(qualified.?.project, project.id orelse "");
-                    const other = if (foreign) try refs.external(qualified.?.project) else project;
-                    defer if (foreign) other.close();
-                    if (!eq((try other.read(if (qualified) |t| t.id else resolved)).summary.revision, rev)) return error.StaleRevision;
-                    resolved = try arena.print("{s}@{s}", .{ resolved, rev });
-                }
+                var resolved = try field.resolve(&refs, value);
                 if (field == .file) {
                     resolved = verification_history.relativePath(resolved) orelse return error.InvalidInput;
                     if (check) try files.append(arena, resolved);
@@ -1510,15 +1613,10 @@ fn runEdit(args: *Args, refs: *Registry.References, out: Output) !void {
     if (args.flagIndex("--status") != null) return invalid("Use 'finish CLAIM' to close work or 'reopen ID' to reopen it.", .{});
     const private = args.remove("--draft") != null;
     const capture = try captureVerification(refs.init, args, p);
-    inline for (fields) |option| {
-        const flag, const field = option;
-        if (field == .tag) continue;
-        const name = comptime if (field == .link) field.link.name(.edit) else flag[2..];
-        inline for (.{ .add, .remove }) |action| {
-            while (try args.option("--" ++ @tagName(action) ++ "-" ++ name)) |v| {
-                const value = if (action == .remove and (Project.isId(v) or Project.qualified(v) != null)) v else try field.resolve(refs, v);
-                try edits.append(arena, .{ .field = .{ .key = field.key(), .value = value, .action = action } });
-            }
+    inline for (.{ .add, .remove }) |action| {
+        while (try args.option("--" ++ @tagName(action) ++ "-file")) |raw| {
+            const path = try recordPath(arena, try checkedItem(raw));
+            try edits.append(arena, .{ .field = .{ .key = "FILES", .value = path, .action = action } });
         }
     }
     inline for (attributes) |attribute| {
@@ -1707,7 +1805,7 @@ const ItemView = union(enum) {
 fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
     const arena = init.arena.allocator();
     switch (args.topic.show) {
-        .item => return showItem(init, args, root, out),
+        .item => if (args.flagIndex("--relation") == null) return showItem(init, args, root, out),
         .history => return runHistory(init, args, root, out),
         .handoff => return runItem(init, root, out, try args.one(), .inspect, .{}),
         else => {},
@@ -1715,7 +1813,7 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
     const project = try Project.open(arena, init.io, root, false);
     defer project.close();
     switch (args.topic.show) {
-        .explain => return runGraph(init, args, project, out),
+        .item, .impact, .explain => return runGraph(init, args, project, out),
         .evidence => {
             const options = try comparisonOptions(arena, args);
             const id = try project.resolve(try args.one());
@@ -1734,7 +1832,7 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
                 try out.location(try displayPath(arena, hit.path), hit.line, null, hit.text);
             }
         },
-        .item, .history, .handoff => unreachable,
+        .history, .handoff => unreachable,
     }
 }
 
@@ -2505,6 +2603,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     switch (cmd) {
         else => unreachable,
         .edit => return runEdit(args, &refs, out),
+        .link, .unlink => return runLink(args, &refs, out),
         .remove => return runRemove(args, &refs, out),
         .sync => {
             const client = try args.session(init, project);

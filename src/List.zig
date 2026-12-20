@@ -170,9 +170,9 @@ pub fn assessment(list: List, arena: mem.Allocator, check: Assessment) !void {
     if (check.unknown) |reason| try list.field("Unknown", reason);
 }
 
-pub fn links(list: List, items: []const Record.Link) !void {
+pub fn links(list: List, arena: mem.Allocator, items: []const Record.Link) !void {
     for (items) |link| switch (link.kind) {
-        inline else => |kind| try list.idField(kind.name(.label), link.target),
+        inline else => |kind| try list.idField(kind.name(.label), try link.reference(arena)),
     };
 }
 
@@ -225,7 +225,7 @@ pub fn suggestionDetails(list: *List, project: Project, s: Suggestion, draft: Re
         if (draft.content.next) |next| try list.field("Next step", next);
         return;
     }
-    try list.links(draft.links);
+    try list.links(project.arena, draft.links);
     if (draft.files.len != 0) try list.field("Files", try mem.join(project.arena, ", ", draft.files));
     if (draft.tags.len != 0) try list.field("Tags", try mem.join(project.arena, ", ", draft.tags));
     for (s.local_tags) |tag| try list.field("Local tag", tag);

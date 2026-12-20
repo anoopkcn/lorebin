@@ -170,6 +170,51 @@ Recording a check leaves planned actions open. Use `timeline ID --complete ACTIO
 
 Commit the Markdown records and `.lorebin/id` with your code. After a pull, run `lorebin sync` to refresh the search index. Git does not share claims between worktrees. To coordinate multiple workers, use the same `--root DIR` for their queue commands or [join one host](https://lorebin.io/docs/#shared).
 
+## Link memories and trace the impact of a change
+
+Use `lorebin link SOURCE TARGET` to connect two memories. Lorebin picks the verb from their types. Order matters. If a batch limit relies on the importer holding an entire batch in memory, put the rule first.
+
+```sh
+lorebin add "The importer holds the entire batch in memory" --type fact --slug retained
+lorebin add "Limit batches to 1,000 rows" --type rule --slug batch-limit --rationale "Keep peak memory below budget."
+lorebin link batch-limit retained --dry-run
+lorebin link batch-limit retained
+```
+
+The preview shows the verb `assumes`. The rule assumes the importer retains all the rows in a batch. Only the rule changes. Reversing the order would make a separate claim that the fact informed the decision. Use `lorebin unlink batch-limit retained` to remove the link and keep both memories.
+
+Both commands accept IDs, unique prefixes and slugs. Use `--revision HASH` to reject a change if the source has moved on since you read it. In JSON, `.result.relation` gives the verb and `.result.changed` tells you whether Lorebin saved a change. Previews and repeated links leave the source unchanged.
+
+You can also link a new memory as you create it. The task below implements the rule. If the importer starts streaming rows, follow the impact of the change from the fact through the rule to the task.
+
+```sh
+lorebin add "Split large imports" --link batch-limit
+lorebin show retained --impact
+lorebin show batch-limit --explain
+lorebin show retained --relation assumes
+```
+
+`--impact` follows a change. `--explain` follows the reasons behind a memory. Each trace shows the first link that reached each memory in its original direction. Use `--depth` to limit the number of steps. Use `--relation` on its own for direct neighbors in either direction.
+
+### Choose a verb
+
+Run `lorebin link --help` for the defaults. Read from the source row to the target column.
+
+| From / To | Rule | Task | Fact | Note |
+| --- | --- | --- | --- | --- |
+| Rule | overrides | mandates | assumes | governs |
+| Task | implements | requires | tests | produces |
+| Fact | informs | guides | contradicts | explains |
+| Note | assesses | prompts | supports | corroborates |
+
+A task linked to another task must wait for the target to close. Lorebin rejects prerequisite cycles. A rule can override another rule only on the same subject under narrower conditions.
+
+Supply a verb when you mean something else. For example, `lorebin link batch-limit based-on retained` records a citation. If both links exist, use `lorebin unlink batch-limit based-on retained` to remove only the citation. A note can dispute a task's result with `lorebin link NOTE contradicts TASK`.
+
+Use `lorebin link FACT based-on NOTE@HASH` to cite an exact revision. When the note changes, traces skip the newer revision. Read the original with `lorebin show NOTE --revision HASH`. If several citations match, use `lorebin unlink FACT based-on NOTE@HASH` to remove one pin.
+
+`lorebin doctor` reports invalid links and cycles in prerequisites or replacements.
+
 ## Where to go next
 
 The documentation continues the same example. Each of these sections takes a few minutes.

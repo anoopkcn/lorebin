@@ -86,7 +86,7 @@ async function prepare(binary,root,{task,round}) {
       const a=claim(run,id)
       claim(other,work('Tune focus','focus','--tag','calibration'))
       claim(run,work('Update manuals','manuals','--tag','docs'))
-      work('Tune phase','phase','--depends-on',id,'--tag','calibration')
+      work('Tune phase','phase','--requires',id,'--tag','calibration')
       for(let i=0;i<v(1,2);i++)work('Tune angle '+i,'angle-'+i,'--tag','calibration')
       data.expected={task:id,attempt:a,ready:v(1,2)}
     }else if(task==='revision'){

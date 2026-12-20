@@ -80,18 +80,18 @@ reject 2 local_bin skill --setup --remove
 reject 2 local_bin draft --submit id --discard id
 for shell in bash zsh fish; do
     local_bin completion "$shell" >completions
-    for word in add search list edit claim accept --setup --connections --init --history --evidence --verify --stale --status --references --explain --request --reply --withdraw --automatic --renew --release --inbox; do
+    for word in add search list edit link unlink assumes claim accept --setup --connections --init --history --evidence --verify --stale --status --references --explain --request --reply --withdraw --automatic --renew --release --inbox; do
         grep -q -- "$word" completions
     done
     test "$(grep -Ec -- '--inbox( |$)' completions)" = 3
     test "$(grep -Ec -- '--outbox( |$)' completions)" = 1
-    test "$(grep -Ec 'remember|work add|record edit|skill setup|--propos|--suggest|--sent|--both' completions)" = 0
+    test "$(grep -Ec 'remember|work add|record edit|skill setup|--propos|--suggest|--sent|--both|--depends-on|--add-assumes|--infer-link' completions)" = 0
 done
 local_bin completion bash | bash -n
 t=$(local_bin add "First task" --require-check --tag test --request-id create)
 test "$t" = "$(local_bin add "First task" --require-check --tag test --request-id create)"
 reject 5 local_bin add "Different" --request-id create
-other=$(local_bin add "Second task" --depends-on "$t")
+other=$(local_bin add "Second task" --requires "$t")
 reject 4 local_bin claim "$other"
 local_bin claim --agent alice --request-id alice --tag test --json >one &
 one=$!
@@ -298,6 +298,14 @@ west remove "$archived" --revision "$revision" >/dev/null
 reject 3 reader show "$archived"
 reader show "$archived" --revision "$revision" --format markdown | grep -q 'Shared revision'
 reject 3 reader show "$archived" --revision missing
+guidance=$(west add 'Observation about the shared task' --type fact)
+reader sync >/dev/null
+reject 1 reader link "$guidance" "$task"
+west link "$guidance" "$task" --json | jq -e '.result | .relation=="guides" and .changed' >/dev/null
+host show "$guidance" --relation guides --json | jq -e --arg task "$task" '.result.matches | map(.record.id)==[$task]' >/dev/null
+west unlink "$guidance" "$task" >/dev/null
+host show "$guidance" --full --json | jq -e '.result.links==[]' >/dev/null
+west remove "$guidance" >/dev/null
 suggested=$(east add --inbox "Review the workflow" --request-id suggest-work --json | jq -er '
     .result | select(.type == "task" and .status == "pending") | .id')
 test "$suggested" = "$(east add --inbox "Review the workflow" --request-id suggest-work --quiet)"

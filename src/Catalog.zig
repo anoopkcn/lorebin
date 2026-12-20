@@ -245,6 +245,7 @@ const Node = struct {
     slug_line: usize,
     stale_lines: []const usize,
     links: []const Record.Link,
+    invalid_status_line: ?usize,
 
     fn fromRecord(arena: mem.Allocator, record: *const Record) !Node {
         var stale_lines: std.ArrayList(usize) = .empty;
@@ -255,8 +256,12 @@ const Node = struct {
             }
         }
         const links = try arena.dupe(Record.Link, record.links);
-        for (links) |*link| link.target = try arena.dupe(u8, link.target);
+        for (links) |*link| {
+            link.target = try arena.dupe(u8, link.target);
+            if (link.revision) |rev| link.revision = try arena.dupe(u8, rev);
+        }
         return .{
+            .invalid_status_line = if (record.invalidTaskStatus()) record.status_line else null,
             .path = try arena.dupe(u8, record.summary.path),
             .domain = try record.domain().copy(arena),
             .choice = if (record.summary.type == .rule and record.subject != null) try arena.dupe(u8, record.content.data.bytes) else null,
@@ -289,16 +294,8 @@ fn graph(project: Project) !Graph {
 pub fn validateEdit(project: Project, previous: Record, current: Record) !void {
     const id = current.summary.id;
     const domain_changed = previous.summary.type != current.summary.type or !previous.domain().same(current.domain());
-    var seen: std.StringArrayHashMapUnmanaged(void) = .empty;
-    for (current.links) |link| {
-        if (link.kind != .SUPERSEDES) continue;
-        for (previous.links) |old| {
-            if (old.kind == .SUPERSEDES and mem.eql(u8, old.target, link.target)) break;
-        } else try seen.put(project.arena, link.target, {});
-    }
-    if (!domain_changed and seen.count() == 0) return;
-    const records = try graph(project);
     if (domain_changed) {
+        const records = try graph(project);
         for (records.keys(), records.values()) |other, record| {
             for (record.links) |link| {
                 if (!mem.eql(u8, link.target, id)) continue;
@@ -309,19 +306,34 @@ pub fn validateEdit(project: Project, previous: Record, current: Record) !void {
             }
         }
     }
-    var i: usize = 0;
-    while (i < seen.count()) : (i += 1) {
-        const next = seen.keys()[i];
-        if (mem.eql(u8, id, next)) {
-            @import("terminal.zig").diagnostic(.red, "SUPERSEDES would create a cycle.", .{});
-            return error.InvalidInput;
+    try validateAcyclic(project, previous, current.links);
+}
+
+fn validateAcyclic(project: Project, previous: Record, links: []const Record.Link) !void {
+    for (acyclic) |kind| {
+        var seen: std.StringArrayHashMapUnmanaged(void) = .empty;
+        for (links) |link| {
+            if (link.kind != kind) continue;
+            for (previous.links) |old| {
+                if (old.kind == kind and mem.eql(u8, old.target, link.target)) break;
+            } else try seen.put(project.arena, link.target, {});
         }
-        const record = records.get(next) orelse continue;
-        for (record.links) |link| {
-            if (link.kind == .SUPERSEDES) try seen.put(project.arena, link.target, {});
+        var i: usize = 0;
+        while (i < seen.count()) : (i += 1) {
+            const next = seen.keys()[i];
+            if (mem.eql(u8, previous.summary.id, next)) {
+                @import("terminal.zig").diagnostic(.red, "{t} would create a cycle.", .{kind});
+                return error.InvalidInput;
+            }
+            const record = try project.readIfPresent(next) orelse continue;
+            for (record.links) |link| {
+                if (link.kind == kind) try seen.put(project.arena, link.target, {});
+            }
         }
     }
 }
+
+const acyclic = [_]Record.Relation{ .@"DEPENDS-ON", .SUPERSEDES };
 
 const Problem = struct {
     path: Str,
@@ -345,6 +357,7 @@ pub fn problems(refs: *Registry.References) ![]const Problem {
     var slugs: std.StringHashMapUnmanaged(void) = .empty;
     var rules: Replacements.Graph = .{};
     for (records.keys(), records.values()) |id, *record| {
+        if (record.invalid_status_line) |line| try issues.append(arena, .{ .path = record.path, .line = line, .reason = "only a task can be OPEN or CLOSED" });
         if (record.slug) |slug| {
             if ((try slugs.getOrPut(arena, slug)).found_existing) {
                 try issues.append(arena, .{ .path = record.path, .line = record.slug_line, .reason = "duplicate slug", .target = slug });
@@ -357,7 +370,9 @@ pub fn problems(refs: *Registry.References) ![]const Problem {
             if (link.kind == .ORIGIN and record.from_suggestion) continue;
             const target = records.getPtr(link.target);
             if (target) |other| {
-                if (record.domain.issue(link.kind, other.domain)) |reason| {
+                if (link.kind.checksTarget() and mem.eql(u8, id, link.target) and link.kind != .SUPERSEDES and link.kind != .@"DEPENDS-ON") {
+                    try issues.append(arena, .at(record, link, "relation requires two different memories"));
+                } else if (record.domain.issue(link.kind, other.domain)) |reason| {
                     try issues.append(arena, .at(record, link, reason));
                 } else if (link.kind == .SUPERSEDES and !record.unapproved and record.domain.kind == .rule)
                     try rules.add(arena, id, link.target, .rule);
@@ -410,7 +425,7 @@ pub fn problems(refs: *Registry.References) ![]const Problem {
         }
     }
     const marks = try arena.alloc(Visit, records.count());
-    for ([_]Record.Relation{ .@"DEPENDS-ON", .SUPERSEDES }) |kind| {
+    for (acyclic) |kind| {
         @memset(marks, .unseen);
         for (marks, 0..) |mark, i| {
             if (mark == .unseen) try visit(arena, records, i, kind, marks, &issues);
@@ -425,10 +440,7 @@ fn visit(arena: mem.Allocator, records: Graph, i: usize, kind: Record.Relation, 
     for (record.links) |link| {
         if (link.kind != kind) continue;
         const j = records.getIndex(link.target) orelse continue;
-        if (kind == .@"DEPENDS-ON" and records.values()[j].domain.kind != .task) {
-            try issues.append(arena, .at(record, link, "dependency is not a task"));
-            continue;
-        }
+        if (kind == .@"DEPENDS-ON" and records.values()[j].domain.kind != .task) continue;
         switch (marks[j]) {
             .visiting => try issues.append(arena, .at(record, link, if (kind == .SUPERSEDES) "supersedes cycle" else "dependency cycle")),
             .unseen => try visit(arena, records, j, kind, marks, issues),
