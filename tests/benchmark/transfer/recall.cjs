@@ -22,11 +22,11 @@ function replay(key) {
     run(name,'init')
     projectIds[name]=fs.readFileSync(path.join(dir,'.lorebin/id'),'utf8').trim()
   }
-  run(key,'project','connect',projectIds.foundry)
+  run(key,'project','--connect',projectIds.foundry)
   const query=n=>[n.component,n.release,n.parameter].join(' ')
   const records=new Map()
   for(const note of [local,...sources]) {
-    const id=run(note.project,'remember',query(note),'-m',prose(note))
+    const id=run(note.project,'add','--type','finding',query(note),'--message',prose(note))
     records.set(id,note)
   }
   function lookup(command,limit) {

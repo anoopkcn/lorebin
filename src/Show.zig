@@ -4,6 +4,7 @@ const mem = std.mem;
 const terminal = @import("terminal.zig");
 const Output = @import("Output.zig");
 const Record = @import("Record.zig");
+const Workflow = @import("Workflow.zig");
 const Suggestion = @import("Suggestion.zig");
 const verification = @import("verification.zig");
 const excerpt = @import("memory.zig").excerpt;
@@ -261,7 +262,19 @@ pub fn render(s: Show, rec: Record, info: Context) !void {
         try s.section("Reason", item.reason);
         if (item.state.record_id) |id| try s.reference("Record", id);
     }
-    if (rec.content == .work) try s.work(rec, info) else try s.body(rec);
+    if (rec.content == .work) {
+        const flow = try Workflow.parse(rec);
+        if (flow.review != .none) {
+            try s.section("Review", @tagName(flow.review));
+            try s.section("Stage", @tagName(flow.phase));
+            try s.section("Implemented by", flow.implementer);
+            try s.section("Check", flow.implementation_check);
+            try s.section("Approved by", flow.approved_by);
+            try s.section("Reviewed by", flow.reviewer);
+        }
+        try s.section("Commit", flow.commit);
+        try s.work(rec, info);
+    } else try s.body(rec);
     if (s.brief) return;
     if (info.submitted_by) |author| try s.section("Submitted by", author);
     if (info.proposal) |proposal| {

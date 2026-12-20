@@ -73,7 +73,7 @@ function build(base,binary) {
   assert.equal(git(project,'status','--porcelain'),'')
   const meta = {revision,head:git(project,'rev-parse','HEAD'),tree:git(project,'rev-parse','HEAD^{tree}'),
     commits:Number(git(project,'rev-list','--count','HEAD')),bare:squash(project,path.join(base,'bare')),
-    records:records(memory),binary:hash(fs.readFileSync(lb)),version:command(project,lb,['version']).trim()}
+    records:records(memory),binary:hash(fs.readFileSync(lb)),version:command(project,lb,['--version']).trim()}
   write(path.join(base,'fixture.json'),JSON.stringify(meta))
   return meta
 }

@@ -39,12 +39,12 @@ function initialize(dir,key,bin) {
     run(project,'init')
   }
   const owner=read(path.join(dir,'foundry','.lorebin/id')).trim()
-  run(key,'project','connect',owner)
+  run(key,'project','--connect',owner)
   const index={}
   const query=contract.component+' '+contract.release+' '+contract.parameter
   for(const n of [local,...sources]) {
     const title=n.component+' '+n.release+' '+contract.parameter
-    const id=run(n.project,'remember',title,'-m',prose(n))
+    const id=run(n.project,'add','--type','finding',title,'--message',prose(n))
     index[id]=n
   }
   return arm=>{

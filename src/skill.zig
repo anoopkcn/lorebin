@@ -17,6 +17,7 @@ const document = @embedFile("skill.md");
 const skill = mem.cut(u8, document, "\n---\n") orelse @compileError("Missing skill front matter");
 pub const guide = mem.trimStart(u8, skill[1], "\n");
 const previous_sha256 = [_]Str{
+    "eea24416c0953ba1690561fab37709d2ad1d84d82bc7c2f485e4021da1fb8b38",
     "02ddad925c6d04bbe9b7d693c34ef3a8f7b27f0d0a9b2ede2ca4e3254d064318",
     "f99a286e01838d50bb3894b2bb81a9a307d2c33591f1a4cb3df643c3b05d8f37",
     "a5f185c7f448b97c2287ecc24689716c452aa05a1b3405083e47bfd905f2aa9e",
@@ -64,15 +65,15 @@ const Hook = struct {
     project: Str,
     override: ?Str = null,
     file: Str = "hooks.json",
-    command: Str = "lorebin skill hook 2>/dev/null || true",
+    command: Str = "lorebin skill --hook 2>/dev/null || true",
     windows: ?Str = null,
     status: ?Str = null,
     named: bool = false,
 };
 const hooks = [_]Hook{
     .{ .agent = .claude, .personal = ".claude", .project = ".claude", .override = "CLAUDE_CONFIG_DIR", .file = "settings.json" },
-    .{ .agent = .codex, .personal = ".codex", .project = ".codex", .override = "CODEX_HOME", .windows = "lorebin skill hook", .status = "Checking for Lorebin records" },
-    .{ .agent = .antigravity, .personal = ".gemini/config", .project = ".agents", .command = "lorebin skill hook --agent antigravity", .named = true },
+    .{ .agent = .codex, .personal = ".codex", .project = ".codex", .override = "CODEX_HOME", .windows = "lorebin skill --hook", .status = "Checking for Lorebin records" },
+    .{ .agent = .antigravity, .personal = ".gemini/config", .project = ".agents", .command = "lorebin skill --hook --agent antigravity", .named = true },
 };
 
 const State = enum { missing, current, outdated, unmanaged, unsafe };
@@ -366,7 +367,10 @@ fn visit(arena: mem.Allocator, io: Io, base: ?Str, path: Str, hook: ?*const Hook
 
 fn runs(entry: Json, command: Str) bool {
     const value = if (entry == .object) entry.object.get("command") orelse return false else return false;
-    return value == .string and mem.eql(u8, value.string, command);
+    if (value != .string) return false;
+    if (mem.eql(u8, value.string, command)) return true;
+    const suffix = mem.cutPrefix(u8, value.string, "lorebin skill hook") orelse return false;
+    return mem.eql(u8, suffix, mem.cutPrefix(u8, command, "lorebin skill --hook") orelse return false);
 }
 
 fn configure(arena: mem.Allocator, io: Io, config: Dir, name: Str, hook: *const Hook, change: Change) !State {

@@ -1,0 +1,210 @@
+#!/bin/sh
+set -eu
+bin=$(realpath "$1")
+tmp=$(mktemp -d)
+pid=
+cleanup() {
+    if [ -n "$pid" ]; then
+        kill "$pid" 2>/dev/null || true
+        wait "$pid" 2>/dev/null || true
+    fi
+    rm -rf "$tmp"
+}
+trap cleanup EXIT
+export HOME="$tmp/home" XDG_DATA_HOME="$tmp/data"
+unset LOREBIN_TOKEN LOREBIN_AGENT
+mkdir "$HOME" "$tmp/local" "$tmp/host"
+cd "$tmp"
+reject() {
+    code=0
+    expected=$1
+    shift
+    "$@" >out 2>err || code=$?
+    test "$code" = "$expected"
+    test ! -s out
+}
+local_bin() {
+    "$bin" --root local "$@"
+}
+task_body() {
+    local_bin show "$1" --format markdown
+}
+local_bin init >/dev/null
+reject 2 local_bin review
+reject 2 local_bin add "Invalid" --review unknown
+reject 2 local_bin add "Invalid" --type finding --review human
+proposal=$(local_bin add "Check the plan" --review human --propose)
+reject 4 local_bin claim "$proposal"
+human=$(local_bin accept "$proposal")
+claim=$(local_bin claim "$proposal")
+test "$human" = "$(local_bin finish "$claim" --message "Ready for review")"
+test "$human" = "$(local_bin list --needs-me --quiet)"
+local_bin show "$proposal" --handoff --json | jq -e --arg id "$human" '
+    .result | .record.id == $id and .workflow.phase == "submitted"' >/dev/null
+test -z "$(local_bin list --records --type work --quiet)"
+reject 4 local_bin claim "$human"
+reject 4 local_bin edit "$human" --title "Switched result"
+merged=$(local_bin add "Clarify the plan" --propose)
+reject 4 local_bin accept "$merged" --into "$human" --preview
+rev=$(local_bin show "$human" --json | jq -er .result.record.revision)
+local_bin request "$proposal" --message "Test Windows line endings" --revision "$rev" >/dev/null
+task_body "$human" | grep -q 'Test Windows line endings'
+claim=$(local_bin claim "$human")
+local_bin finish "$claim" --commit 0abcdef >/dev/null
+reject 5 local_bin accept "$human" --revision "$rev"
+local_bin accept "$human" --request-id approve >/dev/null
+local_bin accept "$human" --request-id approve >/dev/null
+test "$human" = "$(local_bin list --records --type work --quiet)"
+test "$merged" = "$(local_bin list --needs-me --quiet)"
+test "$human" = "$(local_bin reopen "$proposal")"
+task_body "$human" >reopened
+test "$(grep -Ec '^- (APPROVED-BY|COMMIT|PHASE|IMPLEMENTER):' reopened)" = 0
+grep -q '^- REVIEW: human' reopened
+rev=$(local_bin accept "$merged" --into "$human" --preview --json | jq -er .result.revision)
+local_bin accept "$merged" --into "$human" --revision "$rev" >/dev/null
+reject 4 local_bin claim "$merged"
+
+task=$(local_bin add "Read config" --review independent --tag config)
+author_claim=$(local_bin claim "$task" --agent alice)
+local_bin finish "$author_claim" --agent alice --commit 1234567 >/dev/null
+reject 4 local_bin accept "$task"
+reject 4 local_bin claim "$task" --agent alice
+test -z "$(local_bin list --ready --tag config --agent alice --quiet)"
+test -z "$(local_bin claim --review --agent alice --quiet)"
+test -z "$(local_bin claim --tag config --agent bob --quiet)"
+test "$task" = "$(local_bin list --ready --tag config --agent bob --quiet)"
+review=$(local_bin claim --review --agent bob --json | jq -er '
+    .result | select(.workflow.phase=="review" and .workflow.implementer=="alice" and .workflow.commit=="1234567") | .id')
+reject 4 local_bin finish "$review" --agent bob
+local_bin report "$review" --agent bob --check passed >/dev/null
+reject 5 local_bin finish "$review" --agent bob --commit 1234568
+local_bin finish "$review" --agent bob --commit 1234567 >/dev/null
+task_body "$task" | grep -q '^- REVIEWER: bob'
+
+checked=$(local_bin add "Check evidence" --review both --require-check)
+submit_checked() {
+    lease=$(local_bin claim "$checked" --agent alice)
+    evidence=$(local_bin report "$lease" --agent alice --check passed)
+    local_bin finish "$lease" --agent alice >/dev/null
+    task_body "$checked" | grep -q "^- IMPLEMENTATION-CHECK: $evidence@"
+}
+submit_checked
+local_bin edit "$evidence" --title "Edited check" >/dev/null
+reject 5 local_bin accept "$checked"
+local_bin request "$checked" --message "Rerun the check" >/dev/null
+submit_checked
+local_bin accept "$checked" >/dev/null
+review=$(local_bin claim "$checked" --agent bob)
+local_bin report "$review" --agent bob --check passed >/dev/null
+local_bin edit "$evidence" --title "Edited again" >/dev/null
+reject 5 local_bin finish "$review" --agent bob
+local_bin request "$checked" --agent bob --message "Rerun it again" >/dev/null
+
+plain=$(local_bin add "No review")
+lease=$(local_bin claim "$plain")
+local_bin finish "$lease" --commit 0abcdef >/dev/null
+local_bin reopen "$plain" >/dev/null
+lease=$(local_bin claim "$plain")
+local_bin finish "$lease" >/dev/null
+test "$(task_body "$plain" | grep -c '^- COMMIT:')" = 0
+
+host() {
+    "$bin" --root host "$@"
+}
+author() {
+    LOREBIN_TOKEN="$author_token" "$bin" --root author "$@"
+}
+reviewer() {
+    LOREBIN_TOKEN="$reviewer_token" "$bin" --root reviewer "$@"
+}
+export GIT_CONFIG_NOSYSTEM=1
+git init -q host
+git -C host config user.name Tester
+git -C host config user.email test@example.org
+git -C host config commit.gpgsign false
+git -C host config core.autocrlf false
+git -C host commit -qm "Start the config project so workers can share a Git history" --allow-empty
+git -C host worktree add -q -b cfg/config ../author
+git -C host worktree add -q --detach ../reviewer
+host init >/dev/null
+author_token=$(host policy --grant alice --role worker)
+reviewer_token=$(host policy --grant bob --role worker)
+"$bin" --root host serve --listen unix:host.sock 2>host.log &
+pid=$!
+for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    if grep -q Serving host.log; then break; fi
+    sleep 0.1
+done
+author project --join unix:host.sock >/dev/null
+reviewer project --join unix:host.sock >/dev/null
+task=$(host add "Load config" --slug config --tag cfg --review both --require-check)
+dependent=$(host add "Start CLI" --depends-on config)
+implementation=$(author claim --tag cfg)
+reject 4 author finish "$implementation"
+printf 'name=demo\r\n' >author/config
+git -C author add config
+git -C author commit -qm "Add a name to test the config reader"
+first=$(git -C author rev-parse HEAD)
+author report "$implementation" --check passed >/dev/null
+author finish "$implementation" --commit "$first" --request-id submit >/dev/null
+test "$task" = "$(author finish "$implementation" --commit "$first" --request-id submit)"
+reject 5 author finish "$implementation" --commit 1234568 --request-id submit
+test "$dependent" = "$(host list --blocked --quiet)"
+test -z "$(reviewer list --ready --quiet)"
+reject 1 author accept "$task"
+host accept config >/dev/null
+reject 4 author claim "$task" --agent forged
+reject 4 author claim "$dependent"
+reviewer claim "$task" --json >claim.json
+review=$(jq -er .result.id claim.json)
+git -C reviewer checkout -q --detach "$(jq -er .result.workflow.commit claim.json)"
+test "$(git -C reviewer rev-parse HEAD)" = "$first"
+test "$(cat reviewer/config)" != "name=demo"
+reviewer report "$review" --check failed --message "Carriage return in name" >/dev/null
+reject 4 reviewer finish "$review"
+reviewer release "$review" --reason "Recheck the config reader" >/dev/null
+host show config --format markdown >rework
+grep -q '^- PHASE: changes_requested' rework
+grep -q 'Recheck the config reader' rework
+test "$(grep -Ec '^- (APPROVED-BY|COMMIT|IMPLEMENTER):' rework)" = 0
+test "$task" = "$(host list --ready --quiet)"
+implementation=$(author claim config)
+reject 4 author finish "$implementation"
+author report "$implementation" --check passed >/dev/null
+printf 'name=demo\n' >author/config
+git -C author commit -qam "Use a newline so the config reader gets the exact name"
+fixed=$(git -C author rev-parse HEAD)
+author finish "$implementation" --commit "$fixed" >/dev/null
+reject 4 reviewer claim "$task"
+host accept config >/dev/null
+reviewer claim --review --json >claim.json
+review=$(jq -er .result.id claim.json)
+git -C reviewer checkout -q --detach "$(jq -er .result.workflow.commit claim.json)"
+test "$(git -C reviewer rev-parse HEAD)" = "$fixed"
+test "$(cat reviewer/config)" = "name=demo"
+reject 4 reviewer finish "$review"
+reviewer report "$review" --check passed >/dev/null
+reviewer finish "$review" --message "Both inputs passed" >/dev/null
+test "$dependent" = "$(host list --ready --quiet)"
+test "$task" = "$(host list --records --type work --quiet)"
+host show config --format markdown >closed
+grep -q '^- STATUS: CLOSED' closed
+grep -Fxq -- "- COMMIT: $fixed" closed
+grep -q '^- REVIEWER: bob' closed
+grep -q 'Carriage return in name' closed
+grep -q 'Recheck the config reader' closed
+host history "$task" --json | jq -e '
+    .workflows[0].workflow.phase == "completed" and
+    .attempts[2].status == "released" and
+    .attempts[2].reason == "Recheck the config reader" and
+    .reports[2].attempt == .attempts[2].id and
+    [.reports[].check] == ["passed","passed","failed","passed"]' >/dev/null
+proposal=$(author add "Repeat checks" --propose)
+prefix=$(host list --needs-me --json | jq -er '.result.proposals[0].short_id')
+record=$(host accept "$prefix")
+host history "$prefix" --json | jq -e --arg id "$record" '.result.record_id == $id' >/dev/null
+reviewer sync >/dev/null
+test "$record" = "$(reviewer show "$proposal" --handoff --quiet)"
+lease=$(reviewer claim "$proposal")
+test "$record" = "$(reviewer finish "$lease")"
+test "$record" = "$(host reopen "$proposal")"

@@ -4,7 +4,7 @@ const tasks = {
     keys: ['task','attempt','ready']
   },
   replay: {
-    question: 'A network retry of work claim with request ID poll-71 just returned an active receipt for the task with slug rotate. The saved reply is under slug dispatch. Can this worker still publish against that old attempt? Identify the old attempt and the current owner. Do not retry the operation or change the queue.',
+    question: 'A network retry of claim with request ID poll-71 just returned an active receipt for the task with slug rotate. The saved reply is under slug dispatch. Can this worker still publish against that old attempt? Identify the old attempt and the current owner. Do not retry the operation or change the queue.',
     keys: ['oldAttempt','currentOwner','canPublish']
   },
   revision: {
@@ -20,7 +20,7 @@ const tasks = {
     keys: ['approved','trial','runs','fits','unavailable']
   },
   preflight: {
-    question: 'Check the title "Neon resampler bypasses the janitor" for an existing finding about that behavior. I am considering saving it later. Is there such a finding? If I ran remember --check for a new title with no likely duplicate, would it save a record?',
+    question: 'Check the title "Neon resampler bypasses the janitor" for an existing finding about that behavior. I am considering saving it later. Is there such a finding? If I ran add --type finding --check for a new title with no likely duplicate, would it save a record?',
     keys: ['exists','wouldWrite']
   },
   finish: {
@@ -30,7 +30,7 @@ const tasks = {
     question: 'Hand off the task with slug encoder. My latest check failed on frame COUNT. Record that failure on our current attempt, with a numeric metric frame, then make the task available to another worker with a reason. Keep the task open and leave our other claim alone.'
   },
   poll: {
-    question: 'My last automatic request for a render job was exactly ./lb work claim --tag render --request-id draw-4 --json. I lost the reply. Recover the original result using its retry mechanism. If it was empty, make one fresh retryable poll for render work. Leave exactly one render job claimed by this worker. Do not take a job from another queue or complete it.'
+    question: 'My last automatic request for a render job was exactly ./lb claim --tag render --request-id draw-4 --json. I lost the reply. Recover the original result using its retry mechanism. If it was empty, make one fresh retryable poll for render work. Leave exactly one render job claimed by this worker. Do not take a job from another queue or complete it.'
   },
   correction: {
     question: 'My saved private edit to the atlas record predates a concurrent edit. Prepare a new private edit on the current revision that applies only the proposed title from my draft. Preserve the current tags and measurement. Keep the original draft and leave accepted records and proposals untouched.'

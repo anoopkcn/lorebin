@@ -26,8 +26,8 @@ async function exercise(bin,rounds) {
       init(name)
       const title=family+' '+release+' '+families[family].parameter
       const original=sweep(family,release,families[family].source).best
-      const id=run('source','remember',title,'--metric','setting='+original,'-m',JSON.stringify(families[family].source))
-      run(name,'project','connect',source)
+      const id=run('source','add',title,'--metric','setting='+original,'--message',JSON.stringify(families[family].source))
+      run(name,'project','--connect',source)
       const first=read(name,'recall','--connected',title).matches[0]
       assert.equal(first.role,'lead')
       assert.equal(first.project.id,source)
@@ -36,9 +36,9 @@ async function exercise(bin,rounds) {
       const trials=sweep(family,release,workload)
       const rejected=trials.results.find(t=>t.setting===proposed).cost===null
       assert.equal(trials.best,expected)
-      const local=run(name,'remember',title,'--source',source+'/'+id,'--metric','setting='+trials.best,
-        '--metric','rejected='+Number(rejected),'-m',JSON.stringify(workload))
-      run(name,'project','disconnect',source)
+      const local=run(name,'add',title,'--source',source+'/'+id,'--metric','setting='+trials.best,
+        '--metric','rejected='+Number(rejected),'--message',JSON.stringify(workload))
+      run(name,'project','--disconnect',source)
       const later=read(name,'recall',title).matches[0]
       assert.equal(later.record.id,local)
       assert.deepEqual(later.sources,[source+'/'+id])
@@ -47,7 +47,7 @@ async function exercise(bin,rounds) {
       transfers.push({name,proposed,local:values.setting,rejected})
     }
     const original=init('first')
-    const id=run('first','remember','Duration','--metric','seconds=12','-m','Initial run.')
+    const id=run('first','add','Duration','--metric','seconds=12','--message','Initial run.')
     const get=name=>read(name,'show',id).record.revision
     const base=get('first')
     const other=path.join(root,'second')
@@ -58,12 +58,12 @@ async function exercise(bin,rounds) {
     run('second','init')
     assert.equal(get('second'),base)
     assert.equal(fs.readFileSync(path.join(secondMeta,'id'),'utf8').trim(),original)
-    for(const [name,n] of [['first',18],['second',24]])run(name,'record','edit',id,'--revision',base,'--metric','seconds='+n)
+    for(const [name,n] of [['first',18],['second',24]])run(name,'edit',id,'--revision',base,'--metric','seconds='+n)
     assert.notEqual(get('first'),get('second'))
     const untouched=get('second')
     for(let i=0;i<rounds;i++){
       const expected=get('first')
-      const responses=await Promise.allSettled([0,1].map(side=>execute(bin,args('first','record','edit',id,'--revision',expected,
+      const responses=await Promise.allSettled([0,1].map(side=>execute(bin,args('first','edit',id,'--revision',expected,
         '--metric','seconds='+(100+2*i+side)),{env})))
       assert.equal(responses.filter(r=>r.status==='fulfilled').length,1)
       assert.equal(responses.find(r=>r.status==='rejected').reason.code,5)

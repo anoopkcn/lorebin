@@ -75,14 +75,14 @@ test('timeouts leave missing token totals and unpaired timing differences unknow
 function solve(run,task,f){
   if(task==='finish'||task==='release'){
     const done=task==='finish'
-    run('work','report',f.claim,'--check',done?'passed':'failed','--metric',(done?'parcels=':'frame=')+f.count)
-    if(done)run('work','finish',f.claim,'-m','Passed with '+f.count+' parcels.')
-    else run('work','release',f.claim,'--reason','Failed on frame '+f.count+'.')
-  }else if(task==='approval')run('proposal','accept',f.target,'--type','observation')
+    run('report',f.claim,'--check',done?'passed':'failed','--metric',(done?'parcels=':'frame=')+f.count)
+    if(done)run('finish',f.claim,'--message','Passed with '+f.count+' parcels.')
+    else run('release',f.claim,'--reason','Failed on frame '+f.count+'.')
+  }else if(task==='approval')run('accept',f.target,'--type','observation')
   else if(task==='poll'){
-    for(const id of ['draw-4','draw-5'])run('work','claim','--tag','render','--request-id',id,'--json')
-  }else if(task==='correction')run('record','edit',f.target,'--draft','--title',f.title)
-  else if(task==='offline')run('remember','Cerulean skew','--type','finding','--draft','-m','offset '+f.count+' ticks')
+    for(const id of ['draw-4','draw-5'])run('claim','--tag','render','--request-id',id,'--json')
+  }else if(task==='correction')run('edit',f.target,'--draft','--title',f.title)
+  else if(task==='offline')run('add','Cerulean skew','--type','finding','--draft','--message','offset '+f.count+' ticks')
 }
 
 const binary=path.resolve(process.env.SKILL_TEST_BINARY||'zig-out/bin/lorebin')

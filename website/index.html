@@ -214,25 +214,25 @@ I removed an unused call from tests/timezone.zig. Is it safe to commit?</span>
 <samp class="record">  <b>Resolution:</b>       Calling restoreTZ after the time zone test fixed both test orders.</samp>
 
 Not yet. The line you removed calls <em>restoreTZ</em>, and task <span>date-test</span> was closed by adding that call. Without it the date test should fail again.</code></pre>
-        <pre class="retest"><code class="developer"><i>$</i> lorebin record verify <span>g7h75w36ngpn</span> <span>--now</span> \
+        <pre class="retest"><code class="developer"><i>$</i> lorebin verify <span>g7h75w36ngpn</span> <span>--now</span> \
   <span>--input</span> tests/date.zig <span>--tool</span> zig=0.17
 <span>g7h75w36ngpn</span>
 
-<i>$</i> lorebin record verify <span>--stale</span> <span>--tool</span> zig=0.18
+<i>$</i> lorebin verify <span>--stale</span> <span>--tool</span> zig=0.18
 <samp><span>g7h75w36ngpn</span>  <em>[stale]</em></samp>
 <samp class="record">  <b>Title:</b>            The time zone test leaks its setting</samp>
 <samp class="record">  <b>Last check:</b>       2026-12-18T22:39:57.191Z</samp>
 <samp class="record">  <b>Recheck:</b>          zig 0.17 -&gt; 0.18</samp></code><code class="agent"><span class="prompt"><b>You</b>
 We upgraded Zig to 0.18. Which results should we check again?</span>
 <b>Agent</b>
-<kbd><i>$</i> lorebin record verify <span>--stale</span> <span>--tool</span> zig=0.18</kbd>
+<kbd><i>$</i> lorebin verify <span>--stale</span> <span>--tool</span> zig=0.18</kbd>
 <samp><span>g7h75w36ngpn</span>  <em>[stale]</em></samp>
 <samp class="record">  <b>Title:</b>            The time zone test leaks its setting</samp>
 <samp class="record">  <b>Last check:</b>       2026-12-18T22:39:57.191Z</samp>
 <samp class="record">  <b>Recheck:</b>          zig 0.17 -&gt; 0.18</samp>
 
 One finding was last checked with <em>Zig 0.17</em>: the time zone test leaks its setting. Run the date test after the time zone test to confirm that it still holds.</code></pre>
-        <pre class="decision"><code class="developer"><i>$</i> lorebin remember <em>"Run tests in UTC"</em> <span>--type</span> decision <span>--slug</span> <span>utc-tests</span> \
+        <pre class="decision"><code class="developer"><i>$</i> lorebin add <em>"Run tests in UTC"</em> <span>--type</span> decision <span>--slug</span> <span>utc-tests</span> \
   <span>--based-on</span> <span>g7h75w36ngpn</span> <span>--rationale</span> <em>"A fixed zone keeps test order stable."</em>
 <span>vmqaycg1qj5q</span>
 
@@ -268,15 +268,15 @@ Why do our tests run in UTC?</span>
 <samp class="record">  <b>Verification:</b>     Unverified</samp>
 
 The team chose UTC so that test order cannot change the results. The decision rests on finding <span>g7h75w36ngpn</span>: the date test failed whenever the time zone test ran first.</code></pre>
-        <pre class="resume"><code class="developer"><i>$</i> lorebin work add <em>"Fix the date test"</em> <span>--slug</span> <span>date-test</span> \
+        <pre class="resume"><code class="developer"><i>$</i> lorebin add <em>"Fix the date test"</em> <span>--slug</span> <span>date-test</span> \
   <span>--next</span> <em>"Restore the time zone after the time zone test."</em>
 <span>svxt5hp4kewe</span>
 
-<i>$</i> lorebin record edit <span>date-test</span> <span>--append</span> Attempts \
-  <span>-m</span> <em>"Clearing the test cache did not help."</em>
+<i>$</i> lorebin edit <span>date-test</span> <span>--append</span> Attempts \
+  <span>--message</span> <em>"Clearing the test cache did not help."</em>
 <span>svxt5hp4kewe</span>
 
-<i>$</i> lorebin work inspect <span>date-test</span>
+<i>$</i> lorebin show <span>date-test</span> <span>--handoff</span>
 <samp><span>svxt5hp4kewe</span>  <em>[open work]</em></samp>
 <samp class="record">  <b>Title:</b>            Fix the date test</samp>
 <samp class="record">  <b>Slug:</b>             <span>date-test</span></samp>
@@ -284,12 +284,12 @@ The team chose UTC so that test order cannot change the results. The decision re
 <samp class="record">  <b>Next step:</b>        Restore the time zone after the time zone test.</samp></code><code class="agent"><span class="prompt"><b>You</b>
 I have to stop. Save what we ruled out in <span>date-test</span>.</span>
 <b>Codex</b>
-<kbd><i>$</i> lorebin record edit <span>date-test</span> <span>--append</span> Attempts <span>-m</span> <em>"Clearing the test cache did not help."</em></kbd>
+<kbd><i>$</i> lorebin edit <span>date-test</span> <span>--append</span> Attempts <span>--message</span> <em>"Clearing the test cache did not help."</em></kbd>
 Saved in <span>svxt5hp4kewe</span>.
 <span class="prompt"><b>You</b>
 Resume <span>date-test</span>.</span>
 <b>OpenCode</b>
-<kbd><i>$</i> lorebin work inspect <span>date-test</span></kbd>
+<kbd><i>$</i> lorebin show <span>date-test</span> <span>--handoff</span></kbd>
 <samp><span>svxt5hp4kewe</span>  <em>[open work]</em></samp>
 <samp class="record">  <b>Title:</b>            Fix the date test</samp>
 <samp class="record">  <b>Slug:</b>             <span>date-test</span></samp>
@@ -297,9 +297,9 @@ Resume <span>date-test</span>.</span>
 <samp class="record">  <b>Next step:</b>        Restore the time zone after the time zone test.</samp>
 
 Clearing the cache is ruled out, so I'll skip it. Next I'll make the time zone test restore its setting and run both test orders.</code></pre>
-        <pre class="search"><code class="developer"><i>$</i> lorebin remember <em>"The time zone test leaks its setting"</em> \
-  <span>--file</span> tests/date.zig \
-  <span>-m</span> <em>"The date test fails when the time zone test runs first."</em>
+        <pre class="search"><code class="developer"><i>$</i> lorebin add <em>"The time zone test leaks its setting"</em> \
+  <span>--type</span> finding <span>--file</span> tests/date.zig \
+  <span>--message</span> <em>"The date test fails when the time zone test runs first."</em>
 <span>g7h75w36ngpn</span>
 
 <i>$</i> lorebin recall <em>"date test fails"</em>
@@ -381,7 +381,7 @@ An earlier session found that the date test fails when the <em>time zone test</e
       <p>On macOS and Linux, the installer verifies the SHA-256 checksum of the latest release and installs Lorebin in <code>~/.local/bin</code>.</p>
       <pre class="commands"><code><b>curl</b> <span class="option">-fsSL</span> https://raw.githubusercontent.com/<wbr>anoopkcn/<wbr>lorebin/<wbr>HEAD/install.sh | <b>sh</b>
 <b>export</b> PATH=<span class="string">"<var>$HOME</var>/.local/bin:<var>$PATH</var>"</span>
-<b>lorebin</b> version</code></pre>
+<b>lorebin</b> <span class="option">--version</span></code></pre>
       <p>The <code>export</code> command updates <code>PATH</code> for this shell. Add that line to your shell profile to keep the setting.</p>
       <p>On Windows x64, follow the <a href="docs/#powershell">PowerShell instructions</a> to download and verify the release.</p>
       <h3>Start a project</h3>
@@ -389,7 +389,7 @@ An earlier session found that the date test fails when the <em>time zone test</e
       <pre class="commands"><code><b>lorebin</b> init</code></pre>
       <h3>Set up the agent skill (optional)</h3>
       <p>Any agent that can run shell commands can use Lorebin. The optional <a href="docs/#agents">skill</a> tells agents when to search and what to save. Setup detects Codex, Claude Code, OpenCode, Pi and Antigravity.</p>
-      <pre class="commands"><code><b>lorebin</b> skill setup</code></pre>
+      <pre class="commands"><code><b>lorebin</b> skill <span class="option">--setup</span></code></pre>
     </section>
   </main>
   <footer>

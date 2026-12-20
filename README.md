@@ -32,7 +32,7 @@ On macOS and Linux, the installer downloads the latest release, verifies its che
 ```sh
 curl -fsSL https://raw.githubusercontent.com/anoopkcn/lorebin/HEAD/install.sh | sh
 export PATH="$HOME/.local/bin:$PATH"
-lorebin version
+lorebin --version
 ```
 
 On Windows, follow the [PowerShell instructions](https://lorebin.io/docs/#powershell). You can also [build Lorebin from source](CONTRIBUTING.md#build-lorebin-from-source).
@@ -50,8 +50,8 @@ lorebin init
 Suppose a date test fails when you run the full suite, and passes when you run it alone. Save that before you move on. Lorebin prints the ID of the new record.
 
 ```sh
-lorebin remember "The date test passes alone" --file tests/date.zig \
-  -m "It fails only when the whole suite runs."
+lorebin add "The date test passes alone" --type finding --file tests/date.zig \
+  --message "It fails only when the whole suite runs."
 ```
 
 In a later session, ask about the problem in your own words.
@@ -70,25 +70,22 @@ lorebin recall "date test"
 
 Use `lorebin edit ID` to open a record or pending local proposal in your editor. You can use the full ID, a unique prefix or a slug. For the finding above, run `lorebin edit 86rv`.
 
-To suggest a task for review, use `lorebin add`. The proposal stays in the inbox until someone accepts it. Work is the default type. Use `-t` to propose another kind of record.
+The inbox shows ongoing activity. Records hold project knowledge and completed work. Use `lorebin list` for the inbox or `lorebin list --records` for records. The combined view, `lorebin list --all`, also includes archived proposals and private drafts.
+
+### Track a task
+
+`lorebin add` creates work by default. Write down the next step and what you already tried so the next person can start where you stopped.
 
 ```sh
-lorebin add "Check other tests for time zone leaks"
-lorebin add "Reset the time zone after each test" -t decision
-```
-
-To put a task on the work queue immediately, use `lorebin work add`. Write down the next step and what you already tried, so the next person can start where you stopped.
-
-```sh
-lorebin work add "Fix the date test" --slug date-test \
+lorebin add "Fix the date test" --slug date-test \
   --next "Restore the time zone after the time zone test."
-lorebin record edit date-test --append Attempts -m "Clearing the test cache did not help."
+lorebin edit date-test --append Attempts --message "Clearing the test cache did not help."
 ```
 
 Anyone who has the records can now read the handoff. They only need the name `date-test`.
 
 ```sh
-lorebin work inspect date-test
+lorebin show date-test --handoff
 ```
 
 ```text
@@ -99,14 +96,33 @@ aqx8vpy6ngfh  [open work]
   Next step:        Restore the time zone after the time zone test.
 ```
 
+Use `lorebin list --ready` to see which tasks can start. Claim the task, make the change and run the test. Pass the claim ID printed by `claim` to `finish` when you have verified the fix.
+
+```sh
+lorebin claim date-test
+lorebin finish CLAIM --message "The date test now restores the time zone."
+```
+
+If you want someone to approve an idea before work starts or knowledge takes effect, add `--propose`. If you want someone to review a task's result before it closes, add `--review`. These choices are independent.
+
+```sh
+lorebin add "Check other tests for time zone leaks" --propose
+lorebin add "Audit the remaining date tests" --review human --require-check
+lorebin list --needs-me
+```
+
+With `--require-check`, report a passing test with `lorebin report CLAIM --check passed` before finishing. With `--review human`, `finish` leaves the task in the inbox for a decision. Inspect it with `lorebin show ID --full`. Run `lorebin accept ID` to approve the result or `lorebin request ID --message "Explain the failure on Windows"` to ask for changes on the same task.
+
+Use `--review independent` for a check by another worker or `--review both` for human approval followed by that check. Review is optional. [Track a task](https://lorebin.io/docs/#tasks) covers the review steps.
+
 When the team settles on a fix, save the decision with its reason.
 
 ```sh
-lorebin remember "Run tests in UTC" --type decision \
+lorebin add "Run tests in UTC" --type decision \
   --rationale "A fixed zone keeps test order stable."
 ```
 
-To share all of this, commit the `.lorebin/` directory with your code. After a pull, run `lorebin sync` to refresh the search index.
+Commit the Markdown records and `.lorebin/id` with your code. After a pull, run `lorebin sync` to refresh the search index. Git does not share claims between worktrees. To coordinate multiple workers, use the same `--root DIR` for their queue commands or [join one host](https://lorebin.io/docs/#shared).
 
 ## Where to go next
 
@@ -124,10 +140,10 @@ The documentation continues the same example. Each of these sections takes a few
 | Search another project, or send it a finding | [Connect projects](https://lorebin.io/docs/#connect) |
 | Ask for review before a record takes effect | [Propose and review](https://lorebin.io/docs/#proposals) |
 
-Every command also explains itself. Run `lorebin help` for the command menu, or name a command to see its options and examples.
+Every command also explains itself. Run `lorebin --help` for the command menu, or name a command to see its options and examples.
 
 ```sh
-lorebin help recall
+lorebin recall --help
 ```
 
 ## Coding agents
@@ -135,12 +151,12 @@ lorebin help recall
 Any coding agent that can run shell commands can use Lorebin the way you do. The optional skill is a guide that tells the agent when to look things up, what is worth saving and when to ask you first. Setup detects Codex, Claude Code, OpenCode, Pi and Antigravity and installs the guide for each one it finds.
 
 ```sh
-lorebin skill setup
+lorebin skill --setup
 ```
 
-An agent can only follow the guide once it knows that the project uses Lorebin, and it may not look for the `.lorebin` directory. For Claude Code, Codex and Antigravity, setup therefore also registers a session hook. The hook runs `lorebin skill hook`, which tells the agent at the start of a session that the project has records. Codex skips a new hook until you approve it with `/hooks`. Pi and OpenCode run code extensions instead of command hooks, so setup adds none for them. Pass `--no-hook` to skip the hook.
+An agent can only follow the guide once it knows that the project uses Lorebin, and it may not look for the `.lorebin` directory. For Claude Code, Codex and Antigravity, setup therefore also registers a session hook. The hook runs `lorebin skill --hook`, which tells the agent at the start of a session that the project has records. Codex skips a new hook until you approve it with `/hooks`. Pi and OpenCode run code extensions instead of command hooks, so setup adds none for them. Pass `--no-hook` to skip the hook.
 
-Run `lorebin skill show` to read the [guide](skills/lorebin/SKILL.md) before you install it. Run setup again after you update Lorebin. The [coding agents](https://lorebin.io/docs/#agents) section of the documentation has more.
+Run `lorebin skill` to read the [guide](skills/lorebin/SKILL.md) before you install it. Run setup again after you update Lorebin. The [coding agents](https://lorebin.io/docs/#agents) section of the documentation has more.
 
 ## Contributing
 

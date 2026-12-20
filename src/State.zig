@@ -129,17 +129,17 @@ pub fn version(s: State, record: Record) !void {
     try s.write("INSERT INTO versions(id,revision,body) VALUES(?,?,?)", .{ r.id, r.revision, record.text });
 }
 
-pub fn history(s: State, record_id: Str) ![]const Record.Summary {
+pub fn history(s: State, record_id: Str) ![]const Record {
     const p = s.project;
-    var list: std.ArrayList(Record.Summary) = .empty;
+    var list: std.ArrayList(Record) = .empty;
     const q = try s.prepare("SELECT revision,body FROM versions WHERE id=? AND revision!='' ORDER BY seq DESC", .{record_id});
     defer _ = sql.sqlite3_finalize(q);
     while (try sqlite.step(q)) {
         const record = try Record.parse(p.arena, record_id, try sqlite.copyColumn(p.arena, q, 1), try sqlite.copyColumn(p.arena, q, 0));
-        try list.append(p.arena, record.summary);
+        try list.append(p.arena, record);
     }
-    if (try p.readIfPresent(record_id)) |r| if (list.items.len == 0 or !eq(list.items[0].revision, r.summary.revision)) {
-        try list.insert(p.arena, 0, r.summary);
+    if (try p.readIfPresent(record_id)) |r| if (list.items.len == 0 or !eq(list.items[0].summary.revision, r.summary.revision)) {
+        try list.insert(p.arena, 0, r);
     };
     if (list.items.len == 0) return error.MissingRecord;
     return list.items;

@@ -92,7 +92,7 @@ jobs:
             throw "SHA-256 mismatch for $zip"
           }
           Expand-Archive $zip -DestinationPath .\lorebin
-          $version = & .\lorebin\lorebin.exe version
+          $version = & .\lorebin\lorebin.exe --version
           if ($LASTEXITCODE -ne 0 -or $version -ne "lorebin $env:VERSION") {
             throw "Unexpected Windows version for $env:VERSION"
           }

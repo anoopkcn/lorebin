@@ -37,9 +37,9 @@ git config core.autocrlf false
 git config diff.external 'touch external'
 git config diff.fake.textconv 'touch textconv'
 printf '*.zig diff=fake\n' >.gitattributes
-task=$("$bin" work add "Limit work" -m 'Avoid repeated scans of large inputs.')
-note=$("$bin" remember "Check the queue" --type finding --source "$task" -m 'Call flushCache to release the queue and clearQueue to reset it.')
-policy=$("$bin" remember "Keep the guard" --type decision -m 'Always call checkQuota before writing.')
+task=$("$bin" add "Limit work" --message 'Avoid repeated scans of large inputs.')
+note=$("$bin" add "Check the queue" --type finding --source "$task" --message 'Call flushCache to release the queue and clearQueue to reset it.')
+policy=$("$bin" add "Keep the guard" --type decision --message 'Always call checkQuota before writing.')
 path='src/a file.zig'
 printf 'flushCache();\nfirst\nsecond\nthird\nfourth\nfifth\nlast\n' >"$path"
 echo 'checkQuota();' >../outside.zig
@@ -112,7 +112,7 @@ git add binary
 ' >/dev/null
 git commit -qm 'Rename the cache'
 git rm -q -- "$renamed"
-"$bin" review --staged -n 1 --json | jq -e --arg path "$renamed" '
+"$bin" review --staged --limit 1 --json | jq -e --arg path "$renamed" '
     .result | .files[0].new_path == null and .files[0].old_path == $path and
     .files[0].hunks[0].new.count == 0 and (.matches | length == 1) and .omitted == 1 and
     .matches[0].locations[0].side == "old"
@@ -126,14 +126,14 @@ test ! -e injected
 test ! -e external
 test ! -e textconv
 
-limit=$("$bin" work add "Worker limit" --file src/Catalog.zig -m '## Findings
+limit=$("$bin" add "Worker limit" --file src/Catalog.zig --message '## Findings
 
 The worker queue has four slots.
 
 ## Resolution
 
 Set max_tasks to the number of slots.')
-"$bin" remember "Batch IDs" --type finding -m 'Check IDs before accepting a batch.' >/dev/null
+"$bin" add "Batch IDs" --type finding --message 'Check IDs before accepting a batch.' >/dev/null
 mkdir -p src
 printf '%s\n' 'const min_cached = 256;' 'const max_tasks = 4;' >src/Catalog.zig
 git add src/Catalog.zig
@@ -153,7 +153,7 @@ printf 'onePart(); twoParts(); threeParts(); fourParts(); fiveParts(); sixParts(
 ' >/dev/null
 cp "$tmp/catalog" src/Catalog.zig
 printf 'const IDs = batch(maxTasks);\n' >>src/Catalog.zig
-"$bin" review --diff -n 10 --max-bytes 20000 --json | jq -e --arg limit "$limit" '
+"$bin" review --diff --limit 10 --max-bytes 20000 --json | jq -e --arg limit "$limit" '
     .result.matches | .[0].record.id == $limit and any(.identifier.name == "IDs")
 ' >/dev/null
 awk 'BEGIN { for (i=0;i<2200;i++) print "const example_" i " = 1;" }' >src/Catalog.zig
@@ -212,10 +212,10 @@ mkdir "$tmp/words"
 cd "$tmp/words"
 git init -q
 "$bin" init >/dev/null
-"$bin" work add "Status" -m 'Reject unknown OPEN/CLOSED task statuses.' >/dev/null
-"$bin" work add "Workflow" -m 'Find open work and resume it without a separate task list.' >/dev/null
-"$bin" work add "Coverage" -m 'Run the test. Files must stay intact.' >/dev/null
-writer=$("$bin" work add "Output" -m 'Use writerStreaming for pipes.')
+"$bin" add "Status" --message 'Reject unknown OPEN/CLOSED task statuses.' >/dev/null
+"$bin" add "Workflow" --message 'Find open work and resume it without a separate task list.' >/dev/null
+"$bin" add "Coverage" --message 'Run the test. Files must stay intact.' >/dev/null
+writer=$("$bin" add "Output" --message 'Use writerStreaming for pipes.')
 for names in open_tasks test_files 'open_tasks writerStreaming'; do
     : >probe
     git add probe
@@ -238,11 +238,11 @@ git config commit.gpgsign false
 printf 'lookup_table("café +sales.rowid IN (next_batch)");\n' >query
 git add query
 git commit -qm 'Keep the query plan'
-incidental=$("$bin" remember 'Name the lookup' --type finding --file query -m 'Use lookup_table for the active database.')
-plan=$("$bin" remember 'Guard the join order' --type finding --file query -m 'Keep the plus on sales.rowid to avoid a scan.
+incidental=$("$bin" add 'Name the lookup' --type finding --file query --message 'Use lookup_table for the active database.')
+plan=$("$bin" add 'Guard the join order' --type finding --file query --message 'Keep the plus on sales.rowid to avoid a scan.
 
 Recheck rare and common inputs after changing the query.')
-"$bin" remember 'Other table' --type finding -m 'The unrelated string schema.sales.rowid is longer.' >/dev/null
+"$bin" add 'Other table' --type finding --message 'The unrelated string schema.sales.rowid is longer.' >/dev/null
 printf 'lookup_table("café sales.rowid IN (next_batch)");\n' >query
 for mode in --diff --staged --commit; do
     set -- "$mode"
@@ -256,7 +256,7 @@ for mode in --diff --staged --commit; do
         (.[0].locations | map(.side) == ["old","new"] and all(.path == "query" and .line == 1)) and
         (.[0].passages | length == 2 and .[1].line == .[0].line + 2 and (.[1].text | startswith("Recheck rare")))
     ' >/dev/null
-    "$bin" review "$@" -n 1 --max-bytes 60 --json | jq -e --arg plan "$plan" '
+    "$bin" review "$@" --limit 1 --max-bytes 60 --json | jq -e --arg plan "$plan" '
         .result.matches[0] | .record.id == $plan and .omitted_context and (.passages | length == 1)
     ' >/dev/null
 done
@@ -264,9 +264,9 @@ done
 printf 'options = ["--use-cache", "--follow-links"];\n' >flags
 git add flags
 git commit -qm 'Keep both options'
-cache=$("$bin" remember 'Reuse' --type finding --file flags -m 'Pass --use-cache for repeated calls.')
-links=$("$bin" remember 'Follow' --type finding --file flags -m 'Use --follow-links to walk external trees.')
-"$bin" remember 'Different option' --type finding -m 'Use --follow-links-only for a narrower search.' >/dev/null
+cache=$("$bin" add 'Reuse' --type finding --file flags --message 'Pass --use-cache for repeated calls.')
+links=$("$bin" add 'Follow' --type finding --file flags --message 'Use --follow-links to walk external trees.')
+"$bin" add 'Different option' --type finding --message 'Use --follow-links-only for a narrower search.' >/dev/null
 printf 'options = ["--use-cache"];\n' >flags
 "$bin" review --diff --json | jq -e --arg links "$links" --arg cache "$cache" '
     .result.matches | map(.record.id) == [$links,$cache] and
@@ -282,7 +282,7 @@ awk 'BEGIN { for (i=0;i<80;i++) printf "rec.total --use-cache "; print "sales.ro
         (.locations | map(.side) == ["old","new"]))
 ' >/dev/null
 
-repeat=$("$bin" remember 'Use the right packet' --type finding --file query -m 'Use submitData for this request.')
+repeat=$("$bin" add 'Use the right packet' --type finding --file query --message 'Use submitData for this request.')
 echo 'doWork(submitData, +submitData)' >query
 git add query
 echo 'doWork(submitData, submitData)' >query

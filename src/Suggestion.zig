@@ -6,6 +6,7 @@ const sql = @import("sqlite");
 const sqlite = @import("sqlite.zig");
 const Project = @import("Project.zig");
 const State = @import("State.zig");
+const Workflow = @import("Workflow.zig");
 const Record = @import("Record.zig");
 const Registry = @import("Registry.zig");
 const Str = []const u8;
@@ -455,6 +456,7 @@ fn previewIfMissing(s: Suggestion, r: Registry, p: Project, record: Record) !?Pr
     }
     if (s.state.status == .accepted) return error.SuggestionConflict;
     if (record.content != .finding and record.content != .work) return error.DecisionTarget;
+    if (record.content == .work) try (try Workflow.parse(record)).checkEditable();
     try record.checkNewSection();
     var report = std.Io.Writer.Allocating.init(arena);
     try s.writeSubmission(&report.writer, .quote);
@@ -570,7 +572,7 @@ fn prepareMerge(s: Suggestion, r: Registry, p: Project, expected: Str) !Merge {
         try s.previewIfMissing(r, p, record) orelse return .{ .revision = record.summary.revision };
     if (!mem.eql(u8, plan.revision, expected)) {
         if (s.state.status == .pending) return error.StaleMerge;
-        diagnostic(.red, "Record {s} or its Git state changed after reservation. Retry 'lorebin proposal accept {s}' in the original checkout with the reviewed branch, commit and record contents.", .{ record.summary.id, s.id });
+        diagnostic(.red, "Record {s} or its Git state changed after reservation. Retry 'lorebin accept {s}' in the original checkout with the reviewed branch, commit and record contents.", .{ record.summary.id, s.id });
         return error.StaleReservation;
     }
     return .{ .revision = record.summary.revision, .text = try mem.concat(p.arena, u8, &.{ record.text, plan.text }) };
@@ -668,7 +670,7 @@ pub fn accept(r: Registry, state: State, id: Str, options: Acceptance) !Suggesti
         break :blk (try project.publish(r, record_id, try s.markdown(project))).revision;
     };
     if (s.state.status != .accepted) {
-        errdefer diagnostic(.yellow, "Record {s} exists. Retry 'lorebin proposal accept {s}' in this checkout to finish the registry update.", .{ record_id, id });
+        errdefer diagnostic(.yellow, "Record {s} exists. Retry 'lorebin accept {s}' in this checkout to finish the registry update.", .{ record_id, id });
         var ctx = Context.capture(project);
         ctx.revision = revision;
         try sqlite.exec(r.db, "BEGIN IMMEDIATE");

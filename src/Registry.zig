@@ -499,7 +499,7 @@ fn resolveMode(r: Registry, id: Str, report: bool) !Project {
             p.close();
             if (!report) return error.Ambiguous;
             if (!ambiguous) {
-                diagnostic(.red, "Ambiguous project {s}. Use 'lorebin project prefer DIR'.", .{id});
+                diagnostic(.red, "Ambiguous project {s}. Use 'lorebin project --prefer DIR'.", .{id});
                 diagnostic(.bold, "{s}", .{first.path});
             }
             diagnostic(.bold, "{s}", .{p.path});

@@ -54,11 +54,11 @@ export PATH="$tmp:$PATH"
 export LOREBIN_INSTALL_DIR="$tmp/test bin"
 bin="$LOREBIN_INSTALL_DIR/lorebin"
 sh install.sh
-test "$("$bin" version)" = "lorebin $version"
+test "$("$bin" --version)" = "lorebin $version"
 sh tests/smoke.sh "$bin"
 sed -n '/^# /,$p' skills/lorebin/SKILL.md >"$tmp/guide.md"
-"$bin" skill show | cmp - "$tmp/guide.md"
-"$bin" --root "$tmp" skill setup --project --agent codex
+"$bin" skill | cmp - "$tmp/guide.md"
+"$bin" --root "$tmp" skill --setup --project --agent codex
 cmp skills/lorebin/SKILL.md "$tmp/.agents/skills/lorebin/SKILL.md"
 
 echo previous > "$bin"

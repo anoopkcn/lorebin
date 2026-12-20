@@ -11,7 +11,7 @@ On Linux and macOS, run these commands from the `lorebin` repository to build th
 ```sh
 zig build
 export PATH="$PWD/zig-out/bin:$PATH"
-lorebin version
+lorebin --version
 ```
 
 On Windows x64, run these commands in PowerShell with Git and Zig on your `PATH`.
@@ -21,12 +21,12 @@ git clone https://github.com/anoopkcn/lorebin.git
 Set-Location lorebin
 zig build -Dtarget=x86_64-windows-gnu -Doptimize=ReleaseSafe
 $env:Path = "$PWD\zig-out\bin;$env:Path"
-lorebin version
+lorebin --version
 ```
 
 For future sessions, copy `lorebin` or `lorebin.exe` from `zig-out/bin/` to a directory on your `PATH`. To prepare for an offline build, run `zig build --fetch` while connected and keep the downloaded sources in `zig-pkg/`.
 
-The [CI workflow](https://github.com/anoopkcn/lorebin/actions/workflows/ci.yml) runs only on tag pushes. To try a tagged Windows build without Zig, sign in to GitHub, open the successful run for that tag and download `lorebin-x86_64-windows` under **Artifacts**. Extract the ZIP and run `lorebin.exe version`. The release checksums apply only to the files on the corresponding release page.
+The [CI workflow](https://github.com/anoopkcn/lorebin/actions/workflows/ci.yml) runs only on tag pushes. To try a tagged Windows build without Zig, sign in to GitHub, open the successful run for that tag and download `lorebin-x86_64-windows` under **Artifacts**. Extract the ZIP and run `lorebin.exe --version`. The release checksums apply only to the files on the corresponding release page.
 
 ## Run the tests
 
@@ -39,6 +39,8 @@ zig build test
 The installer copies [SKILL.md](skills/lorebin/SKILL.md) verbatim. When revising a released guide, add the previous file's SHA-256 digest to `previous_sha256` in [src/skill.zig](src/skill.zig) so setup can upgrade unchanged copies. The [skill tests](tests/skill.sh) also check that setup protects local edits.
 
 The [memory test](tests/memory.sh) saves an incident measurement, replaces the decision based on it and recovers both in a fresh checkout. It checks conflicting advice, verification warnings, handoffs and Git changes with and without matching identifiers. Run it separately with `sh tests/memory.sh zig-out/bin/lorebin` after `zig build`.
+
+The [work lifecycle test](tests/lifecycle.sh) checks optional review in a standalone project and runs an author and a reviewer in separate Git worktrees against one host. The reviewer checks out the submitted commit, finds a defect and verifies the fix. The dependent task stays blocked until the review passes.
 
 The [first session test](tests/first-session.sh) exercises work handoffs across two local Git checkouts with separate home directories. It checks that one search and one summary recover the failed fix, then traces a changed line back to the closed task. Run it separately with `sh tests/first-session.sh zig-out/bin/lorebin` after `zig build`. The Windows smoke test runs it too.
 
@@ -119,7 +121,7 @@ Publishing requires a separate tag push. The tag must match the committed versio
 
 ## Edit the website
 
-The website and documentation at [lorebin.io](https://lorebin.io) are the static files in `website/`. The [Pages workflow](.github/workflows/static.yml) publishes them on every push to `main`. The documentation in `website/docs/index.html` is written by hand for people who use Lorebin. It follows one example from start to finish, so run the commands of a section you change and paste their real output. Detailed syntax belongs in `lorebin help`, and guidance for coding agents belongs in `skills/lorebin/SKILL.md`.
+The website and documentation at [lorebin.io](https://lorebin.io) are the static files in `website/`. The [Pages workflow](.github/workflows/static.yml) publishes them on every push to `main`. The documentation in `website/docs/index.html` is written by hand for people who use Lorebin. It follows one example from start to finish, so run the commands of a section you change and paste their real output. Detailed syntax belongs in `lorebin --help`, and guidance for coding agents belongs in `skills/lorebin/SKILL.md`.
 
 The site has a light and a dark theme. Colors in `website/style.css` are `light-dark()` pairs, so check a visual change in both themes with the switch in the header.
 

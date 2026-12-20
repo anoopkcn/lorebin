@@ -1,17 +1,15 @@
 const std = @import("std");
-const skill = @import("skill.zig");
 const Str = []const u8;
 
-pub const Work = enum { add, list, inspect, claim, renew, report, release, finish, reopen };
+pub const Work = enum { list, claim, renew, report, release, finish, reopen };
 pub const Record = enum { list, edit, history, verify, remove };
-pub const Proposal = enum { list, send, edit, history, review, request, reply, accept, dismiss, withdraw, process };
+pub const Proposal = enum { list, history, review, request, reply, accept, dismiss, withdraw, process };
 pub const Draft = enum { list, edit, submit, discard };
 pub const Project = enum { show, list, join, leave, connections, connect, disconnect, scope, discover, prefer, forget, fork, upgrade };
 pub const Policy = enum { show, set, grant, revoke };
 
 pub const Command = union(enum) {
     add,
-    remember,
     recall,
     search,
     list,
@@ -40,18 +38,59 @@ pub const Command = union(enum) {
 
     pub fn path(cmd: Command) Str {
         return switch (cmd) {
-            inline else => |action, tag| if (@TypeOf(action) == void) @tagName(tag) else switch (action) {
-                inline else => |a| @tagName(tag) ++ " " ++ @tagName(a),
-            },
+            .work => |action| @tagName(action),
+            .proposal => |action| @tagName(action),
+            .record => |action| @tagName(action),
+            .help => "--help",
+            .version => "--version",
+            else => @tagName(cmd),
         };
-    }
-
-    pub fn isWork(cmd: Command, action: Work) bool {
-        return cmd == .work and cmd.work == action;
     }
 };
 
-pub const Name = std.meta.Tag(Command);
+pub const public_commands: []const Command = &.{
+    .add,
+    .list,
+    .show,
+    .edit,
+    .{ .record = .remove },
+    .search,
+    .{ .record = .history },
+    .{ .proposal = .accept },
+    .{ .proposal = .dismiss },
+    .{ .proposal = .request },
+    .{ .proposal = .reply },
+    .{ .proposal = .withdraw },
+    .{ .proposal = .process },
+    .{ .work = .claim },
+    .{ .work = .renew },
+    .{ .work = .release },
+    .{ .work = .report },
+    .{ .work = .finish },
+    .{ .work = .reopen },
+    .recall,
+    .resolve,
+    .explain,
+    .{ .record = .verify },
+    .init,
+    .{ .project = .show },
+    .{ .policy = .show },
+    .serve,
+    .sync,
+    .status,
+    .{ .draft = .submit },
+    .doctor,
+    .review,
+    .ref,
+    .query,
+    .skill,
+    .completion,
+};
+
+pub fn parse(name: Str) ?Command {
+    for (public_commands) |cmd| if (std.mem.eql(u8, cmd.path(), name)) return cmd;
+    return null;
+}
 
 pub fn choices(comptime E: type, comptime separator: Str) Str {
     comptime var result: Str = "";
@@ -68,7 +107,11 @@ fn completeGroup(w: *std.Io.Writer, fish: bool, group: Str, actions: Str) !void 
 }
 
 pub fn completion(arena: std.mem.Allocator, shell: Str) !Str {
-    const names = comptime choices(Name, " ");
+    const names = comptime blk: {
+        var text: Str = "";
+        for (public_commands) |cmd| text = text ++ cmd.path() ++ " ";
+        break :blk text ++ "--help --version";
+    };
     var result = std.Io.Writer.Allocating.init(arena);
     const w = &result.writer;
     const fish = std.mem.eql(u8, shell, "fish");
@@ -79,12 +122,12 @@ pub fn completion(arena: std.mem.Allocator, shell: Str) !Str {
         if (!zsh and !std.mem.eql(u8, shell, "bash")) return error.InvalidInput;
         try w.writeAll(if (zsh) "_lorebin() {\n local topic=$words[2] choices\n case $topic in\n" else "_lorebin() {\n local topic=\u{24}{COMP_WORDS[1]} choices\n case \"$topic\" in\n");
     }
-    inline for (std.enums.values(Name)) |tag| {
-        const name = @tagName(tag);
-        const Action = @FieldType(Command, name);
-        if (Action != void) try completeGroup(w, fish, name, comptime choices(Action, " "));
-    }
-    try completeGroup(w, fish, "skill", comptime choices(skill.Action, " ") ++ " show hook");
+    try completeGroup(w, fish, "list", "--records --all --ready --mine --blocked --needs-me --proposals --drafts --type --tag --file --limit --updated --reverse");
+    try completeGroup(w, fish, "add", "--type --review --require-check --depends-on --tag --slug --message --source --propose --draft --to");
+    try completeGroup(w, fish, "project", "--list --join --leave --connections --connect --disconnect --scope --discover --prefer --forget --fork --upgrade");
+    try completeGroup(w, fish, "policy", "--acceptance --checks --offline --grant --revoke --role");
+    try completeGroup(w, fish, "draft", "--submit --discard");
+    try completeGroup(w, fish, "skill", "--setup --status --remove --hook --agent --project --dry-run");
     if (!fish) {
         try w.print(" *) choices='{s}' ;;\n esac\n", .{names});
         try w.writeAll(if (zsh) " compadd -- \u{24}{=choices}\n}\ncompdef _lorebin lorebin\n" else " COMPREPLY=( $(compgen -W \"$choices\" -- \"\u{24}{COMP_WORDS[COMP_CWORD]}\") )\n}\ncomplete -F _lorebin lorebin\n");

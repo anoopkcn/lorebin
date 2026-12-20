@@ -3,7 +3,6 @@ const State = @import("State.zig");
 const Project = @import("Project.zig");
 const Record = @import("Record.zig");
 const Overview = @import("Overview.zig");
-const Capture = @import("verification.zig").Capture;
 const index = @import("index.zig");
 const sql = @import("sqlite");
 const sqlite = @import("sqlite.zig");
@@ -41,7 +40,12 @@ pub const Delegation = struct {
 
 pub const Role = enum { reader, worker, editor, owner };
 pub const Principal = struct { name: Str, role: Role = .owner };
-pub const Operation = enum { claim, renew, release, report, finish, create, update, reopen, propose, accept, dismiss, withdraw, proposals, review, request, reply, events, policy, process, list, overview, status, inspect, snapshot, history, remove };
+pub const Workflow = @import("Workflow.zig");
+pub const workflow = Workflow.parse;
+pub const Review = Workflow.Review;
+pub const Phase = Workflow.Phase;
+pub const WorkState = Workflow.WorkState;
+pub const Operation = enum { claim, renew, release, report, finish, create, update, reopen, accept_work, request_changes, propose, accept, dismiss, withdraw, proposals, review, request, reply, events, policy, process, list, overview, status, inspect, snapshot, history, remove };
 pub const Request = struct {
     op: Operation,
     project: ?Str = null,
@@ -70,8 +74,31 @@ pub const Request = struct {
     conditions: ?Record.SectionText = null,
     verified: ?Str = null,
     after: ?i64 = null,
+    commit: ?Str = null,
+    blocked: bool = false,
+    needs_me: bool = false,
+    review: bool = false,
+
+    pub fn jsonStringify(request: Request, writer: *std.json.Stringify) !void {
+        try writer.beginObject();
+        inline for (@typeInfo(Request).@"struct".field_names) |name| {
+            const value = @field(request, name);
+            const omit = if (comptime eq(name, "commit"))
+                value == null
+            else if (comptime eq(name, "blocked") or eq(name, "needs_me") or eq(name, "review"))
+                !value
+            else
+                false;
+            if (!omit) {
+                try writer.objectField(name);
+                try writer.write(value);
+            }
+        }
+        try writer.endObject();
+    }
 };
 pub const Attempt = struct { id: Str, task: Str, actor: Str, number: i64, expires: i64, status: Str, revision: Str, reason: ?Str = null };
+pub const Report = struct { id: Str, attempt: Str, revision: Str, check: enum { recorded, passed, failed } };
 pub const Document = struct { id: Str, body: Str, revision: Str };
 pub const Proposal = struct { id: Str, actor: Str, status: Str, title: Str, kind: Record.Kind, record: ?Str, body: ?Str = null };
 pub const Event = struct { actor: Str, event: Str, message: ?Str, section: ?Str, created: i64 };
@@ -102,6 +129,8 @@ pub const Reply = struct {
     items: []const Record.Summary = &.{},
     proposals: []const Proposal = &.{},
     attempts: []const Attempt = &.{},
+    reports: []const Report = &.{},
+    workflows: []const WorkState = &.{},
     documents: []const Document = &.{},
     removed: []const Str = &.{},
     generation: ?Str = null,
@@ -224,6 +253,36 @@ fn attempt(s: State, id: Str) !Attempt {
     return a;
 }
 
+fn workHistory(s: State, id: Str, reply: *Reply) !void {
+    const arena = s.project.arena;
+    var attempts: std.ArrayList(Attempt) = .empty;
+    const leases = try s.prepare("SELECT a.id,a.task,a.actor,a.number,a.expiry,a.status,a.revision,r.reason FROM attempts a LEFT JOIN releases r ON r.id=a.id WHERE a.task=? ORDER BY a.number DESC", .{id});
+    defer _ = sql.sqlite3_finalize(leases);
+    while (try sqlite.step(leases)) {
+        var a = try readAttempt(s, leases);
+        a.reason = try sqlite.copyOptionalColumn(arena, leases, 7);
+        try attempts.append(arena, a);
+    }
+    reply.attempts = attempts.items;
+    if (attempts.items.len == 0) return;
+    var reports: std.ArrayList(Report) = .empty;
+    const rows = try s.prepare("SELECT r.id,r.attempt,r.revision,r.passed FROM reports r JOIN attempts a ON a.id=r.attempt WHERE a.task=? ORDER BY r.rowid DESC", .{id});
+    defer _ = sql.sqlite3_finalize(rows);
+    while (try sqlite.step(rows)) {
+        try reports.append(arena, .{
+            .id = try sqlite.copyColumn(arena, rows, 0),
+            .attempt = try sqlite.copyColumn(arena, rows, 1),
+            .revision = try sqlite.copyColumn(arena, rows, 2),
+            .check = switch (sql.sqlite3_column_int(rows, 3)) {
+                1 => .passed,
+                0 => .failed,
+                else => .recorded,
+            },
+        });
+    }
+    reply.reports = reports.items;
+}
+
 pub fn activeAttempts(s: State, ids_only: bool) !std.StringHashMapUnmanaged(?Attempt) {
     const p = s.project;
     var active: std.StringHashMapUnmanaged(?Attempt) = .empty;
@@ -243,21 +302,42 @@ pub fn activeAttempts(s: State, ids_only: bool) !std.StringHashMapUnmanaged(?Att
 fn workList(s: State, actor: Principal, r: Request) !Reply {
     const p = s.project;
     const ready = r.ready or r.op == .claim;
-    const rows = try index.list(p, .{ .kind = .work, .work_status = if (r.all) null else "OPEN", .ready = ready, .tag = r.tag, .file = r.file, .descending = r.descending, .sort_by = if (r.updated) .updated else .created, .current_only = true });
+    var states: index.ListStates = .empty;
+    var flows: index.Workflows = .empty;
+    const rows = try index.list(p, .{
+        .kind = .work,
+        .work_status = if (r.all) null else "OPEN",
+        .ready = ready,
+        .tag = r.tag,
+        .file = r.file,
+        .descending = r.descending,
+        .sort_by = if (r.updated) .updated else .created,
+        .current_only = true,
+        .states = &states,
+        .workflows = &flows,
+    });
     const active = try activeAttempts(s, ready);
     var list: std.ArrayList(Record.Summary) = .empty;
     var attempts: std.ArrayList(Attempt) = .empty;
+    var workflows: std.ArrayList(WorkState) = .empty;
     for (rows) |row| {
         if (r.id) |id| if (!eq(id, row.id)) continue;
+        const blocked = states.get(row.id) == .blocked;
+        if (r.blocked and !blocked) continue;
+        const flow = flows.get(row.id).?;
+        if (r.needs_me and (flow.phase != .submitted or blocked or @backingInt(actor.role) < @backingInt(Role.editor))) continue;
+        if (ready and !flow.eligible(actor.name)) continue;
+        if (r.op == .claim and r.review != (flow.phase == .review)) continue;
         if (active.get(row.id)) |entry| {
             const a = entry orelse continue;
             if (r.mine and !eq(a.actor, actor.name)) continue;
             try attempts.append(p.arena, a);
         } else if (r.mine) continue;
         try list.append(p.arena, row);
+        try workflows.append(p.arena, .{ .id = row.id, .workflow = flow, .blocked = blocked });
         if (r.op == .claim or list.items.len >= (r.limit orelse std.math.maxInt(usize))) break;
     }
-    return .{ .items = list.items, .attempts = attempts.items };
+    return .{ .items = list.items, .attempts = attempts.items, .workflows = workflows.items };
 }
 
 fn authoritative(s: State, rec: Record) !void {
@@ -266,9 +346,40 @@ fn authoritative(s: State, rec: Record) !void {
     if (!eq(rev, rec.summary.revision)) return error.PendingConflict;
 }
 
-fn claim(s: State, actor: Principal, r: Request) !Reply {
+pub fn resolveWork(s: State, registry: ?Registry, ref: Str) !Str {
     const p = s.project;
-    const item = if (r.id) |id| try p.read(id) else blk: {
+    if (!Project.isSuggestionId(ref)) {
+        return p.resolve(ref) catch |err| {
+            if (err != error.MissingRecord or !std.mem.startsWith(u8, ref, "s-") or !Project.isIdPrefix(ref[2..])) return err;
+            return resolveProposedWork(s, registry, ref);
+        };
+    }
+    return resolveProposedWork(s, registry, ref);
+}
+
+fn resolveProposedWork(s: State, registry: ?Registry, ref: Str) !Str {
+    const p = s.project;
+    const suggestion, const id = if (try s.setting("hosted") != null) blk: {
+        const q = try s.prepare("SELECT id,record FROM proposals WHERE substr(id,1,length(?1))=?1 LIMIT 2", .{ref});
+        defer _ = sql.sqlite3_finalize(q);
+        if (!try sqlite.step(q)) return error.MissingRecord;
+        const proposal_id = try sqlite.copyColumn(p.arena, q, 0);
+        const target = try sqlite.copyOptionalColumn(p.arena, q, 1);
+        if (try sqlite.step(q)) return error.Ambiguous;
+        break :blk .{ proposal_id, target orelse return error.NotReady };
+    } else blk: {
+        const item = try @import("Suggestion.zig").get(registry orelse return error.MissingRecord, p.id orelse return error.MissingRecord, .inbox, ref);
+        if (item.state.status != .accepted or item.type != .work) return error.NotReady;
+        break :blk .{ item.id, item.state.record_id orelse return error.MissingRecord };
+    };
+    const record = try p.readIfPresent(id) orelse return error.MissingRecord;
+    if (record.summary.type != .work or !eq(record.suggestion orelse "", suggestion)) return error.NotReady;
+    return id;
+}
+
+fn claim(s: State, registry: ?Registry, actor: Principal, r: Request) !Reply {
+    const p = s.project;
+    const item = if (r.id) |id| try p.read(try resolveWork(s, registry, id)) else blk: {
         const choices = (try workList(s, actor, r)).items;
         if (choices.len == 0) return .{ .empty = true };
         const rec = try p.read(choices[0].id);
@@ -277,13 +388,17 @@ fn claim(s: State, actor: Principal, r: Request) !Reply {
     };
     try authoritative(s, item);
     if (!item.workHasStatus("OPEN") or try s.active(item.summary.id) != null) return error.NotReady;
+    const flow = try workflow(item);
+    if (!flow.eligible(actor.name) or (r.review and flow.phase != .review)) return error.NotReady;
     if (r.tag) |tag| if (!index.contains(item.tags, tag)) return error.NotReady;
     try checkPrerequisites(p, item);
     const task = item.summary.id;
     const id = try s.id("a-");
     try s.write("UPDATE attempts SET status='expired' WHERE status='active' AND expiry<=?", .{s.now()});
     try s.write("INSERT INTO attempts SELECT ?,?,?,coalesce(max(number),0)+1,?,'active',? FROM attempts WHERE task=?", .{ id, task, actor.name, s.now() + r.lease, item.summary.revision, task });
-    return .{ .id = id, .attempt = try attempt(s, id), .record = item.summary, .body = item.text };
+    const states = try p.arena.alloc(WorkState, 1);
+    states[0] = .{ .id = task, .workflow = flow };
+    return .{ .id = id, .attempt = try attempt(s, id), .record = item.summary, .body = item.text, .workflows = states };
 }
 
 fn checkPrerequisites(p: Project, record: Record) !void {
@@ -292,32 +407,87 @@ fn checkPrerequisites(p: Project, record: Record) !void {
     };
 }
 
+const Check = struct { id: Str, revision: Str, passed: bool };
+
+fn latestCheck(s: State, id: Str) !?Check {
+    const q = try s.prepare("SELECT id,revision,passed FROM reports WHERE attempt=? AND passed>=0 ORDER BY rowid DESC LIMIT 1", .{id});
+    defer _ = sql.sqlite3_finalize(q);
+    if (!try sqlite.step(q)) return null;
+    return .{ .id = try sqlite.copyColumn(s.project.arena, q, 0), .revision = try sqlite.copyColumn(s.project.arena, q, 1), .passed = sql.sqlite3_column_int(q, 2) == 1 };
+}
+
 fn finish(s: State, registry: ?Registry, r: Request, a: Attempt, previous: Record) !Reply {
     const p = s.project;
     try checkPrerequisites(p, previous);
-    var required = eq(try s.setting("checks") orelse "optional", "required");
+    const flow = try workflow(previous);
+    if (!flow.eligible(a.actor)) return error.NotReady;
+    var required = flow.phase == .review or eq(try s.setting("checks") orelse "optional", "required");
     for (previous.properties) |prop| if (eq(prop.key, "CHECK") and eq(prop.value, "required")) {
         required = true;
     };
+    var check_ref: ?Str = null;
     if (required) {
-        const q = try s.prepare("SELECT id,revision,passed FROM reports WHERE attempt=? AND passed>=0 ORDER BY rowid DESC LIMIT 1", .{a.id});
-        defer _ = sql.sqlite3_finalize(q);
-        if (!try sqlite.step(q) or sql.sqlite3_column_int(q, 2) != 1) return error.CheckRequired;
-        const report = try p.readIfPresent(try sqlite.column(q, 0)) orelse return error.CheckRequired;
-        if (!eq(report.summary.revision, try sqlite.column(q, 1))) return error.CheckRequired;
+        const check = try latestCheck(s, a.id) orelse return error.CheckRequired;
+        if (!check.passed) return error.CheckRequired;
+        const report = try p.readIfPresent(check.id) orelse return error.CheckRequired;
+        if (!eq(report.summary.revision, check.revision)) return error.CheckRequired;
+        if (flow.review != .none and flow.phase != .review) check_ref = try p.arena.print("{s}@{s}", .{ check.id, check.revision });
     }
-    var edits: std.ArrayList(Record.Edit) = .empty;
-    for (previous.sections) |section| {
-        if (std.ascii.eqlIgnoreCase(section.baseHeading(), "Next step"))
-            try edits.append(p.arena, .{ .replace = .{ .section = section.heading, .text = null } });
-    }
-    if (r.message) |message| try edits.append(p.arena, .{ .append = .{ .section = "Resolution", .text = message } });
-    const capture = Capture{ .date = r.verified, .conditions = r.conditions };
-    try capture.appendEdits(p.arena, &edits);
-    try edits.append(p.arena, .{ .field = .{ .key = "STATUS", .value = "CLOSED" } });
-    const closed = try p.revised(previous, edits.items);
+    const updated = try flow.finish(p, previous, .{
+        .actor = a.actor,
+        .attempt = a.id,
+        .message = r.message,
+        .commit = r.commit,
+        .check = check_ref,
+        .capture = .{ .date = r.verified, .conditions = r.conditions },
+    });
     try s.write("UPDATE attempts SET status='finished' WHERE id=?", .{a.id});
-    return stage(s, registry, previous, closed);
+    return stage(s, registry, previous, updated);
+}
+
+fn release(s: State, id: Str, reason: ?Str) !void {
+    try s.write("UPDATE attempts SET status='released' WHERE id=?", .{id});
+    if (reason) |text| try s.write("INSERT INTO releases VALUES(?,?)", .{ id, text });
+}
+
+fn returnFailedReview(s: State, registry: ?Registry, a: Attempt, message: ?Str) !void {
+    const check = try latestCheck(s, a.id) orelse return;
+    if (check.passed) return;
+    const p = s.project;
+    const task = try p.readIfPresent(a.task) orelse return;
+    if (!eq(task.summary.revision, a.revision) or (try workflow(task)).phase != .review) return;
+    try authoritative(s, task);
+    const report = try p.readIfPresent(check.id);
+    const body = if (report) |rec| blk: {
+        if (!eq(rec.summary.revision, check.revision)) break :blk "";
+        const start = @intFromPtr(rec.sections[0].text.ptr) - @intFromPtr(rec.text.ptr);
+        break :blk std.mem.trim(u8, rec.text[start..], " \t\n\r");
+    } else "";
+    const reason = try p.arena.print("Review failed in {s}. {s} {s}", .{ check.id, body, message orelse "" });
+    const updated = try Workflow.requestChanges(p, task, a.actor, std.mem.trimEnd(u8, reason, " "));
+    _ = try stage(s, registry, task, updated);
+}
+
+fn reviewWork(s: State, registry: ?Registry, actor: Principal, r: Request) !Reply {
+    const p = s.project;
+    const id = try resolveWork(s, registry, r.id orelse return error.InvalidInput);
+    const task = try p.read(id);
+    try authoritative(s, task);
+    if (r.revision) |rev| if (!eq(task.summary.revision, rev)) return error.StaleRevision;
+    const flow = try workflow(task);
+    if (flow.phase != .submitted and flow.phase != .review) return error.NotReady;
+    if (try s.active(id)) |claim_id| {
+        const a = try attempt(s, claim_id);
+        if (r.op != .request_changes or !eq(a.actor, actor.name)) return error.AlreadyClaimed;
+        if (!eq(task.summary.revision, a.revision)) return error.StaleRevision;
+        try release(s, claim_id, r.message);
+    } else if (actor.role == .worker) return error.AccessDenied;
+    if (r.op == .request_changes) {
+        const updated = try Workflow.requestChanges(p, task, actor.name, r.message orelse return error.InvalidInput);
+        return stage(s, registry, task, updated);
+    }
+    try checkPrerequisites(p, task);
+    return stage(s, registry, task, try flow.approve(p, task, actor.name));
 }
 
 fn changeAttempt(s: State, registry: ?Registry, actor: Principal, r: Request) !Reply {
@@ -326,8 +496,8 @@ fn changeAttempt(s: State, registry: ?Registry, actor: Principal, r: Request) !R
     if (!eq(a.actor, actor.name)) return error.AccessDenied;
     if (!eq(a.status, "active")) return error.StaleAttempt;
     if (r.op == .release) {
-        try s.write("UPDATE attempts SET status='released' WHERE id=?", .{a.id});
-        if (r.message) |reason| try s.write("INSERT INTO releases VALUES(?,?)", .{ a.id, reason });
+        try release(s, a.id, r.message);
+        try returnFailedReview(s, registry, a, r.message);
         return .{ .id = a.id, .attempt = try attempt(s, a.id) };
     }
     const task = try p.read(a.task);
@@ -354,7 +524,7 @@ fn changeAttempt(s: State, registry: ?Registry, actor: Principal, r: Request) !R
 fn authorize(actor: Principal, op: Operation) !void {
     const minimum: Role = switch (op) {
         .list, .overview, .inspect, .history, .snapshot, .status, .policy => .reader,
-        .claim, .renew, .report, .finish, .release, .propose, .withdraw, .proposals, .reply, .events => .worker,
+        .claim, .renew, .report, .finish, .release, .request_changes, .propose, .withdraw, .proposals, .reply, .events => .worker,
         else => .editor,
     };
     if (@backingInt(actor.role) < @backingInt(minimum)) return error.AccessDenied;
@@ -375,7 +545,7 @@ pub fn readProposals(s: State, actor: Principal, r: Request) ![]const Proposal {
             if (!eq(state, status)) continue;
         } else if (!r.all and !eq(status, "pending") and r.id == null) continue;
         if (r.id) |key| {
-            if (r.op == .proposals and std.mem.startsWith(u8, key, "s-") and Project.isIdPrefix(key[2..])) {
+            if (std.mem.startsWith(u8, key, "s-") and Project.isIdPrefix(key[2..])) {
                 if (!std.mem.startsWith(u8, id, key)) continue;
             } else if (!eq(key, id)) continue;
         }
@@ -400,6 +570,7 @@ fn proposal(s: State, registry: ?Registry, actor: Principal, r: Request) !Reply 
         const body = r.text orelse return error.InvalidInput;
         const rec = try Record.parse(p.arena, "", body, null);
         if (rec.summary.type == .work and !rec.workHasStatus("OPEN")) return error.InvalidInput;
+        try Workflow.validateWrite(null, rec);
         const id = try s.id("s-");
         try logEvent(s, actor, r, id);
         try s.write("INSERT INTO proposals VALUES(?,?,?,'pending',NULL,NULL)", .{ id, actor.name, body });
@@ -409,6 +580,7 @@ fn proposal(s: State, registry: ?Registry, actor: Principal, r: Request) !Reply 
     if (r.op == .accept) filter.kind = null;
     const items = try readProposals(s, actor, filter);
     if (r.op == .proposals) return .{ .proposals = items };
+    if (items.len > 1) return error.Ambiguous;
     const item = if (items.len == 1 and r.id != null) items[0] else return error.NoSuggestion;
     if (r.op == .events) {
         const q = try s.prepare("SELECT actor,event,message,section,created FROM events WHERE proposal=? ORDER BY rowid", .{item.id});
@@ -449,11 +621,12 @@ fn apply(s: State, registry: ?Registry, actor: Principal, r: Request) !Reply {
     switch (r.op) {
         .policy => return .{ .policy = try Policy.load(s) },
         .overview => return .{ .overview = try Overview.load(s, registry, actor, r) },
-        .claim => return claim(s, actor, r),
+        .claim => return claim(s, registry, actor, r),
         .renew, .report, .release, .finish => return changeAttempt(s, registry, actor, r),
+        .accept_work, .request_changes => return reviewWork(s, registry, actor, r),
         .propose, .withdraw, .accept, .dismiss, .proposals, .events, .review, .request, .reply => return proposal(s, registry, actor, r),
         .create, .update, .reopen => {
-            const id = if (r.op == .create) try Project.newId(p.arena, p.io) else r.id orelse return error.InvalidInput;
+            const id = if (r.op == .create) try Project.newId(p.arena, p.io) else try resolveWork(s, registry, r.id orelse return error.InvalidInput);
             const old = if (r.op == .create) null else try p.read(id);
             if (old) |prior| {
                 try authoritative(s, prior);
@@ -463,12 +636,13 @@ fn apply(s: State, registry: ?Registry, actor: Principal, r: Request) !Reply {
                 if (try s.active(id) != null) return error.AlreadyClaimed;
                 if (r.op == .reopen) {
                     if (r.text != null) return error.InvalidInput;
-                    const reopened = try p.revised(prior, &.{.{ .field = .{ .key = "STATUS", .value = "OPEN" } }});
+                    const reopened = try Workflow.reopen(p, prior);
                     return stage(s, registry, prior, reopened);
                 }
             }
             const text = r.text orelse return error.InvalidInput;
             const rec = try Record.parse(p.arena, id, text, null);
+            try Workflow.validateWrite(old, rec);
             if (rec.summary.type == .decision and actor.role != .owner) return error.DecisionApproval;
             if (old) |prior| {
                 if (prior.summary.type != rec.summary.type) return error.InvalidInput;
@@ -477,7 +651,11 @@ fn apply(s: State, registry: ?Registry, actor: Principal, r: Request) !Reply {
             return stage(s, registry, old, rec);
         },
         .status, .list => {
-            var reply = try workList(s, actor, r);
+            var filter = r;
+            if (r.id) |ref| {
+                if (!Project.isId(ref)) filter.id = try resolveWork(s, registry, ref);
+            }
+            var reply = try workList(s, actor, filter);
             reply.actor = actor.name;
             reply.project = p.id;
             reply.generation = try s.generation();
@@ -494,7 +672,16 @@ fn apply(s: State, registry: ?Registry, actor: Principal, r: Request) !Reply {
                 const body = try s.get("SELECT body FROM versions WHERE id=? AND revision=?", .{ id, rev }) orelse return error.MissingRecord;
                 return .{ .id = id, .body = body, .record = (try Record.parse(p.arena, id, body, null)).summary };
             }
-            return .{ .items = try s.history(id) };
+            const versions = try s.history(id);
+            const items = try p.arena.alloc(Record.Summary, versions.len);
+            var workflows: std.ArrayList(WorkState) = .empty;
+            for (versions, items) |version, *item| {
+                item.* = version.summary;
+                if (item.type == .work) try workflows.append(p.arena, .{ .id = id, .workflow = try workflow(version) });
+            }
+            var reply = Reply{ .items = items, .workflows = workflows.items };
+            if (workflows.items.len != 0) try workHistory(s, id, &reply);
+            return reply;
         },
         .remove => {
             const id = r.id orelse return error.InvalidInput;
@@ -533,7 +720,7 @@ fn requestHash(s: State, r: Request) !Str {
 pub fn perform(s: State, registry: ?Registry, actor: Principal, r: Request) anyerror!Reply {
     try authorize(actor, r.op);
     if (r.id) |id| switch (r.op) {
-        .update, .reopen, .history, .remove, .claim => if (!Project.isId(id)) return error.InvalidInput,
+        .update, .history, .remove => if (!Project.isId(id)) return error.InvalidInput,
         else => {},
     };
     if (r.lease == 0 or r.lease > 86400) return error.InvalidInput;
@@ -591,6 +778,77 @@ pub fn perform(s: State, registry: ?Registry, actor: Principal, r: Request) anye
     try s.exec("COMMIT");
     try recover(s, registry);
     return reply;
+}
+
+test "legacy work headers survive edits, completion and reopening" {
+    const testing = std.testing;
+    var checkout: @import("TestProject.zig") = undefined;
+    const p = try checkout.open();
+    defer checkout.close();
+    const s = try State.open(p);
+    defer s.close();
+    const actor = Principal{ .name = "owner" };
+    const headers = "- REVIEW: Alice\n- PHASE: exploration\n- COMMIT: after discussion\n";
+    const text = try Record.render(p.arena, p.io, "Legacy", .work, headers);
+    const id = (try perform(s, null, actor, .{ .op = .create, .text = text })).id.?;
+    const prior = try p.read(id);
+    const update = try p.revised(prior, &.{.{ .title = "Renamed" }});
+    _ = try perform(s, null, actor, .{ .op = .update, .id = id, .revision = prior.summary.revision, .text = update.text });
+    const lease = (try perform(s, null, actor, .{ .op = .claim, .id = id })).id.?;
+    const done = Request{ .op = .finish, .id = lease };
+    try testing.expect(std.mem.endsWith(u8, try s.encode(done), "\"after\":null}"));
+    _ = try perform(s, null, actor, done);
+    _ = try perform(s, null, actor, .{ .op = .reopen, .id = id });
+    const reopened = try p.read(id);
+    try testing.expectEqualStrings("Renamed", reopened.summary.title);
+    try testing.expect(std.mem.find(u8, reopened.text, headers) != null);
+}
+
+test "review leases and rework stay bound to the submitted task revision" {
+    const testing = std.testing;
+    var checkout: @import("TestProject.zig") = undefined;
+    const p = try checkout.open();
+    defer checkout.close();
+    const s = try State.open(p);
+    defer s.close();
+    const editor = Principal{ .name = "editor", .role = .editor };
+    const alice = Principal{ .name = "alice", .role = .worker };
+    const bob = Principal{ .name = "bob", .role = .worker };
+    const text = try Record.render(p.arena, p.io, "Task", .work, "- REVIEW: both\n- SLUG: config\n");
+    const id = (try perform(s, null, editor, .{ .op = .create, .text = text })).id.?;
+    const impl = (try perform(s, null, alice, .{ .op = .claim, .id = "config" })).id.?;
+    const submission = try perform(s, null, alice, .{ .op = .finish, .id = impl, .commit = "abcdef0" });
+    const approval = Request{ .op = .accept_work, .id = id, .revision = submission.record.?.revision };
+    try testing.expectError(error.AccessDenied, perform(s, null, alice, approval));
+    _ = try perform(s, null, editor, approval);
+    const poll = Request{ .op = .claim, .review = true };
+    try testing.expect((try perform(s, null, alice, poll)).empty);
+    const review = (try perform(s, null, bob, poll)).id.?;
+    try s.write("UPDATE attempts SET expiry=0 WHERE id=?", .{review});
+    try testing.expectError(error.StaleAttempt, perform(s, null, bob, .{ .op = .finish, .id = review }));
+    try testing.expectError(error.AccessDenied, perform(s, null, bob, .{ .op = .request_changes, .id = id, .message = "Change" }));
+    const next = (try perform(s, null, bob, poll)).id.?;
+    const failed = try perform(s, null, bob, .{ .op = .report, .id = next, .passed = false, .text = try Record.render(p.arena, p.io, "Check failed", .observation, "") });
+    const change = Request{ .op = .request_changes, .id = id, .message = "Change", .key = "reject" };
+    _ = try perform(s, null, bob, change);
+    const fix = (try perform(s, null, alice, .{ .op = .claim })).id.?;
+    _ = try perform(s, null, alice, .{ .op = .finish, .id = fix, .commit = "abcdef1" });
+    _ = try perform(s, null, bob, change);
+    try testing.expectError(error.StaleRevision, perform(s, null, editor, approval));
+    try testing.expectError(error.StaleAttempt, perform(s, null, bob, .{ .op = .renew, .id = next }));
+    const versions = try perform(s, null, editor, .{ .op = .history, .id = id });
+    try testing.expectEqual(Phase.submitted, versions.workflows[0].workflow.phase);
+    try testing.expectEqual(Phase.changes_requested, versions.workflows[1].workflow.phase);
+    try testing.expectEqual(Phase.review, versions.workflows[2].workflow.phase);
+    try testing.expectEqual(4, versions.attempts.len);
+    try testing.expectEqualStrings("released", versions.attempts[1].status);
+    try testing.expectEqualStrings("Change", versions.attempts[1].reason.?);
+    try testing.expectEqualStrings("expired", versions.attempts[2].status);
+    try testing.expectEqual(1, versions.reports.len);
+    try testing.expectEqualStrings(next, versions.reports[0].attempt);
+    try testing.expectEqualStrings(failed.id.?, versions.reports[0].id);
+    try testing.expectEqualStrings(failed.record.?.revision, versions.reports[0].revision);
+    try testing.expect(versions.reports[0].check == .failed);
 }
 
 test "a receipt failure rolls back the claim and retrying an empty poll cannot acquire work" {

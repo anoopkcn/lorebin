@@ -26,37 +26,19 @@ pub fn write(t: std.Io.Terminal, text: Str) !void {
 const commands = @import("commands.zig");
 const Command = commands.Command;
 
-const aliases = [_]struct { Str, Str }{
-    .{ "-a", "--all" },     .{ "-e", "--edit" },  .{ "-f", "--file" },    .{ "-h", "--help" },
-    .{ "-m", "--message" }, .{ "-n", "--limit" }, .{ "-r", "--reverse" }, .{ "-t", "--type" },
-};
-
-pub fn expandAlias(arg: Str) Str {
-    if (arg.len == 2 and arg[0] == '-') {
-        for (aliases) |alias| if (mem.eql(u8, arg, alias[0])) return alias[1];
-    }
-    return arg;
-}
-
 const width_limit = 88;
 const spaces: [width_limit]u8 = @splat(' ');
 const Option = struct { Str, Str };
-const Page = struct { summary: Str, full: Str, compact: Str };
-
-fn optionLabel(comptime syntax: Str) Str {
-    const name = syntax[0 .. mem.findScalar(u8, syntax, ' ') orelse syntax.len];
-    for (aliases) |alias| if (mem.eql(u8, name, alias[1])) return alias[0] ++ ", " ++ syntax;
-    return "    " ++ syntax;
-}
+const Page = struct { full: Str, compact: Str };
 
 fn optionList(comptime options: []const Option) Str {
     var width: usize = 0;
     for (options) |opt| {
-        if (opt[1].len != 0) width = @max(width, optionLabel(opt[0]).len);
+        if (opt[1].len != 0) width = @max(width, opt[0].len);
     }
     var rows: Str = "";
     for (options) |opt| {
-        const label = optionLabel(opt[0]);
+        const label = opt[0];
         rows = rows ++ "  " ++ label;
         if (opt[1].len != 0) rows = rows ++ spaces[0 .. width + 2 - label.len] ++ opt[1];
         rows = rows ++ "\n";
@@ -64,16 +46,18 @@ fn optionList(comptime options: []const Option) Str {
     return rows;
 }
 
-const global_options = optionList(&.{
-    .{ "--quiet", "Print only IDs for lists, records and work" },
-    .{ "--agent NAME", "Choose a local worker identity" },
-    .{ "--request-id KEY", "Retry a coordinated write with the same key" },
+const common_options = [_]Option{
     .{ "--root DIR", "Use this directory as the project root" },
     .{ "--json", "Print the result as JSON" },
     .{ "--help", "Show help for this command" },
     .{ "--", "Treat the remaining arguments as literal values" },
-});
-const menu_options = "\nGlobal options:\n" ++ global_options ++ "      --version   Print the installed version\n";
+};
+const global_options = optionList(&([_]Option{
+    .{ "--quiet", "Print only IDs for lists, records and work" },
+    .{ "--agent NAME", "Choose a local worker identity" },
+    .{ "--request-id KEY", "Retry a coordinated write with the same key" },
+} ++ common_options));
+const menu_options = "\nGlobal options:\n" ++ global_options ++ "  --version         Print the installed version\n";
 
 fn compact(comptime usage: Str, comptime options: []const Option) Str {
     var line: Str = "  " ++ usage;
@@ -96,13 +80,11 @@ fn page(comptime summary: Str, comptime usage: Str, comptime options: []const Op
 const Shared = enum {
     creation,
     verification,
-    proposal,
 
     fn flags(set: Shared) []const Option {
         return switch (set) {
             .creation => &creation,
             .verification => &verification,
-            .proposal => &submission,
         };
     }
 };
@@ -117,11 +99,11 @@ fn sharedPage(comptime sets: []const Shared, comptime summary: Str, comptime usa
             short = short ++ [_]Option{.{ @tagName(set) ++ " options", "" }};
         }
         const flags = if (full.len == 0) "" else optionList(full) ++ "\n";
+        const globals = if (mem.eql(u8, usage, "skill")) optionList(&common_options) else global_options;
         break :blk .{
-            .summary = summary,
             .compact = compact(usage, short),
             .full = summary ++ "\n\nUsage:\n  lorebin " ++ usage ++ " [flags]\n\n" ++
-                flags ++ (if (details.len == 0) "" else details ++ "\n\n") ++ "Global options:\n" ++ global_options,
+                flags ++ (if (details.len == 0) "" else details ++ "\n\n") ++ "Global options:\n" ++ globals,
         };
     };
 }
@@ -133,22 +115,37 @@ pub const overview =
     \\  lorebin <command> [arguments] [options]
     \\
     \\Everyday commands:
-    \\  add             Propose work or another record for review
-    \\  remember        Save an observation, finding, constraint or decision
-    \\  recall          Find relevant evidence and decisions
-    \\  search          Search across projects or find similar records
-    \\  list            Browse work, proposals, drafts and records
+    \\  add             Create work or save knowledge
+    \\  list            Browse ongoing activity or use --records for saved results
     \\  show            Read a record, proposal, claim or draft
-    \\  edit            Open a record or pending local proposal in your editor
+    \\  edit            Edit a record, proposal or draft
+    \\  remove          Remove an unreferenced record
+    \\  search          Search across projects or find similar records
+    \\  history         Read saved revisions or proposal activity
+    \\
+    \\Review:
+    \\  accept          Approve a proposal or a submitted result
+    \\  dismiss         Decline a proposal
+    \\  request         Ask for changes
+    \\  review          Assess a proposal privately or check Git changes
+    \\  reply           Follow up on a proposal you sent
+    \\  withdraw        Retract a proposal
+    \\  process         Apply automatic acceptance rules
+    \\  draft           Submit or discard a private draft
+    \\
+    \\Work:
+    \\  claim           Take a task or an independent review
+    \\  renew           Extend a claim
+    \\  release         Return a task to the queue
+    \\  report          Record progress or evidence
+    \\  finish          Complete an attempt and apply the task's review policy
+    \\  reopen          Return completed work to the inbox
+    \\
+    \\Knowledge:
+    \\  recall          Find relevant evidence and decisions
     \\  resolve         Choose the applicable decision for a subject
     \\  explain         Trace evidence and dependencies
-    \\  status          See open work and active claims
-    \\
-    \\Work and records:
-    \\  work            Add, list, claim, report and finish tasks
-    \\  proposal        Review the inbox or track sent proposals
-    \\  draft           Manage private changes before submitting them
-    \\  record          List, edit, verify and remove records or read history
+    \\  verify          Inspect recorded conditions or save a fresh check
     \\
     \\Projects:
     \\  init            Initialize a local project
@@ -156,102 +153,49 @@ pub const overview =
     \\  policy          Manage permissions, checks and acceptance
     \\  serve           Share this project through an optional service
     \\  sync            Refresh shared records and the search index
+    \\  status          See open work and active claims
     \\
     \\Tools:
     \\  doctor          Check links and report conflicts
-    \\  review          Compare Git changes against project memory
     \\  ref             Find references in records and source files
     \\  query           Run read-only SQL on the local index
-    \\  skill           Manage agent instructions
+    \\  skill           Read or install agent instructions
     \\  completion      Generate bash, zsh or fish completion
-    \\  help            Show command help
-    \\  version         Print the installed version
     \\
     \\Examples:
-    \\  lorebin add "Check the import time"
-    \\  lorebin work add "Investigate slow imports"
-    \\  lorebin work list --ready
+    \\  lorebin add "Investigate slow imports"
+    \\  lorebin list --ready
+    \\  lorebin add "Import slows down on large files" --type finding
+    \\  lorebin list --records
     \\  lorebin recall "import benchmarks"
     \\
-++ menu_options ++ "\nRun 'lorebin help --all' for all options or 'lorebin <command> --help' for examples.\n";
+++ menu_options ++ "\nRun 'lorebin --help --all' for all options or 'lorebin <command> --help' for examples.\n";
 
 const choices = commands.choices;
 
-pub fn menu(comptime name: Str, comptime Actions: type) Str {
-    return comptime blk: {
-        @setEvalBranchQuota(150000);
-        var text: Str = "Usage:\n  lorebin " ++ name ++ " <command> [flags]\n\nCommands:\n";
-        for (std.enums.values(Actions)) |action| {
-            const cmd = @unionInit(Command, name, action);
-            const label = @tagName(action);
-            text = text ++ "  " ++ label ++ spaces[0 .. 13 - label.len] ++ command(cmd).summary ++ "\n";
-        }
-        break :blk text ++ "\nRun 'lorebin " ++ name ++ " <command> --help' for details.\n";
-    };
-}
-
 pub const all = blk: {
     @setEvalBranchQuota(500000);
-    var text: Str = "Usage: lorebin <command> [arguments] [options]\n";
-    for (std.enums.values(commands.Name)) |tag| {
-        const name = @tagName(tag);
-        const Action = @FieldType(Command, name);
-        if (Action != void) {
-            text = text ++ if (tag == .work) "\nWork and records:\n" else "\n";
-            for (std.enums.values(Action)) |action| {
-                const cmd = @unionInit(Command, name, action);
-                text = text ++ command(cmd).compact;
-                if (cmd == .record and cmd.record == .verify) text = text ++ stale.compact;
-            }
-        } else {
-            const cmd = @unionInit(Command, name, {});
-            text = text ++ switch (cmd) {
-                .add => "\nEveryday commands:\n",
-                .init => "\nProjects:\n",
-                .doctor => "\nTools:\n",
-                else => "",
-            };
-            if (cmd == .skill) {
-                for (std.enums.values(skill.Action)) |a| text = text ++ skillAction(a).compact;
-                text = text ++ skill_show.compact ++ skill_hook.compact;
-            } else {
-                text = text ++ command(cmd).compact;
-                if (cmd == .search) text = text ++ similar.compact;
-            }
-        }
+    var text: Str = "Usage: lorebin <command> [arguments] [options]\n\n";
+    for (commands.public_commands) |cmd| {
+        text = text ++ command(cmd).compact;
+        if (cmd == .search) text = text ++ similar.compact;
+        if (cmd == .record and cmd.record == .verify) text = text ++ stale.compact;
     }
     text = text ++ "\nShared options:\n";
     for (std.enums.values(Shared)) |set| text = text ++ compact(@tagName(set) ++ ":", set.flags());
-    text = text ++ "\nValues:\n  TYPE    " ++ choices(Record.Kind, " | ") ++ "\n" ++
-        "  STATE   open | closed (work) or " ++ choices(Record.model.SuggestionState.Status, " | ") ++ "\n" ++
-        "  AGENT   " ++ choices(skill.Agent, " | ") ++ "\n" ++ menu_options ++ "\nShort options:\n";
-    for (aliases, 0..) |alias, i| {
-        const label = alias[0] ++ " " ++ alias[1];
-        text = text ++ (if (i % 4 == 0) "  " else "") ++ label ++
-            (if (i % 4 == 3 or i + 1 == aliases.len) "\n" else spaces[0 .. 17 - label.len]);
-    }
-    break :blk text;
+    break :blk text ++ "\nValues:\n  TYPE    " ++ choices(Record.Kind, " | ") ++ "\n" ++
+        "  STATE   " ++ choices(Record.model.SuggestionState.Status, " | ") ++ "\n" ++
+        "  AGENT   " ++ choices(skill.Agent, " | ") ++ "\n" ++ menu_options;
 };
 
-test "the menu lists every command and alias once" {
-    inline for (std.enums.values(commands.Name)) |name_| {
-        const name = @tagName(name_);
-        try std.testing.expectEqual(1, mem.count(u8, overview, "  " ++ name ++ "  "));
-        try std.testing.expect(mem.find(u8, all, "  " ++ name) != null);
-    }
-}
-
-test "the compact reference covers every action and wraps at option boundaries" {
-    inline for (std.enums.values(commands.Name)) |tag| {
-        const name = @tagName(tag);
-        const Action = @FieldType(Command, name);
-        if (Action == void) continue;
-        inline for (std.enums.values(Action)) |action| {
-            const cmd = @unionInit(Command, name, action);
-            const description = command(cmd);
-            try std.testing.expectEqual(1, mem.count(u8, all, description.compact));
-            try std.testing.expect(mem.find(u8, description.full, "  lorebin " ++ name ++ " " ++ @tagName(action)) != null);
-        }
+test "every public command appears once in the menu and compact reference" {
+    @setEvalBranchQuota(500000);
+    inline for (commands.public_commands) |cmd| {
+        const name = comptime cmd.path();
+        try std.testing.expectEqual(1, mem.count(u8, overview, "\n  " ++ name ++ "  "));
+        const description = command(cmd);
+        try std.testing.expectEqual(1, mem.count(u8, all, description.compact));
+        try std.testing.expect(mem.find(u8, description.full, "  lorebin " ++ name ++ " ") != null);
     }
     var lines = mem.splitScalar(u8, all, '\n');
     while (lines.next()) |line| try std.testing.expect(line.len <= width_limit);
@@ -262,7 +206,7 @@ const versions = [_]Option{
     .{ "--dependency NAME=VERSION ...", "Compare dependency versions" },
 };
 const verification = [_]Option{
-    .{ "--verified YYYY-MM-DD|now", "Record a date or the current UTC time and platform" },
+    .{ "--verified YYYY-MM-DD|now", "Record a date or the UTC time and platform" },
     .{ "--tool NAME=VERSION", "Record a tool version with --verified now" },
     .{ "--dependency NAME=VERSION", "Record a dependency with --verified now" },
     .{ "--input PATH", "Record an input file with --verified now" },
@@ -275,7 +219,7 @@ const verification_details =
 const body_input = "--message TEXT | --stdin | --edit";
 const body = [_]Option{.{ body_input, "Supply the Markdown body" }};
 const applicability = [_]Option{
-    .{ "--subject PATH", "Group records by dotted name such as sender.batch" },
+    .{ "--subject PATH", "Group records by a name such as sender.batch" },
     .{ "--when KEY=VALUE ...", "Restrict applicability" },
     .{ "--scope TEXT", "Describe when this applies" },
     .{ "--recheck TEXT", "Say when to retest or reconsider a decision" },
@@ -310,25 +254,19 @@ const observation = [_]Option{
     .{ "--producer NAME --run ID [--event ID]", "Identify an observation" },
 };
 const work_requirements = [_]Option{
-    .{ "--require-check", "Require a passing report from the current attempt" },
+    .{ "--review human|independent|both", "Require review before closing work" },
+    .{ "--require-check", "Require a passing check on this attempt" },
     .{ "--depends-on ID", "Name a prerequisite (repeatable)" },
 };
 const work = work_requirements ++ [_]Option{.{ "--next TEXT", "Leave a concrete next step" }};
 const creation = body ++ local ++ applicability ++ [_]Option{
     .{ "--draft", "Save privately until submission" },
     .{ "--slug NAME", "Choose a unique lowercase name" },
-    .{ "--propose [--resubmit]", "Submit to this project's inbox for review" },
+    .{ "--propose", "Queue a proposal for approval" },
+    .{ "--to PROJECT", "Send a proposal to a directly connected project" },
+    .{ "--resubmit", "Propose a dismissed item again" },
     .{ "--source ID[@HASH]", "Cite evidence at an optional exact revision" },
-    .{ "--source-revision HASH", "Pin the first source to its current revision" },
 } ++ links ++ [_]Option{.{ "--origin REF", "Cite a record in another project" }};
-
-const creation_details =
-    \\Use -e or --edit to write the body in VISUAL or EDITOR. Links are
-    \\repeatable except --origin. With --propose, cite at most one --source.
-    \\Use 'proposal edit' to name the proposal or --resubmit to propose
-    \\a dismissed item again. Only saved records take --origin or verification.
-    \\
-++ "\n" ++ verification_details;
 
 const labels = [_]Option{
     .{ "--slug NAME | --remove-slug", "Assign, rename or remove a slug" },
@@ -345,33 +283,38 @@ const edit_links = blk: {
     break :blk options[0..options.len].*;
 };
 
-fn projectAction(action: commands.Project) Page {
-    return switch (action) {
-        .show => page("Describe this checkout.", "project show", &.{}, ""),
-        .join => page("Join a shared project from an empty or matching checkout.", "project join URL|unix:PATH", &.{}, "Set LOREBIN_TOKEN before joining. Use HTTPS or an SSH tunnel to reach a remote host.\nUse unix:PATH to join through a Unix socket on this machine.\n\nExamples:\n  lorebin project join http://127.0.0.1:7474\n  lorebin project join unix:/tmp/lorebin.sock"),
-        .leave => page("Detach from the service and keep private drafts.", "project leave", &.{}, ""),
-        .upgrade => page("Assign a project ID if missing.", "project upgrade", &.{},
-            \\Commit .lorebin/id so other checkouts share this identity.
-            \\Projects with date-based record IDs need a separate migration first.
-        ),
-        .fork => page("Give this checkout a new project ID.", "project fork", &.{}, "The previous ID is saved in .lorebin/forked-from."),
-        .list => page("List registered checkouts, project IDs and local slugs.", "project list", &.{},
-            \\If projects share a directory name, their slugs include the parent directory,
-            \\as in develop-zenv. Use the full project ID if no slug is shown.
-        ),
-        .discover => page("Register checkouts below a directory.", "project discover DIR", &.{}, "Use 'lorebin project list' to inspect the registry."),
-        .prefer => page("Choose a checkout for external reads.", "project prefer DIR", &.{}, "The current checkout still takes precedence for its own project."),
-        .forget => page("Remove a checkout from the local registry.", "project forget DIR", &.{}, "Files in the checkout are preserved."),
-        .connections => page("List suggested and enabled projects.", "project connections", &.{}, "Use 'lorebin project connect PROJECT' to enable a connection."),
-        .connect => page("Enable a direct connection from this checkout.", "project connect PROJECT", &.{}, "Use a slug or full project ID from 'lorebin project list'."),
-        .disconnect => page("Disable a direct connection from this checkout.", "project disconnect PROJECT", &.{}, "Use a slug or full project ID from 'lorebin project connections'."),
-        .scope => page("Show or change the default search scope.", "project scope [local|connected]", &.{},
-            \\The connected setting includes enabled direct connections.
-            \\With local, 'search' checks this checkout and 'search --similar' checks
-            \\this project's worktrees.
-        ),
-    };
-}
+const project = page("Show this checkout or choose a project action.", "project", &.{
+    .{ "--list", "Show registered checkouts, IDs and slugs" },
+    .{ "--discover DIR", "Register checkouts below a directory" },
+    .{ "--prefer DIR", "Select the checkout for external reads" },
+    .{ "--forget DIR", "Unregister a checkout and preserve its files" },
+    .{ "--connections", "List suggested and enabled projects" },
+    .{ "--connect PROJECT", "Connect by slug, ID or path such as ./lib" },
+    .{ "--disconnect PROJECT", "Disable a direct connection" },
+    .{ "--scope [local|connected]", "Show or change the search scope" },
+    .{ "--join URL|unix:PATH", "Join a shared project" },
+    .{ "--leave", "Detach from the host and keep private drafts" },
+    .{ "--upgrade", "Assign an ID to a project without one" },
+    .{ "--fork", "Assign a new ID and save the old one in .lorebin/forked-from" },
+},
+    \\Use --connect to look up knowledge in another project. Use --join
+    \\to share one queue across multiple checkouts of the same project.
+    \\Set LOREBIN_TOKEN before joining from an empty or matching checkout.
+    \\Use HTTPS or an SSH tunnel to reach a remote host. On one machine,
+    \\use a Unix socket or a loopback address.
+    \\
+    \\With local scope, 'search' checks this checkout and 'search --similar'
+    \\checks this project's worktrees. With connected scope, both include
+    \\enabled direct connections.
+    \\
+    \\After --upgrade, commit .lorebin/id so checkouts share this identity.
+    \\Projects with date-based record IDs need a separate migration first.
+    \\
+    \\Examples:
+    \\  lorebin project --join http://127.0.0.1:7474
+    \\  lorebin project --join unix:/tmp/lorebin.sock
+    \\  lorebin project --connect date-lib
+);
 
 pub const similar = page("Find related records and inbox proposals.", "search --similar (TITLE [--file PATH ...] [--type TYPE] | --id ID)", &.{
     .{ "--limit N", "Show at most N matches (default 10)" },
@@ -384,7 +327,7 @@ pub const similar = page("Find related records and inbox proposals.", "search --
     \\Use --local for this checkout, --worktrees for all its checkouts or
     \\--connected to include enabled direct connections. Repeat --project
     \\with slugs or IDs, or use --global for all registered projects.
-    \\The default is --connected. With 'project scope local'
+    \\The default is --connected. With 'project --scope local'
     \\it is --worktrees. With --id PROJECT/ID it is the external checkout.
     \\Each other project contributes one checkout. Only this project's inbox
     \\is included, and only when this project is in scope.
@@ -414,7 +357,7 @@ pub const ShowView = enum {
     }
 };
 
-pub const stale = page("List local records with changed verification conditions.", "record verify --stale", &(versions ++ [_]Option{
+pub const stale = page("List local records with changed verification conditions.", "verify --stale", &(versions ++ [_]Option{
     .{ "--since REV", "Require an input that differs from REV" },
     .{ "--limit N", "Return at most N records (default all)" },
 }),
@@ -423,149 +366,110 @@ pub const stale = page("List local records with changed verification conditions.
     \\Missing versions are unknown. Dates and file times are approximate.
     \\Run 'lorebin sync' after editing Markdown outside Lorebin.
     \\
-    \\  lorebin record verify --stale --since HEAD
+    \\  lorebin verify --stale --since HEAD
 );
 
-const submission = [_]Option{
-    .{ "--type TYPE", "Choose work, finding, observation, decision or constraint" },
-    .{ "--next TEXT", "Give a next step for work" },
-    .{ "--resubmit", "Submit a dismissed proposal again" },
-} ++ knowledge ++ applicability;
-
 fn proposalAction(action: commands.Proposal) Page {
-    const defaults =
-        \\The default is work. A metric or command implies observation.
-        \\Identical submissions return the pending ID or the existing outcome.
-    ;
-    const reviewer = Option{ "--reviewer NAME", "Identify the reviewer" };
-    const message = [_]Option{ reviewer, .{ "--section NAME", "Name the section (default Evidence)" } };
+    const reviewer = Option{ "--reviewer NAME", "Identify the reviewer in a standalone project" };
     return switch (action) {
-        .process => page("Apply delegated acceptance rules.", "proposal process [--dry-run]", &.{}, "Automatic acceptance covers work and observations. Decisions require separate approval.\n\nExample:\n  lorebin proposal process --dry-run"),
-        .send => sharedPage(&.{.proposal}, "Send a proposal to a directly connected project.", "proposal send PROJECT TITLE --source ID (" ++ body_input ++ ")", &.{}, defaults ++ "\nProvide one local source and one body. Use a project slug or ID."),
-        .list => page("List incoming proposals, newest first.", "proposal list", &.{
-            .{ "--sent | --both", "Show sent proposals or both directions" },
-            .{ "--all | --status STATE", "Include completed items or select a status" },
-            .{ "--type TYPE", "Select work, finding, observation, decision or constraint" },
-            .{ "--tag TAG", "Match a submitted or local tag" },
-            .{ "--file PATH", "Match an associated file" },
-            .{ "--limit N", "Limit the combined results" },
-            .{ "--reverse", "Show the oldest items first" },
+        .list, .history, .review => unreachable,
+        .process => page("Apply delegated acceptance rules.", "process [--dry-run]", &.{},
+            \\Automatic acceptance covers work proposals and observations.
+            \\Decisions require separate approval. Inspect the batch first.
+            \\
+            \\  lorebin process --dry-run
+        ),
+        .request => page("Ask for changes to a proposal or a submitted result.", "request ID (--message TEXT | --stdin)", &.{
+            reviewer,
+            .{ "--revision HASH", "Require this task revision" },
         },
-            \\From marks incoming proposals and To marks sent ones. Local proposals
-            \\appear once. Read one with 'show ID'. The available statuses are
-            \\pending, accepting, accepted, dismissed and withdrawn.
+            \\For a proposal, the sender can read your request and the proposal
+            \\stays pending. For a task awaiting approval, return the same task
+            \\to implementation with the reason for the change.
         ),
-        .edit => page("Edit a pending local proposal or update its labels.", "proposal edit ID", &([_]Option{
-            .{ "--title TITLE", "Change the title" },
-            .{ "--message TEXT | --stdin", "Replace the entire Markdown body" },
-        } ++ labels),
-            \\In a standalone project, use 'lorebin edit ID' to open the title and
-            \\body of a pending local proposal in your editor. 'proposal edit ID'
-            \\without flags does the same.
-            \\Changes keep the same ID and appear in 'proposal history ID'.
+        .reply => page("Follow up on a pending proposal you sent.", "reply ID (--message TEXT | --stdin)", &.{
+            reviewer,
+            .{ "--section NAME", "Name the section (default Evidence)" },
+        }, "The connection must be enabled. The proposal stays pending."),
+        .accept => page("Approve a proposal or a submitted result.", "accept ID", &.{
+            .{ "--type TYPE", "Require this proposal type" },
+            .{ "--revision HASH", "Require this task revision or merge preview" },
+            .{ "--into RECORD --preview", "Preview a standalone merge into work or a finding" },
+            .{ "--into RECORD --revision HASH", "Apply the preview and keep the record's status" },
+        },
+            \\For a task awaiting human review, check the change and its revision
+            \\first. Approval closes the task or makes it available for independent
+            \\review if the task requires both.
             \\
-            \\You can also change local labels on completed proposals and
-            \\proposals sent between projects.
+            \\For a proposal, check 'search --similar --id ID' and 'policy' first.
+            \\Use --type observation to accept a measurement. A type mismatch exits 4.
+            \\A decision requires --type decision and approval for that choice.
             \\
-            \\Examples:
-            \\  lorebin edit ID
-            \\  lorebin proposal edit ID --title "Check the retry limit"
-        ),
-        .history => page("Read a proposal's history, oldest first.", "proposal history ID", &.{}, "Times are UTC when known. Inbox reviews stay private to the receiving project."),
-        .review => page("Save a private review of a pending inbox proposal.", "proposal review ID (--message TEXT | --stdin)", &message, "The proposal stays pending."),
-        .request => page("Ask the sender for changes to a pending inbox proposal.", "proposal request ID (--message TEXT | --stdin)", &.{reviewer}, "The sender can read this request. The proposal stays pending."),
-        .reply => page("Send a follow-up to the recipient of a pending proposal.", "proposal reply ID (--message TEXT | --stdin)", &message, "The connection must be enabled. The proposal stays pending."),
-        .accept => page("Accept an inbox proposal and print the local record ID.", "proposal accept ID [--type TYPE] [--into RECORD (--preview | --revision HASH)]", &.{},
-            \\Check 'search --similar --id ID' and 'policy show' first. Agents need
-            \\explicit approval in manual mode. Private reviews stay in the inbox.
+            \\Accepting a work proposal returns its task ID. Use that ID to
+            \\approve a later submission. The proposal ID still works for claim,
+            \\reopen and show --handoff. Its history links to the task.
             \\
-            \\  -t, --type TYPE                Require the reviewed proposal type
-            \\  --into RECORD --preview        Preview a standalone merge into work or a finding
-            \\  --into RECORD --revision HASH  Append it once and keep the record's status
-            \\
-            \\Use --type observation to accept a measurement. A type mismatch exits 4
-            \\without accepting anything. Creating a decision requires --type decision
-            \\and approval for that choice. Approval of evidence does not cover policy.
-            \\
-            \\Omit --into to create a record of the proposed type. Its local links
+            \\Omit --into to create an item of the proposed type. Its local links
             \\must resolve in this checkout. With --into, use the preview revision
             \\(.result.revision in JSON) in the same checkout, branch and commit.
             \\On exit 5, check 'show ID'. Preview again only if the item is pending.
             \\Retry interrupted acceptance in the original checkout.
         ),
-        .dismiss => page("Decline a pending inbox proposal.", "proposal dismiss ID", &.{.{ "--message TEXT", "Explain the decision to the sender" }}, ""),
-        .withdraw => page("Retract a pending proposal you sent.", "proposal withdraw ID", &.{.{ "--message TEXT", "Explain the withdrawal to the recipient" }}, ""),
+        .dismiss => page("Decline a pending inbox proposal.", "dismiss ID", &.{.{ "--message TEXT", "Explain the decision to the sender" }}, ""),
+        .withdraw => page("Retract a pending proposal you sent.", "withdraw ID", &.{.{ "--message TEXT", "Explain the withdrawal to the recipient" }}, ""),
     };
 }
 
 fn workAction(action: commands.Work) Page {
     return switch (action) {
-        .add => sharedPage(&.{ .creation, .verification }, "Create open work and print its ID.", "work add TITLE", &work, creation_details ++ "\n\n" ++
-            \\Use 'lorebin add TITLE' to propose a task for review.
-            \\Use 'remember' for findings, observations, constraints and decisions.
+        .list => unreachable,
+        .claim => page("Take the next available task or claim one by ID.", "claim [TASK]", &.{
+            .{ "--review", "Poll for an independent review" },
+            .{ "--lease SECONDS", "Set the claim duration (default 900)" },
+            .{ "--tag TAG", "Require a matching tag" },
+        },
+            \\Omit TASK to take the next implementation task. With --review,
+            \\poll for review work submitted by another worker. Use the claim ID
+            \\for report, renew, release and finish. An empty poll succeeds.
+            \\Use a fresh request ID for the next poll.
             \\
-            \\Examples:
-            \\  lorebin work add "Check the retry limit" --propose
-            \\  lorebin work add "Fix the retry logic" --slug retry-fix
-            \\  lorebin work add "Update documentation" --depends-on retry-fix
+            \\  lorebin claim --tag import --json
+            \\  lorebin claim --review --json
         ),
-        .inspect => page("Read an open task and its handoff.", "work inspect ID", &.{},
-            \\Use an ID or slug to see attempts, progress, verification, blockers and
-            \\the next step. Use 'show ID' to inspect completed work.
-        ),
-        .list => page("List open tasks and active claims.", "work list [--ready | --mine | --all]", &.{
-            .{ "--tag TAG", "Match a tag" },
-            .{ "--file PATH", "Match an associated file" },
-            .{ "--updated", "Sort by last update instead of creation" },
-            .{ "--reverse", "Reverse the order" },
-            .{ "--limit N", "Limit results after filtering" },
-        }, "Use --ready for unclaimed tasks with no open prerequisites. Use --mine\nfor your active claims or --all to include closed work. In JSON, .attempts\ncontains active claims in the same order as the tasks in .result.\n\nExample:\n  lorebin work list --ready"),
-        .claim => page("Take the next available task or claim one by ID.", "work claim [TASK] [--lease SECONDS] [--tag TAG]", &.{}, "Save the claim ID for report, renew, release and finish. The default lease is\n900 seconds. An empty poll succeeds. Use a fresh request ID for the next poll.\n\nExample:\n  lorebin work claim --lease 900 --json"),
-        .renew => page("Extend an active claim.", "work renew CLAIM [--lease SECONDS]", &.{}, "Example:\n  lorebin work renew a-0123456789ab --lease 600"),
-        .report => page("Save an observation for this attempt.", "work report CLAIM", &(body ++ [_]Option{
+        .renew => page("Extend an active claim.", "renew CLAIM [--lease SECONDS]", &.{}, "Example:\n  lorebin renew a-0123456789ab --lease 600"),
+        .report => page("Save an observation for this attempt.", "report CLAIM", &(body ++ [_]Option{
             .{ "--title TITLE", "Name the observation" },
             .{ "--metric NAME=NUMBER", "Record a measurement (repeatable)" },
             .{ "--check passed|failed", "Report a check you ran for this attempt" },
-        }), "Example:\n  lorebin work report a-0123456789ab --metric rows=128 --check passed"),
-        .release => page("Return a task to the queue.", "work release CLAIM [--reason TEXT]", &.{}, ""),
-        .finish => sharedPage(&.{.verification}, "Complete a task with its current claim.", "work finish CLAIM", &(body ++ [_]Option{
-            .{ "--revision HASH", "Require the reviewed task revision" },
-        }), "Required checks must pass on this attempt before finishing.\n\nExample:\n  lorebin work finish a-0123456789ab -m \"All tests passed.\""),
-        .reopen => page("Reopen a completed task.", "work reopen TASK [--revision HASH]", &.{}, ""),
+        }), "Example:\n  lorebin report a-0123456789ab --metric rows=128 --check passed"),
+        .release => page("Return a task to the queue.", "release CLAIM [--reason TEXT]", &.{},
+            \\Record a failed review with 'report CLAIM --check failed' before
+            \\release to send the same task back for changes.
+        ),
+        .finish => sharedPage(&.{.verification}, "Complete an attempt and apply the task's review policy.", "finish CLAIM", &(body ++ [_]Option{
+            .{ "--commit HASH", "Identify the implementation commit" },
+            .{ "--revision HASH", "Require this task revision" },
+        }),
+            \\Required checks must pass on this attempt before finishing.
+            \\Without review, the task closes. Otherwise it remains in the inbox
+            \\until the required approvals are in. An independent reviewer must
+            \\report a passing check on their own claim before finishing.
+            \\
+            \\  lorebin finish a-0123456789ab --message "The import tests passed."
+        ),
+        .reopen => page("Reopen a completed task.", "reopen TASK [--revision HASH]", &.{}, ""),
     };
 }
 
 fn recordAction(action: commands.Record) Page {
     return switch (action) {
-        .list => page("List current records by default, newest first.", "record list", &.{
-            .{ "--all | --status STATE", "Include history or filter by work status" },
-            .{ "--type TYPE", "Select work, observation, finding, decision or constraint" },
-            .{ "--tag TAG", "Match a tag" },
-            .{ "--file PATH", "Match an associated file" },
-            .{ "--limit N", "Return at most N items after sorting" },
-            .{ "--updated", "Sort records by their last update and show the time" },
-            .{ "--reverse", "Show the oldest items first" },
-        },
-            \\Use --status open or closed for work. Use 'work list --ready' to see
-            \\unclaimed tasks with no open prerequisites.
-            \\
-            \\Use --type finding or --type decision to browse current records of that type.
-            \\Add --all to include superseded records. Use 'lorebin list' for project totals.
-            \\
-            \\Record lists use the local index. Run 'lorebin sync' after editing records
-            \\outside Lorebin or switching branches.
-            \\
-            \\Records sort by creation time unless you pass --updated. Records without
-            \\UPDATED use CREATED. The full ID breaks ties in either order. In a terminal,
-            \\record IDs start at four characters and grow until unique.
-            \\Pipes and JSON keep full IDs.
-        ),
-        .edit => sharedPage(&.{.verification}, "Update a local record by ID, short ID or slug.", "record edit ID", &(labels ++ [_]Option{
+        .list => unreachable,
+        .edit => sharedPage(&.{.verification}, "Edit a record, proposal or draft.", "edit ID", &(labels ++ [_]Option{
             .{ "--draft", "Save changes privately" },
             .{ "--title TITLE", "Change the title" },
             .{ "--revision HASH", "Reject stale edits" },
             .{ "--append SECTION | --replace SECTION", "Choose a section to write" },
-            .{ "--message TEXT | --stdin", "Supply text for --append or --replace" },
+            .{ "--message TEXT | --stdin", "Supply text for a section or proposal" },
             .{ "--clear SECTION", "Remove the section and its subsections" },
             .{ "--subject PATH | --remove-subject", "" },
             .{ "--when KEY=VALUE | --remove-when KEY", "" },
@@ -575,20 +479,34 @@ fn recordAction(action: commands.Record) Page {
             .{ "--add-file PATH", "" },
             .{ "--remove-file PATH", "" },
         } ++ edit_links), verification_details ++ "\n\n" ++
-            \\Conditions and metrics are updated by name.
-            \\Close any open code fence or HTML comment before adding a new section.
-            \\Use 'lorebin edit ID' to open the record in your editor.
-            \\'record edit ID' does the same when you specify no changes.
-            \\A changed record gets a new UPDATED timestamp and keeps its original CREATED.
+            \\Use a full ID, unique prefix or slug. With no changes specified,
+            \\Lorebin opens VISUAL or EDITOR for records and pending local proposals.
+            \\Keep the original CREATED value when editing a record.
+            \\
+            \\Conditions and metrics are updated by name. Close any open code fence
+            \\or HTML comment before adding a new section. A changed record gets a
+            \\new UPDATED timestamp and keeps its original CREATED.
+            \\
+            \\For a draft or pending local proposal, --title changes the title and
+            \\--message replaces the body. In the proposal editor, keep '# ' before
+            \\the title on the first line. Edits preserve the proposal ID and history.
+            \\In standalone projects, you can also update local proposal labels.
             \\
             \\Examples:
-            \\  lorebin record edit ID --slug fix-cache
-            \\  lorebin record edit fix-cache --append Findings -m "The cache was stale."
-            \\  lorebin record edit fix-cache --verified now --tool zig=0.17.1 --input build.zig
-            \\  lorebin work finish CLAIM -m "The cache now refreshes."
+            \\  lorebin edit ID
+            \\  lorebin edit ID --slug fix-cache
+            \\  lorebin edit fix-cache --append Findings --message "The cache was stale."
+            \\  lorebin edit fix-cache --verified now --tool zig=0.17.1 --input build.zig
         ),
-        .history => page("Show saved revisions, newest first.", "record history ID", &.{}, "Read a saved revision with 'show ID --revision HASH --format markdown'.\nAfter removal, use the full record ID for both commands.\n\nExample:\n  lorebin record history slow-imports"),
-        .verify => page("Inspect recorded conditions or save a check you just ran.", "record verify ID [--now [--input PATH ...] [--revision HASH]]", &.{
+        .history => page("Show saved revisions or proposal activity.", "history ID", &.{},
+            \\Record revisions appear newest first. Use 'show ID --revision HASH'
+            \\to read one. After removal, use the full ID for both commands.
+            \\For work, history also shows the stage of each revision, claims and
+            \\reports. Use the report ID and revision to read the original evidence.
+            \\Proposal events appear oldest first. Private reviews stay with
+            \\the receiving project.
+        ),
+        .verify => page("Inspect recorded conditions or save a check you just ran.", "verify ID [--now [--input PATH ...] [--revision HASH]]", &.{
             .{ "--tool NAME=VERSION", "Compare or record a tool version" },
             .{ "--dependency NAME=VERSION", "Compare or record a dependency version" },
         },
@@ -596,10 +514,10 @@ fn recordAction(action: commands.Record) Page {
             \\after a fresh check to record the current platform and Git state.
             \\Supply all project-relative inputs and versions again. Use --revision
             \\to reject a concurrent edit.
-            \\Use 'record verify --stale' to find changed conditions across this checkout.
-            \\Run 'lorebin help record verify --stale' for filters and examples.
+            \\Use 'verify --stale' to find changed conditions across this checkout.
+            \\Run 'lorebin verify --stale --help' for filters and examples.
         ),
-        .remove => page("Remove an unreferenced record from the current view.", "record remove ID", &.{
+        .remove => page("Remove an unreferenced record from the current view.", "remove ID", &.{
             .{ "--dry-run", "Show what would be removed and any blockers" },
             .{ "--revision HASH", "Require the revision from the preview or show --json" },
         },
@@ -612,7 +530,7 @@ fn recordAction(action: commands.Record) Page {
             \\proposal history. Saved revisions can remain in the project history.
             \\
             \\Example:
-            \\  lorebin record remove old-check --dry-run --json
+            \\  lorebin remove old-check --dry-run --json
         ),
     };
 }
@@ -622,69 +540,75 @@ pub fn command(cmd: Command) Page {
         .work => |a| workAction(a),
         .record => |a| recordAction(a),
         .proposal => |a| proposalAction(a),
-        .project => |a| projectAction(a),
-        .draft => |a| switch (a) {
-            .list => page("List private drafts.", "draft list", &.{}, ""),
-            .edit => page("Edit a draft without publishing it.", "draft edit ID [--title TITLE] [-m TEXT]", &.{}, ""),
-            .submit => page("Submit a draft against its original revision.", "draft submit ID [--propose]", &.{}, ""),
-            .discard => page("Discard a private draft.", "draft discard ID", &.{}, ""),
+        .project => project,
+        .draft => page("Submit or discard a private draft.", "draft", &.{
+            .{ "--submit ID", "Publish a draft against its original revision" },
+            .{ "--propose", "Request review when submitting a new item" },
+            .{ "--discard ID", "Delete a private draft" },
+        }, "Use 'list --drafts' to see drafts and 'edit ID' to update a title or body."),
+        .policy => page("Show automation rules and access grants or change one setting.", "policy", &.{
+            .{ "--acceptance manual|automatic|disabled", "Set the proposal approval policy" },
+            .{ "--from NAME", "Accept automatically only from this sender" },
+            .{ "--type work|observation", "Limit automatic acceptance to one type" },
+            .{ "--require metric|command|subject", "Require evidence for automatic acceptance" },
+            .{ "--checks optional|required", "Set the default for task checks" },
+            .{ "--offline SECONDS", "Allow cached reads for this long" },
+            .{ "--grant NAME --role ROLE", "Issue a credential for a shared project" },
+            .{ "--revoke NAME", "Revoke a credential" },
         },
-        .policy => |a| switch (a) {
-            .show => page("Show automation rules and access grants.", "policy show", &.{}, ""),
-            .set => page("Change an automation rule.", "policy set SETTING VALUE", &.{
-                .{ "--from NAME", "Accept only from this sender" },
-                .{ "--type TYPE", "Accept only work or observation" },
-                .{ "--require CHECK", "Require a metric, command or subject" },
-            }, "Use acceptance manual|automatic|disabled, checks optional|required or\noffline SECONDS. Limit automatic acceptance to work or observations.\n\nPossible duplicates stay pending.\n\nExample:\n  lorebin policy set acceptance automatic --from tester --type observation --require metric"),
-            .grant => page("Issue a credential for a shared project.", "policy grant AGENT --role reader|worker|editor|owner", &.{}, "Store the returned token securely. Granting access again replaces the previous token.\n\nExample:\n  lorebin policy grant tester --role worker"),
-            .revoke => page("Revoke an agent's credential.", "policy revoke AGENT", &.{}, ""),
-        },
-        .list => page("Browse work, proposals, drafts and records in this project.", "list", &.{
-            .{ "--all", "Include closed work, resolved proposals and superseded records" },
-            .{ "--limit N", "Show at most N items per section" },
+            \\Roles are reader, worker, editor and owner. Keep credentials private.
+            \\A new grant replaces the previous token. With automatic acceptance,
+            \\possible duplicates stay pending. Run 'process --dry-run' to preview.
+            \\
+            \\  lorebin policy --grant tester --role worker
+            \\  lorebin policy --acceptance automatic --from tester --type observation
+        ),
+        .list => page("Browse ongoing activity or saved results.", "list", &.{
+            .{ "--records", "Show knowledge and completed work" },
+            .{ "--all", "Include ongoing and completed activity" },
+            .{ "--ready", "Show available tasks" },
+            .{ "--mine", "Show tasks you currently hold" },
+            .{ "--blocked", "Show tasks waiting for prerequisites" },
+            .{ "--needs-me", "Show proposals and work awaiting your decision" },
+            .{ "--drafts", "Show private drafts in this checkout" },
+            .{ "--proposals [--sent | --both]", "Show proposals by direction" },
+            .{ "--status STATE", "Filter proposals by status" },
+            .{ "--type TYPE", choices(Record.Kind, ", ") },
+            .{ "--tag TAG", "Match a tag" },
+            .{ "--file PATH", "Match a project-relative file" },
+            .{ "--limit N", "Limit results after filtering" },
             .{ "--updated", "Sort by last update instead of creation" },
-            .{ "--type TYPE", "Filter every section by work, finding, observation, decision or constraint" },
+            .{ "--reverse", "Show the oldest items first" },
         },
-            \\In a terminal, the list starts with project totals before any limit.
-            \\Use --type or --all to omit the summary. Pipes and JSON omit it too.
+            \\The inbox shows open tasks and pending incoming proposals. Use
+            \\--records for saved knowledge and closed tasks. The combined view,
+            \\--all, also includes archived proposals and private drafts.
+            \\Use --records --all to include superseded records.
             \\
-            \\Each section shows the newest items first. Work includes active claims.
-            \\Proposals include incoming and sent items. Drafts are private to this
-            \\checkout. Records exclude work. Use 'show ID' to inspect an item
-            \\or 'edit ID' to open a record or pending local proposal.
+            \\Use --type work to inspect the queue. With --json, match each
+            \\top-level .attempts entry to a task by its ID in .result.
+            \\Use 'show ID --handoff' to read the next step on open work.
             \\
-            \\Without --limit, --type or --all, Records shows only the 5 newest. This
-            \\applies to pipes, --quiet and JSON too. Use 'record list' for all records.
+            \\Use --proposals --all for completed proposals. Proposal statuses are
+            \\pending, accepting, accepted, dismissed and withdrawn.
             \\
-            \\Examples:
-            \\  lorebin list
-            \\  lorebin list --updated --limit 5
-            \\  lorebin list --all --type decision
+            \\  lorebin list --ready --tag import
+            \\  lorebin list --records --type decision
+            \\  lorebin list --proposals --sent
         ),
         .status => page("Show project and work state.", "status", &.{}, ""),
-        .serve => page("Share a project with other machines.", "serve [--listen IP:PORT|unix[:PATH]] [--restore]", &.{}, "Listens on loopback by default. Use --listen unix:PATH to listen on a Unix\nsocket that only your user can open. Plain unix selects\n.lorebin/state/serve.sock. Grant credentials with policy grant before\nconnecting. Use --restore only when bringing a restored backup online to\ninvalidate prior leases.\n\nExamples:\n  lorebin serve --listen 127.0.0.1:7474\n  lorebin serve --listen unix"),
+        .serve => page("Share a project with other machines.", "serve [--listen IP:PORT|unix[:PATH]] [--restore]", &.{}, "Listens on loopback by default. Use --listen unix:PATH to listen on a Unix\nsocket that only your user can open. Plain unix selects\n.lorebin/state/serve.sock. Grant credentials with policy --grant before\nconnecting. Use --restore only when bringing a restored backup online to\ninvalidate prior leases.\n\nExamples:\n  lorebin serve --listen 127.0.0.1:7474\n  lorebin serve --listen unix"),
         .completion => page("Generate shell completion.", "completion bash|zsh|fish", &.{}, ""),
-        .help => page("Show the command menu or help for a specific command.", "help [--all | COMMAND [SUBCOMMAND]]", &.{},
-            \\Examples:
-            \\  lorebin help
-            \\  lorebin help --all
-            \\  lorebin help recall
-            \\  lorebin help record list
-            \\  lorebin help record verify --stale
-            \\  lorebin help proposal list
-            \\  lorebin skill setup --help
-        ),
-        .version => page("Print the installed version.", "version", &.{}, "Alias: lorebin --version"),
-        .resolve => page("Resolve one subject using explicit conditions and overrides.", "resolve SUBJECT [--when KEY=VALUE ... | --KEY VALUE]", &versions,
+        .help, .version => unreachable,
+        .resolve => page("Resolve one subject using explicit conditions and overrides.", "resolve SUBJECT [--when KEY=VALUE ...]", &versions,
             \\Only an approved, applicable decision can supply a value. Conditions
-            \\use exact text. Supply --when KEY=VALUE or use --KEY VALUE for
-            \\a non-reserved key. Missing context can make the answer unknown.
+            \\use exact text. Supply --when KEY=VALUE for each condition.
+            \\Missing context can make the answer unknown.
             \\Check Missing context (.result.missing in JSON) for condition names.
             \\Resolve each context separately. Conflicts and unknowns supply no value.
             \\Reconsideration criteria are reminders. They never change the value.
             \\Use --tool NAME=VERSION or --dependency NAME=VERSION to compare checks.
             \\  lorebin resolve sender.batch_size --when driver=2 --when lane=priority
-            \\  lorebin resolve sender.batch_size --driver 2 --lane priority
         ),
         .explain => page("Trace the local reasons behind a record.", "explain ID [--reverse] [--depth N] [--limit N] [--when KEY=VALUE ...]", &versions,
             \\Follow supporting records and earlier decisions. Use --reverse to
@@ -725,7 +649,7 @@ pub fn command(cmd: Command) Page {
             \\A shared path uses each record ID and the line beside its passage.
             \\Line lookups use Git history and identifiers. Use --file for broader
             \\matches. Line numbers start at 1. Git is optional.
-            \\Use 'record verify ID' for all conditions. Run 'sync' after external edits.
+            \\Use 'verify ID' for all conditions. Run 'sync' after external edits.
             \\
             \\Examples:
             \\  lorebin recall sender.batch_size --when driver=2
@@ -734,47 +658,46 @@ pub fn command(cmd: Command) Page {
             \\  lorebin recall --brief --file src/index.zig --dependency sqlite=3
             \\  lorebin recall --line src/net.zig:24
         ),
-        .add => sharedPage(&.{.proposal}, "Submit a proposal to this project's inbox. The default type is work.", "add TITLE", &(body ++ local ++ work_requirements ++ [_]Option{
-            .{ "--source ID", "Cite one source record" },
-        } ++ observation ++ links ++ decisions),
-            \\A task joins the work queue when the proposal is accepted. Use --type
-            \\to propose another kind of record. Without --type, a metric, command
-            \\or producer implies an observation.
+        .add => sharedPage(&.{ .creation, .verification }, "Create work or save knowledge. The default type is work.", "add TITLE", &([_]Option{
+            .{ "--type TYPE", choices(Record.Kind, ", ") },
+        } ++ work ++ observation ++ knowledge ++ decisions),
+            \\Work goes to the inbox. Knowledge goes to records. Without --type,
+            \\a metric, command or producer implies an observation.
             \\
-            \\Use -e or --edit to write the body in VISUAL or EDITOR. Use the
-            \\proposal ID with 'show ID' or 'edit ID'. Pipes and --quiet print
-            \\the full ID. To save directly, use 'work add' or 'remember'.
+            \\Use --propose for approval before work can start or knowledge takes
+            \\effect. Use --review for approval before a task can finish. With
+            \\both reviews, human approval comes first. Checks are independent.
             \\
-            \\Examples:
-            \\  lorebin add "Check the retry limit"
-            \\  lorebin add "Investigate timeouts" -e
-            \\  lorebin add "Retries cause delays" -t finding --evidence "Replay took 8s."
-            \\  lorebin add "Limit retries" -t decision --subject upload.retries --value 3
-        ),
-        .remember => sharedPage(&.{ .creation, .verification }, "Save reusable project knowledge and print its ID.", "remember TITLE", &(observation ++ [_]Option{
-            .{ "--type TYPE", "Choose finding, observation, decision or constraint" },
-        } ++ knowledge ++ decisions), creation_details ++ "\n\n" ++
-            \\Without --type, --metric or --command saves an observation.
-            \\Otherwise the default is a finding. Cite observations with --based-on.
-            \\Propose decisions with --propose. Use --supersedes to revise a choice.
-            \\Use --overrides for a narrower exception that leaves the default intact.
-            \\Use --value for today's choice and --rationale for its reason.
-            \\Use --recheck to name what to reconsider and when. Only --when
-            \\sets conditions that resolve evaluates.
+            \\Use --edit to write the body in VISUAL or EDITOR. Links repeat
+            \\except --origin. Proposals accept one --source. To send a proposal
+            \\to another project with --to, supply one local source and a body.
+            \\Use --slug, --origin and verification options on direct entries.
+            \\To name a pending local proposal, use 'edit ID --slug NAME'.
+            \\
+            \\For decisions, --value sets the choice and --rationale explains it.
+            \\Use --when for conditions, --supersedes to revise a choice and
+            \\--overrides for a narrower exception.
             \\
             \\Examples:
-            \\  lorebin remember "Keep retries" --type decision --propose
-            \\  lorebin remember "Third upload attempt" --metric recovered=89 --slug retries
-            \\  lorebin remember "Keep retries" --type decision --based-on retries \
-            \\    --subject upload.attempts --value 3 --recheck "Review fewer attempts after the next outage"
-        ),
-        .review => page("Find evidence for Git changes or a commit.", "review [--diff | --staged | --commit COMMIT]", &.{
+            \\  lorebin add "Fix the retry logic" --slug retry-fix --review both
+            \\  lorebin add "Update documentation" --depends-on retry-fix
+            \\  lorebin add "Investigate timeouts" --propose
+            \\  lorebin add "Retries cause delays" --type finding --evidence "Replay took 8s."
+            \\  lorebin add "Limit retries" --type decision --subject upload.retries --value 3
+            \\
+        ++ "\n" ++ verification_details),
+        .review => page("Assess a proposal privately or check Git changes.", "review (ID | --diff | --staged | --commit COMMIT)", &.{
+            .{ "--message TEXT | --stdin", "Record a private review of a proposal" },
+            .{ "--section NAME", "Name a proposal section (default Evidence)" },
+            .{ "--reviewer NAME", "Identify the reviewer in a standalone project" },
             .{ "--limit N", "Return at most N records (default 3)" },
             .{ "--max-bytes N", "Share N bytes across passages (default 2400)" },
             .{ "--tool NAME=VERSION", "Compare a tool version for local changes" },
             .{ "--dependency NAME=VERSION", "Compare a dependency for local changes" },
         },
-            \\Review unstaged changes by default or use --staged for the index.
+            \\Supply an ID and a message to save a private review of a pending
+            \\proposal. The sender cannot read the review. Use --staged for the index
+            \\or --diff for unstaged changes.
             \\Use --commit with HEAD or a unique local commit ID.
             \\A commit review shows its message, follows the task ID at the start
             \\of the subject and compares the commit with its first parent.
@@ -783,16 +706,18 @@ pub fn command(cmd: Command) Page {
             \\Check change marks an exact name near an edit in a file associated
             \\with the record. Check the original assumption against the new code.
             \\
-            \\  lorebin review
+            \\  lorebin review s-0123456789ab --message "The reproduction matches."
+            \\  lorebin review --diff
             \\  lorebin review --staged
             \\  lorebin review --commit HEAD
         ),
         .init => page("Initialize a project in this directory.", "init", &.{}, "Use --root DIR to initialize a different directory."),
-        .show => page("Show a record, proposal, draft, claim or project.", "show ID [--brief | --full]", &.{ .{ "--revision HASH", "Read an exact record revision" }, .{ "--format markdown", "Print the stored Markdown" } },
+        .show => page("Show a record, proposal, draft, claim or project.", "show ID [--brief | --full | --handoff]", &.{ .{ "--revision HASH", "Read an exact record revision" }, .{ "--format markdown", "Print the stored Markdown" } },
             \\Read the title and summary first, followed by details for the item.
             \\Tasks show the next step and any blockers. Observations show metrics
             \\and the recorded command. Use --brief for a short summary, --full for
-            \\the complete item or --json for scripts.
+            \\the complete item or --json for scripts. For an open task, use
+            \\--handoff for attempts, progress, blockers and next steps.
             \\
             \\Use an ID, unique prefix or slug. Local records and proposals take
             \\priority over projects. Use PROJECT/ID or PROJECT/SLUG for a registered
@@ -800,25 +725,10 @@ pub fn command(cmd: Command) Page {
             \\For a superseded record, .result.superseded_by lists replacements in
             \\JSON. An empty list means no replacements and null means the check failed.
             \\Use 'search --similar --id ID' for related work. Read proposal reviews
-            \\with 'proposal history ID'. Use 'edit ID' to open a record or pending
+            \\with 'history ID'. Use 'edit ID' to open a record or pending
             \\local proposal in your editor.
         ),
-        .edit => page("Open a record or pending local proposal in your editor.", "edit ID", &.{},
-            \\Use a full ID, unique prefix or slug from 'lorebin list'. Lorebin
-            \\opens VISUAL or EDITOR. Save and close the editor to apply changes.
-            \\
-            \\For a record, edit the Markdown and keep the original CREATED value.
-            \\For a pending local proposal in a standalone project,
-            \\edit the title after '# ' on the first line and the body below it.
-            \\The proposal stays pending and keeps its ID and history.
-            \\
-            \\For command-line changes, see 'lorebin help record edit' and
-            \\'lorebin help proposal edit'.
-            \\
-            \\Examples:
-            \\  lorebin edit date-test
-            \\  lorebin edit s-7mx4
-        ),
+        .edit => recordAction(.edit),
         .sync => page("Refresh a shared snapshot or rebuild the local search index.", "sync [ID ...]", &.{},
             \\On a joined checkout, run 'sync' without IDs to fetch the latest snapshot.
             \\In standalone mode, supply full IDs to check just those records.
@@ -861,7 +771,7 @@ pub fn command(cmd: Command) Page {
             .{ "--file PATH", "Match a project-relative path in a record's FILES" },
         },
             \\Supply a query, a file or both. Use 'search --similar' to find related
-            \\titles and proposals by title or ID. See 'lorebin help search --similar'.
+            \\titles and proposals by title or ID. See 'lorebin search --similar --help'.
             \\Search shows up to five records with one excerpt of up to three lines
             \\each. Use --limit to change the count, including with --brief.
             \\Use 'lorebin show PROJECT/ID' to read a match from another project.
@@ -872,12 +782,12 @@ pub fn command(cmd: Command) Page {
             \\to stderr. JSON includes .result.correction. Across projects, only
             \\single-word queries can use a spelling correction.
             \\A match on a superseded record leads to its current replacements.
-            \\Use 'record list --all' and 'show ID' to inspect earlier records.
+            \\Use 'list --records --all' and 'show ID' to inspect earlier records.
             \\Use --local for this checkout, --connected for enabled connections
             \\up to --depth hops (default 1) or --global for all registered projects.
             \\Repeat --project to select projects by slug or ID. Without a scope,
-            \\Lorebin uses 'project scope' (default connected).
-            \\See 'lorebin project list' for project slugs and IDs.
+            \\Lorebin uses 'project --scope' (default connected).
+            \\See 'lorebin project --list' for project slugs and IDs.
             \\Search uses each checkout's index. Run 'lorebin sync' in each checkout
             \\where records changed outside Lorebin.
             \\
@@ -886,7 +796,7 @@ pub fn command(cmd: Command) Page {
             \\  lorebin search --brief "broken links"
             \\  lorebin search "broken links" --full --limit 3
             \\  lorebin search --similar --id retry-fix
-            \\  lorebin help search --similar
+            \\  lorebin search --similar --help
             \\  lorebin search --file README.md
             \\  lorebin search "broken links" --file README.md --max-bytes 2000
             \\  lorebin search "broken links" --connected --depth 2
@@ -895,7 +805,7 @@ pub fn command(cmd: Command) Page {
         .ref => page("Find references in the current checkout's records and source files.", "ref ID", &.{},
             \\Use a full ID, a unique ID prefix or a slug.
             \\Use PROJECT/ID or PROJECT/SLUG to find qualified mentions.
-            \\PROJECT can be a slug or full project ID from 'lorebin project list'.
+            \\PROJECT can be a slug or full project ID from 'lorebin project --list'.
             \\Lorebin checks that the target exists in the selected checkout.
         ),
         .doctor => page("Check links, decision conflicts and task handoffs.", "doctor", &.{},
@@ -909,76 +819,26 @@ pub fn command(cmd: Command) Page {
             \\For qualified SOURCE and ORIGIN links, distinguish unavailable projects
             \\from missing records in the selected checkout. Exit with code 2 on problems.
         ),
-        .skill => page("Manage the Lorebin skill for coding agents.", "skill [command]", &.{},
-            \\Commands:
-            \\  setup   Install or upgrade the skill for detected or selected agents
-            \\  status  Check installed skill files and the session hook
-            \\  remove  Remove skill files and the session hook installed by Lorebin
-            \\  show    Print the complete agent guide
-            \\  hook    Print the notice an agent reads when a session starts
+        .skill => page("Read the bundled agent guide or manage its installation.", "skill", &.{
+            .{ "--setup", "Install or upgrade the guide for detected or selected agents" },
+            .{ "--status", "Check installed files and hooks" },
+            .{ "--remove", "Remove unchanged guides and hooks installed by Lorebin" },
+            .{ "--hook", "Print the session notice inside a Lorebin project" },
+            .{ "--agent AGENT", "Select an agent (repeatable for installation)" },
+            .{ "--project", "Use the project directory (required with --root)" },
+            .{ "--no-hook", "Skip the session hook" },
+            .{ "--dry-run", "Preview setup or removal without writing files" },
+            .{ "--force", "Replace a modified or unrecognized file during setup" },
+        }, "Agents: " ++ choices(skill.Agent, ", ") ++ "\n\n" ++
+            \\With no flags, print the bundled guide without the YAML header.
+            \\Run --setup after upgrading Lorebin to refresh unchanged copies.
+            \\Setup registers 'lorebin skill --hook' for Claude Code, Codex and
+            \\Antigravity. Codex requires approval in /hooks. Pi and OpenCode
+            \\have no session hook. With --agent antigravity, the hook reads
+            \\cwd from JSON on standard input and returns a JSON object.
             \\
-            \\Run 'lorebin help skill [command]' for details.
+            \\  lorebin skill --setup --dry-run
+            \\  lorebin skill --status --agent codex
         ),
-    };
-}
-
-pub const skill_show = page("Print the complete agent guide as Markdown.", "skill show", &.{},
-    \\Read the guide bundled with this executable without installing the skill
-    \\or opening a project. The output omits the YAML header.
-);
-
-pub const skill_hook = page("Print a notice when the current directory is in a Lorebin project.", "skill hook", &.{
-    .{ "--agent AGENT", "Print the form this agent reads" },
-}, agents ++ "\n\n" ++
-    \\The notice tells a coding agent that the project has Lorebin records and
-    \\asks it to use the skill. Setup registers this command with Claude Code,
-    \\Codex and Antigravity so that it runs when a session starts. Outside a
-    \\Lorebin project the command prints nothing.
-    \\
-    \\Antigravity runs hooks in the directory that holds hooks.json and reads
-    \\their output as JSON. With '--agent antigravity' the command therefore
-    \\takes the session's directory from the 'cwd' field of the JSON object on
-    \\standard input and prints the notice as JSON. It uses the current
-    \\directory when standard input is a terminal or holds no such object, and
-    \\prints an empty JSON object outside a Lorebin project.
-);
-
-const agent_options = [_]Option{
-    .{ "--agent AGENT", "Select an agent (repeatable)" },
-    .{ "--project", "Use the project directory (required with --root)" },
-    .{ "--no-hook", "Skip the session hook" },
-};
-const session_hook =
-    \\
-    \\
-    \\An agent may not notice that a project has a .lorebin directory, so setup
-    \\also registers a session hook for Claude Code, Codex and Antigravity. The
-    \\hook runs 'lorebin skill hook' when a session starts. Setup adds it to
-    \\Claude Code's settings.json or to the agent's hooks.json and keeps the
-    \\other entries as they are. It reports a conflict when that file is a link
-    \\or does not hold a JSON object. Codex skips a new or changed hook until you
-    \\approve it with /hooks. Setup adds no hook for Pi or OpenCode.
-;
-const agents = "Agents: " ++ choices(skill.Agent, ", ");
-const dry_run = Option{ "--dry-run", "Preview changes without writing files" };
-
-pub fn skillAction(action: skill.Action) Page {
-    return switch (action) {
-        .setup => page("Install or upgrade the skill for detected or selected agents.", "skill setup", &(agent_options ++ .{
-            dry_run, Option{ "--force", "Replace an edited or unrecognized file" },
-        }), agents ++ "\n\nSetup writes the complete guide to SKILL.md. Run setup again after\nupdating Lorebin to refresh unchanged installations." ++ session_hook),
-        .status => page("Check installed skill files for all or selected agents.", "skill status", &agent_options, agents ++
-            "\n\nStates:\n" ++
-            \\  current    Matches this version's installed skill
-            \\  outdated   Matches an older installation that setup can upgrade
-            \\  missing    No skill file exists
-            \\  unmanaged  The file was edited or is unrecognized
-            \\  unsafe     Lorebin cannot safely install or remove the file here
-            \\
-            \\Rows marked 'hook' report the session hook as current, outdated, missing
-            \\or unsafe.
-        ),
-        .remove => page("Remove unchanged skill files installed by Lorebin.", "skill remove", &(agent_options ++ .{dry_run}), agents ++
-            "\n\nRemove also deletes the session hooks that setup added."),
     };
 }

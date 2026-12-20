@@ -41,7 +41,7 @@ main() {
     [ "${actual%% *}" = "$expected" ] || fail "SHA-256 mismatch for $archive"
 
     tar -xzf "$tmp/$archive" -C "$tmp" lorebin
-    version=$("$tmp/lorebin" version) || fail "Lorebin does not run on this system."
+    version=$("$tmp/lorebin" --version) || fail "Lorebin does not run on this system."
     mv -f "$tmp/lorebin" "$dir/lorebin"
     echo "Installed $version as $dir/lorebin"
     case ":$PATH:" in

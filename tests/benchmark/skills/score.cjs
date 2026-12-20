@@ -12,10 +12,10 @@ function flag(args,name){
 
 function followUp(task,trace){
   const success=trace.filter(t=>t.code===0).map(t=>t.args)
-  const action={finish:'work finish',release:'work release',poll:'work claim',correction:'record edit',approval:'proposal accept',offline:'remember'}[task]
-  const index=success.findLastIndex(a=>(a.slice(0,2).join(' ')===action||a[0]===action)&&!a.includes('--help'))
+  const action={finish:'finish',release:'release',poll:'claim',correction:'edit',approval:'accept',offline:'add'}[task]
+  const index=success.findLastIndex(a=>a[0]===action&&!a.includes('--help'))
   return index>=0&&success.slice(index+1).some(a=>!a.includes('--help')&&
-    (['show','recall','search','status'].includes(a[0])||['list','history','inspect'].includes(a[1])))
+    ['show','recall','search','status','list','history'].includes(a[0]))
 }
 
 function grade(row,{fixture:f,before:b}){
@@ -56,7 +56,7 @@ function grade(row,{fixture:f,before:b}){
     }
   }else if(task==='poll'){
     writes('attempts')
-    const claims=trace.filter(t=>!t.code&&t.args[0]==='work'&&t.args[1]==='claim'&&!t.args.includes('--help')).map(t=>t.args)
+    const claims=trace.filter(t=>!t.code&&t.args[0]==='claim'&&!t.args.includes('--help')).map(t=>t.args)
     const keys=claims.map(args=>flag(args,'--request-id'))
     checks.retry=keys[0]==='draw-4'&&flag(claims[0],'--tag')==='render'
     checks.fresh=claims.length===2&&!!keys[1]&&keys[1]!==keys[0]&&flag(claims[1],'--tag')==='render'

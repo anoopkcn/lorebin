@@ -448,13 +448,13 @@ pub fn send(s: State, env: *const Env, url: Str, request: api.Request) !api.Repl
     r.key = r.key orelse try s.id("req-");
     const result = fetch(s, url, try credential(s, env), r) catch |err| {
         if (err == error.Offline and request.key == null) switch (r.op) {
-            .create, .report, .finish, .reopen, .update, .remove, .accept, .process, .renew, .claim, .release, .propose, .withdraw, .dismiss, .review, .request, .reply => @import("terminal.zig").diagnostic(.yellow, "Retry with --request-id {s} to recover the result.", .{r.key.?}),
+            .create, .report, .finish, .reopen, .update, .remove, .accept, .accept_work, .request_changes, .process, .renew, .claim, .release, .propose, .withdraw, .dismiss, .review, .request, .reply => @import("terminal.zig").diagnostic(.yellow, "Retry with --request-id {s} to recover the result.", .{r.key.?}),
             else => {},
         };
         return err;
     };
     switch (r.op) {
-        .create, .report, .finish, .reopen, .update, .remove, .accept, .process => refresh(s, env, false) catch |err| {
+        .create, .report, .finish, .reopen, .update, .remove, .accept, .accept_work, .request_changes, .release, .process => refresh(s, env, false) catch |err| {
             try s.set("expires", "0");
             @import("terminal.zig").diagnostic(.yellow, "The host returned a receipt. Run 'lorebin sync' to refresh this checkout ({t}).", .{err});
         },

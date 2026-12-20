@@ -50,10 +50,10 @@ function create(home,bin) {
     assert.equal(read(path.join(meta,'id')).trim(),id)
   }
   const idOf=key=>Object.keys(owners).find(id=>owners[id]===key)
-  run('lab','project','connect',idOf('vault'))
+  run('lab','project','--connect',idOf('vault'))
   for(const key of Object.keys(cases)){
-    for(const peer of peers)run(key,'project','connect',idOf(peer))
-    const {enabled}=JSON.parse(run(key,'project','connections','--json')).result
+    for(const peer of peers)run(key,'project','--connect',idOf(peer))
+    const {enabled}=JSON.parse(run(key,'project','--connections','--json')).result
     assert.deepEqual(enabled.sort(),peers.map(idOf).sort())
     for(const arm of Object.keys(arms)){
       const packet=lookup(config(home,bin,key,arm),'Zinnia L9 request certification')

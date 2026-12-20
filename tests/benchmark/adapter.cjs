@@ -25,10 +25,10 @@ function perform(importNotes) {
       for (const {source, text} of input.events) {
         let id = records[source]?.id
         if (importNotes) id = importNotes(project, source, text)
-        else if (id) run('record', 'edit', id, '--replace', 'Note', '-m', text)
+        else if (id) run('edit', id, '--replace', 'Note', '--message', text)
         else {
           const content = input.mode === 'state' ? '## Note\n\n' + text : text
-          id = run('remember', 'Project note', '--type', 'finding', '-m', content)
+          id = run('add', 'Project note', '--type', 'finding', '--message', content)
         }
         records[source] = {id, hash: hash(text)}
       }
@@ -38,15 +38,15 @@ function perform(importNotes) {
     }
     case 'forget': {
       const {id} = records[input.source]
-      const preview = query('record', 'remove', id, '--dry-run')
-      run('record', 'remove', id, '--revision', preview.revision)
+      const preview = query('remove', id, '--dry-run')
+      run('remove', id, '--revision', preview.revision)
       delete records[input.source]
       fs.writeFileSync(index, JSON.stringify(records))
       return {ok: true}
     }
     case 'inspect': {
       run('sync')
-      const events = query('record', 'list', '--all').map(({id}) => {
+      const events = query('list', '--records', '--all').map(({id}) => {
         const text = query('show', id, '--full').text
         const heading = '\n## Note\n\n'
         assert(text.includes(heading))

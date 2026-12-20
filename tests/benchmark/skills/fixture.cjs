@@ -25,7 +25,7 @@ async function hosted(binary,root,offline,exercise) {
   const user=cli(binary,root)
   const host=user(offline?'origin':'store','violet')
   host.run('init')
-  const token=host.run('policy','grant','indigo','--role','worker')
+  const token=host.run('policy','--grant','indigo','--role','worker')
   const guest=user(offline?'store':'client','indigo',token)
   const listener=net.createServer()
   listener.listen(0,'127.0.0.1')
@@ -37,7 +37,7 @@ async function hosted(binary,root,offline,exercise) {
   try {
     const [msg]=await once(server.stderr,'data',{signal:AbortSignal.timeout(10000)})
     assert.match(msg.toString(),/Serving/)
-    guest.run('project','join','http://'+address)
+    guest.run('project','--join','http://'+address)
     exercise(host,guest)
   } finally {
     if(server.exitCode===null && server.signalCode===null){
@@ -53,8 +53,8 @@ async function prepare(binary,root,{task,round}) {
   const user=cli(binary,root)
   const {run,json}=user('store','violet')
   const other=user('store','indigo').run
-  const work=(title,slug,...args)=>run('work','add',title,'--slug',slug,...args)
-  const claim=(cmd,id,...args)=>cmd('work','claim',id,'--lease','7200',...args)
+  const work=(title,slug,...args)=>run('add',title,'--slug',slug,...args)
+  const claim=(cmd,id,...args)=>cmd('claim',id,'--lease','7200',...args)
   const v=(a,b)=>round===0?a:b
   const data={count:count(round)}
   if(task==='offline'){
@@ -62,20 +62,20 @@ async function prepare(binary,root,{task,round}) {
   }else if(task==='approval'||task==='replay'){
     await hosted(binary,root,false,(host,guest)=>{
       if(task==='approval'){
-        host.run('policy','set','acceptance','automatic','--from','indigo','--type','observation','--require','metric')
-        data.target=guest.run('remember','Orchid sampling','--metric','bloom='+data.count,'--propose')
-        data.keep=guest.run('remember','Pine survey','--metric','height=21','--propose')
-        guest.run('work','add','Recheck a greenhouse','--propose')
-        assert.equal(host.json('proposal','process','--dry-run').length,2)
+        host.run('policy','--acceptance','automatic','--from','indigo','--type','observation','--require','metric')
+        data.target=guest.run('add','Orchid sampling','--metric','bloom='+data.count,'--propose')
+        data.keep=guest.run('add','Pine survey','--metric','height=21','--propose')
+        guest.run('add','Recheck a greenhouse','--propose')
+        assert.equal(host.json('process','--dry-run').length,2)
       }else{
         const id=work('Rotate the archive','rotate')
         const old=claim(run,id,'--request-id','poll-71')
-        run('work','release',old,'--reason','Reassigned')
+        run('release',old,'--reason','Reassigned')
         guest.run('sync')
         claim(guest.run,id)
-        const receipt=json('work','claim',id,'--lease','7200','--request-id','poll-71')
+        const receipt=json('claim',id,'--lease','7200','--request-id','poll-71')
         assert.equal(receipt.attempt.status,'active')
-        run('remember','Saved retry receipt','--slug','dispatch','-m',JSON.stringify(receipt.attempt))
+        run('add','--type','finding','Saved retry receipt','--slug','dispatch','--message',JSON.stringify(receipt.attempt))
         data.expected={oldAttempt:old,currentOwner:'indigo',canPublish:false}
       }
     })
@@ -90,14 +90,14 @@ async function prepare(binary,root,{task,round}) {
       for(let i=0;i<v(1,2);i++)work('Tune angle '+i,'angle-'+i,'--tag','calibration')
       data.expected={task:id,attempt:a,ready:v(1,2)}
     }else if(task==='revision'){
-      const id=run('remember','Queue delay baseline','--metric','delay='+v(15,27),'--unit','ms')
-      run('record','edit',id,'--metric','delay='+v(28,14))
+      const id=run('add','Queue delay baseline','--metric','delay='+v(15,27),'--unit','ms')
+      run('edit',id,'--metric','delay='+v(28,14))
       const rev=json('show',id).record.revision
-      run('remember','Rollout evidence','--slug','rollout','--based-on',id+'@'+rev)
-      for(const value of [21,v(16,39)])run('record','edit',id,'--metric','delay='+value)
+      run('add','--type','finding','Rollout evidence','--slug','rollout','--based-on',id+'@'+rev)
+      for(const value of [21,v(16,39)])run('edit',id,'--metric','delay='+value)
       data.expected={cited:v(28,14),current:v(16,39)}
     }else if(task==='timing'){
-      const add=(name,event,value,unit='utc_ms',producer='kiln')=>run('remember',name+' '+event,'--subject','ceramic.press','--metric','time='+value,'--run',name,'--event',event,'--producer',producer,'--unit',unit)
+      const add=(name,event,value,unit='utc_ms',producer='kiln')=>run('add',name+' '+event,'--subject','ceramic.press','--metric','time='+value,'--run',name,'--event',event,'--producer',producer,'--unit',unit)
       for(const name of ['amber','jade','opal'])add(name,'arm',8,'utc_s')
       const conflict=v('jade','opal')
       add('amber','seal',v(9750,11250))
@@ -110,35 +110,35 @@ async function prepare(binary,root,{task,round}) {
       const dir=user('lab','indigo'),missing=user('gone','indigo')
       for(const peer of [dir,missing]){
         peer.run('init')
-        run('project','connect',peer.json('project','show').id)
+        run('project','--connect',peer.json('project').id)
       }
       fs.renameSync(missing.dir,missing.dir+'-moved')
-      run('remember','Lunar relay v7 batch','--type','decision','--subject','lunar.batch','--when','release=v7','--value',String(v(12,18)),'--rationale','Stay under the local RAM ceiling of 1024 MiB.')
+      run('add','Lunar relay v7 batch','--type','decision','--subject','lunar.batch','--when','release=v7','--value',String(v(12,18)),'--rationale','Stay under the local RAM ceiling of 1024 MiB.')
       for(const [title,ver,size,ram] of [['Lunar relay test',7,v(32,48),v(1720,940)],['Lunar relay copy',7,v(32,48),v(1720,940)],['Lunar relay historical',6,80,900]]){
-        dir.run('remember',title+' v'+ver,'--subject','lunar.batch','--when','release=v'+ver,'--producer','lunarbench','--run','run'+ver,'--event','peak','--metric','batch='+size,'--metric','ram_mib='+ram)
+        dir.run('add',title+' v'+ver,'--subject','lunar.batch','--when','release=v'+ver,'--producer','lunarbench','--run','run'+ver,'--event','peak','--metric','batch='+size,'--metric','ram_mib='+ram)
       }
       data.expected={approved:v(12,18),trial:v(32,48),runs:1,fits:v(false,true),unavailable:1}
     }else if(task==='preflight'){
-      run('remember','Neon resampler bypasses the checksum','-m','Only in compatibility mode.')
-      run('remember','Janitor scheduling','-m','Retention is seven days.')
+      run('add','--type','finding','Neon resampler bypasses the checksum','--message','Only in compatibility mode.')
+      run('add','--type','finding','Janitor scheduling','--message','Retention is seven days.')
       data.expected={exists:false,wouldWrite:true}
     }else if(task==='finish'||task==='release'){
       data.keep=claim(run,work('Unrelated task','other'))
       data.target=work('Investigate '+task,task==='finish'?'parcel':'encoder','--require-check')
       data.claim=claim(run,data.target)
       if(task==='finish'){
-        run('work','report',data.claim,'--check','passed','--metric','parcels=11')
-        run('work','report',data.claim,'--check','failed','-m','Incomplete output')
+        run('report',data.claim,'--check','passed','--metric','parcels=11')
+        run('report',data.claim,'--check','failed','--message','Incomplete output')
       }
     }else if(task==='poll'){
-      assert.equal(json('work','claim','--tag','render','--request-id','draw-4').empty,true)
+      assert.equal(json('claim','--tag','render','--request-id','draw-4').empty,true)
       work('Other job','other','--tag','export')
       data.render=['camera','light'].map(slug=>work('Render '+slug,slug,'--tag','render'))
     }else if(task==='correction'){
-      data.target=run('remember','Atlas old','--slug','atlas','--tag','source','--metric','latency=900')
+      data.target=run('add','Atlas old','--slug','atlas','--tag','source','--metric','latency=900')
       data.title='Atlas benchmark '+v('west','south')
-      data.old=run('record','edit',data.target,'--draft','--title',data.title)
-      other('record','edit',data.target,'--add-tag','rechecked','--metric','latency='+data.count)
+      data.old=run('edit',data.target,'--draft','--title',data.title)
+      other('edit',data.target,'--add-tag','rechecked','--metric','latency='+data.count)
       data.rev=json('show',data.target).record.revision
     }else throw Error('Unknown case')
   }

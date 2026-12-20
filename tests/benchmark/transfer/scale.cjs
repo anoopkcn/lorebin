@@ -24,9 +24,9 @@ function prepare(projects) {
     })
     execFileSync(process.execPath,[importer],{cwd,env,input:JSON.stringify({op:'put',mode:'rank',events})})
     owner=fs.readFileSync(path.join(cwd,'project','.lorebin/id'),'utf8').trim()
-    if(i)run('project','connect',owner)
+    if(i)run('project','--connect',owner)
   }
-  assert.equal(JSON.parse(run('project','connections','--json')).result.enabled.length,projects-1)
+  assert.equal(JSON.parse(run('project','--connections','--json')).result.enabled.length,projects-1)
   return {projects,run,count,owner,samples:{recall:[],search:[]}}
 }
 

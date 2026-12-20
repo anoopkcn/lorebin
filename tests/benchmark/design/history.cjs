@@ -57,10 +57,10 @@ try {
   assert.deepEqual(older,require('../project/lookup.json').fixture.records)
   const latest=setup('latest','p-0000000000000002',newer)
   setup('consumer','p-0000000000000003')
-  run('consumer','project','connect','p-0000000000000001')
+  run('consumer','project','--connect','p-0000000000000001')
   const local=probe('older',false,3)
   const single=probe('consumer',true,3)
-  run('consumer','project','connect','p-0000000000000002')
+  run('consumer','project','--connect','p-0000000000000002')
   const both=probe('consumer',true,3)
   const extended=probe('consumer',true,8)
   const query='verification explicit inputs changed'

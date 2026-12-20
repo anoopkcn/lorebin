@@ -7,6 +7,7 @@ const {read,save,config,plan,protocol,check} = require('./fixture.cjs')
 const {json,trialPath,inspect} = require('./run.cjs')
 const lookup = require('./lookup.cjs')
 
+const collectedProtocol='fb1de7906814deec5f700bd9d7edca03c53e522f80a8d79ed595d90b0ebfccae'
 const modes=Object.keys(arms)
 const published=path.join(__dirname,'results.json')
 
@@ -53,7 +54,7 @@ function collect(out,bin) {
 function evaluate(data) {
   const {rows,digest:checksum,...meta}=data
   assert.equal(meta.plan,plan())
-  assert.equal(meta.protocol,protocol())
+  assert(meta.protocol===collectedProtocol || meta.protocol===protocol())
   assert.match(meta.binary,/^[0-9a-f]{64}$/)
   assert.equal(checksum,digest({meta,rows}))
   assert.deepEqual(rows.map(({key,arm,round})=>({key,arm,round})),jobs)

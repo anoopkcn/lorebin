@@ -13,7 +13,7 @@ use_home() {
 check_unchanged() {
     git status --porcelain >"$tmp/status"
     test ! -s "$tmp/status"
-    "$bin" proposal list --both >"$tmp/suggestions"
+    "$bin" list --proposals --both >"$tmp/suggestions"
     test ! -s "$tmp/suggestions"
 }
 
@@ -27,10 +27,10 @@ git config commit.gpgsign false
 git config core.autocrlf false
 "$bin" init >/dev/null
 title="Date test passes alone but fails in the suite"
-id=$("$bin" work add "$title" --slug date-test --file tests/date.zig)
-"$bin" record edit date-test --append Attempts -m "Clearing the test cache did not help." >/dev/null
-"$bin" record edit date-test --append Verification -m "The date test fails when the time zone test runs first." >/dev/null
-"$bin" record edit date-test --append "Next step" -m "Check whether the time zone test restores the original setting." >/dev/null
+id=$("$bin" add "$title" --slug date-test --file tests/date.zig)
+"$bin" edit date-test --append Attempts --message "Clearing the test cache did not help." >/dev/null
+"$bin" edit date-test --append Verification --message "The date test fails when the time zone test runs first." >/dev/null
+"$bin" edit date-test --append "Next step" --message "Check whether the time zone test restores the original setting." >/dev/null
 mkdir tests
 printf '%s\n' 'test "time zone" {' '    setTimeZone(.utc);' '}' >tests/date.zig
 git add .lorebin/id .lorebin/.gitignore ".lorebin/records/$id" tests/date.zig
@@ -52,7 +52,7 @@ check_unchanged
 use_home author
 cd "$tmp/project"
 printf '%s\n' 'test "time zone" {' '    const original = getTimeZone();' '    defer setTimeZone(original);' '    setTimeZone(.utc);' '}' >tests/date.zig
-"$bin" work finish "$("$bin" work claim date-test)" -m "Restoring the original time zone made the tests pass in both orders." >/dev/null
+"$bin" finish "$("$bin" claim date-test)" --message "Restoring the original time zone made the tests pass in both orders." >/dev/null
 git commit -qam "$id: Restore the time zone after the test"
 
 use_home reader

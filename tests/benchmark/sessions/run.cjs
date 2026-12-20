@@ -61,7 +61,7 @@ function prepare(dir, arm, task, history=notes) {
     fs.mkdirSync(cwd)
     lorebin('init')
     if (history === notes) {
-      for (const [title,body] of notes) lorebin('remember',title,'-m',body)
+      for (const [title,body] of notes) lorebin('add','--type','finding',title,'--message',body)
     } else {
       for (const [i,[title,body]] of history.entries()) {
         const record = path.join(cwd,'.lorebin','records',String(i+1).padStart(12,'0'))

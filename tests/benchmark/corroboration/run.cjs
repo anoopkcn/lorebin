@@ -44,7 +44,7 @@ function setup(home,bin,f) {
     run(key,'sync')
     assert.equal(fs.readFileSync(path.join(meta,'id'),'utf8').trim(),projectId(key))
   }
-  for(const key of projects.slice(1))run('local','project','connect',projectId(key))
+  for(const key of projects.slice(1))run('local','project','--connect',projectId(key))
   const byId=new Map(f.reports.map(r=>[r.record.id,r]))
   function select(limit) {
     const query=f.reports.some(r=>r.record.release==='r2')?'quartz r3':'quartz'

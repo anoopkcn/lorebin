@@ -8,6 +8,7 @@ const Catalog = @import("Catalog.zig");
 const Changes = @import("Changes.zig");
 const sync = @import("sync.zig");
 const Record = @import("Record.zig");
+const Workflow = @import("Workflow.zig");
 const Replacements = @import("Replacements.zig");
 const Registry = @import("Registry.zig");
 const Suggestion = @import("Suggestion.zig");
@@ -51,6 +52,7 @@ pub fn indexPath(project: Project, cache: Io.Dir) ![:0]const u8 {
 }
 
 pub const ListStates = std.StringHashMapUnmanaged(enum { blocked, superseded });
+pub const Workflows = std.StringHashMapUnmanaged(Workflow);
 
 pub const Filter = struct {
     kind: ?Record.Kind = null,
@@ -64,6 +66,7 @@ pub const Filter = struct {
     ref: ?Str = null,
     limit: ?usize = null,
     states: ?*ListStates = null,
+    workflows: ?*Workflows = null,
 
     fn needsReplacements(filter: Filter) bool {
         return filter.states != null or filter.current_only or (filter.ref == null and (filter.kind == null or filter.kind == .decision));
@@ -115,6 +118,9 @@ pub fn list(project: Project, filter: Filter) ![]const Record.Summary {
             };
             if (filter.ready and blocked) continue;
             try filter.noteState(project.arena, record.summary.id, replacements, blocked);
+            if (filter.workflows) |flows| if (record.summary.type == .work) {
+                try flows.put(project.arena, record.summary.id, try Workflow.parse(record.*));
+            };
             try results.append(project.arena, replacements.annotate(record.summary));
         }
         mem.sort(Record.Summary, results.items, filter, byTime);
@@ -145,12 +151,13 @@ fn listRows(db: *sql.sqlite3, arena: mem.Allocator, filter: Filter) ![]const Rec
     else
         "?5 IS NULL";
     const direction: Str = if (filter.descending) "DESC" else "ASC";
+    const workflow_column = if (filter.workflows != null) ", CASE WHEN kind = 'work' THEN (SELECT markdown FROM content WHERE doc=r.doc) END" else "";
     const query = try arena.printSentinel(
-        \\SELECT id, revision, title, kind, status, slug, created, updated{s} FROM records r
+        \\SELECT id, revision, title, kind, status, slug, created, updated{s}{s} FROM records r
         \\WHERE (?1 IS NULL OR kind = ?1) AND (?2 IS NULL OR kind != 'work' OR status = ?2){s}
         \\AND {s} AND {s} AND {s}
         \\ORDER BY {s} {s}, id {s}
-    , .{ if (filter.states != null) ", kind = 'work' AND " ++ blocked else "", if (filter.ready) " AND NOT " ++ blocked else "", tag, file, reference, @tagName(filter.sort_by), direction, direction }, 0);
+    , .{ if (filter.states != null) ", kind = 'work' AND " ++ blocked else "", workflow_column, if (filter.ready) " AND NOT " ++ blocked else "", tag, file, reference, @tagName(filter.sort_by), direction, direction }, 0);
     const stmt = try prepare(db, query);
     defer _ = sql.sqlite3_finalize(stmt);
     const kind: ?Str = if (filter.kind) |k| @tagName(k) else null;
@@ -161,6 +168,14 @@ fn listRows(db: *sql.sqlite3, arena: mem.Allocator, filter: Filter) ![]const Rec
         if (filter.current_only and replacements.by_predecessor.contains(try column(stmt, 0))) continue;
         const row = try metadata.summary(arena, stmt);
         try filter.noteState(arena, row.id, replacements, filter.states != null and sql.sqlite3_column_int(stmt, 8) != 0);
+        if (filter.workflows) |flows| if (row.type == .work) {
+            const text = try column(stmt, if (filter.states != null) 9 else 8);
+            const flow = if (mem.find(u8, text, "REVIEW") != null or mem.find(u8, text, "COMMIT") != null)
+                try Workflow.parse(try Record.parse(arena, row.id, try arena.dupe(u8, text), row.revision))
+            else
+                Workflow{ .phase = if (mem.eql(u8, row.status.?, "CLOSED")) .completed else .implementation };
+            try flows.put(arena, row.id, flow);
+        };
         try results.append(arena, replacements.annotate(row));
     }
     return results.items;
