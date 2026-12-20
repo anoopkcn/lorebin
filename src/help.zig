@@ -143,6 +143,7 @@ pub const overview =
     \\
     \\Run 'lorebin --help --all' for all commands and options.
     \\Run 'lorebin <command> --help' for examples.
+    \\Run 'lorebin --version' to see the installed version.
     \\
 ;
 

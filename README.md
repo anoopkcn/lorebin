@@ -1,6 +1,9 @@
 # Lorebin
 
-Lorebin keeps what a project learns next to its code. While you work, you save a finding, a measurement or the reason behind a decision. Later you, a teammate or a coding agent can find it, see what it was based on and tell whether it needs another check.
+Lorebin helps you, your teammates and coding agents pick up unfinished work and find what the project has learned. It keeps both next to your code.
+
+- **The inbox holds ongoing activity.** Run `lorebin list` to see open tasks and incoming proposals.
+- **Records hold project knowledge and completed work.** Run `lorebin list --records` to find past results, measurements and the reasons behind decisions.
 
 Records are Markdown files in a `.lorebin/` directory. Lorebin works offline and needs neither Git nor a server. The [documentation](https://lorebin.io/docs/) walks through every step.
 
@@ -41,11 +44,15 @@ Before you replace an older version in a project that already has records, back 
 
 ## Quick start
 
-Run this once in the root of your project. An empty folder works too if you only want to try the examples.
+Run this once in the root of a new project. An empty folder works too if you only want to try the examples.
 
 ```sh
 lorebin project --init
 ```
+
+If you cloned a project that already has a `.lorebin/` directory, run `lorebin sync` to build its search index.
+
+### Save a finding
 
 Suppose a date test fails when you run the full suite, and passes when you run it alone. Save that before you move on. Lorebin prints the ID of the new record.
 
@@ -68,9 +75,7 @@ lorebin recall "date test"
   Path:             .lorebin/records/86rvt6tmrj5c/RECORD.md:8
 ```
 
-Use `lorebin edit ID` to open a record or pending local proposal in your editor. You can use the full ID, a unique prefix or a slug. For the finding above, run `lorebin edit 86rv`.
-
-The inbox shows ongoing activity. Records hold project knowledge and completed work. Use `lorebin list` for the inbox or `lorebin list --records` for records. The combined view, `lorebin list --all`, also includes archived proposals and private drafts.
+Run `lorebin list --records` to see the finding. To edit it, pass its ID or a unique prefix to `lorebin edit`. For the example above, that would be `lorebin edit 86rv`.
 
 ### Track a task
 
@@ -82,7 +87,7 @@ lorebin add "Fix the date test" --slug date-test \
 lorebin edit date-test --append Attempts --message "Clearing the test cache did not help."
 ```
 
-Anyone who has the records can now read the handoff. They only need the name `date-test`.
+Run `lorebin list` to see the task in the inbox. Anyone working in this project can use its short name, `date-test`, to read the handoff.
 
 ```sh
 lorebin show date-test --handoff
@@ -96,24 +101,35 @@ aqx8vpy6ngfh  [open work]
   Next step:        Restore the time zone after the time zone test.
 ```
 
-Use `lorebin list --ready` to see which tasks can start. Claim the task, make the change and run the test. Pass the claim ID printed by `claim` to `finish` when you have verified the fix.
+Use `lorebin list --ready` to see which tasks can start. Claim the task, make the change and run the test. Once you verify the fix, replace `CLAIM` with the claim ID that `claim` printed.
 
 ```sh
 lorebin claim date-test
 lorebin finish CLAIM --message "The date test now restores the time zone."
 ```
 
-If you want someone to approve an idea before work starts or knowledge takes effect, add `--propose`. If you want someone to review a task's result before it closes, add `--review`. These choices are independent.
+By default, `finish` closes the task. It leaves the inbox and appears in records. Its ID and short name stay the same. Use `lorebin list --all` for both views together, including archived proposals and private drafts.
+
+```sh
+lorebin list --records --type work
+lorebin show date-test --history
+```
+
+### Choose when to ask for review
+
+Review is optional. Use `--propose` to ask for approval before work starts or knowledge takes effect. Use `--review human` to ask someone to approve a task's result before it closes.
 
 ```sh
 lorebin add "Check other tests for time zone leaks" --propose
-lorebin add "Audit the remaining date tests" --review human --require-check
+lorebin add "Audit the remaining date tests" --slug tz-audit --review human --require-check
 lorebin list --needs-me
 ```
 
-With `--require-check`, report a passing test with `lorebin report CLAIM --check passed` before finishing. With `--review human`, `finish` leaves the task in the inbox for a decision. Inspect it with `lorebin show ID --full`. Run `lorebin accept ID` to approve the result or `lorebin review ID --request --message "Explain the failure on Windows"` to ask for changes on the same task.
+The proposal appears in `list --needs-me` as soon as you create it. The audit is ready to claim. Its worker must report a passing test with `lorebin report CLAIM --check passed` before running `lorebin finish CLAIM`. Only then does the audit appear in `list --needs-me`.
 
-Use `--review independent` for a check by another worker or `--review both` for human approval followed by that check. Review is optional. [Track a task](https://lorebin.io/docs/#tasks) covers the review steps.
+Read the submitted result with `lorebin show tz-audit --full`. Run `lorebin accept tz-audit` to approve it or `lorebin review tz-audit --request --message "Check Windows too."` to return the same task for changes. You can also [require an independent review](https://lorebin.io/docs/#task-review) by another worker.
+
+### Save the decision
 
 When the team settles on a fix, save the decision with its reason.
 
@@ -140,23 +156,28 @@ The documentation continues the same example. Each of these sections takes a few
 | Search another project, or send it a finding | [Connect projects](https://lorebin.io/docs/#connect) |
 | Ask for review before a record takes effect | [Propose and review](https://lorebin.io/docs/#proposals) |
 
-Every command also explains itself. Run `lorebin --help` for the command menu, or name a command to see its options and examples.
+## Command help
 
-```sh
-lorebin recall --help
-```
+Each command uses flags for related actions. For example, `lorebin claim TASK` takes a task, `lorebin claim CLAIM --renew` extends the claim and `lorebin claim CLAIM --release` returns the task to the queue.
+
+| What you need | Run |
+| --- | --- |
+| Everyday commands | `lorebin --help` |
+| All commands and options | `lorebin --help --all` |
+| Options and examples for one command | `lorebin claim --help` |
+| Installed version | `lorebin --version` |
 
 ## Coding agents
 
-Any coding agent that can run shell commands can use Lorebin the way you do. The optional skill is a guide that tells the agent when to look things up, what is worth saving and when to ask you first. Setup detects Codex, Claude Code, OpenCode, Pi and Antigravity and installs the guide for each one it finds.
+Any coding agent that can run shell commands can use Lorebin. The optional [skill](skills/lorebin/SKILL.md) explains when to search, what to save and when to ask you first. Setup installs the guide for each agent it detects.
 
 ```sh
 lorebin skill --setup
 ```
 
-An agent can only follow the guide once it knows that the project uses Lorebin, and it may not look for the `.lorebin` directory. For Claude Code, Codex and Antigravity, setup therefore also registers a session hook. The hook runs `lorebin skill --hook`, which tells the agent at the start of a session that the project has records. Codex skips a new hook until you approve it with `/hooks`. Pi and OpenCode run code extensions instead of command hooks, so setup adds none for them. Pass `--no-hook` to skip the hook.
+For Claude Code, Codex and Antigravity, setup also registers a hook that tells the agent when a project has records. Codex requires approval through `/hooks`. Use `--no-hook` to install just the guide. Pi and OpenCode get the guide alone.
 
-Run `lorebin skill` to read the [guide](skills/lorebin/SKILL.md) before you install it. Run setup again after you update Lorebin. The [coding agents](https://lorebin.io/docs/#agents) section of the documentation has more.
+Run `lorebin skill` to read the bundled guide. After you update Lorebin, use `lorebin skill --status` to check installed copies and `lorebin skill --setup` to [refresh them](https://lorebin.io/docs/#upgrade-skill).
 
 ## Contributing
 

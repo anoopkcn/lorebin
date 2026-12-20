@@ -74,7 +74,8 @@
     <article id="getting-started">
       <h1 class="hidden">Lorebin documentation</h1>
       <h2 id="overview">Overview</h2>
-      <p>Lorebin keeps what you learn about a project next to its code. While you work, you save a finding, a measurement or the reason behind a decision. Later you, a teammate or a coding agent can find it, see what it was based on and tell whether it needs another check.</p>
+      <p>Lorebin keeps ongoing work and project knowledge next to your code. You, your teammates and coding agents can pick up a task, check what someone already tried and find the evidence behind a decision.</p>
+      <p>The <strong>inbox</strong> holds ongoing activity. Run <code>lorebin list</code> to see open tasks and pending incoming proposals. <strong>Records</strong> hold project knowledge and completed work. Run <code>lorebin list --records</code> to browse them.</p>
       <p>Lorebin stores each record as a Markdown file in a <code>.lorebin/</code> directory. It works offline and needs neither Git nor a server.</p>
       <p>This guide follows one small investigation from start to finish. A date test fails in the full test suite, and you want the next person to start where you stopped. Each section adds one step, so you can read it in order or jump to the step you need.</p>
 
@@ -106,9 +107,9 @@
       <p>This creates the <code>.lorebin/</code> directory. Running it again keeps your existing records.</p>
       <p>If you cloned a project that already has a <code>.lorebin/</code> directory, build its search index instead.</p>
       <pre class="commands"><code><b>lorebin</b> sync</code></pre>
-      <p>Use <code>--help</code> for the everyday commands and <code>--help --all</code> for the full reference. Add <code>--help</code> to a command for its options and examples.</p>
+      <p>Run <code>lorebin --help</code> for the everyday commands. Add <code>--help</code> to a command to see its options and examples. The <a href="#commands">command reference</a> covers the full set.</p>
       <pre class="commands"><code><b>lorebin</b> <span class="option">--help</span>
-<b>lorebin</b> recall <span class="option">--help</span></code></pre>
+<b>lorebin</b> list <span class="option">--help</span></code></pre>
 
       <h2 id="save">Save what you learn</h2>
       <p>Suppose a date test fails when you run the full suite. You run it on its own and it passes. Save that before you move on.</p>
@@ -126,15 +127,15 @@
   <span class="option">--metric</span> failed=1 <span class="option">--metric</span> seconds=41</code></pre>
       <p>Save what would be expensive to find out again, such as a failed approach, a measurement or the reason for a choice. Leave out secrets and raw logs.</p>
       <h3 id="record-types">The five kinds of record</h3>
-      <p>Every record has one type. The type decides how Lorebin shows the record and which options apply to it.</p>
+      <p>Use <code>lorebin add TITLE</code> to open a task. To save project knowledge, choose a type with <code>--type</code>. If you supply a metric, command or producer without specifying a type, Lorebin saves an observation.</p>
       <table>
-        <thead><tr><th>Type</th><th>What it holds</th><th>How to create it</th></tr></thead>
+        <thead><tr><th>Command</th><th>What it saves</th></tr></thead>
         <tbody>
-          <tr><td><code>finding</code></td><td>Something you learned and the evidence for it.</td><td><code class="nowrap">add --type finding</code>.</td></tr>
-          <tr><td><code>observation</code></td><td>A measurement or an event.</td><td><code>add</code> with <code class="nowrap">--metric</code> or <code class="nowrap">--command</code>.</td></tr>
-          <tr><td><code>decision</code></td><td>A choice the team approved and its reason.</td><td><code>add</code> with <code class="nowrap">--type decision</code>.</td></tr>
-          <tr><td><code>constraint</code></td><td>A rule that limits the possible choices.</td><td><code>add</code> with <code class="nowrap">--type constraint</code>.</td></tr>
-          <tr><td><code>work</code></td><td>A task with a status and a next step.</td><td><code class="nowrap">add</code>.</td></tr>
+          <tr><td><code>add TITLE</code></td><td>A work item with a status and a next step.</td></tr>
+          <tr><td><code>add TITLE --type finding</code></td><td>Something you learned and the evidence for it.</td></tr>
+          <tr><td><code>add TITLE --type observation</code></td><td>A measurement or an event.</td></tr>
+          <tr><td><code>add TITLE --type decision</code></td><td>A choice the team approved and its reason.</td></tr>
+          <tr><td><code>add TITLE --type constraint</code></td><td>A rule that limits the possible choices.</td></tr>
         </tbody>
       </table>
 
@@ -159,7 +160,7 @@
   <b>Paths:</b>            .lorebin/records/&lt;ID&gt;/RECORD.md
   <b>Verification:</b>     All results unverified</code></pre>
       <p>Each result shows the passage that matched and where it sits in the record's file. <code>Unverified</code> means nobody has recorded a check for that record yet. <a href="#retest">Know what to retest</a> explains how to record one.</p>
-      <p>The inbox contains ongoing activity. Use <code>lorebin list</code> for open work and incoming proposals. Records hold project knowledge and completed work. Browse them with <code>lorebin list --records</code>, then read a finding by its slug.</p>
+      <p>To browse the records you just saved, use <code>list --records</code>. Open the finding about the time zone test by its slug.</p>
       <pre class="commands"><code><b>lorebin</b> list <span class="option">--records</span>
 <b>lorebin</b> show <var>tz-leak</var></code></pre>
       <pre class="output"><code><span>sc9z</span>  [observation]  Full suite run
@@ -207,8 +208,8 @@ The date test fails when the time zone test runs first.
   <b>Files:</b>            tests/date.zig
   <b>Attempts:</b>         Clearing the test cache did not help.
   <b>Next step:</b>        Restore the time zone after the time zone test.</code></pre>
-      <p>Tell your teammate or coding agent the name <code>date-test</code>. If they do not know the name, the task list shows every open task.</p>
-      <pre class="commands"><code><b>lorebin</b> list <span class="option">--type</span> work</code></pre>
+      <p>Give your teammate or coding agent the name <code>date-test</code>. They can also find the task in the inbox. Use <code>list --type work</code> to see just the tasks or <code>list --mine</code> to see the ones you hold.</p>
+      <pre class="commands"><code><b>lorebin</b> list</code></pre>
       <h3 id="dependencies">Put tasks in order</h3>
       <p>A task can wait for another one. Here the release depends on the fix.</p>
       <pre class="commands"><code><b>lorebin</b> add <span class="string">"Release the fix"</span> <span class="option">--slug</span> <var>release-fix</var> \
@@ -217,15 +218,29 @@ The date test fails when the time zone test runs first.
       <pre class="output"><code><span>aqx8vpy6ngfh</span>  [open work]       Fix the date test · <span>date-test</span></code></pre>
       <p>Use <code class="nowrap">list --ready</code> to see which tasks you can claim and <code class="nowrap">list --blocked</code> for work waiting on a prerequisite. The release waits until the date test task closes.</p>
       <h3 id="finish">Claim and finish a task</h3>
-      <p>Claim a task before you start, so others can see that someone is on it. When the fix is verified, close the task with the claim and a short explanation.</p>
-      <pre class="commands"><code>claim=$(<b>lorebin</b> claim <var>date-test</var>)
-<b>lorebin</b> finish <span class="string">"$claim"</span> \
+      <p>Claim the task so others can see who is working on it. The task keeps its ID. The claim ID identifies your attempt.</p>
+      <pre class="commands"><code>claim=$(<b>lorebin</b> claim <var>date-test</var>)</code></pre>
+      <p>A claim lasts 15 minutes by default. If you need longer, extend it with <code>lorebin claim "$claim" --renew</code>. If you have to stop, give the task back with <code>lorebin claim "$claim" --release</code>.</p>
+      <p>Once you verify the fix, finish your attempt with a short explanation.</p>
+      <pre class="commands"><code><b>lorebin</b> finish <span class="string">"$claim"</span> \
   <span class="option">--message</span> <span class="string">"Restoring the time zone fixed both test orders."</span></code></pre>
-      <p>This task has no review requirement, so it leaves the inbox and appears under <code>list --records</code>. The release task is now ready.</p>
-      <p>A claim lasts 15 minutes. If you need longer, extend it with <code class="nowrap">claim "$claim" --renew</code>. If you have to stop, give the task back with <code class="nowrap">claim "$claim" --release</code>. To open a closed task again, use <code class="nowrap">reopen</code>.</p>
+      <p>Review is optional. This task has no review requirement, so it leaves the inbox and appears in records. The release task is now ready. You can still use the same slug to read the history.</p>
+      <pre class="commands"><code><b>lorebin</b> list <span class="option">--records</span> <span class="option">--type</span> work
+<b>lorebin</b> show <var>date-test</var> <span class="option">--history</span></code></pre>
+      <p>If the test fails again, <code>lorebin reopen date-test</code> returns the same task to the inbox.</p>
 
       <h3 id="task-review">Require a check or a review</h3>
-      <p>Set the requirements when you create a task. Use <code>--require-check</code> for a passing test report. Add <code>--review human</code> to wait for your approval, <code>--review independent</code> to require another worker's check or <code>--review both</code> to require both in that order. You can require a test without a review and a review without an initial test.</p>
+      <p>When you create a task, choose which checks or reviews it needs before it can close. If you also need approval before work starts, <a href="#proposals">propose the task</a> with <code>--propose</code>.</p>
+      <table>
+        <thead><tr><th>Option on <code>add</code></th><th>What happens before the task closes</th></tr></thead>
+        <tbody>
+          <tr><td><code>--require-check</code></td><td>The worker must report a passing check for the current attempt. You can combine this with any review option.</td></tr>
+          <tr><td><code>--review human</code></td><td>The task stays in the inbox until someone approves the submitted result.</td></tr>
+          <tr><td><code>--review independent</code></td><td>A different worker claims the review, reports a passing check and finishes the review.</td></tr>
+          <tr><td><code>--review both</code></td><td>A human approves the result first. A different worker then checks it independently.</td></tr>
+        </tbody>
+      </table>
+      <p>For the audit, require a passing check and both reviews. Alice claims the implementation.</p>
       <pre class="commands"><code><b>lorebin</b> add <span class="string">"Check other tests for time zone leaks"</span> <span class="option">--slug</span> <var>tz-audit</var> \
   <span class="option">--require-check</span> <span class="option">--review</span> both
 claim=$(<b>lorebin</b> claim <var>tz-audit</var> <span class="option">--agent</span> alice)</code></pre>
@@ -370,7 +385,7 @@ Claimed   0</code></pre>
       <p>SSH can carry a socket in either direction, so it does not matter which machine can log in to the other. Run the first command on a client that can log in to the host. Run the second on a host that can log in to the client.</p>
       <pre class="commands"><code><b>ssh</b> <span class="option">-N</span> <span class="option">-L</span> /tmp/lorebin.sock:<var>CHECKOUT</var>/.lorebin/state/serve.sock <var>HOST</var>
 <b>ssh</b> <span class="option">-N</span> <span class="option">-R</span> /tmp/lorebin.sock:<var>CHECKOUT</var>/.lorebin/state/serve.sock <var>CLIENT</var></code></pre>
-      <p>Both create <code>/tmp/lorebin.sock</code> on the client, which then joins with <code class="nowrap">lorebin project --join unix:/tmp/lorebin.sock</code>. SSH will not replace a socket file that already exists, so remove a leftover file before you reconnect.</p>
+      <p>Both create <code>/tmp/lorebin.sock</code> on the client, which then joins with <code>lorebin project --join unix:/tmp/lorebin.sock</code>. SSH will not replace a socket file that already exists, so remove a leftover file before you reconnect.</p>
       <h3 id="roles">Roles</h3>
       <p>Each role includes the permissions of the one above it.</p>
       <table>
@@ -444,11 +459,15 @@ Restore the time zone after each test
       <p>Any coding agent that can run shell commands can use Lorebin the way you do. It reads and writes the same records. The optional skill is a guide that tells the agent when to look things up, what is worth saving and when to ask you first.</p>
       <pre class="commands"><code><b>lorebin</b> skill <span class="option">--setup</span></code></pre>
       <p>Setup detects Codex, Claude Code, OpenCode, Pi and Antigravity and installs the guide for each one it finds. Add <code class="nowrap">--project</code> to install it in the current project instead of your home directory, or <code class="nowrap">--dry-run</code> to see what it would write.</p>
-      <p>An agent can only follow the guide once it knows that the project uses Lorebin, and it may not look for the <code>.lorebin</code> directory. For Claude Code, Codex and Antigravity, setup therefore also registers a session hook. It adds one entry to Claude Code's <code>settings.json</code> or to the agent's <code>hooks.json</code> and keeps the other entries as they are. The hook runs <code class="nowrap">lorebin skill --hook</code>, which tells the agent at the start of a session that the project has records. Codex skips a new hook until you approve it with <code>/hooks</code>. Pi and OpenCode run code extensions instead of command hooks, so setup adds none for them. Add <code class="nowrap">--no-hook</code> to skip the hook.</p>
-      <p>Run setup again after you update Lorebin. These commands show whether the installed guide is current and print the guide itself.</p>
+      <p>For Claude Code, Codex and Antigravity, setup also registers a session hook. It runs <code>lorebin skill --hook</code> to tell the agent when a project has records. Setup adds one entry to Claude Code's <code>settings.json</code> or to the agent's <code>hooks.json</code> and keeps the other entries. Codex skips a new or changed hook until you approve it with <code>/hooks</code>.</p>
+      <p>Use <code>--no-hook</code> to install or upgrade just the guide. Pi and OpenCode get the guide alone.</p>
+      <h3 id="upgrade-skill">Update the guide</h3>
+      <p>After upgrading Lorebin, check the installed guides and hooks. Run <code>lorebin skill</code> to read the guide bundled with the binary. Preview which files setup would change before you apply the update.</p>
       <pre class="commands"><code><b>lorebin</b> skill <span class="option">--status</span>
-<b>lorebin</b> skill</code></pre>
-      <p>With the guide installed, you can talk to the agent about records by name. For example, these are requests an agent can act on.</p>
+<b>lorebin</b> skill <span class="option">--setup</span> <span class="option">--dry-run</span></code></pre>
+      <p>Run <code>lorebin skill --setup</code> to upgrade unchanged copies. If you installed the guide with <code>--project</code>, use that flag for each step. If setup reports an unmanaged guide, it leaves your files alone. Compare your copy with the bundled guide and keep any local changes you need.</p>
+      <h3 id="agent-requests">Work with an agent</h3>
+      <p>You can ask about a task by name or describe what you want to find.</p>
       <pre><code>Resume date-test.
 What do we know about tests/date.zig?
 Save what you found about the time zone test.
@@ -457,40 +476,44 @@ Review the inbox and tell me what you would accept.</code></pre>
       <p>When several agents work on tasks at the same time, give each one its own name in the <code>LOREBIN_AGENT</code> environment variable, so that claims show who holds what.</p>
 
       <h2 id="commands">Commands</h2>
-      <p>This table lists every command. For the options and examples of one command, ask Lorebin.</p>
-      <pre class="commands"><code><b>lorebin</b> claim <span class="option">--help</span>
-<b>lorebin</b> <span class="option">--help</span> <span class="option">--all</span></code></pre>
+      <p>Use one command and select related actions with flags. For example, <code>lorebin show date-test</code> reads the task and <code>lorebin show date-test --history</code> shows its revisions and attempts.</p>
+      <p>Use <code>--help</code> for the everyday menu, <code>--help --all</code> for every command and option, or add <code>--help</code> to a command for examples. Use <code>--version</code> to check which version you are running.</p>
+      <pre class="commands"><code><b>lorebin</b> <span class="option">--help</span>
+<b>lorebin</b> <span class="option">--help</span> <span class="option">--all</span>
+<b>lorebin</b> claim <span class="option">--help</span>
+<b>lorebin</b> <span class="option">--version</span></code></pre>
       <table>
         <thead><tr><th>Command</th><th>What it does</th></tr></thead>
         <tbody>
           <tr><td><code>add</code></td><td>Open work, save knowledge or propose an item for approval.</td></tr>
-          <tr><td><code>recall</code></td><td>Find the passages that answer a question, or what is known about a file or line.</td></tr>
-          <tr><td><code>search</code></td><td>Find records by words, file, tag or type. With <code class="nowrap">--similar</code>, find likely duplicates.</td></tr>
-          <tr><td><code>list</code></td><td>Browse tasks, proposals, drafts and records.</td></tr>
+          <tr><td><code>list</code></td><td>Browse the inbox. Use <code>--records</code> for knowledge and completed work, <code>--needs-me</code> for pending decisions or <code>--all</code> for both views plus archived proposals and private drafts.</td></tr>
           <tr><td><code>show</code></td><td>Read an item. Use <code>--history</code> for revisions and attempts, <code>--explain</code> for evidence or <code>--references</code> for mentions in records and source files.</td></tr>
           <tr><td><code>edit</code></td><td>Edit a record, a draft or a pending local proposal.</td></tr>
-          <tr><td><code>resolve</code></td><td>Say which decision applies to a setting in a given situation.</td></tr>
-          <tr><td><code>verify</code></td><td>Inspect or update the conditions of a check.</td></tr>
           <tr><td><code>remove</code></td><td>Remove an unreferenced record.</td></tr>
-          <tr><td><code>claim</code></td><td>Take a task or review. Use <code>--renew</code> to extend a claim or <code>--release</code> to return the task to the queue.</td></tr>
-          <tr><td><code>report</code>, <code>finish</code>, <code>reopen</code></td><td>Save an attempt's results, finish it or return a closed task to the inbox.</td></tr>
+          <tr><td><code>search</code></td><td>Find records by words, file, tag or type. With <code class="nowrap">--similar</code>, find likely duplicates.</td></tr>
+          <tr><td><code>recall</code></td><td>Find the passages that answer a question, or what is known about a file or line.</td></tr>
           <tr><td><code>accept</code></td><td>Approve a proposal or task result. Preview automatic acceptance with <code>accept --automatic --dry-run</code>.</td></tr>
           <tr><td><code>dismiss</code></td><td>Decline an incoming proposal or retract your own with <code>--withdraw</code>.</td></tr>
-          <tr><td><code>draft</code></td><td>Submit or discard a private draft.</td></tr>
           <tr><td><code>review</code></td><td>Review an item privately, ask for changes with <code>--request</code>, respond with <code>--reply</code> or check Git changes.</td></tr>
-          <tr><td><code>status</code></td><td>Show the project, your name, open tasks and claims.</td></tr>
-          <tr><td><code>sync</code></td><td>Rebuild the search index, or refresh a joined checkout.</td></tr>
-          <tr><td><code>doctor</code></td><td>Check links, names and decisions for problems.</td></tr>
+          <tr><td><code>draft</code></td><td>Submit or discard a private draft.</td></tr>
+          <tr><td><code>claim</code></td><td>Take a task or review. Use <code>--renew</code> to extend a claim or <code>--release</code> to return the task to the queue.</td></tr>
+          <tr><td><code>report</code></td><td>Attach progress, measurements or a check result to a claim.</td></tr>
+          <tr><td><code>finish</code></td><td>Complete an attempt. The task closes or stays in the inbox for the required reviews.</td></tr>
+          <tr><td><code>reopen</code></td><td>Return a completed task to the inbox with its history intact.</td></tr>
+          <tr><td><code>resolve</code></td><td>Say which decision applies to a setting in a given situation.</td></tr>
+          <tr><td><code>verify</code></td><td>Inspect or update the conditions of a check.</td></tr>
           <tr><td><code>project</code></td><td>Create a project with <code>--init</code>, inspect this checkout, connect to other projects or join a host.</td></tr>
           <tr><td><code>policy</code></td><td>Grant access and set the rules for accepting proposals.</td></tr>
           <tr><td><code>serve</code></td><td>Host a shared project.</td></tr>
+          <tr><td><code>sync</code></td><td>Rebuild the search index, or refresh a joined checkout.</td></tr>
+          <tr><td><code>status</code></td><td>Show the project, your name, open tasks and claims.</td></tr>
+          <tr><td><code>doctor</code></td><td>Check links, names and decisions for problems.</td></tr>
           <tr><td><code>query</code></td><td>Run a read-only SQL query on the search index.</td></tr>
           <tr><td><code>skill</code></td><td>Install, check, remove or print the guide for coding agents.</td></tr>
           <tr><td><code>completion</code></td><td>Print a completion script for bash, zsh or fish.</td></tr>
-          <tr><td><code>--help</code>, <code>--version</code></td><td>Print help or the installed version.</td></tr>
         </tbody>
       </table>
-      <p>A few options work with every command. <code class="nowrap">--root</code> selects a project in another directory, <code class="nowrap">--json</code> prints JSON and <code class="nowrap">--quiet</code> reduces lists to IDs.</p>
+      <p>Use <code class="nowrap">--root DIR</code> to select a project in another directory, <code class="nowrap">--json</code> to print JSON and <code class="nowrap">--quiet</code> to reduce lists to IDs.</p>
 
       <h2 id="scripts">Scripts</h2>
       <p>Add <code class="nowrap">--json</code> to any command to get its result as JSON. The output is one object. <code>version</code> names the format and <code>result</code> holds the data. Error messages go to standard error.</p>
@@ -518,7 +541,7 @@ Review the inbox and tell me what you would accept.</code></pre>
       <table>
         <thead><tr><th>Path</th><th>Contents</th><th>In Git</th></tr></thead>
         <tbody>
-          <tr><td><code>records/<var>ID</var>/RECORD.md</code></td><td>One record. Attachments sit beside it.</td><td>Yes</td></tr>
+          <tr><td><code>records/<wbr><var>ID</var>/<wbr>RECORD.md</code></td><td>One record. Attachments sit beside it.</td><td>Yes</td></tr>
           <tr><td><code>id</code></td><td>The project's ID.</td><td>Yes</td></tr>
           <tr><td><code>cache/</code></td><td>The search index. <code class="nowrap">lorebin sync</code> rebuilds it.</td><td>No</td></tr>
           <tr><td><code>state/</code></td><td>Claims, drafts, saved revisions and access rules.</td><td>No</td></tr>

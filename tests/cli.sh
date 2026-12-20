@@ -53,6 +53,7 @@ test "$("$bin")" = "$menu"
 "$bin" --root missing --help --all >reference
 "$bin" --help --all --json | jq -j .result | cmp - reference
 printf '%s\n' "$menu" | grep -Fq 'lorebin --help --all'
+printf '%s\n' "$menu" | grep -Fq 'lorebin --version'
 printf '%s\n' "$menu" | grep -Eq '^  add +Create work'
 grep -Fq '  add TITLE' reference
 "$bin" add --help >help
