@@ -7,6 +7,7 @@ const {suite} = require('../../benchmark/suite.cjs')
 const {run, verify, load} = require('../../benchmark/run.cjs')
 const {report, summarize, table} = require('../../benchmark/report.cjs')
 const {measure, tokenizer, typoSuite} = require('./measure.cjs')
+const {evidence} = require('./evidence.cjs')
 const {summary, render:renderCLI, compareProbes} = require('./summary.cjs')
 
 const root = path.resolve(__dirname, '../..')
@@ -109,9 +110,12 @@ async function collect() {
   if (standard) {
     print('## Persistence\n\n' + report(data, [runs[3]], 'markdown').output)
     const options = {encoding:tokenizer(), reader:values.reader}
-    const clean = await measure(data, target, 'Original', path.join(dir,'clean'), {...options, probeGaps:true})
+    const clean = await measure(data, target, 'Original', path.join(dir,'clean'), {...options, probes:true})
     const typo = await measure(typos, target, 'One typo', path.join(dir,'typo'), options)
-    const cli = summary(clean, typo)
+    const checks = evidence(target)
+    fs.writeFileSync(fileFor(dir,'evidence'),JSON.stringify(checks,null,2)+'\n',{flag:'wx'})
+    const cli = summary(clean, typo, checks)
+    if (cli.prompt.losses.length || cli.evidence.failures.length) process.exitCode = 1
     Object.assign(results, cli)
     print(renderCLI(cli))
   } else if (values.reader && !process.exitCode) {

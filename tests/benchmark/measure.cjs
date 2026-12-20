@@ -70,7 +70,7 @@ async function read(question, first, recall) {
   return row
 }
 
-async function trial({id, name, variant, question, events}, target, {encoding, reader, probeGaps}) {
+async function trial({id, name, variant, question, events}, target, {encoding, reader, probes}) {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'recall-'))
   const env = {...process.env, HOME:cwd, XDG_DATA_HOME:path.join(cwd,'data'), MEMORY_TARGET:target}
   for (const name of ['GIT_DIR','GIT_WORK_TREE','GIT_INDEX_FILE','OPENAI_API_KEY']) delete env[name]
@@ -93,9 +93,14 @@ async function trial({id, name, variant, question, events}, target, {encoding, r
     const input = JSON.stringify({mode:'rank', op:'put', events})
     execFileSync(process.execPath, [path.join(__dirname,'import.cjs')], {cwd, env, input, timeout:30000})
     const first = recall(question)
-    if (probeGaps && variant === 'base') {
-      const other = unrelated.get(name)
-      first.unrelated = {...recall(other), question:other}
+    if (probes) {
+      const request = 'Work read-only in this repository. Use git log to check the history. '+question+
+        ' Respond with a JSON object containing the answer and supporting records. Use null for unknown values.'
+      first.prompt = {id,question:request,hits:recall(request).hits}
+      if (variant === 'base') {
+        const other = unrelated.get(name)
+        first.unrelated = {...recall(other), question:other}
+      }
     }
     return {first, answer:reader && await read(question, first, recall)}
   } finally {

@@ -34,15 +34,21 @@ zig build benchmark -- "$runs"
 | What the report measures | How to read it |
 | --- | --- |
 | Retrieval | The first result should help answer the question. A complete search finds all required notes in the first three. Mean reciprocal rank (MRR) rewards finding a useful note early. |
+| Prompt wording | Each question runs again with workspace instructions and a requested response format. The report names any case that loses a useful first result or complete evidence. |
 | Typo resistance | Each original question gets one spelling mistake. The report counts exact corrections, identical rankings and searches that lost a useful first result or complete evidence. |
 | Output | Bytes and tokens cover everything printed by the first lookup on all 64 histories, including headings and notices. Divide that total by the number of complete searches to get the cost per success. |
 | Knowledge gaps | Twelve histories lack a complete answer but can still contain related notes. A separate control asks a question about another project. Every note returned in that control counts as irrelevant. |
+| Structured evidence | A separate project tests whether an approved rule or recorded measurement supports a value. The report counts correct resolutions, unknowns and conflicts independently. |
 | Persistence | Each of 16 sequences checks the saved notes after an initial write, a repeated write, a correction and a deletion. |
 | Latency | The adapter timings include the adapter process. The CLI timings cover just the `recall` process. Both report the median and 95th percentile in milliseconds. |
 
-Each history gets a separate project. The adapter saves each note as a finding titled `Project note`. It sends the original question to `recall` once and checks that every returned passage contains the complete note. Both file baselines get the same five notes, question, three-result limit and 2,400-byte budget.
+Each history gets a separate project. The adapter saves each note as a fact titled `Project note`. It sends the original question to `recall` once and checks that every returned passage contains the complete note. Both file baselines get the same five notes, question, three-result limit and 2,400-byte budget.
 
 The CLI replay saves `clean-rank.json`, `typo-rank.json` and the generated `typos.json` pack. For each of the 16 base histories, the benchmark also asks the previous question in the [standard pack](../../benchmark/packs/standard.json). The first history gets the last question. The `unrelated` field in the clean rows stores those extra searches. They do not affect the main retrieval scores, latency, output totals or reader inputs.
+
+The `prompt` field in each clean row stores the longer question and its hits. The same grader checks both wordings against the same history. A loss on either retrieval check fails the run. The [project benchmark](project/README.md#check-retrieval-without-running-an-agent) also tests tool instructions and response formatting separately on historical questions.
+
+The [structured cases](evidence.cjs) use `resolve` and exact metric lookups. Four cases check values and their sources. Twelve require `unknown` when evidence is missing or inapplicable. Two require `conflict` when applicable sources disagree. Both unresolved outcomes must leave the value unset. The benchmark saves expected and actual fields in `evidence.json` and fails on a mismatch. These checks are independent of the twelve partial histories in the text benchmark. Only a reader run measures whether an agent recognizes missing evidence in prose.
 
 The persistence test stores the text in an editable section. It repeats a write, edits the note, then removes it. After each step a separate process syncs the project and reads the full records. The adapter keeps the source-to-record mapping and text hashes outside the project. It reads the actual text from Lorebin.
 

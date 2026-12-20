@@ -18,6 +18,7 @@ function temp(t) {
 
 function replay(data, predict, encoding) {
   const rows = data.cases.map(item => ({id:item.id, hits:item.sets[0], stdout:'', bytes:20, tokens:4,
+    prompt:{id:item.id, hits:item.sets[0]},
     unrelated:item.variant === 'base' ? {id:item.id, hits:[]} : undefined, ...predict(item)})).reverse()
   const meta = manifest(data, 'rank', 'test', {external:true, encoding, predictions:digest(rows)})
   return {data, rank:summarize(data, {manifest:meta, rows})}
@@ -34,7 +35,7 @@ test('spelling pairs use the history and variant even when sorted IDs and result
     const lost = item.name === 'linked-evidence' && item.variant === 'base'
     return lost ? {hits:[], stdout:'Spelling: wrong -> other\n'} : {stdout:'Spelling: ' + typo + ' -> ' + word + '\n'}
   }, 'o200k_base')
-  const result = summary(clean, typo)
+  const result = summary(clean, typo, [])
   assert.deepEqual(result.spelling, {corrected:[63,64], same:[63,64],
     lostFirst:['linked-evidence/base'], lostComplete:['linked-evidence/base']})
   assert.equal(result.clean.perSuccess, 256/52)
@@ -42,10 +43,31 @@ test('spelling pairs use the history and variant even when sorted IDs and result
   assert.doesNotMatch(render(result), /Est\. tokens|## Reader/)
 })
 
+test('prompt checks count lost evidence independently of the question and partial histories', t => {
+  const clean = replay(suite(), item => item.name==='linked-evidence' && item.variant==='base' ?
+    {prompt:{id:item.id,hits:[item.sets[0][0]]}} : {})
+  const result = summary(clean,replay(typoSuite(temp(t)),()=>({})),[])
+  assert.deepEqual(result.prompt,{first:[52,52],complete:[51,52],losses:['linked-evidence/base']})
+  assert.deepEqual(result.clean.complete,[52,52])
+  assert.match(render(result),/Lost retrieval checks on linked-evidence\/base/)
+})
+
+test('a guessed value, a wrong unit and a missed conflict fail separate evidence checks', t => {
+  const checks = [
+    {name:'guess',expected:{status:'unknown',value:null},actual:{status:'unknown',value:7}},
+    {name:'unit',expected:{status:'resolved',value:2,unit:'s'},actual:{status:'resolved',value:2,unit:'ms'}},
+    {name:'dispute',expected:{status:'conflict',data:null},actual:{status:'unknown',data:null}},
+    {name:'gap',expected:{status:'unknown',data:null},actual:{status:'unknown',data:null}}
+  ]
+  const result = summary(replay(suite(),()=>({})),replay(typoSuite(temp(t)),()=>({})),checks)
+  assert.deepEqual(result.evidence,{resolved:[0,1],unknown:[1,2],conflict:[0,1],failures:['guess','unit','dispute']})
+  assert.match(render(result),/Failed the dispute check/)
+})
+
 test('unrelated probes are separate from missing evidence and zero successes have no cost ratio', t => {
   const clean = replay(suite(), item => ({hits:[1], unrelated:item.variant === 'base' ? {id:item.id, hits:[1,2]} : undefined}))
   const typo = replay(typoSuite(temp(t)), () => ({hits:[]}))
-  const result = summary(clean, typo)
+  const result = summary(clean, typo, [])
   assert.deepEqual(result.unrelated, {empty:[0,16], irrelevant:32})
   assert.deepEqual(result.clean.empty, [0,12])
   assert.deepEqual(result.typo.empty, [12,12])
@@ -86,7 +108,7 @@ test('reader needs visible support and an empty citation list on gaps', t => {
     const meta = manifest(run.data, 'answer', 'test', {external:true, predictions:digest(rows)})
     run.answers = summarize(run.data, {manifest:meta, rows})
   }
-  const result = summary(clean, typo)
+  const result = summary(clean, typo, [])
   assert.deepEqual(result.clean.reader.cited, [62,64])
   assert.deepEqual(result.clean.reader.abstained, [11,12])
   assert.equal(result.typo.reader.followUps, 1)

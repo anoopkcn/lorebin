@@ -35,6 +35,24 @@ function probes(data, rank) {
   return {rows, grades, empty:totals.empty, irrelevant:rows.reduce((n,row) => n + row.hits.length, 0)}
 }
 
+function promptScores({data,rank}) {
+  const {totals,grades} = score(data,'rank',rank.rows.map(row=>row.prompt))
+  assert.equal(totals.valid[0],data.cases.length,'Invalid prompt search')
+  const losses = grades.filter((g,i)=>['first','complete'].some(k=>rank.grades[i][k] && !g[k]))
+  return {first:totals.first,complete:totals.complete,losses:losses.map(key)}
+}
+
+function evidenceScores(checks) {
+  const result = {resolved:[0,0],unknown:[0,0],conflict:[0,0],failures:[]}
+  for (const {name,expected,actual} of checks) {
+    const counts = result[expected.status]
+    counts[1]++
+    if (isDeepStrictEqual(actual,expected)) counts[0]++
+    else result.failures.push(name)
+  }
+  return result
+}
+
 function compareProbes(data, previous, current) {
   const before = probes(data, previous)
   const after = probes(data, current)
@@ -60,7 +78,7 @@ function reader({data, answers}) {
     input:stats.input, output:stats.output, tokens:stats.tokens}
 }
 
-function summary(clean, typo) {
+function summary(clean, typo, checks) {
   function searches(run) {
     const {manifest, rows, totals, stats} = run.rank
     const bytes = rows.reduce((n, row) => n + row.bytes, 0)
@@ -71,10 +89,11 @@ function summary(clean, typo) {
       p95ReadMs:stats.p95ReadMs, reader:run.answers ? reader(run) : undefined}
   }
   const {empty, irrelevant} = probes(clean.data, clean.rank)
-  return {clean:searches(clean), typo:searches(typo), spelling:paired(clean, typo), unrelated:{empty, irrelevant}}
+  return {clean:searches(clean), typo:searches(typo), spelling:paired(clean, typo), prompt:promptScores(clean),
+    unrelated:{empty, irrelevant}, evidence:evidenceScores(checks)}
 }
 
-function render({clean, typo, spelling, unrelated}) {
+function render({clean, typo, spelling, prompt, unrelated, evidence}) {
   const variants = [['Original', clean], ['One typo', typo]]
   const estimated = clean.encoding === 'estimate'
   const {corrected, same, lostFirst, lostComplete} = spelling
@@ -92,9 +111,18 @@ function render({clean, typo, spelling, unrelated}) {
   ]
   if (lostFirst.length) blocks.push('Lost a useful first result on ' + lostFirst.join(', ') + '.')
   if (lostComplete.length) blocks.push('Lost complete evidence on ' + lostComplete.join(', ') + '.')
+  blocks.push('## Questions with tool and response instructions',
+    table(['Useful first','Complete in three','Cases worse than the original question'],
+      [[ratio(prompt.first),ratio(prompt.complete),prompt.losses.length]]))
+  if (prompt.losses.length) blocks.push('Lost retrieval checks on '+prompt.losses.join(', ')+'.')
   blocks.push('## Knowledge gaps',
     table(['Empty on gaps', 'Empty on gaps with typo', 'Empty on unrelated histories', 'Irrelevant notes'],
       [[ratio(clean.empty), ratio(typo.empty), ratio(unrelated.empty), unrelated.irrelevant]]))
+  blocks.push('A related passage can help even when the answer is incomplete. Only the unrelated histories should always return no results.')
+  blocks.push('## Structured evidence',
+    'These separate cases use approved rules and recorded measurements. They test whether the CLI has enough evidence to return a value.',
+    table(['Resolved','Unknown','Conflict'],[[ratio(evidence.resolved),ratio(evidence.unknown),ratio(evidence.conflict)]]))
+  for (const name of evidence.failures) blocks.push('Failed the '+name+' check.')
   if (clean.reader) blocks.push('## Reader',
     table(['Question', 'Valid', 'Correct', 'Exact visible citations', 'Abstained on gaps', 'Follow-ups', 'Input tokens', 'Output tokens', 'Total tokens'],
       variants.map(([name,{reader:r}]) => [name, ratio(r.valid), ratio(r.correct), ratio(r.cited), ratio(r.abstained),
