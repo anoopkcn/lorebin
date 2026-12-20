@@ -10,7 +10,8 @@ const {names,arms,schedule,prompt,parseAnswer,analyze,protocol,seconds} = requir
 const json = file=>JSON.parse(read(file))
 const collectedProtocols = new Set([
   'e69d8d86f9149811fb92b382478e5677d94f0a7730f6426f3408eaa65617d2a6',
-  '3650f9051d24fec1dc6da274b2acafab0c24abcfdb2bd0508b8b67c3216c0f68'
+  '3650f9051d24fec1dc6da274b2acafab0c24abcfdb2bd0508b8b67c3216c0f68',
+  'b4b377d7a0c3357c5b43e2943d94f662245fcb8adde42fc16c1270ad1e64d909'
 ])
 const labels = {git:'Git',lorebin:'Lorebin',records:'Git + Lorebin'}
 const categories = {review:'Diff review',investigation:'Investigation',measurement:'Measurement',uncertainty:'Missing information'}

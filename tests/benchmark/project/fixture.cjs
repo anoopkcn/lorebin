@@ -5,6 +5,8 @@ const {hash,digest} = require('../../../benchmark/suite.cjs')
 const {root,command,git} = require('../history/fixture.cjs')
 const {revision,tasks} = require('./cases.cjs')
 
+const archivedRecords = {count:137,hash:'1b24d25b3e6a41028b3c799ef72708d04b566681d9e523260ebd84ae6d948c1d'}
+
 const read = file=>fs.readFileSync(file,'utf8')
 const write = (file,data)=>fs.writeFileSync(file,data,{flag:'wx'})
 const tree = (cwd,rev)=>git(cwd,'ls-tree','-r',rev).split('\n').filter(l=>!l.includes('\t.lorebin/'))
@@ -44,7 +46,7 @@ function convertRecordHeader(text) {
 }
 
 function prepareRecords(memory) {
-  assert.deepEqual(records(memory),require('./lookup.json').fixture.records)
+  assert.deepEqual(records(memory),archivedRecords)
   const dir = corpus(memory)
   for (const id of recordIds(dir)) {
     const file = path.join(dir,id,'RECORD.md')
@@ -141,4 +143,4 @@ function intact(project,job,patch,info) {
 }
 
 if (require.main===module) console.log(build(path.resolve(process.argv[2]),path.resolve(process.argv[3] || 'zig-out/bin/lorebin')))
-module.exports = {read,write,build,prepare,intact,records,convertRecordHeader}
+module.exports = {read,write,build,prepare,intact,records,archivedRecords,convertRecordHeader}

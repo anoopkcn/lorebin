@@ -3,7 +3,7 @@ const {arms} = require('./run.cjs')
 
 module.exports = function chart(data,narrow=false) {
   const {models,overall} = groups(data)
-  const [width,height,pad] = narrow ? [390,419,14] : [680,406,24]
+  const [width,height,pad] = narrow ? [390,419,14] : [680,478,24]
   const base = 15, small = 14, heading = 16
   const ink = '#092f2e', text = '#3e5955', rule = '#c9d7d1'
   const colors = {git:'#8c2f4d',lorebin:'#296da5',records:'#308242'}
@@ -40,7 +40,7 @@ module.exports = function chart(data,narrow=false) {
 
   for (const [i,[name,label]] of Object.entries(names).entries()) {
     const {all,paired} = models[name]
-    const y = narrow ? 10+i*206 : 36+i*196
+    const y = narrow ? 10+i*206 : 36+i*232
     rect(pad-4,y,width-2*pad+8,30,'#dfeee9',5)
     words(pad+4,y+21,label,heading,700)
     const metrics = [
@@ -50,8 +50,8 @@ module.exports = function chart(data,narrow=false) {
       ['Tokens',524,68,k=>all[k].input,v=>(v/1e6).toFixed(2)+'M']
     ]
     for (const [j,key] of arms.entries()) {
-      const row = y+64+j*48
-      if (!narrow && j) rect(pad,row-29,width-2*pad,1,rule,0)
+      const row = y+76+j*60
+      if (!narrow && j) rect(pad,row-35,width-2*pad,1,rule,0)
       const center = 161+j*86
       if (narrow) words(center,y+54,short[key],small,600,colors[key],'middle')
       else words(pad,row,labels[key],base,500,colors[key])

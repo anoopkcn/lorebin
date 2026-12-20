@@ -6,7 +6,7 @@ const {execFileSync} = require('node:child_process')
 const {getEncoding} = require('js-tiktoken')
 const {hash,digest} = require('../../../benchmark/suite.cjs')
 const {tasks,revision} = require('../project/cases.cjs')
-const {records} = require('../project/fixture.cjs')
+const {records,archivedRecords} = require('../project/fixture.cjs')
 const {questions} = require('../project/lookup.cjs')
 
 const newer='b0c80af40b962f9b6c32d908924fa12348565f14'
@@ -54,7 +54,7 @@ function probe(project,connected,limit){
 
 try {
   const older=setup('older','p-0000000000000001',revision)
-  assert.deepEqual(older,require('../project/lookup.json').fixture.records)
+  assert.deepEqual(older,archivedRecords)
   const latest=setup('latest','p-0000000000000002',newer)
   setup('consumer','p-0000000000000003')
   run('consumer','project','--connect','p-0000000000000001')

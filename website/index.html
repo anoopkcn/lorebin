@@ -9,7 +9,7 @@
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="assets/favicon-dark.svg" type="image/svg+xml" media="(prefers-color-scheme: dark)">
   <script src="theme.js?v=1"></script>
-  <link rel="stylesheet" href="style.css?v=50">
+  <link rel="stylesheet" href="style.css?v=53">
   <script defer src="demo.js?v=6"></script>
   <script defer src="copy.js?v=2"></script>
 </head>
@@ -57,17 +57,33 @@
           <a class="read" href="docs/">Read the docs <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></a>
         </div>
       </div>
-      <details class="benchmark">
+      <details class="benchmark" id="benchmark">
         <summary>What does Lorebin add when an agent already has Git?</summary>
         <div>
-          <p>Claude Sonnet 5.5 and GPT-6.1 Terra recovered past measurements in 5 of 12 attempts with Git history alone, 11 of 12 with Lorebin records alone and 12 of 12 with both. On those questions, each setup with records used about a quarter of the input tokens used with Git alone.</p>
-          <a href="assets/project.svg?v=19">
+          <div>
+            <p>We gave two models the same six questions about past measurements. With Git alone, they got 4 of 12 answers right. With Git and Lorebin, they got all 12 right and used 73% fewer input tokens, including cached input. Some measurements were available only in Lorebin records.</p>
+            <table aria-label="Correct answers across both models by question type and source">
+              <thead>
+                <tr><th scope="col">Question type</th><th scope="col">Git</th><th scope="col">Lorebin</th><th scope="col">Both</th></tr>
+              </thead>
+              <tbody>
+                <tr><th scope="row">Measurements</th><td>4/12</td><td>11/12</td><td>12/12</td></tr>
+                <tr><th scope="row">Diff review</th><td>19/20</td><td>19/20</td><td>20/20</td></tr>
+                <tr><th scope="row">Investigation</th><td>20/20</td><td>20/20</td><td>19/20</td></tr>
+                <tr><th scope="row">Missing data</th><td>8/8</td><td>8/8</td><td>8/8</td></tr>
+              </tbody>
+              <tfoot>
+                <tr><th scope="row">All questions</th><td>51/60</td><td>58/60</td><td>59/60</td></tr>
+              </tfoot>
+            </table>
+          </div>
+          <a href="assets/project.svg?v=21">
             <picture>
-              <source media="(max-width: 760px)" srcset="assets/project-mobile.svg?v=19" width="390" height="419">
-              <img src="assets/project.svg?v=19" width="680" height="406" alt="Tasks passed, median calls, median seconds and input tokens for each model and setup">
+              <source media="(max-width: 760px)" srcset="assets/project-mobile.svg?v=20" width="390" height="419">
+              <img src="assets/project.svg?v=21" width="680" height="478" alt="Tasks passed, median calls, median seconds and input tokens for each model and setup">
             </picture>
           </a>
-          <p>We ran 180 read-only sessions on Lorebin's own repository using a development build after 0.14.3. Each model saw the same 30 questions and source files in all three setups. The checkout with records alone had one commit. Every answer field had to be correct. Calls and seconds are medians for questions the model passed in all three setups. Input tokens cover all 30 questions. Compare bars within one model and metric.</p>
+          <p>Claude Sonnet 5.5 and GPT-6.1 Terra answered the same 30 questions about Lorebin's repository in all three setups. All 180 read-only sessions used Lorebin 0.16.2 and the same source files. Every answer field had to be correct. The chart totals input tokens across all 30 questions, including cached input. Medians cover questions the model answered correctly in all three setups.</p>
           <p><a href="https://github.com/anoopkcn/lorebin/blob/HEAD/tests/benchmark/project/RESULTS.md">View results by question</a> or <a href="https://github.com/anoopkcn/lorebin/tree/HEAD/tests/benchmark/project">repeat the benchmark</a>. An <a href="https://github.com/anoopkcn/lorebin/blob/HEAD/tests/benchmark/history/RESULTS.md">earlier comparison</a> also tested code changes.</p>
         </div>
       </details>
@@ -357,7 +373,7 @@ An earlier session found that the date test fails when the <em>time zone test</e
       </article>
       <article>
         <h2>Tasks and suggestions</h2>
-        <p>Run <code>lorebin list</code> for open tasks and incoming suggestions. Use <code>--inbox</code> for incoming suggestions alone or <code>--outbox</code> for those you sent.</p>
+        <p>Run <code>lorebin list</code> for open tasks and incoming suggestions. Use <code>lorebin list --records</code> to find closed tasks, notes, facts and rules.</p>
         <a href="docs/#task-review">Choose when to require review</a>
       </article>
       <article>

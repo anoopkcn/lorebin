@@ -2,7 +2,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const path = require('node:path')
 const {revision,tasks,category} = require('./project/cases.cjs')
-const {read,convertRecordHeader} = require('./project/fixture.cjs')
+const {read,archivedRecords,convertRecordHeader} = require('./project/fixture.cjs')
 const {names,arms,schedule,prompt,parseAnswer,analyze} = require('./project/run.cjs')
 const {passed,lookup,median,compare,difference,validate,groups} = require('./project/score.cjs')
 const {titles,report} = require('./project/report.cjs')
@@ -115,11 +115,14 @@ test('match actual tasks across the three successful setups before comparing tim
 })
 
 test('lookup diagnostics count only cases with a designated record and keep unknowns separate',()=>{
-  const {fixture,rows} = JSON.parse(file('lookup.json'))
+  const {fixture,rows,summary} = JSON.parse(file('lookup.json'))
   assert.equal(fixture.revision,revision)
+  assert.equal(fixture.records.count,archivedRecords.count)
+  assert.notEqual(fixture.records.hash,archivedRecords.hash)
   assert.deepEqual(rows.map(r=>r.task),Object.keys(tasks))
   for (const row of rows) {
-    const {tools,format,...variants} = questions(row.task)
+    const variants = questions(row.task)
+    const {tools,format} = variants
     assert.equal(variants.recall,tasks[row.task].question)
     assert(variants.instructions.includes(variants.recall))
     assert(variants.session.includes('Git history') && !variants.session.includes('\n'))
@@ -133,12 +136,10 @@ test('lookup diagnostics count only cases with a designated record and keep unkn
       assert.equal(new Set(hits).size,hits.length)
     }
   }
-  for (const [kind,[first,topThree]] of Object.entries({
-    recall:[26,27],prose:[26,27],instructions:[26,27],session:[10,17],review:[5,8]
-  })) {
+  for (const kind of ['recall','prose','instructions','session','tools','format','review']) {
     const result = compareLookups(rows,kind)
-    assert.equal(result.cases,kind==='review'?10:28)
-    assert.deepEqual([result[1].after,result[3].after],[first,topThree])
+    assert.deepEqual(result,summary[kind])
+    assert.deepEqual([result.cases,result[1].after,result[3].after],kind==='review'?[10,5,8]:[28,26,27])
   }
 })
 
@@ -170,10 +171,10 @@ test('replay all 180 published attempts against the schedule and patches',()=>{
     for (const arm of arms) assert.equal(paired[arm].count,shared.length)
     for (const task of shared) assert(run.rows.filter(r=>r.task===task).every(passed))
   }
-  assert.deepEqual(invalid,[['sonnet','append','lorebin']])
-  assert.deepEqual(arms.map(arm=>overall[arm].passed),[52,58,60])
-  assert.deepEqual(arms.map(arm=>sections.measurement[arm].passed),[5,11,12])
-  assert.deepEqual(arms.map(arm=>overall[arm].lookups),[0,24,27])
+  assert.deepEqual(invalid,[['sonnet','append','git'],['sonnet','append','lorebin'],['sonnet','names','git']])
+  assert.deepEqual(arms.map(arm=>overall[arm].passed),[51,58,59])
+  assert.deepEqual(arms.map(arm=>sections.measurement[arm].passed),[4,11,12])
+  assert.deepEqual(arms.map(arm=>overall[arm].lookups),[0,27,23])
   for (const arm of arms) {
     assert.equal(overall[arm].count,60)
     assert.equal(overall[arm].passed,Object.values(sections).reduce((n,s)=>n+s[arm].passed,0))

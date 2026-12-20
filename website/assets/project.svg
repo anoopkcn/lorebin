@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="680" height="406" viewBox="0 0 680 406" role="img" aria-labelledby="title description">
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="478" viewBox="0 0 680 478" role="img" aria-labelledby="title description">
 <title id="title">Git, Lorebin and both</title>
-<desc id="description">Git passed 52 of 60 attempts. Lorebin passed 58 of 60 attempts. Git + Lorebin passed 60 of 60 attempts. Each model's medians cover questions solved in all three setups.</desc>
+<desc id="description">Git passed 51 of 60 attempts. Lorebin passed 58 of 60 attempts. Git + Lorebin passed 59 of 60 attempts. Each model's medians cover questions solved in all three setups.</desc>
 <rect width="100%" height="100%" rx="16" fill="#faf9f2"/>
 <g fill="#092f2e" font-family="Helvetica Neue,Arial,sans-serif" style="font-variant-numeric:tabular-nums">
 <text x="24" y="22" font-size="14" font-weight="600" text-anchor="start" fill="#3e5955">Setup</text>
@@ -10,89 +10,89 @@
 <text x="524" y="22" font-size="14" font-weight="600" text-anchor="start" fill="#3e5955">Input token count</text>
 <rect x="20" y="36" width="640" height="30" rx="5" fill="#dfeee9"/>
 <text x="28" y="57" font-size="16" font-weight="700" text-anchor="start" fill="#092f2e">Sonnet 5.5</text>
-<text x="24" y="100" font-size="15" font-weight="500" text-anchor="start" fill="#8c2f4d">Git</text>
-<rect x="128" y="90" width="68" height="10" rx="0" fill="#bfcdc7"/>
-<rect x="128" y="90" width="56.67" height="10" rx="0" fill="#8c2f4d"/>
-<text x="204" y="100" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">25/30</text>
-<rect x="260" y="90" width="68" height="10" rx="0" fill="#bfcdc7"/>
-<rect x="260" y="90" width="68" height="10" rx="0" fill="#8c2f4d"/>
-<text x="336" y="100" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">4.5</text>
-<rect x="392" y="90" width="68" height="10" rx="0" fill="#bfcdc7"/>
-<rect x="392" y="90" width="68" height="10" rx="0" fill="#8c2f4d"/>
-<text x="468" y="100" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">12.9</text>
-<rect x="524" y="90" width="68" height="10" rx="0" fill="#bfcdc7"/>
-<rect x="524" y="90" width="68" height="10" rx="0" fill="#8c2f4d"/>
-<text x="600" y="100" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">2.23M</text>
-<rect x="24" y="119" width="632" height="1" rx="0" fill="#c9d7d1"/>
-<text x="24" y="148" font-size="15" font-weight="500" text-anchor="start" fill="#296da5">Lorebin</text>
-<rect x="128" y="138" width="68" height="10" rx="0" fill="#bfcdc7"/>
-<rect x="128" y="138" width="65.73" height="10" rx="0" fill="#296da5"/>
-<text x="204" y="148" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">29/30</text>
-<rect x="260" y="138" width="68" height="10" rx="0" fill="#bfcdc7"/>
-<rect x="260" y="138" width="60.44" height="10" rx="0" fill="#296da5"/>
-<text x="336" y="148" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">4</text>
-<rect x="392" y="138" width="68" height="10" rx="0" fill="#bfcdc7"/>
-<rect x="392" y="138" width="61.53" height="10" rx="0" fill="#296da5"/>
-<text x="468" y="148" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">11.6</text>
-<rect x="524" y="138" width="68" height="10" rx="0" fill="#bfcdc7"/>
-<rect x="524" y="138" width="44.55" height="10" rx="0" fill="#296da5"/>
-<text x="600" y="148" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">1.46M</text>
-<rect x="24" y="167" width="632" height="1" rx="0" fill="#c9d7d1"/>
-<text x="24" y="196" font-size="15" font-weight="500" text-anchor="start" fill="#308242">Git + Lorebin</text>
-<rect x="128" y="186" width="68" height="10" rx="0" fill="#bfcdc7"/>
-<rect x="128" y="186" width="68" height="10" rx="0" fill="#308242"/>
-<text x="204" y="196" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">30/30</text>
-<rect x="260" y="186" width="68" height="10" rx="0" fill="#bfcdc7"/>
-<rect x="260" y="186" width="45.33" height="10" rx="0" fill="#308242"/>
-<text x="336" y="196" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">3</text>
-<rect x="392" y="186" width="68" height="10" rx="0" fill="#bfcdc7"/>
-<rect x="392" y="186" width="52.27" height="10" rx="0" fill="#308242"/>
-<text x="468" y="196" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">9.9</text>
-<rect x="524" y="186" width="68" height="10" rx="0" fill="#bfcdc7"/>
-<rect x="524" y="186" width="39.66" height="10" rx="0" fill="#308242"/>
-<text x="600" y="196" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">1.30M</text>
-<rect x="20" y="232" width="640" height="30" rx="5" fill="#dfeee9"/>
-<text x="28" y="253" font-size="16" font-weight="700" text-anchor="start" fill="#092f2e">GPT-6.1 Terra</text>
-<text x="24" y="296" font-size="15" font-weight="500" text-anchor="start" fill="#8c2f4d">Git</text>
-<rect x="128" y="286" width="68" height="10" rx="0" fill="#bfcdc7"/>
-<rect x="128" y="286" width="61.2" height="10" rx="0" fill="#8c2f4d"/>
-<text x="204" y="296" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">27/30</text>
-<rect x="260" y="286" width="68" height="10" rx="0" fill="#bfcdc7"/>
-<rect x="260" y="286" width="68" height="10" rx="0" fill="#8c2f4d"/>
-<text x="336" y="296" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">3</text>
-<rect x="392" y="286" width="68" height="10" rx="0" fill="#bfcdc7"/>
-<rect x="392" y="286" width="65.46" height="10" rx="0" fill="#8c2f4d"/>
-<text x="468" y="296" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">9.9</text>
-<rect x="524" y="286" width="68" height="10" rx="0" fill="#bfcdc7"/>
-<rect x="524" y="286" width="68" height="10" rx="0" fill="#8c2f4d"/>
-<text x="600" y="296" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">2.81M</text>
-<rect x="24" y="315" width="632" height="1" rx="0" fill="#c9d7d1"/>
-<text x="24" y="344" font-size="15" font-weight="500" text-anchor="start" fill="#296da5">Lorebin</text>
+<text x="24" y="112" font-size="15" font-weight="500" text-anchor="start" fill="#8c2f4d">Git</text>
+<rect x="128" y="102" width="68" height="10" rx="0" fill="#bfcdc7"/>
+<rect x="128" y="102" width="54.4" height="10" rx="0" fill="#8c2f4d"/>
+<text x="204" y="112" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">24/30</text>
+<rect x="260" y="102" width="68" height="10" rx="0" fill="#bfcdc7"/>
+<rect x="260" y="102" width="68" height="10" rx="0" fill="#8c2f4d"/>
+<text x="336" y="112" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">5</text>
+<rect x="392" y="102" width="68" height="10" rx="0" fill="#bfcdc7"/>
+<rect x="392" y="102" width="68" height="10" rx="0" fill="#8c2f4d"/>
+<text x="468" y="112" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">13.2</text>
+<rect x="524" y="102" width="68" height="10" rx="0" fill="#bfcdc7"/>
+<rect x="524" y="102" width="68" height="10" rx="0" fill="#8c2f4d"/>
+<text x="600" y="112" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">1.99M</text>
+<rect x="24" y="137" width="632" height="1" rx="0" fill="#c9d7d1"/>
+<text x="24" y="172" font-size="15" font-weight="500" text-anchor="start" fill="#296da5">Lorebin</text>
+<rect x="128" y="162" width="68" height="10" rx="0" fill="#bfcdc7"/>
+<rect x="128" y="162" width="63.47" height="10" rx="0" fill="#296da5"/>
+<text x="204" y="172" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">28/30</text>
+<rect x="260" y="162" width="68" height="10" rx="0" fill="#bfcdc7"/>
+<rect x="260" y="162" width="54.4" height="10" rx="0" fill="#296da5"/>
+<text x="336" y="172" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">4</text>
+<rect x="392" y="162" width="68" height="10" rx="0" fill="#bfcdc7"/>
+<rect x="392" y="162" width="60.54" height="10" rx="0" fill="#296da5"/>
+<text x="468" y="172" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">11.7</text>
+<rect x="524" y="162" width="68" height="10" rx="0" fill="#bfcdc7"/>
+<rect x="524" y="162" width="45.41" height="10" rx="0" fill="#296da5"/>
+<text x="600" y="172" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">1.33M</text>
+<rect x="24" y="197" width="632" height="1" rx="0" fill="#c9d7d1"/>
+<text x="24" y="232" font-size="15" font-weight="500" text-anchor="start" fill="#308242">Git + Lorebin</text>
+<rect x="128" y="222" width="68" height="10" rx="0" fill="#bfcdc7"/>
+<rect x="128" y="222" width="68" height="10" rx="0" fill="#308242"/>
+<text x="204" y="232" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">30/30</text>
+<rect x="260" y="222" width="68" height="10" rx="0" fill="#bfcdc7"/>
+<rect x="260" y="222" width="54.4" height="10" rx="0" fill="#308242"/>
+<text x="336" y="232" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">4</text>
+<rect x="392" y="222" width="68" height="10" rx="0" fill="#bfcdc7"/>
+<rect x="392" y="222" width="66.57" height="10" rx="0" fill="#308242"/>
+<text x="468" y="232" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">12.9</text>
+<rect x="524" y="222" width="68" height="10" rx="0" fill="#bfcdc7"/>
+<rect x="524" y="222" width="46.45" height="10" rx="0" fill="#308242"/>
+<text x="600" y="232" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">1.36M</text>
+<rect x="20" y="268" width="640" height="30" rx="5" fill="#dfeee9"/>
+<text x="28" y="289" font-size="16" font-weight="700" text-anchor="start" fill="#092f2e">GPT-6.1 Terra</text>
+<text x="24" y="344" font-size="15" font-weight="500" text-anchor="start" fill="#8c2f4d">Git</text>
 <rect x="128" y="334" width="68" height="10" rx="0" fill="#bfcdc7"/>
-<rect x="128" y="334" width="65.73" height="10" rx="0" fill="#296da5"/>
-<text x="204" y="344" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">29/30</text>
+<rect x="128" y="334" width="61.2" height="10" rx="0" fill="#8c2f4d"/>
+<text x="204" y="344" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">27/30</text>
 <rect x="260" y="334" width="68" height="10" rx="0" fill="#bfcdc7"/>
-<rect x="260" y="334" width="45.33" height="10" rx="0" fill="#296da5"/>
-<text x="336" y="344" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">2</text>
+<rect x="260" y="334" width="68" height="10" rx="0" fill="#8c2f4d"/>
+<text x="336" y="344" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">3</text>
 <rect x="392" y="334" width="68" height="10" rx="0" fill="#bfcdc7"/>
-<rect x="392" y="334" width="55.71" height="10" rx="0" fill="#296da5"/>
-<text x="468" y="344" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">8.4</text>
+<rect x="392" y="334" width="67.48" height="10" rx="0" fill="#8c2f4d"/>
+<text x="468" y="344" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">10.9</text>
 <rect x="524" y="334" width="68" height="10" rx="0" fill="#bfcdc7"/>
-<rect x="524" y="334" width="40.39" height="10" rx="0" fill="#296da5"/>
-<text x="600" y="344" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">1.67M</text>
-<rect x="24" y="363" width="632" height="1" rx="0" fill="#c9d7d1"/>
-<text x="24" y="392" font-size="15" font-weight="500" text-anchor="start" fill="#308242">Git + Lorebin</text>
-<rect x="128" y="382" width="68" height="10" rx="0" fill="#bfcdc7"/>
-<rect x="128" y="382" width="68" height="10" rx="0" fill="#308242"/>
-<text x="204" y="392" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">30/30</text>
-<rect x="260" y="382" width="68" height="10" rx="0" fill="#bfcdc7"/>
-<rect x="260" y="382" width="68" height="10" rx="0" fill="#308242"/>
-<text x="336" y="392" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">3</text>
-<rect x="392" y="382" width="68" height="10" rx="0" fill="#bfcdc7"/>
-<rect x="392" y="382" width="68" height="10" rx="0" fill="#308242"/>
-<text x="468" y="392" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">10.3</text>
-<rect x="524" y="382" width="68" height="10" rx="0" fill="#bfcdc7"/>
-<rect x="524" y="382" width="43.65" height="10" rx="0" fill="#308242"/>
-<text x="600" y="392" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">1.80M</text>
+<rect x="524" y="334" width="68" height="10" rx="0" fill="#8c2f4d"/>
+<text x="600" y="344" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">2.79M</text>
+<rect x="24" y="369" width="632" height="1" rx="0" fill="#c9d7d1"/>
+<text x="24" y="404" font-size="15" font-weight="500" text-anchor="start" fill="#296da5">Lorebin</text>
+<rect x="128" y="394" width="68" height="10" rx="0" fill="#bfcdc7"/>
+<rect x="128" y="394" width="68" height="10" rx="0" fill="#296da5"/>
+<text x="204" y="404" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">30/30</text>
+<rect x="260" y="394" width="68" height="10" rx="0" fill="#bfcdc7"/>
+<rect x="260" y="394" width="45.33" height="10" rx="0" fill="#296da5"/>
+<text x="336" y="404" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">2</text>
+<rect x="392" y="394" width="68" height="10" rx="0" fill="#bfcdc7"/>
+<rect x="392" y="394" width="51.35" height="10" rx="0" fill="#296da5"/>
+<text x="468" y="404" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">8.3</text>
+<rect x="524" y="394" width="68" height="10" rx="0" fill="#bfcdc7"/>
+<rect x="524" y="394" width="39.64" height="10" rx="0" fill="#296da5"/>
+<text x="600" y="404" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">1.63M</text>
+<rect x="24" y="429" width="632" height="1" rx="0" fill="#c9d7d1"/>
+<text x="24" y="464" font-size="15" font-weight="500" text-anchor="start" fill="#308242">Git + Lorebin</text>
+<rect x="128" y="454" width="68" height="10" rx="0" fill="#bfcdc7"/>
+<rect x="128" y="454" width="65.73" height="10" rx="0" fill="#308242"/>
+<text x="204" y="464" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">29/30</text>
+<rect x="260" y="454" width="68" height="10" rx="0" fill="#bfcdc7"/>
+<rect x="260" y="454" width="68" height="10" rx="0" fill="#308242"/>
+<text x="336" y="464" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">3</text>
+<rect x="392" y="454" width="68" height="10" rx="0" fill="#bfcdc7"/>
+<rect x="392" y="454" width="68" height="10" rx="0" fill="#308242"/>
+<text x="468" y="464" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">11.0</text>
+<rect x="524" y="454" width="68" height="10" rx="0" fill="#bfcdc7"/>
+<rect x="524" y="454" width="48" height="10" rx="0" fill="#308242"/>
+<text x="600" y="464" font-size="15" font-weight="600" text-anchor="start" fill="#092f2e">1.97M</text>
 </g>
 </svg>
