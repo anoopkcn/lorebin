@@ -2,6 +2,7 @@ const std = @import("std");
 const mem = std.mem;
 const Project = @import("Project.zig");
 const Registry = @import("Registry.zig");
+const Suggestion = @import("Suggestion.zig");
 const index = @import("index.zig");
 const List = @import("List.zig");
 const diagnostic = @import("terminal.zig").diagnostic;
@@ -91,7 +92,7 @@ const Match = struct {
         const h = m.best;
         const multiple = m.revisions.items.len > 1;
         if (h.suggestion) |s| {
-            try list.suggestion(s.*, .inbox, .brief);
+            try list.suggestion(s.*, .inbox, .brief, try Suggestion.formatSender(arena, s.state.sender, s.sender_name));
         } else if (multiple) {
             try list.header(h.id, try arena.print("{d} revisions", .{m.revisions.items.len}), .yellow, h.title, null);
         } else {

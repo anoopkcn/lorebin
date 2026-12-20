@@ -240,6 +240,7 @@ const Node = struct {
     domain: Record.Domain,
     choice: ?Str,
     unapproved: bool,
+    from_suggestion: bool,
     slug: ?Str,
     slug_line: usize,
     stale_lines: []const usize,
@@ -260,6 +261,7 @@ const Node = struct {
             .domain = try record.domain().copy(arena),
             .choice = if (record.content == .decision and record.subject != null) try arena.dupe(u8, record.content.decision.value) else null,
             .unapproved = Record.isUnapproved(record.summary.status),
+            .from_suggestion = record.suggestion != null,
             .slug = if (record.summary.slug) |slug| try arena.dupe(u8, slug) else null,
             .slug_line = record.slug_line,
             .stale_lines = stale_lines.items,
@@ -352,6 +354,7 @@ pub fn problems(refs: *Registry.References) ![]const Problem {
             try issues.append(arena, .{ .path = record.path, .line = line, .reason = "closed task has a nonempty Next step" });
         }
         for (record.links) |link| {
+            if (link.kind == .ORIGIN and record.from_suggestion) continue;
             const target = records.getPtr(link.target);
             if (target) |other| {
                 if (record.domain.issue(link.kind, other.domain)) |reason| {

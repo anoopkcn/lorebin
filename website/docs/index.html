@@ -436,6 +436,9 @@ Restore the time zone after each test
   <span class="option">--message</span> <span class="string">"Run the time zone test before the date test."</span>
 <b>lorebin</b> list <span class="option">--proposals</span> <span class="option">--sent</span></code></pre>
       <p>The second command shows what you sent and what happened to it.</p>
+      <p>Write the message so someone can review it even if your checkout disappears. Both projects must use the same local registry. It keeps the message, the sender's project name and ID, and the source reference. The source record and attachments stay in the sending project. The recipient can review, accept or dismiss the proposal without connecting back.</p>
+      <p>For a standalone proposal, <code>lorebin show ID --json</code> returns the project ID in <code>result.sender</code>. Use this ID to distinguish projects with the same name. The display name in <code>result.sender_name</code> reflects the name at submission. It can be null for older proposals or when the directory has no usable name.</p>
+      <p>When you accept a proposal from another project, the new record keeps the source reference as <code>ORIGIN</code>. The same applies if a local proposal cites a record that has disappeared from every registered checkout of this project. <code>lorebin doctor</code> treats these origins as history. Required dependencies must still exist.</p>
 
       <h2 id="proposals">Propose and review</h2>
       <p>Use <code>--propose</code> when you want approval before the work can start or knowledge takes effect. Use <a href="#task-review"><code>--review</code></a> for review of a task's result. Add <code>--edit</code> to write details in your editor.</p>

@@ -179,7 +179,7 @@ pub fn omitted(list: List, count: usize, unit: enum { record, match, passage }, 
 
 const SuggestionView = enum { brief, full, history };
 
-pub fn suggestion(list: *List, s: Suggestion, box: Suggestion.Box, view: SuggestionView) !void {
+pub fn suggestion(list: *List, s: Suggestion, box: Suggestion.Box, view: SuggestionView, sender: Str) !void {
     var buf: [32]u8 = undefined;
     const label = std.fmt.bufPrint(&buf, "{t} {t}", .{ s.state.status, s.type }) catch unreachable;
     try list.header(s.id, label, switch (s.state.status) {
@@ -187,9 +187,8 @@ pub fn suggestion(list: *List, s: Suggestion, box: Suggestion.Box, view: Suggest
         .accepted => .green,
         .dismissed, .withdrawn => .dim,
     }, s.title, s.slug);
-    if (!s.state.isLocal()) {
-        if (box == .inbox) try list.idField("From", s.state.sender) else try list.idField("To", s.state.recipient);
-    }
+    if (view != .brief or (box == .inbox and !s.state.isLocal())) try list.idField("From", sender);
+    if (box == .outbox) try list.idField("To", s.state.recipient);
     if (view != .history or s.state.status == .accepting) {
         if (s.reason) |reason| try list.field("Reason", reason);
         if (s.state.record_id) |id| try list.idField("Record", id);
@@ -200,7 +199,7 @@ pub fn suggestion(list: *List, s: Suggestion, box: Suggestion.Box, view: Suggest
 }
 
 pub fn suggestionDetails(list: *List, project: Project, s: Suggestion, draft: Record, view: SuggestionView) !void {
-    try list.suggestion(s, s.state.boxFor(project.id.?), view);
+    try list.suggestion(s, s.state.boxFor(project.id.?), view, try s.senderLabel(project));
     try list.contentDetails(project.arena, draft.summary, draft, view != .full);
     if (view == .brief) switch (draft.content) {
         .finding => |f| if (f.evidence) |e| try list.field("Evidence", e),

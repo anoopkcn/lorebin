@@ -638,6 +638,9 @@ pub fn command(cmd: Command) Page {
             \\Use --edit to write the body in VISUAL or EDITOR. Links repeat
             \\except --origin. Proposals accept one --source. To send a proposal
             \\to another project with --to, supply one local source and a body.
+            \\Include enough detail to review it after the sender disappears.
+            \\Lorebin saves the sender name and reference without copying the
+            \\source record or its attachments.
             \\Use --slug, --origin and verification options on direct entries.
             \\To name a pending local proposal, use 'edit ID --slug NAME'.
             \\

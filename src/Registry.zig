@@ -50,7 +50,8 @@ const schema = std.fmt.comptimePrint(
     \\  id TEXT PRIMARY KEY, sender TEXT NOT NULL, recipient TEXT NOT NULL, source TEXT,
     \\  kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, fingerprint TEXT NOT NULL,
     \\  status TEXT NOT NULL DEFAULT 'pending', reason TEXT, record_id TEXT, checkout TEXT,
-    \\  properties TEXT NOT NULL DEFAULT '', merge_revision TEXT
+    \\  properties TEXT NOT NULL DEFAULT '', merge_revision TEXT,
+    \\  sender_name TEXT, source_is_origin INTEGER NOT NULL DEFAULT 0
     \\);
     \\CREATE INDEX IF NOT EXISTS suggestions_sender ON suggestions(sender);
     \\CREATE INDEX IF NOT EXISTS suggestions_recipient ON suggestions(recipient);
@@ -177,6 +178,24 @@ fn openWritable(arena: mem.Allocator, io: Io, file: [:0]const u8, current: ?Proj
 
 pub fn close(r: Registry) void {
     _ = sql.sqlite3_close(r.db);
+}
+
+pub fn senderNameColumn(r: Registry) !?Str {
+    const stmt = try sqlite.prepare(r.db, "SELECT name FROM pragma_table_info('suggestions') WHERE name IN ('sender_name','sender_slug') ORDER BY name LIMIT 1");
+    defer _ = sql.sqlite3_finalize(stmt);
+    if (!try sqlite.step(stmt)) return null;
+    return if (mem.eql(u8, try sqlite.column(stmt, 0), "sender_name")) "sender_name" else "sender_slug";
+}
+
+pub fn ensureProposalColumns(r: Registry) !void {
+    if (try r.senderNameColumn()) |column| {
+        if (mem.eql(u8, column, "sender_slug")) try sqlite.exec(r.db, "ALTER TABLE suggestions RENAME COLUMN sender_slug TO sender_name");
+        return;
+    }
+    try sqlite.exec(r.db,
+        \\ALTER TABLE suggestions ADD COLUMN sender_name TEXT;
+        \\ALTER TABLE suggestions ADD COLUMN source_is_origin INTEGER NOT NULL DEFAULT 0;
+    );
 }
 
 pub fn write(r: Registry, statement: [:0]const u8, values: anytype) !void {
@@ -398,6 +417,11 @@ pub const Slugs = struct {
         return buf[0..len];
     }
 
+    pub fn checkoutName(arena: mem.Allocator, path: Str) !?Str {
+        const name = try normalize(arena, Dir.path.basename(path));
+        return if (Record.validSlug(name)) name else null;
+    }
+
     fn claim(names: *Slugs, arena: mem.Allocator, name: Str, id: Str) !void {
         const owner = try names.owners.getOrPut(arena, name);
         if (!owner.found_existing) {
@@ -440,8 +464,7 @@ pub fn slugs(r: Registry) !Slugs {
     while (try sqlite.step(stmt)) {
         const id = try sqlite.copyColumn(r.arena, stmt, 0);
         const path = try sqlite.copyColumn(r.arena, stmt, 1);
-        const name = try Slugs.normalize(r.arena, Dir.path.basename(path));
-        if (!Record.validSlug(name)) continue;
+        const name = try Slugs.checkoutName(r.arena, path) orelse continue;
         try names.claim(r.arena, name, id);
         try names.entries.append(r.arena, .{ .id = id, .path = path, .short = name });
     }
@@ -738,6 +761,35 @@ test "automatic acceptance rejects a proposal edited after the policy check" {
     _ = try proposed.edit(r, p, .{ .title = proposed.title, .body = "Inspect the new cache." }, &.{});
     try std.testing.expectError(error.StaleProposal, acceptForTest(r, p, proposed.id, .{ .reviewed = reviewed.content() }));
     try std.testing.expectEqual(.pending, (try Suggestion.get(r, p.id.?, .inbox, proposed.id)).state.status);
+}
+
+test "a version 8 inbox stays readable and keeps the original reference across interrupted acceptance" {
+    const testing = std.testing;
+    var tmp: TestProject = undefined;
+    const p = try tmp.open();
+    defer tmp.close();
+    const r = try openTestInbox(p);
+    defer r.close();
+    const source = try p.createRecord(r, "Private source", .finding, "");
+    const item = try r.sendTestSuggestion(p, source.id, "");
+    try sqlite.exec(r.db,
+        \\ALTER TABLE suggestions DROP COLUMN sender_name;
+        \\ALTER TABLE suggestions DROP COLUMN source_is_origin;
+    );
+    const old = try Suggestion.get(r, p.id.?, .inbox, item.id);
+    try testing.expect(old.sender_name == null);
+    try testing.expectEqualStrings(source.id, old.source.?);
+    try testing.expect(try r.senderNameColumn() == null);
+    try p.records.?.rename(source.id, p.meta, "offline", p.io);
+    try r.interruptBeforeWrite(p, item.id, null);
+    try testing.expectEqualStrings("sender_name", (try r.senderNameColumn()).?);
+    try p.meta.rename("offline", p.records.?, source.id, p.io);
+    const accepted = try acceptForTest(r, p, item.id, .{});
+    const record = try p.read(accepted.state.record_id.?);
+    try testing.expectEqual(1, record.links.len);
+    try testing.expectEqual(Record.Relation.ORIGIN, record.links[0].kind);
+    try testing.expectEqualStrings(try p.arena.print("{s}/{s}", .{ p.id.?, source.id }), record.links[0].target);
+    try testing.expectEqualStrings(source.id, accepted.source.?);
 }
 
 test "a retry needs local links only while the reserved record is missing" {

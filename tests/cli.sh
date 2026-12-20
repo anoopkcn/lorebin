@@ -941,6 +941,16 @@ mkdir project-slugs
     expect_error 4 show develop-date-lib
     grep -q "$library" err
     "$bin" project --list --json | jq -e '.result | map(select(.slug == null)) | length == 2' >/dev/null
+    for path in Develop/Date_Lib third/develop/date-lib; do
+        sender=$(cat "$path/.lorebin/id")
+        "$bin" --root "$path" project --connect app >/dev/null
+        source_id=$("$bin" --root "$path" add "Date fixture")
+        sent=$("$bin" --root "$path" add "Check dates" --to app --source "$source_id" --message "Run the fixture.")
+        "$bin" --root app show "$sent" --json | jq -e --arg sender "$sender" '
+            .result | .sender == $sender and .sender_name == "date-lib" and (has("sender_slug") | not)' >/dev/null
+        "$bin" --root app list | grep -Fq "from date-lib ($sender)"
+    done
+    expect_error 4 --root app project --connect date-lib
     "$bin" show "$library/restore-zone" --full | grep -Fxq '# Quartz dates'
     mv Develop/Date_Lib Develop/Calendar
     "$bin" --root Develop/Calendar project --json | jq -e --arg lib "$library" '
@@ -1032,7 +1042,7 @@ mkdir combined
     jq -e --arg local "$local_id" --arg in "$incoming" --arg out "$sent" '
         .result | map(.id) == [$in,$out,$local]' combined >/dev/null
     "$bin" list --proposals --both >listing
-    grep -Fq "From:             $peer" listing
+    grep -Fq "From:             peer ($peer)" listing
     grep -Fq "To:               $peer" listing
     awk '/^s-/ {print $1}' listing >ids
     jq -r '.result[].id' combined | cmp - ids
@@ -1158,10 +1168,10 @@ mkdir suggestions
     task=$(cat first)
     note=$(propose --type finding)
     test "$("$bin" --root receiver list --proposals --both)" = "$note  [pending finding]  Review cache
-  From:             $sender
+  From:             sender ($sender)
 
 $task  [pending work]    Review cache
-  From:             $sender"
+  From:             sender ($sender)"
     "$bin" --root sender list --proposals --both | grep -Fxq "  To:               $receiver"
     "$bin" --root receiver show "$note" --full | grep -Fxq "  Origin:           $sender/$source_id"
     "$bin" --root receiver list --proposals --both --json | jq -e --arg task "$task" --arg note "$note" '
@@ -1264,6 +1274,53 @@ $task  [pending work]    Review cache
     rm "moved/$record"
     expect_error 3 --root moved accept "$revised"
     test ! -e "moved/$record"
+)
+
+mkdir temporary-senders
+(
+    cd temporary-senders
+    export XDG_DATA_HOME="$tmp/temporary-senders-data"
+    mkdir receiver 'Agent_Run' scratch
+    "$bin" --root receiver project --init >/dev/null
+    "$bin" --root Agent_Run project --init >/dev/null
+    receiver=$(cat receiver/.lorebin/id)
+    sender=$(cat Agent_Run/.lorebin/id)
+    "$bin" --root Agent_Run project --connect receiver >/dev/null
+    source_id=$("$bin" --root Agent_Run add "Private source" --message "Private contents")
+    task=$("$bin" --root Agent_Run add "Check imports" --to receiver --source "$source_id" --message "Import two rows and verify both.")
+    "$bin" --root receiver project --connections --json | jq -e '.result.enabled == []' >/dev/null
+    mv Agent_Run offline
+    "$bin" project --forget Agent_Run >/dev/null
+    mkdir Agent_Run
+    "$bin" --root Agent_Run project --init >/dev/null
+    "$bin" --root receiver list --json | jq -e --arg sender "$sender" '
+        .result.proposals[0] | .sender == $sender and .sender_name == "agent-run"' >/dev/null
+    "$bin" --root receiver show "$task" | grep -Fxq "  agent-run ($sender)"
+    "$bin" --root receiver show "$task" --history | grep -Fxq "  From:             agent-run ($sender)"
+    "$bin" --root receiver show "$task" --full --json | jq -e --arg sender "$sender" --arg source "$source_id" '
+        .result | .sender == $sender and .sender_name == "agent-run" and .source == $source
+        and .body == "Import two rows and verify both." and (tostring | contains("Private") | not)' >/dev/null
+    "$bin" --root receiver review "$task" --message "Reviewed offline." >/dev/null
+    accepted=$("$bin" --root receiver accept "$task")
+    record="receiver/.lorebin/records/$accepted/RECORD.md"
+    grep -Fxq -- "- ORIGIN: $sender/$source_id" "$record"
+    grep -Fxq -- "- SENDER: agent-run" "$record"
+    grep -Fxq 'Import two rows and verify both.' "$record"
+    test "$(grep -Ec 'Private|Reviewed offline' "$record")" = 0
+    "$bin" --root receiver doctor
+    cp -R receiver/.lorebin scratch/
+    source_id=$("$bin" --root scratch add "Scratch evidence" --message "Private notes")
+    task=$("$bin" --root scratch add "Check the output" --propose --source "$source_id" --message "Compare output with the fixture.")
+    mv scratch scratch-offline
+    "$bin" project --forget scratch >/dev/null
+    "$bin" --root receiver show "$task" | grep -Fxq "  scratch ($receiver)"
+    accepted=$("$bin" --root receiver accept "$task")
+    test "$("$bin" --root receiver accept "$task")" = "$accepted"
+    record="receiver/.lorebin/records/$accepted/RECORD.md"
+    grep -Fxq -- "- ORIGIN: $receiver/$source_id" "$record"
+    grep -Fxq -- "- SENDER: scratch" "$record"
+    test "$(grep -Ec 'Private|^- SOURCE:' "$record")" = 0
+    "$bin" --root receiver doctor
 )
 
 mkdir add-proposal
@@ -1467,9 +1524,13 @@ mkdir local-inbox
             "$bin" add --propose "Cache" --source "$(printf '%.6s' "$accepted")" --type finding --file src/a --tag cache --tag checks --stdin "$@"
     }
     note=$(propose_note --file src/b)
+    here=$(cat .lorebin/id)
     test "$("$bin" show "$note")" = "Cache
 
 $note · pending proposal · finding
+
+From
+  local-inbox ($here)
 
 Check the expiry.
 
@@ -1487,6 +1548,7 @@ Source
     "$bin" dismiss "$other" >/dev/null
     test "$("$bin" show "$note" --full)" = "$note  [pending finding]
   Title:            Cache
+  From:             local-inbox ($here)
   Source:           $accepted
   Files:            src/a, src/b
   Tags:             cache, checks
@@ -1517,7 +1579,6 @@ Check the expiry."
     test "$(grep -c '^- ORIGIN:' "$record")" = 0
     test -z "$("$bin" list --proposals --both)"
     "$bin" list --records | grep -Fxq "$saved  [finding]         Cache"
-    here=$(cat .lorebin/id)
     qualified=$("$bin" add --propose "Check zircon" --source "$here/$accepted")
     expect_error 3 --root ../inbox-clone accept "$qualified"
     saved=$("$bin" accept "$qualified")
@@ -2462,7 +2523,7 @@ mkdir similar-inbox
         and .[2].reasons == ["term Copper (title)", "term relay (title)"])' matches >/dev/null
     "$bin" search --similar "Copper relay" --file second >matches
     grep -A1 -Fx "$incoming  [pending work]" matches | grep -Fxq '  Title:            Copper relay'
-    grep -Fxq "  From:             $peer" matches
+    grep -Fxq "  From:             peer ($peer)" matches
     "$bin" search --similar "Quartz" --json | jq -e '.result == []' >/dev/null
     touch unavailable
     XDG_DATA_HOME="$PWD/unavailable" "$bin" search --similar "Copper relay" --json >matches 2>err

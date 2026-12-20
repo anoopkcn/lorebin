@@ -1172,7 +1172,7 @@ fn createEntry(init: std.process.Init, args: *Args, project: Project, out: Outpu
         const items = [_]Suggestion.View{result.view(here)};
         list.abbreviate(project, refs.registry, &items);
         list.fitColumns(&items);
-        return list.suggestion(result, .inbox, .brief);
+        return list.suggestion(result, .inbox, .brief, try result.senderLabel(project));
     }
     if (result.state.status != .pending) {
         var list = out.list();
@@ -1302,6 +1302,7 @@ fn runProposals(init: std.process.Init, args: *Args, project: Project, out: Outp
                 .state = Record.State{ .suggested = item.state },
                 .box = item.state.boxFor(here),
                 .sender = item.state.sender,
+                .sender_name = item.sender_name,
                 .recipient = item.state.recipient,
                 .source = item.source,
                 .status = item.state.status,
@@ -1603,7 +1604,7 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
             }
             if (item.type == .decision) {
                 try list.suggestionDetails(project, item.*, try item.asRecord(project), .brief);
-            } else try list.suggestion(item.*, entry.box, .brief);
+            } else try list.suggestion(item.*, entry.box, .brief, try item.senderLabel(project));
         }
         return;
     }
@@ -1857,6 +1858,7 @@ fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view: It
         return Show.init(arena, out, view == .brief).render(record, .{
             .origin = try arena.print("{t} proposal", .{item.state.status}),
             .proposal = item.view(here),
+            .sender_label = try item.senderLabel(project),
         });
     }
     if (view == .similar) {

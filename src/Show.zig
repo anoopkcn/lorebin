@@ -23,6 +23,7 @@ pub const Context = struct {
     owner: ?Str = null,
     origin: ?Str = null,
     proposal: ?Suggestion.View = null,
+    sender_label: ?Str = null,
     submitted_by: ?Str = null,
     target: ?Str = null,
 };
@@ -255,9 +256,8 @@ pub fn render(s: Show, rec: Record, info: Context) !void {
     for (info.replacements) |id| try s.line(0, try s.arena.print("Superseded by {s}", .{id}), .yellow);
     if (info.proposal) |proposal| {
         const item = proposal.item;
-        if (!item.state.isLocal()) {
-            if (proposal.box == .inbox) try s.reference("From", item.state.sender) else try s.reference("To", item.state.recipient);
-        }
+        try s.reference("From", info.sender_label orelse item.state.sender);
+        if (proposal.box == .outbox) try s.reference("To", item.state.recipient);
         try s.section("Request", item.request);
         try s.section("Reason", item.reason);
         if (item.state.record_id) |id| try s.reference("Record", id);

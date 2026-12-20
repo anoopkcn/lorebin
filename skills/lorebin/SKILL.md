@@ -201,6 +201,8 @@ Verify the new target, base, title and concurrent changes. If the record changed
 
 Use `add TITLE --propose` for work or add `--type TYPE` for knowledge. Only acceptance makes the item available. In a standalone project, name a pending local proposal afterward with `edit PROPOSAL --slug NAME`. To send an authorized proposal to another project, check `project --connections` and supply `--to PROJECT`, one local `--source ID` and a body.
 
+Make the message useful after a temporary checkout disappears. State what you found, how to reproduce it and what you recommend. Lorebin saves the sender's name and source reference without copying the source record or attachments. Use the same registry as the recipient for standalone proposals. A separate `XDG_DATA_HOME` isolates test proposals.
+
 Find incoming proposals with `list --proposals`. Add `--sent` or `--both` for direction and `--all` for archived items. Inspect `show PROPOSAL --full`, `show PROPOSAL --history`, `search --similar --id PROPOSAL` and `policy --json`. Check the sender, evidence, units and scope. A request to review alone leaves the proposal pending.
 
 | Authorized action | Command |

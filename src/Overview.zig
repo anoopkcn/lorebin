@@ -26,6 +26,8 @@ const Row = struct {
     status: ?Str = null,
     workflow: ?api.Workflow = null,
     actor: ?Str = null,
+    sender: ?Str = null,
+    sender_name: ?Str = null,
     direction: ?enum { received, sent } = null,
 
     fn key(row: Row, tty: bool) Str {
@@ -170,16 +172,17 @@ pub fn load(s: State, registry: ?Registry, actor: api.Principal, r: api.Request)
 
 fn localProposals(rows: *Rows, reg: Registry, p: Project, r: api.Request) !void {
     const here = p.id.?;
-    const q = try sqlite.prepare(reg.db,
+    const query = try reg.arena.printSentinel(
         \\SELECT s.id,s.kind,s.title,s.status,s.recipient,
-        \\  CASE WHEN ?2 THEN max(e.timestamp) ELSE min(e.timestamp) END,m.slug
+        \\  CASE WHEN ?2 THEN max(e.timestamp) ELSE min(e.timestamp) END,m.slug,s.sender,{s}
         \\FROM suggestions s LEFT JOIN suggestion_events e ON e.suggestion=s.id
         \\  AND (e.project=?1 OR e.event!='review')
         \\LEFT JOIN suggestion_metadata m ON m.suggestion=s.id AND m.project=?1
         \\WHERE (s.sender=?1 OR s.recipient=?1) AND (?3 OR (s.recipient=?1 AND s.status IN ('pending','accepting')))
         \\  AND (?4 IS NULL OR s.kind=?4)
         \\GROUP BY s.id ORDER BY s.rowid DESC
-    );
+    , .{try reg.senderNameColumn() orelse "NULL"}, 0);
+    const q = try sqlite.prepare(reg.db, query);
     defer _ = sql.sqlite3_finalize(q);
     const kind: ?Str = if (r.kind) |k| @tagName(k) else null;
     try sqlite.bindAll(q, .{ here, @intFromBool(r.updated), @intFromBool(r.all), kind });
@@ -199,6 +202,8 @@ fn localProposals(rows: *Rows, reg: Registry, p: Project, r: api.Request) !void 
             .direction = if (mem.eql(u8, try sqlite.column(q, 4), here)) .received else .sent,
             .timestamp = try sqlite.copyOptionalColumn(reg.arena, q, 5),
             .slug = try sqlite.copyOptionalColumn(reg.arena, q, 6),
+            .sender = try sqlite.copyColumn(reg.arena, q, 7),
+            .sender_name = try sqlite.copyOptionalColumn(reg.arena, q, 8),
         });
     }
 }
@@ -282,7 +287,13 @@ pub fn print(overview: Overview, p: Project, out: Output, request: api.Request) 
         for (@field(result, field)) |row| {
             const label = try row.label(p.arena, field);
             const when = try terminal.age(p.arena, now, row.timestamp);
-            const note = if (row.actor) |owner| try p.arena.print("({s}){s}{s}", .{ owner, if (when.len == 0) "" else " · ", when }) else when;
+            const separator = if (when.len == 0) "" else " · ";
+            const note = if (row.actor) |owner|
+                try p.arena.print("({s}){s}{s}", .{ owner, separator, when })
+            else if (row.direction == .received and row.sender != null and !mem.eql(u8, row.sender.?, p.id orelse "")) blk: {
+                const sender = try Suggestion.formatSender(p.arena, row.sender.?, row.sender_name);
+                break :blk try p.arena.print("from {s}{s}{s}", .{ sender, separator, when });
+            } else when;
             try list.annotated(row.key(out.tty), label, row.title, row.slug, if (note.len == 0) null else note);
         }
     }
