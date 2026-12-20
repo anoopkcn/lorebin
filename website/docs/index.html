@@ -413,6 +413,8 @@ Claimed   0</code></pre>
       <pre class="commands"><code><b>lorebin</b> project <span class="option">--list</span>
 <b>lorebin</b> project <span class="option">--connect</span> <var>date-lib</var></code></pre>
       <p>The first command shows the projects Lorebin has seen on this machine and the name of each. The second connects this checkout to the library. You can also give a path such as <code>../date-lib</code> to connect a project by directory. A connection points one way and belongs to this checkout only.</p>
+      <p>Run <code>lorebin show PROJECT</code> with a project ID or slug to see the checkout path and slug. Run <code>lorebin project</code> for the current checkout.</p>
+      <p>Lorebin derives project slugs from directory names. If two projects have the same name, it tries the parent directory too, as in <code>work-date-lib</code> and <code>home-date-lib</code>. If those slugs also collide, use the full project IDs.</p>
       <p>Searches now include the library. A result from another project carries the project's name, as the second result does at the start of this output.</p>
       <pre class="commands"><code><b>lorebin</b> search <span class="string">"time zone"</span> <span class="option">--connected</span></code></pre>
       <pre class="output"><code><span>9fn4</span>  finding · 2m ago · <span>tz-leak</span>

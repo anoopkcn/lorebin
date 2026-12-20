@@ -102,7 +102,8 @@ pub fn projectInfo(out: Output, project: Project, registry: ?Registry) !void {
         null;
     if (out.json) return out.result(.{ .id = project.id, .slug = slug, .path = project.path, .forked_from = parent });
     var rows = out.list();
-    try rows.item(project.id orelse "No project ID", "project", null, project.path);
+    try rows.item(project.id orelse "No project ID", "project", null, null);
+    try rows.field("Path", project.path);
     if (slug) |name| try rows.idField("Slug", name);
     if (parent) |id| try rows.idField("Forked from", id);
 }

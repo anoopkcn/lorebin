@@ -876,7 +876,12 @@ mkdir project-slugs
     local_id=$("$bin" --root app add "Quartz local" --slug date-lib)
     "$bin" project --list --json | jq -e --arg lib "$library" '
         .result | length == 2 and any(.slug == "date-lib" and .id == $lib)' >/dev/null
-    "$bin" --root Develop/Date_Lib project | grep -Fxq '  Slug:             date-lib'
+    details="$library  [project]
+  Path:             $(realpath Develop/Date_Lib)
+  Slug:             date-lib"
+    test "$("$bin" show "$library")" = "$details"
+    test "$("$bin" show date-lib)" = "$details"
+    test "$("$bin" --root Develop/Date_Lib project)" = "$details"
     "$bin" show date-lib --json | jq -e --arg lib "$library" '.result.id == $lib and .result.slug == "date-lib"' >/dev/null
     "$bin" --root app show date-lib --json | jq -e --arg id "$local_id" '.result.record.id == $id' >/dev/null
     "$bin" --root app show date-lib/restore-zone --json | jq -e --arg id "$record" '.result.record.id == $id' >/dev/null
