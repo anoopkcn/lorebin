@@ -210,6 +210,8 @@ The date test fails when the time zone test runs first.
   <b>Next step:</b>        Restore the time zone after the time zone test.</code></pre>
       <p>Give your teammate or coding agent the name <code>date-test</code>. They can also find the task in the inbox. Use <code>list --type work</code> to see just the tasks or <code>list --mine</code> to see the ones you hold.</p>
       <pre class="commands"><code><b>lorebin</b> list</code></pre>
+      <pre class="output"><code><span>aqx8</span>  [ready]           Fix the date test · <span>date-test</span> · now</code></pre>
+      <p>The inbox lists open tasks and incoming proposals together. The label on each row tells you which tasks are ready, which are blocked and which proposals you received.</p>
       <h3 id="dependencies">Put tasks in order</h3>
       <p>A task can wait for another one. Here the release depends on the fix.</p>
       <pre class="commands"><code><b>lorebin</b> add <span class="string">"Release the fix"</span> <span class="option">--slug</span> <var>release-fix</var> \
@@ -517,6 +519,7 @@ Review the inbox and tell me what you would accept.</code></pre>
 
       <h2 id="scripts">Scripts</h2>
       <p>Add <code class="nowrap">--json</code> to any command to get its result as JSON. The output is one object. <code>version</code> names the format and <code>result</code> holds the data. Error messages go to standard error.</p>
+      <p>Use <code>list --quiet</code> to get one ID per line. With <code>list --json</code>, read the tasks in <code>result.work</code> and the proposals in <code>result.proposals</code>. For the inbox and combined list, <code>--limit</code> caps the displayed rows across the whole list. In JSON and quiet output it applies separately to each group.</p>
       <pre class="commands"><code><b>lorebin</b> search <span class="string">"passes alone"</span> <span class="option">--json</span> \
   | jq <span class="option">-r</span> '.result.matches[].record.title'</code></pre>
       <pre class="output"><code>The date test passes alone</code></pre>

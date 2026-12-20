@@ -36,7 +36,8 @@ const Row = struct {
         return mem.order(u8, a.timestamp orelse "", b.timestamp orelse "") == .gt;
     }
 
-    fn label(row: Row, arena: mem.Allocator) !Str {
+    fn label(row: Row, arena: mem.Allocator, comptime section: Str) !Str {
+        if (comptime mem.eql(u8, section, "drafts")) return arena.print("draft {t}", .{row.type});
         if (row.direction) |direction| {
             if (mem.eql(u8, row.status.?, "pending")) return @tagName(direction);
             return arena.print("{t} {s}", .{ direction, row.status.? });
@@ -257,48 +258,34 @@ pub fn addDrafts(overview: *Overview, client: Session, r: api.Request) !void {
     abbreviate(&ids, s.project, reg, &.{visible});
 }
 
-pub fn print(overview: Overview, p: Project, out: Output) !void {
-    const result = overview.items;
+pub fn print(overview: Overview, p: Project, out: Output, request: api.Request) !void {
+    var result = overview.items;
     if (out.json) return out.result(result);
-    const w = out.term.writer;
-    const now: u64 = @intCast(std.Io.Timestamp.now(p.io, .real).toMilliseconds());
+    if (out.quiet) {
+        inline for (sections) |field| {
+            for (@field(result, field)) |row| try out.printId(row.id);
+        }
+        return;
+    }
     var list = out.list();
-    if (out.tty and !out.quiet) {
-        if (overview.summary) |summary| {
-            try list.overview(summary.records, summary.boxes);
-            try w.writeByte('\n');
-        }
-    }
     list.key_width = 0;
+    var shown: usize = 0;
     inline for (sections) |field| {
-        for (@field(result, field)) |row| list.measure(row.key(out.tty));
+        const rows = &@field(result, field);
+        if (request.limit) |n| rows.* = rows.*[0..@min(rows.len, n - shown)];
+        shown += rows.len;
+        for (rows.*) |row| list.measure(row.key(out.tty));
     }
-    var started = false;
+    if (shown == 0) return out.term.writer.writeAll(if (request.all) "No matching items in this project.\n" else "No matching items in the inbox.\n");
+    const now: u64 = @intCast(std.Io.Timestamp.now(p.io, .real).toMilliseconds());
     inline for (sections) |field| {
-        const heading = comptime &[_]u8{std.ascii.toUpper(field[0])} ++ field[1..];
-        const rows = @field(result, field);
-        if (rows.len > 0) {
-            if (!out.quiet) {
-                if (started) try w.writeByte('\n');
-                started = true;
-                try terminal.write(out.term, .bold, heading);
-                const total = @field(result.counts, field);
-                if (total > rows.len) try terminal.line(out.term, .dim, "  {d} of {d}", .{ rows.len, total }) else try terminal.line(out.term, .dim, "  {d}", .{total});
-            }
-            list.started = false;
-            for (rows) |row| {
-                if (out.quiet) {
-                    try out.printId(row.id);
-                    continue;
-                }
-                const label = try row.label(p.arena);
-                const when = try terminal.age(p.arena, now, row.timestamp);
-                const note = if (row.actor) |owner| try p.arena.print("({s}){s}{s}", .{ owner, if (when.len == 0) "" else " · ", when }) else when;
-                try list.annotated(row.key(out.tty), label, row.title, row.slug, if (note.len == 0) null else note);
-            }
+        for (@field(result, field)) |row| {
+            const label = try row.label(p.arena, field);
+            const when = try terminal.age(p.arena, now, row.timestamp);
+            const note = if (row.actor) |owner| try p.arena.print("({s}){s}{s}", .{ owner, if (when.len == 0) "" else " · ", when }) else when;
+            try list.annotated(row.key(out.tty), label, row.title, row.slug, if (note.len == 0) null else note);
         }
     }
-    if (!started and !out.quiet) try w.writeAll("No matching items in this project.\n");
 }
 
 test "the inbox shows active work and only the combined view includes saved knowledge" {
@@ -320,7 +307,7 @@ test "the inbox shows active work and only the combined view includes saved know
     try testing.expectEqual(2, (try load(s, null, reader, .{ .op = .overview, .all = true, .limit = 2 })).items.records.len);
 }
 
-test "the terminal overview starts with totals for all visible items before limiting each section" {
+test "a shared inbox starts with the first visible item in terminals and pipes" {
     const testing = std.testing;
     var tmp: @import("TestProject.zig") = undefined;
     const p = try tmp.open();
@@ -338,20 +325,18 @@ test "the terminal overview starts with totals for all visible items before limi
         _ = try api.perform(s, null, author, .{ .op = .propose, .text = body });
     }
 
-    const request: api.Request = .{ .op = .overview, .limit = 1, .updated = true };
+    const request: api.Request = .{ .op = .overview, .updated = true };
     const overview = try load(s, null, editor, request);
     var buffer: [1024]u8 = undefined;
-    var w = std.Io.Writer.fixed(&buffer);
-    var out: Output = .{ .term = .{ .writer = &w, .mode = .no_color }, .tty = true, .json = false };
-    try overview.print(p, out);
-    try testing.expect(mem.startsWith(u8, w.buffered(), "1 work · 2 findings · 0 decisions · 1 inbox · 0 outbox\n\nWork  1\n"));
-    try testing.expect(mem.find(u8, w.buffered(), "Proposals  1") != null);
-    try testing.expect(mem.find(u8, w.buffered(), "Records  ") == null);
-
-    w.end = 0;
-    out.tty = false;
-    try overview.print(p, out);
-    try testing.expect(mem.startsWith(u8, w.buffered(), "Work  1\n"));
+    for ([_]bool{ true, false }) |tty| {
+        var w = std.Io.Writer.fixed(&buffer);
+        const out: Output = .{ .term = .{ .writer = &w, .mode = .no_color }, .tty = tty, .json = false };
+        try overview.print(p, out, request);
+        try testing.expect(mem.startsWith(u8, w.buffered(), overview.items.work[0].key(tty)));
+        try testing.expectEqual(2, mem.count(u8, w.buffered(), "\n"));
+        try testing.expect(mem.find(u8, w.buffered(), "[ready]") != null);
+        try testing.expect(mem.find(u8, w.buffered(), "[received]") != null);
+    }
     const own = try load(s, null, worker, request);
     try testing.expectEqual(Suggestion.Counts{ .inbox = 0, .outbox = 0 }, own.summary.?.boxes.?);
     try testing.expect((try load(s, null, editor, .{ .op = .overview, .all = true })).summary == null);

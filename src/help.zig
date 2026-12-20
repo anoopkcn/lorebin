@@ -555,6 +555,9 @@ pub fn command(cmd: Command) Page {
             \\--all, also includes archived proposals and private drafts.
             \\Use --records --all to include superseded records.
             \\
+            \\In the inbox and combined view, --limit caps the whole display.
+            \\With --json or --quiet, the limit applies separately to each group.
+            \\
             \\Use --type work to inspect the queue. With --json, match each
             \\top-level .attempts entry to a task by its ID in .result.
             \\Use 'show ID --handoff' to read the next step on open work.

@@ -2000,7 +2000,7 @@ fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
         if (request.needs_me and request.all) return error.InvalidInput;
         var overview = (try c.send(request)).overview orelse return error.InvalidResponse;
         if (request.all) try overview.addDrafts(c, request);
-        return overview.print(p, out);
+        return overview.print(p, out, request);
     }
     if (cmd == .project) {
         if (cmd.project == .join) try share.join(s, init.environ_map, try args.one()) else {

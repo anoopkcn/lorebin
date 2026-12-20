@@ -212,7 +212,10 @@ mkdir browse
     cd browse
     export XDG_DATA_HOME="$tmp/browse/data"
     "$bin" project --init >/dev/null
-    test "$("$bin" list)" = "No matching items in this project."
+    test "$("$bin" list)" = "No matching items in the inbox."
+    test "$("$bin" list --all)" = "No matching items in this project."
+    test -z "$("$bin" list --mine)"
+    test "$("$bin" list --needs-me)" = "No matching items in the inbox."
     test -z "$("$bin" list --quiet)"
     expect_error 2 list --limit 0
     expect_error 2 list --type draft
@@ -226,12 +229,23 @@ mkdir browse
     new=$("$bin" add --type finding "Revised finding" --supersedes "$old")
     decision=$("$bin" add "Selected method" --type decision)
     "$bin" list >summary
-    grep -E '^(Work|Proposals|Drafts|Records) ' summary >headings
-    printf 'Work  2\nProposals  1\n' | cmp - headings
+    test "$(wc -l <summary)" -eq 3
+    "$bin" list --limit 1 >limited
+    test "$(wc -l <limited)" -eq 1
+    test "$(awk '{print $1}' limited)" = "$(awk 'NR == 1 {print $1}' summary)"
     grep -F "$first" summary | grep -Fq '[ready]'
     grep -F "$second" summary | grep -Fq '[blocked]'
     grep -F "$proposal" summary | grep -Fq '[received]'
     "$bin" list --json | jq -e '.result | .records == [] and .drafts == []' >/dev/null
+    test "$("$bin" list --needs-me | awk 'NR == 1 {print $1}')" = "$proposal"
+    test "$("$bin" list --blocked | awk 'NR == 1 {print $1}')" = "$second"
+    test "$("$bin" list --drafts | awk 'NR == 1 {print $1}')" = "$draft"
+    test "$("$bin" list --proposals | awk 'NR == 1 {print $1}')" = "$proposal"
+    claim=$("$bin" claim "$first")
+    "$bin" list --mine >mine
+    test "$(awk 'NR == 1 {print $1}' mine)" = "$first"
+    grep -Fq "$claim" mine
+    "$bin" claim "$claim" --release >/dev/null
     test "$("$bin" list --drafts --quiet)" = "$draft"
     test "$("$bin" list --blocked --quiet)" = "$second"
     test "$("$bin" list --needs-me --quiet)" = "$proposal"
@@ -247,7 +261,12 @@ mkdir browse
     test "$longer" = "$(printf '%.7s' "$draft")"
     "$bin" show "$longer" --json | jq -e '.result.title == "Updated private change"' >/dev/null
     "$bin" show "$(printf '%.6s' "$proposal")" | grep -q 'Proposed change'
-    "$bin" list --all --limit 1 | grep -Fxq 'Records  1 of 3'
+    "$bin" list --all >combined
+    test "$(wc -l <combined)" -eq 7
+    grep -F "$draft" combined | grep -Fq '[draft finding]'
+    awk 'NR <= 3 {print $1}' combined >expected
+    "$bin" list --all --limit 3 | awk '{print $1}' | cmp - expected
+    test "$("$bin" list --all --limit 1 --quiet | wc -l)" -eq 4
     "$bin" list --all --limit 1 --json | jq -e '
         .result | .counts == {work:2, proposals:1, drafts:1, records:3} and
         all(.work, .proposals, .drafts, .records; length == 1) and

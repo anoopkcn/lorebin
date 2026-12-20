@@ -177,29 +177,6 @@ pub fn omitted(list: List, count: usize, unit: enum { record, match, passage }, 
     try terminal.line(list.term, .dim, "{d} {t}{s} omitted.{s}", .{ count, unit, plural, if (adjustable) " Use --limit or --max-bytes to show more." else "" });
 }
 
-pub fn overview(list: List, counts: Record.Counts, boxes: ?Suggestion.Counts) !void {
-    var buf: [320]u8 = undefined;
-    var line = Io.Writer.fixed(&buf);
-    try line.print("{d} work", .{counts.get(.work)});
-    for ([_]Record.Kind{ .finding, .decision, .observation, .constraint }) |kind| {
-        const n = counts.get(kind);
-        if (n == 0 and (kind == .observation or kind == .constraint)) continue;
-        try line.print(" · {d} {t}{s}", .{ n, kind, if (n == 1) "" else "s" });
-    }
-    if (boxes) |n| try line.print(" · {d} inbox · {d} outbox", .{ n.inbox, n.outbox }) else try line.writeAll(" · inbox and outbox unavailable");
-    const separator = " · ";
-    var rest = line.buffered();
-    while (list.columns != 0) {
-        const end = terminal.lineEnd(rest, 0, list.columns);
-        if (end == rest.len) break;
-        const margin = @min(rest.len, end + separator.len);
-        const split = mem.findLast(u8, rest[0..margin], separator) orelse mem.find(u8, rest, separator) orelse break;
-        try list.value(0, rest[0..split], .dim);
-        rest = rest[split + separator.len ..];
-    }
-    try list.value(0, rest, .dim);
-}
-
 const SuggestionView = enum { brief, full, history };
 
 pub fn suggestion(list: *List, s: Suggestion, box: Suggestion.Box, view: SuggestionView) !void {
@@ -407,28 +384,6 @@ test "a terminal list aligns slugs and wrapped titles across mixed labels and ID
         \\d56r7  [decision]  Use a cache · lru
         \\
     , w.buffered());
-}
-
-test "the overview handles empty counts and unavailable proposal boxes" {
-    var buf: [256]u8 = undefined;
-    var w = Io.Writer.fixed(&buf);
-    const list: List = .{ .term = .{ .writer = &w, .mode = .no_color }, .columns = 80 };
-    try list.overview(.initDefault(0, .{ .finding = 9 }), .{ .inbox = 1, .outbox = 2 });
-    try list.overview(.initFill(1), null);
-    try std.testing.expectEqualStrings(
-        \\0 work · 9 findings · 0 decisions · 1 inbox · 2 outbox
-        \\1 work · 1 finding · 1 decision · 1 observation · 1 constraint
-        \\inbox and outbox unavailable
-        \\
-    , w.buffered());
-}
-
-test "a narrow overview keeps each count with its label" {
-    var buf: [128]u8 = undefined;
-    var w = Io.Writer.fixed(&buf);
-    const list: List = .{ .term = .{ .writer = &w, .mode = .no_color }, .columns = 40 };
-    try list.overview(.initDefault(0, .{ .work = 1, .finding = 9 }), .{ .inbox = 0, .outbox = 0 });
-    try std.testing.expectEqualStrings("1 work · 9 findings · 0 decisions\n0 inbox · 0 outbox\n", w.buffered());
 }
 
 test "record details align file names and multiline text" {
