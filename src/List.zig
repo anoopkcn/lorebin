@@ -21,7 +21,7 @@ short_ids: ?ShortIds = null,
 spaced: bool = false,
 started: bool = false,
 shared_paths: bool = false,
-layout: enum { details, compact, listing } = .details,
+layout: enum { details, compact } = .details,
 
 const label_width: usize = 16;
 
@@ -55,15 +55,11 @@ pub fn recordLabel(kind: Record.Kind, status: ?Str) Str {
 }
 
 pub fn recordTitle(list: *List, id: Str, kind: Record.Kind, status: ?Str, title: Str, slug: ?Str) !void {
-    if (list.layout == .listing) {
-        const state: ?Str = if (kind != .task) null else if (mem.eql(u8, status.?, "CLOSED")) "closed" else "open";
-        return list.typedRow(id, kind, title, slug, &.{state});
-    }
     try list.header(id, recordLabel(kind, status), if (kind == .task) statusColor(status.?) else null, title, slug);
 }
 
 pub fn header(list: *List, id: Str, label: Str, color: ?Color, title: Str, slug: ?Str) !void {
-    if (list.layout == .compact) return list.row(.item, list.displayKey(id), label, color, title, slug, &.{});
+    if (list.layout == .compact) return list.row(.item, list.displayKey(id), label, color, title, slug);
     try list.item(id, label, color, null);
     try list.titleField(title);
     if (slug) |name| try list.idField("Slug", name);
@@ -88,34 +84,22 @@ pub fn record(list: *List, s: Record.Summary) !void {
     }
 }
 
-pub fn overviewCounts(list: List, tasks: usize, inbox: ?usize) !void {
-    var buf: [96]u8 = undefined;
-    var line = Io.Writer.fixed(&buf);
-    try line.print("{d} open task{s}", .{ tasks, if (tasks == 1) "" else "s" });
-    if (inbox) |n| {
-        try line.print(" · {d} inbox item{s}", .{ n, if (n == 1) "" else "s" });
-        if (list.columns != 0 and terminal.endColumn(line.buffered(), 0) > list.columns)
-            return terminal.line(list.term, .dim, "{d} open · {d} inbox", .{ tasks, n });
-    }
-    try terminal.line(list.term, .dim, "{s}", .{line.buffered()});
-}
-
-pub fn recordCounts(list: List, counts: Record.Counts) !void {
+pub fn typeCounts(list: List, counts: Record.Counts) !void {
     var buf: [256]u8 = undefined;
     var line = Io.Writer.fixed(&buf);
-    const kinds = std.enums.values(Record.Kind);
-    var total: usize = 0;
-    for (kinds) |kind| total += counts.get(kind);
-    try line.print("{d} record{s}", .{ total, if (total == 1) "" else "s" });
-    const prefix = line.end;
-    for (kinds) |kind| {
+    var start: usize = 0;
+    for (std.enums.values(Record.Kind)) |kind| {
         const n = counts.get(kind);
-        if (n == 0) continue;
-        const label = if (kind == .task) "closed task" else @tagName(kind);
-        try line.print(" · {d} {s}{s}", .{ n, label, if (n == 1) "" else "s" });
+        const end = line.end;
+        if (end != 0) try line.writeAll(" · ");
+        const next_start = line.end;
+        try line.print("{d} {t}{s}", .{ n, kind, if (n == 1) "" else "s" });
+        if (end != 0 and list.columns != 0 and terminal.endColumn(line.buffered()[start..], 0) > list.columns) {
+            try terminal.line(list.term, .dim, "{s}", .{line.buffered()[start..end]});
+            start = next_start;
+        }
     }
-    if (list.columns != 0 and terminal.endColumn(line.buffered(), 0) > list.columns) line.end = prefix;
-    try terminal.line(list.term, .dim, "{s}", .{line.buffered()});
+    try terminal.line(list.term, .dim, "{s}", .{line.buffered()[start..]});
 }
 
 pub fn details(list: *List, arena: mem.Allocator, summary: Record.Summary, data: anytype) !void {
@@ -194,18 +178,14 @@ pub fn omitted(list: List, count: usize, unit: enum { record, match, passage }, 
 const SuggestionView = enum { brief, full, history };
 
 pub fn suggestion(list: *List, s: Suggestion, box: Suggestion.Box, view: SuggestionView, sender: Str) !void {
-    if (list.layout == .listing) {
-        try list.typedRow(s.id, s.type, s.title, s.slug, &.{@tagName(s.state.status)});
-    } else {
-        var buf: [32]u8 = undefined;
-        const label = std.fmt.bufPrint(&buf, "{t} {t}", .{ s.state.status, s.type }) catch unreachable;
-        if (list.layout == .compact) list.table_column = list.key_width + label.len + 6;
-        try list.header(s.id, label, switch (s.state.status) {
-            .pending, .accepting => .yellow,
-            .accepted => .green,
-            .dismissed, .withdrawn => .dim,
-        }, s.title, s.slug);
-    }
+    var buf: [32]u8 = undefined;
+    const label = std.fmt.bufPrint(&buf, "{t} {t}", .{ s.state.status, s.type }) catch unreachable;
+    if (list.layout == .compact) list.table_column = list.key_width + label.len + 6;
+    try list.header(s.id, label, switch (s.state.status) {
+        .pending, .accepting => .yellow,
+        .accepted => .green,
+        .dismissed, .withdrawn => .dim,
+    }, s.title, s.slug);
     if (view != .brief or (box == .inbox and !s.state.isLocal())) try list.idField("From", sender);
     if (box == .outbox) try list.idField("To", s.state.recipient);
     if (view != .history or s.state.status == .accepting) {
@@ -220,11 +200,6 @@ pub fn suggestion(list: *List, s: Suggestion, box: Suggestion.Box, view: Suggest
 pub fn suggestionDetails(list: *List, project: Project, s: Suggestion, draft: Record, view: SuggestionView) !void {
     try list.suggestion(s, s.state.boxFor(project.id.?), view, try s.senderLabel(project));
     try list.contentDetails(project.arena, draft.summary, draft, view != .full);
-    if (view == .brief) {
-        if (draft.content.evidence) |e| try list.field("Evidence", e);
-        if (draft.content.next) |next| try list.field("Next step", next);
-        return;
-    }
     try list.links(project.arena, draft.links);
     if (draft.files.len != 0) try list.field("Files", try mem.join(project.arena, ", ", draft.files));
     if (draft.tags.len != 0) try list.field("Tags", try mem.join(project.arena, ", ", draft.tags));
@@ -257,7 +232,7 @@ pub fn history(list: *List, entries: []const Suggestion.Entry) !void {
             .accepted => .{ "accepted", .green },
             .dismissed, .withdrawn => .{ @tagName(entry.event), .dim },
         };
-        try list.row(.event, entry.timestamp orelse "Time unknown", label, color, entry.project, null, &.{});
+        try list.row(.event, entry.timestamp orelse "Time unknown", label, color, entry.project, null);
         if (entry.title) |title| try list.field("Title", title);
         if (entry.reviewer) |name| try list.field("Reviewer", name);
         if (entry.record_id) |id| try list.idField("Record", id);
@@ -272,23 +247,22 @@ pub fn history(list: *List, entries: []const Suggestion.Entry) !void {
 }
 
 pub fn item(list: *List, id: Str, label: Str, color: ?Color, title: ?Str) !void {
-    try list.row(.item, list.displayKey(id), label, color, title, null, &.{});
+    try list.row(.item, list.displayKey(id), label, color, title, null);
 }
 
-pub fn typedRow(list: *List, id: Str, kind: Record.Kind, title: Str, slug: ?Str, notes: []const ?Str) !void {
-    try list.row(.listed, list.displayKey(id), @tagName(kind), null, title, slug, notes);
+pub fn typedRow(list: *List, id: Str, kind: Record.Kind, title: Str, slug: ?Str) !void {
+    try list.row(.listed, list.displayKey(id), @tagName(kind), null, title, slug);
 }
 
 fn stackTitle(list: List, column: usize) bool {
     return list.columns != 0 and list.columns < column + 16;
 }
 
-fn row(list: *List, kind: enum { item, listed, event }, key: Str, label: Str, color: ?Color, title: ?Str, slug: ?Str, notes: []const ?Str) !void {
+fn row(list: *List, kind: enum { item, listed, event }, key: Str, label: Str, color: ?Color, title: ?Str, slug: ?Str) !void {
     list.key_width = @max(list.key_width, key.len);
     const w = list.term.writer;
     const used = list.key_width + 4 + label.len;
     const column = if (kind == .listed) used + 2 else @max(used + 2, list.table_column orelse list.key_width + 4 + label_width);
-    if (kind == .listed and list.columns != 0) list.table_column = column;
     const stacked = list.stackTitle(column);
     if (list.started and (list.spaced or stacked)) try w.writeByte('\n');
     list.started = true;
@@ -304,7 +278,7 @@ fn row(list: *List, kind: enum { item, listed, event }, key: Str, label: Str, co
     if (stacked) try w.writeAll("\n  ") else try w.splatByteAll(' ', column - used);
     const indent = if (stacked) 2 else column;
     const tint = if (kind == .event) terminal.id_color else terminal.title_color;
-    if (slug == null and notes.len == 0) return list.value(indent, text, tint);
+    const name = slug orelse return list.value(indent, text, tint);
     var rest = text;
     while (true) {
         const end = if (list.columns > indent) terminal.lineEnd(rest, indent, list.columns) else rest.len;
@@ -314,28 +288,16 @@ fn row(list: *List, kind: enum { item, listed, event }, key: Str, label: Str, co
         try w.splatByteAll(' ', indent);
         rest = mem.trimStart(u8, rest[end..], " \t");
     }
-    var col = terminal.endColumn(rest, indent);
-    if (slug) |name| col = try list.trailing(indent, col, name, terminal.id_color);
-    for (notes) |note| {
-        const extra = note orelse continue;
-        if (extra.len != 0) col = try list.trailing(indent, col, extra, .dim);
-    }
-    try w.writeByte('\n');
-}
-
-fn trailing(list: List, indent: usize, col: usize, text: Str, color: Color) !usize {
-    const w = list.term.writer;
+    const col = terminal.endColumn(rest, indent);
     var lead: Str = " · ";
-    var start = col;
-    if (list.columns > indent and terminal.endColumn(text, terminal.endColumn(lead, col)) > list.columns) {
+    if (list.columns > indent and terminal.endColumn(name, terminal.endColumn(lead, col)) > list.columns) {
         try w.writeByte('\n');
         try w.splatByteAll(' ', indent);
         lead = "· ";
-        start = indent;
     }
     try terminal.write(list.term, .dim, lead);
-    try terminal.write(list.term, color, text);
-    return terminal.endColumn(text, terminal.endColumn(lead, start));
+    try terminal.write(list.term, terminal.id_color, name);
+    try w.writeByte('\n');
 }
 
 pub fn field(list: List, label: Str, text: Str) !void {
@@ -392,13 +354,13 @@ fn value(list: List, indent: usize, text: Str, color: ?Color) !void {
 test "a terminal list aligns slugs and wrapped titles across mixed labels and ID lengths" {
     var buf: [256]u8 = undefined;
     var w = Io.Writer.fixed(&buf);
-    var list: List = .{ .term = .{ .writer = &w, .mode = .no_color }, .columns = 40, .key_width = 0, .layout = .listing };
+    var list: List = .{ .term = .{ .writer = &w, .mode = .no_color }, .columns = 40, .key_width = 0 };
     const records = [_]Record.Summary{
         mem.zeroInit(Record.Summary, .{ .id = "zs7s", .type = .fact, .title = "Investigate slow builds", .slug = "slow-builds" }),
         mem.zeroInit(Record.Summary, .{ .id = "d56r7", .type = .rule, .title = "Use a cache", .slug = "lru" }),
     };
     for (records) |entry| list.measure(entry.id);
-    for (records) |entry| try list.record(entry);
+    for (records) |entry| try list.typedRow(entry.id, entry.type, entry.title, entry.slug);
     try std.testing.expectEqualStrings(
         \\zs7s   [fact]  Investigate slow builds
         \\               · slow-builds
@@ -407,23 +369,22 @@ test "a terminal list aligns slugs and wrapped titles across mixed labels and ID
     , w.buffered());
 }
 
-test "each view has one summary line even in a narrow terminal" {
+test "type counts include zeros and wrap between types in a narrow terminal" {
     var buf: [256]u8 = undefined;
     var w = Io.Writer.fixed(&buf);
     var list: List = .{ .term = .{ .writer = &w, .mode = .no_color }, .columns = 100 };
     const counts = Record.Counts.initDefault(0, .{ .task = 2, .rule = 1, .note = 3, .fact = 1 });
-    try list.overviewCounts(0, 1);
-    try list.recordCounts(counts);
-    try list.recordCounts(.initFill(0));
-    list.columns = 24;
-    try list.overviewCounts(2, 0);
-    try list.recordCounts(counts);
+    try list.typeCounts(counts);
+    try list.typeCounts(.initFill(0));
+    try list.typeCounts(.initDefault(0, .{ .fact = 1, .rule = 2 }));
+    list.columns = 17;
+    try list.typeCounts(counts);
     try std.testing.expectEqualStrings(
-        \\0 open tasks · 1 inbox item
-        \\7 records · 2 closed tasks · 3 notes · 1 fact · 1 rule
-        \\0 records
-        \\2 open · 0 inbox
-        \\7 records
+        \\2 tasks · 3 notes · 1 fact · 1 rule
+        \\0 tasks · 0 notes · 0 facts · 0 rules
+        \\0 tasks · 0 notes · 1 fact · 2 rules
+        \\2 tasks · 3 notes
+        \\1 fact · 1 rule
         \\
     , w.buffered());
 }

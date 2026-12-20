@@ -80,6 +80,7 @@ pub const Request = struct {
     blocked: bool = false,
     needs_me: bool = false,
     review: bool = false,
+    compact: bool = false,
 
     pub fn jsonStringify(request: Request, writer: *std.json.Stringify) !void {
         try writer.beginObject();
@@ -87,7 +88,7 @@ pub const Request = struct {
             const value = @field(request, name);
             const omit = if (comptime eq(name, "commit"))
                 value == null
-            else if (comptime eq(name, "blocked") or eq(name, "needs_me") or eq(name, "review"))
+            else if (comptime eq(name, "blocked") or eq(name, "needs_me") or eq(name, "review") or eq(name, "compact"))
                 !value
             else
                 false;
@@ -797,7 +798,13 @@ pub fn perform(s: State, registry: ?Registry, actor: Principal, r: Request) anye
         .timeline, .inspect, .list, .overview, .status, .history, .suggestions, .events, .policy => true,
         else => false,
     };
-    if (read) return apply(s, registry, actor, r);
+    if (read) {
+        const reply = try apply(s, registry, actor, r);
+        if (r.compact and (r.op == .list or r.op == .suggestions)) {
+            return .{ .overview = try Overview.fromList(s, registry, actor, reply) };
+        }
+        return reply;
+    }
     var hash: Str = "";
     if (r.key) |key| {
         if (key.len == 0 or key.len > 255) return error.InvalidInput;

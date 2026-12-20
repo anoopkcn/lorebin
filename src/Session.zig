@@ -45,6 +45,16 @@ pub fn send(c: Session, request: api.Request) !api.Reply {
     return api.perform(s, reg, .{ .name = c.actor }, r);
 }
 
+pub fn sendList(c: Session, out: Output, request: api.Request) !api.Reply {
+    if (!out.tty or out.quiet or !try c.shared()) return c.send(request);
+    var r = request;
+    r.compact = true;
+    return c.send(r) catch |err| switch (err) {
+        error.InvalidInput => c.send(request),
+        else => err,
+    };
+}
+
 pub fn publish(c: Session, out: Output, r: api.Request, draft: bool) !void {
     if (draft) {
         const s = c.state;
@@ -145,22 +155,28 @@ pub fn draftData(c: Session, id: Str) !DraftData {
     return c.readDraft(q, true);
 }
 
-pub fn drafts(c: Session, out: Output, cmd: commands.Draft, id: ?Str, title: ?Str, message: ?Str, suggest: bool) !void {
+pub fn listDrafts(c: Session, out: Output, limit: ?usize) !void {
+    const s = c.state;
+    if (!out.json and !out.quiet) {
+        var overview: @import("Overview.zig") = .{};
+        try overview.addDrafts(c, .{ .op = .overview, .limit = limit });
+        return overview.printRows(out);
+    }
+    var items: std.ArrayList(Draft) = .empty;
+    const q = try s.prepare("SELECT id,body,base,target,request FROM drafts ORDER BY rowid", .{});
+    defer _ = sql.sqlite3_finalize(q);
+    while (try sqlite.step(q)) {
+        try items.append(s.project.arena, (try c.readDraft(q, false)).item);
+        if (items.items.len == limit) break;
+    }
+    if (out.json) return out.result(items.items);
+    for (items.items) |item| try out.printId(item.id);
+}
+
+pub fn drafts(c: Session, out: Output, cmd: commands.Draft, id: Str, title: ?Str, message: ?Str, suggest: bool) !void {
     const s = c.state;
     const p = s.project;
-    if (cmd == .list) {
-        var items: std.ArrayList(Draft) = .empty;
-        const q = try s.prepare("SELECT id,body,base,target,request FROM drafts ORDER BY rowid", .{});
-        defer _ = sql.sqlite3_finalize(q);
-        while (try sqlite.step(q)) try items.append(p.arena, (try c.readDraft(q, false)).item);
-        if (out.json) return out.result(items.items);
-        var list = out.list();
-        for (items.items) |item| {
-            if (out.quiet) try out.printId(item.id) else try list.typedRow(item.id, item.kind, item.title, null, &.{"draft"});
-        }
-        return;
-    }
-    const data = try c.draftData(id.?);
+    const data = try c.draftData(id);
     const d = data.item;
     if (cmd == .edit) {
         var rec = data.record;

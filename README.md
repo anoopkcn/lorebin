@@ -77,7 +77,7 @@ lorebin recall "date test"
   Path:             .lorebin/records/86rvt6tmrj5c/RECORD.md:8
 ```
 
-Run `lorebin list --records` to see the fact. In a terminal, the first line shows the total number of records and, when space allows, a count for each type.
+Run `lorebin list --records` to see the fact. This view includes saved notes, facts, rules and closed tasks. The terminal header shows all four counts, including zeros.
 
 To edit the fact, pass its ID or a unique prefix to `lorebin edit`. For the example above, that would be `lorebin edit 86rv`.
 
@@ -91,7 +91,15 @@ lorebin add "Fix the date test" --slug date-test \
 lorebin edit date-test --append Attempts --message "Clearing the test cache did not help."
 ```
 
-Run `lorebin list` to see the task in the overview. In a terminal, the first line shows how many tasks are open and how many suggestions are in your inbox. The totals include items beyond `--limit`.
+Run `lorebin list` to see the task in the overview. Text output shows the first 15 rows by default. Use `--limit 30` to see more. The header counts all open tasks and incoming suggestions by type before applying the limit. For example, an open task and a task suggestion together show as `2 tasks`. The suggestion becomes an open task when you accept it.
+
+Each row shows a short ID, the type in brackets, the title and the slug if you set one. Suggestion IDs start with `s-` and draft IDs start with `d-`. Piping the output preserves full IDs. `--quiet` and `--json` return all matches unless you set `--limit`.
+
+```text
+1 task · 0 notes · 0 facts · 0 rules
+
+aqx8  [task]  Fix the date test · date-test
+```
 
 Anyone working in this project can use the task's short name, `date-test`, to read the handoff.
 

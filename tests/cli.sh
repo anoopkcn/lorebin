@@ -227,7 +227,7 @@ mkdir browse
     first=$("$bin" add "First task")
     second=$("$bin" add "Waiting task" --requires "$first")
     suggestion=$("$bin" add --type fact "Suggested change" --inbox)
-    draft=$("$bin" add --type fact "Private change" --draft)
+    draft=$("$bin" add --type fact "Private change" --draft --slug private-change)
     old=$("$bin" add --type fact "Original finding")
     new=$("$bin" add --type fact "Revised finding" --supersedes "$old")
     decision=$("$bin" add "Selected method" --type rule)
@@ -236,18 +236,20 @@ mkdir browse
     "$bin" list --limit 1 >limited
     test "$(wc -l <limited)" -eq 1
     test "$(awk '{print $1}' limited)" = "$(awk 'NR == 1 {print $1}' summary)"
-    grep -Fq "$first    [task]  First task · ready" summary
-    grep -Fq "$second    [task]  Waiting task · blocked" summary
-    grep -Fq "$suggestion  [fact]  Suggested change · received" summary
-    "$bin" list --json | jq -e '.result | .records == [] and .drafts == []' >/dev/null
-    test "$("$bin" list --needs-me | awk 'NR == 1 {print $1}')" = "$suggestion"
-    test "$("$bin" list --blocked | awk 'NR == 1 {print $1}')" = "$second"
-    test "$("$bin" list --drafts)" = "$draft  [fact]  Private change · draft"
+    grep -Fxq "$first    [task]  First task" summary
+    grep -Fxq "$second    [task]  Waiting task" summary
+    grep -Fxq "$suggestion  [fact]  Suggested change" summary
+    "$bin" list --json | jq -e '
+        .result | .records == [] and .drafts == [] and
+        (.tasks | map(.status) | sort) == ["blocked","ready"] and .suggestions[0].direction == "received"
+    ' >/dev/null
+    test "$("$bin" list --needs-me)" = "$suggestion  [fact]  Suggested change"
+    test "$("$bin" list --blocked)" = "$second  [task]  Waiting task"
+    test "$("$bin" list --drafts)" = "$draft  [fact]  Private change · private-change"
     test "$("$bin" list --inbox | awk 'NR == 1 {print $1}')" = "$suggestion"
     claim=$("$bin" claim "$first")
-    "$bin" list --mine >mine
-    test "$(awk 'NR == 1 {print $1}' mine)" = "$first"
-    grep -Fq "$claim" mine
+    test "$("$bin" list --mine)" = "$first  [task]  First task"
+    "$bin" list --mine --json | jq -e --arg claim "$claim" '.attempts | any(.id == $claim)' >/dev/null
     "$bin" claim "$claim" --release >/dev/null
     test "$("$bin" list --drafts --quiet)" = "$draft"
     test "$("$bin" list --blocked --quiet)" = "$second"
@@ -266,7 +268,7 @@ mkdir browse
     "$bin" show "$(printf '%.6s' "$suggestion")" | grep -q 'Suggested change'
     "$bin" list --all >combined
     test "$(wc -l <combined)" -eq 7
-    grep -Fq "$draft  [fact]  Updated private change · draft" combined
+    grep -Fxq "$draft  [fact]  Updated private change · private-change" combined
     awk 'NR <= 3 {print $1}' combined >expected
     "$bin" list --all --limit 3 | awk '{print $1}' | cmp - expected
     test "$("$bin" list --all --limit 1 --quiet | wc -l)" -eq 4
@@ -279,11 +281,15 @@ mkdir browse
     test "$("$bin" list --type fact --quiet)" = "$suggestion"
     test "$("$bin" list --records --type fact --quiet)" = "$new"
     "$bin" dismiss "$suggestion" >/dev/null
-    "$bin" list --all | grep -Fq "$suggestion  [fact]  Suggested change · received · dismissed"
+    "$bin" list --all | grep -Fxq "$suggestion  [fact]  Suggested change"
     "$bin" list --json | jq -e '.result | .suggestions == [] and all(.records[]; .type != "task")' >/dev/null
     "$bin" list --all --type fact --json | jq -e --arg old "$old" '
         .result | .suggestions[0].status == "dismissed" and any(.records[]; .id == $old and .status == "superseded")
     ' >/dev/null
+    "$bin" add "Another draft" --draft >/dev/null
+    test "$("$bin" list --drafts --limit 1)" = "$draft  [fact]  Updated private change · private-change"
+    test "$("$bin" list --drafts --limit 1 --quiet)" = "$draft"
+    expect_error 2 list --drafts --limit 0
 )
 
 mkdir activity
@@ -330,7 +336,8 @@ END
         "$bin" list --type task --json | jq -e '.result | map(.title) == ["Check 3","Check 2","Check 1"]' >/dev/null
         "$bin" list --type task --updated --ready --file main.zig --limit 2 --json | jq -e '.result | map(.title) == ["Check 1","Check 3"]' >/dev/null
         "$bin" list --type task --updated --reverse --limit 2 --json | jq -e '.result | map(.title) == ["Check 2","Check 3"]' >/dev/null
-        "$bin" list --type task --updated --limit 1 | grep -F 'Updated:' | grep -Fq "$updated"
+        test "$("$bin" list --type task --updated --limit 1)" = "$old  [task]  Check 1"
+        "$bin" list --type task --updated --limit 1 --json | jq -e --arg time "$updated" '.result[0].updated == $time' >/dev/null
     }
     check_activity
     test -z "$("$bin" search --brief updated)"
@@ -955,7 +962,8 @@ mkdir project-slugs
         sent=$("$bin" --root "$path" add "Check dates" --to app --source "$source_id" --message "Run the fixture.")
         "$bin" --root app show "$sent" --json | jq -e --arg sender "$sender" '
             .result | .sender == $sender and .sender_name == "date-lib" and (has("sender_slug") | not)' >/dev/null
-        "$bin" --root app list | grep -Fq "from date-lib ($sender)"
+        "$bin" --root app list --json | jq -e --arg sender "$sender" '
+            .result.suggestions | any(.sender == $sender and .sender_name == "date-lib")' >/dev/null
     done
     expect_error 4 --root app project --connect date-lib
     "$bin" show "$library/restore-zone" --full | grep -Fxq '# Quartz dates'
@@ -1038,6 +1046,10 @@ mkdir combined
     local_id=$("$bin" add --inbox "Check locally" --file cache.zig --tag fix)
     sent=$("$bin" add --to peer "Check there" --source cache --message "Reproduce.")
     incoming=$("$bin" --root ../peer add --to here "Check here" --source cache --message "Reproduce.")
+    "$bin" list --all >listing
+    grep -Fxq "$local_id  [task]  Check locally" listing
+    grep -Fxq "$incoming  [task]  Check here" listing
+    grep -Fxq "$sent  [task]  Check there" listing
     "$bin" list --json | jq -e --arg local "$local_id" --arg in "$incoming" '
         .result.suggestions | map(.id) == [$in,$local] and all(.direction == "received")
     ' >/dev/null
@@ -1049,10 +1061,10 @@ mkdir combined
     jq -e --arg local "$local_id" --arg in "$incoming" '
         .result | map(.id) == [$in,$local] and all(.box == "inbox")' inbox.json >/dev/null
     "$bin" list --inbox >listing
-    grep -Fq "From:             peer ($peer)" listing
+    grep -Fxq "$incoming  [task]  Check here" listing
     awk '/^s-/ {print $1}' listing >ids
     jq -r '.result[].id' inbox.json | cmp - ids
-    "$bin" list --outbox | grep -Fq "To:               $peer"
+    test "$("$bin" list --outbox)" = "$sent  [task]  Check there"
     test "$("$bin" list --outbox --quiet)" = "$sent"
     "$bin" list --inbox --tag fix --limit 1 --json | jq -e --arg id "$local_id" '.result | map(.id) == [$id]' >/dev/null
     "$bin" list --inbox --reverse --limit 2 --json | jq -e --arg a "$local_id" --arg b "$incoming" '.result | map(.id) == [$a,$b]' >/dev/null
@@ -1178,17 +1190,15 @@ mkdir suggestions
     cmp first second
     task=$(cat first)
     note=$(suggest --type fact)
-    test "$("$bin" --root receiver list --inbox)" = "$note  [fact]  Review cache · pending
-  From:             sender ($sender)
-
-$task  [task]  Review cache · pending
-  From:             sender ($sender)"
-    "$bin" --root sender list --outbox | grep -Fxq "  To:               $receiver"
+    test "$("$bin" --root receiver list --inbox)" = "$note  [fact]  Review cache
+$task  [task]  Review cache"
+    test "$("$bin" --root sender list --outbox)" = "$note  [fact]  Review cache
+$task  [task]  Review cache"
     "$bin" --root receiver show "$note" --full | grep -Fxq "  Origin:           $sender/$source_id"
     "$bin" --root receiver list --inbox --json | jq -e --arg task "$task" --arg note "$note" '
         .result | map(.id) == [$note,$task] and all(.status == "pending" and .body == null)' >/dev/null
     "$bin" --root receiver show "$note" --full --json | jq -e '.result.body | contains("expired entries")' >/dev/null
-    test "$("$bin" --root receiver list --ready)" = "$(cat receiver.id)  [task]  Evidence · open"
+    test "$("$bin" --root receiver list --ready)" = "$(cat receiver.id)  [task]  Evidence"
     "$bin" --root sender show "$task" --json | jq -e --arg recipient "$receiver" '.result.recipient == $recipient' >/dev/null
     expect_error 3 --root sender dismiss "$task"
     expect_error 3 --root receiver dismiss "$task" --withdraw
@@ -1197,9 +1207,7 @@ $task  [task]  Review cache · pending
     replacement=$(suggest)
     test "$replacement" != "$task"
     "$bin" --root receiver dismiss "$note" --message "Already fixed" >/dev/null
-    test "$("$bin" --root sender list --outbox --status dismissed)" = "$note  [fact]  Review cache · dismissed
-  To:               $receiver
-  Reason:           Already fixed"
+    test "$("$bin" --root sender list --outbox --status dismissed)" = "$note  [fact]  Review cache"
     suggest --type fact --json | jq -e --arg id "$note" '
         .result | .id == $id and .status == "dismissed" and .reason == "Already fixed"' >/dev/null
     revised=$(suggest --type fact --resubmit)
@@ -1261,7 +1269,7 @@ $task  [task]  Review cache · pending
         .result.history | map(.event) == ["submitted","changes_requested","review","follow_up","follow_up","accepted"]
         and .[0].revision == null and .[2].text == "Private review" and .[2].reviewer == "Alice"
         and .[2].branch == $branch and .[-1].record_id == $id and (.[-1].revision | length) == 64' >/dev/null
-    "$bin" --root receiver list --inbox --status accepted | grep -Fxq "  Record:           $accepted"
+    "$bin" --root receiver list --inbox --status accepted --json | jq -e --arg id "$accepted" '.result[0].record_id == $id' >/dev/null
     record=".lorebin/records/$accepted/RECORD.md"
     test "$(grep -Ec 'Private review|Which version|Version 2|Alice' "receiver/$record")" = 0
     grep -Fxq -- "- ORIGIN: $sender/$source_id" "receiver/$record"
@@ -1392,7 +1400,7 @@ mkdir typed-inbox
         .result | map(.type) == ["rule","note","fact","fact","task"]
         and all(.state == "suggested" and .status == "pending" and .box == "inbox" and .body == null)' >/dev/null
     "$bin" list --inbox --type rule --status pending --file retry --tag policy --json | jq -e --arg d "$decision" '.result | map(.id) == [$d]' >/dev/null
-    "$bin" list --inbox --type rule | grep -Eq '^  Data: +\{"limit":3\}$'
+    test "$("$bin" list --inbox --type rule)" = "$decision  [rule]  Limit retries"
     "$bin" show "$decision" --full | grep -Eq '^  Data: +\{"limit":3\}$'
     "$bin" show "$decision" --json | jq -e '
         .result | .subject == "retry.limit" and .conditions == [{"name":"env","value":"test"}]
@@ -1514,7 +1522,7 @@ mkdir local-inbox
     test "$("$bin" add --inbox "Inspect zircon")" = "$task"
     "$bin" show "$task" --full --json | jq -e '
         .result | .sender == .recipient and .source == null and .body == "" and .type == "task"' >/dev/null
-    test "$("$bin" --root ../inbox-clone list --inbox)" = "$task  [task]  Inspect zircon · pending"
+    test "$("$bin" --root ../inbox-clone list --inbox)" = "$task  [task]  Inspect zircon"
     test -z "$(git status --porcelain -- .lorebin)"
     "$bin" list --inbox --all --json | jq -e --arg task "$task" '.result | map(.id) == [$task]' >/dev/null
     expect_error 3 dismiss "$task" --withdraw
@@ -1531,7 +1539,7 @@ mkdir local-inbox
     record=".lorebin/records/$accepted/RECORD.md"
     grep -Fxq -- "- SUGGESTION: $task" "$record"
     test "$(grep -Ec '^- (ORIGIN|SOURCE):' "$record")" = 0
-    test "$("$bin" list --ready)" = "$accepted  [task]  Inspect zircon · open"
+    test "$("$bin" list --ready)" = "$accepted  [task]  Inspect zircon"
 
     suggest_note() {
         printf '## Finding\n\nCheck the expiry.\n' |
@@ -1601,7 +1609,7 @@ Check the expiry."
     first=$("$bin" add --inbox "Inspect the scratch directory")
     last=$("$bin" add --inbox "$long_title")
     "$bin" list --inbox >listing
-    printf '%s\n' "$last  [task]  $long_title · pending" "$first  [task]  Inspect the scratch directory · pending" | cmp - listing
+    printf '%s\n' "$last  [task]  $long_title" "$first  [task]  Inspect the scratch directory" | cmp - listing
     direct=$(printf '## Details\n\nDirect body.' | "$bin" add "Direct note" --type fact --file src/a --stdin)
     grep -Fxq 'Direct body.' ".lorebin/records/$direct/RECORD.md"
     "$bin" edit "$accepted" --slug zircon >/dev/null
@@ -1745,7 +1753,7 @@ mkdir references
         expect_problems --root local --json 2>err
         jq -e --arg why "$1" --arg target "$target" '
             .result | length == 2 and all(.target == $target and .reason == $why)' issues >/dev/null
-        test "$("$bin" --root local list --ready)" = "$task  [task]  Review quartz · open"
+        test "$("$bin" --root local list --ready)" = "$task  [task]  Review quartz"
         "$bin" --root local search quartz --json | jq -e --arg task "$task" '.result.matches | map(.record.id) == [$task]' >/dev/null
     }
 
@@ -1935,7 +1943,15 @@ done
 printf -- '- TAGS: sample, sample\n' >>many/.lorebin/records/000000000398/RECORD.md
 "$bin" --root many list --type task >many.before
 test -f many/.lorebin/cache/index.sqlite
-"$bin" --root many list --type task | cmp - many.before
+test "$(wc -l <many.before)" -eq 15
+for view in 'list --type task' 'list' 'list --all' 'list --ready'; do
+    "$bin" --root many $view | cmp - many.before
+done
+"$bin" --root many list --limit 20 >many.more
+test "$(wc -l <many.more)" -eq 20
+head -n 15 many.more | cmp - many.before
+test "$("$bin" --root many list --quiet | wc -l)" -eq 300
+"$bin" --root many list --json | jq -e '.result | .counts.tasks == 300 and (.tasks | length) == 300' >/dev/null
 test -z "$("$bin" --root many search --brief update)"
 "$bin" --root many search --brief open --json | jq -e '
     [.result.matches[].title] == [range(399;394;-1) | "Task \(.)"]' >/dev/null
@@ -1971,8 +1987,8 @@ done
 printf '# Edited %s\n\n- TYPE: task\n- CREATED: 2026-12-01T00:00:00.000Z\n- STATUS: OPEN\n' 123 >many/.lorebin/records/000000000123/RECORD.md
 rm -r many/.lorebin/records/000000000124
 "$bin" --root many sync 000000000123 000000000124 >/dev/null
-"$bin" --root many list --type task >many.after
-grep -Fxq '000000000123  [task]  Edited 123 · open' many.after
+"$bin" --root many list --type task --limit 300 >many.after
+grep -Fxq '000000000123  [task]  Edited 123' many.after
 test -z "$(grep 000000000124 many.after)"
 test "$(grep -c . many.after)" = 299
 "$bin" --root many search Edited | grep -q 000000000123
@@ -1984,7 +2000,17 @@ printf -- '- STATUS: In Review\n' >>"many/.lorebin/records/$suggestion/RECORD.md
 jq -e --arg policy "$policy" --arg suggestion "$suggestion" '
     [.result.matches[:2][].record.id] == [$policy, $suggestion]' ranked >/dev/null
 "$bin" --root many search "tasks nonexistentword" --file archive.zig --json | cmp - ranked
-rm -rf many many.before many.after
+i=0
+while [ "$i" -lt 20 ]; do
+    "$bin" --root many add --type fact "Result $i" >/dev/null
+    i=$((i + 1))
+done
+"$bin" --root many list --records >many.before
+test "$(wc -l <many.before)" -eq 15
+"$bin" --root many list --records --limit 20 >many.more
+test "$(wc -l <many.more)" -eq 20
+head -n 15 many.more | cmp - many.before
+rm -rf many many.before many.after many.more
 mkdir -p clone/.lorebin/records/001234567892/RECORD.md
 "$bin" --root clone list --records >/dev/null
 expect_error 3 --root clone show 001234567892
@@ -2020,7 +2046,7 @@ grep -q 'lorebin reopen --help' err
 expect_error 3 add "Broken link" --requires 999999999999
 "$bin" project --init >/dev/null
 test "$project" = "$(cat .lorebin/id)"
-test "$(cd sub && "$bin" list --type task)" = "$id  [task]  Check versions · open"
+test "$(cd sub && "$bin" list --type task)" = "$id  [task]  Check versions"
 test "$(cd sub && "$bin" list --records)" = "$note  [fact]  Evidence"
 expect_error 3 --root sub list --records
 "$bin" show "$(printf '%.6s' "$note")" --json | jq -e --arg id "$note" '.version == 1 and .result.record.id == $id' >/dev/null
@@ -2083,13 +2109,13 @@ second=$("$bin" add "Try it" --requires "$(printf '%.6s' "$first")" --source "$i
 "$bin" list --type task --json | jq -e --arg a "$first" --arg b "$second" '.result | map(.id) | sort == ([$a,$b] | sort)' >/dev/null
 "$bin" list --records --json | jq -e '.result | map(.status // .type) | sort == ["CLOSED","fact"]' >/dev/null
 "$bin" list --type task --json | jq -e '.result | map(.status) == ["OPEN","OPEN"]' >/dev/null
-test "$("$bin" list --records --type task)" = "$id  [task]  Check versions · closed"
+test "$("$bin" list --records --type task)" = "$id  [task]  Check versions"
 "$bin" list --all --json | jq -e '.result | .counts.tasks == 2 and .counts.records == 2' >/dev/null
 test "$("$bin" list --records --type fact)" = "$note  [fact]  Evidence"
 "$bin" list --all --type task --json | jq -e '.result | map(.status) | sort == ["CLOSED","OPEN","OPEN"]' >/dev/null
 expect_error 2 list --records --all --status closed
 expect_error 2 list --ready --all
-test "$("$bin" list --ready)" = "$first  [task]  Build a wheel · open"
+test "$("$bin" list --ready)" = "$first  [task]  Build a wheel"
 echo 'Verified on JURECA.' | "$bin" edit "$second" --append "Verification (2026-10-30)" --stdin >/dev/null
 printf '### On JUPITER\n\nTest on JUPITER.\n' | "$bin" edit "$second" --append 'Next step' --stdin >/dev/null
 "$bin" show "$second" --json | jq -e --arg dep "$first" '
@@ -2103,7 +2129,7 @@ printf '%s\n' "- DEPENDS-ON: $tmp/outside" >>".lorebin/records/$outside_task/REC
 rm -rf ".lorebin/records/$outside_task" "$tmp/outside"
 "$bin" sync "$outside_task" >/dev/null
 "$bin" finish "$("$bin" claim "$first")" >/dev/null
-test "$("$bin" list --ready)" = "$second  [task]  Try it · open"
+test "$("$bin" list --ready)" = "$second  [task]  Try it"
 "$bin" doctor
 printf '%s\n' "- DEPENDS-ON: $second" "- SOURCE: 999999999999" >>".lorebin/records/$first/RECORD.md"
 expect_problems --json
@@ -2256,16 +2282,16 @@ mkdir -p snapshots/.lorebin
     test ! -e .lorebin/cache/index.sqlite
     test "$("$bin" sync)" = "1 added, 0 updated, 0 removed."
     test "$("$bin" sync)" = "Already up to date."
-    test "$("$bin" list --type task)" = "$original  [task]  Original marker · open"
+    test "$("$bin" list --type task)" = "$original  [task]  Original marker"
     printf '# External marker\n\n- TYPE: task\n- CREATED: 2026-12-01T00:00:00.000Z\n- STATUS: OPEN\n- FILES: external.zig\n' >"$record"
     saved=$("$bin" add "Separate task" --file saved.zig)
-    "$bin" list --ready | grep -Fxq "$saved  [task]  Separate task · open"
+    "$bin" list --ready | grep -Fxq "$saved  [task]  Separate task"
     "$bin" search --file saved.zig | grep -q "$saved"
     echo 'Found beryllium.' | "$bin" edit "$saved" --append Findings --stdin >/dev/null
     "$bin" search beryllium | grep -q "$saved"
     "$bin" finish "$("$bin" claim "$saved")" >/dev/null
-    test "$("$bin" list --records --type task)" = "$saved  [task]  Separate task · closed"
-    test "$("$bin" list --ready)" = "$original  [task]  Original marker · open"
+    test "$("$bin" list --records --type task)" = "$saved  [task]  Separate task"
+    test "$("$bin" list --ready)" = "$original  [task]  Original marker"
     "$bin" search original | grep -q "$original"
     "$bin" search beryllium --json | jq -e --arg id "$saved" '
         .result.matches[0].record | .id == $id and .status == "CLOSED"' >/dev/null
@@ -2279,15 +2305,15 @@ mkdir -p snapshots/.lorebin
     "$bin" search external | grep -q "$original"
     printf '# Edited marker\n\n- TYPE: task\n- CREATED: 2000-01-01T00:00:00.000Z\n- STATUS: OPEN\n- DEPENDS-ON: %s\n' "$saved" >"$record"
     "$bin" sync "$original" >/dev/null
-    test "$("$bin" list --ready)" = "$original  [task]  Edited marker · open"
+    test "$("$bin" list --ready)" = "$original  [task]  Edited marker"
     "$bin" search edited | grep -q "$original"
     dep=".lorebin/records/$saved/RECORD.md"
     printf '# Reopened\n\n- TYPE: task\n- CREATED: 2026-12-01T00:00:00.000Z\n- STATUS: OPEN\n' >"$dep"
-    test "$("$bin" list --ready)" = "$original  [task]  Edited marker · open"
+    test "$("$bin" list --ready)" = "$original  [task]  Edited marker"
     "$bin" sync "$saved" >/dev/null
-    test "$("$bin" list --ready)" = "$saved  [task]  Reopened · open"
+    test "$("$bin" list --ready)" = "$saved  [task]  Reopened"
     "$bin" finish "$("$bin" claim "$saved")" >/dev/null
-    test "$("$bin" list --ready)" = "$original  [task]  Edited marker · open"
+    test "$("$bin" list --ready)" = "$original  [task]  Edited marker"
     printf '# Evidence\n\n- TYPE: fact\n- CREATED: 2026-12-01T00:00:00.000Z\n- STATUS: CLOSED\n' >"$dep"
     "$bin" sync "$saved" >/dev/null
     test -z "$("$bin" list --ready)"
@@ -2325,7 +2351,7 @@ mkdir -p snapshots/.lorebin
     "$bin" list --type task --reverse --limit 1 --json | jq -e --arg id "$original" '.result | map(.id) == [$id]' >/dev/null
     "$bin" list --type task --json | jq -e --arg a "$original" --arg b "$recovered" '
         .result | map(.id) == [$b,$a] and (.[0].created > .[1].created)' >/dev/null
-    test "$("$bin" list --ready)" = "$recovered  [task]  Recoverable write · open"
+    test "$("$bin" list --ready)" = "$recovered  [task]  Recoverable write"
 )
 
 mkdir -p targeted/.lorebin

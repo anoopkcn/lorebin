@@ -490,7 +490,7 @@ pub fn command(cmd: Command) Page {
             .{ "--type TYPE", choices(Record.Kind, ", ") },
             .{ "--tag TAG", "Match a tag" },
             .{ "--file PATH", "Match a project-relative file" },
-            .{ "--limit N", "Limit results after filtering" },
+            .{ "--limit N", "Limit rows after filtering (default 15 in text output)" },
             .{ "--updated", "Sort by last update instead of creation" },
             .{ "--reverse", "Show the oldest items first" },
         },
@@ -499,21 +499,25 @@ pub fn command(cmd: Command) Page {
             \\and private drafts. Use --records for knowledge and closed tasks.
             \\Use --records --all to include superseded records.
             \\
-            \\In a terminal, the overview counts open tasks and inbox items.
-            \\With --records, the first line shows the total and counts by type
-            \\when they fit. Both totals include items beyond --limit. Filters,
-            \\pipes, --quiet and --json omit the summary line.
+            \\In a terminal, the header shows all four type counts before
+            \\--limit, including zeros. The overview counts open tasks and
+            \\incoming suggestions. With --records it counts saved knowledge
+            \\and closed tasks.
+            \\Filters, pipes, --quiet and --json omit the summary.
             \\
-            \\Brackets show the content type. Status and direction follow the
-            \\title and slug. An incoming task suggestion appears in the overview
-            \\with [task] before the title and 'received' after it.
+            \\Each row shows the ID, [type], title and optional slug. IDs start
+            \\with s- for suggestions and d- for drafts. The terminal shows short
+            \\IDs. Pipes and --quiet keep full IDs.
+            \\Use 'show ID' for details. To see claim IDs, use --mine --json.
+            \\For planned checks and their action IDs, use --needs-me --json.
             \\
-            \\In the overview and combined view, --limit caps the displayed rows.
-            \\With --json or --quiet, the limit applies separately to each group.
+            \\Text output shows the first 15 rows across all groups. Use --limit
+            \\to change the number of rows. With --json or --quiet, you get all
+            \\matches by default and --limit applies separately to each group.
             \\
             \\Use --type task to inspect the queue. With --json, match each
             \\top-level .attempts entry to a task by its ID in .result.
-            \\Use 'show ID --handoff' to read the next step on open task.
+            \\Use 'show ID --handoff' to read the next step on an open task.
             \\
             \\Local suggestions appear in the inbox. In shared projects, your
             \\own suggestions appear in the outbox. Add --all to either view

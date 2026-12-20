@@ -62,7 +62,7 @@ special=$("$bin" add 'Priority traffic' --type rule --subject "$subject" --conte
 for args in 'list --ready' 'list --type task'; do
     "$bin" $args >output 2>diagnostics
     test ! -s diagnostics
-    test "$(cat output)" = "$work  [task]  Investigate batching · investigate · open"
+    test "$(cat output)" = "$work  [task]  Investigate batching · investigate"
 done
 printf '%s\n' "$work  [open task]" '  Title:            Investigate batching' '  Slug:             investigate' >header
 for args in 'recall batching' 'show --handoff investigate' 'show investigate --evidence' 'search --local batching --full' 'show investigate --explain'; do

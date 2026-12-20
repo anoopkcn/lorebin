@@ -12,7 +12,6 @@ const Registry = @import("Registry.zig");
 const Session = @import("Session.zig");
 const State = @import("State.zig");
 const Output = @import("Output.zig");
-const terminal = @import("terminal.zig");
 const ShortIds = @import("ShortIds.zig");
 const Str = []const u8;
 
@@ -79,6 +78,22 @@ fn abbreviate(ids: *ShortIds, project: Project, reg: ?Registry, groups: []const 
     }
 }
 
+pub fn fromList(s: State, registry: ?Registry, actor: api.Principal, reply: api.Reply) !Overview {
+    const arena = s.project.arena;
+    const tasks = try arena.alloc(Row, reply.items.len);
+    for (tasks, reply.items) |*row, rec| {
+        row.* = .{ .id = rec.id, .type = rec.type, .title = rec.title, .slug = rec.slug, .timestamp = null };
+    }
+    const suggestions = try arena.alloc(Row, reply.suggestions.len);
+    for (suggestions, reply.suggestions) |*row, item| {
+        row.* = .{ .id = item.id, .type = item.kind, .title = item.title, .timestamp = null };
+    }
+    var ids: ShortIds = .{};
+    if (suggestions.len != 0) try ids.includeSuggestions(s, if (actor.role == .worker) actor.name else null);
+    abbreviate(&ids, s.project, registry, &.{ tasks, suggestions });
+    return .{ .items = .{ .tasks = tasks, .suggestions = suggestions, .counts = .{ .tasks = tasks.len, .suggestions = suggestions.len } } };
+}
+
 pub fn load(s: State, registry: ?Registry, actor: api.Principal, r: api.Request) !Overview {
     const p = s.project;
     var overview: Overview = .{};
@@ -97,7 +112,6 @@ pub fn load(s: State, registry: ?Registry, actor: api.Principal, r: api.Request)
         .states = &states,
         .workflows = &workflows,
         .reviews_only = r.needs_me,
-        .counts_by_kind = if (overview.summary) |*summary| &summary.records else null,
     });
     const attempts = try api.activeAttempts(s, false);
     var tasks: Rows = .empty;
@@ -175,7 +189,11 @@ pub fn load(s: State, registry: ?Registry, actor: api.Principal, r: api.Request)
     const can_list_suggestions = if (hosted) actor.role != .reader else registry != null and p.id != null;
     if (can_list_suggestions) {
         if (hosted) try sharedSuggestions(&suggestions, s, actor, r) else try localSuggestions(&suggestions, registry.?, p, r);
-        if (overview.summary) |*summary| summary.boxes = .{ .inbox = suggestions.items.len, .outbox = 0 };
+    }
+    if (overview.summary) |*summary| {
+        summary.records.set(.task, result.counts.tasks);
+        for (suggestions.items) |row| summary.records.getPtr(row.type).* += 1;
+        if (can_list_suggestions) summary.boxes = .{ .inbox = suggestions.items.len, .outbox = 0 };
     }
     mem.sort(Row, suggestions.items, {}, Row.newer);
     if (!r.descending) mem.reverse(Row, suggestions.items);
@@ -273,7 +291,7 @@ pub fn addDrafts(overview: *Overview, client: Session, r: api.Request) !void {
         if (r.tag) |tag| if (!index.contains(draft.tags, tag)) continue;
         if (r.file) |file| if (!index.contains(draft.files, file)) continue;
         if (r.kind) |kind| if (kind != rec.type) continue;
-        try rows.append(arena, .{ .id = id, .title = rec.title, .type = rec.type, .timestamp = rec.updated });
+        try rows.append(arena, .{ .id = id, .title = rec.title, .type = rec.type, .slug = rec.slug, .timestamp = rec.updated });
     }
     if (r.updated) mem.sort(Row, rows.items, {}, Row.newer);
     if (!r.descending) mem.reverse(Row, rows.items);
@@ -288,50 +306,38 @@ pub fn addDrafts(overview: *Overview, client: Session, r: api.Request) !void {
     abbreviate(&ids, s.project, reg, &.{visible});
 }
 
-pub fn print(overview: Overview, p: Project, out: Output, request: api.Request) !void {
-    var result = overview.items;
-    if (out.json) return out.result(result);
+pub fn print(overview: Overview, out: Output, request: api.Request) !void {
+    if (out.json) return out.result(overview.items);
     if (out.quiet) {
         inline for (sections) |field| {
-            for (@field(result, field)) |row| try out.printId(row.id);
+            for (@field(overview.items, field)) |row| try out.printId(row.id);
         }
         return;
     }
-    var list = out.list();
-    list.key_width = 0;
+    var visible = overview;
     var shown: usize = 0;
     inline for (sections) |field| {
-        const rows = &@field(result, field);
+        const rows = &@field(visible.items, field);
         if (request.limit) |n| rows.* = rows.*[0..@min(rows.len, n - shown)];
         shown += rows.len;
-        for (rows.*) |row| list.measure(row.key(out.tty));
     }
     if (out.tty) if (overview.summary) |summary| {
-        try list.overviewCounts(summary.records.get(.task), if (summary.boxes) |boxes| boxes.inbox else null);
+        try out.list().typeCounts(summary.records);
         if (shown == 0) return;
         try out.term.writer.writeByte('\n');
     };
     if (shown == 0) return out.term.writer.writeAll(if (request.needs_me) "Nothing needs your attention.\n" else if (request.all) "No matching items in this project.\n" else "No matching tasks or suggestions.\n");
-    const now: u64 = @intCast(std.Io.Timestamp.now(p.io, .real).toMilliseconds());
+    try visible.printRows(out);
+}
+
+pub fn printRows(overview: Overview, out: Output) !void {
+    var list = out.list();
+    list.key_width = 0;
     inline for (sections) |field| {
-        for (@field(result, field)) |row| {
-            const when = try terminal.age(p.arena, now, row.timestamp);
-            const direction = if (row.direction == .received and row.sender != null and !mem.eql(u8, row.sender.?, p.id orelse "")) blk: {
-                const sender = try Suggestion.formatSender(p.arena, row.sender.?, row.sender_name);
-                break :blk try p.arena.print("received from {s}", .{sender});
-            } else if (row.direction) |d| @tagName(d) else null;
-            const status = if (comptime mem.eql(u8, field, "drafts"))
-                "draft"
-            else if (row.actor) |owner|
-                try p.arena.print("{s} ({s})", .{ row.status.?, owner })
-            else if (row.direction != null and mem.eql(u8, row.status.?, "pending"))
-                null
-            else
-                row.status;
-            if (row.action) |action| {
-                try list.typedRow(row.key(out.tty), row.type, row.title, row.slug, &.{ action, row.reason, row.instructions, row.action_id });
-            } else try list.typedRow(row.key(out.tty), row.type, row.title, row.slug, &.{ direction, status, when });
-        }
+        for (@field(overview.items, field)) |row| list.measure(row.key(out.tty));
+    }
+    inline for (sections) |field| {
+        for (@field(overview.items, field)) |row| try list.typedRow(row.key(out.tty), row.type, row.title, row.slug);
     }
 }
 
@@ -354,7 +360,35 @@ test "the overview shows active work and only the combined view includes saved k
     try testing.expectEqual(2, (try load(s, null, reader, .{ .op = .overview, .all = true, .limit = 2 })).items.records.len);
 }
 
-test "a shared overview counts only incoming suggestions before limiting terminal rows" {
+test "shared lists use distinct short IDs even when the limit hides a matching prefix" {
+    const testing = std.testing;
+    var tmp: @import("TestProject.zig") = undefined;
+    const p = try tmp.open();
+    defer tmp.close();
+    const s = try State.open(p);
+    defer s.close();
+    try s.set("hosted", "1");
+    const editor: api.Principal = .{ .name = "editor", .role = .editor };
+    _ = try p.createRecord(null, "Run checks", .task, "- SLUG: checks\n");
+    const body = try Record.render(p.arena, p.io, "Check the results", .task, "");
+    for ([_]Str{ "s-123450000000", "s-123460000000" }) |id| {
+        try s.write("INSERT INTO proposals VALUES(?,'worker',?,'pending',NULL,NULL)", .{ id, body });
+    }
+    const request: api.Request = .{ .op = .suggestions, .compact = true, .box = .inbox, .limit = 1 };
+    const inbox = (try api.perform(s, null, editor, request)).overview.?;
+    var buf: [256]u8 = undefined;
+    var w = std.Io.Writer.fixed(&buf);
+    const out: Output = .{ .term = .{ .writer = &w, .mode = .no_color }, .tty = true, .json = false };
+    try inbox.printRows(out);
+    try testing.expectEqualStrings("s-12345  [task]  Check the results\n", w.buffered());
+    const ready: api.Request = .{ .op = .list, .ready = true, .compact = true };
+    const tasks = (try api.perform(s, null, editor, ready)).overview.?;
+    w.end = 0;
+    try tasks.printRows(out);
+    try testing.expectEqualStrings(try p.arena.print("{s}  [task]  Run checks · checks\n", .{tasks.items.tasks[0].id[0..4]}), w.buffered());
+}
+
+test "overview counts open tasks and visible incoming suggestions by type before the limit" {
     const testing = std.testing;
     var tmp: @import("TestProject.zig") = undefined;
     const p = try tmp.open();
@@ -376,28 +410,26 @@ test "a shared overview counts only incoming suggestions before limiting termina
     _ = try api.perform(s, null, worker, .{ .op = .suggest, .text = body });
     const request: api.Request = .{ .op = .overview, .updated = true, .limit = 1 };
     const overview = try load(s, null, editor, request);
-    try testing.expectEqual(2, overview.summary.?.records.get(.fact));
+    try testing.expectEqual(Record.Counts.initDefault(0, .{ .task = 2, .fact = 1 }), overview.summary.?.records);
     var buffer: [1024]u8 = undefined;
     var w = std.Io.Writer.fixed(&buffer);
     var out: Output = .{ .term = .{ .writer = &w, .mode = .no_color }, .tty = true, .json = false };
-    try overview.print(p, out, request);
-    const header = "1 open task · 2 inbox items\n\n";
-    try testing.expect(mem.startsWith(u8, w.buffered(), header));
-    try testing.expect(mem.startsWith(u8, w.buffered()[header.len..], overview.items.tasks[0].key(true)));
-    try testing.expect(mem.find(u8, w.buffered(), "[task]  Run checks · ready") != null);
-    try testing.expect(mem.find(u8, w.buffered(), " · received") == null);
+    try overview.print(out, request);
+    const header = "2 tasks · 0 notes · 1 fact · 0 rules\n\n";
+    try testing.expectEqualStrings(try p.arena.print("{s}{s}  [task]  Run checks\n", .{ header, overview.items.tasks[0].key(true) }), w.buffered());
     w.end = 0;
     out.tty = false;
-    try overview.print(p, out, request);
+    try overview.print(out, request);
     try testing.expect(mem.startsWith(u8, w.buffered(), overview.items.tasks[0].id));
     try testing.expectEqual(1, mem.count(u8, w.buffered(), "\n"));
     const own = try load(s, null, worker, request);
     try testing.expectEqual(Suggestion.Counts{ .inbox = 0, .outbox = 0 }, own.summary.?.boxes.?);
+    try testing.expectEqual(Record.Counts.initDefault(0, .{ .task = 1 }), own.summary.?.records);
     const reader = try load(s, null, .{ .name = "reader", .role = .reader }, request);
     w.end = 0;
     out.tty = true;
-    try reader.print(p, out, request);
-    try testing.expect(mem.startsWith(u8, w.buffered(), "1 open task\n\n"));
+    try reader.print(out, request);
+    try testing.expect(mem.startsWith(u8, w.buffered(), "1 task · 0 notes · 0 facts · 0 rules\n\n"));
     for ([_]api.Request{
         .{ .op = .overview, .all = true },
         .{ .op = .overview, .kind = .fact },

@@ -161,10 +161,10 @@
   <b>Paths:</b>            .lorebin/records/&lt;ID&gt;/RECORD.md
   <b>Verification:</b>     All results unverified</code></pre>
       <p>Each result shows the passage that matched and where it sits in the record's file. <code>Unverified</code> means nobody has recorded a check for that record yet. <a href="#retest">Know what to retest</a> explains how to record one.</p>
-      <p>To browse the records you just saved, use <code>list --records</code>. In a terminal, the first line shows the total number of records, including closed tasks. It also shows counts by type when they fit. Open the fact about the time zone test by its slug.</p>
+      <p>To browse the records you just saved, use <code>list --records</code>. This view includes saved notes, facts, rules and closed tasks. The terminal header shows all four counts, including zeros. Open the fact about the time zone test by its slug.</p>
       <pre class="commands"><code><b>lorebin</b> list <span class="option">--records</span>
 <b>lorebin</b> show <var>tz-leak</var></code></pre>
-      <pre class="output"><code>3 records · 1 note · 2 facts
+      <pre class="output"><code>0 tasks · 1 note · 2 facts · 0 rules
 
 <span>sc9z</span>  [note]  Full suite run
 <span>9fn4</span>  [fact]  The time zone test leaks its setting · <span>tz-leak</span>
@@ -179,7 +179,7 @@ The date test fails when the time zone test runs first.
 <b>Files</b>
   tests/date.zig</code></pre>
       <p>Use <code class="nowrap">list --all</code> to see tasks, records, private drafts and all suggestions, including archived ones. Filter results with <code class="nowrap">--type</code>, <code class="nowrap">--tag</code> or <code class="nowrap">--file</code>.</p>
-      <p>In a terminal, the overview and records list shorten each ID to its first few characters. You can pass a short ID, a full ID or a slug to any command.</p>
+      <p>In a terminal, <code>list</code> shortens IDs when the prefix uniquely identifies the item. Piping the output preserves full IDs. You can pass a short ID, a full ID or a slug to any command.</p>
       <h3 id="search">Three ways to look</h3>
       <p>Use <code>recall</code> when you have a question. It returns the few passages most likely to answer it. Use <code>search</code> when you remember a phrase and want every record that contains it. Use <code class="nowrap">recall --file</code> when you are about to work on a file and want to know what has been learned about it.</p>
       <pre class="commands"><code><b>lorebin</b> recall <span class="string">"Why does the date test fail in the suite?"</span>
@@ -213,18 +213,18 @@ The date test fails when the time zone test runs first.
   <b>Next step:</b>        Restore the time zone after the time zone test.</code></pre>
       <p>Give your teammate or coding agent the name <code>date-test</code>. They can also find the task in the overview. Use <code>list --type task</code> to see just the tasks or <code>list --mine</code> to see the ones you hold.</p>
       <pre class="commands"><code><b>lorebin</b> list</code></pre>
-      <pre class="output"><code>1 open task · 0 inbox items
+      <pre class="output"><code>1 task · 0 notes · 0 facts · 0 rules
 
-<span>aqx8</span>  [task]  Fix the date test · <span>date-test</span> · ready · now</code></pre>
-      <p>Brackets show the content type. The status and direction follow the title and slug. For example, an incoming suggestion to open a task shows <code>task</code> in brackets and <code>received</code> after the title.</p>
-      <p>In a terminal, the overview starts with the number of open tasks and incoming suggestions. If you have no inbox access, you see only the task count.</p>
-      <p>In the overview and the records list, <code>--limit</code> changes how many rows you see. The totals stay the same. Filtering by type, tag or file hides the summary. Lorebin also omits it when you pipe the output or use <code>--quiet</code> or <code>--json</code>.</p>
+<span>aqx8</span>  [task]  Fix the date test · <span>date-test</span></code></pre>
+      <p>Each row shows the ID, the type in brackets, the title and the slug if you set one. Suggestion IDs start with <code>s-</code> and draft IDs start with <code>d-</code>. Use <code>show ID</code> for details or <code>list --mine --json</code> to find the IDs of your active claims.</p>
+      <p>The overview counts open tasks and incoming suggestions by type. For example, an incoming fact suggestion would change this header to <code>1 task · 0 notes · 1 fact · 0 rules</code>.</p>
+      <p>Text output shows the first 15 rows by default. Use <code>--limit 30</code> to see more. The totals stay the same. Filtering by type, tag or file hides the summary. Lorebin also omits it when you pipe the output or use <code>--quiet</code> or <code>--json</code>.</p>
       <h3 id="dependencies">Put tasks in order</h3>
       <p>Link a new task to another task to make it wait. Here the release requires the date test fix.</p>
       <pre class="commands"><code><b>lorebin</b> add <span class="string">"Release the fix"</span> <span class="option">--slug</span> <var>release-fix</var> \
   <span class="option">--link</span> <var>date-test</var>
 <b>lorebin</b> list <span class="option">--ready</span></code></pre>
-      <pre class="output"><code><span>aqx8vpy6ngfh</span>  [task]  Fix the date test · <span>date-test</span> · open</code></pre>
+      <pre class="output"><code><span>aqx8</span>  [task]  Fix the date test · <span>date-test</span></code></pre>
       <p>Use <code class="nowrap">list --ready</code> to see which tasks you can claim and <code class="nowrap">list --blocked</code> for work waiting on a prerequisite. The release waits until the date test task closes.</p>
       <h3 id="finish">Claim and finish a task</h3>
       <p>Claim the task so others can see who is working on it. The task keeps its ID. The claim ID identifies your attempt.</p>
@@ -374,7 +374,7 @@ Commit 7f93f488e4bac71970db1bd53ea63618c4c3136c names task <span>aqx8vpy6ngfh</s
 <b>lorebin</b> timeline socket-client --plan verify --changed tool.zig
 <b>lorebin</b> list --needs-me --tool zig=0.18.0</code></pre>
       <p>Supplying a new version brings the check to your attention. With the original version or no version, the plan waits. You can also use <code>--closed TASK</code> to wait for a prerequisite or <code>--due YYYY-MM-DD</code> to set a date. A deadline never bypasses a trigger.</p>
-      <p>Planning prints an action ID. Use it to start the check. Run the test yourself and save the result as a note. Use the same identity to complete the action with the note ID.</p>
+      <p>Planning prints an action ID. You can also find it in <code>result.records</code> as <code>action_id</code> when you run <code>list --needs-me --tool zig=0.18.0 --json</code>. Use it to start the check. Run the test yourself and save the result as a note. Use the same identity to complete the action with the note ID.</p>
       <pre class="commands"><code><b>lorebin</b> timeline socket-client --start <var>ACTION</var> --tool zig=0.18.0
 <b>lorebin</b> add <span class="string">"The socket test passed on Zig 0.18.0"</span> --type note --context tool.zig=0.18.0
 <b>lorebin</b> timeline socket-client --complete <var>ACTION</var> --note <var>NOTE</var>
@@ -553,7 +553,7 @@ Review the inbox and tell me what you would accept.</code></pre>
 
       <h2 id="scripts">Scripts</h2>
       <p>Add <code class="nowrap">--json</code> to any command to get its result as JSON. The output is one object. <code>version</code> names the format and <code>result</code> holds the data. Error messages go to standard error.</p>
-      <p>Use <code>list --quiet</code> to get one ID per line. With <code>list --json</code>, read the tasks in <code>result.tasks</code> and the suggestions in <code>result.suggestions</code>. The total number of matching suggestions is in <code>result.counts.suggestions</code>. For the overview and combined list, <code>--limit</code> caps the displayed rows across the whole list. In JSON and quiet output it applies separately to each group.</p>
+      <p>Use <code>list --quiet</code> to get one ID per line. With <code>list --json</code>, read the tasks in <code>result.tasks</code> and the suggestions in <code>result.suggestions</code>. The total number of matching suggestions is in <code>result.counts.suggestions</code>. For the overview and combined list, <code>--limit</code> caps the displayed rows across the whole list. JSON and quiet output return all matches by default. When you set <code>--limit</code>, it applies separately to each group.</p>
       <pre class="commands"><code><b>lorebin</b> search <span class="string">"passes alone"</span> <span class="option">--json</span> \
   | jq <span class="option">-r</span> '.result.matches[].record.title'</code></pre>
       <pre class="output"><code>The date test passes alone</code></pre>

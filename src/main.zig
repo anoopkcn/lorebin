@@ -118,6 +118,11 @@ const Args = struct {
         return args.count("--limit", 1);
     }
 
+    fn listLimit(args: *Args, out: Output) !?usize {
+        if (try args.limit()) |n| return n;
+        return if (out.json or out.quiet) null else 15;
+    }
+
     fn showView(args: *Args) !?help.ShowView {
         var view: ?help.ShowView = null;
         inline for (std.enums.values(help.ShowView)) |mode| {
@@ -1686,9 +1691,7 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
     const reverse = args.remove("--reverse") != null;
     const tag = try args.option("--tag");
     const path = if (try args.option("--file")) |v| try recordPath(arena, v) else null;
-    const limit = try args.limit();
-    var list = out.list();
-    list.layout = .listing;
+    const limit = try args.listLimit(out);
     if (args.topic == .suggestion) {
         const box = try args.action(Suggestion.Box, null);
         const status = try args.once("--status");
@@ -1703,7 +1706,7 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
         };
         const client = try args.session(init, project);
         defer client.close();
-        if (try client.shared()) return displaySuggestions(out, .list, try client.send(.{
+        if (try client.shared()) return displaySuggestions(out, .list, try client.sendList(out, .{
             .op = .suggestions,
             .box = box,
             .kind = kind,
@@ -1725,21 +1728,15 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
                 if (tag) |v| if (!index.contains(header.tags, v) and !index.contains(item.local_tags, v)) continue;
                 if (path) |v| if (!index.contains(header.files, v)) continue;
             }
-            if (item.type == .rule or !item.state.isLocal() or item.slug != null or item.reason != null or item.state.record_id != null or item.request != null) list.spaced = true;
             try filtered.append(arena, item.view(here));
             if (limit == filtered.items.len) break;
         }
         if (out.json) return out.result(filtered.items);
-        if (out.tty and filtered.items.len > 0) list.abbreviate(project, r, filtered.items);
+        var list = out.list();
+        if (out.tty and !out.quiet and filtered.items.len > 0) list.abbreviate(project, r, filtered.items);
         for (filtered.items) |entry| {
             const item = entry.item;
-            if (out.quiet) {
-                try out.printId(item.id);
-                continue;
-            }
-            if (item.type == .rule) {
-                try list.suggestionDetails(project, item.*, try item.asRecord(project), .brief);
-            } else try list.suggestion(item.*, entry.box, .brief, try item.senderLabel(project));
+            if (out.quiet) try out.printId(item.id) else try list.typedRow(item.id, item.type, item.title, item.slug);
         }
         return;
     }
@@ -1759,23 +1756,25 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
         .counts_by_kind = if (show_counts) &counts else null,
     });
     if (out.json) return out.result(records);
+    if (show_counts) {
+        try out.list().typeCounts(counts);
+        if (records.len > 0) try out.term.writer.writeByte('\n');
+    }
+    try printRecordRows(init, project, out, records);
+}
+
+fn printRecordRows(init: std.process.Init, project: Project, out: Output, records: []const Record.Summary) !void {
     if (out.quiet) {
         for (records) |rec| try out.printId(rec.id);
         return;
     }
-    if (show_counts) {
-        try list.recordCounts(counts);
-        if (records.len > 0) try out.term.writer.writeByte('\n');
-    }
+    var list = out.list();
     if (out.tty and records.len > 0) {
         const registry = Registry.openLocal(init, project);
         defer if (registry) |r| r.close();
         list.abbreviate(project, registry, records);
     }
-    for (records) |item| {
-        try list.record(item);
-        if (updated) try list.field(if (mem.eql(u8, item.created, item.updated)) "Created" else "Updated", item.updated);
-    }
+    for (records) |item| try list.typedRow(item.id, item.type, item.title, item.slug);
 }
 
 fn printSimilar(init: std.process.Init, current: ?Project, registry: ?Registry, request: similarity.Request, out: Output) !void {
@@ -2244,13 +2243,13 @@ fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
             .file = if (try args.once("--file")) |file| try recordPath(p.arena, file) else null,
             .all = args.remove("--all") != null,
             .updated = args.remove("--updated") != null,
-            .limit = try args.limit(),
+            .limit = try args.listLimit(out),
         };
         try args.done();
         if (request.needs_me and request.all) return error.InvalidInput;
         var overview = (try c.send(request)).overview orelse return error.InvalidResponse;
         if (request.all) try overview.addDrafts(c, request);
-        return overview.print(p, out, request);
+        return overview.print(out, request);
     }
     if (cmd == .project and cmd.project != .status) {
         if (cmd.project == .join) try share.join(s, init.environ_map, try args.one()) else {
@@ -2295,10 +2294,13 @@ fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
     }
     if (cmd == .draft) {
         const sub = cmd.draft;
-        const list = sub == .list;
-        if (list) try args.done();
+        if (sub == .list) {
+            const limit = try args.listLimit(out);
+            try args.done();
+            return c.listDrafts(out, limit);
+        }
         const inbox = sub == .submit and args.remove("--inbox") != null;
-        return c.drafts(out, sub, if (list) null else try args.one(), null, null, inbox);
+        return c.drafts(out, sub, try args.one(), null, null, inbox);
     }
     if (cmd == .suggestion) {
         const dry = args.remove("--dry-run") != null;
@@ -2378,7 +2380,7 @@ fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
             if ((r.ready and (r.mine or r.all or r.blocked)) or (r.mine and (r.blocked or r.all)) or (r.blocked and r.all))
                 return invalid("Choose one of --ready, --mine, --blocked or --all.", .{});
             r.tag = try args.once("--tag");
-            r.limit = try args.limit();
+            r.limit = try args.listLimit(out);
             try args.done();
         },
         .reopen => {
@@ -2392,7 +2394,7 @@ fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
         .status => try args.done(),
         else => return error.InvalidInput,
     }
-    const reply = try c.send(r);
+    const reply = if (r.op == .list) try c.sendList(out, r) else try c.send(r);
     switch (r.op) {
         .list, .history => {
             if (out.json) return out.writeJson(.{
@@ -2403,44 +2405,32 @@ fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
                 .reports = reply.reports,
                 .archived = reply.archived,
             });
-            var rows = out.list();
-            rows.layout = .listing;
-            var attempts = reply.attempts;
+            if (r.op == .list) {
+                const empty = if (reply.overview) |view| view.items.tasks.len == 0 else reply.items.len == 0;
+                if (!out.quiet and empty and !r.ready and !r.mine and !r.all and r.tag == null and r.file == null) return w.writeAll("No unfinished work in this checkout.\n");
+                if (reply.overview) |view| return view.printRows(out);
+                return printRecordRows(init, p, out, reply.items);
+            }
             for (reply.items, 0..) |rec, i| {
-                if (r.op == .history) {
-                    if (out.quiet) {
-                        try out.printId(rec.revision);
-                    } else {
-                        try w.print("{s}  {s}  {s}", .{ rec.revision, rec.updated, rec.title });
-                        if (i < reply.workflows.len) try w.print("  {t}", .{reply.workflows[i].workflow.phase});
-                        try w.writeByte('\n');
-                    }
-                } else if (out.quiet) try out.printId(rec.id) else {
-                    try rows.record(rec);
-                    if (i < reply.workflows.len) {
-                        const state = reply.workflows[i];
-                        if (state.blocked) try rows.field("Status", "blocked") else if (state.workflow.phase != .implementation and state.workflow.phase != .completed)
-                            try rows.field("Stage", @tagName(state.workflow.phase));
-                    }
-                    if (r.updated) try rows.field(if (eq(rec.created, rec.updated)) "Created" else "Updated", rec.updated);
-                    if (attempts.len > 0 and eq(attempts[0].task, rec.id)) {
-                        try w.print("  {s}  {s}\n", .{ attempts[0].id, attempts[0].actor });
-                        attempts = attempts[1..];
-                    }
+                if (out.quiet) {
+                    try out.printId(rec.revision);
+                } else {
+                    try w.print("{s}  {s}  {s}", .{ rec.revision, rec.updated, rec.title });
+                    if (i < reply.workflows.len) try w.print("  {t}", .{reply.workflows[i].workflow.phase});
+                    try w.writeByte('\n');
                 }
             }
             for (reply.archived) |rev| {
                 if (out.quiet) try out.printId(rev) else try w.print("{s}  archived (use --revision with --format markdown)\n", .{rev});
             }
-            if (r.op == .history and !out.quiet) {
-                for (attempts) |attempt| {
+            if (!out.quiet) {
+                for (reply.attempts) |attempt| {
                     try w.print("{s}  {s}  {s}  {s}\n", .{ attempt.id, attempt.actor, attempt.status, attempt.reason orelse "" });
                 }
                 for (reply.reports) |report| {
                     try w.print("{s}  {s}  {t}  {s}\n", .{ report.id, report.attempt, report.check, report.revision });
                 }
             }
-            if (r.op == .list and !out.quiet and reply.items.len == 0 and !r.ready and !r.mine and !r.all and r.tag == null and r.file == null) try w.writeAll("No unfinished work in this checkout.\n");
         },
         .status => {
             const url = try s.setting("url");
@@ -2466,12 +2456,13 @@ fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
 
 fn displaySuggestions(out: Output, action: enum { list, process }, reply: api.Reply) !void {
     if (out.json) return out.result(reply.suggestions);
+    if (reply.overview) |view| return view.printRows(out);
     var list = out.list();
     for (reply.suggestions) |row| {
         if (out.quiet) {
             try out.printId(row.id);
         } else if (action == .list) {
-            try list.typedRow(row.id, row.kind, row.title, null, &.{ row.status, row.actor });
+            try list.typedRow(row.id, row.kind, row.title, null);
         } else try out.term.writer.print("{s}  {s}  {s}  {s}\n", .{ row.id, row.status, row.actor, row.title });
     }
 }
