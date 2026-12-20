@@ -69,7 +69,8 @@ grep -Fq '  doctor' reference
 "$bin" --root missing edit --help | cmp - help
 grep -Fq 'VISUAL or EDITOR' help
 grep -Fq '  search --similar ' reference
-grep -Fq '  verify --stale ' reference
+grep -Fq '  show ID --evidence ' reference
+grep -Fq '  doctor --stale ' reference
 grep -Fq '  skill ' reference
 grep -Fq -- '--remove-derived-from ID' reference
 grep -Fq -- '--remove-dependency ID' reference
@@ -80,7 +81,7 @@ expect_error 2 unknown --help
 expect_error 2 --help --all --all
 expect_error 2 -h
 expect_error 2 project --init -h
-for command in add list show edit remove search recall accept dismiss review draft timeline claim report finish reopen resolve verify project policy serve sync status doctor query skill completion; do
+for command in add list show edit remove search recall accept dismiss review draft timeline claim report finish reopen resolve project policy serve sync doctor query skill completion; do
     "$bin" "$command" --help >help
     "$bin" --root missing "$command" --help --json | jq -j .result | cmp - help
     grep -q "lorebin $command" help
@@ -91,11 +92,11 @@ for view in brief full handoff history references explain; do
     "$bin" show "--$view" --help --json | jq -j .result | cmp - help
     test "$(grep -Ec -- '--global|--connected|--worktrees' help)" = 0
 done
-"$bin" verify --help >help
+"$bin" show --evidence --help >help
 grep -q -- '--tool' help
 test "$(grep -Ec -- '--since|--limit' help)" = 0
-"$bin" --root missing verify --stale --help >help
-"$bin" verify --stale --help | cmp - help
+"$bin" --root missing doctor --stale --help >help
+"$bin" doctor --stale --help | cmp - help
 "$bin" search --similar --help >similar-help
 "$bin" --root missing search --similar --help --json | jq -j .result | cmp - similar-help
 grep -q -- '--since' help
@@ -560,7 +561,7 @@ mkdir -p verification/project/src
     printf '%s\n' "- FILES: ../outside, $tmp/verification/outside, link, parent/outside, missing, src" >>"$record"
     PATH=/nonexistent "$bin" show "$id" --json >approximate
     jq -e '.result.changed_files == [{path:"src/a b",source:"mtime",approximate:true,commits:null,latest:"2024-03-01"}]' approximate >/dev/null
-    PATH=/nonexistent "$bin" verify "$id" --json | jq -e '
+    PATH=/nonexistent "$bin" show "$id" --evidence --json | jq -e '
         .result | .at == null and (.changed | length == 1 and .[0].name == "src/a b" and .[0].approximate)
         and (.unknown | any(.name == "link") and any(.name == "../outside"))
     ' >/dev/null
@@ -576,7 +577,7 @@ mkdir -p verification/project/src
     "$bin" show "$id" --json | jq -e '.result.changed_files == [{path:"src/a b",source:"git",approximate:false,commits:2,latest:"2024-03-02"}]' >/dev/null
     "$bin" show "$id" | grep -A1 -Fx 'Since check' | grep -Fxq '  src/a b (2 commits, latest 2024-03-02)'
     "$bin" show "$id" --brief | grep -A1 -Fx 'Since check' | grep -Fxq '  src/a b (2 commits, latest 2024-03-02)'
-    "$bin" verify "$id" --json | jq -e '.result.changed | length == 1 and .[0].approximate' >/dev/null
+    "$bin" show "$id" --evidence --json | jq -e '.result.changed | length == 1 and .[0].approximate' >/dev/null
     TZ=UTC0 touch -t 202403010000.00 'src/a b'
     PATH=/nonexistent "$bin" show "$id" --json | cmp - approximate
 )
@@ -602,13 +603,13 @@ mkdir -p captures/checkout/project/src
         .result.checks | length == 2 and all(.observed.commit == null and .observed.local_edits == null and
         (.observed.platform | length > 0)) and .[1].supplied.tools == ["builder=$(touch injected)"]
     ' >/dev/null
-    PATH=/nonexistent "$bin" verify "$absent" --json | jq -e '
+    PATH=/nonexistent "$bin" show "$absent" --evidence --json | jq -e '
         .result | .commit == null and .changed == [] and (.unknown | any(.name == "builder") and any(.kind == "revision"))
     ' >/dev/null
     echo sample >src/example
     "$bin" edit "$absent" --verified now --input src/example >/dev/null
     TZ=UTC0 touch -t 203712310000.00 src/example
-    "$bin" verify "$absent" --json | jq -e '.result.changed | length == 1 and .[0].approximate' >/dev/null
+    "$bin" show "$absent" --evidence --json | jq -e '.result.changed | length == 1 and .[0].approximate' >/dev/null
     mv src/example ../../example
     git_init ..
     echo one >'src/a b'
@@ -673,30 +674,30 @@ mkdir -p evidence/repo/project/src
     a=$("$bin" add "Cache" --slug cache --type fact --file src/b --verified now --input 'src/a b' --dependency sqlite=3.55 --tool zig=0.17.1 --message 'Call flushCache to clear pending entries.')
     b=$("$bin" add "Dates" --file src/b --verified now --dependency tzdata=1 --message 'Use parseDates for local times.')
     cp ".lorebin/records/$a/RECORD.md" ../../original
-    "$bin" verify --stale --json | jq -e '.result == []' >/dev/null
-    "$bin" verify --stale | grep -q 'No changed'
-    "$bin" verify cache --json | jq -e --arg base "$base" '
+    "$bin" doctor --stale --json | jq -e '.result == []' >/dev/null
+    "$bin" doctor --stale | grep -q 'No changed'
+    "$bin" show cache --evidence --json | jq -e --arg base "$base" '
         .result | .commit == $base and .local_edits == false and .changed == [] and
         (.unchanged | any(.name == "src/a b")) and (.unknown | map(.name) | sort == ["sqlite","zig"])
     ' >/dev/null
-    "$bin" verify "$a" --dependency sqlite=3.56 --tool zig=0.17.1 --json | jq -e --arg id "$a" '
+    "$bin" show "$a" --evidence --dependency sqlite=3.56 --tool zig=0.17.1 --json | jq -e --arg id "$a" '
         .result | .id == $id and (.path | contains($id)) and .at[:10] == .verified and
         (.changed | length == 1 and .[0].kind == "dependency" and .[0].recorded == "3.55" and .[0].current == "3.56") and
         (.unchanged | any(.name == "zig")) and .unknown == []
     ' >/dev/null
-    "$bin" verify --stale --dependency sqlite=3.56 --json | jq -e --arg a "$a" '.result | map(.id) == [$a]' >/dev/null
-    "$bin" verify --stale --dependency sqlite=3.56 --since HEAD --json | jq -e '.result == []' >/dev/null
-    "$bin" verify --stale --dependency sqlite=3.56 --dependency tzdata=2 --limit 1 --json | jq -e '.result | length == 1' >/dev/null
-    "$bin" verify --stale --dependency sqlite=3.56 >../../upgrade
+    "$bin" doctor --stale --dependency sqlite=3.56 --json | jq -e --arg a "$a" '.result | map(.id) == [$a]' >/dev/null
+    "$bin" doctor --stale --dependency sqlite=3.56 --since HEAD --json | jq -e '.result == []' >/dev/null
+    "$bin" doctor --stale --dependency sqlite=3.56 --dependency tzdata=2 --limit 1 --json | jq -e '.result | length == 1' >/dev/null
+    "$bin" doctor --stale --dependency sqlite=3.56 >../../upgrade
     grep -A1 -Fx "$a  [stale]" ../../upgrade | grep -Fxq '  Title:            Cache'
     grep -Fxq '  Recheck:          sqlite 3.55 -> 3.56' ../../upgrade
     ! grep -Fq "$b" ../../upgrade
     echo unrelated >other
     git add other
     git commit -qm 'Unrelated change'
-    "$bin" verify --stale --json | jq -e '.result == []' >/dev/null
+    "$bin" doctor --stale --json | jq -e '.result == []' >/dev/null
     echo 'releaseCache();' >'src/a b'
-    "$bin" verify "$a" | grep -F 'Changed:' | grep -Fq 'src/a b'
+    "$bin" show "$a" --evidence | grep -F 'Changed:' | grep -Fq 'src/a b'
     "$bin" review --diff --dependency tzdata=2 --json | jq -e --arg a "$a" '
         .result | (.matches | map(.record.id) == [$a]) and (.warnings | length == 1 and .[0].id == $a and (.[0].reason | contains("src/a b")))
     ' >/dev/null
@@ -709,30 +710,30 @@ mkdir -p evidence/repo/project/src
     git add src
     cp ../.git/index ../../index
     echo 'flushCache();' >'src/a b'
-    "$bin" verify --stale --since HEAD --json | jq -e --arg a "$a" '.result | map(.id) == [$a]' >/dev/null
+    "$bin" doctor --stale --since HEAD --json | jq -e --arg a "$a" '.result | map(.id) == [$a]' >/dev/null
     "$bin" review --staged --json | jq -e --arg a "$a" '.result.warnings | map(.id) == [$a]' >/dev/null
     "$bin" review --staged --max-bytes 1 --json | jq -e '.result.warnings == []' >/dev/null
     cmp ../.git/index ../../index
     echo 'releaseCache();' >'src/a b'
     git commit -qm 'Change one verified input'
-    "$bin" verify --stale --since "$base" --json | jq -e --arg a "$a" '.result | map(.id) == [$a]' >/dev/null
-    "$bin" verify --stale --since HEAD --json | jq -e '.result == []' >/dev/null
-    "$bin" verify "$a" --json | jq -e '.result.changed | map(.name) == ["src/a b"]' >/dev/null
-    "$bin" verify "$b" --json | jq -e '.result.unchanged | any(.name == "src/b")' >/dev/null
+    "$bin" doctor --stale --since "$base" --json | jq -e --arg a "$a" '.result | map(.id) == [$a]' >/dev/null
+    "$bin" doctor --stale --since HEAD --json | jq -e '.result == []' >/dev/null
+    "$bin" show "$a" --evidence --json | jq -e '.result.changed | map(.name) == ["src/a b"]' >/dev/null
+    "$bin" show "$b" --evidence --json | jq -e '.result.unchanged | any(.name == "src/b")' >/dev/null
     cmp ".lorebin/records/$a/RECORD.md" ../../original
     mv src/b ../../removed
-    "$bin" verify "$b" | grep -F 'src/b' | grep -q 'removed'
+    "$bin" show "$b" --evidence | grep -F 'src/b' | grep -q 'removed'
     "$bin" show "$b" --brief --json | jq -e '.result.changed_files | map(.path) == ["src/b"]' >/dev/null
     dirty=$("$bin" add "Dirty baseline" --verified now --input src/b)
-    "$bin" verify "$dirty" --json | jq -e '.result | .changed == [] and (.unknown | any(.name == "src/b"))' >/dev/null
+    "$bin" show "$dirty" --evidence --json | jq -e '.result | .changed == [] and (.unknown | any(.name == "src/b"))' >/dev/null
     mv ../../removed src/b
     TZ=UTC0 touch -t 202412120000.00 src/b
     cp ../.git/index ../../before
-    "$bin" verify "$b" --json | jq -e '.result.changed == []' >/dev/null
+    "$bin" show "$b" --evidence --json | jq -e '.result.changed == []' >/dev/null
     cmp ../.git/index ../../before
     "$bin" edit "$a" --verified now --dependency sqlite=3.56 --input 'src/a b' >/dev/null
-    "$bin" verify "$a" --dependency sqlite=3.56 --json | jq -e '.result | .local_edits == false and .changed == [] and .unknown == []' >/dev/null
-    "$bin" verify --stale --dependency sqlite=3.56 --since "$base" --json | jq -e '.result == []' >/dev/null
+    "$bin" show "$a" --evidence --dependency sqlite=3.56 --json | jq -e '.result | .local_edits == false and .changed == [] and .unknown == []' >/dev/null
+    "$bin" doctor --stale --dependency sqlite=3.56 --since "$base" --json | jq -e '.result == []' >/dev/null
     echo 'flushCache();' >other
     git add other
     echo 'flushCache();' >'src/a b'
@@ -745,17 +746,17 @@ mkdir -p evidence/repo/project/src
     "$bin" review --dependency sqlite=3.57 --staged | grep -Fxq '  Recheck:          sqlite 3.56 -> 3.57'
     expect_error 2 review --commit HEAD --dependency sqlite=3.57
     "$bin" edit "$b" --verified 2020-01-01 >/dev/null
-    "$bin" verify "$b" --json | jq -e '.result | .at == null and .changed[0].approximate' >/dev/null
+    "$bin" show "$b" --evidence --json | jq -e '.result | .at == null and .changed[0].approximate' >/dev/null
     file=".lorebin/records/$a/RECORD.md"
     sed 's/Observed commit: .*/Observed commit: 0000000000000000000000000000000000000000/' "$file" >../../missing
     cp ../../missing "$file"
-    "$bin" verify "$a" --json | jq -e '
+    "$bin" show "$a" --evidence --json | jq -e '
         .result | .changed == [] and (.unknown | any(.name == "src/a b" and (.reason | contains("unavailable"))))
     ' >/dev/null
-    expect_error 3 verify --stale --since nonexistent
-    expect_error 2 verify --stale --dependency sqlite=
-    expect_error 2 verify "$a" --tool zig=1 --tool zig=2
-    expect_error 2 verify "$a" --since HEAD
+    expect_error 3 doctor --stale --since nonexistent
+    expect_error 2 doctor --stale --dependency sqlite=
+    expect_error 2 show "$a" --evidence --tool zig=1 --tool zig=2
+    expect_error 2 show "$a" --evidence --since HEAD
 )
 
 mkdir batched
@@ -777,7 +778,7 @@ mkdir batched
     "$bin" sync >/dev/null
     "$bin" add "Replacement" --type fact --supersedes "$initial" >/dev/null
     echo two >shared
-    GIT_TRACE2_EVENT="$tmp/calls" "$bin" verify --stale --json >../batched-report
+    GIT_TRACE2_EVENT="$tmp/calls" "$bin" doctor --stale --json >../batched-report
     jq -e --arg initial "$initial" '.result | length == 99 and all(.id != $initial and .changed[0].name == "shared")' ../batched-report >/dev/null
     jq -se '[.[] | select(.event == "start")] | length > 0 and length <= 4' ../calls >/dev/null
     GIT_TRACE2_EVENT="$tmp/search-calls" "$bin" search shared --brief --limit 1 >/dev/null
@@ -1110,14 +1111,14 @@ mkdir combined
     expect_error 2 show -- stale --json
     "$bin" --json show -- stale | jq -e '.result.record.slug == "stale"' >/dev/null
     expect_error 2 show stale --limit 1
-    grep -q -- 'verify --stale' err
+    grep -q -- 'doctor --stale' err
     expect_error 2 show stale --tool zig=1
-    grep -q -- 'verify ID' err
-    expect_error 2 verify --stale --local
+    grep -q -- 'show ID --evidence' err
+    expect_error 2 doctor --stale --local
     grep -q -- 'Remove --local' err
-    expect_error 2 verify --stale --since HEAD --since HEAD
+    expect_error 2 doctor --stale --since HEAD --since HEAD
     grep -q 'only once' err
-    expect_error 2 verify --stale --limit 1 --limit 2
+    expect_error 2 doctor --stale --limit 1 --limit 2
     grep -q 'only once' err
     expect_error 2 search --similar cache --limit
     grep -q 'Expected a value' err

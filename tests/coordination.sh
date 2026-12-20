@@ -43,7 +43,7 @@ reject() {
 }
 local_bin project --init >/dev/null
 test "$(local_bin list --type task --json | jq -r '.result|length')" = 0
-for old in done resume suggestion new ls todo why similar work record proposal remember inbox records help version init history ref explain request reply withdraw process renew release; do
+for old in status verify done resume suggestion new ls todo why similar work record proposal remember inbox records help version init history ref explain request reply withdraw process renew release; do
     reject 2 local_bin "$old" --help
 done
 reject 2 local_bin list --records --ready
@@ -61,7 +61,11 @@ done
 reject 2 local_bin add "Repeated flag" --inbox --inbox
 reject 2 local_bin list --inbox --inbox
 reject 2 local_bin list --outbox --outbox
+reject 2 local_bin project --status --list
+reject 2 local_bin timeline nowhere --verify --plan verify
+reject 2 local_bin show nowhere --evidence --now
 local_bin --help --all >help
+test "$(grep -Ec '^  (status|verify)( |$)' help)" = 0
 grep -Fq -- '[--inbox]' help
 grep -Fq -- '[--outbox]' help
 test "$(grep -Eic 'propos|--suggest|--sent|--both' help)" = 0
@@ -76,7 +80,7 @@ reject 2 local_bin skill --setup --remove
 reject 2 local_bin draft --submit id --discard id
 for shell in bash zsh fish; do
     local_bin completion "$shell" >completions
-    for word in add search list edit claim accept --setup --connections --init --history --references --explain --request --reply --withdraw --automatic --renew --release --inbox; do
+    for word in add search list edit claim accept --setup --connections --init --history --evidence --verify --stale --status --references --explain --request --reply --withdraw --automatic --renew --release --inbox; do
         grep -q -- "$word" completions
     done
     test "$(grep -Ec -- '--inbox( |$)' completions)" = 3
@@ -105,7 +109,7 @@ test "$t" = "$(local_bin list --mine --agent "$owner" --quiet)"
 local_bin list --ready --json | jq -e '.result == [] and .attempts == []' >/dev/null
 local_bin list --type task --tag missing --json | jq -e '.result == [] and .attempts == []' >/dev/null
 local_bin list --type task --tag test --json | jq -e --arg task "$t" '[.result[].id] == [$task] and [.attempts[].task] == [$task]' >/dev/null
-local_bin status --json | jq -e '.result | .mode=="standalone" and .open==2 and (.attempts|length)==1' >/dev/null
+local_bin project --status --json | jq -e '.result | .mode=="standalone" and .open==2 and (.attempts|length)==1' >/dev/null
 reject 2 local_bin claim "$claim" --renew --release --agent "$owner"
 reject 2 local_bin claim "$claim" --release --release --agent "$owner"
 reject 2 local_bin claim "$claim" --renew --review --agent "$owner"
@@ -233,7 +237,7 @@ start
 reject 1 "$bin" --root reader project --join "$url"
 east project --join "$url" >/dev/null
 west project --join "$url" >/dev/null
-west status --json | jq -e '.result.mode=="joined" and .result.actor=="beta"' >/dev/null
+west project --status --json | jq -e '.result.mode=="joined" and .result.actor=="beta"' >/dev/null
 reader project --join "$url" >/dev/null
 mkdir copy
 cp -R host/.lorebin/records copy/records
@@ -386,7 +390,7 @@ start
 test "$(ls -ld host.sock | cut -c1-10)" = "srw-------"
 reject 1 host serve --listen unix:host.sock
 south project --join unix:host.sock >/dev/null
-south status --json | jq -e --arg url "unix:$(pwd -P)/host.sock" '.result.mode=="joined" and .result.actor=="gamma" and .result.url==$url' >/dev/null
+south project --status --json | jq -e --arg url "unix:$(pwd -P)/host.sock" '.result.mode=="joined" and .result.actor=="gamma" and .result.url==$url' >/dev/null
 south claim "$socket_task" --json | jq -e '.result.attempt.actor=="gamma"' >/dev/null
 stop
 test -S host.sock

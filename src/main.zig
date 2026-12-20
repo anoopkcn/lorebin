@@ -154,10 +154,10 @@ const Args = struct {
     fn listCommand(args: *Args) Command {
         if (args.remove("--drafts") != null) return .{ .draft = .list };
         if (args.flagIndex("--inbox") != null or args.flagIndex("--outbox") != null) return .{ .suggestion = .list };
-        if (args.remove("--records") != null) return .{ .record = .list };
+        if (args.remove("--records") != null) return .{ .list = .records };
         if (args.flagIndex("--ready") != null or args.flagIndex("--mine") != null or args.flagIndex("--blocked") != null or
             (args.flagIndex("--needs-me") == null and args.hasValue("--type", "task"))) return .{ .task = .list };
-        return .list;
+        return .{ .list = .overview };
     }
 
     fn action(args: *Args, comptime T: type, comptime fallback: ?T) !T {
@@ -461,11 +461,11 @@ fn comparisonOptions(arena: mem.Allocator, args: *Args) !evidence.Options {
     return options;
 }
 
-fn verifyStale(init: std.process.Init, args: *Args, project: Project, out: Output) !void {
+fn showStale(init: std.process.Init, args: *Args, project: Project, out: Output) !void {
     var options = try comparisonOptions(project.arena, args);
     options.since = try args.once("--since");
     const limit = try args.limit();
-    if (args.values.items.len != 0) return invalid("Remove {s} from 'verify --stale'. Use 'verify ID' for a single record.", .{args.values.items[0]});
+    if (args.values.items.len != 0) return invalid("Remove {s} from 'doctor --stale'. Use 'show ID --evidence' for a single record.", .{args.values.items[0]});
     const reports = try evidence.stale(project, init.environ_map, options);
     const shown = reports[0..@min(limit orelse reports.len, reports.len)];
     if (out.json) return out.result(shown);
@@ -955,14 +955,7 @@ fn captureNow(init: std.process.Init, args: *Args, project: Project) !verificati
     return verification_history.Capture.now(project, init.environ_map, supplied.written());
 }
 
-fn runVerify(init: std.process.Init, args: *Args, refs: *Registry.References, out: Output) !void {
-    const project = refs.local;
-    if (args.remove("--stale") != null) return verifyStale(init, args, project, out);
-    if (args.remove("--now") == null) {
-        const options = try comparisonOptions(project.arena, args);
-        const id = try project.resolve(try args.one());
-        return showEvidence(init, project, try project.read(id), options, out);
-    }
+fn recordVerification(init: std.process.Init, args: *Args, project: Project, out: Output) !void {
     const revision = try args.once("--revision");
     const capture = try captureNow(init, args, project);
     const id = try project.resolve(try args.one());
@@ -1712,8 +1705,40 @@ const ItemView = union(enum) {
 };
 
 fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
-    if (args.remove("--handoff") != null)
-        return runItem(init, root, out, try args.one(), .inspect, .{});
+    const arena = init.arena.allocator();
+    switch (args.topic.show) {
+        .item => return showItem(init, args, root, out),
+        .history => return runHistory(init, args, root, out),
+        .handoff => return runItem(init, root, out, try args.one(), .inspect, .{}),
+        else => {},
+    }
+    const project = try Project.open(arena, init.io, root, false);
+    defer project.close();
+    switch (args.topic.show) {
+        .explain => return runGraph(init, args, project, out),
+        .evidence => {
+            const options = try comparisonOptions(arena, args);
+            const id = try project.resolve(try args.one());
+            return showEvidence(init, project, try project.read(id), options, out);
+        },
+        .references => {
+            var refs: Registry.References = .{ .init = init, .local = project, .registry = Registry.openLocal(init, project) };
+            defer if (refs.registry) |r| r.close();
+            const hits = try source.scan(project, .{ .id = try refs.resolveTarget(try args.one()) });
+            if (out.json) return out.result(hits);
+            for (hits) |hit| {
+                if (hit.id) |id| {
+                    try terminal.write(out.term, terminal.id_color, id);
+                    try out.term.writer.writeAll("  ");
+                }
+                try out.location(try displayPath(arena, hit.path), hit.line, null, hit.text);
+            }
+        },
+        .item, .history, .handoff => unreachable,
+    }
+}
+
+fn showItem(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
     const mode = try args.showView();
     const rev = try args.once("--revision");
     const format = try args.once("--format");
@@ -1738,9 +1763,9 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
         }
     }
     if (args.flagIndex("--stale") != null or args.flagIndex("--since") != null or args.flagIndex("--limit") != null)
-        return invalid("Use 'verify --stale' to list records with changed conditions.", .{});
+        return invalid("Use 'doctor --stale' to list records with changed conditions.", .{});
     if (args.flagIndex("--tool") != null or args.flagIndex("--dependency") != null)
-        return invalid("Use 'verify ID' or 'verify --stale' to compare versions.", .{});
+        return invalid("Use 'show ID --evidence' or 'doctor --stale' to compare versions.", .{});
     const view: ItemView = if (mode) |selected| switch (selected) {
         .brief => .brief,
         .full => .full,
@@ -2129,7 +2154,7 @@ fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
         if (request.all) try overview.addDrafts(c, request);
         return overview.print(p, out, request);
     }
-    if (cmd == .project) {
+    if (cmd == .project and cmd.project != .status) {
         if (cmd.project == .join) try share.join(s, init.environ_map, try args.one()) else {
             try args.done();
             try share.leave(s);
@@ -2205,8 +2230,8 @@ fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
             .list => .list,
             .reopen => .reopen,
         },
-        .status => .status,
-        .record => .history,
+        .project => .status,
+        .show => .history,
         else => unreachable,
     } };
     switch (r.op) {
@@ -2376,10 +2401,12 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         if (args.topic == .version) return error.InvalidInput;
         const page = if (args.topic == .search and args.remove("--similar") != null)
             help.similar
-        else if (args.topic == .record and args.topic.record == .verify and args.remove("--stale") != null)
+        else if (args.topic == .doctor and args.remove("--stale") != null)
             help.stale
+        else if (args.topic == .show and args.remove("--evidence") != null)
+            help.evidence
         else if (args.topic == .show)
-            if (try args.showView()) |view| view.help() else help.command(.show)
+            if (try args.showView()) |view| view.help() else help.command(args.topic)
         else
             help.command(args.topic);
         return out.helpPage(page.full);
@@ -2400,12 +2427,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             .discard => .discard,
         } },
         .list => args.topic = args.listCommand(),
-        .show => args.topic = switch (try args.action(enum { item, history, references, explain }, .item)) {
-            .item => .show,
-            .history => .{ .record = .history },
-            .references => .ref,
-            .explain => .explain,
-        },
+        .show => args.topic = .{ .show = try args.action(commands.Show, .item) },
         .task => |action| if (action == .claim) {
             args.topic = .{ .task = switch (try args.action(enum { claim, renew, release }, .claim)) {
                 .claim => .claim,
@@ -2444,13 +2466,14 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         .search => return runSearch(init, args, root, out),
         .show => return runShow(init, args, root, out),
         .project => |action| switch (action) {
-            .join, .leave => return runSession(init, args, root, out),
+            .join, .leave, .status => return runSession(init, args, root, out),
             else => return runProject(init, args, root, out),
         },
         .task => return runSession(init, args, root, out),
-        .record => |action| if (action == .history) return runHistory(init, args, root, out),
+        .list => |view| if (view == .overview) return runSession(init, args, root, out),
         .suggestion => |action| if (action == .process) return runSession(init, args, root, out),
-        .timeline, .list, .status, .policy, .serve, .draft => return runSession(init, args, root, out),
+        .timeline => if (args.remove("--verify") == null) return runSession(init, args, root, out),
+        .policy, .serve, .draft => return runSession(init, args, root, out),
         else => {},
     }
     const draft = (cmd == .add or cmd == .edit) and args.flagIndex("--draft") != null;
@@ -2467,11 +2490,13 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             const result = try sql_query.run(project, statement);
             return if (out.json) out.result(result) else result.print(writer);
         },
-        .resolve, .explain => return runGraph(init, args, project, out),
+        .resolve => return runGraph(init, args, project, out),
+        .timeline => return recordVerification(init, args, project, out),
+        .doctor => if (args.remove("--stale") != null) return showStale(init, args, project, out),
         .recall => return runRecall(init, args, project, out),
         .review => return runReview(init, args, project, out),
         .add => return createEntry(init, args, project, out),
-        .record => |a| if (a == .list) return runList(init, args, project, out),
+        .list => return runList(init, args, project, out),
         .suggestion => |a| return runSuggestions(init, args, project, out, a),
         else => {},
     }
@@ -2480,12 +2505,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     switch (cmd) {
         else => unreachable,
         .edit => return runEdit(args, &refs, out),
-        .record => |action| switch (action) {
-            .edit => unreachable,
-            .verify => return runVerify(init, args, &refs, out),
-            .remove => return runRemove(args, &refs, out),
-            .list, .history => unreachable,
-        },
+        .remove => return runRemove(args, &refs, out),
         .sync => {
             const client = try args.session(init, project);
             defer client.close();
@@ -2501,17 +2521,6 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             if (counts.added == 0 and counts.updated == 0 and counts.removed == 0)
                 return terminal.line(out.term, .green, "Already up to date.", .{});
             try terminal.line(out.term, .green, "{d} added, {d} updated, {d} removed.", .{ counts.added, counts.updated, counts.removed });
-        },
-        .ref => {
-            const hits = try source.scan(project, .{ .id = try refs.resolveTarget(try args.one()) });
-            if (out.json) return out.result(hits);
-            for (hits) |hit| {
-                if (hit.id) |id| {
-                    try terminal.write(out.term, terminal.id_color, id);
-                    try writer.writeAll("  ");
-                }
-                try out.location(try displayPath(arena, hit.path), hit.line, null, hit.text);
-            }
         },
         .doctor => {
             try args.done();

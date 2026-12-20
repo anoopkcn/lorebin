@@ -35,9 +35,9 @@ run resolve client --json | jq -e '.result | .status=="resolved" and .data=={"en
 fact=$(run add 'Custom Unix socket exchange' --slug socket-http --type fact --subject transport.http --context tool.zig=0.17.1 --tag zig --file client.zig --message "Check std.http.Client.")
 run show "$fact" --full --json >before
 reject timeline "$fact" --plan verify --data '{"note":"forged"}'
-reject verify "$fact" --now --tool zig=0.18.0
-reject verify "$fact" --now
-run verify "$fact" --now --tool zig=0.17.1 >/dev/null
+reject timeline "$fact" --verify --tool zig=0.18.0
+reject timeline "$fact" --verify
+run timeline "$fact" --verify --tool zig=0.17.1 >/dev/null
 run show "$fact" --full --json | jq -e --slurpfile b before '
     .result | .memory == $b[0].result.memory and .timeline.actions[-1].action=="verified"
 ' >/dev/null

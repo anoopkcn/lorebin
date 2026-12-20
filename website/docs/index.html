@@ -339,11 +339,11 @@ Commit 7f93f488e4bac71970db1bd53ea63618c4c3136c names task <span>aqx8vpy6ngfh</s
 
       <h2 id="retest">Know what to retest</h2>
       <p>A fact that held with one compiler version may not hold with the next. After you run a check, record what you checked it with.</p>
-      <pre class="commands"><code><b>lorebin</b> verify <var>tz-leak</var> <span class="option">--now</span> \
+      <pre class="commands"><code><b>lorebin</b> timeline <var>tz-leak</var> <span class="option">--verify</span> \
   <span class="option">--input</span> tests/date.zig <span class="option">--tool</span> zig=0.17</code></pre>
       <p>Lorebin saves the time, the platform, the Git commit and the files and versions you name. It does not run the test for you. Use <code class="nowrap">--tool</code> for a program you ran and <code class="nowrap">--dependency</code> for a library.</p>
       <p>After an upgrade, give the new version to see what changed since the check.</p>
-      <pre class="commands"><code><b>lorebin</b> verify <var>tz-leak</var> <span class="option">--tool</span> zig=0.18</code></pre>
+      <pre class="commands"><code><b>lorebin</b> show <var>tz-leak</var> <span class="option">--evidence</span> <span class="option">--tool</span> zig=0.18</code></pre>
       <pre class="output"><code><span>9fn4r3f764d3</span>  [fact]
   <b>Title:</b>            The time zone test leaks its setting
   <b>Slug:</b>             <span>tz-leak</span>
@@ -355,7 +355,7 @@ Commit 7f93f488e4bac71970db1bd53ea63618c4c3136c names task <span>aqx8vpy6ngfh</s
   <b>Unchanged:</b>        platform aarch64-macos
   <b>Path:</b>             .lorebin/records/9fn4r3f764d3/RECORD.md</code></pre>
       <p>The compiler changed, so this fact is worth checking again. To find every record in that position, ask for the stale ones.</p>
-      <pre class="commands"><code><b>lorebin</b> verify <span class="option">--stale</span> <span class="option">--tool</span> zig=0.18</code></pre>
+      <pre class="commands"><code><b>lorebin</b> doctor <span class="option">--stale</span> <span class="option">--tool</span> zig=0.18</code></pre>
       <p>A change is a reason to repeat a check. An unchanged file does not prove that the result still holds.</p>
 
       <h2 id="timeline">Plan a check</h2>
@@ -394,7 +394,7 @@ Commit 7f93f488e4bac71970db1bd53ea63618c4c3136c names task <span>aqx8vpy6ngfh</s
       <pre class="commands"><code><b>ssh</b> <span class="option">-N</span> <span class="option">-L</span> 7474:127.0.0.1:7474 <var>HOST</var></code></pre>
       <p>On the other machine, store the token in the <code>LOREBIN_TOKEN</code> environment variable, preferably through your secret manager. Then join from an empty directory.</p>
       <pre class="commands"><code><b>lorebin</b> project <span class="option">--join</span> http://127.0.0.1:7474
-<b>lorebin</b> status</code></pre>
+<b>lorebin</b> project <span class="option">--status</span></code></pre>
       <pre class="output"><code>Mode      joined
 Service   http://127.0.0.1:7474
 Project   <span>p-1bn5amnfkyt3k8br</span>
@@ -514,7 +514,7 @@ Review the inbox and tell me what you would accept.</code></pre>
         <tbody>
           <tr><td><code>add</code></td><td>Open work, save knowledge or suggest an item for approval.</td></tr>
           <tr><td><code>list</code></td><td>Show open tasks and incoming suggestions. Use <code>--inbox</code> for incoming suggestions, <code>--outbox</code> for sent suggestions, <code>--records</code> for knowledge and completed work or <code>--all</code> for everything.</td></tr>
-          <tr><td><code>show</code></td><td>Read an item. Use <code>--history</code> for revisions and attempts, <code>--explain</code> for evidence or <code>--references</code> for mentions in records and source files.</td></tr>
+          <tr><td><code>show</code></td><td>Read an item. Use <code>--history</code> for revisions and attempts, <code>--evidence</code> for saved checks, <code>--explain</code> for the reasons behind a memory or <code>--references</code> for mentions in records and source files.</td></tr>
           <tr><td><code>edit</code></td><td>Edit a record, a draft or a pending local suggestion.</td></tr>
           <tr><td><code>remove</code></td><td>Remove an unreferenced record.</td></tr>
           <tr><td><code>search</code></td><td>Find records by words, file, tag or type. With <code class="nowrap">--similar</code>, find likely duplicates.</td></tr>
@@ -527,15 +527,13 @@ Review the inbox and tell me what you would accept.</code></pre>
           <tr><td><code>report</code></td><td>Attach progress, measurements or a check result to a claim.</td></tr>
           <tr><td><code>finish</code></td><td>Complete an attempt. The task closes or stays open for the required reviews.</td></tr>
           <tr><td><code>reopen</code></td><td>Reopen a completed task with its history intact.</td></tr>
-          <tr><td><code>timeline</code></td><td>Read past actions and <a href="#timeline">manage planned checks</a>.</td></tr>
+          <tr><td><code>timeline</code></td><td>Read past actions, record a check with <code>--verify</code> or <a href="#timeline">manage a plan</a>.</td></tr>
           <tr><td><code>resolve</code></td><td>Say which decision applies to a setting in a given situation.</td></tr>
-          <tr><td><code>verify</code></td><td>Inspect or update the conditions of a check.</td></tr>
-          <tr><td><code>project</code></td><td>Create a project with <code>--init</code>, inspect this checkout, connect to other projects or join a host.</td></tr>
+          <tr><td><code>project</code></td><td>Initialize a project, connect to other projects or join a host. Use <code>--status</code> for your identity, open tasks and claims.</td></tr>
           <tr><td><code>policy</code></td><td>Grant access and set the rules for accepting suggestions.</td></tr>
           <tr><td><code>serve</code></td><td>Host a shared project.</td></tr>
           <tr><td><code>sync</code></td><td>Rebuild the search index, or refresh a joined checkout.</td></tr>
-          <tr><td><code>status</code></td><td>Show the project, your name, open tasks and claims.</td></tr>
-          <tr><td><code>doctor</code></td><td>Check links, names and decisions for problems.</td></tr>
+          <tr><td><code>doctor</code></td><td>Check links, names and decisions. Use <code>--stale</code> to find records whose verification conditions have changed.</td></tr>
           <tr><td><code>query</code></td><td>Run a read-only SQL query on the search index.</td></tr>
           <tr><td><code>skill</code></td><td>Install, check, remove or print the guide for coding agents.</td></tr>
           <tr><td><code>completion</code></td><td>Print a completion script for bash, zsh or fish.</td></tr>

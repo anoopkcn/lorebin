@@ -156,7 +156,8 @@ pub const all = blk: {
     for (commands.public_commands) |cmd| {
         text = text ++ command(cmd).compact;
         if (cmd == .search) text = text ++ similar.compact;
-        if (cmd == .record and cmd.record == .verify) text = text ++ stale.compact;
+        if (cmd == .show) text = text ++ evidence.compact;
+        if (cmd == .doctor) text = text ++ stale.compact;
     }
     text = text ++ "\nShared options:\n";
     for (std.enums.values(Shared)) |set| text = text ++ compact(@tagName(set) ++ ":", set.flags());
@@ -167,12 +168,11 @@ pub const all = blk: {
 
 test "the menu highlights everyday commands and the reference covers every command" {
     @setEvalBranchQuota(500000);
-    try std.testing.expectEqual(27, commands.public_commands.len);
+    try std.testing.expectEqual(25, commands.public_commands.len);
     inline for (commands.public_commands) |cmd| {
         const name = comptime cmd.path();
         const featured = switch (cmd) {
-            .add, .list, .show, .edit, .search, .recall, .suggestion, .review, .draft, .timeline, .task => true,
-            .record => |action| action == .remove,
+            .add, .list, .show, .edit, .search, .recall, .suggestion, .review, .draft, .timeline, .task, .remove => true,
             else => false,
         };
         try std.testing.expectEqual(@as(usize, @intFromBool(featured)), mem.count(u8, overview, "\n  " ++ name ++ "  "));
@@ -269,6 +269,7 @@ const edit_links = blk: {
 
 const project = page("Show this checkout or choose a project action.", "project", &.{
     .{ "--init", "Initialize a project here or in the directory given by --root" },
+    .{ "--status", "Show the project mode, actor, open tasks and claims" },
     .{ "--list", "Show registered checkouts, IDs and slugs" },
     .{ "--discover DIR", "Register checkouts below a directory" },
     .{ "--prefer DIR", "Select the checkout for external reads" },
@@ -343,7 +344,15 @@ pub const ShowView = enum {
     }
 };
 
-pub const stale = page("List local records with changed verification conditions.", "verify --stale", &(versions ++ [_]Option{
+pub const evidence = page("Compare a record's saved verification conditions.", "show ID --evidence", &versions,
+    \\Read the saved check without changing the record. Missing versions
+    \\are unknown. Use 'doctor --stale' to find changed conditions across
+    \\this checkout. After rerunning a check, use 'timeline ID --verify'.
+    \\
+    \\  lorebin show parser --evidence --tool zig=0.18.0
+);
+
+pub const stale = page("List local records with changed verification conditions.", "doctor --stale", &(versions ++ [_]Option{
     .{ "--since REV", "Require an input that differs from REV" },
     .{ "--limit N", "Return at most N records (default all)" },
 }),
@@ -352,7 +361,7 @@ pub const stale = page("List local records with changed verification conditions.
     \\Missing versions are unknown. Dates and file times are approximate.
     \\Run 'lorebin sync' after editing Markdown outside Lorebin.
     \\
-    \\  lorebin verify --stale --since HEAD
+    \\  lorebin doctor --stale --since HEAD
 );
 
 fn suggestionAction(action: commands.Suggestion) Page {
@@ -440,76 +449,9 @@ fn taskAction(action: commands.Task) Page {
     };
 }
 
-fn recordAction(action: commands.Record) Page {
-    return switch (action) {
-        .list, .history => unreachable,
-        .edit => sharedPage(&.{.verification}, "Edit a record, suggestion or draft.", "edit ID", &(labels ++ [_]Option{
-            .{ "--draft", "Save changes privately" },
-            .{ "--title TITLE", "Change the title" },
-            .{ "--revision HASH", "Reject stale edits" },
-            .{ "--append SECTION | --replace SECTION", "Choose a section to write" },
-            .{ "--message TEXT | --stdin", "Supply text for a section or suggestion" },
-            .{ "--clear SECTION", "Remove the section and its subsections" },
-            .{ "--subject PATH | --remove-subject", "" },
-            .{ "--context KEY=VALUE | --remove-context KEY", "" },
-            .{ "--data JSON | --remove-data", "" },
-            .{ "--command TEXT | --remove-command", "" },
-            .{ "--add-file PATH", "" },
-            .{ "--remove-file PATH", "" },
-        } ++ edit_links), verification_details ++ "\n\n" ++
-            \\Use a full ID, unique prefix or slug. With no changes specified,
-            \\Lorebin opens VISUAL or EDITOR for records and pending local suggestions.
-            \\Keep the original CREATED value when editing a record.
-            \\
-            \\Update context by key. Replace data as a whole. Close any code fence
-            \\or HTML comment before adding a new section. A changed record gets a
-            \\new UPDATED timestamp and keeps its original CREATED.
-            \\
-            \\For a draft or pending local suggestion, --title changes the title and
-            \\--message replaces the body. In the suggestion editor, keep '# ' before
-            \\the title on the first line. Edits preserve the suggestion ID and history.
-            \\In standalone projects, you can also update local suggestion labels.
-            \\
-            \\Examples:
-            \\  lorebin edit ID
-            \\  lorebin edit ID --slug fix-cache
-            \\  lorebin edit fix-cache --append Findings --message "The cache was stale."
-            \\  lorebin edit fix-cache --verified now --tool zig=0.17.1 --input build.zig
-        ),
-        .verify => page("Inspect recorded conditions or save a check you just ran.", "verify ID [--now [--input PATH ...] [--revision HASH]]", &.{
-            .{ "--tool NAME=VERSION", "Compare or record a tool version" },
-            .{ "--dependency NAME=VERSION", "Compare or record a dependency version" },
-        },
-            \\Inspection is read-only. Lorebin never runs a test for you. Use --now
-            \\after a fresh check to record the current platform and Git state.
-            \\Supply all project-relative inputs and versions again. Use --revision
-            \\to reject a concurrent edit.
-            \\Use 'verify --stale' to find changed conditions across this checkout.
-            \\Run 'lorebin verify --stale --help' for filters and examples.
-        ),
-        .remove => page("Remove an unreferenced record from the current view.", "remove ID", &.{
-            .{ "--dry-run", "Show what would be removed and any blockers" },
-            .{ "--revision HASH", "Require the revision from the preview or show --json" },
-        },
-            \\Use a full ID, a unique prefix or a slug. Use --root DIR to select a checkout.
-            \\
-            \\Removal stops if the directory contains attachments or if another local
-            \\record or source file mentions the full record ID.
-            \\Use 'show ID --references' to find those mentions. A blocked dry run
-            \\or removal exits with code 2 and lists the blockers.
-            \\Check other projects and checkouts separately. Removal preserves
-            \\suggestion history. Saved revisions can remain in the project history.
-            \\
-            \\Example:
-            \\  lorebin remove old-check --dry-run --json
-        ),
-    };
-}
-
 pub fn command(cmd: Command) Page {
     return switch (cmd) {
         .task => |a| taskAction(a),
-        .record => |a| recordAction(a),
         .suggestion => |a| suggestionAction(a),
         .project => project,
         .draft => page("Submit or discard a private draft.", "draft", &.{
@@ -588,6 +530,8 @@ pub fn command(cmd: Command) Page {
             \\  lorebin list --outbox --all
         ),
         .timeline => page("Read a memory's timeline or manage a planned action.", "timeline ID [ACTION]", &.{
+            .{ "--verify", "Record a check you just ran for this revision" },
+            .{ "--input PATH", "Record an input file with --verify (repeatable)" },
             .{ "--plan NAME", "Plan an action, such as verify" },
             .{ "--changed KEY[=VALUE]", "Watch a context key or give its baseline" },
             .{ "--closed TASK", "Wait for a prerequisite task to close" },
@@ -603,17 +547,22 @@ pub fn command(cmd: Command) Page {
             .{ "--data JSON", "Add a JSON object when planning or completing" },
             .{ "--revision HASH", "Require this record revision" },
         },
+            \\Use --verify after running a check yourself. Supply the inputs,
+            \\tools and dependency versions again. Lorebin records the current
+            \\platform and Git state. Use --revision to reject a concurrent edit.
+            \\This leaves planned actions open. Use --complete to finish a plan.
+            \\
             \\A changed value must differ from the saved baseline. A missing
             \\value leaves the action waiting. A due date never bypasses a trigger.
             \\Plans stay on their original content revision. Cancel an obsolete
             \\plan and create a new one after editing the memory.
             \\
+            \\  lorebin timeline parser --verify --tool zig=0.17.1 --input build.zig
             \\  lorebin timeline parser --plan verify --changed tool.zig
             \\  lorebin list --needs-me --tool zig=0.18.0
             \\  lorebin timeline parser --start ACTION --tool zig=0.18.0
             \\  lorebin timeline parser --complete ACTION --note NOTE
         ),
-        .status => page("Show project and work state.", "status", &.{}, ""),
         .serve => page("Share a project with other machines.", "serve [--listen IP:PORT|unix[:PATH]] [--restore]", &.{}, "Listens on loopback by default. Use --listen unix:PATH to listen on a Unix\nsocket that only your user can open. Plain unix selects\n.lorebin/state/serve.sock. Grant credentials with policy --grant before\nconnecting. Use --restore only when bringing a restored backup online to\ninvalidate prior leases.\n\nExamples:\n  lorebin serve --listen 127.0.0.1:7474\n  lorebin serve --listen unix"),
         .completion => page("Generate shell completion.", "completion bash|zsh|fish", &.{}, ""),
         .help, .version => unreachable,
@@ -627,7 +576,6 @@ pub fn command(cmd: Command) Page {
             \\Use --tool NAME=VERSION or --dependency NAME=VERSION to compare checks.
             \\  lorebin resolve sender.batch_size --context driver=2 --context lane=priority
         ),
-        .explain, .ref => unreachable,
         .recall => page("Recall evidence and rules. Lookups are local by default.", "recall [QUERY]", &([_]Option{
             .{ "--producer NAME --run ID --metric NAME", "Look up a specific run with --subject" },
             .{ "--event ID | --from ID --to ID", "Read a measurement or elapsed seconds" },
@@ -660,7 +608,7 @@ pub fn command(cmd: Command) Page {
             \\A shared path uses each record ID and the line beside its passage.
             \\Line lookups use Git history and identifiers. Use --file for broader
             \\matches. Line numbers start at 1. Git is optional.
-            \\Use 'verify ID' for all conditions. Run 'sync' after external edits.
+            \\Use 'show ID --evidence' for all conditions. Run 'sync' after external edits.
             \\
             \\Examples:
             \\  lorebin recall sender.batch_size --context driver=2
@@ -740,6 +688,7 @@ pub fn command(cmd: Command) Page {
             .{ "--format markdown", "Print the stored Markdown" },
             .{ "--history", "List revisions, work attempts or suggestion events" },
             .{ "--references", "Find mentions in records and source files" },
+            .{ "--evidence", "Compare the conditions of the last recorded check" },
             .{ "--explain", "Trace evidence and dependencies" },
             .{ "--reverse", "Follow links to affected items with --explain" },
             .{ "--depth N", "Follow at most N levels with --explain (default 5)" },
@@ -759,8 +708,8 @@ pub fn command(cmd: Command) Page {
             \\JSON. An empty list means no replacements and null means the check failed.
             \\Use 'search --similar --id ID' for related work.
             \\
-            \\Choose one of --history, --references or --explain. History lists
-            \\record revisions newest first and suggestion events oldest first.
+            \\History lists record revisions newest first and suggestion events
+            \\oldest first.
             \\Private reviews stay with the receiving project. For work, history
             \\includes the stage of each revision, claims and check reports.
             \\After removal use the full ID for history and saved revisions.
@@ -773,7 +722,55 @@ pub fn command(cmd: Command) Page {
             \\  lorebin show config --references
             \\  lorebin show retry-policy --explain --reverse
         ),
-        .edit => recordAction(.edit),
+        .edit => sharedPage(&.{.verification}, "Edit a record, suggestion or draft.", "edit ID", &(labels ++ [_]Option{
+            .{ "--draft", "Save changes privately" },
+            .{ "--title TITLE", "Change the title" },
+            .{ "--revision HASH", "Reject stale edits" },
+            .{ "--append SECTION | --replace SECTION", "Choose a section to write" },
+            .{ "--message TEXT | --stdin", "Supply text for a section or suggestion" },
+            .{ "--clear SECTION", "Remove the section and its subsections" },
+            .{ "--subject PATH | --remove-subject", "" },
+            .{ "--context KEY=VALUE | --remove-context KEY", "" },
+            .{ "--data JSON | --remove-data", "" },
+            .{ "--command TEXT | --remove-command", "" },
+            .{ "--add-file PATH", "" },
+            .{ "--remove-file PATH", "" },
+        } ++ edit_links), verification_details ++ "\n\n" ++
+            \\Use a full ID, unique prefix or slug. With no changes specified,
+            \\Lorebin opens VISUAL or EDITOR for records and pending local suggestions.
+            \\Keep the original CREATED value when editing a record.
+            \\
+            \\Update context by key. Replace data as a whole. Close any code fence
+            \\or HTML comment before adding a new section. A changed record gets a
+            \\new UPDATED timestamp and keeps its original CREATED.
+            \\
+            \\For a draft or pending local suggestion, --title changes the title and
+            \\--message replaces the body. In the suggestion editor, keep '# ' before
+            \\the title on the first line. Edits preserve the suggestion ID and history.
+            \\In standalone projects, you can also update local suggestion labels.
+            \\
+            \\Examples:
+            \\  lorebin edit ID
+            \\  lorebin edit ID --slug fix-cache
+            \\  lorebin edit fix-cache --append Findings --message "The cache was stale."
+            \\  lorebin edit fix-cache --verified now --tool zig=0.17.1 --input build.zig
+        ),
+        .remove => page("Remove an unreferenced record from the current view.", "remove ID", &.{
+            .{ "--dry-run", "Show what would be removed and any blockers" },
+            .{ "--revision HASH", "Require the revision from the preview or show --json" },
+        },
+            \\Use a full ID, a unique prefix or a slug. Use --root DIR to select a checkout.
+            \\
+            \\Removal stops if the directory contains attachments or if another local
+            \\record or source file mentions the full record ID.
+            \\Use 'show ID --references' to find those mentions. A blocked dry run
+            \\or removal exits with code 2 and lists the blockers.
+            \\Check other projects and checkouts separately. Removal preserves
+            \\suggestion history. Saved revisions can remain in the project history.
+            \\
+            \\Example:
+            \\  lorebin remove old-check --dry-run --json
+        ),
         .sync => page("Refresh a shared snapshot or rebuild the local search index.", "sync [ID ...]", &.{},
             \\On a joined checkout, run 'sync' without IDs to fetch the latest snapshot.
             \\In standalone mode, supply full IDs to check just those records.
@@ -847,7 +844,9 @@ pub fn command(cmd: Command) Page {
             \\  lorebin search "broken links" --connected --depth 2
             \\  lorebin search "broken links" --global
         ),
-        .doctor => page("Check links, rule conflicts and task handoffs.", "doctor", &.{},
+        .doctor => page("Check links, rule conflicts and task handoffs.", "doctor", &.{
+            .{ "--stale", "List records with changed verification conditions" },
+        },
             \\Report duplicate slugs, missing targets, invalid dependencies, cycles and closed task items
             \\with a nonempty Next step section. Flag SUPERSEDES on tasks, between
             \\different record types or on replacements marked as unapproved.
@@ -857,6 +856,9 @@ pub fn command(cmd: Command) Page {
             \\
             \\For qualified SOURCE and ORIGIN links, distinguish unavailable projects
             \\from missing records in the selected checkout. Exit with code 2 on problems.
+            \\Use 'doctor --stale' separately to compare saved checks.
+            \\Run 'lorebin doctor --stale --help' for filters and examples.
+            \\
         ),
         .skill => page("Read the bundled agent guide or manage its installation.", "skill", &.{
             .{ "--setup", "Install or upgrade the guide for detected or selected agents" },

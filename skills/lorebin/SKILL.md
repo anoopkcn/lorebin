@@ -94,7 +94,7 @@ lorebin timeline FACT --json
 
 A successful check can disprove the old assumption. Completion pins the note revision and leaves the original claim intact. If the check itself failed, complete it with `--outcome failed` and plan a fresh attempt if needed. If the memory changed, retire the obsolete plan with `timeline ID --cancel ACTION` and review the revised content before replanning. On a shared host, workers can start and complete checks. Planning or cancelling requires an editor or owner.
 
-Use `verify ID` or `verify --stale --tool NAME=VERSION` to inspect earlier checks. Only use `verify ID --now --revision HASH` after confirming that revision under matching conditions. Supply the actual `--input`, `--tool` and `--dependency` values again.
+Use `show ID --evidence` to inspect a check and `doctor --stale --tool NAME=VERSION` to find changed conditions across this checkout. Only use `timeline ID --verify --revision HASH` after confirming that revision under matching conditions. Supply the actual `--input`, `--tool` and `--dependency` values again.
 
 ### Recover measurements across runs and projects
 
@@ -110,7 +110,7 @@ Use `lorebin recall --connected --brief "CSV throughput" --json` for text across
 
 ## Coordinate a task
 
-Use `lorebin list` for open tasks and incoming suggestions. For a status request, read only. Check `status --json` for the actor, mode and generation. Standalone checkouts have independent queues even with the same project ID. Use the agreed `--root DIR` and a stable worker identity. In a joined checkout, the host owns the queue and the credential identifies the worker. Use `sync` to refresh a snapshot or index external edits when needed.
+Use `lorebin list` for open tasks and incoming suggestions. For a status request, read only. Check `project --status --json` for the actor, mode and generation. Standalone checkouts have independent queues even with the same project ID. Use the agreed `--root DIR` and a stable worker identity. In a joined checkout, the host owns the queue and the credential identifies the worker. Use `sync` to refresh a snapshot or index external edits when needed.
 
 | Question | Command and result |
 | --- | --- |

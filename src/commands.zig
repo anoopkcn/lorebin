@@ -2,34 +2,31 @@ const std = @import("std");
 const Str = []const u8;
 
 pub const Task = enum { list, claim, renew, report, release, finish, reopen };
-pub const Record = enum { list, edit, history, verify, remove };
+pub const Show = enum { item, handoff, history, references, evidence, explain };
 pub const Suggestion = enum { list, history, review, request, reply, accept, dismiss, withdraw, process };
 pub const Draft = enum { list, edit, submit, discard };
-pub const Project = enum { show, init, list, join, leave, connections, connect, disconnect, scope, discover, prefer, forget, fork, upgrade };
+pub const Project = enum { show, init, status, list, join, leave, connections, connect, disconnect, scope, discover, prefer, forget, fork, upgrade };
 pub const Policy = enum { show, set, grant, revoke };
 
 pub const Command = union(enum) {
     add,
     recall,
     search,
-    list,
-    show,
+    list: enum { overview, records },
+    show: Show,
     edit,
+    remove,
     resolve,
     timeline,
-    explain,
-    status,
     task: Task,
     suggestion: Suggestion,
     draft: Draft,
-    record: Record,
     project: Project,
     policy: Policy,
     serve,
     sync,
     doctor,
     review,
-    ref,
     query,
     skill,
     completion,
@@ -40,7 +37,6 @@ pub const Command = union(enum) {
         return switch (cmd) {
             .task => |action| @tagName(action),
             .suggestion => |action| @tagName(action),
-            .record => |action| @tagName(action),
             .help => "--help",
             .version => "--version",
             else => @tagName(cmd),
@@ -50,10 +46,10 @@ pub const Command = union(enum) {
 
 pub const public_commands: []const Command = &.{
     .add,
-    .list,
-    .show,
+    .{ .list = .overview },
+    .{ .show = .item },
     .edit,
-    .{ .record = .remove },
+    .remove,
     .search,
     .recall,
     .{ .suggestion = .accept },
@@ -66,12 +62,10 @@ pub const public_commands: []const Command = &.{
     .{ .task = .reopen },
     .resolve,
     .timeline,
-    .{ .record = .verify },
     .{ .project = .show },
     .{ .policy = .show },
     .serve,
     .sync,
-    .status,
     .doctor,
     .query,
     .skill,
@@ -115,13 +109,14 @@ pub fn completion(arena: std.mem.Allocator, shell: Str) !Str {
     }
     try completeGroup(w, fish, "list", "--context --tool --dependency --inbox --outbox --records --all --ready --mine --blocked --needs-me --drafts --status --type --tag --file --limit --updated --reverse");
     try completeGroup(w, fish, "add", "--data --context --type --review --require-check --depends-on --tag --slug --message --source --inbox --draft --to");
-    try completeGroup(w, fish, "show", "--brief --full --handoff --history --references --explain --revision --format --reverse --depth --limit --context --tool --dependency");
-    try completeGroup(w, fish, "timeline", "--plan --due --changed --closed --data --start --complete --cancel --outcome --note --context --tool --dependency --revision");
+    try completeGroup(w, fish, "show", "--brief --full --handoff --history --references --evidence --explain --revision --format --reverse --depth --limit --context --tool --dependency");
+    try completeGroup(w, fish, "doctor", "--stale --since --limit --tool --dependency");
+    try completeGroup(w, fish, "timeline", "--verify --input --plan --due --changed --closed --data --start --complete --cancel --outcome --note --context --tool --dependency --revision");
     try completeGroup(w, fish, "claim", "--review --lease --tag --renew --release --reason");
     try completeGroup(w, fish, "review", "--request --reply --message --stdin --section --reviewer --revision --diff --staged --commit --limit --max-bytes --tool --dependency");
     try completeGroup(w, fish, "accept", "--automatic --dry-run --type --revision --into --preview");
     try completeGroup(w, fish, "dismiss", "--withdraw --message");
-    try completeGroup(w, fish, "project", "--init --list --join --leave --connections --connect --disconnect --scope --discover --prefer --forget --fork --upgrade");
+    try completeGroup(w, fish, "project", "--init --status --list --join --leave --connections --connect --disconnect --scope --discover --prefer --forget --fork --upgrade");
     try completeGroup(w, fish, "policy", "--acceptance --checks --offline --grant --revoke --role");
     try completeGroup(w, fish, "draft", "--submit --inbox --discard");
     try completeGroup(w, fish, "skill", "--setup --status --remove --hook --agent --project --dry-run");

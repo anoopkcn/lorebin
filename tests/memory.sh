@@ -35,13 +35,13 @@ reject 2 recall --file ../settings
 reject 2 recall --line settings:1 --subject sender
 reject 2 recall --line settings:1 --context version=2
 reject 2 recall --line settings:1 --file settings
-reject 2 verify --stale --now
+reject 2 doctor --stale --now
 reject 2 add --type fact elsewhere --file ../settings
 reject 2 add --type finding broken --next later
 reject 2 add broken --type decision --evidence report
 reject 2 add --type fact broken --scope X --scope Y
 reject 2 add --type fact broken --input settings
-reject 2 verify missing --input settings
+reject 2 show missing --evidence --input settings
 test -z "$("$bin" list --records --all)"
 
 finding=$("$bin" add --type fact 'Third attempt recovered uploads' --slug yield --file ./settings \
@@ -71,10 +71,10 @@ reject 2 show --handoff yield
     .result.matches[0] | .record.id == $id and .git == null and .check.status == "unchanged" and
     .kind == "fact" and (.passages | any(.heading == "Applicability"))
 ' >/dev/null
-"$bin" verify yield --json | jq -e '.result.unknown | any(.name == "sender")' >/dev/null
+"$bin" show yield --evidence --json | jq -e '.result.unknown | any(.name == "sender")' >/dev/null
 revision=$("$bin" show yield --json | jq -r .result.record.revision)
-"$bin" verify yield --now --input settings --revision "$revision" >/dev/null
-reject 5 verify yield --now --input settings --revision "$revision"
+"$bin" timeline yield --verify --input settings --revision "$revision" >/dev/null
+reject 5 timeline yield --verify --input settings --revision "$revision"
 "$bin" show yield --full --json | jq -e '.result.checks | length == 2' >/dev/null
 
 old=$("$bin" add 'Retain the third upload attempt' --type rule --source yield --slug original)
@@ -257,7 +257,7 @@ grep -q 'All results unverified' paired
 grep -Fq '.lorebin/records/<ID>/RECORD.md' paired
 grep -Eq 'Line [0-9]+: +juniper had six replicas.' paired
 "$bin" recall snaphsot --limit 1 | grep -Fq ".lorebin/records/$snapshot/RECORD.md:"
-"$bin" verify "$snapshot" --now --dependency engine=1 >/dev/null
+"$bin" timeline "$snapshot" --verify --dependency engine=1 >/dev/null
 "$bin" recall 'snapshot replicas' --limit 2 --dependency engine=2 >mixed
 test "$(grep -c 'Verification:' mixed)" = 2
 grep -Fq 'engine 1 -> 2' mixed

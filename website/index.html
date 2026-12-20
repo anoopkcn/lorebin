@@ -214,18 +214,18 @@ I removed an unused call from tests/timezone.zig. Is it safe to commit?</span>
 <samp class="record">  <b>Resolution:</b>       Calling restoreTZ after the time zone test fixed both test orders.</samp>
 
 Not yet. The line you removed calls <em>restoreTZ</em>, and task <span>date-test</span> was closed by adding that call. Without it the date test should fail again.</code></pre>
-        <pre class="retest"><code class="developer"><i>$</i> lorebin verify <span>g7h75w36ngpn</span> <span>--now</span> \
+        <pre class="retest"><code class="developer"><i>$</i> lorebin timeline <span>g7h75w36ngpn</span> <span>--verify</span> \
   <span>--input</span> tests/date.zig <span>--tool</span> zig=0.17
 <span>g7h75w36ngpn</span>
 
-<i>$</i> lorebin verify <span>--stale</span> <span>--tool</span> zig=0.18
+<i>$</i> lorebin doctor <span>--stale</span> <span>--tool</span> zig=0.18
 <samp><span>g7h75w36ngpn</span>  <em>[stale]</em></samp>
 <samp class="record">  <b>Title:</b>            The time zone test leaks its setting</samp>
 <samp class="record">  <b>Last check:</b>       2026-12-18T22:39:57.191Z</samp>
 <samp class="record">  <b>Recheck:</b>          zig 0.17 -&gt; 0.18</samp></code><code class="agent"><span class="prompt"><b>You</b>
 We upgraded Zig to 0.18. Which results should we check again?</span>
 <b>Agent</b>
-<kbd><i>$</i> lorebin verify <span>--stale</span> <span>--tool</span> zig=0.18</kbd>
+<kbd><i>$</i> lorebin doctor <span>--stale</span> <span>--tool</span> zig=0.18</kbd>
 <samp><span>g7h75w36ngpn</span>  <em>[stale]</em></samp>
 <samp class="record">  <b>Title:</b>            The time zone test leaks its setting</samp>
 <samp class="record">  <b>Last check:</b>       2026-12-18T22:39:57.191Z</samp>

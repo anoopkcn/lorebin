@@ -65,7 +65,7 @@ for args in 'list --ready' 'list --type task'; do
     test "$(cat output)" = "$work  [task]  Investigate batching · investigate · open"
 done
 printf '%s\n' "$work  [open task]" '  Title:            Investigate batching' '  Slug:             investigate' >header
-for args in 'recall batching' 'show --handoff investigate' 'verify investigate' 'search --local batching --full' 'show investigate --explain'; do
+for args in 'recall batching' 'show --handoff investigate' 'show investigate --evidence' 'search --local batching --full' 'show investigate --explain'; do
     "$bin" $args >output 2>diagnostics
     test ! -s diagnostics
     head -n 3 output | cmp - header

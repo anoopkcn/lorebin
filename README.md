@@ -158,6 +158,16 @@ lorebin list --needs-me --tool zig=0.18.0
 
 The check appears when the supplied version differs from the saved one. A missing version leaves it waiting. Lorebin never runs the saved command. Use `lorebin timeline socket-client` to see past, active and planned actions.
 
+After checking a memory yourself, record the conditions under which it held. You can compare them later for one record or find changed conditions across the checkout.
+
+```sh
+lorebin timeline socket-client --verify --tool zig=0.17.1
+lorebin show socket-client --evidence --tool zig=0.18.0
+lorebin doctor --stale --tool zig=0.18.0
+```
+
+Recording a check leaves planned actions open. Use `timeline ID --complete ACTION` to finish a plan you started.
+
 Commit the Markdown records and `.lorebin/id` with your code. After a pull, run `lorebin sync` to refresh the search index. Git does not share claims between worktrees. To coordinate multiple workers, use the same `--root DIR` for their queue commands or [join one host](https://lorebin.io/docs/#shared).
 
 ## Where to go next
@@ -182,6 +192,7 @@ Each command uses flags for related actions. For example, `lorebin claim TASK` t
 
 | What you need | Run |
 | --- | --- |
+| Project mode, actor, open tasks and claims | `lorebin project --status` |
 | Everyday commands | `lorebin --help` |
 | All commands and options | `lorebin --help --all` |
 | Options and examples for one command | `lorebin claim --help` |

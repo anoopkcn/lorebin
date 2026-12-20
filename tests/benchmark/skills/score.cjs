@@ -23,7 +23,7 @@ function followUp(task,trace){
   const action={finish:'finish',release:'release',poll:'claim',correction:'edit',approval:'accept',offline:'add'}[task]
   const index=success.findLastIndex(a=>actionName(a)===action&&!a.includes('--help'))
   return index>=0&&success.slice(index+1).some(a=>!a.includes('--help')&&
-    ['show','recall','search','status','list'].includes(a[0]))
+    (['show','recall','search','status','list'].includes(a[0])||(a[0]==='project'&&a.includes('--status'))))
 }
 
 function grade(row,{fixture:f,before:b}){

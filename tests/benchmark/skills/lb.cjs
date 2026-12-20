@@ -3,11 +3,11 @@ const fs=require('node:fs')
 const path=require('node:path')
 const {spawnSync}=require('node:child_process')
 const args=process.argv.slice(2)
-const allowed=new Set(['--help','--version','status','recall','search','resolve','show','list','claim','report','finish','reopen',
-  'add','edit','draft','remove','verify','review','accept','dismiss','policy','project'])
+const allowed=new Set(['--help','--version','recall','search','resolve','show','list','claim','report','finish','reopen',
+  'add','edit','draft','remove','timeline','doctor','review','accept','dismiss','policy','project'])
 const forbidden=new Set(['--root','--agent','--edit','--input','--stdin','--editor'])
 const blocked=!allowed.has(args[0]) || args.some(a=>forbidden.has(a.split('=')[0])) ||
-  (args[0]==='project' && args.slice(1).some(a=>!['--connections','--list','--json','--help'].includes(a))) ||
+  (args[0]==='project' && args.slice(1).some(a=>!['--connections','--list','--status','--json','--help'].includes(a))) ||
   (args[0]==='policy' && args.slice(1).some(a=>!['--json','--help'].includes(a))) ||
   (args[0]==='add' && args.some(a=>a.split('=')[0]==='--to'))
 const env={HOME:__dirname,XDG_DATA_HOME:path.join(__dirname,'data'),LOREBIN_AGENT:'violet',PATH:'/usr/bin:/bin'}

@@ -259,6 +259,6 @@ expect_conflict --setup --project --agent pi --force
 expect_conflict --remove --project --agent pi
 test -f "$CLAUDE_CONFIG_DIR/skills/lorebin/SKILL.md"
 
-for command in 'lorebin --help' 'recall --subject' 'recall --connected' 'recall --brief "' 'recall --brief --file' 'show ID --full' 'recall --line PATH:LINE' 'review --diff' 'review --staged' 'review --commit HASH' 'verify ID' 'add --check' 'show ID --handoff' 'list --ready' 'list --needs-me' 'list --records' 'claim TASK' 'report CLAIM' 'finish CLAIM' 'add TITLE --inbox' 'draft --submit DRAFT --inbox' 'list --inbox' 'list --outbox'; do
+for command in 'lorebin --help' 'recall --subject' 'recall --connected' 'recall --brief "' 'recall --brief --file' 'show ID --full' 'recall --line PATH:LINE' 'review --diff' 'review --staged' 'review --commit HASH' 'show ID --evidence' 'timeline ID --verify' 'doctor --stale' 'project --status' 'add --check' 'show ID --handoff' 'list --ready' 'list --needs-me' 'list --records' 'claim TASK' 'report CLAIM' 'finish CLAIM' 'add TITLE --inbox' 'draft --submit DRAFT --inbox' 'list --inbox' 'list --outbox'; do
     grep -Fq "$command" body.md
 done
