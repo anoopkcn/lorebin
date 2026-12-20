@@ -17,6 +17,7 @@ const document = @embedFile("skill.md");
 const skill = mem.cut(u8, document, "\n---\n") orelse @compileError("Missing skill front matter");
 pub const guide = mem.trimStart(u8, skill[1], "\n");
 const previous_sha256 = [_]Str{
+    "82cd08e7ee1d83a65185131c05e76f968c04cf6e910a3d00e81b7ffcdcac7c9b",
     "c2d985f3d4dc0d65bf33d6eb59768c616a8fd67857f6d193f05654aedae03aa9",
     "906827263e21ade487ddf23b634441a12c8eee1351faa2ba364582aea8241955",
     "eea24416c0953ba1690561fab37709d2ad1d84d82bc7c2f485e4021da1fb8b38",
@@ -295,7 +296,7 @@ fn inspect(io: Io, dir: Dir) !State {
         else => return err,
     };
     if (stat.kind != .file) return .unsafe;
-    var buf: [@max(document.len, 16 * 1024) + 1]u8 = undefined;
+    var buf: [@max(document.len, 32 * 1024) + 1]u8 = undefined;
     if (stat.size >= buf.len) return .unmanaged;
     const file = try dir.openFile(io, "SKILL.md", .{ .follow_symlinks = false });
     defer file.close(io);

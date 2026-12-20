@@ -112,7 +112,11 @@ expect_conflict --setup --agent codex --agent claude
 expect_conflict --remove
 cmp "$shared" "$stubs/v1.md"
 cmp "$claude" edited
-for legacy in "$stubs"/v*.md; do
+set -- "$stubs"/v*.md
+if git -C "$stubs" show v0.14.3:skills/lorebin/SKILL.md >released.md 2>/dev/null; then
+    set -- "$@" released.md
+fi
+for legacy in "$@"; do
     cp "$legacy" "$shared"
     "$bin" skill --setup --agent codex --agent pi --json | jq -e '
         [.result.steps[] | [.hook, .state, .change]] == [[false, "outdated", "upgrade"], [true, "current", "none"]]' >/dev/null
