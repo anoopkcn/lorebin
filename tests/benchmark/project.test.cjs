@@ -2,13 +2,21 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const path = require('node:path')
 const {revision,tasks,category} = require('./project/cases.cjs')
-const {read} = require('./project/fixture.cjs')
+const {read,convertRecordHeader} = require('./project/fixture.cjs')
 const {names,arms,schedule,prompt,parseAnswer,analyze} = require('./project/run.cjs')
 const {passed,lookup,median,compare,difference,validate,groups} = require('./project/score.cjs')
 const {titles,report} = require('./project/report.cjs')
 const {questions,compare:compareLookups} = require('./project/lookup.cjs')
 const chart = require('./project/chart.cjs')
 const file = name=>read(path.join(__dirname,'project',name))
+
+test('historical lookup fixtures translate metadata and preserve quoted evidence',()=>{
+  const body = '\n\n## Example\n\n- TYPE: observation\n- METRIC: time=99\n'
+  assert.equal(convertRecordHeader('# Run\n\n- TYPE: observation\n- METRIC: time=1.5\n- METRIC: rows=2'+body),
+    '# Run\n\n- TYPE: note\n- DATA: {"time":1.5,"rows":2}'+body)
+  assert.equal(convertRecordHeader('# Limit\n\n- TYPE: decision\n- VALUE: Single writer'+body),
+    '# Limit\n\n- TYPE: rule\n- DATA: {"policy":"Single writer"}'+body)
+})
 
 test('the 30 questions include real proposed diffs, investigations, measurements and missing values',()=>{
   assert.equal(Object.keys(tasks).length,30)
@@ -111,10 +119,12 @@ test('lookup diagnostics count only cases with a designated record and keep unkn
   assert.equal(fixture.revision,revision)
   assert.deepEqual(rows.map(r=>r.task),Object.keys(tasks))
   for (const row of rows) {
-    const variants = questions(row.task)
+    const {tools,format,...variants} = questions(row.task)
     assert.equal(variants.recall,tasks[row.task].question)
     assert(variants.instructions.includes(variants.recall))
     assert(variants.session.includes('Git history') && !variants.session.includes('\n'))
+    assert(tools.startsWith(variants.recall) && tools.includes('Git history') && !tools.includes('JSON object'))
+    assert(format.startsWith(variants.recall) && format.includes('JSON object') && !format.includes('Git history'))
     assert.deepEqual(row.after,row.before)
     assert.equal(Boolean(row.after.review),Boolean(tasks[row.task].edit))
     assert.deepEqual(Object.keys(row.after).filter(k=>k!=='review'),Object.keys(variants))

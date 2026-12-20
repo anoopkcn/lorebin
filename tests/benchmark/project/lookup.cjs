@@ -9,11 +9,16 @@ const {prompt} = require('./run.cjs')
 
 function questions(key) {
   const {question} = tasks[key]
+  const session = prompt('terra',{arm:'git',task:key})
+  const paragraphs = session.split('\n\n')
+  assert.equal(paragraphs[0],question)
   return {
     recall:question,
     prose:question.replace(/ \([a-z][A-Za-z0-9_]*\)/g,''),
     instructions:'Review the changes. '+question+' Check the existing tests. Return a single JSON object.',
-    session:prompt('terra',{arm:'git',task:key},'').replaceAll('\n',' ')
+    session:session.replaceAll('\n',' '),
+    tools:question+' '+paragraphs[1],
+    format:question+' '+paragraphs.at(-1)
   }
 }
 
@@ -45,7 +50,9 @@ function evaluate(base,previous,output) {
       fs.rmSync(dir,{recursive:true,force:true})
     }
   }
-  const result = {fixture,previous:hash(fs.readFileSync(previous)),rows}
+  const kinds = new Set(rows.flatMap(row=>Object.keys(row.before)))
+  const summary = Object.fromEntries([...kinds].map(kind=>[kind,compare(rows,kind)]))
+  const result = {fixture,previous:hash(fs.readFileSync(previous)),summary,rows}
   write(output,JSON.stringify(result,null,2)+'\n')
   return result
 }
@@ -69,7 +76,7 @@ function compare(rows,kind) {
 }
 
 if (require.main===module) {
-  const {rows} = evaluate(...process.argv.slice(2).map(p=>path.resolve(p)))
-  for (const kind of Object.keys(rows[0].before)) console.log(kind,compare(rows,kind))
+  const {summary} = evaluate(...process.argv.slice(2).map(p=>path.resolve(p)))
+  for (const [kind,result] of Object.entries(summary)) console.log(kind,result)
 }
 module.exports = {questions,evaluate,compare}

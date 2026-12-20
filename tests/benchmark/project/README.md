@@ -72,7 +72,7 @@ We ran `zig build` with Zig 0.17.1 on the source in [commit 17bd582](https://git
 
 ## Check retrieval without running an agent
 
-The [lookup comparison](lookup.json) runs four wordings of each problem through `recall --brief` and the ten patches through `review --diff`. The release tagged `v0.14.3` and the development build returned the same record IDs in the same order for all 130 lookups. The table counts questions where a designated source appeared first or among the first three results. A matching record might cover only part of the task. A different record might also be useful.
+The [published lookup comparison](lookup.json) ran four wordings of each problem through `recall --brief` and the ten patches through `review --diff`. The release tagged `v0.14.3` and the development build returned the same record IDs in the same order for all 130 lookups. The table counts questions where a designated source appeared first or among the first three results. A matching record might cover only part of the task. A different record might also be useful.
 
 | Lookup | First in both builds | First three in both builds |
 | --- | ---: | ---: |
@@ -96,7 +96,7 @@ out=$(mktemp -d)
 node tests/benchmark/project/report.cjs --out "$out/report"
 ```
 
-To repeat the lookup comparison from a full clone, replace `/path/to/previous` with a Lorebin executable built at the `v0.14.3` tag. The fixture uses the candidate CLI built in the current checkout.
+To compare two current builds in a full clone, save the baseline executable as `/path/to/previous` before rebuilding. The fixture verifies the 137 archived records against the published digest, then rewrites the type and data fields in a temporary copy. It preserves the IDs and prose. Both executables must read the same record format.
 
 ```sh
 zig build
@@ -105,6 +105,8 @@ runner=tests/benchmark/project
 node "$runner/fixture.cjs" "$work/base"
 node "$runner/lookup.cjs" "$work/base" /path/to/previous "$work/lookup.json"
 ```
+
+The current [script](lookup.cjs) adds two wordings to the published four. The `tools` query appends just the workspace and tool instructions. The `format` query appends just the response requirements. The script runs 190 lookups per build and saves the ranked IDs in `rows`. The `summary` gives counts, gains and losses for each wording at ranks one and three. These local runs leave the published agent results and figures unchanged.
 
 ## Collect live results
 

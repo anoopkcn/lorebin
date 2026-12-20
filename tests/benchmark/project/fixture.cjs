@@ -9,14 +9,47 @@ const read = file=>fs.readFileSync(file,'utf8')
 const write = (file,data)=>fs.writeFileSync(file,data,{flag:'wx'})
 const tree = (cwd,rev)=>git(cwd,'ls-tree','-r',rev).split('\n').filter(l=>!l.includes('\t.lorebin/'))
 const corpus = cwd=>path.join(cwd,'.lorebin','records')
+const recordIds = dir=>fs.readdirSync(dir).filter(id=>/^[a-z0-9]{12}$/.test(id)).sort()
 const exclude = '\n/.lorebin/\n/lb\n'
 const source = job=>job.arm==='lorebin' ? 'bare' : 'project'
 const head = (info,job)=>job.arm==='lorebin' ? info.bare : info.head
 
 function records(cwd) {
   const dir = corpus(cwd)
-  const ids = fs.readdirSync(dir).filter(id=>/^[a-z0-9]{12}$/.test(id)).sort()
+  const ids = recordIds(dir)
   return {count:ids.length,hash:digest(ids.map(id=>[id,hash(read(path.join(dir,id,'RECORD.md')))]))}
+}
+
+function convertRecordHeader(text) {
+  const types = {'- TYPE: work':'task','- TYPE: observation':'note','- TYPE: finding':'fact','- TYPE: decision':'rule'}
+  const sections = text.split('\n\n')
+  const [type,...fields] = sections[1].split('\n')
+  const kind = types[type]
+  assert(kind,'Unexpected record type in the historical fixture')
+  const header = ['- TYPE: '+kind]
+  const data = {}
+  for (const line of fields) {
+    const metric = line.match(/^- METRIC: (.+?)=(.+)$/)
+    if (metric) {
+      const [,key,value] = metric
+      assert(!Object.hasOwn(data,key) && Number.isFinite(Number(value)))
+      data[key] = Number(value)
+    } else if (line.startsWith('- VALUE: ')) {
+      data.policy = line.slice('- VALUE: '.length)
+    } else header.push(line)
+  }
+  if (Object.keys(data).length) header.splice(1,0,'- DATA: '+JSON.stringify(data))
+  sections[1] = header.join('\n')
+  return sections.join('\n\n')
+}
+
+function prepareRecords(memory) {
+  assert.deepEqual(records(memory),require('./lookup.json').fixture.records)
+  const dir = corpus(memory)
+  for (const id of recordIds(dir)) {
+    const file = path.join(dir,id,'RECORD.md')
+    fs.writeFileSync(file,convertRecordHeader(read(file)))
+  }
 }
 
 function change(project,task) {
@@ -65,6 +98,7 @@ function build(base,binary) {
   fs.appendFileSync(path.join(project,'.git/info/exclude'),exclude)
   const archive = command(root,'git',['archive',revision,'.lorebin'],{encoding:'buffer'})
   command(memory,'tar',['-xf','-'],{input:archive})
+  prepareRecords(memory)
   for (const task of Object.values(tasks)) {
     for (const id of task.sources) assert(fs.existsSync(path.join(corpus(memory),id,'RECORD.md')))
   }
@@ -107,4 +141,4 @@ function intact(project,job,patch,info) {
 }
 
 if (require.main===module) console.log(build(path.resolve(process.argv[2]),path.resolve(process.argv[3] || 'zig-out/bin/lorebin')))
-module.exports = {read,write,build,prepare,intact,records}
+module.exports = {read,write,build,prepare,intact,records,convertRecordHeader}
