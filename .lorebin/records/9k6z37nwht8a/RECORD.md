@@ -1,6 +1,6 @@
 # Separate the agent guide from the installed skill and upgrade older copies
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-14T00:47:34.979Z
 - TAGS: agents

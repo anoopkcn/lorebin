@@ -1,6 +1,6 @@
 # Write one shared Lorebin skill for coding agents
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-12T05:23:00.112Z
 - TAGS: agents

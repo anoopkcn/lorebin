@@ -1,6 +1,6 @@
 # Make engineering memory the main Lorebin workflow
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-17T02:27:32.625Z
 - UPDATED: 2026-12-17T02:59:30.006Z

@@ -1,6 +1,6 @@
 # 0.13 - Teach agents when to check project history during a change
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-16T21:47:38.380Z
 - UPDATED: 2026-12-16T21:57:50.722Z

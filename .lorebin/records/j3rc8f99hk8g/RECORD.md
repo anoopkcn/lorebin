@@ -1,21 +1,12 @@
 # A named record appeared in the first three results for 27 of 28 project questions
 
-- TYPE: observation
+- TYPE: note
 - CREATED: 2026-12-18T04:12:25.990Z
 - UPDATED: 2026-12-18T04:12:25.990Z
 - FILES: tests/benchmark/project/lookup.json, src/recall_query.zig, src/review.zig
 - SOURCE: 6r4dra50he69
 - COMMAND: node tests/benchmark/project/lookup.cjs BASE PREVIOUS lookup.json
-- METRIC: questions=28
-- METRIC: beforeFirst=21
-- METRIC: afterFirst=26
-- METRIC: beforeThree=24
-- METRIC: afterThree=27
-- METRIC: diffs=10
-- METRIC: beforeReviewFirst=3
-- METRIC: afterReviewFirst=5
-- METRIC: beforeReviewThree=7
-- METRIC: afterReviewThree=8
+- DATA: {"questions":28,"beforeFirst":21,"afterFirst":26,"beforeThree":24,"afterThree":27,"diffs":10,"beforeReviewFirst":3,"afterReviewFirst":5,"beforeReviewThree":7,"afterReviewThree":8}
 
 Queries were the complete problem descriptions in tests/benchmark/project/cases.cjs. Neither of the two questions with no designated source returned an empty list. A phrase match can still surface incidental text. Check the original passage before drawing a conclusion.
 

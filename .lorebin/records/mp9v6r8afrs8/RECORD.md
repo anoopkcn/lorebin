@@ -1,6 +1,6 @@
 # Exclude downloaded Zig packages from source scans
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-12T03:22:33.393Z
 - TAGS: bug

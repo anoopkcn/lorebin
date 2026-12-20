@@ -1,6 +1,6 @@
 # Cut the per-record cost of loading the catalog
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-12T01:11:31.132Z
 - TAGS: performance

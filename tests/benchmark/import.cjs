@@ -8,7 +8,7 @@ function importNote(project, source, text) {
   const id = String(source).padStart(12, '0')
   const dir = path.join(project, '.lorebin/records', id)
   const timestamp = new Date(Date.UTC(2020,0,1) + source).toISOString()
-  const header = '# Project note\n\n- TYPE: finding\n- CREATED: ' + timestamp + '\n- UPDATED: ' + timestamp
+  const header = '# Project note\n\n- TYPE: fact\n- CREATED: ' + timestamp + '\n- UPDATED: ' + timestamp
   fs.mkdirSync(dir)
   fs.writeFileSync(path.join(dir, 'RECORD.md'), header + '\n\n' + text + '\n')
   return id

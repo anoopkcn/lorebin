@@ -14,14 +14,14 @@ const Str = []const u8;
 const Passage = retrieval.Passage;
 
 fn headingWeight(name: Str) usize {
-    for ([_]Str{ "Decision", "Findings", "Observation", "Resolution", "Cause" }) |key| {
+    for ([_]Str{ "Rule", "Findings", "Note", "Resolution", "Cause" }) |key| {
         if (std.ascii.eqlIgnoreCase(key, name)) return 3;
     }
     if (std.ascii.eqlIgnoreCase(name, "Attempts") or std.ascii.eqlIgnoreCase(name, "Progress")) return 2;
     return if (name.len == 0) 1 else 0;
 }
 
-pub const context_headings = [_]Str{ "Applicability", "Recheck when", "Next step", "Evidence", "Why", "Rationale" };
+pub const context_headings = [_]Str{ "Applicability", "Recheck", "Next step", "Evidence", "Why", "Rationale" };
 
 fn workStage(name: Str) enum { attempt, resolution, other } {
     if (std.ascii.eqlIgnoreCase(name, "Resolution")) return .resolution;
@@ -31,7 +31,7 @@ fn workStage(name: Str) enum { attempt, resolution, other } {
 
 pub fn selectPassage(arena: mem.Allocator, candidate: *const retrieval.Candidate, budget: usize, previous: ?Passage) !?Passage {
     const record = candidate.source.loaded;
-    const stage = if (previous != null and record.workHasStatus("CLOSED")) workStage(Record.headingName(previous.?.heading)) else .other;
+    const stage = if (previous != null and record.taskHasStatus("CLOSED")) workStage(Record.headingName(previous.?.heading)) else .other;
     const covered: ?Locations.Span = if (previous) |p| .{ .heading = p.heading, .text = p.text } else null;
     var primary: ?Passage = null;
     var best: usize = 0;

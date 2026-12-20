@@ -1,23 +1,12 @@
 # A fixed reader answered 23 of 48 engineering cases and met the citation rule on 17
 
-- TYPE: observation
+- TYPE: note
 - CREATED: 2026-12-18T00:16:04.464Z
 - UPDATED: 2026-12-18T00:16:04.464Z
 - FILES: tests/benchmark/compare.cjs, benchmark/adapters/reader.cjs
 - SOURCE: eg7s1j76z1nj
 - COMMAND: node benchmark report tests/benchmark/runs/2026-12-18/*-answer.json --pack benchmark/packs/engineering.json
-- METRIC: cases=48
-- METRIC: correct=23
-- METRIC: grounded=17
-- METRIC: correctBefore=14
-- METRIC: groundedBefore=13
-- METRIC: markdownCorrect=11
-- METRIC: markdownGrounded=11
-- METRIC: gitCorrect=10
-- METRIC: gitGrounded=4
-- METRIC: lorebinTokens=8790
-- METRIC: markdownTokens=8813
-- METRIC: gitTokens=8639
+- DATA: {"cases":48,"correct":23,"grounded":17,"correctBefore":14,"groundedBefore":13,"markdownCorrect":11,"markdownGrounded":11,"gitCorrect":10,"gitGrounded":4,"lorebinTokens":8790,"markdownTokens":8813,"gitTokens":8639}
 
 The updated reader input changed in 15 cases. Correct answers rose from 2 to 12 in those cases and fell from 12 to 11 where the notes were identical. One response was invalid for Git and one for the updated retrieval, versus seven for Markdown and two for the earlier retrieval. All invalid responses were wrong. Reader times include network latency. These results do not measure autonomous coding sessions.
 

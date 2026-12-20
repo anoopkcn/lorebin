@@ -1,6 +1,6 @@
 # Keep local evidence visible in connected text recall
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-18T16:43:12.384Z
 - UPDATED: 2026-12-18T16:54:45.252Z

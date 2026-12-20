@@ -56,7 +56,7 @@ pub const Candidate = struct {
     pub fn recallOrder(_: void, a: *const Candidate, b: *const Candidate) bool {
         if (a.priority != b.priority or a.score != b.score) return before({}, a, b);
         if ((a.superseded_by.len == 0) != (b.superseded_by.len == 0)) return a.superseded_by.len == 0;
-        if ((a.kind() == .work) != (b.kind() == .work)) return b.kind() == .work;
+        if ((a.kind() == .task) != (b.kind() == .task)) return b.kind() == .task;
         if (a.shared_fields != b.shared_fields) return a.shared_fields > b.shared_fields;
         if (!mem.eql(u8, a.created, b.created)) return mem.lessThan(u8, b.created, a.created);
         if (a.project != b.project) return before({}, a, b);
@@ -238,7 +238,7 @@ pub fn rank(arena: mem.Allocator, entries: Candidates, replacements: Replacement
     if (budget == .titles or budget == .recall) {
         const limit = if (budget == .titles) budget.titles else budget.recall.limit;
         if (budget == .recall and budget.recall.connected and order.items.len > limit)
-            try @import("recall_query.zig").selectObservations(arena, order.items, limit);
+            try @import("recall_query.zig").selectNotes(arena, order.items, limit);
         const selected = order.items[0..@min(order.items.len, limit)];
         for (selected) |candidate| {
             if (candidate.source == .pending) {
@@ -377,10 +377,10 @@ test "per-passage budget bounds match unpruned ranking across limits" {
     const alloc = arena_state.allocator();
 
     const docs = [_]struct { id: Str, text: Str }{
-        .{ .id = "000000000001", .text = "# Alpha\n\n- TYPE: finding\n- CREATED: 2026-12-01T00:00:00.000Z\n\n## Findings\n\nOk.\n\nA much longer passage about cache behavior.\n\n## Resolution\n\nFixed cache invalidation.\n" },
-        .{ .id = "000000000002", .text = "# Beta\n\n- TYPE: finding\n- CREATED: 2026-12-01T00:00:00.000Z\n\n## Findings\n\nMedium length note.\n\nShort.\n" },
-        .{ .id = "000000000003", .text = "# Gamma\n\n- TYPE: finding\n- CREATED: 2026-12-01T00:00:00.000Z\n\n## Findings\n\nTiny.\n\nAnother medium paragraph here.\n" },
-        .{ .id = "000000000004", .text = "# Delta\n\n- TYPE: finding\n- CREATED: 2026-12-01T00:00:00.000Z\n\n## Findings\n\nOne.\n" },
+        .{ .id = "000000000001", .text = "# Alpha\n\n- TYPE: fact\n- CREATED: 2026-12-01T00:00:00.000Z\n\n## Findings\n\nOk.\n\nA much longer passage about cache behavior.\n\n## Resolution\n\nFixed cache invalidation.\n" },
+        .{ .id = "000000000002", .text = "# Beta\n\n- TYPE: fact\n- CREATED: 2026-12-01T00:00:00.000Z\n\n## Findings\n\nMedium length note.\n\nShort.\n" },
+        .{ .id = "000000000003", .text = "# Gamma\n\n- TYPE: fact\n- CREATED: 2026-12-01T00:00:00.000Z\n\n## Findings\n\nTiny.\n\nAnother medium paragraph here.\n" },
+        .{ .id = "000000000004", .text = "# Delta\n\n- TYPE: fact\n- CREATED: 2026-12-01T00:00:00.000Z\n\n## Findings\n\nOne.\n" },
     };
     var records: [docs.len]Record = undefined;
     for (docs, &records) |doc, *out| out.* = try Record.parse(alloc, doc.id, doc.text, null);

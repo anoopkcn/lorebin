@@ -1,6 +1,6 @@
 # lorebin id's sortable to most recent?
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-11T23:53:26.112Z
 

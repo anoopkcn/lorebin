@@ -1,6 +1,6 @@
 # Phase 3 - Search independent indices with a shared context budget
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-12T18:17:55.445Z
 - DEPENDS-ON: cv3fnmcnt1g0, 5ywm12hwfgj2

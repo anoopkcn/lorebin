@@ -92,7 +92,7 @@ pub fn print(init: std.process.Init, result: retrieval.Result, current: ?Project
             id = try s.arena.print("{s}/{s}", .{ qualifier.?, record.id });
         };
         const label = List.recordLabel(record.type, record.status);
-        const status = if (record.type == .work) null else record.status;
+        const status = if (record.type == .task) null else record.status;
         const age = try terminal.age(s.arena, s.now, record.updated);
         try terminal.metadata(s.term, s.columns, .spaced, &.{ id, label, status, age, record.slug, project });
         try s.title(record.title, match.locations);
@@ -265,7 +265,7 @@ test "a passage matching both words wins over a title or a single repeated word"
     try locations.add(a, &.{second[0..7]}, false, 1);
     var match: retrieval.Match = .{
         .project = null,
-        .record = mem.zeroInit(@import("Record.zig").Summary, .{ .type = .finding, .title = "Cache restore" }),
+        .record = mem.zeroInit(@import("Record.zig").Summary, .{ .type = .fact, .title = "Cache restore" }),
         .reasons = &.{},
         .locations = locations,
         .passages = &.{

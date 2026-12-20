@@ -28,18 +28,18 @@ function check(home,bin,n) {
   assert.equal(broad.omitted,n-2)
   assert.equal(broad.coverage.deferred,n-16)
   assert.equal(broad.coverage.record_limit_reached,true)
-  assert.deepEqual(broad.matches.slice(1).map(m=>m.content.observation.metrics[0].value),[8,7])
+  assert.deepEqual(broad.matches.slice(1).map(m=>m.content.data.accepted),[8,7])
   const local=query('lab','quartz','--limit','2')
-  assert.deepEqual(local.matches.map(m=>m.content.observation.metrics[0].value),[8,8])
+  assert.deepEqual(local.matches.map(m=>m.content.data.accepted),[8,8])
   const connected=query('lab','--connected','quartz','--limit','2')
-  assert.deepEqual(connected.matches.map(m=>m.content.observation.metrics[0].value),[8,7])
+  assert.deepEqual(connected.matches.map(m=>m.content.data.accepted),[8,7])
   if(n<=1000){
     const all=query('local','--connected','quartz','--limit',String(n+1),'--max-bytes','100000')
     assert.equal(all.omitted,0)
     assert.equal(new Set(ids(all)).size,n)
     assert.deepEqual(ids(all).slice(0,2),[1,2])
   }
-  run('lab','edit',second.id,'--when','release=r2')
+  run('lab','edit',second.id,'--context','release=r2')
   const exact=query('local','--connected','quartz r3','--limit','3')
   assert.deepEqual(exact.matches.slice(1).map(m=>m.conditions[0].value),['r3','r3'])
   return {reports:n,deferred:broad.coverage.deferred,metric:ids(broad),release:ids(exact)}

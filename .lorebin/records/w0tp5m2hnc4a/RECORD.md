@@ -1,6 +1,6 @@
 # Read SQLite by default and sync external record changes explicitly
 
-- TYPE: decision
+- TYPE: rule
 - CREATED: 2026-12-15T02:43:28.905Z
 - TAGS: performance
 - FILES: src/sync.zig, src/Changes.zig, src/Project.zig, src/index.zig, tests/cli.sh, skills/lorebin/SKILL.md

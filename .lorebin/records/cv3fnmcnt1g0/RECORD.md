@@ -1,6 +1,6 @@
 # Phase 1 - Optimize catalog loading for unchanged projects
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-12T18:17:55.393Z
 - SOURCE: xaxm33vpq51m

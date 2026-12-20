@@ -1,6 +1,6 @@
 # Measure discovery with agent-written queries on unfamiliar projects
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-18T16:56:12.412Z
 - UPDATED: 2026-12-18T17:05:23.654Z

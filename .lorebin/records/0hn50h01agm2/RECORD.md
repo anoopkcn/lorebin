@@ -1,6 +1,6 @@
 # Gather supporting notes for multi-step questions during recall
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-17T21:43:00.286Z
 - UPDATED: 2026-12-17T22:04:33.113Z

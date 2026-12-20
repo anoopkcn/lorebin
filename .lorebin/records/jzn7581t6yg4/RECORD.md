@@ -1,6 +1,6 @@
 # Implement the approved agent commands, standalone queue and shared authority
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-18T18:54:45.207Z
 - UPDATED: 2026-12-18T19:32:24.319Z

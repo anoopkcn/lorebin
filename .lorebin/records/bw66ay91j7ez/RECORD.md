@@ -1,6 +1,6 @@
 # Filter by type when old tasks crowd out recent findings
 
-- TYPE: finding
+- TYPE: fact
 - CREATED: 2026-12-15T17:17:29.478Z
 - UPDATED: 2026-12-20T04:05:41.363Z
 - FILES: skills/lorebin/references/records.md, src/retrieval.zig

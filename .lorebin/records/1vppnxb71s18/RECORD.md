@@ -1,6 +1,6 @@
 # Document the four agreed design choices
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-12T02:55:01.585Z
 - FILES: DESIGN.md

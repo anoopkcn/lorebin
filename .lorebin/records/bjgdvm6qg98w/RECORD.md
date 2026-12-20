@@ -1,6 +1,6 @@
 # Fix retrieval SUPERSEDES chains, passage splitting and doctor cycles
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-12T00:17:48.354Z
 - TAGS: bug

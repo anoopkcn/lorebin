@@ -1,6 +1,6 @@
 # Add -r/--reverse flag to ls
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-12T03:51:17.116Z
 - FILES: src/main.zig, tests/cli.sh, README.md

@@ -1,6 +1,6 @@
 # Show when a record's files changed after its last verification
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-12T18:36:41.551Z
 - TAGS: agents, retrieval

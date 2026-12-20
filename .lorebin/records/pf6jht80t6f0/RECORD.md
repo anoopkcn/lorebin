@@ -1,6 +1,6 @@
 # Keep retrieval local and give each shared work queue one authority
 
-- TYPE: finding
+- TYPE: fact
 - CREATED: 2026-12-18T18:13:12.947Z
 - UPDATED: 2026-12-18T18:13:12.947Z
 - FILES: tests/benchmark/design/README.md

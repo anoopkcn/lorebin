@@ -1,6 +1,6 @@
 # Test whether copied reports can crowd out independent measurements
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-18T17:06:48.465Z
 - UPDATED: 2026-12-18T17:19:48.945Z

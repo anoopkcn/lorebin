@@ -28,7 +28,7 @@ function perform(importNotes) {
         else if (id) run('edit', id, '--replace', 'Note', '--message', text)
         else {
           const content = input.mode === 'state' ? '## Note\n\n' + text : text
-          id = run('add', 'Project note', '--type', 'finding', '--message', content)
+          id = run('add', 'Project note', '--type', 'fact', '--message', content)
         }
         records[source] = {id, hash: hash(text)}
       }

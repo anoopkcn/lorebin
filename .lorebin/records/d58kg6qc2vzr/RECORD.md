@@ -1,6 +1,6 @@
 # 0.9 - Identify changed lines in staged and unstaged Git diffs
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-15T22:03:36.733Z
 - UPDATED: 2026-12-16T00:22:41.674Z

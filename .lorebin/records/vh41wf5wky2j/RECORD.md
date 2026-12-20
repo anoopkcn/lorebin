@@ -1,6 +1,6 @@
 # 0.11 - Show only the flags valid for each operation
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-16T02:08:22.986Z
 - UPDATED: 2026-12-16T02:54:41.982Z

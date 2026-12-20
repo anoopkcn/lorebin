@@ -1,6 +1,6 @@
 # Phase 6 - Review contributions through the inbox and outbox
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-12T18:17:55.511Z
 - DEPENDS-ON: kcd7wfje4mt6, xxjjxdf98mmt

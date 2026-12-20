@@ -1,6 +1,6 @@
 # Fix source TODO scanning, missing --file handling and ref SQLite overhead
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-12T00:22:05.793Z
 - TAGS: bug, performance

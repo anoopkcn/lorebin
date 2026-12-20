@@ -1,6 +1,6 @@
 # Reserve the record ID before accepting a suggestion
 
-- TYPE: decision
+- TYPE: rule
 - CREATED: 2026-12-13T00:06:19.121Z
 - SOURCE: gjw8p9vkbqhm, e2z4c29cg2bb
 

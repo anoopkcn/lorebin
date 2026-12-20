@@ -1,6 +1,6 @@
 # Return the starting line of each passage in search JSON
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-14T00:15:49.233Z
 - TAGS: retrieval, editors

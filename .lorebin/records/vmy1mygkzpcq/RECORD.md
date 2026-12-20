@@ -1,6 +1,6 @@
 # Save measurements as observations and link findings to their evidence
 
-- TYPE: decision
+- TYPE: rule
 - CREATED: 2026-12-20T04:06:14.352Z
 - UPDATED: 2026-12-20T04:06:14.352Z
 - FILES: src/model.zig, skills/lorebin/SKILL.md

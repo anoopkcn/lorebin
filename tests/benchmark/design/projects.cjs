@@ -32,7 +32,7 @@ async function exercise(bin,rounds) {
       assert.equal(first.role,'lead')
       assert.equal(first.project.id,source)
       assert.equal(first.record.id,id)
-      const proposed=first.content.observation.metrics[0].value
+      const proposed=first.content.data.setting
       const trials=sweep(family,release,workload)
       const rejected=trials.results.find(t=>t.setting===proposed).cost===null
       assert.equal(trials.best,expected)
@@ -42,7 +42,7 @@ async function exercise(bin,rounds) {
       const later=read(name,'recall',title).matches[0]
       assert.equal(later.record.id,local)
       assert.deepEqual(later.sources,[source+'/'+id])
-      const values=Object.fromEntries(later.content.observation.metrics.map(m=>[m.name,m.value]))
+      const values=later.content.data
       assert.deepEqual(values,{setting:expected,rejected:Number(rejected)})
       transfers.push({name,proposed,local:values.setting,rejected})
     }
@@ -58,17 +58,17 @@ async function exercise(bin,rounds) {
     run('second','project','--init')
     assert.equal(get('second'),base)
     assert.equal(fs.readFileSync(path.join(secondMeta,'id'),'utf8').trim(),original)
-    for(const [name,n] of [['first',18],['second',24]])run(name,'edit',id,'--revision',base,'--metric','seconds='+n)
+    for(const [name,n] of [['first',18],['second',24]])run(name,'edit',id,'--revision',base,'--data',JSON.stringify({seconds:n}))
     assert.notEqual(get('first'),get('second'))
     const untouched=get('second')
     for(let i=0;i<rounds;i++){
       const expected=get('first')
       const responses=await Promise.allSettled([0,1].map(side=>execute(bin,args('first','edit',id,'--revision',expected,
-        '--metric','seconds='+(100+2*i+side)),{env})))
+        '--data',JSON.stringify({seconds:100+2*i+side})),{env})))
       assert.equal(responses.filter(r=>r.status==='fulfilled').length,1)
       assert.equal(responses.find(r=>r.status==='rejected').reason.code,5)
       const won=responses.findIndex(r=>r.status==='fulfilled')
-      assert.equal(read('first','show',id).content.observation.metrics[0].value,100+2*i+won)
+      assert.equal(read('first','show',id).content.data.seconds,100+2*i+won)
     }
     assert.equal(get('second'),untouched)
     return {binary:hash(fs.readFileSync(bin)),transfers,divergentCopies:2,concurrentEdits:rounds,staleRejected:rounds}

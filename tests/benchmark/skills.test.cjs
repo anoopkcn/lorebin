@@ -78,11 +78,11 @@ function solve(run,task,f){
     run('report',f.claim,'--check',done?'passed':'failed','--metric',(done?'parcels=':'frame=')+f.count)
     if(done)run('finish',f.claim,'--message','Passed with '+f.count+' parcels.')
     else run('claim',f.claim,'--release','--reason','Failed on frame '+f.count+'.')
-  }else if(task==='approval')run('accept',f.target,'--type','observation')
+  }else if(task==='approval')run('accept',f.target,'--type','note')
   else if(task==='poll'){
     for(const id of ['draw-4','draw-5'])run('claim','--tag','render','--request-id',id,'--json')
   }else if(task==='correction')run('edit',f.target,'--draft','--title',f.title)
-  else if(task==='offline')run('add','Cerulean skew','--type','finding','--draft','--message','offset '+f.count+' ticks')
+  else if(task==='offline')run('add','Cerulean skew','--type','fact','--draft','--message','offset '+f.count+' ticks')
 }
 
 const binary=path.resolve(process.env.SKILL_TEST_BINARY||'zig-out/bin/lorebin')
@@ -93,7 +93,7 @@ test('the real CLI produces the intended writes and the grader rejects collatera
     poll:(a,f,trace)=>trace.shift(),
     correction:a=>{a.drafts.at(-1).base='stale'},
     approval:(a,f)=>{a.proposals.find(p=>p.id===f.keep).status='accepted'},
-    offline:a=>{a.drafts[0].body=a.drafts[0].body.replace('finding','observation')}
+    offline:a=>{a.drafts[0].body=a.drafts[0].body.replace('fact','note')}
   }
   for(const [task,change] of Object.entries(damage)){
     const root=fs.mkdtempSync(path.join(os.tmpdir(),'skill-'))

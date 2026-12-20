@@ -70,6 +70,7 @@ const Match = struct {
 
 pub const Result = struct {
     empty_store: bool,
+    attention: []const @import("attention.zig").Notice = &.{},
     matches: []const Match,
     omitted: usize,
     correction: ?retrieval.Correction = null,
@@ -78,7 +79,7 @@ pub const Result = struct {
     pub fn jsonStringify(result: Result, writer: *std.json.Stringify) !void {
         try writer.beginObject();
         inline for (@typeInfo(Result).@"struct".field_names) |key| {
-            if (!mem.eql(u8, key, "coverage") or result.coverage != null) {
+            if ((!mem.eql(u8, key, "attention") or result.attention.len > 0) and (!mem.eql(u8, key, "coverage") or result.coverage != null)) {
                 try writer.objectField(key);
                 try writer.write(@field(result, key));
             }
@@ -88,6 +89,7 @@ pub const Result = struct {
 
     pub fn print(result: Result, arena: mem.Allocator, list: *List) !void {
         const w = list.term.writer;
+        for (result.attention) |notice| try notice.print(arena, list);
         if (result.coverage) |coverage| {
             for (coverage.skipped) |skip| try list.warningField("Skipped", try arena.print("{s} ({t})", .{ skip.project, skip.reason }), null);
             for (coverage.corrections) |fix| try list.field("Spelling", try arena.print("{s} in {s} -> {s}", .{ fix.spelling.from, fix.project, fix.spelling.to }));
@@ -145,8 +147,8 @@ pub const Context = struct {
         try passages.append(arena, primary);
         var omitted = false;
         for (ranking.context_headings) |heading| {
-            if (mode == .recall and record.content == .decision and mem.eql(u8, heading, "Recheck when")) continue;
-            if (record.workHasStatus("CLOSED") and mem.eql(u8, heading, "Next step")) continue;
+            if (mode == .recall and record.summary.type == .rule and mem.eql(u8, heading, "Recheck")) continue;
+            if (record.taskHasStatus("CLOSED") and mem.eql(u8, heading, "Next step")) continue;
             for (record.sections) |section| {
                 if (!std.ascii.eqlIgnoreCase(section.baseHeading(), heading)) continue;
                 var paragraphs = section.paragraphs();
@@ -210,7 +212,7 @@ pub fn recall(project: Project, env: *const std.process.Environ.Map, text: ?Str,
             break;
         }
         const record = candidate.source.loaded;
-        const summarize = brief and record.content == .observation and record.content.observation.metrics.len != 0;
+        const summarize = brief and record.summary.type == .note and record.content.data.hasMetric();
         var primary = try selectPassage(arena, candidate, if (summarize) std.math.maxInt(usize) else remaining, null) orelse {
             if (coverage) |*c| c.byte_limit_reached = true;
             continue;
@@ -221,7 +223,7 @@ pub fn recall(project: Project, env: *const std.process.Environ.Map, text: ?Str,
             continue;
         }
         remaining -= primary.size();
-        const recheck = if (record.content == .decision) record.content.decision.recheck orelse "" else "";
+        const recheck = if (record.summary.type == .rule) record.content.recheck orelse "" else "";
         const omit_recheck = recheck.len > remaining;
         if (!omit_recheck) remaining -= recheck.len;
         const local = candidate.project == null or candidate.project.?.local;
@@ -255,7 +257,7 @@ pub fn recall(project: Project, env: *const std.process.Environ.Map, text: ?Str,
                 .verified = record.verified,
             },
         };
-        if (item.omit_recheck) match.content.decision.recheck = null;
+        if (item.omit_recheck or record.summary.type != .rule) match.content.recheck = null;
     }
     if (!brief) for (matches, selected.items) |*match, item| {
         if (item.candidate.locations.terms.items.len == 0) continue;

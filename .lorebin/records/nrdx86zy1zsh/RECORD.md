@@ -1,6 +1,6 @@
 # Suppress incidental word matches in engineering recall
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-17T22:59:23.792Z
 - UPDATED: 2026-12-17T23:07:03.661Z

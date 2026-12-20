@@ -1,6 +1,6 @@
 # Select one checkout for project reads and use project --fork for an independent identity
 
-- TYPE: decision
+- TYPE: rule
 - CREATED: 2026-12-20T04:06:25.514Z
 - UPDATED: 2026-12-20T04:06:25.514Z
 - FILES: src/Registry.zig, src/Project.zig, src/main.zig

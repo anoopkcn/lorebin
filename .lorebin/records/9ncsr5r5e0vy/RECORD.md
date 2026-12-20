@@ -1,13 +1,9 @@
 # Verify command routing and policy cleanup
 
-- TYPE: observation
+- TYPE: note
 - CREATED: 2026-12-18T19:50:48.969Z
 - UPDATED: 2026-12-18T19:50:48.969Z
-- METRIC: zig_tests=53
-- METRIC: cli_suites=10
-- METRIC: node_tests=65
-- METRIC: command_paths=67
-- METRIC: documentation_links=145
+- DATA: {"zig_tests":53,"cli_suites":10,"node_tests":65,"command_paths":67,"documentation_links":145}
 - ATTEMPT: a-v29s9vbw3r5c
 - PRODUCER: akc
 - RUN: a-v29s9vbw3r5c

@@ -1,6 +1,6 @@
 # Cite records from other projects in local inbox suggestions
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-14T21:34:15.963Z
 - FILES: src/main.zig, src/Suggestion.zig, tests/cli.sh

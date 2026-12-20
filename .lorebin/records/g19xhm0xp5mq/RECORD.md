@@ -1,6 +1,6 @@
 # Report retrieval, spelling and output costs in one offline benchmark
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-17T22:47:40.922Z
 - UPDATED: 2026-12-17T22:57:39.475Z

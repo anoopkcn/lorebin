@@ -248,7 +248,7 @@ const Node = struct {
 
     fn fromRecord(arena: mem.Allocator, record: *const Record) !Node {
         var stale_lines: std.ArrayList(usize) = .empty;
-        if (record.workHasStatus("CLOSED")) {
+        if (record.taskHasStatus("CLOSED")) {
             for (record.sections, 0..) |section, i| {
                 if (!std.ascii.eqlIgnoreCase(section.baseHeading(), "Next step") or record.sectionBody(i).len == 0) continue;
                 try stale_lines.append(arena, mem.countScalar(u8, record.text[0..section.start], '\n') + 1);
@@ -259,7 +259,7 @@ const Node = struct {
         return .{
             .path = try arena.dupe(u8, record.summary.path),
             .domain = try record.domain().copy(arena),
-            .choice = if (record.content == .decision and record.subject != null) try arena.dupe(u8, record.content.decision.value) else null,
+            .choice = if (record.summary.type == .rule and record.subject != null) try arena.dupe(u8, record.content.data.bytes) else null,
             .unapproved = Record.isUnapproved(record.summary.status),
             .from_suggestion = record.suggestion != null,
             .slug = if (record.summary.slug) |slug| try arena.dupe(u8, slug) else null,
@@ -343,7 +343,7 @@ pub fn problems(refs: *Registry.References) ![]const Problem {
     var projects: std.StringArrayHashMapUnmanaged(std.ArrayList(Check)) = .empty;
     var issues: std.ArrayList(Problem) = .empty;
     var slugs: std.StringHashMapUnmanaged(void) = .empty;
-    var decisions: Replacements.Graph = .{};
+    var rules: Replacements.Graph = .{};
     for (records.keys(), records.values()) |id, *record| {
         if (record.slug) |slug| {
             if ((try slugs.getOrPut(arena, slug)).found_existing) {
@@ -359,8 +359,8 @@ pub fn problems(refs: *Registry.References) ![]const Problem {
             if (target) |other| {
                 if (record.domain.issue(link.kind, other.domain)) |reason| {
                     try issues.append(arena, .at(record, link, reason));
-                } else if (link.kind == .SUPERSEDES and !record.unapproved and record.domain.kind == .decision)
-                    try decisions.add(arena, id, link.target, .decision);
+                } else if (link.kind == .SUPERSEDES and !record.unapproved and record.domain.kind == .rule)
+                    try rules.add(arena, id, link.target, .rule);
             }
             if ((link.kind == .SUPERSEDES or link.kind == .OVERRIDES) and record.unapproved)
                 try issues.append(arena, .at(record, link, if (link.kind == .SUPERSEDES) "unapproved record cannot supersede" else "unapproved record cannot override"));
@@ -382,7 +382,7 @@ pub fn problems(refs: *Registry.References) ![]const Problem {
             }
         }
     }
-    var replacements = try decisions.resolve(arena);
+    var replacements = try rules.resolve(arena);
     var choices: Replacements.Choices = .{};
     for (records.keys(), records.values()) |id, record| {
         if (record.unapproved) continue;
@@ -392,7 +392,7 @@ pub fn problems(refs: *Registry.References) ![]const Problem {
         const other = replacements.conflicts.get(id) orelse continue;
         if (mem.lessThan(u8, id, other) and mem.eql(u8, replacements.conflicts.get(other).?, id)) continue;
         const path = records.get(id).?.path;
-        try issues.append(arena, .{ .path = path, .line = 1, .reason = "competing current decision", .target = other });
+        try issues.append(arena, .{ .path = path, .line = 1, .reason = "competing current rule", .target = other });
     }
     for (projects.keys(), projects.values()) |id, checks| {
         const project = refs.external(id) catch |err| {
@@ -425,7 +425,7 @@ fn visit(arena: mem.Allocator, records: Graph, i: usize, kind: Record.Relation, 
     for (record.links) |link| {
         if (link.kind != kind) continue;
         const j = records.getIndex(link.target) orelse continue;
-        if (kind == .@"DEPENDS-ON" and records.values()[j].domain.kind != .work) {
+        if (kind == .@"DEPENDS-ON" and records.values()[j].domain.kind != .task) {
             try issues.append(arena, .at(record, link, "dependency is not a task"));
             continue;
         }
@@ -450,7 +450,7 @@ test "a failed last batch rolls back the index and cross-batch references surviv
     const records = project.records.?;
     const first = "000000000000";
     const last = "zzzzzzzzzzzz";
-    const header = "# Check\n\n- TYPE: work\n- CREATED: 2026-12-01T00:00:00.000Z\n- STATUS: OPEN\n";
+    const header = "# Check\n\n- TYPE: task\n- CREATED: 2026-12-01T00:00:00.000Z\n- STATUS: OPEN\n";
     for (0..Batches.size) |i| {
         const id = try arena.print("{d:0>12}", .{i});
         try records.createDir(io, id, .default_dir);
@@ -488,20 +488,20 @@ test "a record comes from the cache only while its file keeps the cached stamp" 
     defer tmp.close();
     const io = project.io;
     const arena = project.arena;
-    const id = (try project.createRecord(null, "On disk", .finding, "")).id;
+    const id = (try project.createRecord(null, "On disk", .fact, "")).id;
     var buffer: [Project.read_buffer_len]u8 = undefined;
     const later: Io.Timestamp = .{ .nanoseconds = Io.Timestamp.now(io, .real).nanoseconds + 10 * std.time.ns_per_s };
 
     const initial = (try project.statListed(id)).?;
     const first = (try loadRecord(project, id, initial, later, null, true, &buffer)).?;
     try testing.expect(first.stamp != null);
-    const row: index.Cached = .{ .stamp = first.stamp, .revision = "old", .text = "# From the cache\n\n- TYPE: finding\n- CREATED: 2026-12-01T00:00:00.000Z\n" };
+    const row: index.Cached = .{ .stamp = first.stamp, .revision = "old", .text = "# From the cache\n\n- TYPE: fact\n- CREATED: 2026-12-01T00:00:00.000Z\n" };
     const cached = (try loadRecord(project, id, initial, later, row, true, &buffer)).?;
     try testing.expectEqualStrings("From the cache", cached.record.?.summary.title);
     try testing.expectEqualStrings("old", cached.record.?.summary.revision);
 
     const path = try arena.print("{s}/RECORD.md", .{id});
-    try project.records.?.writeFile(io, .{ .sub_path = path, .data = "# Edited on disk\n\n- TYPE: finding\n- CREATED: 2026-12-01T00:00:00.000Z\n" });
+    try project.records.?.writeFile(io, .{ .sub_path = path, .data = "# Edited on disk\n\n- TYPE: fact\n- CREATED: 2026-12-01T00:00:00.000Z\n" });
     const updated = (try project.statListed(id)).?;
     const edited = (try loadRecord(project, id, updated, later, row, true, &buffer)).?;
     try testing.expectEqualStrings("Edited on disk", edited.record.?.summary.title);

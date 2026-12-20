@@ -21,7 +21,7 @@ trap 'rm -rf "$tmp"' EXIT
     grep -Fxq -- '- STATUS: CLOSED' "$file"
 
     "$bin" search smokeprobe >matches
-    grep -Fq "$id  closed work" matches
+    grep -Fq "$id  closed task" matches
     grep -Fxq "Check record writes" matches
     grep -Fq 'Found the smokeprobe marker.' matches
     grep -Fxq '1 result shown' matches
@@ -42,7 +42,7 @@ trap 'rm -rf "$tmp"' EXIT
     grep -Fq 'External change.' matches
 
     claim_slug() {
-        "$bin" add "Slug contention" --type finding --slug single-owner >"$1" 2>"$1.err" || test "$?" -eq 4
+        "$bin" add "Slug contention" --type fact --slug single-owner >"$1" 2>"$1.err" || test "$?" -eq 4
     }
     claim_slug first &
     first=$!
@@ -53,24 +53,24 @@ trap 'rm -rf "$tmp"' EXIT
     "$bin" show single-owner --full | grep -Fxq -- '- SLUG: single-owner'
 
     mkdir src
-    task=$("$bin" add "Exercise scoped decisions" --file src/sample.zig)
-    "$bin" add "Use batches of 16" --type decision --subject sender.batch --value 16 --slug batch-default
-    "$bin" add "Priority lane" --type decision --subject sender.batch --when lane=priority --value 4 --overrides batch-default
-    "$bin" resolve sender.batch --when lane=priority | grep -q '^sender.batch  \[resolved\]        4$'
+    task=$("$bin" add "Exercise scoped rules" --file src/sample.zig)
+    "$bin" add "Use batches of 16" --type rule --subject sender.batch --data '{"limit":16}' --slug batch-default
+    "$bin" add "Priority lane" --type rule --subject sender.batch --context lane=priority --data '{"limit":4}' --overrides batch-default
+    "$bin" resolve sender.batch --context lane=priority | grep -q '^sender.batch  \[resolved\]        {"limit":4}$'
     "$bin" show batch-default --explain --reverse | grep -q 'Priority lane'
 
     printf '%s\n' 'flushCache();' >src/cache.zig
-    note=$("$bin" add "Flush on exit" --type finding --message "Call flushCache on exit.")
+    note=$("$bin" add "Flush on exit" --type fact --message "Call flushCache on exit.")
     "$bin" recall --line 'src\cache.zig:1' >matches
     grep -Fq "$note" matches
     grep -Fq 'Call flushCache on exit.' matches
     "$bin" recall --line src/cache.zig:1 | cmp - matches
 
-    policy=$("$bin" add "Keep backups" --type decision)
+    policy=$("$bin" add "Keep backups" --type rule)
     for record in "$id" "$note" "$policy"; do
         echo "$record" | grep -Eq '^[0-9a-hjkmnp-tv-z]{12}$'
     done
-    "$bin" add "Expire backups" --type decision --supersedes "$policy"
+    "$bin" add "Expire backups" --type rule --supersedes "$policy"
     suggestion=$("$bin" add --inbox "Check backups")
     "$bin" list --inbox | grep -Fq "$suggestion"
     "$bin" review "$suggestion" --message "Reproduce locally."

@@ -1,12 +1,12 @@
 # Keep suggestion state independent of record type
 
-- TYPE: decision
+- TYPE: rule
 - CREATED: 2026-12-17T14:50:06.400Z
 - UPDATED: 2026-12-17T14:50:06.400Z
 - FILES: src/model.zig, src/Suggestion.zig, src/main.zig, tests/cli.sh
 - SOURCE: 0fht20a6nxm8, d56ry9n1tp2d
 - SUBJECT: suggestions.state
-- VALUE: Keep the proposed content type and derive inbox or outbox from the receiving and sending projects.
+- DATA: {"policy":"Keep the proposed content type and derive inbox or outbox from the receiving and sending projects."}
 
 Use `list --inbox` or `list --outbox` with `--type` to browse active proposals. Keep `suggestion list` for the combined view. Creating a record on acceptance preserves the suggestion ID in `SUGGESTION` and links the original review to the reserved record ID.
 

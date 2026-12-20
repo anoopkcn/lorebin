@@ -1,6 +1,6 @@
 # Put setup and help first in the CLI and after global options on the website
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-14T18:42:54.878Z
 - VERIFIED: 2026-12-14

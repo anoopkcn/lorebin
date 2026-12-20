@@ -1,6 +1,6 @@
 # 0.9 - Rank past failures and decisions for the changed lines
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-15T22:03:36.766Z
 - UPDATED: 2026-12-16T00:38:48.871Z

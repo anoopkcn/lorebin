@@ -29,32 +29,32 @@ git commit -qm 'Set the initial retry limit'
 "$bin" recall missing --json | jq -e '.version == 1 and (.result | .empty_store and .matches == [] and .omitted == 0)' >/dev/null
 "$bin" recall --file settings | grep -q 'No recorded engineering memory'
 "$bin" recall --line settings:1 --json | jq -e '.result.empty_store' >/dev/null
-"$bin" list --type work | grep -q 'No unfinished work'
+"$bin" list --type task | grep -q 'No unfinished work'
 reject 2 recall
 reject 2 recall --file ../settings
 reject 2 recall --line settings:1 --subject sender
-reject 2 recall --line settings:1 --when version=2
+reject 2 recall --line settings:1 --context version=2
 reject 2 recall --line settings:1 --file settings
 reject 2 verify --stale --now
-reject 2 add --type finding elsewhere --file ../settings
+reject 2 add --type fact elsewhere --file ../settings
 reject 2 add --type finding broken --next later
 reject 2 add broken --type decision --evidence report
-reject 2 add --type finding broken --scope X --scope Y
-reject 2 add --type finding broken --input settings
+reject 2 add --type fact broken --scope X --scope Y
+reject 2 add --type fact broken --input settings
 reject 2 verify missing --input settings
 test -z "$("$bin" list --records --all)"
 
-finding=$("$bin" add --type finding 'Third attempt recovered uploads' --slug yield --file ./settings \
+finding=$("$bin" add --type fact 'Third attempt recovered uploads' --slug yield --file ./settings \
     --message 'The max_attempts setting allowed 89 of 141 uploads to recover.' \
     --scope 'During the December incident.' --evidence 'Counted replies in the export.' \
     --recheck 'Measure again after retry changes.' --verified now --input settings --dependency sender=1)
-reject 4 add --type finding 'Third attempt recovered uploads' --check
+reject 4 add --type fact 'Third attempt recovered uploads' --check
 reject 2 show --handoff yield
-"$bin" show yield --full | grep -q '^- TYPE: finding$'
+"$bin" show yield --full | grep -q '^- TYPE: fact$'
 "$bin" recall --file settings --dependency sender=1 --json | jq -e --arg id "$finding" '
     .result | (.empty_store | not) and .matches[0].record.id == $id and
-    (.matches[0] | .kind == "finding" and .check.status == "unchanged" and
-    (.passages | map(.heading) == ["","Applicability","Recheck when","Evidence"]) and
+    (.matches[0] | .kind == "fact" and .check.status == "unchanged" and
+    (.passages | map(.heading) == ["","Applicability","Recheck","Evidence"]) and
     (.passages[0].text | contains("89 of 141")))
 ' >/dev/null
 "$bin" recall December --json | jq -e '.result.matches[0].check | .status == "unknown" and (.unknown | contains("sender"))' >/dev/null
@@ -69,7 +69,7 @@ reject 2 show --handoff yield
 "$bin" recall unrelated | grep -q 'No relevant engineering memory'
 "$bin" recall --line settings:1 --dependency sender=1 --json | jq -e --arg id "$finding" '
     .result.matches[0] | .record.id == $id and .git == null and .check.status == "unchanged" and
-    .kind == "finding" and (.passages | any(.heading == "Applicability"))
+    .kind == "fact" and (.passages | any(.heading == "Applicability"))
 ' >/dev/null
 "$bin" verify yield --json | jq -e '.result.unknown | any(.name == "sender")' >/dev/null
 revision=$("$bin" show yield --json | jq -r .result.record.revision)
@@ -77,8 +77,8 @@ revision=$("$bin" show yield --json | jq -r .result.record.revision)
 reject 5 verify yield --now --input settings --revision "$revision"
 "$bin" show yield --full --json | jq -e '.result.checks | length == 2' >/dev/null
 
-old=$("$bin" add 'Retain the third upload attempt' --type decision --source yield --slug original)
-new=$("$bin" add 'Allow two tries' --type decision --supersedes original --source yield --slug replacement)
+old=$("$bin" add 'Retain the third upload attempt' --type rule --source yield --slug original)
+new=$("$bin" add 'Allow two tries' --type rule --supersedes original --source yield --slug replacement)
 "$bin" recall retain --json | jq -e --arg old "$old" --arg new "$new" --arg finding "$finding" '
     .result.matches | .[0].record.id == $new and .[0].sources == [$finding] and
     any(.record.id == $old and .superseded_by == [$new]) and
@@ -89,17 +89,17 @@ grep -Fxq "  Superseded by:    $new" "$tmp/recalled"
 grep -Fxq "  Source:           $finding" "$tmp/recalled"
 grep -Fq "  Path:             .lorebin/records/$new/RECORD.md:" "$tmp/recalled"
 "$bin" search retain --local --json | jq -e --arg old "$old" '.result.matches | all(.record.id != $old)' >/dev/null
-other=$("$bin" add 'Try once' --type decision --supersedes original)
+other=$("$bin" add 'Try once' --type rule --supersedes original)
 "$bin" recall retain --json | jq -e --arg new "$new" --arg other "$other" '
     .result.matches | any(.record.id == $new and .record.conflicts_with == $other) and
     any(.record.id == $other and .record.conflicts_with == $new)
 ' >/dev/null
-merged=$("$bin" add 'Use the negotiated limit' --type decision --supersedes "$other" --supersedes "$new" --source yield)
+merged=$("$bin" add 'Use the negotiated limit' --type rule --supersedes "$other" --supersedes "$new" --source yield)
 "$bin" recall retain --limit 1 --json | jq -e --arg id "$merged" '
     .result.matches | length == 1 and .[0].record.id == $id and .[0].record.conflicts_with == null
 ' >/dev/null
-mixed=$("$bin" add 'Use four tries' --type finding --message 'There were 23 recoveries in the earlier rollout.')
-latest=$("$bin" add --type finding 'Follow the new retry limit' --supersedes "$mixed")
+mixed=$("$bin" add 'Use four tries' --type fact --message 'There were 23 recoveries in the earlier rollout.')
+latest=$("$bin" add --type fact 'Follow the new retry limit' --supersedes "$mixed")
 "$bin" recall recoveries --json | jq -e --arg latest "$latest" '
     .result.matches | .[0].record.id == $latest and
     any(.superseded_by == [$latest] and (.passages[0].text | contains("23 recoveries")))
@@ -109,7 +109,7 @@ prerequisite=$("$bin" add 'Get the report')
 work=$("$bin" add 'Retry investigation' --slug retry --depends-on "$prerequisite" --next 'Replay a timeout.')
 "$bin" edit retry --append Attempts --message 'Purging the cache failed.' >/dev/null
 "$bin" edit retry --append Findings --message 'Only timeouts reproduced.' >/dev/null
-"$bin" list --type work --json | jq -e --arg work "$work" 'any(.result[]; .id == $work)' >/dev/null
+"$bin" list --type task --json | jq -e --arg work "$work" 'any(.result[]; .id == $work)' >/dev/null
 "$bin" show --handoff retry --json | jq -e --arg prerequisite "$prerequisite" '
     .result | .unresolved == [$prerequisite] and .attempts == "Purging the cache failed." and
     .progress == "Only timeouts reproduced." and .next_step == "Replay a timeout."
@@ -118,7 +118,7 @@ work=$("$bin" add 'Retry investigation' --slug retry --depends-on "$prerequisite
 "$bin" finish "$("$bin" claim "$prerequisite")" >/dev/null
 "$bin" finish "$("$bin" claim retry)" >/dev/null
 reject 2 show --handoff retry
-"$bin" list --type work --json | jq -e --arg work "$work" 'all(.result[]; .id != $work)' >/dev/null
+"$bin" list --type task --json | jq -e --arg work "$work" 'all(.result[]; .id != $work)' >/dev/null
 
 probe='The earlier probe at 32 rejected 2007 rows.'
 outcome='Smoke passed with rejected=0 and smoke=345.'
@@ -149,7 +149,7 @@ done
     .result.matches[0].passages | map(.text) == [$probe]
 ' >/dev/null
 
-"$bin" add --type finding 'Packet loss' --scope 'Lab only.' --message 'Packet packet packet.
+"$bin" add --type fact 'Packet loss' --scope 'Lab only.' --message 'Packet packet packet.
 
 Packet loss reached 12 percent.
 
@@ -165,7 +165,7 @@ The router dropped frames.' >/dev/null
 ' >/dev/null
 "$bin" doctor
 
-file_only=$("$bin" add --type finding 'Retry cap' --file limit --message 'Measure failures before lowering the cap.' --verified now --input limit)
+file_only=$("$bin" add --type fact 'Retry cap' --file limit --message 'Measure failures before lowering the cap.' --verified now --input limit)
 git add .lorebin
 git commit -qm 'Record the incident'
 git clone -q --no-local . "$tmp/fresh"
@@ -191,11 +191,11 @@ test -z "$("$bin" list --inbox)"
 test -z "$("$bin" list --outbox)"
 
 reject 2 add
-reject 2 add "Change kind" --type finding --next action
+reject 2 add "Change kind" --type work --next action
 reject 2 finish
 reject 3 claim no-such-task
 "$bin" add "Fix the retry logic" --slug retry-fix --subject sender.retries --based-on yield --file settings --next "Replay one failure." --json >added
-fix=$(jq -er '.result | select(.type=="work" and .status=="OPEN") | .id' added)
+fix=$(jq -er '.result | select(.type=="task" and .status=="OPEN") | .id' added)
 rev=$(jq -er '.result.revision' added)
 docs=$("$bin" add "Update documentation" --depends-on retry-fix)
 "$bin" list --ready --json | jq -e --arg fix "$fix" --arg docs "$docs" 'any(.result[]; .id==$fix) and all(.result[]; .id!=$docs)' >/dev/null
@@ -208,9 +208,9 @@ reject 2 finish "$claim" --message "   "
 reject 2 finish "$claim" --message "Conflicting inputs" --stdin
 "$bin" show retry-fix --full --json | cmp - before
 "$bin" finish "$claim" --message "Fixed exponential backoff calculation" --verified now --input settings --revision "$(jq -r '.result.record.revision' before)" --json |
-    jq -e --arg fix "$fix" '.result | .id==$fix and .status=="CLOSED" and .type=="work"' >/dev/null
+    jq -e --arg fix "$fix" '.result | .id==$fix and .status=="CLOSED" and .type=="task"' >/dev/null
 "$bin" show "$fix" --full --json | jq -e --arg finding "$finding" '
-    .result | .content.work.closed and .content.work.next==null and .subject=="sender.retries" and
+    .result | .record.status=="CLOSED" and .content.next==null and .subject=="sender.retries" and
     any(.links[]; .kind=="BASED-ON" and .target==$finding) and (.checks|length)==1 and
     (.text | contains("Initial fix.") and contains("Fixed exponential backoff calculation") and (contains("Next step") | not))
 ' >/dev/null
@@ -233,9 +233,9 @@ printf 'Released the buffer.\n' | "$bin" finish "$("$bin" claim "$edited")" --st
 mkdir "$tmp/replicas"
 cd "$tmp/replicas"
 "$bin" project --init >/dev/null
-snapshot=$("$bin" add 'Successful snapshot on Juniper' --type finding --message "The successful snapshot cluster passed validation.")
-replicas=$("$bin" add 'Capacity plan' --type finding --message "juniper had six replicas.")
-staging=$("$bin" add 'Canary rollout' --type finding --message "A snapshot cluster came online in staging.")
+snapshot=$("$bin" add 'Successful snapshot on Juniper' --type fact --message "The successful snapshot cluster passed validation.")
+replicas=$("$bin" add 'Capacity plan' --type fact --message "juniper had six replicas.")
+staging=$("$bin" add 'Canary rollout' --type fact --message "A snapshot cluster came online in staging.")
 query="successful snapshot cluster replicas online staging"
 "$bin" recall "$query" --limit 1 --json | jq -e --arg first "$snapshot" '
     .result | [.matches[].record.id] == [$first] and .omitted == 2' >/dev/null
@@ -243,7 +243,7 @@ query="successful snapshot cluster replicas online staging"
     .result | [.matches[].record.id] == [$first, $second] and .omitted == 1' >/dev/null
 "$bin" recall "$query" --limit 2 --max-bytes 52 --json | jq -e --arg first "$snapshot" '
     .result | [.matches[].record.id] == [$first] and .omitted == 2' >/dev/null
-"$bin" add 'Canary' --type finding --message "Juniper was online." >/dev/null
+"$bin" add 'Canary' --type fact --message "Juniper was online." >/dev/null
 "$bin" recall "$query" --limit 2 --json | jq -e --arg first "$snapshot" --arg second "$staging" '
     .result | [.matches[].record.id] == [$first, $second] and .omitted == 2' >/dev/null
 
@@ -278,75 +278,75 @@ weak='Which storage hosts accept replicas from remote clients?'
 "$bin" recall 'remote storage replicas' --json | jq -e --arg id "$replicas" '.result.matches[0].record.id == $id' >/dev/null
 "$bin" recall 'remote storage snapshot replicas' --json | jq -e --arg id "$replicas" 'any(.result.matches[]; .record.id == $id)' >/dev/null
 "$bin" recall "remote storage hosts accept $snapshot" --json | jq -e --arg id "$snapshot" '.result.matches[0].record.id == $id' >/dev/null
-symbol=$("$bin" add --type finding 'Transport' --message 'Use fetchToken before reconnecting.' --file src/token.zig)
+symbol=$("$bin" add --type fact 'Transport' --message 'Use fetchToken before reconnecting.' --file src/token.zig)
 "$bin" recall 'remote storage hosts accept fetchToken' --json | jq -e --arg id "$symbol" '.result.matches[0].record.id == $id' >/dev/null
 "$bin" recall "$weak" --file src/token.zig --json | jq -e --arg id "$symbol" '.result.matches[0].record.id == $id' >/dev/null
 for literal in 'driver=snaphsot' 'src/snaphsot' 'sender.snaphsot' 'snaphsot1' 'snaphsot_key'; do
     "$bin" recall "$literal" --json | jq -e '.result.correction == null' >/dev/null
 done
-"$bin" add --type finding 'Marker' --tag first >/dev/null
-"$bin" add --type finding 'Market' --tag second >/dev/null
+"$bin" add --type fact 'Marker' --tag first >/dev/null
+"$bin" add --type fact 'Market' --tag second >/dev/null
 "$bin" recall markes --json | jq -e '.result | .correction == null and .matches == []' >/dev/null
 "$bin" search --local markes --tag first --json | jq -e '.result | .correction.to == "marker" and .matches[0].record.title == "Marker"' >/dev/null
-"$bin" add --type finding 'Markes' >/dev/null
+"$bin" add --type fact 'Markes' >/dev/null
 "$bin" recall markes --json | jq -e '.result | .correction == null and .matches[0].record.title == "Markes"' >/dev/null
 mkdir "$tmp/peer"
 "$bin" --root "$tmp/peer" project --init >/dev/null
 "$bin" search --global repilcas --json | jq -e --arg id "$replicas" '
     .result | .correction.to == "replicas" and .matches[0].record.id == $id' >/dev/null
-"$bin" --root "$tmp/peer" add --type finding 'Repilcan' >/dev/null
+"$bin" --root "$tmp/peer" add --type fact 'Repilcan' >/dev/null
 "$bin" search --global repilcas --json | jq -e '.result | .correction == null and .matches == []' >/dev/null
-literal=$("$bin" --root "$tmp/peer" add --type finding 'Repilcas')
+literal=$("$bin" --root "$tmp/peer" add --type fact 'Repilcas')
 "$bin" search --global repilcas --json | jq -e --arg id "$literal" '
     .result | .correction == null and [.matches[].record.id] == [$id]' >/dev/null
 
 mkdir "$tmp/ranking"
 cd "$tmp/ranking"
 "$bin" project --init >/dev/null
-"$bin" add --type finding 'Lab results' --message 'The crane sensor measured battery voltage.' >/dev/null
-site=$("$bin" add --type finding 'Field test' --message 'The coastal crane tested the sensor on Pelican.')
-reading=$("$bin" add --type finding 'Meter reading' --message 'Pelican reported a battery voltage of 14.')
+"$bin" add --type fact 'Lab results' --message 'The crane sensor measured battery voltage.' >/dev/null
+site=$("$bin" add --type fact 'Field test' --message 'The coastal crane tested the sensor on Pelican.')
+reading=$("$bin" add --type fact 'Meter reading' --message 'Pelican reported a battery voltage of 14.')
 query='coastal crane sensor battery voltage'
 "$bin" recall "$query" --limit 1 --json | jq -e --arg id "$site" '
     .result | [.matches[].record.id] == [$id] and .omitted == 2' >/dev/null
 "$bin" recall "$query" --json | jq -e --arg a "$site" --arg b "$reading" '
     [.result.matches[:2][].record.id] == [$a, $b]' >/dev/null
-complete=$("$bin" add --type finding 'Final report' --message 'The coastal crane sensor battery voltage was 14.')
+complete=$("$bin" add --type fact 'Final report' --message 'The coastal crane sensor battery voltage was 14.')
 "$bin" recall "$query" --limit 1 --json | jq -e --arg id "$complete" '
     .result.matches[0].record.id == $id' >/dev/null
 
-"$bin" add --type finding 'Audit' --message 'The gateway logged several warnings about the timeout.' >/dev/null
-compact=$("$bin" add --type finding 'Configuration' --message 'The gateway timeout is 5 seconds.')
+"$bin" add --type fact 'Audit' --message 'The gateway logged several warnings about the timeout.' >/dev/null
+compact=$("$bin" add --type fact 'Configuration' --message 'The gateway timeout is 5 seconds.')
 "$bin" recall 'gateway timeout' --limit 1 --json | jq -e --arg id "$compact" '
     .result.matches[0].record.id == $id' >/dev/null
 
-plan=$("$bin" add --type finding 'Design goal' --message 'The museum facade renovation budget is a draft.')
-job=$("$bin" add --type finding 'Contract' --message 'The museum renovation was awarded to Bluebell.')
-invoice=$("$bin" add --type finding 'Invoice' --message 'Bluebell billed 4000 dollars for the facade.')
+plan=$("$bin" add --type fact 'Design goal' --message 'The museum facade renovation budget is a draft.')
+job=$("$bin" add --type fact 'Contract' --message 'The museum renovation was awarded to Bluebell.')
+invoice=$("$bin" add --type fact 'Invoice' --message 'Bluebell billed 4000 dollars for the facade.')
 query='museum facade renovation budget dollars'
 "$bin" recall "$query" --limit 2 --json | jq -e --arg job "$job" --arg invoice "$invoice" '
     [.result.matches[].record.id] | sort == ([$job, $invoice] | sort)' >/dev/null
-"$bin" add --type finding 'Paint' --message 'The museum ordered bluebell paint.' >/dev/null
+"$bin" add --type fact 'Paint' --message 'The museum ordered bluebell paint.' >/dev/null
 "$bin" recall "$query" --limit 1 --json | jq -e --arg id "$plan" '
     .result.matches[0].record.id == $id' >/dev/null
 
 mkdir "$tmp/changes"
 cd "$tmp/changes"
 "$bin" project --init >/dev/null
-original=$("$bin" add --type finding 'Policy' --message 'The original approved quota for the nightly export was 12 files.')
+original=$("$bin" add --type fact 'Policy' --message 'The original approved quota for the nightly export was 12 files.')
 query='approved nightly export quota'
 for phrase in 'has not replaced' 'suggested a rule that supersedes' 'proposed a rule that supersedes' 'never corrected'; do
-    "$bin" add --type finding 'Policy' --message "The team $phrase the nightly export quota." >/dev/null
+    "$bin" add --type fact 'Policy' --message "The team $phrase the nightly export quota." >/dev/null
 done
 "$bin" recall "$query" --limit 1 --json | jq -e --arg id "$original" '.result.matches[0].record.id == $id' >/dev/null
-revision=$("$bin" add --type finding 'Policy' --subject export.quota --message 'The team replaced the nightly export quota with a cap of 7 files.')
+revision=$("$bin" add --type fact 'Policy' --subject export.quota --message 'The team replaced the nightly export quota with a cap of 7 files.')
 "$bin" recall "$query" --limit 1 --json | jq -e --arg id "$revision" '
     .result | .matches[0].record.id == $id and .matches[0].superseded_by == [] and .omitted == 5' >/dev/null
 "$bin" recall "original $query" --limit 1 --json | jq -e --arg id "$original" '.result.matches[0].record.id == $id' >/dev/null
 "$bin" resolve export.quota --json | jq -e '.result | .status == "unknown" and .value == null' >/dev/null
-"$bin" add --type finding 'Quota' --message 'The west wing lab scanner may send images to the backup gateway.' >/dev/null
-"$bin" add --type finding 'Quota' --message 'The east wing lab scanner may send images to the primary gateway.' >/dev/null
-scope=$("$bin" add --type finding 'Quota' --message 'The west wing lab scanner has a primary gateway limit of 80 images.')
+"$bin" add --type fact 'Quota' --message 'The west wing lab scanner may send images to the backup gateway.' >/dev/null
+"$bin" add --type fact 'Quota' --message 'The east wing lab scanner may send images to the primary gateway.' >/dev/null
+scope=$("$bin" add --type fact 'Quota' --message 'The west wing lab scanner has a primary gateway limit of 80 images.')
 "$bin" recall 'How many images may the west wing lab scanner send to the primary gateway?' --limit 1 --json | jq -e --arg id "$scope" '
     .result.matches[0].record.id == $id' >/dev/null
 
@@ -354,13 +354,13 @@ mkdir "$tmp/identifiers"
 cd "$tmp/identifiers"
 "$bin" project --init >/dev/null
 query='orchard router latency percentile'
-left=$("$bin" add --type finding 'Deployment' --message 'The orchard router runs image 82fb71.')
-right=$("$bin" add --type finding 'Measurement' --message 'Trial T937 measured a latency percentile of 23.')
-"$bin" add --type finding 'Target' --message 'The warehouse router has a latency percentile target of 17.' >/dev/null
-"$bin" add --type finding 'Catalog' --message 'Image 82fb71 was archived.
+left=$("$bin" add --type fact 'Deployment' --message 'The orchard router runs image 82fb71.')
+right=$("$bin" add --type fact 'Measurement' --message 'Trial T937 measured a latency percentile of 23.')
+"$bin" add --type fact 'Target' --message 'The warehouse router has a latency percentile target of 17.' >/dev/null
+"$bin" add --type fact 'Catalog' --message 'Image 82fb71 was archived.
 
 Trial T937 is a rerun.' >/dev/null
-bridge=$("$bin" add --type finding 'Trial log' --message 'Trial T937 used image 82fb71.')
+bridge=$("$bin" add --type fact 'Trial log' --message 'Trial T937 used image 82fb71.')
 "$bin" recall "$query" --json | jq -e --arg left "$left" --arg mid "$bridge" --arg right "$right" '
     .result | ([.matches[].record.id] == [$left, $mid, $right]) and .omitted == 1 and
     .matches[1].passages[0].text == "Trial T937 used image 82fb71."' >/dev/null
@@ -368,33 +368,33 @@ bridge=$("$bin" add --type finding 'Trial log' --message 'Trial T937 used image 
     .result | [.matches[].record.id] == [$id] and .omitted == 3' >/dev/null
 "$bin" recall "$query" --max-bytes 80 --json | jq -e --arg left "$left" --arg mid "$bridge" '
     .result | [.matches[].record.id] == [$left, $mid] and .omitted == 2' >/dev/null
-other=$("$bin" add --type finding 'Another log' --message 'Image 82fb71 was excluded from trial T937.')
+other=$("$bin" add --type fact 'Another log' --message 'Image 82fb71 was excluded from trial T937.')
 "$bin" recall "$query" --limit 10 --json | jq -e '.result.matches | length == 3' >/dev/null
-"$bin" add --type finding 'Retraction' --supersedes "$other" --message 'The log was withdrawn.' >/dev/null
+"$bin" add --type fact 'Retraction' --supersedes "$other" --message 'The log was withdrawn.' >/dev/null
 "$bin" recall "$query" --json | jq -e --arg id "$bridge" '.result.matches[1].record.id == $id' >/dev/null
 "$bin" edit "$bridge" --title 'Log' --append Details --message 'Archived router.' >/dev/null
 for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do
-    "$bin" add --type finding "Checklist $i" --message 'Inspect the router.' >/dev/null
+    "$bin" add --type fact "Checklist $i" --message 'Inspect the router.' >/dev/null
 done
 "$bin" recall "$query" --json | jq -e --arg id "$bridge" '
     .result | .matches[1].record.id == $id and .omitted == 15' >/dev/null
-complete=$("$bin" add --type finding 'Audit' --message 'The orchard router latency percentile was 23.')
+complete=$("$bin" add --type fact 'Audit' --message 'The orchard router latency percentile was 23.')
 "$bin" recall "$query" --json | jq -e --arg id "$complete" '.result.matches[0].record.id == $id' >/dev/null
 
 mkdir "$tmp/questions"
 cd "$tmp/questions"
 "$bin" project --init >/dev/null
-weak=$("$bin" add --type finding 'Unrelated transport' --message 'The development server has a timeout.')
-"$bin" add --type finding 'Review tests and check the result' --message 'Review existing tests in this repository. Return JSON with an answer.' >/dev/null
+weak=$("$bin" add --type fact 'Unrelated transport' --message 'The development server has a timeout.')
+"$bin" add --type fact 'Review tests and check the result' --message 'Review existing tests in this repository. Return JSON with an answer.' >/dev/null
 worker=$("$bin" add 'Check packet timeout in the current repository' --message 'Review the code and run the existing tests.')
 "$bin" finish "$("$bin" claim "$worker")" --message 'Ran the tests.' >/dev/null
 message='Network measurements are recorded after a timeout.
 
 Wait for the acknowledgement before retrying sendPacket.'
 for i in 1 2; do
-    "$bin" add --type finding 'Transport rule' --message "$message" --file src/net.zig >/dev/null
+    "$bin" add --type fact 'Transport rule' --message "$message" --file src/net.zig >/dev/null
 done
-guide=$("$bin" add --type finding 'Delivery' --message 'Only one timeout is allowed.' --file src/policy.zig)
+guide=$("$bin" add --type fact 'Delivery' --message 'Only one timeout is allowed.' --file src/policy.zig)
 request='I need to make a change in this repository. Why does `sendPacket()` timeout in `./src/net.zig:24`?
 Review the existing tests, check for regressions and explain the result. Return only JSON.'
 "$bin" recall --brief "$request" --json | jq -e --arg weak "$weak" '
@@ -412,8 +412,8 @@ Review the existing tests, check for regressions and explain the result. Return 
 "$bin" recall --json sendPacket | jq -e '
     [.result.matches[] | select(.record.title == "Transport rule")] | length == 1
 ' >/dev/null
-source=$("$bin" add 'Background timing' --type finding --message 'This timeout is measured on the server.')
-related=$("$bin" add 'Linked timeout' --type finding --source "$source" --message 'Always call sendPacket with a timeout.')
+source=$("$bin" add 'Background timing' --type fact --message 'This timeout is measured on the server.')
+related=$("$bin" add 'Linked timeout' --type fact --source "$source" --message 'Always call sendPacket with a timeout.')
 "$bin" recall "$request" --limit 10 --json | jq -e --arg source "$source" --arg related "$related" '
     .result.matches | any(.record.id == $source) and any(.record.id == $related)
 ' >/dev/null
@@ -431,14 +431,14 @@ i=0
 while [ "$i" -lt 128 ]; do
     id=$(printf '%012d' "$i")
     mkdir ".lorebin/records/$id"
-    printf '# Server start %s\n\n- TYPE: finding\n- CREATED: 2026-01-01T00:00:00.000Z\n\nCheck the server start time.\n' "$i" >".lorebin/records/$id/RECORD.md"
+    printf '# Server start %s\n\n- TYPE: fact\n- CREATED: 2026-01-01T00:00:00.000Z\n\nCheck the server start time.\n' "$i" >".lorebin/records/$id/RECORD.md"
     i=$((i + 1))
 done
 "$bin" sync >/dev/null
 weak='server start kubernetes containers'
 "$bin" recall "$weak" --json | jq -e '.result | .empty_store == false and .matches == [] and .omitted == 0' >/dev/null
 "$bin" search --local --brief "$weak" --json | jq -e '.result.matches | length > 0' >/dev/null
-anchor=$("$bin" add --type finding 'Cluster selection' --file src/runtime.zig --message 'Check the server start time.
+anchor=$("$bin" add --type fact 'Cluster selection' --file src/runtime.zig --message 'Check the server start time.
 
 Kubernetes containers must use the current runtime.')
 for query in "$weak" 'Please help. Why does the server fail to start Kubernetes containers for the current runtime?'; do
@@ -465,15 +465,15 @@ peer=$(cat foundry/.lorebin/id)
 other=$(cat indirect/.lorebin/id)
 "$bin" --root harbor project --connect "$peer" >/dev/null
 "$bin" --root foundry project --connect "$other" >/dev/null
-"$bin" --root indirect add --type finding 'Quartz relay' --message 'Private reading.' >/dev/null
-"$bin" --root foundry add --type finding 'Quartz relay' --inbox --message 'Pending reading.' >/dev/null
+"$bin" --root indirect add --type fact 'Quartz relay' --message 'Private reading.' >/dev/null
+"$bin" --root foundry add --type fact 'Quartz relay' --inbox --message 'Pending reading.' >/dev/null
 "$bin" --root harbor recall --connected quartz --json | jq -e '.result | .empty_store and .matches == []' >/dev/null
-"$bin" --root foundry add 'Parallelism' --type decision --subject relay.parallel --value 8 >/dev/null
+"$bin" --root foundry add 'Parallelism' --type rule --subject relay.parallel --data '{"limit":8}' >/dev/null
 i=0
 while [ "$i" -lt 64 ]; do
     id=$(printf '%012d' "$i")
     mkdir "foundry/.lorebin/records/$id"
-    printf '# Quartz relay\n\n- TYPE: finding\n- CREATED: 2026-01-01T00:00:00.000Z\n\nQuartz relay ran on one replica.\n' >"foundry/.lorebin/records/$id/RECORD.md"
+    printf '# Quartz relay\n\n- TYPE: fact\n- CREATED: 2026-01-01T00:00:00.000Z\n\nQuartz relay ran on one replica.\n' >"foundry/.lorebin/records/$id/RECORD.md"
     i=$((i + 1))
 done
 i=1
@@ -484,37 +484,37 @@ while [ "$i" -le 128 ]; do
     note=standard
     if [ "$i" = 2 ]; then accepted=7; fi
     if [ "$i" = 3 ]; then note=exception; fi
-    printf '# Zircon import\n\n- TYPE: observation\n- CREATED: 2026-01-01T00:00:00.%03dZ\n- METRIC: accepted=%s\n\n- CREATED: %s\n' "$i" "$accepted" "$note" >"foundry/.lorebin/records/$id/RECORD.md"
+    printf '# Zircon import\n\n- TYPE: note\n- CREATED: 2026-01-01T00:00:00.%03dZ\n- DATA: {"accepted":%s}\n\n- CREATED: %s\n' "$i" "$accepted" "$note" >"foundry/.lorebin/records/$id/RECORD.md"
     i=$((i + 1))
 done
 "$bin" --root foundry sync >/dev/null
 "$bin" --root foundry recall zircon --limit 3 --json | jq -e '
-    [.result.matches[].content.observation.metrics[0].value] == [8,8,8]
+    [.result.matches[].content.data.accepted] == [8,8,8]
 ' >/dev/null
 "$bin" --root harbor recall --connected zircon --limit 3 --json | jq -e '
     .result | .coverage.deferred == 112 and .omitted == 125 and .coverage.record_limit_reached and
     [.matches[].record.id] == ["900000000001","900000000003","900000000002"] and
-    [.matches[].content.observation.metrics[0].value] == [8,8,7] and
+    [.matches[].content.data.accepted] == [8,8,7] and
     .matches[1].passages[0].text == "- CREATED: exception"
 ' >/dev/null
 cd harbor
 reject 2 recall --connected
 reject 2 recall --connected --subject relay.parallel
-reject 2 recall --connected quartz --when release=m6
+reject 2 recall --connected quartz --context release=m6
 reject 2 recall --connected --file settings
 reject 2 recall --connected --line settings:1
 "$bin" recall --connected quartz --json | jq -e --arg peer "$peer" --arg here "$here" '
     .result | .empty_store == false and .coverage.searched == [$here, $peer] and .coverage.skipped == [] and
     (.matches | length == 1) and .matches[0].role == "lead" and .matches[0].project.id == $peer
 ' >/dev/null
-local_id=$("$bin" add 'Four replicas' --when release=m6 --subject relay.parallel --metric rejected=0 --message 'Quartz relay shares a quota.')
+local_id=$("$bin" add 'Four replicas' --context release=m6 --subject relay.parallel --metric rejected=0 --message 'Quartz relay shares a quota.')
 "$bin" recall quartz --json | jq -e --arg id "$local_id" '
     .result | (has("coverage") | not) and [.matches[].record.id] == [$id] and (.matches[0] | has("role") | not)
 ' >/dev/null
 "$bin" recall --connected quartz --limit 2 --json | jq -e --arg id "$local_id" --arg peer "$peer" --arg here "$here" '
     .result | [.matches[].role] == ["local","lead"] and .matches[0].project.id == $here and
     .matches[0].record.id == $id and .matches[0].conditions[0].value == "m6" and
-    .matches[0].content.observation.metrics[0].value == 0 and .matches[1].project.id == $peer and
+    .matches[0].content.data.rejected == 0 and .matches[1].project.id == $peer and
     (.matches[1].record.revision | length == 64) and .matches[1].passages[0].text == "Quartz relay ran on one replica."
 ' >/dev/null
 "$bin" recall --connected quartz --limit 1 --json | jq -e --arg id "$local_id" '
@@ -551,10 +551,10 @@ copy=$("$bin" add 'Cobalt' --origin "$peer/$lead" --metric size=3 --message 'Abc
 request=$("$bin" --root ../foundry add 'Measure the importer')
 for duration in 18 24; do
     suggestion=$("$bin" --root ../foundry add --to "$here" 'Sapphire import' --source "$request" --metric "seconds=$duration" --message 'Timed the importer.')
-    "$bin" accept "$suggestion" --type observation >/dev/null
+    "$bin" accept "$suggestion" --type note >/dev/null
 done
 "$bin" recall --connected sapphire --json | jq -e --arg source "$peer/$request" '
-    .result | .omitted == 0 and ([.matches[].content.observation.metrics[0].value] | sort) == [18,24] and
+    .result | .omitted == 0 and ([.matches[].content.data.seconds] | sort) == [18,24] and
     all(.matches[]; .role == "local" and .origin == $source)
 ' >/dev/null
 "$bin" recall --connected sapphire --limit 1 --json | jq -e '
@@ -564,13 +564,13 @@ for size in 8 7 8 8; do
     "$bin" --root ../foundry add 'Garnet reading' --metric "accepted=$size" --message 'Submitted eight rows.' >/dev/null
 done
 "$bin" recall --connected garnet --limit 2 --json | jq -e '
-    .result | .omitted == 2 and ([.matches[].content.observation.metrics[0].value] | sort) == [7,8]
+    .result | .omitted == 2 and ([.matches[].content.data.accepted] | sort) == [7,8]
 ' >/dev/null
 "$bin" recall --connected garnet --limit 4 --json | jq -e '
     .result | .omitted == 0 and ([.matches[].record.id] | unique | length) == 4
 ' >/dev/null
 for release in r3 r2 r3; do
-    "$bin" --root ../foundry add "Amethyst import $release" --when "release=$release" --subject import.count --metric accepted=8 --message 'Submitted eight rows.' >/dev/null
+    "$bin" --root ../foundry add "Amethyst import $release" --context "release=$release" --subject import.count --metric accepted=8 --message 'Submitted eight rows.' >/dev/null
 done
 "$bin" recall --connected 'amethyst r3' --limit 2 --json | jq -e '
     .result | .omitted == 1 and [.matches[].conditions[0].value] == ["r3","r3"]

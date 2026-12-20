@@ -1,6 +1,6 @@
 # Bump the Lorebin patch version to 0.1.1
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-12T04:26:56.566Z
 - FILES: build.zig.zon

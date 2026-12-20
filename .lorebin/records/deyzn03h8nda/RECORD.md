@@ -1,6 +1,6 @@
 # Bundle SQLite with FTS5 in the Lorebin executable
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-12T03:11:57.624Z
 - FILES: build.zig, build.zig.zon, src/sqlite.h, .gitignore, src/Catalog.zig, README.md

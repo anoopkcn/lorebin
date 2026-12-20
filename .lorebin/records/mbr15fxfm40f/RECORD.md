@@ -1,6 +1,6 @@
 # 0.9 - Give reviewers a read-only summary of relevant project history
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-15T22:03:36.796Z
 - UPDATED: 2026-12-16T00:22:41.717Z

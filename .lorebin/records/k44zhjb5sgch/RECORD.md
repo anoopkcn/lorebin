@@ -1,22 +1,13 @@
 # Reader accuracy rose to 32 of 48 but five missing answers still prompted guesses
 
-- TYPE: observation
+- TYPE: note
 - CREATED: 2026-12-18T00:39:15.068Z
 - UPDATED: 2026-12-18T00:39:15.068Z
 - FILES: benchmark/adapters/reader.cjs
 - SOURCE: 3s0anxwtefr0
 - BASED-ON: z5q68gdxxg08, t0chf31dzbfx
 - COMMAND: node benchmark run answer benchmark/adapters/reader.cjs --context "$run/lorebin.json" --pack benchmark/packs/engineering.json --label Candidate --out "$run/reader.json"
-- METRIC: cases=48
-- METRIC: correctBefore=23
-- METRIC: correct=32
-- METRIC: groundedBefore=17
-- METRIC: grounded=21
-- METRIC: conflicts=3
-- METRIC: abstained=4
-- METRIC: unknown=9
-- METRIC: tokensBefore=8790
-- METRIC: tokens=8812
+- DATA: {"cases":48,"correctBefore":23,"correct":32,"groundedBefore":17,"grounded":21,"conflicts":3,"abstained":4,"unknown":9,"tokensBefore":8790,"tokens":8812}
 
 The reader answered all three conflicts correctly. It abstained on four of nine histories with missing information, the same count as before. Five cases gained exact support. One lost exact support despite identical retrieved notes. A single run cannot isolate model variation from retrieval effects.
 

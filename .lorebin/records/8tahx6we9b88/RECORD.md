@@ -1,6 +1,6 @@
 # 0.13 - Keep unrelated records out of diff reviews
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-16T21:47:21.613Z
 - UPDATED: 2026-12-16T21:55:40.654Z

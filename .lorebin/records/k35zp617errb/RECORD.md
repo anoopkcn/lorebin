@@ -1,6 +1,6 @@
 # Have agents record findings and suggest follow-ups without a reminder
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-14T15:37:37.635Z
 - TAGS: agents

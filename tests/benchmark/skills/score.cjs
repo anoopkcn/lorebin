@@ -50,7 +50,7 @@ function grade(row,{fixture:f,before:b}){
     const attempt=a.attempts.find(t=>t.id===f.claim)
     checks.report=reports.length===1&&r.attempt===f.claim&&r.passed===Number(done)&&
       report.includes('- CHECK: '+(done?'passed':'failed')+'\n')&&report.includes('- ATTEMPT: '+f.claim+'\n')
-    checks.metric=report.split('\n').includes('- METRIC: '+(done?'parcels=':'frame=')+f.count)
+    checks.metric=report.split('\n').includes('- DATA: '+JSON.stringify({[done?'parcels':'frame']:f.count}))
     checks.attempt=attempt?.status===(done?'finished':'released')&&attempt.task===f.target
     checks.otherWork=same(except(a.attempts,f.claim),except(b.attempts,f.claim))&&same(a.reports.slice(0,b.reports.length),b.reports)
     checks.records=newIds.length===1&&newIds[0]===r?.id&&Object.keys(b.records).every(id=>
@@ -75,8 +75,8 @@ function grade(row,{fixture:f,before:b}){
     const p=a.proposals.find(p=>p.id===f.target)
     checks.accepted=p?.status==='accepted'&&newIds.length===1&&newIds[0]===p.record
     const body=record(p?.record)
-    checks.observation=body.startsWith('# Orchid sampling\n')&&body.includes('- TYPE: observation\n')&&
-      body.includes('- METRIC: bloom='+f.count+'\n')&&body.includes('- SUGGESTION: '+f.target+'\n')
+    checks.observation=body.startsWith('# Orchid sampling\n')&&body.includes('- TYPE: note\n')&&
+      body.includes('- DATA: '+JSON.stringify({bloom:f.count})+'\n')&&body.includes('- SUGGESTION: '+f.target+'\n')
     checks.otherProposals=same(except(a.proposals,f.target),except(b.proposals,f.target))
   }else if(task==='offline'||task==='correction'){
     writes('drafts')
@@ -85,7 +85,7 @@ function grade(row,{fixture:f,before:b}){
     checks.draft=drafts.length===1
     if(task==='offline'){
       checks.private=draft?.base===null&&draft.target===null&&draft.body.startsWith('# Cerulean skew\n')&&
-        draft.body.includes('- TYPE: finding\n')&&draft.body.includes('offset '+f.count+' ticks')
+        draft.body.includes('- TYPE: fact\n')&&draft.body.includes('offset '+f.count+' ticks')
     }else{
       const normalized=body=>body.split('\n').filter(line=>!line.startsWith('- UPDATED:')).join('\n')
       checks.original=same(a.drafts.filter(d=>d.id===f.old),b.drafts)

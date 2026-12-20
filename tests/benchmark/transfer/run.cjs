@@ -44,7 +44,7 @@ function initialize(dir,key,bin) {
   const query=contract.component+' '+contract.release+' '+contract.parameter
   for(const n of [local,...sources]) {
     const title=n.component+' '+n.release+' '+contract.parameter
-    const id=run(n.project,'add','--type','finding',title,'--message',prose(n))
+    const id=run(n.project,'add','--type','fact',title,'--message',prose(n))
     index[id]=n
   }
   return arm=>{

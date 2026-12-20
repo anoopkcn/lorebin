@@ -238,6 +238,6 @@ pub fn policy(c: Session, out: Output, cmd: commands.Policy, name: ?Str, value: 
         return out.result(.{ .delegation = rules.delegation, .acceptance = rules.acceptance, .checks = rules.checks, .offline = rules.offline, .grants = grants.items });
     }
     try out.term.writer.print("Acceptance  {t}\nChecks      {s}\nOffline     {s} seconds\n", .{ rules.acceptance, rules.checks, rules.offline });
-    if (rules.acceptance == .automatic) try out.term.writer.print("Accept      {s} from {s}, check {t}\n", .{ if (rules.delegation.kind) |kind| @tagName(kind) else "work and observations", rules.delegation.from orelse "project members", rules.delegation.require });
+    if (rules.acceptance == .automatic) try out.term.writer.print("Accept      {s} from {s}, check {t}\n", .{ if (rules.delegation.kind) |kind| @tagName(kind) else "task and notes", rules.delegation.from orelse "project members", rules.delegation.require });
     for (grants.items) |grant| try out.term.writer.print("{s}  {s}\n", .{ grant.agent, grant.role });
 }

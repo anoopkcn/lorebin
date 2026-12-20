@@ -1,23 +1,13 @@
 # Connected recall kept the second measurement among 10000 reports with three slots
 
-- TYPE: observation
+- TYPE: note
 - CREATED: 2026-12-18T18:12:49.451Z
 - UPDATED: 2026-12-18T18:12:49.451Z
 - FILES: src/recall_query.zig, src/preview.zig, tests/benchmark/design/README.md, tests/benchmark/design/results.json
 - SOURCE: 2a9ms28dp22z
 - BASED-ON: gcztq9hvsa9x
 - COMMAND: node tests/benchmark/design/report.cjs
-- METRIC: maxReports=10000
-- METRIC: deferredAt1000=984
-- METRIC: beforeP95Ms=3.114
-- METRIC: afterP95Ms=3.299
-- METRIC: concurrentP95Ms=4.145
-- METRIC: rebuildP95Ms=14.930
-- METRIC: historicalQuestions=28
-- METRIC: foundInThree=27
-- METRIC: foundInEight=27
-- METRIC: pastQueries=68
-- METRIC: changed=0
+- DATA: {"maxReports":10000,"deferredAt1000":984,"beforeP95Ms":3.114,"afterP95Ms":3.299,"concurrentP95Ms":4.145,"rebuildP95Ms":14.93,"historicalQuestions":28,"foundInThree":27,"foundInEight":27,"pastQueries":68,"changed":0}
 
 At the ranking cutoff, the selector replaces repeats with distinguishable observations that have the same priority and query terms. The control changed only the measurement besides timestamps and IDs, then put the different result on an older release. Selection preserved the distinct count in the first case and both exact release matches in the second. Ordering content cannot prove the identity of a run.
 

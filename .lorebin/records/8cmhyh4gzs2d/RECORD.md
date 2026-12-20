@@ -1,6 +1,6 @@
 # Keep unapproved proposals from displacing decisions in search
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-14T00:15:49.215Z
 - TAGS: retrieval, bug

@@ -24,11 +24,6 @@ shared_paths: bool = false,
 layout: enum { details, compact, listing } = .details,
 
 const label_width: usize = 16;
-const type_width = blk: {
-    var width: usize = 0;
-    for (std.enums.values(Record.Kind)) |kind| width = @max(width, @tagName(kind).len);
-    break :blk width;
-};
 
 fn itemId(entry: anytype) Str {
     if (@TypeOf(entry) == Suggestion.View) return entry.item.id;
@@ -55,16 +50,16 @@ pub fn measure(list: *List, id: Str) void {
 }
 
 pub fn recordLabel(kind: Record.Kind, status: ?Str) Str {
-    if (kind != .work) return @tagName(kind);
-    return if (mem.eql(u8, status.?, "CLOSED")) "closed work" else "open work";
+    if (kind != .task) return @tagName(kind);
+    return if (mem.eql(u8, status.?, "CLOSED")) "closed task" else "open task";
 }
 
 pub fn recordTitle(list: *List, id: Str, kind: Record.Kind, status: ?Str, title: Str, slug: ?Str) !void {
     if (list.layout == .listing) {
-        const state: ?Str = if (kind != .work) null else if (mem.eql(u8, status.?, "CLOSED")) "closed" else "open";
+        const state: ?Str = if (kind != .task) null else if (mem.eql(u8, status.?, "CLOSED")) "closed" else "open";
         return list.typedRow(id, kind, title, slug, &.{state});
     }
-    try list.header(id, recordLabel(kind, status), if (kind == .work) statusColor(status.?) else null, title, slug);
+    try list.header(id, recordLabel(kind, status), if (kind == .task) statusColor(status.?) else null, title, slug);
 }
 
 pub fn header(list: *List, id: Str, label: Str, color: ?Color, title: Str, slug: ?Str) !void {
@@ -88,7 +83,7 @@ fn statusColor(status: Str) ?Color {
 pub fn record(list: *List, s: Record.Summary) !void {
     try list.recordTitle(s.id, s.type, s.status, s.title, s.slug);
     if (s.conflicts_with) |id| try list.warningField("Conflicts with", id, terminal.id_color);
-    if (s.type != .work) {
+    if (s.type != .task) {
         if (s.status) |status| try list.statusField(status);
     }
 }
@@ -108,7 +103,7 @@ pub fn overviewCounts(list: List, tasks: usize, inbox: ?usize) !void {
 pub fn recordCounts(list: List, counts: Record.Counts) !void {
     var buf: [256]u8 = undefined;
     var line = Io.Writer.fixed(&buf);
-    const kinds = [_]Record.Kind{ .work, .finding, .decision, .observation, .constraint };
+    const kinds = std.enums.values(Record.Kind);
     var total: usize = 0;
     for (kinds) |kind| total += counts.get(kind);
     try line.print("{d} record{s}", .{ total, if (total == 1) "" else "s" });
@@ -116,7 +111,7 @@ pub fn recordCounts(list: List, counts: Record.Counts) !void {
     for (kinds) |kind| {
         const n = counts.get(kind);
         if (n == 0) continue;
-        const label = if (kind == .work) "closed task" else @tagName(kind);
+        const label = if (kind == .task) "closed task" else @tagName(kind);
         try line.print(" · {d} {s}{s}", .{ n, label, if (n == 1) "" else "s" });
     }
     if (list.columns != 0 and terminal.endColumn(line.buffered(), 0) > list.columns) line.end = prefix;
@@ -130,28 +125,21 @@ pub fn details(list: *List, arena: mem.Allocator, summary: Record.Summary, data:
 
 fn contentDetails(list: *List, arena: mem.Allocator, summary: Record.Summary, data: anytype, sections: bool) !void {
     if (data.subject) |name| try list.field("Subject", name);
-    for (data.conditions) |c| try list.field("When", try arena.print("{s}={s}", .{ c.name, c.value }));
-    switch (data.content) {
-        .observation => |o| {
-            if (o.command) |command| try list.field("Command", command);
-            if (o.metrics.len != 0) {
-                var values = Io.Writer.Allocating.init(arena);
-                for (o.metrics, 0..) |metric, i| {
-                    if (i != 0) try values.writer.writeByte(' ');
-                    try values.writer.print("{s}={d}", .{ metric.name, metric.value });
-                }
-                try list.field(if (o.metrics.len == 1) "Metric" else "Metrics", values.written());
-            }
-        },
-        .decision => |decision| {
-            if (data.subject != null or !mem.eql(u8, summary.title, decision.value)) try list.field(if (summary.state == .suggested) "Suggested value" else "Value", decision.value);
-            if (!sections) return;
-            if (decision.recheck) |text| try list.field("Reconsider when", text);
-            if (decision.rationale) |text| try list.field("Rationale", text);
-        },
-        .constraint => |constraint| try list.field("Rule", constraint.rule),
-        .finding, .work => {},
-    }
+    for (data.conditions) |c| try list.field("Context", try arena.print("{s}={s}", .{ c.name, c.value }));
+    const content = data.content;
+    if (content.execution.command) |command| try list.field("Command", command);
+    const metrics = try content.data.displayMetrics(arena, summary.type);
+    if (metrics.len > 0) {
+        var values = Io.Writer.Allocating.init(arena);
+        for (metrics, 0..) |metric, i| {
+            if (i != 0) try values.writer.writeByte(' ');
+            try values.writer.print("{s}={d}{s}", .{ metric.name, metric.value, metric.unit orelse "" });
+        }
+        try list.field(if (metrics.len == 1) "Metric" else "Metrics", values.written());
+    } else if (!content.data.empty()) try list.field("Data", content.data.bytes);
+    if (!sections) return;
+    if (content.recheck) |text| try list.field("Recheck", text);
+    if (content.rationale) |text| try list.field("Rationale", text);
 }
 
 pub fn pathTemplate(list: List) !void {
@@ -162,7 +150,7 @@ pub fn pathTemplate(list: List) !void {
 pub fn passages(list: List, summary: Record.Summary, items: []const Passage, truncated: bool) !void {
     for (items, 0..) |p, i| {
         const title = p.line == 1 and mem.eql(u8, p.text, summary.title);
-        const label = if (summary.type == .work and p.heading.len == 0) "Task" else p.heading;
+        const label = if (summary.type == .task and p.heading.len == 0) "Task" else p.heading;
         if (list.shared_paths and i == 0) {
             var buf: [32]u8 = undefined;
             if (!title and label.len == 0) {
@@ -232,12 +220,11 @@ pub fn suggestion(list: *List, s: Suggestion, box: Suggestion.Box, view: Suggest
 pub fn suggestionDetails(list: *List, project: Project, s: Suggestion, draft: Record, view: SuggestionView) !void {
     try list.suggestion(s, s.state.boxFor(project.id.?), view, try s.senderLabel(project));
     try list.contentDetails(project.arena, draft.summary, draft, view != .full);
-    if (view == .brief) switch (draft.content) {
-        .finding => |f| if (f.evidence) |e| try list.field("Evidence", e),
-        .work => |w| if (w.next) |next| try list.field("Next step", next),
-        else => {},
-    };
-    if (view == .brief) return;
+    if (view == .brief) {
+        if (draft.content.evidence) |e| try list.field("Evidence", e);
+        if (draft.content.next) |next| try list.field("Next step", next);
+        return;
+    }
     try list.links(draft.links);
     if (draft.files.len != 0) try list.field("Files", try mem.join(project.arena, ", ", draft.files));
     if (draft.tags.len != 0) try list.field("Tags", try mem.join(project.arena, ", ", draft.tags));
@@ -299,8 +286,7 @@ fn stackTitle(list: List, column: usize) bool {
 fn row(list: *List, kind: enum { item, listed, event }, key: Str, label: Str, color: ?Color, title: ?Str, slug: ?Str, notes: []const ?Str) !void {
     list.key_width = @max(list.key_width, key.len);
     const w = list.term.writer;
-    const label_len = if (kind == .listed) type_width else label.len;
-    const used = list.key_width + 4 + label_len;
+    const used = list.key_width + 4 + label.len;
     const column = if (kind == .listed) used + 2 else @max(used + 2, list.table_column orelse list.key_width + 4 + label_width);
     if (kind == .listed and list.columns != 0) list.table_column = column;
     const stacked = list.stackTitle(column);
@@ -308,12 +294,11 @@ fn row(list: *List, kind: enum { item, listed, event }, key: Str, label: Str, co
     list.started = true;
     try terminal.write(list.term, if (kind == .event) .dim else terminal.id_color, key);
     const width = if (stacked and kind != .listed) key.len else list.key_width;
-    const split = list.columns != 0 and width + 4 + label_len > list.columns;
+    const split = list.columns != 0 and width + 4 + label.len > list.columns;
     if (split) try w.writeByte('\n');
     try w.splatByteAll(' ', if (split) 2 else width - key.len + 2);
     try w.writeByte('[');
     try terminal.write(list.term, color, label);
-    try w.splatByteAll(' ', label_len - label.len);
     try w.writeByte(']');
     const text = title orelse return w.writeByte('\n');
     if (stacked) try w.writeAll("\n  ") else try w.splatByteAll(' ', column - used);
@@ -409,16 +394,15 @@ test "a terminal list aligns slugs and wrapped titles across mixed labels and ID
     var w = Io.Writer.fixed(&buf);
     var list: List = .{ .term = .{ .writer = &w, .mode = .no_color }, .columns = 40, .key_width = 0, .layout = .listing };
     const records = [_]Record.Summary{
-        mem.zeroInit(Record.Summary, .{ .id = "zs7s", .type = .finding, .title = "Investigate slow builds", .slug = "slow-builds" }),
-        mem.zeroInit(Record.Summary, .{ .id = "d56r7", .type = .decision, .title = "Use a cache", .slug = "lru" }),
+        mem.zeroInit(Record.Summary, .{ .id = "zs7s", .type = .fact, .title = "Investigate slow builds", .slug = "slow-builds" }),
+        mem.zeroInit(Record.Summary, .{ .id = "d56r7", .type = .rule, .title = "Use a cache", .slug = "lru" }),
     };
     for (records) |entry| list.measure(entry.id);
     for (records) |entry| try list.record(entry);
     try std.testing.expectEqualStrings(
-        \\zs7s   [finding    ]  Investigate slow
-        \\                      builds
-        \\                      · slow-builds
-        \\d56r7  [decision   ]  Use a cache · lru
+        \\zs7s   [fact]  Investigate slow builds
+        \\               · slow-builds
+        \\d56r7  [rule]  Use a cache · lru
         \\
     , w.buffered());
 }
@@ -427,7 +411,7 @@ test "each view has one summary line even in a narrow terminal" {
     var buf: [256]u8 = undefined;
     var w = Io.Writer.fixed(&buf);
     var list: List = .{ .term = .{ .writer = &w, .mode = .no_color }, .columns = 100 };
-    const counts = Record.Counts.initDefault(0, .{ .work = 2, .decision = 1, .observation = 3, .constraint = 1 });
+    const counts = Record.Counts.initDefault(0, .{ .task = 2, .rule = 1, .note = 3, .fact = 1 });
     try list.overviewCounts(0, 1);
     try list.recordCounts(counts);
     try list.recordCounts(.initFill(0));
@@ -436,7 +420,7 @@ test "each view has one summary line even in a narrow terminal" {
     try list.recordCounts(counts);
     try std.testing.expectEqualStrings(
         \\0 open tasks · 1 inbox item
-        \\7 records · 2 closed tasks · 1 decision · 3 observations · 1 constraint
+        \\7 records · 2 closed tasks · 3 notes · 1 fact · 1 rule
         \\0 records
         \\2 open · 0 inbox
         \\7 records
@@ -450,7 +434,7 @@ test "record details align file names and multiline text" {
     var list: List = .{ .term = .{ .writer = &w, .mode = .no_color }, .columns = 80 };
     try list.record(.{
         .id = "5q9xdm994nrp",
-        .type = .work,
+        .type = .task,
         .status = "OPEN",
         .title = "0.10 - Record the revision and conditions of a verification",
         .slug = "evidence-capture",
@@ -463,7 +447,7 @@ test "record details align file names and multiline text" {
     try list.field("Objective", "Let a maintainer record exactly what they tested. Keep a plain date.\r\n\r\n  Indented text.");
     try list.warningField("Unresolved", "gtkhc87kpdgg", terminal.id_color);
     try std.testing.expectEqualStrings(
-        \\5q9xdm994nrp  [open work]
+        \\5q9xdm994nrp  [open task]
         \\  Title:            0.10 - Record the revision and conditions of a verification
         \\  Slug:             evidence-capture
         \\  Files:            src/Record.zig, src/verification.zig, src/index.zig,
@@ -481,11 +465,11 @@ test "show puts values below the labels when the terminal is very narrow" {
     var buf: [256]u8 = undefined;
     var w = Io.Writer.fixed(&buf);
     var list: List = .{ .term = .{ .writer = &w, .mode = .no_color }, .columns = 24 };
-    try list.recordTitle("gtkhc87kpdgg", .work, "OPEN", "Check the file locations", null);
+    try list.recordTitle("gtkhc87kpdgg", .task, "OPEN", "Check the file locations", null);
     try list.field("Next step", "Try again.");
     try std.testing.expectEqualStrings(
         \\gtkhc87kpdgg
-        \\  [open work]
+        \\  [open task]
         \\  Title:
         \\  Check the file
         \\  locations
@@ -499,10 +483,10 @@ test "narrow terminals stack colored titles and keep passages plain" {
     var buf: [256]u8 = undefined;
     var w = Io.Writer.fixed(&buf);
     var list: List = .{ .term = .{ .writer = &w, .mode = .escape_codes }, .columns = 40, .layout = .compact };
-    try list.recordTitle("gtkhc87kpdgg", .work, "OPEN", "Move the JUPITER environment's bytecode cache off scratch", null);
+    try list.recordTitle("gtkhc87kpdgg", .task, "OPEN", "Move the JUPITER environment's bytecode cache off scratch", null);
     try list.passage("Reason", "Stale");
     try std.testing.expectEqualStrings(
-        "\x1b[36mgtkhc87kpdgg\x1b[0m  [\x1b[33mopen work\x1b[0m]\n" ++
+        "\x1b[36mgtkhc87kpdgg\x1b[0m  [\x1b[33mopen task\x1b[0m]\n" ++
             "  \x1b[1mMove the JUPITER environment's\x1b[0m\n" ++
             "  \x1b[1mbytecode cache off scratch\x1b[0m\n" ++
             "  \x1b[1mReason\x1b[0m: Stale\n",

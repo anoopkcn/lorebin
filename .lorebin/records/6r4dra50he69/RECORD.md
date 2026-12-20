@@ -1,6 +1,6 @@
 # Make long questions and code reviews surface the evidence an agent needs first
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-18T03:41:18.614Z
 - UPDATED: 2026-12-18T05:01:02.256Z

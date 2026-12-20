@@ -1,6 +1,6 @@
 # Package Lorebin and automate GitHub releases
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-12T04:19:01.637Z
 - FILES: .github/workflows/release.yml, .github/workflows/ci.yml, build.zig, install.sh, tests/release.sh, README.md

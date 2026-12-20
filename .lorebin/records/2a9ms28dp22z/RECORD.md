@@ -1,6 +1,6 @@
 # Keep a distinct measurement in connected recall before the candidate cutoff
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-18T17:38:22.696Z
 - UPDATED: 2026-12-18T18:12:49.479Z

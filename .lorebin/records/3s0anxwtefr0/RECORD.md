@@ -1,6 +1,6 @@
 # Improve recall of changed decisions and indirect evidence
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-18T00:24:13.344Z
 - UPDATED: 2026-12-18T00:39:25.415Z

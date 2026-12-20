@@ -1,6 +1,6 @@
 # Use tasks and notes for measurements, with details on request
 
-- TYPE: decision
+- TYPE: rule
 - CREATED: 2026-12-16T01:23:42.649Z
 - UPDATED: 2026-12-16T01:24:38.965Z
 - SOURCE: c8jpvx35wx5f

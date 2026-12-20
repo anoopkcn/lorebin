@@ -1,6 +1,6 @@
 # Test search on new engineering histories using Git and Markdown as baselines
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-18T00:02:34.828Z
 - UPDATED: 2026-12-18T00:16:26.657Z

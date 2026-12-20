@@ -1,6 +1,6 @@
 # should lorebin list show the count of different types of records and inbox items?
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-20T15:50:12.711Z
 - UPDATED: 2026-12-20T17:26:13.310Z

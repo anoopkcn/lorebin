@@ -79,7 +79,7 @@ fn metrics(s: Show, values: []const Record.model.Metric) !void {
     var value_width: usize = 0;
     const numbers = try s.arena.alloc(Str, values.len);
     for (values, numbers) |metric, *number| {
-        number.* = try s.arena.print("{d}", .{metric.value});
+        number.* = try s.arena.print("{d}{s}", .{ metric.value, metric.unit orelse "" });
         name_width = @max(name_width, metric.name.len);
         value_width = @max(value_width, number.len);
     }
@@ -99,36 +99,34 @@ fn metrics(s: Show, values: []const Record.model.Metric) !void {
     }
 }
 
-fn observation(s: Show, rec: Record, has_summary: bool) !void {
-    const obs = rec.content.observation;
+fn note(s: Show, execution: Record.model.Execution, has_summary: bool, values: []const Record.model.Metric) !void {
     if (s.brief) {
         if (has_summary) return;
-        if (obs.metrics.len == 0) return s.section("Command", try s.preview(obs.command));
+        if (values.len == 0) return s.section("Command", try s.preview(execution.command));
         var buffer = std.Io.Writer.Allocating.init(s.arena);
-        for (obs.metrics[0..@min(3, obs.metrics.len)], 0..) |metric, i| {
+        for (values[0..@min(3, values.len)], 0..) |metric, i| {
             if (i != 0) try buffer.writer.writeAll(" · ");
-            try buffer.writer.print("{s}={d}", .{ metric.name, metric.value });
+            try buffer.writer.print("{s}={d}{s}", .{ metric.name, metric.value, metric.unit orelse "" });
         }
-        if (obs.metrics.len > 3) try buffer.writer.writeAll(" ...");
+        if (values.len > 3) try buffer.writer.writeAll(" ...");
         try s.term.writer.writeByte('\n');
         return s.line(0, buffer.written(), null);
     }
-    try s.metrics(obs.metrics);
-    if (obs.command) |command| {
+    try s.metrics(values);
+    if (execution.command) |command| {
         try s.heading("Command");
         try s.term.writer.writeAll("  ");
         try terminal.wrapped(s.term, s.columns, 4, command, null);
     }
-    try s.section("Producer", obs.producer);
-    try s.section("Run", obs.run);
-    try s.section("Event", obs.event);
-    try s.section("Unit", obs.unit);
+    try s.section("Producer", execution.producer);
+    try s.section("Run", execution.run);
+    try s.section("Event", execution.event);
 }
 
 fn context(s: Show, rec: Record) !void {
     try s.section("Subject", rec.subject);
     if (rec.conditions.len > 0) {
-        try s.heading("When");
+        try s.heading("Context");
         for (rec.conditions) |condition| {
             try s.line(2, try s.arena.print("{s}={s}", .{ condition.name, condition.value }), null);
         }
@@ -150,34 +148,27 @@ fn body(s: Show, rec: Record) !void {
             evidence = text;
         } else if (std.ascii.eqlIgnoreCase(name, "Rationale")) {
             rationale = text;
-        } else if (rec.content == .decision and std.ascii.eqlIgnoreCase(name, "Recheck when")) {
+        } else if (rec.summary.type == .rule and std.ascii.eqlIgnoreCase(name, "Recheck")) {
             continue;
-        } else if (lead == null or std.ascii.eqlIgnoreCase(name, "Decision") or std.ascii.eqlIgnoreCase(name, "Findings")) {
+        } else if (lead == null or std.ascii.eqlIgnoreCase(name, "Rule") or std.ascii.eqlIgnoreCase(name, "Findings")) {
             if (try verification.Check.fromSection(s.arena, part) != null) continue;
             var paragraphs = part.paragraphs();
             lead = paragraphs.next();
         }
     }
-    switch (rec.content) {
-        .decision => |d| {
-            if (!mem.eql(u8, rec.summary.title, d.value)) try s.section(if (@import("Project.zig").isSuggestionId(rec.summary.id)) "Suggested value" else "Value", d.value);
-            try s.section("Rationale", try s.preview(d.rationale));
-        },
-        .constraint => |c| {
-            if (!mem.eql(u8, rec.summary.title, c.rule)) try s.section("Rule", c.rule);
-        },
-        else => {},
-    }
+    const data = rec.content.data;
+    const values = try data.displayMetrics(s.arena, rec.summary.type);
+    if (!data.empty() and values.len == 0) try s.section("Data", try s.preview(data.bytes));
     if (try s.preview(lead)) |text| {
         try s.term.writer.writeByte('\n');
         try s.line(0, text, null);
     }
-    if (rec.content == .observation) try s.observation(rec, lead != null);
+    try s.note(rec.content.execution, lead != null, values);
     if (!s.brief or lead == null) try s.section("Evidence", try s.preview(evidence));
-    if (rec.content == .decision or rec.content == .constraint or !s.brief) try s.context(rec);
-    if (!s.brief or rec.content == .constraint) try s.section("Applicability", try s.preview(scope));
-    if (rec.content != .decision) try s.section("Rationale", try s.preview(rationale));
-    if (rec.content == .decision) try s.section("Reconsider when", rec.content.decision.recheck);
+    try s.context(rec);
+    if (!s.brief) try s.section("Applicability", try s.preview(scope));
+    try s.section("Rationale", try s.preview(rationale));
+    try s.section("Recheck", rec.content.recheck);
 }
 
 fn preview(s: Show, value: ?Str) !?Str {
@@ -191,8 +182,10 @@ fn preview(s: Show, value: ?Str) !?Str {
     return try excerpt(s.arena, text, 240, .start);
 }
 
-fn work(s: Show, rec: Record, info: Context) !void {
-    const details = rec.workSummary();
+fn task(s: Show, rec: Record, info: Context) !void {
+    const details = rec.taskSummary();
+    if (!rec.content.data.empty()) try s.section("Data", try s.preview(rec.content.data.bytes));
+    try s.section("Evidence", try s.preview(rec.content.evidence));
     try s.section("Next step", details.next);
     if (details.objective) |text| {
         if (!mem.eql(u8, text, rec.summary.title)) try s.section("Objective", try s.preview(text));
@@ -245,8 +238,8 @@ pub fn render(s: Show, rec: Record, info: Context) !void {
     const kind = @tagName(r.type);
     const label = if (info.origin) |origin|
         try s.arena.print("{s} · {s}", .{ origin, kind })
-    else if (r.type == .work)
-        if (rec.content.work.closed) "closed work" else if (info.owner) |actor| try s.arena.print("work · claimed by {s}", .{actor}) else "open work"
+    else if (r.type == .task)
+        if (rec.taskHasStatus("CLOSED")) "closed task" else if (info.owner) |actor| try s.arena.print("task · claimed by {s}", .{actor}) else "open task"
     else if (r.status) |status|
         try s.arena.print("{s} · {s}", .{ kind, status })
     else
@@ -262,7 +255,7 @@ pub fn render(s: Show, rec: Record, info: Context) !void {
         try s.section("Reason", item.reason);
         if (item.state.record_id) |id| try s.reference("Record", id);
     }
-    if (rec.content == .work) {
+    if (rec.summary.type == .task) {
         const flow = try Workflow.parse(rec);
         if (flow.review != .none) {
             try s.section("Review", @tagName(flow.review));
@@ -273,7 +266,7 @@ pub fn render(s: Show, rec: Record, info: Context) !void {
             try s.section("Reviewed by", flow.reviewer);
         }
         try s.section("Commit", flow.commit);
-        try s.work(rec, info);
+        try s.task(rec, info);
     } else try s.body(rec);
     if (s.brief) return;
     if (info.submitted_by) |author| try s.section("Submitted by", author);
@@ -284,19 +277,17 @@ pub fn render(s: Show, rec: Record, info: Context) !void {
     try s.references(rec, info);
 }
 
-test "observations put the summary first and lay out metrics for the available width" {
+test "notes put the summary first and lay out metrics for the available width" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
     const rec = try Record.parse(a, "abcdn1234567",
         \\# Import took less time
         \\
-        \\- TYPE: observation
+        \\- TYPE: note
         \\- CREATED: 2026-12-18T00:16:04.464Z
         \\- COMMAND: node benchmark report
-        \\- METRIC: cases=48
-        \\- METRIC: correct=23
-        \\- METRIC: delta=-1.5
+        \\- DATA: {"cases":48,"correct":23,"delta":-1.5}
         \\- FILES: a.zig, b.zig
         \\- SOURCE: bbcdf1234567
         \\
@@ -313,7 +304,7 @@ test "observations put the summary first and lay out metrics for the available w
     try std.testing.expectEqualStrings(
         \\Import took less time
         \\
-        \\abcdn1234567 · observation · 18 Dec 2026, 00:16 UTC
+        \\abcdn1234567 · note · 18 Dec 2026, 00:16 UTC
         \\
         \\The second run was faster.
         \\
@@ -344,7 +335,7 @@ test "observations put the summary first and lay out metrics for the available w
     w.end = 0;
     show.brief = true;
     try show.render(rec, .{});
-    try std.testing.expectEqualStrings("Import took less time\n\nabcdn1234567 · observation\n\nThe second run was faster.\n", w.buffered());
+    try std.testing.expectEqualStrings("Import took less time\n\nabcdn1234567 · note\n\nThe second run was faster.\n", w.buffered());
 }
 
 test "a brief description prefers a complete sentence and keeps warnings" {
@@ -354,7 +345,7 @@ test "a brief description prefers a complete sentence and keeps warnings" {
     const sentence = "The initial import completed successfully on the first attempt with an empty cache and a single worker.";
     const title = "A fixed reader answered 23 of 48 engineering cases and met the citation rule on 17";
     const rest = " We repeated the experiment with different cache sizes and additional workers to check whether the improvement held across all configurations.";
-    const rec = try Record.parse(a, "abcdn1234567", "# " ++ title ++ "\n\n- TYPE: finding\n- CREATED: 2026-12-18T00:16:04.464Z\n\n" ++ sentence ++ rest, null);
+    const rec = try Record.parse(a, "abcdn1234567", "# " ++ title ++ "\n\n- TYPE: fact\n- CREATED: 2026-12-18T00:16:04.464Z\n\n" ++ sentence ++ rest, null);
     var buf: [512]u8 = undefined;
     var w = std.Io.Writer.fixed(&buf);
     const show: Show = .{ .arena = a, .term = .{ .writer = &w, .mode = .no_color }, .columns = 80, .brief = true };

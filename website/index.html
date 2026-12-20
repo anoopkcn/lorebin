@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>Lorebin | Engineering memory across agents and sessions</title>
-  <meta name="description" content="Keep engineering memory in your project. Recall past findings, trace decisions and see what needs another check across agents and sessions.">
+  <meta name="description" content="Keep engineering memory in your project. Recall facts, trace decisions and see what needs another check across agents and sessions.">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="assets/favicon-dark.svg" type="image/svg+xml" media="(prefers-color-scheme: dark)">
   <script src="theme.js?v=1"></script>
@@ -80,7 +80,7 @@
           <label>
             <input class="hidden" type="radio" name="example" value="search" aria-describedby="about-search" checked>
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5"/></svg>
-            Recall a finding
+            Recall a fact
           </label>
           <label>
             <input class="hidden" type="radio" name="example" value="resume" aria-describedby="about-resume">
@@ -109,9 +109,9 @@
           </label>
         </fieldset>
         <div class="captions">
-          <p class="search" id="about-search">Ask in plain words. Lorebin returns the finding, whether anyone has checked it and where it is stored.</p>
+          <p class="search" id="about-search">Ask in plain words. Lorebin returns the fact, whether anyone has checked it and where it is stored.</p>
           <p class="resume" id="about-resume">One session saves what it ruled out. The next one opens the task and starts from the next step.</p>
-          <p class="decision" id="about-decision">Each decision links to the finding behind it, so the reason is one command away.</p>
+          <p class="decision" id="about-decision">Each decision links to the fact behind it, so the reason is one command away.</p>
           <p class="retest" id="about-retest">Record the tool version with each check. After an upgrade, list the results that need another look.</p>
           <p class="review" id="about-review">Before a commit, Lorebin matches the diff against past work and shows what a removed line was for.</p>
           <p class="projects" id="about-projects">Search another project's records from your own checkout, then open the one you need.</p>
@@ -161,7 +161,7 @@
         </div>
         <div class="screen" role="region" aria-label="Terminal output">
         <pre class="projects"><code class="developer"><i>$</i> lorebin search <em>"time zone"</em> <span>--project</span> <span>date-lib</span>
-<samp class="plain"><span>date-lib/79x02e9kexnh</span>  finding · 46d ago · <span>restore-time-zone</span></samp>
+<samp class="plain"><span>date-lib/79x02e9kexnh</span>  fact · 46d ago · <span>restore-time-zone</span></samp>
 <samp class="plain">Restore the time zone in test teardown</samp>
 
 <samp class="plain">  A test that sets TZ changes every later test in the same process.</samp>
@@ -171,13 +171,13 @@
 <i>$</i> lorebin show <span>date-lib/restore-time-zone</span>
 <samp class="plain"><b>Restore the time zone in test teardown</b></samp>
 
-<samp class="plain"><span>79x02e9kexnh</span> · finding · <span>restore-time-zone</span> · 2 Nov 2026, 22:39 UTC</samp>
+<samp class="plain"><span>79x02e9kexnh</span> · fact · <span>restore-time-zone</span> · 2 Nov 2026, 22:39 UTC</samp>
 
 <samp class="plain">A test that sets TZ changes every later test in the same process.</samp></code><code class="agent"><span class="prompt"><b>You</b>
 Has <span>date-lib</span> seen this time zone problem?</span>
 <b>Agent</b>
 <kbd><i>$</i> lorebin search <em>"time zone"</em> <span>--project</span> <span>date-lib</span></kbd>
-<samp class="plain"><span>date-lib/79x02e9kexnh</span>  finding · 46d ago · <span>restore-time-zone</span></samp>
+<samp class="plain"><span>date-lib/79x02e9kexnh</span>  fact · 46d ago · <span>restore-time-zone</span></samp>
 <samp class="plain">Restore the time zone in test teardown</samp>
 
 <samp class="plain">  A test that sets TZ changes every later test in the same process.</samp>
@@ -190,7 +190,7 @@ Yes. <em>date-lib</em> found that a test which sets TZ changes every later test 
 <samp class="plain">Staged changes (Git index for the next commit)</samp>
 <samp class="plain">1 changed file in this project.</samp>
 
-<samp><span>svxt5hp4kewe</span>  <em>[closed work]</em></samp>
+<samp><span>svxt5hp4kewe</span>  <em>[closed task]</em></samp>
 <samp class="record">  <b>Title:</b>            Fix the date test</samp>
 <samp class="record">  <b>Slug:</b>             <span>date-test</span></samp>
 <samp class="record">  <b>Verification:</b>     Unverified</samp>
@@ -204,7 +204,7 @@ I removed an unused call from tests/timezone.zig. Is it safe to commit?</span>
 <samp class="plain">Staged changes (Git index for the next commit)</samp>
 <samp class="plain">1 changed file in this project.</samp>
 
-<samp><span>svxt5hp4kewe</span>  <em>[closed work]</em></samp>
+<samp><span>svxt5hp4kewe</span>  <em>[closed task]</em></samp>
 <samp class="record">  <b>Title:</b>            Fix the date test</samp>
 <samp class="record">  <b>Slug:</b>             <span>date-test</span></samp>
 <samp class="record">  <b>Verification:</b>     Unverified</samp>
@@ -231,13 +231,13 @@ We upgraded Zig to 0.18. Which results should we check again?</span>
 <samp class="record">  <b>Last check:</b>       2026-12-18T22:39:57.191Z</samp>
 <samp class="record">  <b>Recheck:</b>          zig 0.17 -&gt; 0.18</samp>
 
-One finding was last checked with <em>Zig 0.17</em>: the time zone test leaks its setting. Run the date test after the time zone test to confirm that it still holds.</code></pre>
-        <pre class="decision"><code class="developer"><i>$</i> lorebin add <em>"Run tests in UTC"</em> <span>--type</span> decision <span>--slug</span> <span>utc-tests</span> \
+One fact was last checked with <em>Zig 0.17</em>: the time zone test leaks its setting. Run the date test after the time zone test to confirm that it still holds.</code></pre>
+        <pre class="decision"><code class="developer"><i>$</i> lorebin add <em>"Run tests in UTC"</em> <span>--type</span> rule <span>--slug</span> <span>utc-tests</span> \
   <span>--based-on</span> <span>g7h75w36ngpn</span> <span>--rationale</span> <em>"A fixed zone keeps test order stable."</em>
 <span>vmqaycg1qj5q</span>
 
 <i>$</i> lorebin show <span>utc-tests</span> --explain
-<samp><span>vmqaycg1qj5q</span>  <em>[decision]</em></samp>
+<samp><span>vmqaycg1qj5q</span>  <em>[rule]</em></samp>
 <samp class="record">  <b>Title:</b>            Run tests in UTC</samp>
 <samp class="record">  <b>Slug:</b>             <span>utc-tests</span></samp>
 <samp class="record">  <b>Rationale:</b>        A fixed zone keeps test order stable.</samp>
@@ -245,7 +245,7 @@ One finding was last checked with <em>Zig 0.17</em>: the time zone test leaks it
 <samp class="record">  <b>Verification:</b>     Unverified</samp>
 <samp class="record">  <b>Based on:</b>         <span>g7h75w36ngpn</span></samp>
 
-<samp><span>g7h75w36ngpn</span>  <em>[finding]</em></samp>
+<samp><span>g7h75w36ngpn</span>  <em>[fact]</em></samp>
 <samp class="record">  <b>Title:</b>            The time zone test leaks its setting</samp>
 <samp class="record">  <b>Summary:</b>          The date test fails when the time zone test runs first.</samp>
 <samp class="record">  <b>State:</b>            current, matches</samp>
@@ -253,7 +253,7 @@ One finding was last checked with <em>Zig 0.17</em>: the time zone test leaks it
 Why do our tests run in UTC?</span>
 <b>Agent</b>
 <kbd><i>$</i> lorebin show <span>utc-tests</span> --explain</kbd>
-<samp><span>vmqaycg1qj5q</span>  <em>[decision]</em></samp>
+<samp><span>vmqaycg1qj5q</span>  <em>[rule]</em></samp>
 <samp class="record">  <b>Title:</b>            Run tests in UTC</samp>
 <samp class="record">  <b>Slug:</b>             <span>utc-tests</span></samp>
 <samp class="record">  <b>Rationale:</b>        A fixed zone keeps test order stable.</samp>
@@ -261,13 +261,13 @@ Why do our tests run in UTC?</span>
 <samp class="record">  <b>Verification:</b>     Unverified</samp>
 <samp class="record">  <b>Based on:</b>         <span>g7h75w36ngpn</span></samp>
 
-<samp><span>g7h75w36ngpn</span>  <em>[finding]</em></samp>
+<samp><span>g7h75w36ngpn</span>  <em>[fact]</em></samp>
 <samp class="record">  <b>Title:</b>            The time zone test leaks its setting</samp>
 <samp class="record">  <b>Summary:</b>          The date test fails when the time zone test runs first.</samp>
 <samp class="record">  <b>State:</b>            current, matches</samp>
 <samp class="record">  <b>Verification:</b>     Unverified</samp>
 
-The team chose UTC so that test order cannot change the results. The decision rests on finding <span>g7h75w36ngpn</span>: the date test failed whenever the time zone test ran first.</code></pre>
+The team chose UTC so that test order cannot change the results. The decision rests on fact <span>g7h75w36ngpn</span>: the date test failed whenever the time zone test ran first.</code></pre>
         <pre class="resume"><code class="developer"><i>$</i> lorebin add <em>"Fix the date test"</em> <span>--slug</span> <span>date-test</span> \
   <span>--next</span> <em>"Restore the time zone after the time zone test."</em>
 <span>svxt5hp4kewe</span>
@@ -277,7 +277,7 @@ The team chose UTC so that test order cannot change the results. The decision re
 <span>svxt5hp4kewe</span>
 
 <i>$</i> lorebin show <span>date-test</span> <span>--handoff</span>
-<samp><span>svxt5hp4kewe</span>  <em>[open work]</em></samp>
+<samp><span>svxt5hp4kewe</span>  <em>[open task]</em></samp>
 <samp class="record">  <b>Title:</b>            Fix the date test</samp>
 <samp class="record">  <b>Slug:</b>             <span>date-test</span></samp>
 <samp class="record">  <b>Attempts:</b>         Clearing the test cache did not help.</samp>
@@ -290,7 +290,7 @@ Saved in <span>svxt5hp4kewe</span>.
 Resume <span>date-test</span>.</span>
 <b>OpenCode</b>
 <kbd><i>$</i> lorebin show <span>date-test</span> <span>--handoff</span></kbd>
-<samp><span>svxt5hp4kewe</span>  <em>[open work]</em></samp>
+<samp><span>svxt5hp4kewe</span>  <em>[open task]</em></samp>
 <samp class="record">  <b>Title:</b>            Fix the date test</samp>
 <samp class="record">  <b>Slug:</b>             <span>date-test</span></samp>
 <samp class="record">  <b>Attempts:</b>         Clearing the test cache did not help.</samp>
@@ -298,12 +298,12 @@ Resume <span>date-test</span>.</span>
 
 Clearing the cache is ruled out, so I'll skip it. Next I'll make the time zone test restore its setting and run both test orders.</code></pre>
         <pre class="search"><code class="developer"><i>$</i> lorebin add <em>"The time zone test leaks its setting"</em> \
-  <span>--type</span> finding <span>--file</span> tests/date.zig \
+  <span>--type</span> fact <span>--file</span> tests/date.zig \
   <span>--message</span> <em>"The date test fails when the time zone test runs first."</em>
 <span>g7h75w36ngpn</span>
 
 <i>$</i> lorebin recall <em>"date test fails"</em>
-<samp><span>g7h75w36ngpn</span>  <em>[finding]</em></samp>
+<samp><span>g7h75w36ngpn</span>  <em>[fact]</em></samp>
 <samp class="record">  <b>Title:</b>            The time zone test leaks its setting</samp>
 <samp class="record">  <b>Passage:</b>          The date test fails when the time zone test runs first.</samp>
 <samp class="record">  <b>Verification:</b>     Unverified</samp>
@@ -311,13 +311,13 @@ Clearing the cache is ruled out, so I'll skip it. Next I'll make the time zone t
 Why does the date test fail only in the full suite?</span>
 <b>Agent</b>
 <kbd><i>$</i> lorebin recall <em>"date test fails in the full suite"</em></kbd>
-<samp><span>g7h75w36ngpn</span>  <em>[finding]</em></samp>
+<samp><span>g7h75w36ngpn</span>  <em>[fact]</em></samp>
 <samp class="record">  <b>Title:</b>            The time zone test leaks its setting</samp>
 <samp class="record">  <b>Passage:</b>          The date test fails when the time zone test runs first.</samp>
 <samp class="record">  <b>Verification:</b>     Unverified</samp>
 <samp class="record">  <b>Path:</b>             .lorebin/records/<wbr>g7h75w36ngpn/<wbr>RECORD.md:8</samp>
 
-An earlier session found that the date test fails when the <em>time zone test</em> runs first. Nobody has recorded a check of that finding, so I'll reproduce it before changing code.</code></pre>
+An earlier session found that the date test fails when the <em>time zone test</em> runs first. Nobody has recorded a check of that fact, so I'll reproduce it before changing code.</code></pre>
         </div>
         <div class="playback" hidden>
           <button type="button" aria-label="Play">
@@ -346,13 +346,13 @@ An earlier session found that the date test fails when the <em>time zone test</e
     </section>
     <section class="features">
       <article>
-        <h2>Check past findings</h2>
+        <h2>Check past facts</h2>
         <p>See which files, tools and dependencies have changed since someone last checked a result.</p>
         <a href="docs/#retest">Inspect a past check</a>
       </article>
       <article>
         <h2>Markdown and Git</h2>
-        <p>Review findings and decisions alongside the code they describe. Commit the records to share them with everyone who clones the repository.</p>
+        <p>Review facts and rules alongside the code they describe. Commit the records to share them with everyone who clones the repository.</p>
         <a href="docs/#git">Share records and attachments</a>
       </article>
       <article>
@@ -367,7 +367,7 @@ An earlier session found that the date test fails when the <em>time zone test</e
       </article>
       <article>
         <h2>Offline search</h2>
-        <p>Search all five record types without a network connection. Results include matching passages from closed tasks.</p>
+        <p>Search all four memory types without a network connection. Results include matching passages from closed tasks.</p>
         <a href="docs/#find">Search the records</a>
       </article>
       <article>

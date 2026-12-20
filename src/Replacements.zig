@@ -13,7 +13,7 @@ superseded_counts: Record.Counts = .initFill(0),
 conflicts: std.StringHashMapUnmanaged(Str) = .empty,
 
 pub fn annotate(result: Replacements, s: Record.Summary) Record.Summary {
-    if (s.type != .decision) return s;
+    if (s.type != .rule) return s;
     return s.withConflict(result.conflicts.get(s.id));
 }
 
@@ -86,7 +86,7 @@ pub const Graph = struct {
                     const kind = g.replaced.get(older).?;
                     if (successors.count() == 1) {
                         result.superseded_counts.getPtr(kind).* += 1;
-                    } else if (kind == .decision) try result.conflict(arena, successors.keys()[0], current);
+                    } else if (kind == .rule) try result.conflict(arena, successors.keys()[0], current);
                 }
             }
         }
@@ -98,7 +98,7 @@ pub fn fromCatalog(catalog: Catalog) !Replacements {
     var graph: Graph = .{};
     for (catalog.records.values()) |record| {
         const newer = record.summary;
-        if (newer.type == .work or Record.isUnapproved(newer.status)) continue;
+        if (newer.type == .task or Record.isUnapproved(newer.status)) continue;
         for (record.links) |link| {
             if (link.kind != .SUPERSEDES) continue;
             const older = catalog.records.get(link.target) orelse continue;
@@ -108,8 +108,8 @@ pub fn fromCatalog(catalog: Catalog) !Replacements {
     var result = try graph.resolve(catalog.arena);
     var choices: Choices = .{};
     for (catalog.records.values()) |record| {
-        if (record.content != .decision or Record.isUnapproved(record.summary.status)) continue;
-        try choices.add(catalog.arena, &result, record.summary.id, record.domain(), record.content.decision.value);
+        if (record.summary.type != .rule or Record.isUnapproved(record.summary.status)) continue;
+        try choices.add(catalog.arena, &result, record.summary.id, record.domain(), record.content.data.bytes);
     }
     return result;
 }
@@ -118,7 +118,7 @@ pub fn readLinks(db: *sql.sqlite3, arena: mem.Allocator) !Replacements {
     const stmt = try sqlite.prepare(db,
         \\SELECT r.id, l.target, r.status, r.kind FROM links l
         \\JOIN records r ON r.doc = l.doc JOIN records old ON old.id = l.target
-        \\WHERE l.kind = 'SUPERSEDES' AND r.kind != 'work' AND r.kind = old.kind
+        \\WHERE l.kind = 'SUPERSEDES' AND r.kind != 'task' AND r.kind = old.kind
         \\ORDER BY r.id, l.position
     );
     defer _ = sql.sqlite3_finalize(stmt);
@@ -135,9 +135,9 @@ pub fn read(db: *sql.sqlite3, arena: mem.Allocator) !Replacements {
     var result = try readLinks(db, arena);
     const stmt = try sqlite.prepare(db,
         \\SELECT r.doc, r.id, r.status, r.subject, p.value FROM records r
-        \\JOIN properties p ON p.doc = r.doc AND p.name = 'VALUE'
-        \\WHERE +r.kind = 'decision' AND r.subject IN (
-        \\  SELECT subject FROM records WHERE +kind = 'decision' AND subject IS NOT NULL
+        \\JOIN properties p ON p.doc = r.doc AND p.name = 'DATA'
+        \\WHERE +r.kind = 'rule' AND r.subject IN (
+        \\  SELECT subject FROM records WHERE +kind = 'rule' AND subject IS NOT NULL
         \\  GROUP BY subject HAVING count(*) > 1
         \\) ORDER BY r.id
     );
@@ -151,7 +151,7 @@ pub fn read(db: *sql.sqlite3, arena: mem.Allocator) !Replacements {
         try sqlite.check(sql.sqlite3_reset(conditions));
         try sqlite.bindAll(conditions, .{sql.sqlite3_column_int64(stmt, 0)});
         const domain = Record.Domain{
-            .kind = .decision,
+            .kind = .rule,
             .subject = try sqlite.copyColumn(arena, stmt, 3),
             .conditions = (try metadata.readConditions(arena, conditions)).items,
         };

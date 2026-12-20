@@ -211,14 +211,14 @@ pub const Candidate = struct {
     kind: enum { exact, variant, words },
     same_file: bool,
     title_hits: usize,
-    finding: bool,
+    fact: bool,
     frequency: usize = 0,
     edited: bool = false,
 
     pub fn before(_: void, a: Candidate, b: Candidate) bool {
         if (a.fits != b.fits) return a.fits;
         if ((a.evidence.via == null) != (b.evidence.via == null)) return a.evidence.via == null;
-        if (a.finding != b.finding) return a.finding;
+        if (a.fact != b.fact) return a.fact;
         if (a.kind != b.kind) return @backingInt(a.kind) < @backingInt(b.kind);
         if (a.evidence.terms.len != b.evidence.terms.len) return a.evidence.terms.len > b.evidence.terms.len;
         if (a.same_file != b.same_file) return a.same_file;
@@ -281,7 +281,7 @@ pub fn bestPassage(query: Query, scorer: *ContextQuery.Scorer, record: Record, p
                     .kind = if (spelling == null) .words else if (ascii.eqlIgnoreCase(spelling.?, identifier)) .exact else .variant,
                     .same_file = same_file,
                     .title_hits = title_hits,
-                    .finding = record.summary.type != .work or ContextQuery.keyHeading(section.heading),
+                    .fact = record.summary.type != .task or ContextQuery.keyHeading(section.heading),
                 };
                 if (best == null or Candidate.before({}, candidate, best.?)) {
                     candidate.evidence.terms = try arena.dupe(Str, candidate.evidence.terms);

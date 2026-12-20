@@ -1,6 +1,6 @@
 # lorebin show <ID> should show the record of any id including inbox,outbox other project(this should have p-projecid/id)
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-14T17:30:08.833Z
 - VERIFIED: 2026-12-14

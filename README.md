@@ -40,8 +40,6 @@ lorebin --version
 
 On Windows, follow the [PowerShell instructions](https://lorebin.io/docs/#powershell). You can also [build Lorebin from source](CONTRIBUTING.md#build-lorebin-from-source).
 
-Before you replace an older version in a project that already has records, back up its `.lorebin/` directory.
-
 ## Quick start
 
 Run this once in the root of a new project. An empty folder works too if you only want to try the examples.
@@ -52,12 +50,16 @@ lorebin project --init
 
 If you cloned a project that already has a `.lorebin/` directory, run `lorebin sync` to build its search index.
 
-### Save a finding
+### Choose a memory type
+
+Use a **task** for something to do, a **note** for a single event or measurement, a **fact** for a conclusion or limit, and a **rule** for an approved choice. All four can carry a message, structured data, context, evidence, links and a timeline.
+
+### Save a fact
 
 Suppose a date test fails when you run the full suite, and passes when you run it alone. Save that before you move on. Lorebin prints the ID of the new record.
 
 ```sh
-lorebin add "The date test passes alone" --type finding --file tests/date.zig \
+lorebin add "The date test passes alone" --type fact --file tests/date.zig \
   --message "It fails only when the whole suite runs."
 ```
 
@@ -68,20 +70,20 @@ lorebin recall "date test"
 ```
 
 ```text
-86rvt6tmrj5c  [finding]
+86rvt6tmrj5c  [fact]
   Title:            The date test passes alone
   Passage:          It fails only when the whole suite runs.
   Verification:     Unverified
   Path:             .lorebin/records/86rvt6tmrj5c/RECORD.md:8
 ```
 
-Run `lorebin list --records` to see the finding. In a terminal, the first line shows the total number of records and, when space allows, a count for each type.
+Run `lorebin list --records` to see the fact. In a terminal, the first line shows the total number of records and, when space allows, a count for each type.
 
-To edit the finding, pass its ID or a unique prefix to `lorebin edit`. For the example above, that would be `lorebin edit 86rv`.
+To edit the fact, pass its ID or a unique prefix to `lorebin edit`. For the example above, that would be `lorebin edit 86rv`.
 
 ### Track a task
 
-`lorebin add` creates work by default. Write down the next step and what you already tried so the next person can start where you stopped.
+`lorebin add` opens a task by default. Write down the next step and what you already tried so the next person can start where you stopped.
 
 ```sh
 lorebin add "Fix the date test" --slug date-test \
@@ -98,7 +100,7 @@ lorebin show date-test --handoff
 ```
 
 ```text
-aqx8vpy6ngfh  [open work]
+aqx8vpy6ngfh  [open task]
   Title:            Fix the date test
   Slug:             date-test
   Attempts:         Clearing the test cache did not help.
@@ -115,7 +117,7 @@ lorebin finish CLAIM --message "The date test now restores the time zone."
 By default, `finish` closes the task. It leaves the overview and appears in records. Its ID and short name stay the same. Use `lorebin list --all` to see tasks, records, private drafts and all suggestions, including archived ones.
 
 ```sh
-lorebin list --records --type work
+lorebin list --records --type task
 lorebin show date-test --history
 ```
 
@@ -133,14 +135,28 @@ The suggestion appears in `list --inbox` and `list --needs-me` as soon as you cr
 
 Read the submitted result with `lorebin show tz-audit --full`. Run `lorebin accept tz-audit` to approve it or `lorebin review tz-audit --request --message "Check Windows too."` to return the same task for changes. You can also [require an independent review](https://lorebin.io/docs/#task-review) by another worker.
 
-### Save the decision
+### Save a rule
 
-When the team settles on a fix, save the decision with its reason.
+When the team settles on a fix, save a rule with the reason for the decision.
 
 ```sh
-lorebin add "Run tests in UTC" --type decision \
+lorebin add "Run tests in UTC" --type rule \
   --rationale "A fixed zone keeps test order stable."
 ```
+
+### Plan a check
+
+A compiler upgrade can change an assumption behind a fact. Save the version the fact applies to and plan a check for the next change.
+
+```sh
+lorebin add "The socket client needs a workaround" --slug socket-client --type fact \
+  --context tool.zig=0.17.1 --data '{"transport":"unix"}' \
+  --message "Check whether the standard client can send a request over a Unix socket."
+lorebin timeline socket-client --plan verify --changed tool.zig
+lorebin list --needs-me --tool zig=0.18.0
+```
+
+The check appears when the supplied version differs from the saved one. A missing version leaves it waiting. Lorebin never runs the saved command. Use `lorebin timeline socket-client` to see past, active and planned actions.
 
 Commit the Markdown records and `.lorebin/id` with your code. After a pull, run `lorebin sync` to refresh the search index. Git does not share claims between worktrees. To coordinate multiple workers, use the same `--root DIR` for their queue commands or [join one host](https://lorebin.io/docs/#shared).
 
@@ -157,7 +173,7 @@ The documentation continues the same example. Each of these sections takes a few
 | See what is known about a file, a line or a diff | [Check before you change code](https://lorebin.io/docs/#before-change) |
 | Find results that need another check after an upgrade | [Know what to retest](https://lorebin.io/docs/#retest) |
 | Give several machines one task queue | [Run a shared project](https://lorebin.io/docs/#shared) |
-| Search another project, or send it a finding | [Connect projects](https://lorebin.io/docs/#connect) |
+| Search another project, or send it a fact | [Connect projects](https://lorebin.io/docs/#connect) |
 | Ask for review before a record takes effect | [Create and review suggestions](https://lorebin.io/docs/#suggestions) |
 
 ## Command help
@@ -181,7 +197,7 @@ lorebin skill --setup
 
 For Claude Code, Codex and Antigravity, setup also registers a hook that tells the agent when a project has records. Codex requires approval through `/hooks`. Use `--no-hook` to install just the guide. Pi and OpenCode get the guide alone.
 
-Run `lorebin skill` to read the bundled guide. After you update Lorebin, use `lorebin skill --status` to check installed copies and `lorebin skill --setup` to [refresh them](https://lorebin.io/docs/#upgrade-skill).
+Run `lorebin skill` to read the bundled guide or `lorebin skill --status` to check which guides and hooks are installed.
 
 ## Contributing
 

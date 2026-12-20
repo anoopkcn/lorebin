@@ -1,6 +1,6 @@
 # Implement model-free semantic search in lorebin context
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-12T05:23:00.121Z
 - TAGS: retrieval

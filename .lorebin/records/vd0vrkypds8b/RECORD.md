@@ -1,6 +1,6 @@
 # 0.12 - Verify the first session for a developer and a coding agent
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-15T22:04:53.608Z
 - UPDATED: 2026-12-16T10:41:24.141Z

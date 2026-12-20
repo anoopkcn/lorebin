@@ -1,6 +1,6 @@
 # Check whether the package index has the module's exact version
 
-- TYPE: finding
+- TYPE: fact
 - CREATED: 2026-12-11T00:00:00.000Z
 - SOURCE: r3nw8v2bk5ft
 - FILES: src/envbuild.zig

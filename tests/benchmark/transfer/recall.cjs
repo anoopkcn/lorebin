@@ -26,7 +26,7 @@ function replay(key) {
   const query=n=>[n.component,n.release,n.parameter].join(' ')
   const records=new Map()
   for(const note of [local,...sources]) {
-    const id=run(note.project,'add','--type','finding',query(note),'--message',prose(note))
+    const id=run(note.project,'add','--type','fact',query(note),'--message',prose(note))
     records.set(id,note)
   }
   function lookup(command,limit) {

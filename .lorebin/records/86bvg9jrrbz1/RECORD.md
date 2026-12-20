@@ -1,6 +1,6 @@
 # Measure whether the session hook makes agents load the Lorebin skill
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-19T16:16:36.043Z
 - UPDATED: 2026-12-20T16:52:56.888Z

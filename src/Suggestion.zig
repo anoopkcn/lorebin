@@ -49,9 +49,8 @@ const either_box = "(sender = ?1 OR recipient = ?1)";
 const active = "status IN ('pending','accepting')";
 
 fn select(r: Registry, mode: enum { summary, full, reservation }, where: Str) !*sql.sqlite3_stmt {
-    const query = try r.arena.printSentinel("SELECT " ++ fields ++ ", {s}, {s}{s}" ++ from ++ " WHERE {s}", .{
+    const query = try r.arena.printSentinel("SELECT " ++ fields ++ ", {s}, sender_name{s}" ++ from ++ " WHERE {s}", .{
         if (mode == .summary) "NULL" else "body",
-        try r.senderNameColumn() orelse "NULL",
         if (mode == .reservation) ", checkout, merge_revision, source_is_origin" else "",
         where,
     }, 0);
@@ -476,8 +475,8 @@ fn previewIfMissing(s: Suggestion, r: Registry, p: Project, record: Record) !?Pr
         if (section.level == 2 and mem.eql(u8, section.heading, heading)) return null;
     }
     if (s.state.status == .accepted) return error.SuggestionConflict;
-    if (record.content != .finding and record.content != .work) return error.DecisionTarget;
-    if (record.content == .work) try (try Workflow.parse(record)).checkEditable();
+    if (record.summary.type != .fact and record.summary.type != .task) return error.RuleTarget;
+    if (record.summary.type == .task) try (try Workflow.parse(record)).checkEditable();
     try record.checkNewSection();
     var report = std.Io.Writer.Allocating.init(arena);
     try s.writeSubmission(&report.writer, .quote);
@@ -548,7 +547,6 @@ pub fn send(r: Registry, p: Project, suggestion: Suggestion, resubmit: bool) !Su
 
     var item = suggestion;
     item.sender_name = (try r.slugs()).forCheckout(item.state.sender, p.path) orelse try Registry.Slugs.checkoutName(r.arena, p.path);
-    try r.ensureSuggestionColumns();
     while (true) {
         try r.write("INSERT INTO suggestions(id,sender,recipient,source,kind,title,body,fingerprint,properties,sender_name) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING", .{
             item.id, item.state.sender, item.state.recipient, item.source, @tagName(item.type), item.title, item.body.?, fingerprint, item.properties, item.sender_name,
@@ -630,10 +628,24 @@ pub fn checkType(s: Suggestion, expected: ?Record.Kind) !void {
 }
 
 pub const Acceptance = struct {
+    actor: ?Str = null,
     expected: ?Record.Kind = null,
     into: ?Target = null,
     reviewed: ?Content = null,
 };
+
+fn recordAcceptance(s: Suggestion, p: Project, rec: Record, actor: ?Str, merge: bool) !Record {
+    var event = if (merge)
+        Record.Timeline.Action.event(try Project.newId(p.arena, p.io), "edit", try rec.contentRevision(p.arena), .{ .at = try Record.timestamp(p.arena, p.io), .actor = actor })
+    else
+        try Record.Timeline.creation(p.arena, rec, actor);
+    event.source = if (Project.qualified(s.source orelse "")) |ref|
+        .{ .project_id = ref.project, .record_id = ref.id }
+    else
+        .{ .project_id = s.state.sender, .name = s.sender_name, .record_id = s.source };
+    try event.put(p.arena, "suggestion", s.id);
+    return rec.withAction(p.arena, event);
+}
 
 pub fn accept(r: Registry, state: State, id: Str, options: Acceptance) !Suggestion {
     const p = state.project;
@@ -653,7 +665,6 @@ pub fn accept(r: Registry, state: State, id: Str, options: Acceptance) !Suggesti
         try sqlite.exec(r.db, "BEGIN IMMEDIATE");
         errdefer sqlite.exec(r.db, "ROLLBACK") catch {};
         var merge_revision: ?Str = null;
-        try r.ensureSuggestionColumns();
         var source_is_origin = false;
         var row = row_blk: {
             const stmt = try select(r, .reservation, "id = ?2 AND recipient = ?1");
@@ -675,7 +686,7 @@ pub fn accept(r: Registry, state: State, id: Str, options: Acceptance) !Suggesti
             .dismissed, .withdrawn => return error.NotPending,
             .pending => {
                 try submission.checkAcceptance(state, project);
-                if (row.type == .decision and into == null and options.expected == null) return error.DecisionApproval;
+                if (row.type == .rule and into == null and options.expected == null) return error.RuleApproval;
                 if (into == null) try project.validateLinks(try submission.asRecord(project));
                 const reserved = if (into) |target| target.id else while (true) {
                     const candidate = try Project.newId(project.arena, project.io);
@@ -704,7 +715,10 @@ pub fn accept(r: Registry, state: State, id: Str, options: Acceptance) !Suggesti
         const text = change.text orelse break :blk change.revision;
         errdefer if (s.state.status == .pending) r.write("UPDATE suggestions SET status = 'pending', record_id = NULL, checkout = NULL, merge_revision = NULL WHERE id = ?", .{id}) catch {};
         try publication.checkAcceptance(state, project);
-        const saved = try project.updateLocked(r, record_id, change.revision, &.{.{ .rewrite = text }});
+        var rec = try Record.parse(p.arena, record_id, text, null);
+        if (rec.actions.len == 0) rec = try rec.withAction(p.arena, try Record.Timeline.creation(p.arena, try project.read(record_id), null));
+        const merged = try s.recordAcceptance(project, rec, options.actor, true);
+        const saved = try project.updateLocked(r, record_id, change.revision, &.{.{ .rewrite = merged.text }});
         break :blk saved.revision;
     } else if (try project.hasRecord(record_id)) blk: {
         const existing = project.read(record_id) catch |err| if (err == error.InvalidRecord) return error.SuggestionConflict else return err;
@@ -714,7 +728,9 @@ pub fn accept(r: Registry, state: State, id: Str, options: Acceptance) !Suggesti
         if (s.state.status == .accepted) return error.MissingRecord;
         try publication.checkAcceptance(state, project);
         if (s.state.status == .accepting) try project.validateLinks(try publication.asRecord(project));
-        break :blk (try project.publish(r, record_id, try publication.markdown(project))).revision;
+        const rec = try Record.parse(p.arena, record_id, try publication.markdown(project), null);
+        const accepted = try s.recordAcceptance(project, rec, options.actor, false);
+        break :blk (try project.publish(r, record_id, accepted.text)).revision;
     };
     if (s.state.status != .accepted) {
         errdefer diagnostic(.yellow, "Record {s} exists. Retry 'lorebin accept {s}' in this checkout to finish the registry update.", .{ record_id, id });

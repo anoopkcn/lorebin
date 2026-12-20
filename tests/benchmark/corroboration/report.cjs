@@ -8,8 +8,18 @@ function compare(before,after) {
   validate(before.rows)
   validate(after.rows)
   const rows=before.rows.map(({name,corpus,ids},i)=>({name,corpus,before:ids,after:after.rows[i].ids}))
-  const data={before:before.binary,after:after.binary,rows}
+  const data={format:2,before:before.binary,after:after.binary,rows}
   return {...data,digest:digest(data)}
+}
+
+function archivedCorpus(f) {
+  return files(f).map(([project,id,text])=>[project,id,text
+    .replace('- TYPE: note','- TYPE: observation')
+    .replace('- TYPE: task','- TYPE: work')
+    .replace('- TYPE: fact','- TYPE: constraint')
+    .replace('- CONTEXT: ','- WHEN: ')
+    .replace('- DATA: {"accepted":8}\n\nCompare','- VALUE: Require eight accepted rows.\n\nCompare')
+    .replace(/- DATA: {"accepted":(\d+)}/,'- METRIC: accepted=$1')])
 }
 
 function evaluate(result) {
@@ -19,7 +29,7 @@ function evaluate(result) {
   assert.deepEqual(data.rows.map(row=>row.name),names)
   return data.rows.map(row=>{
     const f=fixture(row.name)
-    assert.equal(digest(files(f)),row.corpus)
+    assert.equal(digest(data.format===2?files(f):archivedCorpus(f)),row.corpus)
     function inspect(ids) {
       assert.equal(new Set(ids).size,ids.length)
       assert(ids.every(id=>Number.isSafeInteger(id) && id>=1 && id<=f.reports.length))

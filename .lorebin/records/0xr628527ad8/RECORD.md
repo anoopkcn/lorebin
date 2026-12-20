@@ -1,6 +1,6 @@
 # Implement a scoped graph of typed engineering memories
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-17T11:03:48.811Z
 - UPDATED: 2026-12-17T11:32:13.160Z

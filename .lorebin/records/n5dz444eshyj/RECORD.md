@@ -1,17 +1,12 @@
 # Terra requested all 16 notes but stopped doing so with 1016 notes
 
-- TYPE: observation
+- TYPE: note
 - CREATED: 2026-12-18T02:17:07.909Z
 - UPDATED: 2026-12-18T03:26:22.255Z
 - FILES: tests/benchmark/sessions/results.json
 - SOURCE: yvhbf3s5f4zs
 - COMMAND: node tests/benchmark/sessions/report.cjs
-- METRIC: smallReadAll=24
-- METRIC: largeReadAll=0
-- METRIC: largeMarkdownCorrect=12
-- METRIC: largeRecallCorrect=11
-- METRIC: largeMarkdownCalls=32
-- METRIC: largeRecallCalls=44
+- DATA: {"smallReadAll":24,"largeReadAll":0,"largeMarkdownCorrect":12,"largeRecallCorrect":11,"largeMarkdownCalls":32,"largeRecallCalls":44}
 
 With 1,016 notes, Terra made 44 calls with automatic recall and 32 with Markdown alone. The latency miss occurred even though the correct measurement was in the prompt. The model also got one latency answer wrong with recall at 16 notes. Neither result isolates why the agent made the error.
 

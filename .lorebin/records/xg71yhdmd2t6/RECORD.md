@@ -1,6 +1,6 @@
 # 0.8 - Show the evidence behind a line with lorebin why
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-15T22:03:11.751Z
 - UPDATED: 2026-12-15T23:17:31.537Z

@@ -1,6 +1,6 @@
 # Filter ls by record type
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-12T03:05:44.191Z
 - FILES: src/main.zig, tests/cli.sh, README.md

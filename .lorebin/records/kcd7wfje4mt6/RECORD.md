@@ -1,6 +1,6 @@
 # Phase 4 - Enable directional connections and control search scope
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-12T18:17:55.467Z
 - DEPENDS-ON: 68fpr0d77qv2

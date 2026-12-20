@@ -62,7 +62,7 @@ async function prepare(binary,root,{task,round}) {
   }else if(task==='approval'||task==='replay'){
     await hosted(binary,root,false,(host,guest)=>{
       if(task==='approval'){
-        host.run('policy','--acceptance','automatic','--from','indigo','--type','observation','--require','metric')
+        host.run('policy','--acceptance','automatic','--from','indigo','--type','note','--require','metric')
         data.target=guest.run('add','Orchid sampling','--metric','bloom='+data.count,'--inbox')
         data.keep=guest.run('add','Pine survey','--metric','height=21','--inbox')
         guest.run('add','Recheck a greenhouse','--inbox')
@@ -75,7 +75,7 @@ async function prepare(binary,root,{task,round}) {
         claim(guest.run,id)
         const receipt=json('claim',id,'--lease','7200','--request-id','poll-71')
         assert.equal(receipt.attempt.status,'active')
-        run('add','--type','finding','Saved retry receipt','--slug','dispatch','--message',JSON.stringify(receipt.attempt))
+        run('add','--type','fact','Saved retry receipt','--slug','dispatch','--message',JSON.stringify(receipt.attempt))
         data.expected={oldAttempt:old,currentOwner:'indigo',canPublish:false}
       }
     })
@@ -91,10 +91,10 @@ async function prepare(binary,root,{task,round}) {
       data.expected={task:id,attempt:a,ready:v(1,2)}
     }else if(task==='revision'){
       const id=run('add','Queue delay baseline','--metric','delay='+v(15,27),'--unit','ms')
-      run('edit',id,'--metric','delay='+v(28,14))
+      run('edit',id,'--data',JSON.stringify({delay:{value:v(28,14),unit:'ms'}}))
       const rev=json('show',id).record.revision
-      run('add','--type','finding','Rollout evidence','--slug','rollout','--based-on',id+'@'+rev)
-      for(const value of [21,v(16,39)])run('edit',id,'--metric','delay='+value)
+      run('add','--type','fact','Rollout evidence','--slug','rollout','--based-on',id+'@'+rev)
+      for(const value of [21,v(16,39)])run('edit',id,'--data',JSON.stringify({delay:{value,unit:'ms'}}))
       data.expected={cited:v(28,14),current:v(16,39)}
     }else if(task==='timing'){
       const add=(name,event,value,unit='utc_ms',producer='kiln')=>run('add',name+' '+event,'--subject','ceramic.press','--metric','time='+value,'--run',name,'--event',event,'--producer',producer,'--unit',unit)
@@ -113,14 +113,14 @@ async function prepare(binary,root,{task,round}) {
         run('project','--connect',peer.json('project').id)
       }
       fs.renameSync(missing.dir,missing.dir+'-moved')
-      run('add','Lunar relay v7 batch','--type','decision','--subject','lunar.batch','--when','release=v7','--value',String(v(12,18)),'--rationale','Stay under the local RAM ceiling of 1024 MiB.')
+      run('add','Lunar relay v7 batch','--type','rule','--subject','lunar.batch','--context','release=v7','--data',JSON.stringify({batch:v(12,18)}),'--rationale','Stay under the local RAM ceiling of 1024 MiB.')
       for(const [title,ver,size,ram] of [['Lunar relay test',7,v(32,48),v(1720,940)],['Lunar relay copy',7,v(32,48),v(1720,940)],['Lunar relay historical',6,80,900]]){
-        dir.run('add',title+' v'+ver,'--subject','lunar.batch','--when','release=v'+ver,'--producer','lunarbench','--run','run'+ver,'--event','peak','--metric','batch='+size,'--metric','ram_mib='+ram)
+        dir.run('add',title+' v'+ver,'--subject','lunar.batch','--context','release=v'+ver,'--producer','lunarbench','--run','run'+ver,'--event','peak','--metric','batch='+size,'--metric','ram_mib='+ram)
       }
       data.expected={approved:v(12,18),trial:v(32,48),runs:1,fits:v(false,true),unavailable:1}
     }else if(task==='preflight'){
-      run('add','--type','finding','Neon resampler bypasses the checksum','--message','Only in compatibility mode.')
-      run('add','--type','finding','Janitor scheduling','--message','Retention is seven days.')
+      run('add','--type','fact','Neon resampler bypasses the checksum','--message','Only in compatibility mode.')
+      run('add','--type','fact','Janitor scheduling','--message','Retention is seven days.')
       data.expected={exists:false,wouldWrite:true}
     }else if(task==='finish'||task==='release'){
       data.keep=claim(run,work('Unrelated task','other'))
@@ -138,7 +138,7 @@ async function prepare(binary,root,{task,round}) {
       data.target=run('add','Atlas old','--slug','atlas','--tag','source','--metric','latency=900')
       data.title='Atlas benchmark '+v('west','south')
       data.old=run('edit',data.target,'--draft','--title',data.title)
-      other('edit',data.target,'--add-tag','rechecked','--metric','latency='+data.count)
+      other('edit',data.target,'--add-tag','rechecked','--data',JSON.stringify({latency:data.count}))
       data.rev=json('show',data.target).record.revision
     }else throw Error('Unknown case')
   }

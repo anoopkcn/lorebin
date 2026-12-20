@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>Lorebin documentation | Save, find and share what your project learns</title>
-  <meta name="description" content="A step-by-step guide to Lorebin. Save a finding, find it later, record decisions, hand off tasks and share project memory with your team and coding agents.">
+  <meta name="description" content="A step-by-step guide to Lorebin. Save a fact, find it later, record decisions, hand off tasks and share project memory with your team and coding agents.">
   <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="../assets/favicon-dark.svg" type="image/svg+xml" media="(prefers-color-scheme: dark)">
   <script src="../theme.js?v=1"></script>
@@ -57,6 +57,7 @@
         <a href="#decisions">Record a decision</a>
         <a href="#before-change">Check before you change code</a>
         <a href="#retest">Know what to retest</a>
+        <a href="#timeline">Plan a check</a>
 
         <p>With other people</p>
         <a href="#git">Share records with Git</a>
@@ -113,45 +114,45 @@
 
       <h2 id="save">Save what you learn</h2>
       <p>Suppose a date test fails when you run the full suite. You run it on its own and it passes. Save that before you move on.</p>
-      <pre class="commands"><code><b>lorebin</b> add <span class="string">"The date test passes alone"</span> <span class="option">--type</span> finding \
+      <pre class="commands"><code><b>lorebin</b> add <span class="string">"The date test passes alone"</span> <span class="option">--type</span> fact \
   <span class="option">--file</span> tests/date.zig \
   <span class="option">--message</span> <span class="string">"It fails only when the whole suite runs."</span></code></pre>
       <pre class="output"><code><span>86rvt6tmrj5c</span></code></pre>
       <p>Lorebin prints the ID of the new record. Your ID will differ. The title is what people will search for, <code class="nowrap">--file</code> links the record to a file and <code>--message</code> adds a note. The file path is only a label, so the file does not have to exist.</p>
       <p>Give a record a short name with <code class="nowrap">--slug</code> when you expect to refer to it again. You can then type the name wherever a command asks for an ID.</p>
-      <pre class="commands"><code><b>lorebin</b> add <span class="string">"The time zone test leaks its setting"</span> <span class="option">--type</span> finding \
+      <pre class="commands"><code><b>lorebin</b> add <span class="string">"The time zone test leaks its setting"</span> <span class="option">--type</span> fact \
   <span class="option">--slug</span> <var>tz-leak</var> <span class="option">--file</span> tests/date.zig \
   <span class="option">--message</span> <span class="string">"The date test fails when the time zone test runs first."</span></code></pre>
       <p>To save a measurement, name each number with <code class="nowrap">--metric</code> and give the command that produced it with <code class="nowrap">--command</code>. Lorebin stores the command as text. It never runs it.</p>
       <pre class="commands"><code><b>lorebin</b> add <span class="string">"Full suite run"</span> <span class="option">--command</span> <span class="string">"zig build test"</span> \
   <span class="option">--metric</span> failed=1 <span class="option">--metric</span> seconds=41</code></pre>
       <p>Save what would be expensive to find out again, such as a failed approach, a measurement or the reason for a choice. Leave out secrets and raw logs.</p>
-      <h3 id="record-types">The five kinds of record</h3>
-      <p>Use <code>lorebin add TITLE</code> to open a task. To save project knowledge, choose a type with <code>--type</code>. If you supply a metric, command or producer without specifying a type, Lorebin saves an observation.</p>
+      <h3 id="record-types">The four memory types</h3>
+      <p>Use <code>lorebin add TITLE</code> to open a task. To save project knowledge, choose a type with <code>--type</code>. If you supply a metric, command or producer without specifying a type, Lorebin saves a note.</p>
       <table>
         <thead><tr><th>Command</th><th>What it saves</th></tr></thead>
         <tbody>
-          <tr><td><code>add TITLE</code></td><td>A work item with a status and a next step.</td></tr>
-          <tr><td><code>add TITLE --type finding</code></td><td>Something you learned and the evidence for it.</td></tr>
-          <tr><td><code>add TITLE --type observation</code></td><td>A measurement or an event.</td></tr>
-          <tr><td><code>add TITLE --type decision</code></td><td>A choice the team approved and its reason.</td></tr>
-          <tr><td><code>add TITLE --type constraint</code></td><td>A rule that limits the possible choices.</td></tr>
+          <tr><td><code>add TITLE</code></td><td>A task with a status and a next step.</td></tr>
+          <tr><td><code>add TITLE --type note</code></td><td>A measurement or an event.</td></tr>
+          <tr><td><code>add TITLE --type fact</code></td><td>A conclusion or limit and the evidence for it.</td></tr>
+          <tr><td><code>add TITLE --type rule</code></td><td>A choice the team approved and its reason.</td></tr>
         </tbody>
       </table>
+      <p>All four types accept a JSON object with <code>--data</code>. For example, <code>--data '{"latency":{"value":42,"unit":"ms"}}'</code> keeps a measurement with its unit. On a note, <code>--metric latency=42 --unit ms</code> stores the same data. Choose one form per command. Editing <code>--data</code> replaces the whole object.</p>
 
       <h2 id="find">Find it again</h2>
       <p>In a later session, ask about the problem in your own words.</p>
       <pre class="commands"><code><b>lorebin</b> recall <span class="string">"date test"</span></code></pre>
-      <pre class="output"><code><span>86rvt6tmrj5c</span>  [finding]
+      <pre class="output"><code><span>86rvt6tmrj5c</span>  [fact]
   <b>Title:</b>            The date test passes alone
   <b>Line 8:</b>           It fails only when the whole suite runs.
 
-<span>9fn4r3f764d3</span>  [finding]
+<span>9fn4r3f764d3</span>  [fact]
   <b>Title:</b>            The time zone test leaks its setting
   <b>Slug:</b>             <span>tz-leak</span>
   <b>Line 9:</b>           The date test fails when the time zone test runs first.
 
-<span>sc9z90p0mdg3</span>  [observation]
+<span>sc9z90p0mdg3</span>  [note]
   <b>Title:</b>            Full suite run
   <b>Command:</b>          zig build test
   <b>Metrics:</b>          failed=1 seconds=41
@@ -160,18 +161,18 @@
   <b>Paths:</b>            .lorebin/records/&lt;ID&gt;/RECORD.md
   <b>Verification:</b>     All results unverified</code></pre>
       <p>Each result shows the passage that matched and where it sits in the record's file. <code>Unverified</code> means nobody has recorded a check for that record yet. <a href="#retest">Know what to retest</a> explains how to record one.</p>
-      <p>To browse the records you just saved, use <code>list --records</code>. In a terminal, the first line shows the total number of records, including closed tasks. It also shows counts by type when they fit. Open the finding about the time zone test by its slug.</p>
+      <p>To browse the records you just saved, use <code>list --records</code>. In a terminal, the first line shows the total number of records, including closed tasks. It also shows counts by type when they fit. Open the fact about the time zone test by its slug.</p>
       <pre class="commands"><code><b>lorebin</b> list <span class="option">--records</span>
 <b>lorebin</b> show <var>tz-leak</var></code></pre>
-      <pre class="output"><code>3 records · 2 findings · 1 observation
+      <pre class="output"><code>3 records · 1 note · 2 facts
 
-<span>sc9z</span>  [observation]  Full suite run
-<span>9fn4</span>  [finding    ]  The time zone test leaks its setting · <span>tz-leak</span>
-<span>86rv</span>  [finding    ]  The date test passes alone
+<span>sc9z</span>  [note]  Full suite run
+<span>9fn4</span>  [fact]  The time zone test leaks its setting · <span>tz-leak</span>
+<span>86rv</span>  [fact]  The date test passes alone
 
 The time zone test leaks its setting
 
-<span>9fn4r3f764d3</span> · finding · <span>tz-leak</span> · 18 Dec 2026, 22:22 UTC
+<span>9fn4r3f764d3</span> · fact · <span>tz-leak</span> · 18 Dec 2026, 22:22 UTC
 
 The date test fails when the time zone test runs first.
 
@@ -204,18 +205,18 @@ The date test fails when the time zone test runs first.
       <h3 id="handoff">Hand off a task</h3>
       <p>Anyone who has the records can read where you stopped. They do not need the original conversation.</p>
       <pre class="commands"><code><b>lorebin</b> show <var>date-test</var> <span class="option">--handoff</span></code></pre>
-      <pre class="output task-summary"><code><span>aqx8vpy6ngfh</span>  [open work]
+      <pre class="output task-summary"><code><span>aqx8vpy6ngfh</span>  [open task]
   <b>Title:</b>            Fix the date test
   <b>Slug:</b>             <span>date-test</span>
   <b>Files:</b>            tests/date.zig
   <b>Attempts:</b>         Clearing the test cache did not help.
   <b>Next step:</b>        Restore the time zone after the time zone test.</code></pre>
-      <p>Give your teammate or coding agent the name <code>date-test</code>. They can also find the task in the overview. Use <code>list --type work</code> to see just the tasks or <code>list --mine</code> to see the ones you hold.</p>
+      <p>Give your teammate or coding agent the name <code>date-test</code>. They can also find the task in the overview. Use <code>list --type task</code> to see just the tasks or <code>list --mine</code> to see the ones you hold.</p>
       <pre class="commands"><code><b>lorebin</b> list</code></pre>
       <pre class="output"><code>1 open task · 0 inbox items
 
-<span>aqx8</span>  [work       ]  Fix the date test · <span>date-test</span> · ready · now</code></pre>
-      <p>Brackets show the content type. The status and direction follow the title and slug. For example, an incoming suggestion to open a task shows <code>work</code> in brackets and <code>received</code> after the title.</p>
+<span>aqx8</span>  [task]  Fix the date test · <span>date-test</span> · ready · now</code></pre>
+      <p>Brackets show the content type. The status and direction follow the title and slug. For example, an incoming suggestion to open a task shows <code>task</code> in brackets and <code>received</code> after the title.</p>
       <p>In a terminal, the overview starts with the number of open tasks and incoming suggestions. If you have no inbox access, you see only the task count.</p>
       <p>In the overview and the records list, <code>--limit</code> changes how many rows you see. The totals stay the same. Filtering by type, tag or file hides the summary. Lorebin also omits it when you pipe the output or use <code>--quiet</code> or <code>--json</code>.</p>
       <h3 id="dependencies">Put tasks in order</h3>
@@ -223,7 +224,7 @@ The date test fails when the time zone test runs first.
       <pre class="commands"><code><b>lorebin</b> add <span class="string">"Release the fix"</span> <span class="option">--slug</span> <var>release-fix</var> \
   <span class="option">--depends-on</span> <var>date-test</var>
 <b>lorebin</b> list <span class="option">--ready</span></code></pre>
-      <pre class="output"><code><span>aqx8vpy6ngfh</span>  [work       ]  Fix the date test · <span>date-test</span> · open</code></pre>
+      <pre class="output"><code><span>aqx8vpy6ngfh</span>  [task]  Fix the date test · <span>date-test</span> · open</code></pre>
       <p>Use <code class="nowrap">list --ready</code> to see which tasks you can claim and <code class="nowrap">list --blocked</code> for work waiting on a prerequisite. The release waits until the date test task closes.</p>
       <h3 id="finish">Claim and finish a task</h3>
       <p>Claim the task so others can see who is working on it. The task keeps its ID. The claim ID identifies your attempt.</p>
@@ -233,7 +234,7 @@ The date test fails when the time zone test runs first.
       <pre class="commands"><code><b>lorebin</b> finish <span class="string">"$claim"</span> \
   <span class="option">--message</span> <span class="string">"Restoring the time zone fixed both test orders."</span></code></pre>
       <p>Review is optional. This task has no review requirement, so it leaves the overview and appears in records. The release task is now ready. You can still use the same slug to read the history.</p>
-      <pre class="commands"><code><b>lorebin</b> list <span class="option">--records</span> <span class="option">--type</span> work
+      <pre class="commands"><code><b>lorebin</b> list <span class="option">--records</span> <span class="option">--type</span> task
 <b>lorebin</b> show <var>date-test</var> <span class="option">--history</span></code></pre>
       <p>If the test fails again, <code>lorebin reopen date-test</code> reopens the same task.</p>
 
@@ -268,13 +269,13 @@ review=$(<b>lorebin</b> claim <var>tz-audit</var> <span class="option">--agent</
       <p>A worker looking for the next implementation uses <code>claim</code>. A reviewer uses <code>claim --review</code>. Lorebin tracks the task and its checks. The workers run the tests and handle branches and pull requests.</p>
 
       <h2 id="decisions">Record a decision</h2>
-      <p>The team agrees to run all tests in UTC. Save the choice with its reason, and link it to the finding that led to it.</p>
-      <pre class="commands"><code><b>lorebin</b> add <span class="string">"Run tests in UTC"</span> <span class="option">--type</span> decision \
+      <p>The team agrees to run all tests in UTC. Save the choice with its reason, and link it to the fact that led to it.</p>
+      <pre class="commands"><code><b>lorebin</b> add <span class="string">"Run tests in UTC"</span> <span class="option">--type</span> rule \
   <span class="option">--slug</span> <var>utc-tests</var> <span class="option">--based-on</span> <var>tz-leak</var> \
   <span class="option">--rationale</span> <span class="string">"A fixed zone keeps test order stable."</span></code></pre>
       <p>Months later, someone asks why the tests run in UTC. One command shows the decision and the evidence behind it.</p>
       <pre class="commands"><code><b>lorebin</b> show <var>utc-tests</var> <span class="option">--explain</span></code></pre>
-      <pre class="output"><code><span>ny41m730s8za</span>  [decision]
+      <pre class="output"><code><span>ny41m730s8za</span>  [rule]
   <b>Title:</b>            Run tests in UTC
   <b>Slug:</b>             <span>utc-tests</span>
   <b>Rationale:</b>        A fixed zone keeps test order stable.
@@ -282,33 +283,33 @@ review=$(<b>lorebin</b> claim <var>tz-audit</var> <span class="option">--agent</
   <b>Verification:</b>     Unverified
   <b>Based on:</b>         <span>9fn4r3f764d3</span>
 
-<span>9fn4r3f764d3</span>  [finding]
+<span>9fn4r3f764d3</span>  [fact]
   <b>Title:</b>            The time zone test leaks its setting
   <b>Slug:</b>             <span>tz-leak</span>
   <b>Summary:</b>          The date test fails when the time zone test runs first.
   <b>State:</b>            current, matches
   <b>Verification:</b>     Unverified</code></pre>
-      <p>The same command works in the other direction. If a finding turns out to be wrong, this shows every record that relied on it.</p>
+      <p>The same command works in the other direction. If a fact turns out to be wrong, this shows every record that relied on it.</p>
       <pre class="commands"><code><b>lorebin</b> show <var>tz-leak</var> <span class="option">--explain</span> <span class="option">--reverse</span></code></pre>
       <h3 id="resolve">Settings that depend on the situation</h3>
-      <p>Some decisions set a value, and the right value depends on the circumstances. Name the setting with <code class="nowrap">--subject</code> and give its value with <code class="nowrap">--value</code>. This decision sets the default number of upload retries.</p>
-      <pre class="commands"><code><b>lorebin</b> add <span class="string">"Retry uploads three times"</span> <span class="option">--type</span> decision \
-  <span class="option">--slug</span> <var>retries</var> <span class="option">--subject</span> upload.retries <span class="option">--value</span> 3</code></pre>
-      <p>Add an exception with <code class="nowrap">--overrides</code> and say when it applies with <code class="nowrap">--when</code>.</p>
-      <pre class="commands"><code><b>lorebin</b> add <span class="string">"Retry once on mobile"</span> <span class="option">--type</span> decision \
+      <p>Some decisions set a value, and the right value depends on the circumstances. Name the setting with <code class="nowrap">--subject</code> and supply a JSON object with <code class="nowrap">--data</code>. This decision sets the default number of upload retries.</p>
+      <pre class="commands"><code><b>lorebin</b> add <span class="string">"Retry uploads three times"</span> <span class="option">--type</span> rule \
+  <span class="option">--slug</span> <var>retries</var> <span class="option">--subject</span> upload.retries <span class="option">--data</span> '{"retries":3}'</code></pre>
+      <p>Add an exception with <code class="nowrap">--overrides</code> and say when it applies with <code class="nowrap">--context</code>.</p>
+      <pre class="commands"><code><b>lorebin</b> add <span class="string">"Retry once on mobile"</span> <span class="option">--type</span> rule \
   <span class="option">--overrides</span> <var>retries</var> <span class="option">--subject</span> upload.retries \
-  <span class="option">--when</span> network=mobile <span class="option">--value</span> 1 \
+  <span class="option">--context</span> network=mobile <span class="option">--data</span> '{"retries":1}' \
   <span class="option">--rationale</span> <span class="string">"Save mobile data."</span></code></pre>
       <p>Now ask which value applies in your situation.</p>
-      <pre class="commands"><code><b>lorebin</b> resolve upload.retries <span class="option">--when</span> network=mobile
-<b>lorebin</b> resolve upload.retries <span class="option">--when</span> network=wifi</code></pre>
-      <pre class="output"><code>upload.retries  [resolved]        1
-upload.retries  [resolved]        3</code></pre>
+      <pre class="commands"><code><b>lorebin</b> resolve upload.retries <span class="option">--context</span> network=mobile
+<b>lorebin</b> resolve upload.retries <span class="option">--context</span> network=wifi</code></pre>
+      <pre class="output"><code>upload.retries  [resolved]        {"retries":1}
+upload.retries  [resolved]        {"retries":3}</code></pre>
       <p>Below each answer, Lorebin lists the decisions it considered. If you leave out the network, the answer is <code>unknown</code> and Lorebin names the missing condition. If two decisions disagree and neither overrides the other, the answer is <code>conflict</code>. In both cases Lorebin gives no value, so you never act on a guess.</p>
       <h3 id="decision-history">Change a decision</h3>
       <p>Decisions are replaced, not edited. Save the new decision with <code class="nowrap">--supersedes</code> and the name of the old one. The old decision stays in the history, and searches point to its replacement. If the old decision has exceptions, run <code>resolve</code> afterwards to check that they still apply.</p>
-      <pre class="commands"><code><b>lorebin</b> list <span class="option">--records</span> <span class="option">--type</span> decision
-<b>lorebin</b> list <span class="option">--records</span> <span class="option">--type</span> decision <span class="option">--all</span></code></pre>
+      <pre class="commands"><code><b>lorebin</b> list <span class="option">--records</span> <span class="option">--type</span> rule
+<b>lorebin</b> list <span class="option">--records</span> <span class="option">--type</span> rule <span class="option">--all</span></code></pre>
       <p>The first command lists the decisions in force. The second includes the ones that were replaced.</p>
 
       <h2 id="before-change">Check before you change code</h2>
@@ -319,7 +320,7 @@ upload.retries  [resolved]        3</code></pre>
       <pre class="output"><code>tests/date.zig:3
 Commit 7f93f488e4bac71970db1bd53ea63618c4c3136c names task <span>aqx8vpy6ngfh</span>.
 
-<span>aqx8vpy6ngfh</span>  [closed work]
+<span>aqx8vpy6ngfh</span>  [closed task]
   <b>Title:</b>            Fix the date test
   <b>Slug:</b>             <span>date-test</span>
   <b>Verification:</b>     Unverified
@@ -337,13 +338,13 @@ Commit 7f93f488e4bac71970db1bd53ea63618c4c3136c names task <span>aqx8vpy6ngfh</s
 <b>lorebin</b> review <span class="option">--commit</span> HEAD</code></pre>
 
       <h2 id="retest">Know what to retest</h2>
-      <p>A finding that held with one compiler version may not hold with the next. After you run a check, record what you checked it with.</p>
+      <p>A fact that held with one compiler version may not hold with the next. After you run a check, record what you checked it with.</p>
       <pre class="commands"><code><b>lorebin</b> verify <var>tz-leak</var> <span class="option">--now</span> \
   <span class="option">--input</span> tests/date.zig <span class="option">--tool</span> zig=0.17</code></pre>
       <p>Lorebin saves the time, the platform, the Git commit and the files and versions you name. It does not run the test for you. Use <code class="nowrap">--tool</code> for a program you ran and <code class="nowrap">--dependency</code> for a library.</p>
       <p>After an upgrade, give the new version to see what changed since the check.</p>
       <pre class="commands"><code><b>lorebin</b> verify <var>tz-leak</var> <span class="option">--tool</span> zig=0.18</code></pre>
-      <pre class="output"><code><span>9fn4r3f764d3</span>  [finding]
+      <pre class="output"><code><span>9fn4r3f764d3</span>  [fact]
   <b>Title:</b>            The time zone test leaks its setting
   <b>Slug:</b>             <span>tz-leak</span>
   <b>Last check:</b>       2026-12-18T22:22:25.069Z
@@ -353,9 +354,26 @@ Commit 7f93f488e4bac71970db1bd53ea63618c4c3136c names task <span>aqx8vpy6ngfh</s
   <b>Unchanged:</b>        tests/date.zig (matches recorded revision)
   <b>Unchanged:</b>        platform aarch64-macos
   <b>Path:</b>             .lorebin/records/9fn4r3f764d3/RECORD.md</code></pre>
-      <p>The compiler changed, so this finding is worth checking again. To find every record in that position, ask for the stale ones.</p>
+      <p>The compiler changed, so this fact is worth checking again. To find every record in that position, ask for the stale ones.</p>
       <pre class="commands"><code><b>lorebin</b> verify <span class="option">--stale</span> <span class="option">--tool</span> zig=0.18</code></pre>
       <p>A change is a reason to repeat a check. An unchanged file does not prove that the result still holds.</p>
+
+      <h2 id="timeline">Plan a check</h2>
+      <p>Every task, note, fact and rule has a timeline. A memory describes what the project knows or intends. Its timeline shows completed actions, current work and future plans. Use <code>show ID --full --json</code> to read both parts.</p>
+      <p>Suppose the project needs a workaround on one compiler version. Record the version as context, then plan a check for when it changes.</p>
+      <pre class="commands"><code><b>lorebin</b> add <span class="string">"The socket client needs a workaround"</span> --type fact \
+  --slug socket-client --context tool.zig=0.17.1 \
+  --message <span class="string">"Test whether the standard client can use a Unix socket."</span>
+<b>lorebin</b> timeline socket-client --plan verify --changed tool.zig
+<b>lorebin</b> list --needs-me --tool zig=0.18.0</code></pre>
+      <p>Supplying a new version brings the check to your attention. With the original version or no version, the plan waits. You can also use <code>--closed TASK</code> to wait for a prerequisite or <code>--due YYYY-MM-DD</code> to set a date. A deadline never bypasses a trigger.</p>
+      <p>Planning prints an action ID. Use it to start the check. Run the test yourself and save the result as a note. Use the same identity to complete the action with the note ID.</p>
+      <pre class="commands"><code><b>lorebin</b> timeline socket-client --start <var>ACTION</var> --tool zig=0.18.0
+<b>lorebin</b> add <span class="string">"The socket test passed on Zig 0.18.0"</span> --type note --context tool.zig=0.18.0
+<b>lorebin</b> timeline socket-client --complete <var>ACTION</var> --note <var>NOTE</var>
+<b>lorebin</b> timeline socket-client</code></pre>
+      <p>Completion pins the exact note revision. If the check failed to run, use <code>--outcome failed</code> and plan a new attempt. After editing the memory, cancel an unfinished check with <code>--cancel ACTION</code> and plan a fresh one. Lorebin rejects attempts to start or complete a check against changed content.</p>
+      <p>For scripts, <code>show ID --full --json</code> returns two revisions. Compare a plan's revision with <code>.result.memory.revision</code> to check whether the content still matches. Pass <code>.result.record.revision</code> to <code>--revision</code> to guard against concurrent edits, including timeline changes.</p>
 
       <h2 id="git">Share records with Git</h2>
       <p>Records are plain files, so the simplest way to share them is to commit them with the code.</p>
@@ -400,15 +418,15 @@ Claimed   0</code></pre>
         <thead><tr><th>Role</th><th>What it can do</th></tr></thead>
         <tbody>
           <tr><td>Reader</td><td>Read records and the task queue.</td></tr>
-          <tr><td>Worker</td><td>Claim and finish tasks, report results and send suggestions.</td></tr>
-          <tr><td>Editor</td><td>Save and edit records, review suggestions and manage tasks.</td></tr>
-          <tr><td>Owner</td><td>Approve and change decisions.</td></tr>
+          <tr><td>Worker</td><td>Claim and finish tasks, report results, send suggestions and run planned checks.</td></tr>
+          <tr><td>Editor</td><td>Save and edit records, review suggestions, manage tasks and plan or cancel checks.</td></tr>
+          <tr><td>Owner</td><td>Approve and change rules.</td></tr>
         </tbody>
       </table>
       <p>To take access away, use <code class="nowrap">policy --revoke</code> with the person's name. Granting access again replaces the old token.</p>
       <h3 id="offline">Work offline</h3>
       <p>A joined checkout needs the host to claim tasks and publish changes. When the host is out of reach, save your work as a private draft and submit it later.</p>
-      <pre class="commands"><code><b>lorebin</b> add <span class="string">"The fix also works on Windows"</span> <span class="option">--type</span> finding <span class="option">--draft</span>
+      <pre class="commands"><code><b>lorebin</b> add <span class="string">"The fix also works on Windows"</span> <span class="option">--type</span> fact <span class="option">--draft</span>
 <b>lorebin</b> list <span class="option">--drafts</span>
 <b>lorebin</b> draft <span class="option">--submit</span> <var>ID</var> <span class="option">--inbox</span></code></pre>
       <p>To stop using the host, run <code class="nowrap">lorebin project --leave</code>. Your drafts stay with you.</p>
@@ -423,12 +441,12 @@ Claimed   0</code></pre>
       <p>Lorebin derives project slugs from directory names. If two projects have the same name, it tries the parent directory too, as in <code>work-date-lib</code> and <code>home-date-lib</code>. If those slugs also collide, use the full project IDs.</p>
       <p>Searches now include the library. A result from another project carries the project's name, as the second result does at the start of this output.</p>
       <pre class="commands"><code><b>lorebin</b> search <span class="string">"time zone"</span> <span class="option">--connected</span></code></pre>
-      <pre class="output"><code><span>9fn4</span>  finding · 2m ago · <span>tz-leak</span>
+      <pre class="output"><code><span>9fn4</span>  fact · 2m ago · <span>tz-leak</span>
 The time zone test leaks its setting
 
   The date test fails when the time zone test runs first.
 
-<span>date-lib/yfe5d67f2tcr</span>  finding · now · <span>restore-time-zone</span>
+<span>date-lib/yfe5d67f2tcr</span>  fact · now · <span>restore-time-zone</span>
 Restore the time zone after each test
 
   Tests that set TZ must reset it in teardown.</code></pre>
@@ -449,11 +467,11 @@ Restore the time zone after each test
       <h2 id="suggestions">Create and review suggestions</h2>
       <p>Use <code>--inbox</code> when you want approval before the work can start or knowledge takes effect. Use <a href="#task-review"><code>--review</code></a> for review of a task's result. Add <code>--edit</code> to write details in your editor.</p>
       <pre class="commands"><code><b>lorebin</b> add <span class="string">"Check upload times on mobile"</span> <span class="option">--inbox</span></code></pre>
-      <pre class="output"><code><span>s-7mx4</span>  [pending work]  Check upload times on mobile</code></pre>
+      <pre class="output"><code><span>s-7mx4</span>  [pending task]  Check upload times on mobile</code></pre>
       <p>For scripts, pipe the output or use <code>--quiet</code> to get the full ID. Use <code>--json</code> to check the status. In a standalone project, repeating an identical suggestion returns its existing ID and status. Use <code>--resubmit</code> to suggest a dismissed item again.</p>
-      <p>Use <code>--type</code> to suggest a finding, observation, constraint or decision. Without an explicit type, a metric, command or producer implies an observation.</p>
-      <pre class="commands"><code><b>lorebin</b> add <span class="string">"Limit uploads to 50 MB"</span> <span class="option">--inbox</span> <span class="option">--type</span> decision \
-  <span class="option">--subject</span> upload.max_mb <span class="option">--value</span> 50 \
+      <p>Use <code>--type</code> to suggest a note, fact or rule. Without an explicit type, a metric, command or producer implies a note.</p>
+      <pre class="commands"><code><b>lorebin</b> add <span class="string">"Limit uploads to 50 MB"</span> <span class="option">--inbox</span> <span class="option">--type</span> rule \
+  <span class="option">--subject</span> upload.max_mb <span class="option">--data</span> '{"max_mb":50}' \
   <span class="option">--rationale</span> <span class="string">"Larger files time out on mobile."</span></code></pre>
       <p>Lorebin prints a suggestion ID that starts with <code>s-</code>. Until someone accepts the suggestion, a decision cannot affect <code>resolve</code> and a task cannot be claimed.</p>
       <p>In a standalone project, you can edit a pending local suggestion. The command opens the title and body in <code>VISUAL</code> or <code>EDITOR</code>. Keep <code># </code> before the title on the first line. Saving keeps the same ID and adds a version to the suggestion history.</p>
@@ -463,8 +481,8 @@ Restore the time zone after each test
       <pre class="commands"><code><b>lorebin</b> list <span class="option">--inbox</span>
 <b>lorebin</b> show <var>ID</var> <span class="option">--full</span></code></pre>
       <p>Use <code>review ID --message TEXT</code> for a private assessment. To ask for changes, use <code>review ID --request --message TEXT</code>. For a pending suggestion in your outbox, you can reply with <code>review ID --reply --message TEXT</code> or retract it with <code>dismiss ID --withdraw</code>.</p>
-      <p>Then accept it or dismiss it with a reason. Accepting a decision requires <code class="nowrap">--type decision</code>, so that nobody approves a decision by accident.</p>
-      <pre class="commands"><code><b>lorebin</b> accept <var>ID</var> <span class="option">--type</span> decision</code></pre>
+      <p>Then accept it or dismiss it with a reason. Accepting a decision requires <code class="nowrap">--type rule</code>, so that nobody approves a decision by accident.</p>
+      <pre class="commands"><code><b>lorebin</b> accept <var>ID</var> <span class="option">--type</span> rule</code></pre>
       <pre class="commands"><code><b>lorebin</b> dismiss <var>ID</var> <span class="option">--message</span> <span class="string">"We need a measurement first."</span></code></pre>
       <p>When you accept a suggestion, Lorebin creates a task or a knowledge record and prints its new ID. Use <code class="nowrap">show ID --history</code> with the original suggestion ID to read its history.</p>
 
@@ -473,12 +491,8 @@ Restore the time zone after each test
       <pre class="commands"><code><b>lorebin</b> skill <span class="option">--setup</span></code></pre>
       <p>Setup detects Codex, Claude Code, OpenCode, Pi and Antigravity and installs the guide for each one it finds. Add <code class="nowrap">--project</code> to install it in the current project instead of your home directory, or <code class="nowrap">--dry-run</code> to see what it would write.</p>
       <p>For Claude Code, Codex and Antigravity, setup also registers a session hook. It runs <code>lorebin skill --hook</code> to tell the agent when a project has records. Setup adds one entry to Claude Code's <code>settings.json</code> or to the agent's <code>hooks.json</code> and keeps the other entries. Codex skips a new or changed hook until you approve it with <code>/hooks</code>.</p>
-      <p>Use <code>--no-hook</code> to install or upgrade just the guide. Pi and OpenCode get the guide alone.</p>
-      <h3 id="upgrade-skill">Update the guide</h3>
-      <p>After upgrading Lorebin, check the installed guides and hooks. Run <code>lorebin skill</code> to read the guide bundled with the binary. Preview which files setup would change before you apply the update.</p>
-      <pre class="commands"><code><b>lorebin</b> skill <span class="option">--status</span>
-<b>lorebin</b> skill <span class="option">--setup</span> <span class="option">--dry-run</span></code></pre>
-      <p>Run <code>lorebin skill --setup</code> to upgrade unchanged copies. If you installed the guide with <code>--project</code>, use that flag for each step. If setup reports an unmanaged guide, it leaves your files alone. Compare your copy with the bundled guide and keep any local changes you need.</p>
+      <p>Use <code>--no-hook</code> to install just the guide. Pi and OpenCode get the guide alone.</p>
+      <p>Run <code>lorebin skill</code> to read the bundled guide or <code>lorebin skill --status</code> to check which guides and hooks are installed. Add <code>--project</code> to check the current project.</p>
       <h3 id="agent-requests">Work with an agent</h3>
       <p>You can ask about a task by name or describe what you want to find.</p>
       <pre><code>Resume date-test.
@@ -513,6 +527,7 @@ Review the inbox and tell me what you would accept.</code></pre>
           <tr><td><code>report</code></td><td>Attach progress, measurements or a check result to a claim.</td></tr>
           <tr><td><code>finish</code></td><td>Complete an attempt. The task closes or stays open for the required reviews.</td></tr>
           <tr><td><code>reopen</code></td><td>Reopen a completed task with its history intact.</td></tr>
+          <tr><td><code>timeline</code></td><td>Read past actions and <a href="#timeline">manage planned checks</a>.</td></tr>
           <tr><td><code>resolve</code></td><td>Say which decision applies to a setting in a given situation.</td></tr>
           <tr><td><code>verify</code></td><td>Inspect or update the conditions of a check.</td></tr>
           <tr><td><code>project</code></td><td>Create a project with <code>--init</code>, inspect this checkout, connect to other projects or join a host.</td></tr>
@@ -530,7 +545,7 @@ Review the inbox and tell me what you would accept.</code></pre>
 
       <h2 id="scripts">Scripts</h2>
       <p>Add <code class="nowrap">--json</code> to any command to get its result as JSON. The output is one object. <code>version</code> names the format and <code>result</code> holds the data. Error messages go to standard error.</p>
-      <p>Use <code>list --quiet</code> to get one ID per line. With <code>list --json</code>, read the tasks in <code>result.work</code> and the suggestions in <code>result.suggestions</code>. The total number of matching suggestions is in <code>result.counts.suggestions</code>. For the overview and combined list, <code>--limit</code> caps the displayed rows across the whole list. In JSON and quiet output it applies separately to each group.</p>
+      <p>Use <code>list --quiet</code> to get one ID per line. With <code>list --json</code>, read the tasks in <code>result.tasks</code> and the suggestions in <code>result.suggestions</code>. The total number of matching suggestions is in <code>result.counts.suggestions</code>. For the overview and combined list, <code>--limit</code> caps the displayed rows across the whole list. In JSON and quiet output it applies separately to each group.</p>
       <pre class="commands"><code><b>lorebin</b> search <span class="string">"passes alone"</span> <span class="option">--json</span> \
   | jq <span class="option">-r</span> '.result.matches[].record.title'</code></pre>
       <pre class="output"><code>The date test passes alone</code></pre>
@@ -564,10 +579,10 @@ Review the inbox and tell me what you would accept.</code></pre>
       <p>Lorebin also keeps a small registry of the projects on your machine, which makes connections and suggestions work. It lives in <code>~/.local/share/lorebin/</code> on macOS and Linux and in <code>%LOCALAPPDATA%\lorebin\</code> on Windows.</p>
       <p>To back up a project, copy the whole <code>.lorebin/</code> directory while nothing is writing to it. Only <code>cache/</code> can be thrown away.</p>
       <h3 id="record-format">A record file</h3>
-      <p>Lorebin writes the Markdown for you, and you can read or edit it in any editor. This is the task from this guide.</p>
+      <p>Lorebin writes the Markdown for you, and you can read or edit it in any editor. This example shows the task from this guide without its timeline. Lorebin stores actions as JSON in <code>ACTION</code> lines. Use <code>timeline</code> to update them.</p>
       <pre><code><b># Fix the date test</b>
 
-- TYPE: work
+- TYPE: task
 - STATUS: OPEN
 - CREATED: 2026-12-18T22:22:16.190Z
 - UPDATED: 2026-12-18T22:22:16.331Z

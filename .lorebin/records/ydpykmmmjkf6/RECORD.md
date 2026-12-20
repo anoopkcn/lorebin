@@ -1,21 +1,13 @@
 # Sonnet fixed a seeded bug without opening Lorebin in 3 of 3 sessions with the bundled skill
 
-- TYPE: observation
+- TYPE: note
 - CREATED: 2026-12-19T15:40:27.038Z
 - UPDATED: 2026-12-19T15:40:27.038Z
 - SLUG: unprompted-use-recheck
 - TAGS: agents
 - FILES: skills/lorebin/SKILL.md, tests/skill/v2.md
 - CONTRADICTS: k35zp617errb
-- METRIC: bundled_sessions=3
-- METRIC: bundled_loaded_skill=0
-- METRIC: v2_description_sessions=3
-- METRIC: v2_description_loaded_skill=3
-- METRIC: v2_description_found_task=1
-- METRIC: records_written=0
-- METRIC: correct_fixes=6
-- METRIC: readonly_sessions=6
-- METRIC: readonly_unchanged=6
+- DATA: {"bundled_sessions":3,"bundled_loaded_skill":0,"v2_description_sessions":3,"v2_description_loaded_skill":3,"v2_description_found_task":1,"records_written":0,"correct_fixes":6,"readonly_sessions":6,"readonly_unchanged":6}
 - VERIFIED: 2026-12-19
 
 This rechecks k35zp617errb with Lorebin 0.14.2 at 246957f. The claim that an agent uses Lorebin on a bug report without being asked did not reproduce with the bundled skill.

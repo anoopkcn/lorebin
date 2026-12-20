@@ -1,6 +1,6 @@
 # Compare real Lorebin snapshots with Git alone in fresh coding sessions
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-18T02:36:33.142Z
 - UPDATED: 2026-12-18T03:19:19.744Z

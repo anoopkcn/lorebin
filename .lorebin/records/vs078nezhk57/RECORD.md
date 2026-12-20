@@ -1,6 +1,6 @@
 # Filter timestamp-only Git entries before pairing paths with patch sections
 
-- TYPE: finding
+- TYPE: fact
 - CREATED: 2026-12-18T04:49:24.796Z
 - UPDATED: 2026-12-18T04:49:24.796Z
 - FILES: src/diff.zig, tests/changes.sh

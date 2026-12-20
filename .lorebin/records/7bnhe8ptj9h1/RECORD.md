@@ -1,13 +1,9 @@
 # Claude Code could not deliver the project hook in the sandboxed shipment pilot
 
-- TYPE: observation
+- TYPE: note
 - CREATED: 2026-12-20T15:57:14.973Z
 - UPDATED: 2026-12-20T15:57:36.152Z
-- METRIC: excluded_pilots=1
-- METRIC: fixtures_with_skill=6
-- METRIC: fixtures_with_hook=3
-- METRIC: fixtures_without_hook=3
-- METRIC: direct_hook_notices=3
+- DATA: {"excluded_pilots":1,"fixtures_with_skill":6,"fixtures_with_hook":3,"fixtures_without_hook":3,"direct_hook_notices":3}
 - ATTEMPT: a-5c5gaejtrknr
 - PRODUCER: akc
 - RUN: a-5c5gaejtrknr

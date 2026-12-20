@@ -1,6 +1,6 @@
 # Rank the most useful evidence first in text recall
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-17T23:17:48.634Z
 - UPDATED: 2026-12-17T23:30:01.206Z

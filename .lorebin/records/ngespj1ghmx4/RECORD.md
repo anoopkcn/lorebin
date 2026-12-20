@@ -1,6 +1,6 @@
 # Report stale next steps and unapproved supersession in doctor
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-12T18:36:04.415Z
 - TAGS: agents, workflow

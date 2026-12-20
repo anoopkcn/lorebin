@@ -150,7 +150,7 @@ const Records = struct {
     fn passage(records: Records, record: Record) !Passage {
         var fallback: ?Passage = null;
         for (record.sections) |section| {
-            const finding = std.ascii.eqlIgnoreCase(section.baseHeading(), "Resolution") or
+            const fact = std.ascii.eqlIgnoreCase(section.baseHeading(), "Resolution") or
                 std.ascii.eqlIgnoreCase(section.baseHeading(), "Findings");
             var paragraphs = section.paragraphs();
             while (paragraphs.next()) |text| {
@@ -158,7 +158,7 @@ const Records = struct {
                 if (fallback == null or (fits and fallback.?.size() > records.budget))
                     fallback = try Passage.fromRecord(records.arena, &record, section.heading, text);
                 if (!fits) continue;
-                if (finding) return Passage.fromRecord(records.arena, &record, section.heading, text);
+                if (fact) return Passage.fromRecord(records.arena, &record, section.heading, text);
                 break;
             }
         }
@@ -228,7 +228,7 @@ const Records = struct {
         const stmt = try sqlite.prepare(db,
             \\SELECT r.id, r.status, f.path FROM files f JOIN records r ON r.doc = f.doc
             \\WHERE f.path IN (SELECT value FROM json_each(?))
-            \\ORDER BY r.kind = 'work', r.updated DESC, r.id, f.path
+            \\ORDER BY r.kind = 'task', r.updated DESC, r.id, f.path
         );
         defer _ = sql.sqlite3_finalize(stmt);
         try sqlite.bind(stmt, 1, try std.json.Stringify.valueAlloc(arena, paths, .{}));
@@ -389,7 +389,7 @@ fn reviewOrder(_: void, a: identifiers.Candidate, b: identifiers.Candidate) bool
     if (a.edited != b.edited) return a.edited;
     if (a.kind != b.kind) return @backingInt(a.kind) < @backingInt(b.kind);
     if (a.frequency != b.frequency) return a.frequency < b.frequency;
-    if (a.finding != b.finding) return a.finding;
+    if (a.fact != b.fact) return a.fact;
     return identifiers.Candidate.before({}, a, b);
 }
 
@@ -447,7 +447,7 @@ fn reviewRows(db: *sql.sqlite3, arena: mem.Allocator, initial: Review, lines: []
         try match.cite(arena, names, candidates, record.files);
         match.context = try .collect(arena, record, match.passage, &selection.remaining, if (match.edited_identifier) .edited else .review);
         if (initial.mode != .commit) try bases.append(arena, try .fromRecord(arena, record));
-        if (match.record.type != .work or selection.remaining == 0) continue;
+        if (match.record.type != .task or selection.remaining == 0) continue;
         var best: usize = 0;
         for (record.sections) |section| {
             if (!std.ascii.eqlIgnoreCase(section.baseHeading(), "Findings") or mem.eql(u8, section.heading, match.passage.heading)) continue;
@@ -490,12 +490,12 @@ test "rank exact names, spelling variants and pairs of whole words in a single p
     const io = project.io;
     try project.root.writeFile(io, .{ .sub_path = "code.zig", .data = "const HTTPServerLimit = 3;\r\nconst max_cache_rows = 5;\nconst invoice_rows = 7;" });
     const file = "- FILES: code.zig\n\n";
-    _ = try project.createRecord(null, "Common terms", .finding, file ++ "HTTP is sufficient.\n\nThe server is ready.\n\nThe limit changed.\n");
-    _ = try project.createRecord(null, "Other code", .finding, file ++ "The max_bytes option controls cache_size and rows.\n");
-    const words = try project.createRecord(null, "Keep memory bounded", .finding, file ++ "Earlier attempts failed.\n\n## Findings\n\nThe cache holds too many rows.\n");
-    const plan = try project.createRecord(null, "Collect examples", .work, "\n## Next step\n\nMeasure max_cache_rows.\n");
-    const variant = try project.createRecord(null, "Related code", .finding, file ++ "Use http_server_limit to cap concurrency.\n");
-    const exact = try project.createRecord(null, "Thread count", .finding, "\nThe HTTPServerLimit setting prevents saturation.\n");
+    _ = try project.createRecord(null, "Common terms", .fact, file ++ "HTTP is sufficient.\n\nThe server is ready.\n\nThe limit changed.\n");
+    _ = try project.createRecord(null, "Other code", .fact, file ++ "The max_bytes option controls cache_size and rows.\n");
+    const words = try project.createRecord(null, "Keep memory bounded", .fact, file ++ "Earlier attempts failed.\n\n## Findings\n\nThe cache holds too many rows.\n");
+    const plan = try project.createRecord(null, "Collect examples", .task, "\n## Next step\n\nMeasure max_cache_rows.\n");
+    const variant = try project.createRecord(null, "Related code", .fact, file ++ "Use http_server_limit to cap concurrency.\n");
+    const exact = try project.createRecord(null, "Thread count", .fact, "\nThe HTTPServerLimit setting prevents saturation.\n");
     const hits = try search(project, "code.zig", 1, 8000);
     try testing.expectEqual(2, hits.len);
     try testing.expectEqualStrings(exact.id, hits[0].record.id);
@@ -521,8 +521,8 @@ test "lines without compound identifiers match whole dotted calls and quoted com
     defer tmp.close();
     const io = project.io;
     try project.root.writeFile(io, .{ .sub_path = "code", .data = "let data = store.read(key);\nrun(\"list-files\");\nstore.count(key);\nlist-files\nstore.read(max_rows);" });
-    const note = try project.createRecord(null, "Call and command", .finding, "\nUse Store.read with list-files.\n");
-    _ = try project.createRecord(null, "Unrelated", .finding, "\nRestore.read and list-files-all differ. Store count and list files.\n");
+    const note = try project.createRecord(null, "Call and command", .fact, "\nUse Store.read with list-files.\n");
+    _ = try project.createRecord(null, "Unrelated", .fact, "\nRestore.read and list-files-all differ. Store count and list files.\n");
     for ([_]Str{ "store.read", "list-files" }, 1..) |name, line| {
         const hits = try search(project, "code", line, 8000);
         try testing.expectEqual(1, hits.len);
@@ -540,11 +540,11 @@ test "line evidence follows current replacements, orders ties and shares one byt
     const io = project.io;
     const alloc = project.arena;
     try project.root.writeFile(io, .{ .sub_path = "code", .data = "flushCache();" });
-    const old = try project.createRecord(null, "Original", .finding, "\nUse flushCache before every write.\n");
-    const middle = try project.createRecord(null, "Intermediate", .finding, try alloc.print("- SUPERSEDES: {s}\n\nAnother plan.\n", .{old.id}));
-    const current = try project.createRecord(null, "Latest", .finding, try alloc.print("- SUPERSEDES: {s}\n\nWait until shutdown.\n", .{middle.id}));
+    const old = try project.createRecord(null, "Original", .fact, "\nUse flushCache before every write.\n");
+    const middle = try project.createRecord(null, "Intermediate", .fact, try alloc.print("- SUPERSEDES: {s}\n\nAnother plan.\n", .{old.id}));
+    const current = try project.createRecord(null, "Latest", .fact, try alloc.print("- SUPERSEDES: {s}\n\nWait until shutdown.\n", .{middle.id}));
     const body = "Call flushCache on exit.";
-    const record = "# Stable\n\n- TYPE: finding\n- CREATED: 2026-12-01T00:00:00.000Z\n\n## Findings\n\n" ++ body ++ "\n";
+    const record = "# Stable\n\n- TYPE: fact\n- CREATED: 2026-12-01T00:00:00.000Z\n\n## Findings\n\n" ++ body ++ "\n";
     for ([_]Str{ "bbbbbbbbbbbb", "aaaaaaaaaaaa" }) |id| _ = try project.publish(null, id, record);
     const hits = try search(project, "code", 1, 8000);
     try testing.expectEqual(3, hits.len);
@@ -569,8 +569,8 @@ test "retain exact names with short or repeated parts" {
     defer tmp.close();
     const io = project.io;
     try project.root.writeFile(io, .{ .sub_path = "code", .data = "xAxis\nrow_row\nrows_in\nloading" });
-    _ = try project.createRecord(null, "Generic", .finding, "\nA row appears in multiple rows. The axis has no label.\n");
-    _ = try project.createRecord(null, "Precise", .finding, "\nReverse xAxis to change direction.\n");
+    _ = try project.createRecord(null, "Generic", .fact, "\nA row appears in multiple rows. The axis has no label.\n");
+    _ = try project.createRecord(null, "Precise", .fact, "\nReverse xAxis to change direction.\n");
     try testing.expectEqual(1, (try search(project, "./code", 1, 8000)).len);
     for (2..5) |line| try testing.expectEqual(0, (try search(project, "code", line, 8000)).len);
 }

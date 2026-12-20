@@ -1,6 +1,6 @@
 # Keep coordination state separate from Lorebin's search cache
 
-- TYPE: finding
+- TYPE: fact
 - CREATED: 2026-12-18T19:32:24.307Z
 - UPDATED: 2026-12-18T19:32:24.307Z
 - FILES: src/State.zig, src/coordination.zig, src/share.zig, tests/coordination.sh

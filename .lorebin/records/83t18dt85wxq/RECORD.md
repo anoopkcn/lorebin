@@ -1,6 +1,6 @@
 # A shallow clone can attribute an old line to a rename
 
-- TYPE: finding
+- TYPE: fact
 - CREATED: 2026-12-15T22:51:39.065Z
 - UPDATED: 2026-12-15T22:51:39.065Z
 - FILES: src/history.zig, tests/history.sh

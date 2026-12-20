@@ -81,7 +81,7 @@ pub fn collect(project: Project, registry: Registry, text: Str, limit: usize, bu
         if (items.len > 1) try queue.push(arena, items[1..]);
         try order.append(arena, items[0]);
     }
-    if (order.items.len > 1) try query.preferDistinctObservations(arena, order.items);
+    if (order.items.len > 1) try query.preferDistinctNotes(arena, order.items);
     ranked.order = order.items;
     return .{
         .empty_store = empty and skipped.items.len == 0 and (try index.list(project, .{ .limit = 1 })).len == 0,

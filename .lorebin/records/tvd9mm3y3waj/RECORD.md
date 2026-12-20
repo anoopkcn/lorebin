@@ -1,13 +1,13 @@
 # Keep proposal status separate from the type of work or knowledge proposed
 
-- TYPE: decision
+- TYPE: rule
 - CREATED: 2026-12-20T04:06:07.196Z
 - UPDATED: 2026-12-20T04:06:07.196Z
 - FILES: src/Suggestion.zig, tests/coordination.sh
 - SOURCE: 0fht20a6nxm8, veb50bvwr86k
 - SUPERSEDES: vgs5gyq5bxs3
 - SUBJECT: suggestions.state
-- VALUE: Keep the proposed content type and derive inbox or outbox from the receiving and sending projects.
+- DATA: {"policy":"Keep the proposed content type and derive inbox or outbox from the receiving and sending projects."}
 
 Use `add TITLE --propose` for approval before work can start or knowledge takes effect. Use `--type` to specify the proposed knowledge and `--to PROJECT` to send a proposal to another project. Review of a task's finished result is a separate choice made with `--review`.
 

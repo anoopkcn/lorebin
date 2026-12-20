@@ -1,6 +1,6 @@
 # Remove Hermes skill support
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-12T11:52:08.245Z
 - TAGS: agents

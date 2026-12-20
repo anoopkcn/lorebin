@@ -1,6 +1,6 @@
 # Rank broad searches before loading passages
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-12T21:47:51.742Z
 - FILES: src/index.zig, src/preview.zig, src/retrieval.zig, src/ContextQuery.zig, src/Record.zig, src/metadata.zig, src/main.zig, tests/cli.sh

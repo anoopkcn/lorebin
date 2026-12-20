@@ -1,6 +1,6 @@
 # Reduce the cost of broad context queries
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-12T20:52:00.001Z
 - FILES: src/ContextQuery.zig, src/index.zig, tests/cli.sh

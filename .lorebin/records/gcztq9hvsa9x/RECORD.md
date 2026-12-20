@@ -1,22 +1,13 @@
 # Connected recall preserved all 23 distinct pairs of run and reported value in 13 controlled cases
 
-- TYPE: observation
+- TYPE: note
 - CREATED: 2026-12-18T17:19:48.919Z
 - UPDATED: 2026-12-18T17:19:48.919Z
 - FILES: tests/benchmark/corroboration/README.md, tests/benchmark/corroboration/results.json, tests/benchmark/corroboration/pressure.json, src/connected_recall.zig
 - SOURCE: n00q86fd641c
 - BASED-ON: ygj5pzq5495z
 - COMMAND: node tests/benchmark/corroboration/report.cjs && node tests/benchmark/corroboration/pressure.cjs
-- METRIC: cases=13
-- METRIC: executions=22
-- METRIC: reports=38
-- METRIC: uniqueRunValues=23
-- METRIC: lostByOrigin=3
-- METRIC: lostByContent=5
-- METRIC: lostAfter=0
-- METRIC: repeatsAfter=15
-- METRIC: queriesReplayed=68
-- METRIC: rankingsChanged=0
+- DATA: {"cases":13,"executions":22,"reports":38,"uniqueRunValues":23,"lostByOrigin":3,"lostByContent":5,"lostAfter":0,"repeatsAfter":15,"queriesReplayed":68,"rankingsChanged":0}
 
 Two reports of one import and reports of two separate imports produced identical stored records. Grouping by origin hid measurements from a shared task and a conflicting account of one run. Connected recall now orders repeated observations after distinct ones with the same priority and matching terms. It keeps all reports available. Only the experimental producer IDs let the grader group copies and flag conflicting values for one execution.
 

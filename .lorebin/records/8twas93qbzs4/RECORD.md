@@ -1,6 +1,6 @@
 # Dropped proposal for a dedicated experiment format
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-15T22:04:22.141Z
 - UPDATED: 2026-12-16T02:09:40.484Z

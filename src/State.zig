@@ -129,19 +129,35 @@ pub fn version(s: State, record: Record) !void {
     try s.write("INSERT INTO versions(id,revision,body) VALUES(?,?,?)", .{ r.id, r.revision, record.text });
 }
 
-pub fn history(s: State, record_id: Str) ![]const Record {
+fn supportedType(body: Str) bool {
+    var lines = std.mem.splitScalar(u8, body, '\n');
+    while (lines.next()) |line| {
+        if (!std.mem.startsWith(u8, line, "- TYPE: ")) continue;
+        var tokens = std.mem.tokenizeAny(u8, line["- TYPE: ".len..], " \r\t");
+        return std.meta.stringToEnum(Record.Kind, tokens.next() orelse "") != null;
+    }
+    return true;
+}
+
+pub fn history(s: State, record_id: Str, archived: *std.ArrayList(Str)) ![]const Record {
     const p = s.project;
     var list: std.ArrayList(Record) = .empty;
     const q = try s.prepare("SELECT revision,body FROM versions WHERE id=? AND revision!='' ORDER BY seq DESC", .{record_id});
     defer _ = sql.sqlite3_finalize(q);
     while (try sqlite.step(q)) {
-        const record = try Record.parse(p.arena, record_id, try sqlite.copyColumn(p.arena, q, 1), try sqlite.copyColumn(p.arena, q, 0));
+        const revision = try sqlite.copyColumn(p.arena, q, 0);
+        const body = try sqlite.column(q, 1);
+        if (!supportedType(body)) {
+            try archived.append(p.arena, revision);
+            continue;
+        }
+        const record = try Record.parse(p.arena, record_id, try p.arena.dupe(u8, body), revision);
         try list.append(p.arena, record);
     }
     if (try p.readIfPresent(record_id)) |r| if (list.items.len == 0 or !eq(list.items[0].summary.revision, r.summary.revision)) {
         try list.insert(p.arena, 0, r);
     };
-    if (list.items.len == 0) return error.MissingRecord;
+    if (list.items.len == 0 and archived.items.len == 0) return error.MissingRecord;
     return list.items;
 }
 

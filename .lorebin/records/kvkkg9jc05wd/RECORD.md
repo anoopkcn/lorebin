@@ -1,6 +1,6 @@
 # Check Quick tour playback in WebKit
 
-- TYPE: finding
+- TYPE: fact
 - CREATED: 2026-12-14T23:28:48.036Z
 - FILES: website/demo.js, website/index.html
 

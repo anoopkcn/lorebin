@@ -1,6 +1,6 @@
 # Measure fresh coding sessions with and without project memory
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-18T01:58:21.864Z
 - UPDATED: 2026-12-18T02:27:37.545Z

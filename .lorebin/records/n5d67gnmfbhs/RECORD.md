@@ -1,6 +1,6 @@
 # Zig 0.17.1 cannot send HTTP over a Unix socket through std.http.Client, and oversized socket paths overflow on macOS
 
-- TYPE: finding
+- TYPE: fact
 - CREATED: 2026-12-19T01:50:17.251Z
 - UPDATED: 2026-12-19T01:50:17.251Z
 - TAGS: serve, zig

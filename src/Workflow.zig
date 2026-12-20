@@ -4,11 +4,12 @@ const Record = @import("Record.zig");
 const Project = @import("Project.zig");
 const Capture = @import("verification.zig").Capture;
 const Str = []const u8;
+const Action = Record.Timeline.Action;
 const Edits = std.ArrayList(Record.Edit);
 
 pub const Review = enum { none, human, independent, both };
 pub const Phase = enum { implementation, submitted, review, changes_requested, completed };
-pub const WorkState = struct { id: Str, workflow: Workflow, blocked: bool = false };
+pub const TaskState = struct { id: Str, workflow: Workflow, blocked: bool = false };
 
 review: Review = .none,
 phase: Phase = .implementation,
@@ -18,7 +19,8 @@ commit: ?Str = null,
 approved_by: ?Str = null,
 reviewer: ?Str = null,
 
-const managed_fields = [_]Str{ "IMPLEMENTER", "IMPLEMENTATION-CHECK", "COMMIT", "APPROVED-BY", "REVIEWER", "PHASE" };
+submission: ?Str = null,
+revision: ?Str = null,
 
 fn eq(a: Str, b: Str) bool {
     return std.mem.eql(u8, a, b);
@@ -28,49 +30,53 @@ fn validCommit(commit: Str) bool {
     return commit.len >= 7 and commit.len <= 64 and std.mem.findNone(u8, commit, "0123456789abcdefABCDEF") == null;
 }
 
-fn property(rec: Record, name: Str) !?Str {
-    var found: ?Str = null;
-    for (rec.properties) |prop| {
-        if (!eq(prop.key, name)) continue;
-        if (found != null or prop.value.len == 0) return error.InvalidInput;
-        found = prop.value;
-    }
-    return found;
-}
-
 pub fn parse(rec: Record) !Workflow {
-    if (rec.summary.type != .work) return error.InvalidInput;
-    const closed = rec.workHasStatus("CLOSED");
-    var review: Review = .none;
+    if (rec.summary.type != .task) return error.InvalidInput;
+    var flow = Workflow{};
     for (rec.properties) |prop| {
         if (!eq(prop.key, "REVIEW")) continue;
         const mode = std.meta.stringToEnum(Review, prop.value) orelse continue;
-        if (review != .none) return error.InvalidInput;
-        review = mode;
+        if (flow.review != .none) return error.InvalidInput;
+        flow.review = mode;
     }
-    if (review == .none) {
-        const commit = (property(rec, "COMMIT") catch null) orelse "";
-        return .{
-            .phase = if (closed) .completed else .implementation,
-            .commit = if (closed and validCommit(commit)) commit else null,
-        };
+    for (rec.actions) |a| {
+        const end = a.completed orelse continue;
+        if (eq(a.action, "reopen") or eq(a.action, "request_changes")) {
+            flow = .{ .review = flow.review, .phase = if (eq(a.action, "reopen")) .implementation else .changes_requested };
+            continue;
+        }
+        if (end.outcome != .succeeded) continue;
+        if (eq(a.action, "submit")) {
+            if (flow.review == .none or (flow.phase != .implementation and flow.phase != .changes_requested)) return error.InvalidInput;
+            flow.phase = if (flow.review == .independent) .review else .submitted;
+            flow.submission = a.id;
+            flow.revision = a.revision;
+            flow.implementer = end.actor orelse return error.InvalidInput;
+            flow.implementation_check = a.get("check");
+            flow.commit = a.get("commit");
+        } else if (eq(a.action, "approve") or eq(a.action, "review_passed")) {
+            const submission = flow.submission orelse return error.InvalidInput;
+            if (!eq(a.get("submission") orelse "", submission) or !eq(flow.revision.?, a.revision)) return error.InvalidInput;
+            const actor = end.actor orelse return error.InvalidInput;
+            if (eq(a.action, "approve")) {
+                if (flow.phase != .submitted) return error.InvalidInput;
+                flow.approved_by = actor;
+                flow.phase = if (flow.review == .human) .completed else .review;
+            } else {
+                if (flow.phase != .review or !flow.eligible(actor)) return error.InvalidInput;
+                flow.reviewer = actor;
+                flow.phase = .completed;
+            }
+        } else if (eq(a.action, "close")) {
+            if (flow.review != .none) return error.InvalidInput;
+            flow.commit = a.get("commit");
+            flow.phase = .completed;
+        }
     }
-    const phase = try property(rec, "PHASE") orelse "implementation";
-    const flow = Workflow{
-        .review = review,
-        .phase = if (closed) .completed else std.meta.stringToEnum(Phase, phase) orelse return error.InvalidInput,
-        .implementer = try property(rec, "IMPLEMENTER"),
-        .implementation_check = try property(rec, "IMPLEMENTATION-CHECK"),
-        .commit = try property(rec, "COMMIT"),
-        .approved_by = try property(rec, "APPROVED-BY"),
-        .reviewer = try property(rec, "REVIEWER"),
-    };
-    switch (flow.phase) {
-        .implementation, .changes_requested => if (flow.implementer != null or flow.implementation_check != null or flow.approved_by != null or flow.reviewer != null or flow.commit != null) return error.InvalidInput,
-        .submitted => if ((flow.review != .human and flow.review != .both) or flow.implementer == null or flow.approved_by != null or flow.reviewer != null) return error.InvalidInput,
-        .review => if ((flow.review != .independent and flow.review != .both) or flow.implementer == null or (flow.review == .both) != (flow.approved_by != null) or flow.reviewer != null) return error.InvalidInput,
-        .completed => if (!closed) return error.InvalidInput,
-    }
+    if (rec.taskHasStatus("CLOSED")) {
+        if (flow.phase == .submitted or flow.phase == .review) return error.InvalidInput;
+        flow.phase = .completed;
+    } else if (flow.phase == .completed) return error.InvalidInput;
     return flow;
 }
 
@@ -79,16 +85,12 @@ pub fn checkEditable(flow: Workflow) !void {
 }
 
 pub fn validateWrite(prior: ?Record, rec: Record) !void {
-    if (rec.summary.type != .work) return;
+    if (rec.summary.type != .task) return;
     const flow = try parse(rec);
     if (prior) |old| {
         const before = try parse(old);
         try before.checkEditable();
         if (before.review != flow.review) return error.InvalidInput;
-        if (flow.review == .none) return;
-        for (managed_fields) |key| {
-            if (!eq(try property(old, key) orelse "", try property(rec, key) orelse "")) return error.InvalidInput;
-        }
     } else if (flow.phase != .implementation) return error.InvalidInput;
 }
 
@@ -104,37 +106,32 @@ fn field(key: Str, value: ?Str) Record.Edit {
     return .{ .field = .{ .key = key, .value = value } };
 }
 
-fn reset(p: Project, rec: Record, edits: *Edits) !void {
-    for (managed_fields) |key| {
-        if (try property(rec, key) != null) try edits.append(p.arena, field(key, null));
-    }
+fn event(p: Project, rec: Record, actor: Str, name: Str) !Action {
+    const stamp = Record.Timeline.Stamp{ .at = try Record.timestamp(p.arena, p.io), .actor = actor };
+    return Action.event(try Project.newId(p.arena, p.io), name, try rec.contentRevision(p.arena), stamp);
 }
 
-pub fn reopen(p: Project, rec: Record) !Record {
-    if (!rec.workHasStatus("CLOSED")) return error.InvalidInput;
-    var edits: Edits = .empty;
-    const flow = try parse(rec);
-    if (flow.review != .none) {
-        try reset(p, rec, &edits);
-    } else if (flow.commit != null) try edits.append(p.arena, field("COMMIT", null));
-    try edits.append(p.arena, field("STATUS", "OPEN"));
-    return p.revised(rec, edits.items);
+pub fn reopen(p: Project, rec: Record, actor: Str) !Record {
+    if (!rec.taskHasStatus("CLOSED")) return error.InvalidInput;
+    const updated = try p.revised(rec, &.{field("STATUS", "OPEN")});
+    return updated.withAction(p.arena, try event(p, updated, actor, "reopen"));
 }
 
-pub fn requestChanges(p: Project, rec: Record, actor: Str, reason: Str) !Record {
+pub fn requestChanges(p: Project, rec: Record, actor: Str, reason: Str, check: ?Str) !Record {
     if (std.mem.trim(u8, reason, " \t\r\n").len == 0) return error.InvalidInput;
+    const flow = try parse(rec);
+    var a = try event(p, rec, actor, "request_changes");
+    try a.put(p.arena, "submission", flow.submission);
+    try a.put(p.arena, "reason", reason);
+    try a.put(p.arena, "check", check);
+    if (check != null) a.completed.?.outcome = .failed;
     const message = try std.mem.replaceOwned(u8, p.arena, reason, "\n", "\n> ");
-    var edits: Edits = .empty;
-    try reset(p, rec, &edits);
-    try edits.appendSlice(p.arena, &.{
-        field("PHASE", "changes_requested"),
-        .{ .append = .{ .section = "Attempts", .text = try p.arena.print("{s} requested changes. {s}", .{ actor, message }) } },
-        .{ .replace = .{ .section = "Next step", .text = message } },
-    });
-    return p.revised(rec, edits.items);
+    const updated = try p.revised(rec, &.{.{ .replace = .{ .section = "Next step", .text = message } }});
+    return updated.withAction(p.arena, a);
 }
 
-fn checkEvidence(flow: Workflow, p: Project) !void {
+fn checkEvidence(flow: Workflow, p: Project, rec: Record) !void {
+    if (!eq(flow.revision orelse "", try rec.contentRevision(p.arena))) return error.StaleRevision;
     const check = flow.implementation_check orelse return;
     const ref = std.mem.cut(u8, check, "@") orelse return error.InvalidInput;
     if (!Project.isId(ref[0]) or !Record.validRevision(ref[1])) return error.InvalidInput;
@@ -144,13 +141,11 @@ fn checkEvidence(flow: Workflow, p: Project) !void {
 
 pub fn approve(flow: Workflow, p: Project, rec: Record, actor: Str) !Record {
     if (flow.phase != .submitted) return error.NotReady;
-    try flow.checkEvidence(p);
-    const close = flow.review == .human;
-    return p.revised(rec, &.{
-        field("APPROVED-BY", actor),
-        field("PHASE", if (close) null else "review"),
-        if (close) field("STATUS", "CLOSED") else .{ .append = .{ .section = "Attempts", .text = try p.arena.print("{s} accepted the submission for independent review.", .{actor}) } },
-    });
+    try flow.checkEvidence(p, rec);
+    var a = try event(p, rec, actor, "approve");
+    try a.put(p.arena, "submission", flow.submission);
+    const updated = if (flow.review == .human) try p.revised(rec, &.{field("STATUS", "CLOSED")}) else rec;
+    return updated.withAction(p.arena, a);
 }
 
 pub const Result = struct {
@@ -163,36 +158,32 @@ pub const Result = struct {
 };
 
 pub fn finish(flow: Workflow, p: Project, rec: Record, result: Result) !Record {
-    if (flow.phase == .review) try flow.checkEvidence(p);
-    var edits: Edits = .empty;
-    for (rec.sections) |section| {
-        if (std.ascii.eqlIgnoreCase(section.baseHeading(), "Next step"))
-            try edits.append(p.arena, .{ .replace = .{ .section = section.heading, .text = null } });
-    }
+    const reviewing = flow.phase == .review;
+    if (reviewing) try flow.checkEvidence(p, rec);
     if (result.commit) |commit| {
         if (!validCommit(commit)) return error.InvalidInput;
-        if (flow.phase == .review and !eq(commit, flow.commit orelse "")) return error.StaleRevision;
-        try edits.append(p.arena, field("COMMIT", commit));
+        if (reviewing and !eq(commit, flow.commit orelse "")) return error.StaleRevision;
     }
-    const submit = flow.phase != .review and flow.review != .none;
-    if (submit) {
-        try edits.append(p.arena, field("IMPLEMENTER", result.actor));
-        if (result.check) |check| try edits.append(p.arena, field("IMPLEMENTATION-CHECK", check));
-        try edits.append(p.arena, field("PHASE", if (flow.review == .independent) "review" else "submitted"));
-    } else {
-        if (flow.phase == .review) {
-            try edits.append(p.arena, field("REVIEWER", result.actor));
-            try edits.append(p.arena, field("PHASE", null));
+    const submit = !reviewing and flow.review != .none;
+    var edits: Edits = .empty;
+    if (!reviewing) {
+        for (rec.sections) |section| {
+            if (std.ascii.eqlIgnoreCase(section.baseHeading(), "Next step"))
+                try edits.append(p.arena, .{ .replace = .{ .section = section.heading, .text = null } });
         }
-        try edits.append(p.arena, field("STATUS", "CLOSED"));
+        if (result.message) |message| try edits.append(p.arena, .{ .append = .{ .section = if (submit) "Progress" else "Resolution", .text = message } });
     }
-    if (flow.review != .none) {
-        const verb = if (submit) "submitted" else "reviewed";
-        const version = if (result.commit orelse flow.commit) |commit| try p.arena.print(" commit {s}", .{commit}) else "";
-        const note = try p.arena.print("{s} {s}{s} in {s}.", .{ result.actor, verb, version, result.attempt });
-        try edits.append(p.arena, .{ .append = .{ .section = "Attempts", .text = note } });
-    }
-    if (result.message) |message| try edits.append(p.arena, .{ .append = .{ .section = if (submit) "Progress" else "Resolution", .text = message } });
+    if (!submit) try edits.append(p.arena, field("STATUS", "CLOSED"));
     try result.capture.appendEdits(p.arena, &edits);
-    return p.revised(rec, edits.items);
+    const updated = try p.revised(rec, edits.items);
+    const name: Str = if (submit) "submit" else if (reviewing) "review_passed" else "close";
+    var a = try event(p, if (reviewing) rec else updated, result.actor, name);
+    try a.put(p.arena, "attempt", result.attempt);
+    try a.put(p.arena, "commit", result.commit orelse flow.commit);
+    try a.put(p.arena, "check", result.check);
+    if (reviewing) {
+        try a.put(p.arena, "submission", flow.submission);
+        try a.put(p.arena, "message", result.message);
+    }
+    return updated.withAction(p.arena, a);
 }

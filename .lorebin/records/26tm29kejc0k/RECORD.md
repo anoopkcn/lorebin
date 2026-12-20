@@ -1,6 +1,6 @@
 # Recover misspelled queries and reduce repeated recall output
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-17T22:13:13.593Z
 - UPDATED: 2026-12-17T22:28:04.612Z

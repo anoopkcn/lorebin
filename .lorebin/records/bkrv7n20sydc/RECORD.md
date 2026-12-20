@@ -1,6 +1,6 @@
 # in the agent section of the website doc, explain when agent decides add/modify record
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-13T16:15:44.759Z
 - FILES: website/docs/index.html

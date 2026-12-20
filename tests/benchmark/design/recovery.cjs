@@ -6,7 +6,7 @@ const {spawnSync} = require('node:child_process')
 const {DatabaseSync} = require('node:sqlite')
 const {hash} = require('../../../benchmark/suite.cjs')
 
-const initial='# Finish import\n\n- TYPE: work\n- STATUS: OPEN\n- CREATED: 2026-01-01T00:00:00.000Z\n'
+const initial='# Finish import\n\n- TYPE: task\n- STATUS: OPEN\n- CREATED: 2026-01-01T00:00:00.000Z\n'
 const desired=initial.replace('OPEN','CLOSED')+'\n## Resolution\n\nEight rows imported.\n'
 const changed=initial+'\n## Progress\n\nInvestigate another input.\n'
 const target=dir=>path.join(dir,'RECORD.md')

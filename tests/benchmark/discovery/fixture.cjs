@@ -43,7 +43,7 @@ function create(home,bin) {
       const dir=path.join(meta,'records',String(n.id).padStart(12,'0'))
       fs.mkdirSync(dir)
       const at=new Date(Date.UTC(2026,0,1)+n.id).toISOString()
-      write(path.join(dir,'RECORD.md'),'# '+n.title+'\n\n- TYPE: observation\n- CREATED: '+at+'\n\n'+n.text+'\n')
+      write(path.join(dir,'RECORD.md'),'# '+n.title+'\n\n- TYPE: note\n- CREATED: '+at+'\n\n'+n.text+'\n')
     }
     run(key,'project','--init')
     run(key,'sync')

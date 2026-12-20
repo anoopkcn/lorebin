@@ -1,6 +1,6 @@
 # Accept duplicate suggestions into an existing local task or note
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-14T22:30:34.411Z
 - FILES: src/Suggestion.zig, src/Registry.zig, src/main.zig, tests/cli.sh

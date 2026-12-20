@@ -1,6 +1,6 @@
 # Show open tasks by default and summarize current records in the terminal
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-15T17:22:53.001Z
 - UPDATED: 2026-12-15T17:31:19.784Z

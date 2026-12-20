@@ -1,6 +1,6 @@
 # investigate ways to connect multiple lorebin projects
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-12T13:25:39.434Z
 - VERIFIED: 2026-12-13

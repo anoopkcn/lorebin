@@ -1,6 +1,6 @@
 # Overlap the cache read with the file checks
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-12T01:38:53.142Z
 - TAGS: performance

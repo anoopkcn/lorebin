@@ -1,6 +1,6 @@
 # Resolve each project to one checkout and split forks explicitly
 
-- TYPE: decision
+- TYPE: rule
 - CREATED: 2026-12-12T22:27:05.194Z
 - SOURCE: 50br4y8t88vw
 

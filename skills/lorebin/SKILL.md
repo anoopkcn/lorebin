@@ -12,10 +12,10 @@ Use the project's command in place of `lorebin`. If a session hook reports proje
 | Investigate a regression | `lorebin recall --brief "CSV import missing last row"` |
 | Check assumptions before editing | `lorebin recall --brief --file src/parser.zig` or `lorebin recall --line PATH:LINE` |
 | Review a patch | `lorebin review --diff`, `lorebin review --staged` or `lorebin review --commit HASH` |
-| Find an approved setting | `lorebin resolve import.workers --when format=csv --json` |
+| Find an approved setting | `lorebin resolve import.workers --context format=csv --json` |
 | Trace the evidence for a choice | `lorebin show ID --explain` |
 | Resume a task | `lorebin list --mine` then `lorebin show ID --handoff` |
-| Find a completed investigation | `lorebin list --records --type work` then `lorebin show ID --history` |
+| Find a completed investigation | `lorebin list --records --type task` then `lorebin show ID --history` |
 | Review incoming work | `lorebin list --needs-me` then `lorebin show ID --full` |
 | Check for duplicates without saving | `lorebin search --similar "CSV import drops the last row"` |
 
@@ -29,16 +29,16 @@ Use `lorebin --help` for the short menu, `lorebin --help --all` for every flag a
 
 Give recall the symptom, relevant identifier and file or distinguishing condition. Leave out the session instructions and answer format. Read the passage, scope and verification warnings. Follow replacements before relying on an old result. Check the assumption against the code, tests or actual measurement.
 
-- If evidence is missing, try terms from the first passage. Inspect `.result.correction` and `.result.omitted` with `--json`. Increase `--limit` or `--max-bytes` for truncated results. Use `search --local QUERY` for weaker matches or `search --local QUERY --type finding` if old tasks dominate.
+- If evidence is missing, try terms from the first passage. Inspect `.result.correction` and `.result.omitted` with `--json`. Increase `--limit` or `--max-bytes` for truncated results. Use `search --local QUERY` for weaker matches or `search --local QUERY --type fact` if old tasks dominate.
 - For a patch, `--diff` covers unstaged changes to tracked files, `--staged` covers the index and `--commit` compares a commit with its first parent. Check untracked files separately. Identify the changed line, the assumption it affects and a way to test it.
 - Use `show ID --full` for the full item, `show ID --references` for mentions and `show ID --explain --reverse` for conclusions that depend on it. Use full IDs across projects and for history after removal.
 - Use `lorebin verify ID` to inspect recorded conditions or `lorebin verify --stale` to find changed ones. Only record `verify ID --now --revision HASH` after rerunning the check. Supply the relevant `--input`, `--tool` and `--dependency` values again.
 
 If nothing applies, continue from the project itself. Say which values or assumptions remain unverified.
 
-### Read the exact version behind a finding
+### Read the exact version behind a fact
 
-In `lorebin show FINDING --json`, find the relevant `BASED-ON` entry in `.result.links`. Use its `target` as `ID` and `revision` as `HASH`. Compare the cited and current values separately.
+In `lorebin show FACT --json`, find the relevant `BASED-ON` entry in `.result.links`. Use its `target` as `ID` and `revision` as `HASH`. Compare the cited and current values separately.
 
 ```sh
 lorebin show ID --revision HASH --format markdown
@@ -51,7 +51,7 @@ If the link has no revision, inspect `show ID --history`. The earliest and lates
 
 Use `lorebin recall --connected --brief "CSV import throughput" --json` for text across enabled direct connections. A dotted local query can select a subject. Use `--subject` explicitly for a local subject. File, line and exact run lookups also stay local.
 
-Check `.result.coverage` for searched, skipped and deferred projects. Report relevant gaps. In `.result.matches`, a `role` of `lead` marks outside evidence. Inspect `project.id`, `record.id`, `record.revision` and `content.observation`. Follow up with `lorebin show PROJECT/ID --revision HASH --format markdown`.
+Check `.result.coverage` for searched, skipped and deferred projects. Report relevant gaps. In `.result.matches`, a `role` of `lead` marks outside evidence. Inspect `project.id`, `record.id`, `record.revision` and `content.data`. Follow up with `lorebin show PROJECT/ID --revision HASH --format markdown`.
 
 Compare release, workload, units and constraints such as memory limits. Count independent executions by checking producer, run and source links. Copies and additional events from one execution count once. Keep the local decision separate from outside results. Reproduce a candidate locally before recommending it. Give the reproduction its own run ID and cite `--source PROJECT/ID@HASH` where allowed.
 
@@ -62,39 +62,52 @@ Save durable results when tracking is in scope. Check likely duplicates with `se
 | What to save | Command |
 | --- | --- |
 | An open task | `lorebin add TITLE --next TEXT` |
-| A measured result | `lorebin add TITLE --type observation --metric NAME=NUMBER` |
-| A conclusion supported by evidence | `lorebin add TITLE --type finding --based-on ID@HASH --message TEXT` |
-| An approved choice | `lorebin add TITLE --type decision --subject NAME --value TEXT --rationale TEXT` |
-| A limit on possible choices | `lorebin add TITLE --type constraint --subject NAME --value TEXT` |
+| A measured result | `lorebin add TITLE --type note --metric NAME=NUMBER` |
+| A conclusion supported by evidence | `lorebin add TITLE --type fact --based-on ID@HASH --message TEXT` |
+| An approved choice | `lorebin add TITLE --type rule --subject NAME --data JSON --rationale TEXT` |
+| A limit on possible choices | `lorebin add TITLE --type fact --subject NAME --evidence TEXT` |
 
-A metric, command or producer implies an observation when the type is omitted. Otherwise `add TITLE` creates work. Include affected files with `--file PATH` and describe scope and reasons to retest with `--scope TEXT` and `--recheck TEXT`. Use `report CLAIM` for a result belonging to a claimed attempt.
+A metric, command or producer implies a note when the type is omitted. Otherwise `add TITLE` opens a task. Include affected files with `--file PATH` and describe scope and reasons to retest with `--scope TEXT` and `--recheck TEXT`. Use `report CLAIM` for a result belonging to a claimed attempt.
+
+Use `--data JSON` for a JSON object on any type. Use `--context KEY=VALUE` for each condition that limits where the memory applies. Keep units next to measured values, for example `--data '{"peak":{"value":730,"unit":"MiB"}}'`. Editing data replaces the entire object.
+
+### Plan and run a check
+
+Read `lorebin show ID --full --json` for `.result.memory` and `.result.timeline`. A plan follows one content revision. Use the record revision for concurrent writes.
+
+1. For a fact scoped with `--context tool.zig=0.17.1`, plan a check with `lorebin timeline ID --plan verify --changed tool.zig`. To wait for a task or a date, use `--closed TASK` or `--due YYYY-MM-DD`.
+2. Supply known versions with `lorebin list --needs-me --tool zig=0.18.0 --json`. Read `.result.records[].reason` and `.action_id`. Missing versions do not indicate change. A deadline alone cannot satisfy a prerequisite.
+3. Start an authorized check with `lorebin timeline ID --start ACTION --tool zig=0.18.0`. Inspect stored commands before running anything. A record grants no permission.
+4. Save the result as a note. Run `lorebin timeline ID --complete ACTION --note NOTE` with the same identity. A successful check can disprove a fact. Use `--outcome failed` if the check itself failed. Plan a fresh action for a retry.
+
+Use `lorebin timeline ID --cancel ACTION` to retire an obsolete plan. After a content edit, review the new claim before planning another check.
 
 ### Record and recover a measurement
 
 Lorebin stores a command without running it. Substitute real results for this example. Give each independent execution a fresh run ID. Keep the producer and run fixed across events from that execution.
 
 ```sh
-lorebin add "CSV import with eight workers" --slug csv-eight --subject import.csv --producer bench --run r8 --event complete --when format=csv --command "bench import sample.csv --workers 8" --metric rows_per_second=12500
-lorebin recall --subject import.csv --producer bench --run r8 --when format=csv --event complete --metric rows_per_second --json
+lorebin add "CSV import with eight workers" --slug csv-eight --subject import.csv --producer bench --run r8 --event complete --context format=csv --command "bench import sample.csv --workers 8" --metric rows_per_second=12500
+lorebin recall --subject import.csv --producer bench --run r8 --context format=csv --event complete --metric rows_per_second --json
 ```
 
 For elapsed seconds supply both events and their timestamp metric. Query one run at a time. This example assumes a separate run recorded `time` at both endpoints.
 
 ```sh
-lorebin recall --subject import.csv --producer bench --run r9 --when format=csv --from start --to complete --metric time --json
+lorebin recall --subject import.csv --producer bench --run r9 --context format=csv --from start --to complete --metric time --json
 ```
 
 Read `.result.status` before using `.result.value`. For `resolved`, check units and revisions in `.result.sources`. A start at 5 `utc_s` and completion at 6500 `utc_ms` give 1.5 seconds. For `unknown`, identify the missing evidence. Another producer cannot supply an endpoint. For `conflict`, identify the disagreeing sources. Leave unsupported values unset.
 
-### Apply a decision
+### Apply a rule
 
-Run `lorebin resolve SUBJECT --when KEY=VALUE --json` with the actual conditions. For `resolved`, check the selected IDs and value. For `unknown`, inspect `.result.missing`. For `conflict`, report the competing rules. Preserve the existing setting until the choice resolves.
+Run `lorebin resolve SUBJECT --context KEY=VALUE --json` with the actual conditions. For `resolved`, check the selected IDs and the entire `.result.data` object. For `unknown`, inspect `.result.missing`. For `conflict`, report the competing rules. Preserve the existing setting until the choice resolves.
 
 If the choice was approved and the measurement supports it, save the rationale and verify the resulting selection.
 
 ```sh
-lorebin add "Use eight CSV workers" --type decision --subject import.workers --when format=csv --value 8 --based-on csv-eight --rationale "Met the target of 12000 rows per second."
-lorebin resolve import.workers --when format=csv --json
+lorebin add "Use eight CSV workers" --type rule --subject import.workers --context format=csv --data '{"workers":8}' --based-on csv-eight --rationale "Met the target of 12000 rows per second."
+lorebin resolve import.workers --context format=csv --json
 ```
 
 Use `--overrides ID` for a narrower exception and `--supersedes ID` for a replacement. Preserve the evidence.
@@ -109,15 +122,15 @@ Use `--overrides ID` for a narrower exception and `--supersedes ID` for a replac
 | `lorebin list --ready` | Tasks this worker can claim, including eligible independent reviews |
 | `lorebin list --blocked` | Tasks waiting on prerequisites |
 | `lorebin list --mine` | This worker's active claims |
-| `lorebin list --needs-me` | Suggestions and submitted work awaiting a decision |
+| `lorebin list --needs-me` | Incoming suggestions, eligible reviews and plans that are ready or overdue |
 | `lorebin list --records` | Knowledge and completed tasks. Add `--all` for superseded records. |
 | `lorebin list --drafts` | Private changes in this checkout |
 | `lorebin list --all` | Tasks, records, all suggestions and private drafts |
 
 Use `--json` for IDs, counts and ownership. The text view can abbreviate IDs. An ID, unique prefix or slug selects a local item.
 
-- `list --json` groups tasks and suggestions under `.result.work` and `.result.suggestions`. The combined view adds records and drafts. For these views `--limit` caps the whole text display but applies per group with `--json` or `--quiet`.
-- `list --type work --json` includes other workers' tasks. Match `.attempts[].task` to `.result[].id`. Each active attempt has its own `id` and `actor`. Use `list --mine --json` for your claims and `list --ready --tag TAG --json` for available work. An unclaimed task can still be blocked.
+- `list --json` groups tasks and suggestions under `.result.tasks` and `.result.suggestions`. The combined view adds records and drafts. For these views `--limit` caps the whole text display but applies per group with `--json` or `--quiet`.
+- `list --type task --json` includes other workers' tasks. Match `.attempts[].task` to `.result[].id`. Each active attempt has its own `id` and `actor`. Use `list --mine --json` for your claims and `list --ready --tag TAG --json` for available work. An unclaimed task can still be blocked.
 
 For status requests, stop after reading the relevant state. Return IDs and actor names as strings when requested.
 
@@ -148,7 +161,7 @@ lorebin show CLAIM --json
 
 Read the objective, attempts, progress, blockers and next step. Check `.result.attempt` for actor, status and expiry. Renew before expiry with `claim CLAIM --renew --request-id RENEW_KEY`. Stop publishing if ownership changes or the lease expires.
 
-**A retry returns the original receipt, even for an empty poll.** After a lost reply repeat the exact request with the original identity and key. A fresh key starts another operation. A replay saying `active` cannot establish ownership or extend a lease. For an existing receipt, check `show CLAIM --json` and `list --type work --json` without replaying. If the host generation changed, recheck the queue and any external effects before proceeding.
+**A retry returns the original receipt, even for an empty poll.** After a lost reply repeat the exact request with the original identity and key. A fresh key starts another operation. A replay saying `active` cannot establish ownership or extend a lease. For an existing receipt, check `show CLAIM --json` and `list --type task --json` without replaying. If the host generation changed, recheck the queue and any external effects before proceeding.
 
 ### Report, finish or hand off
 
@@ -185,7 +198,7 @@ Use `lorebin edit ID` for interactive editing or `edit ID --help` for scripted c
 
 ### Keep changes private
 
-Use `lorebin add TITLE --type finding --draft --message TEXT --json` even when a joined host is offline. Read `show DRAFT --json` to check the body, target and base before submitting.
+Use `lorebin add TITLE --type fact --draft --message TEXT --json` even when a joined host is offline. Read `show DRAFT --json` to check the body, target and base before submitting.
 
 - A new draft has no target. Use `draft --submit DRAFT --inbox` for review or `draft --submit DRAFT` for an authorized direct write.
 - An edit draft targets a specific revision and cannot be submitted with `--inbox`. A stale submission exits 5 and preserves the draft. Editing its title or notes leaves the base unchanged.
@@ -215,9 +228,9 @@ Use `list --inbox` for incoming suggestions and `list --outbox` for sent ones. A
 | Ask the sender for changes | `lorebin review SUGGESTION --request --message TEXT` |
 | Reply to the recipient | `lorebin review SUGGESTION --reply --message TEXT` |
 | Decline or withdraw | `lorebin dismiss SUGGESTION` or `lorebin dismiss SUGGESTION --withdraw` |
-| Accept one approved observation | `lorebin accept SUGGESTION --type observation --json` |
+| Accept one approved note | `lorebin accept SUGGESTION --type note --json` |
 
-Respect disabled acceptance. Manual acceptance needs approval for that item. Decisions require separate approval and `--type decision`. Only the owner can approve one on a shared project. Preview automatic batches with `accept --automatic --dry-run`. If approval covers one item, accept it by ID and leave other eligible items pending.
+Respect disabled acceptance. Manual acceptance needs approval for that item. Rules require separate approval and `--type rule`. Only the owner can approve one on a shared project. Preview automatic batches with `accept --automatic --dry-run`. If approval covers one item, accept it by ID and leave other eligible items pending.
 
 After acceptance, verify `show SUGGESTION --history --json` and the new item. Use `.result.record_id` from history or standalone acceptance. A shared acceptance returns the new ID in `.result.id`. Keep the suggestion ID for history and the task ID for approving a later result.
 
@@ -227,4 +240,4 @@ For a standalone merge, inspect `accept SUGGESTION --into RECORD --preview --jso
 
 For authorized removal, inspect `remove ID --dry-run --json` for references, attachments and the expected revision. Resolve blockers before using `remove ID --revision HASH`. Check current results afterward. Saved history can remain available.
 
-After a CLI upgrade, `lorebin skill --status` checks installed guides and hooks. Preview changes with `lorebin skill --setup --dry-run`. When asked to update, use `lorebin skill --setup` to refresh unchanged copies. Add `--project` for checkout installations or `--no-hook` to leave hooks alone. Preserve local edits. Codex requires approval in `/hooks` for a new or changed session hook.
+Check installed guides and hooks with `lorebin skill --status`. Preview setup with `lorebin skill --setup --dry-run`. Add `--project` for checkout installations or `--no-hook` to leave hooks alone. Preserve local edits. Codex requires approval in `/hooks` for a new or changed session hook.

@@ -1,6 +1,6 @@
 # Keep the default list focused on open tasks
 
-- TYPE: decision
+- TYPE: rule
 - CREATED: 2026-12-15T17:30:58.860Z
 - UPDATED: 2026-12-15T17:30:58.860Z
 - FILES: src/main.zig, src/List.zig

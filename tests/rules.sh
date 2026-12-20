@@ -13,17 +13,17 @@ problems() {
     test "$code" = 2
 }
 
-old=$("$bin" add "Keep backups for 14 days" --type decision)
-other=$("$bin" add "Discard backups after one week" --type decision)
-note=$("$bin" add "Measure disk usage" --type finding)
-"$bin" add "Count snapshots" --type finding --supersedes "$note" >/dev/null
-"$bin" add "Count bytes" --type finding --supersedes "$note" >/dev/null
-left=$("$bin" add "Keep backups for 7 days" --type decision --supersedes "$old")
+old=$("$bin" add "Keep backups for 14 days" --type rule)
+other=$("$bin" add "Discard backups after one week" --type rule)
+note=$("$bin" add "Measure disk usage" --type fact)
+"$bin" add "Count snapshots" --type fact --supersedes "$note" >/dev/null
+"$bin" add "Count bytes" --type fact --supersedes "$note" >/dev/null
+left=$("$bin" add "Keep backups for 7 days" --type rule --supersedes "$old")
 "$bin" doctor
-right=$("$bin" add "Keep backups for 30 days" --type decision --supersedes "$old")
+right=$("$bin" add "Keep backups for 30 days" --type rule --supersedes "$old")
 problems
 jq -e --arg left "$left" --arg right "$right" '
-    .result | length == 1 and (.[0] | (.reason | contains("competing current decision")) and
+    .result | length == 1 and (.[0] | (.reason | contains("competing current rule")) and
     ((.target == $left and (.path | contains($right))) or (.target == $right and (.path | contains($left)))))
 ' issues >/dev/null
 file=".lorebin/records/$right/RECORD.md"
@@ -37,9 +37,9 @@ jq -e '[.result[].reason] == ["unapproved record cannot supersede"]' issues >/de
 cp approved "$file"
 printf '\nThe backupRetention rule covers every snapshot.\n' >>"$file"
 problems
-jq -e '.result | length == 1 and (.[0].reason | contains("competing current decision"))' issues >/dev/null
+jq -e '.result | length == 1 and (.[0].reason | contains("competing current rule"))' issues >/dev/null
 "$bin" sync >/dev/null
-next=$("$bin" add "Keep backups for 10 days" --type decision --supersedes "$left")
+next=$("$bin" add "Keep backups for 10 days" --type rule --supersedes "$left")
 problems
 jq -e --arg next "$next" --arg right "$right" '
     .result | length == 1 and (.[0] | (.target == $next and (.path | contains($right))) or
@@ -47,7 +47,7 @@ jq -e --arg next "$next" --arg right "$right" '
 ' issues >/dev/null
 "$bin" show "$old" --json | jq -e --arg next "$next" --arg right "$right" '
     .result.superseded_by == ([$next,$right] | sort)' >/dev/null
-"$bin" list --records --type decision --json | jq -e --arg next "$next" --arg right "$right" '
+"$bin" list --records --type rule --json | jq -e --arg next "$next" --arg right "$right" '
     .result | map(select(.conflicts_with)) | length == 2 and
     all((.id == $next and .conflicts_with == $right) or (.id == $right and .conflicts_with == $next))
 ' >/dev/null
@@ -56,31 +56,31 @@ jq -e --arg next "$next" --arg right "$right" '
 printf 'backupRetention();\n' >policy.zig
 "$bin" recall --line policy.zig:1 --limit 1 | grep -Eq "Conflicts with: +$next"
 "$bin" recall --line policy.zig:1 --json | jq -e --arg next "$next" '.result.matches[0].record.conflicts_with == $next' >/dev/null
-merged=$("$bin" add "Keep backups for 21 days" --type decision --supersedes "$next" --supersedes "$right")
+merged=$("$bin" add "Keep backups for 21 days" --type rule --supersedes "$next" --supersedes "$right")
 "$bin" doctor
-"$bin" list --records --type decision --json | jq -e --arg merged "$merged" --arg other "$other" '
+"$bin" list --records --type rule --json | jq -e --arg merged "$merged" --arg other "$other" '
     .result | all(has("conflicts_with") | not) and (map(.id) | sort == ([$merged,$other] | sort))' >/dev/null
 "$bin" show "$old" --json | jq -e --arg merged "$merged" '.result.superseded_by == [$merged]' >/dev/null
 "$bin" recall --line policy.zig:1 --json | jq -e --arg merged "$merged" '
     .result.matches[0].record | .id == $merged and (has("conflicts_with") | not)
 ' >/dev/null
 
-evidence=$("$bin" add "Review the suggested policy" --type finding --source "$other")
+evidence=$("$bin" add "Review the suggested policy" --type fact --source "$other")
 file=".lorebin/records/$other/RECORD.md"
-sed 's/^- TYPE: decision$/- TYPE: finding/' "$file" >reclassified
+sed 's/^- TYPE: rule$/- TYPE: fact/' "$file" >reclassified
 cp reclassified "$file"
 "$bin" sync "$other" >/dev/null
-"$bin" list --records --type finding --json | jq -e --arg id "$other" '.result | any(.id == $id and .type == "finding")' >/dev/null
-"$bin" list --records --type decision --json | jq -e --arg id "$other" '.result | all(.id != $id)' >/dev/null
+"$bin" list --records --type fact --json | jq -e --arg id "$other" '.result | any(.id == $id and .type == "fact")' >/dev/null
+"$bin" list --records --type rule --json | jq -e --arg id "$other" '.result | all(.id != $id)' >/dev/null
 "$bin" show "$evidence" --json | jq -e --arg id "$other" '
     .result.links | any(.kind == "SOURCE" and .target == $id)
 ' >/dev/null
 "$bin" doctor
 
-first=$("$bin" add 'First choice' --type decision --subject sender.limit --value 8 --file settings)
-second=$("$bin" add 'Same choice' --type decision --subject sender.limit --value 8)
+first=$("$bin" add 'First choice' --type rule --subject sender.limit --data '{"limit":8}' --file settings)
+second=$("$bin" add 'Same choice' --type rule --subject sender.limit --data '{"limit":8}')
 "$bin" recall --brief --file settings --json | jq -e '.result.matches[0].record.conflicts_with == null' >/dev/null
-third=$("$bin" add 'Alternative' --type decision --subject sender.limit --value 4)
+third=$("$bin" add 'Alternative' --type rule --subject sender.limit --data '{"limit":4}')
 "$bin" recall --brief --file settings --limit 1 --json >indexed
 jq -e --arg third "$third" '.result.matches[0].record.conflicts_with == $third' indexed >/dev/null
 "$bin" search 'Same choice' --json | jq -e --arg second "$second" --arg third "$third" '.result.matches | any(.record.id == $second and .record.conflicts_with == $third)' >/dev/null

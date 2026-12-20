@@ -1,6 +1,6 @@
 # 0.11 - Make shared CLI flags behave consistently
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-16T02:08:23.019Z
 - UPDATED: 2026-12-16T02:54:42.099Z

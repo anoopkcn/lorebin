@@ -1,6 +1,6 @@
 # Prevent TODO conversion from recording a truncated filename
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-16T10:59:40.285Z
 - UPDATED: 2026-12-16T11:08:05.478Z

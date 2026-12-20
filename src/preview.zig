@@ -78,7 +78,7 @@ const Stats = extern struct {
 };
 
 pub const Estimate = extern struct {
-    observation_key: u64 = 0,
+    dedup_key: u64 = 0,
     all: Stats = .{},
     filtered: Stats = .{},
     score: u32 = 0,
@@ -160,8 +160,8 @@ pub fn rank(api: [*c]const sql.Fts5ExtensionApi, fts: ?*sql.Fts5Context, ctx: ?*
         previous = span.end;
     }
     if (title_size == 0) return;
-    if (n == 3 and mem.eql(u8, bytes(args[2]) orelse return, "observation"))
-        result.observation_key = Record.observationHash(text, body);
+    if (n == 3 and mem.eql(u8, bytes(args[2]) orelse return, "note"))
+        result.dedup_key = Record.dedupHash(text, body);
     for (phrases, 0..) |*phrase, i| {
         if (phrase.col >= 0) return;
         result.score += @intCast(phrase.best.weight);

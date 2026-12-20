@@ -1,6 +1,6 @@
 # Keep ongoing activity in the inbox and project knowledge and completed work in records
 
-- TYPE: decision
+- TYPE: rule
 - CREATED: 2026-12-20T04:05:56.971Z
 - UPDATED: 2026-12-20T04:05:56.971Z
 - FILES: src/commands.zig, src/main.zig, src/help.zig, tests/lifecycle.sh

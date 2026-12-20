@@ -61,13 +61,13 @@ function prepare(dir, arm, task, history=notes) {
     fs.mkdirSync(cwd)
     lorebin('project','--init')
     if (history === notes) {
-      for (const [title,body] of notes) lorebin('add','--type','finding',title,'--message',body)
+      for (const [title,body] of notes) lorebin('add','--type','fact',title,'--message',body)
     } else {
       for (const [i,[title,body]] of history.entries()) {
         const record = path.join(cwd,'.lorebin','records',String(i+1).padStart(12,'0'))
         fs.mkdirSync(record)
         const time = new Date(Date.UTC(2020,0,1)+i).toISOString()
-        write(path.join(record,'RECORD.md'),'# '+title+'\n\n- TYPE: finding\n- CREATED: '+time+'\n- UPDATED: '+time+'\n\n'+body+'\n')
+        write(path.join(record,'RECORD.md'),'# '+title+'\n\n- TYPE: fact\n- CREATED: '+time+'\n- UPDATED: '+time+'\n\n'+body+'\n')
       }
       lorebin('sync')
     }

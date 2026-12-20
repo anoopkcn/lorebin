@@ -2,7 +2,7 @@ const std = @import("std");
 const mem = std.mem;
 const Str = []const u8;
 
-pub const Metric = struct { name: Str, value: f64 };
+pub const Metric = struct { name: Str, value: f64, unit: ?Str = null };
 
 pub const SuggestionState = struct {
     pub const Status = enum { pending, accepting, accepted, dismissed, withdrawn };
@@ -37,29 +37,107 @@ pub const State = union(enum) {
     }
 };
 
-pub const Content = union(enum) {
-    observation: struct { command: ?Str, metrics: []const Metric, producer: ?Str = null, run: ?Str = null, event: ?Str = null, unit: ?Str = null },
-    finding: struct { claim: Str, evidence: ?Str },
-    decision: struct { value: Str, rationale: ?Str, recheck: ?Str },
-    constraint: struct { rule: Str },
-    work: struct { objective: Str, closed: bool, next: ?Str },
+pub const Kind = enum { task, note, fact, rule };
+
+pub const Data = struct {
+    value: std.json.Value = .{ .object = .empty },
+    bytes: Str = "{}",
+
+    const Order = struct {
+        keys: []const Str,
+
+        pub fn lessThan(order: Order, a: usize, b: usize) bool {
+            return mem.lessThan(u8, order.keys[a], order.keys[b]);
+        }
+    };
+
+    pub fn normalize(value: *std.json.Value, depth: usize) !void {
+        if (depth > 32) return error.InvalidInput;
+        switch (value.*) {
+            .object => |*obj| {
+                obj.sortUnstable(Order{ .keys = obj.keys() });
+                for (obj.values()) |*child| try normalize(child, depth + 1);
+            },
+            .array => |a| for (a.items) |*child| try normalize(child, depth + 1),
+            .number_string => |v| if (mem.findAny(u8, v, "eE.") != null) return error.InvalidInput,
+            else => {},
+        }
+    }
+
+    pub fn parse(arena: mem.Allocator, text: Str) !Data {
+        var value = std.json.parseFromSliceLeaky(std.json.Value, arena, text, .{}) catch return error.InvalidInput;
+        if (value != .object) return error.InvalidInput;
+        try normalize(&value, 0);
+        const bytes = try std.json.Stringify.valueAlloc(arena, value, .{});
+        return .{ .value = value, .bytes = bytes };
+    }
+
+    pub fn jsonStringify(data: Data, writer: *std.json.Stringify) !void {
+        try writer.write(data.value);
+    }
+
+    pub fn empty(data: Data) bool {
+        return data.value.object.count() == 0;
+    }
+
+    pub fn metric(name: Str, entry: std.json.Value) ?Metric {
+        const amount = if (entry == .object) entry.object.get("value") orelse return null else entry;
+        const unit = if (entry == .object) entry.object.get("unit") orelse return null else null;
+        return .{
+            .name = name,
+            .value = switch (amount) {
+                .integer => |n| @floatFromInt(n),
+                .float => |n| n,
+                else => return null,
+            },
+            .unit = if (unit) |v| if (v == .string) v.string else return null else null,
+        };
+    }
+
+    pub fn displayMetrics(data: Data, arena: mem.Allocator, kind: Kind) ![]const Metric {
+        if (kind != .note or data.empty()) return &.{};
+        const obj = data.value.object;
+        const values = try arena.alloc(Metric, obj.count());
+        for (obj.keys(), obj.values(), values) |name, entry, *item| {
+            if (entry == .object and entry.object.count() != 2) return &.{};
+            item.* = metric(name, entry) orelse return &.{};
+        }
+        return values;
+    }
+
+    pub fn hasMetric(data: Data) bool {
+        var entries = data.value.object.iterator();
+        while (entries.next()) |pair| if (metric(pair.key_ptr.*, pair.value_ptr.*) != null) return true;
+        return false;
+    }
+};
+
+pub const Execution = struct {
+    command: ?Str = null,
+    producer: ?Str = null,
+    run: ?Str = null,
+    event: ?Str = null,
+};
+
+pub const Content = struct {
+    data: Data = .{},
+    execution: Execution = .{},
+    evidence: ?Str = null,
+    rationale: ?Str = null,
+    recheck: ?Str = null,
+    next: ?Str = null,
 
     pub fn preview(content: Content, max_bytes: usize) Content {
         var result = content;
-        const text: *?Str = switch (result) {
-            .decision => |*v| &v.rationale,
-            .finding => |*v| &v.evidence,
-            .work => |*v| &v.next,
-            .observation, .constraint => return result,
-        };
-        if (text.*) |body| {
-            if (body.len > max_bytes) text.* = null;
+        inline for (.{ "evidence", "rationale", "next" }) |key| {
+            if (@field(result, key)) |text| if (text.len > max_bytes) {
+                @field(result, key) = null;
+            };
         }
         return result;
     }
 };
 
-pub const Kind = std.meta.Tag(Content);
 pub const Applicability = enum { matches, changed, unknown };
 
 pub fn validName(name: Str) bool {
@@ -81,7 +159,7 @@ pub const Condition = struct {
 
     pub fn parse(text: Str) !Condition {
         const name, const value = mem.cutScalar(u8, text, '=') orelse return error.InvalidInput;
-        if (!validName(name) or value.len == 0 or value.len != mem.trim(u8, value, " \t").len or mem.find(u8, value, "<!--") != null) return error.InvalidInput;
+        if (!validName(name) or value.len == 0 or value.len != mem.trim(u8, value, " \t").len or mem.findAny(u8, value, "\n\r\x00") != null or mem.find(u8, value, "<!--") != null) return error.InvalidInput;
         return .{ .name = name, .value = value };
     }
 
@@ -107,58 +185,44 @@ pub fn compare(conditions: []const Condition, context: []const Condition) Applic
 pub const Fields = struct {
     subject: ?Str = null,
     conditions: std.ArrayList(Condition) = .empty,
-    value: ?Str = null,
-    command: ?Str = null,
-    producer: ?Str = null,
-    run: ?Str = null,
-    event: ?Str = null,
-    unit: ?Str = null,
-    metrics: std.ArrayList(Metric) = .empty,
+    data: ?Data = null,
+    execution: Execution = .{},
 
     pub fn property(fields: *Fields, arena: mem.Allocator, key: Str, value: Str) !bool {
-        inline for (.{ "producer", "run", "event", "unit" }, .{ "PRODUCER", "RUN", "EVENT", "UNIT" }) |field, label| {
-            if (mem.eql(u8, key, label)) {
-                if (@field(fields, field) != null or value.len == 0) return error.InvalidInput;
-                @field(fields, field) = value;
+        inline for (@typeInfo(Execution).@"struct".field_names) |name| {
+            const label = comptime blk: {
+                var buf: [name.len]u8 = undefined;
+                _ = std.ascii.upperString(&buf, name);
+                break :blk buf;
+            };
+            if (mem.eql(u8, key, &label)) {
+                if (@field(fields.execution, name) != null or value.len == 0) return error.InvalidInput;
+                @field(fields.execution, name) = value;
                 return true;
             }
         }
         if (mem.eql(u8, key, "SUBJECT")) {
             if (fields.subject != null or !validName(value)) return error.InvalidInput;
             fields.subject = value;
-        } else if (mem.eql(u8, key, "WHEN")) {
+        } else if (mem.eql(u8, key, "CONTEXT")) {
             try Condition.add(&fields.conditions, arena, value);
-        } else if (mem.eql(u8, key, "VALUE")) {
-            if (fields.value != null or value.len == 0) return error.InvalidInput;
-            fields.value = value;
-        } else if (mem.eql(u8, key, "COMMAND")) {
-            if (fields.command != null or value.len == 0) return error.InvalidInput;
-            fields.command = value;
-        } else if (mem.eql(u8, key, "METRIC")) {
-            const pair = Condition.parse(value) catch return error.InvalidMetric;
-            for (fields.metrics.items) |other| if (mem.eql(u8, pair.name, other.name)) return error.DuplicateMetric;
-            const number = std.fmt.parseFloat(f64, pair.value) catch return error.InvalidMetric;
-            if (!std.math.isFinite(number)) return error.InvalidMetric;
-            try fields.metrics.append(arena, .{ .name = pair.name, .value = number });
+        } else if (mem.eql(u8, key, "DATA")) {
+            if (fields.data != null) return error.InvalidInput;
+            fields.data = try Data.parse(arena, value);
         } else return false;
         return true;
     }
 
-    pub fn content(fields: Fields, kind: Kind, title: Str, status: ?Str, sections: anytype) !Content {
-        if ((fields.producer == null) != (fields.run == null) or (fields.event != null and fields.run == null) or (kind != .observation and (fields.run != null or fields.unit != null))) return error.InvalidIdentity;
-        if (kind != .observation and fields.metrics.items.len != 0) return error.MetricRequiresObservation;
-        if (kind != .observation and fields.command != null) return error.CommandRequiresObservation;
-        if (kind != .decision and kind != .constraint and fields.value != null) return error.InvalidValueType;
-        return switch (kind) {
-            .observation => .{ .observation = .{ .command = fields.command, .metrics = fields.metrics.items, .producer = fields.producer, .run = fields.run, .event = fields.event, .unit = fields.unit } },
-            .finding => .{ .finding = .{ .claim = title, .evidence = section(sections, "Evidence") } },
-            .decision => .{ .decision = .{
-                .value = fields.value orelse title,
-                .rationale = section(sections, "Rationale"),
-                .recheck = section(sections, "Recheck when"),
-            } },
-            .constraint => .{ .constraint = .{ .rule = fields.value orelse title } },
-            .work => .{ .work = .{ .objective = title, .closed = mem.eql(u8, status orelse "", "CLOSED"), .next = section(sections, "Next step") } },
+    pub fn content(fields: Fields, sections: anytype) !Content {
+        const run = fields.execution;
+        if ((run.producer == null) != (run.run == null) or (run.event != null and run.run == null)) return error.InvalidIdentity;
+        return .{
+            .data = fields.data orelse .{},
+            .execution = run,
+            .evidence = section(sections, "Evidence"),
+            .rationale = section(sections, "Rationale"),
+            .recheck = section(sections, "Recheck"),
+            .next = section(sections, "Next step"),
         };
     }
 

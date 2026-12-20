@@ -115,7 +115,7 @@ pub const overview =
     \\  lorebin <command> [arguments] [options]
     \\
     \\Everyday commands:
-    \\  add         Create work or save knowledge
+    \\  add         Create a task or save knowledge
     \\  list        Show open tasks and incoming suggestions
     \\  show        Read an item
     \\  edit        Update an item
@@ -128,6 +128,7 @@ pub const overview =
     \\  dismiss     Decline or withdraw a suggestion
     \\  review      Review an item or check Git changes
     \\  draft       Manage private drafts
+    \\  timeline    View past actions or plan a check
     \\
     \\Work:
     \\  claim       Take a task or manage a claim
@@ -166,11 +167,11 @@ pub const all = blk: {
 
 test "the menu highlights everyday commands and the reference covers every command" {
     @setEvalBranchQuota(500000);
-    try std.testing.expectEqual(26, commands.public_commands.len);
+    try std.testing.expectEqual(27, commands.public_commands.len);
     inline for (commands.public_commands) |cmd| {
         const name = comptime cmd.path();
         const featured = switch (cmd) {
-            .add, .list, .show, .edit, .search, .recall, .suggestion, .review, .draft, .work => true,
+            .add, .list, .show, .edit, .search, .recall, .suggestion, .review, .draft, .timeline, .task => true,
             .record => |action| action == .remove,
             else => false,
         };
@@ -203,16 +204,16 @@ const body_input = "--message TEXT | --stdin | --edit";
 const body = [_]Option{.{ body_input, "Supply the Markdown body" }};
 const applicability = [_]Option{
     .{ "--subject PATH", "Group records by a name such as sender.batch" },
-    .{ "--when KEY=VALUE ...", "Restrict applicability" },
+    .{ "--context KEY=VALUE ...", "Restrict applicability" },
     .{ "--scope TEXT", "Describe when this applies" },
-    .{ "--recheck TEXT", "Say when to retest or reconsider a decision" },
+    .{ "--recheck TEXT", "Say when to retest or reconsider a rule" },
 };
 const knowledge = [_]Option{
-    .{ "--value TEXT", "Set a decision value or constraint rule" },
+    .{ "--data JSON", "Store a JSON object on any memory" },
     .{ "--command TEXT", "Record a command without running it" },
-    .{ "--metric KEY=NUM ...", "Record numeric measurements" },
-    .{ "--evidence TEXT", "Give supporting evidence for a finding" },
-    .{ "--rationale TEXT", "Explain a decision" },
+    .{ "--metric KEY=NUM ...", "Record measurements on a note" },
+    .{ "--evidence TEXT", "Give supporting evidence" },
+    .{ "--rationale TEXT", "Explain a rule" },
 };
 const local = [_]Option{
     .{ "--tag TAG", "Add a label (repeatable)" },
@@ -221,27 +222,27 @@ const local = [_]Option{
 };
 const links = [_]Option{
     .{ "--based-on ID", "Cite a reason for this record" },
-    .{ "--constrained-by ID", "Link a constraint" },
+    .{ "--constrained-by ID", "Link a fact describing a limit" },
     .{ "--contradicts ID", "Link a competing claim" },
     .{ "--derived-from ID", "Link the original record" },
     .{ "--supports ID", "Connect evidence to a claim" },
-    .{ "--informs ID", "Connect a finding to a decision" },
+    .{ "--informs ID", "Connect a fact to a rule" },
     .{ "--produces ID", "Connect work to an outcome" },
 };
-const decisions = [_]Option{
-    .{ "--overrides ID", "Override a broader decision on this subject" },
+const rules = [_]Option{
+    .{ "--overrides ID", "Override a broader rule on this subject" },
     .{ "--supersedes ID", "Replace a record of the same kind (repeatable)" },
 };
-const observation = [_]Option{
+const note = [_]Option{
     .{ "--unit NAME", "Measurement unit, such as utc_ms or utc_s" },
-    .{ "--producer NAME --run ID [--event ID]", "Identify an observation" },
+    .{ "--producer NAME --run ID [--event ID]", "Identify a note" },
 };
-const work_requirements = [_]Option{
+const task = [_]Option{
     .{ "--review human|independent|both", "Require review before closing work" },
     .{ "--require-check", "Require a passing check on this attempt" },
     .{ "--depends-on ID", "Name a prerequisite (repeatable)" },
+    .{ "--next TEXT", "Leave a concrete next step" },
 };
-const work = work_requirements ++ [_]Option{.{ "--next TEXT", "Leave a concrete next step" }};
 const creation = body ++ local ++ applicability ++ [_]Option{
     .{ "--draft", "Save privately until submission" },
     .{ "--slug NAME", "Choose a unique lowercase name" },
@@ -317,7 +318,7 @@ pub const similar = page("Find related records and inbox suggestions.", "search 
     \\Each other project contributes one checkout. Only this project's inbox
     \\is included, and only when this project is in scope.
     \\
-    \\Matches include closed work items and omit superseded records.
+    \\Matches include closed tasks and omit superseded records.
     \\Each record counts once toward the limit.
     \\Run 'lorebin sync' in each checkout changed outside Lorebin.
     \\Compare revisions if checkouts disagree. If .incomplete is true in JSON,
@@ -360,12 +361,12 @@ fn suggestionAction(action: commands.Suggestion) Page {
         .accept => page("Approve a suggestion or a submitted result.", "accept (ID | --automatic [--dry-run])", &.{
             .{ "--type TYPE", "Require this suggestion type" },
             .{ "--revision HASH", "Require this task revision or merge preview" },
-            .{ "--into RECORD --preview", "Preview a standalone merge into work or a finding" },
+            .{ "--into RECORD --preview", "Preview a standalone merge into a task or fact" },
             .{ "--into RECORD --revision HASH", "Apply the preview and keep the record's status" },
         },
             \\Use --automatic without an ID to apply the project's automatic
-            \\acceptance rules to work suggestions and observations. Preview the
-            \\batch with 'lorebin accept --automatic --dry-run'. Decisions always
+            \\acceptance rules to task suggestions and notes. Preview the
+            \\batch with 'lorebin accept --automatic --dry-run'. Rules always
             \\require separate approval.
             \\
             \\For a task awaiting human review, check the change and its revision
@@ -373,10 +374,10 @@ fn suggestionAction(action: commands.Suggestion) Page {
             \\review if the task requires both.
             \\
             \\For a suggestion, check 'search --similar --id ID' and 'policy' first.
-            \\Use --type observation to accept a measurement. A type mismatch exits 4.
-            \\A decision requires --type decision and approval for that choice.
+            \\Use --type note to accept a measurement. A type mismatch exits 4.
+            \\A rule requires --type rule and approval for that choice.
             \\
-            \\Accepting a work suggestion returns its task ID. Use that ID to
+            \\Accepting a task suggestion returns its task ID. Use that ID to
             \\approve a later submission. The suggestion ID still works for claim,
             \\reopen and show --handoff. Its history links to the task.
             \\
@@ -388,12 +389,12 @@ fn suggestionAction(action: commands.Suggestion) Page {
         ),
         .dismiss => page("Decline or withdraw a pending suggestion.", "dismiss ID", &.{
             .{ "--withdraw", "Retract a suggestion you sent" },
-            .{ "--message TEXT", "Explain the decision to the other party" },
+            .{ "--message TEXT", "Explain your response to the other party" },
         }, "Omit --withdraw to decline a suggestion in your inbox."),
     };
 }
 
-fn workAction(action: commands.Work) Page {
+fn taskAction(action: commands.Task) Page {
     return switch (action) {
         .list, .renew, .release => unreachable,
         .claim => page("Take a task or manage an active claim.", "claim [TASK | CLAIM]", &.{
@@ -417,9 +418,11 @@ fn workAction(action: commands.Work) Page {
             \\  lorebin claim a-0123456789ab --renew --lease 600
             \\  lorebin claim a-0123456789ab --release --reason "Waiting for logs"
         ),
-        .report => page("Save an observation for this attempt.", "report CLAIM", &(body ++ [_]Option{
-            .{ "--title TITLE", "Name the observation" },
+        .report => page("Save a note for this attempt.", "report CLAIM", &(body ++ [_]Option{
+            .{ "--title TITLE", "Name the note" },
+            .{ "--data JSON", "Store a JSON object on the note" },
             .{ "--metric NAME=NUMBER", "Record a measurement (repeatable)" },
+            .{ "--unit NAME", "Set the unit for all supplied metrics" },
             .{ "--check passed|failed", "Report a check you ran for this attempt" },
         }), "Example:\n  lorebin report a-0123456789ab --metric rows=128 --check passed"),
         .finish => sharedPage(&.{.verification}, "Complete an attempt and apply the task's review policy.", "finish CLAIM", &(body ++ [_]Option{
@@ -448,10 +451,9 @@ fn recordAction(action: commands.Record) Page {
             .{ "--message TEXT | --stdin", "Supply text for a section or suggestion" },
             .{ "--clear SECTION", "Remove the section and its subsections" },
             .{ "--subject PATH | --remove-subject", "" },
-            .{ "--when KEY=VALUE | --remove-when KEY", "" },
-            .{ "--value TEXT | --remove-value", "" },
+            .{ "--context KEY=VALUE | --remove-context KEY", "" },
+            .{ "--data JSON | --remove-data", "" },
             .{ "--command TEXT | --remove-command", "" },
-            .{ "--metric KEY=NUM | --remove-metric KEY", "" },
             .{ "--add-file PATH", "" },
             .{ "--remove-file PATH", "" },
         } ++ edit_links), verification_details ++ "\n\n" ++
@@ -459,7 +461,7 @@ fn recordAction(action: commands.Record) Page {
             \\Lorebin opens VISUAL or EDITOR for records and pending local suggestions.
             \\Keep the original CREATED value when editing a record.
             \\
-            \\Conditions and metrics are updated by name. Close any open code fence
+            \\Update context by key. Replace data as a whole. Close any code fence
             \\or HTML comment before adding a new section. A changed record gets a
             \\new UPDATED timestamp and keeps its original CREATED.
             \\
@@ -506,7 +508,7 @@ fn recordAction(action: commands.Record) Page {
 
 pub fn command(cmd: Command) Page {
     return switch (cmd) {
-        .work => |a| workAction(a),
+        .task => |a| taskAction(a),
         .record => |a| recordAction(a),
         .suggestion => |a| suggestionAction(a),
         .project => project,
@@ -518,7 +520,7 @@ pub fn command(cmd: Command) Page {
         .policy => page("Show automation rules and access grants or change one setting.", "policy", &.{
             .{ "--acceptance manual|automatic|disabled", "Set how suggestions are accepted" },
             .{ "--from NAME", "Accept automatically only from this sender" },
-            .{ "--type work|observation", "Limit automatic acceptance to one type" },
+            .{ "--type task|note", "Limit automatic acceptance to one type" },
             .{ "--require metric|command|subject", "Require evidence for automatic acceptance" },
             .{ "--checks optional|required", "Set the default for task checks" },
             .{ "--offline SECONDS", "Allow cached reads for this long" },
@@ -531,7 +533,7 @@ pub fn command(cmd: Command) Page {
             \\'lorebin accept --automatic --dry-run'.
             \\
             \\  lorebin policy --grant tester --role worker
-            \\  lorebin policy --acceptance automatic --from tester --type observation
+            \\  lorebin policy --acceptance automatic --from tester --type note
         ),
         .list => page("Browse ongoing activity or saved results.", "list", &.{
             .{ "--inbox", "Show incoming suggestions" },
@@ -541,7 +543,10 @@ pub fn command(cmd: Command) Page {
             .{ "--ready", "Show available tasks" },
             .{ "--mine", "Show tasks you currently hold" },
             .{ "--blocked", "Show tasks waiting for prerequisites" },
-            .{ "--needs-me", "Show suggestions and work awaiting your decision" },
+            .{ "--needs-me", "Show incoming suggestions, reviews and due or ready plans" },
+            .{ "--context KEY=VALUE", "Check for changed conditions with --needs-me" },
+            .{ "--tool NAME=VERSION", "Check for tool changes with --needs-me" },
+            .{ "--dependency NAME=VERSION", "Check dependencies with --needs-me" },
             .{ "--drafts", "Show private drafts in this checkout" },
             .{ "--status STATE", "Filter suggestions by status" },
             .{ "--type TYPE", choices(Record.Kind, ", ") },
@@ -563,14 +568,14 @@ pub fn command(cmd: Command) Page {
             \\
             \\Brackets show the content type. Status and direction follow the
             \\title and slug. An incoming task suggestion appears in the overview
-            \\with [work] before the title and 'received' after it.
+            \\with [task] before the title and 'received' after it.
             \\
             \\In the overview and combined view, --limit caps the displayed rows.
             \\With --json or --quiet, the limit applies separately to each group.
             \\
-            \\Use --type work to inspect the queue. With --json, match each
+            \\Use --type task to inspect the queue. With --json, match each
             \\top-level .attempts entry to a task by its ID in .result.
-            \\Use 'show ID --handoff' to read the next step on open work.
+            \\Use 'show ID --handoff' to read the next step on open task.
             \\
             \\Local suggestions appear in the inbox. In shared projects, your
             \\own suggestions appear in the outbox. Add --all to either view
@@ -578,38 +583,64 @@ pub fn command(cmd: Command) Page {
             \\accepting, accepted, dismissed or withdrawn suggestions.
             \\
             \\  lorebin list --ready --tag import
-            \\  lorebin list --records --type decision
+            \\  lorebin list --records --type rule
             \\  lorebin list --inbox
             \\  lorebin list --outbox --all
+        ),
+        .timeline => page("Read a memory's timeline or manage a planned action.", "timeline ID [ACTION]", &.{
+            .{ "--plan NAME", "Plan an action, such as verify" },
+            .{ "--changed KEY[=VALUE]", "Watch a context key or give its baseline" },
+            .{ "--closed TASK", "Wait for a prerequisite task to close" },
+            .{ "--due DATE", "Set YYYY-MM-DD or a UTC timestamp" },
+            .{ "--start ACTION", "Start a ready plan as the current actor" },
+            .{ "--context KEY=VALUE", "Supply current conditions for a start" },
+            .{ "--tool NAME=VERSION", "Supply a tool version" },
+            .{ "--dependency NAME=VERSION", "Supply a dependency version" },
+            .{ "--complete ACTION", "Finish an action you started" },
+            .{ "--outcome succeeded|failed", "Record the outcome (default succeeded)" },
+            .{ "--note ID", "Cite a note at its current revision" },
+            .{ "--cancel ACTION", "Cancel an unfinished plan" },
+            .{ "--data JSON", "Add a JSON object when planning or completing" },
+            .{ "--revision HASH", "Require this record revision" },
+        },
+            \\A changed value must differ from the saved baseline. A missing
+            \\value leaves the action waiting. A due date never bypasses a trigger.
+            \\Plans stay on their original content revision. Cancel an obsolete
+            \\plan and create a new one after editing the memory.
+            \\
+            \\  lorebin timeline parser --plan verify --changed tool.zig
+            \\  lorebin list --needs-me --tool zig=0.18.0
+            \\  lorebin timeline parser --start ACTION --tool zig=0.18.0
+            \\  lorebin timeline parser --complete ACTION --note NOTE
         ),
         .status => page("Show project and work state.", "status", &.{}, ""),
         .serve => page("Share a project with other machines.", "serve [--listen IP:PORT|unix[:PATH]] [--restore]", &.{}, "Listens on loopback by default. Use --listen unix:PATH to listen on a Unix\nsocket that only your user can open. Plain unix selects\n.lorebin/state/serve.sock. Grant credentials with policy --grant before\nconnecting. Use --restore only when bringing a restored backup online to\ninvalidate prior leases.\n\nExamples:\n  lorebin serve --listen 127.0.0.1:7474\n  lorebin serve --listen unix"),
         .completion => page("Generate shell completion.", "completion bash|zsh|fish", &.{}, ""),
         .help, .version => unreachable,
-        .resolve => page("Resolve one subject using explicit conditions and overrides.", "resolve SUBJECT [--when KEY=VALUE ...]", &versions,
-            \\Only an approved, applicable decision can supply a value. Conditions
-            \\use exact text. Supply --when KEY=VALUE for each condition.
+        .resolve => page("Resolve one subject using explicit conditions and overrides.", "resolve SUBJECT [--context KEY=VALUE ...]", &versions,
+            \\An applicable rule returns its entire data object. Conditions
+            \\use exact text. Supply --context KEY=VALUE for each condition.
             \\Missing context can make the answer unknown.
             \\Check Missing context (.result.missing in JSON) for condition names.
             \\Resolve each context separately. Conflicts and unknowns supply no value.
-            \\Reconsideration criteria are reminders. They never change the value.
+            \\Matching rules must agree on the whole object. Key order is ignored.
             \\Use --tool NAME=VERSION or --dependency NAME=VERSION to compare checks.
-            \\  lorebin resolve sender.batch_size --when driver=2 --when lane=priority
+            \\  lorebin resolve sender.batch_size --context driver=2 --context lane=priority
         ),
         .explain, .ref => unreachable,
-        .recall => page("Recall evidence and decisions. Lookups are local by default.", "recall [QUERY]", &([_]Option{
+        .recall => page("Recall evidence and rules. Lookups are local by default.", "recall [QUERY]", &([_]Option{
             .{ "--producer NAME --run ID --metric NAME", "Look up a specific run with --subject" },
             .{ "--event ID | --from ID --to ID", "Read a measurement or elapsed seconds" },
             .{ "--connected", "Include leads from enabled direct connections (text only)" },
             .{ "--file PATH | --line PATH:LINE | --subject PATH", "" },
-            .{ "--when KEY=VALUE ...", "Supply subject conditions" },
-            .{ "--brief", "Keep one main passage and shorten numeric observations" },
+            .{ "--context KEY=VALUE ...", "Supply subject conditions" },
+            .{ "--brief", "Keep one main passage and shorten numeric notes" },
             .{ "--limit N", "Limit records (10 for subjects, otherwise 3)" },
             .{ "--max-bytes N", "Share N bytes across passages (default 2400)" },
         } ++ versions),
             \\A matching dotted subject takes precedence over plain text. Use
             \\--subject to select a parent and its descendants without text fallback.
-            \\Decisions on the exact subject are resolved before the result limit.
+            \\Rules on the exact subject are resolved before the result limit.
             \\Use the heading (.result.resolution in JSON) to check the choice.
             \\With --connected, even a dotted query is text. The best local match
             \\gets first use of the shared budget. Check outside leads locally.
@@ -632,17 +663,17 @@ pub fn command(cmd: Command) Page {
             \\Use 'verify ID' for all conditions. Run 'sync' after external edits.
             \\
             \\Examples:
-            \\  lorebin recall sender.batch_size --when driver=2
+            \\  lorebin recall sender.batch_size --context driver=2
             \\  lorebin recall --connected "relay m6 parallel requests"
             \\  lorebin recall --brief "Why did sendPacket fail in src/net.zig:24?"
             \\  lorebin recall --brief --file src/index.zig --dependency sqlite=3
             \\  lorebin recall --line src/net.zig:24
         ),
-        .add => sharedPage(&.{ .creation, .verification }, "Create work or save knowledge. The default type is work.", "add TITLE", &([_]Option{
+        .add => sharedPage(&.{ .creation, .verification }, "Create a task or save knowledge. The default type is task.", "add TITLE", &([_]Option{
             .{ "--type TYPE", choices(Record.Kind, ", ") },
-        } ++ work ++ observation ++ knowledge ++ decisions),
+        } ++ task ++ note ++ knowledge ++ rules),
             \\By default, add opens a task. A metric, command or producer
-            \\implies an observation unless you specify --type.
+            \\implies a note unless you specify --type.
             \\
             \\Use --inbox for approval before work can start or knowledge takes
             \\effect. Use --review for approval before a task can finish. With
@@ -658,16 +689,16 @@ pub fn command(cmd: Command) Page {
             \\Use --slug, --origin and verification options on direct entries.
             \\To name a pending local suggestion, use 'edit ID --slug NAME'.
             \\
-            \\For decisions, --value sets the choice and --rationale explains it.
-            \\Use --when for conditions, --supersedes to revise a choice and
+            \\For rules, --data sets the choice and --rationale explains it.
+            \\Use --context for conditions, --supersedes to revise a choice and
             \\--overrides for a narrower exception.
             \\
             \\Examples:
             \\  lorebin add "Fix the retry logic" --slug retry-fix --review both
             \\  lorebin add "Update documentation" --depends-on retry-fix
             \\  lorebin add "Investigate timeouts" --inbox
-            \\  lorebin add "Retries cause delays" --type finding --evidence "Replay took 8s."
-            \\  lorebin add "Limit retries" --type decision --subject upload.retries --value 3
+            \\  lorebin add "Retries cause delays" --type fact --evidence "Replay took 8s."
+            \\  lorebin add "Limit retries" --type rule --subject upload --data '{"retries":3}'
             \\
         ++ "\n" ++ verification_details),
         .review => page("Review a suggestion, request changes, reply or check Git changes.", "review (ID | --diff | --staged | --commit COMMIT)", &.{
@@ -713,10 +744,10 @@ pub fn command(cmd: Command) Page {
             .{ "--reverse", "Follow links to affected items with --explain" },
             .{ "--depth N", "Follow at most N levels with --explain (default 5)" },
             .{ "--limit N", "Show at most N items with --explain (default 30)" },
-            .{ "--when KEY=VALUE ...", "Set conditions for --explain" },
+            .{ "--context KEY=VALUE ...", "Set conditions for --explain" },
         } ++ versions),
             \\Read the title and summary first, followed by details for the item.
-            \\Tasks show the next step and any blockers. Observations show metrics
+            \\Tasks show the next step and any blockers. Notes show metrics
             \\and the recorded command. Use --brief for a short summary, --full for
             \\the complete item or --json for scripts. For an open task, use
             \\--handoff for attempts, progress, blockers and next steps.
@@ -736,7 +767,7 @@ pub fn command(cmd: Command) Page {
             \\
             \\With --references, use PROJECT/ID to find qualified mentions in
             \\this checkout. With --explain, follow supporting records and earlier
-            \\decisions. Use --tool and --dependency to compare versions.
+            \\rules. Use --tool and --dependency to compare versions.
             \\
             \\  lorebin show config --history
             \\  lorebin show config --references
@@ -778,8 +809,8 @@ pub fn command(cmd: Command) Page {
             .{ "--brief", "Show only IDs and titles" },
             .{ "--full", "Show all passages, record paths and reasons for each match" },
             .{ "--max-bytes N", "Limit the total size of passages and headings" },
-            .{ "--type TYPE", "Filter by work, observation, finding, decision or constraint" },
-            .{ "--status STATE", "Filter by open or closed work items" },
+            .{ "--type TYPE", "Filter by task, note, fact or rule" },
+            .{ "--status STATE", "Filter by open or closed task items" },
             .{ "--tag TAG", "Match a tag" },
             .{ "--limit N", "Return at most N matching records" },
             .{ "--file PATH", "Match a project-relative path in a record's FILES" },
@@ -816,11 +847,11 @@ pub fn command(cmd: Command) Page {
             \\  lorebin search "broken links" --connected --depth 2
             \\  lorebin search "broken links" --global
         ),
-        .doctor => page("Check links, decision conflicts and task handoffs.", "doctor", &.{},
-            \\Report duplicate slugs, missing targets, invalid dependencies, cycles and closed work items
-            \\with a nonempty Next step section. Flag SUPERSEDES on work, between
+        .doctor => page("Check links, rule conflicts and task handoffs.", "doctor", &.{},
+            \\Report duplicate slugs, missing targets, invalid dependencies, cycles and closed task items
+            \\with a nonempty Next step section. Flag SUPERSEDES on tasks, between
             \\different record types or on replacements marked as unapproved.
-            \\Flag current decisions that replace the same earlier decision, even
+            \\Flag current rules that replace the same earlier rule, even
             \\through a chain of replacements. Also flag different values for
             \\the same subject and conditions. Review the choices before resolving them.
             \\

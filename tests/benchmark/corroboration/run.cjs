@@ -13,7 +13,7 @@ const local='000000000098'
 
 function markdown(r) {
   const at=new Date(Date.UTC(2026,0,1)+Number(r.id)).toISOString()
-  const meta=['# '+r.title,'','- TYPE: observation','- CREATED: '+at,'- SUBJECT: import.count','- WHEN: release='+(r.release||'r3'),'- METRIC: accepted='+r.accepted]
+  const meta=['# '+r.title,'','- TYPE: note','- CREATED: '+at,'- SUBJECT: import.count','- CONTEXT: release='+(r.release||'r3'),'- DATA: '+JSON.stringify({accepted:r.accepted})]
   if(r.origin)meta.push('- ORIGIN: '+ref(r.origin))
   if(r.source)meta.push('- SOURCE: '+ref(r.source))
   return [...meta,'',r.text,''].join('\n')
@@ -21,8 +21,8 @@ function markdown(r) {
 
 function files(f) {
   return [
-    ['local',local,'# Quartz import requirement\n\n- TYPE: constraint\n- CREATED: 2026-01-01T00:00:00.000Z\n- VALUE: Require eight accepted rows.\n\nCompare repeated runs.\n'],
-    ['relay','000000000099','# Investigate importer\n\n- TYPE: work\n- STATUS: OPEN\n- CREATED: 2026-01-01T00:00:00.000Z\n'],
+    ['local',local,'# Quartz import requirement\n\n- TYPE: fact\n- CREATED: 2026-01-01T00:00:00.000Z\n- DATA: {"accepted":8}\n\nCompare repeated runs.\n'],
+    ['relay','000000000099','# Investigate importer\n\n- TYPE: task\n- STATUS: OPEN\n- CREATED: 2026-01-01T00:00:00.000Z\n'],
     ...f.reports.map(({record})=>[record.project,record.id,markdown(record)])
   ]
 }
@@ -60,7 +60,7 @@ function setup(home,bin,f) {
       assert.equal(m.project.id,projectId(record.project))
       assert.equal(m.record.title,record.title)
       assert.equal(m.conditions[0].value,record.release||'r3')
-      assert.equal(m.content.observation.metrics[0].value,record.accepted)
+      assert.equal(m.content.data.accepted,record.accepted)
       assert.equal(m.passages[0].text,record.text)
       return report
     })

@@ -1,21 +1,12 @@
 # Shared path and verification details reduced printed tokens on 64 histories
 
-- TYPE: observation
+- TYPE: note
 - CREATED: 2026-12-17T22:27:54.071Z
 - UPDATED: 2026-12-17T22:27:54.071Z
 - FILES: src/List.zig, src/memory.zig, tests/benchmark/measure.cjs
 - SOURCE: 26tm29kejc0k
 - COMMAND: node tests/benchmark/measure.cjs --tokens --reader OUT BEFORE FINAL
-- METRIC: histories=64
-- METRIC: cleanStdoutBefore=12275
-- METRIC: cleanStdoutAfter=8755
-- METRIC: typoStdoutBefore=12270
-- METRIC: typoStdoutAfter=9283
-- METRIC: cleanTotalBefore=23388
-- METRIC: cleanTotalAfter=19959
-- METRIC: typoTotalBefore=23481
-- METRIC: typoTotalAfter=20597
-- METRIC: followUps=0
+- DATA: {"histories":64,"cleanStdoutBefore":12275,"cleanStdoutAfter":8755,"typoStdoutBefore":12270,"typoStdoutAfter":9283,"cleanTotalBefore":23388,"cleanTotalAfter":19959,"typoTotalBefore":23481,"typoTotalAfter":20597,"followUps":0}
 
 Correct answers with exact citations stayed at 36/64 on original questions and rose from 33/64 to 37/64 on misspelled ones. The reader asked for no further searches. Invalid replies counted as failures. Across 12 handpicked queries on this checkout, output fell from 7678 to 7144 tokens. The synthetic notes have more repeated metadata, so their savings can overstate the effect on longer records.
 

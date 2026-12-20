@@ -1,6 +1,6 @@
 # Keep verification under show and use one suggestion command group
 
-- TYPE: decision
+- TYPE: rule
 - CREATED: 2026-12-16T02:08:22.949Z
 - UPDATED: 2026-12-16T02:15:13.030Z
 - SOURCE: 21sxdh72g88y, r52xeppwtnv4, k6xk2cqqz6bz, gsjew4a92bjr

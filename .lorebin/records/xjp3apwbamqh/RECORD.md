@@ -1,11 +1,9 @@
 # Verify the standalone and shared Lorebin workflows
 
-- TYPE: observation
+- TYPE: note
 - CREATED: 2026-12-18T19:32:24.287Z
 - UPDATED: 2026-12-18T19:32:24.287Z
-- METRIC: zig_tests=53
-- METRIC: cli_suites=10
-- METRIC: node_tests=65
+- DATA: {"zig_tests":53,"cli_suites":10,"node_tests":65}
 - ATTEMPT: a-fv24q81raryt
 - PRODUCER: akc
 - RUN: a-fv24q81raryt

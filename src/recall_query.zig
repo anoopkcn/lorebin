@@ -73,22 +73,22 @@ fn mask(candidate: *const retrieval.Candidate) u64 {
 
 const Candidate = retrieval.Candidate;
 
-fn observationKey(candidate: *const Candidate) u64 {
+fn dedupKey(candidate: *const Candidate) u64 {
     return switch (candidate.source) {
-        .loaded => |record| record.observationKey(),
-        .pending => |row| row.estimate.observation_key,
+        .loaded => |record| record.dedupKey(),
+        .pending => |row| row.estimate.dedup_key,
     };
 }
 
 fn sameGroup(first: *const Candidate, terms: u64, next: *const Candidate) bool {
-    return next.kind() == .observation and next.superseded_by.len == 0 and
+    return next.kind() == .note and next.superseded_by.len == 0 and
         next.priority == first.priority and mask(next) == terms;
 }
 
-pub fn selectObservations(arena: mem.Allocator, order: []*Candidate, limit: usize) !void {
+pub fn selectNotes(arena: mem.Allocator, order: []*Candidate, limit: usize) !void {
     if (limit < 2 or limit >= order.len) return;
     const edge = order[limit - 1];
-    if (edge.kind() != .observation or edge.superseded_by.len != 0 or !edge.matched_text) return;
+    if (edge.kind() != .note or edge.superseded_by.len != 0 or !edge.matched_text) return;
     const terms = mask(edge);
     if (!sameGroup(edge, terms, order[limit])) return;
     var start = limit - 1;
@@ -98,19 +98,19 @@ pub fn selectObservations(arena: mem.Allocator, order: []*Candidate, limit: usiz
     var seen: std.AutoHashMapUnmanaged(u64, void) = .empty;
     var repeats: std.ArrayList(usize) = .empty;
     for (order[start..limit], start..) |candidate, i| {
-        if ((try seen.getOrPut(arena, observationKey(candidate))).found_existing)
+        if ((try seen.getOrPut(arena, dedupKey(candidate))).found_existing)
             try repeats.append(arena, i);
     }
     const original = repeats.items.len;
     for (order[limit..]) |*slot| {
         if (repeats.items.len == 0 or !sameGroup(edge, terms, slot.*)) break;
-        if ((try seen.getOrPut(arena, observationKey(slot.*))).found_existing) continue;
+        if ((try seen.getOrPut(arena, dedupKey(slot.*))).found_existing) continue;
         mem.swap(*Candidate, &order[repeats.pop().?], slot);
     }
     if (repeats.items.len != original) mem.sort(*Candidate, order[start..limit], {}, Candidate.recallOrder);
 }
 
-pub fn preferDistinctObservations(arena: mem.Allocator, order: []*Candidate) !void {
+pub fn preferDistinctNotes(arena: mem.Allocator, order: []*Candidate) !void {
     var seen: std.AutoHashMapUnmanaged(u64, void) = .empty;
     var repeats: std.ArrayList(*Candidate) = .empty;
     var start: usize = 0;
@@ -118,7 +118,7 @@ pub fn preferDistinctObservations(arena: mem.Allocator, order: []*Candidate) !vo
         const first = order[start];
         var end = start + 1;
         defer start = end;
-        if (first.kind() != .observation or first.superseded_by.len != 0) continue;
+        if (first.kind() != .note or first.superseded_by.len != 0) continue;
         const terms = mask(first);
         while (end < order.len) : (end += 1) {
             const next = order[end];
@@ -129,7 +129,7 @@ pub fn preferDistinctObservations(arena: mem.Allocator, order: []*Candidate) !vo
         repeats.clearRetainingCapacity();
         var kept = start;
         for (order[start..end]) |candidate| {
-            if ((try seen.getOrPut(arena, observationKey(candidate))).found_existing) {
+            if ((try seen.getOrPut(arena, dedupKey(candidate))).found_existing) {
                 try repeats.append(arena, candidate);
             } else {
                 order[kept] = candidate;
@@ -210,27 +210,16 @@ pub fn weigh(query: Query, candidates: []retrieval.Candidate) bool {
         const paired: usize = @popCount(pairs);
         if (paired != 0 or symbols != 0 or @as(usize, @popCount(matched)) * 2 >= words) supported = true;
         candidate.score += Query.Weight.title * (2 * specific + 4 * symbols + paired);
-        if (candidate.kind() != .work and matched & focus != 0)
+        if (candidate.kind() != .task and matched & focus != 0)
             candidate.score += Query.Weight.title * 2;
     }
     return supported or total < 16 or words < 12 or terms.len > 64 or @as(usize, @popCount(seen)) * 3 > words * 2;
 }
 
 fn duplicate(left: *const Record, right: *const Record) bool {
-    if (left.summary.type != .finding or right.summary.type != .finding) return false;
+    if (left.summary.type != .fact or right.summary.type != .fact) return false;
     if (!mem.eql(u8, left.summary.title, right.summary.title)) return false;
-    var a = mem.splitScalar(u8, left.text, '\n');
-    var b = mem.splitScalar(u8, right.text, '\n');
-    while (a.next()) |line| {
-        const other = b.next() orelse return false;
-        if (mem.eql(u8, line, other)) continue;
-        if (@intFromPtr(line.ptr) >= @intFromPtr(left.sections[0].text.ptr) or
-            @intFromPtr(other.ptr) >= @intFromPtr(right.sections[0].text.ptr)) return false;
-        for ([_]Str{ "- CREATED: ", "- UPDATED: " }) |key| {
-            if (mem.startsWith(u8, line, key) and mem.startsWith(u8, other, key)) break;
-        } else return false;
-    }
-    return b.next() == null;
+    return left.dedupKey() == right.dedupKey();
 }
 
 pub fn refine(ranked: *retrieval.Ranked) void {
@@ -243,7 +232,7 @@ pub fn refine(ranked: *retrieval.Ranked) void {
     next: for (order[1..]) |candidate| {
         const record = candidate.source.loaded;
         if (candidate.matched_text and !candidate.referenced and candidate.conflicts_with == null and candidate.superseded_by.len == 0 and
-            candidate.links.len == 0 and record.verified == null and (candidate.kind() == .finding or record.workHasStatus("CLOSED")))
+            candidate.links.len == 0 and record.verified == null and (candidate.kind() == .fact or record.taskHasStatus("CLOSED")))
         {
             const matched = mask(candidate);
             if (focused and @popCount(matched) == 1 and matched & first.locations.focus == 0 and

@@ -28,7 +28,7 @@ const preview = @import("preview.zig");
 const recall_query = @import("recall_query.zig");
 const retrieval = @import("retrieval.zig");
 const Result = retrieval.Result;
-const schema_version: c_int = 14;
+const schema_version: c_int = 17;
 const min_staged_hits = 128;
 const max_tag_rows: usize = 2048;
 
@@ -56,7 +56,7 @@ pub const Workflows = std.StringHashMapUnmanaged(Workflow);
 
 pub const Filter = struct {
     kind: ?Record.Kind = null,
-    work_status: ?Str = null,
+    task_status: ?Str = null,
     ready: bool = false,
     current_only: bool = false,
     descending: bool = false,
@@ -67,10 +67,11 @@ pub const Filter = struct {
     limit: ?usize = null,
     states: ?*ListStates = null,
     workflows: ?*Workflows = null,
+    reviews_only: bool = false,
     counts_by_kind: ?*Record.Counts = null,
 
     fn needsReplacements(filter: Filter) bool {
-        return filter.states != null or filter.current_only or (filter.ref == null and (filter.kind == null or filter.kind == .decision));
+        return filter.states != null or filter.current_only or (filter.ref == null and (filter.kind == null or filter.kind == .rule));
     }
 
     fn noteState(filter: Filter, arena: mem.Allocator, id: Str, replacements: Replacements, blocked: bool) !void {
@@ -104,8 +105,8 @@ pub fn list(project: Project, filter: Filter) ![]const Record.Summary {
         if (filter.counts_by_kind) |counts| counts.* = .initFill(0);
         for (catalog.records.values()) |record| {
             if (filter.current_only and replacements.by_predecessor.contains(record.summary.id)) continue;
-            if (filter.work_status) |status| {
-                if (record.summary.type == .work and !mem.eql(u8, record.summary.status.?, status)) continue;
+            if (filter.task_status) |status| {
+                if (record.summary.type == .task and !mem.eql(u8, record.summary.status.?, status)) continue;
             }
             if (filter.counts_by_kind) |counts| counts.getPtr(record.summary.type).* += 1;
             if (filter.kind) |kind| if (record.summary.type != kind) continue;
@@ -115,14 +116,16 @@ pub fn list(project: Project, filter: Filter) ![]const Record.Summary {
             var blocked = false;
             if (filter.ready or filter.states != null) for (record.links) |link| {
                 if (link.kind != .@"DEPENDS-ON") continue;
-                if (catalog.records.get(link.target)) |target| if (target.workHasStatus("CLOSED")) continue;
+                if (catalog.records.get(link.target)) |target| if (target.taskHasStatus("CLOSED")) continue;
                 blocked = true;
                 break;
             };
             if (filter.ready and blocked) continue;
             try filter.noteState(project.arena, record.summary.id, replacements, blocked);
-            if (filter.workflows) |flows| if (record.summary.type == .work) {
-                try flows.put(project.arena, record.summary.id, try Workflow.parse(record.*));
+            if (filter.workflows) |flows| if (record.summary.type == .task) {
+                const flow = try Workflow.parse(record.*);
+                if (filter.reviews_only and flow.review == .none) continue;
+                try flows.put(project.arena, record.summary.id, flow);
             };
             try results.append(project.arena, replacements.annotate(record.summary));
         }
@@ -131,13 +134,20 @@ pub fn list(project: Project, filter: Filter) ![]const Record.Summary {
     };
 }
 
+fn workflowColumn(arena: mem.Allocator, record: Record) !?Str {
+    if (record.summary.type != .task) return null;
+    const flow = try Workflow.parse(record);
+    if (flow.review == .none and flow.commit == null) return null;
+    return try std.json.Stringify.valueAlloc(arena, flow, .{ .emit_null_optional_fields = false });
+}
+
 fn listRows(db: *sql.sqlite3, arena: mem.Allocator, filter: Filter) ![]const Record.Summary {
     const replacements: Replacements = if (filter.needsReplacements()) try .read(db, arena) else .{};
     if (filter.counts_by_kind) |counts| {
         counts.* = .initFill(0);
-        const totals = try prepare(db, "SELECT kind, count(*) FROM records WHERE ?1 IS NULL OR kind != 'work' OR status = ?1 GROUP BY kind");
+        const totals = try prepare(db, "SELECT kind, count(*) FROM records WHERE ?1 IS NULL OR kind != 'task' OR status = ?1 GROUP BY kind");
         defer _ = sql.sqlite3_finalize(totals);
-        try sqlite.bindAll(totals, .{filter.work_status});
+        try sqlite.bindAll(totals, .{filter.task_status});
         while (try step(totals)) {
             const kind = std.meta.stringToEnum(Record.Kind, try column(totals, 0)) orelse return error.CorruptIndex;
             const total: usize = @intCast(sql.sqlite3_column_int64(totals, 1));
@@ -150,7 +160,7 @@ fn listRows(db: *sql.sqlite3, arena: mem.Allocator, filter: Filter) ![]const Rec
         \\   SELECT 1 FROM links l
         \\   LEFT JOIN records task ON task.id = l.target
         \\   WHERE l.doc = r.doc AND l.kind = 'DEPENDS-ON'
-        \\     AND (task.kind IS NOT 'work' OR task.status IS NOT 'CLOSED')
+        \\     AND (task.kind IS NOT 'task' OR task.status IS NOT 'CLOSED')
         \\ )
     ;
     const tag: Str = if (filter.tag != null and filter.limit == null)
@@ -166,27 +176,27 @@ fn listRows(db: *sql.sqlite3, arena: mem.Allocator, filter: Filter) ![]const Rec
     else
         "?5 IS NULL";
     const direction: Str = if (filter.descending) "DESC" else "ASC";
-    const workflow_column = if (filter.workflows != null) ", CASE WHEN kind = 'work' THEN (SELECT markdown FROM content WHERE doc=r.doc) END" else "";
+    const workflow_column = if (filter.workflows != null) ", workflow" else "";
     const query = try arena.printSentinel(
         \\SELECT id, revision, title, kind, status, slug, created, updated{s}{s} FROM records r
-        \\WHERE (?1 IS NULL OR kind = ?1) AND (?2 IS NULL OR kind != 'work' OR status = ?2){s}
-        \\AND {s} AND {s} AND {s}
+        \\WHERE (?1 IS NULL OR kind = ?1) AND (?2 IS NULL OR kind != 'task' OR status = ?2){s}
+        \\AND {s} AND {s} AND {s}{s}
         \\ORDER BY {s} {s}, id {s}
-    , .{ if (filter.states != null) ", kind = 'work' AND " ++ blocked else "", workflow_column, if (filter.ready) " AND NOT " ++ blocked else "", tag, file, reference, @tagName(filter.sort_by), direction, direction }, 0);
+    , .{ if (filter.states != null) ", kind = 'task' AND " ++ blocked else "", workflow_column, if (filter.ready) " AND NOT " ++ blocked else "", tag, file, reference, if (filter.reviews_only) " AND workflow IS NOT NULL" else "", @tagName(filter.sort_by), direction, direction }, 0);
     const stmt = try prepare(db, query);
     defer _ = sql.sqlite3_finalize(stmt);
     const kind: ?Str = if (filter.kind) |k| @tagName(k) else null;
-    try sqlite.bindAll(stmt, .{ kind, filter.work_status, filter.tag, filter.file, filter.ref });
+    try sqlite.bindAll(stmt, .{ kind, filter.task_status, filter.tag, filter.file, filter.ref });
     var results: std.ArrayList(Record.Summary) = .empty;
     const limit = filter.limit orelse std.math.maxInt(usize);
     while (results.items.len < limit and try step(stmt)) {
         if (filter.current_only and replacements.by_predecessor.contains(try column(stmt, 0))) continue;
         const row = try metadata.summary(arena, stmt);
         try filter.noteState(arena, row.id, replacements, filter.states != null and sql.sqlite3_column_int(stmt, 8) != 0);
-        if (filter.workflows) |flows| if (row.type == .work) {
-            const text = try column(stmt, if (filter.states != null) 9 else 8);
-            const flow = if (mem.find(u8, text, "REVIEW") != null or mem.find(u8, text, "COMMIT") != null)
-                try Workflow.parse(try Record.parse(arena, row.id, try arena.dupe(u8, text), row.revision))
+        if (filter.workflows) |flows| if (row.type == .task) {
+            const data = try sqlite.optionalColumn(stmt, if (filter.states != null) 9 else 8);
+            const flow = if (data) |json|
+                std.json.parseFromSliceLeaky(Workflow, arena, json, .{ .allocate = .alloc_always }) catch return error.CorruptIndex
             else
                 Workflow{ .phase = if (mem.eql(u8, row.status.?, "CLOSED")) .completed else .implementation };
             try flows.put(arena, row.id, flow);
@@ -261,7 +271,7 @@ pub fn duplicates(project: Project, registry: ?Registry, title: Str, kind: Recor
 fn duplicateRows(db: *sql.sqlite3, project: Project, registry: ?Registry, title: Str, kind: Record.Kind, files: []const Str) ![]const Duplicate {
     const arena = project.arena;
     const query = try ContextQuery.parse(arena, title);
-    const replacements: Replacements = if (kind == .work) .{} else try .readLinks(db, arena);
+    const replacements: Replacements = if (kind == .task) .{} else try .readLinks(db, arena);
     const stmt = try prepare(db,
         \\SELECT id, title FROM records WHERE kind = ?1 AND (
         \\  title = ?2 COLLATE NOCASE OR doc IN (
@@ -353,7 +363,7 @@ fn similarRows(db: *sql.sqlite3, project: Project, registry: ?Registry, request:
     const kind: ?Str = if (request.kind) |k| @tagName(k) else null;
     const files_json = try std.json.Stringify.valueAlloc(arena, request.files, .{});
     try sqlite.bindAll(stmt, .{ try query.expression(), files_json, request.exclude, kind });
-    const replacements: Replacements = if (request.kind == .work) .{} else try .readLinks(db, arena);
+    const replacements: Replacements = if (request.kind == .task) .{} else try .readLinks(db, arena);
     while (try step(stmt)) {
         if (replacements.by_predecessor.contains(try column(stmt, 0))) continue;
         var hit = try scorer.scoreTitle(try column(stmt, 0), try column(stmt, 1));
@@ -551,7 +561,7 @@ pub fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool)
     if (text_recall and request.max_hits == null and !recall_query.weigh(query.*, entries.values()))
         return .{ .order = &.{}, .omitted = 0 };
     const replacements: Replacements = for (entries.values()) |*entry| {
-        if (entry.kind() == .decision) break try .read(db, arena);
+        if (entry.kind() == .rule) break try .read(db, arena);
     } else if (has_links) try .readLinks(db, arena) else .{};
     var ranked = try retrieval.rank(arena, entries, replacements, request.file, request.budget, .{ .rows = reader, .scorer = &scorer }, single);
     ranked.correction = correction;
@@ -605,9 +615,12 @@ pub fn open(path: [:0]const u8, mode: sqlite.Mode) !struct { db: *sql.sqlite3, c
     if (ver != 0 or try sqlite.hasSchema(handle)) return error.CorruptIndex;
     try sqlite.exec(handle, std.fmt.comptimePrint(
         \\CREATE VIRTUAL TABLE docs USING fts5(markdown, id, parts, tokenize='porter', content='', contentless_delete=1);
-        \\CREATE TABLE records(doc INTEGER PRIMARY KEY, id TEXT UNIQUE, revision TEXT, stamp TEXT, title TEXT, kind TEXT, status TEXT, slug TEXT, verified TEXT, created TEXT NOT NULL, updated TEXT NOT NULL, subject TEXT);
+        \\CREATE TABLE records(doc INTEGER PRIMARY KEY, id TEXT UNIQUE, revision TEXT, stamp TEXT, title TEXT, kind TEXT, status TEXT, slug TEXT, verified TEXT, created TEXT NOT NULL, updated TEXT NOT NULL, subject TEXT, workflow TEXT);
         \\CREATE TABLE conditions(doc INTEGER, position INTEGER, name TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(doc, position)) WITHOUT ROWID;
-        \\CREATE TABLE metrics(doc INTEGER, position INTEGER, name TEXT NOT NULL, value REAL NOT NULL, PRIMARY KEY(doc, position)) WITHOUT ROWID;
+        \\CREATE TABLE metrics(doc INTEGER, position INTEGER, name TEXT NOT NULL, value REAL NOT NULL, unit TEXT, PRIMARY KEY(doc, position)) WITHOUT ROWID;
+        \\CREATE TABLE plans(doc INTEGER NOT NULL, position INTEGER NOT NULL, watch TEXT, prerequisite TEXT, due TEXT, PRIMARY KEY(doc,position)) WITHOUT ROWID;
+        \\CREATE INDEX plans_watch ON plans(watch,doc);
+        \\CREATE INDEX plans_due ON plans(due,doc) WHERE due IS NOT NULL;
         \\CREATE TABLE properties(doc INTEGER, name TEXT, value TEXT NOT NULL, PRIMARY KEY(doc, name)) WITHOUT ROWID;
         \\CREATE VIEW subjects AS SELECT DISTINCT subject AS path FROM records WHERE subject IS NOT NULL;
         \\CREATE TABLE content(doc INTEGER PRIMARY KEY, markdown TEXT, spans BLOB, updated_key INTEGER);
@@ -623,7 +636,7 @@ pub fn open(path: [:0]const u8, mode: sqlite.Mode) !struct { db: *sql.sqlite3, c
 pub fn commit(db: *sql.sqlite3) !void {
     if (sql.sqlite3_db_readonly(db, "main") == 0) try sqlite.exec(db,
         \\CREATE INDEX IF NOT EXISTS records_subject ON records(subject, doc) WHERE subject IS NOT NULL;
-        \\CREATE INDEX IF NOT EXISTS observation_identity ON properties(name,value,doc);
+        \\CREATE INDEX IF NOT EXISTS note_identity ON properties(name,value,doc);
         \\CREATE INDEX IF NOT EXISTS conditions_key ON conditions(name, value, doc);
         \\CREATE INDEX IF NOT EXISTS records_created ON records(created, id);
         \\CREATE INDEX IF NOT EXISTS records_updated ON records(updated, id);
@@ -664,6 +677,7 @@ pub fn apply(db: *sql.sqlite3, arena: mem.Allocator, changes: Changes) !void {
         "DELETE FROM sections WHERE doc = ?",
         "DELETE FROM conditions WHERE doc = ?",
         "DELETE FROM metrics WHERE doc = ?",
+        "DELETE FROM plans WHERE doc = ?",
         "DELETE FROM properties WHERE doc = ?",
         "DELETE FROM files WHERE doc = ?",
         "DELETE FROM tags WHERE doc = ?",
@@ -681,8 +695,10 @@ pub fn apply(db: *sql.sqlite3, arena: mem.Allocator, changes: Changes) !void {
     if (changes.put.len != 0) {
         const fields = try metadata.Rows.init(db, metadata.inserts);
         defer fields.deinit();
-        const insert_record = try prepare(db, "INSERT INTO records(id, revision, stamp, title, kind, status, slug, verified, created, updated, subject) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        const insert_record = try prepare(db, "INSERT INTO records(id, revision, stamp, title, kind, status, slug, verified, created, updated, subject, workflow) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
         defer _ = sql.sqlite3_finalize(insert_record);
+        const insert_plan = try prepare(db, "INSERT INTO plans VALUES(?,?,?,?,?)");
+        defer _ = sql.sqlite3_finalize(insert_plan);
         var buffer: std.ArrayList(u8) = .empty;
         defer buffer.deinit(arena);
         const insert_doc = try prepare(db, "INSERT INTO docs(rowid, markdown, id, parts) VALUES (?, ?, ?, ?)");
@@ -690,12 +706,30 @@ pub fn apply(db: *sql.sqlite3, arena: mem.Allocator, changes: Changes) !void {
         for (changes.put) |item| {
             const record = item.record.*;
             const s = record.summary;
-            try sqlite.run(insert_record, .{ s.id, s.revision, item.stamp, s.title, @tagName(s.type), s.status, s.slug, record.verified, s.created, s.updated, record.subject });
+            try sqlite.run(insert_record, .{ s.id, s.revision, item.stamp, s.title, @tagName(s.type), s.status, s.slug, record.verified, s.created, s.updated, record.subject, try workflowColumn(arena, record) });
             const doc = sql.sqlite3_last_insert_rowid(db);
-            const searchable = if (record.updated_key == 0) record.text else blk: {
+            var revision: ?Str = null;
+            for (record.actions, 0..) |action, i| {
+                if (action.period() != .future) continue;
+                if (revision == null) revision = try record.contentRevision(arena);
+                if (!mem.eql(u8, action.revision, revision.?)) continue;
+                var watch: ?Str = null;
+                var prerequisite: ?Str = null;
+                if (action.trigger) |trigger| switch (trigger) {
+                    .changed => |c| watch = c.name,
+                    .closed => |id| prerequisite = id,
+                };
+                try sqlite.run(insert_plan, .{ doc, i, watch, prerequisite, action.due });
+            }
+            const searchable = if (record.updated_key == 0 and record.actions.len == 0) record.text else blk: {
                 try buffer.resize(arena, record.text.len);
                 @memcpy(buffer.items, record.text);
-                @memset(buffer.items[record.updated_key..][0.."UPDATED".len], ' ');
+                if (record.updated_key != 0) @memset(buffer.items[record.updated_key..][0.."UPDATED".len], ' ');
+                if (record.actions.len != 0) for (record.properties) |prop| {
+                    if (!mem.eql(u8, prop.key, "ACTION")) continue;
+                    const start = @intFromPtr(prop.span.ptr) - @intFromPtr(record.text.ptr);
+                    @memset(buffer.items[start..][0..mem.trimEnd(u8, prop.span, "\r\n").len], ' ');
+                };
                 break :blk buffer.items;
             };
             const parts = try ContextQuery.identifierParts(arena, searchable);
@@ -719,13 +753,13 @@ test "list states agree with and without the index" {
     const project = try tmp.open();
     defer tmp.close();
     const arena = project.arena;
-    const review = try project.createRecord(null, "Review", .work, "");
-    const publish = try project.createRecord(null, "Publish", .work, try arena.print("- DEPENDS-ON: {s}\n", .{review.id}));
-    const original = try project.createRecord(null, "Original", .finding, "");
+    const review = try project.createRecord(null, "Review", .task, "");
+    const publish = try project.createRecord(null, "Publish", .task, try arena.print("- DEPENDS-ON: {s}\n", .{review.id}));
+    const original = try project.createRecord(null, "Original", .fact, "");
     const supersedes = try arena.print("- SUPERSEDES: {s}\n", .{original.id});
-    _ = try project.createRecord(null, "Replacement", .finding, supersedes);
-    _ = try project.createRecord(null, "Other replacement", .finding, supersedes);
-    const closed = try project.createRecord(null, "Prepare", .work, "");
+    _ = try project.createRecord(null, "Replacement", .fact, supersedes);
+    _ = try project.createRecord(null, "Other replacement", .fact, supersedes);
+    const closed = try project.createRecord(null, "Prepare", .task, "");
     _ = try project.update(null, closed.id, null, &.{.{ .field = .{ .key = "STATUS", .value = "CLOSED" } }});
     for (0..2) |i| {
         if (i == 1) {
@@ -737,14 +771,14 @@ test "list states agree with and without the index" {
         try testing.expectEqual(2, states.count());
         try testing.expectEqual(.blocked, states.get(publish.id).?);
         try testing.expectEqual(.superseded, states.get(original.id).?);
-        const ready = try list(project, .{ .kind = .work, .work_status = "OPEN", .ready = true });
+        const ready = try list(project, .{ .kind = .task, .task_status = "OPEN", .ready = true });
         try testing.expectEqual(1, ready.len);
         try testing.expectEqualStrings(review.id, ready[0].id);
         for ([_]bool{ true, false }) |current| {
             var counts: Record.Counts = undefined;
-            const records = try list(project, .{ .work_status = "CLOSED", .current_only = current, .limit = 1, .counts_by_kind = &counts });
+            const records = try list(project, .{ .task_status = "CLOSED", .current_only = current, .limit = 1, .counts_by_kind = &counts });
             try testing.expectEqual(1, records.len);
-            try testing.expectEqual(Record.Counts.initDefault(0, .{ .work = 1, .finding = if (current) 2 else 3 }), counts);
+            try testing.expectEqual(Record.Counts.initDefault(0, .{ .task = 1, .fact = if (current) 2 else 3 }), counts);
         }
     }
 }
@@ -754,8 +788,8 @@ test "recall combines distinct terms from previews and fully scored records befo
     var tmp: TestProject = undefined;
     const project = try tmp.open();
     defer tmp.close();
-    for (0..min_staged_hits) |_| _ = try project.createRecord(null, "Pilot rollout", .finding, "");
-    _ = try project.createRecord(null, "Zürich gateway", .finding, "");
+    for (0..min_staged_hits) |_| _ = try project.createRecord(null, "Pilot rollout", .fact, "");
+    _ = try project.createRecord(null, "Zürich gateway", .fact, "");
     _ = try sync.refresh(project, &.{});
 
     const weak = try collect(project, .{ .text = "pilot pilots capacity planning", .budget = .{ .recall = .{ .limit = 1 } } });
@@ -771,16 +805,16 @@ test "file recall ranks links and replacements before loading selected bodies" {
     var tmp: TestProject = undefined;
     const project = try tmp.open();
     defer tmp.close();
-    const observation = try project.createRecord(null, "Replay", .observation, "- METRIC: ticks=123\n");
-    const old = try project.createRecord(null, "Previous", .decision, "- FILES: settings\n");
-    const choice = try project.createRecord(null, "Current", .decision, try project.arena.print(
+    const note = try project.createRecord(null, "Replay", .note, "- DATA: {\"ticks\":123}\n");
+    const old = try project.createRecord(null, "Previous", .rule, "- FILES: settings\n");
+    const choice = try project.createRecord(null, "Current", .rule, try project.arena.print(
         "- FILES: settings\n- SUPERSEDES: {s}\n- BASED-ON: {s}\n",
-        .{ old.id, observation.id },
+        .{ old.id, note.id },
     ));
     _ = try sync.refresh(project, &.{});
     const db = try begin(try cachePath(project), .existing);
     defer _ = sql.sqlite3_close(db);
-    try sqlite.exec(db, "DELETE FROM content WHERE doc IN (SELECT doc FROM records WHERE kind = 'observation')");
+    try sqlite.exec(db, "DELETE FROM content WHERE doc IN (SELECT doc FROM records WHERE kind = 'note')");
     const ranked = try matches(db, project, .{ .file = "settings", .budget = .{ .recall = .{ .limit = 1 } } }, true);
     try testing.expectEqual(1, ranked.order.len);
     try testing.expectEqual(1, ranked.omitted);
@@ -797,7 +831,7 @@ test "older snapshots stay readable and gain lookup indexes on sync" {
     const io = project.io;
     const alloc = project.arena;
     const id = "zzzzzzzzzzzz";
-    _ = try project.publish(null, id, try Record.render(alloc, io, "Last", .finding, "- SLUG: endpoint\n- TAGS: end, end\n- FILES: last, last\n"));
+    _ = try project.publish(null, id, try Record.render(alloc, io, "Last", .fact, "- SLUG: endpoint\n- TAGS: end, end\n- FILES: last, last\n"));
     _ = try sync.refresh(project, &.{});
     const path = try cachePath(project);
     {
@@ -824,7 +858,7 @@ test "a failed index replacement leaves the saved file and the previous snapshot
     const project = try tmp.open();
     defer tmp.close();
     _ = try sync.refresh(project, &.{});
-    const task = try project.createRecord(null, "Keep the original", .work, "- FILES: example.zig\n- VERIFIED: 2026-12-10\n");
+    const task = try project.createRecord(null, "Keep the original", .task, "- FILES: example.zig\n- VERIFIED: 2026-12-10\n");
     const path = try cachePath(project);
     {
         const db = try begin(path, .existing);
@@ -853,7 +887,7 @@ test "search rebuilds incompatible indices" {
     var tmp: TestProject = undefined;
     const project = try tmp.open();
     defer tmp.close();
-    const summary = try project.createRecord(null, "Schema rebuild check", .work, "");
+    const summary = try project.createRecord(null, "Schema rebuild check", .task, "");
     _ = try search(project, .{ .text = "schema" });
     const cache = cached(project, &.{summary.id}).?;
     try testing.expect(cache[0].?.stamp == null);
@@ -883,8 +917,8 @@ test "reconciliation loads only changed files" {
     defer tmp.close();
     const io = project.io;
     const alloc = project.arena;
-    const one = try project.createRecord(null, "Alpha marker", .finding, "");
-    _ = try project.createRecord(null, "Bravo marker", .finding, "");
+    const one = try project.createRecord(null, "Alpha marker", .fact, "");
+    _ = try project.createRecord(null, "Bravo marker", .fact, "");
     const later: Io.Timestamp = .{ .nanoseconds = Io.Timestamp.now(io, .real).nanoseconds + 10 * std.time.ns_per_s };
     var initial = try Catalog.scan(project, .search);
     initial.now = later;
@@ -897,7 +931,7 @@ test "reconciliation loads only changed files" {
     for (scan.slots) |slot| try testing.expect(slot == .checked);
 
     const path = try alloc.print("{s}/RECORD.md", .{one.id});
-    try project.records.?.writeFile(io, .{ .sub_path = path, .data = "# Longer marker\n\n- TYPE: finding\n- CREATED: 2026-12-01T00:00:00.000Z\n" });
+    try project.records.?.writeFile(io, .{ .sub_path = path, .data = "# Longer marker\n\n- TYPE: fact\n- CREATED: 2026-12-01T00:00:00.000Z\n" });
     scan = try Catalog.scan(project, .search);
     scan.now = later;
     try write(db_path, &scan);
@@ -913,7 +947,7 @@ test "indexed verification conditions preserve manual text and distinguish repea
     const project = try tmp.open();
     defer tmp.close();
     const alloc = project.arena;
-    const task = try project.createRecord(null, "Checks", .work, "- VERIFIED: 2026-12-10\r\n\r\n## Verification\r\n\r\nBoth checks passed.\r\n\r\n" ++
+    const task = try project.createRecord(null, "Checks", .task, "- VERIFIED: 2026-12-10\r\n\r\n## Verification\r\n\r\nBoth checks passed.\r\n\r\n" ++
         "## Verification conditions (2026-12-10T09:00:00.000Z)\r\n\r\n- Supplied tool: zig=0.17.1\r\n\r\n" ++
         "The following is an example.\r\n\r\n- Observed local edits: yes\r\n");
     _ = try project.update(null, task.id, null, &.{.{ .new_section = .{
@@ -947,12 +981,12 @@ test "search restores indexed fields and follows only relevant links" {
     defer tmp.close();
     const io = project.io;
     const alloc = project.arena;
-    const original = try project.createRecord(null, "Evidence", .finding, "");
-    const related = try project.createRecord(null, "Background", .finding, "");
-    const task = try project.createRecord(null, "Placeholder", .work, "");
+    const original = try project.createRecord(null, "Evidence", .fact, "");
+    const related = try project.createRecord(null, "Background", .fact, "");
+    const task = try project.createRecord(null, "Placeholder", .task, "");
     const path = try alloc.print("{s}/RECORD.md", .{task.id});
     const markdown = try alloc.print(
-        "# Checking packages\r\n\r\n- TYPE: work\r\n- CREATED: 2026-12-01T00:00:00.000Z\r\n- STATUS: CLOSED\r\n- VERIFIED: 2026-12-12\r\n" ++
+        "# Checking packages\r\n\r\n- TYPE: task\r\n- CREATED: 2026-12-01T00:00:00.000Z\r\n- STATUS: CLOSED\r\n- VERIFIED: 2026-12-12\r\n" ++
             "- FILES: src/build.zig, build.zig\r\n- TAGS: uv, cluster\r\n- SOURCE: {s}\r\n" ++
             "- ORIGIN: p-k7mx4p9q2v4f8d3w/{s}\r\n" ++
             "\r\nIntro.\r\n\r\n## Findings\r\n\r\nUse local wheels.\r\n\r\n### Empty\r\n",
@@ -975,7 +1009,7 @@ test "search restores indexed fields and follows only relevant links" {
     try testing.expectEqualDeep((try project.read(task.id)).links, warm.order[0].links);
     try testing.expectEqualStrings(task.id, (try search(project, .{ .text = "evidence" })).matches[1].record.id);
 
-    const edited = try alloc.print("# New title\n\n- TYPE: finding\n- CREATED: 2026-12-01T00:00:00.000Z\n- SOURCE: {s}\n- FILES: next.zig\n- TAGS: new\n", .{related.id});
+    const edited = try alloc.print("# New title\n\n- TYPE: fact\n- CREATED: 2026-12-01T00:00:00.000Z\n- SOURCE: {s}\n- FILES: next.zig\n- TAGS: new\n", .{related.id});
     try project.records.?.writeFile(io, .{ .sub_path = path, .data = edited });
     try testing.expectEqual(2, (try search(project, .{ .text = "wheels" })).matches.len);
     try testing.expectEqualDeep(Changes.Summary{ .updated = 1 }, try sync.refresh(project, &.{task.id}));

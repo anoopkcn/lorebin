@@ -10,7 +10,7 @@ const Queries = std.EnumArray(Table, [:0]const u8);
 
 pub const inserts = Queries.init(.{
     .conditions = "INSERT INTO conditions VALUES (?,?,?,?)",
-    .metrics = "INSERT INTO metrics VALUES (?,?,?,?)",
+    .metrics = "INSERT INTO metrics VALUES (?,?,?,?,?)",
     .properties = "INSERT INTO properties VALUES (?,?,?)",
     .records = "INSERT INTO content VALUES (?,?,?,?)",
     .sections = "INSERT INTO sections VALUES (?,?,?,?,?,?,?)",
@@ -57,15 +57,19 @@ pub const Rows = struct {
         try sqlite.run(stmt, .{ doc, record.text });
         for (record.conditions, 0..) |entry, i| try sqlite.run(rows.statements.get(.conditions), .{ doc, i, entry.name, entry.value });
         const properties = rows.statements.get(.properties);
-        switch (record.content) {
-            .observation => |o| {
-                inline for (.{ "producer", "run", "event", "unit" }, .{ "PRODUCER", "RUN", "EVENT", "UNIT" }) |name, label| if (@field(o, name)) |v| try sqlite.run(properties, .{ doc, @as(Str, label), v });
-                if (o.command) |command| try sqlite.run(properties, .{ doc, "COMMAND", command });
-                for (o.metrics, 0..) |metric, i| try sqlite.run(rows.statements.get(.metrics), .{ doc, i, metric.name, metric.value });
-            },
-            .decision => |d| try sqlite.run(properties, .{ doc, "VALUE", d.value }),
-            .constraint => |c| try sqlite.run(properties, .{ doc, "VALUE", c.rule }),
-            .work, .finding => {},
+        inline for (.{ "command", "producer", "run", "event" }, .{ "COMMAND", "PRODUCER", "RUN", "EVENT" }) |name, label| {
+            if (@field(record.content.execution, name)) |v| try sqlite.run(properties, .{ doc, @as(Str, label), v });
+        }
+        const data = record.content.data;
+        if (!data.empty() or record.summary.type == .rule) try sqlite.run(properties, .{ doc, "DATA", data.bytes });
+        if (record.summary.type == .note) {
+            var entries = data.value.object.iterator();
+            var i_metric: usize = 0;
+            while (entries.next()) |entry| {
+                const metric = Record.model.Data.metric(entry.key_ptr.*, entry.value_ptr.*) orelse continue;
+                try sqlite.run(rows.statements.get(.metrics), .{ doc, i_metric, metric.name, metric.value, metric.unit });
+                i_metric += 1;
+            }
         }
         for (record.sections, 0..) |section, i| {
             const body = @intFromPtr(section.text.ptr) - @intFromPtr(record.text.ptr);
@@ -135,13 +139,9 @@ pub const Rows = struct {
         while (try sqlite.step(properties)) {
             if (!try fields.property(arena, try sqlite.column(properties, 0), try text(arena, properties, 1))) return error.CorruptIndex;
         }
-        if (info.type == .observation) {
-            const metrics = try rows.select(.metrics, doc);
-            while (try sqlite.step(metrics)) try fields.metrics.append(arena, .{ .name = try text(arena, metrics, 0), .value = sql.sqlite3_column_double(metrics, 1) });
-        }
         return .{
             .summary = info,
-            .content = fields.content(info.type, info.title, info.status, sections.items) catch return error.CorruptIndex,
+            .content = fields.content(sections.items) catch return error.CorruptIndex,
             .subject = try optionalText(arena, row, 11),
             .conditions = fields.conditions.items,
             .text = markdown,
@@ -165,7 +165,7 @@ pub fn summary(arena: std.mem.Allocator, row: Statement) !Record.Summary {
     const id = try text(arena, row, 0);
     const kind = std.meta.stringToEnum(Record.Kind, try sqlite.column(row, 3)) orelse return error.CorruptIndex;
     const status = try optionalText(arena, row, 4);
-    if (kind == .work and status == null) return error.CorruptIndex;
+    if (kind == .task and status == null) return error.CorruptIndex;
     return .{
         .id = id,
         .path = try arena.print(".lorebin/records/{s}/RECORD.md", .{id}),

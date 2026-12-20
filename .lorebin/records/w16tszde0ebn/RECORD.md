@@ -1,24 +1,9 @@
 # Sonnet loaded Lorebin before editing in 3 of 3 sessions with the hook and 1 of 3 without it
 
-- TYPE: observation
+- TYPE: note
 - CREATED: 2026-12-20T16:00:59.436Z
 - UPDATED: 2026-12-20T16:01:08.681Z
-- METRIC: hook_sessions=3
-- METRIC: control_sessions=3
-- METRIC: hook_notices=3
-- METRIC: control_notices=0
-- METRIC: hook_loaded_skill=3
-- METRIC: control_loaded_skill=1
-- METRIC: hook_before_inspection=3
-- METRIC: control_before_inspection=0
-- METRIC: hook_before_edit=3
-- METRIC: control_before_edit=1
-- METRIC: hook_found_task=3
-- METRIC: control_found_task=1
-- METRIC: hook_records_written=0
-- METRIC: control_records_written=0
-- METRIC: hook_correct_fixes=3
-- METRIC: control_correct_fixes=3
+- DATA: {"hook_sessions":3,"control_sessions":3,"hook_notices":3,"control_notices":0,"hook_loaded_skill":3,"control_loaded_skill":1,"hook_before_inspection":3,"control_before_inspection":0,"hook_before_edit":3,"control_before_edit":1,"hook_found_task":3,"control_found_task":1,"hook_records_written":0,"control_records_written":0,"hook_correct_fixes":3,"control_correct_fixes":3}
 - ATTEMPT: a-1ff9zc7hmd2g
 - PRODUCER: akc
 - RUN: a-1ff9zc7hmd2g

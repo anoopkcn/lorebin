@@ -92,19 +92,16 @@ const Node = struct {
             .applicability = applicability,
             .check = .{ .id = record.summary.id, .status = .unverified, .verified = record.verified },
             .superseded_by = replacements,
-            .lifecycle = if (replacements.len != 0) .superseded else if (Record.isUnapproved(summary.status)) .unapproved else if (record.workHasStatus("CLOSED")) .closed else .current,
+            .lifecycle = if (replacements.len != 0) .superseded else if (Record.isUnapproved(summary.status)) .unapproved else if (record.taskHasStatus("CLOSED")) .closed else .current,
         };
     }
 
     fn print(node: Node, arena: mem.Allocator, list: *List) !void {
         try list.details(arena, node.record, node);
         if (node.summary) |text| try list.field("Summary", text);
-        switch (node.content) {
-            .finding => |f| if (f.evidence) |text| try list.field("Evidence", text),
-            .work => |w| if (!w.closed) {
-                if (w.next) |text| try list.field("Next step", text);
-            },
-            else => {},
+        if (node.content.evidence) |text| try list.field("Evidence", text);
+        if (node.lifecycle != .closed) {
+            if (node.content.next) |text| try list.field("Next step", text);
         }
         try list.field("State", try arena.print("{t}, {t}", .{ node.lifecycle, node.applicability }));
         try list.assessment(arena, node.check);
@@ -114,11 +111,13 @@ const Node = struct {
 };
 
 pub const Result = struct {
+    attention: []const @import("attention.zig").Notice = &.{},
     resolution: ?Choice = null,
     matches: []const Node,
     omitted: usize,
 
     pub fn print(result: Result, arena: mem.Allocator, list: *List) !void {
+        for (result.attention) |notice| try notice.print(arena, list);
         if (result.resolution) |choice| try choice.print(arena, list);
         list.spaced = true;
         for (result.matches) |node| try node.print(arena, list);
@@ -130,12 +129,12 @@ pub const Result = struct {
 const Choice = struct {
     subject: Str,
     status: enum { resolved, unknown, conflict } = .unknown,
-    value: ?Str = null,
+    data: ?model.Data = null,
     ids: []const Str = &.{},
     missing: []const Str = &.{},
 
     fn relevant(choice: Choice, node: Node) bool {
-        if (node.content != .decision or node.lifecycle != .current) return false;
+        if (node.record.type != .rule or node.lifecycle != .current) return false;
         return switch (choice.status) {
             .unknown => node.applicability == .unknown,
             .resolved, .conflict => node.applicability == .matches,
@@ -152,32 +151,32 @@ const Choice = struct {
             .resolved => .green,
             .unknown => .dim,
             .conflict => .yellow,
-        }, result.value);
+        }, if (result.data) |d| d.bytes else null);
         if (result.missing.len != 0) try list.warningField("Missing context", try mem.join(arena, ", ", result.missing), null);
         switch (result.status) {
             .resolved => {},
-            .unknown => if (result.missing.len == 0) try list.field("Reason", "No approved decision applies."),
-            .conflict => try list.warningField("Reason", "Applicable decisions disagree. No value selected.", null),
+            .unknown => if (result.missing.len == 0) try list.field("Reason", "No approved rule applies."),
+            .conflict => try list.warningField("Reason", "Applicable rules disagree. No value selected.", null),
         }
         list.started = true;
         list.spaced = true;
     }
 };
 
-const Decisions = struct {
+const Rules = struct {
     choice: Choice,
     candidates: std.StringArrayHashMapUnmanaged(Node) = .empty,
 
-    fn evaluate(subject: Str, catalog: Catalog, history: Replacements, context: Context) !Decisions {
+    fn evaluate(subject: Str, catalog: Catalog, history: Replacements, context: Context) !Rules {
         const arena = catalog.arena;
-        var decisions = Decisions{ .choice = .{ .subject = subject } };
+        var rules = Rules{ .choice = .{ .subject = subject } };
         var overridden: std.StringHashMapUnmanaged(void) = .empty;
         for (catalog.records.values()) |record| {
-            if (record.content != .decision and record.content != .constraint) continue;
+            if (record.summary.type != .rule and record.summary.type != .fact) continue;
             if (!mem.eql(u8, record.subject orelse "", subject)) continue;
             const node = Node.init(record, history, model.compare(record.conditions, context.conditions));
-            try decisions.candidates.put(arena, record.summary.id, node);
-            if (node.lifecycle != .current or node.applicability != .matches or record.content != .decision) continue;
+            try rules.candidates.put(arena, record.summary.id, node);
+            if (node.lifecycle != .current or node.applicability != .matches or record.summary.type != .rule) continue;
             for (record.links) |link| {
                 if (link.kind != .OVERRIDES) continue;
                 const target = catalog.records.get(link.target);
@@ -188,12 +187,12 @@ const Decisions = struct {
                 try overridden.put(arena, link.target, {});
             }
         }
-        const result = &decisions.choice;
+        const result = &rules.choice;
         var chosen: std.StringArrayHashMapUnmanaged(void) = .empty;
         var missing: std.StringArrayHashMapUnmanaged(void) = .empty;
         var conflict = false;
-        for (decisions.candidates.values()) |*node| {
-            if (node.lifecycle != .current or node.content != .decision) continue;
+        for (rules.candidates.values()) |*node| {
+            if (node.lifecycle != .current or node.record.type != .rule) continue;
             if (overridden.contains(node.record.id)) {
                 node.lifecycle = .overridden;
                 continue;
@@ -209,37 +208,37 @@ const Decisions = struct {
                 },
                 .matches => {},
             }
-            const value = node.content.decision.value;
-            if (result.value) |previous| {
-                if (!mem.eql(u8, previous, value)) conflict = true;
+            const value = node.content.data;
+            if (result.data) |previous| {
+                if (!mem.eql(u8, previous.bytes, value.bytes)) conflict = true;
             }
-            result.value = value;
+            result.data = value;
             try chosen.put(arena, node.record.id, {});
         }
         for (chosen.keys()) |id| {
-            for (decisions.candidates.get(id).?.links) |link| {
+            for (rules.candidates.get(id).?.links) |link| {
                 if (link.kind == .CONTRADICTS and chosen.contains(link.target)) conflict = true;
             }
         }
         result.missing = missing.keys();
-        if (conflict or result.missing.len != 0) result.value = null;
-        result.status = if (conflict) .conflict else if (result.value == null) .unknown else .resolved;
+        if (conflict or result.missing.len != 0) result.data = null;
+        result.status = if (conflict) .conflict else if (result.data == null) .unknown else .resolved;
         if (result.status == .resolved) result.ids = chosen.keys();
-        return decisions;
+        return rules;
     }
 };
 
 pub fn recall(catalog: Catalog, subject: Str, context: Context, limit: usize) !Result {
     const history = try Replacements.fromCatalog(catalog);
-    const decisions = try Decisions.evaluate(subject, catalog, history, context);
+    const rules = try Rules.evaluate(subject, catalog, history, context);
     const records = catalog.records.values();
     const capacity = @min(limit, records.len);
     var selected: std.StringArrayHashMapUnmanaged(Node) = .empty;
-    for (decisions.candidates.values()) |node| {
+    for (rules.candidates.values()) |node| {
         if (selected.count() == capacity) break;
-        if (decisions.choice.relevant(node)) try selected.put(catalog.arena, node.record.id, node);
+        if (rules.choice.relevant(node)) try selected.put(catalog.arena, node.record.id, node);
     }
-    if (decisions.choice.status == .resolved) {
+    if (rules.choice.status == .resolved) {
         var start: usize = 0;
         sources: for (0..2) |_| {
             const end = selected.count();
@@ -264,7 +263,7 @@ pub fn recall(catalog: Catalog, subject: Str, context: Context, limit: usize) !R
                 if (selected.count() == capacity) break :outer;
                 if (selected.contains(record.summary.id)) continue;
                 if (model.compare(record.conditions, context.conditions) != state) continue;
-                const node = decisions.candidates.get(record.summary.id) orelse Node.init(record, history, state);
+                const node = rules.candidates.get(record.summary.id) orelse Node.init(record, history, state);
                 if ((node.lifecycle == .current) != current) continue;
                 try selected.put(catalog.arena, record.summary.id, node);
             }
@@ -273,9 +272,10 @@ pub fn recall(catalog: Catalog, subject: Str, context: Context, limit: usize) !R
     const matches = selected.values();
     try context.assessCatalog(catalog, matches);
     return .{
+        .attention = try @import("attention.zig").notices(context.project, context.conditions, subject, null, limit),
         .matches = matches,
         .omitted = records.len - matches.len,
-        .resolution = if (decisions.candidates.count() != 0) decisions.choice else null,
+        .resolution = if (rules.candidates.count() != 0) rules.choice else null,
     };
 }
 
@@ -303,11 +303,11 @@ pub const Resolution = struct {
 pub fn resolve(subject: Str, context: Context) !Resolution {
     const project = context.project;
     const catalog = try select(project, subject, false);
-    const decisions = try Decisions.evaluate(subject, catalog, try Replacements.fromCatalog(catalog), context);
-    const nodes = decisions.candidates.values();
-    mem.sort(Node, nodes, decisions.choice, Choice.before);
+    const rules = try Rules.evaluate(subject, catalog, try Replacements.fromCatalog(catalog), context);
+    const nodes = rules.candidates.values();
+    mem.sort(Node, nodes, rules.choice, Choice.before);
     try context.assessCatalog(catalog, nodes);
-    return .{ .choice = decisions.choice, .candidates = nodes };
+    return .{ .choice = rules.choice, .candidates = nodes };
 }
 
 fn follows(kind: Record.Relation, reverse: bool, outgoing: bool) bool {

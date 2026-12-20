@@ -1,6 +1,6 @@
 # lorebin leaves PATH when zenv deactivates an environment
 
-- TYPE: finding
+- TYPE: fact
 - CREATED: 2026-12-20T00:35:31.963Z
 - UPDATED: 2026-12-20T04:04:42.729Z
 - SLUG: zenv-deactivate-path

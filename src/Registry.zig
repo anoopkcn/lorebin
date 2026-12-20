@@ -27,7 +27,7 @@ pub const Checkout = struct {
     preferred: ?bool = null,
 };
 
-const schema_version: c_int = 8;
+const schema_version: c_int = 9;
 const schema = std.fmt.comptimePrint(
     \\CREATE TABLE IF NOT EXISTS checkouts (
     \\  id TEXT, stamp TEXT PRIMARY KEY, path TEXT
@@ -121,13 +121,53 @@ pub fn open(init: std.process.Init, current: ?Project, writable: bool) !Registry
     return r;
 }
 
+fn importedKind(name: Str) !Record.Kind {
+    const Kind = enum { work, observation, finding, constraint, decision };
+    return switch (std.meta.stringToEnum(Kind, name) orelse return error.UnsupportedRegistryVersion) {
+        .work => .task,
+        .observation => .note,
+        .finding, .constraint => .fact,
+        .decision => .rule,
+    };
+}
+
+fn importedProperties(arena: mem.Allocator, text: Str) !Str {
+    if (text.len == 0) return text;
+    var lines = mem.splitScalar(u8, text, '\n');
+    var data: std.json.ObjectMap = .empty;
+    var out = std.Io.Writer.Allocating.init(arena);
+    while (lines.next()) |line| {
+        if (mem.startsWith(u8, line, "- METRIC: ")) {
+            const pair = try Record.model.Condition.parse(line["- METRIC: ".len..]);
+            const number = try std.fmt.parseFloat(f64, pair.value);
+            if (!std.math.isFinite(number) or data.contains(pair.name)) return error.InvalidInput;
+            const value: std.json.Value = if (std.fmt.parseInt(i64, pair.value, 10)) |int| .{ .integer = int } else |_| .{ .float = number };
+            try data.putNoClobber(arena, pair.name, value);
+        } else if (mem.startsWith(u8, line, "- VALUE: ")) {
+            if (data.contains("value")) return error.InvalidInput;
+            try data.putNoClobber(arena, "value", .{ .string = line["- VALUE: ".len..] });
+        } else if (mem.startsWith(u8, line, "- WHEN: ")) {
+            try out.writer.print("- CONTEXT: {s}\n", .{line["- WHEN: ".len..]});
+        } else {
+            try out.writer.writeAll(line);
+            if (lines.index != null) try out.writer.writeByte('\n');
+        }
+    }
+    if (data.count() != 0) {
+        const json = try std.json.Stringify.valueAlloc(arena, std.json.Value{ .object = data }, .{});
+        try out.writer.print("- DATA: {s}\n", .{json});
+    }
+    return out.written();
+}
+
 fn initialize(r: Registry, version: c_int) !void {
     switch (version) {
         0 => if (try sqlite.hasSchema(r.db)) return error.UnsupportedRegistryVersion,
-        7 => {
-            const rows = try sqlite.prepare(r.db, "SELECT id, sender, recipient, source, kind, title, body, properties FROM suggestions WHERE kind IN ('task','note') ORDER BY rowid");
+        8 => {
+            try r.upgradeSenderColumns();
+            const rows = try sqlite.prepare(r.db, "SELECT id, sender, recipient, source, kind, title, body, properties FROM suggestions ORDER BY rowid");
             defer _ = sql.sqlite3_finalize(rows);
-            const update = try sqlite.prepare(r.db, "UPDATE suggestions SET kind = ?, fingerprint = ? WHERE id = ?");
+            const update = try sqlite.prepare(r.db, "UPDATE suggestions SET kind = ?, properties = ?, fingerprint = ? WHERE id = ?");
             defer _ = sql.sqlite3_finalize(update);
             var memory = std.heap.ArenaAllocator.init(std.heap.page_allocator);
             defer memory.deinit();
@@ -137,12 +177,12 @@ fn initialize(r: Registry, version: c_int) !void {
                     .id = try sqlite.column(rows, 0),
                     .state = .{ .sender = try sqlite.column(rows, 1), .recipient = try sqlite.column(rows, 2) },
                     .source = try sqlite.optionalColumn(rows, 3),
-                    .type = if (mem.eql(u8, try sqlite.column(rows, 4), "task")) .work else .finding,
+                    .type = try importedKind(try sqlite.column(rows, 4)),
                     .title = try sqlite.column(rows, 5),
                     .body = try sqlite.column(rows, 6),
-                    .properties = try sqlite.column(rows, 7),
+                    .properties = try importedProperties(memory.allocator(), try sqlite.column(rows, 7)),
                 };
-                try sqlite.run(update, .{ @tagName(item.type), try item.digest(memory.allocator()), item.id });
+                try sqlite.run(update, .{ @tagName(item.type), item.properties, try item.digest(memory.allocator()), item.id });
             }
         },
         else => return error.UnsupportedRegistryVersion,
@@ -180,14 +220,14 @@ pub fn close(r: Registry) void {
     _ = sql.sqlite3_close(r.db);
 }
 
-pub fn senderNameColumn(r: Registry) !?Str {
+fn senderNameColumn(r: Registry) !?Str {
     const stmt = try sqlite.prepare(r.db, "SELECT name FROM pragma_table_info('suggestions') WHERE name IN ('sender_name','sender_slug') ORDER BY name LIMIT 1");
     defer _ = sql.sqlite3_finalize(stmt);
     if (!try sqlite.step(stmt)) return null;
     return if (mem.eql(u8, try sqlite.column(stmt, 0), "sender_name")) "sender_name" else "sender_slug";
 }
 
-pub fn ensureSuggestionColumns(r: Registry) !void {
+fn upgradeSenderColumns(r: Registry) !void {
     if (try r.senderNameColumn()) |column| {
         if (mem.eql(u8, column, "sender_slug")) try sqlite.exec(r.db, "ALTER TABLE suggestions RENAME COLUMN sender_slug TO sender_name");
         return;
@@ -668,10 +708,10 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
     {
         const old = try openWritable(arena, io, file, p, try stamp(p));
         defer old.close();
-        try sqlite.exec(old.db, "PRAGMA user_version = 7");
+        try sqlite.exec(old.db, "PRAGMA user_version = 8");
         try old.write(
             \\INSERT INTO suggestions(id, sender, recipient, source, kind, title, body, fingerprint)
-            \\VALUES (?, 'p-00000000024f8d3w', ?, '000000000003', 'task', 'Check build', 'Test it.', 'test')
+            \\VALUES (?, 'p-00000000024f8d3w', ?, '000000000003', 'work', 'Check build', 'Test it.', 'test')
         , .{ id, p.id.? });
         try sqlite.exec(old.db,
             \\INSERT INTO suggestion_events(suggestion, project, event, timestamp) SELECT id, sender, 'submitted', NULL FROM suggestions;
@@ -684,7 +724,7 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
     const pending = try Suggestion.get(r, p.id.?, .inbox, id);
     try testing.expectEqual(Suggestion.Counts{ .inbox = 1, .outbox = 0 }, try Suggestion.counts(r, p.id.?));
     try testing.expectEqual(Suggestion.Counts{ .inbox = 0, .outbox = 1 }, try Suggestion.counts(r, pending.state.sender));
-    try testing.expectEqual(.work, pending.type);
+    try testing.expectEqual(.task, pending.type);
     const digest = try sqlite.prepare(r.db, "SELECT fingerprint FROM suggestions");
     defer _ = sql.sqlite3_finalize(digest);
     try testing.expect(try sqlite.step(digest));
@@ -706,14 +746,14 @@ test "a pending suggestion survives the registry upgrade and interrupted accepta
     try testing.expectEqualStrings(id, matches[0].id);
     try testing.expectEqual(.accepting, matches[0].suggestion.?.state.status);
     try testing.expectError(error.NotPending, Suggestion.finish(r, p, id, .inbox, null));
-    _ = try p.publish(r, record, "# Unrelated\n\n- TYPE: finding\n- CREATED: 2026-12-01T00:00:00.000Z\n");
+    _ = try p.publish(r, record, "# Unrelated\n\n- TYPE: fact\n- CREATED: 2026-12-01T00:00:00.000Z\n");
     try testing.expectError(error.SuggestionConflict, acceptForTest(r, p, id, .{}));
     try testing.expectEqualStrings("Unrelated", (try p.read(record)).summary.title);
     try p.records.?.deleteTree(io, record);
 
     try r.interruptAfterWrite(p, id, null);
     try testing.expectEqual(.accepting, (try Suggestion.get(r, p.id.?, .inbox, id)).state.status);
-    try testing.expect((try p.read(record)).workHasStatus("OPEN"));
+    try testing.expect((try p.read(record)).taskHasStatus("OPEN"));
     const edited = try p.update(r, record, null, &.{.{ .append = .{ .section = "Progress", .text = "Reviewed." } }});
     try setTestAcceptance(p, .disabled);
     const accepted = try acceptForTest(r, p, id, .{});
@@ -743,7 +783,7 @@ fn sendTestSuggestion(r: Registry, p: Project, source: ?Str, properties: Str) !S
         .id = try Project.newSuggestionId(p.arena, p.io),
         .state = .{ .sender = p.id.?, .recipient = p.id.? },
         .source = source,
-        .type = .work,
+        .type = .task,
         .title = "Check cache",
         .properties = properties,
         .body = "Inspect expiry.",
@@ -770,16 +810,16 @@ test "a version 8 inbox stays readable and keeps the original reference across i
     defer tmp.close();
     const r = try openTestInbox(p);
     defer r.close();
-    const source = try p.createRecord(r, "Private source", .finding, "");
+    const source = try p.createRecord(r, "Private source", .fact, "");
     const item = try r.sendTestSuggestion(p, source.id, "");
     try sqlite.exec(r.db,
         \\ALTER TABLE suggestions DROP COLUMN sender_name;
         \\ALTER TABLE suggestions DROP COLUMN source_is_origin;
     );
+    try r.upgradeSenderColumns();
     const old = try Suggestion.get(r, p.id.?, .inbox, item.id);
     try testing.expect(old.sender_name == null);
     try testing.expectEqualStrings(source.id, old.source.?);
-    try testing.expect(try r.senderNameColumn() == null);
     try p.records.?.rename(source.id, p.meta, "offline", p.io);
     try r.interruptBeforeWrite(p, item.id, null);
     try testing.expectEqualStrings("sender_name", (try r.senderNameColumn()).?);
@@ -801,8 +841,8 @@ test "a retry needs local links only while the reserved record is missing" {
     const arena = p.arena;
     const r = try openTestInbox(p);
     defer r.close();
-    const source = try p.createRecord(r, "Evidence", .finding, "");
-    const dependency = try p.createRecord(r, "Restore the cache", .work, "");
+    const source = try p.createRecord(r, "Evidence", .fact, "");
+    const dependency = try p.createRecord(r, "Restore the cache", .task, "");
     const citation = try arena.print("{s}/{s}", .{ p.id.?, source.id });
     const properties = try arena.print("- DEPENDS-ON: {s}\n", .{dependency.id});
     const item = try r.sendTestSuggestion(p, citation, properties);
@@ -841,8 +881,8 @@ test "a reserved merge still requires the reviewed target and local source" {
     const arena = p.arena;
     const r = try openTestInbox(p);
     defer r.close();
-    const source = try p.createRecord(r, "Evidence", .finding, "");
-    const target = try p.createRecord(r, "Cache", .work, "");
+    const source = try p.createRecord(r, "Evidence", .fact, "");
+    const target = try p.createRecord(r, "Cache", .task, "");
     const item = try r.sendTestSuggestion(p, source.id, "");
     const original = try p.read(target.id);
     const plan = try item.preview(r, p, original);
@@ -864,7 +904,14 @@ test "a reserved merge still requires the reviewed target and local source" {
     try testing.expectEqualStrings(target.id, accepted.state.record_id.?);
     const merged = try p.read(target.id);
     const stamped = try original.edited(arena, .{ .field = .{ .key = "UPDATED", .value = merged.summary.updated } });
-    try testing.expectEqualStrings(try mem.concat(arena, u8, &.{ stamped, plan.text }), merged.text);
+    try testing.expectEqual(2, merged.actions.len);
+    const event = merged.actions[1];
+    try testing.expectEqualStrings(item.id, event.get("suggestion").?);
+    try testing.expectEqualStrings(source.id, event.source.?.record_id.?);
+    try testing.expectEqualStrings(event.revision, try merged.contentRevision(arena));
+    const with_creation = try (try Record.parse(arena, target.id, stamped, null)).ensureCreation(arena);
+    const expected = try with_creation.withAction(arena, event);
+    try testing.expectEqualStrings(try mem.concat(arena, u8, &.{ expected.text, plan.text }), merged.text);
     const events = try accepted.history(r, p.id.?);
     try testing.expectEqual(2, events.len);
     try testing.expectEqual(.accepted, events[1].event);
@@ -880,7 +927,7 @@ test "a merge retry acknowledges the existing addition without replacing later e
     defer r.close();
     const item = try r.sendTestSuggestion(p, null, "");
     const example = try arena.print("\n## Example\n\n```markdown\n## Suggestion {s}\n", .{item.id});
-    const target = try p.createRecord(r, "Cache", .finding, example);
+    const target = try p.createRecord(r, "Cache", .fact, example);
     try testing.expectError(error.InvalidRecord, item.preview(r, p, try p.read(target.id)));
     _ = try p.update(r, target.id, null, &.{.{ .append = .{ .section = "Example", .text = "```" } }});
     const plan = try item.preview(r, p, try p.read(target.id));
@@ -904,14 +951,14 @@ test "short IDs distinguish all records and suggestions including hidden items a
     const arena = p.arena;
     const r = try openTestInbox(p);
     defer r.close();
-    _ = try p.publish(r, "abcd01234567", try Record.render(arena, p.io, "Visible", .finding, ""));
-    _ = try p.publish(r, "abcd01234568", "# Hidden\n\n- TYPE: work\n- STATUS: CLOSED\n- CREATED: 2026-12-01T00:00:00.000Z\n");
-    _ = try p.publish(r, "abcdn1234567", try Record.render(arena, p.io, "Third", .finding, "- SLUG: abcdn\n"));
+    _ = try p.publish(r, "abcd01234567", try Record.render(arena, p.io, "Visible", .fact, ""));
+    _ = try p.publish(r, "abcd01234568", "# Hidden\n\n- TYPE: task\n- STATUS: CLOSED\n- CREATED: 2026-12-01T00:00:00.000Z\n");
+    _ = try p.publish(r, "abcdn1234567", try Record.render(arena, p.io, "Third", .fact, "- SLUG: abcdn\n"));
     const suggestion: Suggestion = .{
         .id = "s-1234abcdefgh",
         .source = null,
         .state = .{ .sender = p.id.?, .recipient = p.id.? },
-        .type = .finding,
+        .type = .fact,
         .title = "First",
         .body = "",
     };

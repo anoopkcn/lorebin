@@ -1,6 +1,6 @@
 # Measure when agents can reuse evidence from another project
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-18T16:18:12.133Z
 - UPDATED: 2026-12-18T16:25:25.509Z

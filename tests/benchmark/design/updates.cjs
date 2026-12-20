@@ -32,7 +32,7 @@ async function measure(home,bin){
     assert.equal(matches[1].record.id,f.reports[0].record.id)
     const m=matches[2]
     assert.equal(m.record.id,id)
-    const value=m.content.observation.metrics[0].value
+    const value=m.content.data.accepted
     assert([7,8].includes(value))
     assert.equal(m.record.title,'Quartz replay '+value)
     assert.match(m.record.revision,/^[0-9a-f]{64}$/)
@@ -51,7 +51,7 @@ async function measure(home,bin){
     const expected=7+i%2
     const edit=async()=>{
       const start=performance.now()
-      await run('lab','edit',id,'--title','Quartz replay '+expected,'--metric','accepted='+expected)
+      await run('lab','edit',id,'--title','Quartz replay '+expected,'--data',JSON.stringify({accepted:expected}))
       writes.push(performance.now()-start)
     }
     const value=i%2?(await Promise.all([edit(),read(overlap)]))[1]:(await Promise.all([read(overlap),edit()]))[0]

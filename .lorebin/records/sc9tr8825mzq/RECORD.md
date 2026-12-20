@@ -1,6 +1,6 @@
 # List similar open tasks when creating a task
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-12T18:36:41.626Z
 - TAGS: agents, workflow

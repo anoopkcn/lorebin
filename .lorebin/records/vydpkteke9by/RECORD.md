@@ -1,6 +1,6 @@
 # Avoid combining parts of unrelated identifiers in passage matches
 
-- TYPE: finding
+- TYPE: fact
 - CREATED: 2026-12-15T22:42:51.593Z
 - UPDATED: 2026-12-15T22:42:51.593Z
 - FILES: src/identifiers.zig, src/ContextQuery.zig

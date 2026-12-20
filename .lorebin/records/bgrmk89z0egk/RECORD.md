@@ -1,6 +1,6 @@
 # Remove obsolete command routing and consolidate the CLI reference
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-18T19:36:24.843Z
 - UPDATED: 2026-12-18T19:50:48.986Z

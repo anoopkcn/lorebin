@@ -38,8 +38,8 @@ git config diff.external 'touch external'
 git config diff.fake.textconv 'touch textconv'
 printf '*.zig diff=fake\n' >.gitattributes
 task=$("$bin" add "Limit work" --message 'Avoid repeated scans of large inputs.')
-note=$("$bin" add "Check the queue" --type finding --source "$task" --message 'Call flushCache to release the queue and clearQueue to reset it.')
-policy=$("$bin" add "Keep the guard" --type decision --message 'Always call checkQuota before writing.')
+note=$("$bin" add "Check the queue" --type fact --source "$task" --message 'Call flushCache to release the queue and clearQueue to reset it.')
+policy=$("$bin" add "Keep the guard" --type rule --message 'Always call checkQuota before writing.')
 path='src/a file.zig'
 printf 'flushCache();\nfirst\nsecond\nthird\nfourth\nfifth\nlast\n' >"$path"
 echo 'checkQuota();' >../outside.zig
@@ -133,7 +133,7 @@ The worker queue has four slots.
 ## Resolution
 
 Set max_tasks to the number of slots.')
-"$bin" add "Batch IDs" --type finding --message 'Check IDs before accepting a batch.' >/dev/null
+"$bin" add "Batch IDs" --type fact --message 'Check IDs before accepting a batch.' >/dev/null
 mkdir -p src
 printf '%s\n' 'const min_cached = 256;' 'const max_tasks = 4;' >src/Catalog.zig
 git add src/Catalog.zig
@@ -141,7 +141,7 @@ git commit -qm 'Set the worker limit'
 cp src/Catalog.zig "$tmp/catalog"
 sed '/^const max_tasks/d' "$tmp/catalog" >src/Catalog.zig
 "$bin" review --diff --json | jq -e --arg limit "$limit" '
-    .result.matches[0] | .record.id == $limit and .passages[0].line == 15 and
+    .result.matches[0] | .record.id == $limit and .passages[0].line == 16 and
     .locations[0].side == "old" and .locations[0].line == 2 and
     (.findings.text | contains("four slots"))
 ' >/dev/null
@@ -238,11 +238,11 @@ git config commit.gpgsign false
 printf 'lookup_table("café +sales.rowid IN (next_batch)");\n' >query
 git add query
 git commit -qm 'Keep the query plan'
-incidental=$("$bin" add 'Name the lookup' --type finding --file query --message 'Use lookup_table for the active database.')
-plan=$("$bin" add 'Guard the join order' --type finding --file query --message 'Keep the plus on sales.rowid to avoid a scan.
+incidental=$("$bin" add 'Name the lookup' --type fact --file query --message 'Use lookup_table for the active database.')
+plan=$("$bin" add 'Guard the join order' --type fact --file query --message 'Keep the plus on sales.rowid to avoid a scan.
 
 Recheck rare and common inputs after changing the query.')
-"$bin" add 'Other table' --type finding --message 'The unrelated string schema.sales.rowid is longer.' >/dev/null
+"$bin" add 'Other table' --type fact --message 'The unrelated string schema.sales.rowid is longer.' >/dev/null
 printf 'lookup_table("café sales.rowid IN (next_batch)");\n' >query
 for mode in --diff --staged --commit; do
     set -- "$mode"
@@ -264,9 +264,9 @@ done
 printf 'options = ["--use-cache", "--follow-links"];\n' >flags
 git add flags
 git commit -qm 'Keep both options'
-cache=$("$bin" add 'Reuse' --type finding --file flags --message 'Pass --use-cache for repeated calls.')
-links=$("$bin" add 'Follow' --type finding --file flags --message 'Use --follow-links to walk external trees.')
-"$bin" add 'Different option' --type finding --message 'Use --follow-links-only for a narrower search.' >/dev/null
+cache=$("$bin" add 'Reuse' --type fact --file flags --message 'Pass --use-cache for repeated calls.')
+links=$("$bin" add 'Follow' --type fact --file flags --message 'Use --follow-links to walk external trees.')
+"$bin" add 'Different option' --type fact --message 'Use --follow-links-only for a narrower search.' >/dev/null
 printf 'options = ["--use-cache"];\n' >flags
 "$bin" review --diff --json | jq -e --arg links "$links" --arg cache "$cache" '
     .result.matches | map(.record.id) == [$links,$cache] and
@@ -282,7 +282,7 @@ awk 'BEGIN { for (i=0;i<80;i++) printf "rec.total --use-cache "; print "sales.ro
         (.locations | map(.side) == ["old","new"]))
 ' >/dev/null
 
-repeat=$("$bin" add 'Use the right packet' --type finding --file query --message 'Use submitData for this request.')
+repeat=$("$bin" add 'Use the right packet' --type fact --file query --message 'Use submitData for this request.')
 echo 'doWork(submitData, +submitData)' >query
 git add query
 echo 'doWork(submitData, submitData)' >query

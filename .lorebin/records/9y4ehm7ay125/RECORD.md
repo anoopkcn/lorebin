@@ -1,6 +1,6 @@
 # Keep the UPDATED field out of full-text matches for update
 
-- TYPE: finding
+- TYPE: fact
 - CREATED: 2026-12-15T17:17:29.466Z
 - UPDATED: 2026-12-15T17:17:29.466Z
 - FILES: src/index.zig, src/ContextQuery.zig, src/preview.zig, src/metadata.zig, tests/cli.sh

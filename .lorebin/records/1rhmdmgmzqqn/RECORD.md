@@ -1,6 +1,6 @@
 # Cache record text keyed by file metadata
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-12T01:20:45.975Z
 - TAGS: performance

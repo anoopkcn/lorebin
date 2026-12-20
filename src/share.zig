@@ -289,7 +289,7 @@ fn fetch(s: State, url: Str, token: Str, r: api.Request) !api.Reply {
     };
     const envelope = s.decode(Envelope, response.written()) catch return error.InvalidResponse;
     if (envelope.failure) |message| {
-        inline for (.{ error.AccessDenied, error.GenerationChanged, error.StaleRevision, error.StaleAttempt, error.UnknownAttempt, error.AlreadyClaimed, error.CheckRequired, error.KeyReused, error.NotReady, error.MissingRecord, error.NotPending, error.NoSuggestion, error.AcceptanceDisabled, error.DecisionApproval, error.PendingConflict, error.RestrictedEvidence, error.InvalidInput, error.Ambiguous, error.SuggestionType }) |err| {
+        inline for (.{ error.AccessDenied, error.GenerationChanged, error.StaleRevision, error.StaleAttempt, error.UnknownAttempt, error.AlreadyClaimed, error.CheckRequired, error.KeyReused, error.NotReady, error.MissingRecord, error.NotPending, error.NoSuggestion, error.AcceptanceDisabled, error.RuleApproval, error.PendingConflict, error.RestrictedEvidence, error.InvalidInput, error.Ambiguous, error.SuggestionType }) |err| {
             if (eq(message, @errorName(err))) {
                 if (err == error.AccessDenied or err == error.GenerationChanged) try s.set("expires", "0");
                 return err;
@@ -448,13 +448,13 @@ pub fn send(s: State, env: *const Env, url: Str, request: api.Request) !api.Repl
     r.key = r.key orelse try s.id("req-");
     const result = fetch(s, url, try credential(s, env), r) catch |err| {
         if (err == error.Offline and request.key == null) switch (r.op) {
-            .create, .report, .finish, .reopen, .update, .remove, .accept, .accept_work, .request_changes, .process, .renew, .claim, .release, .suggest, .withdraw, .dismiss, .review, .request, .reply => @import("terminal.zig").diagnostic(.yellow, "Retry with --request-id {s} to recover the result.", .{r.key.?}),
+            .change_action, .create, .report, .finish, .reopen, .update, .remove, .accept, .accept_work, .request_changes, .process, .renew, .claim, .release, .suggest, .withdraw, .dismiss, .review, .request, .reply => @import("terminal.zig").diagnostic(.yellow, "Retry with --request-id {s} to recover the result.", .{r.key.?}),
             else => {},
         };
         return err;
     };
     switch (r.op) {
-        .create, .report, .finish, .reopen, .update, .remove, .accept, .accept_work, .request_changes, .release, .process => refresh(s, env, false) catch |err| {
+        .change_action, .create, .report, .finish, .reopen, .update, .remove, .accept, .accept_work, .request_changes, .release, .process => refresh(s, env, false) catch |err| {
             try s.set("expires", "0");
             @import("terminal.zig").diagnostic(.yellow, "The host returned a receipt. Run 'lorebin sync' to refresh this checkout ({t}).", .{err});
         },

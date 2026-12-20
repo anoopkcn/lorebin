@@ -1,6 +1,6 @@
 # Compare current and proposed guides on agent coordination and retrieval
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-18T20:21:09.857Z
 - UPDATED: 2026-12-18T20:33:20.390Z

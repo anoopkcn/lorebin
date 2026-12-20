@@ -1,7 +1,7 @@
 const std = @import("std");
 const Str = []const u8;
 
-pub const Work = enum { list, claim, renew, report, release, finish, reopen };
+pub const Task = enum { list, claim, renew, report, release, finish, reopen };
 pub const Record = enum { list, edit, history, verify, remove };
 pub const Suggestion = enum { list, history, review, request, reply, accept, dismiss, withdraw, process };
 pub const Draft = enum { list, edit, submit, discard };
@@ -16,9 +16,10 @@ pub const Command = union(enum) {
     show,
     edit,
     resolve,
+    timeline,
     explain,
     status,
-    work: Work,
+    task: Task,
     suggestion: Suggestion,
     draft: Draft,
     record: Record,
@@ -37,7 +38,7 @@ pub const Command = union(enum) {
 
     pub fn path(cmd: Command) Str {
         return switch (cmd) {
-            .work => |action| @tagName(action),
+            .task => |action| @tagName(action),
             .suggestion => |action| @tagName(action),
             .record => |action| @tagName(action),
             .help => "--help",
@@ -59,11 +60,12 @@ pub const public_commands: []const Command = &.{
     .{ .suggestion = .dismiss },
     .review,
     .{ .draft = .submit },
-    .{ .work = .claim },
-    .{ .work = .report },
-    .{ .work = .finish },
-    .{ .work = .reopen },
+    .{ .task = .claim },
+    .{ .task = .report },
+    .{ .task = .finish },
+    .{ .task = .reopen },
     .resolve,
+    .timeline,
     .{ .record = .verify },
     .{ .project = .show },
     .{ .policy = .show },
@@ -111,9 +113,10 @@ pub fn completion(arena: std.mem.Allocator, shell: Str) !Str {
         if (!zsh and !std.mem.eql(u8, shell, "bash")) return error.InvalidInput;
         try w.writeAll(if (zsh) "_lorebin() {\n local topic=$words[2] choices\n case $topic in\n" else "_lorebin() {\n local topic=\u{24}{COMP_WORDS[1]} choices\n case \"$topic\" in\n");
     }
-    try completeGroup(w, fish, "list", "--inbox --outbox --records --all --ready --mine --blocked --needs-me --drafts --status --type --tag --file --limit --updated --reverse");
-    try completeGroup(w, fish, "add", "--type --review --require-check --depends-on --tag --slug --message --source --inbox --draft --to");
-    try completeGroup(w, fish, "show", "--brief --full --handoff --history --references --explain --revision --format --reverse --depth --limit --when --tool --dependency");
+    try completeGroup(w, fish, "list", "--context --tool --dependency --inbox --outbox --records --all --ready --mine --blocked --needs-me --drafts --status --type --tag --file --limit --updated --reverse");
+    try completeGroup(w, fish, "add", "--data --context --type --review --require-check --depends-on --tag --slug --message --source --inbox --draft --to");
+    try completeGroup(w, fish, "show", "--brief --full --handoff --history --references --explain --revision --format --reverse --depth --limit --context --tool --dependency");
+    try completeGroup(w, fish, "timeline", "--plan --due --changed --closed --data --start --complete --cancel --outcome --note --context --tool --dependency --revision");
     try completeGroup(w, fish, "claim", "--review --lease --tag --renew --release --reason");
     try completeGroup(w, fish, "review", "--request --reply --message --stdin --section --reviewer --revision --diff --staged --commit --limit --max-bytes --tool --dependency");
     try completeGroup(w, fish, "accept", "--automatic --dry-run --type --revision --into --preview");

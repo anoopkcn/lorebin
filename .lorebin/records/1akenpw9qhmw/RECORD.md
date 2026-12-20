@@ -1,6 +1,6 @@
 # 0.8 - Find relevant passages from identifiers near a source line
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-15T22:03:11.688Z
 - UPDATED: 2026-12-15T22:43:38.139Z

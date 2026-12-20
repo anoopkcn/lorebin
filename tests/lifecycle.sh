@@ -32,7 +32,7 @@ task_body() {
 local_bin project --init >/dev/null
 reject 2 local_bin review
 reject 2 local_bin add "Invalid" --review unknown
-reject 2 local_bin add "Invalid" --type finding --review human
+reject 2 local_bin add "Invalid" --type fact --review human
 suggestion=$(local_bin add "Check the plan" --review human --inbox)
 reject 4 local_bin claim "$suggestion"
 human=$(local_bin accept "$suggestion")
@@ -41,7 +41,7 @@ test "$human" = "$(local_bin finish "$claim" --message "Ready for review")"
 test "$human" = "$(local_bin list --needs-me --quiet)"
 local_bin show "$suggestion" --handoff --json | jq -e --arg id "$human" '
     .result | .record.id == $id and .workflow.phase == "submitted"' >/dev/null
-test -z "$(local_bin list --records --type work --quiet)"
+test -z "$(local_bin list --records --type task --quiet)"
 reject 4 local_bin claim "$human"
 reject 4 local_bin edit "$human" --title "Switched result"
 merged=$(local_bin add "Clarify the plan" --inbox)
@@ -54,7 +54,7 @@ local_bin finish "$claim" --commit 0abcdef >/dev/null
 reject 5 local_bin accept "$human" --revision "$rev"
 local_bin accept "$human" --request-id approve >/dev/null
 local_bin accept "$human" --request-id approve >/dev/null
-test "$human" = "$(local_bin list --records --type work --quiet)"
+test "$human" = "$(local_bin list --records --type task --quiet)"
 test "$merged" = "$(local_bin list --needs-me --quiet)"
 test "$human" = "$(local_bin reopen "$suggestion")"
 task_body "$human" >reopened
@@ -79,14 +79,14 @@ reject 4 local_bin finish "$review" --agent bob
 local_bin report "$review" --agent bob --check passed >/dev/null
 reject 5 local_bin finish "$review" --agent bob --commit 1234568
 local_bin finish "$review" --agent bob --commit 1234567 >/dev/null
-task_body "$task" | grep -q '^- REVIEWER: bob'
+local_bin timeline "$task" --json | jq -e '.result.actions[-1] | .action=="review_passed" and .completed.actor=="bob"' >/dev/null
 
 checked=$(local_bin add "Check evidence" --review both --require-check)
 submit_checked() {
     lease=$(local_bin claim "$checked" --agent alice)
     evidence=$(local_bin report "$lease" --agent alice --check passed)
     local_bin finish "$lease" --agent alice >/dev/null
-    task_body "$checked" | grep -q "^- IMPLEMENTATION-CHECK: $evidence@"
+    local_bin timeline "$checked" --json | jq -e --arg note "$evidence" '.result.actions[-1] | .action=="submit" and (.data.check|startswith($note+"@"))' >/dev/null
 }
 submit_checked
 local_bin edit "$evidence" --title "Edited check" >/dev/null
@@ -137,6 +137,14 @@ for attempt in 1 2 3 4 5 6 7 8 9 10; do
 done
 author project --join unix:host.sock >/dev/null
 reviewer project --join unix:host.sock >/dev/null
+socket_fact=$(host add "Use the custom socket exchange" --type fact --context tool.zig=0.17.1)
+plan=$(host timeline "$socket_fact" --plan verify --changed tool.zig)
+reject 1 author timeline "$socket_fact" --plan another
+test "$socket_fact" = "$(author list --needs-me --tool zig=0.18.0 --quiet)"
+author timeline "$socket_fact" --start "$plan" --tool zig=0.18.0 >/dev/null
+reject 1 reviewer timeline "$socket_fact" --cancel "$plan"
+author timeline "$socket_fact" --complete "$plan" --outcome failed >/dev/null
+host timeline "$socket_fact" --json | jq -e '.result.actions[-1] | .completed.actor=="alice" and .completed.outcome=="failed"' >/dev/null
 task=$(host add "Load config" --slug config --tag cfg --review both --require-check)
 dependent=$(host add "Start CLI" --depends-on config)
 implementation=$(author claim --tag cfg)
@@ -153,6 +161,8 @@ test "$dependent" = "$(host list --blocked --quiet)"
 test -z "$(reviewer list --ready --quiet)"
 reject 1 author accept "$task"
 host accept config >/dev/null
+test "$task" = "$(reviewer list --needs-me --quiet)"
+test -z "$(author list --needs-me --quiet)"
 reject 4 author claim "$task" --agent forged
 reject 4 author claim "$dependent"
 reviewer claim "$task" --json >claim.json
@@ -164,7 +174,7 @@ reviewer report "$review" --check failed --message "Carriage return in name" >/d
 reject 4 reviewer finish "$review"
 reviewer claim "$review" --release --reason "Recheck the config reader" >/dev/null
 host show config --format markdown >rework
-grep -q '^- PHASE: changes_requested' rework
+host timeline "$task" --json | jq -e '.result.actions[-1] | .action=="request_changes" and .completed.outcome=="failed" and .data.check!=null' >/dev/null
 grep -q 'Recheck the config reader' rework
 test "$(grep -Ec '^- (APPROVED-BY|COMMIT|IMPLEMENTER):' rework)" = 0
 test "$task" = "$(host list --ready --quiet)"
@@ -186,11 +196,16 @@ reject 4 reviewer finish "$review"
 reviewer report "$review" --check passed >/dev/null
 reviewer finish "$review" --message "Both inputs passed" >/dev/null
 test "$dependent" = "$(host list --ready --quiet)"
-test "$task" = "$(host list --records --type work --quiet)"
+test "$task" = "$(host list --records --type task --quiet)"
 host show config --format markdown >closed
 grep -q '^- STATUS: CLOSED' closed
-grep -Fxq -- "- COMMIT: $fixed" closed
-grep -q '^- REVIEWER: bob' closed
+host timeline "$task" --json | jq -e --arg fixed "$fixed" '
+    .result.actions | map(select(.action=="submit" or .action=="approve" or .action=="review_passed" or .action=="request_changes")) |
+    map(.action)==["submit","approve","request_changes","submit","approve","review_passed"] and
+    .[0].id!=.[3].id and .[3].data.commit==$fixed and .[5].data.commit==$fixed and
+    .[3].id==.[4].data.submission and .[3].id==.[5].data.submission and
+    .[3].revision==.[4].revision and .[4].revision==.[5].revision and
+    .[5].completed.actor=="bob" and .[5].data.message=="Both inputs passed" and .[5].data.check!=null' >/dev/null
 grep -q 'Carriage return in name' closed
 grep -q 'Recheck the config reader' closed
 host show "$task" --history --json | jq -e '

@@ -42,7 +42,7 @@ reject() {
     test ! -s out
 }
 local_bin project --init >/dev/null
-test "$(local_bin list --type work --json | jq -r '.result|length')" = 0
+test "$(local_bin list --type task --json | jq -r '.result|length')" = 0
 for old in done resume suggestion new ls todo why similar work record proposal remember inbox records help version init history ref explain request reply withdraw process renew release; do
     reject 2 local_bin "$old" --help
 done
@@ -103,8 +103,8 @@ local_bin show "$claim" | grep -Fq "active claim #1 · $owner"
 test "$claim" = "$(local_bin claim --agent "$owner" --request-id "$owner" --tag test)"
 test "$t" = "$(local_bin list --mine --agent "$owner" --quiet)"
 local_bin list --ready --json | jq -e '.result == [] and .attempts == []' >/dev/null
-local_bin list --type work --tag missing --json | jq -e '.result == [] and .attempts == []' >/dev/null
-local_bin list --type work --tag test --json | jq -e --arg task "$t" '[.result[].id] == [$task] and [.attempts[].task] == [$task]' >/dev/null
+local_bin list --type task --tag missing --json | jq -e '.result == [] and .attempts == []' >/dev/null
+local_bin list --type task --tag test --json | jq -e --arg task "$t" '[.result[].id] == [$task] and [.attempts[].task] == [$task]' >/dev/null
 local_bin status --json | jq -e '.result | .mode=="standalone" and .open==2 and (.attempts|length)==1' >/dev/null
 reject 2 local_bin claim "$claim" --renew --release --agent "$owner"
 reject 2 local_bin claim "$claim" --release --release --agent "$owner"
@@ -153,7 +153,7 @@ local_bin edit "$other" --title "Newer" >/dev/null
 reject 5 local_bin draft --submit "$private"
 local_bin show "$private" --json | jq -e '.result.title == "Private"' >/dev/null
 local_bin draft --discard "$private" >/dev/null
-retired=$(local_bin add --type finding "Saved revision")
+retired=$(local_bin add --type fact "Saved revision")
 saved=$(local_bin show "$retired" --history --quiet)
 local_bin show "$retired" --format markdown >before
 local_bin remove "$retired" --revision "$saved" >/dev/null
@@ -193,16 +193,16 @@ duration | jq -e '.result | .status=="resolved" and .value==1.5 and .unit=="s" a
 measurement "Disagreement" r2 end utc_s 7 >/dev/null
 duration | jq -e '.result.status=="conflict"' >/dev/null
 hash=$(local_bin show "$begin" --json | jq -er .result.record.revision)
-cite=$(local_bin add --type finding "Pinned finding" --source "$begin@$hash")
+cite=$(local_bin add --type fact "Pinned finding" --source "$begin@$hash")
 local_bin show "$cite" --full --json | jq -e --arg rev "$hash" '.result.links[0].revision==$rev' >/dev/null
-local_bin edit "$begin" --metric time=6 >/dev/null
-reject 5 local_bin add --type finding "Stale" --source "$begin@$hash"
-local_bin show "$begin" --revision "$hash" --full --json | jq -e '.result.content.observation | .producer=="importer" and .run=="r2" and .metrics[0].value==5' >/dev/null
+local_bin edit "$begin" --data '{"time":{"value":6,"unit":"utc_s"}}' >/dev/null
+reject 5 local_bin add --type fact "Stale" --source "$begin@$hash"
+local_bin show "$begin" --revision "$hash" --full --json | jq -e '.result.content | .execution.producer=="importer" and .execution.run=="r2" and .data.time.value==5' >/dev/null
 local_bin query "SELECT value FROM properties WHERE name='RUN' AND value='r2'" --json | jq -e '.result.rows|length==4' >/dev/null
 last=$(local_bin add "Another available task")
 local_bin claim "$t" >/dev/null
 local_bin claim "$last" >/dev/null
-local_bin list --type work --json | jq -e --arg first "$t" --arg last "$last" '[.attempts[].task] == [.result[].id | select(. == $first or . == $last)]' >/dev/null
+local_bin list --type task --json | jq -e --arg first "$t" --arg last "$last" '[.attempts[].task] == [.result[].id | select(. == $first or . == $last)]' >/dev/null
 local_bin list --mine --reverse --limit 1 --json | jq -e '(.result | length) == 1 and [.attempts[].task] == [.result[].id]' >/dev/null
 host project --init >/dev/null
 task=$(host add "Shared task" --require-check)
@@ -248,7 +248,7 @@ LOREBIN_TOKEN="$beta" "$bin" --root copy show "$task" --json | jq -e '.result.re
 "$bin" --root copy show "$task" --json | jq -e '.result.record.title=="Unpublished correction"' >/dev/null
 reject 4 env LOREBIN_TOKEN="$beta" "$bin" --root local project --join "$url"
 reject 1 reader claim
-reject 4 west add --type finding "Restricted derivation" --source "$(cat local/.lorebin/id)/$begin"
+reject 4 west add --type fact "Restricted derivation" --source "$(cat local/.lorebin/id)/$begin"
 reject 1 east add "Direct write"
 reject 1 east policy --grant mallory --role owner
 reject 1 east project --fork
@@ -274,7 +274,7 @@ claim=$(jq -er '.result.attempt.id' "$key")
 test "$actor" = "$(jq -er '.result.attempt.actor' "$key")"
 reader show "$task" | grep -Fq "claimed by $actor"
 reader list --json | jq -e --arg task "$task" --arg actor "$actor" '
-    .result | .work == [.work[0]] and .work[0].id == $task and .work[0].status == "claimed" and .work[0].actor == $actor
+    .result | .tasks == [.tasks[0]] and .tasks[0].id == $task and .tasks[0].status == "claimed" and .tasks[0].actor == $actor
 ' >/dev/null
 reject 1 "$loser" finish "$claim"
 reject 4 "$winner" finish "$claim"
@@ -288,32 +288,32 @@ test "$task" = "$("$winner" finish "$claim" --request-id closed)"
 test "$task" = "$("$winner" finish "$claim" --request-id closed)"
 reader show "$task" --format markdown | grep -q 'STATUS: CLOSED'
 reader show "$report" --format markdown | grep -Fq -- "- PRODUCER: $actor"
-archived=$(west add --type finding "Shared revision")
+archived=$(west add --type fact "Shared revision")
 revision=$(reader show "$archived" --history --quiet)
 west remove "$archived" --revision "$revision" >/dev/null
 reject 3 reader show "$archived"
 reader show "$archived" --revision "$revision" --format markdown | grep -q 'Shared revision'
 reject 3 reader show "$archived" --revision missing
 suggested=$(east add --inbox "Review the workflow" --request-id suggest-work --json | jq -er '
-    .result | select(.type == "work" and .status == "pending") | .id')
+    .result | select(.type == "task" and .status == "pending") | .id')
 test "$suggested" = "$(east add --inbox "Review the workflow" --request-id suggest-work --quiet)"
-west list --inbox --json | jq -e --arg id "$suggested" '.result | any(.id == $id and .kind == "work")' >/dev/null
-test "$(west list --inbox)" = "$suggested  [work       ]  Review the workflow · pending · alpha"
+west list --inbox --json | jq -e --arg id "$suggested" '.result | any(.id == $id and .kind == "task")' >/dev/null
+test "$(west list --inbox)" = "$suggested  [task]  Review the workflow · pending · alpha"
 test -z "$(east list --inbox --quiet)"
-test "$suggested" = "$(east list --outbox --type work --quiet)"
+test "$suggested" = "$(east list --outbox --type task --quiet)"
 test -z "$(west list --outbox --quiet)"
-west list --type work --json | jq -e '.result | all(.title != "Review the workflow")' >/dev/null
+west list --type task --json | jq -e '.result | all(.title != "Review the workflow")' >/dev/null
 east dismiss "$suggested" --withdraw >/dev/null
 test -z "$(east list --outbox --quiet)"
 test "$suggested" = "$(east list --outbox --all --quiet)"
-test "$(east list --outbox --all)" = "$suggested  [work       ]  Review the workflow · withdrawn · alpha"
+test "$(east list --outbox --all)" = "$suggested  [task]  Review the workflow · withdrawn · alpha"
 test "$suggested" = "$(west list --inbox --status withdrawn --quiet)"
 suggestion=$(east add "Applied delta" --metric delta=3 --inbox)
 later=$(east add "Second observation" --metric delta=4 --inbox)
-private=$(east add --type finding "Keep in east" --draft)
+private=$(east add --type fact "Keep in east" --draft)
 east show "$private" | grep -Fq "$private · private draft"
 east show "$private" --format markdown | grep -Fxq '# Keep in east'
-west show "$later" | grep -Fq "$later · pending suggestion · observation"
+west show "$later" | grep -Fq "$later · pending suggestion · note"
 east list --json | jq -e '.result | .suggestions == [] and .drafts == []' >/dev/null
 east list --all --json | jq -e --arg draft "$private" '
     .result | [.drafts[].id] == [$draft] and [.suggestions[] | select(.status == "pending") | .direction] == ["sent","sent"]
@@ -338,13 +338,13 @@ east review "$suggestion" --reply --message "Counted rows" >/dev/null
 east show "$suggestion" --history --json | jq -e '[.result.history[].event]==["suggest","request","reply"]' >/dev/null
 west show "$suggestion" --history --json | jq -e '[.result.history[].event]==["suggest","review","request","reply"]' >/dev/null
 reader policy --json | jq -e '.result.acceptance=="manual" and .result.grants==null' >/dev/null
-accepted=$(west accept "$suggestion" --type observation)
-reader show "$accepted" --format markdown | grep -Fq 'delta=3'
-host policy --acceptance automatic --from alpha --type observation --require metric >/dev/null
+accepted=$(west accept "$suggestion" --type note)
+reader show "$accepted" --format markdown | grep -Fq '"delta":3'
+host policy --acceptance automatic --from alpha --type note --require metric >/dev/null
 auto=$(east add "Candidate observation" --metric samples=9 --inbox)
-east add "Needs a metric" --type observation --inbox >/dev/null
+east add "Needs a metric" --type note --inbox >/dev/null
 own=$(west add "Other sender" --metric samples=9 --inbox)
-east add "Policy suggestion" --type decision --value 12 --inbox >/dev/null
+east add "Policy suggestion" --type rule --data '{"limit":12}' --inbox >/dev/null
 test "$auto" = "$(west accept --automatic --dry-run --quiet)"
 test "$auto" = "$(west accept --automatic --quiet)"
 west list --inbox --json | jq -e '.result | length == 2 and all(.actor == "alpha")' >/dev/null
@@ -371,7 +371,7 @@ host policy --revoke alpha >/dev/null
 reject 1 east sync
 reject 1 east show "$task"
 west sync >/dev/null
-private=$(west add --type finding "Keep local" --draft)
+private=$(west add --type fact "Keep local" --draft)
 west project --leave >/dev/null
 test "$private" = "$(west list --drafts --quiet)"
 test -z "$(west list --records --all --quiet)"

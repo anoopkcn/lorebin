@@ -1,6 +1,6 @@
 # Derive project slugs from registered directory names
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-14T21:41:28.513Z
 - FILES: src/Registry.zig, src/main.zig, src/Project.zig, tests/cli.sh

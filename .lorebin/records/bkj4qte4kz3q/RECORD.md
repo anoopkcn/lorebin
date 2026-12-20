@@ -1,6 +1,6 @@
 # Detect conflicting current decisions by key and scope
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-15T23:23:41.679Z
 - UPDATED: 2026-12-15T23:57:18.433Z

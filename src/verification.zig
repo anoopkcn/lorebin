@@ -59,6 +59,27 @@ pub const Check = struct {
         inputs: []const Str,
     },
 
+    pub fn matches(check: Check, context: []const Record.model.Condition) bool {
+        for (context) |condition| {
+            const values = if (mem.startsWith(u8, condition.name, "tool."))
+                check.supplied.tools
+            else if (mem.startsWith(u8, condition.name, "dependency."))
+                check.supplied.dependencies
+            else
+                continue;
+            const key = condition.name[std.mem.findScalar(u8, condition.name, '.').? + 1 ..];
+            var found = false;
+            for (values) |item| {
+                const pair = mem.cutScalar(u8, item, '=') orelse continue;
+                if (!mem.eql(u8, key, pair[0])) continue;
+                if (!mem.eql(u8, condition.value, pair[1])) return false;
+                found = true;
+            }
+            if (!found) return false;
+        }
+        return true;
+    }
+
     pub fn fromSection(arena: mem.Allocator, section: Record.Section) !?Check {
         if (section.level != 2) return null;
         const suffix = mem.cutPrefix(u8, section.heading, heading_prefix) orelse return null;

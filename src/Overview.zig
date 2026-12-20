@@ -26,6 +26,11 @@ const Row = struct {
     status: ?Str = null,
     workflow: ?api.Workflow = null,
     actor: ?Str = null,
+    action_id: ?Str = null,
+    action: ?Str = null,
+    reason: ?Str = null,
+    instructions: ?Str = null,
+    ready: ?bool = null,
     sender: ?Str = null,
     sender_name: ?Str = null,
     direction: ?enum { received, sent } = null,
@@ -40,14 +45,14 @@ const Row = struct {
 };
 
 const Rows = std.ArrayList(Row);
-const sections = .{ "work", "suggestions", "drafts", "records" };
+const sections = .{ "tasks", "suggestions", "drafts", "records" };
 
 items: struct {
-    work: []const Row = &.{},
+    tasks: []const Row = &.{},
     suggestions: []const Row = &.{},
     drafts: []const Row = &.{},
     records: []const Row = &.{},
-    counts: struct { work: usize = 0, suggestions: usize = 0, drafts: usize = 0, records: usize = 0 } = .{},
+    counts: struct { tasks: usize = 0, suggestions: usize = 0, drafts: usize = 0, records: usize = 0 } = .{},
 } = .{},
 summary: ?struct {
     records: Record.Counts = .initFill(0),
@@ -81,9 +86,9 @@ pub fn load(s: State, registry: ?Registry, actor: api.Principal, r: api.Request)
     const result = &overview.items;
     var states: index.ListStates = .empty;
     var workflows: index.Workflows = .empty;
-    const items = try index.list(p, .{
-        .kind = if (!r.all and r.kind == null) .work else r.kind,
-        .work_status = if (r.all) null else "OPEN",
+    const items: []const Record.Summary = if (r.needs_me and r.kind != null and r.kind != .task) &.{} else try index.list(p, .{
+        .kind = if (!r.all and r.kind == null) .task else r.kind,
+        .task_status = if (r.all) null else "OPEN",
         .current_only = !r.all,
         .descending = r.descending,
         .tag = r.tag,
@@ -91,17 +96,25 @@ pub fn load(s: State, registry: ?Registry, actor: api.Principal, r: api.Request)
         .sort_by = if (r.updated) .updated else .created,
         .states = &states,
         .workflows = &workflows,
+        .reviews_only = r.needs_me,
         .counts_by_kind = if (overview.summary) |*summary| &summary.records else null,
     });
     const attempts = try api.activeAttempts(s, false);
-    var work: Rows = .empty;
+    var tasks: Rows = .empty;
     var records: Rows = .empty;
     for (items) |rec| {
-        const is_work = rec.type == .work and mem.eql(u8, rec.status.?, "OPEN");
-        if (!is_work and !r.all) continue;
-        const flow = if (is_work) workflows.get(rec.id).? else null;
-        if (r.needs_me and (flow == null or flow.?.phase != .submitted or states.get(rec.id) == .blocked or @backingInt(actor.role) < @backingInt(api.Role.editor))) continue;
-        const count = if (is_work) &result.counts.work else &result.counts.records;
+        const is_open_task = rec.type == .task and mem.eql(u8, rec.status.?, "OPEN");
+        if (!is_open_task and !r.all) continue;
+        const flow = if (is_open_task) workflows.get(rec.id).? else null;
+        if (r.needs_me) {
+            if (flow == null or states.get(rec.id) == .blocked or attempts.contains(rec.id)) continue;
+            switch (flow.?.phase) {
+                .submitted => if (@backingInt(actor.role) < @backingInt(api.Role.editor)) continue,
+                .review => if (actor.role == .reader or !flow.?.eligible(actor.name)) continue,
+                else => continue,
+            }
+        }
+        const count = if (is_open_task) &result.counts.tasks else &result.counts.records;
         count.* += 1;
         if (r.limit) |limit| if (count.* > limit) continue;
         var row: Row = .{
@@ -113,7 +126,7 @@ pub fn load(s: State, registry: ?Registry, actor: api.Principal, r: api.Request)
             .timestamp = if (r.updated) rec.updated else rec.created,
         };
         if (states.get(rec.id)) |state| row.status = @tagName(state);
-        if (is_work) {
+        if (is_open_task) {
             if (attempts.get(rec.id) orelse null) |attempt| {
                 row.status = if (flow.?.phase == .review) "reviewing" else "claimed";
                 row.actor = attempt.actor;
@@ -124,14 +137,38 @@ pub fn load(s: State, registry: ?Registry, actor: api.Principal, r: api.Request)
                 .implementation => "ready",
                 .completed => unreachable,
             };
-            try work.append(p.arena, row);
+            try tasks.append(p.arena, row);
         } else {
-            if (rec.type == .work) row.status = "closed";
+            if (rec.type == .task) row.status = "closed";
             if (rec.conflicts_with != null) row.status = "conflict";
             try records.append(p.arena, row);
         }
     }
-    result.work = work.items;
+    if (r.needs_me and actor.role != .reader) {
+        const plans = try @import("attention.zig").select(p, r.context);
+        for (plans) |plan| {
+            const rec = plan.record;
+            if (attempts.contains(rec.summary.id)) continue;
+            if (r.kind) |kind| if (kind != rec.summary.type) continue;
+            if (r.tag) |tag| if (!index.contains(rec.tags, tag)) continue;
+            if (r.file) |file| if (!index.contains(rec.files, file)) continue;
+            result.counts.records += 1;
+            if (r.limit) |limit| if (result.counts.records > limit) continue;
+            try records.append(p.arena, .{
+                .id = rec.summary.id,
+                .title = rec.summary.title,
+                .type = rec.summary.type,
+                .slug = rec.summary.slug,
+                .timestamp = plan.action.created.at,
+                .action_id = plan.action.id,
+                .action = plan.action.action,
+                .reason = try plan.state.reason(p.arena, plan.action),
+                .ready = plan.state.ready,
+                .instructions = plan.action.get("command") orelse rec.content.recheck orelse rec.content.next,
+            });
+        }
+    }
+    result.tasks = tasks.items;
     result.records = records.items;
     var suggestions: Rows = .empty;
     const hosted = try s.setting("hosted") != null;
@@ -147,22 +184,22 @@ pub fn load(s: State, registry: ?Registry, actor: api.Principal, r: api.Request)
     result.suggestions = visible;
     var ids: ShortIds = .{};
     if (hosted and visible.len != 0) try ids.includeSuggestions(s, if (actor.role == .worker) actor.name else null);
-    abbreviate(&ids, p, if (hosted) null else registry, &.{ work.items, visible, records.items });
+    abbreviate(&ids, p, if (hosted) null else registry, &.{ tasks.items, visible, records.items });
     return overview;
 }
 
 fn localSuggestions(rows: *Rows, reg: Registry, p: Project, r: api.Request) !void {
     const here = p.id.?;
-    const query = try reg.arena.printSentinel(
+    const query = (
         \\SELECT s.id,s.kind,s.title,s.status,s.recipient,
-        \\  CASE WHEN ?2 THEN max(e.timestamp) ELSE min(e.timestamp) END,m.slug,s.sender,{s}
+        \\  CASE WHEN ?2 THEN max(e.timestamp) ELSE min(e.timestamp) END,m.slug,s.sender,s.sender_name
         \\FROM suggestions s LEFT JOIN suggestion_events e ON e.suggestion=s.id
         \\  AND (e.project=?1 OR e.event!='review')
         \\LEFT JOIN suggestion_metadata m ON m.suggestion=s.id AND m.project=?1
         \\WHERE (s.sender=?1 OR s.recipient=?1) AND (?3 OR (s.recipient=?1 AND s.status IN ('pending','accepting')))
         \\  AND (?4 IS NULL OR s.kind=?4)
         \\GROUP BY s.id ORDER BY s.rowid DESC
-    , .{try reg.senderNameColumn() orelse "NULL"}, 0);
+    );
     const q = try sqlite.prepare(reg.db, query);
     defer _ = sql.sqlite3_finalize(q);
     const kind: ?Str = if (r.kind) |k| @tagName(k) else null;
@@ -207,7 +244,7 @@ fn sharedSuggestions(rows: *Rows, s: State, actor: api.Principal, r: api.Request
     defer _ = sql.sqlite3_finalize(q);
     for (items) |item| {
         const sent = mem.eql(u8, item.actor, actor.name);
-        if (r.needs_me and (actor.role == .worker or (item.kind == .decision and actor.role != .owner))) continue;
+        if (r.needs_me and (actor.role == .worker or (item.kind == .rule and actor.role != .owner))) continue;
         try sqlite.bind(q, 3, item.id);
         if (!try sqlite.step(q)) return error.CorruptIndex;
         try rows.append(arena, .{
@@ -270,11 +307,11 @@ pub fn print(overview: Overview, p: Project, out: Output, request: api.Request) 
         for (rows.*) |row| list.measure(row.key(out.tty));
     }
     if (out.tty) if (overview.summary) |summary| {
-        try list.overviewCounts(summary.records.get(.work), if (summary.boxes) |boxes| boxes.inbox else null);
+        try list.overviewCounts(summary.records.get(.task), if (summary.boxes) |boxes| boxes.inbox else null);
         if (shown == 0) return;
         try out.term.writer.writeByte('\n');
     };
-    if (shown == 0) return out.term.writer.writeAll(if (request.all) "No matching items in this project.\n" else "No matching tasks or suggestions.\n");
+    if (shown == 0) return out.term.writer.writeAll(if (request.needs_me) "Nothing needs your attention.\n" else if (request.all) "No matching items in this project.\n" else "No matching tasks or suggestions.\n");
     const now: u64 = @intCast(std.Io.Timestamp.now(p.io, .real).toMilliseconds());
     inline for (sections) |field| {
         for (@field(result, field)) |row| {
@@ -291,7 +328,9 @@ pub fn print(overview: Overview, p: Project, out: Output, request: api.Request) 
                 null
             else
                 row.status;
-            try list.typedRow(row.key(out.tty), row.type, row.title, row.slug, &.{ direction, status, when });
+            if (row.action) |action| {
+                try list.typedRow(row.key(out.tty), row.type, row.title, row.slug, &.{ action, row.reason, row.instructions, row.action_id });
+            } else try list.typedRow(row.key(out.tty), row.type, row.title, row.slug, &.{ direction, status, when });
         }
     }
 }
@@ -301,16 +340,16 @@ test "the overview shows active work and only the combined view includes saved k
     var tmp: @import("TestProject.zig") = undefined;
     const p = try tmp.open();
     defer tmp.close();
-    for (0..6) |_| _ = try p.createRecord(null, "Result", .finding, "");
-    _ = try p.createRecord(null, "Run checks", .work, "");
+    for (0..6) |_| _ = try p.createRecord(null, "Result", .fact, "");
+    _ = try p.createRecord(null, "Run checks", .task, "");
     const s = try State.open(p);
     defer s.close();
     const reader: api.Principal = .{ .name = "reader" };
     const plain = (try load(s, null, reader, .{ .op = .overview })).items;
     try testing.expectEqual(0, plain.records.len);
     try testing.expectEqual(0, plain.counts.records);
-    try testing.expectEqual(1, plain.work.len);
-    try testing.expectEqual(0, (try load(s, null, reader, .{ .op = .overview, .kind = .finding })).items.records.len);
+    try testing.expectEqual(1, plain.tasks.len);
+    try testing.expectEqual(0, (try load(s, null, reader, .{ .op = .overview, .kind = .fact })).items.records.len);
     try testing.expectEqual(6, (try load(s, null, reader, .{ .op = .overview, .all = true })).items.records.len);
     try testing.expectEqual(2, (try load(s, null, reader, .{ .op = .overview, .all = true, .limit = 2 })).items.records.len);
 }
@@ -320,37 +359,37 @@ test "a shared overview counts only incoming suggestions before limiting termina
     var tmp: @import("TestProject.zig") = undefined;
     const p = try tmp.open();
     defer tmp.close();
-    _ = try p.createRecord(null, "Run checks", .work, "");
-    _ = try p.createRecord(null, "First result", .finding, "");
-    _ = try p.createRecord(null, "Second result", .finding, "");
+    _ = try p.createRecord(null, "Run checks", .task, "");
+    _ = try p.createRecord(null, "First result", .fact, "");
+    _ = try p.createRecord(null, "Second result", .fact, "");
     const s = try State.open(p);
     defer s.close();
     try s.set("hosted", "1");
     const editor: api.Principal = .{ .name = "editor", .role = .editor };
     const worker: api.Principal = .{ .name = "worker", .role = .worker };
     for ([_]api.Principal{ editor, worker }) |author| {
-        const body = try Record.render(p.arena, p.io, author.name, .finding, "");
+        const body = try Record.render(p.arena, p.io, author.name, .fact, "");
         _ = try api.perform(s, null, author, .{ .op = .suggest, .text = body });
     }
 
-    const body = try Record.render(p.arena, p.io, "Check the results", .work, "");
+    const body = try Record.render(p.arena, p.io, "Check the results", .task, "");
     _ = try api.perform(s, null, worker, .{ .op = .suggest, .text = body });
     const request: api.Request = .{ .op = .overview, .updated = true, .limit = 1 };
     const overview = try load(s, null, editor, request);
-    try testing.expectEqual(2, overview.summary.?.records.get(.finding));
+    try testing.expectEqual(2, overview.summary.?.records.get(.fact));
     var buffer: [1024]u8 = undefined;
     var w = std.Io.Writer.fixed(&buffer);
     var out: Output = .{ .term = .{ .writer = &w, .mode = .no_color }, .tty = true, .json = false };
     try overview.print(p, out, request);
     const header = "1 open task · 2 inbox items\n\n";
     try testing.expect(mem.startsWith(u8, w.buffered(), header));
-    try testing.expect(mem.startsWith(u8, w.buffered()[header.len..], overview.items.work[0].key(true)));
-    try testing.expect(mem.find(u8, w.buffered(), "[work       ]  Run checks · ready") != null);
+    try testing.expect(mem.startsWith(u8, w.buffered()[header.len..], overview.items.tasks[0].key(true)));
+    try testing.expect(mem.find(u8, w.buffered(), "[task]  Run checks · ready") != null);
     try testing.expect(mem.find(u8, w.buffered(), " · received") == null);
     w.end = 0;
     out.tty = false;
     try overview.print(p, out, request);
-    try testing.expect(mem.startsWith(u8, w.buffered(), overview.items.work[0].id));
+    try testing.expect(mem.startsWith(u8, w.buffered(), overview.items.tasks[0].id));
     try testing.expectEqual(1, mem.count(u8, w.buffered(), "\n"));
     const own = try load(s, null, worker, request);
     try testing.expectEqual(Suggestion.Counts{ .inbox = 0, .outbox = 0 }, own.summary.?.boxes.?);
@@ -361,7 +400,7 @@ test "a shared overview counts only incoming suggestions before limiting termina
     try testing.expect(mem.startsWith(u8, w.buffered(), "1 open task\n\n"));
     for ([_]api.Request{
         .{ .op = .overview, .all = true },
-        .{ .op = .overview, .kind = .finding },
+        .{ .op = .overview, .kind = .fact },
         .{ .op = .overview, .needs_me = true },
     }) |filtered| try testing.expect((try load(s, null, editor, filtered)).summary == null);
 }

@@ -1,13 +1,9 @@
 # Both Lorebin guides completed the same tasks when shell limits were explicit
 
-- TYPE: observation
+- TYPE: note
 - CREATED: 2026-12-18T20:33:20.371Z
 - UPDATED: 2026-12-18T20:33:20.371Z
-- METRIC: sessions=144
-- METRIC: matched_pairs=72
-- METRIC: tasks=12
-- METRIC: node_tests=69
-- METRIC: build_steps=16
+- DATA: {"sessions":144,"matched_pairs":72,"tasks":12,"node_tests":69,"build_steps":16}
 - ATTEMPT: a-ztmhpdxhcq4y
 - PRODUCER: akc
 - RUN: a-ztmhpdxhcq4y

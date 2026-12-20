@@ -1,6 +1,6 @@
 # Detect competing decisions without extra keys
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-15T23:48:27.895Z
 - UPDATED: 2026-12-15T23:57:18.454Z

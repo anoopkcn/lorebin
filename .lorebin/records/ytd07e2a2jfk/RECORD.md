@@ -1,6 +1,6 @@
 # Validate the standalone and shared project design under concurrent work
 
-- TYPE: work
+- TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-18T17:40:15.436Z
 - UPDATED: 2026-12-18T18:13:12.965Z

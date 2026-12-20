@@ -40,7 +40,9 @@ The installer copies [SKILL.md](skills/lorebin/SKILL.md) verbatim. When revising
 
 The [memory test](tests/memory.sh) saves an incident measurement, replaces the decision based on it and recovers both in a fresh checkout. It checks conflicting advice, verification warnings, handoffs and Git changes with and without matching identifiers. Run it separately with `sh tests/memory.sh zig-out/bin/lorebin` after `zig build`.
 
-The [work lifecycle test](tests/lifecycle.sh) checks optional review in a standalone project and runs an author and a reviewer in separate Git worktrees against one host. The reviewer checks out the submitted commit, finds a defect and verifies the fix. The dependent task stays blocked until the review passes.
+The [timeline test](tests/timeline.sh) checks revision binding, conditional plans, ownership and recovery after an index rebuild.
+
+The [task lifecycle test](tests/lifecycle.sh) checks optional review in a standalone project and runs an author and a reviewer in separate Git worktrees against one host. The reviewer checks out the submitted commit, finds a defect and verifies the fix. The dependent task stays blocked until the review passes.
 
 The [first session test](tests/first-session.sh) exercises work handoffs across two local Git checkouts with separate home directories. It checks that one search and one summary recover the failed fix, then traces a changed line back to the closed task. Run it separately with `sh tests/first-session.sh zig-out/bin/lorebin` after `zig build`. The Windows smoke test runs it too.
 
@@ -48,7 +50,7 @@ The [line history test](tests/history.sh) creates a temporary Git repository and
 
 The [change review tests](tests/changes.sh) stage one edit and leave another in the same file. They check the exact ranges for each view and confirm that reviewing them preserves the index and working files. The tests also compare removing the worker limit with reindenting the same line. Run `sh tests/changes.sh zig-out/bin/lorebin` to exercise these cases separately.
 
-The [decision tests](tests/decisions.sh) check how Lorebin reports competing replacements, follows later revisions and clears the warning after a decision replaces both branches. Run them separately with `sh tests/decisions.sh zig-out/bin/lorebin` after `zig build`.
+The [rule tests](tests/rules.sh) check how Lorebin reports competing replacements, follows later revisions and clears the warning after a decision replaces both branches. Run them separately with `sh tests/rules.sh zig-out/bin/lorebin` after `zig build`.
 
 Run `zig build benchmark` with Node.js 20 or later to compare Lorebin with two file-based baselines, replay misspelled questions and check persistence across restarts. Run `npm ci --prefix tests/benchmark --ignore-scripts` once for exact token counts. The [benchmark](benchmark/README.md) runs independently of Lorebin. The [integration guide](tests/benchmark/README.md) explains how to compare a saved run with `--baseline`.
 
@@ -61,11 +63,11 @@ bash tests/smoke.sh zig-out/bin/lorebin.exe
 
 ## Check the record model
 
-`zig build test` runs [the graph test](tests/graph.sh) in a temporary project. It checks all five record types, scoped choices, conflicting decisions, traversal in both directions and rebuilding SQLite from Markdown.
+`zig build test` runs [the graph test](tests/graph.sh) in a temporary project. It checks all four memory types, scoped choices, conflicting decisions, traversal in both directions and rebuilding SQLite from Markdown.
 
 ## Try the sample investigation
 
-Run these commands from the repository root. The sample project in `tests/zenv` already contains closed work and a finding, so you can skip `lorebin project --init`.
+Run these commands from the repository root. The sample project in `tests/zenv` already contains closed tasks and a fact, so you can skip `lorebin project --init`.
 
 ```sh
 lorebin --root tests/zenv search "reinstall" --max-bytes 300
@@ -86,14 +88,14 @@ ORDER BY created, id;
 SQL
 ```
 
-The `result` object shows closed work and a finding. The finding has no status, so its third value is `null`.
+The `result` object shows closed work and a fact. The fact has no status, so its third value is `null`.
 
 ```json
 {
   "columns": ["id", "kind", "status"],
   "rows": [
-    ["r3nw8v2bk5ft", "work", "CLOSED"],
-    ["k7mx4p9q2v8d", "finding", null]
+    ["r3nw8v2bk5ft", "task", "CLOSED"],
+    ["k7mx4p9q2v8d", "fact", null]
   ]
 }
 ```
