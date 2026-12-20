@@ -103,7 +103,7 @@ State the local decision and the outside result separately. Outside verification
 | A choice was approved under specific conditions | Save a decision with its subject, value, rationale and supporting evidence. |
 | A rule limits the possible choices | Use `remember TITLE --type constraint --subject NAME --value TEXT` with the rule's scope. |
 | An actionable follow-up belongs on the queue | Use `work add TITLE`. Use `--depends-on TASK` for prerequisites and `--require-check` for mandatory verification. |
-| A change needs review before becoming memory or work | Use `remember TITLE --propose` or `work add TITLE --propose`. |
+| A change needs review before becoming memory or work | Use `add TITLE` to propose work or `add TITLE -t TYPE` to propose another kind of record. |
 | The material is unfinished or the host is unavailable | Keep a private draft with `--draft`. |
 | An existing record already captures the result | Reuse its ID. For an authorized correction, read the current revision before editing. |
 
@@ -305,7 +305,9 @@ Verify the new base, target and body. Preserve concurrent changes such as tags a
 
 ### Send a proposal
 
-A proposal stays outside accepted memory and the work queue until accepted. Use `--propose` to request review in the current project. For a submission to a different project, check `project connections` and the intended recipient. Only send details authorized for that destination.
+Use `lorebin add TITLE` to propose work in the current project. Use `lorebin add TITLE -t finding` to propose a finding. Without an explicit type, a metric, command or producer implies an observation. A proposal stays outside accepted memory and the work queue until accepted. Use `--json` to check the proposal ID and status.
+
+For a submission to a different project, check `project connections` and the intended recipient. Only send details authorized for that destination.
 
 For example, in a standalone checkout with a direct connection to the recipient, use its project ID for `RECIPIENT`. The example uses the previously recorded `csv-eight` observation.
 

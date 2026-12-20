@@ -990,7 +990,6 @@ fn createEntry(init: std.process.Init, args: *Args, project: Project, out: Outpu
     const arena = project.arena;
     const queued = destination != .record;
     const private = !queued and args.remove("--draft") != null;
-    const required = args.topic.isWork(.add) and args.remove("--require-check") != null;
     var source_revision = if (queued) null else try args.once("--source-revision");
     const producer = try args.once("--producer");
     const run_id = try args.once("--run");
@@ -999,9 +998,10 @@ fn createEntry(init: std.process.Init, args: *Args, project: Project, out: Outpu
     const check = destination != .send and args.remove("--check") != null;
     var files: std.ArrayList(Str) = .empty;
     const measurement = producer != null or args.flagIndex("--metric") != null or args.flagIndex("--command") != null;
-    const default_kind: Record.Kind = if (measurement) .observation else if (destination == .send) .work else .finding;
+    const default_kind: Record.Kind = if (measurement) .observation else if (args.topic == .remember) .finding else .work;
     const kind = if (args.topic.isWork(.add)) .work else try args.recordType() orelse default_kind;
     if (args.topic == .remember and kind == .work) return invalid("Use 'lorebin work add TITLE' to open work.", .{});
+    const required = kind == .work and destination != .send and args.remove("--require-check") != null;
     const input = try Input.withEditor(args);
     var refs: Registry.References = .{
         .init = init,
@@ -1123,7 +1123,14 @@ fn createEntry(init: std.process.Init, args: *Args, project: Project, out: Outpu
             const position = header.len;
             text = try arena.print("{s}- SOURCE: {s}\n{s}", .{ text[0..position], source_id, text[position..] });
         }
-        return client.publish(out, .{ .op = .propose, .text = text }, false);
+        const request: api.Request = .{ .op = .propose, .text = text };
+        if (args.topic != .add) return client.publish(out, request, false);
+        const id = (try client.send(request)).id.?;
+        if (out.json) return out.result(.{ .id = id, .status = "pending", .type = kind, .title = title });
+        if (!out.tty or out.quiet) return out.printId(id);
+        var list = out.list();
+        list.title_field = false;
+        return list.header(id, try arena.print("pending {t}", .{kind}), .yellow, title, null);
     }
 
     if (refs.registry == null) refs.registry = try Registry.open(init, project, true);
@@ -1137,6 +1144,15 @@ fn createEntry(init: std.process.Init, args: *Args, project: Project, out: Outpu
         .body = body,
     }, resubmit);
     if (out.json) return out.result(result.view(here));
+    if (args.topic == .add) {
+        if (!out.tty or out.quiet) return out.printId(result.id);
+        var list = out.list();
+        list.title_field = false;
+        const items = [_]Suggestion.View{result.view(here)};
+        list.abbreviate(project, refs.registry, &items);
+        list.fitColumns(&items);
+        return list.suggestion(result, .inbox, .brief);
+    }
     if (result.state.status != .pending) {
         var list = out.list();
         return list.suggestionDetails(project, result, try result.asRecord(project), .full);
@@ -2183,6 +2199,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         .resolve, .explain => return runGraph(init, args, project, out),
         .recall => return runRecall(init, args, project, out),
         .review => return runReview(init, args, project, out),
+        .add => return createEntry(init, args, project, out, .inbox),
         .remember, .work => return createEntry(init, args, project, out, if (args.remove("--propose") != null) .inbox else .record),
         .record => |a| if (a == .list) return runList(init, args, project, out),
         .proposal => |a| return runProposals(init, args, project, out, a),

@@ -133,6 +133,7 @@ pub const overview =
     \\  lorebin <command> [arguments] [options]
     \\
     \\Everyday commands:
+    \\  add             Propose work or another record for review
     \\  remember        Save an observation, finding, constraint or decision
     \\  recall          Find relevant evidence and decisions
     \\  search          Search across projects or find similar records
@@ -167,6 +168,7 @@ pub const overview =
     \\  version         Print the installed version
     \\
     \\Examples:
+    \\  lorebin add "Check the import time"
     \\  lorebin work add "Investigate slow imports"
     \\  lorebin work list --ready
     \\  lorebin recall "import benchmarks"
@@ -204,7 +206,7 @@ pub const all = blk: {
         } else {
             const cmd = @unionInit(Command, name, {});
             text = text ++ switch (cmd) {
-                .remember => "\nEveryday commands:\n",
+                .add => "\nEveryday commands:\n",
                 .init => "\nProjects:\n",
                 .doctor => "\nTools:\n",
                 else => "",
@@ -220,7 +222,7 @@ pub const all = blk: {
     }
     text = text ++ "\nShared options:\n";
     for (std.enums.values(Shared)) |set| text = text ++ compact(@tagName(set) ++ ":", set.flags());
-    text = text ++ "\nValues:\n  TYPE    " ++ choices(Record.Kind, " | ") ++ " (use work add for work)\n" ++
+    text = text ++ "\nValues:\n  TYPE    " ++ choices(Record.Kind, " | ") ++ "\n" ++
         "  STATE   open | closed (work) or " ++ choices(Record.model.SuggestionState.Status, " | ") ++ "\n" ++
         "  AGENT   " ++ choices(skill.Agent, " | ") ++ "\n" ++ menu_options ++ "\nShort options:\n";
     for (aliases, 0..) |alias, i| {
@@ -303,11 +305,15 @@ const decisions = [_]Option{
     .{ "--overrides ID", "Override a broader decision on this subject" },
     .{ "--supersedes ID", "Replace a record of the same kind (repeatable)" },
 };
-const work = [_]Option{
+const observation = [_]Option{
+    .{ "--unit NAME", "Measurement unit, such as utc_ms or utc_s" },
+    .{ "--producer NAME --run ID [--event ID]", "Identify an observation" },
+};
+const work_requirements = [_]Option{
     .{ "--require-check", "Require a passing report from the current attempt" },
-    .{ "--next TEXT", "Leave a concrete next step" },
     .{ "--depends-on ID", "Name a prerequisite (repeatable)" },
 };
+const work = work_requirements ++ [_]Option{.{ "--next TEXT", "Leave a concrete next step" }};
 const creation = body ++ local ++ applicability ++ [_]Option{
     .{ "--draft", "Save privately until submission" },
     .{ "--slug NAME", "Choose a unique lowercase name" },
@@ -495,6 +501,7 @@ fn proposalAction(action: commands.Proposal) Page {
 fn workAction(action: commands.Work) Page {
     return switch (action) {
         .add => sharedPage(&.{ .creation, .verification }, "Create open work and print its ID.", "work add TITLE", &work, creation_details ++ "\n\n" ++
+            \\Use 'lorebin add TITLE' to propose a task for review.
             \\Use 'remember' for findings, observations, constraints and decisions.
             \\
             \\Examples:
@@ -727,9 +734,24 @@ pub fn command(cmd: Command) Page {
             \\  lorebin recall --brief --file src/index.zig --dependency sqlite=3
             \\  lorebin recall --line src/net.zig:24
         ),
-        .remember => sharedPage(&.{ .creation, .verification }, "Save reusable project knowledge and print its ID.", "remember TITLE", &([_]Option{
-            .{ "--unit NAME", "Measurement unit, such as utc_ms or utc_s" },
-            .{ "--producer NAME --run ID [--event ID]", "Identify an observation" },
+        .add => sharedPage(&.{.proposal}, "Submit a proposal to this project's inbox. The default type is work.", "add TITLE", &(body ++ local ++ work_requirements ++ [_]Option{
+            .{ "--source ID", "Cite one source record" },
+        } ++ observation ++ links ++ decisions),
+            \\A task joins the work queue when the proposal is accepted. Use --type
+            \\to propose another kind of record. Without --type, a metric, command
+            \\or producer implies an observation.
+            \\
+            \\Use -e or --edit to write the body in VISUAL or EDITOR. Use the
+            \\proposal ID with 'show ID' or 'edit ID'. Pipes and --quiet print
+            \\the full ID. To save directly, use 'work add' or 'remember'.
+            \\
+            \\Examples:
+            \\  lorebin add "Check the retry limit"
+            \\  lorebin add "Investigate timeouts" -e
+            \\  lorebin add "Retries cause delays" -t finding --evidence "Replay took 8s."
+            \\  lorebin add "Limit retries" -t decision --subject upload.retries --value 3
+        ),
+        .remember => sharedPage(&.{ .creation, .verification }, "Save reusable project knowledge and print its ID.", "remember TITLE", &(observation ++ [_]Option{
             .{ "--type TYPE", "Choose finding, observation, decision or constraint" },
         } ++ knowledge ++ decisions), creation_details ++ "\n\n" ++
             \\Without --type, --metric or --command saves an observation.

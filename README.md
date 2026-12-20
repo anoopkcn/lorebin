@@ -70,7 +70,14 @@ lorebin recall "date test"
 
 Use `lorebin edit ID` to open a record or pending local proposal in your editor. You can use the full ID, a unique prefix or a slug. For the finding above, run `lorebin edit 86rv`.
 
-Open a task for the fix. Write down the next step and what you already tried, so the next person can start where you stopped.
+To suggest a task for review, use `lorebin add`. The proposal stays in the inbox until someone accepts it. Work is the default type. Use `-t` to propose another kind of record.
+
+```sh
+lorebin add "Check other tests for time zone leaks"
+lorebin add "Reset the time zone after each test" -t decision
+```
+
+To put a task on the work queue immediately, use `lorebin work add`. Write down the next step and what you already tried, so the next person can start where you stopped.
 
 ```sh
 lorebin work add "Fix the date test" --slug date-test \

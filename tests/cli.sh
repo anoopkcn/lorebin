@@ -58,6 +58,11 @@ test "$("$bin" help --help)" = "$("$bin" help help)"
 "$bin" --help --all | cmp - reference
 "$bin" help --all --json | jq -j .result | cmp - reference
 printf '%s\n' "$menu" | grep -Fq 'lorebin help --all'
+printf '%s\n' "$menu" | grep -Eq '^  add +Propose work'
+grep -Fq '  add TITLE' reference
+"$bin" help add >help
+"$bin" --root missing add --help | cmp - help
+grep -Fq 'default type is work' help
 printf '%s\n' "$menu" | grep -Eq '^  edit +Open a record'
 grep -Fxq '  edit ID' reference
 "$bin" help edit >help
@@ -1243,6 +1248,38 @@ $task  [pending work]    Review cache
     test ! -e "moved/$record"
 )
 
+mkdir add-proposal
+(
+    cd add-proposal
+    export XDG_DATA_HOME="$tmp/add-proposal-data"
+    "$bin" init >/dev/null
+    expect_error 2 add
+    expect_error 2 add "Bad type" -t task
+    expect_error 2 add "Multiple types" -t work -t finding
+    expect_error 2 add "Private" --draft
+    expect_error 2 add "Bad check" -t finding --require-check
+    test -z "$("$bin" proposal list --all)"
+    task=$("$bin" add "Improve search performance")
+    echo "$task" | grep -Eq '^s-[0-9a-hjkmnp-tv-z]{12}$'
+    test "$task" = "$("$bin" work add "Improve search performance" --propose)"
+    "$bin" add "Improve search performance" -t work --json | jq -e --arg id "$task" '
+        .result | .id == $id and .type == "work" and .status == "pending" and .box == "inbox"' >/dev/null
+    "$bin" list --json | jq -e --arg id "$task" '
+        .result | .work == [] and .records == [] and [.proposals[].id] == [$id]' >/dev/null
+    expect_error 4 add "Improve search performance" --check
+    printf '%s\n' 'echo "Compare warm and cold caches." >"$1"' >editor.sh
+    export VISUAL="sh editor.sh"
+    note=$("$bin" add "Measure cache hits" -e --require-check --tag benchmark --quiet)
+    "$bin" show "$note" --full --json | jq -e '
+        .result | .type == "work" and .tags == ["benchmark"] and (.properties | contains("CHECK: required"))
+        and (.body | contains("Compare warm and cold caches."))' >/dev/null
+    "$bin" work list --json | jq -e '.result == []' >/dev/null
+    saved=$("$bin" proposal accept "$task")
+    test "$saved" = "$("$bin" work list --quiet)"
+    "$bin" add "Improve search performance" --json | jq -e --arg id "$task" '
+        .result | .id == $id and .status == "accepted"' >/dev/null
+)
+
 mkdir typed-inbox
 (
     cd typed-inbox
@@ -1253,6 +1290,11 @@ mkdir typed-inbox
     finding=$("$bin" remember "Retries work" --evidence "Replay passed" --propose)
     constraint=$("$bin" remember "Cap the wait" -t constraint --value "10 seconds" --propose)
     work=$("$bin" work add "Replay errors" --next "Check timeout" --propose)
+    test "$work" = "$("$bin" add "Replay errors" --next "Check timeout")"
+    test "$decision" = "$("$bin" add "Limit retries" -t decision --subject retry.limit --when env=test --value 3 --rationale "Bound delays" --recheck "After an outage" --file retry --tag policy)"
+    test "$observation" = "$("$bin" add "Retry counts" --metric retries=2 --command replay)"
+    test "$finding" = "$("$bin" add "Retries work" --type finding --evidence "Replay passed")"
+    test "$constraint" = "$("$bin" add "Cap the wait" -t constraint --value "10 seconds")"
     test -z "$("$bin" record list --all)"
     test -z "$("$bin" proposal list --sent --all)"
     "$bin" work list --json | jq -e '.result == []' >/dev/null

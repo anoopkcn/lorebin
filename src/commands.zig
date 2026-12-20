@@ -10,6 +10,7 @@ pub const Project = enum { show, list, join, leave, connections, connect, discon
 pub const Policy = enum { show, set, grant, revoke };
 
 pub const Command = union(enum) {
+    add,
     remember,
     recall,
     search,

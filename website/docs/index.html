@@ -402,9 +402,13 @@ Restore the time zone after each test
       <p>The second command shows what you sent and what happened to it.</p>
 
       <h2 id="proposals">Propose and review</h2>
-      <p>Sometimes a record should not take effect until someone has looked at it. Add <code class="nowrap">--propose</code> to <code>remember</code> or <code class="nowrap">work add</code> to send it to the project's inbox instead of saving it.</p>
-      <pre class="commands"><code><b>lorebin</b> remember <span class="string">"Limit uploads to 50 MB"</span> <span class="option">--type</span> decision \
-  <span class="option">--propose</span> <span class="option">--subject</span> upload.max_mb <span class="option">--value</span> 50 \
+      <p>Use <code>lorebin add</code> to send an idea to the project's inbox for review. By default, you propose a task. Add <code>-e</code> to write the details in your editor.</p>
+      <pre class="commands"><code><b>lorebin</b> add <span class="string">"Check upload times on mobile"</span></code></pre>
+      <pre class="output"><code><span>s-7mx4</span>  [pending work]  Check upload times on mobile</code></pre>
+      <p>For scripts, pipe the output or use <code>--quiet</code> to get the full ID. Use <code>--json</code> to check the status. In a standalone project, repeating an identical proposal returns its existing ID and status. Use <code>--resubmit</code> to propose a dismissed item again.</p>
+      <p>Use <code>--type</code> to propose a finding, observation, constraint or decision. Without an explicit type, a metric, command or producer implies an observation. You can also use <code>--propose</code> with <code>remember</code> or <code class="nowrap">work add</code>.</p>
+      <pre class="commands"><code><b>lorebin</b> add <span class="string">"Limit uploads to 50 MB"</span> <span class="option">--type</span> decision \
+  <span class="option">--subject</span> upload.max_mb <span class="option">--value</span> 50 \
   <span class="option">--rationale</span> <span class="string">"Larger files time out on mobile."</span></code></pre>
       <p>Lorebin prints a proposal ID that starts with <code>s-</code>. Until someone accepts it, a proposed decision does not change what <code>resolve</code> answers, and a proposed task does not appear in the task list.</p>
       <p>In a standalone project, you can edit a pending local proposal. The command opens the title and body in <code>VISUAL</code> or <code>EDITOR</code>. Keep <code># </code> before the title on the first line. Saving keeps the same ID and adds a version to the proposal history.</p>
@@ -442,6 +446,7 @@ Review the inbox and tell me what you would accept.</code></pre>
         <thead><tr><th>Command</th><th>What it does</th></tr></thead>
         <tbody>
           <tr><td><code>init</code></td><td>Create <code>.lorebin/</code> in the current directory.</td></tr>
+          <tr><td><code>add</code></td><td>Propose a task or another kind of record for review.</td></tr>
           <tr><td><code>remember</code></td><td>Save a finding, observation, decision or constraint.</td></tr>
           <tr><td><code>recall</code></td><td>Find the passages that answer a question, or what is known about a file or line.</td></tr>
           <tr><td><code>search</code></td><td>Find records by words, file, tag or type. With <code class="nowrap">--similar</code>, find likely duplicates.</td></tr>

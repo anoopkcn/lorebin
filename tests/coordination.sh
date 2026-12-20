@@ -44,7 +44,7 @@ reject() {
 local_bin init >/dev/null
 test "$(local_bin work)" = "$(local_bin help work)"
 test "$(local_bin work list --json | jq -r '.result|length')" = 0
-for old in add done remove verify resume suggestion new ls todo why similar; do
+for old in done remove verify resume suggestion new ls todo why similar; do
     reject 2 local_bin "$old" --help
     reject 2 local_bin help "$old"
 done
@@ -55,6 +55,7 @@ reject 2 local_bin help work list extra
 reject 2 local_bin help work claim extra
 for shell in bash zsh fish; do
     local_bin completion "$shell" >completions
+    grep -q 'add remember' completions
     grep -q 'search list show edit' completions
     grep -q 'claim' completions
     grep -q 'setup status remove show' completions
@@ -260,6 +261,12 @@ west record remove "$archived" --revision "$revision" >/dev/null
 reject 3 reader show "$archived"
 reader show "$archived" --revision "$revision" --format markdown | grep -q 'Shared revision'
 reject 3 reader show "$archived" --revision missing
+proposed=$(east add "Review the workflow" --request-id propose-work --json | jq -er '
+    .result | select(.type == "work" and .status == "pending") | .id')
+test "$proposed" = "$(east add "Review the workflow" --request-id propose-work --quiet)"
+west proposal list --json | jq -e --arg id "$proposed" '.result | any(.id == $id and .kind == "work")' >/dev/null
+west work list --json | jq -e '.result | all(.title != "Review the workflow")' >/dev/null
+east proposal withdraw "$proposed" >/dev/null
 proposal=$(east remember "Applied delta" --metric delta=3 --propose)
 later=$(east remember "Second observation" --metric delta=4 --propose)
 private=$(east remember "Keep in east" --draft)
