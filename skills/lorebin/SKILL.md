@@ -40,11 +40,11 @@ Use `lorebin show ID --full --json` for a saved record. An ID, unique prefix or 
 | `memory.revision` | Compare with an action's `revision` to tell whether it concerns the current content. |
 | `record.revision` | Use this exact Markdown revision for `--revision HASH` and citations such as `--based-on ID@HASH`. Timeline changes can change this hash. |
 
-Use `lorebin timeline ID --json` for live ownership in `.result.claim`. The timeline in `show` contains saved actions only. Use `show ID --history` for saved revisions and task attempts. Use `show ID --explain` to trace a conclusion or `show ID --impact` to find memories that may need review. Each `via` entry keeps the original link direction. Traces skip pins to older revisions.
+Use `lorebin timeline ID --json` for live ownership in `.result.claim`. The timeline in `show` contains saved actions only. Use `show ID --history` for saved revisions and task attempts.
 
-Use `link SOURCE TARGET` to infer the verb from the two types. Order matters. `link RULE FACT` means the rule assumes the fact. Check the claim with `--dry-run` when unsure. Use `link SOURCE VERB TARGET` for another meaning, such as `link FACT based-on NOTE@HASH`. Use `unlink SOURCE TARGET` in the same order. Specify the verb if several links match. Only the source changes.
+Use `show ID --explain` to trace the reasons behind a memory. If a fact changes, use `show FACT --relation assumes` to find rules that assume it. Use `show FACT --impact` to follow the effects further, including tasks that implement those rules. Each `via` entry preserves the original link direction. Traces skip pins to older revisions.
 
-Use `show FACT --relation assumes` to find rules that rely on a fact. Use `doctor --advice --json` to distinguish structural issues in `.result.issues` from optional checks in `.result.advice`.
+Use `doctor --advice --json` to check for broken links in `.result.issues` and review evidence gaps or superseded assumptions in `.result.advice`. Advice alone leaves the exit status at zero.
 
 For a cited measurement, find `kind` equal to `BASED-ON` in `.result.memory.links`. Read its `target` at the cited `revision` with `lorebin show ID --revision HASH --format markdown`. Compare with `lorebin show ID --format markdown` for today's value. Without a pin, history may leave the exact value uncertain.
 
@@ -63,11 +63,32 @@ Use real measurements and approved choices in place of the examples. For a saved
 
 All four types share the same fields. Use `--message TEXT` for details, `--file PATH` for affected code and `--evidence TEXT` for support. A `--subject` groups related memories. Repeat `--context KEY=VALUE` for conditions that must match. Put structured values in a JSON object with `--data`. Editing data replaces the entire object. On a note, `--metric latency=42 --unit ms` is shorthand for `--data '{"latency":{"value":42,"unit":"ms"}}'`. Choose one form.
 
+### Link memories
+
+Read both memories before linking them. For `lorebin link SOURCE TARGET`, read from the source row to the target column. Say the result as a sentence and save the link only if the evidence supports it. If the memories simply share a topic or file, leave them unlinked.
+
+| From / To | rule | task | fact | note |
+| --- | --- | --- | --- | --- |
+| rule | overrides | mandates | assumes | governs |
+| task | implements | requires | tests | produces |
+| fact | informs | guides | contradicts | explains |
+| note | assesses | prompts | supports | corroborates |
+
+If a batch limit depends on the importer keeping every row in memory, use `lorebin link RULE FACT`. The rule assumes the fact. Reversing the IDs says the fact informed the decision. One link lets you trace both directions.
+
+Preview the verb with `lorebin link SOURCE TARGET --dry-run --json` and check `.result.relation`. Only the source changes when you save. Use `--revision HASH` to guard the source against concurrent edits. To link a new memory as you save it, use `add TITLE --type TYPE --link TARGET`.
+
+Check same-type links carefully. Linking two tasks makes the first wait for the second to close. Linking two facts asserts a contradiction. To replace an earlier note, fact or rule of the same type, subject and conditions, use `link SOURCE supersedes TARGET`.
+
+Use `link NOTE FACT` when an observation supports a conclusion. To cite the exact measurement behind the conclusion, use `link FACT based-on NOTE@HASH` with the note's `record.revision`.
+
+Remove a link with `unlink SOURCE TARGET` in the original order. If several links match, specify the verb with `unlink SOURCE VERB TARGET`. Use `TARGET@HASH` to select one pinned citation.
+
 ### Apply a rule
 
 Use `resolve SUBJECT --context KEY=VALUE --json` with known conditions. For `resolved`, cite the selected IDs and use the whole `.result.data` object. For `unknown`, check `.result.missing`. For `conflict`, report the competing rules. Leave the choice open until the evidence resolves it.
 
-Link a rule to the fact that limits it with `--constrained-by FACT`. Use `--overrides RULE` for a narrower exception on the same subject and `--supersedes ID` to replace a note, fact or rule of the same type. A measurement alone cannot authorize a policy change.
+Use `link RULE constrained-by FACT` for a limit the rule must respect. A rule can override another rule only under narrower conditions on the same subject. A measurement alone cannot authorize a policy change.
 
 ## Bring a memory back when conditions change
 

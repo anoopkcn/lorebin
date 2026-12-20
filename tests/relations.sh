@@ -23,8 +23,11 @@ mkdir "$tmp/grammar"
     done
     "$bin" add "Base" --type rule --slug to-rule --subject csv >/dev/null
     "$bin" add "Specific" --type rule --slug from-rule --subject csv --context ram=low >/dev/null
+    "$bin" skill >guide
+    grep -Fxq '| From / To | rule | task | fact | note |' guide
     while read -r from verbs; do
         set -- $verbs
+        grep -Fxq "| $from | $1 | $2 | $3 | $4 |" guide
         for to in rule task fact note; do
             "$bin" link "from-$from" "to-$to" --json | jq -e --arg v "$1" '.result | .relation==$v and .changed' >/dev/null
             "$bin" show "from-$from" --relation "$1" --json | jq -e --arg slug "to-$to" '.result.matches | map(.record.slug)==[$slug]' >/dev/null
