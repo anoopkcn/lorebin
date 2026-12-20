@@ -19,7 +19,7 @@ function replay(key) {
   for(const name of [key,'foundry']){
     const dir=path.join(home,name)
     fs.mkdirSync(dir,{recursive:true})
-    run(name,'init')
+    run(name,'project','--init')
     projectIds[name]=fs.readFileSync(path.join(dir,'.lorebin/id'),'utf8').trim()
   }
   run(key,'project','--connect',projectIds.foundry)

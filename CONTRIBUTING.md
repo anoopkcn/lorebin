@@ -65,7 +65,7 @@ bash tests/smoke.sh zig-out/bin/lorebin.exe
 
 ## Try the sample investigation
 
-Run these commands from the repository root. The sample project in `tests/zenv` already contains closed work and a finding, so you can skip `lorebin init`.
+Run these commands from the repository root. The sample project in `tests/zenv` already contains closed work and a finding, so you can skip `lorebin project --init`.
 
 ```sh
 lorebin --root tests/zenv search "reinstall" --max-bytes 300

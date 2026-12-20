@@ -41,9 +41,9 @@ reject() {
     test "$code" = "$expected"
     test ! -s out
 }
-local_bin init >/dev/null
+local_bin project --init >/dev/null
 test "$(local_bin list --type work --json | jq -r '.result|length')" = 0
-for old in done resume suggestion new ls todo why similar work record proposal remember inbox records help version; do
+for old in done resume suggestion new ls todo why similar work record proposal remember inbox records help version init history ref explain request reply withdraw process renew release; do
     reject 2 local_bin "$old" --help
 done
 reject 2 local_bin list --records --ready
@@ -54,12 +54,13 @@ reject 2 local_bin list -n 2
 reject 2 local_bin policy show
 reject 2 local_bin policy --grant dev --role worker --revoke dev
 reject 2 local_bin project --join host --leave
+reject 2 local_bin project --init --fork
 reject 2 local_bin project --list --connections
 reject 2 local_bin skill --setup --remove
 reject 2 local_bin draft --submit id --discard id
 for shell in bash zsh fish; do
     local_bin completion "$shell" >completions
-    for word in add search list edit claim accept --setup --connections; do
+    for word in add search list edit claim accept --setup --connections --init --history --references --explain --request --reply --withdraw --automatic --renew --release; do
         grep -q -- "$word" completions
     done
     test "$(grep -Ec 'remember|work add|record edit|skill setup' completions)" = 0
@@ -87,17 +88,24 @@ local_bin list --ready --json | jq -e '.result == [] and .attempts == []' >/dev/
 local_bin list --type work --tag missing --json | jq -e '.result == [] and .attempts == []' >/dev/null
 local_bin list --type work --tag test --json | jq -e --arg task "$t" '[.result[].id] == [$task] and [.attempts[].task] == [$task]' >/dev/null
 local_bin status --json | jq -e '.result | .mode=="standalone" and .open==2 and (.attempts|length)==1' >/dev/null
-reject 1 local_bin renew "$claim" --agent wrong
-local_bin renew "$claim" --agent "$owner" --lease 60 >/dev/null
+reject 2 local_bin claim "$claim" --renew --release --agent "$owner"
+reject 2 local_bin claim "$claim" --release --release --agent "$owner"
+reject 2 local_bin claim "$claim" --renew --review --agent "$owner"
+grep -Fq 'lorebin claim --help' err
+reject 2 local_bin show "$t" --history --references
+reject 2 local_bin show "$t" --explain --full
+grep -Fq 'lorebin show --help' err
+reject 1 local_bin claim "$claim" --renew --agent wrong
+local_bin claim "$claim" --renew --agent "$owner" --lease 60 >/dev/null
 mv local/.lorebin/cache old-index
 local_bin sync >/dev/null
 reject 4 local_bin claim "$t"
-local_bin release "$claim" --agent "$owner" --reason "Switching machines" >/dev/null
+local_bin claim "$claim" --release --agent "$owner" --reason "Switching machines" >/dev/null
 local_bin show "$claim" --json | jq -e '.result.attempt.reason=="Switching machines"' >/dev/null
 reject 5 local_bin finish "$claim" --agent "$owner"
 short=$(local_bin claim "$t" --lease 1)
 sleep 1
-reject 5 local_bin renew "$short"
+reject 5 local_bin claim "$short" --renew
 active=$(local_bin claim "$t")
 local_bin show "$active" --json | jq -e '.result.attempt.number == 3' >/dev/null
 reject 5 local_bin report "$short" --check passed
@@ -111,7 +119,7 @@ local_bin finish "$active" --message "Seven rows" --request-id finish >finished
 test "$report" = "$(local_bin report "$active" --metric rows=7 --check passed --request-id report)"
 test "$t" = "$(local_bin finish "$active" --message "Seven rows" --request-id finish)"
 test "$other" = "$(local_bin list --ready --quiet)"
-rev=$(local_bin history "$t" --json | jq -er '.result[1].revision')
+rev=$(local_bin show "$t" --history --json | jq -er '.result[1].revision')
 local_bin show "$t" --revision "$rev" --format markdown | grep -q 'STATUS: OPEN'
 reject 2 local_bin show "$active" --revision "$rev"
 reject 2 local_bin show --handoff "$t" --quiet
@@ -128,22 +136,25 @@ reject 5 local_bin draft --submit "$private"
 local_bin show "$private" --json | jq -e '.result.title == "Private"' >/dev/null
 local_bin draft --discard "$private" >/dev/null
 retired=$(local_bin add --type finding "Saved revision")
-saved=$(local_bin history "$retired" --quiet)
+saved=$(local_bin show "$retired" --history --quiet)
 local_bin show "$retired" --format markdown >before
 local_bin remove "$retired" --revision "$saved" >/dev/null
 reject 3 local_bin show "$retired"
-test "$saved" = "$(local_bin history "$retired" --quiet)"
+test "$saved" = "$(local_bin show "$retired" --history --quiet)"
 local_bin show "$retired" --revision "$saved" --format markdown | cmp - before
 proposal=$(local_bin add "Proposed" --propose)
-reject 2 local_bin process
+reject 2 local_bin accept --automatic
 local_bin policy --acceptance disabled >/dev/null
 "$bin" project --forget local >/dev/null
 local_bin policy --json | jq -e '.result.acceptance=="disabled"' >/dev/null
 reject 2 local_bin accept "$proposal"
 test "$proposal" = "$(local_bin list --proposals --quiet)"
 local_bin policy --acceptance automatic >/dev/null
-test "$proposal" = "$(local_bin process --dry-run --quiet)"
-local_bin process >/dev/null
+reject 2 local_bin review "$proposal" --request --reply --message "Conflicting actions"
+reject 2 local_bin dismiss "$proposal" --withdraw --withdraw
+reject 2 local_bin accept "$proposal" --automatic
+test "$proposal" = "$(local_bin accept --automatic --dry-run --quiet)"
+local_bin accept --automatic >/dev/null
 test -z "$(local_bin list --proposals --quiet)"
 draft=$(local_bin add "Review locally" --draft --metric count=1)
 suggestion=$(local_bin draft --submit "$draft" --propose)
@@ -175,7 +186,7 @@ local_bin claim "$t" >/dev/null
 local_bin claim "$last" >/dev/null
 local_bin list --type work --json | jq -e --arg first "$t" --arg last "$last" '[.attempts[].task] == [.result[].id | select(. == $first or . == $last)]' >/dev/null
 local_bin list --mine --reverse --limit 1 --json | jq -e '(.result | length) == 1 and [.attempts[].task] == [.result[].id]' >/dev/null
-host init >/dev/null
+host project --init >/dev/null
 task=$(host add "Shared task" --require-check)
 alpha=$(host policy --grant alpha --role worker)
 beta=$(host policy --grant beta --role editor)
@@ -260,7 +271,7 @@ test "$task" = "$("$winner" finish "$claim" --request-id closed)"
 reader show "$task" --format markdown | grep -q 'STATUS: CLOSED'
 reader show "$report" --format markdown | grep -Fq -- "- PRODUCER: $actor"
 archived=$(west add --type finding "Shared revision")
-revision=$(reader history "$archived" --quiet)
+revision=$(reader show "$archived" --history --quiet)
 west remove "$archived" --revision "$revision" >/dev/null
 reject 3 reader show "$archived"
 reader show "$archived" --revision "$revision" --format markdown | grep -q 'Shared revision'
@@ -270,7 +281,7 @@ proposed=$(east add --propose "Review the workflow" --request-id propose-work --
 test "$proposed" = "$(east add --propose "Review the workflow" --request-id propose-work --quiet)"
 west list --proposals --json | jq -e --arg id "$proposed" '.result | any(.id == $id and .kind == "work")' >/dev/null
 west list --type work --json | jq -e '.result | all(.title != "Review the workflow")' >/dev/null
-east withdraw "$proposed" >/dev/null
+east dismiss "$proposed" --withdraw >/dev/null
 proposal=$(east add "Applied delta" --metric delta=3 --propose)
 later=$(east add "Second observation" --metric delta=4 --propose)
 private=$(east add --type finding "Keep in east" --draft)
@@ -293,13 +304,13 @@ reader list --all --json | jq -e '.result | .drafts == [] and .proposals == [] a
 east draft --discard "$private" >/dev/null
 test "$later" = "$(west list --proposals --limit 1 --quiet)"
 test "$proposal" = "$(west list --proposals --reverse --limit 1 --quiet)"
-east withdraw "$later" >/dev/null
+east dismiss "$later" --withdraw >/dev/null
 reject 1 east accept "$proposal"
 west review "$proposal" --message "Private assessment" >/dev/null
-west request "$proposal" --message "Please confirm units" >/dev/null
-east reply "$proposal" --message "Counted rows" >/dev/null
-east history "$proposal" --json | jq -e '[.result.history[].event]==["propose","request","reply"]' >/dev/null
-west history "$proposal" --json | jq -e '[.result.history[].event]==["propose","review","request","reply"]' >/dev/null
+west review "$proposal" --request --message "Please confirm units" >/dev/null
+east review "$proposal" --reply --message "Counted rows" >/dev/null
+east show "$proposal" --history --json | jq -e '[.result.history[].event]==["propose","request","reply"]' >/dev/null
+west show "$proposal" --history --json | jq -e '[.result.history[].event]==["propose","review","request","reply"]' >/dev/null
 reader policy --json | jq -e '.result.acceptance=="manual" and .result.grants==null' >/dev/null
 accepted=$(west accept "$proposal" --type observation)
 reader show "$accepted" --format markdown | grep -Fq 'delta=3'
@@ -308,8 +319,8 @@ auto=$(east add "Candidate observation" --metric samples=9 --propose)
 east add "Needs a metric" --type observation --propose >/dev/null
 west add "Other sender" --metric samples=9 --propose >/dev/null
 east add "Policy proposal" --type decision --value 12 --propose >/dev/null
-test "$auto" = "$(west process --dry-run --quiet)"
-test "$auto" = "$(west process --quiet)"
+test "$auto" = "$(west accept --automatic --dry-run --quiet)"
+test "$auto" = "$(west accept --automatic --quiet)"
 west list --proposals --json | jq -e '.result|length==3' >/dev/null
 host policy --offline 60 >/dev/null
 east sync >/dev/null

@@ -236,7 +236,7 @@ One finding was last checked with <em>Zig 0.17</em>: the time zone test leaks it
   <span>--based-on</span> <span>g7h75w36ngpn</span> <span>--rationale</span> <em>"A fixed zone keeps test order stable."</em>
 <span>vmqaycg1qj5q</span>
 
-<i>$</i> lorebin explain <span>utc-tests</span>
+<i>$</i> lorebin show <span>utc-tests</span> --explain
 <samp><span>vmqaycg1qj5q</span>  <em>[decision]</em></samp>
 <samp class="record">  <b>Title:</b>            Run tests in UTC</samp>
 <samp class="record">  <b>Slug:</b>             <span>utc-tests</span></samp>
@@ -252,7 +252,7 @@ One finding was last checked with <em>Zig 0.17</em>: the time zone test leaks it
 <samp class="record">  <b>Verification:</b>     Unverified</samp></code><code class="agent"><span class="prompt"><b>You</b>
 Why do our tests run in UTC?</span>
 <b>Agent</b>
-<kbd><i>$</i> lorebin explain <span>utc-tests</span></kbd>
+<kbd><i>$</i> lorebin show <span>utc-tests</span> --explain</kbd>
 <samp><span>vmqaycg1qj5q</span>  <em>[decision]</em></samp>
 <samp class="record">  <b>Title:</b>            Run tests in UTC</samp>
 <samp class="record">  <b>Slug:</b>             <span>utc-tests</span></samp>
@@ -386,7 +386,7 @@ An earlier session found that the date test fails when the <em>time zone test</e
       <p>On Windows x64, follow the <a href="docs/#powershell">PowerShell instructions</a> to download and verify the release.</p>
       <h3>Start a project</h3>
       <p>Run this command from your project root to create the <code>.lorebin/</code> directory for your records. If it already exists, you can <a href="docs/#handoff">pick up a task</a>.</p>
-      <pre class="commands"><code><b>lorebin</b> init</code></pre>
+      <pre class="commands"><code><b>lorebin</b> project <span class="option">--init</span></code></pre>
       <h3>Set up the agent skill (optional)</h3>
       <p>Any agent that can run shell commands can use Lorebin. The optional <a href="docs/#agents">skill</a> tells agents when to search and what to save. Setup detects Codex, Claude Code, OpenCode, Pi and Antigravity.</p>
       <pre class="commands"><code><b>lorebin</b> skill <span class="option">--setup</span></code></pre>

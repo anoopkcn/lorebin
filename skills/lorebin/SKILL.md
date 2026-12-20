@@ -23,7 +23,7 @@ The inbox holds ongoing activity. Use `lorebin list` for open tasks and incoming
 | "What should I know before changing this file?" | `lorebin recall --brief --file src/parser.zig` or `lorebin recall --line PATH:LINE` | Which assumption applies to the expression being changed? |
 | "Review my patch" | `lorebin review --diff`, `lorebin review --staged` or `lorebin review --commit HASH` | Does a changed line invalidate a recorded assumption? |
 | "What setting should we use?" | `lorebin resolve import.workers --when format=csv` | Did a rule resolve under the actual conditions? |
-| "Why that setting?" | `lorebin explain ID` and `lorebin show ID --full` | Which evidence supports the decision, and what would change it? |
+| "Why that setting?" | `lorebin show ID --explain` and `lorebin show ID --full` | Which evidence supports the decision, and what would change it? |
 | "Has another project tried this?" | `lorebin recall --connected "CSV import throughput" --json` | Which outside result is worth reproducing here? |
 | "Where did we leave off?" | `lorebin list` then `lorebin show ID --handoff` | Is the task blocked, claimed or ready? |
 | "What am I holding?" | `lorebin list --mine --json` | Which claim belongs to the requested task? |
@@ -31,7 +31,7 @@ The inbox holds ongoing activity. Use `lorebin list` for open tasks and incoming
 | "Take the next task" | `lorebin claim --request-id CLAIM_KEY --json` | Did the poll return an attempt or an empty result? |
 | "Has this already been saved?" | `lorebin search --similar "CSV import drops the last row"` | Do the details match the proposed finding? |
 | "What happened last time?" | `lorebin list --records --type work` then `lorebin show ID --full` | Which attempt, checks and resolution are relevant? |
-| "Review the inbox" | `lorebin list --needs-me` then `lorebin show ID --full` and `lorebin history ID` | Is the requested action review, a reply or acceptance? |
+| "Review the inbox" | `lorebin list --needs-me` then `lorebin show ID --full` and `lorebin show ID --history` | Is the requested action review, a reply or acceptance? |
 
 For a substantial change, look up the relevant symptom or code before editing. Check assumptions against the code and tests. If nothing applies, keep working from the project itself. Save only evidence that will help a future investigator and that the task permits you to record.
 
@@ -151,7 +151,7 @@ lorebin show ID --revision HASH --format markdown
 lorebin show ID --format markdown
 ```
 
-Use `--based-on ID@HASH` to save a pinned citation. If a link has no revision, inspect `lorebin history ID` for context. The first or latest version alone cannot establish what the author saw. Use the full ID after removal.
+Use `--based-on ID@HASH` to save a pinned citation. If a link has no revision, inspect `lorebin show ID --history` for context. The first or latest version alone cannot establish what the author saw. Use the full ID after removal.
 
 ### Apply an approved choice
 
@@ -186,11 +186,11 @@ In the work list output, match each claim's `task` in the top-level `.attempts` 
 | Value | Meaning | Where to use it |
 | --- | --- | --- |
 | `TASK` | Work record ID, stable across attempts | `show TASK --handoff` for the open handoff, `show TASK` for the record even after closure |
-| `CLAIM` starting with `a-` | A time-limited attempt | `show CLAIM`, `renew CLAIM`, `report CLAIM`, `release CLAIM`, `finish CLAIM` |
+| `CLAIM` starting with `a-` | A time-limited attempt | `show CLAIM`, `claim CLAIM --renew`, `report CLAIM`, `claim CLAIM --release`, `finish CLAIM` |
 | `REPORT` | Observation ID returned by a work report | `show REPORT --format markdown` |
 | `HASH` | Content revision of one record | `show ID --revision HASH`, guarded edits and pinned citations |
 | `DRAFT` starting with `d-` | Private change in this checkout | `show DRAFT`, `draft --submit DRAFT` |
-| `PROPOSAL` starting with `s-` | Item being reviewed | `show PROPOSAL`, `history PROPOSAL` |
+| `PROPOSAL` starting with `s-` | Item being reviewed | `show PROPOSAL`, `show PROPOSAL --history` |
 
 Before resuming, confirm the attempt belongs to this worker and task. Inspect the open task for its objective, progress, blockers and next step. The handoff's `.result.attempts` describes previous approaches. Use the queue for current ownership. Reopening closed work changes its status. When authorized, use `reopen TASK` and claim it again.
 
@@ -210,7 +210,7 @@ If `.result.empty` is true, the poll succeeded without taking work. Stop unless 
 lorebin show TASK --handoff --json
 ```
 
-The default lease lasts 900 seconds. If work continues, use `lorebin renew CLAIM --request-id RENEW_KEY` before expiry. Stop publishing if the lease ends or ownership changes.
+The default lease lasts 900 seconds. If work continues, use `lorebin claim CLAIM --renew --request-id RENEW_KEY` before expiry. Stop publishing if the lease ends or ownership changes.
 
 ### Recover from a lost reply
 
@@ -258,7 +258,7 @@ Check `.result.record.status` for `CLOSED` before reporting completion. Check `A
 
 ### Review a submitted change
 
-Inspect `show TASK --full` and `history TASK` before acting. Check the exact submitted revision and, for code, inspect the identified commit. A task awaiting human review needs explicit authorization for that result. Use `accept TASK --revision HASH` to approve the reviewed task revision or `request TASK --revision HASH --message TEXT` to send it back. The guard takes a Lorebin task revision. The Git commit identifies the code to check. With both reviews required, human approval makes the task eligible for independent review.
+Inspect `show TASK --full` and `show TASK --history` before acting. Check the exact submitted revision and, for code, inspect the identified commit. A task awaiting human review needs explicit authorization for that result. Use `accept TASK --revision HASH` to approve the reviewed task revision or `review TASK --request --revision HASH --message TEXT` to send it back. The guard takes a Lorebin task revision. The Git commit identifies the code to check. With both reviews required, human approval makes the task eligible for independent review.
 
 For independent review, claim the task as a different worker. Run the checks and report the result against the new claim. If they pass, finish that claim. If you find a defect, report a failed check with the reason and release the claim. The same task returns to implementation. A replacement needs fresh review. Keep the task ID across retries.
 
@@ -273,7 +273,7 @@ lorebin report CLAIM --check failed --metric missing_rows=1 --message "One row w
 After the report succeeds, keep its ID for the next worker. Release only this attempt when a handoff is requested.
 
 ```sh
-lorebin release CLAIM --reason "The last row is still missing." --request-id RELEASE_KEY --json
+lorebin claim CLAIM --release --reason "The last row is still missing." --request-id RELEASE_KEY --json
 ```
 
 Check `.result.attempt.status` for `released`. The task stays open. Another worker may take it immediately.
@@ -326,13 +326,13 @@ lorebin add --to RECIPIENT "CSV throughput with eight workers" --type observatio
 lorebin list --proposals --sent --all
 ```
 
-Retain the proposal ID. Read `history ID` for follow-ups. A record created on acceptance has its own ID in the receiving project.
+Retain the proposal ID. Read `show ID --history` for follow-ups. A record created on acceptance has its own ID in the receiving project.
 
 ### Edit a record or pending local proposal
 
 Use `lorebin edit ID` for interactive editing. It opens a record's Markdown or a proposal's title and body in `VISUAL` or `EDITOR`. It accepts a full ID, a unique prefix or a slug. For scripted changes, see `lorebin edit --help`.
 
-In a standalone project, you can edit a pending local proposal. Keep `# ` before the title on the first line. To change only the title, use `lorebin edit ID --title "Corrected title"`. On that command, `--message TEXT` and `--stdin` replace the entire body. The proposal keeps its ID and stays pending. Read `lorebin history ID` to compare versions.
+In a standalone project, you can edit a pending local proposal. Keep `# ` before the title on the first line. To change only the title, use `lorebin edit ID --title "Corrected title"`. On that command, `--message TEXT` and `--stdin` replace the entire body. The proposal keeps its ID and stays pending. Read `lorebin show ID --history` to compare versions.
 
 ### Review without accidentally accepting
 
@@ -341,23 +341,23 @@ Use `lorebin list --proposals` to find the submission. Use its full ID for `PROP
 ```sh
 lorebin list --proposals --type observation
 lorebin show PROPOSAL --full
-lorebin history PROPOSAL
+lorebin show PROPOSAL --history
 lorebin policy --json
 ```
 
-Inspect the sender, evidence, units, scope and possible duplicates. Use `search --similar --id PROPOSAL` to look for related records. Use `review` for a private assessment, `request` to request changes or `reply` to respond to the other party. Check who can see the message before sending it. An explicit request to review a proposal does not authorize sending a message to another project.
+Inspect the sender, evidence, units, scope and possible duplicates. Use `search --similar --id PROPOSAL` to look for related records. Use `review` for a private assessment, `review ID --request` to ask for changes or `review ID --reply` to respond to the other party. Check who can see the message before sending it. An explicit request to review a proposal does not authorize sending a message to another project.
 
 | Acceptance policy | How to proceed |
 | --- | --- |
 | `manual` | Obtain explicit approval for the particular acceptance. An instruction to review alone leaves the proposal pending. |
 | `disabled` | Leave the proposal pending. Do not change the policy to get around it. |
-| `automatic` | Check sender, type and evidence requirements. Preview `process --dry-run`. Processing can accept multiple items, so ensure the whole batch is in scope. |
+| `automatic` | Check sender, type and evidence requirements. Preview `accept --automatic --dry-run`. Processing can accept multiple items, so ensure the whole batch is in scope. |
 
 When approval covers one observation, accept it by ID even if other items qualify for automatic acceptance. Leave those other items pending.
 
 ```sh
 lorebin accept PROPOSAL --type observation --json
-lorebin history PROPOSAL --json
+lorebin show PROPOSAL --history --json
 lorebin show RECORD --json
 ```
 

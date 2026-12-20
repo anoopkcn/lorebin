@@ -44,7 +44,7 @@ Before you replace an older version in a project that already has records, back 
 Run this once in the root of your project. An empty folder works too if you only want to try the examples.
 
 ```sh
-lorebin init
+lorebin project --init
 ```
 
 Suppose a date test fails when you run the full suite, and passes when you run it alone. Save that before you move on. Lorebin prints the ID of the new record.
@@ -111,7 +111,7 @@ lorebin add "Audit the remaining date tests" --review human --require-check
 lorebin list --needs-me
 ```
 
-With `--require-check`, report a passing test with `lorebin report CLAIM --check passed` before finishing. With `--review human`, `finish` leaves the task in the inbox for a decision. Inspect it with `lorebin show ID --full`. Run `lorebin accept ID` to approve the result or `lorebin request ID --message "Explain the failure on Windows"` to ask for changes on the same task.
+With `--require-check`, report a passing test with `lorebin report CLAIM --check passed` before finishing. With `--review human`, `finish` leaves the task in the inbox for a decision. Inspect it with `lorebin show ID --full`. Run `lorebin accept ID` to approve the result or `lorebin review ID --request --message "Explain the failure on Windows"` to ask for changes on the same task.
 
 Use `--review independent` for a check by another worker or `--review both` for human approval followed by that check. Review is optional. [Track a task](https://lorebin.io/docs/#tasks) covers the review steps.
 

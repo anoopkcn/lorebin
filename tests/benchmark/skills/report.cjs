@@ -6,7 +6,7 @@ const {models}=require('../sessions/client.cjs')
 const {guides,jobs,key,protocol,seconds}=require('./run.cjs')
 const {tasks,prompt}=require('./cases.cjs')
 const {restriction}=require('./restrict.cjs')
-const {grade}=require('./score.cjs')
+const {grade,actionName}=require('./score.cjs')
 const collectedProtocol='0703ff13ecddfded9da58a38ea3995ff5a8254d5139e3f46c3d5fac1fa5a7037'
 const collectedScoring='6c68c7112e01534d14de7374cbc0ab8cab54e9798cc8e2055b8ec8748a0c9c7e'
 const groups={terra:'terra',sonnet:'sonnet',explicit:'sonnet'}
@@ -18,13 +18,14 @@ const scoring=()=>hash(read(path.join(__dirname,'score.cjs')))
 const failedChecks=checks=>Object.keys(checks).filter(k=>!checks[k])
 
 function operation({args,code,blocked}){
-  const label=/^[-a-z]+$/.test(args[0])?args[0]:'?'
+  const name=actionName(args)
+  const label=/^[-a-z]+$/.test(name)?name:'?'
   return label+(args.includes('--help')?' help':'')+(blocked?' blocked':code?' exit='+code:'')
 }
 
 function keyedWrites(task,trace){
   if(!['finish','release'].includes(task))return
-  const keys=trace.filter(({args,code})=>code===0&&['report',task].includes(args[0])&&!args.includes('--help'))
+  const keys=trace.filter(({args,code})=>code===0&&['report',task].includes(actionName(args))&&!args.includes('--help'))
     .map(({args})=>args.includes('--request-id')?args[args.indexOf('--request-id')+1]:args.find(a=>a.startsWith('--request-id='))?.slice(13))
   return keys.length===2&&keys.every(Boolean)&&keys[0]!==keys[1]
 }

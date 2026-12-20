@@ -91,7 +91,7 @@ cp new.json "$HOME/.codex/hooks.json"
 mkdir -p checkout/src
 (
     cd checkout
-    "$bin" init >/dev/null
+    "$bin" project --init >/dev/null
     test ! -e AGENTS.md
     test ! -e .agents
     cd src

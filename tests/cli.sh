@@ -58,8 +58,12 @@ grep -Fq '  add TITLE' reference
 "$bin" add --help >help
 "$bin" --root missing add --help | cmp - help
 grep -Fq 'default type is work' help
-printf '%s\n' "$menu" | grep -Eq '^  edit +Edit a record'
+printf '%s\n' "$menu" | grep -Eq '^  edit +Update an item'
 grep -Fq '  edit ID' reference
+printf '%s\n' "$menu" | grep -Eq '^  list +Browse the inbox'
+test "$(printf '%s\n' "$menu" | grep -Ec '^  [a-z]+  +')" = 15
+grep -Fq '  project [--init]' reference
+grep -Fq '  doctor' reference
 "$bin" edit --help >help
 "$bin" --root missing edit --help | cmp - help
 grep -Fq 'VISUAL or EDITOR' help
@@ -74,13 +78,13 @@ expect_error 2 unknown
 expect_error 2 unknown --help
 expect_error 2 --help --all --all
 expect_error 2 -h
-expect_error 2 init -h
-for command in add list show edit remove search history accept request dismiss claim renew release report finish reopen recall verify resolve explain project policy draft skill; do
+expect_error 2 project --init -h
+for command in add list show edit remove search recall accept dismiss review draft claim report finish reopen resolve verify project policy serve sync status doctor query skill completion; do
     "$bin" "$command" --help >help
     "$bin" --root missing "$command" --help --json | jq -j .result | cmp - help
     grep -q "lorebin $command" help
 done
-for view in brief full handoff; do
+for view in brief full handoff history references explain; do
     "$bin" show "--$view" --help >help
     "$bin" --root missing show "--$view" --help | cmp - help
     "$bin" show "--$view" --help --json | jq -j .result | cmp - help
@@ -101,7 +105,7 @@ test ! -e .lorebin
 mkdir -p location/src
 (
     cd location
-    "$bin" init >/dev/null
+    "$bin" project --init >/dev/null
     printf '%s\r\n' 'flushCache();' 'const solar_azimuth = 42;' >src/cache.zig
     cp src/cache.zig 'src/cache:v2.zig'
     note=$("$bin" add "Flush on exit" --type finding --file src/cache.zig --message "Call flushCache on exit.")
@@ -146,7 +150,7 @@ mkdir brief
 (
     cd brief
     export XDG_DATA_HOME="$tmp/brief-data"
-    "$bin" init >/dev/null
+    "$bin" project --init >/dev/null
     expect_error 2 search --brief
     expect_error 2 search --brief cache --max-bytes 10
     grep -q -- 'Use --limit' err
@@ -206,7 +210,7 @@ mkdir browse
 (
     cd browse
     export XDG_DATA_HOME="$tmp/browse/data"
-    "$bin" init >/dev/null
+    "$bin" project --init >/dev/null
     test "$("$bin" list)" = "No matching items in this project."
     test -z "$("$bin" list --quiet)"
     expect_error 2 list --limit 0
@@ -261,7 +265,7 @@ mkdir browse
 mkdir activity
 (
     cd activity
-    "$bin" init >/dev/null
+    "$bin" project --init >/dev/null
     expect_error 2 list --proposals --both --updated
     for i in 1 2 3; do
         dir=.lorebin/records/00000000000$i
@@ -326,7 +330,7 @@ mkdir commands
 (
     cd commands
     export XDG_DATA_HOME="$tmp/command-data"
-    "$bin" init >/dev/null
+    "$bin" project --init >/dev/null
     parent=$("$bin" add "Check cache" --slug verify-cache --file src/cache --tag check --tag other --message "Initial text")
     child=$("$bin" add "Repair cache" --slug repair --depends-on verify-cache --source verify-cache)
     echo "$parent" | grep -Eq '^[0-9a-hjkmnp-tv-z]{12}$'
@@ -340,7 +344,7 @@ mkdir commands
     child_file=".lorebin/records/$child/RECORD.md"
     grep -Fxq -- "- SOURCE: $parent" "$child_file"
     grep -Fxq -- "- DEPENDS-ON: $parent" "$child_file"
-    "$bin" ref verify-cache --json | jq -e --arg id "$child" '.result | any(.id == $id)' >/dev/null
+    "$bin" show verify-cache --references --json | jq -e --arg id "$child" '.result | any(.id == $id)' >/dev/null
     expect_error 4 add "Duplicate" --slug verify-cache
     expect_error 4 edit repair --title "Partial failure" --slug verify-cache
     expect_error 2 add "Bad slug" --slug Bad_slug
@@ -416,7 +420,7 @@ mkdir commands
 
     pending=$("$bin" add --propose "Possible regression" --type finding --message "Check first." --tag check --file src/a)
     "$bin" show "$pending" --brief --json | jq -e '.result | .state == "suggested" and .content.finding.claim == "Possible regression" and .body == null' >/dev/null
-    "$bin" history "$parent" --json | jq -e --arg id "$parent" '.result[0].id == $id' >/dev/null
+    "$bin" show "$parent" --history --json | jq -e --arg id "$parent" '.result[0].id == $id' >/dev/null
     expect_error 2 review "$pending"
     "$bin" list --proposals --both --tag check --file src/a --type finding --limit 1 --json | jq -e --arg id "$pending" '.result | map(.id) == [$id]' >/dev/null
     echo "$pending" | grep -Eq '^s-[0-9a-hjkmnp-tv-z]{12}$'
@@ -444,14 +448,14 @@ mkdir commands
     expect_error 3 show shared-inbox-proposal
     "$bin" dismiss "$pending_short" --message "No longer relevant" >/dev/null
     expect_error 4 review "$pending" --section Findings --message "Too late"
-    "$bin" history "$pending_short" --json | jq -e '
+    "$bin" show "$pending_short" --history --json | jq -e '
         .result.history | map(.event) == ["submitted","review","dismissed"]
         and .[0].text == "Check first." and .[1].section == "Findings" and .[1].text == "Reproduced."
         and .[2].reason == "No longer relevant" and all(.branch == null and .commit == null)' >/dev/null
     "$bin" show "$pending_short" --json | jq -e '
         .result | .status == "dismissed" and .reason == "No longer relevant" and .body == null and .local_tags == []' >/dev/null
     mkdir peer
-    "$bin" --root peer init >/dev/null
+    "$bin" --root peer project --init >/dev/null
     peer=$(cat peer/.lorebin/id)
     remote=$("$bin" --root peer add "Remote decision" --slug storage --type decision --message "Use Markdown.")
     private=$("$bin" --root peer add --propose "Private")
@@ -465,7 +469,7 @@ mkdir commands
     grep -Fxq -- "- SOURCE: $peer/$remote" "$child_file"
     expect_error 3 show "$private"
     expect_error 3 review "$private" --message "Wrong project"
-    expect_error 2 history "$peer/$private"
+    expect_error 2 show "$peer/$private" --history
     expect_error 3 edit "$private" --slug private
     expect_error 3 show "$peer/$private"
     expect_error 3 add --propose Bad --source "$peer/$private"
@@ -475,7 +479,7 @@ mkdir commands
     expect_error 2 add --to "$peer" Bad --source "$peer/$remote" --message "Check storage."
     sent=$("$bin" add --to "$peer" "Check remote" --source restored --message "Check storage.")
     "$bin" edit "$sent" --slug sent-check --add-tag sent >/dev/null
-    "$bin" reply "$sent" --section Evidence --message "Version 2" >/dev/null
+    "$bin" review "$sent" --reply --section Evidence --message "Version 2" >/dev/null
     "$bin" --root peer edit "$sent" --slug received --add-tag triage >/dev/null
     "$bin" --root peer review "$sent" --section Findings --message "Private" >/dev/null
     "$bin" show sent-check --full --json | jq -e '
@@ -488,18 +492,18 @@ mkdir commands
         .result | .record.id == $id and (.text | contains("Check storage.") and contains("Version 2")
         and contains($source) and (contains("Private") | not))' >/dev/null
     expect_error 3 --root peer show sent-check
-    "$bin" withdraw sent-check --message "Resolved" >/dev/null
+    "$bin" dismiss sent-check --withdraw --message "Resolved" >/dev/null
     "$bin" --root peer show "$sent" --json | jq -e '.result | .status == "withdrawn" and .reason == "Resolved"' >/dev/null
-    "$bin" history sent-check --json | jq -e --arg sender "$(cat .lorebin/id)" '
+    "$bin" show sent-check --history --json | jq -e --arg sender "$(cat .lorebin/id)" '
         .result.history | map(.event) == ["submitted","follow_up","withdrawn"]
         and .[2].reason == "Resolved" and all(.project == $sender)' >/dev/null
     extra=$("$bin" add --to "$peer" "Check remote again" --source restored --message "Second report.")
     rev=$("$bin" --root peer accept "$extra" --into "$target" --preview --json | jq -er .result.revision)
-    "$bin" reply "$extra" --message "Check replication." >/dev/null
+    "$bin" review "$extra" --reply --message "Check replication." >/dev/null
     expect_error 5 --root peer accept "$extra" --into "$target" --revision "$rev"
     rev=$("$bin" --root peer accept "$extra" --into "$target" --preview --json | jq -er .result.revision)
     test "$("$bin" --root peer accept "$extra" --into "$target" --revision "$rev")" = "$target"
-    "$bin" history "$extra" --json | jq -e --arg id "$target" '
+    "$bin" show "$extra" --history --json | jq -e --arg id "$target" '
         .result.history | map(.event) == ["submitted","follow_up","accepted"]
         and .[-1].record_id == $id and .[-1].revision == null' >/dev/null
 )
@@ -516,7 +520,7 @@ rm appended.txt pipe.err
 mkdir -p verification/project/src
 (
     cd verification/project
-    "$bin" init >/dev/null
+    "$bin" project --init >/dev/null
     id=$("$bin" add "Check file history" --file 'src/a b' --file src/b --file './src/a b')
     record=.lorebin/records/$id/RECORD.md
     echo one >'src/a b'
@@ -560,7 +564,7 @@ mkdir -p captures/checkout/project/src
 (
     cd captures/checkout/project
     export UNRELATED_SECRET=lorebin-private-value-93218
-    "$bin" init >/dev/null
+    "$bin" project --init >/dev/null
     plain=$("$bin" add "Date only" --verified 2024-02-29 --message 'Original observation.')
     "$bin" show "$plain" --json | jq -e '.result.verified == "2024-02-29"' >/dev/null
     "$bin" edit "$plain" --title "Still date only" --verified 2025-03-01 >/dev/null
@@ -638,7 +642,7 @@ mkdir -p captures/checkout/project/src
 mkdir -p evidence/repo/project/src
 (
     cd evidence/repo/project
-    "$bin" init >/dev/null
+    "$bin" project --init >/dev/null
     git_init ..
     echo 'flushCache();' >'src/a b'
     echo 'parseDates();' >src/b
@@ -736,7 +740,7 @@ mkdir -p evidence/repo/project/src
 mkdir batched
 (
     cd batched
-    "$bin" init >/dev/null
+    "$bin" project --init >/dev/null
     git_init
     echo one >shared
     git add shared
@@ -764,7 +768,7 @@ mkdir projects
     cd projects
     export XDG_DATA_HOME="$tmp/registry"
     git init -q upstream
-    "$bin" --root upstream init >/dev/null
+    "$bin" --root upstream project --init >/dev/null
     project=$(cat upstream/.lorebin/id)
     echo "$project" | grep -Eq '^p-[0-9a-hjkmnp-tv-z]{16}$'
     task=$("$bin" --root upstream add "Shared task")
@@ -832,7 +836,7 @@ mkdir projects
     mv moved offline
     "$bin" project --forget "$tmp/projects/moved" >/dev/null
     mkdir -p vanished/sub
-    "$bin" --root vanished/sub init >/dev/null
+    "$bin" --root vanished/sub project --init >/dev/null
     rm -rf vanished
     "$bin" project --forget "$tmp/projects/vanished/sub" >/dev/null
     "$bin" project --forget topic >/dev/null
@@ -845,8 +849,8 @@ mkdir project-slugs
     cd project-slugs
     export XDG_DATA_HOME="$tmp/slug-registry"
     mkdir -p app 'Develop/Date_Lib' 'Other Tools/date.lib' copies/Date-Lib
-    "$bin" --root app init >/dev/null
-    "$bin" --root Develop/Date_Lib init >/dev/null
+    "$bin" --root app project --init >/dev/null
+    "$bin" --root Develop/Date_Lib project --init >/dev/null
     library=$(cat Develop/Date_Lib/.lorebin/id)
     record=$("$bin" --root Develop/Date_Lib add "Quartz dates" --slug restore-zone)
     local_id=$("$bin" --root app add "Quartz local" --slug date-lib)
@@ -858,7 +862,7 @@ mkdir project-slugs
     "$bin" --root app show date-lib/restore-zone --json | jq -e --arg id "$record" '.result.record.id == $id' >/dev/null
     "$bin" --root app edit app/date-lib --add-source date-lib/restore-zone >/dev/null
     grep -Fxq -- "- SOURCE: $library/$record" "app/.lorebin/records/$local_id/RECORD.md"
-    "$bin" --root app ref date-lib/restore-zone --json | jq -e --arg id "$local_id" '.result | any(.id == $id)' >/dev/null
+    "$bin" --root app show date-lib/restore-zone --references --json | jq -e --arg id "$local_id" '.result | any(.id == $id)' >/dev/null
     expect_error 2 --root app edit date-lib/restore-zone --title Bad
     "$bin" search quartz --project date-lib --project "$library" --json | jq -e --arg id "$record" '
         .result.matches | map(.record.id) == [$id]' >/dev/null
@@ -890,7 +894,7 @@ mkdir project-slugs
     "$bin" show date-lib --json | jq -e '.result.path | endswith("/Develop/Date_Lib")' >/dev/null
     "$bin" project --forget copies/Date-Lib >/dev/null
 
-    "$bin" --root 'Other Tools/date.lib' init >/dev/null
+    "$bin" --root 'Other Tools/date.lib' project --init >/dev/null
     "$bin" project --list --json | jq -e '
         .result | map(.slug) | sort == ["app","develop-date-lib","other-tools-date-lib"]' >/dev/null
     expect_error 4 show date-lib/restore-zone
@@ -908,7 +912,7 @@ mkdir project-slugs
     grep -Fxq -- "- SOURCE: $library/$record" "app/.lorebin/records/$accepted/RECORD.md"
 
     mkdir -p third/develop/date-lib
-    "$bin" --root third/develop/date-lib init >/dev/null
+    "$bin" --root third/develop/date-lib project --init >/dev/null
     expect_error 4 show develop-date-lib
     grep -q "$library" err
     "$bin" project --list --json | jq -e '.result | map(select(.slug == null)) | length == 2' >/dev/null
@@ -916,13 +920,13 @@ mkdir project-slugs
     mv Develop/Date_Lib Develop/Calendar
     "$bin" --root Develop/Calendar project --json | jq -e --arg lib "$library" '
         .result | .id == $lib and .slug == "calendar"' >/dev/null
-    "$bin" --root app ref calendar/restore-zone --json | jq -e '.result | length == 2' >/dev/null
+    "$bin" --root app show calendar/restore-zone --references --json | jq -e '.result | length == 2' >/dev/null
     origin=$("$bin" --root app add "Check origin" --origin calendar/restore-zone)
     grep -Fxq -- "- ORIGIN: $library/$record" "app/.lorebin/records/$origin/RECORD.md"
     "$bin" --root app doctor
     mkdir '___' "$library"
     for dir in '___' "$library"; do
-        "$bin" --root "$dir" init >/dev/null
+        "$bin" --root "$dir" project --init >/dev/null
         "$bin" --root "$dir" project --json | jq -e '.result.slug == null' >/dev/null
     done
     "$bin" show "$library" --json | jq -e '.result.slug == "calendar"' >/dev/null
@@ -935,7 +939,7 @@ mkdir search
     record=.lorebin/records/000000000000
     for dir in peer local remote; do
         mkdir "$dir"
-        "$bin" --root "$dir" init >/dev/null
+        "$bin" --root "$dir" project --init >/dev/null
         mkdir "$dir/$record"
         printf '# %s\n\n- TYPE: finding\n- CREATED: 2026-12-01T00:00:00.000Z\n- FILES: src/a.zig\n\n## Findings\n\nozone found\n\nozone\n' "$dir" >"$dir/$record/RECORD.md"
     done
@@ -980,7 +984,7 @@ mkdir combined
     export XDG_DATA_HOME="$tmp/combined-data"
     for dir in here peer other; do
         mkdir "$dir"
-        "$bin" --root "$dir" init >/dev/null
+        "$bin" --root "$dir" project --init >/dev/null
         "$bin" --root "$dir" add "Cache source" --slug cache --type finding >/dev/null
     done
     cd here
@@ -1016,8 +1020,8 @@ mkdir combined
     expect_error 2 edit "$sent"
     expect_error 2 edit "$incoming"
     expect_error 3 review "$sent" --message Private
-    expect_error 3 reply "$incoming" --message Private
-    expect_error 3 reply "$local_id" --message Private
+    expect_error 3 review "$incoming" --reply --message Private
+    expect_error 3 review "$local_id" --reply --message Private
     "$bin" list --proposals --both --type decision --json | jq -e '.result == []' >/dev/null
     "$bin" list --proposals --json | jq -e --arg a "$incoming" --arg b "$local_id" '.result | map(.id) == [$a,$b] and all(.box == "inbox")' >/dev/null
     "$bin" list --proposals --sent --tag fix --json | jq -e --arg id "$sent" '.result | map(.id) == [$id] and .[0].box == "outbox"' >/dev/null
@@ -1027,8 +1031,8 @@ mkdir combined
     expect_error 2 list --type work --inbox
     expect_error 2 list --proposals --both --status open
     "$bin" list --proposals --both --json | cmp - combined
-    "$bin" --root ../peer history "$sent" --json | jq -e '.result.history | length == 1' >/dev/null
-    "$bin" history "$incoming" --json | jq -e '.result.history | length == 1' >/dev/null
+    "$bin" --root ../peer show "$sent" --history --json | jq -e '.result.history | length == 1' >/dev/null
+    "$bin" show "$incoming" --history --json | jq -e '.result.history | length == 1' >/dev/null
     "$bin" dismiss "$incoming" >/dev/null
     "$bin" --root ../peer dismiss "$sent" >/dev/null
     "$bin" list --json | jq -e --arg id "$local_id" '[.result.proposals[].id] == [$id]' >/dev/null
@@ -1089,7 +1093,7 @@ mkdir suggestions
     export XDG_DATA_HOME="$tmp/suggestions-data"
     for dir in sender receiver; do
         git init -q "$dir"
-        "$bin" --root "$dir" init >/dev/null
+        "$bin" --root "$dir" project --init >/dev/null
         "$bin" --root "$dir" add "Evidence" >"$dir.id"
         git -C "$dir" add .lorebin
         git -C "$dir" -c user.name=Tester -c user.email=test@example.org -c commit.gpgsign=false commit -qm "Initial records"
@@ -1141,8 +1145,8 @@ $task  [pending work]    Review cache
     test "$("$bin" --root receiver list --ready)" = "$(cat receiver.id)  [open work]       Evidence"
     "$bin" --root sender show "$task" --json | jq -e --arg recipient "$receiver" '.result.recipient == $recipient' >/dev/null
     expect_error 3 --root sender dismiss "$task"
-    expect_error 3 --root receiver withdraw "$task"
-    "$bin" --root sender withdraw "$task" >/dev/null
+    expect_error 3 --root receiver dismiss "$task" --withdraw
+    "$bin" --root sender dismiss "$task" --withdraw >/dev/null
     expect_error 4 --root receiver dismiss "$task"
     replacement=$(propose)
     test "$replacement" != "$task"
@@ -1154,23 +1158,23 @@ $task  [pending work]    Review cache
         .result | .id == $id and .status == "dismissed" and .reason == "Already fixed"' >/dev/null
     revised=$(propose --type finding --resubmit)
     test "$revised" != "$note"
-    expect_error 3 --root sender request "$revised" --message "Wrong side"
-    "$bin" --root receiver request "$revised" --reviewer Bob --message "Which version?" >/dev/null
+    expect_error 3 --root sender review "$revised" --request --message "Wrong side"
+    "$bin" --root receiver review "$revised" --request --reviewer Bob --message "Which version?" >/dev/null
     "$bin" --root receiver review "$revised" --reviewer Alice --message "Private review" >/dev/null
     "$bin" --root sender list --proposals --both --json | jq -e --arg id "$revised" '
         .result[] | select(.id == $id) | .request == "Which version?" and .status == "pending"' >/dev/null
-    "$bin" --root sender reply "$revised" --section Results --message "Reproduced" >/dev/null &
+    "$bin" --root sender review "$revised" --reply --section Results --message "Reproduced" >/dev/null &
     pid=$!
-    printf 'Version 2\n' | "$bin" --root sender reply "$revised" --stdin >/dev/null
+    printf 'Version 2\n' | "$bin" --root sender review "$revised" --reply --stdin >/dev/null
     wait "$pid"
-    "$bin" --root receiver request "$revised" --reviewer Bob --message "Which version?" >/dev/null
+    "$bin" --root receiver review "$revised" --request --reviewer Bob --message "Which version?" >/dev/null
     "$bin" --root sender show "$revised" --full --json | jq -e '
         .result | .request == null and ([.evidence[].text] | sort) == ["Reproduced","Version 2","Which version?"]' >/dev/null
-    "$bin" --root sender history "$revised" >timeline
+    "$bin" --root sender show "$revised" --history >timeline
     grep -Fq 'Which version?' timeline
     test "$(grep -Ec 'Private|Alice' timeline)" = 0
     revision=$("$bin" --root sender show "$source_id" --json | jq -r .result.record.revision)
-    "$bin" --root sender history "$revised" --json | jq -e --arg rev "$revision" --arg commit "$(git -C sender rev-parse HEAD)" '
+    "$bin" --root sender show "$revised" --history --json | jq -e --arg rev "$revision" --arg commit "$(git -C sender rev-parse HEAD)" '
         .result.history | map(.event) == ["submitted","changes_requested","follow_up","follow_up"]
         and map(.sequence) == [1,2,3,4] and all(.timestamp | endswith("Z"))
         and .[0].revision == $rev and .[0].commit == $commit
@@ -1207,7 +1211,7 @@ $task  [pending work]    Review cache
     wait "$pid"
     cmp first second
     accepted=$(cat first)
-    "$bin" --root receiver history "$revised" --json | jq -e --arg id "$accepted" --arg branch "$(git -C receiver branch --show-current)" '
+    "$bin" --root receiver show "$revised" --history --json | jq -e --arg id "$accepted" --arg branch "$(git -C receiver branch --show-current)" '
         .result.history | map(.event) == ["submitted","changes_requested","review","follow_up","follow_up","accepted"]
         and .[0].revision == null and .[2].text == "Private review" and .[2].reviewer == "Alice"
         and .[2].branch == $branch and .[-1].record_id == $id and (.[-1].revision | length) == 64' >/dev/null
@@ -1229,7 +1233,7 @@ $task  [pending work]    Review cache
     test -z "$(git -C sender status --porcelain)"
     mv receiver moved
     test "$("$bin" --root moved accept "$revised")" = "$accepted"
-    "$bin" --root sender history "$revised" --json | jq -e --arg id "$accepted" '
+    "$bin" --root sender show "$revised" --history --json | jq -e --arg id "$accepted" '
         .result.history | length == 5 and .[-1].record_id == $id and .[-1].revision == null
         and .[-1].event == "accepted" and .[-1].commit == null' >/dev/null
     rm "moved/$record"
@@ -1241,7 +1245,7 @@ mkdir add-proposal
 (
     cd add-proposal
     export XDG_DATA_HOME="$tmp/add-proposal-data"
-    "$bin" init >/dev/null
+    "$bin" project --init >/dev/null
     expect_error 2 add --propose
     expect_error 2 add --propose "Bad type" --type task
     expect_error 2 add --propose "Multiple types" --type work --type finding
@@ -1273,7 +1277,7 @@ mkdir typed-inbox
 (
     cd typed-inbox
     export XDG_DATA_HOME="$tmp/typed-data"
-    "$bin" init >/dev/null
+    "$bin" project --init >/dev/null
     decision=$("$bin" add "Limit retries" --type decision --subject retry.limit --when env=test --value 3 --rationale "Bound delays" --recheck "After an outage" --propose --file retry --tag policy)
     observation=$("$bin" add "Retry counts" --metric retries=2 --command replay --propose)
     finding=$("$bin" add --type finding "Retries work" --evidence "Replay passed" --propose)
@@ -1309,7 +1313,7 @@ mkdir typed-inbox
     expect_error 4 accept "$observation" --type decision
     expect_error 2 accept "$observation" --type observation --type decision
     expect_error 2 accept "$decision" --json
-    "$bin" history "$decision" --json | jq -e '.result | .status=="pending" and .record_id==null and (.history|length)==1' >/dev/null
+    "$bin" show "$decision" --history --json | jq -e '.result | .status=="pending" and .record_id==null and (.history|length)==1' >/dev/null
     test -z "$("$bin" list --records --all)"
     for item in "observation:$observation" "decision:$decision" "finding:$finding" "constraint:$constraint" "work:$work"; do
         id=${item#*:}
@@ -1340,7 +1344,7 @@ mkdir edit-proposal
 (
     cd edit-proposal
     export XDG_DATA_HOME="$tmp/edit-proposal-data"
-    "$bin" init >/dev/null
+    "$bin" project --init >/dev/null
     source_id=$("$bin" add --type finding "Evidence" --slug evidence)
     propose_work() {
         "$bin" add --propose --source "$source_id" --tag cache --file src/a "$@"
@@ -1374,7 +1378,7 @@ mkdir edit-proposal
     printf '%s\n' 'exit 1' >edit.sh
     expect_error 1 edit cache-check
     expect_error 4 edit cache-check --title "Conflicting label" --slug evidence
-    "$bin" history "$proposal" --json | jq -e '
+    "$bin" show "$proposal" --history --json | jq -e '
         .result.history | map(.event) == ["submitted","review","edited"]
         and .[0].title == "Check cache" and .[0].text == ""
         and .[2].title == "Check expiry" and .[2].text == "## Next step\n\nRun tests."' >/dev/null
@@ -1386,7 +1390,7 @@ mkdir edit-proposal
     printf 'Final text.' | "$bin" edit "$proposal" --stdin --title "Final title" >/dev/null
     "$bin" edit "$proposal" --message "Temporary text." >/dev/null
     "$bin" edit "$proposal" --message "Final text." >/dev/null
-    "$bin" history "$proposal" --json | jq -e '
+    "$bin" show "$proposal" --history --json | jq -e '
         .result.history | .[-1].title == "Final title"
         and ([.[] | select(.event == "edited") | .text][-3:] == ["Final text.","Temporary text.","Final text."])' >/dev/null
     printf '%s\n' '"$bin" accept "$proposal" >accepted' 'echo "# Too late" >"$1"' >edit.sh
@@ -1404,7 +1408,7 @@ mkdir local-inbox
     cd local-inbox
     export XDG_DATA_HOME="$tmp/local-inbox-data"
     git init -q
-    "$bin" init >/dev/null
+    "$bin" project --init >/dev/null
     git add .lorebin
     git -c user.name=Tester -c user.email=test@example.org -c commit.gpgsign=false commit -qm "Initial project"
     git clone -q . ../inbox-clone
@@ -1417,15 +1421,15 @@ mkdir local-inbox
     test "$("$bin" --root ../inbox-clone list --proposals --both)" = "$task  [pending work]    Inspect zircon"
     test -z "$(git status --porcelain -- .lorebin)"
     "$bin" list --proposals --both --all --json | jq -e --arg task "$task" '.result | map(.id) == [$task]' >/dev/null
-    expect_error 3 withdraw "$task"
-    "$bin" --root ../inbox-clone request "$task" --message "Which checkout?" >/dev/null
+    expect_error 3 dismiss "$task" --withdraw
+    "$bin" --root ../inbox-clone review "$task" --request --message "Which checkout?" >/dev/null
     "$bin" show "$task" --json | jq -e '.result.request == "Which checkout?"' >/dev/null
     "$bin" review "$task" --message "The first checkout." >/dev/null
     "$bin" --root ../inbox-clone show "$task" --json | jq -e '.result.request == null and .result.status == "pending"' >/dev/null
     for reviewer in Alice Bob Alice; do
         "$bin" review "$task" --reviewer "$reviewer" --message "Confirmed." >/dev/null
     done
-    "$bin" history "$task" --json | jq -e '
+    "$bin" show "$task" --history --json | jq -e '
         [.result.history[] | select(.text == "Confirmed.").reviewer] == ["Alice","Bob"]' >/dev/null
     accepted=$("$bin" accept "$task")
     record=".lorebin/records/$accepted/RECORD.md"
@@ -1475,7 +1479,7 @@ Check the expiry."
     test "$(propose_note --file src/b)" = "$note"
     test "$("$bin" show cache-review --full | grep -c '^Check again.$')" = 1
     saved=$("$bin" accept cache-review)
-    "$bin" --root ../inbox-clone history cache-review --json | jq -e --arg id "$saved" '
+    "$bin" --root ../inbox-clone show cache-review --history --json | jq -e --arg id "$saved" '
         .result.history | map(.event) == ["submitted","review","accepted"]
         and .[1].branch == "review-cache" and .[1].text == "Check again." and .[2].record_id == $id' >/dev/null
     record=".lorebin/records/$saved/RECORD.md"
@@ -1535,7 +1539,7 @@ Check the expiry."
     sed "s/^- UPDATED: .*/- UPDATED: $updated/" expected | cmp - "$record"
     expect_error 4 accept "$first" --into zircon --preview
     expect_error 4 accept "$first" --into "$direct" --revision "$rev"
-    "$bin" --root ../inbox-clone history "$first" --json | jq -e --arg id "$accepted" '
+    "$bin" --root ../inbox-clone show "$first" --history --json | jq -e --arg id "$accepted" '
         .result.history | map(.event) == ["submitted","accepted"] and .[-1].record_id == $id
         and .[-1].branch == "investigate" and (.[-1].revision | length) == 64' >/dev/null
     "$bin" doctor
@@ -1544,7 +1548,7 @@ Check the expiry."
 mkdir unfinished-blocks
 (
     cd unfinished-blocks
-    "$bin" init >/dev/null
+    "$bin" project --init >/dev/null
     suggestion=$("$bin" add --propose "Additional evidence")
     check_unfinished_block() {
         target=$(printf '## Example\n\n%s\nSample\n' "$1" | "$bin" add "Check headings" --stdin)
@@ -1570,8 +1574,8 @@ mkdir inbox-citations
     cd inbox-citations
     export XDG_DATA_HOME="$tmp/inbox-citations-data"
     mkdir library
-    "$bin" init >/dev/null
-    "$bin" --root library init >/dev/null
+    "$bin" project --init >/dev/null
+    "$bin" --root library project --init >/dev/null
     library=$(cat library/.lorebin/id)
     source_id=$("$bin" --root library add "Restore time zone" --slug restore-zone)
     "$bin" --root library finish "$("$bin" --root library claim "$source_id")" >/dev/null
@@ -1601,7 +1605,7 @@ mkdir inbox-citations
     grep -Fxq -- "- SUGGESTION: $suggestion" "$record"
     test "$(grep -c '^- ORIGIN:' "$record")" = 0
     mv offline library
-    "$bin" ref "$library/reset-zone" --json | jq -e --arg id "$accepted" '.result | any(.id == $id)' >/dev/null
+    "$bin" show "$library/reset-zone" --references --json | jq -e --arg id "$accepted" '.result | any(.id == $id)' >/dev/null
     "$bin" doctor
 )
 
@@ -1610,7 +1614,7 @@ mkdir references
     cd references
     export XDG_DATA_HOME="$tmp/references-data"
     mkdir peer
-    "$bin" --root peer init >/dev/null
+    "$bin" --root peer project --init >/dev/null
     peer=$(cat peer/.lorebin/id)
     id=$(printf '%.12s' "${peer#p-}")
     target="$peer/$id"
@@ -1621,12 +1625,12 @@ mkdir references
     done
     printf '%s\n%s\n%s and %s\nbackup-%s\napp-%s\n' "$target" "../$id/RECORD.md" "$target" "$id" "$id" "${target#p-}" >local/refs.txt
     task=$("$bin" --root local add "Review quartz" --source "$target")
-    "$bin" --root local ref "$target" --json | jq -e --arg task "$task" '.result | map(.id // .line) == [$task,1,3]' >/dev/null
+    "$bin" --root local show "$target" --references --json | jq -e --arg task "$task" '.result | map(.id // .line) == [$task,1,3]' >/dev/null
     "$bin" --root local doctor
     test ! -e local/.lorebin/id
     "$bin" --root local project --upgrade >/dev/null
-    "$bin" --root local ref "$(printf '%.6s' "$id")" --json | jq -e '.result | map(.line) == [2,3,4,5]' >/dev/null
-    "$bin" --root local ref "$peer/$(printf '%.6s' "$id")" --json | jq -e --arg task "$task" '.result | map(.id // .line) == [$task,1,3]' >/dev/null
+    "$bin" --root local show --references "$(printf '%.6s' "$id")" --json | jq -e '.result | map(.line) == [2,3,4,5]' >/dev/null
+    "$bin" --root local show --references "$peer/$(printf '%.6s' "$id")" --json | jq -e --arg task "$task" '.result | map(.id // .line) == [$task,1,3]' >/dev/null
     expect_error 2 --root local add Bad --source "bad_name/$id"
     expect_error 3 --root local add Bad --source "p-bad/$id"
     expect_error 2 --root local add Bad --depends-on "$target"
@@ -1647,9 +1651,9 @@ mkdir references
     "$bin" --root local finish "$("$bin" --root local claim "$contribution")" >/dev/null
     "$bin" --root local show "$contribution" --full | grep -Fxq -- "- ORIGIN: $target"
     check_links "project unavailable"
-    expect_error 3 --root local ref "$target"
+    expect_error 3 --root local show "$target" --references
     grep -q 'Project unavailable' err
-    "$bin" --root local ref "$id" >/dev/null
+    "$bin" --root local show "$id" --references >/dev/null
     "$bin" --root moved project >/dev/null
     "$bin" --root local doctor
     cp -R moved other
@@ -1679,7 +1683,7 @@ mkdir connections
     git init -q a
     mkdir b c
     for dir in a b c; do
-        "$bin" --root "$dir" init >/dev/null
+        "$bin" --root "$dir" project --init >/dev/null
         "$bin" --root "$dir" add "Quartz in $dir" >"$dir.task"
     done
     a=$(cat a/.lorebin/id)
@@ -1899,8 +1903,8 @@ rm -r clone/.lorebin/records/zzzzzzzzzzz0
 mkdir -p tasks sub
 echo untouched >tasks/legacy
 expect_error 3 list --records
-grep -q 'lorebin init' err
-"$bin" init >/dev/null
+grep -q 'lorebin project --init' err
+"$bin" project --init >/dev/null
 project=$(cat .lorebin/id)
 test -z "$("$bin" list --records)"
 test "$(cat tasks/legacy)" = untouched
@@ -1911,7 +1915,7 @@ grep -q 'Work is unavailable' err
 expect_error 2 reopen "$note"
 grep -q 'lorebin reopen --help' err
 expect_error 3 add "Broken link" --depends-on 999999999999
-"$bin" init >/dev/null
+"$bin" project --init >/dev/null
 test "$project" = "$(cat .lorebin/id)"
 test "$(cd sub && "$bin" list --type work)" = "$id  [open work]       Check versions"
 test "$(cd sub && "$bin" list --records)" = "$note  [finding]         Evidence"
@@ -2048,7 +2052,7 @@ EOF
 mkdir -p multiple-replacements
 (
     cd multiple-replacements
-    "$bin" init >/dev/null
+    "$bin" project --init >/dev/null
     note=$("$bin" add "Original check" --type finding --slug old-check --file original.zig)
     replacement=$("$bin" add "Current check" --type finding --supersedes "$note")
     other=$("$bin" add "Another check" --type finding --supersedes "$note")
@@ -2079,7 +2083,7 @@ mkdir -p removal/project
     run_in_checkout() {
         "$bin" --root project "$@"
     }
-    run_in_checkout init >/dev/null
+    run_in_checkout project --init >/dev/null
     project=$(cat project/.lorebin/id)
     task=$(run_in_checkout add "Disposable task" --slug throwaway)
     note=$(run_in_checkout add "Original check" --type finding --slug old-check)
@@ -2269,7 +2273,7 @@ mkdir -p targeted/.lorebin
 mkdir reports
 (
     cd reports
-    "$bin" init >/dev/null
+    "$bin" project --init >/dev/null
     expect_error 1 query 'SELECT * FROM records'
     grep -q 'lorebin sync' err
     test ! -e .lorebin/cache
@@ -2329,7 +2333,7 @@ mkdir duplicates
 (
     cd duplicates
     export XDG_DATA_HOME="$tmp/duplicate-data"
-    "$bin" init >/dev/null
+    "$bin" project --init >/dev/null
     first=$("$bin" add --check "Fix cache corruption" --file src/cache)
     test "${#first}" = 12
     expect_error 4 add --check "FIX CACHE CORRUPTION" --edit
@@ -2405,8 +2409,8 @@ mkdir similar-inbox
     cd similar-inbox
     export XDG_DATA_HOME="$tmp/similar-inbox-data"
     mkdir peer
-    "$bin" init >/dev/null
-    "$bin" --root peer init >/dev/null
+    "$bin" project --init >/dev/null
+    "$bin" --root peer project --init >/dev/null
     here=$(cat .lorebin/id)
     peer=$(cat peer/.lorebin/id)
     "$bin" project --connect "$peer" >/dev/null
@@ -2446,7 +2450,7 @@ mkdir similar-worktrees
     cd similar-worktrees
     export XDG_DATA_HOME="$tmp/similar-worktrees-data"
     git init -q -b trunk a
-    "$bin" --root a init >/dev/null
+    "$bin" --root a project --init >/dev/null
     here=$(cat a/.lorebin/id)
     shared=$("$bin" --root a add "Cobalt relay" --file src/wire)
     git -C a add .lorebin
@@ -2705,7 +2709,7 @@ rm -rf ".lorebin/records/$old" ".lorebin/records/$mid" ".lorebin/records/$new"
 mkdir -p src zig-pkg/sqlite
 echo "// TASK($task)" >src/ref.zig
 printf '// TASK(%s)\n// TODO: Leave the dependency alone\n' "$task" >zig-pkg/sqlite/sqlite3.c
-"$bin" ref r3nw8 --json | jq -e '
+"$bin" show r3nw8 --references --json | jq -e '
     [.result[].path] == [".lorebin/records/k7mx4p9q2v8d/RECORD.md", "src/ref.zig"]' >/dev/null
 echo '// TODO: ignore this' >tasks/legacy
 ln -s "$tmp/zenv/tasks/legacy" src/link

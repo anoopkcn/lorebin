@@ -24,7 +24,7 @@ function setup(project,id,rev) {
     const input=execFileSync('git',['archive',rev,'.lorebin/records'],{maxBuffer:10e6})
     execFileSync('tar',['-xf','-'],{cwd:dir,input})
   }
-  run(project,'init')
+  run(project,'project','--init')
   run(project,'sync')
   return records(dir)
 }

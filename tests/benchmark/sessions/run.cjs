@@ -59,7 +59,7 @@ function prepare(dir, arm, task, history=notes) {
   const store = performance.now()
   if (arm === 'lorebin') {
     fs.mkdirSync(cwd)
-    lorebin('init')
+    lorebin('project','--init')
     if (history === notes) {
       for (const [title,body] of notes) lorebin('add','--type','finding',title,'--message',body)
     } else {

@@ -29,7 +29,7 @@ local_bin() {
 task_body() {
     local_bin show "$1" --format markdown
 }
-local_bin init >/dev/null
+local_bin project --init >/dev/null
 reject 2 local_bin review
 reject 2 local_bin add "Invalid" --review unknown
 reject 2 local_bin add "Invalid" --type finding --review human
@@ -47,7 +47,7 @@ reject 4 local_bin edit "$human" --title "Switched result"
 merged=$(local_bin add "Clarify the plan" --propose)
 reject 4 local_bin accept "$merged" --into "$human" --preview
 rev=$(local_bin show "$human" --json | jq -er .result.record.revision)
-local_bin request "$proposal" --message "Test Windows line endings" --revision "$rev" >/dev/null
+local_bin review "$proposal" --request --message "Test Windows line endings" --revision "$rev" >/dev/null
 task_body "$human" | grep -q 'Test Windows line endings'
 claim=$(local_bin claim "$human")
 local_bin finish "$claim" --commit 0abcdef >/dev/null
@@ -91,14 +91,14 @@ submit_checked() {
 submit_checked
 local_bin edit "$evidence" --title "Edited check" >/dev/null
 reject 5 local_bin accept "$checked"
-local_bin request "$checked" --message "Rerun the check" >/dev/null
+local_bin review "$checked" --request --message "Rerun the check" >/dev/null
 submit_checked
 local_bin accept "$checked" >/dev/null
 review=$(local_bin claim "$checked" --agent bob)
 local_bin report "$review" --agent bob --check passed >/dev/null
 local_bin edit "$evidence" --title "Edited again" >/dev/null
 reject 5 local_bin finish "$review" --agent bob
-local_bin request "$checked" --agent bob --message "Rerun it again" >/dev/null
+local_bin review "$checked" --request --agent bob --message "Rerun it again" >/dev/null
 
 plain=$(local_bin add "No review")
 lease=$(local_bin claim "$plain")
@@ -126,7 +126,7 @@ git -C host config core.autocrlf false
 git -C host commit -qm "Start the config project so workers can share a Git history" --allow-empty
 git -C host worktree add -q -b cfg/config ../author
 git -C host worktree add -q --detach ../reviewer
-host init >/dev/null
+host project --init >/dev/null
 author_token=$(host policy --grant alice --role worker)
 reviewer_token=$(host policy --grant bob --role worker)
 "$bin" --root host serve --listen unix:host.sock 2>host.log &
@@ -162,7 +162,7 @@ test "$(git -C reviewer rev-parse HEAD)" = "$first"
 test "$(cat reviewer/config)" != "name=demo"
 reviewer report "$review" --check failed --message "Carriage return in name" >/dev/null
 reject 4 reviewer finish "$review"
-reviewer release "$review" --reason "Recheck the config reader" >/dev/null
+reviewer claim "$review" --release --reason "Recheck the config reader" >/dev/null
 host show config --format markdown >rework
 grep -q '^- PHASE: changes_requested' rework
 grep -q 'Recheck the config reader' rework
@@ -193,7 +193,7 @@ grep -Fxq -- "- COMMIT: $fixed" closed
 grep -q '^- REVIEWER: bob' closed
 grep -q 'Carriage return in name' closed
 grep -q 'Recheck the config reader' closed
-host history "$task" --json | jq -e '
+host show "$task" --history --json | jq -e '
     .workflows[0].workflow.phase == "completed" and
     .attempts[2].status == "released" and
     .attempts[2].reason == "Recheck the config reader" and
@@ -202,7 +202,7 @@ host history "$task" --json | jq -e '
 proposal=$(author add "Repeat checks" --propose)
 prefix=$(host list --needs-me --json | jq -er '.result.proposals[0].short_id')
 record=$(host accept "$prefix")
-host history "$prefix" --json | jq -e --arg id "$record" '.result.record_id == $id' >/dev/null
+host show "$prefix" --history --json | jq -e --arg id "$record" '.result.record_id == $id' >/dev/null
 reviewer sync >/dev/null
 test "$record" = "$(reviewer show "$proposal" --handoff --quiet)"
 lease=$(reviewer claim "$proposal")

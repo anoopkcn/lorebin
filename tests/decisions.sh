@@ -5,7 +5,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
 export XDG_DATA_HOME="$tmp/data"
-"$bin" init >/dev/null
+"$bin" project --init >/dev/null
 
 problems() {
     code=0

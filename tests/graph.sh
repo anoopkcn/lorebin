@@ -13,7 +13,7 @@ reject() {
     test ! -s out
 }
 
-"$bin" init >/dev/null
+"$bin" project --init >/dev/null
 reject add title --type check --metric ticks=195
 grep -Fq 'lorebin add --help' err
 reject add --type finding title --subject sender..size
@@ -65,7 +65,7 @@ for args in 'list --ready' 'list --type work'; do
     test "$(cat output)" = "$work  [open work]       Investigate batching · investigate"
 done
 printf '%s\n' "$work  [open work]" '  Title:            Investigate batching' '  Slug:             investigate' >header
-for args in 'recall batching' 'show --handoff investigate' 'verify investigate' 'search --local batching --full' 'explain investigate'; do
+for args in 'recall batching' 'show --handoff investigate' 'verify investigate' 'search --local batching --full' 'show investigate --explain'; do
     "$bin" $args >output 2>diagnostics
     test ! -s diagnostics
     head -n 3 output | cmp - header
@@ -89,7 +89,7 @@ test ! -e unexpected
 "$bin" show normal >output
 grep -A1 -Fx 'Based on' output | grep -Fxq "  $finding"
 grep -A1 -Fx 'Constrained by' output | grep -Fxq "  $constraint"
-for args in 'explain normal' 'recall sender.batch_size --limit 20' 'resolve sender.batch_size --when driver=2 --when lane=normal'; do
+for args in 'show normal --explain' 'recall sender.batch_size --limit 20' 'resolve sender.batch_size --when driver=2 --when lane=normal'; do
     "$bin" $args >output
     grep -Fxq "  Based on:         $finding" output
     grep -Fxq "  Constrained by:   $constraint" output
@@ -130,7 +130,7 @@ for args in 'show priority' 'show priority --brief'; do
     grep -A1 -Fx 'Value' output | grep -Fxq '  4'
     grep -A1 -Fx 'Rationale' output | grep -Fxq '  Bound latency.'
 done
-for args in 'explain priority' 'recall --subject sender.batch_size' 'recall --brief --file priority.json' 'resolve sender.batch_size --when driver=2 --when lane=priority'; do
+for args in 'show priority --explain' 'recall --subject sender.batch_size' 'recall --brief --file priority.json' 'resolve sender.batch_size --when driver=2 --when lane=priority'; do
     "$bin" $args >output
     test "$(grep -Fc "$recheck" output)" = 1
     grep -Fxq "  Reconsider when:  $recheck" output
@@ -141,23 +141,23 @@ done
 "$bin" recall --brief --file priority.json --json | jq -e --arg rule "$recheck" '.result.matches[0] | .content.decision.recheck == $rule and (.omitted_context | not) and all(.passages[]; .text != $rule)' >/dev/null
 "$bin" recall --file priority.json --max-bytes 16 --json | jq -e '.result.matches[0] | .omitted_context and .content.decision.recheck == null and .content.decision.value == "4"' >/dev/null
 "$bin" recall --file priority.json --max-bytes 16 | grep -q 'More context'
-"$bin" explain priority --json >reasons
+"$bin" show priority --explain --json >reasons
 "$bin" recall "$subject" --when driver=2 --dependency driver=3 --json | jq -e --arg id "$obs" '.result.matches | any(.record.id==$id and .applicability=="matches" and .check.status=="changed")' >/dev/null
-"$bin" explain priority --dependency driver=3 --json | jq -e --arg id "$obs" '.result.matches | any(.record.id==$id and .check.status=="changed")' >/dev/null
+"$bin" show priority --explain --dependency driver=3 --json | jq -e --arg id "$obs" '.result.matches | any(.record.id==$id and .check.status=="changed")' >/dev/null
 jq -e --arg w "$work" --arg obs "$obs" --arg f "$finding" --arg c "$constraint" --arg d "$default" --arg p "$special" '.result.matches | map(.record.id) | sort == ([$w,$obs,$f,$c,$d,$p] | sort)' reasons >/dev/null
-"$bin" explain investigate --reverse --json | jq -e --arg id "$special" '.result.matches | any(.record.id==$id and .depth==4)' >/dev/null
-"$bin" explain priority --depth 0 --json | jq -e '.result.matches|length==1' >/dev/null
-"$bin" explain priority --limit 2 --json | jq -e '.result.omitted==4' >/dev/null
+"$bin" show investigate --explain --reverse --json | jq -e --arg id "$special" '.result.matches | any(.record.id==$id and .depth==4)' >/dev/null
+"$bin" show priority --explain --depth 0 --json | jq -e '.result.matches|length==1' >/dev/null
+"$bin" show priority --explain --limit 2 --json | jq -e '.result.omitted==4' >/dev/null
 "$bin" edit replay --add-based-on priority >/dev/null
-"$bin" explain priority --json | jq -e '.result.matches|length==6' >/dev/null
+"$bin" show priority --explain --json | jq -e '.result.matches|length==6' >/dev/null
 "$bin" edit replay --remove-based-on priority >/dev/null
 "$bin" recall "$subject" --json >before
-"$bin" explain priority --json >reasons
+"$bin" show priority --explain --json >reasons
 mv .lorebin/cache "$tmp/old-index"
 : >.lorebin/cache
 "$bin" recall "$subject" --json | cmp - before
 "$bin" resolve "$subject" --when driver=2 --when lane=priority --json | cmp - resolved
-"$bin" explain priority --json | cmp - reasons
+"$bin" show priority --explain --json | cmp - reasons
 mv .lorebin/cache "$tmp/blocked"
 "$bin" sync >/dev/null
 "$bin" recall "$subject" --json | cmp - before

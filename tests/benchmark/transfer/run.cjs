@@ -36,7 +36,7 @@ function initialize(dir,key,bin) {
   const run=(project,...args)=>execFileSync(bin,['--root',path.join(dir,project),...args],{env,encoding:'utf8'}).trim()
   for (const project of [key,'foundry']) {
     fs.mkdirSync(path.join(dir,project))
-    run(project,'init')
+    run(project,'project','--init')
   }
   const owner=read(path.join(dir,'foundry','.lorebin/id')).trim()
   run(key,'project','--connect',owner)

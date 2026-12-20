@@ -16,7 +16,7 @@ async function exercise(bin,rounds) {
   const init=name=>{
     const dir=path.join(root,name)
     fs.mkdirSync(dir)
-    run(name,'init')
+    run(name,'project','--init')
     return fs.readFileSync(path.join(dir,'.lorebin','id'),'utf8').trim()
   }
   try {
@@ -55,7 +55,7 @@ async function exercise(bin,rounds) {
     fs.mkdirSync(secondMeta,{recursive:true})
     fs.writeFileSync(path.join(secondMeta,'id'),original+'\n')
     fs.cpSync(path.join(root,'first','.lorebin','records'),path.join(secondMeta,'records'),{recursive:true})
-    run('second','init')
+    run('second','project','--init')
     assert.equal(get('second'),base)
     assert.equal(fs.readFileSync(path.join(secondMeta,'id'),'utf8').trim(),original)
     for(const [name,n] of [['first',18],['second',24]])run(name,'edit',id,'--revision',base,'--metric','seconds='+n)

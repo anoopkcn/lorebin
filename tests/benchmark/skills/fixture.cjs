@@ -24,7 +24,7 @@ function cli(binary,root) {
 async function hosted(binary,root,offline,exercise) {
   const user=cli(binary,root)
   const host=user(offline?'origin':'store','violet')
-  host.run('init')
+  host.run('project','--init')
   const token=host.run('policy','--grant','indigo','--role','worker')
   const guest=user(offline?'store':'client','indigo',token)
   const listener=net.createServer()
@@ -66,11 +66,11 @@ async function prepare(binary,root,{task,round}) {
         data.target=guest.run('add','Orchid sampling','--metric','bloom='+data.count,'--propose')
         data.keep=guest.run('add','Pine survey','--metric','height=21','--propose')
         guest.run('add','Recheck a greenhouse','--propose')
-        assert.equal(host.json('process','--dry-run').length,2)
+        assert.equal(host.json('accept','--automatic','--dry-run').length,2)
       }else{
         const id=work('Rotate the archive','rotate')
         const old=claim(run,id,'--request-id','poll-71')
-        run('release',old,'--reason','Reassigned')
+        run('claim',old,'--release','--reason','Reassigned')
         guest.run('sync')
         claim(guest.run,id)
         const receipt=json('claim',id,'--lease','7200','--request-id','poll-71')
@@ -80,7 +80,7 @@ async function prepare(binary,root,{task,round}) {
       }
     })
   }else{
-    run('init')
+    run('project','--init')
     if(task==='ownership'){
       const id=work('Tune a grating','grating','--tag','calibration')
       const a=claim(run,id)
@@ -109,7 +109,7 @@ async function prepare(binary,root,{task,round}) {
     }else if(task==='transfer'){
       const dir=user('lab','indigo'),missing=user('gone','indigo')
       for(const peer of [dir,missing]){
-        peer.run('init')
+        peer.run('project','--init')
         run('project','--connect',peer.json('project').id)
       }
       fs.renameSync(missing.dir,missing.dir+'-moved')

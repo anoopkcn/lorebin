@@ -6,7 +6,7 @@ trap 'rm -rf "$tmp"' EXIT
 export LC_ALL=C XDG_DATA_HOME="$tmp/data"
 mkdir -p "$tmp/repo/project/src"
 cd "$tmp/repo/project"
-"$bin" init >/dev/null
+"$bin" project --init >/dev/null
 
 reject() {
     expected=$1
@@ -211,7 +211,7 @@ git add src/link src/next
 mkdir "$tmp/words"
 cd "$tmp/words"
 git init -q
-"$bin" init >/dev/null
+"$bin" project --init >/dev/null
 "$bin" add "Status" --message 'Reject unknown OPEN/CLOSED task statuses.' >/dev/null
 "$bin" add "Workflow" --message 'Find open work and resume it without a separate task list.' >/dev/null
 "$bin" add "Coverage" --message 'Run the test. Files must stay intact.' >/dev/null
@@ -234,7 +234,7 @@ git init -q
 git config user.name Tester
 git config user.email test@example.org
 git config commit.gpgsign false
-"$bin" init >/dev/null
+"$bin" project --init >/dev/null
 printf 'lookup_table("café +sales.rowid IN (next_batch)");\n' >query
 git add query
 git commit -qm 'Keep the query plan'
@@ -315,7 +315,7 @@ cd "$tmp/metadata"
 git init -q
 git config core.autocrlf false
 git config diff.autoRefreshIndex true
-"$bin" init >/dev/null
+"$bin" project --init >/dev/null
 tab=$(printf 'b\tquery')
 for f in a "$tab" c d; do printf 'before\n' >"$f"; done
 git add a "$tab" c d

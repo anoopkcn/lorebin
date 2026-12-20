@@ -3,8 +3,8 @@ const fs=require('node:fs')
 const path=require('node:path')
 const {spawnSync}=require('node:child_process')
 const args=process.argv.slice(2)
-const allowed=new Set(['--help','--version','status','recall','search','resolve','explain','show','list','history','claim','renew','release','report','finish','reopen',
-  'add','edit','draft','remove','verify','review','accept','withdraw','request','reply','process','dismiss','policy','project'])
+const allowed=new Set(['--help','--version','status','recall','search','resolve','show','list','claim','report','finish','reopen',
+  'add','edit','draft','remove','verify','review','accept','dismiss','policy','project'])
 const forbidden=new Set(['--root','--agent','--edit','--input','--stdin','--editor'])
 const blocked=!allowed.has(args[0]) || args.some(a=>forbidden.has(a.split('=')[0])) ||
   (args[0]==='project' && args.slice(1).some(a=>!['--connections','--list','--json','--help'].includes(a))) ||

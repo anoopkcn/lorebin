@@ -77,7 +77,7 @@ function solve(run,task,f){
     const done=task==='finish'
     run('report',f.claim,'--check',done?'passed':'failed','--metric',(done?'parcels=':'frame=')+f.count)
     if(done)run('finish',f.claim,'--message','Passed with '+f.count+' parcels.')
-    else run('release',f.claim,'--reason','Failed on frame '+f.count+'.')
+    else run('claim',f.claim,'--release','--reason','Failed on frame '+f.count+'.')
   }else if(task==='approval')run('accept',f.target,'--type','observation')
   else if(task==='poll'){
     for(const id of ['draw-4','draw-5'])run('claim','--tag','render','--request-id',id,'--json')

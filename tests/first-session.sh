@@ -25,7 +25,7 @@ git config user.name Tester
 git config user.email test@example.org
 git config commit.gpgsign false
 git config core.autocrlf false
-"$bin" init >/dev/null
+"$bin" project --init >/dev/null
 title="Date test passes alone but fails in the suite"
 id=$("$bin" add "$title" --slug date-test --file tests/date.zig)
 "$bin" edit date-test --append Attempts --message "Clearing the test cache did not help." >/dev/null

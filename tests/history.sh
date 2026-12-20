@@ -6,7 +6,7 @@ trap 'rm -rf "$tmp"' EXIT
 export LC_ALL=C XDG_DATA_HOME="$tmp/data"
 mkdir -p "$tmp/repo/project/src"
 cd "$tmp/repo/project"
-"$bin" init >/dev/null
+"$bin" project --init >/dev/null
 task=$("$bin" add "Limit the scan" --message 'Stop reading after 2,048 tag rows.')
 note=$("$bin" add "Use the tag index" --type finding --source "$task" --message 'A common tag can have many rows. Check the cutoff before scanning.')
 path='src/index with spaces.zig'

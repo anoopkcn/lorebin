@@ -5,7 +5,7 @@ pub const Work = enum { list, claim, renew, report, release, finish, reopen };
 pub const Record = enum { list, edit, history, verify, remove };
 pub const Proposal = enum { list, history, review, request, reply, accept, dismiss, withdraw, process };
 pub const Draft = enum { list, edit, submit, discard };
-pub const Project = enum { show, list, join, leave, connections, connect, disconnect, scope, discover, prefer, forget, fork, upgrade };
+pub const Project = enum { show, init, list, join, leave, connections, connect, disconnect, scope, discover, prefer, forget, fork, upgrade };
 pub const Policy = enum { show, set, grant, revoke };
 
 pub const Command = union(enum) {
@@ -22,7 +22,6 @@ pub const Command = union(enum) {
     proposal: Proposal,
     draft: Draft,
     record: Record,
-    init,
     project: Project,
     policy: Policy,
     serve,
@@ -55,33 +54,23 @@ pub const public_commands: []const Command = &.{
     .edit,
     .{ .record = .remove },
     .search,
-    .{ .record = .history },
+    .recall,
     .{ .proposal = .accept },
     .{ .proposal = .dismiss },
-    .{ .proposal = .request },
-    .{ .proposal = .reply },
-    .{ .proposal = .withdraw },
-    .{ .proposal = .process },
+    .review,
+    .{ .draft = .submit },
     .{ .work = .claim },
-    .{ .work = .renew },
-    .{ .work = .release },
     .{ .work = .report },
     .{ .work = .finish },
     .{ .work = .reopen },
-    .recall,
     .resolve,
-    .explain,
     .{ .record = .verify },
-    .init,
     .{ .project = .show },
     .{ .policy = .show },
     .serve,
     .sync,
     .status,
-    .{ .draft = .submit },
     .doctor,
-    .review,
-    .ref,
     .query,
     .skill,
     .completion,
@@ -124,7 +113,12 @@ pub fn completion(arena: std.mem.Allocator, shell: Str) !Str {
     }
     try completeGroup(w, fish, "list", "--records --all --ready --mine --blocked --needs-me --proposals --drafts --type --tag --file --limit --updated --reverse");
     try completeGroup(w, fish, "add", "--type --review --require-check --depends-on --tag --slug --message --source --propose --draft --to");
-    try completeGroup(w, fish, "project", "--list --join --leave --connections --connect --disconnect --scope --discover --prefer --forget --fork --upgrade");
+    try completeGroup(w, fish, "show", "--brief --full --handoff --history --references --explain --revision --format --reverse --depth --limit --when --tool --dependency");
+    try completeGroup(w, fish, "claim", "--review --lease --tag --renew --release --reason");
+    try completeGroup(w, fish, "review", "--request --reply --message --stdin --section --reviewer --revision --diff --staged --commit --limit --max-bytes --tool --dependency");
+    try completeGroup(w, fish, "accept", "--automatic --dry-run --type --revision --into --preview");
+    try completeGroup(w, fish, "dismiss", "--withdraw --message");
+    try completeGroup(w, fish, "project", "--init --list --join --leave --connections --connect --disconnect --scope --discover --prefer --forget --fork --upgrade");
     try completeGroup(w, fish, "policy", "--acceptance --checks --offline --grant --revoke --role");
     try completeGroup(w, fish, "draft", "--submit --discard");
     try completeGroup(w, fish, "skill", "--setup --status --remove --hook --agent --project --dry-run");

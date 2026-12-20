@@ -102,11 +102,11 @@
 
       <h2 id="start">Start a project</h2>
       <p>Run this once in the root of your project. You can also use an empty folder to try the examples in this guide.</p>
-      <pre class="commands"><code><b>lorebin</b> init</code></pre>
+      <pre class="commands"><code><b>lorebin</b> project <span class="option">--init</span></code></pre>
       <p>This creates the <code>.lorebin/</code> directory. Running it again keeps your existing records.</p>
       <p>If you cloned a project that already has a <code>.lorebin/</code> directory, build its search index instead.</p>
       <pre class="commands"><code><b>lorebin</b> sync</code></pre>
-      <p>Every command explains itself. The first line below prints the command menu and the second shows the options and examples for one command.</p>
+      <p>Use <code>--help</code> for the everyday commands and <code>--help --all</code> for the full reference. Add <code>--help</code> to a command for its options and examples.</p>
       <pre class="commands"><code><b>lorebin</b> <span class="option">--help</span>
 <b>lorebin</b> recall <span class="option">--help</span></code></pre>
 
@@ -222,7 +222,7 @@ The date test fails when the time zone test runs first.
 <b>lorebin</b> finish <span class="string">"$claim"</span> \
   <span class="option">--message</span> <span class="string">"Restoring the time zone fixed both test orders."</span></code></pre>
       <p>This task has no review requirement, so it leaves the inbox and appears under <code>list --records</code>. The release task is now ready.</p>
-      <p>A claim lasts 15 minutes. If you need longer, extend it with <code class="nowrap">renew</code>. If you have to stop, give the task back with <code class="nowrap">release</code>. To open a closed task again, use <code class="nowrap">reopen</code>.</p>
+      <p>A claim lasts 15 minutes. If you need longer, extend it with <code class="nowrap">claim "$claim" --renew</code>. If you have to stop, give the task back with <code class="nowrap">claim "$claim" --release</code>. To open a closed task again, use <code class="nowrap">reopen</code>.</p>
 
       <h3 id="task-review">Require a check or a review</h3>
       <p>Set the requirements when you create a task. Use <code>--require-check</code> for a passing test report. Add <code>--review human</code> to wait for your approval, <code>--review independent</code> to require another worker's check or <code>--review both</code> to require both in that order. You can require a test without a review and a review without an initial test.</p>
@@ -235,13 +235,13 @@ claim=$(<b>lorebin</b> claim <var>tz-audit</var> <span class="option">--agent</s
       <p>The task stays in the inbox. Check what Alice submitted and decide whether to approve it.</p>
       <pre class="commands"><code><b>lorebin</b> list <span class="option">--needs-me</span>
 <b>lorebin</b> show <var>tz-audit</var> <span class="option">--full</span></code></pre>
-      <p>Use <code>lorebin request tz-audit --message "Check Windows too"</code> to return the same task for changes. If you approve the result, accept it so a different worker can claim the review.</p>
+      <p>Use <code>lorebin review tz-audit --request --message "Check Windows too"</code> to return the same task for changes. If you approve the result, accept it so a different worker can claim the review.</p>
       <pre class="commands"><code><b>lorebin</b> accept <var>tz-audit</var>
 review=$(<b>lorebin</b> claim <var>tz-audit</var> <span class="option">--agent</span> bob)</code></pre>
       <p>Bob checks the submitted version. To report a defect, he uses <code>report</code> with <code>--check failed</code> and a message, then releases the claim. A fix needs new approvals. If the check passes, Bob can close the task.</p>
       <pre class="commands"><code><b>lorebin</b> report <span class="string">"$review"</span> <span class="option">--agent</span> bob <span class="option">--check</span> passed
 <b>lorebin</b> finish <span class="string">"$review"</span> <span class="option">--agent</span> bob
-<b>lorebin</b> history <var>tz-audit</var></code></pre>
+<b>lorebin</b> show <var>tz-audit</var> <span class="option">--history</span></code></pre>
       <p>A worker looking for the next implementation uses <code>claim</code>. A reviewer uses <code>claim --review</code>. Lorebin tracks the task and its checks. The workers run the tests and handle branches and pull requests.</p>
 
       <h2 id="decisions">Record a decision</h2>
@@ -250,7 +250,7 @@ review=$(<b>lorebin</b> claim <var>tz-audit</var> <span class="option">--agent</
   <span class="option">--slug</span> <var>utc-tests</var> <span class="option">--based-on</span> <var>tz-leak</var> \
   <span class="option">--rationale</span> <span class="string">"A fixed zone keeps test order stable."</span></code></pre>
       <p>Months later, someone asks why the tests run in UTC. One command shows the decision and the evidence behind it.</p>
-      <pre class="commands"><code><b>lorebin</b> explain <var>utc-tests</var></code></pre>
+      <pre class="commands"><code><b>lorebin</b> show <var>utc-tests</var> <span class="option">--explain</span></code></pre>
       <pre class="output"><code><span>ny41m730s8za</span>  [decision]
   <b>Title:</b>            Run tests in UTC
   <b>Slug:</b>             <span>utc-tests</span>
@@ -266,7 +266,7 @@ review=$(<b>lorebin</b> claim <var>tz-audit</var> <span class="option">--agent</
   <b>State:</b>            current, matches
   <b>Verification:</b>     Unverified</code></pre>
       <p>The same command works in the other direction. If a finding turns out to be wrong, this shows every record that relied on it.</p>
-      <pre class="commands"><code><b>lorebin</b> explain <var>tz-leak</var> <span class="option">--reverse</span></code></pre>
+      <pre class="commands"><code><b>lorebin</b> show <var>tz-leak</var> <span class="option">--explain</span> <span class="option">--reverse</span></code></pre>
       <h3 id="resolve">Settings that depend on the situation</h3>
       <p>Some decisions set a value, and the right value depends on the circumstances. Name the setting with <code class="nowrap">--subject</code> and give its value with <code class="nowrap">--value</code>. This decision sets the default number of upload retries.</p>
       <pre class="commands"><code><b>lorebin</b> add <span class="string">"Retry uploads three times"</span> <span class="option">--type</span> decision \
@@ -434,10 +434,11 @@ Restore the time zone after each test
       <p>To review, list the inbox and read the proposal.</p>
       <pre class="commands"><code><b>lorebin</b> list <span class="option">--proposals</span>
 <b>lorebin</b> show <var>ID</var> <span class="option">--full</span></code></pre>
+      <p>Use <code>review ID --message TEXT</code> for a private assessment. With <code>review ID --request --message TEXT</code>, the sender sees your request for changes. The sender can respond with <code>review ID --reply --message TEXT</code> or retract the proposal with <code>dismiss ID --withdraw</code>.</p>
       <p>Then accept it or dismiss it with a reason. Accepting a decision requires <code class="nowrap">--type decision</code>, so that nobody approves a decision by accident.</p>
       <pre class="commands"><code><b>lorebin</b> accept <var>ID</var> <span class="option">--type</span> decision</code></pre>
       <pre class="commands"><code><b>lorebin</b> dismiss <var>ID</var> <span class="option">--message</span> <span class="string">"We need a measurement first."</span></code></pre>
-      <p>Accepting creates a normal record and prints its ID. The proposal keeps its own history, which you can read with <code class="nowrap">history</code>.</p>
+      <p>Accepting a task makes it available to claim in the inbox. Accepting a knowledge proposal saves a record. In both cases, Lorebin prints the new ID. Use <code class="nowrap">show ID --history</code> with the original proposal ID to read its history.</p>
 
       <h2 id="agents">Coding agents</h2>
       <p>Any coding agent that can run shell commands can use Lorebin the way you do. It reads and writes the same records. The optional skill is a guide that tells the agent when to look things up, what is worth saving and when to ask you first.</p>
@@ -462,32 +463,27 @@ Review the inbox and tell me what you would accept.</code></pre>
       <table>
         <thead><tr><th>Command</th><th>What it does</th></tr></thead>
         <tbody>
-          <tr><td><code>init</code></td><td>Create <code>.lorebin/</code> in the current directory.</td></tr>
           <tr><td><code>add</code></td><td>Open work, save knowledge or propose an item for approval.</td></tr>
           <tr><td><code>recall</code></td><td>Find the passages that answer a question, or what is known about a file or line.</td></tr>
           <tr><td><code>search</code></td><td>Find records by words, file, tag or type. With <code class="nowrap">--similar</code>, find likely duplicates.</td></tr>
           <tr><td><code>list</code></td><td>Browse tasks, proposals, drafts and records.</td></tr>
-          <tr><td><code>show</code></td><td>Read one record, proposal, draft or claim.</td></tr>
+          <tr><td><code>show</code></td><td>Read an item. Use <code>--history</code> for revisions and attempts, <code>--explain</code> for evidence or <code>--references</code> for mentions in records and source files.</td></tr>
           <tr><td><code>edit</code></td><td>Edit a record, a draft or a pending local proposal.</td></tr>
           <tr><td><code>resolve</code></td><td>Say which decision applies to a setting in a given situation.</td></tr>
-          <tr><td><code>explain</code></td><td>Follow a record to its evidence, or to the records that rely on it.</td></tr>
-          <tr><td><code>history</code></td><td>Read revisions, work attempts, checks or proposal activity.</td></tr>
           <tr><td><code>verify</code></td><td>Inspect or update the conditions of a check.</td></tr>
           <tr><td><code>remove</code></td><td>Remove an unreferenced record.</td></tr>
-          <tr><td><code>claim</code>, <code>renew</code>, <code>release</code></td><td>Take a task or review, extend a claim or return the task to the queue.</td></tr>
+          <tr><td><code>claim</code></td><td>Take a task or review. Use <code>--renew</code> to extend a claim or <code>--release</code> to return the task to the queue.</td></tr>
           <tr><td><code>report</code>, <code>finish</code>, <code>reopen</code></td><td>Save an attempt's results, finish it or return a closed task to the inbox.</td></tr>
-          <tr><td><code>accept</code>, <code>request</code></td><td>Approve a proposal or task result, or ask for changes.</td></tr>
-          <tr><td><code>dismiss</code>, <code>withdraw</code>, <code>reply</code></td><td>Decline an incoming proposal, retract a submission or follow up.</td></tr>
-          <tr><td><code>process</code></td><td>Apply rules for automatic proposal acceptance.</td></tr>
+          <tr><td><code>accept</code></td><td>Approve a proposal or task result. Preview automatic acceptance with <code>accept --automatic --dry-run</code>.</td></tr>
+          <tr><td><code>dismiss</code></td><td>Decline an incoming proposal or retract your own with <code>--withdraw</code>.</td></tr>
           <tr><td><code>draft</code></td><td>Submit or discard a private draft.</td></tr>
-          <tr><td><code>review</code></td><td>Assess a proposal privately or compare a Git change with records.</td></tr>
+          <tr><td><code>review</code></td><td>Review an item privately, ask for changes with <code>--request</code>, respond with <code>--reply</code> or check Git changes.</td></tr>
           <tr><td><code>status</code></td><td>Show the project, your name, open tasks and claims.</td></tr>
           <tr><td><code>sync</code></td><td>Rebuild the search index, or refresh a joined checkout.</td></tr>
           <tr><td><code>doctor</code></td><td>Check links, names and decisions for problems.</td></tr>
-          <tr><td><code>project</code></td><td>Show, connect, join and leave projects.</td></tr>
+          <tr><td><code>project</code></td><td>Create a project with <code>--init</code>, inspect this checkout, connect to other projects or join a host.</td></tr>
           <tr><td><code>policy</code></td><td>Grant access and set the rules for accepting proposals.</td></tr>
           <tr><td><code>serve</code></td><td>Host a shared project.</td></tr>
-          <tr><td><code>ref</code></td><td>Find where a record's ID is mentioned in records and source files.</td></tr>
           <tr><td><code>query</code></td><td>Run a read-only SQL query on the search index.</td></tr>
           <tr><td><code>skill</code></td><td>Install, check, remove or print the guide for coding agents.</td></tr>
           <tr><td><code>completion</code></td><td>Print a completion script for bash, zsh or fish.</td></tr>

@@ -40,7 +40,7 @@ function setup(home,bin,f) {
     const meta=path.join(home,key,'.lorebin')
     fs.mkdirSync(path.join(meta,'records'),{recursive:true})
     fs.writeFileSync(path.join(meta,'id'),projectId(key)+'\n')
-    run(key,'init')
+    run(key,'project','--init')
     run(key,'sync')
     assert.equal(fs.readFileSync(path.join(meta,'id'),'utf8').trim(),projectId(key))
   }

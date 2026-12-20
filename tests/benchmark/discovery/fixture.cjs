@@ -45,7 +45,7 @@ function create(home,bin) {
       const at=new Date(Date.UTC(2026,0,1)+n.id).toISOString()
       write(path.join(dir,'RECORD.md'),'# '+n.title+'\n\n- TYPE: observation\n- CREATED: '+at+'\n\n'+n.text+'\n')
     }
-    run(key,'init')
+    run(key,'project','--init')
     run(key,'sync')
     assert.equal(read(path.join(meta,'id')).trim(),id)
   }

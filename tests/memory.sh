@@ -20,7 +20,7 @@ reject() {
     test ! -s "$tmp/out"
 }
 
-"$bin" init >/dev/null
+"$bin" project --init >/dev/null
 printf 'max_attempts = 3\n' >settings
 printf '3\n' >limit
 git add settings limit .lorebin
@@ -224,14 +224,14 @@ printf '%s\n' 'printf "\n## Progress\n\nAnother writer.\n" >>"$RECORD"' 'printf 
 lease=$("$bin" claim "$edited")
 RECORD=".lorebin/records/$edited/RECORD.md" EDITOR="sh editor.sh" reject 5 finish "$lease" --edit
 "$bin" show "$edited" --full --json | jq -e '.result | .record.status=="OPEN" and (.text | contains("Another writer.") and (contains("Stale result.") | not))' >/dev/null
-"$bin" release "$lease" >/dev/null
+"$bin" claim "$lease" --release >/dev/null
 printf 'Released the buffer.\n' | "$bin" finish "$("$bin" claim "$edited")" --stdin >/dev/null
 "$bin" show "$edited" --full | grep -q 'Released the buffer.'
 "$bin" doctor
 
 mkdir "$tmp/replicas"
 cd "$tmp/replicas"
-"$bin" init >/dev/null
+"$bin" project --init >/dev/null
 snapshot=$("$bin" add 'Successful snapshot on Juniper' --type finding --message "The successful snapshot cluster passed validation.")
 replicas=$("$bin" add 'Capacity plan' --type finding --message "juniper had six replicas.")
 staging=$("$bin" add 'Canary rollout' --type finding --message "A snapshot cluster came online in staging.")
@@ -290,7 +290,7 @@ done
 "$bin" add --type finding 'Markes' >/dev/null
 "$bin" recall markes --json | jq -e '.result | .correction == null and .matches[0].record.title == "Markes"' >/dev/null
 mkdir "$tmp/peer"
-"$bin" --root "$tmp/peer" init >/dev/null
+"$bin" --root "$tmp/peer" project --init >/dev/null
 "$bin" search --global repilcas --json | jq -e --arg id "$replicas" '
     .result | .correction.to == "replicas" and .matches[0].record.id == $id' >/dev/null
 "$bin" --root "$tmp/peer" add --type finding 'Repilcan' >/dev/null
@@ -301,7 +301,7 @@ literal=$("$bin" --root "$tmp/peer" add --type finding 'Repilcas')
 
 mkdir "$tmp/ranking"
 cd "$tmp/ranking"
-"$bin" init >/dev/null
+"$bin" project --init >/dev/null
 "$bin" add --type finding 'Lab results' --message 'The crane sensor measured battery voltage.' >/dev/null
 site=$("$bin" add --type finding 'Field test' --message 'The coastal crane tested the sensor on Pelican.')
 reading=$("$bin" add --type finding 'Meter reading' --message 'Pelican reported a battery voltage of 14.')
@@ -331,7 +331,7 @@ query='museum facade renovation budget dollars'
 
 mkdir "$tmp/changes"
 cd "$tmp/changes"
-"$bin" init >/dev/null
+"$bin" project --init >/dev/null
 original=$("$bin" add --type finding 'Policy' --message 'The original approved quota for the nightly export was 12 files.')
 query='approved nightly export quota'
 for phrase in 'has not replaced' 'proposed a rule that supersedes' 'never corrected'; do
@@ -351,7 +351,7 @@ scope=$("$bin" add --type finding 'Quota' --message 'The west wing lab scanner h
 
 mkdir "$tmp/identifiers"
 cd "$tmp/identifiers"
-"$bin" init >/dev/null
+"$bin" project --init >/dev/null
 query='orchard router latency percentile'
 left=$("$bin" add --type finding 'Deployment' --message 'The orchard router runs image 82fb71.')
 right=$("$bin" add --type finding 'Measurement' --message 'Trial T937 measured a latency percentile of 23.')
@@ -382,7 +382,7 @@ complete=$("$bin" add --type finding 'Audit' --message 'The orchard router laten
 
 mkdir "$tmp/questions"
 cd "$tmp/questions"
-"$bin" init >/dev/null
+"$bin" project --init >/dev/null
 weak=$("$bin" add --type finding 'Unrelated transport' --message 'The development server has a timeout.')
 "$bin" add --type finding 'Review tests and check the result' --message 'Review existing tests in this repository. Return JSON with an answer.' >/dev/null
 worker=$("$bin" add 'Check packet timeout in the current repository' --message 'Review the code and run the existing tests.')
@@ -425,7 +425,7 @@ related=$("$bin" add 'Linked timeout' --type finding --source "$source" --messag
 
 mkdir "$tmp/terms"
 cd "$tmp/terms"
-"$bin" init >/dev/null
+"$bin" project --init >/dev/null
 i=0
 while [ "$i" -lt 128 ]; do
     id=$(printf '%012d' "$i")
@@ -457,7 +457,7 @@ mkdir "$tmp/connected"
 cd "$tmp/connected"
 for dir in harbor foundry indirect; do
     mkdir "$dir"
-    "$bin" --root "$dir" init >/dev/null
+    "$bin" --root "$dir" project --init >/dev/null
 done
 here=$(cat harbor/.lorebin/id)
 peer=$(cat foundry/.lorebin/id)

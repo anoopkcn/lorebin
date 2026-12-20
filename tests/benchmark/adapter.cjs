@@ -20,7 +20,7 @@ function perform(importNotes) {
       if (importNotes) assert(input.mode === 'rank' && fresh)
       if (fresh) {
         fs.mkdirSync(project)
-        run('init')
+        run('project','--init')
       }
       for (const {source, text} of input.events) {
         let id = records[source]?.id

@@ -48,6 +48,7 @@ const Args = struct {
     agent: ?Str = null,
     key: ?Str = null,
     topic: Command = .help,
+    verb: Str = "",
 
     fn init(arena: mem.Allocator, argv: []const [:0]const u8) !Args {
         var values: std.ArrayList(Str) = .empty;
@@ -166,7 +167,7 @@ const Args = struct {
                 const flag = "--" ++ @tagName(item);
                 if (args.remove(flag) != null) {
                     if (selected != null or args.flagIndex(flag) != null)
-                        return invalid("Choose one action for '{s}'.", .{args.topic.path()});
+                        return invalid("Choose one action for '{s}'.", .{args.verb});
                     selected = item;
                 }
             }
@@ -230,9 +231,9 @@ pub fn main(init: std.process.Init) !u8 {
     var stdout = Io.File.stdout().writerStreaming(init.io, &buffer);
     const code: u8 = if (run(init, &args, &stdout.interface)) 0 else |err| switch (err) {
         error.InvalidInput => {
-            if (args.topic == .help) {
+            if (args.verb.len == 0) {
                 diagnostic(.red, "Invalid arguments. Run 'lorebin --help' for usage.", .{});
-            } else diagnostic(.red, "Invalid arguments. Run 'lorebin {s} --help' for usage.", .{args.topic.path()});
+            } else diagnostic(.red, "Invalid arguments. Run 'lorebin {s} --help' for usage.", .{args.verb});
             return 2;
         },
         error.RestrictedEvidence => return fail(4, "A required input is missing, circular or outside the shared project. Check the cited revisions."),
@@ -262,9 +263,9 @@ pub fn main(init: std.process.Init) !u8 {
         error.NotConnected => return fail(2, "Enable a direct connection with 'lorebin project --connect PROJECT' before sending."),
         error.NoSuggestion => return fail(3, "Proposal not found in this project and view."),
         error.MissingItem => return fail(3, "No matching record or proposal in this project."),
-        error.ExternalProposal => return fail(2, "Only local proposal text can be edited. Use 'request' to ask for changes or 'reply' to send a follow-up."),
+        error.ExternalProposal => return fail(2, "Only local proposal text can be edited. Use 'review ID --request' to ask for changes or 'review ID --reply' to follow up."),
         error.StaleProposal => return fail(5, "The proposal changed. Read it again before retrying."),
-        error.SuggestionHistory => return fail(2, "Use 'history ID' with an inbox or outbox proposal ID."),
+        error.SuggestionHistory => return fail(2, "Use 'show ID --history' with an inbox or outbox proposal ID."),
         error.ExternalEdit => return fail(2, "To edit another project's records, select its checkout with --root DIR."),
         error.ProjectEdit => return fail(2, "A project ID selects a checkout. Give 'edit' a record or proposal ID."),
         error.InvalidSlug => return fail(2, "Use lowercase letters, digits and internal hyphens for a slug. Full IDs are reserved."),
@@ -280,7 +281,7 @@ pub fn main(init: std.process.Init) !u8 {
         error.UnsupportedRegistryVersion => return fail(1, "Unsupported project registry version. Keep registry.sqlite and use a compatible Lorebin version."),
         error.DoctorProblems, error.RemovalBlocked => 2,
         error.RecordOnly => return fail(2, "Use 'remove' with a local record ID or slug. Select the checkout with --root DIR."),
-        error.NoProject => return fail(3, "No Lorebin project found. Run 'lorebin init'."),
+        error.NoProject => return fail(3, "No Lorebin project found. Run 'lorebin project --init'."),
         error.ProjectUnavailable => return fail(3, "Project unavailable. Check 'lorebin project --list' or choose a checkout with 'lorebin project --prefer DIR'."),
         error.MissingRecord, error.FileNotFound => return fail(3, "Record or path not found."),
         error.Ambiguous => return 4,
@@ -330,11 +331,11 @@ fn runSkill(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void 
 fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
     const action = args.topic.project;
     const arena = init.arena.allocator();
-    if (action == .show or action == .upgrade or action == .fork) {
+    if (action == .show or action == .init or action == .upgrade or action == .fork) {
         try args.done();
-        var project = try Project.open(arena, init.io, root, false);
+        var project = try Project.open(arena, init.io, root, action == .init);
         defer project.close();
-        if (action != .show) {
+        if (action == .upgrade or action == .fork) {
             const client = try args.session(init, project);
             defer client.close();
             if (try client.shared()) return error.AccessDenied;
@@ -343,6 +344,11 @@ fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
         }
         const registry = Registry.openLocal(init, project);
         defer if (registry) |r| r.close();
+        if (action == .init) {
+            if (out.json) return out.result(.{ .path = ".lorebin/records" });
+            try out.term.writer.writeAll("Initialized ");
+            return terminal.line(out.term, .bold, ".lorebin/records/", .{});
+        }
         return out.projectInfo(project, registry);
     }
 
@@ -2229,6 +2235,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     const first = args.take();
     args.topic = if (eq(first, "--version")) .version else commands.parse(first) orelse
         return invalid("Unknown command '{s}'. Run 'lorebin --help' to see commands.", .{first});
+    if (args.topic != .version) args.verb = first;
     if (help_flag) {
         if (args.topic == .version) return error.InvalidInput;
         const page = if (args.topic == .search and args.remove("--similar") != null)
@@ -2257,8 +2264,32 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             .discard => .discard,
         } },
         .list => args.topic = args.listCommand(),
-        .review => if (args.flagIndex("--message") != null or args.flagIndex("--stdin") != null) {
-            args.topic = .{ .proposal = .review };
+        .show => args.topic = switch (try args.action(enum { item, history, references, explain }, .item)) {
+            .item => .show,
+            .history => .{ .record = .history },
+            .references => .ref,
+            .explain => .explain,
+        },
+        .work => |action| if (action == .claim) {
+            args.topic = .{ .work = switch (try args.action(enum { claim, renew, release }, .claim)) {
+                .claim => .claim,
+                .renew => .renew,
+                .release => .release,
+            } };
+        },
+        .review => args.topic = switch (try args.action(enum { review, request, reply }, .review)) {
+            .request => .{ .proposal = .request },
+            .reply => .{ .proposal = .reply },
+            .review => if (args.flagIndex("--message") != null or args.flagIndex("--stdin") != null) .{ .proposal = .review } else .review,
+        },
+        .proposal => |action| switch (action) {
+            .accept => if (args.remove("--automatic") != null) {
+                args.topic = .{ .proposal = .process };
+            },
+            .dismiss => if (args.remove("--withdraw") != null) {
+                args.topic = .{ .proposal = .withdraw };
+            },
+            else => unreachable,
         },
         else => {},
     }
@@ -2284,12 +2315,11 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         .record => |action| if (action == .history) return runHistory(init, args, root, out),
         .proposal => |action| if (action == .process) return runSession(init, args, root, out),
         .list, .status, .policy, .serve, .draft => return runSession(init, args, root, out),
-        .init => try args.done(),
         else => {},
     }
     const draft = (cmd == .add or cmd == .edit) and args.flagIndex("--draft") != null;
     const private_edit = cmd == .edit and args.values.items.len > 0 and mem.startsWith(u8, args.values.items[0], "d-") and Project.isId(args.values.items[0][2..]);
-    const project = if (cmd == .sync or draft or private_edit) try Project.openUnchecked(arena, io, root, false) else try Project.open(arena, io, root, cmd == .init);
+    const project = if (cmd == .sync or draft or private_edit) try Project.openUnchecked(arena, io, root, false) else try Project.open(arena, io, root, false);
     defer project.close();
     switch (cmd) {
         .query => {
@@ -2313,11 +2343,6 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     defer if (refs.registry) |r| r.close();
     switch (cmd) {
         else => unreachable,
-        .init => {
-            if (out.json) return out.result(.{ .path = ".lorebin/records" });
-            try writer.writeAll("Initialized ");
-            try terminal.line(out.term, .bold, ".lorebin/records/", .{});
-        },
         .edit => return runEdit(args, &refs, out),
         .record => |action| switch (action) {
             .edit => unreachable,

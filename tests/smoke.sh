@@ -10,7 +10,7 @@ trap 'rm -rf "$tmp"' EXIT
     export XDG_DATA_HOME="$tmp/data"
     case "$bin" in *.exe) export XDG_DATA_HOME="$(cygpath -w "$tmp/data")" ;; esac
     set -x
-    "$bin" init
+    "$bin" project --init
     id=$("$bin" add "Check record writes")
     file=".lorebin/records/$id/RECORD.md"
     grep -Fxq -- '- STATUS: OPEN' "$file"
@@ -57,7 +57,7 @@ trap 'rm -rf "$tmp"' EXIT
     "$bin" add "Use batches of 16" --type decision --subject sender.batch --value 16 --slug batch-default
     "$bin" add "Priority lane" --type decision --subject sender.batch --when lane=priority --value 4 --overrides batch-default
     "$bin" resolve sender.batch --when lane=priority | grep -q '^sender.batch  \[resolved\]        4$'
-    "$bin" explain batch-default --reverse | grep -q 'Priority lane'
+    "$bin" show batch-default --explain --reverse | grep -q 'Priority lane'
 
     printf '%s\n' 'flushCache();' >src/cache.zig
     note=$("$bin" add "Flush on exit" --type finding --message "Call flushCache on exit.")
@@ -74,7 +74,7 @@ trap 'rm -rf "$tmp"' EXIT
     proposal=$("$bin" add --propose "Check backups")
     "$bin" list --proposals --both | grep -Fq "$proposal"
     "$bin" review "$proposal" --message "Reproduce locally."
-    "$bin" history "$proposal" | grep -Fq 'Reproduce locally.'
+    "$bin" show "$proposal" --history | grep -Fq 'Reproduce locally.'
     "$bin" dismiss "$proposal"
     test -z "$("$bin" list --proposals --both)"
     "$bin" doctor
