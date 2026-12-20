@@ -3,7 +3,7 @@ const Str = []const u8;
 
 pub const Work = enum { list, claim, renew, report, release, finish, reopen };
 pub const Record = enum { list, edit, history, verify, remove };
-pub const Proposal = enum { list, history, review, request, reply, accept, dismiss, withdraw, process };
+pub const Suggestion = enum { list, history, review, request, reply, accept, dismiss, withdraw, process };
 pub const Draft = enum { list, edit, submit, discard };
 pub const Project = enum { show, init, list, join, leave, connections, connect, disconnect, scope, discover, prefer, forget, fork, upgrade };
 pub const Policy = enum { show, set, grant, revoke };
@@ -19,7 +19,7 @@ pub const Command = union(enum) {
     explain,
     status,
     work: Work,
-    proposal: Proposal,
+    suggestion: Suggestion,
     draft: Draft,
     record: Record,
     project: Project,
@@ -38,7 +38,7 @@ pub const Command = union(enum) {
     pub fn path(cmd: Command) Str {
         return switch (cmd) {
             .work => |action| @tagName(action),
-            .proposal => |action| @tagName(action),
+            .suggestion => |action| @tagName(action),
             .record => |action| @tagName(action),
             .help => "--help",
             .version => "--version",
@@ -55,8 +55,8 @@ pub const public_commands: []const Command = &.{
     .{ .record = .remove },
     .search,
     .recall,
-    .{ .proposal = .accept },
-    .{ .proposal = .dismiss },
+    .{ .suggestion = .accept },
+    .{ .suggestion = .dismiss },
     .review,
     .{ .draft = .submit },
     .{ .work = .claim },
@@ -111,8 +111,8 @@ pub fn completion(arena: std.mem.Allocator, shell: Str) !Str {
         if (!zsh and !std.mem.eql(u8, shell, "bash")) return error.InvalidInput;
         try w.writeAll(if (zsh) "_lorebin() {\n local topic=$words[2] choices\n case $topic in\n" else "_lorebin() {\n local topic=\u{24}{COMP_WORDS[1]} choices\n case \"$topic\" in\n");
     }
-    try completeGroup(w, fish, "list", "--records --all --ready --mine --blocked --needs-me --proposals --drafts --type --tag --file --limit --updated --reverse");
-    try completeGroup(w, fish, "add", "--type --review --require-check --depends-on --tag --slug --message --source --propose --draft --to");
+    try completeGroup(w, fish, "list", "--inbox --outbox --records --all --ready --mine --blocked --needs-me --drafts --status --type --tag --file --limit --updated --reverse");
+    try completeGroup(w, fish, "add", "--type --review --require-check --depends-on --tag --slug --message --source --inbox --draft --to");
     try completeGroup(w, fish, "show", "--brief --full --handoff --history --references --explain --revision --format --reverse --depth --limit --when --tool --dependency");
     try completeGroup(w, fish, "claim", "--review --lease --tag --renew --release --reason");
     try completeGroup(w, fish, "review", "--request --reply --message --stdin --section --reviewer --revision --diff --staged --commit --limit --max-bytes --tool --dependency");
@@ -120,7 +120,7 @@ pub fn completion(arena: std.mem.Allocator, shell: Str) !Str {
     try completeGroup(w, fish, "dismiss", "--withdraw --message");
     try completeGroup(w, fish, "project", "--init --list --join --leave --connections --connect --disconnect --scope --discover --prefer --forget --fork --upgrade");
     try completeGroup(w, fish, "policy", "--acceptance --checks --offline --grant --revoke --role");
-    try completeGroup(w, fish, "draft", "--submit --discard");
+    try completeGroup(w, fish, "draft", "--submit --inbox --discard");
     try completeGroup(w, fish, "skill", "--setup --status --remove --hook --agent --project --dry-run");
     if (!fish) {
         try w.print(" *) choices='{s}' ;;\n esac\n", .{names});

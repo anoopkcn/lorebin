@@ -71,12 +71,12 @@ trap 'rm -rf "$tmp"' EXIT
         echo "$record" | grep -Eq '^[0-9a-hjkmnp-tv-z]{12}$'
     done
     "$bin" add "Expire backups" --type decision --supersedes "$policy"
-    proposal=$("$bin" add --propose "Check backups")
-    "$bin" list --proposals --both | grep -Fq "$proposal"
-    "$bin" review "$proposal" --message "Reproduce locally."
-    "$bin" show "$proposal" --history | grep -Fq 'Reproduce locally.'
-    "$bin" dismiss "$proposal"
-    test -z "$("$bin" list --proposals --both)"
+    suggestion=$("$bin" add --inbox "Check backups")
+    "$bin" list --inbox | grep -Fq "$suggestion"
+    "$bin" review "$suggestion" --message "Reproduce locally."
+    "$bin" show "$suggestion" --history | grep -Fq 'Reproduce locally.'
+    "$bin" dismiss "$suggestion"
+    test -z "$("$bin" list --inbox)"
     "$bin" doctor
 
     case "$bin" in

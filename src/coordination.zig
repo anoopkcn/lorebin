@@ -45,7 +45,7 @@ pub const workflow = Workflow.parse;
 pub const Review = Workflow.Review;
 pub const Phase = Workflow.Phase;
 pub const WorkState = Workflow.WorkState;
-pub const Operation = enum { claim, renew, release, report, finish, create, update, reopen, accept_work, request_changes, propose, accept, dismiss, withdraw, proposals, review, request, reply, events, policy, process, list, overview, status, inspect, snapshot, history, remove };
+pub const Operation = enum { claim, renew, release, report, finish, create, update, reopen, accept_work, request_changes, suggest, accept, dismiss, withdraw, suggestions, review, request, reply, events, policy, process, list, overview, status, inspect, snapshot, history, remove };
 pub const Request = struct {
     op: Operation,
     project: ?Str = null,
@@ -60,7 +60,7 @@ pub const Request = struct {
     ready: bool = false,
     mine: bool = false,
     all: bool = false,
-    sent: bool = false,
+    box: ?Record.model.SuggestionState.Box = null,
     limit: ?usize = null,
     tag: ?Str = null,
     file: ?Str = null,
@@ -100,7 +100,7 @@ pub const Request = struct {
 pub const Attempt = struct { id: Str, task: Str, actor: Str, number: i64, expires: i64, status: Str, revision: Str, reason: ?Str = null };
 pub const Report = struct { id: Str, attempt: Str, revision: Str, check: enum { recorded, passed, failed } };
 pub const Document = struct { id: Str, body: Str, revision: Str };
-pub const Proposal = struct { id: Str, actor: Str, status: Str, title: Str, kind: Record.Kind, record: ?Str, body: ?Str = null };
+pub const Suggestion = struct { id: Str, actor: Str, status: Str, title: Str, kind: Record.Kind, record: ?Str, body: ?Str = null };
 pub const Event = struct { actor: Str, event: Str, message: ?Str, section: ?Str, created: i64 };
 pub const Policy = struct {
     acceptance: State.Acceptance,
@@ -127,7 +127,7 @@ pub const Reply = struct {
     record: ?Record.Summary = null,
     body: ?Str = null,
     items: []const Record.Summary = &.{},
-    proposals: []const Proposal = &.{},
+    suggestions: []const Suggestion = &.{},
     attempts: []const Attempt = &.{},
     reports: []const Report = &.{},
     workflows: []const WorkState = &.{},
@@ -351,22 +351,22 @@ pub fn resolveWork(s: State, registry: ?Registry, ref: Str) !Str {
     if (!Project.isSuggestionId(ref)) {
         return p.resolve(ref) catch |err| {
             if (err != error.MissingRecord or !std.mem.startsWith(u8, ref, "s-") or !Project.isIdPrefix(ref[2..])) return err;
-            return resolveProposedWork(s, registry, ref);
+            return resolveSuggestedWork(s, registry, ref);
         };
     }
-    return resolveProposedWork(s, registry, ref);
+    return resolveSuggestedWork(s, registry, ref);
 }
 
-fn resolveProposedWork(s: State, registry: ?Registry, ref: Str) !Str {
+fn resolveSuggestedWork(s: State, registry: ?Registry, ref: Str) !Str {
     const p = s.project;
     const suggestion, const id = if (try s.setting("hosted") != null) blk: {
         const q = try s.prepare("SELECT id,record FROM proposals WHERE substr(id,1,length(?1))=?1 LIMIT 2", .{ref});
         defer _ = sql.sqlite3_finalize(q);
         if (!try sqlite.step(q)) return error.MissingRecord;
-        const proposal_id = try sqlite.copyColumn(p.arena, q, 0);
+        const suggestion_id = try sqlite.copyColumn(p.arena, q, 0);
         const target = try sqlite.copyOptionalColumn(p.arena, q, 1);
         if (try sqlite.step(q)) return error.Ambiguous;
-        break :blk .{ proposal_id, target orelse return error.NotReady };
+        break :blk .{ suggestion_id, target orelse return error.NotReady };
     } else blk: {
         const item = try @import("Suggestion.zig").get(registry orelse return error.MissingRecord, p.id orelse return error.MissingRecord, .inbox, ref);
         if (item.state.status != .accepted or item.type != .work) return error.NotReady;
@@ -524,14 +524,14 @@ fn changeAttempt(s: State, registry: ?Registry, actor: Principal, r: Request) !R
 fn authorize(actor: Principal, op: Operation) !void {
     const minimum: Role = switch (op) {
         .list, .overview, .inspect, .history, .snapshot, .status, .policy => .reader,
-        .claim, .renew, .report, .finish, .release, .request_changes, .propose, .withdraw, .proposals, .reply, .events => .worker,
+        .claim, .renew, .report, .finish, .release, .request_changes, .suggest, .withdraw, .suggestions, .reply, .events => .worker,
         else => .editor,
     };
     if (@backingInt(actor.role) < @backingInt(minimum)) return error.AccessDenied;
 }
 
-pub fn readProposals(s: State, actor: Principal, r: Request) ![]const Proposal {
-    var rows: std.ArrayList(Proposal) = .empty;
+pub fn readSuggestions(s: State, actor: Principal, r: Request) ![]const Suggestion {
+    var rows: std.ArrayList(Suggestion) = .empty;
     const query = "SELECT id,actor,body,status,record FROM proposals ORDER BY rowid";
     const q = try s.prepare(if (r.descending) query ++ " DESC" else query, .{});
     defer _ = sql.sqlite3_finalize(q);
@@ -540,7 +540,9 @@ pub fn readProposals(s: State, actor: Principal, r: Request) ![]const Proposal {
         const id = try sqlite.copyColumn(p.arena, q, 0);
         const author = try sqlite.copyColumn(p.arena, q, 1);
         const status = try sqlite.copyColumn(p.arena, q, 3);
-        if ((r.sent or actor.role == .worker) and !eq(author, actor.name)) continue;
+        const box: Record.model.SuggestionState.Box = if (eq(author, actor.name)) .outbox else .inbox;
+        if (actor.role == .worker and box == .inbox) continue;
+        if (r.box != null and r.box != box) continue;
         if (r.status) |state| {
             if (!eq(state, status)) continue;
         } else if (!r.all and !eq(status, "pending") and r.id == null) continue;
@@ -564,9 +566,9 @@ fn logEvent(s: State, actor: Principal, r: Request, id: Str) !void {
     try s.write("INSERT INTO events VALUES(?,?,?,?,?,?)", .{ id, actor.name, @tagName(r.op), r.message, r.section, s.now() });
 }
 
-fn proposal(s: State, registry: ?Registry, actor: Principal, r: Request) !Reply {
+fn handleSuggestion(s: State, registry: ?Registry, actor: Principal, r: Request) !Reply {
     const p = s.project;
-    if (r.op == .propose) {
+    if (r.op == .suggest) {
         const body = r.text orelse return error.InvalidInput;
         const rec = try Record.parse(p.arena, "", body, null);
         if (rec.summary.type == .work and !rec.workHasStatus("OPEN")) return error.InvalidInput;
@@ -578,8 +580,8 @@ fn proposal(s: State, registry: ?Registry, actor: Principal, r: Request) !Reply 
     }
     var filter = r;
     if (r.op == .accept) filter.kind = null;
-    const items = try readProposals(s, actor, filter);
-    if (r.op == .proposals) return .{ .proposals = items };
+    const items = try readSuggestions(s, actor, filter);
+    if (r.op == .suggestions) return .{ .suggestions = items };
     if (items.len > 1) return error.Ambiguous;
     const item = if (items.len == 1 and r.id != null) items[0] else return error.NoSuggestion;
     if (r.op == .events) {
@@ -591,7 +593,7 @@ fn proposal(s: State, registry: ?Registry, actor: Principal, r: Request) !Reply 
             if (eq(action, "review") and actor.role == .worker) continue;
             try history.append(p.arena, .{ .actor = try sqlite.copyColumn(p.arena, q, 0), .event = action, .message = try sqlite.copyOptionalColumn(p.arena, q, 2), .section = try sqlite.copyOptionalColumn(p.arena, q, 3), .created = sql.sqlite3_column_int64(q, 4) });
         }
-        return .{ .id = item.id, .history = history.items, .proposals = items };
+        return .{ .id = item.id, .history = history.items, .suggestions = items };
     }
     if (r.kind) |kind| if (kind != item.kind) return error.SuggestionType;
     if (r.op == .accept and eq(item.status, "accepted")) return .{ .id = item.record, .record = (try p.read(item.record.?)).summary };
@@ -624,7 +626,7 @@ fn apply(s: State, registry: ?Registry, actor: Principal, r: Request) !Reply {
         .claim => return claim(s, registry, actor, r),
         .renew, .report, .release, .finish => return changeAttempt(s, registry, actor, r),
         .accept_work, .request_changes => return reviewWork(s, registry, actor, r),
-        .propose, .withdraw, .accept, .dismiss, .proposals, .events, .review, .request, .reply => return proposal(s, registry, actor, r),
+        .suggest, .withdraw, .accept, .dismiss, .suggestions, .events, .review, .request, .reply => return handleSuggestion(s, registry, actor, r),
         .create, .update, .reopen => {
             const id = if (r.op == .create) try Project.newId(p.arena, p.io) else try resolveWork(s, registry, r.id orelse return error.InvalidInput);
             const old = if (r.op == .create) null else try p.read(id);
@@ -731,8 +733,8 @@ pub fn perform(s: State, registry: ?Registry, actor: Principal, r: Request) anye
     if (r.op == .process) {
         if (try s.acceptance() != .automatic) return error.AcceptanceDisabled;
         const delegation = try Delegation.load(s);
-        const pending = try readProposals(s, actor, .{ .op = .proposals });
-        var accepted: std.ArrayList(Proposal) = .empty;
+        const pending = try readSuggestions(s, actor, .{ .op = .suggestions });
+        var accepted: std.ArrayList(Suggestion) = .empty;
         for (pending) |item| {
             const body = try s.get("SELECT body FROM proposals WHERE id=?", .{item.id}) orelse continue;
             const rec = try Record.parse(s.project.arena, item.id, body, null);
@@ -745,10 +747,10 @@ pub fn perform(s: State, registry: ?Registry, actor: Principal, r: Request) anye
             }
             try accepted.append(s.project.arena, reviewed);
         }
-        return .{ .proposals = accepted.items };
+        return .{ .suggestions = accepted.items };
     }
     const read = switch (r.op) {
-        .inspect, .list, .overview, .status, .history, .proposals, .events, .policy => true,
+        .inspect, .list, .overview, .status, .history, .suggestions, .events, .policy => true,
         else => false,
     };
     if (read) return apply(s, registry, actor, r);

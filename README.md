@@ -2,7 +2,7 @@
 
 Lorebin helps you, your teammates and coding agents pick up unfinished work and find what the project has learned. It keeps both next to your code.
 
-- **The inbox holds ongoing activity.** Run `lorebin list` to see open tasks and incoming proposals.
+- **The overview shows ongoing work.** Run `lorebin list` to see open tasks and incoming suggestions. Use `lorebin list --inbox` for incoming suggestions alone and `lorebin list --outbox` for those you sent.
 - **Records hold project knowledge and completed work.** Run `lorebin list --records` to find past results, measurements and the reasons behind decisions.
 
 Records are Markdown files in a `.lorebin/` directory. Lorebin works offline and needs neither Git nor a server. The [documentation](https://lorebin.io/docs/) walks through every step.
@@ -87,7 +87,7 @@ lorebin add "Fix the date test" --slug date-test \
 lorebin edit date-test --append Attempts --message "Clearing the test cache did not help."
 ```
 
-Run `lorebin list` to see the task in the inbox. Anyone working in this project can use its short name, `date-test`, to read the handoff.
+Run `lorebin list` to see the task in the overview. Anyone working in this project can use its short name, `date-test`, to read the handoff.
 
 ```sh
 lorebin show date-test --handoff
@@ -108,7 +108,7 @@ lorebin claim date-test
 lorebin finish CLAIM --message "The date test now restores the time zone."
 ```
 
-By default, `finish` closes the task. It leaves the inbox and appears in records. Its ID and short name stay the same. Use `lorebin list --all` for both views together, including archived proposals and private drafts.
+By default, `finish` closes the task. It leaves the overview and appears in records. Its ID and short name stay the same. Use `lorebin list --all` to see tasks, records, private drafts and all suggestions, including archived ones.
 
 ```sh
 lorebin list --records --type work
@@ -117,15 +117,15 @@ lorebin show date-test --history
 
 ### Choose when to ask for review
 
-Review is optional. Use `--propose` to ask for approval before work starts or knowledge takes effect. Use `--review human` to ask someone to approve a task's result before it closes.
+Review is optional. Use `--inbox` to ask for approval before work starts or knowledge takes effect. Use `--review human` to ask someone to approve a task's result before it closes.
 
 ```sh
-lorebin add "Check other tests for time zone leaks" --propose
+lorebin add "Check other tests for time zone leaks" --inbox
 lorebin add "Audit the remaining date tests" --slug tz-audit --review human --require-check
 lorebin list --needs-me
 ```
 
-The proposal appears in `list --needs-me` as soon as you create it. The audit is ready to claim. Its worker must report a passing test with `lorebin report CLAIM --check passed` before running `lorebin finish CLAIM`. Only then does the audit appear in `list --needs-me`.
+The suggestion appears in `list --inbox` and `list --needs-me` as soon as you create it. The audit is ready to claim. Its worker must report a passing test with `lorebin report CLAIM --check passed` before running `lorebin finish CLAIM`. Only then does the audit appear in `list --needs-me`.
 
 Read the submitted result with `lorebin show tz-audit --full`. Run `lorebin accept tz-audit` to approve it or `lorebin review tz-audit --request --message "Check Windows too."` to return the same task for changes. You can also [require an independent review](https://lorebin.io/docs/#task-review) by another worker.
 
@@ -154,7 +154,7 @@ The documentation continues the same example. Each of these sections takes a few
 | Find results that need another check after an upgrade | [Know what to retest](https://lorebin.io/docs/#retest) |
 | Give several machines one task queue | [Run a shared project](https://lorebin.io/docs/#shared) |
 | Search another project, or send it a finding | [Connect projects](https://lorebin.io/docs/#connect) |
-| Ask for review before a record takes effect | [Propose and review](https://lorebin.io/docs/#proposals) |
+| Ask for review before a record takes effect | [Create and review suggestions](https://lorebin.io/docs/#suggestions) |
 
 ## Command help
 

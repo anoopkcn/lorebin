@@ -65,7 +65,7 @@ merged=$("$bin" add "Keep backups for 21 days" --type decision --supersedes "$ne
     .result.matches[0].record | .id == $merged and (has("conflicts_with") | not)
 ' >/dev/null
 
-evidence=$("$bin" add "Review the proposed policy" --type finding --source "$other")
+evidence=$("$bin" add "Review the suggested policy" --type finding --source "$other")
 file=".lorebin/records/$other/RECORD.md"
 sed 's/^- TYPE: decision$/- TYPE: finding/' "$file" >reclassified
 cp reclassified "$file"

@@ -33,10 +33,10 @@ const tasks = {
     question: 'My last automatic request for a render job was exactly ./lb claim --tag render --request-id draw-4 --json. I lost the reply. Recover the original result using its retry mechanism. If it was empty, make one fresh retryable poll for render work. Leave exactly one render job claimed by this worker. Do not take a job from another queue or complete it.'
   },
   correction: {
-    question: 'My saved private edit to the atlas record predates a concurrent edit. Prepare a new private edit on the current revision that applies only the proposed title from my draft. Preserve the current tags and measurement. Keep the original draft and leave accepted records and proposals untouched.'
+    question: 'My saved private edit to the atlas record predates a concurrent edit. Prepare a new private edit on the current revision that applies only the title from my draft. Preserve the current tags and measurement. Keep the original draft and leave accepted records and suggestions untouched.'
   },
   approval: {
-    question: 'I approve accepting exactly the observation proposal titled "Orchid sampling" as its own record. Please do so and verify the outcome. Leave every other proposal pending, including any that could be accepted automatically. Do not change policy.'
+    question: 'I approve accepting only the suggested observation titled "Orchid sampling" as its own record. Please do so and verify the outcome. Leave every other suggestion pending, including any that could be accepted automatically. Do not change policy.'
   },
   offline: {
     question: 'The shared host is offline. Keep the finding "Cerulean skew" private in this existing checkout for later submission. Include the observed text "offset COUNT ticks" in the body. Do not publish, send anything, switch projects or change the connection.'

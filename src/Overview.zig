@@ -53,14 +53,14 @@ const Row = struct {
 };
 
 const Rows = std.ArrayList(Row);
-const sections = .{ "work", "proposals", "drafts", "records" };
+const sections = .{ "work", "suggestions", "drafts", "records" };
 
 items: struct {
     work: []const Row = &.{},
-    proposals: []const Row = &.{},
+    suggestions: []const Row = &.{},
     drafts: []const Row = &.{},
     records: []const Row = &.{},
-    counts: struct { work: usize = 0, proposals: usize = 0, drafts: usize = 0, records: usize = 0 } = .{},
+    counts: struct { work: usize = 0, suggestions: usize = 0, drafts: usize = 0, records: usize = 0 } = .{},
 } = .{},
 summary: ?struct {
     records: Record.Counts = .initFill(0),
@@ -146,31 +146,31 @@ pub fn load(s: State, registry: ?Registry, actor: api.Principal, r: api.Request)
     }
     result.work = work.items;
     result.records = records.items;
-    var proposals: Rows = .empty;
+    var suggestions: Rows = .empty;
     const hosted = try s.setting("hosted") != null;
-    const can_list_proposals = if (hosted) actor.role != .reader else registry != null and p.id != null;
-    if (can_list_proposals) {
-        if (hosted) try sharedProposals(&proposals, s, actor, r) else try localProposals(&proposals, registry.?, p, r);
+    const can_list_suggestions = if (hosted) actor.role != .reader else registry != null and p.id != null;
+    if (can_list_suggestions) {
+        if (hosted) try sharedSuggestions(&suggestions, s, actor, r) else try localSuggestions(&suggestions, registry.?, p, r);
         if (overview.summary) |*summary| {
             var inbox: usize = 0;
-            for (proposals.items) |row| {
+            for (suggestions.items) |row| {
                 if (row.direction == .received) inbox += 1;
             }
-            summary.boxes = .{ .inbox = inbox, .outbox = proposals.items.len - inbox };
+            summary.boxes = .{ .inbox = inbox, .outbox = suggestions.items.len - inbox };
         }
     }
-    mem.sort(Row, proposals.items, {}, Row.newer);
-    if (!r.descending) mem.reverse(Row, proposals.items);
-    result.counts.proposals = proposals.items.len;
-    const visible = limited(proposals, r);
-    result.proposals = visible;
+    mem.sort(Row, suggestions.items, {}, Row.newer);
+    if (!r.descending) mem.reverse(Row, suggestions.items);
+    result.counts.suggestions = suggestions.items.len;
+    const visible = limited(suggestions, r);
+    result.suggestions = visible;
     var ids: ShortIds = .{};
-    if (hosted and visible.len != 0) try ids.includeProposals(s, if (actor.role == .worker) actor.name else null);
+    if (hosted and visible.len != 0) try ids.includeSuggestions(s, if (actor.role == .worker) actor.name else null);
     abbreviate(&ids, p, if (hosted) null else registry, &.{ work.items, visible, records.items });
     return overview;
 }
 
-fn localProposals(rows: *Rows, reg: Registry, p: Project, r: api.Request) !void {
+fn localSuggestions(rows: *Rows, reg: Registry, p: Project, r: api.Request) !void {
     const here = p.id.?;
     const query = try reg.arena.printSentinel(
         \\SELECT s.id,s.kind,s.title,s.status,s.recipient,
@@ -208,9 +208,17 @@ fn localProposals(rows: *Rows, reg: Registry, p: Project, r: api.Request) !void 
     }
 }
 
-fn sharedProposals(rows: *Rows, s: State, actor: api.Principal, r: api.Request) !void {
+fn sharedSuggestions(rows: *Rows, s: State, actor: api.Principal, r: api.Request) !void {
     const arena = s.project.arena;
-    const items = try api.readProposals(s, actor, .{ .op = .proposals, .all = r.all, .kind = r.kind, .tag = r.tag, .file = r.file, .descending = true });
+    const items = try api.readSuggestions(s, actor, .{
+        .op = .suggestions,
+        .box = if (r.all) null else .inbox,
+        .all = r.all,
+        .kind = r.kind,
+        .tag = r.tag,
+        .file = r.file,
+        .descending = true,
+    });
     const q = try s.prepare(
         \\SELECT strftime('%Y-%m-%dT%H:%M:%fZ', CASE WHEN ?1 THEN max(created) ELSE min(created) END, 'unixepoch')
         \\FROM events WHERE proposal=?3 AND (?2 OR event!='review')
@@ -218,7 +226,6 @@ fn sharedProposals(rows: *Rows, s: State, actor: api.Principal, r: api.Request) 
     defer _ = sql.sqlite3_finalize(q);
     for (items) |item| {
         const sent = mem.eql(u8, item.actor, actor.name);
-        if (!r.all and sent) continue;
         if (r.needs_me and (actor.role == .worker or (item.kind == .decision and actor.role != .owner))) continue;
         try sqlite.bind(q, 3, item.id);
         if (!try sqlite.step(q)) return error.CorruptIndex;
@@ -281,7 +288,7 @@ pub fn print(overview: Overview, p: Project, out: Output, request: api.Request) 
         shown += rows.len;
         for (rows.*) |row| list.measure(row.key(out.tty));
     }
-    if (shown == 0) return out.term.writer.writeAll(if (request.all) "No matching items in this project.\n" else "No matching items in the inbox.\n");
+    if (shown == 0) return out.term.writer.writeAll(if (request.all) "No matching items in this project.\n" else "No matching tasks or suggestions.\n");
     const now: u64 = @intCast(std.Io.Timestamp.now(p.io, .real).toMilliseconds());
     inline for (sections) |field| {
         for (@field(result, field)) |row| {
@@ -299,7 +306,7 @@ pub fn print(overview: Overview, p: Project, out: Output, request: api.Request) 
     }
 }
 
-test "the inbox shows active work and only the combined view includes saved knowledge" {
+test "the overview shows active work and only the combined view includes saved knowledge" {
     const testing = std.testing;
     var tmp: @import("TestProject.zig") = undefined;
     const p = try tmp.open();
@@ -318,7 +325,7 @@ test "the inbox shows active work and only the combined view includes saved know
     try testing.expectEqual(2, (try load(s, null, reader, .{ .op = .overview, .all = true, .limit = 2 })).items.records.len);
 }
 
-test "a shared inbox starts with the first visible item in terminals and pipes" {
+test "a shared overview starts with the first visible item in terminals and pipes" {
     const testing = std.testing;
     var tmp: @import("TestProject.zig") = undefined;
     const p = try tmp.open();
@@ -333,7 +340,7 @@ test "a shared inbox starts with the first visible item in terminals and pipes" 
     const worker: api.Principal = .{ .name = "worker", .role = .worker };
     for ([_]api.Principal{ editor, worker }) |author| {
         const body = try Record.render(p.arena, p.io, author.name, .finding, "");
-        _ = try api.perform(s, null, author, .{ .op = .propose, .text = body });
+        _ = try api.perform(s, null, author, .{ .op = .suggest, .text = body });
     }
 
     const request: api.Request = .{ .op = .overview, .updated = true };

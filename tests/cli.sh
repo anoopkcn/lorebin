@@ -61,7 +61,7 @@ grep -Fq '  add TITLE' reference
 grep -Fq 'default type is work' help
 printf '%s\n' "$menu" | grep -Eq '^  edit +Update an item'
 grep -Fq '  edit ID' reference
-printf '%s\n' "$menu" | grep -Eq '^  list +Browse the inbox'
+printf '%s\n' "$menu" | grep -Eq '^  list +Show open tasks and incoming suggestions'
 test "$(printf '%s\n' "$menu" | grep -Ec '^  [a-z]+  +')" = 15
 grep -Fq '  project [--init]' reference
 grep -Fq '  doctor' reference
@@ -212,10 +212,10 @@ mkdir browse
     cd browse
     export XDG_DATA_HOME="$tmp/browse/data"
     "$bin" project --init >/dev/null
-    test "$("$bin" list)" = "No matching items in the inbox."
+    test "$("$bin" list)" = "No matching tasks or suggestions."
     test "$("$bin" list --all)" = "No matching items in this project."
     test -z "$("$bin" list --mine)"
-    test "$("$bin" list --needs-me)" = "No matching items in the inbox."
+    test "$("$bin" list --needs-me)" = "No matching tasks or suggestions."
     test -z "$("$bin" list --quiet)"
     expect_error 2 list --limit 0
     expect_error 2 list --type draft
@@ -223,7 +223,7 @@ mkdir browse
     expect_error 2 list extra
     first=$("$bin" add "First task")
     second=$("$bin" add "Waiting task" --depends-on "$first")
-    proposal=$("$bin" add --type finding "Proposed change" --propose)
+    suggestion=$("$bin" add --type finding "Suggested change" --inbox)
     draft=$("$bin" add --type finding "Private change" --draft)
     old=$("$bin" add --type finding "Original finding")
     new=$("$bin" add --type finding "Revised finding" --supersedes "$old")
@@ -235,12 +235,12 @@ mkdir browse
     test "$(awk '{print $1}' limited)" = "$(awk 'NR == 1 {print $1}' summary)"
     grep -F "$first" summary | grep -Fq '[ready]'
     grep -F "$second" summary | grep -Fq '[blocked]'
-    grep -F "$proposal" summary | grep -Fq '[received]'
+    grep -F "$suggestion" summary | grep -Fq '[received]'
     "$bin" list --json | jq -e '.result | .records == [] and .drafts == []' >/dev/null
-    test "$("$bin" list --needs-me | awk 'NR == 1 {print $1}')" = "$proposal"
+    test "$("$bin" list --needs-me | awk 'NR == 1 {print $1}')" = "$suggestion"
     test "$("$bin" list --blocked | awk 'NR == 1 {print $1}')" = "$second"
     test "$("$bin" list --drafts | awk 'NR == 1 {print $1}')" = "$draft"
-    test "$("$bin" list --proposals | awk 'NR == 1 {print $1}')" = "$proposal"
+    test "$("$bin" list --inbox | awk 'NR == 1 {print $1}')" = "$suggestion"
     claim=$("$bin" claim "$first")
     "$bin" list --mine >mine
     test "$(awk 'NR == 1 {print $1}' mine)" = "$first"
@@ -248,7 +248,7 @@ mkdir browse
     "$bin" claim "$claim" --release >/dev/null
     test "$("$bin" list --drafts --quiet)" = "$draft"
     test "$("$bin" list --blocked --quiet)" = "$second"
-    test "$("$bin" list --needs-me --quiet)" = "$proposal"
+    test "$("$bin" list --needs-me --quiet)" = "$suggestion"
     prefix=$(printf '%.6s' "$draft")
     "$bin" show "$prefix" --json | jq -e '.result.title == "Private change"' >/dev/null
     "$bin" edit "$decision" --slug "$prefix" >/dev/null
@@ -260,7 +260,7 @@ mkdir browse
     longer=$("$bin" list --all --json | jq -er '.result.drafts[0].short_id')
     test "$longer" = "$(printf '%.7s' "$draft")"
     "$bin" show "$longer" --json | jq -e '.result.title == "Updated private change"' >/dev/null
-    "$bin" show "$(printf '%.6s' "$proposal")" | grep -q 'Proposed change'
+    "$bin" show "$(printf '%.6s' "$suggestion")" | grep -q 'Suggested change'
     "$bin" list --all >combined
     test "$(wc -l <combined)" -eq 7
     grep -F "$draft" combined | grep -Fq '[draft finding]'
@@ -268,17 +268,17 @@ mkdir browse
     "$bin" list --all --limit 3 | awk '{print $1}' | cmp - expected
     test "$("$bin" list --all --limit 1 --quiet | wc -l)" -eq 4
     "$bin" list --all --limit 1 --json | jq -e '
-        .result | .counts == {work:2, proposals:1, drafts:1, records:3} and
-        all(.work, .proposals, .drafts, .records; length == 1) and
-        .proposals[0].timestamp != null and .drafts[0].timestamp != null
+        .result | .counts == {work:2, suggestions:1, drafts:1, records:3} and
+        all(.work, .suggestions, .drafts, .records; length == 1) and
+        .suggestions[0].timestamp != null and .drafts[0].timestamp != null
     ' >/dev/null
     test "$("$bin" list --records --type decision --quiet)" = "$decision"
-    test "$("$bin" list --type finding --quiet)" = "$proposal"
+    test "$("$bin" list --type finding --quiet)" = "$suggestion"
     test "$("$bin" list --records --type finding --quiet)" = "$new"
-    "$bin" dismiss "$proposal" >/dev/null
-    "$bin" list --json | jq -e '.result | .proposals == [] and all(.records[]; .type != "work")' >/dev/null
+    "$bin" dismiss "$suggestion" >/dev/null
+    "$bin" list --json | jq -e '.result | .suggestions == [] and all(.records[]; .type != "work")' >/dev/null
     "$bin" list --all --type finding --json | jq -e --arg old "$old" '
-        .result | .proposals[0].status == "dismissed" and any(.records[]; .id == $old and .status == "superseded")
+        .result | .suggestions[0].status == "dismissed" and any(.records[]; .id == $old and .status == "superseded")
     ' >/dev/null
 )
 
@@ -286,7 +286,7 @@ mkdir activity
 (
     cd activity
     "$bin" project --init >/dev/null
-    expect_error 2 list --proposals --both --updated
+    expect_error 2 list --inbox --updated
     for i in 1 2 3; do
         dir=.lorebin/records/00000000000$i
         mkdir -p "$dir"
@@ -369,7 +369,7 @@ mkdir commands
     expect_error 4 edit repair --title "Partial failure" --slug verify-cache
     expect_error 2 add "Bad slug" --slug Bad_slug
     expect_error 2 edit repair --slug "$parent"
-    expect_error 2 add --propose "Queued slug" --slug queued
+    expect_error 2 add --inbox "Queued slug" --slug queued
     expect_error 2 add "Multiple inputs" --stdin --message "Body" </dev/null
     expect_error 2 edit repair --append Findings --replace Progress --message "No"
     expect_error 2 edit repair --slug renamed --remove-slug
@@ -438,11 +438,11 @@ mkdir commands
     expect_error 5 edit "$parent"
     grep -q 'Another writer' "$file"
 
-    pending=$("$bin" add --propose "Possible regression" --type finding --message "Check first." --tag check --file src/a)
+    pending=$("$bin" add --inbox "Possible regression" --type finding --message "Check first." --tag check --file src/a)
     "$bin" show "$pending" --brief --json | jq -e '.result | .state == "suggested" and .content.finding.claim == "Possible regression" and .body == null' >/dev/null
     "$bin" show "$parent" --history --json | jq -e --arg id "$parent" '.result[0].id == $id' >/dev/null
     expect_error 2 review "$pending"
-    "$bin" list --proposals --both --tag check --file src/a --type finding --limit 1 --json | jq -e --arg id "$pending" '.result | map(.id) == [$id]' >/dev/null
+    "$bin" list --inbox --tag check --file src/a --type finding --limit 1 --json | jq -e --arg id "$pending" '.result | map(.id) == [$id]' >/dev/null
     echo "$pending" | grep -Eq '^s-[0-9a-hjkmnp-tv-z]{12}$'
     expect_error 2 edit "$child" --slug "$pending"
     pending_short=$(printf '%.6s' "$pending")
@@ -454,18 +454,18 @@ mkdir commands
     expect_error 4 edit "$pending" --slug restored
     expect_error 2 edit "$pending" --slug Bad_slug
     expect_error 2 edit "$pending" --title "One" --title "Two"
-    "$bin" edit "$pending_short" --slug shared-inbox-proposal --add-tag review --json | jq -e --arg id "$pending" '.result.id == $id' >/dev/null
-    expect_error 4 add "Taken" --slug shared-inbox-proposal
-    expect_error 2 edit shared-inbox-proposal --remove-slug --replace Findings --message "Overwrite"
-    "$bin" edit shared-inbox-proposal --remove-tag check --add-tag review >/dev/null
-    "$bin" review shared-inbox-proposal --section Findings --message "Reproduced." >/dev/null
-    "$bin" show shared-inbox-proposal --full --json | jq -e '
+    "$bin" edit "$pending_short" --slug shared-inbox-suggestion --add-tag review --json | jq -e --arg id "$pending" '.result.id == $id' >/dev/null
+    expect_error 4 add "Taken" --slug shared-inbox-suggestion
+    expect_error 2 edit shared-inbox-suggestion --remove-slug --replace Findings --message "Overwrite"
+    "$bin" edit shared-inbox-suggestion --remove-tag check --add-tag review >/dev/null
+    "$bin" review shared-inbox-suggestion --section Findings --message "Reproduced." >/dev/null
+    "$bin" show shared-inbox-suggestion --full --json | jq -e '
         .result | .status == "pending" and .body == "Check first."
         and .local_tags == ["review"] and (.properties | contains("TAGS: check"))
         and .evidence[0].text == "Reproduced."' >/dev/null
-    "$bin" list --proposals --both --tag review --json | jq -e '.result | map(.slug) == ["shared-inbox-proposal"]' >/dev/null
+    "$bin" list --inbox --tag review --json | jq -e '.result | map(.slug) == ["shared-inbox-suggestion"]' >/dev/null
     "$bin" edit "$pending" --remove-tag review --remove-slug >/dev/null
-    expect_error 3 show shared-inbox-proposal
+    expect_error 3 show shared-inbox-suggestion
     "$bin" dismiss "$pending_short" --message "No longer relevant" >/dev/null
     expect_error 4 review "$pending" --section Findings --message "Too late"
     "$bin" show "$pending_short" --history --json | jq -e '
@@ -478,7 +478,7 @@ mkdir commands
     "$bin" --root peer project --init >/dev/null
     peer=$(cat peer/.lorebin/id)
     remote=$("$bin" --root peer add "Remote decision" --slug storage --type decision --message "Use Markdown.")
-    private=$("$bin" --root peer add --propose "Private")
+    private=$("$bin" --root peer add --inbox "Private")
     "$bin" --root peer search --similar "Remote" --type decision --json | jq -e --arg id "$remote" '.result | map(.id) == [$id]' >/dev/null
     "$bin" show "$peer/storage" --json | jq -e --arg id "$remote" '.result | .record.id == $id and .summary == "Use Markdown."' >/dev/null
     "$bin" show "$peer/$remote" --full | grep -Fxq 'Use Markdown.'
@@ -492,7 +492,7 @@ mkdir commands
     expect_error 2 show "$peer/$private" --history
     expect_error 3 edit "$private" --slug private
     expect_error 3 show "$peer/$private"
-    expect_error 3 add --propose Bad --source "$peer/$private"
+    expect_error 3 add --inbox Bad --source "$peer/$private"
     expect_error 2 edit "$peer/storage" --title "Other"
     expect_error 2 edit "$peer/storage"
     "$bin" project --connect "$peer" >/dev/null
@@ -814,7 +814,7 @@ mkdir projects
         grep -q "$task" out
         test ! -s err
         code=0
-        restricted list --proposals >out 2>err || code=$?
+        restricted list --inbox >out 2>err || code=$?
         test "$code" = 1
         test ! -s out
         test "$(cat err)" = 'lorebin: PermissionDenied'
@@ -899,8 +899,8 @@ mkdir project-slugs
     "$bin" search --similar quartz --project date-lib --json | jq -e --arg id "$record" '.result | map(.id) == [$id]' >/dev/null
     "$bin" --root app search --similar --id date-lib/restore-zone --project app --json | jq -e --arg id "$local_id" '
         .result | map(.id) == [$id]' >/dev/null
-    proposal=$("$bin" --root app add --propose "Check dates" --source date-lib/restore-zone)
-    test "$proposal" = "$("$bin" --root app add --propose "Check dates" --source "$library/$record")"
+    suggestion=$("$bin" --root app add --inbox "Check dates" --source date-lib/restore-zone)
+    test "$suggestion" = "$("$bin" --root app add --inbox "Check dates" --source "$library/$record")"
     expect_error 2 --root app project --connect app
     expect_error 2 --root app add --to app Bad --source date-lib --message "Self"
     expect_error 2 --root app add --to date-lib Bad --source date-lib --message "Disconnected"
@@ -925,7 +925,7 @@ mkdir project-slugs
     expect_error 4 show date-lib/restore-zone
     grep -q 'develop-date-lib' err
     grep -q 'other-tools-date-lib' err
-    expect_error 4 --root app add --propose Bad --source date-lib/restore-zone
+    expect_error 4 --root app add --inbox Bad --source date-lib/restore-zone
     expect_error 4 --root app add --to date-lib Bad --source date-lib --message "Ambiguous"
     expect_error 4 --root app project --disconnect date-lib
     mv 'Other Tools/date.lib' offline
@@ -933,7 +933,7 @@ mkdir project-slugs
     mv offline 'Other Tools/date.lib'
     "$bin" --root app project --disconnect develop-date-lib >/dev/null
     "$bin" --root app show develop-date-lib/restore-zone --full | grep -Fxq '# Quartz dates'
-    accepted=$("$bin" --root app accept "$proposal")
+    accepted=$("$bin" --root app accept "$suggestion")
     grep -Fxq -- "- SOURCE: $library/$record" "app/.lorebin/records/$accepted/RECORD.md"
 
     mkdir -p third/develop/date-lib
@@ -1027,70 +1027,74 @@ mkdir combined
     peer=$(cat ../peer/.lorebin/id)
     "$bin" project --connect "$peer" >/dev/null
     "$bin" --root ../peer project --connect "$here" >/dev/null
-    "$bin" --root ../other add --propose "Unrelated project" >/dev/null
-    local_id=$("$bin" add --propose "Check locally" --file cache.zig --tag fix)
+    "$bin" --root ../other add --inbox "Unrelated project" >/dev/null
+    local_id=$("$bin" add --inbox "Check locally" --file cache.zig --tag fix)
     sent=$("$bin" add --to peer "Check there" --source cache --message "Reproduce.")
     incoming=$("$bin" --root ../peer add --to here "Check here" --source cache --message "Reproduce.")
     "$bin" list --json | jq -e --arg local "$local_id" --arg in "$incoming" '
-        .result.proposals | map(.id) == [$in,$local] and all(.direction == "received")
+        .result.suggestions | map(.id) == [$in,$local] and all(.direction == "received")
     ' >/dev/null
     "$bin" list --all --json | jq -e --arg local "$local_id" --arg in "$incoming" --arg out "$sent" '
-        .result.proposals | map(.id) == [$in,$out,$local] and map(.direction) == ["received","sent","received"]
+        .result.suggestions | map(.id) == [$in,$out,$local] and map(.direction) == ["received","sent","received"]
     ' >/dev/null
     "$bin" edit "$sent" --add-tag fix >/dev/null
-    "$bin" list --proposals --both --json >combined
-    jq -e --arg local "$local_id" --arg in "$incoming" --arg out "$sent" '
-        .result | map(.id) == [$in,$out,$local]' combined >/dev/null
-    "$bin" list --proposals --both >listing
+    "$bin" list --inbox --json >inbox.json
+    jq -e --arg local "$local_id" --arg in "$incoming" '
+        .result | map(.id) == [$in,$local] and all(.box == "inbox")' inbox.json >/dev/null
+    "$bin" list --inbox >listing
     grep -Fq "From:             peer ($peer)" listing
-    grep -Fq "To:               $peer" listing
     awk '/^s-/ {print $1}' listing >ids
-    jq -r '.result[].id' combined | cmp - ids
-    "$bin" list --proposals --both --tag fix --limit 1 --json | jq -e --arg out "$sent" '.result | map(.id) == [$out]' >/dev/null
-    "$bin" list --proposals --both --reverse --limit 2 --json | jq -e --arg a "$local_id" --arg b "$sent" '.result | map(.id) == [$a,$b]' >/dev/null
-    "$bin" list --proposals --both --limit 1 --json | jq -e --arg id "$incoming" '.result | map(.id) == [$id]' >/dev/null
+    jq -r '.result[].id' inbox.json | cmp - ids
+    "$bin" list --outbox | grep -Fq "To:               $peer"
+    test "$("$bin" list --outbox --quiet)" = "$sent"
+    "$bin" list --inbox --tag fix --limit 1 --json | jq -e --arg id "$local_id" '.result | map(.id) == [$id]' >/dev/null
+    "$bin" list --inbox --reverse --limit 2 --json | jq -e --arg a "$local_id" --arg b "$incoming" '.result | map(.id) == [$a,$b]' >/dev/null
+    "$bin" list --inbox --limit 1 --json | jq -e --arg id "$incoming" '.result | map(.id) == [$id]' >/dev/null
     expect_error 2 edit "$sent" --append Findings --message Private
-    expect_error 2 edit "$sent" --title "Rewrite sent proposal"
-    expect_error 2 edit "$incoming" --message "Rewrite received proposal"
+    expect_error 2 edit "$sent" --title "Rewrite sent suggestion"
+    expect_error 2 edit "$incoming" --message "Rewrite received suggestion"
     expect_error 2 edit "$sent"
     expect_error 2 edit "$incoming"
     expect_error 3 review "$sent" --message Private
     expect_error 3 review "$incoming" --reply --message Private
     expect_error 3 review "$local_id" --reply --message Private
-    "$bin" list --proposals --both --type decision --json | jq -e '.result == []' >/dev/null
-    "$bin" list --proposals --json | jq -e --arg a "$incoming" --arg b "$local_id" '.result | map(.id) == [$a,$b] and all(.box == "inbox")' >/dev/null
-    "$bin" list --proposals --sent --tag fix --json | jq -e --arg id "$sent" '.result | map(.id) == [$id] and .[0].box == "outbox"' >/dev/null
-    expect_error 2 list --proposals --outbox
-    expect_error 2 list --proposals --ready
-    expect_error 2 list --proposals --both --sent
-    expect_error 2 list --type work --inbox
-    expect_error 2 list --proposals --both --status open
-    "$bin" list --proposals --both --json | cmp - combined
+    "$bin" list --inbox --type decision --json | jq -e '.result == []' >/dev/null
+    "$bin" list --outbox --tag fix --json | jq -e --arg id "$sent" '.result | map(.id) == [$id] and .[0].box == "outbox"' >/dev/null
+    expect_error 2 list --inbox --outbox
+    expect_error 2 list --inbox --ready
+    expect_error 2 list --inbox --sent
+    expect_error 2 list --outbox --both
+    expect_error 2 list --records --inbox
+    expect_error 2 list --outbox --drafts
+    expect_error 2 add "Conflicting destinations" --inbox --to peer --source cache --message "Invalid"
+    expect_error 2 list --inbox --status open
+    "$bin" list --type work --inbox --json | cmp - inbox.json
     "$bin" --root ../peer show "$sent" --history --json | jq -e '.result.history | length == 1' >/dev/null
     "$bin" show "$incoming" --history --json | jq -e '.result.history | length == 1' >/dev/null
     "$bin" dismiss "$incoming" >/dev/null
     "$bin" --root ../peer dismiss "$sent" >/dev/null
-    "$bin" list --json | jq -e --arg id "$local_id" '[.result.proposals[].id] == [$id]' >/dev/null
-    "$bin" list --all --updated --json | jq -e '.result.counts.proposals == 3' >/dev/null
-    "$bin" list --proposals --both --json | jq -e --arg a "$sent" --arg b "$local_id" '.result | map(.id) == [$a,$b]' >/dev/null
-    "$bin" list --proposals --both --status dismissed --json | jq -e --arg a "$incoming" --arg b "$sent" '.result | map(.id) == [$a,$b]' >/dev/null
-    "$bin" list --proposals --both --all --json | jq -e '.result | length == 3' >/dev/null
-    test -z "$("$bin" list --proposals --sent)"
-    "$bin" list --proposals --sent --status dismissed --json | jq -e --arg id "$sent" '.result | map(.id) == [$id]' >/dev/null
-    "$bin" list --proposals --all --reverse --limit 1 --json | jq -e --arg id "$local_id" '.result | map(.id) == [$id]' >/dev/null
-    proposal=$("$bin" add --to peer "Cache expiry" --type decision --subject cache.ttl --value 60 --rationale "Limit staleness" --source cache --message "Review expiry")
-    "$bin" --root ../peer review "$proposal" --message "Private note" >/dev/null
-    "$bin" --root ../peer list --proposals --type decision --json | jq -e --arg id "$proposal" '.result | map(.id) == [$id]' >/dev/null
-    "$bin" show "$proposal" --full --json | jq -e '.result | .box == "outbox" and .content.decision.value == "60" and .evidence == []' >/dev/null
-    "$bin" --root ../peer show "$proposal" --full --json | jq -e '.result | .box == "inbox" and .evidence[0].text == "Private note"' >/dev/null
-    expect_error 2 --root ../peer accept "$proposal"
+    "$bin" list --json | jq -e --arg id "$local_id" '[.result.suggestions[].id] == [$id]' >/dev/null
+    "$bin" list --all --updated --json | jq -e '.result.counts.suggestions == 3' >/dev/null
+    test "$("$bin" list --inbox --quiet)" = "$local_id"
+    test "$("$bin" list --inbox --status dismissed --quiet)" = "$incoming"
+    "$bin" list --inbox --all --json | jq -e --arg a "$incoming" --arg b "$local_id" '.result | map(.id) == [$a,$b]' >/dev/null
+    test -z "$("$bin" list --outbox)"
+    test "$("$bin" list --outbox --all --quiet)" = "$sent"
+    "$bin" list --outbox --status dismissed --json | jq -e --arg id "$sent" '.result | map(.id) == [$id]' >/dev/null
+    "$bin" list --inbox --all --reverse --limit 1 --json | jq -e --arg id "$local_id" '.result | map(.id) == [$id]' >/dev/null
+    suggestion=$("$bin" add --to peer "Cache expiry" --type decision --subject cache.ttl --value 60 --rationale "Limit staleness" --source cache --message "Review expiry")
+    "$bin" --root ../peer review "$suggestion" --message "Private note" >/dev/null
+    "$bin" --root ../peer list --inbox --type decision --json | jq -e --arg id "$suggestion" '.result | map(.id) == [$id]' >/dev/null
+    "$bin" show "$suggestion" --full --json | jq -e '.result | .box == "outbox" and .content.decision.value == "60" and .evidence == []' >/dev/null
+    "$bin" --root ../peer show "$suggestion" --full --json | jq -e '.result | .box == "inbox" and .evidence[0].text == "Private note"' >/dev/null
+    expect_error 2 --root ../peer accept "$suggestion"
     grep -q -- '--type decision' err
-    expect_error 4 --root ../peer accept "$proposal" --type observation
-    "$bin" list --proposals --sent --json | jq -e --arg id "$proposal" '.result | any(.id==$id and .status=="pending" and .record_id==null)' >/dev/null
-    adopted=$("$bin" --root ../peer accept "$proposal" --type decision)
+    expect_error 4 --root ../peer accept "$suggestion" --type observation
+    "$bin" list --outbox --json | jq -e --arg id "$suggestion" '.result | any(.id==$id and .status=="pending" and .record_id==null)' >/dev/null
+    adopted=$("$bin" --root ../peer accept "$suggestion" --type decision)
     "$bin" --root ../peer resolve cache.ttl --json | jq -e '.result.value == "60"' >/dev/null
     "$bin" resolve cache.ttl --json | jq -e '.result.status == "unknown"' >/dev/null
-    "$bin" list --proposals --sent --type decision --status accepted --json | jq -e --arg id "$adopted" '.result[0].record_id == $id' >/dev/null
+    "$bin" list --outbox --type decision --status accepted --json | jq -e --arg id "$adopted" '.result[0].record_id == $id' >/dev/null
     expect_error 2 search cache --type finding --status open
     grep -q 'Only work' err
     expect_error 2 list --records --type finding --status open
@@ -1136,7 +1140,7 @@ mkdir suggestions
     sender=$(cat sender/.lorebin/id)
     receiver=$(cat receiver/.lorebin/id)
     source_id=$(cat sender.id)
-    propose() {
+    suggest() {
         printf 'Rebuild the cache.\n\nCheck for expired entries.\n' |
             "$bin" --root sender add --to "$receiver" "Review cache" --source "$source_id" --stdin "$@"
     }
@@ -1147,12 +1151,12 @@ mkdir suggestions
         expect_error 2 --root sender add --to "$receiver" Bad --source "$source_id"
         expect_error 2 --root sender add --to "$receiver" Bad --stdin
         expect_error 2 --root sender add --to "$receiver" Bad --source "$source_id" --stdin --file private
-        expect_error 2 --root sender add --propose Bad --type suggestion
-        expect_error 2 --root sender add --propose Bad --type decision --depends-on "$source_id"
-        expect_error 2 --root sender add --propose Bad --source "$source_id" --source "$source_id"
-        expect_error 3 --root sender add --propose Bad --source 999999999999
-        expect_error 2 --root sender add --propose Bad --stdin </dev/null
-        expect_error 2 --root sender list --proposals --both --all --status pending
+        expect_error 2 --root sender add --inbox Bad --type suggestion
+        expect_error 2 --root sender add --inbox Bad --type decision --depends-on "$source_id"
+        expect_error 2 --root sender add --inbox Bad --source "$source_id" --source "$source_id"
+        expect_error 3 --root sender add --inbox Bad --source 999999999999
+        expect_error 2 --root sender add --inbox Bad --stdin </dev/null
+        expect_error 2 --root sender list --outbox --all --status pending
         expect_error 2 --root sender accept
         test ! -e "$XDG_DATA_HOME"
     )
@@ -1160,21 +1164,21 @@ mkdir suggestions
     echo body | expect_error 2 --root sender add --to "$receiver" Bad --source "$source_id" --stdin
     "$bin" --root sender project --connect "$receiver" >/dev/null
     echo '<<<<<<< conflict' | expect_error 4 --root sender add --to "$receiver" Bad --source "$source_id" --stdin
-    propose >first &
+    suggest >first &
     pid=$!
-    propose >second
+    suggest >second
     wait "$pid"
     cmp first second
     task=$(cat first)
-    note=$(propose --type finding)
-    test "$("$bin" --root receiver list --proposals --both)" = "$note  [pending finding]  Review cache
+    note=$(suggest --type finding)
+    test "$("$bin" --root receiver list --inbox)" = "$note  [pending finding]  Review cache
   From:             sender ($sender)
 
 $task  [pending work]    Review cache
   From:             sender ($sender)"
-    "$bin" --root sender list --proposals --both | grep -Fxq "  To:               $receiver"
+    "$bin" --root sender list --outbox | grep -Fxq "  To:               $receiver"
     "$bin" --root receiver show "$note" --full | grep -Fxq "  Origin:           $sender/$source_id"
-    "$bin" --root receiver list --proposals --both --json | jq -e --arg task "$task" --arg note "$note" '
+    "$bin" --root receiver list --inbox --json | jq -e --arg task "$task" --arg note "$note" '
         .result | map(.id) == [$note,$task] and all(.status == "pending" and .body == null)' >/dev/null
     "$bin" --root receiver show "$note" --full --json | jq -e '.result.body | contains("expired entries")' >/dev/null
     test "$("$bin" --root receiver list --ready)" = "$(cat receiver.id)  [open work]       Evidence"
@@ -1183,20 +1187,20 @@ $task  [pending work]    Review cache
     expect_error 3 --root receiver dismiss "$task" --withdraw
     "$bin" --root sender dismiss "$task" --withdraw >/dev/null
     expect_error 4 --root receiver dismiss "$task"
-    replacement=$(propose)
+    replacement=$(suggest)
     test "$replacement" != "$task"
     "$bin" --root receiver dismiss "$note" --message "Already fixed" >/dev/null
-    test "$("$bin" --root sender list --proposals --both --status dismissed)" = "$note  [dismissed finding]  Review cache
+    test "$("$bin" --root sender list --outbox --status dismissed)" = "$note  [dismissed finding]  Review cache
   To:               $receiver
   Reason:           Already fixed"
-    propose --type finding --json | jq -e --arg id "$note" '
+    suggest --type finding --json | jq -e --arg id "$note" '
         .result | .id == $id and .status == "dismissed" and .reason == "Already fixed"' >/dev/null
-    revised=$(propose --type finding --resubmit)
+    revised=$(suggest --type finding --resubmit)
     test "$revised" != "$note"
     expect_error 3 --root sender review "$revised" --request --message "Wrong side"
     "$bin" --root receiver review "$revised" --request --reviewer Bob --message "Which version?" >/dev/null
     "$bin" --root receiver review "$revised" --reviewer Alice --message "Private review" >/dev/null
-    "$bin" --root sender list --proposals --both --json | jq -e --arg id "$revised" '
+    "$bin" --root sender list --outbox --json | jq -e --arg id "$revised" '
         .result[] | select(.id == $id) | .request == "Which version?" and .status == "pending"' >/dev/null
     "$bin" --root sender review "$revised" --reply --section Results --message "Reproduced" >/dev/null &
     pid=$!
@@ -1223,13 +1227,13 @@ $task  [pending work]    Review cache
         "$bin" --root "$dir" search Evidence >/dev/null
         test -z "$(git -C "$dir" status --porcelain)"
     done
-    "$bin" --root sender list --proposals --both --json >sent
-    "$bin" --root receiver list --proposals --both --all --json | jq -e --slurpfile sent sent '
+    "$bin" --root sender list --outbox --all --json >sent
+    "$bin" --root receiver list --inbox --all --json | jq -e --slurpfile sent sent '
         all(.result[]; .box == "inbox") and all($sent[0].result[]; .box == "outbox")
         and (.result | map(del(.box))) == ($sent[0].result | map(del(.box)))' >/dev/null
-    "$bin" --root sender list --proposals --both --status dismissed --json | jq -e '
+    "$bin" --root sender list --outbox --status dismissed --json | jq -e '
         .result | length == 2 and .[1].reason == "Already fixed"' >/dev/null
-    "$bin" --root receiver list --proposals --both --json | jq -e --arg id "$revised" '.result | map(.id) == [$id]' >/dev/null
+    "$bin" --root receiver list --inbox --json | jq -e --arg id "$revised" '.result | map(.id) == [$id]' >/dev/null
     expect_error 3 --root sender accept "$revised"
     expect_error 4 --root receiver accept "$note"
     expect_error 4 --root receiver accept "$task"
@@ -1250,7 +1254,7 @@ $task  [pending work]    Review cache
         .result.history | map(.event) == ["submitted","changes_requested","review","follow_up","follow_up","accepted"]
         and .[0].revision == null and .[2].text == "Private review" and .[2].reviewer == "Alice"
         and .[2].branch == $branch and .[-1].record_id == $id and (.[-1].revision | length) == 64' >/dev/null
-    "$bin" --root receiver list --proposals --both --status accepted | grep -Fxq "  Record:           $accepted"
+    "$bin" --root receiver list --inbox --status accepted | grep -Fxq "  Record:           $accepted"
     record=".lorebin/records/$accepted/RECORD.md"
     test "$(grep -Ec 'Private review|Which version|Version 2|Alice' "receiver/$record")" = 0
     grep -Fxq -- "- ORIGIN: $sender/$source_id" "receiver/$record"
@@ -1258,13 +1262,13 @@ $task  [pending work]    Review cache
     grep -Fxq -- "- TYPE: finding" "receiver/$record"
     "$bin" --root receiver search expired --json 2>err | jq -e --arg id "$accepted" '.result.matches[0].record.id == $id' >/dev/null
     grep -q "$sender" err
-    test -z "$("$bin" --root receiver list --proposals --both)"
+    test -z "$("$bin" --root receiver list --inbox)"
     test "$(git -C receiver status --porcelain -uall)" = "?? $record"
     expect_error 4 --root clone accept "$revised"
     test -z "$(git -C clone status --porcelain)"
     mv offline sender
     "$bin" --root sender project --connect "$receiver" >/dev/null
-    propose --type finding --json | jq -e --arg id "$accepted" '.result.status == "accepted" and .result.record_id == $id' >/dev/null
+    suggest --type finding --json | jq -e --arg id "$accepted" '.result.status == "accepted" and .result.record_id == $id' >/dev/null
     test -z "$(git -C sender status --porcelain)"
     mv receiver moved
     test "$("$bin" --root moved accept "$revised")" = "$accepted"
@@ -1294,7 +1298,7 @@ mkdir temporary-senders
     mkdir Agent_Run
     "$bin" --root Agent_Run project --init >/dev/null
     "$bin" --root receiver list --json | jq -e --arg sender "$sender" '
-        .result.proposals[0] | .sender == $sender and .sender_name == "agent-run"' >/dev/null
+        .result.suggestions[0] | .sender == $sender and .sender_name == "agent-run"' >/dev/null
     "$bin" --root receiver show "$task" | grep -Fxq "  agent-run ($sender)"
     "$bin" --root receiver show "$task" --history | grep -Fxq "  From:             agent-run ($sender)"
     "$bin" --root receiver show "$task" --full --json | jq -e --arg sender "$sender" --arg source "$source_id" '
@@ -1310,7 +1314,7 @@ mkdir temporary-senders
     "$bin" --root receiver doctor
     cp -R receiver/.lorebin scratch/
     source_id=$("$bin" --root scratch add "Scratch evidence" --message "Private notes")
-    task=$("$bin" --root scratch add "Check the output" --propose --source "$source_id" --message "Compare output with the fixture.")
+    task=$("$bin" --root scratch add "Check the output" --inbox --source "$source_id" --message "Compare output with the fixture.")
     mv scratch scratch-offline
     "$bin" project --forget scratch >/dev/null
     "$bin" --root receiver show "$task" | grep -Fxq "  scratch ($receiver)"
@@ -1323,35 +1327,35 @@ mkdir temporary-senders
     "$bin" --root receiver doctor
 )
 
-mkdir add-proposal
+mkdir add-suggestion
 (
-    cd add-proposal
-    export XDG_DATA_HOME="$tmp/add-proposal-data"
+    cd add-suggestion
+    export XDG_DATA_HOME="$tmp/add-suggestion-data"
     "$bin" project --init >/dev/null
-    expect_error 2 add --propose
-    expect_error 2 add --propose "Bad type" --type task
-    expect_error 2 add --propose "Multiple types" --type work --type finding
-    expect_error 2 add --propose "Private" --draft
-    expect_error 2 add --propose "Bad check" --type finding --require-check
-    test -z "$("$bin" list --proposals --all)"
-    task=$("$bin" add --propose "Improve search performance")
+    expect_error 2 add --inbox
+    expect_error 2 add --inbox "Bad type" --type task
+    expect_error 2 add --inbox "Multiple types" --type work --type finding
+    expect_error 2 add --inbox "Private" --draft
+    expect_error 2 add --inbox "Bad check" --type finding --require-check
+    test -z "$("$bin" list --inbox --all)"
+    task=$("$bin" add --inbox "Improve search performance")
     echo "$task" | grep -Eq '^s-[0-9a-hjkmnp-tv-z]{12}$'
-    test "$task" = "$("$bin" add "Improve search performance" --propose)"
-    "$bin" add --propose "Improve search performance" --type work --json | jq -e --arg id "$task" '
+    test "$task" = "$("$bin" add "Improve search performance" --inbox)"
+    "$bin" add --inbox "Improve search performance" --type work --json | jq -e --arg id "$task" '
         .result | .id == $id and .type == "work" and .status == "pending" and .box == "inbox"' >/dev/null
     "$bin" list --json | jq -e --arg id "$task" '
-        .result | .work == [] and .records == [] and [.proposals[].id] == [$id]' >/dev/null
-    expect_error 4 add --propose "Improve search performance" --check
+        .result | .work == [] and .records == [] and [.suggestions[].id] == [$id]' >/dev/null
+    expect_error 4 add --inbox "Improve search performance" --check
     printf '%s\n' 'echo "Compare warm and cold caches." >"$1"' >editor.sh
     export VISUAL="sh editor.sh"
-    note=$("$bin" add --propose "Measure cache hits" --edit --require-check --tag benchmark --quiet)
+    note=$("$bin" add --inbox "Measure cache hits" --edit --require-check --tag benchmark --quiet)
     "$bin" show "$note" --full --json | jq -e '
         .result | .type == "work" and .tags == ["benchmark"] and (.properties | contains("CHECK: required"))
         and (.body | contains("Compare warm and cold caches."))' >/dev/null
     "$bin" list --type work --json | jq -e '.result == []' >/dev/null
     saved=$("$bin" accept "$task")
     test "$saved" = "$("$bin" list --type work --quiet)"
-    "$bin" add --propose "Improve search performance" --json | jq -e --arg id "$task" '
+    "$bin" add --inbox "Improve search performance" --json | jq -e --arg id "$task" '
         .result | .id == $id and .status == "accepted"' >/dev/null
 )
 
@@ -1360,26 +1364,26 @@ mkdir typed-inbox
     cd typed-inbox
     export XDG_DATA_HOME="$tmp/typed-data"
     "$bin" project --init >/dev/null
-    decision=$("$bin" add "Limit retries" --type decision --subject retry.limit --when env=test --value 3 --rationale "Bound delays" --recheck "After an outage" --propose --file retry --tag policy)
-    observation=$("$bin" add "Retry counts" --metric retries=2 --command replay --propose)
-    finding=$("$bin" add --type finding "Retries work" --evidence "Replay passed" --propose)
-    constraint=$("$bin" add "Cap the wait" --type constraint --value "10 seconds" --propose)
-    work=$("$bin" add "Replay errors" --next "Check timeout" --propose)
-    test "$work" = "$("$bin" add --propose "Replay errors" --next "Check timeout")"
-    test "$decision" = "$("$bin" add --propose "Limit retries" --type decision --subject retry.limit --when env=test --value 3 --rationale "Bound delays" --recheck "After an outage" --file retry --tag policy)"
-    test "$observation" = "$("$bin" add --propose "Retry counts" --metric retries=2 --command replay)"
-    test "$finding" = "$("$bin" add --propose "Retries work" --type finding --evidence "Replay passed")"
-    test "$constraint" = "$("$bin" add --propose "Cap the wait" --type constraint --value "10 seconds")"
+    decision=$("$bin" add "Limit retries" --type decision --subject retry.limit --when env=test --value 3 --rationale "Bound delays" --recheck "After an outage" --inbox --file retry --tag policy)
+    observation=$("$bin" add "Retry counts" --metric retries=2 --command replay --inbox)
+    finding=$("$bin" add --type finding "Retries work" --evidence "Replay passed" --inbox)
+    constraint=$("$bin" add "Cap the wait" --type constraint --value "10 seconds" --inbox)
+    work=$("$bin" add "Replay errors" --next "Check timeout" --inbox)
+    test "$work" = "$("$bin" add --inbox "Replay errors" --next "Check timeout")"
+    test "$decision" = "$("$bin" add --inbox "Limit retries" --type decision --subject retry.limit --when env=test --value 3 --rationale "Bound delays" --recheck "After an outage" --file retry --tag policy)"
+    test "$observation" = "$("$bin" add --inbox "Retry counts" --metric retries=2 --command replay)"
+    test "$finding" = "$("$bin" add --inbox "Retries work" --type finding --evidence "Replay passed")"
+    test "$constraint" = "$("$bin" add --inbox "Cap the wait" --type constraint --value "10 seconds")"
     test -z "$("$bin" list --records --all)"
-    test -z "$("$bin" list --proposals --sent --all)"
+    test -z "$("$bin" list --outbox --all)"
     "$bin" list --type work --json | jq -e '.result == []' >/dev/null
     "$bin" resolve retry.limit --when env=test --json | jq -e '.result.status == "unknown"' >/dev/null
-    "$bin" list --proposals --reverse --json | jq -e '
+    "$bin" list --inbox --reverse --json | jq -e '
         .result | map(.type) == ["decision","observation","finding","constraint","work"]
         and all(.state == "suggested" and .status == "pending" and .box == "inbox" and .body == null)' >/dev/null
-    "$bin" list --proposals --type decision --status pending --file retry --tag policy --json | jq -e --arg d "$decision" '.result | map(.id) == [$d]' >/dev/null
-    "$bin" list --proposals --type decision | grep -Eq '^  Proposed value: +3$'
-    "$bin" show "$decision" --full | grep -Eq '^  Proposed value: +3$'
+    "$bin" list --inbox --type decision --status pending --file retry --tag policy --json | jq -e --arg d "$decision" '.result | map(.id) == [$d]' >/dev/null
+    "$bin" list --inbox --type decision | grep -Eq '^  Suggested value: +3$'
+    "$bin" show "$decision" --full | grep -Eq '^  Suggested value: +3$'
     "$bin" show "$decision" --json | jq -e '
         .result | .subject == "retry.limit" and .conditions == [{"name":"env","value":"test"}]
         and .content.decision == {"value":"3","rationale":"Bound delays","recheck":"After an outage"}' >/dev/null
@@ -1388,10 +1392,10 @@ mkdir typed-inbox
     "$bin" show "$constraint" --json | jq -e '.result.content.constraint.rule == "10 seconds"' >/dev/null
     "$bin" show "$work" --json | jq -e '.result.content.work.next == "Check timeout"' >/dev/null
     expect_error 2 show --handoff "$work"
-    expect_error 2 add "Broken" --type decision --metric retries=1 --propose
+    expect_error 2 add "Broken" --type decision --metric retries=1 --inbox
     expect_error 4 add "Limit retries" --type decision --check
     "$bin" search --similar "Limit retries" --type decision --json | jq -e --arg d "$decision" '.result[0] | .id == $d and .scope == "inbox"' >/dev/null
-    test "$("$bin" add --type finding "Retries work" --propose --evidence "Replay passed")" = "$finding"
+    test "$("$bin" add --type finding "Retries work" --inbox --evidence "Replay passed")" = "$finding"
     expect_error 4 accept "$observation" --type decision
     expect_error 2 accept "$observation" --type observation --type decision
     expect_error 2 accept "$decision" --json
@@ -1407,12 +1411,12 @@ mkdir typed-inbox
             and .content == $s[0].result.content and .subject == $s[0].result.subject
             and .conditions == $s[0].result.conditions' >/dev/null
     done
-    test -z "$("$bin" list --proposals)"
-    "$bin" list --proposals --status accepted --json | jq -e '.result | length == 5' >/dev/null
+    test -z "$("$bin" list --inbox)"
+    "$bin" list --inbox --status accepted --json | jq -e '.result | length == 5' >/dev/null
     old=$("$bin" show "$decision" --json | jq -r .result.record_id)
-    expect_error 2 add "Other limit" --type decision --subject other --supersedes "$old" --propose
-    replacement=$("$bin" add "Reduce retries" --type decision --subject retry.limit --when env=test --value 2 --supersedes "$old" --propose)
-    measurement=$("$bin" add "Failed after two retries" --subject retry.limit --metric retries=2 --propose)
+    expect_error 2 add "Other limit" --type decision --subject other --supersedes "$old" --inbox
+    replacement=$("$bin" add "Reduce retries" --type decision --subject retry.limit --when env=test --value 2 --supersedes "$old" --inbox)
+    measurement=$("$bin" add "Failed after two retries" --subject retry.limit --metric retries=2 --inbox)
     "$bin" accept "$measurement" --type observation >/dev/null
     "$bin" recall --subject retry.limit --when env=test --limit 1 --json | jq -e --arg old "$old" '
         .result | .resolution.value=="3" and .matches[0].record.id==$old' >/dev/null
@@ -1422,66 +1426,66 @@ mkdir typed-inbox
     "$bin" resolve retry.limit --when env=test --json | jq -e '.result.value == "2"' >/dev/null
 )
 
-mkdir edit-proposal
+mkdir edit-suggestion
 (
-    cd edit-proposal
-    export XDG_DATA_HOME="$tmp/edit-proposal-data"
+    cd edit-suggestion
+    export XDG_DATA_HOME="$tmp/edit-suggestion-data"
     "$bin" project --init >/dev/null
     source_id=$("$bin" add --type finding "Evidence" --slug evidence)
-    propose_work() {
-        "$bin" add --propose --source "$source_id" --tag cache --file src/a "$@"
+    suggest_work() {
+        "$bin" add --inbox --source "$source_id" --tag cache --file src/a "$@"
     }
-    proposal=$(propose_work "Check cache")
-    short=$(printf '%.6s' "$proposal")
-    "$bin" edit "$proposal" --slug cache-check --add-tag review >/dev/null
-    "$bin" review "$proposal" --message "Private note" >/dev/null
+    suggestion=$(suggest_work "Check cache")
+    short=$(printf '%.6s' "$suggestion")
+    "$bin" edit "$suggestion" --slug cache-check --add-tag review >/dev/null
+    "$bin" review "$suggestion" --message "Private note" >/dev/null
     export VISUAL="sh edit.sh" EDITOR=false
     printf '%s\n' 'grep -Fxq "# Check cache" "$1" || exit 1' \
         'printf "# Check expiry\n\n## Next step\n\nRun tests.\n" >"$1"' >edit.sh
     expect_error 2 edit "$short" --message "Conflicting input" --stdin </dev/null
-    "$bin" edit "$short" --json | jq -e --arg id "$proposal" '
+    "$bin" edit "$short" --json | jq -e --arg id "$suggestion" '
         .result | .id == $id and .status == "pending" and .title == "Check expiry"' >/dev/null
     "$bin" show cache-check --full --json | jq -e --arg source "$source_id" '
         .result | .source == $source and .local_tags == ["review"] and .tags == ["cache"]
         and .files == ["src/a"] and .content.work.next == "Run tests."
         and [.evidence[].text] == ["Private note"]' >/dev/null
     "$bin" list --type work --json | jq -e '.result == []' >/dev/null
-    test "$proposal" = "$(propose_work "Check expiry" --next "Run tests.")"
-    original=$(propose_work "Check cache")
-    test "$original" != "$proposal"
+    test "$suggestion" = "$(suggest_work "Check expiry" --next "Run tests.")"
+    original=$(suggest_work "Check cache")
+    test "$original" != "$suggestion"
     expect_error 4 edit "$original" --title "Check expiry" --message "$(printf '## Next step\n\nRun tests.')"
     "$bin" dismiss "$original" >/dev/null
     expect_error 4 edit "$original"
     printf '%s\n' 'grep -Fxq "Run tests." "$1"' >edit.sh
-    test "$proposal" = "$("$bin" edit cache-check)"
-    test "$proposal" = "$("$bin" edit "$proposal")"
+    test "$suggestion" = "$("$bin" edit cache-check)"
+    test "$suggestion" = "$("$bin" edit "$suggestion")"
     printf '%s\n' 'echo "Missing title" >"$1"' >edit.sh
     expect_error 2 edit cache-check
     printf '%s\n' 'exit 1' >edit.sh
     expect_error 1 edit cache-check
     expect_error 4 edit cache-check --title "Conflicting label" --slug evidence
-    "$bin" show "$proposal" --history --json | jq -e '
+    "$bin" show "$suggestion" --history --json | jq -e '
         .result.history | map(.event) == ["submitted","review","edited"]
         and .[0].title == "Check cache" and .[0].text == ""
         and .[2].title == "Check expiry" and .[2].text == "## Next step\n\nRun tests."' >/dev/null
-    export bin proposal
-    printf '%s\n' '"$bin" edit "$proposal" --title "Concurrent edit" >/dev/null' \
+    export bin suggestion
+    printf '%s\n' '"$bin" edit "$suggestion" --title "Concurrent edit" >/dev/null' \
         'echo "# Stale" >"$1"' >edit.sh
     expect_error 5 edit cache-check
-    "$bin" show "$proposal" --json | jq -e '.result.title == "Concurrent edit"' >/dev/null
-    printf 'Final text.' | "$bin" edit "$proposal" --stdin --title "Final title" >/dev/null
-    "$bin" edit "$proposal" --message "Temporary text." >/dev/null
-    "$bin" edit "$proposal" --message "Final text." >/dev/null
-    "$bin" show "$proposal" --history --json | jq -e '
+    "$bin" show "$suggestion" --json | jq -e '.result.title == "Concurrent edit"' >/dev/null
+    printf 'Final text.' | "$bin" edit "$suggestion" --stdin --title "Final title" >/dev/null
+    "$bin" edit "$suggestion" --message "Temporary text." >/dev/null
+    "$bin" edit "$suggestion" --message "Final text." >/dev/null
+    "$bin" show "$suggestion" --history --json | jq -e '
         .result.history | .[-1].title == "Final title"
         and ([.[] | select(.event == "edited") | .text][-3:] == ["Final text.","Temporary text.","Final text."])' >/dev/null
-    printf '%s\n' '"$bin" accept "$proposal" >accepted' 'echo "# Too late" >"$1"' >edit.sh
+    printf '%s\n' '"$bin" accept "$suggestion" >accepted' 'echo "# Too late" >"$1"' >edit.sh
     expect_error 4 edit cache-check
     expect_error 4 edit cache-check --title "Too late"
     "$bin" show "$(cat accepted)" --format markdown >saved
     grep -Fxq '# Final title' saved
     grep -Fxq 'Final text.' saved
-    grep -Fxq -- "- SUGGESTION: $proposal" saved
+    grep -Fxq -- "- SUGGESTION: $suggestion" saved
     test -z "$(find .lorebin/cache -name 'edit-*.md')"
 )
 
@@ -1496,13 +1500,13 @@ mkdir local-inbox
     git clone -q . ../inbox-clone
     expect_error 2 add Bad --resubmit
     expect_error 2 add Bad --stdin </dev/null
-    task=$("$bin" add --propose "Inspect zircon")
-    test "$("$bin" add --propose "Inspect zircon")" = "$task"
+    task=$("$bin" add --inbox "Inspect zircon")
+    test "$("$bin" add --inbox "Inspect zircon")" = "$task"
     "$bin" show "$task" --full --json | jq -e '
         .result | .sender == .recipient and .source == null and .body == "" and .type == "work"' >/dev/null
-    test "$("$bin" --root ../inbox-clone list --proposals --both)" = "$task  [pending work]    Inspect zircon"
+    test "$("$bin" --root ../inbox-clone list --inbox)" = "$task  [pending work]    Inspect zircon"
     test -z "$(git status --porcelain -- .lorebin)"
-    "$bin" list --proposals --both --all --json | jq -e --arg task "$task" '.result | map(.id) == [$task]' >/dev/null
+    "$bin" list --inbox --all --json | jq -e --arg task "$task" '.result | map(.id) == [$task]' >/dev/null
     expect_error 3 dismiss "$task" --withdraw
     "$bin" --root ../inbox-clone review "$task" --request --message "Which checkout?" >/dev/null
     "$bin" show "$task" --json | jq -e '.result.request == "Which checkout?"' >/dev/null
@@ -1519,15 +1523,15 @@ mkdir local-inbox
     test "$(grep -Ec '^- (ORIGIN|SOURCE):' "$record")" = 0
     test "$("$bin" list --ready)" = "$accepted  [open work]       Inspect zircon"
 
-    propose_note() {
+    suggest_note() {
         printf '## Finding\n\nCheck the expiry.\n' |
-            "$bin" add --propose "Cache" --source "$(printf '%.6s' "$accepted")" --type finding --file src/a --tag cache --tag checks --stdin "$@"
+            "$bin" add --inbox "Cache" --source "$(printf '%.6s' "$accepted")" --type finding --file src/a --tag cache --tag checks --stdin "$@"
     }
-    note=$(propose_note --file src/b)
+    note=$(suggest_note --file src/b)
     here=$(cat .lorebin/id)
     test "$("$bin" show "$note")" = "Cache
 
-$note · pending proposal · finding
+$note · pending suggestion · finding
 
 From
   local-inbox ($here)
@@ -1543,7 +1547,7 @@ Tags
 
 Source
   $accepted"
-    other=$(propose_note)
+    other=$(suggest_note)
     test "$other" != "$note"
     "$bin" dismiss "$other" >/dev/null
     test "$("$bin" show "$note" --full)" = "$note  [pending finding]
@@ -1563,7 +1567,7 @@ Check the expiry."
     "$bin" --root ../inbox-clone edit "$note" --slug cache-review >/dev/null
     "$bin" --root ../inbox-clone review "$note" --section Findings --message "Check again." >/dev/null
     "$bin" review cache-review --section Findings --message "Check again." >/dev/null
-    test "$(propose_note --file src/b)" = "$note"
+    test "$(suggest_note --file src/b)" = "$note"
     test "$("$bin" show cache-review --full | grep -c '^Check again.$')" = 1
     saved=$("$bin" accept cache-review)
     "$bin" --root ../inbox-clone show cache-review --history --json | jq -e --arg id "$saved" '
@@ -1577,16 +1581,16 @@ Check the expiry."
     grep -Fxq -- '- TAGS: cache, checks' "$record"
     grep -Fxq -- '- TYPE: finding' "$record"
     test "$(grep -c '^- ORIGIN:' "$record")" = 0
-    test -z "$("$bin" list --proposals --both)"
+    test -z "$("$bin" list --inbox)"
     "$bin" list --records | grep -Fxq "$saved  [finding]         Cache"
-    qualified=$("$bin" add --propose "Check zircon" --source "$here/$accepted")
+    qualified=$("$bin" add --inbox "Check zircon" --source "$here/$accepted")
     expect_error 3 --root ../inbox-clone accept "$qualified"
     saved=$("$bin" accept "$qualified")
     grep -Fxq -- "- SOURCE: $here/$accepted" ".lorebin/records/$saved/RECORD.md"
     long_title="Move the JUPITER environment's bytecode cache off scratch"
-    first=$("$bin" add --propose "Inspect the scratch directory")
-    last=$("$bin" add --propose "$long_title")
-    "$bin" list --proposals --both >listing
+    first=$("$bin" add --inbox "Inspect the scratch directory")
+    last=$("$bin" add --inbox "$long_title")
+    "$bin" list --inbox >listing
     printf '%s\n' "$last  [pending work]    $long_title" "$first  [pending work]    Inspect the scratch directory" | cmp - listing
     direct=$(printf '## Details\n\nDirect body.' | "$bin" add "Direct note" --type finding --file src/a --stdin)
     grep -Fxq 'Direct body.' ".lorebin/records/$direct/RECORD.md"
@@ -1635,7 +1639,7 @@ mkdir unfinished-blocks
 (
     cd unfinished-blocks
     "$bin" project --init >/dev/null
-    suggestion=$("$bin" add --propose "Additional evidence")
+    suggestion=$("$bin" add --inbox "Additional evidence")
     check_unfinished_block() {
         target=$(printf '## Example\n\n%s\nSample\n' "$1" | "$bin" add "Check headings" --stdin)
         record=".lorebin/records/$target/RECORD.md"
@@ -1666,24 +1670,24 @@ mkdir inbox-citations
     source_id=$("$bin" --root library add "Restore time zone" --slug restore-zone)
     "$bin" --root library finish "$("$bin" --root library claim "$source_id")" >/dev/null
     target="$library/$source_id"
-    expect_error 2 add --propose Bad --source "bad_name/$source_id"
-    expect_error 3 add --propose Bad --source "p-bad/$source_id"
-    expect_error 3 add --propose Bad --source "$library/missing"
-    suggestion=$("$bin" add --propose "Check dates" --source "$library/restore-zone")
-    test "$("$bin" add --propose "Check dates" --source "$target")" = "$suggestion"
-    test "$("$bin" add --propose "Check dates" --source "$library/$(printf '%.6s' "$source_id")")" = "$suggestion"
-    "$bin" list --proposals --both --json | jq -e --arg target "$target" '
+    expect_error 2 add --inbox Bad --source "bad_name/$source_id"
+    expect_error 3 add --inbox Bad --source "p-bad/$source_id"
+    expect_error 3 add --inbox Bad --source "$library/missing"
+    suggestion=$("$bin" add --inbox "Check dates" --source "$library/restore-zone")
+    test "$("$bin" add --inbox "Check dates" --source "$target")" = "$suggestion"
+    test "$("$bin" add --inbox "Check dates" --source "$library/$(printf '%.6s' "$source_id")")" = "$suggestion"
+    "$bin" list --inbox --json | jq -e --arg target "$target" '
         .result | length == 1 and all(.sender == .recipient and .source == $target)' >/dev/null
     "$bin" show "$suggestion" --full | grep -Fxq "  Source:           $target"
-    test -z "$("$bin" --root library list --proposals --both --all)"
+    test -z "$("$bin" --root library list --inbox --all)"
     expect_error 3 --root library show "$suggestion"
     cp -R library fork
     fork=$("$bin" --root fork project --fork --json | jq -er .result.id)
-    other=$("$bin" add --propose "Check dates" --source "$fork/$source_id")
+    other=$("$bin" add --inbox "Check dates" --source "$fork/$source_id")
     test "$other" != "$suggestion"
     "$bin" --root library edit "$source_id" --slug reset-zone >/dev/null
     mv library offline
-    expect_error 3 add --propose Bad --source "$target"
+    expect_error 3 add --inbox Bad --source "$target"
     accepted=$("$bin" accept "$suggestion")
     test "$("$bin" accept "$suggestion")" = "$accepted"
     record=".lorebin/records/$accepted/RECORD.md"
@@ -1746,12 +1750,12 @@ mkdir references
     "$bin" --root other project >/dev/null
     check_links "ambiguous project"
     expect_error 4 --root local add Bad --source "$target"
-    expect_error 4 --root local add --propose Bad --source "$target"
+    expect_error 4 --root local add --inbox Bad --source "$target"
     "$bin" project --prefer other >/dev/null
     rm "other/$record"
     check_links "missing target"
     expect_error 3 --root local add Bad --source "$target"
-    expect_error 3 --root local add --propose Bad --source "$target"
+    expect_error 3 --root local add --inbox Bad --source "$target"
     mv other offline
     check_links "project unavailable"
     "$bin" project --prefer moved >/dev/null
@@ -1960,12 +1964,12 @@ test -z "$(grep 000000000124 many.after)"
 test "$(grep -c . many.after)" = 299
 "$bin" --root many search Edited | grep -q 000000000123
 policy=$("$bin" --root many add "Archive tasks" --type decision --file archive.zig)
-proposal=$("$bin" --root many add "Delete tasks" --type decision --supersedes "$policy")
-printf -- '- STATUS: In Review\n' >>"many/.lorebin/records/$proposal/RECORD.md"
-"$bin" --root many sync "$proposal" >/dev/null
+suggestion=$("$bin" --root many add "Delete tasks" --type decision --supersedes "$policy")
+printf -- '- STATUS: In Review\n' >>"many/.lorebin/records/$suggestion/RECORD.md"
+"$bin" --root many sync "$suggestion" >/dev/null
 "$bin" --root many search tasks --file archive.zig --json >ranked
-jq -e --arg policy "$policy" --arg proposal "$proposal" '
-    [.result.matches[:2][].record.id] == [$policy, $proposal]' ranked >/dev/null
+jq -e --arg policy "$policy" --arg suggestion "$suggestion" '
+    [.result.matches[:2][].record.id] == [$policy, $suggestion]' ranked >/dev/null
 "$bin" --root many search "tasks nonexistentword" --file archive.zig --json | cmp - ranked
 rm -rf many many.before many.after
 mkdir -p clone/.lorebin/records/001234567892/RECORD.md
@@ -2108,25 +2112,25 @@ mkdir -p replacements/.lorebin
     mixed=$("$bin" add "Change retention" --type finding)
     printf -- '- SUPERSEDES: %s\n' "$task" >>".lorebin/records/$followup/RECORD.md"
     printf -- '- SUPERSEDES: %s\n' "$decision" >>".lorebin/records/$mixed/RECORD.md"
-    proposal=$("$bin" add "Keep three backups" --type decision --supersedes "$decision")
-    printf -- '- STATUS: PROPOSED\n' >>".lorebin/records/$proposal/RECORD.md"
+    suggestion=$("$bin" add "Keep three backups" --type decision --supersedes "$decision")
+    printf -- '- STATUS: SUGGESTED\n' >>".lorebin/records/$suggestion/RECORD.md"
     draft=$("$bin" add "Restore from the cloud" --type finding --supersedes "$update")
     printf -- '- STATUS: Draft\n' >>".lorebin/records/$draft/RECORD.md"
     "$bin" sync >/dev/null
-    "$bin" search snapshots --json | jq -e --arg decision "$decision" --arg update "$update" --arg mixed "$mixed" --arg proposal "$proposal" '
-        [.result.matches[].record.id] | .[:2] == [$decision, $update] and (.[2:] | sort) == ([$mixed, $proposal] | sort)' >/dev/null
+    "$bin" search snapshots --json | jq -e --arg decision "$decision" --arg update "$update" --arg mixed "$mixed" --arg suggestion "$suggestion" '
+        [.result.matches[].record.id] | .[:2] == [$decision, $update] and (.[2:] | sort) == ([$mixed, $suggestion] | sort)' >/dev/null
     "$bin" list --type work --updated --json | jq -e --arg a "$task" --arg b "$followup" '.result | map(.id) | sort == ([$a,$b] | sort)' >/dev/null
     "$bin" list --records --json | jq -e --arg note "$note" '(.result | length) == 5 and all(.result[]; .id != $note)' >/dev/null
     "$bin" show "$note" --json | jq -e --arg update "$update" '.result.superseded_by == [$update]' >/dev/null
     "$bin" show "$decision" --json | jq -e '.result.superseded_by == []' >/dev/null
-    "$bin" search backups --json | jq -e --arg decision "$decision" --arg proposal "$proposal" '
-        [.result.matches[].record.id] == [$proposal, $decision]' >/dev/null
+    "$bin" search backups --json | jq -e --arg decision "$decision" --arg suggestion "$suggestion" '
+        [.result.matches[].record.id] == [$suggestion, $decision]' >/dev/null
     "$bin" search review --json | jq -e --arg task "$task" --arg followup "$followup" '
         [.result.matches[].record.id] == [$task, $followup]' >/dev/null
     sort >expected <<EOF
 .lorebin/records/$followup/RECORD.md:7: work cannot supersede $task
 .lorebin/records/$mixed/RECORD.md:6: cannot supersede a record of another type $decision
-.lorebin/records/$proposal/RECORD.md:6: unapproved record cannot supersede $decision
+.lorebin/records/$suggestion/RECORD.md:6: unapproved record cannot supersede $decision
 .lorebin/records/$draft/RECORD.md:6: unapproved record cannot supersede $update
 EOF
     expect_problems
@@ -2183,7 +2187,7 @@ mkdir -p removal/project
     expect_error 2 --root project remove "$project/$task"
     expect_error 2 --root project remove "$project"
     expect_error 2 --root project remove "$task" --force
-    suggestion=$(run_in_checkout add --propose "Keep suggestion")
+    suggestion=$(run_in_checkout add --inbox "Keep suggestion")
     expect_error 2 --root project remove "$suggestion"
     child=$(run_in_checkout add "Check prerequisites" --depends-on "$task")
     expect_error 2 --root project remove throwaway
@@ -2437,10 +2441,10 @@ mkdir duplicates
     "$bin" add --check "Improve cache tests" --file src/cache >/dev/null
     "$bin" add --check "Fix cache corruption" --type finding >/dev/null
     "$bin" add "Fix cache corruption" >/dev/null
-    pending=$("$bin" add --propose --check "Compare backup directories")
+    pending=$("$bin" add --inbox --check "Compare backup directories")
     expect_error 4 add --check "Compare backup directories"
     grep -Fq "$pending" err
-    expect_error 4 add --propose --check "Fix cache corruption"
+    expect_error 4 add --inbox --check "Fix cache corruption"
     expect_error 2 add --to "$(cat .lorebin/id)" --check "Bad"
     "$bin" dismiss "$pending" >/dev/null
     "$bin" add --check "Compare backup directories" >/dev/null
@@ -2503,13 +2507,13 @@ mkdir similar-inbox
     "$bin" --root peer project --connect "$here" >/dev/null
     evidence=$("$bin" --root peer add "Evidence")
     incoming=$(echo "Check both." | "$bin" --root peer add --to "$here" "Copper relay" --source "$evidence" --stdin)
-    other=$("$bin" add --propose "Check wiring" --file second --file second)
-    both=$("$bin" add --propose "Copper" --type finding --file first)
-    "$bin" add --propose "Copper mine" >/dev/null
-    echo "Quartz" | "$bin" add --propose "Unrelated" --stdin >/dev/null
-    dismissed=$("$bin" add --propose "Copper relay" --file second)
+    other=$("$bin" add --inbox "Check wiring" --file second --file second)
+    both=$("$bin" add --inbox "Copper" --type finding --file first)
+    "$bin" add --inbox "Copper mine" >/dev/null
+    echo "Quartz" | "$bin" add --inbox "Unrelated" --stdin >/dev/null
+    dismissed=$("$bin" add --inbox "Copper relay" --file second)
     "$bin" dismiss "$dismissed" >/dev/null
-    previous=$("$bin" add --propose "Copper relay" --type finding --file second)
+    previous=$("$bin" add --inbox "Copper relay" --type finding --file second)
     accepted=$("$bin" accept "$previous")
     local_source=$("$bin" add "Evidence")
     echo "Try again." | "$bin" add --to "$peer" "Quartz" --source "$local_source" --stdin >/dev/null
@@ -2542,7 +2546,7 @@ mkdir similar-worktrees
     git -C a add .lorebin
     git -C a -c user.name=Tester -c user.email=test@example.org -c commit.gpgsign=false commit -qm "Share task"
     git -C a worktree add -q -b topic ../b
-    pending=$("$bin" --root a add --propose "Duplicate writes" --file src/cache)
+    pending=$("$bin" --root a add --inbox "Duplicate writes" --file src/cache)
     "$bin" --root b search --similar "Duplicate writes" --json | jq -e --arg id "$pending" '
         (.incomplete | not) and (.result | length == 1 and .[0].id == $id and .[0].scope == "inbox")' >/dev/null
     "$bin" --root b search --similar --id "$pending" --json | jq -e '.result == []' >/dev/null
@@ -2574,8 +2578,8 @@ mkdir similar-worktrees
     git clone -q a fork
     peer=$("$bin" --root fork project --fork --json | jq -r .result.id)
     "$bin" --root fork finish "$("$bin" --root fork claim "$shared")" >/dev/null
-    "$bin" --root fork add --propose "Cobalt private" >/dev/null
-    "$bin" --root b add --propose "Cobalt local" >/dev/null
+    "$bin" --root fork add --inbox "Cobalt private" >/dev/null
+    "$bin" --root b add --inbox "Cobalt local" >/dev/null
     "$bin" --root b project --connect "$peer" >/dev/null
     "$bin" --root b search --similar Cobalt --worktrees --json | jq -e '.result | length == 2 and all(.project.local)' >/dev/null
     "$bin" --root b search --similar Cobalt --json | jq -e --arg here "$here" --arg peer "$peer" --arg id "$shared" '

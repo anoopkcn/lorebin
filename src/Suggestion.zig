@@ -115,7 +115,7 @@ pub fn counts(r: Registry, project: Str) !Counts {
 }
 
 pub const ListFilter = struct {
-    box: ?Box = null,
+    box: Box,
     status: ?Status = null,
     all: bool = false,
     kind: ?Record.Kind = null,
@@ -123,15 +123,13 @@ pub const ListFilter = struct {
 };
 
 pub fn list(r: Registry, project: Str, selection: ListFilter) ![]const Suggestion {
-    const scope = if (selection.box) |box| boxFilter(box) else either_box;
+    const scope = boxFilter(selection.box);
     const status: Str = if (selection.status != null)
         " AND status = ?2"
     else if (selection.all)
         ""
-    else if (selection.box != null)
-        " AND " ++ active
     else
-        " AND (recipient != ?1 OR " ++ active ++ ")";
+        " AND " ++ active;
     const kind: Str = if (selection.kind != null) " AND kind = ?3" else "";
     const where = try r.arena.print("{s}{s}{s} ORDER BY suggestions.rowid DESC", .{ scope, status, kind });
     const stmt = try select(r, if (selection.include_body) .full else .summary, where);
@@ -153,7 +151,7 @@ pub fn get(r: Registry, project: Str, box: ?Box, ref: Str) !Suggestion {
     if (!try sqlite.step(stmt)) return error.NoSuggestion;
     const item = try read(r, stmt);
     if (try sqlite.step(stmt)) {
-        diagnostic(.red, "Multiple proposals match '{s}'. Use the full ID.", .{ref});
+        diagnostic(.red, "Multiple suggestions match '{s}'. Use the full ID.", .{ref});
         return error.Ambiguous;
     }
     return item;
@@ -372,14 +370,14 @@ pub fn content(s: Suggestion) Content {
 }
 
 pub fn checkEditable(s: Suggestion) !void {
-    if (!s.state.isLocal()) return error.ExternalProposal;
+    if (!s.state.isLocal()) return error.ExternalSuggestion;
     if (s.state.status != .pending) return error.NotPending;
 }
 
 fn saveContent(item: Suggestion, r: Registry, updated: Suggestion, ctx: Context) !void {
     const fingerprint = try updated.digest(r.arena);
     if (try matching(r, item.state.sender, fingerprint)) |other| {
-        diagnostic(.red, "The edited proposal matches {s}. The original was left unchanged.", .{other.id});
+        diagnostic(.red, "The edited suggestion matches {s}. The original was left unchanged.", .{other.id});
         return error.PossibleDuplicate;
     }
     try r.write(
@@ -410,7 +408,7 @@ pub fn edit(s: Suggestion, r: Registry, p: Project, replacement: ?Content, edits
     const id = item.id;
     if (replacement != null) {
         try item.checkEditable();
-        if (!item.content().same(s.content())) return error.StaleProposal;
+        if (!item.content().same(s.content())) return error.StaleSuggestion;
         if (changed) try item.saveContent(r, updated, ctx);
     }
     if (edits.len == 0) return finishEdit(r, here, id);
@@ -515,11 +513,11 @@ fn previewIfMissing(s: Suggestion, r: Registry, p: Project, record: Record) !?Pr
     };
 }
 
-pub fn digest(proposal: Suggestion, arena: mem.Allocator) !Str {
+pub fn digest(suggestion: Suggestion, arena: mem.Allocator) !Str {
     const parts = [_]Str{
-        proposal.state.sender, proposal.state.recipient, proposal.source orelse "", @tagName(proposal.type), proposal.title, proposal.body.?, proposal.properties,
+        suggestion.state.sender, suggestion.state.recipient, suggestion.source orelse "", @tagName(suggestion.type), suggestion.title, suggestion.body.?, suggestion.properties,
     };
-    return Record.revision(arena, try mem.join(arena, "\x00", if (proposal.properties.len == 0) parts[0..6] else &parts));
+    return Record.revision(arena, try mem.join(arena, "\x00", if (suggestion.properties.len == 0) parts[0..6] else &parts));
 }
 
 fn matching(r: Registry, sender: Str, fingerprint: Str) !?Suggestion {
@@ -529,28 +527,28 @@ fn matching(r: Registry, sender: Str, fingerprint: Str) !?Suggestion {
     return if (try sqlite.step(lookup)) try read(r, lookup) else null;
 }
 
-pub fn send(r: Registry, p: Project, proposal: Suggestion, resubmit: bool) !Suggestion {
-    try p.validateLinks(try proposal.asRecord(p));
-    const fingerprint = try proposal.digest(r.arena);
+pub fn send(r: Registry, p: Project, suggestion: Suggestion, resubmit: bool) !Suggestion {
+    try p.validateLinks(try suggestion.asRecord(p));
+    const fingerprint = try suggestion.digest(r.arena);
     var ctx = Context.capture(p);
-    if (proposal.localSource(p.id.?)) |id| {
+    if (suggestion.localSource(p.id.?)) |id| {
         const record = p.read(id) catch null;
         if (record) |item| ctx.revision = item.summary.revision;
     }
     try sqlite.exec(r.db, "BEGIN IMMEDIATE");
     errdefer sqlite.exec(r.db, "ROLLBACK") catch {};
-    try checkRecipient(r, p, proposal.state.recipient);
+    try checkRecipient(r, p, suggestion.state.recipient);
 
-    if (try matching(r, proposal.state.sender, fingerprint)) |previous| {
+    if (try matching(r, suggestion.state.sender, fingerprint)) |previous| {
         if (previous.state.status != .withdrawn and !(previous.state.status == .dismissed and resubmit)) {
             try sqlite.exec(r.db, "COMMIT");
             return previous;
         }
     }
 
-    var item = proposal;
+    var item = suggestion;
     item.sender_name = (try r.slugs()).forCheckout(item.state.sender, p.path) orelse try Registry.Slugs.checkoutName(r.arena, p.path);
-    try r.ensureProposalColumns();
+    try r.ensureSuggestionColumns();
     while (true) {
         try r.write("INSERT INTO suggestions(id,sender,recipient,source,kind,title,body,fingerprint,properties,sender_name) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING", .{
             item.id, item.state.sender, item.state.recipient, item.source, @tagName(item.type), item.title, item.body.?, fingerprint, item.properties, item.sender_name,
@@ -625,7 +623,7 @@ fn prepareMerge(s: Suggestion, r: Registry, p: Project, expected: Str) !Merge {
 pub fn checkType(s: Suggestion, expected: ?Record.Kind) !void {
     if (expected) |kind| {
         if (s.type != kind) {
-            diagnostic(.red, "Proposal {s} has type {t}. Expected {t}. Check it with 'lorebin show {s}'.", .{ s.id, s.type, kind, s.id });
+            diagnostic(.red, "Suggestion {s} has type {t}. Expected {t}. Check it with 'lorebin show {s}'.", .{ s.id, s.type, kind, s.id });
             return error.SuggestionType;
         }
     }
@@ -655,7 +653,7 @@ pub fn accept(r: Registry, state: State, id: Str, options: Acceptance) !Suggesti
         try sqlite.exec(r.db, "BEGIN IMMEDIATE");
         errdefer sqlite.exec(r.db, "ROLLBACK") catch {};
         var merge_revision: ?Str = null;
-        try r.ensureProposalColumns();
+        try r.ensureSuggestionColumns();
         var source_is_origin = false;
         var row = row_blk: {
             const stmt = try select(r, .reservation, "id = ?2 AND recipient = ?1");
@@ -670,7 +668,7 @@ pub fn accept(r: Registry, state: State, id: Str, options: Acceptance) !Suggesti
             break :row_blk try read(r, stmt);
         };
         try row.checkType(options.expected);
-        if (options.reviewed) |reviewed| if (!reviewed.same(row.content())) return error.StaleProposal;
+        if (options.reviewed) |reviewed| if (!reviewed.same(row.content())) return error.StaleSuggestion;
         if (row.state.status == .pending) source_is_origin = try row.localSourceUnavailable(r, project);
         const submission = if (source_is_origin) try row.withOrigin(project) else row;
         switch (row.state.status) {

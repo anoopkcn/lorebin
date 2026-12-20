@@ -17,6 +17,7 @@ const document = @embedFile("skill.md");
 const skill = mem.cut(u8, document, "\n---\n") orelse @compileError("Missing skill front matter");
 pub const guide = mem.trimStart(u8, skill[1], "\n");
 const previous_sha256 = [_]Str{
+    "fcb56036b6013ff404f7944fc2cfeae8b098a33bd6961dde2c15542f32c385d2",
     "7da2bd0b730534fd0785043313ef69092bc5a7b885bbda66098ce85a8cef32be",
     "82cd08e7ee1d83a65185131c05e76f968c04cf6e910a3d00e81b7ffcdcac7c9b",
     "c2d985f3d4dc0d65bf33d6eb59768c616a8fd67857f6d193f05654aedae03aa9",

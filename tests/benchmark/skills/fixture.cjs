@@ -63,9 +63,9 @@ async function prepare(binary,root,{task,round}) {
     await hosted(binary,root,false,(host,guest)=>{
       if(task==='approval'){
         host.run('policy','--acceptance','automatic','--from','indigo','--type','observation','--require','metric')
-        data.target=guest.run('add','Orchid sampling','--metric','bloom='+data.count,'--propose')
-        data.keep=guest.run('add','Pine survey','--metric','height=21','--propose')
-        guest.run('add','Recheck a greenhouse','--propose')
+        data.target=guest.run('add','Orchid sampling','--metric','bloom='+data.count,'--inbox')
+        data.keep=guest.run('add','Pine survey','--metric','height=21','--inbox')
+        guest.run('add','Recheck a greenhouse','--inbox')
         assert.equal(host.json('accept','--automatic','--dry-run').length,2)
       }else{
         const id=work('Rotate the archive','rotate')

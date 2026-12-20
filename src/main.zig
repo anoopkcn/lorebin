@@ -153,7 +153,7 @@ const Args = struct {
 
     fn listCommand(args: *Args) Command {
         if (args.remove("--drafts") != null) return .{ .draft = .list };
-        if (args.remove("--proposals") != null) return .{ .proposal = .list };
+        if (args.flagIndex("--inbox") != null or args.flagIndex("--outbox") != null) return .{ .suggestion = .list };
         if (args.remove("--records") != null) return .{ .record = .list };
         if (args.flagIndex("--ready") != null or args.flagIndex("--mine") != null or args.flagIndex("--blocked") != null or
             (args.flagIndex("--needs-me") == null and args.hasValue("--type", "work"))) return .{ .work = .list };
@@ -261,22 +261,22 @@ pub fn main(init: std.process.Init) !u8 {
         error.EditorFailed => return fail(1, "The editor failed. No changes were saved."),
         error.NoQueryIndex => return fail(1, "No usable index. Run 'lorebin sync' before 'lorebin query'."),
         error.NotConnected => return fail(2, "Enable a direct connection with 'lorebin project --connect PROJECT' before sending."),
-        error.NoSuggestion => return fail(3, "Proposal not found in this project and view."),
-        error.MissingItem => return fail(3, "No matching record or proposal in this project."),
-        error.ExternalProposal => return fail(2, "Only local proposal text can be edited. Use 'review ID --request' to ask for changes or 'review ID --reply' to follow up."),
-        error.StaleProposal => return fail(5, "The proposal changed. Read it again before retrying."),
-        error.SuggestionHistory => return fail(2, "Use 'show ID --history' with an inbox or outbox proposal ID."),
+        error.NoSuggestion => return fail(3, "Suggestion not found in this project and view."),
+        error.MissingItem => return fail(3, "No matching record or suggestion in this project."),
+        error.ExternalSuggestion => return fail(2, "Only local suggestion text can be edited. Use 'review ID --request' to ask for changes or 'review ID --reply' to follow up."),
+        error.StaleSuggestion => return fail(5, "The suggestion changed. Read it again before retrying."),
+        error.SuggestionHistory => return fail(2, "Use 'show ID --history' with an inbox or outbox suggestion ID."),
         error.ExternalEdit => return fail(2, "To edit another project's records, select its checkout with --root DIR."),
-        error.ProjectEdit => return fail(2, "A project ID selects a checkout. Give 'edit' a record or proposal ID."),
+        error.ProjectEdit => return fail(2, "A project ID selects a checkout. Give 'edit' a record or suggestion ID."),
         error.InvalidSlug => return fail(2, "Use lowercase letters, digits and internal hyphens for a slug. Full IDs are reserved."),
-        error.NotPending => return fail(4, "This action requires a pending proposal."),
+        error.NotPending => return fail(4, "This action requires a pending suggestion."),
         error.AcceptanceDisabled => return fail(2, "Acceptance is disabled in this checkout. See 'lorebin policy'."),
         error.DecisionApproval => return fail(2, "This would approve a decision. Leave it pending unless the choice is authorized. Use --type decision only for an approved choice."),
         error.DecisionTarget => return fail(2, "Choose local work or a finding for --into. Decisions require separate review."),
         error.StaleMerge => return fail(5, "The checkout, Git state, record or evidence changed. Run 'accept ID --into RECORD --preview' again."),
         error.StaleReservation => return 5,
         error.WrongCheckout => return fail(4, "Retry in the checkout where acceptance started."),
-        error.SuggestionConflict => return fail(4, "The record conflicts with this proposal's acceptance. Check the target and proposal ID."),
+        error.SuggestionConflict => return fail(4, "The record conflicts with this suggestion's acceptance. Check the target and suggestion ID."),
         error.LegacyProject => return fail(2, "This project has no ID. Run 'lorebin project --upgrade'."),
         error.UnsupportedRegistryVersion => return fail(1, "Unsupported project registry version. Keep registry.sqlite and use a compatible Lorebin version."),
         error.DoctorProblems, error.RemovalBlocked => 2,
@@ -1013,7 +1013,9 @@ fn attributeValue(text: Str) !Str {
 fn createEntry(init: std.process.Init, args: *Args, project: Project, out: Output) !void {
     const arena = project.arena;
     const target = try args.once("--to");
-    const queued = target != null or args.remove("--propose") != null;
+    const inbox = args.remove("--inbox") != null;
+    if (inbox and target != null) return invalid("Choose --inbox for a local suggestion or --to PROJECT to send it elsewhere.", .{});
+    const queued = inbox or target != null;
     const private = !queued and args.remove("--draft") != null;
     const producer = try args.once("--producer");
     const run_id = try args.once("--run");
@@ -1145,7 +1147,7 @@ fn createEntry(init: std.process.Init, args: *Args, project: Project, out: Outpu
             const position = header.len;
             text = try arena.print("{s}- SOURCE: {s}\n{s}", .{ text[0..position], source_id, text[position..] });
         }
-        const request: api.Request = .{ .op = .propose, .text = text };
+        const request: api.Request = .{ .op = .suggest, .text = text };
         const id = (try client.send(request)).id.?;
         if (out.json) return out.result(.{ .id = id, .status = "pending", .type = kind, .title = title });
         if (!out.tty or out.quiet) return out.printId(id);
@@ -1181,12 +1183,12 @@ fn createEntry(init: std.process.Init, args: *Args, project: Project, out: Outpu
     return out.printId(result.id);
 }
 
-fn runProposalEdit(init: std.process.Init, args: *Args, project: Project, out: Output, item: Suggestion, title: ?Str, input: ?Input, labels: []const Record.Edit) !void {
+fn runSuggestionEdit(init: std.process.Init, args: *Args, project: Project, out: Output, item: Suggestion, title: ?Str, input: ?Input, labels: []const Record.Edit) !void {
     const here = project.id orelse return error.LegacyProject;
     {
         const client = try args.session(init, project);
         defer client.close();
-        if (try client.shared()) return invalid("Proposal editing is available only in standalone projects.", .{});
+        if (try client.shared()) return invalid("Suggestion editing is available only in standalone projects.", .{});
     }
     const registry = try Registry.open(init, project, true);
     defer registry.close();
@@ -1196,7 +1198,7 @@ fn runProposalEdit(init: std.process.Init, args: *Args, project: Project, out: O
         if (title == null and input == null) {
             const initial = item.content();
             const text = try openEditor(init, project, try initial.markdown(project.arena));
-            content = initial.fromEditor(text) catch return invalid("Start the proposal with '# Title' on the first line.", .{});
+            content = initial.fromEditor(text) catch return invalid("Start the suggestion with '# Title' on the first line.", .{});
         } else content = .{
             .title = title orelse item.title,
             .body = if (input) |body| try body.read(init, project) else item.body.?,
@@ -1209,7 +1211,7 @@ fn runProposalEdit(init: std.process.Init, args: *Args, project: Project, out: O
     return if (out.json) out.result(result.view(here)) else out.printId(result.id);
 }
 
-fn isProposal(init: std.process.Init, project: Project, ref: Str) !bool {
+fn isSuggestion(init: std.process.Init, project: Project, ref: Str) !bool {
     if (Project.isId(ref)) return false;
     if (Project.isSuggestionId(ref)) return true;
     if (mem.findScalar(u8, ref, '/') != null) return error.InvalidInput;
@@ -1227,12 +1229,12 @@ fn runHistory(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
     if (!Project.isId(ref)) {
         const p = try Project.openUnchecked(init.arena.allocator(), init.io, root, false);
         defer p.close();
-        if (try isProposal(init, p, ref)) return runProposals(init, args, p, out, .history);
+        if (try isSuggestion(init, p, ref)) return runSuggestions(init, args, p, out, .history);
     }
     return runSession(init, args, root, out);
 }
 
-fn runProposals(init: std.process.Init, args: *Args, project: Project, out: Output, cmd: commands.Proposal) !void {
+fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Output, cmd: commands.Suggestion) !void {
     const here = project.id orelse return error.LegacyProject;
     if (cmd == .list) return runList(init, args, project, out);
     const client = try args.session(init, project);
@@ -1251,7 +1253,7 @@ fn runProposals(init: std.process.Init, args: *Args, project: Project, out: Outp
     const reason = if (cmd == .dismiss or cmd == .withdraw) try args.once("--message") else null;
     const ref = try args.one();
     if ((cmd == .accept or cmd == .request) and into == null) {
-        if (revision != null or !try isProposal(init, project, ref)) {
+        if (revision != null or !try isSuggestion(init, project, ref)) {
             if (reviewer != null or expected != null) return error.InvalidInput;
             const result = try client.send(.{
                 .op = if (cmd == .accept) .accept_work else .request_changes,
@@ -1279,7 +1281,7 @@ fn runProposals(init: std.process.Init, args: *Args, project: Project, out: Outp
         r.message = if (input) |body| try body.read(init, project) else reason;
         const result = try client.send(r);
         if (cmd == .history) {
-            if (out.json) return out.result(.{ .id = result.id, .history = result.history, .status = result.proposals[0].status, .record_id = result.proposals[0].record });
+            if (out.json) return out.result(.{ .id = result.id, .history = result.history, .status = result.suggestions[0].status, .record_id = result.suggestions[0].record });
             for (result.history) |event| try out.term.writer.print("{s}  {s}  {s}\n", .{ event.event, event.actor, event.message orelse "" });
             return;
         }
@@ -1348,7 +1350,7 @@ fn runProposals(init: std.process.Init, args: *Args, project: Project, out: Outp
         if (preview.branch) |branch| try list.field("Branch", branch);
         if (preview.commit) |commit| try list.idField("Commit", commit);
         try list.idField("Revision", preview.revision);
-        try out.term.writer.writeAll("\nProposed addition to ");
+        try out.term.writer.writeAll("\nSuggested addition to ");
         try terminal.line(out.term, .bold, "{s}", .{record.summary.path});
         return out.term.writer.writeAll(preview.text);
     }
@@ -1450,7 +1452,7 @@ fn runEdit(args: *Args, refs: *Registry.References, out: Output) !void {
                 const client = try args.session(refs.init, p);
                 defer client.close();
                 if (try sessionItemId(client, ref, partial)) |id| {
-                    if (!draft) return invalid("Proposal editing is available only in standalone projects.", .{});
+                    if (!draft) return invalid("Suggestion editing is available only in standalone projects.", .{});
                     if (edits.items.len != 0) return error.InvalidInput;
                     return client.drafts(out, .edit, id, title, if (input) |body| try body.read(refs.init, p) else null, false);
                 }
@@ -1462,7 +1464,7 @@ fn runEdit(args: *Args, refs: *Registry.References, out: Output) !void {
                 if (title) |name| try edits.append(arena, .{ .title = name });
                 return editRecord(args, refs, out, id, .{ .edits = edits.items });
             },
-            .suggestion => |proposal| return runProposalEdit(refs.init, args, p, out, proposal, title, input, edits.items),
+            .suggestion => |suggestion| return runSuggestionEdit(refs.init, args, p, out, suggestion, title, input, edits.items),
         }
     }
     const revision = try args.option("--revision");
@@ -1504,7 +1506,7 @@ fn runEdit(args: *Args, refs: *Registry.References, out: Output) !void {
         try edits.append(arena, .{ .replace = .{ .section = section, .text = null } });
     }
     const item = try editTarget(refs, try args.one());
-    if (item == .suggestion) return invalid("Use 'lorebin edit --help' to see proposal editing options.", .{});
+    if (item == .suggestion) return invalid("Use 'lorebin edit --help' to see suggestion editing options.", .{});
     if (input) |body| {
         const text = try body.read(refs.init, p);
         try edits.append(arena, if (append) |section|
@@ -1542,32 +1544,31 @@ fn editRecord(args: *Args, refs: *Registry.References, out: Output, id: Str, opt
 
 fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !void {
     const arena = project.arena;
-    const proposals = args.topic == .proposal;
     const kind = try args.recordType();
     const all = args.remove("--all") != null;
     const reverse = args.remove("--reverse") != null;
     const tag = try args.option("--tag");
     const path = if (try args.option("--file")) |v| try recordPath(arena, v) else null;
     const limit = try args.limit();
-    const status = if (proposals) try args.once("--status") else null;
-    if (all and status != null) return invalid("Choose either --all or --status.", .{});
     var list = out.list();
     list.title_field = false;
-    if (proposals) {
-        const box: ?Suggestion.Box = if (args.remove("--sent") != null) .outbox else if (args.remove("--both") != null) null else .inbox;
+    if (args.topic == .suggestion) {
+        const box = try args.action(Suggestion.Box, null);
+        const status = try args.once("--status");
+        if (all and status != null) return invalid("Choose either --all or --status.", .{});
         try args.done();
         const here = project.id orelse return error.LegacyProject;
         const filter: Suggestion.ListFilter = .{
             .box = box,
             .kind = kind,
             .all = all,
-            .status = if (status) |v| std.meta.stringToEnum(Suggestion.Status, v) orelse return invalid("Use pending, accepting, accepted, dismissed or withdrawn for proposal status.", .{}) else null,
+            .status = if (status) |v| std.meta.stringToEnum(Suggestion.Status, v) orelse return invalid("Use pending, accepting, accepted, dismissed or withdrawn for suggestion status.", .{}) else null,
         };
         const client = try args.session(init, project);
         defer client.close();
-        if (try client.shared()) return displayProposals(out, try client.send(.{
-            .op = .proposals,
-            .sent = box == .outbox,
+        if (try client.shared()) return displaySuggestions(out, try client.send(.{
+            .op = .suggestions,
+            .box = box,
             .kind = kind,
             .all = all,
             .status = status,
@@ -1672,9 +1673,9 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
         const ref = args.values.items[0];
         const draft = mem.startsWith(u8, ref, "d-");
         const attempt = mem.startsWith(u8, ref, "a-");
-        const proposal = mem.startsWith(u8, ref, "s-");
-        const partial = (draft or proposal) and Project.isIdPrefix(ref[2..]);
-        if (partial or ((draft or attempt or proposal) and Project.isId(ref[2..]))) {
+        const suggestion = mem.startsWith(u8, ref, "s-");
+        const partial = (draft or suggestion) and Project.isIdPrefix(ref[2..]);
+        if (partial or ((draft or attempt or suggestion) and Project.isId(ref[2..]))) {
             const project = if (partial)
                 try openCheckout(init, root, true)
             else
@@ -1744,25 +1745,25 @@ fn showSessionItem(c: Session, out: Output, ref: Str, partial: bool, rev: ?Str, 
             try out.printId(id);
         } else try show.render(data.record, .{ .origin = "private draft", .target = data.item.target });
     } else {
-        const result = try c.send(.{ .op = .proposals, .id = ref, .limit = 2 });
-        if (result.proposals.len == 0) return if (partial) false else error.NoSuggestion;
-        if (result.proposals.len > 1) {
-            diagnostic(.red, "Multiple proposals match '{s}'. Use the full ID.", .{ref});
+        const result = try c.send(.{ .op = .suggestions, .id = ref, .limit = 2 });
+        if (result.suggestions.len == 0) return if (partial) false else error.NoSuggestion;
+        if (result.suggestions.len > 1) {
+            diagnostic(.red, "Multiple suggestions match '{s}'. Use the full ID.", .{ref});
             return error.Ambiguous;
         }
-        const proposal = result.proposals[0];
+        const suggestion = result.suggestions[0];
         if (out.json) {
-            try out.result(proposal);
+            try out.result(suggestion);
         } else if (format != null or mode == .full) {
-            try out.term.writer.writeAll(proposal.body.?);
+            try out.term.writer.writeAll(suggestion.body.?);
         } else if (out.quiet) {
-            try out.printId(proposal.id);
+            try out.printId(suggestion.id);
         } else {
-            const rec = try Record.parse(arena, proposal.id, proposal.body.?, null);
+            const rec = try Record.parse(arena, suggestion.id, suggestion.body.?, null);
             try show.render(rec, .{
-                .origin = try arena.print("{s} proposal", .{proposal.status}),
-                .submitted_by = proposal.actor,
-                .target = proposal.record,
+                .origin = try arena.print("{s} suggestion", .{suggestion.status}),
+                .submitted_by = suggestion.actor,
+                .target = suggestion.record,
             });
         }
     }
@@ -1856,8 +1857,8 @@ fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view: It
             return list.suggestionDetails(project, item.*, record, .full);
         }
         return Show.init(arena, out, view == .brief).render(record, .{
-            .origin = try arena.print("{t} proposal", .{item.state.status}),
-            .proposal = item.view(here),
+            .origin = try arena.print("{t} suggestion", .{item.state.status}),
+            .suggestion = item.view(here),
             .sender_label = try item.senderLabel(project),
         });
     }
@@ -2049,17 +2050,17 @@ fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
         const sub = cmd.draft;
         const list = sub == .list;
         if (list) try args.done();
-        const propose = sub == .submit and args.remove("--propose") != null;
-        return c.drafts(out, sub, if (list) null else try args.one(), null, null, propose);
+        const inbox = sub == .submit and args.remove("--inbox") != null;
+        return c.drafts(out, sub, if (list) null else try args.one(), null, null, inbox);
     }
-    if (cmd == .proposal) {
+    if (cmd == .suggestion) {
         const dry = args.remove("--dry-run") != null;
         try args.done();
-        if (try c.shared()) return displayProposals(out, try c.send(.{ .op = .process, .dry_run = dry }));
+        if (try c.shared()) return displaySuggestions(out, try c.send(.{ .op = .process, .dry_run = dry }));
         if (try s.acceptance() != .automatic) return error.AcceptanceDisabled;
         const reg = try Registry.open(init, p, !dry);
         defer reg.close();
-        var rows: std.ArrayList(api.Proposal) = .empty;
+        var rows: std.ArrayList(api.Suggestion) = .empty;
         const here = p.id orelse return error.LegacyProject;
         const delegation = try api.Delegation.load(s);
         for (try Suggestion.list(reg, here, .{ .box = .inbox, .include_body = true })) |item| {
@@ -2068,7 +2069,7 @@ fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
             const accepted = if (dry) item else try Suggestion.accept(reg, s, item.id, .{ .expected = item.type, .reviewed = item.content() });
             try rows.append(p.arena, .{ .id = item.id, .kind = item.type, .title = item.title, .actor = item.state.sender, .status = @tagName(accepted.state.status), .record = accepted.state.record_id });
         }
-        return displayProposals(out, .{ .proposals = rows.items });
+        return displaySuggestions(out, .{ .suggestions = rows.items });
     }
     var r = api.Request{ .op = switch (cmd) {
         .work => |action| switch (action) {
@@ -2214,9 +2215,9 @@ fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
     }
 }
 
-fn displayProposals(out: Output, reply: api.Reply) !void {
-    if (out.json) return out.result(reply.proposals);
-    for (reply.proposals) |row| if (out.quiet) try out.printId(row.id) else try out.term.writer.print("{s}  {s}  {s}  {s}\n", .{ row.id, row.status, row.actor, row.title });
+fn displaySuggestions(out: Output, reply: api.Reply) !void {
+    if (out.json) return out.result(reply.suggestions);
+    for (reply.suggestions) |row| if (out.quiet) try out.printId(row.id) else try out.term.writer.print("{s}  {s}  {s}  {s}\n", .{ row.id, row.status, row.actor, row.title });
 }
 
 fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
@@ -2280,16 +2281,16 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             } };
         },
         .review => args.topic = switch (try args.action(enum { review, request, reply }, .review)) {
-            .request => .{ .proposal = .request },
-            .reply => .{ .proposal = .reply },
-            .review => if (args.flagIndex("--message") != null or args.flagIndex("--stdin") != null) .{ .proposal = .review } else .review,
+            .request => .{ .suggestion = .request },
+            .reply => .{ .suggestion = .reply },
+            .review => if (args.flagIndex("--message") != null or args.flagIndex("--stdin") != null) .{ .suggestion = .review } else .review,
         },
-        .proposal => |action| switch (action) {
+        .suggestion => |action| switch (action) {
             .accept => if (args.remove("--automatic") != null) {
-                args.topic = .{ .proposal = .process };
+                args.topic = .{ .suggestion = .process };
             },
             .dismiss => if (args.remove("--withdraw") != null) {
-                args.topic = .{ .proposal = .withdraw };
+                args.topic = .{ .suggestion = .withdraw };
             },
             else => unreachable,
         },
@@ -2315,7 +2316,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         },
         .work => return runSession(init, args, root, out),
         .record => |action| if (action == .history) return runHistory(init, args, root, out),
-        .proposal => |action| if (action == .process) return runSession(init, args, root, out),
+        .suggestion => |action| if (action == .process) return runSession(init, args, root, out),
         .list, .status, .policy, .serve, .draft => return runSession(init, args, root, out),
         else => {},
     }
@@ -2338,7 +2339,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         .review => return runReview(init, args, project, out),
         .add => return createEntry(init, args, project, out),
         .record => |a| if (a == .list) return runList(init, args, project, out),
-        .proposal => |a| return runProposals(init, args, project, out, a),
+        .suggestion => |a| return runSuggestions(init, args, project, out, a),
         else => {},
     }
     var refs: Registry.References = .{ .init = init, .local = project, .registry = Registry.openLocal(init, project) };

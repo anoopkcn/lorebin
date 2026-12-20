@@ -19,8 +19,8 @@ pub fn isEvidence(kind: Kind) bool {
 pub fn isUnapproved(status: ?Str) bool {
     const value = status orelse return false;
     for ([_]Str{
-        "DRAFT",      "PROPOSED",     "PENDING",  "IN REVIEW", "PENDING APPROVAL",
-        "UNAPPROVED", "NOT APPROVED", "DEFERRED", "REJECTED",  "WITHDRAWN",
+        "DRAFT",      "SUGGESTED",    "PROPOSED", "PENDING",  "IN REVIEW", "PENDING APPROVAL",
+        "UNAPPROVED", "NOT APPROVED", "DEFERRED", "REJECTED", "WITHDRAWN",
     }) |label| if (std.ascii.eqlIgnoreCase(value, label)) return true;
     return false;
 }

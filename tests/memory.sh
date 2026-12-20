@@ -187,7 +187,8 @@ printf '2\n' >limit
 ' >/dev/null
 git diff --exit-code -- .lorebin
 git diff --cached --exit-code -- .lorebin
-test -z "$("$bin" list --proposals --both)"
+test -z "$("$bin" list --inbox)"
+test -z "$("$bin" list --outbox)"
 
 reject 2 add
 reject 2 add "Change kind" --type finding --next action
@@ -334,13 +335,13 @@ cd "$tmp/changes"
 "$bin" project --init >/dev/null
 original=$("$bin" add --type finding 'Policy' --message 'The original approved quota for the nightly export was 12 files.')
 query='approved nightly export quota'
-for phrase in 'has not replaced' 'proposed a rule that supersedes' 'never corrected'; do
+for phrase in 'has not replaced' 'suggested a rule that supersedes' 'proposed a rule that supersedes' 'never corrected'; do
     "$bin" add --type finding 'Policy' --message "The team $phrase the nightly export quota." >/dev/null
 done
 "$bin" recall "$query" --limit 1 --json | jq -e --arg id "$original" '.result.matches[0].record.id == $id' >/dev/null
 revision=$("$bin" add --type finding 'Policy' --subject export.quota --message 'The team replaced the nightly export quota with a cap of 7 files.')
 "$bin" recall "$query" --limit 1 --json | jq -e --arg id "$revision" '
-    .result | .matches[0].record.id == $id and .matches[0].superseded_by == [] and .omitted == 4' >/dev/null
+    .result | .matches[0].record.id == $id and .matches[0].superseded_by == [] and .omitted == 5' >/dev/null
 "$bin" recall "original $query" --limit 1 --json | jq -e --arg id "$original" '.result.matches[0].record.id == $id' >/dev/null
 "$bin" resolve export.quota --json | jq -e '.result | .status == "unknown" and .value == null' >/dev/null
 "$bin" add --type finding 'Quota' --message 'The west wing lab scanner may send images to the backup gateway.' >/dev/null
@@ -465,7 +466,7 @@ other=$(cat indirect/.lorebin/id)
 "$bin" --root harbor project --connect "$peer" >/dev/null
 "$bin" --root foundry project --connect "$other" >/dev/null
 "$bin" --root indirect add --type finding 'Quartz relay' --message 'Private reading.' >/dev/null
-"$bin" --root foundry add --type finding 'Quartz relay' --propose --message 'Pending reading.' >/dev/null
+"$bin" --root foundry add --type finding 'Quartz relay' --inbox --message 'Pending reading.' >/dev/null
 "$bin" --root harbor recall --connected quartz --json | jq -e '.result | .empty_store and .matches == []' >/dev/null
 "$bin" --root foundry add 'Parallelism' --type decision --subject relay.parallel --value 8 >/dev/null
 i=0
@@ -549,8 +550,8 @@ copy=$("$bin" add 'Cobalt' --origin "$peer/$lead" --metric size=3 --message 'Abc
 "$bin" --root ../foundry project --connect "$here" >/dev/null
 request=$("$bin" --root ../foundry add 'Measure the importer')
 for duration in 18 24; do
-    proposal=$("$bin" --root ../foundry add --to "$here" 'Sapphire import' --source "$request" --metric "seconds=$duration" --message 'Timed the importer.')
-    "$bin" accept "$proposal" --type observation >/dev/null
+    suggestion=$("$bin" --root ../foundry add --to "$here" 'Sapphire import' --source "$request" --metric "seconds=$duration" --message 'Timed the importer.')
+    "$bin" accept "$suggestion" --type observation >/dev/null
 done
 "$bin" recall --connected sapphire --json | jq -e --arg source "$peer/$request" '
     .result | .omitted == 0 and ([.matches[].content.observation.metrics[0].value] | sort) == [18,24] and

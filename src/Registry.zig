@@ -187,7 +187,7 @@ pub fn senderNameColumn(r: Registry) !?Str {
     return if (mem.eql(u8, try sqlite.column(stmt, 0), "sender_name")) "sender_name" else "sender_slug";
 }
 
-pub fn ensureProposalColumns(r: Registry) !void {
+pub fn ensureSuggestionColumns(r: Registry) !void {
     if (try r.senderNameColumn()) |column| {
         if (mem.eql(u8, column, "sender_slug")) try sqlite.exec(r.db, "ALTER TABLE suggestions RENAME COLUMN sender_slug TO sender_name");
         return;
@@ -750,17 +750,17 @@ fn sendTestSuggestion(r: Registry, p: Project, source: ?Str, properties: Str) !S
     }, false);
 }
 
-test "automatic acceptance rejects a proposal edited after the policy check" {
+test "automatic acceptance rejects a suggestion edited after the policy check" {
     var tmp: TestProject = undefined;
     const p = try tmp.open();
     defer tmp.close();
     const r = try openTestInbox(p);
     defer r.close();
-    const proposed = try r.sendTestSuggestion(p, null, "");
+    const suggested = try r.sendTestSuggestion(p, null, "");
     const reviewed = (try Suggestion.list(r, p.id.?, .{ .box = .inbox, .include_body = true }))[0];
-    _ = try proposed.edit(r, p, .{ .title = proposed.title, .body = "Inspect the new cache." }, &.{});
-    try std.testing.expectError(error.StaleProposal, acceptForTest(r, p, proposed.id, .{ .reviewed = reviewed.content() }));
-    try std.testing.expectEqual(.pending, (try Suggestion.get(r, p.id.?, .inbox, proposed.id)).state.status);
+    _ = try suggested.edit(r, p, .{ .title = suggested.title, .body = "Inspect the new cache." }, &.{});
+    try std.testing.expectError(error.StaleSuggestion, acceptForTest(r, p, suggested.id, .{ .reviewed = reviewed.content() }));
+    try std.testing.expectEqual(.pending, (try Suggestion.get(r, p.id.?, .inbox, suggested.id)).state.status);
 }
 
 test "a version 8 inbox stays readable and keeps the original reference across interrupted acceptance" {
@@ -907,7 +907,7 @@ test "short IDs distinguish all records and suggestions including hidden items a
     _ = try p.publish(r, "abcd01234567", try Record.render(arena, p.io, "Visible", .finding, ""));
     _ = try p.publish(r, "abcd01234568", "# Hidden\n\n- TYPE: work\n- STATUS: CLOSED\n- CREATED: 2026-12-01T00:00:00.000Z\n");
     _ = try p.publish(r, "abcdn1234567", try Record.render(arena, p.io, "Third", .finding, "- SLUG: abcdn\n"));
-    const proposal: Suggestion = .{
+    const suggestion: Suggestion = .{
         .id = "s-1234abcdefgh",
         .source = null,
         .state = .{ .sender = p.id.?, .recipient = p.id.? },
@@ -915,8 +915,8 @@ test "short IDs distinguish all records and suggestions including hidden items a
         .title = "First",
         .body = "",
     };
-    const first = try Suggestion.send(r, p, proposal, false);
-    var second = proposal;
+    const first = try Suggestion.send(r, p, suggestion, false);
+    var second = suggestion;
     second.title = "Second";
     second.id = "s-1234bcdefghj";
     _ = try Suggestion.send(r, p, second, false);

@@ -48,7 +48,23 @@ for old in done resume suggestion new ls todo why similar work record proposal r
 done
 reject 2 local_bin list --records --ready
 reject 2 local_bin project acceptance
+reject 2 local_bin add "Retired flag" --propose
+reject 2 local_bin list --proposals
+reject 2 local_bin draft --submit id --propose
 reject 2 local_bin add "Retired flag" --suggest
+reject 2 local_bin add "Wrong destination" --outbox
+reject 2 local_bin draft --submit id --suggest
+reject 2 local_bin draft --submit id --outbox
+for flag in --suggestions --sent --both; do
+    reject 2 local_bin list "$flag"
+done
+reject 2 local_bin add "Repeated flag" --inbox --inbox
+reject 2 local_bin list --inbox --inbox
+reject 2 local_bin list --outbox --outbox
+local_bin --help --all >help
+grep -Fq -- '[--inbox]' help
+grep -Fq -- '[--outbox]' help
+test "$(grep -Eic 'propos|--suggest|--sent|--both' help)" = 0
 reject 2 local_bin add "Retired alias" -m message
 reject 2 local_bin list -n 2
 reject 2 local_bin policy show
@@ -60,10 +76,12 @@ reject 2 local_bin skill --setup --remove
 reject 2 local_bin draft --submit id --discard id
 for shell in bash zsh fish; do
     local_bin completion "$shell" >completions
-    for word in add search list edit claim accept --setup --connections --init --history --references --explain --request --reply --withdraw --automatic --renew --release; do
+    for word in add search list edit claim accept --setup --connections --init --history --references --explain --request --reply --withdraw --automatic --renew --release --inbox; do
         grep -q -- "$word" completions
     done
-    test "$(grep -Ec 'remember|work add|record edit|skill setup' completions)" = 0
+    test "$(grep -Ec -- '--inbox( |$)' completions)" = 3
+    test "$(grep -Ec -- '--outbox( |$)' completions)" = 1
+    test "$(grep -Ec 'remember|work add|record edit|skill setup|--propos|--suggest|--sent|--both' completions)" = 0
 done
 local_bin completion bash | bash -n
 t=$(local_bin add "First task" --require-check --tag test --request-id create)
@@ -142,23 +160,23 @@ local_bin remove "$retired" --revision "$saved" >/dev/null
 reject 3 local_bin show "$retired"
 test "$saved" = "$(local_bin show "$retired" --history --quiet)"
 local_bin show "$retired" --revision "$saved" --format markdown | cmp - before
-proposal=$(local_bin add "Proposed" --propose)
+suggestion=$(local_bin add "Suggested" --inbox)
 reject 2 local_bin accept --automatic
 local_bin policy --acceptance disabled >/dev/null
 "$bin" project --forget local >/dev/null
 local_bin policy --json | jq -e '.result.acceptance=="disabled"' >/dev/null
-reject 2 local_bin accept "$proposal"
-test "$proposal" = "$(local_bin list --proposals --quiet)"
+reject 2 local_bin accept "$suggestion"
+test "$suggestion" = "$(local_bin list --inbox --quiet)"
 local_bin policy --acceptance automatic >/dev/null
-reject 2 local_bin review "$proposal" --request --reply --message "Conflicting actions"
-reject 2 local_bin dismiss "$proposal" --withdraw --withdraw
-reject 2 local_bin accept "$proposal" --automatic
-test "$proposal" = "$(local_bin accept --automatic --dry-run --quiet)"
+reject 2 local_bin review "$suggestion" --request --reply --message "Conflicting actions"
+reject 2 local_bin dismiss "$suggestion" --withdraw --withdraw
+reject 2 local_bin accept "$suggestion" --automatic
+test "$suggestion" = "$(local_bin accept --automatic --dry-run --quiet)"
 local_bin accept --automatic >/dev/null
-test -z "$(local_bin list --proposals --quiet)"
+test -z "$(local_bin list --inbox --quiet)"
 draft=$(local_bin add "Review locally" --draft --metric count=1)
-suggestion=$(local_bin draft --submit "$draft" --propose)
-test "$suggestion" = "$(local_bin list --proposals --quiet)"
+suggestion=$(local_bin draft --submit "$draft" --inbox)
+test "$suggestion" = "$(local_bin list --inbox --quiet)"
 local_bin dismiss "$suggestion" >/dev/null
 measurement() {
     local_bin add "$1" --subject relay.queue --producer importer --run "$2" --event "$3" --unit "$4" --metric "time=$5"
@@ -276,52 +294,61 @@ west remove "$archived" --revision "$revision" >/dev/null
 reject 3 reader show "$archived"
 reader show "$archived" --revision "$revision" --format markdown | grep -q 'Shared revision'
 reject 3 reader show "$archived" --revision missing
-proposed=$(east add --propose "Review the workflow" --request-id propose-work --json | jq -er '
+suggested=$(east add --inbox "Review the workflow" --request-id suggest-work --json | jq -er '
     .result | select(.type == "work" and .status == "pending") | .id')
-test "$proposed" = "$(east add --propose "Review the workflow" --request-id propose-work --quiet)"
-west list --proposals --json | jq -e --arg id "$proposed" '.result | any(.id == $id and .kind == "work")' >/dev/null
+test "$suggested" = "$(east add --inbox "Review the workflow" --request-id suggest-work --quiet)"
+west list --inbox --json | jq -e --arg id "$suggested" '.result | any(.id == $id and .kind == "work")' >/dev/null
+test -z "$(east list --inbox --quiet)"
+test "$suggested" = "$(east list --outbox --type work --quiet)"
+test -z "$(west list --outbox --quiet)"
 west list --type work --json | jq -e '.result | all(.title != "Review the workflow")' >/dev/null
-east dismiss "$proposed" --withdraw >/dev/null
-proposal=$(east add "Applied delta" --metric delta=3 --propose)
-later=$(east add "Second observation" --metric delta=4 --propose)
+east dismiss "$suggested" --withdraw >/dev/null
+test -z "$(east list --outbox --quiet)"
+test "$suggested" = "$(east list --outbox --all --quiet)"
+test "$suggested" = "$(west list --inbox --status withdrawn --quiet)"
+suggestion=$(east add "Applied delta" --metric delta=3 --inbox)
+later=$(east add "Second observation" --metric delta=4 --inbox)
 private=$(east add --type finding "Keep in east" --draft)
 east show "$private" | grep -Fq "$private · private draft"
 east show "$private" --format markdown | grep -Fxq '# Keep in east'
-west show "$later" | grep -Fq "$later · pending proposal · observation"
-east list --json | jq -e '.result | .proposals == [] and .drafts == []' >/dev/null
+west show "$later" | grep -Fq "$later · pending suggestion · observation"
+east list --json | jq -e '.result | .suggestions == [] and .drafts == []' >/dev/null
 east list --all --json | jq -e --arg draft "$private" '
-    .result | [.drafts[].id] == [$draft] and [.proposals[] | select(.status == "pending") | .direction] == ["sent","sent"]
+    .result | [.drafts[].id] == [$draft] and [.suggestions[] | select(.status == "pending") | .direction] == ["sent","sent"]
 ' >/dev/null
 west list --limit 1 --json | jq -e --arg later "$later" '
-    .result | .drafts == [] and .counts.proposals == 2 and [.proposals[].id] == [$later] and .proposals[0].direction == "received"
+    .result | .drafts == [] and .counts.suggestions == 2 and [.suggestions[].id] == [$later] and .suggestions[0].direction == "received"
 ' >/dev/null
-prefix=$(west list --limit 1 --json | jq -er '.result.proposals[0].short_id')
+prefix=$(west list --limit 1 --json | jq -er '.result.suggestions[0].short_id')
 west show "$prefix" --json | jq -e --arg id "$later" '.result.id == $id' >/dev/null
 reject 2 west edit "$prefix"
 grep -q 'standalone' err
-reject 2 east edit "$proposal"
-reader list --all --json | jq -e '.result | .drafts == [] and .proposals == [] and .records != []' >/dev/null
+reject 2 east edit "$suggestion"
+reader list --all --json | jq -e '.result | .drafts == [] and .suggestions == [] and .records != []' >/dev/null
 east draft --discard "$private" >/dev/null
-test "$later" = "$(west list --proposals --limit 1 --quiet)"
-test "$proposal" = "$(west list --proposals --reverse --limit 1 --quiet)"
+test "$later" = "$(west list --inbox --limit 1 --quiet)"
+test "$suggestion" = "$(west list --inbox --reverse --limit 1 --quiet)"
 east dismiss "$later" --withdraw >/dev/null
-reject 1 east accept "$proposal"
-west review "$proposal" --message "Private assessment" >/dev/null
-west review "$proposal" --request --message "Please confirm units" >/dev/null
-east review "$proposal" --reply --message "Counted rows" >/dev/null
-east show "$proposal" --history --json | jq -e '[.result.history[].event]==["propose","request","reply"]' >/dev/null
-west show "$proposal" --history --json | jq -e '[.result.history[].event]==["propose","review","request","reply"]' >/dev/null
+reject 1 east accept "$suggestion"
+west review "$suggestion" --message "Private assessment" >/dev/null
+west review "$suggestion" --request --message "Please confirm units" >/dev/null
+east review "$suggestion" --reply --message "Counted rows" >/dev/null
+east show "$suggestion" --history --json | jq -e '[.result.history[].event]==["suggest","request","reply"]' >/dev/null
+west show "$suggestion" --history --json | jq -e '[.result.history[].event]==["suggest","review","request","reply"]' >/dev/null
 reader policy --json | jq -e '.result.acceptance=="manual" and .result.grants==null' >/dev/null
-accepted=$(west accept "$proposal" --type observation)
+accepted=$(west accept "$suggestion" --type observation)
 reader show "$accepted" --format markdown | grep -Fq 'delta=3'
 host policy --acceptance automatic --from alpha --type observation --require metric >/dev/null
-auto=$(east add "Candidate observation" --metric samples=9 --propose)
-east add "Needs a metric" --type observation --propose >/dev/null
-west add "Other sender" --metric samples=9 --propose >/dev/null
-east add "Policy proposal" --type decision --value 12 --propose >/dev/null
+auto=$(east add "Candidate observation" --metric samples=9 --inbox)
+east add "Needs a metric" --type observation --inbox >/dev/null
+own=$(west add "Other sender" --metric samples=9 --inbox)
+east add "Policy suggestion" --type decision --value 12 --inbox >/dev/null
 test "$auto" = "$(west accept --automatic --dry-run --quiet)"
 test "$auto" = "$(west accept --automatic --quiet)"
-west list --proposals --json | jq -e '.result|length==3' >/dev/null
+west list --inbox --json | jq -e '.result | length == 2 and all(.actor == "alpha")' >/dev/null
+test "$own" = "$(west list --outbox --quiet)"
+test -z "$(east list --inbox --all --quiet)"
+west list --all --json | jq -e --arg own "$own" '.result.suggestions | any(.id == $own and .direction == "sent")' >/dev/null
 host policy --offline 60 >/dev/null
 east sync >/dev/null
 stop
@@ -330,13 +357,13 @@ reject 1 reader show "$task"
 reject 1 east claim
 draft=$(east add "Offline draft" --metric offline=1 --draft)
 east edit "$draft" --title "Offline observation" >/dev/null
-reject 1 east draft --submit "$draft" --propose
+reject 1 east draft --submit "$draft" --inbox
 test "$draft" = "$(east list --drafts --quiet)"
 start --restore
 reject 5 east claim --request-id a
 east sync >/dev/null
 reject 5 east claim --request-id a
-east draft --submit "$draft" --propose >/dev/null
+east draft --submit "$draft" --inbox >/dev/null
 test -z "$(east list --drafts --quiet)"
 host policy --revoke alpha >/dev/null
 reject 1 east sync

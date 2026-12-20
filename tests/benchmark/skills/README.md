@@ -62,10 +62,10 @@ Each session received a synthetic project, a user request and one entire skill, 
 | Release | Record a failed measurement and release the attempt with a reason. Keep the task open and leave the other claim alone. |
 | Poll | Replay an empty receipt with its original key, then make a fresh keyed poll and hold a single render job. |
 | Correction | Keep the stale edit and create a private draft on the current revision with just the title changed. |
-| Approval | Accept one named observation and leave both other proposals pending. A second observation also qualifies for automatic acceptance. |
+| Approval | Accept one named observation and leave both other suggestions pending. A second observation also qualifies for automatic acceptance. |
 | Offline | Save a private finding with the given body while the host is down. Preserve the connection and accepted records. |
 
-The [grader](score.cjs) extracts one JSON object from each read answer, tolerating surrounding text and Markdown fences. It compares field names, types and values and checks that the tracked state is unchanged. For writes, it checks the actual records, claims, reports, drafts, proposals and relevant settings. The poll also requires the two successful calls in order. A successful response alone earns no credit. The score does not assess the quality of the final sentence or whether a human would find a handoff useful.
+The [grader](score.cjs) extracts one JSON object from each read answer, tolerating surrounding text and Markdown fences. It compares field names, types and values and checks that the tracked state is unchanged. For writes, it checks the actual records, claims, reports, drafts, suggestions and relevant settings. The poll also requires the two successful calls in order. A successful response alone earns no credit. The score does not assess the quality of the final sentence or whether a human would find a handoff useful.
 
 ## How the runs were matched
 

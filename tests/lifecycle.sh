@@ -33,21 +33,21 @@ local_bin project --init >/dev/null
 reject 2 local_bin review
 reject 2 local_bin add "Invalid" --review unknown
 reject 2 local_bin add "Invalid" --type finding --review human
-proposal=$(local_bin add "Check the plan" --review human --propose)
-reject 4 local_bin claim "$proposal"
-human=$(local_bin accept "$proposal")
-claim=$(local_bin claim "$proposal")
+suggestion=$(local_bin add "Check the plan" --review human --inbox)
+reject 4 local_bin claim "$suggestion"
+human=$(local_bin accept "$suggestion")
+claim=$(local_bin claim "$suggestion")
 test "$human" = "$(local_bin finish "$claim" --message "Ready for review")"
 test "$human" = "$(local_bin list --needs-me --quiet)"
-local_bin show "$proposal" --handoff --json | jq -e --arg id "$human" '
+local_bin show "$suggestion" --handoff --json | jq -e --arg id "$human" '
     .result | .record.id == $id and .workflow.phase == "submitted"' >/dev/null
 test -z "$(local_bin list --records --type work --quiet)"
 reject 4 local_bin claim "$human"
 reject 4 local_bin edit "$human" --title "Switched result"
-merged=$(local_bin add "Clarify the plan" --propose)
+merged=$(local_bin add "Clarify the plan" --inbox)
 reject 4 local_bin accept "$merged" --into "$human" --preview
 rev=$(local_bin show "$human" --json | jq -er .result.record.revision)
-local_bin review "$proposal" --request --message "Test Windows line endings" --revision "$rev" >/dev/null
+local_bin review "$suggestion" --request --message "Test Windows line endings" --revision "$rev" >/dev/null
 task_body "$human" | grep -q 'Test Windows line endings'
 claim=$(local_bin claim "$human")
 local_bin finish "$claim" --commit 0abcdef >/dev/null
@@ -56,7 +56,7 @@ local_bin accept "$human" --request-id approve >/dev/null
 local_bin accept "$human" --request-id approve >/dev/null
 test "$human" = "$(local_bin list --records --type work --quiet)"
 test "$merged" = "$(local_bin list --needs-me --quiet)"
-test "$human" = "$(local_bin reopen "$proposal")"
+test "$human" = "$(local_bin reopen "$suggestion")"
 task_body "$human" >reopened
 test "$(grep -Ec '^- (APPROVED-BY|COMMIT|PHASE|IMPLEMENTER):' reopened)" = 0
 grep -q '^- REVIEW: human' reopened
@@ -199,12 +199,12 @@ host show "$task" --history --json | jq -e '
     .attempts[2].reason == "Recheck the config reader" and
     .reports[2].attempt == .attempts[2].id and
     [.reports[].check] == ["passed","passed","failed","passed"]' >/dev/null
-proposal=$(author add "Repeat checks" --propose)
-prefix=$(host list --needs-me --json | jq -er '.result.proposals[0].short_id')
+suggestion=$(author add "Repeat checks" --inbox)
+prefix=$(host list --needs-me --json | jq -er '.result.suggestions[0].short_id')
 record=$(host accept "$prefix")
 host show "$prefix" --history --json | jq -e --arg id "$record" '.result.record_id == $id' >/dev/null
 reviewer sync >/dev/null
-test "$record" = "$(reviewer show "$proposal" --handoff --quiet)"
-lease=$(reviewer claim "$proposal")
+test "$record" = "$(reviewer show "$suggestion" --handoff --quiet)"
+lease=$(reviewer claim "$suggestion")
 test "$record" = "$(reviewer finish "$lease")"
-test "$record" = "$(host reopen "$proposal")"
+test "$record" = "$(host reopen "$suggestion")"

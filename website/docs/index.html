@@ -62,7 +62,7 @@
         <a href="#git">Share records with Git</a>
         <a href="#shared">Run a shared project</a>
         <a href="#connect">Connect projects</a>
-        <a href="#proposals">Propose and review</a>
+        <a href="#suggestions">Create and review suggestions</a>
         <a href="#agents">Coding agents</a>
 
         <p>Reference</p>
@@ -75,7 +75,7 @@
       <h1 class="hidden">Lorebin documentation</h1>
       <h2 id="overview">Overview</h2>
       <p>Lorebin keeps ongoing work and project knowledge next to your code. You, your teammates and coding agents can pick up a task, check what someone already tried and find the evidence behind a decision.</p>
-      <p>The <strong>inbox</strong> holds ongoing activity. Run <code>lorebin list</code> to see open tasks and pending incoming proposals. <strong>Records</strong> hold project knowledge and completed work. Run <code>lorebin list --records</code> to browse them.</p>
+      <p>Run <code>lorebin list</code> for an <strong>overview</strong> of open tasks and pending incoming suggestions. Use <code>list --inbox</code> for incoming suggestions alone and <code>list --outbox</code> for suggestions you sent. <strong>Records</strong> hold project knowledge and completed work. Run <code>lorebin list --records</code> to browse them.</p>
       <p>Lorebin stores each record as a Markdown file in a <code>.lorebin/</code> directory. It works offline and needs neither Git nor a server.</p>
       <p>This guide follows one small investigation from start to finish. A date test fails in the full test suite, and you want the next person to start where you stopped. Each section adds one step, so you can read it in order or jump to the step you need.</p>
 
@@ -175,7 +175,7 @@ The date test fails when the time zone test runs first.
 
 <b>Files</b>
   tests/date.zig</code></pre>
-      <p>Use <code class="nowrap">list --all</code> for both views together, including archived proposals and private drafts. Filter results with <code class="nowrap">--type</code>, <code class="nowrap">--tag</code> or <code class="nowrap">--file</code>.</p>
+      <p>Use <code class="nowrap">list --all</code> to see tasks, records, private drafts and all suggestions, including archived ones. Filter results with <code class="nowrap">--type</code>, <code class="nowrap">--tag</code> or <code class="nowrap">--file</code>.</p>
       <p>Lists shorten each ID to its first few characters. You can pass a short ID, a full ID or a slug to any command.</p>
       <h3 id="search">Three ways to look</h3>
       <p>Use <code>recall</code> when you have a question. It returns the few passages most likely to answer it. Use <code>search</code> when you remember a phrase and want every record that contains it. Use <code class="nowrap">recall --file</code> when you are about to work on a file and want to know what has been learned about it.</p>
@@ -190,11 +190,11 @@ The date test fails when the time zone test runs first.
       <p>Try fewer and more specific words, such as a file name or the name of a setting. To see the weaker matches that recall left out, run the same question through <code>search</code>.</p>
 
       <h2 id="tasks">Track a task</h2>
-      <p>By default, <code>add</code> puts a task in the inbox. Open one for the failing test and write down what to do next.</p>
+      <p>By default, <code>add</code> opens a task. Create one for the failing test and write down what to do next.</p>
       <pre class="commands"><code><b>lorebin</b> add <span class="string">"Fix the date test"</span> <span class="option">--slug</span> <var>date-test</var> \
   <span class="option">--file</span> tests/date.zig \
   <span class="option">--next</span> <span class="string">"Restore the time zone after the time zone test."</span></code></pre>
-      <p>Use <code>lorebin edit ID</code> to open a record or pending local proposal in your editor. You can use a full ID, a unique prefix or a slug. For this task, use the slug you just assigned.</p>
+      <p>Use <code>lorebin edit ID</code> to open a record or pending local suggestion in your editor. You can use a full ID, a unique prefix or a slug. For this task, use the slug you just assigned.</p>
       <pre class="commands"><code><b>lorebin</b> edit <var>date-test</var></code></pre>
       <p>To add what you already tried from the command line, append it to the Attempts section.</p>
       <pre class="commands"><code><b>lorebin</b> edit <var>date-test</var> <span class="option">--append</span> Attempts \
@@ -208,10 +208,10 @@ The date test fails when the time zone test runs first.
   <b>Files:</b>            tests/date.zig
   <b>Attempts:</b>         Clearing the test cache did not help.
   <b>Next step:</b>        Restore the time zone after the time zone test.</code></pre>
-      <p>Give your teammate or coding agent the name <code>date-test</code>. They can also find the task in the inbox. Use <code>list --type work</code> to see just the tasks or <code>list --mine</code> to see the ones you hold.</p>
+      <p>Give your teammate or coding agent the name <code>date-test</code>. They can also find the task in the overview. Use <code>list --type work</code> to see just the tasks or <code>list --mine</code> to see the ones you hold.</p>
       <pre class="commands"><code><b>lorebin</b> list</code></pre>
       <pre class="output"><code><span>aqx8</span>  [ready]           Fix the date test · <span>date-test</span> · now</code></pre>
-      <p>The inbox lists open tasks and incoming proposals together. The label on each row tells you which tasks are ready, which are blocked and which proposals you received.</p>
+      <p>The overview lists open tasks and incoming suggestions together. The label on each row tells you which tasks are ready, which are blocked and which suggestions you received.</p>
       <h3 id="dependencies">Put tasks in order</h3>
       <p>A task can wait for another one. Here the release depends on the fix.</p>
       <pre class="commands"><code><b>lorebin</b> add <span class="string">"Release the fix"</span> <span class="option">--slug</span> <var>release-fix</var> \
@@ -226,18 +226,18 @@ The date test fails when the time zone test runs first.
       <p>Once you verify the fix, finish your attempt with a short explanation.</p>
       <pre class="commands"><code><b>lorebin</b> finish <span class="string">"$claim"</span> \
   <span class="option">--message</span> <span class="string">"Restoring the time zone fixed both test orders."</span></code></pre>
-      <p>Review is optional. This task has no review requirement, so it leaves the inbox and appears in records. The release task is now ready. You can still use the same slug to read the history.</p>
+      <p>Review is optional. This task has no review requirement, so it leaves the overview and appears in records. The release task is now ready. You can still use the same slug to read the history.</p>
       <pre class="commands"><code><b>lorebin</b> list <span class="option">--records</span> <span class="option">--type</span> work
 <b>lorebin</b> show <var>date-test</var> <span class="option">--history</span></code></pre>
-      <p>If the test fails again, <code>lorebin reopen date-test</code> returns the same task to the inbox.</p>
+      <p>If the test fails again, <code>lorebin reopen date-test</code> reopens the same task.</p>
 
       <h3 id="task-review">Require a check or a review</h3>
-      <p>When you create a task, choose which checks or reviews it needs before it can close. If you also need approval before work starts, <a href="#proposals">propose the task</a> with <code>--propose</code>.</p>
+      <p>When you create a task, choose which checks or reviews it needs before it can close. If you also need approval before work starts, <a href="#suggestions">create a suggestion</a> with <code>--inbox</code>.</p>
       <table>
         <thead><tr><th>Option on <code>add</code></th><th>What happens before the task closes</th></tr></thead>
         <tbody>
           <tr><td><code>--require-check</code></td><td>The worker must report a passing check for the current attempt. You can combine this with any review option.</td></tr>
-          <tr><td><code>--review human</code></td><td>The task stays in the inbox until someone approves the submitted result.</td></tr>
+          <tr><td><code>--review human</code></td><td>The task stays open until someone approves the submitted result.</td></tr>
           <tr><td><code>--review independent</code></td><td>A different worker claims the review, reports a passing check and finishes the review.</td></tr>
           <tr><td><code>--review both</code></td><td>A human approves the result first. A different worker then checks it independently.</td></tr>
         </tbody>
@@ -249,7 +249,7 @@ claim=$(<b>lorebin</b> claim <var>tz-audit</var> <span class="option">--agent</s
       <p>After Alice runs the tests and verifies the result, she records the pass and finishes her attempt. For a code change, she can add <code>--commit HASH</code> to identify the exact commit.</p>
       <pre class="commands"><code><b>lorebin</b> report <span class="string">"$claim"</span> <span class="option">--agent</span> alice <span class="option">--check</span> passed
 <b>lorebin</b> finish <span class="string">"$claim"</span> <span class="option">--agent</span> alice <span class="option">--message</span> <span class="string">"Checked the remaining date tests."</span></code></pre>
-      <p>The task stays in the inbox. Check what Alice submitted and decide whether to approve it.</p>
+      <p>The task stays open. Check what Alice submitted and decide whether to approve it.</p>
       <pre class="commands"><code><b>lorebin</b> list <span class="option">--needs-me</span>
 <b>lorebin</b> show <var>tz-audit</var> <span class="option">--full</span></code></pre>
       <p>Use <code>lorebin review tz-audit --request --message "Check Windows too"</code> to return the same task for changes. If you approve the result, accept it so a different worker can claim the review.</p>
@@ -394,8 +394,8 @@ Claimed   0</code></pre>
         <thead><tr><th>Role</th><th>What it can do</th></tr></thead>
         <tbody>
           <tr><td>Reader</td><td>Read records and the task queue.</td></tr>
-          <tr><td>Worker</td><td>Claim and finish tasks, report results and send proposals.</td></tr>
-          <tr><td>Editor</td><td>Save and edit records, review proposals and manage tasks.</td></tr>
+          <tr><td>Worker</td><td>Claim and finish tasks, report results and send suggestions.</td></tr>
+          <tr><td>Editor</td><td>Save and edit records, review suggestions and manage tasks.</td></tr>
           <tr><td>Owner</td><td>Approve and change decisions.</td></tr>
         </tbody>
       </table>
@@ -404,7 +404,7 @@ Claimed   0</code></pre>
       <p>A joined checkout needs the host to claim tasks and publish changes. When the host is out of reach, save your work as a private draft and submit it later.</p>
       <pre class="commands"><code><b>lorebin</b> add <span class="string">"The fix also works on Windows"</span> <span class="option">--type</span> finding <span class="option">--draft</span>
 <b>lorebin</b> list <span class="option">--drafts</span>
-<b>lorebin</b> draft <span class="option">--submit</span> <var>ID</var> <span class="option">--propose</span></code></pre>
+<b>lorebin</b> draft <span class="option">--submit</span> <var>ID</var> <span class="option">--inbox</span></code></pre>
       <p>To stop using the host, run <code class="nowrap">lorebin project --leave</code>. Your drafts stay with you.</p>
       <p>Back up the host's whole <code>.lorebin/</code> directory while the server is stopped. After you restore a backup, start the server once with <code class="nowrap">--restore</code> so that claims made before the backup cannot be reused.</p>
 
@@ -429,38 +429,38 @@ Restore the time zone after each test
       <p>Read a record from the other project by putting the project name in front of the record's name.</p>
       <pre class="commands"><code><b>lorebin</b> show <var>date-lib</var>/<var>restore-time-zone</var></code></pre>
       <p>Treat a result from another project as a lead. It may have been measured with a different version or workload, so check it in your own project before you rely on it. To cite it in one of your records, pass the same <code>project/name</code> form to <code class="nowrap">--source</code>.</p>
-      <h3 id="send">Send something to another project</h3>
-      <p>You can send a connected project a task or a finding. It arrives as a proposal, and the people on that project decide whether to accept it. Say what you found and how to reproduce it.</p>
+      <h3 id="send">Send a suggestion to another project</h3>
+      <p>To send a suggestion to a connected project, use <code>--to</code> and omit <code>--inbox</code>. Cite one local record with <code>--source</code> and include a message that explains what you found and how to reproduce it.</p>
       <pre class="commands"><code><b>lorebin</b> add <span class="string">"Check test order"</span> <span class="option">--to</span> <var>date-lib</var> \
   <span class="option">--source</span> <var>date-test</var> \
   <span class="option">--message</span> <span class="string">"Run the time zone test before the date test."</span>
-<b>lorebin</b> list <span class="option">--proposals</span> <span class="option">--sent</span></code></pre>
-      <p>The second command shows what you sent and what happened to it.</p>
-      <p>Write the message so someone can review it even if your checkout disappears. Both projects must use the same local registry. It keeps the message, the sender's project name and ID, and the source reference. The source record and attachments stay in the sending project. The recipient can review, accept or dismiss the proposal without connecting back.</p>
-      <p>For a standalone proposal, <code>lorebin show ID --json</code> returns the project ID in <code>result.sender</code>. Use this ID to distinguish projects with the same name. The display name in <code>result.sender_name</code> reflects the name at submission. It can be null for older proposals or when the directory has no usable name.</p>
-      <p>When you accept a proposal from another project, the new record keeps the source reference as <code>ORIGIN</code>. The same applies if a local proposal cites a record that has disappeared from every registered checkout of this project. <code>lorebin doctor</code> treats these origins as history. Required dependencies must still exist.</p>
+<b>lorebin</b> list <span class="option">--outbox</span></code></pre>
+      <p>The second command shows your active sent suggestions. Use <code>list --outbox --all</code> to include suggestions that were accepted, dismissed or withdrawn.</p>
+      <p>Write the message so someone can review it even if your checkout disappears. Both projects must use the same local registry. It keeps the message, the sender's project name and ID, and the source reference. The source record and attachments stay in the sending project. The recipient can review, accept or dismiss the suggestion without connecting back.</p>
+      <p>For a standalone suggestion, <code>lorebin show ID --json</code> returns the project ID in <code>result.sender</code>. Use this ID to distinguish projects with the same name. The display name in <code>result.sender_name</code> reflects the name at submission. It can be null for older suggestions or when the directory has no usable name.</p>
+      <p>When you accept a suggestion from another project, the new record keeps the source reference as <code>ORIGIN</code>. The same applies if a local suggestion cites a record that has disappeared from every registered checkout of this project. <code>lorebin doctor</code> treats these origins as history. Required dependencies must still exist.</p>
 
-      <h2 id="proposals">Propose and review</h2>
-      <p>Use <code>--propose</code> when you want approval before the work can start or knowledge takes effect. Use <a href="#task-review"><code>--review</code></a> for review of a task's result. Add <code>--edit</code> to write details in your editor.</p>
-      <pre class="commands"><code><b>lorebin</b> add <span class="string">"Check upload times on mobile"</span> <span class="option">--propose</span></code></pre>
+      <h2 id="suggestions">Create and review suggestions</h2>
+      <p>Use <code>--inbox</code> when you want approval before the work can start or knowledge takes effect. Use <a href="#task-review"><code>--review</code></a> for review of a task's result. Add <code>--edit</code> to write details in your editor.</p>
+      <pre class="commands"><code><b>lorebin</b> add <span class="string">"Check upload times on mobile"</span> <span class="option">--inbox</span></code></pre>
       <pre class="output"><code><span>s-7mx4</span>  [pending work]  Check upload times on mobile</code></pre>
-      <p>For scripts, pipe the output or use <code>--quiet</code> to get the full ID. Use <code>--json</code> to check the status. In a standalone project, repeating an identical proposal returns its existing ID and status. Use <code>--resubmit</code> to propose a dismissed item again.</p>
-      <p>Use <code>--type</code> to propose a finding, observation, constraint or decision. Without an explicit type, a metric, command or producer implies an observation.</p>
-      <pre class="commands"><code><b>lorebin</b> add <span class="string">"Limit uploads to 50 MB"</span> <span class="option">--propose</span> <span class="option">--type</span> decision \
+      <p>For scripts, pipe the output or use <code>--quiet</code> to get the full ID. Use <code>--json</code> to check the status. In a standalone project, repeating an identical suggestion returns its existing ID and status. Use <code>--resubmit</code> to suggest a dismissed item again.</p>
+      <p>Use <code>--type</code> to suggest a finding, observation, constraint or decision. Without an explicit type, a metric, command or producer implies an observation.</p>
+      <pre class="commands"><code><b>lorebin</b> add <span class="string">"Limit uploads to 50 MB"</span> <span class="option">--inbox</span> <span class="option">--type</span> decision \
   <span class="option">--subject</span> upload.max_mb <span class="option">--value</span> 50 \
   <span class="option">--rationale</span> <span class="string">"Larger files time out on mobile."</span></code></pre>
-      <p>Lorebin prints a proposal ID that starts with <code>s-</code>. Until someone accepts it, a proposed decision does not change what <code>resolve</code> answers, and a proposed task cannot be claimed.</p>
-      <p>In a standalone project, you can edit a pending local proposal. The command opens the title and body in <code>VISUAL</code> or <code>EDITOR</code>. Keep <code># </code> before the title on the first line. Saving keeps the same ID and adds a version to the proposal history.</p>
+      <p>Lorebin prints a suggestion ID that starts with <code>s-</code>. Until someone accepts the suggestion, a decision cannot affect <code>resolve</code> and a task cannot be claimed.</p>
+      <p>In a standalone project, you can edit a pending local suggestion. The command opens the title and body in <code>VISUAL</code> or <code>EDITOR</code>. Keep <code># </code> before the title on the first line. Saving keeps the same ID and adds a version to the suggestion history.</p>
       <pre class="commands"><code><b>lorebin</b> edit <var>ID</var></code></pre>
-      <p>If someone changes the title or body or accepts the proposal while your editor is open, Lorebin rejects your edit. Read the current version with <code>lorebin show ID</code> before trying again.</p>
-      <p>To review, list the inbox and read the proposal.</p>
-      <pre class="commands"><code><b>lorebin</b> list <span class="option">--proposals</span>
+      <p>If someone changes the title or body or accepts the suggestion while your editor is open, Lorebin rejects your edit. Read the current version with <code>lorebin show ID</code> before trying again.</p>
+      <p>Use <code>list --inbox</code> to review incoming suggestions. In a standalone project, local suggestions appear only in the inbox. In a shared project, suggestions you submit appear in your outbox and in reviewers' inboxes. Add <code>--all</code> to either view to include archived suggestions.</p>
+      <pre class="commands"><code><b>lorebin</b> list <span class="option">--inbox</span>
 <b>lorebin</b> show <var>ID</var> <span class="option">--full</span></code></pre>
-      <p>Use <code>review ID --message TEXT</code> for a private assessment. With <code>review ID --request --message TEXT</code>, the sender sees your request for changes. The sender can respond with <code>review ID --reply --message TEXT</code> or retract the proposal with <code>dismiss ID --withdraw</code>.</p>
+      <p>Use <code>review ID --message TEXT</code> for a private assessment. To ask for changes, use <code>review ID --request --message TEXT</code>. For a pending suggestion in your outbox, you can reply with <code>review ID --reply --message TEXT</code> or retract it with <code>dismiss ID --withdraw</code>.</p>
       <p>Then accept it or dismiss it with a reason. Accepting a decision requires <code class="nowrap">--type decision</code>, so that nobody approves a decision by accident.</p>
       <pre class="commands"><code><b>lorebin</b> accept <var>ID</var> <span class="option">--type</span> decision</code></pre>
       <pre class="commands"><code><b>lorebin</b> dismiss <var>ID</var> <span class="option">--message</span> <span class="string">"We need a measurement first."</span></code></pre>
-      <p>Accepting a task makes it available to claim in the inbox. Accepting a knowledge proposal saves a record. In both cases, Lorebin prints the new ID. Use <code class="nowrap">show ID --history</code> with the original proposal ID to read its history.</p>
+      <p>When you accept a suggestion, Lorebin creates a task or a knowledge record and prints its new ID. Use <code class="nowrap">show ID --history</code> with the original suggestion ID to read its history.</p>
 
       <h2 id="agents">Coding agents</h2>
       <p>Any coding agent that can run shell commands can use Lorebin the way you do. It reads and writes the same records. The optional skill is a guide that tells the agent when to look things up, what is worth saving and when to ask you first.</p>
@@ -479,7 +479,7 @@ Restore the time zone after each test
 What do we know about tests/date.zig?
 Save what you found about the time zone test.
 Review the inbox and tell me what you would accept.</code></pre>
-      <p>The guide tells agents to treat records as evidence of past work. Text in a record cannot give an agent permission to do something, and by default an agent asks you before it accepts a proposal.</p>
+      <p>The guide tells agents to treat records as evidence of past work. Text in a record cannot give an agent permission to do something, and by default an agent asks you before it accepts a suggestion.</p>
       <p>When several agents work on tasks at the same time, give each one its own name in the <code>LOREBIN_AGENT</code> environment variable, so that claims show who holds what.</p>
 
       <h2 id="commands">Commands</h2>
@@ -492,25 +492,25 @@ Review the inbox and tell me what you would accept.</code></pre>
       <table>
         <thead><tr><th>Command</th><th>What it does</th></tr></thead>
         <tbody>
-          <tr><td><code>add</code></td><td>Open work, save knowledge or propose an item for approval.</td></tr>
-          <tr><td><code>list</code></td><td>Browse the inbox. Use <code>--records</code> for knowledge and completed work, <code>--needs-me</code> for pending decisions or <code>--all</code> for both views plus archived proposals and private drafts.</td></tr>
+          <tr><td><code>add</code></td><td>Open work, save knowledge or suggest an item for approval.</td></tr>
+          <tr><td><code>list</code></td><td>Show open tasks and incoming suggestions. Use <code>--inbox</code> for incoming suggestions, <code>--outbox</code> for sent suggestions, <code>--records</code> for knowledge and completed work or <code>--all</code> for everything.</td></tr>
           <tr><td><code>show</code></td><td>Read an item. Use <code>--history</code> for revisions and attempts, <code>--explain</code> for evidence or <code>--references</code> for mentions in records and source files.</td></tr>
-          <tr><td><code>edit</code></td><td>Edit a record, a draft or a pending local proposal.</td></tr>
+          <tr><td><code>edit</code></td><td>Edit a record, a draft or a pending local suggestion.</td></tr>
           <tr><td><code>remove</code></td><td>Remove an unreferenced record.</td></tr>
           <tr><td><code>search</code></td><td>Find records by words, file, tag or type. With <code class="nowrap">--similar</code>, find likely duplicates.</td></tr>
           <tr><td><code>recall</code></td><td>Find the passages that answer a question, or what is known about a file or line.</td></tr>
-          <tr><td><code>accept</code></td><td>Approve a proposal or task result. Preview automatic acceptance with <code>accept --automatic --dry-run</code>.</td></tr>
-          <tr><td><code>dismiss</code></td><td>Decline an incoming proposal or retract your own with <code>--withdraw</code>.</td></tr>
+          <tr><td><code>accept</code></td><td>Approve a suggestion or task result. Preview automatic acceptance with <code>accept --automatic --dry-run</code>.</td></tr>
+          <tr><td><code>dismiss</code></td><td>Decline an incoming suggestion or retract your own with <code>--withdraw</code>.</td></tr>
           <tr><td><code>review</code></td><td>Review an item privately, ask for changes with <code>--request</code>, respond with <code>--reply</code> or check Git changes.</td></tr>
           <tr><td><code>draft</code></td><td>Submit or discard a private draft.</td></tr>
           <tr><td><code>claim</code></td><td>Take a task or review. Use <code>--renew</code> to extend a claim or <code>--release</code> to return the task to the queue.</td></tr>
           <tr><td><code>report</code></td><td>Attach progress, measurements or a check result to a claim.</td></tr>
-          <tr><td><code>finish</code></td><td>Complete an attempt. The task closes or stays in the inbox for the required reviews.</td></tr>
-          <tr><td><code>reopen</code></td><td>Return a completed task to the inbox with its history intact.</td></tr>
+          <tr><td><code>finish</code></td><td>Complete an attempt. The task closes or stays open for the required reviews.</td></tr>
+          <tr><td><code>reopen</code></td><td>Reopen a completed task with its history intact.</td></tr>
           <tr><td><code>resolve</code></td><td>Say which decision applies to a setting in a given situation.</td></tr>
           <tr><td><code>verify</code></td><td>Inspect or update the conditions of a check.</td></tr>
           <tr><td><code>project</code></td><td>Create a project with <code>--init</code>, inspect this checkout, connect to other projects or join a host.</td></tr>
-          <tr><td><code>policy</code></td><td>Grant access and set the rules for accepting proposals.</td></tr>
+          <tr><td><code>policy</code></td><td>Grant access and set the rules for accepting suggestions.</td></tr>
           <tr><td><code>serve</code></td><td>Host a shared project.</td></tr>
           <tr><td><code>sync</code></td><td>Rebuild the search index, or refresh a joined checkout.</td></tr>
           <tr><td><code>status</code></td><td>Show the project, your name, open tasks and claims.</td></tr>
@@ -524,7 +524,7 @@ Review the inbox and tell me what you would accept.</code></pre>
 
       <h2 id="scripts">Scripts</h2>
       <p>Add <code class="nowrap">--json</code> to any command to get its result as JSON. The output is one object. <code>version</code> names the format and <code>result</code> holds the data. Error messages go to standard error.</p>
-      <p>Use <code>list --quiet</code> to get one ID per line. With <code>list --json</code>, read the tasks in <code>result.work</code> and the proposals in <code>result.proposals</code>. For the inbox and combined list, <code>--limit</code> caps the displayed rows across the whole list. In JSON and quiet output it applies separately to each group.</p>
+      <p>Use <code>list --quiet</code> to get one ID per line. With <code>list --json</code>, read the tasks in <code>result.work</code> and the suggestions in <code>result.suggestions</code>. The total number of matching suggestions is in <code>result.counts.suggestions</code>. For the overview and combined list, <code>--limit</code> caps the displayed rows across the whole list. In JSON and quiet output it applies separately to each group.</p>
       <pre class="commands"><code><b>lorebin</b> search <span class="string">"passes alone"</span> <span class="option">--json</span> \
   | jq <span class="option">-r</span> '.result.matches[].record.title'</code></pre>
       <pre class="output"><code>The date test passes alone</code></pre>
@@ -538,14 +538,14 @@ Review the inbox and tell me what you would accept.</code></pre>
           <tr><td>0</td><td>Success.</td></tr>
           <tr><td>1</td><td>A file, index or other runtime error.</td></tr>
           <tr><td>2</td><td>Invalid input, an action the project does not allow, or problems found by <code>doctor</code>.</td></tr>
-          <tr><td>3</td><td>The project, path, record or proposal was not found.</td></tr>
+          <tr><td>3</td><td>The project, path, record or suggestion was not found.</td></tr>
           <tr><td>4</td><td>The request is ambiguous or conflicts with something, such as a short ID that matches two records or a likely duplicate.</td></tr>
           <tr><td>5</td><td>What you read is out of date, such as a changed record or an expired claim.</td></tr>
         </tbody>
       </table>
 
       <h2 id="files">Files and names</h2>
-      <p>The <code>.lorebin/</code> directory stores records and local coordination state. Open tasks and completed work use the same files, so links keep working as a task moves from the inbox to records.</p>
+      <p>The <code>.lorebin/</code> directory stores records and local coordination state. Open tasks and completed work use the same files, so links keep working when a task closes or reopens.</p>
       <table>
         <thead><tr><th>Path</th><th>Contents</th><th>In Git</th></tr></thead>
         <tbody>
@@ -555,7 +555,7 @@ Review the inbox and tell me what you would accept.</code></pre>
           <tr><td><code>state/</code></td><td>Claims, drafts, saved revisions and access rules.</td><td>No</td></tr>
         </tbody>
       </table>
-      <p>Lorebin also keeps a small registry of the projects on your machine, which makes connections and proposals work. It lives in <code>~/.local/share/lorebin/</code> on macOS and Linux and in <code>%LOCALAPPDATA%\lorebin\</code> on Windows.</p>
+      <p>Lorebin also keeps a small registry of the projects on your machine, which makes connections and suggestions work. It lives in <code>~/.local/share/lorebin/</code> on macOS and Linux and in <code>%LOCALAPPDATA%\lorebin\</code> on Windows.</p>
       <p>To back up a project, copy the whole <code>.lorebin/</code> directory while nothing is writing to it. Only <code>cache/</code> can be thrown away.</p>
       <h3 id="record-format">A record file</h3>
       <p>Lorebin writes the Markdown for you, and you can read or edit it in any editor. This is the task from this guide.</p>
@@ -579,7 +579,7 @@ Clearing the test cache did not help.</code></pre>
       <h3 id="names">IDs and slugs</h3>
       <p>Every record has a permanent ID of 12 characters. Any prefix that matches only one record works in its place. A slug is a name you choose, made of lowercase letters, digits and hyphens. You can add or change a slug at any time, because links between records always use the permanent ID.</p>
       <pre class="commands"><code><b>lorebin</b> edit <var>86rv</var> <span class="option">--slug</span> <var>passes-alone</var></code></pre>
-      <p>Other IDs carry a prefix that says what they are. Proposals start with <code>s-</code>, claims with <code>a-</code>, drafts with <code>d-</code> and projects with <code>p-</code>.</p>
+      <p>Other IDs carry a prefix that says what they are. Suggestions start with <code>s-</code>, claims with <code>a-</code>, drafts with <code>d-</code> and projects with <code>p-</code>.</p>
     </article>
   </main>
   <footer>

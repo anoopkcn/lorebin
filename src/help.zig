@@ -116,16 +116,16 @@ pub const overview =
     \\
     \\Everyday commands:
     \\  add         Create work or save knowledge
-    \\  list        Browse the inbox or use --records for knowledge and completed work
+    \\  list        Show open tasks and incoming suggestions
     \\  show        Read an item
     \\  edit        Update an item
     \\  remove      Remove an unreferenced record
     \\  search      Find items
     \\  recall      Retrieve relevant knowledge
     \\
-    \\Inbox:
+    \\Review:
     \\  accept      Approve an item
-    \\  dismiss     Decline or withdraw a proposal
+    \\  dismiss     Decline or withdraw a suggestion
     \\  review      Review an item or check Git changes
     \\  draft       Manage private drafts
     \\
@@ -133,7 +133,7 @@ pub const overview =
     \\  claim       Take a task or manage a claim
     \\  report      Record progress or evidence
     \\  finish      Complete an attempt
-    \\  reopen      Return completed work to the inbox
+    \\  reopen      Reopen a completed task
     \\
     \\Examples:
     \\  lorebin list
@@ -170,7 +170,7 @@ test "the menu highlights everyday commands and the reference covers every comma
     inline for (commands.public_commands) |cmd| {
         const name = comptime cmd.path();
         const featured = switch (cmd) {
-            .add, .list, .show, .edit, .search, .recall, .proposal, .review, .draft, .work => true,
+            .add, .list, .show, .edit, .search, .recall, .suggestion, .review, .draft, .work => true,
             .record => |action| action == .remove,
             else => false,
         };
@@ -245,9 +245,9 @@ const work = work_requirements ++ [_]Option{.{ "--next TEXT", "Leave a concrete 
 const creation = body ++ local ++ applicability ++ [_]Option{
     .{ "--draft", "Save privately until submission" },
     .{ "--slug NAME", "Choose a unique lowercase name" },
-    .{ "--propose", "Queue a proposal for approval" },
-    .{ "--to PROJECT", "Send a proposal to a directly connected project" },
-    .{ "--resubmit", "Propose a dismissed item again" },
+    .{ "--inbox", "Submit a suggestion for approval in this project" },
+    .{ "--to PROJECT", "Send a suggestion to a directly connected project" },
+    .{ "--resubmit", "Resubmit a dismissed suggestion" },
     .{ "--source ID[@HASH]", "Cite evidence at an optional exact revision" },
 } ++ links ++ [_]Option{.{ "--origin REF", "Cite a record in another project" }};
 
@@ -301,7 +301,7 @@ const project = page("Show this checkout or choose a project action.", "project"
     \\  lorebin project --connect date-lib
 );
 
-pub const similar = page("Find related records and inbox proposals.", "search --similar (TITLE [--file PATH ...] [--type TYPE] | --id ID)", &.{
+pub const similar = page("Find related records and inbox suggestions.", "search --similar (TITLE [--file PATH ...] [--type TYPE] | --id ID)", &.{
     .{ "--limit N", "Show at most N matches (default 10)" },
     .{ "--local | --worktrees | --connected | --project NAME ... | --global", "" },
 },
@@ -336,8 +336,8 @@ pub const ShowView = enum {
 
     pub fn help(view: ShowView) Page {
         return switch (view) {
-            .brief => page("Show a short record or proposal summary.", ShowView.brief.usage(), &.{}, "Include warnings and the next step when available."),
-            .full => page("Read a complete record or proposal.", ShowView.full.usage(), &.{}, "Include the record revision or visible proposal evidence.\nWith --json, .result.checks lists recorded conditions when present."),
+            .brief => page("Show a short record or suggestion summary.", ShowView.brief.usage(), &.{}, "Include warnings and the next step when available."),
+            .full => page("Read a complete record or suggestion.", ShowView.full.usage(), &.{}, "Include the record revision or visible suggestion evidence.\nWith --json, .result.checks lists recorded conditions when present."),
         };
     }
 };
@@ -354,17 +354,17 @@ pub const stale = page("List local records with changed verification conditions.
     \\  lorebin verify --stale --since HEAD
 );
 
-fn proposalAction(action: commands.Proposal) Page {
+fn suggestionAction(action: commands.Suggestion) Page {
     return switch (action) {
         .list, .history, .review, .request, .reply, .process, .withdraw => unreachable,
-        .accept => page("Approve a proposal or a submitted result.", "accept (ID | --automatic [--dry-run])", &.{
-            .{ "--type TYPE", "Require this proposal type" },
+        .accept => page("Approve a suggestion or a submitted result.", "accept (ID | --automatic [--dry-run])", &.{
+            .{ "--type TYPE", "Require this suggestion type" },
             .{ "--revision HASH", "Require this task revision or merge preview" },
             .{ "--into RECORD --preview", "Preview a standalone merge into work or a finding" },
             .{ "--into RECORD --revision HASH", "Apply the preview and keep the record's status" },
         },
             \\Use --automatic without an ID to apply the project's automatic
-            \\acceptance rules to work proposals and observations. Preview the
+            \\acceptance rules to work suggestions and observations. Preview the
             \\batch with 'lorebin accept --automatic --dry-run'. Decisions always
             \\require separate approval.
             \\
@@ -372,24 +372,24 @@ fn proposalAction(action: commands.Proposal) Page {
             \\first. Approval closes the task or makes it available for independent
             \\review if the task requires both.
             \\
-            \\For a proposal, check 'search --similar --id ID' and 'policy' first.
+            \\For a suggestion, check 'search --similar --id ID' and 'policy' first.
             \\Use --type observation to accept a measurement. A type mismatch exits 4.
             \\A decision requires --type decision and approval for that choice.
             \\
-            \\Accepting a work proposal returns its task ID. Use that ID to
-            \\approve a later submission. The proposal ID still works for claim,
+            \\Accepting a work suggestion returns its task ID. Use that ID to
+            \\approve a later submission. The suggestion ID still works for claim,
             \\reopen and show --handoff. Its history links to the task.
             \\
-            \\Omit --into to create an item of the proposed type. Its local links
+            \\Omit --into to create an item of the suggested type. Its local links
             \\must resolve in this checkout. With --into, use the preview revision
             \\(.result.revision in JSON) in the same checkout, branch and commit.
             \\On exit 5, check 'show ID'. Preview again only if the item is pending.
             \\Retry interrupted acceptance in the original checkout.
         ),
-        .dismiss => page("Decline or withdraw a pending proposal.", "dismiss ID", &.{
-            .{ "--withdraw", "Retract a proposal you sent" },
+        .dismiss => page("Decline or withdraw a pending suggestion.", "dismiss ID", &.{
+            .{ "--withdraw", "Retract a suggestion you sent" },
             .{ "--message TEXT", "Explain the decision to the other party" },
-        }, "Omit --withdraw to decline a proposal in your inbox."),
+        }, "Omit --withdraw to decline a suggestion in your inbox."),
     };
 }
 
@@ -427,8 +427,8 @@ fn workAction(action: commands.Work) Page {
             .{ "--revision HASH", "Require this task revision" },
         }),
             \\Required checks must pass on this attempt before finishing.
-            \\Without review, the task closes. Otherwise it remains in the inbox
-            \\until the required approvals are in. An independent reviewer must
+            \\Without review, the task closes. Otherwise it stays open until
+            \\it receives the required approvals. An independent reviewer must
             \\report a passing check on their own claim before finishing.
             \\
             \\  lorebin finish a-0123456789ab --message "The import tests passed."
@@ -440,12 +440,12 @@ fn workAction(action: commands.Work) Page {
 fn recordAction(action: commands.Record) Page {
     return switch (action) {
         .list, .history => unreachable,
-        .edit => sharedPage(&.{.verification}, "Edit a record, proposal or draft.", "edit ID", &(labels ++ [_]Option{
+        .edit => sharedPage(&.{.verification}, "Edit a record, suggestion or draft.", "edit ID", &(labels ++ [_]Option{
             .{ "--draft", "Save changes privately" },
             .{ "--title TITLE", "Change the title" },
             .{ "--revision HASH", "Reject stale edits" },
             .{ "--append SECTION | --replace SECTION", "Choose a section to write" },
-            .{ "--message TEXT | --stdin", "Supply text for a section or proposal" },
+            .{ "--message TEXT | --stdin", "Supply text for a section or suggestion" },
             .{ "--clear SECTION", "Remove the section and its subsections" },
             .{ "--subject PATH | --remove-subject", "" },
             .{ "--when KEY=VALUE | --remove-when KEY", "" },
@@ -456,17 +456,17 @@ fn recordAction(action: commands.Record) Page {
             .{ "--remove-file PATH", "" },
         } ++ edit_links), verification_details ++ "\n\n" ++
             \\Use a full ID, unique prefix or slug. With no changes specified,
-            \\Lorebin opens VISUAL or EDITOR for records and pending local proposals.
+            \\Lorebin opens VISUAL or EDITOR for records and pending local suggestions.
             \\Keep the original CREATED value when editing a record.
             \\
             \\Conditions and metrics are updated by name. Close any open code fence
             \\or HTML comment before adding a new section. A changed record gets a
             \\new UPDATED timestamp and keeps its original CREATED.
             \\
-            \\For a draft or pending local proposal, --title changes the title and
-            \\--message replaces the body. In the proposal editor, keep '# ' before
-            \\the title on the first line. Edits preserve the proposal ID and history.
-            \\In standalone projects, you can also update local proposal labels.
+            \\For a draft or pending local suggestion, --title changes the title and
+            \\--message replaces the body. In the suggestion editor, keep '# ' before
+            \\the title on the first line. Edits preserve the suggestion ID and history.
+            \\In standalone projects, you can also update local suggestion labels.
             \\
             \\Examples:
             \\  lorebin edit ID
@@ -496,7 +496,7 @@ fn recordAction(action: commands.Record) Page {
             \\Use 'show ID --references' to find those mentions. A blocked dry run
             \\or removal exits with code 2 and lists the blockers.
             \\Check other projects and checkouts separately. Removal preserves
-            \\proposal history. Saved revisions can remain in the project history.
+            \\suggestion history. Saved revisions can remain in the project history.
             \\
             \\Example:
             \\  lorebin remove old-check --dry-run --json
@@ -508,15 +508,15 @@ pub fn command(cmd: Command) Page {
     return switch (cmd) {
         .work => |a| workAction(a),
         .record => |a| recordAction(a),
-        .proposal => |a| proposalAction(a),
+        .suggestion => |a| suggestionAction(a),
         .project => project,
         .draft => page("Submit or discard a private draft.", "draft", &.{
             .{ "--submit ID", "Publish a draft against its original revision" },
-            .{ "--propose", "Request review when submitting a new item" },
+            .{ "--inbox", "Submit a new draft as a suggestion" },
             .{ "--discard ID", "Delete a private draft" },
         }, "Use 'list --drafts' to see drafts and 'edit ID' to update a title or body."),
         .policy => page("Show automation rules and access grants or change one setting.", "policy", &.{
-            .{ "--acceptance manual|automatic|disabled", "Set the proposal approval policy" },
+            .{ "--acceptance manual|automatic|disabled", "Set how suggestions are accepted" },
             .{ "--from NAME", "Accept automatically only from this sender" },
             .{ "--type work|observation", "Limit automatic acceptance to one type" },
             .{ "--require metric|command|subject", "Require evidence for automatic acceptance" },
@@ -534,15 +534,16 @@ pub fn command(cmd: Command) Page {
             \\  lorebin policy --acceptance automatic --from tester --type observation
         ),
         .list => page("Browse ongoing activity or saved results.", "list", &.{
+            .{ "--inbox", "Show incoming suggestions" },
+            .{ "--outbox", "Show sent suggestions" },
             .{ "--records", "Show knowledge and completed work" },
-            .{ "--all", "Include ongoing and completed activity" },
+            .{ "--all", "Show everything or include archived items in a view" },
             .{ "--ready", "Show available tasks" },
             .{ "--mine", "Show tasks you currently hold" },
             .{ "--blocked", "Show tasks waiting for prerequisites" },
-            .{ "--needs-me", "Show proposals and work awaiting your decision" },
+            .{ "--needs-me", "Show suggestions and work awaiting your decision" },
             .{ "--drafts", "Show private drafts in this checkout" },
-            .{ "--proposals [--sent | --both]", "Show proposals by direction" },
-            .{ "--status STATE", "Filter proposals by status" },
+            .{ "--status STATE", "Filter suggestions by status" },
             .{ "--type TYPE", choices(Record.Kind, ", ") },
             .{ "--tag TAG", "Match a tag" },
             .{ "--file PATH", "Match a project-relative file" },
@@ -550,24 +551,27 @@ pub fn command(cmd: Command) Page {
             .{ "--updated", "Sort by last update instead of creation" },
             .{ "--reverse", "Show the oldest items first" },
         },
-            \\The inbox shows open tasks and pending incoming proposals. Use
-            \\--records for saved knowledge and closed tasks. The combined view,
-            \\--all, also includes archived proposals and private drafts.
+            \\The overview shows open tasks and pending incoming suggestions.
+            \\Use --all to include sent and archived suggestions, saved records
+            \\and private drafts. Use --records for knowledge and closed tasks.
             \\Use --records --all to include superseded records.
             \\
-            \\In the inbox and combined view, --limit caps the whole display.
+            \\In the overview and combined view, --limit caps the whole display.
             \\With --json or --quiet, the limit applies separately to each group.
             \\
             \\Use --type work to inspect the queue. With --json, match each
             \\top-level .attempts entry to a task by its ID in .result.
             \\Use 'show ID --handoff' to read the next step on open work.
             \\
-            \\Use --proposals --all for completed proposals. Proposal statuses are
-            \\pending, accepting, accepted, dismissed and withdrawn.
+            \\Local suggestions appear in the inbox. In shared projects, your
+            \\own suggestions appear in the outbox. Add --all to either view
+            \\to include archived suggestions. Use --status to select pending,
+            \\accepting, accepted, dismissed or withdrawn suggestions.
             \\
             \\  lorebin list --ready --tag import
             \\  lorebin list --records --type decision
-            \\  lorebin list --proposals --sent
+            \\  lorebin list --inbox
+            \\  lorebin list --outbox --all
         ),
         .status => page("Show project and work state.", "status", &.{}, ""),
         .serve => page("Share a project with other machines.", "serve [--listen IP:PORT|unix[:PATH]] [--restore]", &.{}, "Listens on loopback by default. Use --listen unix:PATH to listen on a Unix\nsocket that only your user can open. Plain unix selects\n.lorebin/state/serve.sock. Grant credentials with policy --grant before\nconnecting. Use --restore only when bringing a restored backup online to\ninvalidate prior leases.\n\nExamples:\n  lorebin serve --listen 127.0.0.1:7474\n  lorebin serve --listen unix"),
@@ -628,21 +632,22 @@ pub fn command(cmd: Command) Page {
         .add => sharedPage(&.{ .creation, .verification }, "Create work or save knowledge. The default type is work.", "add TITLE", &([_]Option{
             .{ "--type TYPE", choices(Record.Kind, ", ") },
         } ++ work ++ observation ++ knowledge ++ decisions),
-            \\Work goes to the inbox. Knowledge goes to records. Without --type,
-            \\a metric, command or producer implies an observation.
+            \\By default, add opens a task. A metric, command or producer
+            \\implies an observation unless you specify --type.
             \\
-            \\Use --propose for approval before work can start or knowledge takes
+            \\Use --inbox for approval before work can start or knowledge takes
             \\effect. Use --review for approval before a task can finish. With
             \\both reviews, human approval comes first. Checks are independent.
             \\
             \\Use --edit to write the body in VISUAL or EDITOR. Links repeat
-            \\except --origin. Proposals accept one --source. To send a proposal
-            \\to another project with --to, supply one local source and a body.
+            \\except --origin. A suggestion can cite one --source. To send a
+            \\suggestion to another project, use --to PROJECT with one local
+            \\source and a message. Choose either --inbox or --to.
             \\Include enough detail to review it after the sender disappears.
             \\Lorebin saves the sender name and reference without copying the
             \\source record or its attachments.
             \\Use --slug, --origin and verification options on direct entries.
-            \\To name a pending local proposal, use 'edit ID --slug NAME'.
+            \\To name a pending local suggestion, use 'edit ID --slug NAME'.
             \\
             \\For decisions, --value sets the choice and --rationale explains it.
             \\Use --when for conditions, --supersedes to revise a choice and
@@ -651,27 +656,27 @@ pub fn command(cmd: Command) Page {
             \\Examples:
             \\  lorebin add "Fix the retry logic" --slug retry-fix --review both
             \\  lorebin add "Update documentation" --depends-on retry-fix
-            \\  lorebin add "Investigate timeouts" --propose
+            \\  lorebin add "Investigate timeouts" --inbox
             \\  lorebin add "Retries cause delays" --type finding --evidence "Replay took 8s."
             \\  lorebin add "Limit retries" --type decision --subject upload.retries --value 3
             \\
         ++ "\n" ++ verification_details),
-        .review => page("Review a proposal, request changes, reply or check Git changes.", "review (ID | --diff | --staged | --commit COMMIT)", &.{
+        .review => page("Review a suggestion, request changes, reply or check Git changes.", "review (ID | --diff | --staged | --commit COMMIT)", &.{
             .{ "--message TEXT | --stdin", "Supply the review, request or reply" },
-            .{ "--request", "Ask for changes to a proposal or a submitted task" },
-            .{ "--reply", "Follow up on a pending proposal you sent" },
+            .{ "--request", "Ask for changes to a suggestion or a submitted task" },
+            .{ "--reply", "Follow up on a pending suggestion you sent" },
             .{ "--revision HASH", "Require this task revision with --request" },
-            .{ "--section NAME", "Name a proposal section (default Evidence)" },
+            .{ "--section NAME", "Name a suggestion section (default Evidence)" },
             .{ "--reviewer NAME", "Identify the reviewer in a standalone project" },
             .{ "--limit N", "Return at most N records (default 3)" },
             .{ "--max-bytes N", "Share N bytes across passages (default 2400)" },
             .{ "--tool NAME=VERSION", "Compare a tool version for local changes" },
             .{ "--dependency NAME=VERSION", "Compare a dependency for local changes" },
         },
-            \\A message with an ID saves a private review of a pending proposal.
-            \\With --request the sender sees your request and the proposal stays
+            \\A message with an ID saves a private review of a pending suggestion.
+            \\With --request the sender sees your request and the suggestion stays
             \\pending. On a submitted task, --request returns it for changes.
-            \\Use --reply to respond to the recipient of your proposal.
+            \\Use --reply to respond to the recipient of your suggestion.
             \\
             \\Use --staged for the Git index or --diff for unstaged changes.
             \\Use --commit with HEAD or a unique local commit ID.
@@ -693,7 +698,7 @@ pub fn command(cmd: Command) Page {
             .{ "--brief | --full | --handoff", "Select a level of detail or a task handoff" },
             .{ "--revision HASH", "Read an exact record revision" },
             .{ "--format markdown", "Print the stored Markdown" },
-            .{ "--history", "List revisions, work attempts or proposal events" },
+            .{ "--history", "List revisions, work attempts or suggestion events" },
             .{ "--references", "Find mentions in records and source files" },
             .{ "--explain", "Trace evidence and dependencies" },
             .{ "--reverse", "Follow links to affected items with --explain" },
@@ -707,7 +712,7 @@ pub fn command(cmd: Command) Page {
             \\the complete item or --json for scripts. For an open task, use
             \\--handoff for attempts, progress, blockers and next steps.
             \\
-            \\Use an ID, unique prefix or slug. Local records and proposals take
+            \\Use an ID, unique prefix or slug. Local records and suggestions take
             \\priority over projects. Use PROJECT/ID or PROJECT/SLUG for a registered
             \\project's records. A project ID alone shows the checkout.
             \\For a superseded record, .result.superseded_by lists replacements in
@@ -715,7 +720,7 @@ pub fn command(cmd: Command) Page {
             \\Use 'search --similar --id ID' for related work.
             \\
             \\Choose one of --history, --references or --explain. History lists
-            \\record revisions newest first and proposal events oldest first.
+            \\record revisions newest first and suggestion events oldest first.
             \\Private reviews stay with the receiving project. For work, history
             \\includes the stage of each revision, claims and check reports.
             \\After removal use the full ID for history and saved revisions.
@@ -759,7 +764,7 @@ pub fn command(cmd: Command) Page {
             \\  lorebin query "SELECT kind, count(*) FROM records GROUP BY kind"
             \\  lorebin query "SELECT name, sql FROM sqlite_schema WHERE type = 'table'"
         ),
-        .search => page("Find passages or related records and proposals.", "search [QUERY]", &.{
+        .search => page("Find passages or related records and suggestions.", "search [QUERY]", &.{
             .{ "--local | --connected [--depth N] | --project NAME ... | --global", "" },
             .{ "--brief", "Show only IDs and titles" },
             .{ "--full", "Show all passages, record paths and reasons for each match" },
@@ -771,7 +776,7 @@ pub fn command(cmd: Command) Page {
             .{ "--file PATH", "Match a project-relative path in a record's FILES" },
         },
             \\Supply a query, a file or both. Use 'search --similar' to find related
-            \\titles and proposals by title or ID. See 'lorebin search --similar --help'.
+            \\titles and suggestions by title or ID. See 'lorebin search --similar --help'.
             \\Search shows up to five records with one excerpt of up to three lines
             \\each. Use --limit to change the count, including with --brief.
             \\Use 'lorebin show PROJECT/ID' to read a match from another project.

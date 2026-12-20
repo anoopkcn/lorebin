@@ -53,7 +53,7 @@ pub fn publish(c: Session, out: Output, r: api.Request, draft: bool) !void {
         if (out.json) return out.result(.{ .id = id, .base = r.revision, .target = r.id });
         return out.printId(id);
     }
-    if (r.op == .propose and !try c.shared()) {
+    if (r.op == .suggest and !try c.shared()) {
         const s = c.state;
         const p = s.project;
         const here = p.id orelse return error.LegacyProject;
@@ -145,7 +145,7 @@ pub fn draftData(c: Session, id: Str) !DraftData {
     return c.readDraft(q, true);
 }
 
-pub fn drafts(c: Session, out: Output, cmd: commands.Draft, id: ?Str, title: ?Str, message: ?Str, propose: bool) !void {
+pub fn drafts(c: Session, out: Output, cmd: commands.Draft, id: ?Str, title: ?Str, message: ?Str, suggest: bool) !void {
     const s = c.state;
     const p = s.project;
     if (cmd == .list) {
@@ -167,8 +167,8 @@ pub fn drafts(c: Session, out: Output, cmd: commands.Draft, id: ?Str, title: ?St
         try s.write("UPDATE drafts SET body=?, request=? WHERE id=?", .{ rec.text, try s.id("submit-"), d.id });
     } else {
         if (cmd == .submit) {
-            if (d.target != null and propose) return error.InvalidInput;
-            try c.publish(out, .{ .op = if (d.target != null) .update else if (propose) .propose else .create, .text = d.body, .id = d.target, .revision = d.base, .key = data.request }, false);
+            if (d.target != null and suggest) return error.InvalidInput;
+            try c.publish(out, .{ .op = if (d.target != null) .update else if (suggest) .suggest else .create, .text = d.body, .id = d.target, .revision = d.base, .key = data.request }, false);
             return s.write("DELETE FROM drafts WHERE id=?", .{d.id});
         }
         if (cmd != .discard) return error.InvalidInput;

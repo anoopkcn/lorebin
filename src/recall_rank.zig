@@ -98,7 +98,7 @@ fn reportedChange(title: Str, text: Str) Change {
     const sample = text[0..@min(text.len, 4096)];
     const withdrawals = &[_]Str{ "withdrew", "retracted", "revoked", "retired" };
     const revisions = &[_]Str{ "replaced", "supersedes", "superseding", "corrected" };
-    const uncertain = &[_]Str{ "not", "never", "neither", "if", "would", "could", "proposed", "proposal", "pending", "draft", "declined" };
+    const uncertain = &[_]Str{ "not", "never", "neither", "if", "would", "could", "suggested", "suggestion", "proposed", "proposal", "pending", "draft", "declined" };
     const change: Change = if (containsWord(sample, withdrawals) or containsWord(title, withdrawals))
         .withdrawal
     else if (containsWord(sample, revisions) or containsWord(title, revisions))

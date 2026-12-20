@@ -35,7 +35,7 @@ pub fn includeDrafts(ids: *ShortIds, state: @import("State.zig")) !void {
     try ids.collect(state.project.arena, stmt, Project.suggestion_id_len);
 }
 
-pub fn includeProposals(ids: *ShortIds, state: @import("State.zig"), author: ?Str) !void {
+pub fn includeSuggestions(ids: *ShortIds, state: @import("State.zig"), author: ?Str) !void {
     const stmt = try state.prepare("SELECT id,NULL FROM proposals WHERE ?1 IS NULL OR actor=?1 ORDER BY id", .{author});
     defer _ = sql.sqlite3_finalize(stmt);
     try ids.collect(state.project.arena, stmt, Project.suggestion_id_len);

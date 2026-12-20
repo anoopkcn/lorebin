@@ -22,7 +22,7 @@ pub const Context = struct {
     changed: []const verification.Change = &.{},
     owner: ?Str = null,
     origin: ?Str = null,
-    proposal: ?Suggestion.View = null,
+    suggestion: ?Suggestion.View = null,
     sender_label: ?Str = null,
     submitted_by: ?Str = null,
     target: ?Str = null,
@@ -160,7 +160,7 @@ fn body(s: Show, rec: Record) !void {
     }
     switch (rec.content) {
         .decision => |d| {
-            if (!mem.eql(u8, rec.summary.title, d.value)) try s.section(if (@import("Project.zig").isSuggestionId(rec.summary.id)) "Proposed value" else "Value", d.value);
+            if (!mem.eql(u8, rec.summary.title, d.value)) try s.section(if (@import("Project.zig").isSuggestionId(rec.summary.id)) "Suggested value" else "Value", d.value);
             try s.section("Rationale", try s.preview(d.rationale));
         },
         .constraint => |c| {
@@ -254,10 +254,10 @@ pub fn render(s: Show, rec: Record, info: Context) !void {
     try s.header(r.title, r.id, label, r.slug, r.created, r.updated);
     if (r.conflicts_with) |id| try s.line(0, try s.arena.print("Conflicts with {s}", .{id}), .yellow);
     for (info.replacements) |id| try s.line(0, try s.arena.print("Superseded by {s}", .{id}), .yellow);
-    if (info.proposal) |proposal| {
-        const item = proposal.item;
+    if (info.suggestion) |suggestion| {
+        const item = suggestion.item;
         try s.reference("From", info.sender_label orelse item.state.sender);
-        if (proposal.box == .outbox) try s.reference("To", item.state.recipient);
+        if (suggestion.box == .outbox) try s.reference("To", item.state.recipient);
         try s.section("Request", item.request);
         try s.section("Reason", item.reason);
         if (item.state.record_id) |id| try s.reference("Record", id);
@@ -277,8 +277,8 @@ pub fn render(s: Show, rec: Record, info: Context) !void {
     } else try s.body(rec);
     if (s.brief) return;
     if (info.submitted_by) |author| try s.section("Submitted by", author);
-    if (info.proposal) |proposal| {
-        const tags = proposal.item.local_tags;
+    if (info.suggestion) |suggestion| {
+        const tags = suggestion.item.local_tags;
         if (tags.len > 0) try s.section("Local tags", try mem.join(s.arena, ", ", tags));
     }
     try s.references(rec, info);
