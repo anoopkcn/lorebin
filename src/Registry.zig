@@ -727,6 +727,19 @@ fn sendTestSuggestion(r: Registry, p: Project, source: ?Str, properties: Str) !S
     }, false);
 }
 
+test "automatic acceptance rejects a proposal edited after the policy check" {
+    var tmp: TestProject = undefined;
+    const p = try tmp.open();
+    defer tmp.close();
+    const r = try openTestInbox(p);
+    defer r.close();
+    const proposed = try r.sendTestSuggestion(p, null, "");
+    const reviewed = (try Suggestion.list(r, p.id.?, .{ .box = .inbox, .include_body = true }))[0];
+    _ = try proposed.edit(r, p, .{ .title = proposed.title, .body = "Inspect the new cache." }, &.{});
+    try std.testing.expectError(error.StaleProposal, acceptForTest(r, p, proposed.id, .{ .reviewed = reviewed.content() }));
+    try std.testing.expectEqual(.pending, (try Suggestion.get(r, p.id.?, .inbox, proposed.id)).state.status);
+}
+
 test "a retry needs local links only while the reserved record is missing" {
     const testing = std.testing;
     var tmp: TestProject = undefined;

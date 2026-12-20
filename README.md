@@ -68,6 +68,8 @@ lorebin recall "date test"
   Path:             .lorebin/records/86rvt6tmrj5c/RECORD.md:8
 ```
 
+Use `lorebin edit ID` to open a record or pending local proposal in your editor. You can use the full ID, a unique prefix or a slug. For the finding above, run `lorebin edit 86rv`.
+
 Open a task for the fix. Write down the next step and what you already tried, so the next person can start where you stopped.
 
 ```sh

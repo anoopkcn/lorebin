@@ -256,6 +256,7 @@ pub fn history(list: *List, entries: []const Suggestion.Entry) !void {
     for (entries) |entry| {
         const label: Str, const color: ?Color = switch (entry.event) {
             .submitted => .{ "submitted", .yellow },
+            .edited => .{ "edited", .yellow },
             .review => .{ "review", null },
             .changes_requested => .{ "request", .yellow },
             .follow_up => .{ "follow-up", null },
@@ -263,6 +264,7 @@ pub fn history(list: *List, entries: []const Suggestion.Entry) !void {
             .dismissed, .withdrawn => .{ @tagName(entry.event), .dim },
         };
         try list.row(.event, entry.timestamp orelse "Time unknown", label, color, entry.project, null, null);
+        if (entry.title) |title| try list.field("Title", title);
         if (entry.reviewer) |name| try list.field("Reviewer", name);
         if (entry.record_id) |id| try list.idField("Record", id);
         if (entry.reason) |reason| try list.field("Reason", reason);

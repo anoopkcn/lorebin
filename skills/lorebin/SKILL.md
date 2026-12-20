@@ -316,6 +316,12 @@ lorebin proposal list --sent --all
 
 Retain the proposal ID. Read `proposal history ID` for follow-ups. A record created on acceptance has its own ID in the receiving project.
 
+### Edit a record or pending local proposal
+
+Use `lorebin edit ID` for interactive editing. It opens a record's Markdown or a proposal's title and body in `VISUAL` or `EDITOR`. It accepts a full ID, a unique prefix or a slug. For scripted changes, see `lorebin help record edit` and `lorebin help proposal edit`.
+
+In a standalone project, you can edit a pending local proposal. Keep `# ` before the title on the first line. To change only the title, use `lorebin proposal edit ID --title "Corrected title"`. On that command, `-m TEXT` and `--stdin` replace the entire body. The proposal keeps its ID and stays pending. Read `lorebin proposal history ID` to compare versions.
+
 ### Review without accidentally accepting
 
 Use `lorebin proposal list` to find the submission. Use its full ID for `PROPOSAL`. For an observation, check the following.

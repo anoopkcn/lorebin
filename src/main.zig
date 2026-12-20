@@ -233,12 +233,13 @@ pub fn main(init: std.process.Init) !u8 {
         error.NotConnected => return fail(2, "Enable a direct connection with 'lorebin project connect PROJECT' before sending."),
         error.NoSuggestion => return fail(3, "Proposal not found in this project and view."),
         error.MissingItem => return fail(3, "No matching record or proposal in this project."),
-        error.SuggestionEdit => return fail(2, "Use 'proposal edit' for labels, 'proposal review' for a private note or 'proposal reply' to send a follow-up."),
+        error.ExternalProposal => return fail(2, "Only local proposal text can be edited. Use 'proposal request' to ask for changes or 'proposal reply' to send a follow-up."),
+        error.StaleProposal => return fail(5, "The proposal changed. Read it again before retrying."),
         error.SuggestionHistory => return fail(2, "Use 'proposal history ID' with an inbox or outbox proposal ID."),
         error.ExternalEdit => return fail(2, "To edit another project's records, select its checkout with --root DIR."),
-        error.ProjectEdit => return fail(2, "A project ID selects a checkout. Give 'edit' a record ID."),
+        error.ProjectEdit => return fail(2, "A project ID selects a checkout. Give 'edit' a record or proposal ID."),
         error.InvalidSlug => return fail(2, "Use lowercase letters, digits and internal hyphens for a slug. Full IDs are reserved."),
-        error.NotPending => return fail(4, "Only pending proposals can be reviewed or withdrawn."),
+        error.NotPending => return fail(4, "This action requires a pending proposal."),
         error.AcceptanceDisabled => return fail(2, "Acceptance is disabled in this checkout. See 'lorebin policy show'."),
         error.DecisionApproval => return fail(2, "This would approve a decision. Leave it pending unless the choice is authorized. Use --type decision only for an approved choice."),
         error.DecisionTarget => return fail(2, "Choose local work or a finding for --into. Decisions require separate review."),
@@ -1143,10 +1144,44 @@ fn createEntry(init: std.process.Init, args: *Args, project: Project, out: Outpu
     return out.printId(result.id);
 }
 
+fn runProposalEdit(init: std.process.Init, args: *Args, project: Project, out: Output, resolved: ?Suggestion) !void {
+    const here = project.id orelse return error.LegacyProject;
+    var labels: std.ArrayList(Record.Edit) = .empty;
+    try labelEdits(project.arena, args, &labels);
+    const title = try args.once("--title");
+    const input = try Input.parse(args);
+    {
+        const client = try args.session(init, project);
+        defer client.close();
+        if (try client.shared()) return invalid("Proposal editing is available only in standalone projects.", .{});
+    }
+    const registry = try Registry.open(init, project, true);
+    defer registry.close();
+    const item = resolved orelse try Suggestion.get(registry, here, null, try args.one());
+    var content: ?Suggestion.Content = null;
+    if (title != null or input != null or labels.items.len == 0) {
+        try item.checkEditable();
+        if (title == null and input == null) {
+            const initial = item.content();
+            const text = try openEditor(init, project, try initial.markdown(project.arena));
+            content = initial.fromEditor(text) catch return invalid("Start the proposal with '# Title' on the first line.", .{});
+        } else content = .{
+            .title = title orelse item.title,
+            .body = if (input) |body| try body.read(init, project) else item.body.?,
+        };
+    }
+    const client = try args.session(init, project);
+    defer client.close();
+    if (try client.shared() or !eq(here, try project.readProjectId("id") orelse "")) return error.GenerationChanged;
+    const result = try item.edit(registry, project, content, labels.items);
+    return if (out.json) out.result(result.view(here)) else out.printId(result.id);
+}
+
 fn runProposals(init: std.process.Init, args: *Args, project: Project, out: Output, cmd: commands.Proposal) !void {
     const here = project.id orelse return error.LegacyProject;
     if (cmd == .list) return runList(init, args, project, out);
     if (cmd == .send) return createEntry(init, args, project, out, .send);
+    if (cmd == .edit) return runProposalEdit(init, args, project, out, null);
     const client = try args.session(init, project);
     defer client.close();
     if (try client.shared()) {
@@ -1177,16 +1212,6 @@ fn runProposals(init: std.process.Init, args: *Args, project: Project, out: Outp
         return out.printId(result.id.?);
     }
     switch (cmd) {
-        .edit => {
-            var edits: std.ArrayList(Record.Edit) = .empty;
-            try labelEdits(project.arena, args, &edits);
-            if (edits.items.len == 0) return error.InvalidInput;
-            const ref = try args.one();
-            const r = try Registry.open(init, project, true);
-            defer r.close();
-            const result = try Suggestion.edit(r, project, ref, edits.items);
-            return if (out.json) out.result(result.view(here)) else out.printId(result.id);
-        },
         .history => {
             const ref = try args.one();
             if (Project.isId(ref) or mem.findScalar(u8, ref, '/') != null) return error.SuggestionHistory;
@@ -1235,7 +1260,7 @@ fn runProposals(init: std.process.Init, args: *Args, project: Project, out: Outp
             return if (out.json) out.result(result.view(here)) else out.printId(result.id);
         },
         .accept, .dismiss, .withdraw => {},
-        .list, .process, .send => unreachable,
+        .list, .process, .send, .edit => unreachable,
     }
     const expected = if (cmd == .accept) try args.recordType() else null;
     const into = if (cmd == .accept) try args.option("--into") else null;
@@ -1335,7 +1360,36 @@ fn labelEdits(arena: mem.Allocator, args: *Args, edits: *std.ArrayList(Record.Ed
     }
 }
 
-fn runEdit(init: std.process.Init, args: *Args, refs: *Registry.References, out: Output) !void {
+fn editTarget(refs: *Registry.References, ref: Str) !Item {
+    if (Project.isProjectId(ref)) return error.ProjectEdit;
+    var target = try Project.splitReference(ref);
+    if (target.project) |name| {
+        if (!Project.isProjectId(name)) target.project = try (refs.registry orelse return error.ProjectUnavailable).projectId(name);
+    }
+    return resolveItem(refs.local, refs.registry, target);
+}
+
+fn runEdit(args: *Args, refs: *Registry.References, out: Output) !void {
+    const ref = try args.one();
+    const draft = mem.startsWith(u8, ref, "d-");
+    if (draft or mem.startsWith(u8, ref, "s-")) {
+        const partial = Project.isIdPrefix(ref[2..]);
+        if (partial or Project.isId(ref[2..])) {
+            const client = try args.session(refs.init, refs.local);
+            defer client.close();
+            if (try sessionItemId(client, ref, partial)) |id| {
+                if (draft) return invalid("Use 'lorebin draft edit {s}' to change a private draft.", .{id});
+                return invalid("Proposal editing is available only in standalone projects.", .{});
+            }
+        }
+    }
+    switch (try editTarget(refs, ref)) {
+        .record => |id| return editRecord(args, refs, out, id, .{}),
+        .suggestion => |proposal| return runProposalEdit(refs.init, args, refs.local, out, proposal),
+    }
+}
+
+fn runRecordEdit(args: *Args, refs: *Registry.References, out: Output) !void {
     const p = refs.local;
     const arena = p.arena;
     const revision = try args.option("--revision");
@@ -1344,7 +1398,7 @@ fn runEdit(init: std.process.Init, args: *Args, refs: *Registry.References, out:
     try labelEdits(arena, args, &edits);
     if (args.flagIndex("--status") != null) return invalid("Use 'work finish CLAIM' to close work or 'work reopen ID' to reopen it.", .{});
     const private = args.remove("--draft") != null;
-    const capture = try captureVerification(init, args, p);
+    const capture = try captureVerification(refs.init, args, p);
     inline for (fields) |option| {
         const flag, const field = option;
         if (field == .tag) continue;
@@ -1379,36 +1433,41 @@ fn runEdit(init: std.process.Init, args: *Args, refs: *Registry.References, out:
         if (std.ascii.eqlIgnoreCase(section, heading orelse "")) return error.InvalidInput;
         try edits.append(arena, .{ .replace = .{ .section = section, .text = null } });
     }
-    const ref = try args.one();
-    if (Project.isProjectId(ref)) return error.ProjectEdit;
-    var target = try Project.splitReference(ref);
-    if (target.project) |name| {
-        if (!Project.isProjectId(name)) target.project = try (refs.registry orelse return error.ProjectUnavailable).projectId(name);
-    }
-    const item = try resolveItem(p, refs.registry, target);
-    if (item == .suggestion) return error.SuggestionEdit;
+    const item = try editTarget(refs, try args.one());
+    if (item == .suggestion) return invalid("Use 'lorebin edit {s}' to open this proposal or 'lorebin proposal edit' for options.", .{item.suggestion.id});
     if (input) |body| {
-        const text = try body.read(init, p);
+        const text = try body.read(refs.init, p);
         try edits.append(arena, if (append) |section|
             .{ .append = .{ .section = section, .text = text } }
         else
             .{ .replace = .{ .section = heading.?, .text = text } });
     }
-    const id = item.record;
     try capture.appendEdits(arena, &edits);
-    var expected = revision;
-    if (edits.items.len == 0) {
+    return editRecord(args, refs, out, item.record, .{ .revision = revision, .private = private, .edits = edits.items });
+}
+
+fn editRecord(args: *Args, refs: *Registry.References, out: Output, id: Str, options: struct {
+    revision: ?Str = null,
+    private: bool = false,
+    edits: []const Record.Edit = &.{},
+}) !void {
+    const p = refs.local;
+    var edits = options.edits;
+    var expected = options.revision;
+    var rewrite: [1]Record.Edit = undefined;
+    if (edits.len == 0) {
         const initial = try p.read(id);
         if (expected) |base| if (!eq(base, initial.summary.revision)) return error.StaleRevision;
         expected = initial.summary.revision;
-        try edits.append(arena, .{ .rewrite = try openEditor(init, p, initial.text) });
+        rewrite[0] = .{ .rewrite = try openEditor(refs.init, p, initial.text) };
+        edits = &rewrite;
     }
-    const client = try args.session(init, p);
+    const client = try args.session(refs.init, p);
     defer client.close();
     const record = try p.read(id);
     if (expected) |base| if (!eq(base, record.summary.revision)) return error.StaleRevision;
-    const updated = try p.revised(record, edits.items);
-    return client.publish(out, .{ .op = .update, .id = id, .revision = record.summary.revision, .text = updated.text }, private);
+    const updated = try p.revised(record, edits);
+    return client.publish(out, .{ .op = .update, .id = id, .revision = record.summary.revision, .text = updated.text }, options.private);
 }
 
 fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !void {
@@ -1570,6 +1629,22 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
     return runItem(init, root, out, try args.one(), view, .{ .revision = rev, .markdown = format != null });
 }
 
+fn sessionItemId(c: Session, ref: Str, partial: bool) !?Str {
+    const draft = mem.startsWith(u8, ref, "d-");
+    if (!draft and !try c.shared()) return null;
+    if (!partial) return ref;
+    const id = if (draft) try c.draftId(ref) orelse return null else ref;
+    const p = c.state.project;
+    const reg = Registry.openLocal(c.init, p);
+    defer if (reg) |registry| registry.close();
+    if (resolveItem(p, reg, .{ .ref = ref })) |_| {
+        if (!draft) return null;
+        diagnostic(.red, "Multiple items match '{s}'. Use the full ID.", .{ref});
+        return error.Ambiguous;
+    } else |err| if (err != error.MissingItem) return err;
+    return id;
+}
+
 fn showSessionItem(c: Session, out: Output, ref: Str, partial: bool, rev: ?Str, format: ?Str, mode: ?help.ShowView) !bool {
     const arena = c.state.project.arena;
     const show = Show.init(arena, out, mode == .brief);
@@ -1586,21 +1661,9 @@ fn showSessionItem(c: Session, out: Output, ref: Str, partial: bool, rev: ?Str, 
         } else try show.claim(result.record.?.title, result.attempt.?);
         return true;
     }
-    const draft = mem.startsWith(u8, ref, "d-");
-    if (!draft and !try c.shared()) return false;
-    const id = if (draft and partial) try c.draftId(ref) orelse return false else ref;
-    if (partial) {
-        const p = c.state.project;
-        const reg = Registry.openLocal(c.init, p);
-        defer if (reg) |registry| registry.close();
-        if (resolveItem(p, reg, .{ .ref = ref })) |_| {
-            if (!draft) return false;
-            diagnostic(.red, "Multiple items match '{s}'. Use the full ID.", .{ref});
-            return error.Ambiguous;
-        } else |err| if (err != error.MissingItem) return err;
-    }
+    const id = try sessionItemId(c, ref, partial) orelse return false;
     if (rev != null) return error.InvalidInput;
-    if (draft) {
+    if (mem.startsWith(u8, ref, "d-")) {
         const data = try c.draftData(id);
         if (out.json) {
             try out.result(data.item);
@@ -1899,10 +1962,10 @@ fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
         var rows: std.ArrayList(api.Proposal) = .empty;
         const here = p.id orelse return error.LegacyProject;
         const delegation = try api.Delegation.load(s);
-        for (try Suggestion.list(reg, here, .{ .box = .inbox })) |item| {
+        for (try Suggestion.list(reg, here, .{ .box = .inbox, .include_body = true })) |item| {
             if (item.state.status != .pending or delegation.from == null and !eq(item.state.sender, here)) continue;
             if (!try delegation.allows(p, item.state.sender, try item.asRecord(p))) continue;
-            const accepted = if (dry) item else try Suggestion.accept(reg, s, item.id, .{ .expected = item.type });
+            const accepted = if (dry) item else try Suggestion.accept(reg, s, item.id, .{ .expected = item.type, .reviewed = item.content() });
             try rows.append(p.arena, .{ .id = item.id, .kind = item.type, .title = item.title, .actor = item.state.sender, .status = @tagName(accepted.state.status), .record = accepted.state.record_id });
         }
         return displayProposals(out, .{ .proposals = rows.items });
@@ -2134,8 +2197,9 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             try writer.writeAll("Initialized ");
             try terminal.line(out.term, .bold, ".lorebin/records/", .{});
         },
+        .edit => return runEdit(args, &refs, out),
         .record => |action| switch (action) {
-            .edit => return runEdit(init, args, &refs, out),
+            .edit => return runRecordEdit(args, &refs, out),
             .verify => return runVerify(init, args, &refs, out),
             .remove => return runRemove(args, &refs, out),
             .list, .history => unreachable,

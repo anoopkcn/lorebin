@@ -138,6 +138,7 @@ pub const overview =
     \\  search          Search across projects or find similar records
     \\  list            Browse work, proposals, drafts and records
     \\  show            Read a record, proposal, claim or draft
+    \\  edit            Open a record or pending local proposal in your editor
     \\  resolve         Choose the applicable decision for a subject
     \\  explain         Trace evidence and dependencies
     \\  status          See open work and active claims
@@ -448,7 +449,22 @@ fn proposalAction(action: commands.Proposal) Page {
             \\appear once. Read one with 'show ID'. The available statuses are
             \\pending, accepting, accepted, dismissed and withdrawn.
         ),
-        .edit => page("Update labels for a standalone proposal.", "proposal edit ID", &labels, ""),
+        .edit => page("Edit a pending local proposal or update its labels.", "proposal edit ID", &([_]Option{
+            .{ "--title TITLE", "Change the title" },
+            .{ "--message TEXT | --stdin", "Replace the entire Markdown body" },
+        } ++ labels),
+            \\In a standalone project, use 'lorebin edit ID' to open the title and
+            \\body of a pending local proposal in your editor. 'proposal edit ID'
+            \\without flags does the same.
+            \\Changes keep the same ID and appear in 'proposal history ID'.
+            \\
+            \\You can also change local labels on completed proposals and
+            \\proposals sent between projects.
+            \\
+            \\Examples:
+            \\  lorebin edit ID
+            \\  lorebin proposal edit ID --title "Check the retry limit"
+        ),
         .history => page("Read a proposal's history, oldest first.", "proposal history ID", &.{}, "Times are UTC when known. Inbox reviews stay private to the receiving project."),
         .review => page("Save a private review of a pending inbox proposal.", "proposal review ID (--message TEXT | --stdin)", &message, "The proposal stays pending."),
         .request => page("Ask the sender for changes to a pending inbox proposal.", "proposal request ID (--message TEXT | --stdin)", &.{reviewer}, "The sender can read this request. The proposal stays pending."),
@@ -554,7 +570,8 @@ fn recordAction(action: commands.Record) Page {
         } ++ edit_links), verification_details ++ "\n\n" ++
             \\Conditions and metrics are updated by name.
             \\Close any open code fence or HTML comment before adding a new section.
-            \\With no changes specified, edit opens a record in VISUAL or EDITOR.
+            \\Use 'lorebin edit ID' to open the record in your editor.
+            \\'record edit ID' does the same when you specify no changes.
             \\A changed record gets a new UPDATED timestamp and keeps its original CREATED.
             \\
             \\Examples:
@@ -626,7 +643,8 @@ pub fn command(cmd: Command) Page {
             \\
             \\Each section shows the newest items first. Work includes active claims.
             \\Proposals include incoming and sent items. Drafts are private to this
-            \\checkout. Records exclude work. Use 'show ID' to inspect an item.
+            \\checkout. Records exclude work. Use 'show ID' to inspect an item
+            \\or 'edit ID' to open a record or pending local proposal.
             \\
             \\Without --limit, --type or --all, Records shows only the 5 newest. This
             \\applies to pipes, --quiet and JSON too. Use 'record list' for all records.
@@ -760,7 +778,24 @@ pub fn command(cmd: Command) Page {
             \\For a superseded record, .result.superseded_by lists replacements in
             \\JSON. An empty list means no replacements and null means the check failed.
             \\Use 'search --similar --id ID' for related work. Read proposal reviews
-            \\with 'proposal history ID'.
+            \\with 'proposal history ID'. Use 'edit ID' to open a record or pending
+            \\local proposal in your editor.
+        ),
+        .edit => page("Open a record or pending local proposal in your editor.", "edit ID", &.{},
+            \\Use a full ID, unique prefix or slug from 'lorebin list'. Lorebin
+            \\opens VISUAL or EDITOR. Save and close the editor to apply changes.
+            \\
+            \\For a record, edit the Markdown and keep the original CREATED value.
+            \\For a pending local proposal in a standalone project,
+            \\edit the title after '# ' on the first line and the body below it.
+            \\The proposal stays pending and keeps its ID and history.
+            \\
+            \\For command-line changes, see 'lorebin help record edit' and
+            \\'lorebin help proposal edit'.
+            \\
+            \\Examples:
+            \\  lorebin edit date-test
+            \\  lorebin edit s-7mx4
         ),
         .sync => page("Refresh a shared snapshot or rebuild the local search index.", "sync [ID ...]", &.{},
             \\On a joined checkout, run 'sync' without IDs to fetch the latest snapshot.

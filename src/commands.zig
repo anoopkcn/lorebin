@@ -15,6 +15,7 @@ pub const Command = union(enum) {
     search,
     list,
     show,
+    edit,
     resolve,
     explain,
     status,

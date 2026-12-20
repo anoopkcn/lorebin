@@ -94,6 +94,7 @@ pub const ListFilter = struct {
     status: ?Status = null,
     all: bool = false,
     kind: ?Record.Kind = null,
+    include_body: bool = false,
 };
 
 pub fn list(r: Registry, project: Str, selection: ListFilter) ![]const Suggestion {
@@ -107,7 +108,8 @@ pub fn list(r: Registry, project: Str, selection: ListFilter) ![]const Suggestio
     else
         " AND (recipient != ?1 OR " ++ active ++ ")";
     const kind: Str = if (selection.kind != null) " AND kind = ?3" else "";
-    const query = try r.arena.printSentinel("SELECT " ++ fields ++ ", NULL" ++ from ++ " WHERE {s}{s}{s} ORDER BY suggestions.rowid DESC", .{ scope, status, kind }, 0);
+    const body: Str = if (selection.include_body) "body" else "NULL";
+    const query = try r.arena.printSentinel("SELECT " ++ fields ++ ", {s}" ++ from ++ " WHERE {s}{s}{s} ORDER BY suggestions.rowid DESC", .{ body, scope, status, kind }, 0);
     const stmt = try sqlite.prepare(r.db, query);
     defer _ = sql.sqlite3_finalize(stmt);
     try sqlite.bind(stmt, 1, project);
@@ -184,7 +186,7 @@ fn checkRecipient(r: Registry, p: Project, recipient: Str) !void {
     return error.NotConnected;
 }
 
-pub const Event = enum { submitted, review, changes_requested, follow_up, accepted, dismissed, withdrawn };
+pub const Event = enum { submitted, edited, review, changes_requested, follow_up, accepted, dismissed, withdrawn };
 
 pub const Entry = struct {
     sequence: usize,
@@ -193,6 +195,7 @@ pub const Entry = struct {
     project: Str,
     reviewer: ?Str,
     section: ?Str,
+    title: ?Str,
     text: ?Str,
     reason: ?Str,
     record_id: ?Str,
@@ -244,6 +247,11 @@ pub fn history(s: Suggestion, r: Registry, project: Str) ![]const Entry {
     var entries: std.ArrayList(Entry) = .empty;
     while (try sqlite.step(stmt)) {
         const event = std.meta.stringToEnum(Event, try sqlite.column(stmt, 0)) orelse return error.CorruptIndex;
+        const body = try sqlite.copyOptionalColumn(r.arena, stmt, 5);
+        const version: ?Content = switch (event) {
+            .submitted, .edited => if (body) |text| Content.parse(text) catch return error.CorruptIndex else null,
+            else => null,
+        };
         try entries.append(r.arena, .{
             .sequence = entries.items.len + 1,
             .event = event,
@@ -251,7 +259,8 @@ pub fn history(s: Suggestion, r: Registry, project: Str) ![]const Entry {
             .project = try sqlite.copyColumn(r.arena, stmt, 2),
             .reviewer = try sqlite.copyOptionalColumn(r.arena, stmt, 3),
             .section = try sqlite.copyOptionalColumn(r.arena, stmt, 4),
-            .text = if (event == .submitted) s.body else try sqlite.copyOptionalColumn(r.arena, stmt, 5),
+            .title = if (version) |v| v.title else null,
+            .text = if (version) |v| v.body else if (event == .submitted) s.body else body,
             .reason = if (event == .dismissed or event == .withdrawn) s.reason else null,
             .record_id = if (event == .accepted) s.state.record_id else null,
             .branch = try sqlite.copyOptionalColumn(r.arena, stmt, 6),
@@ -263,7 +272,7 @@ pub fn history(s: Suggestion, r: Registry, project: Str) ![]const Entry {
 }
 
 pub fn loadEvidence(s: *Suggestion, r: Registry, project: Str) !void {
-    const stmt = try sqlite.prepare(r.db, "SELECT project, section, body, event" ++ visible_events ++ " AND section IS NOT NULL ORDER BY sequence");
+    const stmt = try sqlite.prepare(r.db, "SELECT project, section, body, event" ++ visible_events ++ " AND event IN ('review','changes_requested','follow_up') ORDER BY sequence");
     defer _ = sql.sqlite3_finalize(stmt);
     try sqlite.bindAll(stmt, .{ s.id, project });
     var entries: std.ArrayList(Evidence) = .empty;
@@ -306,12 +315,82 @@ fn finishEdit(r: Registry, here: Str, id: Str) !Suggestion {
     return item;
 }
 
-pub fn edit(r: Registry, p: Project, ref: Str, edits: []const Record.Edit) !Suggestion {
+pub const Content = struct {
+    title: Str,
+    body: Str,
+
+    fn same(a: Content, b: Content) bool {
+        return mem.eql(u8, a.title, b.title) and mem.eql(u8, a.body, b.body);
+    }
+
+    pub fn markdown(c: Content, arena: mem.Allocator) !Str {
+        return arena.print("# {s}\n\n{s}", .{ c.title, c.body });
+    }
+
+    fn parse(text: Str) !Content {
+        if (!mem.startsWith(u8, text, "# ")) return error.InvalidInput;
+        const line, const rest = mem.cutScalar(u8, text[2..], '\n') orelse .{ text[2..], "" };
+        const title = mem.trim(u8, line, " \t\r");
+        if (title.len == 0 or mem.findScalar(u8, title, '\r') != null) return error.InvalidInput;
+        const body = mem.cutPrefix(u8, rest, "\r\n") orelse mem.cutPrefix(u8, rest, "\n") orelse rest;
+        return .{ .title = title, .body = body };
+    }
+
+    pub fn fromEditor(c: Content, text: Str) !Content {
+        var result = try parse(text);
+        result.body = mem.trimEnd(u8, result.body, "\r\n");
+        if (mem.eql(u8, result.body, mem.trimEnd(u8, c.body, "\r\n"))) result.body = c.body;
+        return result;
+    }
+};
+
+pub fn content(s: Suggestion) Content {
+    return .{ .title = s.title, .body = s.body.? };
+}
+
+pub fn checkEditable(s: Suggestion) !void {
+    if (!s.state.isLocal()) return error.ExternalProposal;
+    if (s.state.status != .pending) return error.NotPending;
+}
+
+fn saveContent(item: Suggestion, r: Registry, updated: Suggestion, ctx: Context) !void {
+    const fingerprint = try updated.digest(r.arena);
+    if (try matching(r, item.state.sender, fingerprint)) |other| {
+        diagnostic(.red, "The edited proposal matches {s}. The original was left unchanged.", .{other.id});
+        return error.PossibleDuplicate;
+    }
+    try r.write(
+        \\UPDATE suggestion_events SET section = 'Revision 1', body = ?
+        \\WHERE suggestion = ? AND event = 'submitted' AND body IS NULL
+    , .{ try item.content().markdown(r.arena), item.id });
+    try r.write(
+        \\INSERT INTO suggestion_events(suggestion, project, event, section, body, branch, commit_id)
+        \\SELECT ?1, ?2, 'edited', 'Revision ' || (count(*) + 2), ?3, ?4, ?5
+        \\FROM suggestion_events WHERE suggestion = ?1 AND event = 'edited'
+    , .{ item.id, item.state.sender, try updated.content().markdown(r.arena), ctx.branch, ctx.commit });
+    try r.write("UPDATE suggestions SET title = ?, body = ?, fingerprint = ? WHERE id = ?", .{ updated.title, updated.body, fingerprint, item.id });
+}
+
+pub fn edit(s: Suggestion, r: Registry, p: Project, replacement: ?Content, edits: []const Record.Edit) !Suggestion {
+    var updated = s;
+    if (replacement) |change| {
+        updated.title = change.title;
+        updated.body = change.body;
+    }
+    const changed = if (replacement) |change| !s.content().same(change) else false;
+    if (changed) try p.validateLinks(try updated.asRecord(p));
+    const ctx = if (changed) Context.capture(p) else Context{};
     try sqlite.exec(r.db, "BEGIN IMMEDIATE");
     errdefer sqlite.exec(r.db, "ROLLBACK") catch {};
     const here = p.id.?;
-    var item = try get(r, here, null, ref);
+    var item = try get(r, here, null, s.id);
     const id = item.id;
+    if (replacement != null) {
+        try item.checkEditable();
+        if (!item.content().same(s.content())) return error.StaleProposal;
+        if (changed) try item.saveContent(r, updated, ctx);
+    }
+    if (edits.len == 0) return finishEdit(r, here, id);
     var tags: std.StringArrayHashMapUnmanaged(void) = .empty;
     for (item.local_tags) |tag| try tags.put(r.arena, tag, {});
     var guard: ?std.Io.File = null;
@@ -418,6 +497,13 @@ pub fn digest(proposal: Suggestion, arena: mem.Allocator) !Str {
     return Record.revision(arena, try mem.join(arena, "\x00", if (proposal.properties.len == 0) parts[0..6] else &parts));
 }
 
+fn matching(r: Registry, sender: Str, fingerprint: Str) !?Suggestion {
+    const lookup = try sqlite.prepare(r.db, "SELECT " ++ fields ++ ", body" ++ from ++ " WHERE fingerprint = ? ORDER BY suggestions.rowid DESC LIMIT 1");
+    defer _ = sql.sqlite3_finalize(lookup);
+    try sqlite.bindAll(lookup, .{ sender, fingerprint });
+    return if (try sqlite.step(lookup)) try read(r, lookup) else null;
+}
+
 pub fn send(r: Registry, p: Project, proposal: Suggestion, resubmit: bool) !Suggestion {
     try p.validateLinks(try proposal.asRecord(p));
     const fingerprint = try proposal.digest(r.arena);
@@ -430,11 +516,7 @@ pub fn send(r: Registry, p: Project, proposal: Suggestion, resubmit: bool) !Sugg
     errdefer sqlite.exec(r.db, "ROLLBACK") catch {};
     try checkRecipient(r, p, proposal.state.recipient);
 
-    const lookup = try sqlite.prepare(r.db, "SELECT " ++ fields ++ ", body" ++ from ++ " WHERE fingerprint = ? ORDER BY suggestions.rowid DESC LIMIT 1");
-    defer _ = sql.sqlite3_finalize(lookup);
-    try sqlite.bindAll(lookup, .{ proposal.state.sender, fingerprint });
-    if (try sqlite.step(lookup)) {
-        const previous = try read(r, lookup);
+    if (try matching(r, proposal.state.sender, fingerprint)) |previous| {
         if (previous.state.status != .withdrawn and !(previous.state.status == .dismissed and resubmit)) {
             try sqlite.exec(r.db, "COMMIT");
             return previous;
@@ -506,6 +588,7 @@ pub fn checkType(s: Suggestion, expected: ?Record.Kind) !void {
 pub const Acceptance = struct {
     expected: ?Record.Kind = null,
     into: ?Target = null,
+    reviewed: ?Content = null,
 };
 
 pub fn accept(r: Registry, state: State, id: Str, options: Acceptance) !Suggestion {
@@ -538,6 +621,7 @@ pub fn accept(r: Registry, state: State, id: Str, options: Acceptance) !Suggesti
             break :row_blk try read(r, stmt);
         };
         try row.checkType(options.expected);
+        if (options.reviewed) |reviewed| if (!reviewed.same(row.content())) return error.StaleProposal;
         switch (row.state.status) {
             .dismissed, .withdrawn => return error.NotPending,
             .pending => {

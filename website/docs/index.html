@@ -196,7 +196,9 @@ The date test fails when the time zone test runs first.
       <pre class="commands"><code><b>lorebin</b> work add <span class="string">"Fix the date test"</span> <span class="option">--slug</span> <var>date-test</var> \
   <span class="option">--file</span> tests/date.zig \
   <span class="option">--next</span> <span class="string">"Restore the time zone after the time zone test."</span></code></pre>
-      <p>Add what you already tried, so the next person can skip it.</p>
+      <p>Use <code>lorebin edit ID</code> to open a record or pending local proposal in your editor. You can use a full ID, a unique prefix or a slug. For this task, use the slug you just assigned.</p>
+      <pre class="commands"><code><b>lorebin</b> edit <var>date-test</var></code></pre>
+      <p>To add what you already tried from the command line, append it to the Attempts section.</p>
       <pre class="commands"><code><b>lorebin</b> record edit <var>date-test</var> <span class="option">--append</span> Attempts \
   <span class="option">-m</span> <span class="string">"Clearing the test cache did not help."</span></code></pre>
       <h3 id="handoff">Hand off a task</h3>
@@ -405,6 +407,9 @@ Restore the time zone after each test
   <span class="option">--propose</span> <span class="option">--subject</span> upload.max_mb <span class="option">--value</span> 50 \
   <span class="option">--rationale</span> <span class="string">"Larger files time out on mobile."</span></code></pre>
       <p>Lorebin prints a proposal ID that starts with <code>s-</code>. Until someone accepts it, a proposed decision does not change what <code>resolve</code> answers, and a proposed task does not appear in the task list.</p>
+      <p>In a standalone project, you can edit a pending local proposal. The command opens the title and body in <code>VISUAL</code> or <code>EDITOR</code>. Keep <code># </code> before the title on the first line. Saving keeps the same ID and adds a version to the proposal history.</p>
+      <pre class="commands"><code><b>lorebin</b> edit <var>ID</var></code></pre>
+      <p>If someone changes the title or body or accepts the proposal while your editor is open, Lorebin rejects your edit. Read the current version with <code>lorebin show ID</code> before trying again.</p>
       <p>To review, list the inbox and read the proposal.</p>
       <pre class="commands"><code><b>lorebin</b> proposal list
 <b>lorebin</b> show <var>ID</var> <span class="option">--full</span></code></pre>
@@ -442,11 +447,12 @@ Review the inbox and tell me what you would accept.</code></pre>
           <tr><td><code>search</code></td><td>Find records by words, file, tag or type. With <code class="nowrap">--similar</code>, find likely duplicates.</td></tr>
           <tr><td><code>list</code></td><td>Browse tasks, proposals, drafts and records.</td></tr>
           <tr><td><code>show</code></td><td>Read one record, proposal, draft or claim.</td></tr>
+          <tr><td><code>edit</code></td><td>Open a record or pending local proposal in your editor.</td></tr>
           <tr><td><code>resolve</code></td><td>Say which decision applies to a setting in a given situation.</td></tr>
           <tr><td><code>explain</code></td><td>Follow a record to its evidence, or to the records that rely on it.</td></tr>
           <tr><td><code>work</code></td><td>Add, list, inspect, claim, report on, finish and reopen tasks.</td></tr>
           <tr><td><code>record</code></td><td>List, edit, verify and remove records, and read their history.</td></tr>
-          <tr><td><code>proposal</code></td><td>Send, list, review, accept and dismiss proposals.</td></tr>
+          <tr><td><code>proposal</code></td><td>Send, list, edit, review, accept and dismiss proposals.</td></tr>
           <tr><td><code>draft</code></td><td>Keep private changes and submit them later.</td></tr>
           <tr><td><code>review</code></td><td>Compare a Git change with the records.</td></tr>
           <tr><td><code>status</code></td><td>Show the project, your name, open tasks and claims.</td></tr>

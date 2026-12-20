@@ -58,6 +58,11 @@ test "$("$bin" help --help)" = "$("$bin" help help)"
 "$bin" --help --all | cmp - reference
 "$bin" help --all --json | jq -j .result | cmp - reference
 printf '%s\n' "$menu" | grep -Fq 'lorebin help --all'
+printf '%s\n' "$menu" | grep -Eq '^  edit +Open a record'
+grep -Fxq '  edit ID' reference
+"$bin" help edit >help
+"$bin" --root missing edit --help | cmp - help
+grep -Fq 'VISUAL or EDITOR' help
 grep -Fq '  search --similar ' reference
 grep -Fq '  record verify --stale ' reference
 grep -Fq '  skill show' reference
@@ -239,6 +244,8 @@ mkdir browse
     "$bin" show "$prefix" --json | jq -e '.result.title == "Private change"' >/dev/null
     "$bin" record edit "$decision" --slug "$prefix" >/dev/null
     expect_error 4 show "$prefix"
+    expect_error 4 edit "$prefix"
+    expect_error 2 edit "$draft"
     "$bin" list | grep -F "$decision" | grep -Fq "Selected method · $prefix · "
     "$bin" list --json | jq -e --arg slug "$prefix" '.result.records | any(.slug == $slug)' >/dev/null
     longer=$("$bin" list --json | jq -er '.result.drafts[0].short_id')
@@ -391,6 +398,16 @@ mkdir commands
     "$bin" record edit "$parent" >/dev/null
     grep -q 'Editor text' "$file"
     grep -Fxq -- "- CREATED: $created" "$file"
+    expect_error 2 edit
+    expect_error 2 edit "$parent" --title "Use record edit"
+    expect_error 2 edit "$parent" "$child"
+    expect_error 2 edit "$(cat .lorebin/id)"
+    expect_error 3 edit absent
+    printf '%s\n' 'printf "\n## Attempts\n\nInteractive edit.\n" >>"$1"' >editor.sh
+    "$bin" edit "$short" --json | jq -e --arg id "$parent" '.result.id == $id' >/dev/null
+    grep -Fxq 'Interactive edit.' "$file"
+    test "$child" = "$("$bin" edit restored --quiet)"
+    grep -Fxq 'Interactive edit.' "$child_file"
     cp "$file" before
     printf '%s\n' 'sed "s/^-[ ]CREATED:.*/- CREATED: 2000-01-01T00:00:00.000Z/" "$1" >changed && cat changed >"$1"' >editor.sh
     expect_error 2 record edit "$parent"
@@ -404,7 +421,7 @@ mkdir commands
     cmp before "$file"
     printf '%s\n' 'printf "\nAnother writer.\n" >>"$RECORD"' >editor.sh
     export RECORD="$file"
-    expect_error 5 record edit "$parent"
+    expect_error 5 edit "$parent"
     grep -q 'Another writer' "$file"
 
     pending=$("$bin" remember --propose "Possible regression" -t finding -m "Check first." --tag check -f src/a)
@@ -417,11 +434,13 @@ mkdir commands
     pending_short=$(printf '%.6s' "$pending")
     "$bin" record edit "$child" --slug "$pending_short" >/dev/null
     expect_error 4 show "$pending_short"
+    expect_error 4 edit "$pending_short"
     expect_error 4 record edit "$pending_short" --slug ambiguous
     "$bin" record edit "$(cat .lorebin/id)/$pending_short" --slug restored >/dev/null
     expect_error 4 proposal edit "$pending" --slug restored
     expect_error 2 proposal edit "$pending" --slug Bad_slug
     expect_error 2 record edit "$pending"
+    grep -Fq "lorebin edit $pending" err
     "$bin" proposal edit "$pending_short" --slug shared-inbox-proposal --add-tag review --json | jq -e --arg id "$pending" '.result.id == $id' >/dev/null
     expect_error 4 work add "Taken" --slug shared-inbox-proposal
     expect_error 2 proposal edit shared-inbox-proposal --remove-slug --replace Findings -m "Overwrite"
@@ -462,6 +481,7 @@ mkdir commands
     expect_error 3 show "$peer/$private"
     expect_error 3 work add --propose Bad --source "$peer/$private"
     expect_error 2 record edit "$peer/storage" --title "Other"
+    expect_error 2 edit "$peer/storage"
     "$bin" project connect "$peer" >/dev/null
     expect_error 2 proposal send "$peer" Bad --source "$peer/$remote" -m "Check storage."
     sent=$("$bin" proposal send "$peer" "Check remote" --source restored -m "Check storage.")
@@ -997,6 +1017,10 @@ mkdir combined
     "$bin" proposal list --both -r -n 2 --json | jq -e --arg a "$local_id" --arg b "$sent" '.result | map(.id) == [$a,$b]' >/dev/null
     "$bin" proposal list --both -n 1 --json | jq -e --arg id "$incoming" '.result | map(.id) == [$id]' >/dev/null
     expect_error 2 proposal edit "$sent" --append Findings -m Private
+    expect_error 2 proposal edit "$sent" --title "Rewrite sent proposal"
+    expect_error 2 proposal edit "$incoming" -m "Rewrite received proposal"
+    expect_error 2 edit "$sent"
+    expect_error 2 edit "$incoming"
     expect_error 3 proposal review "$sent" -m Private
     expect_error 3 proposal reply "$incoming" -m Private
     expect_error 3 proposal reply "$local_id" -m Private
@@ -1279,6 +1303,69 @@ mkdir typed-inbox
     "$bin" resolve retry.limit --when env=test --json | jq -e '.result.value == "3"' >/dev/null
     "$bin" proposal accept "$replacement" -t decision >/dev/null
     "$bin" resolve retry.limit --when env=test --json | jq -e '.result.value == "2"' >/dev/null
+)
+
+mkdir edit-proposal
+(
+    cd edit-proposal
+    export XDG_DATA_HOME="$tmp/edit-proposal-data"
+    "$bin" init >/dev/null
+    source_id=$("$bin" remember "Evidence" --slug evidence)
+    propose_work() {
+        "$bin" work add --propose --source "$source_id" --tag cache -f src/a "$@"
+    }
+    proposal=$(propose_work "Check cache")
+    short=$(printf '%.6s' "$proposal")
+    "$bin" proposal edit "$proposal" --slug cache-check --add-tag review >/dev/null
+    "$bin" proposal review "$proposal" -m "Private note" >/dev/null
+    export VISUAL="sh edit.sh" EDITOR=false
+    printf '%s\n' 'grep -Fxq "# Check cache" "$1" || exit 1' \
+        'printf "# Check expiry\n\n## Next step\n\nRun tests.\n" >"$1"' >edit.sh
+    expect_error 2 edit "$short" -m "Use proposal edit"
+    "$bin" edit "$short" --json | jq -e --arg id "$proposal" '
+        .result | .id == $id and .status == "pending" and .title == "Check expiry"' >/dev/null
+    "$bin" show cache-check --full --json | jq -e --arg source "$source_id" '
+        .result | .source == $source and .local_tags == ["review"] and .tags == ["cache"]
+        and .files == ["src/a"] and .content.work.next == "Run tests."
+        and [.evidence[].text] == ["Private note"]' >/dev/null
+    "$bin" work list --json | jq -e '.result == []' >/dev/null
+    test "$proposal" = "$(propose_work "Check expiry" --next "Run tests.")"
+    original=$(propose_work "Check cache")
+    test "$original" != "$proposal"
+    expect_error 4 proposal edit "$original" --title "Check expiry" -m "$(printf '## Next step\n\nRun tests.')"
+    "$bin" proposal dismiss "$original" >/dev/null
+    expect_error 4 edit "$original"
+    printf '%s\n' 'grep -Fxq "Run tests." "$1"' >edit.sh
+    test "$proposal" = "$("$bin" proposal edit cache-check)"
+    test "$proposal" = "$("$bin" edit "$proposal")"
+    printf '%s\n' 'echo "Missing title" >"$1"' >edit.sh
+    expect_error 2 proposal edit cache-check
+    printf '%s\n' 'exit 1' >edit.sh
+    expect_error 1 proposal edit cache-check
+    expect_error 4 proposal edit cache-check --title "Conflicting label" --slug evidence
+    "$bin" proposal history "$proposal" --json | jq -e '
+        .result.history | map(.event) == ["submitted","review","edited"]
+        and .[0].title == "Check cache" and .[0].text == ""
+        and .[2].title == "Check expiry" and .[2].text == "## Next step\n\nRun tests."' >/dev/null
+    export bin proposal
+    printf '%s\n' '"$bin" proposal edit "$proposal" --title "Concurrent edit" >/dev/null' \
+        'echo "# Stale" >"$1"' >edit.sh
+    expect_error 5 edit cache-check
+    "$bin" show "$proposal" --json | jq -e '.result.title == "Concurrent edit"' >/dev/null
+    printf 'Final text.' | "$bin" proposal edit "$proposal" --stdin --title "Final title" >/dev/null
+    "$bin" proposal edit "$proposal" -m "Temporary text." >/dev/null
+    "$bin" proposal edit "$proposal" -m "Final text." >/dev/null
+    "$bin" proposal history "$proposal" --json | jq -e '
+        .result.history | .[-1].title == "Final title"
+        and ([.[] | select(.event == "edited") | .text][-3:] == ["Final text.","Temporary text.","Final text."])' >/dev/null
+    printf '%s\n' '"$bin" proposal accept "$proposal" >accepted' 'echo "# Too late" >"$1"' >edit.sh
+    expect_error 4 proposal edit cache-check
+    expect_error 4 proposal edit cache-check --title "Too late"
+    "$bin" show "$(cat accepted)" --format markdown >saved
+    grep -Fxq '# Final title' saved
+    grep -Fxq 'Final text.' saved
+    grep -Fxq -- "- SUGGESTION: $proposal" saved
+    test -z "$(find .lorebin/cache -name 'edit-*.md')"
 )
 
 mkdir local-inbox

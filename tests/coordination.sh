@@ -44,7 +44,7 @@ reject() {
 local_bin init >/dev/null
 test "$(local_bin work)" = "$(local_bin help work)"
 test "$(local_bin work list --json | jq -r '.result|length')" = 0
-for old in add done edit remove verify resume suggestion new ls todo why similar; do
+for old in add done remove verify resume suggestion new ls todo why similar; do
     reject 2 local_bin "$old" --help
     reject 2 local_bin help "$old"
 done
@@ -55,7 +55,7 @@ reject 2 local_bin help work list extra
 reject 2 local_bin help work claim extra
 for shell in bash zsh fish; do
     local_bin completion "$shell" >completions
-    grep -q 'search list show' completions
+    grep -q 'search list show edit' completions
     grep -q 'claim' completions
     grep -q 'setup status remove show' completions
 done
@@ -274,6 +274,9 @@ west list --limit 1 --json | jq -e --arg later "$later" '
 ' >/dev/null
 prefix=$(west list -n 1 --json | jq -er '.result.proposals[0].short_id')
 west show "$prefix" --json | jq -e --arg id "$later" '.result.id == $id' >/dev/null
+reject 2 west edit "$prefix"
+grep -q 'standalone' err
+reject 2 east edit "$proposal"
 reader list --json | jq -e '.result | .drafts == [] and .proposals == [] and .records != []' >/dev/null
 east draft discard "$private" >/dev/null
 test "$later" = "$(west proposal list --limit 1 --quiet)"
