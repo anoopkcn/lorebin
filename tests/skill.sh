@@ -54,15 +54,38 @@ for agent in opencode claude agy; do
     chmod +x "bin/$agent"
 done
 PATH="$tmp/bin" "$bin" skill setup --json | jq -e '
-    (.result.steps | length == 3) and all(.result.steps[]; .change == "install")' >/dev/null
+    (.result.steps | length == 5) and all(.result.steps[]; .change == "install") and
+    [.result.steps[] | select(.hook) | .agents] == [["claude"],["antigravity"]]' >/dev/null
+jq -e '. == {lorebin: {SessionStart: [{type: "command", command: "lorebin skill hook --agent antigravity"}]}}' "$HOME/.gemini/config/hooks.json" >/dev/null
+test ! -e "$HOME/.codex"
+settings="$HOME/.claude/settings.json"
+hook='lorebin skill hook 2>/dev/null || true'
+jq -e --arg hook "$hook" '. == {hooks: {SessionStart: [{hooks: [{type: "command", command: $hook}]}]}}' "$settings" >/dev/null
 shared="$HOME/.agents/skills/lorebin/SKILL.md"
 claude="$HOME/.claude/skills/lorebin/SKILL.md"
 cmp "$shared" "$claude"
 cmp "$shared" "$HOME/.gemini/config/skills/lorebin/SKILL.md"
 cmp "$guide" "$shared"
 test "$(ls -A "${shared%/*}")" = SKILL.md
-"$bin" skill setup --agent codex --agent pi --agent opencode --json | jq -e '
+"$bin" skill setup --agent codex --agent pi --agent opencode --no-hook --json | jq -e '
     [.result.steps[].change] == ["none"]' >/dev/null
+test ! -e "$HOME/.codex"
+"$bin" skill setup --agent codex --agent pi --agent opencode >out
+grep -Fq 'codex hook         [installed]' out
+grep -Fq 'Codex skips a new or changed hook until you approve it.' out
+codex_hook='{type: "command", command: $hook, commandWindows: "lorebin skill hook", timeout: 5, statusMessage: "Checking for Lorebin records"}'
+jq -e --arg hook "$hook" ".hooks.SessionStart == [{hooks: [$codex_hook]}]" "$HOME/.codex/hooks.json" >/dev/null
+"$bin" skill setup --agent codex | grep -Fq 'Codex skips' && exit 1
+jq --arg hook "$hook" '.hooks.SessionStart = [{hooks: [{type: "command", command: "other"}, {type: "command", command: $hook}]}]' "$HOME/.codex/hooks.json" >old.json
+cp old.json "$HOME/.codex/hooks.json"
+"$bin" skill status --agent codex | grep -Fq 'codex hook         [outdated]'
+"$bin" skill setup --agent codex >out
+grep -Fq 'codex hook         [upgraded]' out
+grep -Fq 'Codex skips' out
+jq -e --arg hook "$hook" ".hooks.SessionStart == [{hooks: [{type: \"command\", command: \"other\"}, $codex_hook]}]" "$HOME/.codex/hooks.json" >/dev/null
+"$bin" skill remove --agent codex --dry-run | grep -Fq 'codex hook         [would remove]'
+jq --arg hook "$hook" '.hooks.SessionStart = [{hooks: [.hooks.SessionStart[0].hooks[1]]}]' "$HOME/.codex/hooks.json" >new.json
+cp new.json "$HOME/.codex/hooks.json"
 "$bin" skill status --json | jq -e 'all(.result.steps[]; .state == "current")' >/dev/null
 
 mkdir -p checkout/src
@@ -92,7 +115,7 @@ cmp "$claude" edited
 for legacy in "$stubs"/v*.md; do
     cp "$legacy" "$shared"
     "$bin" skill setup --agent codex --agent pi --json | jq -e '
-        [.result.steps[] | [.state, .change]] == [["outdated", "upgrade"]]' >/dev/null
+        [.result.steps[] | [.hook, .state, .change]] == [[false, "outdated", "upgrade"], [true, "current", "none"]]' >/dev/null
     cmp "$shared" "$HOME/.gemini/config/skills/lorebin/SKILL.md"
 done
 cp "$shared" "$claude"
@@ -109,20 +132,109 @@ test ! -d "$HOME/.agents/skills/lorebin"
 test ! -e "$claude"
 test -f "$HOME/.claude/skills/lorebin/notes"
 "$bin" skill remove --json | jq -e 'all(.result.steps[]; .state == "missing")' >/dev/null
+test ! -e "$settings"
+test ! -e "$HOME/.codex/hooks.json"
+test ! -e "$HOME/.gemini/config/hooks.json"
+
+cat >"$settings" <<'EOF2'
+{
+  "env": {"RATE": 1.50, "BIG": 12345678901234567890},
+  "hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "other", "timeout": 5}]}]},
+  "enabledPlugins": {}
+}
+EOF2
+chmod 600 "$settings"
+cp "$settings" settings.json
+"$bin" skill setup --agent claude --dry-run | grep -Fq 'claude hook  [would install]'
+cmp "$settings" settings.json
+"$bin" skill setup --agent claude --no-hook --json | jq -e '[.result.steps[].hook] == [false]' >/dev/null
+cmp "$settings" settings.json
+"$bin" skill setup --agent claude --json | jq -e '[.result.steps[] | [.hook, .change]] == [[false, "none"], [true, "install"]]' >/dev/null
+jq -e --arg hook "$hook" '[.hooks.SessionStart[].hooks[].command] == ["other", $hook] and (keys_unsorted == ["env", "hooks", "enabledPlugins"])' "$settings" >/dev/null
+grep -Fq '"RATE": 1.50,' "$settings"
+grep -Fq '"BIG": 12345678901234567890' "$settings"
+test "$(ls -l "$settings" | cut -c1-10)" = '-rw-------'
+"$bin" skill status --agent claude | grep -Fq 'claude hook  [current]'
+"$bin" skill setup --agent claude --json | jq -e 'all(.result.steps[]; .change == "none")' >/dev/null
+"$bin" skill remove --agent claude --no-hook >/dev/null
+jq -e --arg hook "$hook" 'any(.hooks.SessionStart[].hooks[]; .command == $hook)' "$settings" >/dev/null
+"$bin" skill remove --agent claude | grep -Fq 'claude hook  [removed]'
+test "$(jq -S . "$settings")" = "$(jq -S . settings.json)"
+
+for broken in '{"hooks": ' '[]' '{"hooks": {"SessionStart": {}}}'; do
+    printf '%s\n' "$broken" >"$settings"
+    cp "$settings" settings.json
+    expect_conflict setup --agent claude
+    "$bin" skill setup --agent claude 2>/dev/null | grep -Fq 'claude hook  [unsupported file]'
+    "$bin" skill setup --agent claude 2>/dev/null | grep -Fq -- '--no-hook'
+    cmp "$settings" settings.json
+    test ! -e "$claude"
+done
+rm "$settings"
+ln -s "$tmp/settings.json" "$settings"
+expect_conflict setup --agent claude
+expect_conflict remove --agent claude
+cmp "$tmp/settings.json" "$settings"
+test -L "$settings"
+"$bin" skill setup --agent claude --no-hook >/dev/null
+"$bin" skill remove --agent claude --no-hook >/dev/null
+rm "$settings"
+: >"$settings"
+"$bin" skill setup --agent claude >/dev/null
+jq -e '.hooks.SessionStart | length == 1' "$settings" >/dev/null
+"$bin" skill remove --agent claude >/dev/null
+
+hooks="$HOME/.gemini/config/hooks.json"
+echo '{"other": {"Stop": [{"command": "true"}]}, "lorebin": {"SessionStart": [{"command": "mine"}]}}' >"$hooks"
+cp "$hooks" hooks.json
+expect_conflict setup --agent antigravity
+cmp "$hooks" hooks.json
+echo '{"other": {"Stop": [{"command": "true"}]}}' >"$hooks"
+cp "$hooks" hooks.json
+"$bin" skill setup --agent antigravity >/dev/null
+jq -e '(keys_unsorted == ["other", "lorebin"]) and .lorebin.SessionStart[0].command == "lorebin skill hook --agent antigravity"' "$hooks" >/dev/null
+"$bin" skill remove --agent antigravity >/dev/null
+test "$(jq -c . "$hooks")" = "$(jq -c . hooks.json)"
+rm "$hooks"
+CODEX_HOME="$tmp/custom codex" "$bin" skill setup --agent codex --json |
+    jq -e --arg path "$tmp/custom codex/hooks.json" '[.result.steps[] | select(.hook) | .path] == [$path]' >/dev/null
+test -f "$tmp/custom codex/hooks.json"
+test ! -e "$HOME/.codex/hooks.json"
+CODEX_HOME="$tmp/custom codex" "$bin" skill remove --agent codex >/dev/null
+test ! -e "$tmp/custom codex/hooks.json"
+
+test -z "$("$bin" skill hook)"
+test "$("$bin" skill hook --agent antigravity </dev/null)" = '{}'
+test -z "$("$bin" skill hook --agent codex)"
+jq -n --arg cwd "$tmp/checkout/src" '{hookEventName: "SessionStart", cwd: $cwd}' | "$bin" skill hook --agent antigravity |
+    jq -e --arg root "$(cd checkout && pwd -P)" '.injectSteps[0].systemMessage.systemMessage | startswith("This project has Lorebin records in \($root)/.lorebin. ")' >/dev/null
+expect_invalid hook --agent unknown
+expect_invalid hook --agent codex --agent pi
+(cd checkout/src && "$bin" skill hook) | grep -Fq "Lorebin records in $(cd checkout && pwd -P)/.lorebin. Use the lorebin skill"
+test "$("$bin" help skill hook)" = "$("$bin" skill hook --help)"
+expect_invalid hook --project
 
 export CLAUDE_CONFIG_DIR="$tmp/custom claude"
 CLAUDE_CONFIG_DIR="$HOME/.agents" "$bin" skill setup --agent opencode --agent claude --dry-run --json |
-    jq -e '[.result.steps[].agents] == [["codex","pi","opencode","claude"]]' >/dev/null
+    jq -e '[.result.steps[].agents] == [["codex","pi","opencode","claude"],["claude"]]' >/dev/null
 "$bin" skill setup --agent claude --agent opencode >/dev/null
 cmp "$shared" "$CLAUDE_CONFIG_DIR/skills/lorebin/SKILL.md"
 test ! -e "$claude"
+test -f "$CLAUDE_CONFIG_DIR/settings.json"
 
 mkdir -p repo/src
 touch repo/.git
 (cd repo/src && unset HOME && "$bin" skill setup --project --agent opencode --agent claude --json) |
-    jq -e '[.result.steps[].agents] == [["codex","pi","antigravity","opencode"],["claude"]]' >/dev/null
+    jq -e '[.result.steps[].agents] == [["codex","pi","antigravity","opencode"],["claude"],["claude"]]' >/dev/null
 cmp "$guide" repo/.agents/skills/lorebin/SKILL.md
 cmp "$guide" repo/.claude/skills/lorebin/SKILL.md
+jq -e '.hooks.SessionStart | length == 1' repo/.claude/settings.json >/dev/null
+test ! -e repo/.codex
+test ! -e repo/.agents/hooks.json
+"$bin" --root repo skill setup --project --agent codex --agent antigravity --json |
+    jq -e --arg root "$(cd repo && pwd -P)" '[.result.steps[] | select(.hook) | .path] == [$root + "/.codex/hooks.json", $root + "/.agents/hooks.json"]' >/dev/null
+jq -e '.hooks.SessionStart | length == 1' repo/.codex/hooks.json >/dev/null
+jq -e '.lorebin.SessionStart | length == 1' repo/.agents/hooks.json >/dev/null
 test ! -e repo/AGENTS.md
 test ! -e repo/.lorebin
 "$bin" --root repo skill remove --project --agent antigravity >/dev/null

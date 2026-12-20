@@ -82,7 +82,7 @@ pub fn completion(arena: std.mem.Allocator, shell: Str) !Str {
         const Action = @FieldType(Command, name);
         if (Action != void) try completeGroup(w, fish, name, comptime choices(Action, " "));
     }
-    try completeGroup(w, fish, "skill", comptime choices(skill.Action, " ") ++ " show");
+    try completeGroup(w, fish, "skill", comptime choices(skill.Action, " ") ++ " show hook");
     if (!fish) {
         try w.print(" *) choices='{s}' ;;\n esac\n", .{names});
         try w.writeAll(if (zsh) " compadd -- \u{24}{=choices}\n}\ncompdef _lorebin lorebin\n" else " COMPREPLY=( $(compgen -W \"$choices\" -- \"\u{24}{COMP_WORDS[COMP_CWORD]}\") )\n}\ncomplete -F _lorebin lorebin\n");

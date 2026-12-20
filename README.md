@@ -129,6 +129,8 @@ Any coding agent that can run shell commands can use Lorebin the way you do. The
 lorebin skill setup
 ```
 
+An agent can only follow the guide once it knows that the project uses Lorebin, and it may not look for the `.lorebin` directory. For Claude Code, Codex and Antigravity, setup therefore also registers a session hook. The hook runs `lorebin skill hook`, which tells the agent at the start of a session that the project has records. Codex skips a new hook until you approve it with `/hooks`. Pi and OpenCode run code extensions instead of command hooks, so setup adds none for them. Pass `--no-hook` to skip the hook.
+
 Run `lorebin skill show` to read the [guide](skills/lorebin/SKILL.md) before you install it. Run setup again after you update Lorebin. The [coding agents](https://lorebin.io/docs/#agents) section of the documentation has more.
 
 ## Contributing

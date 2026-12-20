@@ -210,7 +210,7 @@ pub const all = blk: {
             };
             if (cmd == .skill) {
                 for (std.enums.values(skill.Action)) |a| text = text ++ skillAction(a).compact;
-                text = text ++ skill_show.compact;
+                text = text ++ skill_show.compact ++ skill_hook.compact;
             } else {
                 text = text ++ command(cmd).compact;
                 if (cmd == .search) text = text ++ similar.compact;
@@ -855,9 +855,10 @@ pub fn command(cmd: Command) Page {
         .skill => page("Manage the Lorebin skill for coding agents.", "skill [command]", &.{},
             \\Commands:
             \\  setup   Install or upgrade the skill for detected or selected agents
-            \\  status  Check installed skill files
-            \\  remove  Remove skill files installed by Lorebin
+            \\  status  Check installed skill files and the session hook
+            \\  remove  Remove skill files and the session hook installed by Lorebin
             \\  show    Print the complete agent guide
+            \\  hook    Print the notice an agent reads when a session starts
             \\
             \\Run 'lorebin help skill [command]' for details.
         ),
@@ -869,10 +870,38 @@ pub const skill_show = page("Print the complete agent guide as Markdown.", "skil
     \\or opening a project. The output omits the YAML header.
 );
 
+pub const skill_hook = page("Print a notice when the current directory is in a Lorebin project.", "skill hook", &.{
+    .{ "--agent AGENT", "Print the form this agent reads" },
+}, agents ++ "\n\n" ++
+    \\The notice tells a coding agent that the project has Lorebin records and
+    \\asks it to use the skill. Setup registers this command with Claude Code,
+    \\Codex and Antigravity so that it runs when a session starts. Outside a
+    \\Lorebin project the command prints nothing.
+    \\
+    \\Antigravity runs hooks in the directory that holds hooks.json and reads
+    \\their output as JSON. With '--agent antigravity' the command therefore
+    \\takes the session's directory from the 'cwd' field of the JSON object on
+    \\standard input and prints the notice as JSON. It uses the current
+    \\directory when standard input is a terminal or holds no such object, and
+    \\prints an empty JSON object outside a Lorebin project.
+);
+
 const agent_options = [_]Option{
     .{ "--agent AGENT", "Select an agent (repeatable)" },
     .{ "--project", "Use the project directory (required with --root)" },
+    .{ "--no-hook", "Skip the session hook" },
 };
+const session_hook =
+    \\
+    \\
+    \\An agent may not notice that a project has a .lorebin directory, so setup
+    \\also registers a session hook for Claude Code, Codex and Antigravity. The
+    \\hook runs 'lorebin skill hook' when a session starts. Setup adds it to
+    \\Claude Code's settings.json or to the agent's hooks.json and keeps the
+    \\other entries as they are. It reports a conflict when that file is a link
+    \\or does not hold a JSON object. Codex skips a new or changed hook until you
+    \\approve it with /hooks. Setup adds no hook for Pi or OpenCode.
+;
 const agents = "Agents: " ++ choices(skill.Agent, ", ");
 const dry_run = Option{ "--dry-run", "Preview changes without writing files" };
 
@@ -880,7 +909,7 @@ pub fn skillAction(action: skill.Action) Page {
     return switch (action) {
         .setup => page("Install or upgrade the skill for detected or selected agents.", "skill setup", &(agent_options ++ .{
             dry_run, Option{ "--force", "Replace an edited or unrecognized file" },
-        }), agents ++ "\n\nSetup writes the complete guide to SKILL.md. Run setup again after\nupdating Lorebin to refresh unchanged installations."),
+        }), agents ++ "\n\nSetup writes the complete guide to SKILL.md. Run setup again after\nupdating Lorebin to refresh unchanged installations." ++ session_hook),
         .status => page("Check installed skill files for all or selected agents.", "skill status", &agent_options, agents ++
             "\n\nStates:\n" ++
             \\  current    Matches this version's installed skill
@@ -888,7 +917,11 @@ pub fn skillAction(action: skill.Action) Page {
             \\  missing    No skill file exists
             \\  unmanaged  The file was edited or is unrecognized
             \\  unsafe     Lorebin cannot safely install or remove the file here
+            \\
+            \\Rows marked 'hook' report the session hook as current, outdated, missing
+            \\or unsafe.
         ),
-        .remove => page("Remove unchanged skill files installed by Lorebin.", "skill remove", &(agent_options ++ .{dry_run}), agents),
+        .remove => page("Remove unchanged skill files installed by Lorebin.", "skill remove", &(agent_options ++ .{dry_run}), agents ++
+            "\n\nRemove also deletes the session hooks that setup added."),
     };
 }

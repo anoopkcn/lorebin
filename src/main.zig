@@ -273,15 +273,21 @@ pub fn main(init: std.process.Init) !u8 {
 
 fn runSkill(init: std.process.Init, args: *Args, root: ?Str, out: Output, show_help: bool) !void {
     const arg_count = args.values.items.len;
-    if (arg_count > 0 and mem.eql(u8, args.values.items[0], "show")) {
-        if (arg_count != 1) return error.InvalidInput;
-        if (show_help) return out.helpPage(help.skill_show.full);
-        return if (out.json) out.result(skill.guide) else out.term.writer.writeAll(skill.guide);
+    const first = if (arg_count > 0) args.values.items[0] else "";
+    const hook = mem.eql(u8, first, "hook");
+    if (hook or mem.eql(u8, first, "show")) {
+        const agent = if (hook) try args.once("--agent") else null;
+        const reader = if (agent) |name| std.meta.stringToEnum(skill.Agent, name) orelse return error.InvalidInput else null;
+        if (args.values.items.len != 1) return error.InvalidInput;
+        if (show_help) return out.helpPage((if (hook) help.skill_hook else help.skill_show).full);
+        const text = if (hook) try skill.notice(init.arena.allocator(), init.io, reader) else skill.guide;
+        return if (out.json) out.result(text) else out.term.writer.writeAll(text);
     }
     var options: skill.Options = .{ .root = root };
     options.project = args.remove("--project") != null;
     options.dry_run = args.remove("--dry-run") != null;
     options.force = args.remove("--force") != null;
+    options.hook = args.remove("--no-hook") == null;
     while (try args.option("--agent")) |name| {
         options.agents.insert(std.meta.stringToEnum(skill.Agent, name) orelse return error.InvalidInput);
     }
