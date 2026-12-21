@@ -24,12 +24,19 @@ pub fn write(t: std.Io.Terminal, text: Str) !void {
 }
 
 const commands = @import("commands.zig");
+const api = @import("coordination.zig");
 const Command = commands.Command;
 
 const width_limit = 88;
 const spaces: [width_limit]u8 = @splat(' ');
 const Option = struct { Str, Str };
-const Page = struct { full: Str, compact: Str };
+pub const Page = struct {
+    full: Str,
+    compact: Str,
+    usage: Str,
+    options: []const Option,
+    globals: []const Option,
+};
 
 fn optionList(comptime options: []const Option) Str {
     var width: usize = 0;
@@ -52,12 +59,15 @@ const common_options = [_]Option{
     .{ "--help", "Show help for this command" },
     .{ "--", "Treat the remaining arguments as literal values" },
 };
-const global_options = optionList(&([_]Option{
-    .{ "--quiet", "Print only IDs for lists, records and work" },
-    .{ "--agent NAME", "Choose a local worker identity" },
+const global_options = [_]Option{
+    .{ "--quiet", "Print only IDs for lists, memories and task actions" },
+    .{ "--agent NAME", "Choose the local actor for this command" },
     .{ "--request-id KEY", "Retry a coordinated write with the same key" },
-} ++ common_options));
-const menu_options = "\nGlobal options:\n" ++ global_options ++ "  --version         Print the installed version\n";
+} ++ common_options;
+pub const root_options = global_options ++ [_]Option{
+    .{ "--version", "Print the installed version" },
+};
+const menu_options = root_options ++ [_]Option{.{ "--help --all", "Show all commands and options" }};
 
 fn compact(comptime usage: Str, comptime options: []const Option) Str {
     var line: Str = "  " ++ usage;
@@ -99,37 +109,40 @@ fn sharedPage(comptime sets: []const Shared, comptime summary: Str, comptime usa
             short = short ++ [_]Option{.{ @tagName(set) ++ " options", "" }};
         }
         const flags = if (full.len == 0) "" else optionList(full) ++ "\n";
-        const globals = if (mem.eql(u8, usage, "skill")) optionList(&common_options) else global_options;
+        const globals: []const Option = if (mem.eql(u8, usage, "skill")) &common_options else &global_options;
         break :blk .{
+            .usage = usage,
+            .options = full,
+            .globals = globals,
             .compact = compact(usage, short),
             .full = summary ++ "\n\nUsage:\n  lorebin " ++ usage ++ " [flags]\n\n" ++
-                flags ++ (if (details.len == 0) "" else details ++ "\n\n") ++ "Global options:\n" ++ globals,
+                flags ++ (if (details.len == 0) "" else details ++ "\n\n") ++ "Global options:\n" ++ optionList(globals),
         };
     };
 }
 
 pub const overview =
-    \\Lorebin keeps project knowledge and coordinates ongoing work.
+    \\Lorebin keeps project memories and tracks actions on their timelines.
     \\
     \\Usage:
     \\  lorebin <command> [arguments] [options]
     \\
     \\Everyday commands:
-    \\  add         Create a task or save knowledge
+    \\  add         Create a task, note, fact or rule
     \\  list        Show open tasks and incoming suggestions
-    \\  show        Read an item
-    \\  edit        Update an item
+    \\  show        Read a memory or suggestion
+    \\  timeline    View a memory's timeline or manage planned actions
+    \\  edit        Update a memory, suggestion or draft
     \\  link        Connect two memories in the order you give them
-    \\  unlink      Remove a connection
+    \\  unlink      Remove a link between memories
     \\  remove      Remove an unreferenced record
-    \\  recall      Find records, evidence and related work
+    \\  recall      Find memories, evidence and related suggestions
     \\
     \\Review:
-    \\  accept      Approve an item
+    \\  accept      Approve a suggestion or a submitted task
     \\  dismiss     Decline or withdraw a suggestion
-    \\  review      Review an item or check Git changes
+    \\  review      Review a suggestion, a submitted task or Git changes
     \\  draft       Manage private drafts
-    \\  timeline    View past actions or plan a check
     \\
     \\Work:
     \\  claim       Take a task or manage a claim
@@ -152,21 +165,64 @@ pub const overview =
 
 const choices = commands.choices;
 
+pub const values = [_]Option{
+    .{ "TYPE", choices(Record.Kind, " | ") },
+    .{ "TASK_STATUS", choices(commands.TaskStatus, " | ") },
+    .{ "SUGGESTION_STATUS", choices(Record.model.SuggestionState.Status, " | ") },
+    .{ "ROLE", choices(api.Role, " | ") },
+    .{ "AGENT", choices(skill.Agent, " | ") },
+};
+
+const link_verbs = blk: {
+    @setEvalBranchQuota(50000);
+    const kinds = [_]Record.Kind{ .rule, .task, .fact, .note };
+    var table: Str = "  From / To     ";
+    for (kinds) |target| table = table ++ std.fmt.comptimePrint("{s:<14}", .{@tagName(target)});
+    for (kinds) |source| {
+        table = mem.trimEnd(u8, table, " ") ++ "\n  " ++ std.fmt.comptimePrint("{s:<14}", .{@tagName(source)});
+        for (kinds) |target| {
+            const verb = Record.Relation.suggest(source, target).verb();
+            table = table ++ std.fmt.comptimePrint("{s:<14}", .{verb});
+        }
+    }
+    table = mem.trimEnd(u8, table, " ") ++ "\n\n  Other verbs:";
+    for (std.enums.values(Record.Relation)) |relation| {
+        if (relation.signature() == null and relation != .ORIGIN) table = table ++ " " ++ relation.verb();
+    }
+    break :blk table ++ "\n  Set origin with 'add --origin' and find it with 'show ID --relation origin'.";
+};
+
+const Extra = struct { flag: Str, page: Page };
+
+pub fn extra(cmd: Command) ?Extra {
+    return switch (cmd) {
+        .recall => .{ .flag = "--similar", .page = similar },
+        .show => .{ .flag = "--evidence", .page = evidence },
+        .doctor => .{ .flag = "--stale", .page = stale },
+        else => null,
+    };
+}
+
 pub const all = blk: {
     @setEvalBranchQuota(500000);
     var text: Str = "Usage: lorebin <command> [arguments] [options]\n\n";
     for (commands.public_commands) |cmd| {
         text = text ++ command(cmd).compact;
-        if (cmd == .recall) text = text ++ similar.compact;
-        if (cmd == .show) text = text ++ evidence.compact;
-        if (cmd == .doctor) text = text ++ stale.compact;
+        if (extra(cmd)) |other| text = text ++ other.page.compact;
     }
     text = text ++ "\nShared options:\n";
     for (std.enums.values(Shared)) |set| text = text ++ compact(@tagName(set) ++ ":", set.flags());
-    break :blk text ++ "\nValues:\n  TYPE    " ++ choices(Record.Kind, " | ") ++ "\n" ++
-        "  STATE   " ++ choices(Record.model.SuggestionState.Status, " | ") ++ "\n" ++
-        "  AGENT   " ++ choices(skill.Agent, " | ") ++ "\n" ++ menu_options;
+    break :blk text ++ "\nValues:\n" ++ optionList(&values) ++
+        "\n  A record contains a memory and its timeline. TYPE is the memory type.\n" ++
+        "  Use --plan NAME to plan an action. ACTION is the ID returned by --plan.\n" ++
+        "\nLink verbs (VERB):\n" ++
+        link_verbs ++ "\n\nGlobal options:\n" ++ optionList(&menu_options);
 };
+
+fn checkWidth(text: Str) !void {
+    var lines = mem.splitScalar(u8, text, '\n');
+    while (lines.next()) |line| try std.testing.expect(line.len <= width_limit);
+}
 
 test "the menu highlights everyday commands and the reference covers every command" {
     @setEvalBranchQuota(500000);
@@ -182,9 +238,15 @@ test "the menu highlights everyday commands and the reference covers every comma
         const description = command(cmd);
         try std.testing.expectEqual(1, mem.count(u8, all, description.compact));
         try std.testing.expect(mem.find(u8, description.full, "  lorebin " ++ name ++ " ") != null);
+        try checkWidth(description.full);
+        if (extra(cmd)) |other| {
+            try std.testing.expectEqual(1, mem.count(u8, all, other.page.compact));
+            try std.testing.expect(mem.find(u8, other.page.usage, other.flag) != null);
+            try checkWidth(other.page.full);
+        }
     }
-    var lines = mem.splitScalar(u8, all, '\n');
-    while (lines.next()) |line| try std.testing.expect(line.len <= width_limit);
+    try checkWidth(overview);
+    try checkWidth(all);
 }
 
 const versions = [_]Option{
@@ -205,15 +267,17 @@ const verification_details =
 const body_input = "--message TEXT | --stdin | --edit";
 const body = [_]Option{.{ body_input, "Supply the Markdown body" }};
 const applicability = [_]Option{
-    .{ "--subject PATH", "Group records by a name such as sender.batch" },
+    .{ "--subject SUBJECT", "Group memories by a name such as sender.batch" },
     .{ "--context KEY=VALUE ...", "Restrict applicability" },
     .{ "--scope TEXT", "Describe when this applies" },
     .{ "--recheck TEXT", "Say when to retest or reconsider a rule" },
 };
-const knowledge = [_]Option{
+const measurements = [_]Option{
     .{ "--data JSON", "Store a JSON object on any memory" },
     .{ "--command TEXT", "Record a command without running it" },
-    .{ "--metric KEY=NUM ...", "Record measurements on a note" },
+    .{ "--metric NAME=NUMBER ...", "Record measurements on a note" },
+};
+const knowledge = measurements ++ [_]Option{
     .{ "--evidence TEXT", "Give supporting evidence" },
     .{ "--rationale TEXT", "Explain a rule" },
 };
@@ -222,34 +286,41 @@ const local = [_]Option{
     .{ "--file PATH", "Associate a project-relative file (repeatable)" },
     .{ "--check", "Exit 4 without saving on a likely duplicate" },
 };
-const links = [_]Option{
-    .{ "--link TARGET", "Infer a link from the two memory types (repeatable)" },
-    .{ "--based-on ID[@HASH]", "Cite a reason for this record" },
-    .{ "--derived-from ID[@HASH]", "Cite the original record" },
-    .{ "--constrained-by ID", "Cite a fact that limits the choice" },
-    .{ "--contradicts ID", "Dispute another memory across types" },
-};
-const rules = [_]Option{
-    .{ "--overrides ID", "Override a broader rule on this subject" },
-    .{ "--supersedes ID", "Replace a record of the same kind (repeatable)" },
+const links = blk: {
+    @setEvalBranchQuota(5000);
+    var options: [commands.creation_links.len]Option = undefined;
+    for (commands.creation_links, &options) |relation, *opt| {
+        const flag = "--" ++ relation.name(.option);
+        opt.* = switch (relation) {
+            .SOURCE => .{ flag ++ " ID[@HASH]", "Cite evidence at an optional exact revision" },
+            .@"BASED-ON" => .{ flag ++ " ID[@HASH]", "Cite a reason for this memory" },
+            .@"DERIVED-FROM" => .{ flag ++ " ID[@HASH]", "Cite the original memory" },
+            .@"CONSTRAINED-BY" => .{ flag ++ " FACT", "Cite a fact that limits the choice" },
+            .CONTRADICTS => .{ flag ++ " ID", "Dispute a memory of any type" },
+            .SUPERSEDES => .{ flag ++ " ID", "Replace a note, fact or rule of the same type" },
+            .OVERRIDES => .{ flag ++ " RULE", "Override a broader rule on this subject" },
+            .@"DEPENDS-ON" => .{ flag ++ " TASK", "Require another task to close first" },
+            else => unreachable,
+        };
+    }
+    break :blk options;
 };
 const note = [_]Option{
     .{ "--unit NAME", "Measurement unit, such as utc_ms or utc_s" },
     .{ "--producer NAME --run ID [--event ID]", "Identify a note" },
 };
 const task = [_]Option{
-    .{ "--review human|independent|both", "Require review before closing work" },
+    .{ "--review " ++ commands.choicesExcept(api.Review, "|", .none), "Require review before closing a task" },
     .{ "--require-check", "Require a passing check on this attempt" },
-    .{ "--requires ID", "Name a prerequisite task (repeatable)" },
     .{ "--next TEXT", "Leave a concrete next step" },
 };
 const creation = body ++ local ++ applicability ++ [_]Option{
     .{ "--draft", "Save privately until submission" },
     .{ "--slug NAME", "Choose a unique lowercase name" },
-    .{ "--inbox", "Submit a suggestion for approval in this project" },
-    .{ "--to PROJECT", "Send a suggestion to a directly connected project" },
+    .{ "--inbox", "Submit a suggestion for local approval" },
+    .{ "--to PROJECT", "Send a suggestion to a connected project" },
     .{ "--resubmit", "Resubmit a dismissed suggestion" },
-    .{ "--source ID[@HASH]", "Cite evidence at an optional exact revision" },
+    .{ "--link TARGET", "Infer the link verb from both memory types" },
 } ++ links ++ [_]Option{.{ "--origin REF", "Cite a record in another project" }};
 
 const labels = [_]Option{
@@ -263,7 +334,7 @@ const link_flags = [_]Option{
 };
 
 const project = page("Show this checkout or choose a project action.", "project", &.{
-    .{ "--init", "Initialize a project here or in the directory given by --root" },
+    .{ "--init", "Initialize a project here or under --root DIR" },
     .{ "--status", "Show the project mode, actor, open tasks and claims" },
     .{ "--list", "Show registered checkouts, IDs and slugs" },
     .{ "--discover DIR", "Register checkouts below a directory" },
@@ -272,11 +343,11 @@ const project = page("Show this checkout or choose a project action.", "project"
     .{ "--connections", "List suggested and enabled projects" },
     .{ "--connect PROJECT", "Connect by slug, ID or path such as ./lib" },
     .{ "--disconnect PROJECT", "Disable a direct connection" },
-    .{ "--scope [local|connected]", "Show or change the default recall scope" },
+    .{ "--scope [" ++ choices(@import("Registry.zig").Scope, "|") ++ "]", "Show or change the default recall scope" },
     .{ "--join URL|unix:PATH", "Join a shared project" },
     .{ "--leave", "Detach from the host and keep private drafts" },
     .{ "--upgrade", "Assign an ID to a project without one" },
-    .{ "--fork", "Assign a new ID and save the old one in .lorebin/forked-from" },
+    .{ "--fork", "Save the old ID in .lorebin/forked-from and assign a new ID" },
 },
     \\Use --connect to look up knowledge in another project. Use --join
     \\to share one queue across multiple checkouts of the same project.
@@ -298,9 +369,9 @@ const project = page("Show this checkout or choose a project action.", "project"
     \\  lorebin project --connect date-lib
 );
 
-pub const similar = page("Find related records and inbox suggestions.", "recall --similar (TITLE [--file PATH ...] [--type TYPE] | --id ID)", &.{
+const similar = page("Find related memories and inbox suggestions.", "recall --similar (TITLE [--file PATH ...] [--type TYPE] | --id ID)", &.{
     .{ "--limit N", "Show at most N matches (default 10)" },
-    .{ "--local | --worktrees | --connected | --project NAME ... | --global", "" },
+    .{ "--local | --worktrees | --connected | --project PROJECT ... | --global", "" },
 },
     \\Use --id ID to match an item's title and files, excluding itself.
     \\With a title, you can filter by --type and repeat --file. Use -- before
@@ -343,7 +414,7 @@ pub const ShowView = enum {
     }
 };
 
-pub const evidence = page("Compare a record's saved verification conditions.", "show ID --evidence", &versions,
+const evidence = page("Compare a record's saved verification conditions.", "show ID --evidence", &versions,
     \\Read the saved check without changing the record. Missing versions
     \\are unknown. Use 'doctor --stale' to find changed conditions across
     \\this checkout. After rerunning a check, use 'timeline ID --verify'.
@@ -351,7 +422,7 @@ pub const evidence = page("Compare a record's saved verification conditions.", "
     \\  lorebin show parser --evidence --tool zig=0.18.0
 );
 
-pub const stale = page("List local records with changed verification conditions.", "doctor --stale", &(versions ++ [_]Option{
+const stale = page("List local records with changed verification conditions.", "doctor --stale", &(versions ++ [_]Option{
     .{ "--since REV", "Require an input that differs from REV" },
     .{ "--limit N", "Return at most N records (default all)" },
 }),
@@ -367,10 +438,10 @@ fn suggestionAction(action: commands.Suggestion) Page {
     return switch (action) {
         .list, .history, .review, .request, .reply, .process, .withdraw => unreachable,
         .accept => page("Approve a suggestion or a submitted result.", "accept (ID | --automatic [--dry-run])", &.{
-            .{ "--type TYPE", "Require this suggestion type" },
+            .{ "--type TYPE", "Require this memory type for the suggestion" },
             .{ "--revision HASH", "Require this task revision or merge preview" },
-            .{ "--into RECORD --preview", "Preview a standalone merge into a task or fact" },
-            .{ "--into RECORD --revision HASH", "Apply the preview and keep the record's status" },
+            .{ "--into ID --preview", "Preview a standalone merge into a task or fact" },
+            .{ "--into ID --revision HASH", "Apply the preview and keep the record's status" },
         },
             \\Use --automatic without an ID to apply the project's automatic
             \\acceptance rules to task suggestions and notes. Preview the
@@ -389,10 +460,10 @@ fn suggestionAction(action: commands.Suggestion) Page {
             \\approve a later submission. The suggestion ID still works for claim,
             \\reopen and show --handoff. Its history links to the task.
             \\
-            \\Omit --into to create an item of the suggested type. Its local links
+            \\Omit --into to create a memory of the suggested type. Its local links
             \\must resolve in this checkout. With --into, use the preview revision
             \\(.result.revision in JSON) in the same checkout, branch and commit.
-            \\On exit 5, check 'show ID'. Preview again only if the item is pending.
+            \\On exit 5, check 'show ID'. Preview again if the suggestion is pending.
             \\Retry interrupted acceptance in the original checkout.
         ),
         .dismiss => page("Decline or withdraw a pending suggestion.", "dismiss ID", &.{
@@ -428,8 +499,9 @@ fn taskAction(action: commands.Task) Page {
         ),
         .report => page("Save a note for this attempt.", "report CLAIM", &(body ++ [_]Option{
             .{ "--title TITLE", "Name the note" },
-            .{ "--data JSON", "Store a JSON object on the note" },
-            .{ "--metric NAME=NUMBER", "Record a measurement (repeatable)" },
+            .{ "--subject SUBJECT", "Group the note with memories on this subject" },
+            .{ "--context KEY=VALUE ...", "Record the conditions for the note" },
+        } ++ measurements ++ [_]Option{
             .{ "--unit NAME", "Set the unit for all supplied metrics" },
             .{ "--check passed|failed", "Report a check you ran for this attempt" },
         }), "Example:\n  lorebin report a-0123456789ab --metric rows=128 --check passed"),
@@ -459,10 +531,10 @@ pub fn command(cmd: Command) Page {
             .{ "--discard ID", "Delete a private draft" },
         }, "Use 'list --drafts' to see drafts and 'edit ID' to update a title or body."),
         .policy => page("Show automation rules and access grants or change one setting.", "policy", &.{
-            .{ "--acceptance manual|automatic|disabled", "Set how suggestions are accepted" },
+            .{ "--acceptance " ++ choices(@import("State.zig").Acceptance, "|"), "Set how suggestions are accepted" },
             .{ "--from NAME", "Accept automatically only from this sender" },
-            .{ "--type task|note", "Limit automatic acceptance to one type" },
-            .{ "--require metric|command|subject", "Require evidence for automatic acceptance" },
+            .{ "--type task|note", "Limit automatic acceptance to one memory type" },
+            .{ "--require " ++ choices(@FieldType(api.Delegation, "require"), "|"), "Choose evidence for automatic acceptance" },
             .{ "--checks optional|required", "Set the default for task checks" },
             .{ "--offline SECONDS", "Allow cached reads for this long" },
             .{ "--grant NAME --role ROLE", "Issue a credential for a shared project" },
@@ -479,7 +551,7 @@ pub fn command(cmd: Command) Page {
         .list => page("Browse ongoing activity or saved results.", "list", &.{
             .{ "--inbox", "Show incoming suggestions" },
             .{ "--outbox", "Show sent suggestions" },
-            .{ "--records", "Show knowledge and completed work" },
+            .{ "--records", "Show notes, facts, rules and closed tasks" },
             .{ "--all", "Show everything or include archived items in a view" },
             .{ "--ready", "Show available tasks" },
             .{ "--mine", "Show tasks you currently hold" },
@@ -489,7 +561,7 @@ pub fn command(cmd: Command) Page {
             .{ "--tool NAME=VERSION", "Check for tool changes with --needs-me" },
             .{ "--dependency NAME=VERSION", "Check dependencies with --needs-me" },
             .{ "--drafts", "Show private drafts in this checkout" },
-            .{ "--status STATE", "Filter suggestions by status" },
+            .{ "--status SUGGESTION_STATUS", "Filter suggestions in --inbox or --outbox" },
             .{ "--type TYPE", choices(Record.Kind, ", ") },
             .{ "--tag TAG", "Match a tag" },
             .{ "--file PATH", "Match a project-relative file" },
@@ -532,24 +604,28 @@ pub fn command(cmd: Command) Page {
             \\  lorebin list --inbox
             \\  lorebin list --outbox --all
         ),
-        .timeline => page("Read a memory's timeline or manage a planned action.", "timeline ID [ACTION]", &.{
+        .timeline => page("Read a memory's timeline or manage a planned action.", "timeline ID", &.{
             .{ "--verify", "Record a check you just ran for this revision" },
             .{ "--input PATH", "Record an input file with --verify (repeatable)" },
             .{ "--plan NAME", "Plan an action, such as verify" },
             .{ "--changed KEY[=VALUE]", "Watch a context key or give its baseline" },
             .{ "--closed TASK", "Wait for a prerequisite task to close" },
             .{ "--due DATE", "Set YYYY-MM-DD or a UTC timestamp" },
-            .{ "--start ACTION", "Start a ready plan as the current actor" },
+            .{ "--start ACTION", "Start a planned action by its ID" },
             .{ "--context KEY=VALUE", "Supply current conditions for a start" },
             .{ "--tool NAME=VERSION", "Supply a tool version" },
             .{ "--dependency NAME=VERSION", "Supply a dependency version" },
             .{ "--complete ACTION", "Finish an action you started" },
-            .{ "--outcome succeeded|failed", "Record the outcome (default succeeded)" },
-            .{ "--note ID", "Cite a note at its current revision" },
-            .{ "--cancel ACTION", "Cancel an unfinished plan" },
+            .{ "--outcome " ++ commands.choicesExcept(Record.Timeline.Outcome, "|", .cancelled), "Set the outcome with --complete (default succeeded)" },
+            .{ "--note NOTE", "Cite a note at its current revision with --complete" },
+            .{ "--cancel ACTION", "Cancel an unfinished action" },
             .{ "--data JSON", "Add a JSON object when planning or completing" },
             .{ "--revision HASH", "Require this record revision" },
         },
+            \\The timeline shows past, present and future actions. Use --plan
+            \\with an action name. Use the returned action ID with --start,
+            \\--complete or --cancel. Cancellation sets the outcome to cancelled.
+            \\
             \\Use --verify after running a check yourself. Supply the inputs,
             \\tools and dependency versions again. Lorebin records the current
             \\platform and Git state. Use --revision to reject a concurrent edit.
@@ -567,7 +643,13 @@ pub fn command(cmd: Command) Page {
             \\  lorebin timeline parser --complete ACTION --note NOTE
         ),
         .serve => page("Share a project with other machines.", "serve [--listen IP:PORT|unix[:PATH]] [--restore]", &.{}, "Listens on loopback by default. Use --listen unix:PATH to listen on a Unix\nsocket that only your user can open. Plain unix selects\n.lorebin/state/serve.sock. Grant credentials with policy --grant before\nconnecting. Use --restore only when bringing a restored backup online to\ninvalidate prior leases.\n\nExamples:\n  lorebin serve --listen 127.0.0.1:7474\n  lorebin serve --listen unix"),
-        .completion => page("Generate shell completion.", "completion bash|zsh|fish", &.{}, ""),
+        .completion => page("Generate a shell completion script.", "completion " ++ choices(commands.Shell, "|"), &.{},
+            \\Load the script for your shell. In Zsh, run compinit first.
+            \\
+            \\  source <(lorebin completion bash)
+            \\  source <(lorebin completion zsh)
+            \\  lorebin completion fish | source
+        ),
         .help, .version => unreachable,
         .resolve => page("Resolve one subject using explicit conditions and overrides.", "resolve SUBJECT [--context KEY=VALUE ...]", &versions,
             \\An applicable rule returns its entire data object. Conditions
@@ -579,17 +661,17 @@ pub fn command(cmd: Command) Page {
             \\Use --tool NAME=VERSION or --dependency NAME=VERSION to compare checks.
             \\  lorebin resolve sender.batch_size --context driver=2 --context lane=priority
         ),
-        .recall => page("Find evidence, matching records and related work.", "recall [QUERY]", &([_]Option{
-            .{ "--broad", "Include weaker matches and show record previews" },
-            .{ "--similar", "Find related records and suggestions by title or --id" },
-            .{ "--file PATH | --line PATH:LINE | --subject PATH", "" },
-            .{ "--type TYPE", "Filter by task, note, fact or rule" },
-            .{ "--status STATE", "Filter tasks by open or closed status" },
+        .recall => page("Find memories, evidence and related suggestions.", "recall [QUERY]", &([_]Option{
+            .{ "--broad", "Preview records including weaker matches" },
+            .{ "--similar", "Find related memories and suggestions" },
+            .{ "--file PATH | --line PATH:LINE | --subject SUBJECT", "" },
+            .{ "--type TYPE", choices(Record.Kind, ", ") },
+            .{ "--status TASK_STATUS", "Filter tasks by open or closed status" },
             .{ "--tag TAG", "Match a tag" },
-            .{ "--local | --connected [--depth N] | --project NAME ... | --global", "" },
+            .{ "--local | --connected [--depth N] | --project PROJECT ... | --global", "" },
             .{ "--brief", "Keep one main passage per record" },
             .{ "--titles", "Show only IDs and titles" },
-            .{ "--full", "Show broad matches with passages, paths and reasons" },
+            .{ "--full", "Show broad matches and why they matched" },
             .{ "--limit N", "Limit the number of records" },
             .{ "--max-bytes N", "Share N bytes across passages and headings" },
             .{ "--context KEY=VALUE ...", "Supply subject conditions" },
@@ -639,9 +721,9 @@ pub fn command(cmd: Command) Page {
             \\  lorebin recall --line src/net.zig:24
             \\  lorebin recall sender.batch_size --context driver=2
         ),
-        .add => sharedPage(&.{ .creation, .verification }, "Create a task or save knowledge. The default type is task.", "add TITLE", &([_]Option{
+        .add => sharedPage(&.{ .creation, .verification }, "Create a memory. The default type is task.", "add TITLE", &([_]Option{
             .{ "--type TYPE", choices(Record.Kind, ", ") },
-        } ++ task ++ note ++ knowledge ++ rules),
+        } ++ task ++ note ++ knowledge),
             \\By default, add opens a task. A metric, command or producer
             \\implies a note unless you specify --type.
             \\
@@ -707,7 +789,7 @@ pub fn command(cmd: Command) Page {
             \\  lorebin review --staged
             \\  lorebin review --commit HEAD
         ),
-        .show => page("Read an item, its history or its connections.", "show ID", &([_]Option{
+        .show => page("Read a memory, its links and history, or a suggestion.", "show ID", &([_]Option{
             .{ "--brief | --full | --handoff", "Select a level of detail or a task handoff" },
             .{ "--revision HASH", "Read an exact record revision" },
             .{ "--format markdown", "Print the stored Markdown" },
@@ -716,15 +798,15 @@ pub fn command(cmd: Command) Page {
             .{ "--evidence", "Compare the conditions of the last recorded check" },
             .{ "--explain", "Trace evidence and dependencies" },
             .{ "--impact", "Trace memories that a change could affect" },
-            .{ "--relation VERB", "List direct neighbors or filter a trace by verb" },
+            .{ "--relation VERB", "List direct links or filter a trace by link verb" },
             .{ "--depth N", "Follow at most N levels in a trace (default 5)" },
             .{ "--limit N", "Show at most N related items (default 30)" },
             .{ "--context KEY=VALUE ...", "Set conditions for a trace" },
         } ++ versions),
-            \\Read the title and summary first, followed by details for the item.
+            \\Read the title and summary first. Use 'timeline ID' to see actions.
             \\Tasks show the next step and any blockers. Notes show metrics
             \\and the recorded command. Use --brief for a short summary, --full for
-            \\the complete item or --json for scripts. For an open task, use
+            \\the full record or --json for scripts. For an open task, use
             \\--handoff for attempts, progress, blockers and next steps.
             \\
             \\Use an ID, unique prefix or slug. Local records and suggestions take
@@ -746,6 +828,7 @@ pub fn command(cmd: Command) Page {
             \\Use --impact to see what may need review. Via shows the original
             \\direction of each link. A trace skips pins to older revisions.
             \\Use --relation alone for direct links in either direction.
+            \\See 'lorebin link --help' for the link verbs.
             \\
             \\  lorebin show config --history
             \\  lorebin show config --references
@@ -753,14 +836,14 @@ pub fn command(cmd: Command) Page {
             \\  lorebin show memory-use --relation assumes
             \\  lorebin show memory-use --impact --depth 2
         ),
-        .edit => sharedPage(&.{.verification}, "Edit a record, suggestion or draft.", "edit ID", &(labels ++ [_]Option{
+        .edit => sharedPage(&.{.verification}, "Edit a memory, suggestion or draft.", "edit ID", &(labels ++ [_]Option{
             .{ "--draft", "Save changes privately" },
             .{ "--title TITLE", "Change the title" },
             .{ "--revision HASH", "Reject stale edits" },
             .{ "--append SECTION | --replace SECTION", "Choose a section to write" },
             .{ "--message TEXT | --stdin", "Supply text for a section or suggestion" },
             .{ "--clear SECTION", "Remove the section and its subsections" },
-            .{ "--subject PATH | --remove-subject", "" },
+            .{ "--subject SUBJECT | --remove-subject", "" },
             .{ "--context KEY=VALUE | --remove-context KEY", "" },
             .{ "--data JSON | --remove-data", "" },
             .{ "--command TEXT | --remove-command", "" },
@@ -770,7 +853,7 @@ pub fn command(cmd: Command) Page {
             \\Use a full ID, unique prefix or slug. With no changes specified,
             \\Lorebin opens VISUAL or EDITOR for records and pending local suggestions.
             \\Keep the original CREATED value when editing a record.
-            \\Use 'link SOURCE TARGET' or 'unlink SOURCE TARGET' for connections.
+            \\Use 'link SOURCE TARGET' or 'unlink SOURCE TARGET' to change links.
             \\
             \\Update context by key. Replace data as a whole. Close any code fence
             \\or HTML comment before adding a new section. A changed record gets a
@@ -808,18 +891,14 @@ pub fn command(cmd: Command) Page {
             \\linked to a fact assumes it. A fact linked to a rule informs it.
             \\Use --dry-run to check the verb before saving.
             \\
-            \\From / To       rule         task        fact          note
-            \\rule            overrides    mandates    assumes       governs
-            \\task            implements   requires    tests         produces
-            \\fact            informs      guides      contradicts   explains
-            \\note            assesses     prompts     supports      corroborates
-            \\
+        ++ "\n" ++ link_verbs ++ "\n\n" ++
             \\When a task requires another task, the target must close first.
             \\An override needs a narrower rule on the same subject.
-            \\Name the verb to cite a source, replace a memory or dispute a
-            \\claim across types. Other verbs include source, based-on,
-            \\derived-from, constrained-by and supersedes. A citation can
-            \\pin a revision with TARGET@HASH. Use source for PROJECT/ID.
+            \\Use supersedes for notes, facts or rules of the same type with
+            \\the same subject and conditions. Use constrained-by with a fact.
+            \\An explicit contradicts link can connect different memory types.
+            \\Use TARGET@HASH with source, based-on or derived-from to pin a
+            \\revision. Use source for PROJECT/ID.
             \\
             \\  lorebin link batch-limit memory-use
             \\  lorebin link batch-limit memory-use --dry-run
@@ -864,18 +943,20 @@ pub fn command(cmd: Command) Page {
             \\  lorebin query "SELECT kind, count(*) FROM records GROUP BY kind"
             \\  lorebin query "SELECT name, sql FROM sqlite_schema WHERE type = 'table'"
         ),
-        .doctor => page("Check links, rule conflicts and task handoffs.", "doctor", &.{
+        .doctor => page("Check memory types, links, rule conflicts and task handoffs.", "doctor", &.{
             .{ "--advice", "Include optional checks for evidence and review" },
             .{ "--stale", "List records with changed verification conditions" },
         },
-            \\Report duplicate slugs, missing targets, invalid dependencies, cycles and closed task items
-            \\with a nonempty Next step section. Flag SUPERSEDES on tasks, between
-            \\different record types or on replacements marked as unapproved.
+            \\Check each link verb against its source and target memory types.
+            \\Run 'lorebin link --help' for the table of inferred verbs.
+            \\Report duplicate slugs, missing targets, invalid prerequisites, cycles
+            \\and closed tasks with a nonempty Next step section. Flag supersedes
+            \\links on tasks, across memory types or on unapproved replacements.
             \\Flag current rules that replace the same earlier rule, even
             \\through a chain of replacements. Also flag different values for
             \\the same subject and conditions. Review the choices before resolving them.
             \\
-            \\For qualified SOURCE and ORIGIN links, distinguish unavailable projects
+            \\For qualified source and origin links, distinguish unavailable projects
             \\from missing records in the selected checkout. Exit with code 2 on problems.
             \\With --advice, JSON separates issues from advice. Advice alone
             \\leaves the exit status at zero and never changes a memory.

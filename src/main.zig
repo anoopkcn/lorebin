@@ -138,17 +138,20 @@ const Args = struct {
 
     fn statusFilter(args: *Args, kind: ?Record.Kind) !?Str {
         const state = try args.once("--status") orelse return null;
-        if (kind != null and kind != .task) return invalid("Only a task has a status. Remove --status or use --type task.", .{});
-        if (std.ascii.eqlIgnoreCase(state, "open")) return "OPEN";
-        if (std.ascii.eqlIgnoreCase(state, "closed")) return "CLOSED";
-        return invalid("Use open or closed for task status.", .{});
+        if (kind != null and kind != .task) return invalid("Only a task can be open or closed. Remove --status or use --type task.", .{});
+        inline for (std.enums.values(commands.TaskStatus)) |status| {
+            if (std.ascii.eqlIgnoreCase(state, @tagName(status))) return switch (status) {
+                .open => "OPEN",
+                .closed => "CLOSED",
+            };
+        }
+        return invalid("Use " ++ commands.choices(commands.TaskStatus, " or ") ++ " for task status.", .{});
     }
 
     fn recordType(args: *Args) !?Record.Kind {
         const name = try args.once("--type") orelse return null;
         return std.meta.stringToEnum(Record.Kind, name) orelse {
-            if (args.topic == .add) return invalid("Use --type note for measurements. Run 'lorebin add --help' to see item types.", .{});
-            return error.InvalidInput;
+            return invalid("Unknown memory type '{s}'. Run 'lorebin {s} --help' to see allowed types.", .{ name, args.verb });
         };
     }
 
@@ -2460,17 +2463,13 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     if (args.topic != .version) args.verb = first;
     if (help_flag) {
         if (args.topic == .version) return error.InvalidInput;
-        const page = if (args.topic == .recall and args.remove("--similar") != null)
-            help.similar
-        else if (args.topic == .doctor and args.remove("--stale") != null)
-            help.stale
-        else if (args.topic == .show and args.remove("--evidence") != null)
-            help.evidence
-        else if (args.topic == .show)
-            if (try args.showView()) |view| view.help() else help.command(args.topic)
-        else
-            help.command(args.topic);
-        return out.helpPage(page.full);
+        if (help.extra(args.topic)) |other| {
+            if (args.remove(other.flag) != null) return out.helpPage(other.page.full);
+        }
+        if (args.topic == .show) {
+            if (try args.showView()) |view| return out.helpPage(view.help().full);
+        }
+        return out.helpPage(help.command(args.topic).full);
     }
     switch (args.topic) {
         .skill => return runSkill(init, args, root, out),
@@ -2521,7 +2520,8 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             return writer.writeAll(" " ++ version ++ "\n");
         },
         .completion => {
-            const script = try commands.completion(arena, try args.one());
+            const shell = std.meta.stringToEnum(commands.Shell, try args.one()) orelse return error.InvalidInput;
+            const script = try @import("completion.zig").generate(arena, shell);
             return if (out.json) out.result(script) else writer.writeAll(script);
         },
         .recall => return runRecall(init, args, root, out),

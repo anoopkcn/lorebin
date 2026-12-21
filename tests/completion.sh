@@ -1,0 +1,110 @@
+set -eu
+bin=$(realpath "$1")
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cd "$tmp"
+export LC_ALL=C
+
+"$bin" --help --all >reference
+awk '
+    /^Values:/ {exit}
+    /^  [a-z]/ {key = $1}
+    /^  / {usage[key] = usage[key] " " $0}
+    END {
+        for (cmd in usage) {
+            if (cmd ~ /:$/) continue
+            print cmd
+            print usage[cmd] > (cmd ".usage")
+            for (group in usage)
+                if (group ~ /:$/ && index(usage[cmd], "[" substr(group,1,length(group)-1) " options]"))
+                    print usage[group] > (cmd ".usage")
+        }
+    }
+' reference >commands
+
+globals() {
+    awk '/^Global options:/ {show=1} show && /^  --/ {print $1}'
+}
+
+{ cat commands; globals <reference; } | sort -u >root
+common=$("$bin" recall --help | globals)
+verbs=$(awk '
+    /^  From \/ To/ {table=1; next}
+    table && /^  (rule|note|fact|task) / {$1=""; print}
+    /^  Other verbs:/ {$1=$2=""; print}
+' reference)
+while read -r cmd; do
+    {
+        grep -Eo -- '--[a-z-]+' "$cmd.usage" || :
+        "$bin" "$cmd" --help | globals
+        if test "$cmd" = completion; then echo 'bash zsh fish' | tr ' ' '\n'; fi
+    } | sort -u >"$cmd.expected"
+done <commands
+
+suggest() {
+    case "$shell" in
+        bash) bash -c '
+            . ./script
+            COMP_WORDS=(lorebin "$@" "")
+            COMP_CWORD=$(($# + 1))
+            _lorebin
+            printf "%s\n" "${COMPREPLY[@]}"
+        ' bash "$@" ;;
+        zsh) zsh -f -c '
+            compdef() { :; }
+            compadd() { shift; printf "%s\n" "$@"; }
+            . ./script
+            words=(lorebin "$@" "")
+            CURRENT=${#words[@]}
+            _lorebin
+        ' zsh "$@" ;;
+        fish) fish -N -c 'source ./script; complete -C "lorebin $argv "' -- "$@" ;;
+    esac
+}
+
+compare() {
+    expected=$1
+    shift
+    suggest "$@" >actual
+    sed '/^$/d' actual | sort >sorted
+    diff -u "$expected" sorted || { echo "Failed to complete lorebin $* in $shell" >&2; exit 1; }
+}
+
+expect() {
+    printf '%s\n' "$1" | tr ' ' '\n' | sed '/^$/d' | sort >expected
+    shift
+    compare expected "$@"
+}
+
+for shell in bash zsh fish; do
+    "$bin" completion "$shell" >script
+    "$bin" completion "$shell" --json | jq -j .result | cmp - script
+    test "$(grep -Ec 'search|remember|work add|record edit|skill setup|--propos|--suggest|--sent|--both|--depends-on|--add-assumes|--infer-link' script)" = 0
+    if test "$shell" != bash; then command -v "$shell" >/dev/null || continue; fi
+    "$shell" -n script
+    compare root
+    while read -r cmd; do
+        compare "$cmd.expected" --root list "$cmd"
+    done <commands
+    expect '--all' --help
+    expect '' add --
+    expect '' add --tag
+    expect 'task note fact rule' --agent recall add --type
+    expect 'human independent both' add --review
+    expect 'task note' policy --type
+    expect 'none metric command subject' policy --acceptance automatic --require
+    expect 'local connected' project --scope
+    expect 'markdown' show ID --format
+    expect 'open closed' recall --status
+    expect 'pending accepting accepted dismissed withdrawn' list --inbox --status
+    expect 'succeeded failed' timeline ID --complete ACTION --outcome
+    expect 'passed failed' report CLAIM --check
+    expect 'codex claude pi antigravity opencode' skill --agent
+    expect "$common --tool --dependency" show ID --evidence
+    expect "$common --tool --dependency --since --limit" doctor --stale
+    expect "$common --file --type --id --limit --local --worktrees --connected --project --global" recall --similar
+    expect "$verbs origin" show ID --relation
+    for cmd in link unlink; do
+        expect "$verbs $(cat "$cmd.expected")" "$cmd" --revision HASH SOURCE
+    done
+done

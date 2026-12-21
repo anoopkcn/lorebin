@@ -79,16 +79,6 @@ reject 2 local_bin project --init --fork
 reject 2 local_bin project --list --connections
 reject 2 local_bin skill --setup --remove
 reject 2 local_bin draft --submit id --discard id
-for shell in bash zsh fish; do
-    local_bin completion "$shell" >completions
-    for word in add recall --broad --titles --similar list edit link unlink assumes claim accept --setup --connections --init --history --evidence --verify --stale --status --references --explain --request --reply --withdraw --automatic --renew --release --inbox; do
-        grep -q -- "$word" completions
-    done
-    test "$(grep -Ec -- '--inbox( |$)' completions)" = 3
-    test "$(grep -Ec -- '--outbox( |$)' completions)" = 1
-    test "$(grep -Ec 'search|remember|work add|record edit|skill setup|--propos|--suggest|--sent|--both|--depends-on|--add-assumes|--infer-link' completions)" = 0
-done
-local_bin completion bash | bash -n
 t=$(local_bin add "First task" --require-check --tag test --request-id create)
 test "$t" = "$(local_bin add "First task" --require-check --tag test --request-id create)"
 reject 5 local_bin add "Different" --request-id create
@@ -134,7 +124,11 @@ local_bin show "$active" --json | jq -e '.result.attempt.number == 3' >/dev/null
 reject 5 local_bin report "$short" --check passed
 reject 4 local_bin edit "$t" --title "Clobber"
 reject 4 local_bin finish "$active"
-local_bin report "$active" --check failed --message "Import stopped" >/dev/null
+failed=$(local_bin report "$active" --check failed --message "Import stopped" --subject csv.rows --context os=macos --command "count rows")
+local_bin show "$failed" --format markdown >note
+grep -Fxq -- '- SUBJECT: csv.rows' note
+grep -Fxq -- '- CONTEXT: os=macos' note
+grep -Fxq -- '- COMMAND: count rows' note
 reject 4 local_bin finish "$active"
 report=$(local_bin report "$active" --metric rows=7 --check passed --request-id report)
 local_bin show "$report" --format markdown | grep -Fq -- "- ATTEMPT: $active"

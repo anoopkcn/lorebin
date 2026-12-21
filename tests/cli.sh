@@ -59,7 +59,7 @@ grep -Fq '  add TITLE' reference
 "$bin" add --help >help
 "$bin" --root missing add --help | cmp - help
 grep -Fq 'default type is task' help
-printf '%s\n' "$menu" | grep -Eq '^  edit +Update an item'
+printf '%s\n' "$menu" | grep -Eq '^  edit +Update a memory'
 grep -Fq '  edit ID' reference
 printf '%s\n' "$menu" | grep -Eq '^  list +Show open tasks and incoming suggestions'
 test "$(printf '%s\n' "$menu" | grep -Ec '^  [a-z]+  +')" = 17
