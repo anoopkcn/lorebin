@@ -7,6 +7,8 @@ const Project = @import("Project.zig");
 const TestProject = @import("TestProject.zig");
 const Registry = @import("Registry.zig");
 const index = @import("index.zig");
+const sql = @import("sqlite");
+const sqlite = @import("sqlite.zig");
 const Str = []const u8;
 
 arena: mem.Allocator,
@@ -25,7 +27,7 @@ pub fn load(project: Project) !Catalog {
     return catalog;
 }
 
-const Mode = enum { catalog, search };
+const Mode = enum { catalog, search, links };
 
 pub const Entry = struct { record: *const Record, stamp: ?Str = null };
 
@@ -74,10 +76,10 @@ fn scanIds(project: Project, mode: Mode, ids: []const Str) !Loader {
     @memset(slots, .missing);
     var loader: Loader = .{ .project = project, .ids = ids, .now = now, .slots = slots };
     var checking: Io.Group = .init;
-    for (1..taskCount(ids.len)) |_| checking.concurrent(io, Loader.check, .{&loader}) catch break;
+    for (1..taskCount(ids.len)) |_| checking.concurrent(io, Loader.check, .{ &loader, mode }) catch break;
     if (mode == .catalog and ids.len >= min_cached)
         loader.cache = index.cached(project, ids);
-    loader.check();
+    loader.check(mode);
     try checking.await(io);
     try loader.checkError();
     return loader;
@@ -194,9 +196,11 @@ pub const Loader = struct {
         try loader.checkError();
     }
 
-    fn check(loader: *Loader) void {
+    fn check(loader: *Loader, mode: Mode) void {
         while (loader.claim()) |i| {
-            loader.slots[i] = if (loader.project.statListed(loader.ids[i])) |checked|
+            const id = loader.ids[i];
+            const result = if (mode == .links) loader.project.statRecord(id) else loader.project.statListed(id);
+            loader.slots[i] = if (result) |checked|
                 if (checked) |stat| .{ .checked = stat } else .missing
             else |err|
                 loader.fail(err);
@@ -341,6 +345,7 @@ fn validateAcyclic(project: Project, previous: Record, links: []const Record.Lin
                 if (old.kind == kind and mem.eql(u8, old.target, link.target)) break;
             } else try seen.put(project.arena, link.target, {});
         }
+        if (seen.count() == 1 and (cachedAcyclic(project, previous.summary.id, seen.keys()[0], kind) catch false)) continue;
         var i: usize = 0;
         while (i < seen.count()) : (i += 1) {
             const next = seen.keys()[i];
@@ -354,6 +359,33 @@ fn validateAcyclic(project: Project, previous: Record, links: []const Record.Lin
             }
         }
     }
+}
+
+fn cachedAcyclic(project: Project, source: Str, target: Str, kind: Record.Relation) !bool {
+    const db = try index.openSnapshot(project);
+    defer _ = sql.sqlite3_close(db);
+    const rows = try sqlite.prepare(db,
+        \\WITH RECURSIVE reachable(id) AS (
+        \\  VALUES(?1)
+        \\  UNION SELECT links.target FROM reachable
+        \\  JOIN records USING(id) JOIN links USING(doc) WHERE links.kind=?2
+        \\)
+        \\SELECT id, stamp FROM reachable LEFT JOIN records USING(id)
+    );
+    defer _ = sql.sqlite3_finalize(rows);
+    try sqlite.bindAll(rows, .{ target, @tagName(kind) });
+    var ids: std.ArrayList(Str) = .empty;
+    var stamps: std.ArrayList(Str) = .empty;
+    while (try sqlite.step(rows)) {
+        const id = try sqlite.column(rows, 0);
+        if (!Project.isId(id) or mem.eql(u8, source, id)) return false;
+        const stamp = try sqlite.optionalColumn(rows, 1) orelse return false;
+        try ids.append(project.arena, try project.arena.dupe(u8, id));
+        try stamps.append(project.arena, try project.arena.dupe(u8, stamp));
+    }
+    const checked = try scanIds(project, .links, ids.items);
+    for (stamps.items, 0..) |stamp, i| if (!checked.matches(i, stamp)) return false;
+    return true;
 }
 
 const acyclic = [_]Record.Relation{ .@"DEPENDS-ON", .SUPERSEDES };
@@ -579,6 +611,49 @@ test "a failed last batch rolls back the index and cross-batch references surviv
     try testing.expectEqualStrings(first, hits[0].id.?);
     try testing.expectEqualStrings("- DEPENDS-ON: " ++ last, hits[0].text);
     try testing.expectEqualStrings((try project.read(first)).summary.revision, hits[0].revision);
+}
+
+test "cached dependency paths reject cycles and recheck every file before accepting an edit" {
+    const testing = std.testing;
+    var tmp: TestProject = undefined;
+    const project = try tmp.open();
+    defer tmp.close();
+    const arena = project.arena;
+    const records = project.records.?;
+    const leaf = try project.createRecord(null, "Leaf", .task, "");
+    const target = try project.createRecord(null, "Target", .task, try arena.print("- DEPENDS-ON: {s}\n", .{leaf.id}));
+    const source = try project.createRecord(null, "Source", .task, "");
+    const current = try project.read(source.id);
+    const proposed = try project.prepareUpdate(current, &.{.{ .field = .{ .key = "DEPENDS-ON", .value = target.id } }});
+
+    var later = project;
+    var table = project.io.vtable.*;
+    table.now = struct {
+        fn now(_: ?*anyopaque, clock: Io.Clock) Io.Timestamp {
+            const time = Io.Timestamp.now(std.testing.io, clock);
+            return .{ .nanoseconds = time.nanoseconds + 10 * std.time.ns_per_s };
+        }
+    }.now;
+    later.io.vtable = &table;
+    _ = try @import("sync.zig").refresh(later, &.{});
+    const kind = Record.Relation.@"DEPENDS-ON";
+    try testing.expect(try cachedAcyclic(later, source.id, target.id, kind));
+    try testing.expect(!try cachedAcyclic(later, leaf.id, target.id, kind));
+    try validateEdit(later, current, proposed);
+    if (@import("builtin").os.tag != .windows) {
+        try records.rename(leaf.id, records, "other", project.io);
+        try records.symLink(project.io, "other", leaf.id, .{});
+        try testing.expect(!try cachedAcyclic(later, source.id, target.id, kind));
+        try records.deleteFile(project.io, leaf.id);
+        try records.rename("other", records, leaf.id, project.io);
+    }
+
+    try records.writeFile(project.io, .{
+        .sub_path = try arena.print("{s}/RECORD.md", .{leaf.id}),
+        .data = try arena.print("{s}- DEPENDS-ON: {s}\n", .{ (try project.read(leaf.id)).text, source.id }),
+    });
+    try testing.expect(!try cachedAcyclic(later, source.id, target.id, kind));
+    try testing.expectError(error.InvalidInput, validateEdit(later, current, proposed));
 }
 
 test "a record comes from the cache only while its file keeps the cached stamp" {

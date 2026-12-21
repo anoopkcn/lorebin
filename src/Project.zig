@@ -298,18 +298,22 @@ fn byId(_: void, a: Str, b: Str) bool {
 }
 
 pub fn hasRecord(p: Project, id: Str) !bool {
-    const records = p.records orelse return false;
+    return try p.statRecord(id) != null;
+}
+
+pub fn statRecord(p: Project, id: Str) !?Io.File.Stat {
+    const records = p.records orelse return null;
     const io = p.io;
     const dir = records.openDir(io, id, .{ .follow_symlinks = false }) catch |err| switch (err) {
-        error.FileNotFound, error.NotDir, error.SymLinkLoop => return false,
+        error.FileNotFound, error.NotDir, error.SymLinkLoop => return null,
         else => return err,
     };
     defer dir.close(io);
     const stat = dir.statFile(io, "RECORD.md", .{ .follow_symlinks = false }) catch |err| switch (err) {
-        error.FileNotFound, error.NotDir, error.SymLinkLoop => return false,
+        error.FileNotFound, error.NotDir, error.SymLinkLoop => return null,
         else => return err,
     };
-    return stat.kind == .file;
+    return if (stat.kind == .file) stat else null;
 }
 
 pub fn ids(p: Project) ![]const Str {
@@ -470,6 +474,12 @@ pub fn replaceRecord(p: Project, registry: ?Registry, record: Record, base: Str)
 }
 
 pub fn revised(p: Project, record: Record, edits: []const Record.Edit) !Record {
+    const changed = try p.prepareUpdate(record, edits);
+    if (!mem.eql(u8, record.text, changed.text)) try @import("Catalog.zig").validateEdit(p, record, changed);
+    return changed;
+}
+
+pub fn prepareUpdate(p: Project, record: Record, edits: []const Record.Edit) !Record {
     const id = record.summary.id;
     var current = record;
     for (edits) |edit| {
@@ -481,7 +491,6 @@ pub fn revised(p: Project, record: Record, edits: []const Record.Edit) !Record {
         diagnostic(.red, "CREATED cannot be changed.", .{});
         return error.InvalidRecord;
     }
-    try @import("Catalog.zig").validateEdit(p, record, current);
     const now = try Record.timestamp(p.arena, p.io);
     const time = if (mem.lessThan(u8, now, record.summary.updated)) record.summary.updated else now;
     const text = try current.edited(p.arena, .{ .field = .{ .key = "UPDATED", .value = time } });

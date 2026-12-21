@@ -596,7 +596,7 @@ fn runLink(args: *Args, refs: *Registry.References, out: Output) !void {
         try inferLink(project, original.summary.type, to);
     if (!remove and eq(from, link.target)) return invalid("Choose two different memories.", .{});
     const target = try link.reference(project.arena);
-    const updated = try project.revised(original, &.{.{ .field = .{
+    const updated = try project.prepareUpdate(original, &.{.{ .field = .{
         .key = @tagName(link.kind),
         .value = target,
         .action = if (remove) .remove else .add,
@@ -604,11 +604,13 @@ fn runLink(args: *Args, refs: *Registry.References, out: Output) !void {
     const changed = !eq(updated.summary.revision, original.summary.revision);
     var result = original.summary;
     if (preview) {
+        if (changed) try Catalog.validateEdit(project, original, updated);
         try project.validateLinks(updated);
         try @import("Workflow.zig").validateWrite(original, updated);
     } else if (changed) {
         const client = try args.session(refs.init, project);
         defer client.close();
+        if (try client.shared()) try Catalog.validateEdit(project, original, updated);
         const reply = try client.send(.{ .op = .update, .id = from, .revision = original.summary.revision, .text = updated.text });
         result = reply.record orelse return error.InvalidResponse;
     }
