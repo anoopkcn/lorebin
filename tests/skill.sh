@@ -213,8 +213,9 @@ test -z "$("$bin" skill --hook)"
 test "$("$bin" skill --hook --agent antigravity </dev/null)" = '{}'
 test -z "$("$bin" skill --hook --agent codex)"
 notice=$(cd checkout/src && "$bin" skill --hook)
-printf '%s\n' "$notice" | grep -Fq "Lorebin records in $(cd checkout && pwd -P)/.lorebin. Check relevant records"
-printf '%s\n' "$notice" | grep -Fq 'Read the lorebin skill once per conversation. On later turns, reuse it without announcing it.'
+printf '%s\n' "$notice" | grep -Fq "Lorebin records in $(cd checkout && pwd -P)/.lorebin. Read the lorebin skill once per conversation, then check relevant records before investigating bugs"
+printf '%s\n' "$notice" | grep -Fq 'For routine edits, skip Lorebin unless asked to track them. On later turns, reuse the skill without announcing it.'
+printf '%s\n' "$notice" | grep -Fq 'For a bug, search for the reported symptom before reading the code. Save durable findings from that work before the final reply.'
 printf '%s\n' "$notice" | grep -Fq 'Reread only sections missing from context.'
 test "$(cd checkout/src && "$bin" skill --hook --agent codex)" = "$notice"
 jq -n --arg cwd "$tmp/checkout/src" '{hookEventName: "SessionStart", cwd: $cwd}' | "$bin" skill --hook --agent antigravity |

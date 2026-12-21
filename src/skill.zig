@@ -44,6 +44,7 @@ const previous_sha256 = [_]Str{
     "01d0538ff25c269e5212dbdf0b41d468a214bcaac21ee06f392c0b4c927cd988",
     "be851f87061cf53c48013d2c65f938eef257867d35d38e8383dd6efd6b101bc6",
     "fc308b8ef8dc90709b1a0bc2e8f308c65574f77cdb514ca728c5f55b66c080c4",
+    "70dfaee545dc75703595cfd389493e0b146ec0be8cf619963d118db9a66f49f2",
 };
 
 pub const Agent = enum { codex, claude, pi, antigravity, opencode };
@@ -519,8 +520,10 @@ pub fn notice(arena: mem.Allocator, io: Io, agent: ?Agent) !Str {
         path = Dir.path.dirname(path) orelse return if (structured) "{}\n" else "";
     }
     const text = try std.fmt.allocPrint(arena, "This project has Lorebin records in {s}{c}.lorebin. " ++
-        "Check relevant records before investigating or changing code. Skip routine edits unless asked to track them. " ++
-        "Read the lorebin skill once per conversation. On later turns, reuse it without announcing it. " ++
+        "Read the lorebin skill once per conversation, then check relevant records before investigating bugs, reviewing patches or making substantial changes. " ++
+        "For a bug, search for the reported symptom before reading the code. " ++
+        "Save durable findings from that work before the final reply. " ++
+        "For routine edits, skip Lorebin unless asked to track them. On later turns, reuse the skill without announcing it. " ++
         "Reread only sections missing from context.", .{ path, Dir.path.sep });
     if (!structured) return mem.concat(arena, u8, &.{ text, "\n" });
     const steps = [_]struct { systemMessage: struct { systemMessage: Str } }{.{ .systemMessage = .{ .systemMessage = text } }};
