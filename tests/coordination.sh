@@ -240,6 +240,22 @@ east project --join "$url" >/dev/null
 west project --join "$url" >/dev/null
 west project --status --json | jq -e '.result.mode=="joined" and .result.actor=="beta"' >/dev/null
 reader project --join "$url" >/dev/null
+mirror="reader/.lorebin/records/$task/RECORD.md"
+ln "$mirror" unchanged
+reader sync >/dev/null
+test "$mirror" -ef unchanged
+mv "$mirror" missing
+mkdir "$mirror"
+reject 1 reader sync
+rmdir "$mirror"
+reader show "$task" >/dev/null
+cmp "$mirror" missing
+sed 's/Shared task/Edited task/g' missing >"$mirror"
+touch -r missing "$mirror"
+reject 5 reader sync
+grep -q 'Edited task' "$mirror"
+mv missing "$mirror"
+reader sync >/dev/null
 mkdir copy
 cp -R host/.lorebin/records copy/records
 mkdir copy/.lorebin
@@ -285,6 +301,13 @@ reject 1 "$loser" finish "$claim"
 reject 4 "$winner" finish "$claim"
 report=$("$winner" report "$claim" --check passed --metric rows=10 --request-id verified)
 stop
+host_task="host/.lorebin/records/$task/RECORD.md"
+cp -p "$host_task" original-task
+sed 's/Shared task/Edited task/g' original-task >"$host_task"
+touch -r original-task "$host_task"
+reject 5 host serve --listen unix:conflicting.sock
+grep -q 'Edited task' "$host_task"
+mv original-task "$host_task"
 mv "host/.lorebin/records/$report" previous-projection
 start
 test -s "host/.lorebin/records/$report/RECORD.md"
@@ -307,6 +330,14 @@ host show "$guidance" --relation guides --json | jq -e --arg task "$task" '.resu
 west unlink "$guidance" "$task" >/dev/null
 host show "$guidance" --full --json | jq -e '.result.links==[]' >/dev/null
 west remove "$guidance" >/dev/null
+removed="reader/.lorebin/records/$guidance/RECORD.md"
+cp "$removed" previous-guidance
+printf '\nLocal changes.\n' >>"$removed"
+reject 5 reader sync
+grep -Fq 'Local changes.' "$removed"
+mv previous-guidance "$removed"
+reader sync >/dev/null
+test ! -f "$removed"
 suggested=$(east add --inbox "Review the workflow" --request-id suggest-work --json | jq -er '
     .result | select(.type == "task" and .status == "pending") | .id')
 test "$suggested" = "$(east add --inbox "Review the workflow" --request-id suggest-work --quiet)"
