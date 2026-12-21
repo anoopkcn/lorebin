@@ -531,7 +531,7 @@ fn versionContext(context: graph.Context) !graph.Context {
 }
 
 fn parseRelation(name: Str) !Record.Relation {
-    return Record.Relation.parseVerb(name) orelse invalid("Unknown relation '{s}'. Run 'lorebin link --help' to see the verbs.", .{name});
+    return Record.Relation.parseVerb(name) orelse invalid("Unknown link verb '{s}'. Run 'lorebin link --help' to see the verbs.", .{name});
 }
 
 fn inferLink(project: Project, from: Record.Kind, to: Str) !Record.Link {
@@ -1186,7 +1186,7 @@ fn createEntry(init: std.process.Init, args: *Args, project: Project, out: Outpu
             const flag, const field = option;
             if (field == .link and queued and field.link == .SOURCE) continue;
             if (field == .link and field.link == .@"DEPENDS-ON" and kind != .task and args.flagIndex(flag) != null)
-                return invalid("{s} requires task -> task.", .{flag});
+                return invalid("The {s} flag expects task -> task.", .{flag});
             var first = true;
             while (try args.option(flag)) |value| {
                 if (first) try properties.writer.print("- {s}: ", .{field.key()}) else try properties.writer.writeAll(", ");

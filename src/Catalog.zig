@@ -350,7 +350,7 @@ fn validateAcyclic(project: Project, previous: Record, links: []const Record.Lin
         while (i < seen.count()) : (i += 1) {
             const next = seen.keys()[i];
             if (mem.eql(u8, previous.summary.id, next)) {
-                @import("terminal.zig").diagnostic(.red, "{t} would create a cycle.", .{kind});
+                @import("terminal.zig").diagnostic(.red, "The '{s}' link would create a cycle.", .{kind.verb()});
                 return error.InvalidInput;
             }
             const record = try project.readIfPresent(next) orelse continue;
@@ -491,7 +491,7 @@ pub fn diagnose(refs: *Registry.References, include_advice: bool) !Report {
             const target = records.getPtr(link.target);
             if (target) |other| {
                 if (link.kind.checksTarget() and mem.eql(u8, id, link.target) and link.kind != .SUPERSEDES and link.kind != .@"DEPENDS-ON") {
-                    try issues.append(arena, .at(record, link, "relation requires two different memories"));
+                    try issues.append(arena, .at(record, link, "A link requires two different memories"));
                 } else if (record.domain.issue(link.kind, other.domain)) |reason| {
                     try issues.append(arena, .at(record, link, reason));
                 } else if (link.kind == .SUPERSEDES and !record.unapproved)
@@ -506,7 +506,7 @@ pub fn diagnose(refs: *Registry.References, include_advice: bool) !Report {
                 continue;
             };
             if (link.kind != .SOURCE and link.kind != .ORIGIN) {
-                const reason = try arena.print("{t} must be local", .{link.kind});
+                const reason = try arena.print("The '{s}' link must be local", .{link.kind.verb()});
                 try issues.append(arena, .at(record, link, reason));
             } else if (mem.eql(u8, refs.local.id orelse "", ref.project)) {
                 if (!records.contains(ref.id)) try issues.append(arena, .at(record, link, "missing target"));
@@ -562,7 +562,7 @@ fn visit(arena: mem.Allocator, records: Graph, i: usize, kind: Record.Relation, 
         const j = records.getIndex(link.target) orelse continue;
         if (kind == .@"DEPENDS-ON" and records.values()[j].domain.kind != .task) continue;
         switch (marks[j]) {
-            .visiting => try issues.append(arena, .at(record, link, if (kind == .SUPERSEDES) "supersedes cycle" else "dependency cycle")),
+            .visiting => try issues.append(arena, .at(record, link, try arena.print("cycle in {s} links", .{kind.verb()}))),
             .unseen => try visit(arena, records, j, kind, marks, issues),
             .finished => {},
         }
@@ -604,7 +604,7 @@ test "a failed last batch rolls back the index and cross-batch references surviv
     const issues = (try diagnose(&refs, false)).issues;
     try testing.expectEqual(2, issues.len);
     try testing.expectEqualStrings("duplicate slug", issues[0].reason);
-    try testing.expectEqualStrings("dependency cycle", issues[1].reason);
+    try testing.expectEqualStrings("cycle in requires links", issues[1].reason);
     try testing.expectEqualStrings(first, issues[1].target.?);
     const hits = try source.scan(project, .{ .id = last });
     try testing.expectEqual(1, hits.len);

@@ -238,7 +238,7 @@ pub fn validateLinks(p: Project, record: Record) !void {
         if (record.summary.state == .suggested and isId(link.target) and !try p.hasRecord(link.target)) return error.MissingRecord;
         if (!link.kind.checksTarget()) continue;
         if (mem.eql(u8, link.target, record.summary.id)) {
-            diagnostic(.red, "{t} requires two different memories.", .{link.kind});
+            diagnostic(.red, "The '{s}' link requires two different memories.", .{link.kind.verb()});
             return error.InvalidInput;
         }
         const target = try p.read(link.target);

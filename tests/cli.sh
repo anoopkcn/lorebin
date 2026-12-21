@@ -1809,7 +1809,8 @@ mkdir references
 
     printf '%s\n' "- SOURCE: p-bad/$id" "- DEPENDS-ON: $target" "- SUPERSEDES: $target" >>"local/$record"
     expect_problems --root local --json
-    jq -e '.result | map(.reason) | sort == ["DEPENDS-ON must be local","SUPERSEDES must be local","invalid qualified reference"]' issues >/dev/null
+    jq -r '.result[].reason' issues | LC_ALL=C sort >reasons
+    printf '%s\n' "The 'requires' link must be local" "The 'supersedes' link must be local" "invalid qualified reference" | cmp - reasons
 )
 
 mkdir connections
@@ -2167,7 +2168,7 @@ test "$("$bin" list --ready)" = "$second  [task]  Try it"
 "$bin" doctor
 printf '%s\n' "- DEPENDS-ON: $second" "- SOURCE: 999999999999" >>".lorebin/records/$first/RECORD.md"
 expect_problems --json
-jq -e '[.result[].reason] | sort == ["dependency cycle", "missing target"]' issues >/dev/null
+jq -e '[.result[].reason] | sort == ["cycle in requires links", "missing target"]' issues >/dev/null
 
 mkdir -p replacements/.lorebin
 (
@@ -2201,8 +2202,8 @@ mkdir -p replacements/.lorebin
     "$bin" recall --broad review --json | jq -e --arg task "$task" --arg followup "$followup" '
         [.result.matches[].record.id] == [$task, $followup]' >/dev/null
     sort >expected <<EOF
-.lorebin/records/$followup/RECORD.md:8: task cannot supersede $task
-.lorebin/records/$mixed/RECORD.md:7: cannot supersede a record of another type $rule
+.lorebin/records/$followup/RECORD.md:8: Tasks cannot use the 'supersedes' link $task
+.lorebin/records/$mixed/RECORD.md:7: The 'supersedes' link requires the same memory type $rule
 .lorebin/records/$suggestion/RECORD.md:6: unapproved record cannot supersede $rule
 .lorebin/records/$draft/RECORD.md:6: unapproved record cannot supersede $update
 EOF
@@ -2866,7 +2867,7 @@ printf -- '- SUPERSEDES: %s\n' "$new" >>".lorebin/records/$old/RECORD.md"
 "$bin" sync "$old" >/dev/null
 "$bin" list --records --type rule --json | jq -e '.result | length == 3' >/dev/null
 expect_problems --json
-jq -e '[.result[].reason] == ["supersedes cycle"]' issues >/dev/null
+jq -e '[.result[].reason] == ["cycle in supersedes links"]' issues >/dev/null
 rm -rf ".lorebin/records/$old" ".lorebin/records/$mid" ".lorebin/records/$new"
 "$bin" sync "$old" "$mid" "$new" >/dev/null
 

@@ -183,7 +183,7 @@ const Rules = struct {
                 if (link.kind != .OVERRIDES) continue;
                 const target = catalog.records.get(link.target);
                 if (target == null or record.domain().issue(.OVERRIDES, target.?.domain()) != null) {
-                    @import("terminal.zig").diagnostic(.red, "Invalid OVERRIDES link from {s} to {s}. Run 'lorebin doctor'.", .{ record.summary.id, link.target });
+                    @import("terminal.zig").diagnostic(.red, "Invalid 'overrides' link from {s} to {s}. Run 'lorebin doctor'.", .{ record.summary.id, link.target });
                     return error.InvalidRecord;
                 }
                 try overridden.put(arena, link.target, {});

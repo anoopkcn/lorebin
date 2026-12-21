@@ -190,8 +190,9 @@ pub const Relation = enum {
         switch (relation) {
             inline else => |kind| if (comptime kind.signature()) |sig| {
                 if (source != sig.source or target != sig.target) {
-                    if (kind == .@"DEPENDS-ON" and target != .task) return "DEPENDS-ON requires task -> task. Use --based-on to cite evidence";
-                    return @tagName(kind) ++ " requires " ++ @tagName(sig.source) ++ " -> " ++ @tagName(sig.target);
+                    const expected = comptime "The '" ++ kind.verb() ++ "' link expects " ++ @tagName(sig.source) ++ " -> " ++ @tagName(sig.target);
+                    if (kind == .@"DEPENDS-ON" and target != .task) return expected ++ ". Use 'based-on' to cite evidence";
+                    return expected;
                 }
             },
         }
@@ -729,14 +730,14 @@ pub const Domain = struct {
                 if (self.subject == null or
                     !mem.eql(u8, self.subject.?, target.subject orelse "") or
                     self.conditions.len <= target.conditions.len or model.compare(target.conditions, self.conditions) != .matches)
-                    return "OVERRIDES requires a broader rule on the same subject";
+                    return "The 'overrides' link must target a broader rule on the same subject";
             },
             .SUPERSEDES => {
-                if (self.kind == .task) return "task cannot supersede";
-                if (self.kind != target.kind) return "cannot supersede a record of another type";
-                if (!self.same(target)) return "SUPERSEDES requires the same subject and conditions";
+                if (self.kind == .task) return "Tasks cannot use the 'supersedes' link";
+                if (self.kind != target.kind) return "The 'supersedes' link requires the same memory type";
+                if (!self.same(target)) return "The 'supersedes' link requires the same subject and conditions";
             },
-            .@"CONSTRAINED-BY" => if (target.kind != .fact) return "CONSTRAINED-BY requires a fact",
+            .@"CONSTRAINED-BY" => if (target.kind != .fact) return "The 'constrained-by' link must target a fact",
             else => {},
         }
         return null;

@@ -73,9 +73,12 @@ reject edit batches --remove-assumes retained
 reject edit peak --add-supports retained
 reject edit peak --remove-source trace
 reject show peak --relation typo
+grep -Fq "Unknown link verb 'typo'" err
 reject add 'Bad dependency' --requires peak
+grep -Fq "'requires' link expects task -> task" err
 grep -q 'task -> note' err
 reject link batches assumes peak
+grep -Fq "'assumes' link expects rule -> fact" err
 reject add 'Bad suggestion' --type rule --requires trace --inbox
 reject link trace produces batches
 reject link peak requires trace
@@ -162,7 +165,7 @@ reject link batches small --dry-run
 reject link batches small
 "$bin" link small batches >/dev/null
 reject edit batches --context ram=low
-grep -q 'OVERRIDES' err
+grep -q "'overrides'" err
 "$bin" show batches --impact --relation overrides --json | jq -e '.result.matches | length==2 and .[1].record.slug=="small"' >/dev/null
 
 rev=$("$bin" show repeat --json | jq -r .result.record.revision)
@@ -210,7 +213,7 @@ file=".lorebin/records/$next/RECORD.md"
 printf -- '- REQUIRES: %s\n' "$note" >>"$file"
 printf -- '- ASSUMES: %s\n' "$fact" >>".lorebin/records/$work/RECORD.md"
 if "$bin" doctor --advice --json >issues; then exit 1; fi
-jq -e '.result.issues | length==2 and all(.line>1) and any(.reason|contains("ASSUMES")) and any(.reason|contains("DEPENDS-ON"))' issues >/dev/null
+jq -e '.result.issues | length==2 and all(.line>1) and any(.reason|contains("assumes")) and any(.reason|contains("requires"))' issues >/dev/null
 "$bin" unlink split assumes retained >/dev/null
 "$bin" unlink ship requires peak >/dev/null
 "$bin" doctor
