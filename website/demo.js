@@ -1,7 +1,8 @@
 const examples = document.querySelector(".examples");
 const terminal = examples.querySelector(".terminal");
 const controls = terminal.querySelector(".playback");
-const button = controls.querySelector("button");
+const playButton = controls.querySelector("button");
+const showAll = controls.querySelector(".skip");
 const slider = controls.querySelector("input");
 const clock = controls.querySelector("span");
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -38,10 +39,16 @@ function record(code) {
   return frames;
 }
 
+function formatTime(ticks) {
+  const seconds = Math.floor(ticks / fps);
+  return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+}
+
 function render() {
   const frame = frames[slider.valueAsNumber];
   if (frame !== lastFrame) {
     lastFrame = frame;
+    showAll.disabled = !frame;
     if (frame) {
       played.setEnd(frame.node, frame.offset);
       output.replaceChildren(played.cloneContents());
@@ -52,11 +59,13 @@ function render() {
       clearInterval(timer);
     }
   }
-  const time = ticks => "0:" + String(Math.floor(ticks / fps)).padStart(2, "0");
-  const elapsed = time(slider.value) + " / " + time(frames.length);
+  const elapsed = formatTime(slider.valueAsNumber) + " / " + formatTime(frames.length);
   const label = !frame ? "Replay" : paused ? "Play" : "Pause";
-  if (clock.textContent !== elapsed) clock.textContent = elapsed;
-  if (button.ariaLabel !== label) button.ariaLabel = label;
+  if (clock.textContent !== elapsed) {
+    clock.textContent = elapsed;
+    slider.setAttribute("aria-valuetext", elapsed);
+  }
+  if (playButton.ariaLabel !== label) playButton.ariaLabel = label;
   slider.style.setProperty("--progress", slider.valueAsNumber / frames.length * 100 + "%");
 }
 
@@ -80,8 +89,7 @@ function select() {
   }
   const example = examples.querySelector('input[name="example"]:checked').value;
   const role = terminal.querySelector('input[name="role"]:checked').value;
-  const code = terminal.querySelector(`.${example} .${role}`);
-  output.className = role;
+  const code = terminal.querySelector(`pre.${example}.${role} code`);
   played.selectNodeContents(code);
   frames = record(code);
   slider.max = frames.length;
@@ -100,13 +108,18 @@ new IntersectionObserver(([entry]) => {
 examples.addEventListener("change", event => {
   if (event.target.matches('input[type="radio"]')) select();
 });
-button.onclick = () => {
+playButton.onclick = () => {
   if (slider.valueAsNumber === frames.length) {
     slider.value = 0;
     paused = false;
   } else {
     paused = !paused;
   }
+  play();
+};
+showAll.onclick = () => {
+  slider.value = slider.max;
+  playButton.focus({ preventScroll: true });
   play();
 };
 slider.oninput = () => {
