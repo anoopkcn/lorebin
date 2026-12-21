@@ -146,7 +146,11 @@ pub fn rank(api: [*c]const sql.Fts5ExtensionApi, fts: ?*sql.Fts5Context, ctx: ?*
                     const start = cursor;
                     while (cursor < span.end and ascii.isAlphanumeric(text[cursor])) cursor += 1;
                     if (start == cursor) return;
-                    if (current == phrase.position) best.consider(term.raw, text[start..cursor], "", span.weight);
+                    if (current == phrase.position) {
+                        const word = text[start..cursor];
+                        for (1..word.len) |i| if (ContextQuery.identifierBoundary(word, i)) return;
+                        best.consider(term.raw, word, "", span.weight);
+                    }
                 }
             }
         }

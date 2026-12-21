@@ -80,7 +80,7 @@ pub fn hasSimilarTitle(q: Query, title: Str) !bool {
     return shared >= 2 and shared * 3 >= 2 * @max(left, right);
 }
 
-fn boundary(text: Str, i: usize) bool {
+pub fn identifierBoundary(text: Str, i: usize) bool {
     return ascii.isUpper(text[i]) and (ascii.isLower(text[i - 1]) or
         (ascii.isUpper(text[i - 1]) and i + 1 < text.len and ascii.isLower(text[i + 1])));
 }
@@ -89,12 +89,12 @@ pub fn identifierParts(arena: mem.Allocator, text: Str) !Str {
     var parts: std.ArrayList(u8) = .empty;
     var i: usize = 1;
     while (i < text.len) : (i += 1) {
-        if (!boundary(text, i)) continue;
+        if (!identifierBoundary(text, i)) continue;
         var start = i - 1;
         while (start > 0 and !ascii.isWhitespace(text[start - 1])) start -= 1;
         try parts.appendSlice(arena, text[start..i]);
         while (i < text.len and !ascii.isWhitespace(text[i])) : (i += 1) {
-            if (boundary(text, i)) try parts.append(arena, ' ');
+            if (identifierBoundary(text, i)) try parts.append(arena, ' ');
             try parts.append(arena, text[i]);
         }
         try parts.append(arena, ' ');
@@ -344,7 +344,7 @@ pub const Scorer = struct {
         s.weight = weight;
         var start: usize = 0;
         for (1..text.len) |i| {
-            if (!boundary(text, i)) continue;
+            if (!identifierBoundary(text, i)) continue;
             try s.scan(text[start..i]);
             start = i;
         }

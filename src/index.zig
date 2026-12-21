@@ -462,8 +462,19 @@ pub fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool)
         break :blk try step(links);
     };
     const expression = try query.expression();
+    var entries: retrieval.Candidates = .empty;
     const staged = blk: {
         if (request.max_hits == null and !preview.supports(query.*)) break :blk false;
+        if (request.max_hits == null and request.kind == null and request.tag == null and request.status == null) {
+            const count = try prepare(db, "SELECT count(*) FROM docs WHERE docs MATCH ?");
+            defer _ = sql.sqlite3_finalize(count);
+            try bind(count, 1, expression);
+            if (!try step(count)) return error.CorruptIndex;
+            const total: usize = @intCast(sql.sqlite3_column_int64(count, 0));
+            if (total < min_staged_hits) break :blk false;
+            try entries.ensureTotalCapacity(arena, total);
+            break :blk true;
+        }
         const probe = try prepare(db, "SELECT 1 FROM docs WHERE docs MATCH ? LIMIT 1 OFFSET ?");
         defer _ = sql.sqlite3_finalize(probe);
         try bind(probe, 1, expression);
@@ -473,19 +484,15 @@ pub fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool)
         break :blk exceeded;
     };
     if (staged) try check(fts.xCreateFunction.?(fts, "preview", query, preview.rank, null));
-    const hits_sql = if (staged)
-        try arena.print("SELECT docs.rowid, s.id, preview(docs, r.spans, r.markdown{s}), s.kind, s.status, s.created " ++
-            "FROM docs CROSS JOIN records s ON docs.rowid = s.doc LEFT JOIN content r ON s.doc = r.doc WHERE docs MATCH ?1", .{if (request.budget == .recall and request.budget.recall.connected) ", s.kind" else ""})
-    else
-        "SELECT rowid, NULL, NULL, NULL, NULL, NULL FROM docs WHERE docs MATCH ?1";
+    const expand = has_links or request.file != null;
+    const tag = if (staged and !expand) try selectiveTag(db, request.tag) else null;
     const direct =
-        \\, direct(doc) AS (
+        \\WITH RECURSIVE hits(doc) AS MATERIALIZED (SELECT rowid FROM docs WHERE docs MATCH ?1),
+        \\direct(doc) AS (
         \\  SELECT doc FROM hits UNION SELECT doc FROM files WHERE path = ?2
-        \\)
-    ;
-    const related = direct ++
-        \\, neighbors(doc) AS (
-        \\  SELECT doc FROM direct
+        \\),
+        \\neighbors(doc) AS (
+        \\  SELECT doc FROM files WHERE path = ?2
         \\  UNION SELECT l.doc FROM direct d CROSS JOIN records s ON s.doc = d.doc CROSS JOIN links l ON l.target = s.id
         \\  UNION SELECT s.doc FROM direct d CROSS JOIN links l ON l.doc = d.doc CROSS JOIN records s ON s.id = l.target
         \\), wanted(doc) AS (
@@ -494,20 +501,24 @@ pub fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool)
         \\    JOIN links l ON l.target = s.id WHERE l.kind = 'SUPERSEDES'
         \\)
     ;
-    const candidates = " SELECT s.doc, h.doc IS NOT NULL, s.id, h.estimate, s.kind, s.status, s.created, s.revision FROM ";
-    const joined = " w CROSS JOIN records s ON s.doc = w.doc LEFT JOIN hits h ON h.doc = w.doc";
-    const text_only = " SELECT doc, 1, id, estimate, kind, status, created FROM hits";
-    const selection = if (has_links)
-        related ++ candidates ++ "wanted" ++ joined ++ " ORDER BY s.id"
-    else if (request.file != null)
-        direct ++ candidates ++ "direct" ++ joined
+    const text_hits = if (staged)
+        try arena.print("SELECT docs.rowid, 1, s.id, preview(docs, r.spans, r.markdown{s}), s.kind, s.status, s.created, s.revision " ++
+            "FROM docs CROSS JOIN records s ON docs.rowid = s.doc LEFT JOIN content r ON s.doc = r.doc WHERE docs MATCH ?1", .{if (request.budget == .recall and request.budget.recall.connected) ", s.kind" else ""})
+    else if (expand)
+        "SELECT h.doc, 1, s.id, NULL, NULL, NULL, NULL, NULL FROM hits h CROSS JOIN records s ON s.doc = h.doc"
     else
-        text_only;
-    const reuse_hits = has_links or request.file != null;
-    const materialize: Str = if (reuse_hits) "MATERIALIZED " else "";
-    const tag = if (staged and !reuse_hits) try selectiveTag(db, request.tag) else null;
-    const tag_filter: Str = if (tag != null) " AND +docs.rowid IN (SELECT doc FROM tags WHERE tag = ?3)" else "";
-    const statement = try arena.printSentinel("WITH RECURSIVE hits(doc, id, estimate, kind, status, created) AS {s}({s}{s}){s}", .{ materialize, hits_sql, tag_filter, selection }, 0);
+        "SELECT rowid, 1, NULL, NULL, NULL, NULL, NULL, NULL FROM docs WHERE docs MATCH ?1";
+    const related =
+        \\ UNION ALL SELECT w.doc, 0, s.id, NULL, s.kind, s.status, s.created, s.revision
+        \\ FROM wanted w CROSS JOIN records s ON s.doc = w.doc WHERE w.doc NOT IN hits
+    ;
+    const statement = try arena.printSentinel("{s} {s}{s}{s}{s}", .{
+        if (expand) direct else "",
+        text_hits,
+        if (tag != null) " AND +docs.rowid IN (SELECT doc FROM tags WHERE tag = ?3)" else "",
+        if (expand) related else "",
+        if (has_links and request.budget == .passage_bytes) " ORDER BY 3" else "",
+    }, 0);
     const stmt = try prepare(db, statement);
     defer _ = sql.sqlite3_finalize(stmt);
     try bind(stmt, 1, expression);
@@ -515,7 +526,6 @@ pub fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool)
     if (tag) |value| try bind(stmt, 3, value);
     const reader = try metadata.Rows.init(db, metadata.selects);
     defer reader.deinit();
-    var entries: retrieval.Candidates = .empty;
     var to_score: std.ArrayList(*const Record) = .empty;
     var preview_terms: u8 = 0;
     while (try step(stmt)) {
@@ -526,7 +536,7 @@ pub fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool)
             const estimate: preview.Estimate = if (blob) |ptr| @as(*align(1) const preview.Estimate, @ptrCast(ptr)).* else .{};
             const id = try arena.dupe(u8, try column(stmt, 2));
             const kind = std.meta.stringToEnum(Record.Kind, try column(stmt, 4)) orelse return error.CorruptIndex;
-            const tags = if (request.text != null or request.tag != null) try reader.strings(arena, .tags, doc) else &.{};
+            const tags = if (request.tag != null) try reader.strings(arena, .tags, doc) else &.{};
             if (!request.includes(kind, try optionalColumn(stmt, 5), tags)) continue;
             preview_terms |= estimate.matched;
             try entries.putNoClobber(arena, id, .{
@@ -534,7 +544,7 @@ pub fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool)
                 .revision = if (has_links) try sqlite.copyColumn(arena, stmt, 7) else "",
                 .created = try sqlite.copyColumn(arena, stmt, 6),
                 .source = .{ .pending = .{ .doc = doc, .estimate = estimate, .kind = kind } },
-                .files = try reader.strings(arena, .files, doc),
+                .files = if (request.file != null) try reader.strings(arena, .files, doc) else &.{},
                 .tags = tags,
                 .links = try reader.links(arena, doc, has_links),
                 .score = estimate.score,
@@ -744,7 +754,7 @@ pub fn apply(db: *sql.sqlite3, arena: mem.Allocator, changes: Changes) !void {
             const parts = try ContextQuery.identifierParts(arena, searchable);
             try sqlite.run(insert_doc, .{ doc, searchable, s.id, parts });
             try check(sql.sqlite3_clear_bindings(insert_doc));
-            try fields.insert(doc, record, if (parts.len == 0) try preview.layout(arena, record, searchable) else null);
+            try fields.insert(doc, record, try preview.layout(arena, record, searchable));
         }
     }
 }
@@ -807,6 +817,48 @@ test "recall combines distinct terms from previews and fully scored records befo
     const split = try collect(project, .{ .text = "pilot gateway capacity planning", .budget = .{ .recall = .{ .limit = 1 } } });
     try testing.expectEqual(1, split.order.len);
     try testing.expectEqual(min_staged_hits, split.omitted);
+}
+
+test "previews preserve identifier matches, shared fields and linked records" {
+    const testing = std.testing;
+    var tmp: TestProject = undefined;
+    const project = try tmp.open();
+    defer tmp.close();
+    const source = try project.createRecord(null, "Background", .fact, "");
+    const fields = "- FILES: src/main.zig\n- TAGS: deploy\n";
+    const anchor = try project.createRecord(null, "Pilot compass cacheTimeout", .fact, try project.arena.print(fields ++ "- SOURCE: {s}\n", .{source.id}));
+    const related = try project.createRecord(null, "Pilot cacheTimeout", .fact, fields);
+    for (0..min_staged_hits) |_| _ = try project.createRecord(null, "Pilot cacheTimeout", .fact, "");
+    _ = try sync.refresh(project, &.{});
+    const db = try begin(try cachePath(project), .existing);
+    defer _ = sql.sqlite3_close(db);
+    const queries = [_]Query{
+        .{ .text = "pilot compass", .budget = .{ .recall = .{ .limit = 2 } } },
+        .{ .text = "timeout", .budget = .{ .recall = .{ .limit = 2 } } },
+        .{ .text = "cachetimeout", .budget = .{ .titles = 3 } },
+        .{ .text = "pilot", .tag = "deploy" },
+        .{ .text = "pilot", .file = "src/main.zig" },
+    };
+    var staged: [queries.len]retrieval.Ranked = undefined;
+    for (queries, &staged) |query, *result| result.* = try matches(db, project, query, true);
+    try testing.expectEqualStrings(anchor.id, staged[0].order[0].id);
+    try testing.expectEqualStrings(related.id, staged[0].order[1].id);
+    try testing.expectEqual(min_staged_hits + 1, staged[0].omitted);
+    try testing.expect(staged[0].deferred[0].source == .pending);
+    try testing.expect(staged[1].deferred[0].source == .loaded);
+    try sqlite.exec(db, "UPDATE content SET spans = NULL");
+    for (queries, staged) |query, result| {
+        const full = try matches(db, project, query, true);
+        try testing.expectEqual(full.omitted, result.omitted);
+        try testing.expectEqual(full.order.len, result.order.len);
+        for (full.order, result.order) |expected, actual| {
+            try testing.expectEqualStrings(expected.id, actual.id);
+            try testing.expectEqual(expected.score, actual.score);
+            try testing.expectEqual(expected.priority, actual.priority);
+            try testing.expectEqual(expected.shared_fields, actual.shared_fields);
+            if (query.budget == .passage_bytes) try testing.expectEqualDeep(expected.reasons.items, actual.reasons.items);
+        }
+    }
 }
 
 test "file recall ranks links and replacements before loading selected bodies" {

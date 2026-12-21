@@ -181,8 +181,18 @@ pub fn rank(arena: mem.Allocator, entries: Candidates, replacements: Replacement
         if (candidate.matched_text and (anchor == null or Candidate.before({}, candidate, anchor.?))) anchor = candidate;
     }
     if (anchor) |first| {
+        if (first.source == .pending) {
+            const doc = first.source.pending.doc;
+            if (file == null) first.files = try reader.?.rows.strings(arena, .files, doc);
+            if (first.tags.len == 0) first.tags = try reader.?.rows.strings(arena, .tags, doc);
+        }
         for (candidates) |*candidate| {
             if (!candidate.direct or candidate == first) continue;
+            if (candidate.source == .pending) {
+                const doc = candidate.source.pending.doc;
+                if (first.files.len != 0 and file == null) candidate.files = try reader.?.rows.strings(arena, .files, doc);
+                if (first.tags.len != 0 and candidate.tags.len == 0) candidate.tags = try reader.?.rows.strings(arena, .tags, doc);
+            }
             if (shared(first.files, candidate.files, file)) |path| {
                 candidate.shared_fields += 1;
                 if (budget == .passage_bytes) try candidate.reasons.append(arena, try arena.print("shared file {s} with {s}", .{ path, first.id }));
