@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>Lorebin | Engineering memory across agents and sessions</title>
-  <meta name="description" content="Keep engineering memory in your project. Recall facts, trace decisions and see what needs another check across agents and sessions.">
+  <title>Lorebin | Project memory for developers and coding agents</title>
+  <meta name="description" content="Lorebin keeps tasks, findings and decisions in Markdown alongside your code. Developers and coding agents can search offline and resume work across sessions.">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="assets/favicon-dark.svg" type="image/svg+xml" media="(prefers-color-scheme: dark)">
   <script src="theme.js?v=1"></script>
-  <link rel="stylesheet" href="style.css?v=62">
+  <link rel="stylesheet" href="style.css?v=63">
   <script defer src="demo.js?v=9"></script>
   <script defer src="copy.js?v=2"></script>
 </head>
@@ -44,11 +44,16 @@
   <main>
     <section class="hero">
       <div>
-        <h1>Engineering<br>memory for<br>your project<span>.</span></h1>
+        <h1>
+          <span>Type-checked</span>
+          <span>project memory</span>
+          <span>for developers</span>
+          <span>and agents<span class="period">.</span></span>
+        </h1>
       </div>
       <div>
-        <p>Keep what your team learns across agents and sessions.</p>
-        <p>Save a failed approach, a measurement or the reason behind a decision. Lorebin shows the next person what changed and which checks to repeat. It runs offline and stores Markdown in your repository.</p>
+        <p>Lorebin is a command-line tool that saves your team’s tasks, findings and decisions as Markdown alongside your code.</p>
+        <p>You and your coding agents can search that history offline, trace decisions back to the evidence and pick up unfinished work in a new session.</p>
         <div class="actions">
           <a class="button" href="#install">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h8"/></svg>
@@ -57,36 +62,6 @@
           <a class="read" href="docs/">Read the docs <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></a>
         </div>
       </div>
-      <details class="benchmark" id="benchmark">
-        <summary>What does Lorebin add when an agent already has Git?</summary>
-        <div>
-          <div>
-            <p>We gave two models the same six questions about past measurements. With Git alone, they got 4 of 12 answers right. With Git and Lorebin, they got all 12 right and used 73% fewer input tokens, including cached input. Some measurements were available only in Lorebin records.</p>
-            <table aria-label="Correct answers across both models by question type and source">
-              <thead>
-                <tr><th scope="col">Question type</th><th scope="col">Git</th><th scope="col">Lorebin</th><th scope="col">Both</th></tr>
-              </thead>
-              <tbody>
-                <tr><th scope="row">Measurements</th><td>4/12</td><td>11/12</td><td>12/12</td></tr>
-                <tr><th scope="row">Diff review</th><td>19/20</td><td>19/20</td><td>20/20</td></tr>
-                <tr><th scope="row">Investigation</th><td>20/20</td><td>20/20</td><td>19/20</td></tr>
-                <tr><th scope="row">Missing data</th><td>8/8</td><td>8/8</td><td>8/8</td></tr>
-              </tbody>
-              <tfoot>
-                <tr><th scope="row">All questions</th><td>51/60</td><td>58/60</td><td>59/60</td></tr>
-              </tfoot>
-            </table>
-          </div>
-          <a href="assets/project.svg?v=21">
-            <picture>
-              <source media="(max-width: 760px)" srcset="assets/project-mobile.svg?v=20" width="390" height="419">
-              <img src="assets/project.svg?v=21" width="680" height="478" alt="Tasks passed, median calls, median seconds and input tokens for each model and setup">
-            </picture>
-          </a>
-          <p>Claude Sonnet 5.5 and GPT-6.1 Terra answered the same 30 questions about Lorebin's repository in all three setups. All 180 read-only sessions used Lorebin 0.16.2 and the same source files. Every answer field had to be correct. The chart totals input tokens across all 30 questions, including cached input. Medians cover questions the model answered correctly in all three setups.</p>
-          <p><a href="https://github.com/anoopkcn/lorebin/blob/HEAD/tests/benchmark/project/RESULTS.md">View results by question</a> or <a href="https://github.com/anoopkcn/lorebin/tree/HEAD/tests/benchmark/project">repeat the benchmark</a>. An <a href="https://github.com/anoopkcn/lorebin/blob/HEAD/tests/benchmark/history/RESULTS.md">earlier comparison</a> also tested code changes.</p>
-        </div>
-      </details>
     </section>
     <section id="examples" class="examples">
       <div>
@@ -272,63 +247,81 @@ The <em>1,000-row batch</em> left 64 MiB to spare. The larger one exceeded the b
         </div>
       </div>
     </section>
-    <section class="perspectives" aria-label="Working with the same records">
+    <section class="perspectives" aria-label="How Lorebin works">
       <article>
-        <h2>Trace a decision</h2>
-        <p>See why your team made a decision and which investigation led to it. If the decision changed, follow the link to its replacement.</p>
-        <a href="docs/#decisions">Link decisions to investigations</a>
+        <h2>Memory</h2>
+        <p>Each memory has a type. A task describes work to do. A note records what happened, a fact states what you learned and a rule records what the team approved.</p>
+        <a href="docs/#record-types">Compare memory types</a>
       </article>
       <article>
-        <h2>Hand off a task</h2>
-        <p>A teammate or coding agent can resume work without the original chat. The task summary shows what you checked and what to try next.</p>
-        <a href="docs/#handoff">Read a task summary</a>
+        <h2>Timeline</h2>
+        <p>Each memory has a timeline showing who created, edited or checked it. You can schedule a follow-up check for a date or a change in conditions.</p>
+        <a href="docs/#timeline">Plan a check</a>
+      </article>
+      <article>
+        <h2>Links</h2>
+        <p>Links show how memories relate. Follow them to see why your team made a decision and which tasks depend on it.</p>
+        <a href="docs/#relations">Explore the relationships</a>
+      </article>
+      <article>
+        <h2>Type checking</h2>
+        <p>Lorebin checks the direction of each link and the memory types at both ends. It rejects invalid links and edits that would break existing ones.</p>
+        <a href="docs/#same-type">See which links are allowed</a>
       </article>
     </section>
-    <section class="features">
-      <article>
-        <h2>Check past facts</h2>
-        <p>See which files, tools and dependencies have changed since someone last checked a result.</p>
-        <a href="docs/#retest">Inspect a past check</a>
-      </article>
-      <article>
-        <h2>Markdown and Git</h2>
-        <p>Review facts and rules alongside the code they describe. Commit the records to share them with everyone who clones the repository.</p>
-        <a href="docs/#git">Share records and attachments</a>
-      </article>
+    <section class="features" aria-label="Working with Lorebin">
       <article>
         <h2>Tasks and suggestions</h2>
-        <p>Run <code>lorebin list</code> for open tasks and incoming suggestions. Use <code>lorebin list --records</code> to find closed tasks, notes, facts and rules.</p>
-        <a href="docs/#task-review">Choose when to require review</a>
-      </article>
-      <article>
-        <h2>JSON output</h2>
-        <p>Scripts can read the file, line number and text of each match as JSON. You can limit results by record count or byte size.</p>
-        <a href="docs/#scripts">See the JSON fields</a>
+        <p>See open work and incoming suggestions together. Decide what to accept and what needs review.</p>
+        <a href="docs/#suggestions">Review suggestions</a>
       </article>
       <article>
         <h2>Offline search</h2>
-        <p>Search all four memory types without a network connection. Results include matching passages from closed tasks.</p>
+        <p>Search your project by topic, file or line and read matching passages without a network connection.</p>
         <a href="docs/#find">Search the records</a>
       </article>
       <article>
+        <h2>Connect the evidence</h2>
+        <p>Cite the exact version of a record that informed a decision, even if the record changes later.</p>
+        <a href="docs/#citations">Cite a revision</a>
+      </article>
+      <article>
+        <h2>Hand off a task</h2>
+        <p>Save what you tried and what to do next so a teammate or agent can resume the work.</p>
+        <a href="docs/#handoff">Read a task summary</a>
+      </article>
+      <article>
+        <h2>Check past facts</h2>
+        <p>See what changed since someone last checked a result and decide whether to test it again.</p>
+        <a href="docs/#retest">Inspect a past check</a>
+      </article>
+      <article>
         <h2>Review a change</h2>
-        <p>Find earlier investigations by the files and identifiers in a Git diff. Check the evidence before removing a workaround.</p>
-        <a href="docs/#review">Review staged or unstaged edits</a>
+        <p>Compare a Git diff with past work to find the assumptions and decisions your changes could affect.</p>
+        <a href="docs/#review">Review code changes</a>
+      </article>
+      <article>
+        <h2>Markdown and Git</h2>
+        <p>Review project records alongside the code they describe and share both in the same repository.</p>
+        <a href="docs/#git">Share records with Git</a>
+      </article>
+      <article>
+        <h2>JSON output</h2>
+        <p>Use structured results in scripts to search records, track work and look up approved decisions.</p>
+        <a href="docs/#scripts">See the JSON fields</a>
       </article>
     </section>
     <section id="install">
       <h2>Install Lorebin</h2>
       <p>On macOS and Linux, the installer verifies the SHA-256 checksum of the latest release and installs Lorebin in <code>~/.local/bin</code>.</p>
-      <pre class="commands"><code><b>curl</b> <span class="option">-fsSL</span> https://raw.githubusercontent.com/<wbr>anoopkcn/<wbr>lorebin/<wbr>HEAD/install.sh | <b>sh</b>
-<b>export</b> PATH=<span class="string">"<var>$HOME</var>/.local/bin:<var>$PATH</var>"</span>
-<b>lorebin</b> <span class="option">--version</span></code></pre>
-      <p>The <code>export</code> command updates <code>PATH</code> for this shell. Add that line to your shell profile to keep the setting.</p>
+      <pre class="commands"><code><b>curl</b> <span class="option">-fsSL</span> https://raw.githubusercontent.com/<wbr>anoopkcn/<wbr>lorebin/<wbr>HEAD/install.sh | <b>sh</b></code></pre>
+      <p>If your shell cannot find <code>lorebin</code>, <a href="docs/#macos-linux">add the install directory to <code>PATH</code></a>.</p>
       <p>On Windows x64, follow the <a href="docs/#powershell">PowerShell instructions</a> to download and verify the release.</p>
       <h3>Start a project</h3>
-      <p>Run this command from your project root to create the <code>.lorebin/</code> directory for your records. If it already exists, you can <a href="docs/#handoff">pick up a task</a>.</p>
+      <p>Run this command from your project root to create the <code>.lorebin/</code> directory for your records.</p>
       <pre class="commands"><code><b>lorebin</b> project <span class="option">--init</span></code></pre>
-      <h3>Set up the agent skill (optional)</h3>
-      <p>Any agent that can run shell commands can use Lorebin. The optional <a href="docs/#agents">skill</a> tells agents when to search and what to save. Setup detects Codex, Claude Code, OpenCode, Pi and Antigravity.</p>
+      <h3>Set up the agent skill</h3>
+      <p>Any agent that can run shell commands can use Lorebin. The optional <a href="docs/#agents">skill</a> tells agents when to search and what to save.</p>
       <pre class="commands"><code><b>lorebin</b> skill <span class="option">--setup</span></code></pre>
     </section>
   </main>

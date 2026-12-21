@@ -7,37 +7,6 @@ Lorebin helps you, your teammates and coding agents pick up unfinished work and 
 
 Records are Markdown files in a `.lorebin/` directory. Lorebin works offline and needs neither Git nor a server. The [documentation](https://lorebin.io/docs/) walks through every step.
 
-## What does Lorebin add when an agent already has Git?
-
-We gave two models the same six questions about past measurements. With Git alone, they got 4 of 12 answers right. With Git and Lorebin, they got all 12 right and used 73% fewer input tokens, including cached input. Some measurements were available only in Lorebin records.
-
-Claude Sonnet 5.5 and GPT-6.1 Terra each answered 30 questions about Lorebin's repository. The table counts correct answers across both models with Git history alone, Lorebin records alone or both.
-
-| Question type | Git | Lorebin | Both |
-| --- | ---: | ---: | ---: |
-| Measurements | 4/12 | 11/12 | 12/12 |
-| Diff review | 19/20 | 19/20 | 20/20 |
-| Investigation | 20/20 | 20/20 | 19/20 |
-| Missing data | 8/8 | 8/8 | 8/8 |
-| **All questions** | **51/60** | **58/60** | **59/60** |
-
-For example, neither model could recover the results of a search experiment from Git alone. With the [saved measurements](.lorebin/records/ym9z4rjqnc83/RECORD.md), both found that a change to word matching removed 13 irrelevant results. They also found that six of 240 searches in a separate test still returned notes.
-
-<details>
-<summary>See the chart and the method</summary>
-
-All 180 read-only sessions used Lorebin 0.16.2 and the same source files. The records-only checkout contained 137 historical records and a single Git commit. Each model tried each question once per setup. Every field of an answer had to be correct.
-
-![Tasks passed, median calls, median seconds and input tokens for each model and setup](website/assets/project.svg)
-
-The chart shows median calls and seconds for questions the model answered correctly in all three setups. Compare bars within one model and metric. The chart totals input tokens across all 30 questions, including cached input.
-
-On the six measurement questions, the models used 2,060,997 input tokens with Git alone, 632,959 with Lorebin alone and 555,592 with both. These totals include cached input and unsuccessful attempts. On the other 24 questions, each model's input totals with records were within 16% of its total with Git alone.
-
-You can [read the results by question](tests/benchmark/project/RESULTS.md), [inspect individual sessions](tests/benchmark/project/results.json) or [repeat the comparison](tests/benchmark/project/README.md). An [earlier 24-session comparison](tests/benchmark/history/RESULTS.md) also tested code changes.
-
-</details>
-
 ## Install
 
 On macOS and Linux, the installer downloads the latest release, verifies its checksum and puts `lorebin` in `~/.local/bin`.
