@@ -1,4 +1,5 @@
 const std = @import("std");
+const Io = std.Io;
 const mem = std.mem;
 const Project = @import("Project.zig");
 const TestProject = @import("TestProject.zig");
@@ -59,13 +60,49 @@ pub fn readLine(project: Project, name: Str, number: usize) !Line {
     unreachable;
 }
 
-const Reference = struct {
+pub const Scan = struct {
     id: Str,
     qualified: ?Str = null,
-    catalog: ?Catalog = null,
+    locations_only: bool = false,
+    hits: std.ArrayList(Hit) = .empty,
 
-    fn matches(ref: Reference, line: Str) bool {
+    fn matches(ref: Scan, line: Str) bool {
         return mentions(line, ref.id) or (ref.qualified != null and mentions(line, ref.qualified.?));
+    }
+
+    pub fn record(ref: *Scan, arena: mem.Allocator, item: *const Record) !void {
+        if (mem.find(u8, item.text, ref.id) == null) return;
+        try ref.lines(arena, item.text, item.summary.path, item);
+    }
+
+    fn lines(ref: *Scan, arena: mem.Allocator, text: Str, path: Str, item: ?*const Record) !void {
+        var saved: ?Str = null;
+        var revision: Str = "";
+        var iter = mem.splitScalar(u8, text, '\n');
+        var number: usize = 0;
+        while (iter.next()) |line| {
+            number += 1;
+            if (!ref.matches(line)) continue;
+            if (saved == null) {
+                const normalized = try arena.dupe(u8, path);
+                if (Io.Dir.path.sep != '/') mem.replaceScalar(u8, normalized, Io.Dir.path.sep, '/');
+                saved = normalized;
+                if (!ref.locations_only) revision = if (item) |r| try arena.dupe(u8, r.summary.revision) else try Record.revision(arena, text);
+            }
+            try ref.hits.append(arena, .{
+                .id = if (item) |r| r.summary.id else null,
+                .path = saved.?,
+                .line = number,
+                .text = if (ref.locations_only) "" else try arena.dupe(u8, mem.trimEnd(u8, line, "\r")),
+                .revision = revision,
+            });
+        }
+    }
+
+    pub fn finish(ref: *Scan, project: Project) ![]const Hit {
+        try scanDirectory(project, ref, try visibleFiles(project), project.root, "");
+        mem.sort(Hit, ref.hits.items, {}, Hit.before);
+        return ref.hits.items;
     }
 };
 
@@ -154,100 +191,153 @@ test "record references exclude suggestions, qualified sources and longer words"
     try std.testing.expect(mentions(source, source));
 }
 
-fn recordHits(arena: mem.Allocator, hits: *std.ArrayList(Hit), ref: Reference, record: *const Record) !void {
-    if (mem.find(u8, record.text, ref.id) == null) return;
-    var lines = mem.splitScalar(u8, record.text, '\n');
-    var number: usize = 0;
-    while (lines.next()) |line| {
-        number += 1;
-        if (!ref.matches(line)) continue;
-        try hits.append(arena, .{
-            .id = record.summary.id,
-            .path = try arena.dupe(u8, record.summary.path),
-            .line = number,
-            .text = try arena.dupe(u8, mem.trimEnd(u8, line, "\r")),
-            .revision = try arena.dupe(u8, record.summary.revision),
-        });
+pub fn scan(project: Project, request: Scan) ![]const Hit {
+    var ref = request;
+    var batches = try Catalog.Batches.init(project);
+    defer batches.deinit();
+    while (try batches.next(.catalog)) |batch| {
+        for (batch) |item| try ref.record(project.arena, item.record);
     }
+    return ref.finish(project);
 }
 
-pub fn scan(project: Project, ref: Reference) ![]const Hit {
-    const arena = project.arena;
-    var hits: std.ArrayList(Hit) = .empty;
-    if (ref.catalog) |catalog| {
-        for (catalog.records.values()) |record| try recordHits(arena, &hits, ref, record);
-    } else {
-        var batches = try Catalog.Batches.init(project);
-        defer batches.deinit();
-        while (try batches.next(.catalog)) |batch| {
-            for (batch) |item| try recordHits(arena, &hits, ref, item.record);
-        }
-    }
+const DirectoryBatch = struct {
+    buffer: [32 * 1024]u8 align(@alignOf(usize)),
+    entries: [256]Io.Dir.Entry,
+    paths: [256]Str,
+};
 
-    try scanFiles(project, ref, try visibleFiles(project), &hits);
-    mem.sort(Hit, hits.items, {}, Hit.before);
-    return hits.items;
-}
-
-fn scanFiles(project: Project, ref: Reference, visible: ?Visible, hits: *std.ArrayList(Hit)) !void {
-    const arena = project.arena;
+fn scanDirectory(project: Project, ref: *Scan, visible: ?Visible, dir: Io.Dir, prefix: Str) !void {
     const io = project.io;
-    var walker = try project.root.walkSelectively(arena);
-    defer walker.deinit();
-    var file_buf = std.Io.Writer.Allocating.init(std.heap.page_allocator);
-    defer file_buf.deinit();
-    var read_buf: [8192]u8 = undefined;
-    while (try walker.next(io)) |entry| {
-        if (entry.kind == .directory) {
-            if (visible) |v| {
-                if (!v.dirs.contains(entry.path)) continue;
+    const batch = try std.heap.page_allocator.create(DirectoryBatch);
+    defer std.heap.page_allocator.destroy(batch);
+    var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+    defer scratch.deinit();
+    var reader = Io.Dir.Reader.init(dir, &batch.buffer);
+    while (true) {
+        const n = try reader.read(io, &batch.entries);
+        if (n == 0 and reader.state == .finished) break;
+        _ = scratch.reset(.retain_capacity);
+        var count: usize = 0;
+        var dirs: usize = batch.paths.len;
+        for (batch.entries[0..n]) |entry| {
+            if (entry.kind != .file and entry.kind != .directory) continue;
+            const path = if (prefix.len == 0) entry.name else try Io.Dir.path.join(scratch.allocator(), &.{ prefix, entry.name });
+            if (entry.kind == .file) {
+                if (visible) |v| if (!v.files.contains(path)) continue;
+                batch.paths[count] = path;
+                count += 1;
+            } else {
+                if (visible) |v| if (!v.dirs.contains(path)) continue;
+                for ([_]Str{ ".git", ".lorebin", "tasks", ".zig-cache", "zig-out", "zig-pkg", "node_modules" }) |skip| {
+                    if (mem.eql(u8, entry.name, skip)) break;
+                } else {
+                    dirs -= 1;
+                    batch.paths[dirs] = path;
+                }
             }
-            for ([_]Str{ ".git", ".lorebin", "tasks", ".zig-cache", "zig-out", "zig-pkg", "node_modules" }) |skip| {
-                if (mem.eql(u8, entry.basename, skip)) break;
-            } else try walker.enter(io, entry);
-            continue;
         }
-        if (entry.kind != .file) continue;
-        if (visible) |v| {
-            if (!v.files.contains(entry.path)) continue;
+        try scanFiles(project, ref, dir, batch.paths[0..count]);
+        for (batch.paths[dirs..]) |path| {
+            const child = try dir.openDir(io, Io.Dir.path.basename(path), .{ .iterate = true, .follow_symlinks = false });
+            defer child.close(io);
+            try scanDirectory(project, ref, visible, child, path);
         }
-        const file = try entry.dir.openFile(io, entry.basename, .{ .follow_symlinks = false });
+    }
+}
+
+const ReadError = Io.File.OpenError || Io.Reader.StreamRemainingError || mem.Allocator.Error;
+const LargeFile = struct {
+    lock: Io.Mutex = .init,
+    buffer: Io.Writer.Allocating = .init(std.heap.page_allocator),
+};
+
+fn scanFiles(project: Project, ref: *Scan, dir: Io.Dir, paths: []const Str) !void {
+    if (paths.len == 0) return;
+    var large: LargeFile = .{};
+    defer large.buffer.deinit();
+    const max_workers = 4;
+    const count = @min(max_workers, @max(1, paths.len / 16));
+    var workers: [max_workers - 1]Scan = undefined;
+    var tasks: [max_workers - 1]Io.Future(ReadError!void) = undefined;
+    var started: usize = 0;
+    errdefer for (tasks[0..started]) |*task| task.cancel(project.io) catch {};
+    var start: usize = 0;
+    while (started + 1 < count) : (started += 1) {
+        const end = paths.len * (started + 1) / count;
+        workers[started] = ref.*;
+        workers[started].hits = .empty;
+        tasks[started] = project.io.async(readFiles, .{ project, &workers[started], dir, paths[start..end], &large });
+        start = end;
+    }
+    try readFiles(project, ref, dir, paths[start..], &large);
+    for (tasks[0..started], workers[0..started]) |*task, *worker| {
+        try task.await(project.io);
+        try ref.hits.appendSlice(project.arena, worker.hits.items);
+    }
+}
+
+fn readFiles(project: Project, ref: *Scan, dir: Io.Dir, paths: []const Str, large: *LargeFile) ReadError!void {
+    const io = project.io;
+    var read_buf: [8192]u8 = undefined;
+    for (paths) |path| {
+        const file = try dir.openFile(io, Io.Dir.path.basename(path), .{ .follow_symlinks = false });
         defer file.close(io);
         var reader = file.readerStreaming(io, &read_buf);
-        const head = reader.interface.peekGreedy(1) catch |err| switch (err) {
-            error.EndOfStream => "",
-            else => return err,
+        const head = reader.interface.peekGreedy(read_buf.len) catch |err| switch (err) {
+            error.EndOfStream => reader.interface.buffered(),
+            error.ReadFailed => return error.ReadFailed,
         };
-        if (mem.findScalar(u8, head, 0) != null) continue;
-        file_buf.clearRetainingCapacity();
-        _ = try reader.interface.streamRemaining(&file_buf.writer);
-        const text = file_buf.written();
-        if (mem.find(u8, text, ref.id) == null or mem.findScalar(u8, text, 0) != null or !std.unicode.utf8ValidateSlice(text)) continue;
-        var revision: ?Str = null;
-        var path: ?Str = null;
-        var lines = mem.splitScalar(u8, text, '\n');
-        var number: usize = 0;
-        while (lines.next()) |line| {
-            number += 1;
-            if (!ref.matches(line)) continue;
-            const p = path orelse blk: {
-                const duped = try arena.dupe(u8, entry.path);
-                if (std.Io.Dir.path.sep != '/') mem.replaceScalar(u8, duped, std.Io.Dir.path.sep, '/');
-                path = duped;
-                break :blk duped;
-            };
-            const rev = revision orelse blk: {
-                const computed = try Record.revision(arena, text);
-                revision = computed;
-                break :blk computed;
-            };
-            try hits.append(arena, .{
-                .path = p,
-                .line = number,
-                .revision = rev,
-                .text = try arena.dupe(u8, mem.trimEnd(u8, line, "\r")),
-            });
+        const full = head.len == read_buf.len;
+        if (full) {
+            if (mem.findScalar(u8, head, 0) != null) continue;
+            try large.lock.lock(io);
         }
+        defer if (full) large.lock.unlock(io);
+        const text = if (full) blk: {
+            large.buffer.clearRetainingCapacity();
+            _ = try reader.interface.streamRemaining(&large.buffer.writer);
+            break :blk large.buffer.written();
+        } else head;
+        if (mem.find(u8, text, ref.id) == null or mem.findScalar(u8, text, 0) != null or !std.unicode.utf8ValidateSlice(text)) continue;
+        try ref.lines(project.arena, text, path, null);
+    }
+}
+
+test "parallel reference scans sort matches and skip binary, invalid and excluded files" {
+    const testing = std.testing;
+    var tmp: TestProject = undefined;
+    const project = try tmp.open();
+    defer tmp.close();
+    const io = project.io;
+    const arena = project.arena;
+    const id = "k7mx4p9q2v8d";
+    const git = try std.process.run(arena, io, .{ .argv = &.{ "git", "init", "-q" }, .cwd = .{ .dir = project.root } });
+    try testing.expect(git.term.success());
+    const padding: [8188]u8 = @splat(' ');
+    const contents = &padding ++ "\r\n" ++ id ++ "\r\nsee " ++ id;
+    try project.root.writeFile(io, .{ .sub_path = ".gitignore", .data = "ignored\n" });
+    try project.root.writeFile(io, .{ .sub_path = "ignored", .data = contents });
+    try project.root.createDirPath(io, "source files/tasks");
+    for (0..300) |i| {
+        const path = try arena.print("source files/{d:0>3}", .{i});
+        try project.root.writeFile(io, .{ .sub_path = path, .data = if (i % 75 == 0) contents else "another file" });
+    }
+    try project.root.writeFile(io, .{ .sub_path = "source files/tasks/skip", .data = contents });
+    try project.root.writeFile(io, .{ .sub_path = "source files/binary", .data = contents ++ "\x00" });
+    try project.root.writeFile(io, .{ .sub_path = "source files/invalid", .data = contents ++ "\xff" });
+    if (@import("builtin").os.tag != .windows) {
+        try project.root.symLink(io, "source files/000", "link", .{});
+        try project.root.symLink(io, "source files", "alias", .{});
+    }
+    const hits = try scan(project, .{ .id = id });
+    try testing.expectEqual(8, hits.len);
+    const revision = try Record.revision(arena, contents);
+    for (hits, 0..) |hit, i| {
+        try testing.expectEqualStrings(try arena.print("source files/{d:0>3}", .{i / 2 * 75}), hit.path);
+        try testing.expectEqual(2 + i % 2, hit.line);
+        try testing.expectEqualStrings(if (i % 2 == 0) id else "see " ++ id, hit.text);
+        try testing.expectEqualStrings(revision, hit.revision);
     }
 }
 

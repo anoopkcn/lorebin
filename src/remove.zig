@@ -36,34 +36,50 @@ pub fn run(project: Project, ref: Str, id: Str, revision: ?Str, dry_run: bool) !
     defer if (writer) |w| w.close();
     errdefer if (writer) |w| w.clearMarker() catch {};
 
-    const catalog = try Catalog.load(project);
-    const summary = (catalog.records.get(id) orelse return error.MissingRecord).summary;
-    if (revision) |expected| {
-        if (!mem.eql(u8, summary.revision, expected)) return error.StaleRevision;
-    }
-    if (!Project.isId(ref)) {
-        for (catalog.records.values()) |item| {
-            const s = item.summary;
-            const matches = mem.startsWith(u8, s.id, ref) or mem.eql(u8, s.slug orelse "", ref);
-            if (matches != mem.eql(u8, s.id, id)) {
-                diagnostic(.red, "Reference '{s}' changed or is ambiguous. Run 'lorebin sync' and check the full ID.", .{ref});
-                return error.Ambiguous;
+    var scan: source.Scan = .{
+        .id = id,
+        .qualified = if (project.id) |key| try arena.print("{s}/{s}", .{ key, id }) else null,
+        .locations_only = true,
+    };
+    var found: ?struct { title: Str, revision: Str } = null;
+    const alias = !Project.isId(ref);
+    var ambiguous = false;
+    {
+        var batches = try Catalog.Batches.init(project);
+        defer batches.deinit();
+        while (try batches.next(.catalog)) |batch| {
+            for (batch) |item| {
+                const s = item.record.summary;
+                const target = mem.eql(u8, s.id, id);
+                if (alias) {
+                    const matches = mem.startsWith(u8, s.id, ref) or mem.eql(u8, s.slug orelse "", ref);
+                    if (matches != target) ambiguous = true;
+                }
+                if (target) {
+                    found = .{ .title = try arena.dupe(u8, s.title), .revision = try arena.dupe(u8, s.revision) };
+                } else try scan.record(arena, item.record);
             }
         }
     }
-    const qualified = if (project.id) |key| try arena.print("{s}/{s}", .{ key, id }) else null;
-    const hits = try source.scan(project, .{ .id = id, .qualified = qualified, .catalog = catalog });
-    var references: std.ArrayList(Reference) = .empty;
-    for (hits) |hit| {
-        if (mem.eql(u8, hit.id orelse "", id)) continue;
-        try references.append(arena, .{ .id = hit.id, .path = hit.path, .line = hit.line });
+    const summary = found orelse return error.MissingRecord;
+    if (revision) |expected| {
+        if (!mem.eql(u8, summary.revision, expected)) return error.StaleRevision;
+    }
+    if (ambiguous) {
+        diagnostic(.red, "Reference '{s}' changed or is ambiguous. Run 'lorebin sync' and check the full ID.", .{ref});
+        return error.Ambiguous;
+    }
+    const hits = try scan.finish(project);
+    const references = try arena.alloc(Reference, hits.len);
+    for (hits, references) |hit, *reference| {
+        reference.* = .{ .id = hit.id, .path = hit.path, .line = hit.line };
     }
     var report: Report = .{
         .id = id,
         .title = summary.title,
         .revision = summary.revision,
         .dry_run = dry_run,
-        .references = references.items,
+        .references = references,
     };
     {
         const dir = try records.openDir(io, id, .{ .iterate = true, .follow_symlinks = false });
@@ -90,4 +106,68 @@ pub fn run(project: Project, ref: Str, id: Str, revision: ?Str, dry_run: bool) !
         diagnostic(.yellow, "Removed {s}, but the index update failed ({t}). Run 'lorebin sync' to retry.", .{ id, err });
     };
     return report;
+}
+
+test "removal rechecks the target, alias, references and attachments after preview" {
+    const testing = std.testing;
+    var tmp: @import("TestProject.zig") = undefined;
+    const project = try tmp.open();
+    defer tmp.close();
+    const records = project.records.?;
+    const io = project.io;
+    const git = try std.process.run(project.arena, io, .{ .argv = &.{ "git", "init", "-q" }, .cwd = .{ .dir = project.root } });
+    try testing.expect(git.term.success());
+    const id = "000000000001";
+    const record = try project.publish(null, id, "# First\n\n- TYPE: fact\n- CREATED: 2026-12-01T00:00:00.000Z\n- SLUG: first\n\n" ++ id ++ "\n");
+    const preview = try run(project, "first", id, record.revision, true);
+    try testing.expect(!preview.blocked());
+    const other = "zzzzzzzzzzzz";
+    const path = other ++ "/RECORD.md";
+    const header = "# Other\n\n- TYPE: fact\n- CREATED: 2026-12-01T00:00:00.000Z\n";
+    try records.createDir(io, other, .default_dir);
+    try records.writeFile(io, .{ .sub_path = path, .data = "# Broken\n" });
+    try testing.expectError(error.InvalidRecord, run(project, "first", id, preview.revision, false));
+    try records.writeFile(io, .{ .sub_path = path, .data = header ++ "- SLUG: first\n" });
+    try testing.expectError(error.Ambiguous, run(project, "first", id, preview.revision, false));
+    try records.writeFile(io, .{ .sub_path = path, .data = header ++ "\nSee " ++ id ++ "\n" });
+    try records.writeFile(io, .{ .sub_path = id ++ "/attachment", .data = "keep" });
+    const padding: [8188]u8 = @splat(' ');
+    try project.root.writeFile(io, .{ .sub_path = "new file", .data = &padding ++ id });
+    const blocked = try run(project, "first", id, preview.revision, false);
+    try testing.expect(!blocked.removed);
+    try testing.expectEqual(2, blocked.references.len);
+    try testing.expectEqualStrings(other, blocked.references[0].id.?);
+    try testing.expectEqualStrings("new file", blocked.references[1].path);
+    try testing.expectEqualStrings("attachment", blocked.attachments[0]);
+    _ = try project.update(null, id, null, &.{.{ .title = "Later" }});
+    try testing.expectError(error.StaleRevision, run(project, "first", id, preview.revision, false));
+    try testing.expect(try project.hasRecord(id));
+}
+
+test "a pending removal survives a new reference and can be replayed once it clears" {
+    const testing = std.testing;
+    const State = @import("State.zig");
+    const recover = @import("coordination.zig").recover;
+    var tmp: @import("TestProject.zig") = undefined;
+    const project = try tmp.open();
+    defer tmp.close();
+    const record = try project.createRecord(null, "Target", .fact, "");
+    const preview = try run(project, record.id, record.id, record.revision, true);
+    try testing.expect(!preview.blocked());
+    {
+        const state = try State.open(project);
+        defer state.close();
+        const intent = try state.encode(.{ .id = preview.id, .base = preview.revision, .body = null });
+        try state.write("INSERT INTO intent VALUES(1,?)", .{intent});
+    }
+    const other = try project.createRecord(null, record.id, .note, "");
+    const state = try State.open(project);
+    defer state.close();
+    try testing.expectError(error.PendingConflict, recover(state, null));
+    try testing.expect(try project.hasRecord(record.id));
+    _ = try project.update(null, other.id, null, &.{.{ .title = "No reference" }});
+    try recover(state, null);
+    try recover(state, null);
+    try testing.expect(!try project.hasRecord(record.id));
+    try testing.expect(try state.get("SELECT body FROM intent", .{}) == null);
 }
