@@ -28,7 +28,7 @@ const preview = @import("preview.zig");
 const recall_query = @import("recall_query.zig");
 const retrieval = @import("retrieval.zig");
 const Result = retrieval.Result;
-const schema_version: c_int = 18;
+const schema_version: c_int = 19;
 const min_staged_hits = 128;
 const max_tag_rows: usize = 2048;
 
@@ -616,6 +616,8 @@ pub fn open(path: [:0]const u8, mode: sqlite.Mode) !struct { db: *sql.sqlite3, c
     if (ver != 0 or try sqlite.hasSchema(handle)) return error.CorruptIndex;
     try sqlite.exec(handle, std.fmt.comptimePrint(
         \\CREATE VIRTUAL TABLE docs USING fts5(markdown, id, parts, tokenize='porter', content='', contentless_delete=1);
+        \\CREATE VIRTUAL TABLE spelling USING fts5(words, tokenize='ascii', content='', contentless_delete=1, detail='none');
+        \\CREATE VIRTUAL TABLE vocabulary USING fts5vocab(spelling, 'row');
         \\CREATE TABLE records(doc INTEGER PRIMARY KEY, id TEXT UNIQUE, revision TEXT, stamp TEXT, title TEXT, kind TEXT, status TEXT, slug TEXT, verified TEXT, created TEXT NOT NULL, updated TEXT NOT NULL, subject TEXT, workflow TEXT);
         \\CREATE TABLE conditions(doc INTEGER, position INTEGER, name TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(doc, position)) WITHOUT ROWID;
         \\CREATE TABLE metrics(doc INTEGER, position INTEGER, name TEXT NOT NULL, value REAL NOT NULL, unit TEXT, PRIMARY KEY(doc, position)) WITHOUT ROWID;
@@ -673,6 +675,7 @@ pub fn apply(db: *sql.sqlite3, arena: mem.Allocator, changes: Changes) !void {
     }
     if (changes.remove.len != 0) for ([_][:0]const u8{
         "DELETE FROM docs WHERE rowid = ?",
+        "DELETE FROM spelling WHERE rowid = ?",
         "DELETE FROM records WHERE doc = ?",
         "DELETE FROM content WHERE doc = ?",
         "DELETE FROM sections WHERE doc = ?",
@@ -704,11 +707,16 @@ pub fn apply(db: *sql.sqlite3, arena: mem.Allocator, changes: Changes) !void {
         defer buffer.deinit(arena);
         const insert_doc = try prepare(db, "INSERT INTO docs(rowid, markdown, id, parts) VALUES (?, ?, ?, ?)");
         defer _ = sql.sqlite3_finalize(insert_doc);
+        const insert_spelling = try prepare(db, "INSERT INTO spelling(rowid, words) VALUES (?, ?)");
+        defer _ = sql.sqlite3_finalize(insert_spelling);
         for (changes.put) |item| {
             const record = item.record.*;
             const s = record.summary;
+            try spelling.collect(arena, &buffer, record);
             try sqlite.run(insert_record, .{ s.id, s.revision, item.stamp, s.title, @tagName(s.type), s.status, s.slug, record.verified, s.created, s.updated, record.subject, try workflowColumn(arena, record) });
             const doc = sql.sqlite3_last_insert_rowid(db);
+            try sqlite.run(insert_spelling, .{ doc, buffer.items });
+            try check(sql.sqlite3_clear_bindings(insert_spelling));
             var revision: ?Str = null;
             for (record.actions, 0..) |action, i| {
                 if (action.period() != .future) continue;

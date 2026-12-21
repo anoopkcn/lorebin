@@ -6,12 +6,14 @@ const sqlite = @import("sqlite.zig");
 const Project = @import("Project.zig");
 const Record = @import("Record.zig");
 const Query = @import("ContextQuery.zig");
+const Request = @import("index.zig").Query;
 const Str = []const u8;
+const max_word = 40;
 
 pub const Correction = struct { from: Str, to: Str };
 
 fn plain(word: Str) bool {
-    if (word.len < 4 or word.len > 40 or Project.isId(word)) return false;
+    if (word.len < 4 or word.len > max_word or Project.isId(word)) return false;
     for (word, 0..) |c, i| {
         if (!ascii.isAlphabetic(c) or (i != 0 and ascii.isUpper(c))) return false;
     }
@@ -30,7 +32,41 @@ fn oneEdit(a: Str, b: Str) bool {
         ascii.toLower(a[i + 1]) == ascii.toLower(b[i]) and ascii.eqlIgnoreCase(a[i + 2 ..], b[i + 2 ..]);
 }
 
-pub fn correct(db: *sql.sqlite3, query: *Query, request: @import("index.zig").Query) !?Correction {
+fn reversed(buffer: []u8, word: Str) Str {
+    const bytes = buffer[0..word.len];
+    for (word, 0..) |c, i| bytes[word.len - 1 - i] = c;
+    return bytes;
+}
+
+pub fn collect(arena: mem.Allocator, buffer: *std.ArrayList(u8), record: Record) !void {
+    buffer.clearRetainingCapacity();
+    const body = @intFromPtr(record.sections[0].text.ptr) - @intFromPtr(record.text.ptr);
+    for ([_]Str{ record.summary.title, record.text[body..] }) |text| {
+        var words = mem.tokenizeAny(u8, text, " \t\r\n,;:!?(){}[]'\"`");
+        while (words.next()) |raw| {
+            const word = mem.trimEnd(u8, raw, ".");
+            if (!plain(word)) continue;
+            try buffer.appendSlice(arena, word);
+            try buffer.appendSlice(arena, " 0");
+            _ = reversed(try buffer.addManyAsSlice(arena, word.len), word);
+            try buffer.append(arena, ' ');
+        }
+    }
+}
+
+fn eligible(stmt: *sql.sqlite3_stmt, key: Str, request: Request) !bool {
+    if (request.budget != .recall and request.kind == null and request.status == null and request.tag == null) return true;
+    const kind: ?Str = if (request.kind) |k| @tagName(k) else null;
+    try sqlite.bindAll(stmt, .{ key, kind, request.status, request.tag });
+    defer _ = sql.sqlite3_clear_bindings(stmt);
+    defer _ = sql.sqlite3_reset(stmt);
+    while (try sqlite.step(stmt)) {
+        if (request.budget != .recall or !Record.isUnapproved(try sqlite.optionalColumn(stmt, 0))) return true;
+    }
+    return false;
+}
+
+pub fn correct(db: *sql.sqlite3, query: *Query, request: Request) !?Correction {
     var missing: [16]*Query.Term = undefined;
     const terms = query.terms.items;
     if (request.file != null or terms.len == 0 or terms.len > missing.len) return null;
@@ -49,39 +85,38 @@ pub fn correct(db: *sql.sqlite3, query: *Query, request: @import("index.zig").Qu
     }
     if (count == 0) return null;
 
-    const rows = try sqlite.prepare(db,
-        \\SELECT r.title, c.markdown, s.body, r.status
-        \\FROM records r JOIN content c USING(doc) JOIN sections s USING(doc)
-        \\WHERE s.position = 0 AND (?1 IS NULL OR r.kind = ?1) AND (?2 IS NULL OR r.status = ?2)
-        \\AND (?3 IS NULL OR EXISTS (SELECT 1 FROM tags WHERE doc = r.doc AND tag = ?3))
-    );
+    const rows = try sqlite.prepare(db, "SELECT term FROM vocabulary WHERE term >= ?1 AND term < ?1 || '{'");
     defer _ = sql.sqlite3_finalize(rows);
-    const kind: ?Str = if (request.kind) |kind| @tagName(kind) else null;
-    try sqlite.bindAll(rows, .{ kind, request.status, request.tag });
-    var remaining: usize = 2 * 1024 * 1024;
+    const filter = try sqlite.prepare(db,
+        \\SELECT r.status FROM spelling CROSS JOIN records r ON r.doc = spelling.rowid
+        \\WHERE spelling MATCH ?1 AND (?2 IS NULL OR r.kind = ?2) AND (?3 IS NULL OR r.status = ?3)
+        \\AND (?4 IS NULL OR EXISTS (SELECT 1 FROM tags WHERE doc = r.doc AND tag = ?4))
+    );
+    defer _ = sql.sqlite3_finalize(filter);
     var found: ?*Query.Term = null;
     var replacement: Str = "";
-    while (try sqlite.step(rows)) {
-        if (request.budget == .recall and Record.isUnapproved(try sqlite.optionalColumn(rows, 3))) continue;
-        const markdown = try sqlite.column(rows, 1);
-        if (markdown.len > remaining) return null;
-        remaining -= markdown.len;
-        const start = std.math.cast(usize, sql.sqlite3_column_int64(rows, 2)) orelse return error.CorruptIndex;
-        if (start > markdown.len) return error.CorruptIndex;
-        for ([_]Str{ try sqlite.column(rows, 0), markdown[start..] }) |text| {
-            var words = mem.tokenizeAny(u8, text, " \t\r\n,;:!?(){}[]'\"`");
-            while (words.next()) |raw| {
-                const word = mem.trimEnd(u8, raw, ".");
-                if (!plain(word)) continue;
-                for (missing[0..count]) |term| {
-                    if (!oneEdit(term.raw, word) or Query.common(word)) continue;
-                    if (found) |previous| {
-                        if (previous != term or !ascii.eqlIgnoreCase(replacement, word)) return null;
-                    } else {
-                        found = term;
-                        replacement = try ascii.allocLowerString(query.arena, word);
-                    }
-                }
+    for (missing[0..count]) |term| {
+        var forward: [max_word]u8 = undefined;
+        const lower = ascii.lowerString(&forward, term.raw);
+        const half = (lower.len - 1) / 2;
+        var reverse: [max_word + 1]u8 = undefined;
+        reverse[0] = '0';
+        _ = reversed(reverse[1..], lower[half + 1 ..]);
+        for ([_]Str{ lower[0..half], reverse[0 .. lower.len - half] }) |prefix| {
+            try sqlite.bind(rows, 1, prefix);
+            defer _ = sql.sqlite3_clear_bindings(rows);
+            defer _ = sql.sqlite3_reset(rows);
+            while (try sqlite.step(rows)) {
+                const key = try sqlite.column(rows, 0);
+                if (key.len == 0 or key.len > max_word + 1) return error.CorruptIndex;
+                var scratch: [max_word]u8 = undefined;
+                const word = if (key[0] == '0') reversed(&scratch, key[1..]) else key;
+                if (!oneEdit(lower, word) or Query.common(word)) continue;
+                if (found == term and mem.eql(u8, replacement, word)) continue;
+                if (!try eligible(filter, key, request)) continue;
+                if (found != null) return null;
+                found = term;
+                replacement = try query.arena.dupe(u8, word);
             }
         }
     }
@@ -97,4 +132,59 @@ test "one edit includes a dropped letter, an extra letter, a substitution or a t
         try std.testing.expect(oneEdit(word, "Retrieval"));
     for ([_]Str{ "retrieval", "Reteival", "retriev", "retrevial" }) |word|
         try std.testing.expect(!oneEdit(word, "Retrieval"));
+}
+
+test "correction works across the former two MiB limit and rejects an ambiguous word" {
+    const index = @import("index.zig");
+    const testing = std.testing;
+    var tmp: @import("TestProject.zig") = undefined;
+    const project = try tmp.open();
+    defer tmp.close();
+    const limit = 2 * 1024 * 1024;
+    const text = try project.arena.alloc(u8, limit + 1);
+    const record = try Record.render(project.arena, project.io, "Report", .fact, "\n(Silverfin.)\n");
+    @memcpy(text[0..record.len], record);
+    @memset(text[record.len..], ' ');
+    const first = try project.publish(null, null, text[0..limit]);
+    const search = try index.search(project, .{ .text = "silverfn" });
+    try testing.expectEqualStrings("silverfin", search.correction.?.to);
+    try testing.expectEqualStrings(first.id, search.matches[0].record.id);
+
+    const path = try project.arena.print("{s}/RECORD.md", .{first.id});
+    try project.records.?.writeFile(project.io, .{ .sub_path = path, .data = text });
+    _ = try @import("sync.zig").refresh(project, &.{first.id});
+    const request: Request = .{ .text = "silverfn", .budget = .{ .recall = .{ .limit = 3 } } };
+    try testing.expectEqualStrings("silverfin", (try index.collect(project, request)).correction.?.to);
+    _ = try project.createRecord(null, "Silverfan", .fact, "");
+    try testing.expect((try index.collect(project, request)).correction == null);
+}
+
+test "correction keeps only eligible words from matching records as they change" {
+    const index = @import("index.zig");
+    const testing = std.testing;
+    var tmp: @import("TestProject.zig") = undefined;
+    const project = try tmp.open();
+    defer tmp.close();
+    const first = try project.createRecord(null, "Silverfin", .fact, "- TAGS: alpha\n\nsilverFin, silverfun.zig\n");
+    const second = try project.createRecord(null, "Silverfan", .note, "- STATUS: DRAFT\n");
+    try testing.expect((try index.search(project, .{ .text = "silverfn" })).correction == null);
+    for ([_]Request{
+        .{ .text = "silverfn", .kind = .fact },
+        .{ .text = "silverfn", .tag = "alpha" },
+        .{ .text = "silverfn", .budget = .{ .recall = .{ .limit = 3 } } },
+        .{ .text = "tilverfin", .multi_project = true },
+        .{ .text = "silverfix" },
+    }) |request| try testing.expectEqualStrings("silverfin", (try index.collect(project, request)).correction.?.to);
+    try testing.expectEqualStrings("silverfan", (try index.search(project, .{ .text = "silverfn", .status = "DRAFT" })).correction.?.to);
+    for ([_]Request{
+        .{ .text = "silverfix", .file = "main.zig" },
+        .{ .text = "silverfix alpha", .multi_project = true },
+        .{ .text = "silverfix silverfin" },
+        .{ .text = "alpah" },
+    }) |request| try testing.expect((try index.collect(project, request)).correction == null);
+    _ = try project.update(null, first.id, null, &.{.{ .title = "Renamed" }});
+    try testing.expectEqualStrings("silverfan", (try index.search(project, .{ .text = "silverfn" })).correction.?.to);
+    try project.records.?.deleteTree(project.io, second.id);
+    _ = try @import("sync.zig").refresh(project, &.{second.id});
+    try testing.expect((try index.search(project, .{ .text = "silverfn" })).correction == null);
 }
