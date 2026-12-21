@@ -241,19 +241,22 @@ Advice also flags rules that assume superseded facts, contradictions between cur
 
 ## Where to go next
 
-The documentation continues the same example. Each of these sections takes a few minutes.
+The [documentation](https://lorebin.io/docs/) follows a CSV batch limit from the first measurement to the task that implements it.
 
 | If you want to | Read |
 | --- | --- |
-| Save measurements and choose the right kind of record | [Save what you learn](https://lorebin.io/docs/#save) |
-| Search by question, phrase or file | [Find it again](https://lorebin.io/docs/#find) |
+| Decide what to save | [Memory types](https://lorebin.io/docs/#record-types) |
+| Choose a link and its direction | [Relations](https://lorebin.io/docs/#relations) |
+| Connect a measurement to a decision and a task | [Link four memories](https://lorebin.io/docs/#save) |
+| Find what depends on an assumption | [Trace a decision](https://lorebin.io/docs/#trace) |
+| Search by question, phrase or file | [Search and recall](https://lorebin.io/docs/#find) |
 | Order tasks, claim them and close them | [Track a task](https://lorebin.io/docs/#tasks) |
-| Link a decision to its evidence, or make an exception to it | [Record a decision](https://lorebin.io/docs/#decisions) |
-| See what is known about a file, a line or a diff | [Check before you change code](https://lorebin.io/docs/#before-change) |
-| Find results that need another check after an upgrade | [Know what to retest](https://lorebin.io/docs/#retest) |
-| Give several machines one task queue | [Run a shared project](https://lorebin.io/docs/#shared) |
+| Look up a setting or add an exception | [Apply a rule](https://lorebin.io/docs/#decisions) |
+| See what is known about a file, a line or a diff | [Review code changes](https://lorebin.io/docs/#before-change) |
+| Find results that need another check after an upgrade | [Check the evidence](https://lorebin.io/docs/#retest) |
+| Give several machines one task queue | [Share a task queue](https://lorebin.io/docs/#shared) |
 | Search another project, or send it a fact | [Connect projects](https://lorebin.io/docs/#connect) |
-| Ask for review before a record takes effect | [Create and review suggestions](https://lorebin.io/docs/#suggestions) |
+| Ask for review before a record takes effect | [Review suggestions](https://lorebin.io/docs/#suggestions) |
 
 ## Command help
 
