@@ -256,7 +256,7 @@ fn endpoint(mask: SupportMask, bridge: Str, hits: []const Hit) ?Hit {
 
 const EvidencePath = [3]*retrieval.Candidate;
 
-fn findEvidencePath(db: *sql.sqlite3, project: Project, hits: []const Hit, postings: SupportWords, budget: usize) !?EvidencePath {
+fn findEvidencePath(db: *sql.sqlite3, project: Project, hits: []const Hit, postings: SupportWords, request: index.Query) !?EvidencePath {
     const arena = project.arena;
     var ids: [@bitSizeOf(IdentifierMask)]Str = undefined;
     var masks: [ids.len]SupportMask = undefined;
@@ -269,17 +269,17 @@ fn findEvidencePath(db: *sql.sqlite3, project: Project, hits: []const Hit, posti
         count += 1;
     }
     if (count < 2) return null;
-    const candidates = try index.matches(db, project, .{
-        .text = try mem.join(arena, " ", ids[0..count]),
-        .budget = .{ .recall = .{ .limit = support_limit } },
-        .max_hits = support_limit,
-    }, false);
+    var bridge_query = request;
+    bridge_query.text = try mem.join(arena, " ", ids[0..count]);
+    bridge_query.budget = .{ .recall = .{ .limit = support_limit } };
+    bridge_query.max_hits = support_limit;
+    const candidates = try index.matches(db, project, bridge_query, false);
     if (candidates.omitted != 0) return null;
     var best: ?EvidencePath = null;
     var strength: usize = 0;
     for (candidates.order) |bridge| {
         if (bridge.superseded_by.len != 0 or !Record.isEvidence(bridge.kind())) continue;
-        const passage = try selectPassage(arena, bridge, budget, null) orelse continue;
+        const passage = try selectPassage(arena, bridge, request.budget.recall.max_bytes, null) orelse continue;
         const pair = identifierMask(passage.text, ids[0..count]);
         if (@popCount(pair) != 2) continue;
         const a = endpoint(masks[@ctz(pair)], bridge.id, hits) orelse continue;
@@ -344,7 +344,8 @@ fn allocation(hits: []const Hit) ?EvidencePath {
     return match;
 }
 
-fn rankSupport(db: *sql.sqlite3, project: Project, ranked: *retrieval.Ranked, budget: usize, query: Str) !void {
+fn rankSupport(db: *sql.sqlite3, project: Project, ranked: *retrieval.Ranked, request: index.Query) !void {
+    const query = request.text.?;
     const arena = project.arena;
     const order = ranked.order;
     var n: usize = 0;
@@ -359,7 +360,7 @@ fn rankSupport(db: *sql.sqlite3, project: Project, ranked: *retrieval.Ranked, bu
     const leader = order[0];
     for (order[0..n], hits[0..n], 0..) |candidate, *hit, i| {
         hit.* = .{ .candidate = candidate, .score = candidate.score };
-        const passage = try selectPassage(arena, candidate, budget, null) orelse continue;
+        const passage = try selectPassage(arena, candidate, request.budget.recall.max_bytes, null) orelse continue;
         const title = candidate.source.loaded.summary.title;
         hit.text = passage.text;
         hit.passage = candidate.locations.wordsIn(passage.text);
@@ -374,7 +375,7 @@ fn rankSupport(db: *sql.sqlite3, project: Project, ranked: *retrieval.Ranked, bu
     }
     if (hits[0].words == 0) return;
     if (Record.isEvidence(leader.kind())) {
-        if (try findEvidencePath(db, project, hits[0..n], postings, budget)) |path| return promote(arena, ranked, path);
+        if (try findEvidencePath(db, project, hits[0..n], postings, request)) |path| return promote(arena, ranked, path);
     }
     const measurements = !historical and containsWord(query, &.{ "many", "much", "long" }) and for (hits[0..n]) |hit| {
         const c = hit.candidate;
@@ -426,22 +427,20 @@ fn rankSupport(db: *sql.sqlite3, project: Project, ranked: *retrieval.Ranked, bu
     if (best != 0) mem.rotate(*retrieval.Candidate, order[0 .. best + 1], best);
 }
 
-fn expanded(db: *sql.sqlite3, project: Project, text: Str, window: retrieval.RecallBudget, budget: usize) !retrieval.Ranked {
-    const normalized = try recall_query.normalize(project.arena, text);
-    var ranked = try index.matches(db, project, .{
-        .text = normalized,
-        .budget = .{ .recall = .{ .limit = @max(window.limit, support_limit), .connected = window.connected } },
-    }, false);
-    if (mem.findAny(u8, normalized, " \t") != null) try rankSupport(db, project, &ranked, budget, normalized);
+fn expanded(db: *sql.sqlite3, project: Project, request: index.Query) !retrieval.Ranked {
+    var query = request;
+    query.text = try recall_query.normalize(project.arena, request.text.?);
+    query.budget.recall.limit = @max(query.budget.recall.limit, support_limit);
+    var ranked = try index.matches(db, project, query, false);
+    if (mem.findAny(u8, query.text.?, " \t") != null) try rankSupport(db, project, &ranked, query);
     recall_query.refine(&ranked);
     return ranked;
 }
 
-pub fn collect(project: Project, text: ?Str, file: ?Str, window: retrieval.RecallBudget, budget: usize) !retrieval.Ranked {
-    if (file == null) {
-        if (text) |prompt| return sync.query(retrieval.Ranked, project, expanded, .{ project, prompt, window, budget });
-    }
-    return index.collect(project, .{ .text = text, .file = file, .budget = .{ .recall = window } });
+pub fn collect(project: Project, query: index.Query) !retrieval.Ranked {
+    if (query.budget == .recall and query.file == null and query.text != null)
+        return sync.query(retrieval.Ranked, project, expanded, .{ project, query });
+    return index.collect(project, query);
 }
 
 fn expectEvidence(question: Str, notes: []const Str, required: []const usize) !void {
@@ -453,7 +452,7 @@ fn expectEvidence(question: Str, notes: []const Str, required: []const usize) !v
         id.* = (try project.createRecord(null, "Report", .fact, try project.arena.print("\n{s}\n", .{text}))).id;
     }
     _ = try sync.refresh(project, &.{});
-    const ranked = try collect(project, question, null, .{ .limit = 3 }, 2400);
+    const ranked = try collect(project, .{ .text = question, .budget = .{ .recall = .{ .limit = 3 } } });
     for (required) |i| {
         for (ranked.order[0..@min(3, ranked.order.len)]) |candidate| {
             if (mem.eql(u8, ids[i], candidate.id)) break;

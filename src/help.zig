@@ -122,8 +122,7 @@ pub const overview =
     \\  link        Connect two memories in the order you give them
     \\  unlink      Remove a connection
     \\  remove      Remove an unreferenced record
-    \\  search      Find items
-    \\  recall      Retrieve relevant knowledge
+    \\  recall      Find records, evidence and related work
     \\
     \\Review:
     \\  accept      Approve an item
@@ -158,7 +157,7 @@ pub const all = blk: {
     var text: Str = "Usage: lorebin <command> [arguments] [options]\n\n";
     for (commands.public_commands) |cmd| {
         text = text ++ command(cmd).compact;
-        if (cmd == .search) text = text ++ similar.compact;
+        if (cmd == .recall) text = text ++ similar.compact;
         if (cmd == .show) text = text ++ evidence.compact;
         if (cmd == .doctor) text = text ++ stale.compact;
     }
@@ -171,11 +170,11 @@ pub const all = blk: {
 
 test "the menu highlights everyday commands and the reference covers every command" {
     @setEvalBranchQuota(500000);
-    try std.testing.expectEqual(27, commands.public_commands.len);
+    try std.testing.expectEqual(26, commands.public_commands.len);
     inline for (commands.public_commands) |cmd| {
         const name = comptime cmd.path();
         const featured = switch (cmd) {
-            .add, .list, .show, .edit, .link, .unlink, .search, .recall, .suggestion, .review, .draft, .timeline, .task, .remove => true,
+            .add, .list, .show, .edit, .link, .unlink, .recall, .suggestion, .review, .draft, .timeline, .task, .remove => true,
             else => false,
         };
         try std.testing.expectEqual(@as(usize, @intFromBool(featured)), mem.count(u8, overview, "\n  " ++ name ++ "  "));
@@ -273,7 +272,7 @@ const project = page("Show this checkout or choose a project action.", "project"
     .{ "--connections", "List suggested and enabled projects" },
     .{ "--connect PROJECT", "Connect by slug, ID or path such as ./lib" },
     .{ "--disconnect PROJECT", "Disable a direct connection" },
-    .{ "--scope [local|connected]", "Show or change the search scope" },
+    .{ "--scope [local|connected]", "Show or change the default recall scope" },
     .{ "--join URL|unix:PATH", "Join a shared project" },
     .{ "--leave", "Detach from the host and keep private drafts" },
     .{ "--upgrade", "Assign an ID to a project without one" },
@@ -285,8 +284,8 @@ const project = page("Show this checkout or choose a project action.", "project"
     \\Use HTTPS or an SSH tunnel to reach a remote host. On one machine,
     \\use a Unix socket or a loopback address.
     \\
-    \\With local scope, 'search' checks this checkout and 'search --similar'
-    \\checks this project's worktrees. With connected scope, both include
+    \\With local scope (the default), 'recall' checks this checkout.
+    \\'recall --similar' checks its worktrees. Connected scope adds
     \\enabled direct connections.
     \\
     \\After --upgrade, commit .lorebin/id so checkouts share this identity.
@@ -299,7 +298,7 @@ const project = page("Show this checkout or choose a project action.", "project"
     \\  lorebin project --connect date-lib
 );
 
-pub const similar = page("Find related records and inbox suggestions.", "search --similar (TITLE [--file PATH ...] [--type TYPE] | --id ID)", &.{
+pub const similar = page("Find related records and inbox suggestions.", "recall --similar (TITLE [--file PATH ...] [--type TYPE] | --id ID)", &.{
     .{ "--limit N", "Show at most N matches (default 10)" },
     .{ "--local | --worktrees | --connected | --project NAME ... | --global", "" },
 },
@@ -310,8 +309,8 @@ pub const similar = page("Find related records and inbox suggestions.", "search 
     \\Use --local for this checkout, --worktrees for all its checkouts or
     \\--connected to include enabled direct connections. Repeat --project
     \\with slugs or IDs, or use --global for all registered projects.
-    \\The default is --connected. With 'project --scope local'
-    \\it is --worktrees. With --id PROJECT/ID it is the external checkout.
+    \\The default is --worktrees. With 'project --scope connected'
+    \\it is --connected. With --id PROJECT/ID it is the external checkout.
     \\Each other project contributes one checkout. Only this project's inbox
     \\is included, and only when this project is in scope.
     \\
@@ -320,6 +319,10 @@ pub const similar = page("Find related records and inbox suggestions.", "search 
     \\Run 'lorebin sync' in each checkout changed outside Lorebin.
     \\Compare revisions if checkouts disagree. If .incomplete is true in JSON,
     \\read .skipped to see which checkouts or projects were unavailable.
+    \\
+    \\Examples:
+    \\  lorebin recall --similar "Limit retries" --type rule
+    \\  lorebin recall --similar --id retry-fix
 );
 
 pub const ShowView = enum {
@@ -378,7 +381,7 @@ fn suggestionAction(action: commands.Suggestion) Page {
             \\first. Approval closes the task or makes it available for independent
             \\review if the task requires both.
             \\
-            \\For a suggestion, check 'search --similar --id ID' and 'policy' first.
+            \\For a suggestion, check 'recall --similar --id ID' and 'policy' first.
             \\Use --type note to accept a measurement. A type mismatch exits 4.
             \\A rule requires --type rule and approval for that choice.
             \\
@@ -576,46 +579,65 @@ pub fn command(cmd: Command) Page {
             \\Use --tool NAME=VERSION or --dependency NAME=VERSION to compare checks.
             \\  lorebin resolve sender.batch_size --context driver=2 --context lane=priority
         ),
-        .recall => page("Recall evidence and rules. Lookups are local by default.", "recall [QUERY]", &([_]Option{
+        .recall => page("Find evidence, matching records and related work.", "recall [QUERY]", &([_]Option{
+            .{ "--broad", "Include weaker matches and show record previews" },
+            .{ "--similar", "Find related records and suggestions by title or --id" },
+            .{ "--file PATH | --line PATH:LINE | --subject PATH", "" },
+            .{ "--type TYPE", "Filter by task, note, fact or rule" },
+            .{ "--status STATE", "Filter tasks by open or closed status" },
+            .{ "--tag TAG", "Match a tag" },
+            .{ "--local | --connected [--depth N] | --project NAME ... | --global", "" },
+            .{ "--brief", "Keep one main passage per record" },
+            .{ "--titles", "Show only IDs and titles" },
+            .{ "--full", "Show broad matches with passages, paths and reasons" },
+            .{ "--limit N", "Limit the number of records" },
+            .{ "--max-bytes N", "Share N bytes across passages and headings" },
+            .{ "--context KEY=VALUE ...", "Supply subject conditions" },
             .{ "--producer NAME --run ID --metric NAME", "Look up a specific run with --subject" },
             .{ "--event ID | --from ID --to ID", "Read a measurement or elapsed seconds" },
-            .{ "--connected", "Include leads from enabled direct connections (text only)" },
-            .{ "--file PATH | --line PATH:LINE | --subject PATH", "" },
-            .{ "--context KEY=VALUE ...", "Supply subject conditions" },
-            .{ "--brief", "Keep one main passage and shorten numeric notes" },
-            .{ "--limit N", "Limit records (10 for subjects, otherwise 3)" },
-            .{ "--max-bytes N", "Share N bytes across passages (default 2400)" },
         } ++ versions),
-            \\A matching dotted subject takes precedence over plain text. Use
-            \\--subject to select a parent and its descendants without text fallback.
-            \\Rules on the exact subject are resolved before the result limit.
-            \\Use the heading (.result.resolution in JSON) to check the choice.
-            \\With --connected, even a dotted query is text. The best local match
-            \\gets first use of the shared budget. Check outside leads locally.
-            \\Use 'show PROJECT/ID --full' to inspect a lead. In JSON, check
-            \\.result.coverage for skipped projects and limits.
-            \\Supply a query, a file or both. Text matches can include superseded
-            \\passages for historical context. Follow the replacement before acting.
-            \\Without --file, quote a multiline question as one argument.
-            \\Names, file paths and distinctive phrases help rank the evidence.
-            \\Longer questions need several matching words across records.
-            \\Use 'search --local QUERY' to see weaker matches.
-            \\Text recall favors passages matching more query terms. A second
-            \\passage can add missing terms or show an earlier attempt alongside
-            \\a resolution. Use --brief to skip it and keep scope and check warnings.
-            \\A Spelling notice identifies a corrected word. In JSON, check
-            \\.result.correction. File and subject lookups keep their exact inputs.
-            \\A shared path uses each record ID and the line beside its passage.
-            \\Line lookups use Git history and identifiers. Use --file for broader
-            \\matches. Line numbers start at 1. Git is optional.
-            \\Use 'show ID --evidence' for all conditions. Run 'sync' after external edits.
+            \\Supply a question, a project-relative file path with --file or both.
+            \\Quote a multiline question as one argument. Use -- before literal flags.
+            \\Longer questions need several matching words. Use --broad for weaker
+            \\matches or --similar for related titles, files and inbox suggestions.
+            \\See 'lorebin recall --similar --help' for examples.
+            \\
+            \\By default, recall shows up to three records and 2400 bytes of passages.
+            \\A second passage can add missing terms or show an earlier attempt.
+            \\Use --brief to skip it. Follow replacements before acting on older
+            \\evidence. Use 'show ID --evidence' to inspect verification conditions.
+            \\A Spelling notice identifies a correction (.result.correction in JSON).
+            \\
+            \\With --broad, matches lead to current replacements. The preview shows
+            \\up to five records. JSON has no default record limit. Both share 8000
+            \\bytes of passages. Use --full for all broad matches and passages, or
+            \\set --limit and --max-bytes. Choose one of --brief, --titles or --full.
+            \\With --titles, omit --max-bytes. The default limit is three titles
+            \\or five with --broad. JSON lists id, title and project for each match.
+            \\
+            \\Text and file lookups use 'project --scope' (default local). Use
+            \\--connected for enabled connections up to --depth hops (default 1).
+            \\Repeat --project for selected slugs or IDs, or use --global for all
+            \\registered projects. Evidence from this checkout gets the first slot.
+            \\Check .result.coverage for skipped projects and limits in evidence JSON.
+            \\Read an outside lead with 'show PROJECT/ID --full' and check it locally.
+            \\
+            \\A matching dotted subject takes precedence over unfiltered local text.
+            \\Use --subject to select a parent and its descendants without fallback.
+            \\Rules on the exact subject are resolved before the limit (default 10).
+            \\Check the heading or .result.resolution for the choice. Subject, line
+            \\and run lookups are local. Line numbers start at 1. Git is optional.
+            \\Run 'sync' in each checkout after external edits.
             \\
             \\Examples:
-            \\  lorebin recall sender.batch_size --context driver=2
-            \\  lorebin recall --connected "relay m6 parallel requests"
             \\  lorebin recall --brief "Why did sendPacket fail in src/net.zig:24?"
-            \\  lorebin recall --brief --file src/index.zig --dependency sqlite=3
+            \\  lorebin recall "broken links" --type task --status open --tag docs
+            \\  lorebin recall --broad "broken links" --titles
+            \\  lorebin recall --similar --id retry-fix
+            \\  lorebin recall --connected "relay m6 parallel requests"
+            \\  lorebin recall --file src/index.zig --dependency sqlite=3
             \\  lorebin recall --line src/net.zig:24
+            \\  lorebin recall sender.batch_size --context driver=2
         ),
         .add => sharedPage(&.{ .creation, .verification }, "Create a task or save knowledge. The default type is task.", "add TITLE", &([_]Option{
             .{ "--type TYPE", choices(Record.Kind, ", ") },
@@ -710,7 +732,7 @@ pub fn command(cmd: Command) Page {
             \\project's records. A project ID alone shows the checkout.
             \\For a superseded record, .result.superseded_by lists replacements in
             \\JSON. An empty list means no replacements and null means the check failed.
-            \\Use 'search --similar --id ID' for related work.
+            \\Use 'recall --similar --id ID' for related work.
             \\
             \\History lists record revisions newest first and suggestion events
             \\oldest first.
@@ -841,49 +863,6 @@ pub fn command(cmd: Command) Page {
             \\Examples:
             \\  lorebin query "SELECT kind, count(*) FROM records GROUP BY kind"
             \\  lorebin query "SELECT name, sql FROM sqlite_schema WHERE type = 'table'"
-        ),
-        .search => page("Find passages or related records and suggestions.", "search [QUERY]", &.{
-            .{ "--local | --connected [--depth N] | --project NAME ... | --global", "" },
-            .{ "--brief", "Show only IDs and titles" },
-            .{ "--full", "Show all passages, record paths and reasons for each match" },
-            .{ "--max-bytes N", "Limit the total size of passages and headings" },
-            .{ "--type TYPE", "Filter by task, note, fact or rule" },
-            .{ "--status STATE", "Filter by open or closed task items" },
-            .{ "--tag TAG", "Match a tag" },
-            .{ "--limit N", "Return at most N matching records" },
-            .{ "--file PATH", "Match a project-relative path in a record's FILES" },
-        },
-            \\Supply a query, a file or both. Use 'search --similar' to find related
-            \\titles and suggestions by title or ID. See 'lorebin search --similar --help'.
-            \\Search shows up to five records with one excerpt of up to three lines
-            \\each. Use --limit to change the count, including with --brief.
-            \\Use 'lorebin show PROJECT/ID' to read a match from another project.
-            \\The default view and --json share 8000 bytes across passages. JSON
-            \\has no default record limit. Use --full for unlimited passages or
-            \\set --max-bytes explicitly. Omit --max-bytes with --brief.
-            \\A Spelling notice identifies a corrected word. With --brief it goes
-            \\to stderr. JSON includes .result.correction. Across projects, only
-            \\single-word queries can use a spelling correction.
-            \\A match on a superseded record leads to its current replacements.
-            \\Use 'list --records --all' and 'show ID' to inspect earlier records.
-            \\Use --local for this checkout, --connected for enabled connections
-            \\up to --depth hops (default 1) or --global for all registered projects.
-            \\Repeat --project to select projects by slug or ID. Without a scope,
-            \\Lorebin uses 'project --scope' (default connected).
-            \\See 'lorebin project --list' for project slugs and IDs.
-            \\Search uses each checkout's index. Run 'lorebin sync' in each checkout
-            \\where records changed outside Lorebin.
-            \\
-            \\Examples:
-            \\  lorebin search -- --json
-            \\  lorebin search --brief "broken links"
-            \\  lorebin search "broken links" --full --limit 3
-            \\  lorebin search --similar --id retry-fix
-            \\  lorebin search --similar --help
-            \\  lorebin search --file README.md
-            \\  lorebin search "broken links" --file README.md --max-bytes 2000
-            \\  lorebin search "broken links" --connected --depth 2
-            \\  lorebin search "broken links" --global
         ),
         .doctor => page("Check links, rule conflicts and task handoffs.", "doctor", &.{
             .{ "--advice", "Include optional checks for evidence and review" },

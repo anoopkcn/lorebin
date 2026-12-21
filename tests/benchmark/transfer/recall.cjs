@@ -45,7 +45,7 @@ function replay(key) {
     return ids
   }
   assert.deepEqual(lookup('recall',4),[local.id])
-  const search=lookup('search --connected',4)
+  const search=lookup('recall --broad --connected',4)
   const recall=lookup('recall --connected',4)
   assert.deepEqual(recall.slice(0,2),[local.id,match])
   assert.deepEqual(lookup('recall --connected',2),[local.id,match])

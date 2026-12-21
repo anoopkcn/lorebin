@@ -77,7 +77,7 @@ function launch(name,dir,project,job,question) {
     const tools = 'Read,Grep,Glob'
     args[args.indexOf('--tools')+1] = tools+',Bash'
     const allow = ['git log','git show','git diff','git status','git grep','git blame','git ls-files','rg','ls','head','tail','cat','wc']
-    if (job.arm!=='git') for (const command of ['recall','review --diff','review --staged','review --commit','review --help','search','show','list','resolve','--help']) allow.push('./lb '+command)
+    if (job.arm!=='git') for (const command of ['recall','review --diff','review --staged','review --commit','review --help','show','list','resolve','--help']) allow.push('./lb '+command)
     args.splice(args.indexOf('--allowedTools')+1,1,tools,...allow.map(c=>'Bash('+c+':*)'))
     args[args.indexOf('--max-turns')+1]='22'
   }

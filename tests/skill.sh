@@ -113,9 +113,11 @@ expect_conflict --remove
 cmp "$shared" "$stubs/v1.md"
 cmp "$claude" edited
 set -- "$stubs"/v*.md
-if git -C "$stubs" show v0.14.3:skills/lorebin/SKILL.md >released.md 2>/dev/null; then
-    set -- "$@" released.md
-fi
+for version in v0.14.3 v0.16.4; do
+    if git -C "$stubs" show "$version:skills/lorebin/SKILL.md" >"$version.md" 2>/dev/null; then
+        set -- "$@" "$version.md"
+    fi
+done
 for legacy in "$@"; do
     cp "$legacy" "$shared"
     "$bin" skill --setup --agent codex --agent pi --json | jq -e '
@@ -259,6 +261,7 @@ expect_conflict --setup --project --agent pi --force
 expect_conflict --remove --project --agent pi
 test -f "$CLAUDE_CONFIG_DIR/skills/lorebin/SKILL.md"
 
-for command in 'lorebin --help' 'recall --subject' 'recall --connected' 'recall --brief "' 'recall --brief --file' 'show ID --full' 'recall --line PATH:LINE' 'review --diff' 'review --staged' 'review --commit HASH' 'show ID --evidence' 'timeline ID --verify' 'doctor --stale' 'project --status' 'add --check' 'show ID --handoff' 'list --ready' 'list --needs-me' 'list --records' 'claim TASK' 'report CLAIM' 'finish CLAIM' 'add TITLE --inbox' 'draft --submit DRAFT --inbox' 'list --inbox' 'list --outbox'; do
-    grep -Fq "$command" body.md
+if grep -Fq 'search --' body.md; then exit 1; fi
+for command in 'lorebin --help' 'recall --broad' 'recall --similar' 'recall --similar --id' 'recall --local' '--titles' 'recall --subject' 'recall --connected' 'recall --brief "' 'recall --brief --file' 'show ID --full' 'recall --line PATH:LINE' 'review --diff' 'review --staged' 'review --commit HASH' 'show ID --evidence' 'timeline ID --verify' 'doctor --stale' 'project --status' 'add --check' 'show ID --handoff' 'list --ready' 'list --needs-me' 'list --records' 'claim TASK' 'report CLAIM' 'finish CLAIM' 'add TITLE --inbox' 'draft --submit DRAFT --inbox' 'list --inbox' 'list --outbox'; do
+    grep -Fq -- "$command" body.md
 done

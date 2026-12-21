@@ -32,6 +32,7 @@ const evidence = @import("evidence.zig");
 const graph = @import("graph.zig");
 const model = Record.model;
 const memory = @import("memory.zig");
+const connected = @import("connected_recall.zig");
 const skill = @import("skill.zig");
 const help = @import("help.zig");
 const Command = commands.Command;
@@ -171,8 +172,10 @@ const Args = struct {
             if (comptime fallback == null or item != fallback.?) {
                 const flag = "--" ++ @tagName(item);
                 if (args.remove(flag) != null) {
-                    if (selected != null or args.flagIndex(flag) != null)
+                    if (selected != null or args.flagIndex(flag) != null) {
+                        if (T == Search.View) return invalid("Choose one of --brief, --titles or --full.", .{});
                         return invalid("Choose one action for '{s}'.", .{args.verb});
+                    }
                     selected = item;
                 }
             }
@@ -653,20 +656,34 @@ fn runGraph(init: std.process.Init, args: *Args, project: Project, out: Output) 
     return out.render(arena, result);
 }
 
-fn lookupOptions(args: *Args, comparison: evidence.Options, limit: ?usize) !memory.Options {
+fn lookupOptions(comparison: evidence.Options, limit: ?usize, bytes: ?usize) memory.Options {
     var options: memory.Options = .{ .comparison = comparison };
     if (limit) |n| options.limit = n;
-    if (try args.count("--max-bytes", 0)) |n| options.max_bytes = n;
+    if (bytes) |n| options.max_bytes = n;
     return options;
 }
 
-fn runRecall(init: std.process.Init, args: *Args, project: Project, out: Output) !void {
-    const brief = args.remove("--brief") != null;
-    const connected = args.remove("--connected") != null;
+fn runSimilar(init: std.process.Init, args: *Args, root: ?Str, out: Output, selection: Registry.Selection, limit: ?usize) !void {
+    const arena = init.arena.allocator();
+    if (try args.once("--id")) |ref| {
+        if (args.values.items.len != 0) return invalid("Use either --id ID or a title with optional --file and --type filters.", .{});
+        return runItem(init, root, out, ref, .{ .similar = .{ .selection = selection, .limit = limit } }, .{});
+    }
+    var files: std.ArrayList(Str) = .empty;
+    while (try args.option("--file")) |path| try files.append(arena, try recordPath(arena, path));
+    const query: index.SimilarQuery = .{ .kind = try args.recordType(), .files = files.items, .title = try args.one() };
+    const current = try openCheckout(init, root, selection.allowsNoProject());
+    defer if (current) |p| p.close();
+    const registry = if (selection.allowsNoProject()) try Registry.open(init, current, false) else Registry.openLocal(init, current.?);
+    defer if (registry) |r| r.close();
+    return printSimilar(init, current, registry, .{ .selection = selection, .query = query, .limit = limit }, out);
+}
+
+fn runExactRecall(init: std.process.Init, args: *Args, project: Project, out: Output, limit: ?usize) !void {
     const subject = try args.once("--subject");
     const context = try readContext(init, project, args);
     if (try args.once("--run")) |run_id| {
-        if (brief or connected) return error.InvalidInput;
+        if (limit != null) return error.InvalidInput;
         const q = @import("measurements.zig").Query{ .run = run_id, .producer = try args.once("--producer") orelse return error.InvalidInput, .subject = subject orelse return error.InvalidInput, .metric = try args.once("--metric") orelse return error.InvalidInput, .event = try args.once("--event"), .from = try args.once("--from"), .to = try args.once("--to"), .conditions = context.conditions };
         try args.done();
         const result = try @import("measurements.zig").read(project, q);
@@ -675,46 +692,107 @@ fn runRecall(init: std.process.Init, args: *Args, project: Project, out: Output)
         for (result.sources) |item| try out.term.writer.print("{s}  {s}  {d} {s}\n", .{ item.id, item.event, item.value, item.unit orelse "" });
         return;
     }
-    const requested_limit = try args.limit();
-    if (connected and (subject != null or context.conditions.len != 0 or args.flagIndex("--line") != null or args.flagIndex("--file") != null))
-        return invalid("Use --connected with a text query only. File, line and subject lookups are local.", .{});
     if (try args.once("--line")) |location| {
-        if (brief) return invalid("Use --brief with a query or --file.", .{});
         if (subject != null or context.conditions.len != 0) return invalid("Use --line without --subject or --context.", .{});
-        const options = try lookupOptions(args, context.comparison, requested_limit);
+        const options = lookupOptions(context.comparison, limit, try args.count("--max-bytes", 0));
         try args.done();
         const path, const digits = mem.cutScalarLast(u8, location, ':') orelse return error.InvalidLocation;
         return recallLine(init, project, out, path, digits, options);
     }
-    const explicit = subject != null or context.conditions.len != 0;
-    const candidate = subject orelse if (args.values.items.len == 1) args.values.items[0] else "";
-    if (!connected and (explicit or (model.validName(candidate) and mem.findScalar(u8, candidate, '.') != null))) {
-        const catalog = try graph.select(project, candidate, true);
-        if (explicit or catalog.records.count() != 0) {
-            if (brief) return invalid("Use --brief with a text query or --file.", .{});
-            if (subject != null) try args.done() else _ = try args.one();
-            const result = try graph.recall(catalog, candidate, try versionContext(context), requested_limit orelse 10);
-            return out.render(project.arena, result);
-        }
+    const candidate = subject orelse try args.one();
+    if (subject != null) try args.done();
+    const catalog = try graph.select(project, candidate, true);
+    return out.render(project.arena, try graph.recall(catalog, candidate, try versionContext(context), limit orelse 10));
+}
+
+fn runRecall(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
+    const arena = init.arena.allocator();
+    var selection = try args.selection(arena);
+    const limit = try args.limit();
+    if (args.remove("--similar") != null) return runSimilar(init, args, root, out, selection, limit);
+    if (selection.mode == .worktrees) return invalid("Use --worktrees with recall --similar. Use --local for this checkout.", .{});
+    const steps = try args.count("--depth", 1);
+    if (steps != null and selection.mode != .connected) return invalid("Use --depth with --connected.", .{});
+    const current = try openCheckout(init, root, selection.allowsNoProject());
+    defer if (current) |p| p.close();
+    if (args.flagIndex("--run") != null or args.flagIndex("--subject") != null or args.flagIndex("--context") != null or args.flagIndex("--line") != null) {
+        if (selection.mode != null and selection.mode != .local) return invalid("Line, subject and run lookups are local.", .{});
+        return runExactRecall(init, args, current.?, out, limit);
     }
-    const options = try lookupOptions(args, context.comparison, requested_limit);
-    const file = if (try args.once("--file")) |value|
-        verification_history.relativePath(try recordPath(project.arena, value)) orelse return error.InvalidInput
+
+    const view = try args.action(Search.View, .normal);
+    const broad = args.remove("--broad") != null or view == .full;
+    const bytes = try args.count("--max-bytes", 0);
+    if (view == .titles and bytes != null) return invalid("Use --limit to cap titles and omit --max-bytes.", .{});
+    const comparison = if (broad or view == .titles) evidence.Options{} else try comparisonOptions(arena, args);
+    const kind = try args.recordType();
+    var query: index.Query = .{
+        .kind = kind,
+        .status = try args.statusFilter(kind),
+        .tag = try args.once("--tag"),
+    };
+    const filtered = query.kind != null or query.status != null or query.tag != null;
+    const local_context = if (!broad and !filtered and view != .titles and (selection.mode == null or selection.mode == .local))
+        try versionContext(.{ .project = current.?, .env = init.environ_map, .conditions = &.{}, .comparison = comparison })
     else
         null;
-    const text: ?Str = if (file != null)
-        if (args.values.items.len == 0) null else try args.one()
-    else blk: {
-        const prompt = mem.trim(u8, try args.raw(), " \t\r\n");
-        if (prompt.len == 0) return error.InvalidInput;
-        break :blk prompt;
-    };
-    if (connected and project.id == null) return error.LegacyProject;
-    const registry = if (connected) try Registry.open(init, project, false) else null;
+    if (try args.once("--file")) |value| {
+        query.file = verification_history.relativePath(try recordPath(arena, value)) orelse return error.InvalidInput;
+        if (args.values.items.len != 0) query.text = try args.one();
+    } else {
+        const text = mem.trim(u8, try args.raw(), " \t\r\n");
+        if (text.len == 0) return error.InvalidInput;
+        query.text = text;
+        if (local_context != null and model.validName(text) and mem.findScalar(u8, text, '.') != null) {
+            const catalog = try graph.select(local_context.?.project, text, true);
+            if (catalog.records.count() != 0) {
+                if (view == .brief or bytes != null) return invalid("Use --brief and --max-bytes with text or file lookups.", .{});
+                return out.render(arena, try graph.recall(catalog, text, local_context.?, limit orelse 10));
+            }
+        }
+    }
+
+    if (selection.mode == .connected and current.?.id == null) return error.LegacyProject;
+    const registry = if (selection.mode == null or selection.mode == .local)
+        Registry.openLocal(init, current.?)
+    else
+        try Registry.open(init, current, false);
     defer if (registry) |r| r.close();
-    var result = try memory.recall(project, init.environ_map, text, file, options, brief, registry);
-    if (!connected and options.max_bytes != 0) result.attention = try @import("attention.zig").notices(project, (try versionContext(context)).conditions, null, file, options.limit);
-    return out.render(project.arena, result);
+    if (selection.mode == null)
+        selection.mode = if (registry != null and (registry.?.searchScope(current.?, null) catch .local) == .connected) .connected else .local;
+    if (selection.mode == .projects) try selection.resolve(registry.?);
+
+    const options = lookupOptions(comparison, limit, bytes);
+    if (!broad) {
+        query.budget = .{ .recall = .{ .limit = options.limit, .max_bytes = options.max_bytes, .connected = selection.mode != .local } };
+    } else if (view == .titles) {
+        query.budget = .{ .titles = limit orelse Search.default_limit };
+    } else if (bytes) |n| {
+        query.budget = .{ .passage_bytes = n };
+    } else if (view == .full) {
+        query.budget = .{ .passage_bytes = std.math.maxInt(usize) };
+    }
+    const projects = if (selection.mode != .local)
+        try connected.collect(current, registry.?, selection, steps orelse 1, query)
+    else
+        null;
+    if (broad) {
+        const result = if (projects) |p| try retrieval.merge(arena, p.groups, query.budget) else try index.search(current.?, query);
+        return Search.render(init, current, registry, result, view, limit, out);
+    }
+    const results = if (projects) |p| try p.evidence(arena) else try connected.local(current.?, query);
+    if (view == .titles) {
+        const titles = try retrieval.assemble(arena, results.ranked, .{ .titles = options.limit });
+        var coverage = results.coverage;
+        if (coverage) |*c| c.record_limit_reached = titles.matches.len < results.ranked.order.len + c.deferred;
+        return Search.titles(arena, titles, coverage, out);
+    }
+    var result = try memory.recall(init, current, results, options, view == .brief);
+    if (local_context) |context| {
+        if (projects == null and options.max_bytes != 0)
+            result.attention = try @import("attention.zig").notices(context.project, context.conditions, null, query.file, options.limit);
+    }
+    return out.render(arena, result);
 }
 
 fn recallLine(init: std.process.Init, project: Project, out: Output, path: Str, digits: Str, options: memory.Options) !void {
@@ -742,7 +820,7 @@ fn runReview(init: std.process.Init, args: *Args, project: Project, out: Output)
     const comparison = try comparisonOptions(project.arena, args);
     if (commit_id != null and (comparison.tools.count() != 0 or comparison.dependencies.count() != 0))
         return invalid("Use --tool and --dependency only with --diff or --staged.", .{});
-    const options = try lookupOptions(args, comparison, try args.limit());
+    const options = lookupOptions(comparison, try args.limit(), try args.count("--max-bytes", 0));
     try args.done();
     const target: diff.Target = if (commit_id) |id| .{ .commit = id } else if (staged) .staged else .diff;
     var result = try review.changes(project, init.environ_map, target, options);
@@ -868,116 +946,6 @@ fn writeEvidenceMatches(project: Project, out: Output, result: anytype) !void {
 fn openCheckout(init: std.process.Init, root: ?Str, allow_missing: bool) !?Project {
     return Project.open(init.arena.allocator(), init.io, root, false) catch |err|
         if (err == error.NoProject and root == null and allow_missing) null else return err;
-}
-
-fn runSearch(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
-    const arena = init.arena.allocator();
-    var selection = try args.selection(arena);
-    const limit = try args.limit();
-    if (args.remove("--similar") != null) {
-        if (try args.once("--id")) |ref| {
-            if (args.values.items.len != 0) return invalid("Use either --id ID or a title with optional --file and --type filters.", .{});
-            return runItem(init, root, out, ref, .{ .similar = .{ .selection = selection, .limit = limit } }, .{});
-        }
-        var files: std.ArrayList(Str) = .empty;
-        while (try args.option("--file")) |path| try files.append(arena, try recordPath(arena, path));
-        const query: index.SimilarQuery = .{ .kind = try args.recordType(), .files = files.items, .title = try args.one() };
-        const current = try openCheckout(init, root, selection.allowsNoProject());
-        defer if (current) |p| p.close();
-        const registry = if (selection.allowsNoProject()) try Registry.open(init, current, false) else Registry.openLocal(init, current.?);
-        defer if (registry) |r| r.close();
-        return printSimilar(init, current, registry, .{ .selection = selection, .query = query, .limit = limit }, out);
-    }
-    if (selection.mode == .worktrees) return invalid("Use --worktrees with search --similar. Use --local for this checkout.", .{});
-    var scope = selection.mode;
-    const steps = try args.count("--depth", 1);
-    if (steps != null and scope != .connected) return invalid("Use --depth with --connected.", .{});
-    const depth = steps orelse 1;
-    const file = if (try args.option("--file")) |path| try recordPath(arena, path) else null;
-    const brief = args.remove("--brief") != null;
-    const full = args.remove("--full") != null;
-    if (full and brief) return invalid("Choose either --brief or --full.", .{});
-    const kind = try args.recordType();
-    var query: index.Query = .{
-        .file = file,
-        .kind = kind,
-        .status = try args.statusFilter(kind),
-        .tag = try args.option("--tag"),
-    };
-    if (brief) {
-        if (args.flagIndex("--max-bytes") != null) return invalid("Remove --max-bytes for --brief. Use --limit to cap titles.", .{});
-        query.budget = .{ .titles = limit orelse Search.default_limit };
-    } else if (try args.count("--max-bytes", 0)) |bytes| {
-        query.budget = .{ .passage_bytes = bytes };
-    } else if (full) {
-        query.budget = .{ .passage_bytes = std.math.maxInt(usize) };
-    }
-    query.text = if (args.values.items.len == 0 and file != null) null else try args.one();
-    const current = try openCheckout(init, root, selection.allowsNoProject());
-    defer if (current) |p| p.close();
-    if (scope == .connected and current.?.id == null) return error.LegacyProject;
-    const opened = if (scope == null or scope == .local)
-        Registry.openLocal(init, current.?)
-    else
-        try Registry.open(init, current, false);
-    defer if (opened) |r| r.close();
-    if (scope == null) {
-        scope = if (opened != null and (opened.?.searchScope(current.?, null) catch .local) == .connected) .connected else .local;
-    }
-    var result = if (scope == .local) try index.search(current.?, query) else blk: {
-        const registry = opened.?;
-        if (scope == .projects) try selection.resolve(registry);
-        var selected = selection.projects;
-        var groups: std.ArrayList(retrieval.Group) = .empty;
-        if (scope == .connected) {
-            try selected.put(arena, current.?.id.?, depth);
-        } else if (scope == .global) {
-            if (current) |p| try selected.put(arena, p.id orelse "", 0);
-            for (try registry.projectIds(null)) |id| try selected.put(arena, id, 0);
-        }
-        var failed: ?anyerror = null;
-        var i: usize = 0;
-        while (i < selected.count()) : (i += 1) {
-            const id = selected.keys()[i];
-            const here = current != null and mem.eql(u8, current.?.id orelse "", id);
-            const project = if (here) current.? else registry.resolve(id) catch |err| {
-                if (err != error.Ambiguous and err != error.ProjectUnavailable) return err;
-                if (err == error.ProjectUnavailable) diagnostic(.yellow, "Skipping unavailable project {s}.", .{id});
-                failed = err;
-                continue;
-            };
-            defer if (!here) project.close();
-            const remaining = selected.values()[i];
-            if (remaining > 0) {
-                for (try registry.projectIds(project)) |target| {
-                    const entry = try selected.getOrPut(arena, target);
-                    if (!entry.found_existing) entry.value_ptr.* = remaining - 1;
-                }
-            }
-            query.multi_project = selected.count() > 1;
-            const ranked = index.collect(project, query) catch |err| {
-                if (here or err == error.OutOfMemory) return err;
-                diagnostic(.yellow, "Skipping {s} ({s}): {t}", .{ id, project.path, err });
-                failed = err;
-                continue;
-            };
-            try groups.append(arena, .{
-                .project = .{ .id = project.id, .root = project.path, .local = here },
-                .ranked = ranked,
-            });
-        }
-        if (groups.items.len == 0) if (failed) |err| return err;
-        break :blk try retrieval.merge(arena, groups.items, query.budget);
-    };
-    if (brief) return Search.brief(arena, result, out);
-    const cap = if (full or out.json) limit else limit orelse Search.default_limit;
-    if (cap) |n| if (n < result.matches.len) {
-        for (result.matches[n..]) |m| result.omitted += m.passages.len;
-        result.matches = result.matches[0..n];
-    };
-    if (out.json) return out.result(result);
-    if (full) return Search.full(arena, result, current, opened, scope == .local, out);
-    return Search.print(init, result, current, opened, out);
 }
 
 fn openEditor(init: std.process.Init, p: Project, initial: Str) !Str {
@@ -2492,7 +2460,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     if (args.topic != .version) args.verb = first;
     if (help_flag) {
         if (args.topic == .version) return error.InvalidInput;
-        const page = if (args.topic == .search and args.remove("--similar") != null)
+        const page = if (args.topic == .recall and args.remove("--similar") != null)
             help.similar
         else if (args.topic == .doctor and args.remove("--stale") != null)
             help.stale
@@ -2556,7 +2524,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             const script = try commands.completion(arena, try args.one());
             return if (out.json) out.result(script) else writer.writeAll(script);
         },
-        .search => return runSearch(init, args, root, out),
+        .recall => return runRecall(init, args, root, out),
         .show => return runShow(init, args, root, out),
         .project => |action| switch (action) {
             .join, .leave, .status => return runSession(init, args, root, out),
@@ -2586,7 +2554,6 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         .resolve => return runGraph(init, args, project, out),
         .timeline => return recordVerification(init, args, project, out),
         .doctor => if (args.remove("--stale") != null) return showStale(init, args, project, out),
-        .recall => return runRecall(init, args, project, out),
         .review => return runReview(init, args, project, out),
         .add => return createEntry(init, args, project, out),
         .list => return runList(init, args, project, out),

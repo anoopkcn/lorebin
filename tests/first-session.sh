@@ -42,7 +42,7 @@ git clone -q --no-local . "$tmp/checkout"
 cd "$tmp/checkout"
 test ! -e .lorebin/cache
 "$bin" sync >/dev/null
-matches=$("$bin" search --brief "passes alone")
+matches=$("$bin" recall --broad --titles "passes alone")
 test "$matches" = "$id  $title"
 "$bin" show "${matches%% *}" --brief >"$tmp/summary"
 grep -Fq 'Clearing the test cache did not help.' "$tmp/summary"

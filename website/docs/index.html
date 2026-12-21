@@ -58,7 +58,7 @@
         <a href="#trace">Trace a decision</a>
 
         <p>Work with records</p>
-        <a href="#find">Search and recall</a>
+        <a href="#find">Recall records and evidence</a>
         <a href="#decisions">Apply a rule</a>
         <a href="#tasks">Track a task</a>
         <a href="#before-change">Review code changes</a>
@@ -83,7 +83,7 @@
       <h2 id="overview">How Lorebin works</h2>
       <p>Lorebin keeps a searchable record of what your team learned, what it decided and what still needs doing. You and your coding agents use the same command-line tool. Each record is a Markdown file in <code>.lorebin/</code>, so you can work offline and share the files with Git.</p>
       <p>Suppose you find a limit of 1,000 rows in a CSV importer. Before raising it, you want to know why the team chose that number, what they measured and which work depends on it. This guide shows how to save enough information to answer those questions in a later session.</p>
-      <p><a href="#install">Install Lorebin</a> and <a href="#start">start a project</a> in an empty folder to try the example. If your project already has records, start with <a href="#find">search and recall</a>.</p>
+      <p><a href="#install">Install Lorebin</a> and <a href="#start">start a project</a> in an empty folder to try the example. If your project already has records, start with <a href="#find">recall records and evidence</a>.</p>
 
       <h2 id="record-types">Memory types</h2>
       <p>Each record holds one <strong>memory</strong> and its <strong>timeline</strong>. The type tells readers how to interpret the memory. The timeline shows when someone created, edited or checked it and which checks are still due.</p>
@@ -253,7 +253,7 @@
       <p>Use <code>unlink</code> in the original order. If several links match, specify the verb and, for a pinned citation, the revision. Removing a link keeps both records.</p>
       <pre class="commands"><code><b>lorebin</b> unlink <var>batch-limit</var> assumes <var>memory-budget</var> <span class="option">--dry-run</span></code></pre>
 
-      <h2 id="find">Search and recall</h2>
+      <h2 id="find">Recall records and evidence</h2>
       <p>Use <code>recall</code> when you remember the problem but have forgotten the ID. It returns matching passages with their locations. Use <code>show</code> to read the whole record before acting on a match.</p>
       <pre class="commands"><code><b>lorebin</b> recall <span class="string">"CSV batch test"</span> <span class="option">--limit</span> 1</code></pre>
       <pre class="output"><code><span>mpf56zb21yh3</span>  [note]
@@ -270,16 +270,18 @@
         <thead><tr><th>What you know</th><th>Command</th></tr></thead>
         <tbody>
           <tr><td>A symptom or question</td><td><code>lorebin recall --brief "CSV memory budget"</code></td></tr>
-          <tr><td>Words from the record</td><td><code>lorebin search --local "peak memory"</code></td></tr>
+          <tr><td>Words from the record</td><td><code>lorebin recall --broad "peak memory"</code></td></tr>
+          <tr><td>Words from a note title or body</td><td><code>lorebin recall "CSV" --type note --titles</code></td></tr>
           <tr><td>A file you plan to change</td><td><code>lorebin recall --file src/import.zig</code></td></tr>
           <tr><td>A name or ID</td><td><code>lorebin show batch-test</code></td></tr>
           <tr><td>Only the type</td><td><code>lorebin list --records --type note</code></td></tr>
         </tbody>
       </table>
+      <p>Use <code>--brief</code> for one main passage per record or <code>--titles</code> for IDs and titles only. Narrow the matches with <code>--type</code>, <code>--tag</code> or a task status such as <code>--status open</code>. Use <code>--full</code> to see broad matches with their passages, paths and reasons.</p>
       <p><code>list</code> shows open tasks and incoming suggestions. <code>list --records</code> shows notes, facts, rules and closed tasks. Use <code>list --all</code> to include private drafts and archived suggestions too. Narrow the results with <code>--type</code>, <code>--file</code> or <code>--tag</code>.</p>
       <h3 id="no-results">When a search misses a record</h3>
-      <p>Try a distinctive term, a file name or a number with its unit. Check for spelling corrections. If <code>recall</code> omits records, raise <code>--limit</code> or <code>--max-bytes</code>. Try <code>search --local</code> to see weaker matches. After a pull or a manual edit, refresh the index with <code>lorebin sync</code>.</p>
-      <p>Before saving another record about the same issue, try <code>lorebin search --similar "CSV batch test"</code>. The <code>add --check</code> command writes a record if it finds no likely duplicate.</p>
+      <p>Try a distinctive term, a file name or a number with its unit. Check for spelling corrections. If <code>recall</code> omits records, raise <code>--limit</code> or <code>--max-bytes</code>. Try <code>recall --broad</code> to see weaker matches. After a pull or a manual edit, refresh the index with <code>lorebin sync</code>.</p>
+      <p>Before saving another record about the same issue, try <code>lorebin recall --similar "CSV batch test"</code>. The <code>add --check</code> command writes a record if it finds no likely duplicate.</p>
 
       <h2 id="decisions">Apply a rule</h2>
       <p>Use <code>resolve</code> when you need the approved value for a setting. A search for CSV batches also finds the 2,000-row test. Only the rule sets the value the importer should use.</p>
@@ -446,7 +448,8 @@ csv.rows  [unknown]
 <b>lorebin</b> project <span class="option">--connect</span> <var>csv-lib</var>
 <b>lorebin</b> project <span class="option">--connections</span>
 <b>lorebin</b> recall <span class="option">--connected</span> <span class="option">--brief</span> <span class="string">"CSV peak memory"</span></code></pre>
-      <p>The connection goes one way and belongs to this checkout. Use <code>search --project csv-lib "peak memory"</code> to limit the search to the library. Open a result with <code>lorebin show csv-lib/ID</code>. Check the workload and reproduce important results locally before relying on them.</p>
+      <p>The connection goes one way and belongs to this checkout. Text and file lookups start locally. Use <code>project --scope connected</code> to include direct connections by default or <code>recall --local</code> to check only this checkout. Line, subject and run lookups stay local.</p>
+      <p>Use <code>recall --project csv-lib "peak memory"</code> to limit the search to the library. Use <code>--global</code> to include every registered project. Open a result with <code>lorebin show csv-lib/ID</code>. Check the workload and reproduce important results locally before relying on them.</p>
       <p>Project names come from directory names. For duplicates, Lorebin tries including the parent directory. Use the full project ID to resolve any remaining ambiguity. A connected lookup can skip projects. Check <code>.result.coverage</code> in JSON before treating an empty search as conclusive.</p>
       <h3 id="send">Send a suggestion</h3>
       <p>To ask the library team to act, cite a local record and describe how to reproduce the issue. Both standalone projects must use the same local registry. Only the sender needs a direct connection.</p>
@@ -462,7 +465,7 @@ csv.rows  [unknown]
 <b>lorebin</b> list <span class="option">--inbox</span></code></pre>
       <p>Use the ID beginning with <code>s-</code> in place of <code>SUGGESTION</code>. Read the proposal, look for duplicates and check the project's policy.</p>
       <pre class="commands"><code><b>lorebin</b> show <var>SUGGESTION</var> <span class="option">--full</span>
-<b>lorebin</b> search <span class="option">--similar</span> <span class="option">--id</span> <var>SUGGESTION</var>
+<b>lorebin</b> recall <span class="option">--similar</span> <span class="option">--id</span> <var>SUGGESTION</var>
 <b>lorebin</b> policy</code></pre>
       <p>A standalone local suggestion appears only in the inbox. You can edit a pending one with <code>edit SUGGESTION</code>. Use <code>list --outbox</code> for sent proposals and add <code>--all</code> to either list to include archived items.</p>
       <ul>
@@ -485,7 +488,7 @@ csv.rows  [unknown]
         <thead><tr><th>Purpose</th><th>Commands</th></tr></thead>
         <tbody>
           <tr><th scope="row"><a href="#start">Set up</a></th><td><code>project</code> initializes, connects or joins a project. <code>skill</code> manages agent guides. <code>completion</code> prints a shell completion script.</td></tr>
-          <tr><th scope="row"><a href="#find">Find records</a></th><td><code>list</code> browses items. <code>recall</code> finds passages and <code>search</code> finds matching records. <code>show</code> opens an item or traces its links. <code>resolve</code> selects an approved setting.</td></tr>
+          <tr><th scope="row"><a href="#find">Find records</a></th><td><code>list</code> browses items. <code>recall</code> finds evidence, matching records and related suggestions. <code>show</code> opens an item or traces its links. <code>resolve</code> selects an approved setting.</td></tr>
           <tr><th scope="row"><a href="#save">Write records</a></th><td><code>add</code> creates a record or suggestion. <code>edit</code> changes an item. <code>link</code> and <code>unlink</code> update relations. Use <code>remove ID --dry-run</code> to check references before removing a record.</td></tr>
           <tr><th scope="row"><a href="#tasks">Track work</a></th><td><code>claim</code> takes, renews or releases work. <code>report</code> saves results. <code>finish</code> ends an attempt and <code>reopen</code> returns a closed task to the queue.</td></tr>
           <tr><th scope="row"><a href="#suggestions">Review work</a></th><td><code>review</code> handles feedback and Git diffs. <code>accept</code> approves a suggestion or submission. <code>dismiss</code> declines or withdraws a suggestion. <code>draft</code> submits or discards private work.</td></tr>

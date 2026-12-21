@@ -2,7 +2,6 @@ const std = @import("std");
 const mem = std.mem;
 const Record = @import("Record.zig");
 const Project = @import("Project.zig");
-const Registry = @import("Registry.zig");
 const connected = @import("connected_recall.zig");
 const index = @import("index.zig");
 const ranking = @import("recall_rank.zig");
@@ -16,7 +15,7 @@ pub const selectPassage = ranking.selectPassage;
 const Kind = Record.Kind;
 
 pub const Options = struct {
-    max_bytes: usize = 2400,
+    max_bytes: usize = retrieval.default_recall_bytes,
     limit: usize = 3,
     comparison: evidence.Options = .{},
 };
@@ -109,7 +108,7 @@ pub const Result = struct {
             const record = match.record;
             try list.details(arena, record, match);
             if (match.project) |p| {
-                try list.idField(if (p.local) "Local" else "Outside lead", try arena.print("{s}/{s}", .{ p.id.?, record.id }));
+                try list.idField(if (p.local) "Local" else "Outside lead", if (p.id) |id| try arena.print("{s}/{s}", .{ id, record.id }) else record.id);
                 if (!p.local) try list.field("Checkout", p.root);
             }
             try list.replacements(match.superseded_by);
@@ -196,11 +195,10 @@ pub fn isEmpty(project: Project) !bool {
     return (try index.list(project, .{ .limit = 1 })).len == 0;
 }
 
-pub fn recall(project: Project, env: *const std.process.Environ.Map, text: ?Str, file: ?Str, options: Options, brief: bool, registry: ?Registry) !Result {
-    const arena = project.arena;
-    var ranked = try ranking.collect(project, text, file, .{ .limit = options.limit, .connected = registry != null }, options.max_bytes);
-    const scope = if (registry) |r| try connected.collect(project, r, text.?, options.limit, options.max_bytes, &ranked) else null;
-    var coverage = if (scope) |s| s.coverage else null;
+pub fn recall(init: std.process.Init, project: ?Project, results: connected.Result, options: Options, brief: bool) !Result {
+    const arena = init.arena.allocator();
+    const ranked = results.ranked;
+    var coverage = results.coverage;
     var remaining = options.max_bytes;
     const Selection = struct { candidate: *const retrieval.Candidate, primary: Passage, omit_recheck: bool, baseline: ?usize };
     var selected: std.ArrayList(Selection) = .empty;
@@ -230,7 +228,7 @@ pub fn recall(project: Project, env: *const std.process.Environ.Map, text: ?Str,
         try selected.append(arena, .{ .candidate = candidate, .primary = primary, .omit_recheck = omit_recheck, .baseline = if (local) bases.items.len else null });
         if (local) try bases.append(arena, try .fromRecord(arena, record.*));
     }
-    const checks = try evidence.assess(project, env, bases.items, options.comparison);
+    const checks = if (project) |p| try evidence.assess(p, init.environ_map, bases.items, options.comparison) else &.{};
     const matches = try arena.alloc(Match, selected.items.len);
     for (matches, selected.items) |*match, item| {
         const candidate = item.candidate;
@@ -276,7 +274,7 @@ pub fn recall(project: Project, env: *const std.process.Environ.Map, text: ?Str,
         };
     }
     return .{
-        .empty_store = if (scope) |s| s.empty_store else ranked.order.len == 0 and try isEmpty(project),
+        .empty_store = results.empty_store,
         .matches = matches,
         .omitted = ranked.omitted + ranked.order.len - matches.len,
         .correction = ranked.correction,

@@ -52,7 +52,7 @@ jq -e --arg next "$next" --arg right "$right" '
     all((.id == $next and .conflicts_with == $right) or (.id == $right and .conflicts_with == $next))
 ' >/dev/null
 "$bin" show "$right" --brief --json | jq -e --arg next "$next" '.result.record.conflicts_with == $next' >/dev/null
-"$bin" search backupRetention --limit 1 --json | jq -e --arg next "$next" '.result.matches[0].record.conflicts_with == $next' >/dev/null
+"$bin" recall --broad backupRetention --limit 1 --json | jq -e --arg next "$next" '.result.matches[0].record.conflicts_with == $next' >/dev/null
 printf 'backupRetention();\n' >policy.zig
 "$bin" recall --line policy.zig:1 --limit 1 | grep -Eq "Conflicts with: +$next"
 "$bin" recall --line policy.zig:1 --json | jq -e --arg next "$next" '.result.matches[0].record.conflicts_with == $next' >/dev/null
@@ -83,7 +83,7 @@ second=$("$bin" add 'Same choice' --type rule --subject sender.limit --data '{"l
 third=$("$bin" add 'Alternative' --type rule --subject sender.limit --data '{"limit":4}')
 "$bin" recall --brief --file settings --limit 1 --json >indexed
 jq -e --arg third "$third" '.result.matches[0].record.conflicts_with == $third' indexed >/dev/null
-"$bin" search 'Same choice' --json | jq -e --arg second "$second" --arg third "$third" '.result.matches | any(.record.id == $second and .record.conflicts_with == $third)' >/dev/null
+"$bin" recall --broad 'Same choice' --json | jq -e --arg second "$second" --arg third "$third" '.result.matches | any(.record.id == $second and .record.conflicts_with == $third)' >/dev/null
 "$bin" show "$third" --json | jq -e --arg first "$first" --arg second "$second" '.result.record.conflicts_with | . == $first or . == $second' >/dev/null
 mv .lorebin/cache old-index
 : >.lorebin/cache

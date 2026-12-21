@@ -109,10 +109,11 @@ pub const Match = struct {
         return writer.write(.{ .record = m.record, .reasons = m.reasons, .passages = m.passages });
     }
 };
-pub const RecallBudget = struct { limit: usize, connected: bool = false };
+pub const default_recall_bytes = 2400;
+pub const RecallBudget = struct { limit: usize, max_bytes: usize = default_recall_bytes, connected: bool = false };
 pub const Budget = union(enum) { passage_bytes: usize, titles: usize, recall: RecallBudget };
 pub const Correction = @import("spelling.zig").Correction;
-pub const Result = struct { matches: []const Match, omitted: usize, correction: ?Correction = null };
+pub const Result = struct { matches: []Match, omitted: usize, correction: ?Correction = null };
 
 fn shared(left: []const Str, right: []const Str, skip: ?Str) ?Str {
     for (left) |item| {

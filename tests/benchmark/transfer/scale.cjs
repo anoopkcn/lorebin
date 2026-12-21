@@ -32,7 +32,8 @@ function prepare(projects) {
 
 function measure({projects,run,count,owner,samples},mode,warmup) {
   const before=performance.now()
-  const out=run(mode,'--connected','--brief','--limit','3','--json','silverfin')
+  const view=mode==='search'?['--broad','--titles']:['--brief']
+  const out=run('recall','--connected',...view,'--limit','3','--json','silverfin')
   const elapsed=performance.now()-before
   const {matches,coverage}=JSON.parse(out).result
   assert.equal(matches.length,1)

@@ -370,7 +370,7 @@ pub fn searchScope(r: Registry, p: Project, update: ?Scope) !Scope {
     defer _ = sql.sqlite3_finalize(stmt);
     try sqlite.bindAll(stmt, .{ try stamp(p), p.id.? });
     if (update) |value| try sqlite.bind(stmt, 3, @tagName(value));
-    if (!try sqlite.step(stmt)) return update orelse .connected;
+    if (!try sqlite.step(stmt)) return update orelse .local;
     return std.meta.stringToEnum(Scope, try sqlite.column(stmt, 0)) orelse error.CorruptIndex;
 }
 

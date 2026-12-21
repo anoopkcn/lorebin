@@ -72,11 +72,11 @@ bash tests/smoke.sh zig-out/bin/lorebin.exe
 Run these commands from the repository root. The sample project in `tests/zenv` already contains closed tasks and a fact, so you can skip `lorebin project --init`.
 
 ```sh
-lorebin --root tests/zenv search "reinstall" --max-bytes 300
+lorebin --root tests/zenv recall --broad "reinstall" --max-bytes 300
 lorebin --root tests/zenv show r3nw
 ```
 
-The first `search` result matches `reinstall` to `reinstalls` in a closed task's title. Its findings explain why pinning the version failed. The resolution describes the workaround. The second command uses the short ID `r3nw` to show the handoff summary. Add `--full` to read the Markdown.
+The first `recall --broad` result matches `reinstall` to `reinstalls` in a closed task's title. Its findings explain why pinning the version failed. The resolution describes the workaround. The second command uses the short ID `r3nw` to show the handoff summary. Add `--full` to read the Markdown.
 
 To find every record that lists `src/envbuild.zig`, query the sample checkout's index.
 

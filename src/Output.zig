@@ -88,7 +88,7 @@ pub fn printId(out: Output, key: Str) !void {
     try out.term.writer.print("{s}\n", .{key});
 }
 
-pub fn briefMatch(out: Output, project: ?Str, id: Str, title: Str) !void {
+pub fn titleMatch(out: Output, project: ?Str, id: Str, title: Str) !void {
     var buf: [Project.qualified_len]u8 = undefined;
     const key = if (project) |p| try std.fmt.bufPrint(&buf, "{s}/{s}", .{ p, id }) else id;
     try terminal.idAndTitle(out.term, key, title);
@@ -108,13 +108,13 @@ pub fn projectInfo(out: Output, project: Project, registry: ?Registry) !void {
     if (parent) |id| try rows.idField("Forked from", id);
 }
 
-test "brief search styles full local and qualified IDs without wrapping the titles" {
+test "title view styles full local and qualified IDs without wrapping the titles" {
     var buf: [256]u8 = undefined;
     var w = Io.Writer.fixed(&buf);
     const out: Output = .{ .term = .{ .writer = &w, .mode = .escape_codes }, .tty = true, .json = false };
-    try out.briefMatch(null, "gtkhc87kpdgg", "Collect versions");
+    try out.titleMatch(null, "gtkhc87kpdgg", "Collect versions");
     const title = "Investigate how to connect several projects across multiple checkouts";
-    try out.briefMatch("p-h905zp1km64f8d3w", "k7mx4p9q2v8d", title);
+    try out.titleMatch("p-h905zp1km64f8d3w", "k7mx4p9q2v8d", title);
     try std.testing.expectEqualStrings(
         "\x1b[36mgtkhc87kpdgg\x1b[0m  \x1b[1mCollect versions\x1b[0m\n" ++
             "\x1b[36mp-h905zp1km64f8d3w/k7mx4p9q2v8d\x1b[0m  \x1b[1m" ++ title ++ "\x1b[0m\n",

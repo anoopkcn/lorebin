@@ -53,8 +53,9 @@ function collect(out,bin) {
 
 function evaluate(data) {
   const {rows,digest:checksum,...meta}=data
-  assert.equal(meta.plan,plan())
   assert(meta.protocol===collectedProtocol || meta.protocol===protocol())
+  const commands=meta.protocol===collectedProtocol?{...arms,search:['search','--connected']}:arms
+  assert.equal(meta.plan,plan(commands))
   assert.match(meta.binary,/^[0-9a-f]{64}$/)
   assert.equal(checksum,digest({meta,rows}))
   assert.deepEqual(rows.map(({key,arm,round})=>({key,arm,round})),jobs)

@@ -65,7 +65,7 @@ for args in 'list --ready' 'list --type task'; do
     test "$(cat output)" = "$work  [task]  Investigate batching · investigate"
 done
 printf '%s\n' "$work  [open task]" '  Title:            Investigate batching' '  Slug:             investigate' >header
-for args in 'recall batching' 'show --handoff investigate' 'show investigate --evidence' 'search --local batching --full' 'show investigate --explain'; do
+for args in 'recall batching' 'show --handoff investigate' 'show investigate --evidence' 'recall --broad --local batching --full' 'show investigate --explain'; do
     "$bin" $args >output 2>diagnostics
     test ! -s diagnostics
     head -n 3 output | cmp - header
@@ -94,9 +94,9 @@ for args in 'show normal --explain' 'recall sender.batch_size --limit 20' 'resol
     grep -Fxq "  Based on:         $finding" output
     grep -Fxq "  Constrained by:   $constraint" output
 done
-"$bin" search --local batching --full >output
+"$bin" recall --broad --local batching --full >output
 test "$(grep -Fc 'Passage:          Investigate batching' output)" = 0
-"$bin" search --local batching --limit 1 >output
+"$bin" recall --broad --local batching --limit 1 >output
 grep -Fq "$work  open task" output
 grep -Fq ' · investigate' output
 test "$(grep -Fc 'Investigate batching' output)" = 1
@@ -190,7 +190,7 @@ region=$("$bin" add "Route to Paris" --type rule --subject transport.region --co
 "$bin" resolve transport.region --context environment=staging --json | jq -e --arg id "$region" '.result | .ids==[$id] and .data.region=="paris"' >/dev/null
 peer=$("$bin" add 'Another policy' --type rule --subject "$subject" --context driver=2 --context lane=priority --data '{"limit":8}' --overrides normal)
 "$bin" recall --brief --file priority.json --limit 1 --json | jq -e --arg peer "$peer" '.result.matches[0].record.conflicts_with == $peer' >/dev/null
-"$bin" search --local --file priority.json --limit 1 | grep -Fxq "Conflicts with $peer"
+"$bin" recall --broad --local --file priority.json --limit 1 | grep -Fxq "Conflicts with $peer"
 "$bin" show "$peer" --brief --json | jq -e --arg special "$special" '.result.record.conflicts_with == $special' >/dev/null
 "$bin" show normal --brief --json | jq -e '.result.record.conflicts_with == null' >/dev/null
 "$bin" resolve "$subject" --context driver=2 --context lane=priority --json | jq -e '.result | .status=="conflict" and .data==null and .ids==[]' >/dev/null

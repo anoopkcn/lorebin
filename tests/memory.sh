@@ -88,7 +88,7 @@ new=$("$bin" add 'Allow two tries' --type rule --supersedes original --source yi
 grep -Fxq "  Superseded by:    $new" "$tmp/recalled"
 grep -Fxq "  Source:           $finding" "$tmp/recalled"
 grep -Fq "  Path:             .lorebin/records/$new/RECORD.md:" "$tmp/recalled"
-"$bin" search retain --local --json | jq -e --arg old "$old" '.result.matches | all(.record.id != $old)' >/dev/null
+"$bin" recall --broad retain --local --json | jq -e --arg old "$old" '.result.matches | all(.record.id != $old)' >/dev/null
 other=$("$bin" add 'Try once' --type rule --supersedes original)
 "$bin" recall retain --json | jq -e --arg new "$new" --arg other "$other" '
     .result.matches | any(.record.id == $new and .record.conflicts_with == $other) and
@@ -261,20 +261,20 @@ grep -Eq 'Line [0-9]+: +juniper had six replicas.' paired
 "$bin" recall 'snapshot replicas' --limit 2 --dependency engine=2 >mixed
 test "$(grep -c 'Verification:' mixed)" = 2
 grep -Fq 'engine 1 -> 2' mixed
-"$bin" search --local --brief repilcas >titles 2>notice
+"$bin" recall --broad --local --titles repilcas >titles 2>notice
 grep -q "$replicas" titles
 grep -Fq 'Spelling: repilcas -> replicas' notice
-"$bin" search --local repilcas >preview 2>notice
+"$bin" recall --broad --local repilcas >preview 2>notice
 test ! -s notice
 grep -Fxq 'Spelling: repilcas -> replicas' preview
 grep -Fxq '  juniper had six replicas.' preview
-"$bin" search --local --brief repilcas --json | jq -e --arg id "$replicas" '
+"$bin" recall --broad --local --titles repilcas --json | jq -e --arg id "$replicas" '
     .result | .correction.to == "replicas" and .matches[0].id == $id' >/dev/null
 "$bin" recall 'replica' --json | jq -e '.result | .correction == null and (.matches | length) == 1' >/dev/null
 weak='Which storage hosts accept replicas from remote clients?'
 "$bin" recall "$weak" --json | jq -e '.result | .empty_store == false and .matches == [] and .omitted == 0' >/dev/null
 "$bin" recall "$weak" --brief | grep -Fxq 'No relevant engineering memory found.'
-"$bin" search --local "$weak" --json | jq -e --arg id "$replicas" '.result.matches[0].record.id == $id' >/dev/null
+"$bin" recall --broad --local "$weak" --json | jq -e --arg id "$replicas" '.result.matches[0].record.id == $id' >/dev/null
 "$bin" recall 'remote storage replicas' --json | jq -e --arg id "$replicas" '.result.matches[0].record.id == $id' >/dev/null
 "$bin" recall 'remote storage snapshot replicas' --json | jq -e --arg id "$replicas" 'any(.result.matches[]; .record.id == $id)' >/dev/null
 "$bin" recall "remote storage hosts accept $snapshot" --json | jq -e --arg id "$snapshot" '.result.matches[0].record.id == $id' >/dev/null
@@ -287,17 +287,17 @@ done
 "$bin" add --type fact 'Marker' --tag first >/dev/null
 "$bin" add --type fact 'Market' --tag second >/dev/null
 "$bin" recall markes --json | jq -e '.result | .correction == null and .matches == []' >/dev/null
-"$bin" search --local markes --tag first --json | jq -e '.result | .correction.to == "marker" and .matches[0].record.title == "Marker"' >/dev/null
+"$bin" recall --broad --local markes --tag first --json | jq -e '.result | .correction.to == "marker" and .matches[0].record.title == "Marker"' >/dev/null
 "$bin" add --type fact 'Markes' >/dev/null
 "$bin" recall markes --json | jq -e '.result | .correction == null and .matches[0].record.title == "Markes"' >/dev/null
 mkdir "$tmp/peer"
 "$bin" --root "$tmp/peer" project --init >/dev/null
-"$bin" search --global repilcas --json | jq -e --arg id "$replicas" '
+"$bin" recall --broad --global repilcas --json | jq -e --arg id "$replicas" '
     .result | .correction.to == "replicas" and .matches[0].record.id == $id' >/dev/null
 "$bin" --root "$tmp/peer" add --type fact 'Repilcan' >/dev/null
-"$bin" search --global repilcas --json | jq -e '.result | .correction == null and .matches == []' >/dev/null
+"$bin" recall --broad --global repilcas --json | jq -e '.result | .correction == null and .matches == []' >/dev/null
 literal=$("$bin" --root "$tmp/peer" add --type fact 'Repilcas')
-"$bin" search --global repilcas --json | jq -e --arg id "$literal" '
+"$bin" recall --broad --global repilcas --json | jq -e --arg id "$literal" '
     .result | .correction == null and [.matches[].record.id] == [$id]' >/dev/null
 
 mkdir "$tmp/ranking"
@@ -406,7 +406,7 @@ Review the existing tests, check for regressions and explain the result. Return 
 "$bin" recall 'Why is there a timeout in `.\src\policy.zig:42:2`?' --json | jq -e --arg id "$guide" '
     .result.matches[0].record.id == $id
 ' >/dev/null
-"$bin" search --local --json 'sendPacket timeout' | jq -e '
+"$bin" recall --broad --local --json 'sendPacket timeout' | jq -e '
     [.result.matches[] | select(.record.title == "Transport rule")] | length == 2
 ' >/dev/null
 "$bin" recall --json sendPacket | jq -e '
@@ -437,7 +437,7 @@ done
 "$bin" sync >/dev/null
 weak='server start kubernetes containers'
 "$bin" recall "$weak" --json | jq -e '.result | .empty_store == false and .matches == [] and .omitted == 0' >/dev/null
-"$bin" search --local --brief "$weak" --json | jq -e '.result.matches | length > 0' >/dev/null
+"$bin" recall --broad --local --titles "$weak" --json | jq -e '.result.matches | length > 0' >/dev/null
 anchor=$("$bin" add --type fact 'Cluster selection' --file src/runtime.zig --message 'Check the server start time.
 
 Kubernetes containers must use the current runtime.')
@@ -501,11 +501,16 @@ cd harbor
 reject 2 recall --connected
 reject 2 recall --connected --subject relay.parallel
 reject 2 recall --connected quartz --context release=m6
-reject 2 recall --connected --file settings
+"$bin" recall --connected --file settings --json | jq -e --arg here "$here" --arg peer "$peer" '
+    .result.coverage.searched == [$here, $peer]
+' >/dev/null
 reject 2 recall --connected --line settings:1
 "$bin" recall --connected quartz --json | jq -e --arg peer "$peer" --arg here "$here" '
     .result | .empty_store == false and .coverage.searched == [$here, $peer] and .coverage.skipped == [] and
     (.matches | length == 1) and .matches[0].role == "lead" and .matches[0].project.id == $peer
+' >/dev/null
+"$bin" recall --connected quartz --titles --type fact --json | jq -e --arg peer "$peer" '
+    .result | .coverage.skipped == [] and (.matches | length == 1) and .matches[0].project == $peer
 ' >/dev/null
 local_id=$("$bin" add 'Four replicas' --context release=m6 --subject relay.parallel --metric rejected=0 --message 'Quartz relay shares a quota.')
 "$bin" recall quartz --json | jq -e --arg id "$local_id" '

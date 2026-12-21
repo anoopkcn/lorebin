@@ -72,7 +72,7 @@ for (const [key,c] of Object.entries(cases)) {
   assert.equal(c.gap==='missing'?null:best,c.expected,key)
   assert(c.required.every(id=>[key,...peers].includes(records.get(id).project)))
 }
-const arms={local:['recall'],search:['search','--connected'],recall:['recall','--connected']}
+const arms={local:['recall'],search:['recall','--broad','--connected'],recall:['recall','--connected']}
 const orders=['012','120','201','210','021','102']
 const first=Object.keys(cases).flatMap((key,i)=>Array.from(orders[i],n=>({key,arm:Object.keys(arms)[n]})))
 const jobs=[first,first.slice().reverse()].flatMap((group,i)=>group.map(j=>({...j,round:i+1})))

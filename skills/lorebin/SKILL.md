@@ -16,6 +16,9 @@ Run one direct command per tool call. Read the result and exit status before con
 | Question | Start here |
 | --- | --- |
 | Have we seen this symptom? | `lorebin recall --brief "CSV reader drops last row"` |
+| Which open tasks mention the reader? | `lorebin recall "CSV reader" --status open --titles` |
+| What if I remember only a few words? | `lorebin recall --broad "last row" --type note` |
+| Has someone already suggested this fix? | `lorebin recall --similar "Keep the last CSV row"` |
 | What depends on this code? | `lorebin recall --brief --file src/csv.zig` or `lorebin recall --line PATH:LINE` |
 | What could this patch invalidate? | `lorebin review --diff`, `lorebin review --staged` or `lorebin review --commit HASH` |
 | Which setting applies here? | `lorebin resolve import.workers --context format=csv --json` |
@@ -27,7 +30,9 @@ Give `recall` the question itself. Keep symptoms, identifiers, paths and conditi
 
 Check each requested answer against the passage, its context, replacements and check history. Use `resolve` for approved settings and an exact run lookup for measurements. A benchmark duration cannot establish an approved cache lifetime. Cite what the evidence supports, leave missing values unknown and report conflicting sources together.
 
-For gaps, try a term from the passage, `search --local QUERY` or a larger `--limit` or `--max-bytes`. Check `.result.correction` and `.result.omitted` in recall JSON. Continue from the code or tests when the records run out.
+Use `--brief` for one main passage per record or `--titles` for IDs and titles only. Filter by `--type`, `--tag` or task `--status`. Read a promising match with `show ID --full`.
+
+If evidence is missing, check `.result.correction` and `.result.omitted` in recall JSON. Raise `--limit` or `--max-bytes` for omitted results. If the question found no relevant evidence, try `recall --broad QUERY` for weaker matches. Use `recall --full QUERY` to see why those records matched. Continue from the code or tests when the records run out.
 
 ### Read the memory and its timeline
 
@@ -50,7 +55,7 @@ For a cited measurement, find `kind` equal to `BASED-ON` in `.result.memory.link
 
 ## Choose what to remember
 
-Save durable results when tracking is in scope. Check likely duplicates with `lorebin search --similar TITLE`. **`add --check` writes when it finds no likely duplicate.**
+Save durable results when tracking is in scope. Check likely duplicates with `lorebin recall --similar TITLE`. **`add --check` writes when it finds no likely duplicate.**
 
 | Type | What belongs here | Example |
 | --- | --- | --- |
@@ -131,7 +136,9 @@ lorebin recall --subject csv.tail --context tool.zig=0.18.0 --producer bench --r
 
 For elapsed seconds replace `--event complete --metric rows` with `--from start --to complete --metric time` when both endpoints record time. Check `.result.status` before using `.result.value`. For `resolved`, check units and revisions in `.result.sources`. For `unknown`, identify missing evidence. For `conflict`, identify disagreeing reports. Leave unsupported values unset.
 
-Use `lorebin recall --connected --brief "CSV throughput" --json` for text across direct connections. Check `.result.coverage` for skipped or deferred projects. Follow an outside lead with `show PROJECT/ID --revision HASH --format markdown`. Compare release, workload, units and local limits. Count distinct executions using producer, run and source links. Copies and multiple events from one run count once. Check the local rule separately and reproduce outside results locally before relying on them.
+Text and file lookups start locally unless `project --scope` is set to `connected`. Use `recall --local` for this checkout alone or `lorebin recall --connected --brief "CSV throughput" --json` to include direct connections. Use `--project NAME` for a specific project or `--global` for all registered projects. Line, subject and run lookups stay local.
+
+Check `.result.coverage` for skipped projects and deferred matches. Follow an outside lead with `show PROJECT/ID --revision HASH --format markdown`. Compare release, workload, units and local limits. Count distinct executions using producer, run and source links. Copies and multiple events from one run count once. Check the local rule separately and reproduce outside results locally before relying on them.
 
 ## Coordinate a task
 
@@ -169,7 +176,7 @@ Any memory type can be suggested. Sending a suggestion leaves acceptance to the 
 
 For a temporary project or subagent, put the result, reproduction steps and recommendation in the message. Check `project --connections` and cite one local source. Only the sender needs a direct connection to the recipient. Standalone projects must use the same registry. Choose either `--to` or `--inbox`. The sender name, message and reference survive removal of the source project. Its record body and attachments stay with the sender.
 
-Read incoming suggestions with `list --inbox` and sent ones with `list --outbox`. A standalone local suggestion appears only in the inbox. Add `--all` for archived items. Check `show SUGGESTION --full`, `show SUGGESTION --history`, `search --similar --id SUGGESTION` and `policy --json` as needed. Leave a review-only request pending.
+Read incoming suggestions with `list --inbox` and sent ones with `list --outbox`. A standalone local suggestion appears only in the inbox. Add `--all` for archived items. Check `show SUGGESTION --full`, `show SUGGESTION --history`, `recall --similar --id SUGGESTION` and `policy --json` as needed. Leave a review-only request pending.
 
 - Use `review SUGGESTION --message TEXT` for a private assessment, `--request` to ask the sender for changes or `--reply` to respond.
 - For one approved item, use `accept SUGGESTION --type TYPE --json`. Respect disabled acceptance. Rules need separate approval and `--type rule`. Only a shared project's owner can approve a rule. Preview automatic batches with `accept --automatic --dry-run`. Keep unrelated suggestions pending.

@@ -20,7 +20,7 @@ trap 'rm -rf "$tmp"' EXIT
     "$bin" finish "$("$bin" claim "$id")"
     grep -Fxq -- '- STATUS: CLOSED' "$file"
 
-    "$bin" search smokeprobe >matches
+    "$bin" recall --broad smokeprobe >matches
     grep -Fq "$id  closed task" matches
     grep -Fxq "Check record writes" matches
     grep -Fq 'Found the smokeprobe marker.' matches
@@ -32,13 +32,13 @@ trap 'rm -rf "$tmp"' EXIT
     wait "$first"
     grep -Fxq 'First writer.' "$file"
     grep -Fxq 'Second writer.' "$file"
-    "$bin" search writer --full >matches
+    "$bin" recall --broad writer --full >matches
     grep -Fq 'First writer.' matches
     grep -Fq 'Second writer.' matches
     printf '\n## Resolution\n\nExternal change.\n' >>"$file"
-    test -z "$("$bin" search external)"
+    test -z "$("$bin" recall --broad external)"
     "$bin" sync
-    "$bin" search external >matches
+    "$bin" recall --broad external >matches
     grep -Fq 'External change.' matches
 
     claim_slug() {
@@ -81,7 +81,7 @@ trap 'rm -rf "$tmp"' EXIT
 
     case "$bin" in
         *.exe)
-            "$bin" search --file 'src\sample.zig' >matches
+            "$bin" recall --broad --file 'src\sample.zig' >matches
             grep -Fq "$task" matches
             other=$("$bin" add "Check path separators" --file 'src\other.zig')
             grep -Fxq -- '- FILES: src/other.zig' ".lorebin/records/$other/RECORD.md"

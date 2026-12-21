@@ -7,37 +7,68 @@ const Output = @import("Output.zig");
 const Project = @import("Project.zig");
 const Registry = @import("Registry.zig");
 const retrieval = @import("retrieval.zig");
+const Coverage = @import("connected_recall.zig").Coverage;
 const Locations = @import("ContextQuery.zig").Locations;
 const Color = std.Io.Terminal.Color;
 const Str = []const u8;
 
 pub const default_limit = 5;
+pub const View = enum { normal, brief, titles, full };
 
 arena: mem.Allocator,
 term: std.Io.Terminal,
 columns: usize,
 now: u64,
 
-pub fn brief(arena: mem.Allocator, result: retrieval.Result, out: Output) !void {
+pub fn render(init: std.process.Init, current: ?Project, registry: ?Registry, matches: retrieval.Result, view: View, limit: ?usize, out: Output) !void {
+    const arena = init.arena.allocator();
+    if (view == .titles) return titles(arena, matches, null, out);
+    var result = matches;
+    const cap = if (view == .full or out.json) limit else limit orelse default_limit;
+    if (cap) |n| if (n < result.matches.len) {
+        for (result.matches[n..]) |m| result.omitted += m.passages.len;
+        result.matches = result.matches[0..n];
+    };
+    if (out.json) {
+        if (view == .brief) for (result.matches) |*match| {
+            if (match.passages.len < 2) continue;
+            const best = bestIndex(match.*) orelse 0;
+            result.omitted += match.passages.len - 1;
+            match.passages = match.passages[best..][0..1];
+        };
+        return out.result(result);
+    }
+    if (view == .full) return full(arena, result, current, registry, out);
+    return print(init, result, current, registry, out);
+}
+
+pub fn titles(arena: mem.Allocator, result: retrieval.Result, coverage: ?Coverage, out: Output) !void {
     const Entry = struct { id: Str, title: Str, project: ?Str };
     if (!out.json) if (result.correction) |fix| terminal.diagnostic(.yellow, "Spelling: {s} -> {s}", .{ fix.from, fix.to });
+    if (!out.json) if (coverage) |c| {
+        for (c.skipped) |skip| terminal.diagnostic(.yellow, "Skipped {s} ({t}).", .{ skip.project, skip.reason });
+        for (c.corrections) |fix| terminal.diagnostic(.yellow, "Spelling in {s}: {s} -> {s}", .{ fix.project, fix.spelling.from, fix.spelling.to });
+    };
     var matches: std.ArrayList(Entry) = .empty;
     for (result.matches) |match| {
         const project = if (match.project != null and !match.project.?.local) match.project.?.id else null;
         if (out.json) {
             try matches.append(arena, .{ .id = match.record.id, .title = match.record.title, .project = project });
         } else {
-            try out.briefMatch(project, match.record.id, match.record.title);
+            try out.titleMatch(project, match.record.id, match.record.title);
         }
     }
-    if (out.json) try out.result(.{ .matches = matches.items, .correction = result.correction });
+    if (out.json) {
+        if (coverage) |c| return out.result(.{ .matches = matches.items, .correction = result.correction, .coverage = c });
+        try out.result(.{ .matches = matches.items, .correction = result.correction });
+    }
 }
 
-pub fn full(arena: mem.Allocator, result: retrieval.Result, current: ?Project, opened: ?Registry, local: bool, out: Output) !void {
+fn full(arena: mem.Allocator, result: retrieval.Result, current: ?Project, opened: ?Registry, out: Output) !void {
     var list = out.list();
     if (result.correction) |fix| try list.correction(fix);
     list.spaced = true;
-    if (out.tty and local and result.matches.len > 0) list.abbreviate(current.?, opened, result.matches);
+    if (out.tty and result.matches.len > 0 and result.matches[0].project == null) list.abbreviate(current.?, opened, result.matches);
     for (result.matches) |match| {
         try list.record(match.record);
         if (match.project) |p| {
@@ -51,7 +82,7 @@ pub fn full(arena: mem.Allocator, result: retrieval.Result, current: ?Project, o
     try list.omitted(result.omitted, .passage, false);
 }
 
-pub fn print(init: std.process.Init, result: retrieval.Result, current: ?Project, registry: ?Registry, out: Output) !void {
+fn print(init: std.process.Init, result: retrieval.Result, current: ?Project, registry: ?Registry, out: Output) !void {
     const matches = result.matches;
     var list = out.list();
     if (result.correction) |fix| try list.correction(fix);
@@ -112,15 +143,19 @@ fn score(locations: Locations, text: Str) usize {
 }
 
 fn bestPassage(match: retrieval.Match) ?Str {
-    var best: ?Str = null;
+    return match.passages[bestIndex(match) orelse return null].text;
+}
+
+fn bestIndex(match: retrieval.Match) ?usize {
+    var best: ?usize = null;
     var words: usize = 0;
     var heading: usize = 0;
-    for (match.passages) |p| {
+    for (match.passages, 0..) |p, i| {
         if (mem.eql(u8, p.text, match.record.title)) continue;
         const body_score = score(match.locations, p.text);
         const heading_score = score(match.locations, p.heading);
         if (best == null or body_score > words or (body_score == words and heading_score > heading)) {
-            best = p.text;
+            best = i;
             words = body_score;
             heading = heading_score;
         }

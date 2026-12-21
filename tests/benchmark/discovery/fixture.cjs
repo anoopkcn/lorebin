@@ -12,7 +12,7 @@ const save=(file,value)=>write(file,JSON.stringify(value,null,2)+'\n')
 const wrapper=()=>read(path.join(__dirname,'lookup.cjs'))
 const projects=[...Object.keys(cases),...peers,'vault']
 const owners=Object.fromEntries(projects.map((key,i)=>['p-'+String(i+1).padStart(16,'0'),key]))
-const plan=()=>hash(JSON.stringify({notes,owners,arms,jobs,prompts:Object.keys(cases).map(prompt),
+const plan=(commands=arms)=>hash(JSON.stringify({notes,owners,arms:commands,jobs,prompts:Object.keys(cases).map(prompt),
   rubric:Object.values(cases).map(({expected,required,gap})=>({expected,required,gap})),wrapper:wrapper()}))
 const protocol=()=>hash(['run.cjs','fixture.cjs','lookup.cjs','cases.cjs','../sessions/client.cjs'].map(file=>read(path.join(__dirname,file))).join('\n'))
 

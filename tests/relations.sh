@@ -168,7 +168,7 @@ grep -q 'OVERRIDES' err
 rev=$("$bin" show repeat --json | jq -r .result.record.revision)
 citation=$("$bin" add 'Original measurement' --type fact --file src/csv.zig)
 "$bin" link "$citation" based-on "repeat@$rev" >/dev/null
-"$bin" search Original --local --json | jq -e --arg n "$second" '.result.matches | any(.record.id==$n)' >/dev/null
+"$bin" recall --broad Original --local --json | jq -e --arg n "$second" '.result.matches | any(.record.id==$n)' >/dev/null
 "$bin" show "$citation" --explain --depth 1 --json | jq -e '.result.matches | length==2' >/dev/null
 "$bin" edit repeat --title 'Corrected measurement' >/dev/null
 latest=$("$bin" show repeat --json | jq -r .result.record.revision)
@@ -178,7 +178,7 @@ reject unlink "$citation" repeat
 "$bin" unlink "$citation" "repeat@$rev" --dry-run | grep -Fq "$second@$rev"
 "$bin" show "$citation" --explain --json >pinned
 "$bin" show "$citation" --explain | grep -Fq "$second@$rev"
-"$bin" search Original --local --json >results
+"$bin" recall --broad Original --local --json >results
 "$bin" recall --brief --file src/csv.zig --json >recalled
 jq -e --arg id "$citation" '.result.matches | map(.record.id)==[$id]' recalled >/dev/null
 jq -e --arg id "$citation" '.result.matches | map(.record.id)==[$id]' results >/dev/null
@@ -193,7 +193,7 @@ mv .lorebin/cache "$tmp/old-cache"
 "$bin" show repeat --impact --json | cmp - impact
 mv .lorebin/cache "$tmp/blocked"
 "$bin" sync >/dev/null
-"$bin" search Original --local --json | cmp - results
+"$bin" recall --broad Original --local --json | cmp - results
 "$bin" show repeat --impact --json | cmp - impact
 "$bin" link "$citation" based-on repeat --json | jq -e '.result.changed' >/dev/null
 reject unlink "$citation" based-on repeat

@@ -81,12 +81,12 @@ reject 2 local_bin skill --setup --remove
 reject 2 local_bin draft --submit id --discard id
 for shell in bash zsh fish; do
     local_bin completion "$shell" >completions
-    for word in add search list edit link unlink assumes claim accept --setup --connections --init --history --evidence --verify --stale --status --references --explain --request --reply --withdraw --automatic --renew --release --inbox; do
+    for word in add recall --broad --titles --similar list edit link unlink assumes claim accept --setup --connections --init --history --evidence --verify --stale --status --references --explain --request --reply --withdraw --automatic --renew --release --inbox; do
         grep -q -- "$word" completions
     done
     test "$(grep -Ec -- '--inbox( |$)' completions)" = 3
     test "$(grep -Ec -- '--outbox( |$)' completions)" = 1
-    test "$(grep -Ec 'remember|work add|record edit|skill setup|--propos|--suggest|--sent|--both|--depends-on|--add-assumes|--infer-link' completions)" = 0
+    test "$(grep -Ec 'search|remember|work add|record edit|skill setup|--propos|--suggest|--sent|--both|--depends-on|--add-assumes|--infer-link' completions)" = 0
 done
 local_bin completion bash | bash -n
 t=$(local_bin add "First task" --require-check --tag test --request-id create)

@@ -11,7 +11,6 @@ pub const Policy = enum { show, set, grant, revoke };
 pub const Command = union(enum) {
     add,
     recall,
-    search,
     list: enum { overview, records },
     show: Show,
     edit,
@@ -54,7 +53,6 @@ pub const public_commands: []const Command = &.{
     .link,
     .unlink,
     .remove,
-    .search,
     .recall,
     .{ .suggestion = .accept },
     .{ .suggestion = .dismiss },
@@ -118,6 +116,7 @@ pub fn completion(arena: std.mem.Allocator, shell: Str) !Str {
         if (!zsh and !std.mem.eql(u8, shell, "bash")) return error.InvalidInput;
         try w.writeAll(if (zsh) "_lorebin() {\n local topic=$words[2] choices\n case $topic in\n" else "_lorebin() {\n local topic=\u{24}{COMP_WORDS[1]} choices\n case \"$topic\" in\n");
     }
+    try completeGroup(w, fish, "recall", "--broad --similar --id --file --line --subject --context --producer --run --metric --event --from --to --local --worktrees --connected --depth --project --global --type --status --tag --brief --titles --full --limit --max-bytes --tool --dependency");
     try completeGroup(w, fish, "list", "--context --tool --dependency --inbox --outbox --records --all --ready --mine --blocked --needs-me --drafts --status --type --tag --file --limit --updated --reverse");
     const add_links = comptime blk: {
         @setEvalBranchQuota(5000);

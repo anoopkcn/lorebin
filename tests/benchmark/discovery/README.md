@@ -59,7 +59,7 @@ Each setup runs twice per task with a fresh read-only session. The first round u
 | Setup | Command behind the interface |
 | --- | --- |
 | Local | `lorebin recall` |
-| Search | `lorebin search --connected` |
+| Search | `lorebin recall --broad --connected` |
 | Recall | `lorebin recall --connected` |
 
 An agent can make one or two calls. Each returns up to three records and 1,200 bytes of quoted headings and passages. Titles, IDs and project names are outside that budget. The interface preserves rank and passage text and gives every setup the same output fields. It omits command-specific diagnostics. There is no separate selection step. Each session has a 120-second timeout.

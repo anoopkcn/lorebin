@@ -56,6 +56,8 @@ lorebin recall "date test"
   Path:             .lorebin/records/86rvt6tmrj5c/RECORD.md:8
 ```
 
+Use `lorebin recall --broad "date test"` to include weaker matches. Add `--type fact` to narrow the results or `--titles` to see only IDs and titles. Before saving another fact, try `lorebin recall --similar "The date test passes alone"` to check for duplicates.
+
 Run `lorebin list --records` to see the fact. This view includes saved notes, facts, rules and closed tasks. The terminal header shows all four counts, including zeros.
 
 To edit the fact, pass its ID or a unique prefix to `lorebin edit`. For the example above, that would be `lorebin edit 86rv`.
@@ -218,7 +220,7 @@ The [documentation](https://lorebin.io/docs/) follows a CSV batch limit from the
 | Choose a link and its direction | [Relations](https://lorebin.io/docs/#relations) |
 | Connect a measurement to a decision and a task | [Link four memories](https://lorebin.io/docs/#save) |
 | Find what depends on an assumption | [Trace a decision](https://lorebin.io/docs/#trace) |
-| Search by question, phrase or file | [Search and recall](https://lorebin.io/docs/#find) |
+| Search by question, phrase or file | [Recall records and evidence](https://lorebin.io/docs/#find) |
 | Order tasks, claim them and close them | [Track a task](https://lorebin.io/docs/#tasks) |
 | Look up a setting or add an exception | [Apply a rule](https://lorebin.io/docs/#decisions) |
 | See what is known about a file, a line or a diff | [Review code changes](https://lorebin.io/docs/#before-change) |

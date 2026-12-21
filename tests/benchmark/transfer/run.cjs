@@ -49,7 +49,7 @@ function initialize(dir,key,bin) {
   }
   return arm=>{
     const start=performance.now()
-    const {matches}=JSON.parse(run(key,'search',arm==='local'?'--local':'--connected','--json',query)).result
+    const {matches}=JSON.parse(run(key,'recall','--broad',arm==='local'?'--local':'--connected','--json',query)).result
     const hits=matches.map(m=>{
       const n=index[m.record.id]
       assert(n && m.passages.some(p=>p.text===prose(n)))
