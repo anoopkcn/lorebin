@@ -1706,7 +1706,7 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
         };
         const client = try args.session(init, project);
         defer client.close();
-        if (try client.shared()) return displaySuggestions(out, .list, try client.sendList(out, .{
+        if (try client.shared()) return displaySuggestions(out, .list, try client.sendForOutput(out, .{
             .op = .suggestions,
             .box = box,
             .kind = kind,
@@ -2394,7 +2394,7 @@ fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
         .status => try args.done(),
         else => return error.InvalidInput,
     }
-    const reply = if (r.op == .list) try c.sendList(out, r) else try c.send(r);
+    const reply = try c.sendForOutput(out, r);
     switch (r.op) {
         .list, .history => {
             if (out.json) return out.writeJson(.{
@@ -2411,6 +2411,7 @@ fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
                 if (reply.overview) |view| return view.printRows(out);
                 return printRecordRows(init, p, out, reply.items);
             }
+            if (out.quiet) if (reply.body) |revisions| try out.printId(revisions);
             for (reply.items, 0..) |rec, i| {
                 if (out.quiet) {
                     try out.printId(rec.revision);

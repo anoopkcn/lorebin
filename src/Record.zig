@@ -470,6 +470,21 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
 }
 
 pub fn parseInState(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str, state: State) !Record {
+    return parseWithActions(arena, id, text, known_revision, state, .empty);
+}
+
+pub const ActionMap = std.StringHashMapUnmanaged(*const Timeline.Action);
+
+pub fn actionMap(record: Record, arena: mem.Allocator) !ActionMap {
+    var map: ActionMap = .empty;
+    try map.ensureTotalCapacity(arena, @intCast(record.actions.len));
+    for (record.properties) |prop| {
+        if (mem.eql(u8, prop.key, "ACTION")) map.putAssumeCapacityNoClobber(prop.value, &record.actions[map.count()]);
+    }
+    return map;
+}
+
+pub fn parseWithActions(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str, state: State, known: ActionMap) !Record {
     const path = if (id.len == 0) "the new record" else if (state == .suggested) id else try mem.concat(arena, u8, &.{ ".lorebin/records/", id, "/RECORD.md" });
     if (mem.findScalar(u8, text, 0) != null) return invalid(path, 1, "NUL byte in record");
     var title: ?Str = null;
@@ -573,7 +588,7 @@ pub fn parseInState(arena: mem.Allocator, id: Str, text: Str, known_revision: ?S
         if (mem.eql(u8, key, "WHEN") or mem.eql(u8, key, "VALUE") or mem.eql(u8, key, "METRIC") or mem.eql(u8, key, "UNIT"))
             return invalid(path, line_no, "use CONTEXT for conditions and DATA for structured values");
         if (mem.eql(u8, key, "ACTION")) {
-            const action = Timeline.Action.parse(arena, value) catch return invalid(path, line_no, "invalid timeline action");
+            const action = if (known.get(value)) |saved| saved.* else Timeline.Action.parse(arena, value) catch return invalid(path, line_no, "invalid timeline action");
             if ((try action_ids.getOrPut(arena, action.id)).found_existing) return invalid(path, line_no, "duplicate action ID");
             try actions.append(arena, action);
         } else if (fields.property(arena, key, value) catch |err| switch (err) {

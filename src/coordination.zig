@@ -718,16 +718,13 @@ fn apply(s: State, registry: ?Registry, actor: Principal, r: Request) !Reply {
                 const body = try s.get("SELECT body FROM versions WHERE id=? AND revision=?", .{ id, rev }) orelse return error.MissingRecord;
                 return .{ .id = id, .body = body };
             }
-            var archived: std.ArrayList(Str) = .empty;
-            const versions = try s.history(id, &archived);
-            const items = try p.arena.alloc(Record.Summary, versions.len);
-            var workflows: std.ArrayList(TaskState) = .empty;
-            for (versions, items) |version, *item| {
-                item.* = version.summary;
-                if (item.type == .task) try workflows.append(p.arena, .{ .id = id, .workflow = try workflow(version) });
-            }
-            var reply = Reply{ .items = items, .workflows = workflows.items, .archived = archived.items };
-            if (workflows.items.len != 0) try taskHistory(s, id, &reply);
+            const versions = try s.history(id, r.compact);
+            if (r.compact) return .{
+                .body = if (versions.revisions.len != 0) try std.mem.join(p.arena, "\n", versions.revisions) else null,
+                .archived = versions.archived,
+            };
+            var reply = Reply{ .items = versions.items, .workflows = versions.workflows, .archived = versions.archived };
+            if (reply.workflows.len != 0) try taskHistory(s, id, &reply);
             return reply;
         },
         .remove => {
@@ -898,6 +895,9 @@ test "review leases and rework stay bound to the submitted task revision" {
     try testing.expectEqual(Phase.submitted, versions.workflows[0].workflow.phase);
     try testing.expectEqual(Phase.changes_requested, versions.workflows[1].workflow.phase);
     try testing.expectEqual(Phase.review, versions.workflows[2].workflow.phase);
+    try testing.expectEqualStrings("abcdef1", versions.workflows[0].workflow.commit.?);
+    try testing.expectEqualStrings("abcdef0", versions.workflows[2].workflow.commit.?);
+    try testing.expectEqualStrings("config", versions.items[2].slug.?);
     try testing.expectEqual(4, versions.attempts.len);
     try testing.expectEqualStrings("released", versions.attempts[1].status);
     try testing.expectEqualStrings("Change", versions.attempts[1].reason.?);
@@ -907,6 +907,46 @@ test "review leases and rework stay bound to the submitted task revision" {
     try testing.expectEqualStrings(failed.id.?, versions.reports[0].id);
     try testing.expectEqualStrings(failed.record.?.revision, versions.reports[0].revision);
     try testing.expect(versions.reports[0].check == .failed);
+    const compact = try perform(s, null, editor, .{ .op = .history, .id = id, .compact = true });
+    try testing.expect(compact.items.len == 0 and compact.workflows.len == 0 and compact.attempts.len == 0 and compact.reports.len == 0);
+    var lines = std.mem.splitScalar(u8, compact.body.?, '\n');
+    for (versions.items) |item| try testing.expectEqualStrings(item.revision, lines.next().?);
+    try testing.expect(lines.next() == null);
+}
+
+test "history preserves archived revisions and shows unpublished file edits first" {
+    const testing = std.testing;
+    var checkout: @import("TestProject.zig") = undefined;
+    const p = try checkout.open();
+    defer checkout.close();
+    const s = try State.open(p);
+    defer s.close();
+    const actor = Principal{ .name = "owner" };
+    const first = try p.publish(null, null, try Record.render(p.arena, p.io, "Original", .fact, ""));
+    const id = first.id;
+    try s.version(try p.read(id));
+    const second = try p.update(null, id, first.revision, &.{.{ .title = "Saved" }});
+    try s.version(try p.read(id));
+    const old = "# Old record\n\n- TYPE: retired\n";
+    const archived = try Record.revision(p.arena, old);
+    try s.write("INSERT INTO versions(id,revision,body) VALUES(?,?,?),(?,'','')", .{ id, archived, old, id });
+    const saved = try perform(s, null, actor, .{ .op = .history, .id = id, .compact = true });
+    try testing.expectEqualStrings(try std.mem.join(p.arena, "\n", &.{ second.revision, first.revision }), saved.body.?);
+    try testing.expectEqualStrings(archived, saved.archived[0]);
+
+    const current = try p.update(null, id, second.revision, &.{.{ .title = "External" }});
+    const full = try perform(s, null, actor, .{ .op = .history, .id = id });
+    try testing.expectEqual(3, full.items.len);
+    for (full.items, [_]Record.Summary{ current, second, first }) |item, expected| {
+        try testing.expectEqualStrings(expected.revision, item.revision);
+        try testing.expectEqualStrings(expected.title, item.title);
+    }
+    try testing.expectEqualStrings(archived, full.archived[0]);
+    const compact = try perform(s, null, actor, .{ .op = .history, .id = id, .compact = true });
+    try testing.expectEqualStrings(try std.mem.join(p.arena, "\n", &.{ current.revision, second.revision, first.revision }), compact.body.?);
+    try testing.expectEqualStrings(archived, compact.archived[0]);
+    const pinned = try perform(s, null, actor, .{ .op = .history, .id = id, .revision = archived });
+    try testing.expectEqualStrings(old, pinned.body.?);
 }
 
 test "a receipt failure rolls back the claim and retrying an empty poll cannot acquire work" {
@@ -959,7 +999,6 @@ test "a committed write intent survives restart, preserves a conflicting edit an
     try testing.expectEqualStrings(updated.summary.revision, (try p.read(id)).summary.revision);
     try s.write("INSERT INTO intent VALUES(1,?)", .{try s.encode(Intent{ .id = id, .base = old.summary.revision, .body = updated.text })});
     try recover(s, null);
-    var archived: std.ArrayList(Str) = .empty;
-    try testing.expectEqual(2, (try s.history(id, &archived)).len);
+    try testing.expectEqual(2, (try s.history(id, false)).items.len);
     try testing.expect(try s.get("SELECT body FROM intent", .{}) == null);
 }

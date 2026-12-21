@@ -45,8 +45,13 @@ pub fn send(c: Session, request: api.Request) !api.Reply {
     return api.perform(s, reg, .{ .name = c.actor }, r);
 }
 
-pub fn sendList(c: Session, out: Output, request: api.Request) !api.Reply {
-    if (!out.tty or out.quiet or !try c.shared()) return c.send(request);
+pub fn sendForOutput(c: Session, out: Output, request: api.Request) !api.Reply {
+    const compact = switch (request.op) {
+        .history => out.quiet and !out.json,
+        .list, .suggestions => out.tty and !out.quiet and try c.shared(),
+        else => false,
+    };
+    if (!compact) return c.send(request);
     var r = request;
     r.compact = true;
     return c.send(r) catch |err| switch (err) {

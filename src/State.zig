@@ -4,6 +4,7 @@ const sql = @import("sqlite");
 const sqlite = @import("sqlite.zig");
 const Project = @import("Project.zig");
 const Record = @import("Record.zig");
+const Workflow = @import("Workflow.zig");
 const Str = []const u8;
 const Io = std.Io;
 fn eq(a: Str, b: Str) bool {
@@ -139,26 +140,64 @@ fn supportedType(body: Str) bool {
     return true;
 }
 
-pub fn history(s: State, record_id: Str, archived: *std.ArrayList(Str)) ![]const Record {
+const History = struct {
+    items: []const Record.Summary,
+    workflows: []const Workflow.TaskState,
+    revisions: []const Str,
+    archived: []const Str,
+};
+
+fn copyStrings(arena: std.mem.Allocator, value: anytype) !@TypeOf(value) {
+    var result = value;
+    inline for (@typeInfo(@TypeOf(value)).@"struct".field_names) |name| {
+        const field = @field(value, name);
+        if (@TypeOf(field) == Str) @field(result, name) = try arena.dupe(u8, field);
+        if (@TypeOf(field) == ?Str) {
+            if (field) |text| @field(result, name) = try arena.dupe(u8, text);
+        }
+    }
+    return result;
+}
+
+pub fn history(s: State, record_id: Str, compact: bool) !History {
     const p = s.project;
-    var list: std.ArrayList(Record) = .empty;
+    const current = try p.readIfPresent(record_id);
+    const known: Record.ActionMap = if (!compact and current != null) try current.?.actionMap(p.arena) else .empty;
+    var scratch = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer scratch.deinit();
+    var list: std.ArrayList(Record.Summary) = .empty;
+    var workflows: std.ArrayList(Workflow.TaskState) = .empty;
+    var revisions: std.ArrayList(Str) = .empty;
+    var archived: std.ArrayList(Str) = .empty;
     const q = try s.prepare("SELECT revision,body FROM versions WHERE id=? AND revision!='' ORDER BY seq DESC", .{record_id});
     defer _ = sql.sqlite3_finalize(q);
     while (try sqlite.step(q)) {
-        const revision = try sqlite.copyColumn(p.arena, q, 0);
+        const revision = try sqlite.column(q, 0);
         const body = try sqlite.column(q, 1);
         if (!supportedType(body)) {
-            try archived.append(p.arena, revision);
+            try archived.append(p.arena, try p.arena.dupe(u8, revision));
             continue;
         }
-        const record = try Record.parse(p.arena, record_id, try p.arena.dupe(u8, body), revision);
-        try list.append(p.arena, record);
+        if (compact) {
+            try revisions.append(p.arena, try p.arena.dupe(u8, revision));
+            continue;
+        }
+        defer _ = scratch.reset(.retain_capacity);
+        const record = try Record.parseWithActions(scratch.allocator(), record_id, body, revision, .recorded, known);
+        try list.append(p.arena, try copyStrings(p.arena, record.summary));
+        if (record.summary.type == .task) try workflows.append(p.arena, .{ .id = record_id, .workflow = try copyStrings(p.arena, try Workflow.parse(record)) });
     }
-    if (try p.readIfPresent(record_id)) |r| if (list.items.len == 0 or !eq(list.items[0].summary.revision, r.summary.revision)) {
-        try list.insert(p.arena, 0, r);
+    const latest: ?Str = if (revisions.items.len != 0) revisions.items[0] else if (list.items.len != 0) list.items[0].revision else null;
+    if (current) |r| if (latest == null or !eq(latest.?, r.summary.revision)) {
+        if (compact) {
+            try revisions.insert(p.arena, 0, r.summary.revision);
+        } else {
+            try list.insert(p.arena, 0, r.summary);
+            if (r.summary.type == .task) try workflows.insert(p.arena, 0, .{ .id = record_id, .workflow = try Workflow.parse(r) });
+        }
     };
-    if (list.items.len == 0 and archived.items.len == 0) return error.MissingRecord;
-    return list.items;
+    if (current == null and latest == null and archived.items.len == 0) return error.MissingRecord;
+    return .{ .items = list.items, .workflows = workflows.items, .revisions = revisions.items, .archived = archived.items };
 }
 
 pub fn active(s: State, task: Str) !?Str {
