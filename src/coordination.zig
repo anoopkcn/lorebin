@@ -287,9 +287,11 @@ fn taskHistory(s: State, id: Str, reply: *Reply) !void {
     reply.reports = reports.items;
 }
 
-pub fn activeAttempts(s: State, ids_only: bool) !std.StringHashMapUnmanaged(?Attempt) {
+const ActiveAttempts = std.StringArrayHashMapUnmanaged(?Attempt);
+
+pub fn activeAttempts(s: State, ids_only: bool) !ActiveAttempts {
     const p = s.project;
-    var active: std.StringHashMapUnmanaged(?Attempt) = .empty;
+    var active: ActiveAttempts = .empty;
     const q = try s.prepare("SELECT id,task,actor,number,expiry,status,revision FROM attempts WHERE status='active' AND expiry>?", .{s.now()});
     defer _ = sql.sqlite3_finalize(q);
     while (try sqlite.step(q)) {
@@ -303,11 +305,32 @@ pub fn activeAttempts(s: State, ids_only: bool) !std.StringHashMapUnmanaged(?Att
     return active;
 }
 
+pub const TaskFilter = struct {
+    actor: Principal,
+    request: *const Request,
+    active: ActiveAttempts,
+
+    pub fn includes(filter: *const TaskFilter, id: Str, blocked: bool, flow: Workflow) bool {
+        const r = filter.request;
+        if (r.id) |expected| if (!eq(expected, id)) return false;
+        if (r.blocked and !blocked) return false;
+        if (r.needs_me and (flow.phase != .submitted or blocked or @backingInt(filter.actor.role) < @backingInt(Role.editor))) return false;
+        if ((r.ready or r.op == .claim) and !flow.eligible(filter.actor.name)) return false;
+        if (r.op == .claim and r.review != (flow.phase == .review)) return false;
+        const lease = filter.active.get(id) orelse return !r.mine;
+        const a = lease orelse return false;
+        return !r.mine or eq(a.actor, filter.actor.name);
+    }
+};
+
 fn listTasks(s: State, actor: Principal, r: Request) !Reply {
     const p = s.project;
     const ready = r.ready or r.op == .claim;
     var states: index.ListStates = .empty;
     var flows: index.Workflows = .empty;
+    const filter: TaskFilter = .{ .actor = actor, .request = &r, .active = try activeAttempts(s, ready) };
+    const compact_status = r.op == .status and r.compact;
+    var counts: Record.Counts = undefined;
     const rows = try index.list(p, .{
         .kind = .task,
         .task_status = if (r.all) null else "OPEN",
@@ -316,32 +339,27 @@ fn listTasks(s: State, actor: Principal, r: Request) !Reply {
         .file = r.file,
         .descending = r.descending,
         .sort_by = if (r.updated) .updated else .created,
-        .current_only = true,
-        .states = &states,
-        .workflows = &flows,
+        .ids = if (compact_status or r.mine) filter.active.keys() else null,
+        .counts_by_kind = if (compact_status) &counts else null,
+        .states = if (compact_status) null else &states,
+        .workflows = if (compact_status) null else &flows,
+        .tasks = if (compact_status) null else &filter,
+        .reviews_only = r.needs_me or (r.op == .claim and r.review),
+        .limit = if (r.op == .claim) 1 else r.limit,
     });
-    const active = try activeAttempts(s, ready);
-    var list: std.ArrayList(Record.Summary) = .empty;
     var attempts: std.ArrayList(Attempt) = .empty;
-    var workflows: std.ArrayList(TaskState) = .empty;
     for (rows) |row| {
-        if (r.id) |id| if (!eq(id, row.id)) continue;
-        const blocked = states.get(row.id) == .blocked;
-        if (r.blocked and !blocked) continue;
-        const flow = flows.get(row.id).?;
-        if (r.needs_me and (flow.phase != .submitted or blocked or @backingInt(actor.role) < @backingInt(Role.editor))) continue;
-        if (ready and !flow.eligible(actor.name)) continue;
-        if (r.op == .claim and r.review != (flow.phase == .review)) continue;
-        if (active.get(row.id)) |entry| {
-            const a = entry orelse continue;
-            if (r.mine and !eq(a.actor, actor.name)) continue;
-            try attempts.append(p.arena, a);
-        } else if (r.mine) continue;
-        try list.append(p.arena, row);
-        try workflows.append(p.arena, .{ .id = row.id, .workflow = flow, .blocked = blocked });
-        if (r.op == .claim or list.items.len >= (r.limit orelse std.math.maxInt(usize))) break;
+        if (filter.active.get(row.id) orelse null) |a| try attempts.append(p.arena, a);
     }
-    return .{ .items = list.items, .attempts = attempts.items, .workflows = workflows.items };
+    if (compact_status) return .{
+        .overview = .{ .items = .{ .counts = .{ .tasks = counts.get(.task) } } },
+        .attempts = attempts.items,
+    };
+    const workflows = try p.arena.alloc(TaskState, rows.len);
+    for (rows, workflows) |row, *task| {
+        task.* = .{ .id = row.id, .workflow = flows.get(row.id).?, .blocked = states.get(row.id) == .blocked };
+    }
+    return .{ .items = rows, .attempts = attempts.items, .workflows = workflows };
 }
 
 fn authoritative(s: State, rec: Record) !void {
@@ -828,6 +846,40 @@ pub fn perform(s: State, registry: ?Registry, actor: Principal, r: Request) anye
     try s.exec("COMMIT");
     try recover(s, registry);
     return reply;
+}
+
+test "limits follow eligibility and compact status includes every open task" {
+    const testing = std.testing;
+    var checkout: @import("TestProject.zig") = undefined;
+    const p = try checkout.open();
+    defer checkout.close();
+    const s = try State.open(p);
+    defer s.close();
+    const actor = Principal{ .name = "owner" };
+    for (0..3) |_| _ = try p.createRecord(null, "Build", .task, "");
+    const tasks = (try perform(s, null, actor, .{ .op = .list })).items;
+    const first = try perform(s, null, actor, .{ .op = .claim, .id = tasks[0].id });
+    const other = Principal{ .name = "worker" };
+    _ = try perform(s, null, other, .{ .op = .claim, .id = tasks[1].id });
+    const request = Request{ .op = .list, .ready = true, .limit = 1 };
+    const ready = try perform(s, null, actor, request);
+    try testing.expectEqual(1, ready.items.len);
+    try testing.expectEqualStrings(tasks[2].id, ready.items[0].id);
+    const mine = try perform(s, null, actor, .{ .op = .list, .mine = true, .descending = true, .limit = 1 });
+    try testing.expectEqualStrings(first.id.?, mine.attempts[0].id);
+    const full = try perform(s, null, actor, .{ .op = .status });
+    const compact = try perform(s, null, actor, .{ .op = .status, .compact = true });
+    try testing.expectEqual(3, compact.overview.?.items.counts.tasks);
+    try testing.expectEqualDeep(full.attempts, compact.attempts);
+    try testing.expectEqual(0, compact.items.len);
+    const overview = (try perform(s, null, actor, .{ .op = .overview, .limit = 1 })).overview.?;
+    try testing.expectEqual(1, overview.items.tasks.len);
+    try testing.expectEqual(3, overview.items.counts.tasks);
+    try p.meta.deleteTree(p.io, "cache");
+    try p.meta.writeFile(p.io, .{ .sub_path = "cache", .data = "" });
+    try testing.expectEqualDeep(ready.items, (try perform(s, null, actor, request)).items);
+    const next = try perform(s, null, actor, .{ .op = .claim });
+    try testing.expectEqualStrings(tasks[2].id, next.record.?.id);
 }
 
 test "a task retains its timeline and custom metadata through completion and reopening" {

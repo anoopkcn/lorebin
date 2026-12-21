@@ -48,6 +48,7 @@ pub fn send(c: Session, request: api.Request) !api.Reply {
 pub fn sendForOutput(c: Session, out: Output, request: api.Request) !api.Reply {
     const compact = switch (request.op) {
         .history => out.quiet and !out.json,
+        .status => true,
         .list, .suggestions => out.tty and !out.quiet and try c.shared(),
         else => false,
     };

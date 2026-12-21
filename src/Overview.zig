@@ -101,10 +101,14 @@ pub fn load(s: State, registry: ?Registry, actor: api.Principal, r: api.Request)
     const result = &overview.items;
     var states: index.ListStates = .empty;
     var workflows: index.Workflows = .empty;
+    var counts: Record.Counts = undefined;
+    const count_tasks = r.limit != null and !r.all and !r.needs_me and (r.kind == null or r.kind == .task) and r.tag == null and r.file == null;
     const items: []const Record.Summary = if (r.needs_me and r.kind != null and r.kind != .task) &.{} else try index.list(p, .{
         .kind = if (!r.all and r.kind == null) .task else r.kind,
         .task_status = if (r.all) null else "OPEN",
-        .current_only = !r.all,
+        .current_only = !r.all and !count_tasks,
+        .limit = if (count_tasks) r.limit else null,
+        .counts_by_kind = if (count_tasks) &counts else null,
         .descending = r.descending,
         .tag = r.tag,
         .file = r.file,
@@ -158,6 +162,7 @@ pub fn load(s: State, registry: ?Registry, actor: api.Principal, r: api.Request)
             try records.append(p.arena, row);
         }
     }
+    if (count_tasks) result.counts.tasks = counts.get(.task);
     if (r.needs_me and actor.role != .reader) {
         const plans = try @import("attention.zig").select(p, r.context);
         for (plans) |plan| {

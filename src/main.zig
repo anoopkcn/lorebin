@@ -2436,10 +2436,11 @@ fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
         .status => {
             const url = try s.setting("url");
             const mode: Str = if (url != null) "joined" else if (reply.authority != null) "host" else "standalone";
-            if (out.json) return out.result(.{ .mode = mode, .url = url, .project = reply.project, .generation = reply.generation, .actor = reply.actor, .open = reply.items.len, .attempts = reply.attempts });
+            const open = if (reply.overview) |view| view.items.counts.tasks else reply.items.len;
+            if (out.json) return out.result(.{ .mode = mode, .url = url, .project = reply.project, .generation = reply.generation, .actor = reply.actor, .open = open, .attempts = reply.attempts });
             try w.print("Mode      {s}\n", .{mode});
             if (url) |address| try w.print("Service   {s}\n", .{address});
-            try w.print("Project   {s}\nAgent     {s}\nOpen      {d}\nClaimed   {d}\n", .{ reply.project orelse "local", reply.actor.?, reply.items.len, reply.attempts.len });
+            try w.print("Project   {s}\nAgent     {s}\nOpen      {d}\nClaimed   {d}\n", .{ reply.project orelse "local", reply.actor.?, open, reply.attempts.len });
             for (reply.attempts) |a| try w.print("{s}  {s}  {s}\n", .{ a.task, a.id, a.actor });
         },
         .finish, .report, .reopen => return out.saved(reply.record.?),

@@ -64,13 +64,16 @@ pub const Filter = struct {
     tag: ?Str = null,
     file: ?Str = null,
     ref: ?Str = null,
+    ids: ?[]const Str = null,
     limit: ?usize = null,
     states: ?*ListStates = null,
     workflows: ?*Workflows = null,
+    tasks: ?*const @import("coordination.zig").TaskFilter = null,
     reviews_only: bool = false,
     counts_by_kind: ?*Record.Counts = null,
 
     fn needsReplacements(filter: Filter) bool {
+        if (filter.kind == .task and (!filter.current_only or filter.counts_by_kind == null)) return false;
         return filter.states != null or filter.current_only or (filter.ref == null and (filter.kind == null or filter.kind == .rule));
     }
 
@@ -110,6 +113,7 @@ pub fn list(project: Project, filter: Filter) ![]const Record.Summary {
             }
             if (filter.counts_by_kind) |counts| counts.getPtr(record.summary.type).* += 1;
             if (filter.kind) |kind| if (record.summary.type != kind) continue;
+            if (filter.ids) |ids| if (!contains(ids, record.summary.id)) continue;
             if (filter.tag) |tag| if (!contains(record.tags, tag)) continue;
             if (filter.file) |file| if (!contains(record.files, file)) continue;
             if (filter.ref) |ref| if (!mem.eql(u8, record.summary.slug orelse "", ref) and !mem.startsWith(u8, record.summary.id, ref)) continue;
@@ -121,12 +125,13 @@ pub fn list(project: Project, filter: Filter) ![]const Record.Summary {
                 break;
             };
             if (filter.ready and blocked) continue;
-            try filter.noteState(project.arena, record.summary.id, replacements, blocked);
             if (filter.workflows) |flows| if (record.summary.type == .task) {
                 const flow = try Workflow.parse(record.*);
                 if (filter.reviews_only and flow.review == .none) continue;
+                if (filter.tasks) |tasks| if (!tasks.includes(record.summary.id, blocked, flow)) continue;
                 try flows.put(project.arena, record.summary.id, flow);
             };
+            try filter.noteState(project.arena, record.summary.id, replacements, blocked);
             try results.append(project.arena, replacements.annotate(record.summary));
         }
         mem.sort(Record.Summary, results.items, filter, byTime);
@@ -176,31 +181,49 @@ fn listRows(db: *sql.sqlite3, arena: mem.Allocator, filter: Filter) ![]const Rec
     else
         "?5 IS NULL";
     const direction: Str = if (filter.descending) "DESC" else "ASC";
+    const show_blocked = filter.states != null and !filter.ready;
     const workflow_column = if (filter.workflows != null) ", workflow" else "";
     const query = try arena.printSentinel(
         \\SELECT id, revision, title, kind, status, slug, created, updated{s}{s} FROM records r
         \\WHERE (?1 IS NULL OR kind = ?1) AND (?2 IS NULL OR kind != 'task' OR status = ?2){s}
-        \\AND {s} AND {s} AND {s}{s}
+        \\AND {s} AND {s} AND {s}{s}{s}
         \\ORDER BY {s} {s}, id {s}
-    , .{ if (filter.states != null) ", kind = 'task' AND " ++ blocked else "", workflow_column, if (filter.ready) " AND NOT " ++ blocked else "", tag, file, reference, if (filter.reviews_only) " AND workflow IS NOT NULL" else "", @tagName(filter.sort_by), direction, direction }, 0);
+    , .{
+        if (show_blocked) ", kind = 'task' AND " ++ blocked else "",
+        workflow_column,
+        if (filter.ready) " AND NOT " ++ blocked else "",
+        tag,
+        file,
+        reference,
+        if (filter.reviews_only) " AND workflow IS NOT NULL" else "",
+        if (filter.ids != null) " AND id IN (SELECT value FROM json_each(?6))" else "",
+        @tagName(filter.sort_by),
+        direction,
+        direction,
+    }, 0);
     const stmt = try prepare(db, query);
     defer _ = sql.sqlite3_finalize(stmt);
     const kind: ?Str = if (filter.kind) |k| @tagName(k) else null;
     try sqlite.bindAll(stmt, .{ kind, filter.task_status, filter.tag, filter.file, filter.ref });
+    if (filter.ids) |ids| try bind(stmt, 6, try std.json.Stringify.valueAlloc(arena, ids, .{}));
     var results: std.ArrayList(Record.Summary) = .empty;
     const limit = filter.limit orelse std.math.maxInt(usize);
     while (results.items.len < limit and try step(stmt)) {
-        if (filter.current_only and replacements.by_predecessor.contains(try column(stmt, 0))) continue;
-        const row = try metadata.summary(arena, stmt);
-        try filter.noteState(arena, row.id, replacements, filter.states != null and sql.sqlite3_column_int(stmt, 8) != 0);
-        if (filter.workflows) |flows| if (row.type == .task) {
-            const data = try sqlite.optionalColumn(stmt, if (filter.states != null) 9 else 8);
-            const flow = if (data) |json|
+        const id = try column(stmt, 0);
+        if (filter.current_only and replacements.by_predecessor.contains(id)) continue;
+        const is_blocked = show_blocked and sql.sqlite3_column_int(stmt, 8) != 0;
+        var workflow: ?Workflow = null;
+        if (filter.workflows != null and mem.eql(u8, try column(stmt, 3), "task")) {
+            const data = try sqlite.optionalColumn(stmt, if (show_blocked) 9 else 8);
+            workflow = if (data) |json|
                 std.json.parseFromSliceLeaky(Workflow, arena, json, .{ .allocate = .alloc_always }) catch return error.CorruptIndex
             else
-                Workflow{ .phase = if (mem.eql(u8, row.status.?, "CLOSED")) .completed else .implementation };
-            try flows.put(arena, row.id, flow);
-        };
+                Workflow{ .phase = if (mem.eql(u8, try column(stmt, 4), "CLOSED")) .completed else .implementation };
+            if (filter.tasks) |tasks| if (!tasks.includes(id, is_blocked, workflow.?)) continue;
+        }
+        const row = try metadata.summary(arena, stmt);
+        try filter.noteState(arena, row.id, replacements, is_blocked);
+        if (workflow) |flow| try filter.workflows.?.put(arena, row.id, flow);
         try results.append(arena, replacements.annotate(row));
     }
     return results.items;
