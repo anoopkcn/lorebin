@@ -310,6 +310,7 @@ fn duplicateRows(db: *sql.sqlite3, project: Project, registry: ?Registry, title:
 
 pub const SimilarQuery = struct {
     title: Str,
+    limit: ?usize = null,
     files: []const Str = &.{},
     kind: ?Record.Kind = null,
     exclude: ?Str = null,
@@ -326,6 +327,19 @@ pub const SimilarMatch = struct {
     suggestion: ?*const Suggestion = null,
     priority: ContextQuery.MatchPriority = .none,
     score: usize = 0,
+
+    fn compare(m: SimilarMatch, priority: ContextQuery.MatchPriority, score: usize) std.math.Order {
+        if (m.priority != priority) return std.math.order(@backingInt(priority), @backingInt(m.priority));
+        return std.math.order(m.score, score);
+    }
+
+    pub fn stronger(a: SimilarMatch, b: SimilarMatch) bool {
+        return a.compare(b.priority, b.score) == .gt;
+    }
+
+    fn weakest(_: void, a: SimilarMatch, b: SimilarMatch) std.math.Order {
+        return a.compare(b.priority, b.score).differ() orelse mem.order(u8, b.id, a.id);
+    }
 
     fn fromRow(arena: mem.Allocator, stmt: *sql.sqlite3_stmt) !SimilarMatch {
         return .{
@@ -344,11 +358,15 @@ pub fn similar(project: Project, registry: ?Registry, request: SimilarQuery) ![]
 
 fn similarRows(db: *sql.sqlite3, project: Project, registry: ?Registry, request: SimilarQuery) ![]const SimilarMatch {
     const arena = project.arena;
-    var ranked: std.ArrayList(SimilarMatch) = .empty;
+    var ranked: std.PriorityQueue(SimilarMatch, void, SimilarMatch.weakest) = .empty;
     const query = try ContextQuery.parse(arena, request.title);
     var scorer = try ContextQuery.Scorer.init(query, try ftsApi(db));
     defer scorer.deinit();
-    const stmt = try prepare(db,
+    const stmt = try prepare(db, if (request.files.len == 0)
+        \\SELECT r.id, r.title, r.kind, r.status, r.revision, NULL
+        \\FROM docs CROSS JOIN records r ON r.doc = docs.rowid
+        \\WHERE docs MATCH ?1 AND r.id IS NOT ?3 AND (?4 IS NULL OR r.kind = ?4)
+    else
         \\WITH hits(doc, path) AS (
         \\  SELECT rowid, NULL FROM docs WHERE docs MATCH ?1
         \\  UNION
@@ -365,11 +383,20 @@ fn similarRows(db: *sql.sqlite3, project: Project, registry: ?Registry, request:
     try sqlite.bindAll(stmt, .{ try query.expression(), files_json, request.exclude, kind });
     const replacements: Replacements = if (request.kind == .task) .{} else try .readLinks(db, arena);
     while (try step(stmt)) {
-        if (replacements.by_predecessor.contains(try column(stmt, 0))) continue;
-        var hit = try scorer.scoreTitle(try column(stmt, 0), try column(stmt, 1));
-        if (try optionalColumn(stmt, 5)) |paths| {
+        const id = try column(stmt, 0);
+        if (replacements.by_predecessor.contains(id)) continue;
+        const paths = try optionalColumn(stmt, 5);
+        const full = ranked.items.len == request.limit;
+        var hit = try scorer.scoreTitle(id, try column(stmt, 1), !full);
+        if (full) {
+            const worst = ranked.peek() orelse continue;
+            const order = worst.compare(if (paths != null) .file else hit.priority, hit.score);
+            if (order == .gt or (order == .eq and !mem.lessThan(u8, id, worst.id))) continue;
+            hit = try scorer.explainTitle(id);
+        }
+        if (paths) |text| {
             hit.priority = .file;
-            var files = mem.tokenizeScalar(u8, paths, '\n');
+            var files = mem.tokenizeScalar(u8, text, '\n');
             while (files.next()) |path| try hit.reasons.append(arena, try arena.print("file {s}", .{path}));
         }
         if (hit.reasons.items.len == 0) continue;
@@ -377,7 +404,8 @@ fn similarRows(db: *sql.sqlite3, project: Project, registry: ?Registry, request:
         match.reasons = hit.reasons.items;
         match.priority = hit.priority;
         match.score = hit.score;
-        try ranked.append(arena, match);
+        if (full) _ = ranked.pop();
+        try ranked.push(arena, match);
     }
 
     const inbox = registry orelse return ranked.items;
@@ -386,7 +414,7 @@ fn similarRows(db: *sql.sqlite3, project: Project, registry: ?Registry, request:
     for (request.files) |path| try last_match.put(arena, path, 0);
     for (items, 1..) |*item, i| {
         if (mem.eql(u8, item.id, request.exclude_suggestion orelse "")) continue;
-        var hit = try scorer.scoreTitle(item.id, item.title);
+        var hit = try scorer.scoreTitle(item.id, item.title, true);
         if (last_match.count() != 0) {
             for ((try item.asRecord(project)).files) |path| {
                 const seen = last_match.getPtr(path) orelse continue;
@@ -397,7 +425,7 @@ fn similarRows(db: *sql.sqlite3, project: Project, registry: ?Registry, request:
             }
         }
         if (hit.reasons.items.len == 0) continue;
-        try ranked.append(arena, .{
+        try ranked.push(arena, .{
             .id = item.id,
             .title = item.title,
             .type = item.type,
@@ -800,6 +828,29 @@ test "list states agree with and without the index" {
             try testing.expectEqual(Record.Counts.initDefault(0, .{ .task = 1, .fact = if (current) 2 else 3 }), counts);
         }
     }
+}
+
+test "limited similar search preserves score, ID tie breaks and file explanations" {
+    const testing = std.testing;
+    var tmp: TestProject = undefined;
+    const project = try tmp.open();
+    defer tmp.close();
+    _ = try project.createRecord(null, "Pilot", .fact, "");
+    const left = try project.createRecord(null, "Pilot rollout", .fact, "");
+    const right = try project.createRecord(null, "Pilot rollout", .fact, "");
+    const file = try project.createRecord(null, "Settings", .fact, "- FILES: src/main.zig\n");
+    _ = try sync.refresh(project, &.{});
+    const query: SimilarQuery = .{ .title = "pilot rollout", .limit = 1 };
+    const best = try similar(project, null, query);
+    try testing.expectEqual(1, best.len);
+    try testing.expectEqualStrings(if (mem.lessThan(u8, left.id, right.id)) left.id else right.id, best[0].id);
+    try testing.expectEqual(2, best[0].reasons.len);
+    var filtered = query;
+    filtered.files = &.{"src/main.zig"};
+    const by_file = try similar(project, null, filtered);
+    try testing.expectEqual(1, by_file.len);
+    try testing.expectEqualStrings(file.id, by_file[0].id);
+    try testing.expectEqualStrings("file src/main.zig", by_file[0].reasons[0]);
 }
 
 test "recall combines distinct terms from previews and fully scored records before limiting results" {

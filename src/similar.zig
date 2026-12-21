@@ -54,20 +54,15 @@ const Match = struct {
         }
         var rev: Revision = .{ .hit = hit };
         try rev.locations.append(arena, loc);
-        if (stronger(hit, m.best)) {
+        if (hit.stronger(m.best)) {
             m.best = hit;
             try m.revisions.insert(arena, 0, rev);
         } else try m.revisions.append(arena, rev);
     }
 
-    fn stronger(a: index.SimilarMatch, b: index.SimilarMatch) bool {
-        if (a.priority != b.priority) return @backingInt(a.priority) < @backingInt(b.priority);
-        return a.score > b.score;
-    }
-
     fn before(_: void, a: Match, b: Match) bool {
-        if (stronger(a.best, b.best)) return true;
-        if (stronger(b.best, a.best)) return false;
+        if (a.best.stronger(b.best)) return true;
+        if (b.best.stronger(a.best)) return false;
         if (a.project.local != b.project.local) return a.project.local;
         const order = mem.order(u8, a.project.id orelse "", b.project.id orelse "");
         if (order != .eq) return order == .lt;
@@ -200,27 +195,31 @@ pub fn find(init: std.process.Init, current: ?Project, registry: ?Registry, requ
     const selection = request.selection;
     const here = if (current) |p| p.id else null;
     const external_id = if (request.external) |p| p.id else null;
+    const limit = request.limit orelse 10;
     var c: Collector = .{ .arena = arena, .query = request.query, .exclude_project = external_id orelse here orelse "" };
     var mode = selection.mode orelse .local;
     if (selection.mode == null and here != null and registry != null)
         mode = if (try registry.?.searchScope(current.?, null) == .connected) .connected else .worktrees;
     if ((mode == .connected or mode == .worktrees) and here == null) return error.LegacyProject;
     if (current != null and (mode != .projects or selection.projects.contains(here orelse ""))) {
+        const trees: []const Registry.Worktree = if (mode != .local and here != null and registry != null)
+            try registry.?.worktrees(current.?)
+        else
+            &.{};
+        if (trees.len == 0) c.query.limit = limit;
         try c.collect(current.?, if (here != null) registry else null, true, null);
         if (here != null and registry == null) try c.skip(here, current.?.path, error.RegistryUnavailable);
-        if (mode != .local and here != null and registry != null) {
-            const r = registry.?;
-            for (try r.worktrees(current.?)) |tree| {
-                const p = try r.checkout(here.?, tree.path, tree.key) orelse {
-                    try c.skip(here, tree.path, error.ProjectUnavailable);
-                    continue;
-                };
-                defer p.close();
-                try c.collect(p, null, true, tree.key);
-            }
+        for (trees) |tree| {
+            const p = try registry.?.checkout(here.?, tree.path, tree.key) orelse {
+                try c.skip(here, tree.path, error.ProjectUnavailable);
+                continue;
+            };
+            defer p.close();
+            try c.collect(p, null, true, tree.key);
         }
     }
     if (registry) |r| {
+        c.query.limit = limit;
         const targets: []const Str = switch (mode) {
             .local, .worktrees => &.{},
             .projects => selection.projects.keys(),
@@ -239,7 +238,7 @@ pub fn find(init: std.process.Init, current: ?Project, registry: ?Registry, requ
         }
     }
     mem.sort(Match, c.matches.items, {}, Match.before);
-    const matches = c.matches.items[0..@min(request.limit orelse 10, c.matches.items.len)];
+    const matches = c.matches.items[0..@min(limit, c.matches.items.len)];
     if (c.worktrees.items.len > 1) try c.addCopies(registry.?, current.?, matches);
     for (matches) |m| {
         for (m.revisions.items) |rev| {

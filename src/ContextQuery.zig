@@ -399,9 +399,13 @@ pub const Scorer = struct {
         try s.fieldText(title, "title", Weight.title);
     }
 
-    pub fn scoreTitle(s: *Scorer, id: Str, title: Str) !Hit {
+    pub fn scoreTitle(s: *Scorer, id: Str, title: Str, explain: bool) !Hit {
         try s.beginRecord(title);
-        return s.finish(id);
+        return s.finish(id, if (explain) .title else .rank);
+    }
+
+    pub fn explainTitle(s: *Scorer, id: Str) !Hit {
+        return s.finish(id, .title);
     }
 
     pub fn scorePassage(s: *Scorer, text: Str) ![]const Evidence {
@@ -425,12 +429,12 @@ pub const Scorer = struct {
             try s.fieldText(section.heading, "heading", weight);
             try s.fieldText(section.text, if (weight == Weight.key) section.heading else "body", weight);
         }
-        var hit = try s.finish(record.summary.id);
+        var hit = try s.finish(record.summary.id, .record);
         if (hit.reasons.items.len == 0) try hit.reasons.append(s.query.arena, "full-text match");
         return hit;
     }
 
-    fn finish(s: *Scorer, id: Str) !Hit {
+    fn finish(s: *Scorer, id: Str, mode: enum { record, title, rank }) !Hit {
         const arena = s.query.arena;
         var hit = Hit{ .id = id };
         const terms = s.query.terms.items;
@@ -446,16 +450,17 @@ pub const Scorer = struct {
                 }
                 if (!complete) continue;
             }
-            try hit.locations.add(arena, best.positions.items, term.part, i);
+            if (mode == .record) try hit.locations.add(arena, best.positions.items, term.part, i);
             const own_id = term.reference and mem.eql(u8, term.raw, hit.id);
             if (best.weight == 0 and !own_id) continue;
             if (term.reference) {
                 if (hit.priority != .id) hit.priority = if (own_id) .id else .reference;
-                try hit.reasons.append(arena, try arena.print("reference {s}", .{term.raw}));
+                if (mode != .rank) try hit.reasons.append(arena, try arena.print("reference {s}", .{term.raw}));
                 continue;
             }
             if (!term.part and best.exact and hit.priority == .text) hit.priority = .exact;
             hit.score += if (term.part) best.weight / 2 else best.weight;
+            if (mode == .rank) continue;
             const reason = if (term.part and best.exact)
                 try arena.print("identifier part {s} ({s})", .{ term.raw, best.field })
             else if (best.exact)
