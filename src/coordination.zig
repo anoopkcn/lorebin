@@ -547,7 +547,7 @@ fn changeAttempt(s: State, registry: ?Registry, actor: Principal, r: Request) !R
 fn authorize(actor: Principal, op: Operation) !void {
     const minimum: Role = switch (op) {
         .timeline, .list, .overview, .inspect, .history, .snapshot, .status, .policy => .reader,
-        .change_action, .claim, .renew, .report, .finish, .release, .request_changes, .suggest, .withdraw, .suggestions, .reply, .events => .worker,
+        .create, .change_action, .claim, .renew, .report, .finish, .release, .request_changes, .suggest, .withdraw, .suggestions, .reply, .events => .worker,
         else => .editor,
     };
     if (@backingInt(actor.role) < @backingInt(minimum)) return error.AccessDenied;
@@ -634,9 +634,10 @@ fn handleSuggestion(s: State, registry: ?Registry, actor: Principal, r: Request)
         return .{ .id = item.id };
     }
     if (try s.acceptance() == .disabled) return error.AcceptanceDisabled;
-    if (item.kind == .rule and (actor.role != .owner or r.kind != .rule)) return error.RuleApproval;
+    if (item.kind == .rule and r.kind != .rule) return error.RuleApproval;
     const id = try Project.newId(p.arena, p.io);
     const rec = try Record.parse(p.arena, id, item.body.?, null);
+    if (actor.role != .owner and changesRule(rec)) return error.RuleOwner;
     const body = @intFromPtr(rec.sections[0].text.ptr) - @intFromPtr(rec.text.ptr);
     const text = try p.arena.print("{s}- SUGGESTION: {s}\n{s}", .{ rec.text[0..body], item.id, rec.text[body..] });
     try s.write("UPDATE proposals SET status='accepted',record=? WHERE id=?", .{ id, item.id });
@@ -645,6 +646,11 @@ fn handleSuggestion(s: State, registry: ?Registry, actor: Principal, r: Request)
     try created.put(p.arena, "suggestion", item.id);
     try created.put(p.arena, "sender", item.actor);
     return stage(s, registry, null, try accepted.withAction(p.arena, created));
+}
+
+fn changesRule(rec: Record) bool {
+    if (rec.summary.type == .rule) for (rec.links) |link| if (link.kind == .SUPERSEDES or link.kind == .OVERRIDES) return true;
+    return false;
 }
 
 fn apply(s: State, registry: ?Registry, actor: Principal, r: Request) !Reply {
@@ -693,7 +699,7 @@ fn apply(s: State, registry: ?Registry, actor: Principal, r: Request) !Reply {
             const text = r.text orelse return error.InvalidInput;
             const rec = try Record.parse(p.arena, id, text, null);
             try Workflow.validateWrite(old, rec);
-            if (rec.summary.type == .rule and actor.role != .owner) return error.RuleApproval;
+            if (actor.role != .owner and rec.summary.type == .rule and (old != null or changesRule(rec))) return error.RuleOwner;
             const prior = old orelse {
                 if (rec.actions.len != 0) return error.InvalidInput;
                 if (rec.summary.type == .task and !rec.taskHasStatus("OPEN")) return error.InvalidInput;
@@ -909,6 +915,41 @@ test "a task retains its timeline and custom metadata through completion and reo
     try testing.expectEqualStrings("close", reopened.actions[2].action);
     try testing.expectEqualStrings(reopened.actions[1].revision, reopened.actions[3].revision);
     try testing.expectError(error.InvalidInput, perform(s, null, actor, .{ .op = .update, .id = id, .revision = reopened.summary.revision, .text = text }));
+}
+
+test "workers and editors can add every type but only the owner changes a rule" {
+    const testing = std.testing;
+    var checkout: @import("TestProject.zig") = undefined;
+    const p = try checkout.open();
+    defer checkout.close();
+    const s = try State.open(p);
+    defer s.close();
+    const editor = Principal{ .name = "editor", .role = .editor };
+    const alice = Principal{ .name = "alice", .role = .worker };
+    for (std.enums.values(Record.Kind)) |kind| {
+        const text = try Record.render(p.arena, p.io, "Added", kind, "- SUBJECT: retries\n");
+        for ([_]Principal{ alice, editor }) |actor| {
+            const added = try perform(s, null, actor, .{ .op = .create, .text = text });
+            if (kind != .rule) continue;
+            const old = try p.read(added.id.?);
+            try testing.expectError(error.RuleOwner, perform(s, null, editor, .{ .op = .update, .id = old.summary.id, .revision = old.summary.revision, .text = old.text }));
+            for ([_]Str{ "SUPERSEDES", "OVERRIDES" }) |verb| {
+                const context: Str = if (eq(verb, "OVERRIDES")) "- CONTEXT: os=macos\n" else "";
+                const link = try p.arena.print("- SUBJECT: retries\n{s}- {s}: {s}\n", .{ context, verb, old.summary.id });
+                const change = try Record.render(p.arena, p.io, "Changed", .rule, link);
+                try testing.expectError(error.RuleOwner, perform(s, null, actor, .{ .op = .create, .text = change }));
+                const suggestion = (try perform(s, null, alice, .{ .op = .suggest, .text = change })).id.?;
+                try testing.expectError(error.RuleOwner, perform(s, null, editor, .{ .op = .accept, .id = suggestion, .kind = .rule }));
+            }
+        }
+        try testing.expectError(error.AccessDenied, perform(s, null, .{ .name = "reader", .role = .reader }, .{ .op = .create, .text = text }));
+    }
+    const rule = try Record.render(p.arena, p.io, "Suggested", .rule, "");
+    const suggestion = (try perform(s, null, alice, .{ .op = .suggest, .text = rule })).id.?;
+    try testing.expectError(error.AccessDenied, perform(s, null, alice, .{ .op = .accept, .id = suggestion, .kind = .rule }));
+    try testing.expectError(error.RuleApproval, perform(s, null, editor, .{ .op = .accept, .id = suggestion }));
+    const accepted = try perform(s, null, editor, .{ .op = .accept, .id = suggestion, .kind = .rule });
+    try testing.expectEqual(Record.Kind.rule, accepted.record.?.type);
 }
 
 test "review leases and rework stay bound to the submitted task revision" {

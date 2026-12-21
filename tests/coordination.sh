@@ -264,7 +264,17 @@ LOREBIN_TOKEN="$beta" "$bin" --root copy show "$task" --json | jq -e '.result.re
 reject 4 env LOREBIN_TOKEN="$beta" "$bin" --root local project --join "$url"
 reject 1 reader claim
 reject 4 west add --type fact "Restricted derivation" --source "$(cat local/.lorebin/id)/$begin"
-reject 1 east add "Direct write"
+reject 1 reader add "Direct write"
+for type in task note fact rule; do
+    added=$(east add "Worker $type" --type "$type")
+    reader show "$added" --full --json | jq -e --arg type "$type" '.result.memory.type == $type' >/dev/null
+    revision=$(host show "$added" --json | jq -er .result.record.revision)
+    if test "$type" = rule; then
+        reject 1 east add "Replacement" --type rule --supersedes "$added"
+        reject 1 west edit "$added" --title "Changed"
+    fi
+    host remove "$added" --revision "$revision" >/dev/null
+done
 reject 1 east policy --grant mallory --role owner
 reject 1 east project --fork
 east claim --request-id a --agent forged --json >a &
@@ -389,6 +399,12 @@ west list --inbox --json | jq -e '.result | length == 2 and all(.actor == "alpha
 test "$own" = "$(west list --outbox --quiet)"
 test -z "$(east list --inbox --all --quiet)"
 west list --all --json | jq -e --arg own "$own" '.result.suggestions | any(.id == $own and .direction == "sent")' >/dev/null
+rule=$(east add "Suggested rule" --type rule --inbox)
+west list --needs-me --json | jq -e --arg id "$rule" '.result.suggestions | any(.id == $id)' >/dev/null
+reject 2 west accept "$rule"
+added=$(west accept "$rule" --type rule --quiet)
+revision=$(host show "$added" --json | jq -er .result.record.revision)
+host remove "$added" --revision "$revision" >/dev/null
 host policy --offline 60 >/dev/null
 east sync >/dev/null
 stop

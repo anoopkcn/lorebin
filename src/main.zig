@@ -284,6 +284,7 @@ pub fn main(init: std.process.Init) !u8 {
         error.InvalidSlug => return fail(2, "Use lowercase letters, digits and internal hyphens for a slug. Full IDs are reserved."),
         error.NotPending => return fail(4, "This action requires a pending suggestion."),
         error.AcceptanceDisabled => return fail(2, "Acceptance is disabled in this checkout. See 'lorebin policy'."),
+        error.RuleOwner => return fail(1, "Only the project owner can edit, replace or override a rule. Add a separate rule or suggest the change with --inbox."),
         error.RuleApproval => return fail(2, "This would approve a rule. Leave it pending unless the choice is authorized. Use --type rule only for an approved choice."),
         error.RuleTarget => return fail(2, "Choose a local task or fact for --into. Rules require separate review."),
         error.StaleMerge => return fail(5, "The checkout, Git state, record or evidence changed. Run 'accept ID --into RECORD --preview' again."),

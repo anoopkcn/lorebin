@@ -267,7 +267,7 @@ fn sharedSuggestions(rows: *Rows, s: State, actor: api.Principal, r: api.Request
     defer _ = sql.sqlite3_finalize(q);
     for (items) |item| {
         const sent = mem.eql(u8, item.actor, actor.name);
-        if (r.needs_me and (actor.role == .worker or (item.kind == .rule and actor.role != .owner))) continue;
+        if (r.needs_me and actor.role == .worker) continue;
         try sqlite.bind(q, 3, item.id);
         if (!try sqlite.step(q)) return error.CorruptIndex;
         try rows.append(arena, .{

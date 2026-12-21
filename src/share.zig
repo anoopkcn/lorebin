@@ -304,7 +304,7 @@ fn fetch(s: State, url: Str, token: Str, r: api.Request) !api.Reply {
     };
     const envelope = s.decode(Envelope, response.written()) catch return error.InvalidResponse;
     if (envelope.failure) |message| {
-        inline for (.{ error.AccessDenied, error.GenerationChanged, error.StaleRevision, error.StaleAttempt, error.UnknownAttempt, error.AlreadyClaimed, error.CheckRequired, error.KeyReused, error.NotReady, error.MissingRecord, error.NotPending, error.NoSuggestion, error.AcceptanceDisabled, error.RuleApproval, error.PendingConflict, error.RestrictedEvidence, error.InvalidInput, error.Ambiguous, error.SuggestionType }) |err| {
+        inline for (.{ error.AccessDenied, error.GenerationChanged, error.StaleRevision, error.StaleAttempt, error.UnknownAttempt, error.AlreadyClaimed, error.CheckRequired, error.KeyReused, error.NotReady, error.MissingRecord, error.NotPending, error.NoSuggestion, error.AcceptanceDisabled, error.RuleApproval, error.RuleOwner, error.PendingConflict, error.RestrictedEvidence, error.InvalidInput, error.Ambiguous, error.SuggestionType }) |err| {
             if (eq(message, @errorName(err))) {
                 if (err == error.AccessDenied or err == error.GenerationChanged) try s.set("expires", "0");
                 return err;

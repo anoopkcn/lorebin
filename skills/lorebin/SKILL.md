@@ -66,6 +66,8 @@ Before the final reply on an investigation, review or substantial change, save w
 
 Use real measurements and approved choices in place of the examples. For a saved note, `add --json` gives `.result.id` and `.result.revision`. A metric, command or producer implies a note if you omit the type. Otherwise the default is a task.
 
+Any agent or person can add any type. On a shared project this includes workers and editors, while readers can only read. Only the owner can edit, replace or override an existing rule. If you may not edit a shared task, save a note or fact with `--source TASK` instead.
+
 All four types share the same fields. Use `--message TEXT` for details, `--file PATH` for affected code and `--evidence TEXT` for support. A `--subject` groups related memories. Repeat `--context KEY=VALUE` for conditions that must match. Put structured values in a JSON object with `--data`. Editing data replaces the entire object. On a note, `--metric latency=42 --unit ms` is shorthand for `--data '{"latency":{"value":42,"unit":"ms"}}'`. Choose one form.
 
 ### Link memories
@@ -179,7 +181,7 @@ For a temporary project or subagent, put the result, reproduction steps and reco
 Read incoming suggestions with `list --inbox` and sent ones with `list --outbox`. A standalone local suggestion appears only in the inbox. Add `--all` for archived items. Check `show SUGGESTION --full`, `show SUGGESTION --history`, `recall --similar --id SUGGESTION` and `policy --json` as needed. Leave a review-only request pending.
 
 - Use `review SUGGESTION --message TEXT` for a private assessment, `--request` to ask the sender for changes or `--reply` to respond.
-- For one approved item, use `accept SUGGESTION --type TYPE --json`. Respect disabled acceptance. Rules need separate approval and `--type rule`. Only a shared project's owner can approve a rule. Preview automatic batches with `accept --automatic --dry-run`. Keep unrelated suggestions pending.
+- For one approved item, use `accept SUGGESTION --type TYPE --json`. Respect disabled acceptance. Rules need separate approval and `--type rule`. On a shared project, editors and owners can approve a rule, but only the owner can approve one that replaces or overrides another. Preview automatic batches with `accept --automatic --dry-run`. Keep unrelated suggestions pending.
 - Confirm acceptance with `show SUGGESTION --history --json`. Read the new memory using `.result.record_id` from history. Use the memory ID for subsequent work.
 - To merge into a standalone task or fact, inspect `accept SUGGESTION --into ID --preview --json`. Apply its `.result.revision` with `--revision HASH` in place of `--preview` in the same checkout, branch and commit.
 

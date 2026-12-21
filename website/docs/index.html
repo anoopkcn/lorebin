@@ -430,9 +430,9 @@ csv.rows  [unknown]
         <thead><tr><th>Role</th><th>Permissions</th></tr></thead>
         <tbody>
           <tr><th scope="row">Reader</th><td>Read records and the task queue.</td></tr>
-          <tr><th scope="row">Worker</th><td>Claim and finish work, report results, suggest records and run planned checks.</td></tr>
-          <tr><th scope="row">Editor</th><td>Save and edit records, review suggestions, manage tasks and plan or cancel checks.</td></tr>
-          <tr><th scope="row">Owner</th><td>Approve and change rules.</td></tr>
+          <tr><th scope="row">Worker</th><td>Claim and finish work, report results, add or suggest any type of record and run planned checks.</td></tr>
+          <tr><th scope="row">Editor</th><td>Edit records other than rules, review suggestions, manage tasks and plan or cancel checks.</td></tr>
+          <tr><th scope="row">Owner</th><td>Edit, replace or override existing rules and approve suggestions that do so.</td></tr>
         </tbody>
       </table>
       <h3 id="offline">Work offline</h3>
@@ -473,7 +473,7 @@ csv.rows  [unknown]
         <li>Approve the sample task with <code>accept SUGGESTION --type task</code>. The new task has its own ID. Use <code>show SUGGESTION --history</code> to find it later.</li>
         <li>Decline an incoming proposal with <code>dismiss SUGGESTION --message TEXT</code> or withdraw a sent one with <code>dismiss SUGGESTION --withdraw</code>.</li>
       </ul>
-      <p>Approving a rule requires <code>--type rule</code> and, on a host, the owner role. To inspect the tasks and notes eligible for automatic acceptance, run <code>accept --automatic --dry-run</code>.</p>
+      <p>Approving a rule requires <code>--type rule</code> and, on a host, the editor role. Only the owner can approve a rule that replaces or overrides another. To inspect the tasks and notes eligible for automatic acceptance, run <code>accept --automatic --dry-run</code>.</p>
       <h3 id="merge">Merge into an existing record</h3>
       <p>In a standalone project, you can merge a suggestion into a task or fact. Replace <code>ID</code> with the destination ID. Inspect the preview and use its <code>.result.revision</code> as <code>HASH</code> in the same checkout, branch and commit.</p>
       <pre class="commands"><code><b>lorebin</b> accept <var>SUGGESTION</var> <span class="option">--into</span> <var>ID</var> <span class="option">--preview</span> <span class="option">--json</span></code></pre>
