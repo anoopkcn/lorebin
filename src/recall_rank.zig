@@ -136,14 +136,49 @@ fn indexSupportWords(arena: mem.Allocator, postings: *SupportWords, locations: L
     return phrases;
 }
 
+const Measurement = struct {
+    value: Str,
+    unit: Str,
+    clock: bool,
+};
+
+fn measurement(text: Str) ?Measurement {
+    var tokens = mem.tokenizeAny(u8, text[0..@min(text.len, 4096)], " \t\n\r,;!?()[]");
+    var found: ?Measurement = null;
+    while (tokens.next()) |value| {
+        if (!std.ascii.isDigit(value[0])) continue;
+        if (found != null) return null;
+        const clock = mem.findScalar(u8, value, ':') != null;
+        if (clock) {
+            if (value.len != 5 or value[2] != ':') return null;
+            if ((std.fmt.parseUnsigned(u8, value[0..2], 10) catch return null) >= 24) return null;
+            if ((std.fmt.parseUnsigned(u8, value[3..], 10) catch return null) >= 60) return null;
+        } else {
+            if (value[value.len - 1] == '.' or mem.findNone(u8, value, "0123456789.") != null or mem.countScalar(u8, value, '.') > 1) return null;
+        }
+        const unit = mem.trimEnd(u8, tokens.next() orelse return null, ".");
+        if (unit.len == 0 or Query.common(unit)) return null;
+        for (unit) |letter| if (!std.ascii.isAlphabetic(letter)) return null;
+        found = .{ .value = value, .unit = unit, .clock = clock };
+    }
+    return found;
+}
+
 const Hit = struct {
     candidate: *retrieval.Candidate,
     words: u64 = 0,
     phrases: u64 = 0,
     named_support: bool = false,
+    text: Str = "",
     change: Change = .none,
     passage: Locations.Words = .{},
     score: usize,
+
+    fn complementaryValues(a: Hit, b: Hit) bool {
+        const av = measurement(a.text) orelse return false;
+        const bv = measurement(b.text) orelse return false;
+        return av.clock == bv.clock and mem.eql(u8, av.unit, bv.unit) and !mem.eql(u8, av.value, bv.value);
+    }
 
     fn boostPhraseOrChange(self: *Hit, leader: Hit) void {
         if (self.candidate.kind() != leader.candidate.kind()) return;
@@ -281,6 +316,34 @@ fn promote(arena: mem.Allocator, ranked: *retrieval.Ranked, path: EvidencePath) 
     ranked.order = order.items;
 }
 
+const past = &[_]Str{ "before", "previous", "previously", "original", "historical", "formerly", "earlier", "old" };
+
+fn allocation(hits: []const Hit) ?EvidencePath {
+    var match: ?EvidencePath = null;
+    for (hits) |rule| {
+        if (!containsWord(rule.text, &.{ "equally", "evenly" }) or containsWord(rule.text, past)) continue;
+        if (containsWord(rule.text, &.{ "not", "never", "no", "if", "would", "proposed" }) or mem.findAny(u8, rule.text, "0123456789") != null) continue;
+        const scope = rule.passage.mask;
+        if (@popCount(scope) < @popCount(hits[0].passage.mask)) continue;
+        for (hits) |total| {
+            if (!containsWord(total.text, &.{"total"}) or containsWord(total.text, past)) continue;
+            const amount = measurement(total.text) orelse continue;
+            if (amount.clock) continue;
+            const numerator = total.passage.mask;
+            if (numerator & ~scope != 0 or numerator == scope) continue;
+            for (hits) |count| {
+                const denominator = count.passage.mask;
+                if (numerator | denominator != scope or numerator & ~denominator == 0 or @popCount(numerator & denominator) < 3) continue;
+                const quantity = measurement(count.text) orelse continue;
+                if (quantity.clock or containsWord(count.text, past)) continue;
+                if (match != null) return null;
+                match = .{ total.candidate, rule.candidate, count.candidate };
+            }
+        }
+    }
+    return match;
+}
+
 fn rankSupport(db: *sql.sqlite3, project: Project, ranked: *retrieval.Ranked, budget: usize, query: Str) !void {
     const arena = project.arena;
     const order = ranked.order;
@@ -292,12 +355,13 @@ fn rankSupport(db: *sql.sqlite3, project: Project, ranked: *retrieval.Ranked, bu
     if (n < 2) return;
     var hits: [support_limit]Hit = undefined;
     var postings: SupportWords = .empty;
-    const historical = containsWord(query, &.{ "before", "previous", "original", "historical", "formerly", "earlier", "old" });
+    const historical = containsWord(query, past);
     const leader = order[0];
     for (order[0..n], hits[0..n], 0..) |candidate, *hit, i| {
         hit.* = .{ .candidate = candidate, .score = candidate.score };
         const passage = try selectPassage(arena, candidate, budget, null) orelse continue;
         const title = candidate.source.loaded.summary.title;
+        hit.text = passage.text;
         hit.passage = candidate.locations.wordsIn(passage.text);
         hit.words = candidate.locations.wordsIn(title).mask | hit.passage.mask;
         if (hit.words == 0) continue;
@@ -312,6 +376,15 @@ fn rankSupport(db: *sql.sqlite3, project: Project, ranked: *retrieval.Ranked, bu
     if (Record.isEvidence(leader.kind())) {
         if (try findEvidencePath(db, project, hits[0..n], postings, budget)) |path| return promote(arena, ranked, path);
     }
+    const measurements = !historical and containsWord(query, &.{ "many", "much", "long" }) and for (hits[0..n]) |hit| {
+        const c = hit.candidate;
+        if (hit.change != .none or !Record.isEvidence(c.kind()) or c.links.len != 0 or c.referenced or c.conflicts_with != null) break false;
+    } else true;
+    if (measurements and containsWord(query, &.{ "each", "per" }))
+        if (allocation(hits[0..n])) |path| return promote(arena, ranked, path);
+    var pair: ?EvidencePath = null;
+    var ambiguous = false;
+    var shared = mem.zeroes([support_limit][support_limit]u8);
     for (postings.values()) |word| {
         if (n < 3) break;
         const named = word.inside and word.capitalized == word.hits;
@@ -323,12 +396,21 @@ fn rankSupport(db: *sql.sqlite3, project: Project, ranked: *retrieval.Ranked, bu
             var right = left;
             while (right != 0) : (right &= right - 1) {
                 const b = &hits[@ctz(right)];
+                if (measurements and a.candidate != leader and @popCount(word.hits) == 2 and a.passage.mask == b.passage.mask and @popCount(a.passage.mask & hits[0].words) >= 3) {
+                    const count = &shared[@ctz(word.hits)][@ctz(right)];
+                    count.* +|= 1;
+                    if (count.* == 2 and a.complementaryValues(b.*)) {
+                        if (pair != null) ambiguous = true;
+                        pair = .{ leader, a.candidate, b.candidate };
+                    }
+                }
                 if (@popCount(a.words ^ b.words) < 2 or (!named and a.candidate.score == b.candidate.score)) continue;
                 a.support(b.*, hits[0], named);
                 b.support(a.*, hits[0], named);
             }
         }
     }
+    if (!ambiguous) if (pair) |path| return promote(arena, ranked, path);
     mem.sort(Hit, hits[0..n], {}, Hit.before);
     for (hits[0..n], order[0..n]) |hit, *candidate| candidate.* = hit.candidate;
 
@@ -360,4 +442,51 @@ pub fn collect(project: Project, text: ?Str, file: ?Str, window: retrieval.Recal
         if (text) |prompt| return sync.query(retrieval.Ranked, project, expanded, .{ project, prompt, window, budget });
     }
     return index.collect(project, .{ .text = text, .file = file, .budget = .{ .recall = window } });
+}
+
+fn expectEvidence(question: Str, notes: []const Str, required: []const usize) !void {
+    var tmp: @import("TestProject.zig") = undefined;
+    const project = try tmp.open();
+    defer tmp.close();
+    const ids = try project.arena.alloc(Str, notes.len);
+    for (notes, ids) |text, *id| {
+        id.* = (try project.createRecord(null, "Report", .fact, try project.arena.print("\n{s}\n", .{text}))).id;
+    }
+    _ = try sync.refresh(project, &.{});
+    const ranked = try collect(project, question, null, .{ .limit = 3 }, 2400);
+    for (required) |i| {
+        for (ranked.order[0..@min(3, ranked.order.len)]) |candidate| {
+            if (mem.eql(u8, ids[i], candidate.id)) break;
+        } else return error.MissingEvidence;
+    }
+}
+
+test "a quantity question keeps compatible observations together" {
+    const question = "How many minutes elapsed during the Orion warehouse restart in March?";
+    try expectEvidence(question, &.{
+        "The March Orion warehouse restart has a five minute target.",
+        "The February Orion warehouse restart lasted 23 minutes.",
+        "The March Orion warehouse migration took 48 minutes.",
+        "At 14:02 UTC the March Orion warehouse failover rehearsal began.",
+        "At 14:16 UTC the March Vega warehouse restart ended.",
+        "The March Orion warehouse failover rehearsal finished at 14:19 UTC.",
+    }, &.{ 3, 5 });
+    try expectEvidence(question, &.{
+        "The March Orion warehouse restart has a five minute target.",
+        "The March Orion warehouse restart began at 11:20.",
+        "The Orion warehouse restart ended at 11:41 in March.",
+        "The March Orion warehouse field manual includes 14 illustrations.",
+        "The March Orion warehouse field manual includes 19 definitions.",
+    }, &.{ 1, 2 });
+}
+
+test "equal shares need a total, a rule and a current count for the same scope" {
+    try expectEvidence("How much bandwidth does each North data center in the Atlas cluster receive?", &.{
+        "The Atlas cluster has 6 North data centers.",
+        "The Atlas cluster divides its North bandwidth evenly among North data centers.",
+        "Each South data center has 20 units of bandwidth in the Atlas cluster.",
+        "The Atlas cluster has 90 units of North bandwidth in total.",
+        "The Atlas cluster previously had 5 North data centers.",
+        "Each North data center in the Titan cluster gets 12 units of bandwidth.",
+    }, &.{ 0, 1, 3 });
 }
