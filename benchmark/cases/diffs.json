@@ -1,0 +1,20 @@
+[
+  {"id": "tag-filter", "sources": ["c8jpvx35wx5f"], "file": "src/index.zig", "from": " AND +docs.rowid IN", "to": " AND docs.rowid IN"},
+  {"id": "shallow-blame", "sources": ["83t18dt85wxq"], "file": "src/history.zig", "from": "if (blame.boundary) {", "to": "if (blame.boundary and blame.subject.len == 0) {"},
+  {"id": "append-output", "sources": ["gr65c2n409va"], "file": "src/main.zig", "from": "Io.File.stdout().writerStreaming(init.io, &buffer)", "to": "Io.File.stdout().writer(init.io, &buffer)"},
+  {"id": "word-gap", "sources": ["8tahx6we9b88"], "file": "src/identifiers.zig", "from": "gap <= 3", "to": "gap <= 4"},
+  {"id": "ignored-files", "sources": ["jb35acnp3rsa"], "file": "src/source.zig", "from": "\"--cached\", \"--others\", \"--exclude-standard\"", "to": "\"--cached\", \"--others\""},
+  {"id": "updated-field", "sources": ["9y4ehm7ay125"], "file": "src/index.zig", "from": "@memset(buffer.items[record.updated_key..][0..\"UPDATED\".len], ' ');", "to": ""},
+  {"id": "cache-stamps", "sources": ["1rhmdmgmzqqn"], "file": "src/Catalog.zig", "from": "stat.mtime.nanoseconds >= settled or stat.ctime.nanoseconds >= settled", "to": "stat.mtime.nanoseconds >= settled and stat.ctime.nanoseconds >= settled"},
+  {"id": "explicit-inputs", "sources": ["8p3yvv7ee5nm"], "file": "src/evidence.zig", "from": "if (inputs.len > 0) inputs else record.files", "to": "if (inputs.len == 0) record.files else inputs"},
+  {"id": "short-typos", "sources": ["26tm29kejc0k", "8f7nw2bfyc40"], "file": "src/spelling.zig", "from": "term.raw.len < 5", "to": "term.raw.len <= 4"},
+  {"id": "review-names", "sources": ["07q2aea6359z", "1akenpw9qhmw"], "file": "src/review.zig", "from": "pub const max_review_names = 64;", "to": "pub const max_review_names = 6;"},
+  {"id": "downloaded-packages", "sources": ["mp9v6r8afrs8"], "file": "src/source.zig", "from": "\"zig-out\", \"zig-pkg\", \"node_modules\"", "to": "\"zig-out\", \"node_modules\""},
+  {"id": "todo-fixture", "sources": ["pk928w3qc95k"], "file": "tests/cli.sh", "from": "// TODO: Local scratch example", "to": "// Local scratch example"},
+  {"id": "name-suggestions", "sources": ["dgjskmsb1600"], "file": "src/spelling.zig", "from": "if (name.len < 4) return null;", "to": "if (name.len < 2) return null;"},
+  {"id": "socket-path", "sources": ["n5d67gnmfbhs"], "file": "src/share.zig", "from": "    if (path.len > socket_path_max) return error.SocketPathTooLong;\n", "to": ""},
+  {"id": "raw-entries", "sources": ["vs078nezhk57"], "file": "src/diff.zig", "from": "if (target == .staged) \"--cached\" else \"--numstat\"", "to": "if (target == .staged) \"--cached\" else \"--no-renames\""},
+  {"id": "page-color", "sources": ["bsmy0ya46wsz"], "file": "website/style.css", "from": "--paper: light-dark(#faf9f2, #191b18);", "to": "--paper: light-dark(#ffffff, #191b18);"},
+  {"id": "tour-selection", "sources": ["kvkkg9jc05wd"], "file": "website/demo.js", "from": "examples.querySelector('input[name=\"example\"]:checked').value", "to": "examples.querySelector('input[name=\"example\"]').value"},
+  {"id": "project-slugs", "sources": ["erd2gpw46azj"], "file": "src/Registry.zig", "from": "r.arena.print(\"{s}-{s}\", .{ prefix, entry.short })", "to": "r.arena.print(\"{s}_{s}\", .{ prefix, entry.short })"}
+]

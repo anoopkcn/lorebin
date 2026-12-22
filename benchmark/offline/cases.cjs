@@ -1,0 +1,86 @@
+const assert = require('node:assert/strict')
+const {execFileSync} = require('node:child_process')
+const {createHash} = require('node:crypto')
+const fs = require('node:fs')
+const path = require('node:path')
+
+const root = path.resolve(__dirname, '../..')
+const project = require('../cases/project.json')
+const families = require('../cases/engineering.json')
+const variants = ['base', 'change', 'noise', 'gap']
+const flat = text => text.replace(/\s+/g, ' ').trim()
+
+function mistype(question) {
+  const words = [...question.matchAll(/\b[a-z]{5,}\b/g)].sort((a, b) => b[0].length - a[0].length)
+  for (const {0: word, index} of words) {
+    for (let i = Math.floor(word.length / 2); i < word.length - 1; i++) {
+      if (word[i] === word[i + 1]) continue
+      const typo = word.slice(0, i) + word[i + 1] + word[i] + word.slice(i + 2)
+      return question.slice(0, index) + typo + question.slice(index + word.length)
+    }
+  }
+  throw Error('No word to misspell in: ' + question)
+}
+
+function projectCases() {
+  const cases = project.questions.map(({source, split, question, evidence}, i) => ({
+    id: 'project-' + String(i + 1).padStart(2, '0'), set: 'project', split, question,
+    typo: mistype(question), needs: [[{id: source, text: evidence}]]
+  }))
+  const unrelated = project.unrelated.map((question, i) => ({
+    id: 'unrelated-' + String(i + 1).padStart(2, '0'), set: 'unrelated', question, needs: []
+  }))
+  return [...cases, ...unrelated]
+}
+
+const noteId = source => String(source).padStart(12, '0')
+
+function engineeringCases() {
+  return families.flatMap(family => variants.map(variant => {
+    const edit = family[variant]
+    const {result, sources, alternatives = []} = variant === 'noise' ? family.base : edit
+    const notes = family.history.map((text, i) => ({
+      id: noteId(i + 1), text: variant !== 'base' && edit.source === i + 1 ? edit.text : text
+    }))
+    const needs = result === 'unknown' ? [] : [sources, ...alternatives].map(ids => ids.map(n => notes[n - 1]))
+    return {id: family.name + '-' + variant, set: result === 'unknown' ? 'incomplete' : 'engineering',
+      question: family.question, typo: mistype(family.question), notes, needs}
+  }))
+}
+
+function writeRecord(dir, {id, title = 'Project note', text}, minute) {
+  const target = path.join(dir, '.lorebin/records', id)
+  const time = new Date(Date.UTC(2020, 0, 1) + minute * 60000).toISOString()
+  fs.mkdirSync(target, {recursive: true})
+  fs.writeFileSync(path.join(target, 'RECORD.md'),
+    `# ${title}\n\n- TYPE: fact\n- CREATED: ${time}\n- UPDATED: ${time}\n\n${text}\n`, {flag: 'wx'})
+}
+
+function extractProject(dir, part = '.lorebin') {
+  fs.mkdirSync(dir, {recursive: true})
+  const archive = execFileSync('git', ['-C', root, 'archive', project.revision, part], {maxBuffer: 1 << 28})
+  execFileSync('tar', ['-xf', '-', '-C', dir], {input: archive})
+}
+
+function filler(index) {
+  const bytes = createHash('sha256').update('filler:' + index).digest()
+  const pick = (list, n) => list[bytes[n] % list.length]
+  const area = pick(['backup', 'checkout', 'queue', 'replica', 'build', 'worker', 'import', 'export'], 0)
+  const host = pick(['amber', 'birch', 'cedar', 'delta', 'ember', 'flint', 'grove', 'heron'], 1) + bytes[2]
+  const title = `The ${area} trial ${index} on ${host} took ${bytes.readUInt16BE(3)} seconds`
+  const text = `Trial ${index} ran the ${area} job on ${host} with ${1 + bytes[5] % 64} threads and ${bytes[6]} MiB of memory.\n\n` +
+    `The ${pick(['network', 'disk', 'scheduler', 'cache'], 7)} limited the run. Repeat it after the next ${area} change.`
+  return {id: '0' + String(index).padStart(11, '0'), title, text}
+}
+
+function checkCases(cases) {
+  assert.equal(new Set(cases.map(item => item.id)).size, cases.length, 'Duplicate case')
+  for (const {id, needs} of cases) {
+    for (const set of needs) {
+      assert(set.length > 0 && set.length <= 3, id + ': needs one to three records')
+      assert(set.reduce((n, need) => n + Buffer.byteLength(need.text), 0) <= 2400, id + ': evidence exceeds the budget')
+    }
+  }
+}
+
+module.exports = {project, flat, mistype, projectCases, engineeringCases, writeRecord, extractProject, filler, checkCases}

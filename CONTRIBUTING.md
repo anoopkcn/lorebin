@@ -38,7 +38,7 @@ zig build test
 
 To run one shell test from `tests/`, build Lorebin and pass its path to the script. For example, run `sh tests/rules.sh zig-out/bin/lorebin`.
 
-The [benchmark](benchmark/README.md) is a standalone package that runs independently of Lorebin. Run its tests with `node --test benchmark/test/*.test.cjs`, using Node.js 20 or later.
+The [benchmark](benchmark/README.md) compares Lorebin with other ways to search project notes. Run its tests with `node --test benchmark/offline/*.test.cjs`, using Node.js 24 or later.
 
 On Windows x64, run the CI smoke test from Git Bash. It checks record updates, search, concurrent writes, file paths and project skill installation in a temporary directory.
 

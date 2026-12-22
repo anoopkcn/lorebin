@@ -1,0 +1,84 @@
+const {tally} = require('./score.cjs')
+
+const names = {lorebin: 'Lorebin', previous: 'Previous Lorebin', bm25: 'BM25', overlap: 'Word overlap', 'git-log': 'Git log', 'file-path': 'File path'}
+const mistakes = {
+  'link-command': 'Wrong link verb in a command',
+  'link-in-file': 'Wrong link verb in a hand-edited file',
+  contradiction: 'Two memories linked as contradicting',
+  exception: 'Exception with different fields or types',
+  'changed-rule': 'Main rule changed without its exception',
+  'name-one-edit': 'Misspelled name, one edit',
+  'name-two-edits': 'Misspelled name, two edits',
+  'name-no-index': 'Misspelled name, no search index yet',
+  'field-one-edit': 'Misspelled field, one edit',
+  'field-two-edits': 'Misspelled field, two edits'
+}
+const valid = {'valid-link': 'Correct link', 'valid-exception': 'Correct exception', 'valid-name': 'New or similar name', 'valid-field': 'Custom field'}
+
+function table(head, rows, align = '---:') {
+  const line = cells => '| ' + cells.join(' | ') + ' |'
+  return [line(head), line(head.map((_, i) => i ? align : '---')), ...rows.map(line)].join('\n')
+}
+
+function comparison(rows, measures) {
+  const methods = Object.keys(names).filter(name => rows.some(row => row.method === name))
+  const cell = (method, field, test) => {
+    const [passed, total] = tally(rows.filter(row => row.method === method), field, test)
+    return total ? `${passed}/${total}` : '-'
+  }
+  return table(['Measure', ...methods.map(name => names[name])],
+    measures.map(([label, field, test]) => [label, ...methods.map(name => cell(name, field, test))]))
+}
+
+function checkTables(rows, method) {
+  const outcomes = ['blocked', 'warned', 'doctor', 'advice', 'missed']
+  const counts = (kinds, heads) => table(['Case', ...heads, 'Total'], Object.entries(kinds).map(([kind, label]) => {
+    const chosen = rows.filter(row => row.method === method && row.kind === kind)
+    return [label, ...outcomes.map(outcome => chosen.filter(row => row.outcome === outcome).length), chosen.length]
+  }))
+  return [`### ${names[method]}`, counts(mistakes, ['Blocked', 'Warned on save', 'Doctor problem', 'Doctor advice', 'Missed']),
+    'The same checks on valid changes should stay quiet.', counts(valid, ['Blocked', 'Warned on save', 'Doctor problem', 'Doctor advice', 'Quiet'])]
+}
+
+function markdown(run) {
+  const {binaries, machine} = run
+  const of = area => run.rows.filter(row => row.area === area)
+  const original = row => row.wording === 'original'
+  const versions = Object.entries(binaries).map(([name, info]) => `${names[name]} is ${info.version}`).join('. ')
+  const parts = ['# Offline benchmark results',
+    `${versions}. Run on ${machine.cpu} (${machine.platform}) with Node.js ${machine.node}, ${run.created.slice(0, 10)}.`]
+  const add = (area, title, build) => {
+    if (of(area).length) parts.push('## ' + title, ...build(of(area)))
+  }
+  add('find', 'Find', rows => [comparison(rows, [
+    ['Project questions, complete evidence', 'complete', row => original(row) && row.set === 'project'],
+    ['Project questions, open half', 'complete', row => original(row) && row.split === 'open'],
+    ['Project questions, held-out half', 'complete', row => original(row) && row.split === 'held'],
+    ['Project questions, right record in top three', 'found', row => original(row) && row.set === 'project'],
+    ['Project questions, right record first', 'first', row => original(row) && row.set === 'project'],
+    ['Project questions with a typo, complete evidence', 'complete', row => !original(row) && row.set === 'project'],
+    ['Unrelated questions, nothing returned', 'quiet', row => row.set === 'unrelated'],
+    ['Engineering histories, complete evidence', 'complete', row => original(row) && row.set === 'engineering'],
+    ['Engineering histories with a typo, complete evidence', 'complete', row => !original(row) && row.set === 'engineering']
+  ])])
+  add('decide', 'Decide', rows => [comparison(rows, [
+    ['Settled value returned', 'correct', row => row.kind === 'value'],
+    ['Unknown reported', 'correct', row => row.kind === 'unknown'],
+    ['Conflict reported', 'correct', row => row.kind === 'conflict']
+  ])])
+  add('notice', 'Notice', rows => [comparison(rows, [
+    ['Code change, affected record in top three', 'found', row => row.kind === 'diff'],
+    ['Code change, affected record first', 'first', row => row.kind === 'diff'],
+    ['Check due, reported', 'correct', row => row.kind === 'due'],
+    ['Check not due, stays quiet', 'correct', row => row.kind === 'not-due']
+  ])])
+  add('check', 'Check', rows => Object.keys(binaries).flatMap(method => checkTables(rows, method)))
+  if (run.cost.length) {
+    parts.push('## Cost', table(['Records', 'Build', 'Index (ms)', 'Median recall (ms)', 'p95 recall (ms)', 'Mean printed bytes', 'Complete evidence'],
+      run.cost.map(row => [row.records, names[row.method], Math.round(row.indexMs), row.medianMs.toFixed(1), row.p95Ms.toFixed(1), Math.round(row.printedBytes), `${row.complete}/${row.questions}`])))
+  }
+  if (run.lost) parts.push('## Cases lost since the previous build', run.lost.length ? run.lost.map(text => '- ' + text).join('\n') : 'None.')
+  return parts.join('\n\n') + '\n'
+}
+
+module.exports = {markdown}
