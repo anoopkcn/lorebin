@@ -251,6 +251,35 @@ pub fn weigh(query: Query, candidates: []retrieval.Candidate) bool {
     return supported or total < 16 or words < 12 or terms.len > 64 or @as(usize, @popCount(seen)) * 3 > words * 2;
 }
 
+pub fn covered(query: Query, candidates: []const retrieval.Candidate, records: usize) bool {
+    const min_records = 32;
+    const min_share = 0.25;
+    const terms = query.terms.items;
+    if (records < min_records or terms.len > 64 or !query.isQuestion()) return true;
+    var counts: [64]usize = @splat(0);
+    for (candidates) |*candidate| {
+        var bits = mask(candidate);
+        while (bits != 0) : (bits &= bits - 1) counts[@ctz(bits)] += 1;
+    }
+    var weights: [64]f64 = @splat(0);
+    var total: f64 = 0;
+    for (terms, 0..) |term, i| {
+        if (term.reference or term.part) return true;
+        if (counts[i] != 0 and mem.findAny(u8, term.raw, "._/-") != null) return true;
+        const count: f64 = @floatFromInt(counts[i]);
+        weights[i] = @max(0, @log((@as(f64, @floatFromInt(records)) + 1) / (count + 0.5)));
+        total += weights[i];
+    }
+    for (candidates) |*candidate| {
+        var bits = mask(candidate);
+        if (@popCount(bits) >= 4) return true;
+        var share: f64 = 0;
+        while (bits != 0) : (bits &= bits - 1) share += weights[@ctz(bits)];
+        if (share >= min_share * total) return true;
+    }
+    return false;
+}
+
 fn duplicate(left: *const Record, right: *const Record) bool {
     if (left.summary.type != .fact or right.summary.type != .fact) return false;
     if (!mem.eql(u8, left.summary.title, right.summary.title)) return false;

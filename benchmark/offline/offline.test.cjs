@@ -13,7 +13,9 @@ const result = (id, ...passages) => ({id, title: 'T', passages})
 
 test('every case has valid evidence', () => {
   cases.checkCases([...cases.projectCases(), ...cases.engineeringCases()])
-  assert.equal(cases.projectCases().filter(item => item.split === 'held').length, 18)
+  const held = set => cases.projectCases().filter(item => item.set === set && item.split === 'held').length
+  assert.equal(held('project'), 18)
+  assert.equal(held('unrelated'), 12)
 })
 
 test('project evidence appears word for word in the pinned records', () => {

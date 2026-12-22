@@ -52,12 +52,13 @@ function markdown(run) {
   }
   add('find', 'Find', rows => [comparison(rows, [
     ['Project questions, complete evidence', 'complete', row => original(row) && row.set === 'project'],
-    ['Project questions, open half', 'complete', row => original(row) && row.split === 'open'],
-    ['Project questions, held-out half', 'complete', row => original(row) && row.split === 'held'],
+    ['Project questions, open half', 'complete', row => original(row) && row.set === 'project' && row.split === 'open'],
+    ['Project questions, held-out half', 'complete', row => original(row) && row.set === 'project' && row.split === 'held'],
     ['Project questions, right record in top three', 'found', row => original(row) && row.set === 'project'],
     ['Project questions, right record first', 'first', row => original(row) && row.set === 'project'],
     ['Project questions with a typo, complete evidence', 'complete', row => !original(row) && row.set === 'project'],
     ['Unrelated questions, nothing returned', 'quiet', row => row.set === 'unrelated'],
+    ['Unrelated questions, held-out half', 'quiet', row => row.set === 'unrelated' && row.split === 'held'],
     ['Engineering histories, complete evidence', 'complete', row => original(row) && row.set === 'engineering'],
     ['Engineering histories with a typo, complete evidence', 'complete', row => !original(row) && row.set === 'engineering']
   ])])

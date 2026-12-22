@@ -12,7 +12,8 @@ Lorebin is lorebin 0.17.0. Run on Apple M6 (darwin-arm64) with Node.js v26.15.1,
 | Project questions, right record in top three | 28/36 | 24/36 | 15/36 | - |
 | Project questions, right record first | 16/36 | 16/36 | 10/36 | - |
 | Project questions with a typo, complete evidence | 23/36 | 17/36 | 12/36 | - |
-| Unrelated questions, nothing returned | 4/12 | 0/12 | 0/12 | - |
+| Unrelated questions, nothing returned | 17/24 | 0/24 | 0/24 | - |
+| Unrelated questions, held-out half | 5/12 | 0/12 | 0/12 | - |
 | Engineering histories, complete evidence | 39/39 | 5/39 | 11/39 | 0/39 |
 | Engineering histories with a typo, complete evidence | 39/39 | 5/39 | 9/39 | 3/39 |
 
@@ -42,11 +43,11 @@ Lorebin is lorebin 0.17.0. Run on Apple M6 (darwin-arm64) with Node.js v26.15.1,
 | Wrong link verb in a command | 240 | 0 | 0 | 0 | 0 | 240 |
 | Wrong link verb in a hand-edited file | 0 | 0 | 240 | 0 | 0 | 240 |
 | Two memories linked as contradicting | 0 | 0 | 0 | 16 | 0 | 16 |
-| Exception with different fields or types | 6 | 0 | 0 | 0 | 3 | 9 |
-| Main rule changed without its exception | 0 | 0 | 6 | 0 | 3 | 9 |
+| Exception with different fields or types | 8 | 0 | 0 | 0 | 1 | 9 |
+| Main rule changed without its exception | 0 | 0 | 8 | 0 | 1 | 9 |
 | Misspelled name, one edit | 0 | 47 | 0 | 0 | 1 | 48 |
 | Misspelled name, two edits | 0 | 4 | 0 | 0 | 20 | 24 |
-| Misspelled name, no search index yet | 0 | 0 | 0 | 0 | 11 | 11 |
+| Misspelled name, no search index yet | 0 | 11 | 0 | 0 | 0 | 11 |
 | Misspelled field, one edit | 0 | 0 | 20 | 8 | 0 | 28 |
 | Misspelled field, two edits | 0 | 0 | 5 | 9 | 0 | 14 |
 
@@ -63,6 +64,6 @@ The same checks on valid changes should stay quiet.
 
 | Records | Build | Index (ms) | Median recall (ms) | p95 recall (ms) | Mean printed bytes | Complete evidence |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 182 | Lorebin | 17 | 7.5 | 12.4 | 3176 | 25/36 |
-| 1000 | Lorebin | 25 | 8.9 | 13.9 | 3029 | 25/36 |
-| 10000 | Lorebin | 154 | 13.8 | 48.5 | 2979 | 24/36 |
+| 182 | Lorebin | 18 | 8.1 | 12.5 | 3176 | 25/36 |
+| 1000 | Lorebin | 25 | 9.2 | 19.0 | 3029 | 25/36 |
+| 10000 | Lorebin | 154 | 13.3 | 50.9 | 2979 | 24/36 |

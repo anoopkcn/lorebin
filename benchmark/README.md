@@ -40,10 +40,10 @@ The areas have separate scores because an average would hide what each one shows
 | Set | Questions | Records searched |
 | --- | --- | --- |
 | Project | 36 questions about Lorebin's own development | Every record in this repository at a pinned commit |
-| Unrelated | 12 questions the project has no records about | The same records |
+| Unrelated | 24 questions the project has no records about | The same records |
 | Engineering | 12 questions, each asked of four short histories | Eight invented notes per history, with similar names, retracted results and conflicting rules |
 
-We sampled the project records with a fixed seed and wrote the questions before running any search on them. The [project cases](cases/project.json) give the record and the exact sentence that answers each question. Half of the questions are marked `held`. Do not use them to tune ranking.
+We sampled the project records with a fixed seed and wrote the questions before running any search on them. The [project cases](cases/project.json) give the record and the exact sentence that answers each question. Half of the project and unrelated questions are marked `held`. Do not use them to tune ranking or the cutoff for unrelated questions.
 
 Nine of the 48 engineering histories lack an answer, so the scores leave them out. Earlier Lorebin versions were tuned on the [engineering cases](cases/engineering.json), so treat that score as a regression check.
 
@@ -67,7 +67,7 @@ The [18 code changes](cases/diffs.json) edit Lorebin's source at the pinned comm
 
 ### Check
 
-The benchmark makes one mistake at a time in a small project. It then notes whether Lorebin blocked it, warned on save, reported it in `doctor` as a problem or as advice, or missed it. Some mistakes go beyond what Lorebin promises to catch. For example, Lorebin compares only the top level of a rule's data and suggests names that are one edit away.
+The benchmark makes one mistake at a time in a small project. It then notes whether Lorebin blocked it, warned on save, reported it in `doctor` as a problem or as advice, or missed it. Some mistakes go beyond what Lorebin promises to catch. For example, Lorebin suggests only names that are one edit away, and it lets an exception set a value to null.
 
 ### Cost
 

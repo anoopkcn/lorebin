@@ -27,8 +27,8 @@ function projectCases() {
     id: 'project-' + String(i + 1).padStart(2, '0'), set: 'project', split, question,
     typo: mistype(question), needs: [[{id: source, text: evidence}]]
   }))
-  const unrelated = project.unrelated.map((question, i) => ({
-    id: 'unrelated-' + String(i + 1).padStart(2, '0'), set: 'unrelated', question, needs: []
+  const unrelated = project.unrelated.map(({split, question}, i) => ({
+    id: 'unrelated-' + String(i + 1).padStart(2, '0'), set: 'unrelated', split, question, needs: []
   }))
   return [...cases, ...unrelated]
 }
