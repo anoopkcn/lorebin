@@ -180,13 +180,9 @@ const Rules = struct {
             try rules.candidates.put(arena, record.summary.id, node);
             if (node.lifecycle != .current or node.applicability != .matches or record.summary.type != .rule) continue;
             for (record.links) |link| {
-                if (link.kind != .OVERRIDES) continue;
-                const target = catalog.records.get(link.target);
-                if (target == null or record.domain().issue(.OVERRIDES, target.?.domain()) != null) {
-                    @import("terminal.zig").diagnostic(.red, "Invalid 'overrides' link from {s} to {s}. Run 'lorebin doctor'.", .{ record.summary.id, link.target });
-                    return error.InvalidRecord;
-                }
-                try overridden.put(arena, link.target, {});
+                if (link.kind != .EXTENDS) continue;
+                const target = catalog.records.get(link.target) orelse continue;
+                if (record.domain().overrides(target.domain())) try overridden.put(arena, link.target, {});
             }
         }
         const result = &rules.choice;

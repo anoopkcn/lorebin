@@ -118,7 +118,7 @@
           <tbody>
             <tr>
               <th scope="row">Rule</th>
-              <td data-example="On small workers, the 500-row exception takes precedence over the 1,000-row default.">overrides</td>
+              <td data-example="The rule to log every skipped row adds to the rule that imports must never lose data silently. Both apply.">extends</td>
               <td data-example="A release rule requires the team to run a CSV memory test before shipping.">mandates</td>
               <td data-example="The team caps batches at 1,000 because it expects a batch of 2,000 to exceed the worker's memory budget.">assumes</td>
               <td data-example="The 1,000-row limit applies to the import recorded in the run log.">governs</td>
@@ -134,7 +134,7 @@
               <th scope="row">Fact</th>
               <td data-example="The team considered the worker's memory budget when it chose the batch size.">informs</td>
               <td data-example="Knowing that the importer holds a whole batch in memory tells the developer where to start reducing memory use.">guides</td>
-              <td data-example="One fact says the importer holds every row until the batch ends. The other says it releases each row immediately under the same conditions.">contradicts</td>
+              <td data-example="The importer holds every row until the batch ends. A second fact adds that this applies only when validation is on.">qualifies</td>
               <td data-example="The importer keeps every row until the batch ends. That accounts for the higher peak in the larger test.">explains</td>
             </tr>
             <tr>
@@ -142,7 +142,7 @@
               <td data-example="A run report compares the largest batch it saw with the approved 1,000-row limit.">assesses</td>
               <td data-example="The report of a missing row led someone to open a task to fix the importer.">prompts</td>
               <td data-example="The measured peak of 352 MiB backs up the conclusion that 2,000 rows exceed the 256 MiB budget.">supports</td>
-              <td data-example="A second run recorded the same peak memory use as the first.">corroborates</td>
+              <td data-example="A second run measured peak memory again. The note is linked to the first run whether or not the readings agree.">revisits</td>
             </tr>
           </tbody>
         </table>
@@ -151,13 +151,13 @@
       <h3 id="same-type">Linking two memories of the same type</h3>
       <ul>
         <li>A task <strong>requires</strong> another task when it must wait for that task to close. Lorebin rejects cycles.</li>
-        <li>A rule <strong>overrides</strong> another rule when it sets an exception for the same subject under narrower conditions.</li>
-        <li>A fact <strong>contradicts</strong> another fact when both claims cannot hold under the same conditions.</li>
-        <li>A note <strong>corroborates</strong> another note when a separate observation backs up the earlier one.</li>
+        <li>A rule <strong>extends</strong> another rule by adding to it. If it covers the same subject under narrower conditions, it <a href="#resolve">takes precedence</a> when those conditions match. Otherwise both rules apply.</li>
+        <li>A fact <strong>qualifies</strong> another fact by adding a condition or limit. Both can be true.</li>
+        <li>A note <strong>revisits</strong> another note by observing the same thing again, whether or not the results agree.</li>
       </ul>
       <p>If two memories only share a topic, give them a common <code>--subject</code> or tag.</p>
       <h3 id="explicit-relations">Choosing a different verb</h3>
-      <p>Use <code>link SOURCE VERB TARGET</code> when the default would make the wrong claim. You can name a source with <code>source</code>, cite evidence with <a href="#citations"><code>based-on</code></a> or identify the original record you adapted with <code>derived-from</code>. Use <code>constrained-by</code> when a rule must respect a limit established by a fact. Use <code>supersedes</code> for a <a href="#decision-history">replacement</a>.</p>
+      <p>Use <code>link SOURCE VERB TARGET</code> when the default would make the wrong claim. You can name a source with <code>source</code>, cite evidence with <a href="#citations"><code>based-on</code></a> or identify the original record you adapted with <code>derived-from</code>. Use <code>constrained-by</code> when a rule must respect a limit established by a fact. Use <code>contradicts</code> for any two memories that cannot both be true. Use <code>supersedes</code> for a <a href="#decision-history">replacement</a>.</p>
 
       <h2 id="install">Install</h2>
       <p>The <a href="https://github.com/anoopkcn/lorebin/releases/latest">latest release</a> runs on macOS and Linux (x64 and ARM64) and on Windows (x64). You can also <a href="https://github.com/anoopkcn/lorebin/blob/HEAD/CONTRIBUTING.md#build-lorebin-from-source">build Lorebin from source</a>.</p>
@@ -289,10 +289,10 @@
       <pre class="output"><code>csv.rows  [resolved]        {"rows":1000}</code></pre>
       <p>The first line gives the answer. The records below it show which rules Lorebin considered and why they applied.</p>
       <h3 id="resolve">Set an exception</h3>
-      <p>Suppose the team approves a smaller batch on workers that share memory with another process. Keep the same subject, add a condition with <code>--context</code> and name the default with <code>--overrides</code>.</p>
+      <p>Suppose the team approves a smaller batch on workers that share memory with another process. Keep the same subject, add a condition with <code>--context</code> and name the default with <code>--extends</code>.</p>
       <pre class="commands"><code><b>lorebin</b> add <span class="string">"Limit small workers to 500 rows"</span> <span class="option">--type</span> rule \
   <span class="option">--slug</span> <var>small-worker</var> <span class="option">--subject</span> csv.rows <span class="option">--context</span> worker=small \
-  <span class="option">--data</span> <span class="string">'{"rows":500}'</span> <span class="option">--overrides</span> <var>batch-limit</var> \
+  <span class="option">--data</span> <span class="string">'{"rows":500}'</span> <span class="option">--extends</span> <var>batch-limit</var> \
   <span class="option">--rationale</span> <span class="string">"Reserve memory for a second process."</span></code></pre>
       <p>Compare the first line of each lookup.</p>
       <pre class="commands"><code><b>lorebin</b> resolve csv.rows <span class="option">--context</span> worker=small

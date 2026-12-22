@@ -497,8 +497,8 @@ pub fn diagnose(refs: *Registry.References, include_advice: bool) !Report {
                 } else if (link.kind == .SUPERSEDES and !record.unapproved)
                     try history.add(arena, id, link.target, record.domain.kind);
             }
-            if ((link.kind == .SUPERSEDES or link.kind == .OVERRIDES) and record.unapproved)
-                try issues.append(arena, .at(record, link, if (link.kind == .SUPERSEDES) "unapproved record cannot supersede" else "unapproved record cannot override"));
+            if (link.kind == .SUPERSEDES and record.unapproved)
+                try issues.append(arena, .at(record, link, "unapproved record cannot supersede"));
             if (target != null) continue;
             const ref = Project.qualified(link.target) orelse {
                 const malformed = mem.findScalar(u8, link.target, '/') != null or mem.startsWith(u8, link.target, "p-");

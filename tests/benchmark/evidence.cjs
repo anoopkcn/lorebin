@@ -22,7 +22,7 @@ function scenarios(run) {
   check('missing environment',resolve,{...missing,missing:['env']})
   check('different environment',[...resolve,'--context','env=staging'],missing)
   check('approved value',live,{status:'resolved',data:{minutes:15},ids:[approved.id]})
-  const override = run('add','EU lifetime',...rule,'--context','region=eu','--overrides',approved.id,'--data','{"minutes":10}')
+  const override = run('add','EU lifetime',...rule,'--context','region=eu','--extends',approved.id,'--data','{"minutes":10}')
   check('possible exception',live,{...missing,missing:['region']})
   const eu = [...live,'--context','region=eu']
   check('known exception',eu,{status:'resolved',data:{minutes:10},ids:[override.id]})

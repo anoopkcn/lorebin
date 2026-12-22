@@ -98,5 +98,5 @@ const Relation = @import("Record.zig").Relation;
 
 pub const creation_links = [_]Relation{
     .SOURCE,     .@"BASED-ON", .@"DERIVED-FROM", .@"CONSTRAINED-BY", .CONTRADICTS,
-    .SUPERSEDES, .OVERRIDES,   .@"DEPENDS-ON",
+    .SUPERSEDES, .EXTENDS,     .@"DEPENDS-ON",
 };

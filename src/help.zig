@@ -298,7 +298,7 @@ const links = blk: {
             .@"CONSTRAINED-BY" => .{ flag ++ " FACT", "Cite a fact that limits the choice" },
             .CONTRADICTS => .{ flag ++ " ID", "Dispute a memory of any type" },
             .SUPERSEDES => .{ flag ++ " ID", "Replace a note, fact or rule of the same type" },
-            .OVERRIDES => .{ flag ++ " RULE", "Override a broader rule on this subject" },
+            .EXTENDS => .{ flag ++ " RULE", "Add to a rule or make an exception to it" },
             .@"DEPENDS-ON" => .{ flag ++ " TASK", "Require another task to close first" },
             else => unreachable,
         };
@@ -743,7 +743,7 @@ pub fn command(cmd: Command) Page {
             \\
             \\For rules, --data sets the choice and --rationale explains it.
             \\Use --context for conditions, --supersedes to revise a choice and
-            \\--overrides for a narrower exception.
+            \\--extends for a narrower exception.
             \\Use --link TARGET to infer the verb from the two types. Only a
             \\task requiring another task blocks work. For a different meaning,
             \\use 'link SOURCE VERB TARGET'. See 'lorebin link --help'.
@@ -893,10 +893,11 @@ pub fn command(cmd: Command) Page {
             \\
         ++ "\n" ++ link_verbs ++ "\n\n" ++
             \\When a task requires another task, the target must close first.
-            \\An override needs a narrower rule on the same subject.
+            \\A rule that extends a broader rule on the same subject takes
+            \\precedence when its conditions match. Otherwise both rules apply.
             \\Use supersedes for notes, facts or rules of the same type with
             \\the same subject and conditions. Use constrained-by with a fact.
-            \\An explicit contradicts link can connect different memory types.
+            \\Use contradicts for any two memories that cannot both be true.
             \\Use TARGET@HASH with source, based-on or derived-from to pin a
             \\revision. Use source for PROJECT/ID.
             \\

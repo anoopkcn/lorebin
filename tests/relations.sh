@@ -36,11 +36,24 @@ mkdir "$tmp/grammar"
         done
         "$bin" show "from-$from" --full --json | jq -e '.result.links==[]' >/dev/null
     done <<'MATRIX'
-rule overrides mandates assumes governs
+rule extends mandates assumes governs
 task implements requires tests produces
-fact informs guides contradicts explains
-note assesses prompts supports corroborates
+fact informs guides qualifies explains
+note assesses prompts supports revisits
 MATRIX
+    "$bin" add "Unrelated" --type rule --slug other-rule --subject storage >/dev/null
+    reject link from-rule overrides to-rule
+    reject link from-note corroborates to-note
+    reject link from-note qualifies to-fact
+    reject link from-fact extends to-rule
+    reject link from-task revisits to-note
+    "$bin" link from-rule other-rule >/dev/null
+    "$bin" link from-fact to-fact >/dev/null
+    "$bin" link from-note to-note >/dev/null
+    for link in other-rule/from-rule from-fact/to-fact from-note/to-note; do
+        "$bin" show "${link%/*}" --impact --json | jq -e --arg slug "${link#*/}" '.result.matches | any(.record.slug==$slug and .depth==1)' >/dev/null
+    done
+    "$bin" doctor --advice --json | jq -e '.result | .issues==[] and all(.advice[]; .kind!="contradiction")' >/dev/null
     "$bin" doctor
 )
 
@@ -82,7 +95,8 @@ grep -Fq "'assumes' link expects rule -> fact" err
 reject add 'Bad suggestion' --type rule --requires trace --inbox
 reject link trace produces batches
 reject link peak requires trace
-reject link peak corroborates peak
+reject link peak revisits peak
+reject link peak contradicts peak
 "$bin" show peak --full --json | cmp - before
 "$bin" doctor --json | jq -e '.result == []' >/dev/null
 "$bin" doctor --advice --json | jq -e '
@@ -149,7 +163,7 @@ second=$("$bin" add 'Repeat measurement' --type note --slug repeat --link peak -
 "$bin" link batches split >/dev/null
 "$bin" link batches repeat >/dev/null
 "$bin" edit batches --replace Rationale --message 'Bound memory' >/dev/null
-"$bin" add 'Rows are released immediately' --type fact --link retained --slug streams >/dev/null
+"$bin" add 'Rows are released immediately' --type fact --contradicts retained --slug streams >/dev/null
 "$bin" link peak contradicts trace >/dev/null
 "$bin" doctor --advice --json | jq -e --arg r "$rule" --arg n "$second" '
     .result.issues == [] and (.result.advice | any(.kind=="contradiction") and
@@ -160,13 +174,18 @@ second=$("$bin" add 'Repeat measurement' --type note --slug repeat --link peak -
 "$bin" resolve csv --json | jq -e --slurpfile b resolved '.result | .status=="resolved" and .data==$b[0].result.data' >/dev/null
 
 "$bin" add 'Limit small machines to 100 rows' --type rule --slug small --subject csv --context ram=low --data '{"limit":100}' >/dev/null
-"$bin" link small batches --dry-run --json | jq -e '.result.relation=="overrides"' >/dev/null
-reject link batches small --dry-run
-reject link batches small
+"$bin" link small batches --dry-run --json | jq -e '.result.relation=="extends"' >/dev/null
+"$bin" resolve csv --context ram=low --json | jq -e '.result.status=="conflict"' >/dev/null
+"$bin" link batches small >/dev/null
+"$bin" resolve csv --context ram=low --json | jq -e '.result.status=="conflict"' >/dev/null
+"$bin" unlink batches small >/dev/null
 "$bin" link small batches >/dev/null
-reject edit batches --context ram=low
-grep -q "'overrides'" err
-"$bin" show batches --impact --relation overrides --json | jq -e '.result.matches | length==2 and .[1].record.slug=="small"' >/dev/null
+"$bin" resolve csv --context ram=low --json | jq -e '.result | .status=="resolved" and .data.limit==100' >/dev/null
+"$bin" edit batches --context ram=low >/dev/null
+"$bin" resolve csv --context ram=low --json | jq -e '.result.status=="conflict"' >/dev/null
+"$bin" edit batches --remove-context ram >/dev/null
+"$bin" resolve csv --context ram=low --json | jq -e '.result | .status=="resolved" and .data.limit==100' >/dev/null
+"$bin" show batches --impact --relation extends --json | jq -e '.result.matches | length==2 and .[1].record.slug=="small"' >/dev/null
 
 rev=$("$bin" show repeat --json | jq -r .result.record.revision)
 citation=$("$bin" add 'Original measurement' --type fact --file src/csv.zig)

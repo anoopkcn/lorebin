@@ -47,7 +47,7 @@ constraint=$("$bin" add 'No loss' --type fact --subject "$subject" --data '{"rej
 old=$("$bin" add 'Old driver' --type rule --subject "$subject" --context driver=1 --data '{"limit":32}')
 default=$("$bin" add 'Normal traffic' --type rule --subject "$subject" --context driver=2 --data '{"limit":16}' --based-on limit --constrained-by lossless --slug normal)
 recheck='Review uniform batching after 11 consecutive clean days and operations approval.'
-special=$("$bin" add 'Priority traffic' --type rule --subject "$subject" --context lane=priority --context driver=2 --data '{"limit":4}' --overrides normal --slug priority --rationale "Bound latency." --recheck "$recheck" --file priority.json)
+special=$("$bin" add 'Priority traffic' --type rule --subject "$subject" --context lane=priority --context driver=2 --data '{"limit":4}' --extends normal --slug priority --rationale "Bound latency." --recheck "$recheck" --file priority.json)
 "$bin" add --type fact 'Other subsystem' --subject sender2.batch_size >/dev/null
 "$bin" doctor
 "$bin" recall --subject sender --limit 20 --json | jq -e '.result.matches | length == 7 and all(.subject == "sender.batch_size")' >/dev/null
@@ -169,16 +169,9 @@ mv .lorebin/cache "$tmp/blocked"
 "$bin" show replay --json | jq -e '.result.conditions==[]' >/dev/null
 "$bin" add --type fact 'Receipt duplicate' --slug receipts --evidence 'This passage exceeds a tiny budget and should stay out of JSON.' >/dev/null
 "$bin" recall "Receipt duplicate" --max-bytes 18 --json | jq -e '.result.matches | length==1 and .[0].omitted_context and .[0].content.evidence==null' >/dev/null
-reject edit priority --remove-context lane
-reject edit normal --subject other
-reject edit normal --context driver=1
-reject edit normal --context lane=priority
-"$bin" show normal --json | jq -e '.result | .subject=="sender.batch_size" and .conditions==[{"name":"driver","value":"2"}]' >/dev/null
-reject add bad --type rule --subject "$subject" --context driver=1 --overrides normal
-reject add bad --type rule --subject other --context lane=priority --context driver=2 --overrides normal
 reject add bad --type rule --subject "$subject" --context driver=2 --context lane=x --supersedes normal
 reject add bad --type rule --subject "$subject" --constrained-by replay
-reject add bad --type rule --overrides limit
+reject add bad --type rule --extends limit
 reject add bad --type note --data null
 reject add bad --type note --metric value=1e9999
 latency=$("$bin" add 'Latency sample' --metric latency=42 --unit ms)
@@ -188,7 +181,7 @@ latency=$("$bin" add 'Latency sample' --metric latency=42 --unit ms)
 "$bin" doctor
 region=$("$bin" add "Route to Paris" --type rule --subject transport.region --context environment=staging --data '{"region":"paris"}')
 "$bin" resolve transport.region --context environment=staging --json | jq -e --arg id "$region" '.result | .ids==[$id] and .data.region=="paris"' >/dev/null
-peer=$("$bin" add 'Another policy' --type rule --subject "$subject" --context driver=2 --context lane=priority --data '{"limit":8}' --overrides normal)
+peer=$("$bin" add 'Another policy' --type rule --subject "$subject" --context driver=2 --context lane=priority --data '{"limit":8}' --extends normal)
 "$bin" recall --brief --file priority.json --limit 1 --json | jq -e --arg peer "$peer" '.result.matches[0].record.conflicts_with == $peer' >/dev/null
 "$bin" recall --broad --local --file priority.json --limit 1 | grep -Fxq "Conflicts with $peer"
 "$bin" show "$peer" --brief --json | jq -e --arg special "$special" '.result.record.conflicts_with == $special' >/dev/null
@@ -199,7 +192,7 @@ peer=$("$bin" add 'Another policy' --type rule --subject "$subject" --context dr
     (.matches[0].record | [.id,.conflicts_with] | sort == ([$a,$b] | sort))' >/dev/null
 if "$bin" doctor --json >issues; then exit 1; fi
 jq -e '.result | length==1 and .[0].reason=="competing current rule"' issues >/dev/null
-merged=$("$bin" add 'Approved reconciliation' --type rule --subject "$subject" --context driver=2 --context lane=priority --data '{"limit":6}' --overrides normal --supersedes "$peer" --supersedes priority)
+merged=$("$bin" add 'Approved reconciliation' --type rule --subject "$subject" --context driver=2 --context lane=priority --data '{"limit":6}' --extends normal --supersedes "$peer" --supersedes priority)
 "$bin" show "$merged" --brief --json | jq -e '.result.record.conflicts_with == null' >/dev/null
 reject link priority supersedes "$merged"
 reject edit "$merged" --context lane=normal

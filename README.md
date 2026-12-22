@@ -191,14 +191,14 @@ Run `lorebin link --help` for the defaults. Read from the source row to the targ
 
 | From / To | Rule | Task | Fact | Note |
 | --- | --- | --- | --- | --- |
-| Rule | overrides | mandates | assumes | governs |
+| Rule | extends | mandates | assumes | governs |
 | Task | implements | requires | tests | produces |
-| Fact | informs | guides | contradicts | explains |
-| Note | assesses | prompts | supports | corroborates |
+| Fact | informs | guides | qualifies | explains |
+| Note | assesses | prompts | supports | revisits |
 
-A task linked to another task must wait for the target to close. Lorebin rejects prerequisite cycles. A rule can override another rule only on the same subject under narrower conditions.
+A task linked to another task must wait for the target to close. Lorebin rejects prerequisite cycles. A rule that extends a broader rule on the same subject takes precedence when its narrower conditions match. Otherwise both rules apply. A fact **qualifies** another fact by adding a condition or limit. A note **revisits** an earlier observation, whether or not the results agree.
 
-Supply a verb when you mean something else. For example, `lorebin link batch-limit based-on retained` records a citation. If both links exist, use `lorebin unlink batch-limit based-on retained` to remove only the citation. A note can dispute a task's result with `lorebin link NOTE contradicts TASK`.
+Supply a verb when you mean something else. For example, `lorebin link batch-limit based-on retained` records a citation. If both links exist, use `lorebin unlink batch-limit based-on retained` to remove only the citation. Use `contradicts` for any two memories that cannot both be true. For example, a note can dispute a task's result with `lorebin link NOTE contradicts TASK`.
 
 Use `lorebin link FACT based-on NOTE@HASH` to cite an exact revision. When the note changes, traces skip the newer revision. Read the original with `lorebin show NOTE --revision HASH`. If several citations match, use `lorebin unlink FACT based-on NOTE@HASH` to remove one pin.
 

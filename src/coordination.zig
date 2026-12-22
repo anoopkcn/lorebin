@@ -637,7 +637,7 @@ fn handleSuggestion(s: State, registry: ?Registry, actor: Principal, r: Request)
     if (item.kind == .rule and r.kind != .rule) return error.RuleApproval;
     const id = try Project.newId(p.arena, p.io);
     const rec = try Record.parse(p.arena, id, item.body.?, null);
-    if (actor.role != .owner and changesRule(rec)) return error.RuleOwner;
+    if (actor.role != .owner and try changesRule(p, rec)) return error.RuleOwner;
     const body = @intFromPtr(rec.sections[0].text.ptr) - @intFromPtr(rec.text.ptr);
     const text = try p.arena.print("{s}- SUGGESTION: {s}\n{s}", .{ rec.text[0..body], item.id, rec.text[body..] });
     try s.write("UPDATE proposals SET status='accepted',record=? WHERE id=?", .{ id, item.id });
@@ -648,8 +648,12 @@ fn handleSuggestion(s: State, registry: ?Registry, actor: Principal, r: Request)
     return stage(s, registry, null, try accepted.withAction(p.arena, created));
 }
 
-fn changesRule(rec: Record) bool {
-    if (rec.summary.type == .rule) for (rec.links) |link| if (link.kind == .SUPERSEDES or link.kind == .OVERRIDES) return true;
+fn changesRule(p: Project, rec: Record) !bool {
+    if (rec.summary.type == .rule) for (rec.links) |link| switch (link.kind) {
+        .SUPERSEDES => return true,
+        .EXTENDS => if (rec.domain().overrides((try p.read(link.target)).domain())) return true,
+        else => {},
+    };
     return false;
 }
 
@@ -699,7 +703,7 @@ fn apply(s: State, registry: ?Registry, actor: Principal, r: Request) !Reply {
             const text = r.text orelse return error.InvalidInput;
             const rec = try Record.parse(p.arena, id, text, null);
             try Workflow.validateWrite(old, rec);
-            if (actor.role != .owner and rec.summary.type == .rule and (old != null or changesRule(rec))) return error.RuleOwner;
+            if (actor.role != .owner and rec.summary.type == .rule and (old != null or try changesRule(p, rec))) return error.RuleOwner;
             const prior = old orelse {
                 if (rec.actions.len != 0) return error.InvalidInput;
                 if (rec.summary.type == .task and !rec.taskHasStatus("OPEN")) return error.InvalidInput;
@@ -933,14 +937,17 @@ test "workers and editors can add every type but only the owner changes a rule" 
             if (kind != .rule) continue;
             const old = try p.read(added.id.?);
             try testing.expectError(error.RuleOwner, perform(s, null, editor, .{ .op = .update, .id = old.summary.id, .revision = old.summary.revision, .text = old.text }));
-            for ([_]Str{ "SUPERSEDES", "OVERRIDES" }) |verb| {
-                const context: Str = if (eq(verb, "OVERRIDES")) "- CONTEXT: os=macos\n" else "";
+            for ([_]Str{ "SUPERSEDES", "EXTENDS" }) |verb| {
+                const context: Str = if (eq(verb, "EXTENDS")) "- CONTEXT: os=macos\n" else "";
                 const link = try p.arena.print("- SUBJECT: retries\n{s}- {s}: {s}\n", .{ context, verb, old.summary.id });
                 const change = try Record.render(p.arena, p.io, "Changed", .rule, link);
                 try testing.expectError(error.RuleOwner, perform(s, null, actor, .{ .op = .create, .text = change }));
                 const suggestion = (try perform(s, null, alice, .{ .op = .suggest, .text = change })).id.?;
                 try testing.expectError(error.RuleOwner, perform(s, null, editor, .{ .op = .accept, .id = suggestion, .kind = .rule }));
             }
+            const link = try p.arena.print("- SUBJECT: logging\n- EXTENDS: {s}\n", .{old.summary.id});
+            const extension = try Record.render(p.arena, p.io, "Extension", .rule, link);
+            _ = try perform(s, null, actor, .{ .op = .create, .text = extension });
         }
         try testing.expectError(error.AccessDenied, perform(s, null, .{ .name = "reader", .role = .reader }, .{ .op = .create, .text = text }));
     }

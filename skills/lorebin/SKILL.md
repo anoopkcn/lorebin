@@ -76,16 +76,16 @@ Read both memories before linking them. For `lorebin link SOURCE TARGET`, read f
 
 | From / To | rule | task | fact | note |
 | --- | --- | --- | --- | --- |
-| rule | overrides | mandates | assumes | governs |
+| rule | extends | mandates | assumes | governs |
 | task | implements | requires | tests | produces |
-| fact | informs | guides | contradicts | explains |
-| note | assesses | prompts | supports | corroborates |
+| fact | informs | guides | qualifies | explains |
+| note | assesses | prompts | supports | revisits |
 
 If a batch limit depends on the importer keeping every row in memory, use `lorebin link RULE FACT`. The rule assumes the fact. Reversing the IDs says the fact informed the decision. One link lets you trace both directions.
 
 Preview the verb with `lorebin link SOURCE TARGET --dry-run --json` and check `.result.relation`. Only the source changes when you save. Use `--revision HASH` to guard the source against concurrent edits. To link a new memory as you save it, use `add TITLE --type TYPE --link TARGET`.
 
-Check same-type links carefully. Linking two tasks makes the first wait for the second to close. Linking two facts asserts a contradiction. To replace an earlier note, fact or rule of the same type, subject and conditions, use `link SOURCE supersedes TARGET`.
+Check same-type links carefully. Linking two tasks makes the first wait for the second to close. A rule that extends a broader rule on the same subject takes precedence when its narrower conditions match. Otherwise both rules apply. A fact qualifies another by adding a condition or limit. A note revisits an earlier observation whether or not the results agree. For any two memories that cannot both be true, use `link SOURCE contradicts TARGET`. To replace an earlier note, fact or rule of the same type, subject and conditions, use `link SOURCE supersedes TARGET`.
 
 Use `link NOTE FACT` when an observation supports a conclusion. To cite the exact measurement behind the conclusion, use `link FACT based-on NOTE@HASH` with the note's `record.revision`.
 
@@ -95,7 +95,7 @@ Remove a link with `unlink SOURCE TARGET` in the original order. If several link
 
 Use `resolve SUBJECT --context KEY=VALUE --json` with known conditions. For `resolved`, cite the selected IDs and use the whole `.result.data` object. For `unknown`, check `.result.missing`. For `conflict`, report the competing rules. Leave the choice open until the evidence resolves it.
 
-Use `link RULE constrained-by FACT` for a limit the rule must respect. A rule can override another rule only under narrower conditions on the same subject. A measurement alone cannot authorize a policy change.
+Use `link RULE constrained-by FACT` for a limit the rule must respect. To make an exception to a rule, extend it with a rule on the same subject under narrower conditions. A measurement alone cannot authorize a policy change.
 
 ## Bring a memory back when conditions change
 

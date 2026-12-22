@@ -104,7 +104,7 @@ pub const Relation = enum {
     SOURCE,
     SUPERSEDES,
     ORIGIN,
-    OVERRIDES,
+    EXTENDS,
     @"BASED-ON",
     @"CONSTRAINED-BY",
     CONTRADICTS,
@@ -121,17 +121,18 @@ pub const Relation = enum {
     EXPLAINS,
     ASSESSES,
     PROMPTS,
-    CORROBORATES,
+    QUALIFIES,
+    REVISITS,
 
     pub const Signature = struct {
         source: Kind,
         target: Kind,
-        impact: enum { forward, backward, both },
+        impact: enum { forward, backward },
     };
 
     pub fn signature(relation: Relation) ?Signature {
         return switch (relation) {
-            .OVERRIDES => .{ .source = .rule, .target = .rule, .impact = .backward },
+            .EXTENDS => .{ .source = .rule, .target = .rule, .impact = .backward },
             .MANDATES => .{ .source = .rule, .target = .task, .impact = .forward },
             .ASSUMES => .{ .source = .rule, .target = .fact, .impact = .backward },
             .GOVERNS => .{ .source = .rule, .target = .note, .impact = .forward },
@@ -141,13 +142,13 @@ pub const Relation = enum {
             .PRODUCES => .{ .source = .task, .target = .note, .impact = .forward },
             .INFORMS => .{ .source = .fact, .target = .rule, .impact = .forward },
             .GUIDES => .{ .source = .fact, .target = .task, .impact = .forward },
-            .CONTRADICTS => .{ .source = .fact, .target = .fact, .impact = .both },
             .EXPLAINS => .{ .source = .fact, .target = .note, .impact = .forward },
             .ASSESSES => .{ .source = .note, .target = .rule, .impact = .forward },
             .PROMPTS => .{ .source = .note, .target = .task, .impact = .forward },
             .SUPPORTS => .{ .source = .note, .target = .fact, .impact = .forward },
-            .CORROBORATES => .{ .source = .note, .target = .note, .impact = .forward },
-            .SOURCE, .@"BASED-ON", .@"DERIVED-FROM", .ORIGIN, .SUPERSEDES, .@"CONSTRAINED-BY" => null,
+            .REVISITS => .{ .source = .note, .target = .note, .impact = .forward },
+            .QUALIFIES => .{ .source = .fact, .target = .fact, .impact = .forward },
+            .SOURCE, .@"BASED-ON", .@"DERIVED-FROM", .ORIGIN, .SUPERSEDES, .@"CONSTRAINED-BY", .CONTRADICTS => null,
         };
     }
 
@@ -173,20 +174,19 @@ pub const Relation = enum {
     }
 
     pub fn checksTarget(relation: Relation) bool {
-        return relation.signature() != null or relation == .SUPERSEDES or relation == .@"CONSTRAINED-BY";
+        return relation.signature() != null or relation == .SUPERSEDES or relation == .@"CONSTRAINED-BY" or relation == .CONTRADICTS;
     }
 
     pub fn follows(relation: Relation, impact: bool, outgoing: bool) bool {
+        if (relation == .CONTRADICTS) return true;
         const sig = relation.signature() orelse return outgoing != impact;
         return switch (sig.impact) {
             .forward => outgoing == impact,
             .backward => outgoing != impact,
-            .both => true,
         };
     }
 
     fn typeIssue(relation: Relation, source: Kind, target: Kind) ?Str {
-        if (relation == .CONTRADICTS) return null;
         switch (relation) {
             inline else => |kind| if (comptime kind.signature()) |sig| {
                 if (source != sig.source or target != sig.target) {
@@ -244,10 +244,10 @@ pub const Link = struct {
 test "each pair of memory types suggests exactly one verb and checks its direction" {
     const kinds = [_]Kind{ .rule, .task, .fact, .note };
     const matrix = [_][4]Str{
-        .{ "overrides", "mandates", "assumes", "governs" },
+        .{ "extends", "mandates", "assumes", "governs" },
         .{ "implements", "requires", "tests", "produces" },
-        .{ "informs", "guides", "contradicts", "explains" },
-        .{ "assesses", "prompts", "supports", "corroborates" },
+        .{ "informs", "guides", "qualifies", "explains" },
+        .{ "assesses", "prompts", "supports", "revisits" },
     };
     for (kinds, matrix) |from, row| {
         for (kinds, row) |to, verb| {
@@ -257,7 +257,7 @@ test "each pair of memory types suggests exactly one verb and checks its directi
             for (std.enums.values(Relation)) |other| {
                 const sig = other.signature() orelse continue;
                 try std.testing.expectEqual(other == suggested, sig.source == from and sig.target == to);
-                try std.testing.expectEqual(other == suggested or other == .CONTRADICTS, other.typeIssue(from, to) == null);
+                try std.testing.expectEqual(other == suggested, other.typeIssue(from, to) == null);
             }
         }
     }
@@ -723,15 +723,15 @@ pub const Domain = struct {
         return mem.eql(u8, self.subject orelse "", other.subject orelse "") and self.conditions.len == other.conditions.len and model.compare(self.conditions, other.conditions) == .matches;
     }
 
+    pub fn overrides(self: Domain, target: Domain) bool {
+        const subject = self.subject orelse return false;
+        return self.kind == .rule and target.kind == .rule and mem.eql(u8, subject, target.subject orelse "") and
+            self.conditions.len > target.conditions.len and model.compare(target.conditions, self.conditions) == .matches;
+    }
+
     pub fn issue(self: Domain, relation: Relation, target: Domain) ?Str {
         if (relation.typeIssue(self.kind, target.kind)) |reason| return reason;
         switch (relation) {
-            .OVERRIDES => {
-                if (self.subject == null or
-                    !mem.eql(u8, self.subject.?, target.subject orelse "") or
-                    self.conditions.len <= target.conditions.len or model.compare(target.conditions, self.conditions) != .matches)
-                    return "The 'overrides' link must target a broader rule on the same subject";
-            },
             .SUPERSEDES => {
                 if (self.kind == .task) return "Tasks cannot use the 'supersedes' link";
                 if (self.kind != target.kind) return "The 'supersedes' link requires the same memory type";
