@@ -102,3 +102,10 @@ if "$bin" doctor --json >issues; then exit 1; fi
 jq -e --arg base "$base" '.result | length==1 and .[0].target==$base and .[0].line==4' issues >/dev/null
 cp saved "$file"
 "$bin" doctor
+
+mkdir "$tmp/new"
+cd "$tmp/new"
+"$bin" project --init >/dev/null
+silent add 'First reading' --type note --subject csv.rows
+test ! -e .lorebin/cache/index.sqlite || rm -r .lorebin/cache
+warns "Subject 'csv.rosw' is new. Did you mean 'csv.rows'?" add 'Second reading' --type note --subject csv.rosw

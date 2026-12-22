@@ -3,6 +3,7 @@ const mem = std.mem;
 const ascii = std.ascii;
 const sql = @import("sqlite");
 const sqlite = @import("sqlite.zig");
+const sync = @import("sync.zig");
 const Project = @import("Project.zig");
 const Record = @import("Record.zig");
 const Query = @import("ContextQuery.zig");
@@ -66,27 +67,32 @@ fn suggest(label: Str, name: Str, known: Str) void {
 }
 
 pub fn checkNames(project: Project, prior: ?Record, record: Record) !void {
-    const db = @import("index.zig").openSnapshot(project) catch return;
-    defer _ = sql.sqlite3_close(db);
+    if (record.subject == null and record.conditions.len == 0) return;
+    return sync.query(void, project, suggestNames, .{ project.arena, prior, record });
+}
+
+fn suggestNames(db: *sql.sqlite3, arena: mem.Allocator, prior: ?Record, record: Record) !void {
     const id = record.summary.id;
     if (record.subject) |name| {
         const known = if (prior) |old| mem.eql(u8, old.subject orelse "", name) else false;
-        if (!known) if (try similar(project.arena, db, subject_names, id, name)) |other| suggest("Subject", name, other);
+        if (!known) if (try similar(arena, db, subject_names, id, name)) |other| suggest("Subject", name, other);
     }
     for (record.conditions) |condition| {
         const known = if (prior) |old| for (old.conditions) |c| {
             if (mem.eql(u8, c.name, condition.name)) break true;
         } else false else false;
-        if (!known) if (try similar(project.arena, db, condition_names, id, condition.name)) |other| suggest("Context key", condition.name, other);
+        if (!known) if (try similar(arena, db, condition_names, id, condition.name)) |other| suggest("Context key", condition.name, other);
     }
 }
 
 pub fn checkPlan(project: Project, action: Str, changed: ?Str) !void {
     if (near(action, "verify")) suggest("Action", action, "verify");
     const name = mem.sliceTo(changed orelse return, '=');
-    const db = @import("index.zig").openSnapshot(project) catch return;
-    defer _ = sql.sqlite3_close(db);
-    if (try similar(project.arena, db, condition_names, "", name)) |other| suggest("Context key", name, other);
+    return sync.query(void, project, suggestCondition, .{ project.arena, name });
+}
+
+fn suggestCondition(db: *sql.sqlite3, arena: mem.Allocator, name: Str) !void {
+    if (try similar(arena, db, condition_names, "", name)) |other| suggest("Context key", name, other);
 }
 
 fn reversed(buffer: []u8, word: Str) Str {
