@@ -620,14 +620,31 @@ pub fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool)
         candidate.locations = hit.locations;
         candidate.reasons = hit.reasons;
     }
-    if (text_recall and request.max_hits == null and !recall_query.weigh(query.*, entries.values()))
-        return .{ .order = &.{}, .omitted = 0 };
+    if (text_recall and request.max_hits == null) {
+        if (!recall_query.weigh(query.*, entries.values())) return .{ .order = &.{}, .omitted = 0 };
+        if (query.isQuestion()) try addRelevance(db, expression, &entries);
+    }
     const replacements: Replacements = for (entries.values()) |*entry| {
         if (entry.kind() == .rule) break try .read(db, arena);
     } else if (has_links) try .readLinks(db, arena) else .{};
     var ranked = try retrieval.rank(arena, entries, replacements, request.file, request.budget, .{ .rows = reader, .scorer = &scorer }, single);
     ranked.correction = correction;
     return ranked;
+}
+
+fn addRelevance(db: *sql.sqlite3, expression: Str, entries: *retrieval.Candidates) !void {
+    const min_hits = 16;
+    const relevance_weight = 20;
+    var hits: usize = 0;
+    for (entries.values()) |candidate| hits += @intFromBool(candidate.priority == .exact or candidate.priority == .text);
+    if (hits < min_hits) return;
+    const rows = try prepare(db, "SELECT s.id, -bm25(docs) FROM docs CROSS JOIN records s ON s.doc = docs.rowid WHERE docs MATCH ?");
+    defer _ = sql.sqlite3_finalize(rows);
+    try bind(rows, 1, expression);
+    while (try step(rows)) {
+        const candidate = entries.getPtr(try column(rows, 0)) orelse continue;
+        candidate.score += @trunc(relevance_weight * @max(0, sql.sqlite3_column_double(rows, 1)));
+    }
 }
 
 pub fn openSnapshot(project: Project) !*sql.sqlite3 {
@@ -891,6 +908,20 @@ test "recall combines distinct terms from previews and fully scored records befo
     const split = try collect(project, .{ .text = "pilot gateway capacity planning", .budget = .{ .recall = .{ .limit = 1 } } });
     try testing.expectEqual(1, split.order.len);
     try testing.expectEqual(min_staged_hits, split.omitted);
+}
+
+test "a question ranks a rare word above common words in a title" {
+    const testing = std.testing;
+    var tmp: TestProject = undefined;
+    const project = try tmp.open();
+    defer tmp.close();
+    for (0..20) |_| _ = try project.createRecord(null, "Import job report", .fact, "\nThe worker finished.\n");
+    const wanted = try project.createRecord(null, "Notes", .fact, "\nThe quota is reached every night.\n");
+    _ = try sync.refresh(project, &.{});
+    const db = try begin(try cachePath(project), .existing);
+    defer _ = sql.sqlite3_close(db);
+    const ranked = try matches(db, project, .{ .text = "Which quota limits the import job report", .budget = .{ .recall = .{ .limit = 3 } } }, false);
+    try testing.expectEqualStrings(wanted.id, ranked.order[0].id);
 }
 
 test "previews preserve identifier matches, shared fields and linked records" {

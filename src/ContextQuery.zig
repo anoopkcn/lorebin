@@ -225,9 +225,18 @@ const RecallCoverage = struct {
     }
 };
 
-pub fn supportsRecall(q: Query, hits: []const Hit, preview_terms: u8) bool {
+fn wordCount(q: Query) usize {
     var words: usize = 0;
     for (q.terms.items) |term| words += @intFromBool(!term.part);
+    return words;
+}
+
+pub fn isQuestion(q: Query) bool {
+    return q.wordCount() >= 4;
+}
+
+pub fn supportsRecall(q: Query, hits: []const Hit, preview_terms: u8) bool {
+    const words = q.wordCount();
     if (words <= 3) return true;
     var coverage: RecallCoverage = .{ .required = if (words <= 6) 2 else 3 };
     var mask = preview_terms;

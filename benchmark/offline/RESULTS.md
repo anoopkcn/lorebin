@@ -6,12 +6,12 @@ Lorebin is lorebin 0.17.0. Run on Apple M6 (darwin-arm64) with Node.js v26.15.1,
 
 | Measure | Lorebin | BM25 | Word overlap | Git log |
 | --- | ---: | ---: | ---: | ---: |
-| Project questions, complete evidence | 14/36 | 20/36 | 14/36 | - |
-| Project questions, open half | 10/18 | 13/18 | 7/18 | - |
-| Project questions, held-out half | 4/18 | 7/18 | 7/18 | - |
-| Project questions, right record in top three | 17/36 | 24/36 | 15/36 | - |
-| Project questions, right record first | 13/36 | 16/36 | 10/36 | - |
-| Project questions with a typo, complete evidence | 14/36 | 17/36 | 12/36 | - |
+| Project questions, complete evidence | 25/36 | 20/36 | 14/36 | - |
+| Project questions, open half | 16/18 | 13/18 | 7/18 | - |
+| Project questions, held-out half | 9/18 | 7/18 | 7/18 | - |
+| Project questions, right record in top three | 28/36 | 24/36 | 15/36 | - |
+| Project questions, right record first | 16/36 | 16/36 | 10/36 | - |
+| Project questions with a typo, complete evidence | 23/36 | 17/36 | 12/36 | - |
 | Unrelated questions, nothing returned | 4/12 | 0/12 | 0/12 | - |
 | Engineering histories, complete evidence | 39/39 | 5/39 | 11/39 | 0/39 |
 | Engineering histories with a typo, complete evidence | 39/39 | 5/39 | 9/39 | 3/39 |
@@ -63,6 +63,6 @@ The same checks on valid changes should stay quiet.
 
 | Records | Build | Index (ms) | Median recall (ms) | p95 recall (ms) | Mean printed bytes | Complete evidence |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 182 | Lorebin | 17 | 6.8 | 11.0 | 3223 | 14/36 |
-| 1000 | Lorebin | 26 | 8.9 | 13.3 | 3244 | 14/36 |
-| 10000 | Lorebin | 156 | 12.3 | 46.0 | 3230 | 13/36 |
+| 182 | Lorebin | 17 | 7.5 | 12.4 | 3176 | 25/36 |
+| 1000 | Lorebin | 25 | 8.9 | 13.9 | 3029 | 25/36 |
+| 10000 | Lorebin | 154 | 13.8 | 48.5 | 2979 | 24/36 |

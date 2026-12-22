@@ -21,7 +21,7 @@ node benchmark/offline/run.cjs --baseline PATH_TO_OLDER_LOREBIN
 
 The command exits with 1 if the newer build fails a case that the older build passed, even if it improves elsewhere. The baseline must support the current commands, including `extends` links.
 
-The [saved results](offline/RESULTS.md) cover Lorebin 0.17.0.
+The [saved results](offline/RESULTS.md) cover the current source. Update them when a change affects a score.
 
 ## What it measures
 
