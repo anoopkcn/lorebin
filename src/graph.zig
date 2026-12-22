@@ -310,7 +310,7 @@ pub fn resolve(subject: Str, context: Context) !Resolution {
 
 pub const Direction = enum { explain, impact, direct };
 
-const Edge = struct {
+pub const Edge = struct {
     source: Str,
     relation: Str,
     target: Str,
@@ -353,6 +353,14 @@ const Queue = struct {
         if (!ends) try queue.pending.append(queue.arena, .{ .id = neighbor, .depth = depth });
     }
 };
+
+pub const neighbor_query =
+    \\SELECT r.id, l.kind, l.target, l.position, 1 FROM records r JOIN links l USING(doc)
+    \\JOIN records t ON t.id = l.target WHERE r.id = ?1 AND (l.revision IS NULL OR l.revision = t.revision)
+    \\UNION ALL
+    \\SELECT r.id, l.kind, l.target, l.position, 0 FROM links l JOIN records r USING(doc)
+    \\JOIN records t ON t.id = l.target WHERE l.target = ?1 AND (l.revision IS NULL OR l.revision = t.revision) ORDER BY 1, 4
+;
 
 const Indexed = struct {
     edges: *sql.sqlite3_stmt,
@@ -431,13 +439,7 @@ const Trace = struct {
     }
 
     fn indexed(db: *sql.sqlite3, trace: Trace) !Result {
-        const edges = try sqlite.prepare(db,
-            \\SELECT r.id, l.kind, l.target, l.position, 1 FROM records r JOIN links l USING(doc)
-            \\JOIN records t ON t.id = l.target WHERE r.id = ?1 AND (l.revision IS NULL OR l.revision = t.revision)
-            \\UNION ALL
-            \\SELECT r.id, l.kind, l.target, l.position, 0 FROM links l JOIN records r USING(doc)
-            \\JOIN records t ON t.id = l.target WHERE l.target = ?1 AND (l.revision IS NULL OR l.revision = t.revision) ORDER BY 1, 4
-        );
+        const edges = try sqlite.prepare(db, neighbor_query);
         defer _ = sql.sqlite3_finalize(edges);
         const lookup = try sqlite.prepare(db, "SELECT doc FROM records WHERE id = ?");
         defer _ = sql.sqlite3_finalize(lookup);

@@ -78,12 +78,6 @@ pub const Candidate = struct {
     }
 };
 
-pub fn weak(shown: []const *const Candidate) bool {
-    const min_overlap = 0.18;
-    for (shown) |candidate| if (candidate.overlap >= min_overlap) return false;
-    return shown.len != 0;
-}
-
 pub const Passage = struct {
     heading: Str,
     text: Str,
@@ -143,6 +137,12 @@ pub const Ranked = struct {
     deferred: []const *Candidate = &.{},
     correction: ?Correction = null,
     linked: []const @import("linked.zig").Match = &.{},
+
+    pub fn weak(ranked: Ranked, limit: usize) bool {
+        const min_overlap = 0.18;
+        for (ranked.order[0..@min(ranked.order.len, limit)]) |candidate| if (candidate.overlap >= min_overlap) return false;
+        return ranked.order.len != 0;
+    }
 };
 
 pub const Group = struct { project: Origin, ranked: Ranked };

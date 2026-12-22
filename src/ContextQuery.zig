@@ -225,14 +225,10 @@ const RecallCoverage = struct {
     }
 };
 
-fn wordCount(q: Query) usize {
+pub fn wordCount(q: Query) usize {
     var words: usize = 0;
     for (q.terms.items) |term| words += @intFromBool(!term.part);
     return words;
-}
-
-pub fn isQuestion(q: Query) bool {
-    return q.wordCount() >= 4;
 }
 
 pub fn supportsRecall(q: Query, hits: []const Hit, preview_terms: u8) bool {

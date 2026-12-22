@@ -235,8 +235,6 @@ pub fn recall(init: std.process.Init, project: ?Project, results: connected.Resu
     }
     const checks = if (project) |p| try evidence.assess(p, init.environ_map, bases.items, options.comparison) else &.{};
     const matches = try arena.alloc(Match, selected.items.len);
-    const shown = try arena.alloc(*const retrieval.Candidate, selected.items.len);
-    for (shown, selected.items) |*candidate, item| candidate.* = item.candidate;
     for (matches, selected.items) |*match, item| {
         const candidate = item.candidate;
         const record = candidate.source.loaded;
@@ -277,9 +275,9 @@ pub fn recall(init: std.process.Init, project: ?Project, results: connected.Resu
     const related = try arena.dupe(linked.Match, if (matches.len == 0) &.{} else ranked.linked);
     for (related) |*match| {
         const text = match.summary orelse continue;
-        match.summary = if (brief) null else try excerpt(arena, text, 240, .start);
-        const size = if (match.summary) |kept| kept.len else 0;
-        if (size > remaining) match.summary = null else remaining -= size;
+        const kept = try excerpt(arena, text, 240, .start);
+        match.summary = if (brief or kept.len > remaining) null else kept;
+        if (match.summary != null) remaining -= kept.len;
     }
     if (coverage) |*c| {
         if (matches.len == options.limit and c.deferred != 0) c.record_limit_reached = true;
@@ -291,7 +289,7 @@ pub fn recall(init: std.process.Init, project: ?Project, results: connected.Resu
         .empty_store = results.empty_store,
         .matches = matches,
         .linked = related,
-        .weak = retrieval.weak(shown),
+        .weak = ranked.weak(options.limit),
         .omitted = ranked.omitted + ranked.order.len - matches.len,
         .correction = ranked.correction,
         .coverage = coverage,

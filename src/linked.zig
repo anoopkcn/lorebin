@@ -3,17 +3,16 @@ const mem = std.mem;
 const sql = @import("sqlite");
 const sqlite = @import("sqlite.zig");
 const metadata = @import("metadata.zig");
+const graph = @import("graph.zig");
 const Record = @import("Record.zig");
 const Replacements = @import("Replacements.zig");
 const List = @import("List.zig");
 const retrieval = @import("retrieval.zig");
 const Str = []const u8;
 
-pub const Edge = struct { source: Str, relation: Str, target: Str };
-
 pub const Match = struct {
     record: Record.Summary,
-    via: Edge,
+    via: graph.Edge,
     superseded_by: []const Str,
     summary: ?Str,
 
@@ -30,23 +29,14 @@ const max_seeds = 3;
 const max_steps = 4;
 const decay = 0.5;
 
-const neighbors =
-    \\SELECT l.kind, t.id, 1 FROM records r JOIN links l USING(doc) JOIN records t ON t.id = l.target
-    \\WHERE r.id = ?1 AND l.kind NOT IN ('SOURCE', 'ORIGIN', 'DERIVED-FROM') AND (l.revision IS NULL OR l.revision = t.revision)
-    \\UNION ALL
-    \\SELECT l.kind, r.id, 0 FROM links l JOIN records r USING(doc) JOIN records t ON t.id = l.target
-    \\WHERE l.target = ?1 AND l.kind NOT IN ('SOURCE', 'ORIGIN', 'DERIVED-FROM') AND (l.revision IS NULL OR l.revision = t.revision)
-    \\ORDER BY 2, 1
-;
-
 fn rankWeight(position: usize) f64 {
     return 1 / @as(f64, @floatFromInt(position + 3));
 }
 
-const Found = struct { score: f64, strongest: f64, via: Edge };
+const Found = struct { score: f64, strongest: f64, via: graph.Edge };
 
 fn spread(arena: mem.Allocator, edges: *sql.sqlite3_stmt, seed: Str, weight: f64, found: *std.StringArrayHashMapUnmanaged(Found)) !void {
-    const Reached = struct { share: f64, via: ?Edge };
+    const Reached = struct { share: f64, via: ?graph.Edge };
     var reached: std.StringArrayHashMapUnmanaged(Reached) = .empty;
     try reached.put(arena, seed, .{ .share = weight, .via = null });
     var i: usize = 0;
@@ -57,10 +47,11 @@ fn spread(arena: mem.Allocator, edges: *sql.sqlite3_stmt, seed: Str, weight: f64
         try sqlite.check(sql.sqlite3_reset(edges));
         try sqlite.bind(edges, 1, id);
         while (try sqlite.step(edges)) {
-            if (reached.contains(try sqlite.column(edges, 1))) continue;
-            const kind = std.meta.stringToEnum(Record.Relation, try sqlite.column(edges, 0)) orelse return error.CorruptIndex;
-            const next = try sqlite.copyColumn(arena, edges, 1);
-            const outgoing = sql.sqlite3_column_int(edges, 2) != 0;
+            const kind = std.meta.stringToEnum(Record.Relation, try sqlite.column(edges, 1)) orelse return error.CorruptIndex;
+            if (kind == .SOURCE or kind == .ORIGIN or kind == .@"DERIVED-FROM") continue;
+            const outgoing = sql.sqlite3_column_int(edges, 4) != 0;
+            const next = try sqlite.copyColumn(arena, edges, if (outgoing) 2 else 0);
+            if (reached.contains(next)) continue;
             try reached.put(arena, next, .{ .share = share, .via = .{
                 .source = if (outgoing) id else next,
                 .relation = kind.verb(),
@@ -80,17 +71,17 @@ fn spread(arena: mem.Allocator, edges: *sql.sqlite3_stmt, seed: Str, weight: f64
 
 pub fn find(db: *sql.sqlite3, arena: mem.Allocator, ranked: retrieval.Ranked, limit: usize) ![]const Match {
     const shown = ranked.order[0..@min(ranked.order.len, limit)];
-    const waiting = ranked.order[shown.len..];
-    const edges = try sqlite.prepare(db, neighbors);
+    const edges = try sqlite.prepare(db, graph.neighbor_query);
     defer _ = sql.sqlite3_finalize(edges);
     var found: std.StringArrayHashMapUnmanaged(Found) = .empty;
     for (shown[0..@min(shown.len, max_seeds)], 0..) |candidate, i| try spread(arena, edges, candidate.id, rankWeight(i), &found);
     for (shown) |candidate| _ = found.orderedRemove(candidate.id);
-    for ([_][]const *retrieval.Candidate{ waiting, ranked.deferred }, [_]usize{ shown.len, ranked.order.len }) |list, first| {
-        for (list, first..) |candidate, i| if (found.getPtr(candidate.id)) |item| {
-            item.score += rankWeight(i);
-        };
-    }
+    for (ranked.order, 0..) |candidate, i| if (found.getPtr(candidate.id)) |item| {
+        item.score += rankWeight(i);
+    };
+    for (ranked.deferred, ranked.order.len..) |candidate, i| if (found.getPtr(candidate.id)) |item| {
+        item.score += rankWeight(i);
+    };
     if (found.count() == 0) return &.{};
     const history = try Replacements.read(db, arena);
     const Order = struct {

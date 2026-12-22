@@ -622,9 +622,11 @@ pub fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool)
     }
     if (text_recall and request.max_hits == null) {
         if (!recall_query.weigh(query.*, entries.values())) return .{ .order = &.{}, .omitted = 0 };
-        if (query.isQuestion()) try addRelevance(db, expression, &entries);
-        if (request.kind == null and request.tag == null and request.status == null)
-            recall_query.measureOverlap(query.*, entries.values(), try recordCount(db));
+        if (query.wordCount() > 3) {
+            try addRelevance(db, expression, &entries);
+            if (request.kind == null and request.tag == null and request.status == null)
+                recall_query.measureOverlap(query.*, entries.values(), try recordCount(db));
+        }
     }
     const replacements: Replacements = for (entries.values()) |*entry| {
         if (entry.kind() == .rule) break try .read(db, arena);
