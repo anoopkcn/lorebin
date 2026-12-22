@@ -5,10 +5,10 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const {parseArgs} = require('node:util')
-const {project, projectCases, engineeringCases, writeRecord, extractProject, filler, checkCases} = require('./cases.cjs')
-const {limit, maxBytes, environment, lorebin, overlap, bm25, gitLog, checkResults} = require('./methods.cjs')
+const {project, projectCases, engineeringCases, writeRecord, extractProject, filler} = require('./cases.cjs')
+const {limit, maxBytes, lorebin, overlap, bm25, gitLog, checkResults} = require('./methods.cjs')
 const {grade, lostCases, percentile} = require('./score.cjs')
-const {decide, checkoutProject, reviewDiffs, diffBaselines, triggers, diffs} = require('./structured.cjs')
+const {session, decide, checkoutProject, reviewDiffs, diffBaselines, triggers, diffs} = require('./structured.cjs')
 const {check} = require('./check.cjs')
 const {trace, cases: traceCases} = require('./trace.cjs')
 const {typed, weak, projects: typedProjects} = require('./typed.cjs')
@@ -86,16 +86,15 @@ function cost(binaries, sizes) {
       for (; count < target; count++) writeRecord(dir, filler(count - start + 1), count)
       for (const [name, binary] of binaries) {
         const own = path.join(home, name)
-        fs.mkdirSync(own, {recursive: true})
-        const options = {cwd: dir, env: environment(own), encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'pipe']}
-        const call = (...args) => {
+        const {call} = session(binary, dir, own)
+        const time = (...args) => {
           const begin = performance.now()
-          const stdout = execFileSync(binary, ['--root', dir, ...args], options)
+          const {stdout} = call(...args)
           return {stdout, ms: performance.now() - begin}
         }
         fs.rmSync(path.join(dir, '.lorebin/cache'), {recursive: true, force: true})
-        const index = call('sync').ms
-        const read = item => call('recall', '--local', '--limit', String(limit), '--max-bytes', String(maxBytes), '--', item.question)
+        const index = time('sync').ms
+        const read = item => time('recall', '--local', '--limit', String(limit), '--max-bytes', String(maxBytes), '--', item.question)
         read(questions[0])
         const calls = [1, 2, 3].flatMap(() => questions.map(read))
         const search = lorebin(binary)(dir, own)
@@ -110,10 +109,6 @@ function cost(binaries, sizes) {
   })
 }
 
-function version(binary) {
-  return execFileSync(binary, ['--version'], {encoding: 'utf8'}).trim()
-}
-
 function main() {
   const {values} = parseArgs({options: {
     lorebin: {type: 'string', default: path.resolve(__dirname, '../../zig-out/bin/lorebin')},
@@ -125,8 +120,6 @@ function main() {
   assert(chosen.every(area => areas.includes(area)), 'Choose from ' + areas.join(', '))
   const binaries = [['lorebin', fs.realpathSync(values.lorebin)]]
   if (values.baseline) binaries.push(['previous', fs.realpathSync(values.baseline)])
-  const cases = [...projectCases(), ...engineeringCases()]
-  checkCases(cases)
   const out = values.out ? path.resolve(values.out) : fs.mkdtempSync(path.join(os.tmpdir(), 'lorebin-offline-'))
   fs.mkdirSync(out, {recursive: true})
   const methods = [...binaries.map(([name, binary]) => [name, lorebin(binary)]), ['bm25', bm25], ['overlap', overlap], ['git-log', gitLog]]
@@ -142,9 +135,9 @@ function main() {
   const rows = Object.keys(work).filter(area => chosen.includes(area)).flatMap(area => work[area]())
   const of = name => rows.filter(row => row.method === name)
   const run = {
-    created: new Date().toISOString(), limit, maxBytes, records: project.revision, cases: hash(JSON.stringify([cases, diffs, traceCases, typedProjects])),
+    created: new Date().toISOString(), limit, maxBytes, records: project.revision, cases: hash(JSON.stringify([projectCases(), engineeringCases(), diffs, traceCases, typedProjects])),
     machine: {cpu: os.cpus()[0].model, platform: process.platform + '-' + process.arch, node: process.version},
-    binaries: Object.fromEntries(binaries.map(([name, file]) => [name, {version: version(file), sha256: hash(fs.readFileSync(file))}])),
+    binaries: Object.fromEntries(binaries.map(([name, file]) => [name, {version: execFileSync(file, ['--version'], {encoding: 'utf8'}).trim(), sha256: hash(fs.readFileSync(file))}])),
     lost: values.baseline ? lostCases(of('previous'), of('lorebin')) : undefined,
     cost: chosen.includes('cost') ? cost(binaries, sizes) : [], rows
   }

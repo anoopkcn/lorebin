@@ -97,10 +97,10 @@ function markdown(run) {
   add('check', 'Check', rows => Object.keys(binaries).flatMap(method => checkTables(rows, method)))
   add('trace', 'Trace', traceTables)
   add('typed', 'Typed links', rows => {
-    const answerable = split => row => row.split === split && row.kind !== 'none'
+    const all = split => row => row.split === split
     const kind = name => row => row.split === 'held' && row.kind === name
     return ['Questions answered with every needed record:', comparison(rows, [
-      ['Open projects', 'complete', answerable('open')], ['Held-out projects', 'complete', answerable('held')],
+      ['Open projects', 'complete', all('open')], ['Held-out projects', 'complete', all('held')],
       ['Held-out, why', 'complete', kind('why')], ['Held-out, what is affected', 'complete', kind('affects')],
       ['Held-out, what came of it', 'complete', kind('result')], ['Held-out, one record', 'complete', kind('single')]
     ])]

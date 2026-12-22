@@ -56,6 +56,19 @@ function writeRecord(dir, {id, title = 'Project note', text, type = 'fact', fiel
     `# ${title}\n\n- TYPE: ${type}\n- CREATED: ${time}\n- UPDATED: ${time}\n${fields.map(field => `- ${field}\n`).join('')}\n${text}\n`, {flag: 'wx'})
 }
 
+function writeProject(dir, records) {
+  const ids = new Map(records.map(({key}, i) => [key, String(i + 1).padStart(12, '0')]))
+  records.forEach(({key, type, title, text, links}, i) => {
+    const fields = links.map(([verb, target]) => {
+      assert(ids.has(target), 'Unknown memory: ' + target)
+      return `${verb === 'requires' ? 'DEPENDS-ON' : verb.toUpperCase()}: ${ids.get(target)}`
+    })
+    if (type === 'task') fields.unshift('STATUS: OPEN')
+    writeRecord(dir, {id: ids.get(key), type, title, text, fields}, i)
+  })
+  return ids
+}
+
 function extractProject(dir, part = '.lorebin') {
   fs.mkdirSync(dir, {recursive: true})
   const archive = execFileSync('git', ['-C', root, 'archive', project.revision, part], {maxBuffer: 1 << 28})
@@ -83,4 +96,4 @@ function checkCases(cases) {
   }
 }
 
-module.exports = {project, flat, mistype, projectCases, engineeringCases, writeRecord, extractProject, filler, checkCases}
+module.exports = {project, flat, mistype, projectCases, engineeringCases, writeRecord, writeProject, extractProject, filler, checkCases}

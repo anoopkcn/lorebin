@@ -133,7 +133,7 @@ Questions the project cannot answer, marked weak or returned empty:
 
 | Measure | Lorebin |
 | --- | ---: |
-| From another project, open | 131/198 |
+| From another project, open | 130/198 |
 | From another project, held-out | 260/352 |
 | Unrelated to software | 15/24 |
 | On the project's own topic | 2/10 |
@@ -149,6 +149,6 @@ Answers that include a needed record, not marked weak:
 
 | Records | Build | Index (ms) | Median recall (ms) | p95 recall (ms) | Mean printed bytes | Complete evidence |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 182 | Lorebin | 17 | 7.8 | 12.3 | 3765 | 25/36 |
-| 1000 | Lorebin | 25 | 9.1 | 14.0 | 3661 | 25/36 |
-| 10000 | Lorebin | 158 | 13.6 | 49.4 | 3542 | 24/36 |
+| 182 | Lorebin | 18 | 8.3 | 13.1 | 3765 | 25/36 |
+| 1000 | Lorebin | 25 | 9.5 | 14.5 | 3661 | 25/36 |
+| 10000 | Lorebin | 154 | 13.7 | 49.4 | 3542 | 24/36 |

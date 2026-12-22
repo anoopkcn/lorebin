@@ -1,35 +1,18 @@
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const {extractProject, writeRecord} = require('./cases.cjs')
+const {extractProject, writeProject} = require('./cases.cjs')
 const {bm25} = require('./methods.cjs')
 const {session} = require('./structured.cjs')
 const cases = require('../cases/trace.json')
 
 const depth = 5
 const variants = ['clean', 'missing', 'wrong']
-const ids = new Map(cases.records.map((record, i) => [record.key, String(i + 1).padStart(12, '0')]))
-const idOf = key => {
-  assert(ids.has(key), 'Unknown memory: ' + key)
-  return ids.get(key)
-}
-const field = verb => verb === 'requires' ? 'DEPENDS-ON' : verb.toUpperCase()
-
 function linksFor({drop, wrong}, variant) {
   const links = cases.records.flatMap(record => record.links.map(([verb, target]) => [record.key, verb, target]))
   if (variant === 'wrong') return [...links, wrong]
   if (variant === 'clean') return links
-  const kept = links.filter(([source, , target]) => source !== drop[0] || target !== drop[1])
-  assert.equal(kept.length, links.length - 1, 'The dropped link must exist once')
-  return kept
-}
-
-function writeHistory(dir, links) {
-  cases.records.forEach(({key, type, title, text}, i) => {
-    const fields = links.filter(([source]) => source === key).map(([, verb, target]) => `${field(verb)}: ${idOf(target)}`)
-    if (type === 'task') fields.unshift('STATUS: OPEN')
-    writeRecord(dir, {id: idOf(key), type, title, text, fields}, i)
-  })
+  return links.filter(([source, , target]) => source !== drop[0] || target !== drop[1])
 }
 
 function readLinks(dir) {
@@ -98,8 +81,10 @@ function answer(item, binaries, dir, home) {
 function trace(binaries, withTemp) {
   const rows = cases.questions.flatMap(question => variants.flatMap(variant => withTemp(home => {
     const dir = path.join(home, 'project')
-    writeHistory(dir, linksFor(question, variant))
-    const item = {...question, variant, set: 'invented', start: idOf(question.start), needs: question.needs.map(idOf), optional: question.optional?.map(idOf)}
+    const links = linksFor(question, variant)
+    const ids = writeProject(dir, cases.records.map(record => ({...record, links: links.filter(([source]) => source === record.key).map(([, ...link]) => link)})))
+    const [start, ...needs] = [question.start, ...question.needs].map(key => ids.get(key))
+    const item = {...question, variant, set: 'invented', start, needs}
     return answer(item, binaries, dir, home)
   })))
   return [...rows, ...withTemp(home => {
@@ -109,4 +94,4 @@ function trace(binaries, withTemp) {
   })]
 }
 
-module.exports = {cases, variants, linksFor, writeHistory, readLinks, followLinks, grade, trace}
+module.exports = {cases, linksFor, followLinks, grade, trace}

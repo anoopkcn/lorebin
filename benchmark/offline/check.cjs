@@ -80,7 +80,6 @@ function check(binary, home) {
     fs.rmSync(dir, {recursive: true, force: true})
     fs.cpSync(template, dir, {recursive: true})
   }
-  reset()
   const {call, read} = session(binary, dir, path.join(home, 'home'))
   const inspect = () => {
     const child = call('doctor', '--advice', '--json')

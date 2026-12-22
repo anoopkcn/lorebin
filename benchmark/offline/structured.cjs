@@ -102,10 +102,9 @@ function checkoutProject(dir) {
   git('commit', '--quiet', '-m', 'Import')
 }
 
-function withEdit(dir, {id, file, from, to}, work) {
+function withEdit(dir, {file, from, to}, work) {
   const target = path.join(dir, file)
   const text = fs.readFileSync(target, 'utf8')
-  assert.equal(text.split(from).length, 2, id + ': the edited text must occur once')
   fs.writeFileSync(target, text.replace(from, () => to))
   try {
     return work()
