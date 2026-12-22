@@ -31,7 +31,12 @@ If you cloned a project that already has a `.lorebin/` directory, run `lorebin s
 
 ### Choose a memory type
 
-Use a **task** for something to do, a **note** for a single event or measurement, a **fact** for a conclusion or limit, and a **rule** for an approved choice. All four can carry a message, structured data, context, evidence, links and a timeline.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="website/assets/memory-model-dark.svg">
+  <img src="website/assets/memory-model-light.svg" width="824" alt="Rules, tasks, facts and notes, each with a timeline, linked to every other type and to itself by one verb">
+</picture>
+
+Use a **task** for something to do, a **note** for a single event or measurement, a **fact** for a conclusion or limit, and a **rule** for an approved choice. You can start with any type and link it to any other. All four can carry a message, structured data, context, evidence, links and a timeline.
 
 ### Save a fact
 

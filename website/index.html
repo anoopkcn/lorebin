@@ -9,7 +9,7 @@
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="assets/favicon-dark.svg" type="image/svg+xml" media="(prefers-color-scheme: dark)">
   <script src="theme.js?v=1"></script>
-  <link rel="stylesheet" href="style.css?v=63">
+  <link rel="stylesheet" href="style.css?v=64">
   <script defer src="demo.js?v=9"></script>
   <script defer src="copy.js?v=2"></script>
 </head>
@@ -50,17 +50,22 @@
           <span>for developers</span>
           <span>and agents<span class="period">.</span></span>
         </h1>
-      </div>
-      <div>
-        <p>Lorebin is a command-line tool that saves your team’s tasks, findings and decisions as Markdown alongside your code.</p>
-        <p>You and your coding agents can search that history offline, trace decisions back to the evidence and pick up unfinished work in a new session.</p>
+        <p>Lorebin is a command-line tool that saves what you plan, observe, learn and decide, right next to your code.</p>
+        <p>Each memory is a task, note, fact or rule with its own timeline. Typed links connect them, so you and your coding agents can trace a decision back to its evidence or see what a change affects.</p>
         <div class="actions">
-          <a class="button" href="#install">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h8"/></svg>
-            Install Lorebin
-          </a>
+          <a class="button" href="#install">Install Lorebin</a>
           <a class="read" href="docs/">Read the docs <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></a>
         </div>
+      </div>
+      <div class="map">
+        <picture class="on-light">
+          <source media="(max-width: 540px), (min-width: 921px) and (max-width: 1099px)" srcset="assets/memory-model-mobile-light.svg" width="752" height="752">
+          <img src="assets/memory-model-light.svg" width="824" height="618" alt="Rules, tasks, facts and notes, each with a timeline, linked to every other type and to itself by one verb">
+        </picture>
+        <picture class="on-dark">
+          <source media="(max-width: 540px), (min-width: 921px) and (max-width: 1099px)" srcset="assets/memory-model-mobile-dark.svg" width="752" height="752">
+          <img src="assets/memory-model-dark.svg" width="824" height="618" alt="Rules, tasks, facts and notes, each with a timeline, linked to every other type and to itself by one verb">
+        </picture>
       </div>
     </section>
     <section id="examples" class="examples">
@@ -69,27 +74,31 @@
         <fieldset class="scenarios">
           <legend class="hidden">Explore the CSV importer</legend>
           <label>
-            <input class="hidden" type="radio" name="example" value="resume" aria-describedby="about-resume" checked>
-            <span>Task</span>Where did we stop?
-          </label>
-          <label>
-            <input class="hidden" type="radio" name="example" value="test" aria-describedby="about-test">
-            <span>Note</span>What did we measure?
+            <input class="hidden" type="radio" name="example" value="limit" aria-describedby="about-limit" checked>
+            Why 1,000 rows?
+            <span><i class="plans">Rule</i> → <i class="knows">Fact</i> → <i class="knows">Note</i></span>
           </label>
           <label>
             <input class="hidden" type="radio" name="example" value="impact" aria-describedby="about-impact">
-            <span>Fact</span>What if memory doubles?
+            What if memory doubles?
+            <span><i class="knows">Fact</i> → <i class="plans">Rule</i> → <i class="plans">Task</i></span>
           </label>
           <label>
-            <input class="hidden" type="radio" name="example" value="limit" aria-describedby="about-limit">
-            <span>Rule</span>Why 1,000 rows?
+            <input class="hidden" type="radio" name="example" value="due" aria-describedby="about-due">
+            Is this still true?
+            <span><i class="knows">Fact</i> timeline</span>
+          </label>
+          <label>
+            <input class="hidden" type="radio" name="example" value="resume" aria-describedby="about-resume">
+            Where did we stop?
+            <span><i class="plans">Task</i> handoff</span>
           </label>
         </fieldset>
         <div class="captions">
-          <p class="resume" id="about-resume">Open the task in a new session to see what went wrong and which case to test next.</p>
-          <p class="test" id="about-test">Search for the test by name. The note keeps the measurements even if the team changes the limit.</p>
-          <p class="impact" id="about-impact">Start with the assumption that changed. Find the rule and the work that depend on it.</p>
           <p class="limit" id="about-limit">Follow the rule back to the fact it assumes and the test that supports it.</p>
+          <p class="impact" id="about-impact">Start with the assumption that changed. Find the rule and the work that depend on it.</p>
+          <p class="due" id="about-due">Plan a check for when the worker’s memory changes. The fact comes back to you when it does.</p>
+          <p class="resume" id="about-resume">Open the task in a new session to see what went wrong and which case to test next.</p>
         </div>
         <a class="try" href="docs/#save">Try this example in the docs <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></a>
       </div>
@@ -136,86 +145,17 @@
           </fieldset>
         </div>
         <div class="screen" role="region" aria-label="Terminal output">
-        <pre class="resume agent"><code><span class="prompt"><b>You</b>
-Pick up the CSV fix. What failed last time?</span>
-<b>Agent</b>
-<kbd><i>$</i> lorebin show <span>split-csv</span> <span>--handoff</span></kbd>
-
-<samp><span>cy0en8z25kyn</span>  <em>[open task]</em></samp>
-<samp class="record">  <b>Title:</b>            Split large CSV imports</samp>
-<samp class="record">  <b>Attempts:</b>         The first patch dropped row 1,001.</samp>
-<samp class="record">  <b>Next step:</b>        Test a file with 1,001 rows.</samp>
-
-The first row of the second batch went missing. I'll check that the importer returns <em>two batches</em> with 1,000 rows in the first and one in the second.</code></pre>
-        <pre class="resume developer"><code><i>$</i> lorebin list <span>--ready</span>
-
-<samp><span>cy0en8z25kyn</span>  <em>[task]</em>  Split large CSV imports · <span>split-csv</span></samp>
-
-<i>$</i> lorebin edit <span>split-csv</span> <span>--append</span> Attempts \
-  <span>--message</span> <em>"The first patch dropped row 1,001."</em>
-
-<samp><span>cy0en8z25kyn</span></samp>
-
-<i>$</i> lorebin show <span>split-csv</span> <span>--handoff</span>
-
-<samp><span>cy0en8z25kyn</span>  <em>[open task]</em></samp>
-<samp class="record">  <b>Slug:</b>             <span>split-csv</span></samp>
-<samp class="record">  <b>Attempts:</b>         The first patch dropped row 1,001.</samp>
-<samp class="record">  <b>Next step:</b>        Test a file with 1,001 rows.</samp></code></pre>
-        <pre class="test agent"><code><span class="prompt"><b>You</b>
-How much memory did the larger batch use?</span>
-<b>Agent</b>
-<kbd><i>$</i> lorebin recall <em>"CSV batch test"</em> <span>--limit</span> 1</kbd>
-
-<samp><span>mpf56zb21yh3</span>  <em>[note]</em></samp>
-<samp class="record">  <b>Title:</b>            CSV batch test</samp>
-<samp class="record">  <b>Passage:</b>          Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.</samp>
-<samp class="record">  <b>Verification:</b>     Unverified</samp>
-
-The 2,000-row batch peaked at <em>352 MiB</em>. That's 160 MiB more than the smaller batch. Nobody has recorded a separate check of this result.</code></pre>
-        <pre class="test developer"><code><i>$</i> lorebin list <span>--records</span> <span>--type</span> note
-
-<samp><span>mpf56zb21yh3</span>  <em>[note]</em>  CSV batch test · <span>batch-test</span></samp>
-
-<i>$</i> lorebin recall <em>"CSV batch test"</em> <span>--limit</span> 1
-
-<samp><span>mpf56zb21yh3</span>  <em>[note]</em></samp>
-<samp class="record">  <b>Title:</b>            CSV batch test</samp>
-<samp class="record">  <b>Slug:</b>             <span>batch-test</span></samp>
-<samp class="record">  <b>Passage:</b>          Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.</samp>
-<samp class="record">  <b>Verification:</b>     Unverified</samp>
-<samp class="record">  <b>Path:</b>             .lorebin/records/<wbr>mpf56zb21yh3/<wbr>RECORD.md:11</samp></code></pre>
-        <pre class="impact agent"><code><span class="prompt"><b>You</b>
-The worker now has 512 MiB. Can we double the batch size?</span>
-<b>Agent</b>
-<kbd><i>$</i> lorebin show <span>memory-budget</span> <span>--impact</span></kbd>
-
-<samp><span>bjfv7aw3enar</span>  <em>[rule]</em></samp>
-<samp class="record">  <b>Title:</b>            Limit CSV batches to 1,000 rows</samp>
-<samp><span>cy0en8z25kyn</span>  <em>[open task]</em></samp>
-<samp class="record">  <b>Title:</b>            Split large CSV imports</samp>
-
-The <em>1,000-row rule</em> still applies. I'd rerun the 2,000-row test on the new worker before changing the rule and the split logic.</code></pre>
-        <pre class="impact developer"><code><i>$</i> lorebin show <span>memory-budget</span> <span>--impact</span>
-
-<samp><span>796ykrtnz09m</span>  <em>[fact]</em></samp>
-<samp class="record">  <b>Title:</b>            A 2,000-row batch exceeds the worker's 256 MiB budget</samp>
-
-<samp><span>bjfv7aw3enar</span>  <em>[rule]</em></samp>
-<samp class="record">  <b>Title:</b>            Limit CSV batches to 1,000 rows</samp>
-<samp class="record">  <b>Via:</b>              bjfv7aw3enar <em>assumes</em> 796ykrtnz09m</samp>
-
-<samp><span>cy0en8z25kyn</span>  <em>[open task]</em></samp>
-<samp class="record">  <b>Title:</b>            Split large CSV imports</samp>
-<samp class="record">  <b>Via:</b>              cy0en8z25kyn <em>implements</em> bjfv7aw3enar</samp></code></pre>
         <pre class="limit agent"><code><span class="prompt"><b>You</b>
 Why do we split CSV imports into batches of 1,000?</span>
 <b>Agent</b>
 <kbd><i>$</i> lorebin show <span>batch-limit</span> <span>--explain</span></kbd>
 
-<samp><span>bjfv7aw3enar</span>  <em>[rule]</em></samp>
+<samp><span>bjfv7aw3enar</span>  <em class="plans">[rule]</em></samp>
 <samp class="record">  <b>Rationale:</b>        Use the largest batch we tested that fit in 256 MiB.</samp>
-<samp><span>mpf56zb21yh3</span>  <em>[note]</em></samp>
+<samp><span>796ykrtnz09m</span>  <em class="knows">[fact]</em></samp>
+<samp class="record">  <b>Via:</b>              bjfv7aw3enar <em class="plans">assumes</em> 796ykrtnz09m</samp>
+<samp><span>mpf56zb21yh3</span>  <em class="knows">[note]</em></samp>
+<samp class="record">  <b>Via:</b>              mpf56zb21yh3 <em class="knows">supports</em> 796ykrtnz09m</samp>
 <samp class="record">  <b>Summary:</b>          Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.</samp>
 
 The <em>1,000-row batch</em> left 64 MiB to spare. The larger one exceeded the budget. The test only covered those two sizes.</code></pre>
@@ -225,13 +165,84 @@ The <em>1,000-row batch</em> left 64 MiB to spare. The larger one exceeded the b
 
 <i>$</i> lorebin show <span>batch-limit</span> <span>--explain</span>
 
-<samp><span>bjfv7aw3enar</span>  <em>[rule]</em></samp>
+<samp><span>bjfv7aw3enar</span>  <em class="plans">[rule]</em></samp>
 <samp class="record">  <b>Rationale:</b>        Use the largest batch we tested that fit in 256 MiB.</samp>
-<samp><span>796ykrtnz09m</span>  <em>[fact]</em></samp>
-<samp class="record">  <b>Via:</b>              bjfv7aw3enar <em>assumes</em> 796ykrtnz09m</samp>
-<samp><span>mpf56zb21yh3</span>  <em>[note]</em></samp>
-<samp class="record">  <b>Via:</b>              mpf56zb21yh3 <em>supports</em> 796ykrtnz09m</samp>
+<samp><span>796ykrtnz09m</span>  <em class="knows">[fact]</em></samp>
+<samp class="record">  <b>Via:</b>              bjfv7aw3enar <em class="plans">assumes</em> 796ykrtnz09m</samp>
+<samp><span>mpf56zb21yh3</span>  <em class="knows">[note]</em></samp>
+<samp class="record">  <b>Via:</b>              mpf56zb21yh3 <em class="knows">supports</em> 796ykrtnz09m</samp>
 <samp class="record">  <b>Summary:</b>          Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.</samp></code></pre>
+        <pre class="impact agent"><code><span class="prompt"><b>You</b>
+The worker now has 512 MiB. Can we double the batch size?</span>
+<b>Agent</b>
+<kbd><i>$</i> lorebin show <span>memory-budget</span> <span>--impact</span></kbd>
+
+<samp><span>bjfv7aw3enar</span>  <em class="plans">[rule]</em></samp>
+<samp class="record">  <b>Title:</b>            Limit CSV batches to 1,000 rows</samp>
+<samp class="record">  <b>Via:</b>              bjfv7aw3enar <em class="plans">assumes</em> 796ykrtnz09m</samp>
+<samp><span>cy0en8z25kyn</span>  <em class="plans">[open task]</em></samp>
+<samp class="record">  <b>Title:</b>            Split large CSV imports</samp>
+<samp class="record">  <b>Via:</b>              cy0en8z25kyn <em class="plans">implements</em> bjfv7aw3enar</samp>
+
+The <em>1,000-row rule</em> still applies. I'd rerun the 2,000-row test on the new worker before changing the rule and the split logic.</code></pre>
+        <pre class="impact developer"><code><i>$</i> lorebin show <span>memory-budget</span> <span>--impact</span>
+
+<samp><span>796ykrtnz09m</span>  <em class="knows">[fact]</em></samp>
+<samp class="record">  <b>Title:</b>            A 2,000-row batch exceeds the worker's 256 MiB budget</samp>
+
+<samp><span>bjfv7aw3enar</span>  <em class="plans">[rule]</em></samp>
+<samp class="record">  <b>Title:</b>            Limit CSV batches to 1,000 rows</samp>
+<samp class="record">  <b>Via:</b>              bjfv7aw3enar <em class="plans">assumes</em> 796ykrtnz09m</samp>
+
+<samp><span>cy0en8z25kyn</span>  <em class="plans">[open task]</em></samp>
+<samp class="record">  <b>Title:</b>            Split large CSV imports</samp>
+<samp class="record">  <b>Via:</b>              cy0en8z25kyn <em class="plans">implements</em> bjfv7aw3enar</samp></code></pre>
+        <pre class="due agent"><code><span class="prompt"><b>You</b>
+We moved to 512 MiB workers. Does anything need another look?</span>
+<b>Agent</b>
+<kbd><i>$</i> lorebin list <span>--needs-me</span> <span>--context</span> worker.memory=512MiB</kbd>
+
+<samp><span>796ykrtnz09m</span>  <em class="knows">[fact]</em>  A 2,000-row batch exceeds the worker's 256 MiB budget · <span>memory-budget</span></samp>
+
+One fact does. Someone planned a check for when <em>worker.memory</em> changed from 256 MiB. I'll rerun the 2,000-row test before we rely on that limit again.</code></pre>
+        <pre class="due developer"><code><i>$</i> lorebin timeline <span>memory-budget</span> <span>--plan</span> verify \
+  <span>--changed</span> worker.memory=256MiB
+
+<samp><span>mhyd400a881k</span></samp>
+
+<i>$</i> lorebin list <span>--needs-me</span> <span>--context</span> worker.memory=512MiB
+
+<samp><span>796ykrtnz09m</span>  <em class="knows">[fact]</em>  A 2,000-row batch exceeds the worker's 256 MiB budget · <span>memory-budget</span></samp>
+
+<i>$</i> lorebin timeline <span>memory-budget</span>
+
+<samp><span>mhyd400a881k</span>  <em class="knows">[future]</em>  verify · sam · 2026-12-21T23:54:24.737Z · when worker.memory changes from 256MiB</samp></code></pre>
+        <pre class="resume agent"><code><span class="prompt"><b>You</b>
+Pick up the CSV fix. What failed last time?</span>
+<b>Agent</b>
+<kbd><i>$</i> lorebin show <span>split-csv</span> <span>--handoff</span></kbd>
+
+<samp><span>cy0en8z25kyn</span>  <em class="plans">[open task]</em></samp>
+<samp class="record">  <b>Title:</b>            Split large CSV imports</samp>
+<samp class="record">  <b>Attempts:</b>         The first patch dropped row 1,001.</samp>
+<samp class="record">  <b>Next step:</b>        Test a file with 1,001 rows.</samp>
+
+The first row of the second batch went missing. I'll check that the importer returns <em>two batches</em> with 1,000 rows in the first and one in the second.</code></pre>
+        <pre class="resume developer"><code><i>$</i> lorebin list <span>--ready</span>
+
+<samp><span>cy0en8z25kyn</span>  <em class="plans">[task]</em>  Split large CSV imports · <span>split-csv</span></samp>
+
+<i>$</i> lorebin edit <span>split-csv</span> <span>--append</span> Attempts \
+  <span>--message</span> <em>"The first patch dropped row 1,001."</em>
+
+<samp><span>cy0en8z25kyn</span></samp>
+
+<i>$</i> lorebin show <span>split-csv</span> <span>--handoff</span>
+
+<samp><span>cy0en8z25kyn</span>  <em class="plans">[open task]</em></samp>
+<samp class="record">  <b>Slug:</b>             <span>split-csv</span></samp>
+<samp class="record">  <b>Attempts:</b>         The first patch dropped row 1,001.</samp>
+<samp class="record">  <b>Next step:</b>        Test a file with 1,001 rows.</samp></code></pre>
         </div>
         <div class="playback" hidden>
           <button type="button" aria-label="Play">
@@ -250,7 +261,7 @@ The <em>1,000-row batch</em> left 64 MiB to spare. The larger one exceeded the b
     <section class="perspectives" aria-label="How Lorebin works">
       <article>
         <h2>Memory</h2>
-        <p>Each memory has a type. A task describes work to do. A note records what happened, a fact states what you learned and a rule records what the team approved.</p>
+        <p>Each memory has a type. A task describes work to do. A note records what happened, a fact states what you learned and a rule records a choice you approved.</p>
         <a href="docs/#record-types">Compare memory types</a>
       </article>
       <article>
@@ -260,7 +271,7 @@ The <em>1,000-row batch</em> left 64 MiB to spare. The larger one exceeded the b
       </article>
       <article>
         <h2>Links</h2>
-        <p>Links show how memories relate. Follow them to see why your team made a decision and which tasks depend on it.</p>
+        <p>Links show how memories relate. Follow them to see why a decision was made and which tasks depend on it.</p>
         <a href="docs/#relations">Explore the relationships</a>
       </article>
       <article>
