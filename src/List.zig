@@ -84,18 +84,25 @@ pub fn record(list: *List, s: Record.Summary) !void {
     }
 }
 
-pub fn typeCounts(list: List, counts: Record.Counts) !void {
+pub fn typeCounts(list: List, heading: ?Str, counts: Record.Counts, kinds: []const Record.Kind) !void {
     var buf: [256]u8 = undefined;
     var line = Io.Writer.fixed(&buf);
     var start: usize = 0;
-    for (std.enums.values(Record.Kind)) |kind| {
+    var indent: usize = 0;
+    if (heading) |text| {
+        try terminal.write(list.term, .bold, text);
+        try list.term.writer.writeAll("  ");
+        indent = text.len + 2;
+    }
+    for (kinds) |kind| {
         const n = counts.get(kind);
         const end = line.end;
         if (end != 0) try line.writeAll(" · ");
         const next_start = line.end;
         try line.print("{d} {t}{s}", .{ n, kind, if (n == 1) "" else "s" });
-        if (end != 0 and list.columns != 0 and terminal.endColumn(line.buffered()[start..], 0) > list.columns) {
+        if (end != 0 and list.columns != 0 and terminal.endColumn(line.buffered()[start..], indent) > list.columns) {
             try terminal.line(list.term, .dim, "{s}", .{line.buffered()[start..end]});
+            try list.term.writer.splatByteAll(' ', indent);
             start = next_start;
         }
     }
@@ -376,16 +383,32 @@ test "a terminal list aligns slugs and wrapped titles across mixed labels and ID
     , w.buffered());
 }
 
+test "group counts share the heading line and wrap below the first count" {
+    var buf: [256]u8 = undefined;
+    var w = Io.Writer.fixed(&buf);
+    var list: List = .{ .term = .{ .writer = &w, .mode = .no_color }, .columns = 80 };
+    const kinds: []const Record.Kind = &.{ .note, .fact, .rule };
+    try list.typeCounts("Records", .initDefault(0, .{ .note = 3, .fact = 1 }), kinds);
+    list.columns = 26;
+    try list.typeCounts("Records", .initDefault(0, .{ .note = 3, .fact = 1 }), kinds);
+    try std.testing.expectEqualStrings(
+        \\Records  3 notes · 1 fact · 0 rules
+        \\Records  3 notes · 1 fact
+        \\         0 rules
+        \\
+    , w.buffered());
+}
+
 test "type counts include zeros and wrap between types in a narrow terminal" {
     var buf: [256]u8 = undefined;
     var w = Io.Writer.fixed(&buf);
     var list: List = .{ .term = .{ .writer = &w, .mode = .no_color }, .columns = 100 };
     const counts = Record.Counts.initDefault(0, .{ .task = 2, .rule = 1, .note = 3, .fact = 1 });
-    try list.typeCounts(counts);
-    try list.typeCounts(.initFill(0));
-    try list.typeCounts(.initDefault(0, .{ .fact = 1, .rule = 2 }));
+    try list.typeCounts(null, counts, std.enums.values(Record.Kind));
+    try list.typeCounts(null, .initFill(0), std.enums.values(Record.Kind));
+    try list.typeCounts(null, .initDefault(0, .{ .fact = 1, .rule = 2 }), std.enums.values(Record.Kind));
     list.columns = 17;
-    try list.typeCounts(counts);
+    try list.typeCounts(null, counts, std.enums.values(Record.Kind));
     try std.testing.expectEqualStrings(
         \\2 tasks · 3 notes · 1 fact · 1 rule
         \\0 tasks · 0 notes · 0 facts · 0 rules

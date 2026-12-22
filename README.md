@@ -2,7 +2,7 @@
 
 Lorebin helps you, your teammates and coding agents pick up unfinished work and find what the project has learned. It keeps both next to your code.
 
-- **The overview shows ongoing work.** Run `lorebin list` to see open tasks and incoming suggestions. Use `lorebin list --inbox` for incoming suggestions alone and `lorebin list --outbox` for those you sent.
+- **The overview shows ongoing work and new knowledge.** Run `lorebin list` in a terminal to see open tasks and incoming suggestions under Inbox, and the latest notes, facts and rules under Records. Use `lorebin list --inbox` for incoming suggestions alone and `lorebin list --outbox` for those you sent.
 - **Records hold project knowledge and completed work.** Run `lorebin list --records` to find past results, measurements and the reasons behind decisions.
 
 Records are Markdown files in a `.lorebin/` directory. Lorebin works offline and needs neither Git nor a server. The [documentation](https://lorebin.io/docs/) walks through every step.
@@ -81,14 +81,15 @@ lorebin add "Fix the date test" --slug date-test \
 lorebin edit date-test --append Attempts --message "Clearing the test cache did not help."
 ```
 
-Run `lorebin list` to see the task in the overview. Text output shows the first 15 rows by default. Use `--limit 30` to see more. The header counts all open tasks and incoming suggestions by type before applying the limit. For example, an open task and a task suggestion together show as `2 tasks`. The suggestion becomes an open task when you accept it.
+Run `lorebin list` in a terminal to see the task in the overview. Inbox holds open tasks and incoming suggestions. Records holds current notes, facts and rules, including those saved without a review. Each group shows its 10 newest items by default. Use `--limit 30` to see up to 30 in each. The headings count every item by type before applying the limit. For example, an open task and a task suggestion together show as `2 tasks`. The suggestion becomes an open task when you accept it.
 
-Each row shows a short ID, the type in brackets, the title and the slug if you set one. Suggestion IDs start with `s-` and draft IDs start with `d-`. Piping the output preserves full IDs. `--quiet` and `--json` return all matches unless you set `--limit`.
+Each row shows a short ID, the type in brackets, the title and the slug if you set one. Suggestion IDs start with `s-` and draft IDs start with `d-`. Piped output contains only open tasks and suggestions, keeps full IDs and stops after 15 rows. `--quiet` and `--json` return all matches unless you set `--limit`.
 
 ```text
-1 task · 0 notes · 0 facts · 0 rules
-
+Inbox  1 task · 0 notes · 0 facts · 0 rules
 aqx8  [task]  Fix the date test · date-test
+
+Records  0 notes · 0 facts · 0 rules
 ```
 
 Anyone working in this project can use the task's short name, `date-test`, to read the handoff.

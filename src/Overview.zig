@@ -13,6 +13,7 @@ const Session = @import("Session.zig");
 const State = @import("State.zig");
 const Output = @import("Output.zig");
 const ShortIds = @import("ShortIds.zig");
+const terminal = @import("terminal.zig");
 const Str = []const u8;
 
 const Row = struct {
@@ -326,13 +327,86 @@ pub fn print(overview: Overview, out: Output, request: api.Request) !void {
         if (request.limit) |n| rows.* = rows.*[0..@min(rows.len, n - shown)];
         shown += rows.len;
     }
-    if (out.tty) if (overview.summary) |summary| {
-        try out.list().typeCounts(summary.records);
-        if (shown == 0) return;
-        try out.term.writer.writeByte('\n');
-    };
     if (shown == 0) return out.term.writer.writeAll(if (request.needs_me) "Nothing needs your attention.\n" else if (request.all) "No matching items in this project.\n" else "No matching tasks or suggestions.\n");
     try visible.printRows(out);
+}
+
+const Group = struct { heading: Str, rows: []Row, total: usize, counts: ?Record.Counts, kinds: []const Record.Kind };
+
+fn openWork(overview: Overview, arena: mem.Allocator, r: api.Request) !Group {
+    var rows: Rows = .empty;
+    try rows.appendSlice(arena, overview.items.tasks);
+    try rows.appendSlice(arena, overview.items.suggestions);
+    mem.sort(Row, rows.items, {}, Row.newer);
+    if (!r.descending) mem.reverse(Row, rows.items);
+    return .{
+        .heading = "Inbox",
+        .rows = limited(rows, r),
+        .total = overview.items.counts.tasks + overview.items.counts.suggestions,
+        .counts = if (overview.summary) |summary| summary.records else null,
+        .kinds = std.enums.values(Record.Kind),
+    };
+}
+
+fn saved(p: Project, registry: ?Registry, r: api.Request, count: bool) !Group {
+    const kinds: []const Record.Kind = &.{ .note, .fact, .rule };
+    var counts: Record.Counts = undefined;
+    const records = try index.list(p, .{
+        .kind = r.kind,
+        .current_only = true,
+        .knowledge_only = true,
+        .descending = r.descending,
+        .sort_by = if (r.updated) .updated else .created,
+        .tag = r.tag,
+        .file = r.file,
+        .limit = if (count) r.limit else null,
+        .counts_by_kind = if (count) &counts else null,
+    });
+    var total = records.len;
+    if (count) {
+        total = 0;
+        for (kinds) |kind| total += counts.get(kind);
+    }
+    const rows = try p.arena.alloc(Row, @min(records.len, r.limit orelse records.len));
+    for (rows, records[0..rows.len]) |*row, rec| {
+        row.* = .{
+            .id = rec.id,
+            .title = rec.title,
+            .slug = rec.slug,
+            .type = rec.type,
+            .timestamp = null,
+        };
+    }
+    var ids: ShortIds = .{};
+    abbreviate(&ids, p, registry, &.{rows});
+    return .{ .heading = "Records", .rows = rows, .total = total, .counts = if (count) counts else null, .kinds = kinds };
+}
+
+pub fn printGroups(overview: Overview, out: Output, p: Project, registry: ?Registry, r: api.Request) !void {
+    const groups = [_]Group{
+        try overview.openWork(p.arena, r),
+        try saved(p, registry, r, overview.summary != null),
+    };
+    var list = out.list();
+    const w = out.term.writer;
+    list.key_width = 0;
+    for (groups) |group| {
+        for (group.rows) |row| list.measure(row.key(true));
+    }
+    var separate = false;
+    for (groups) |group| {
+        if (group.rows.len == 0 and group.counts == null) continue;
+        if (separate) try w.writeByte('\n');
+        separate = true;
+        if (group.counts) |counts| {
+            try list.typeCounts(group.heading, counts, group.kinds);
+        } else try terminal.line(out.term, .bold, "{s}", .{group.heading});
+        list.started = false;
+        for (group.rows) |row| try list.typedRow(row.key(true), row.type, row.title, row.slug);
+        const hidden = group.total - group.rows.len;
+        if (hidden != 0) try terminal.line(out.term, .dim, "{d} more", .{hidden});
+    }
+    if (!separate) try w.writeAll("No matching tasks, suggestions or records.\n");
 }
 
 pub fn printRows(overview: Overview, out: Output) !void {
@@ -363,6 +437,41 @@ test "the overview shows active work and only the combined view includes saved k
     try testing.expectEqual(0, (try load(s, null, reader, .{ .op = .overview, .kind = .fact })).items.records.len);
     try testing.expectEqual(6, (try load(s, null, reader, .{ .op = .overview, .all = true })).items.records.len);
     try testing.expectEqual(2, (try load(s, null, reader, .{ .op = .overview, .all = true, .limit = 2 })).items.records.len);
+}
+
+test "the terminal view groups open work and saved knowledge with separate limits" {
+    const testing = std.testing;
+    var tmp: @import("TestProject.zig") = undefined;
+    const p = try tmp.open();
+    defer tmp.close();
+    for (0..3) |_| _ = try p.createRecord(null, "Run checks", .task, "");
+    for (0..4) |_| _ = try p.createRecord(null, "Result", .fact, "- TAGS: kept\n");
+    const s = try State.open(p);
+    defer s.close();
+    try s.set("hosted", "1");
+    const editor: api.Principal = .{ .name = "editor", .role = .editor };
+    const body = try Record.render(p.arena, p.io, "Suggested result", .note, "");
+    _ = try api.perform(s, null, .{ .name = "worker", .role = .worker }, .{ .op = .suggest, .text = body });
+    try s.write("UPDATE events SET created=created+60 WHERE proposal IS NOT NULL", .{});
+    var buf: [1024]u8 = undefined;
+    var w = std.Io.Writer.fixed(&buf);
+    const out: Output = .{ .term = .{ .writer = &w, .mode = .no_color }, .tty = true, .json = false };
+    var request: api.Request = .{ .op = .overview, .limit = 1, .descending = true };
+    try (try load(s, null, editor, request)).printGroups(out, p, null, request);
+    const text = w.buffered();
+    try testing.expect(mem.startsWith(u8, text, "Inbox  3 tasks · 1 note · 0 facts · 0 rules\ns-"));
+    try testing.expect(mem.indexOf(u8, text, "[note]  Suggested result\n3 more\n\nRecords  0 notes · 4 facts · 0 rules\n") != null);
+    try testing.expect(mem.endsWith(u8, text, "[fact]  Result\n3 more\n"));
+    w.end = 0;
+    request.tag = "kept";
+    request.limit = 3;
+    try (try load(s, null, editor, request)).printGroups(out, p, null, request);
+    try testing.expect(mem.startsWith(u8, w.buffered(), "Records\n"));
+    try testing.expect(mem.endsWith(u8, w.buffered(), "[fact]  Result\n1 more\n"));
+    w.end = 0;
+    request.tag = "missing";
+    try (try load(s, null, editor, request)).printGroups(out, p, null, request);
+    try testing.expectEqualStrings("No matching tasks, suggestions or records.\n", w.buffered());
 }
 
 test "shared lists use distinct short IDs even when the limit hides a matching prefix" {
@@ -419,9 +528,8 @@ test "overview counts open tasks and visible incoming suggestions by type before
     var buffer: [1024]u8 = undefined;
     var w = std.Io.Writer.fixed(&buffer);
     var out: Output = .{ .term = .{ .writer = &w, .mode = .no_color }, .tty = true, .json = false };
-    try overview.print(out, request);
-    const header = "2 tasks · 0 notes · 1 fact · 0 rules\n\n";
-    try testing.expectEqualStrings(try p.arena.print("{s}{s}  [task]  Run checks\n", .{ header, overview.items.tasks[0].key(true) }), w.buffered());
+    try overview.printGroups(out, p, null, request);
+    try testing.expect(mem.startsWith(u8, w.buffered(), "Inbox  2 tasks · 0 notes · 1 fact · 0 rules\n"));
     w.end = 0;
     out.tty = false;
     try overview.print(out, request);
@@ -433,8 +541,8 @@ test "overview counts open tasks and visible incoming suggestions by type before
     const reader = try load(s, null, .{ .name = "reader", .role = .reader }, request);
     w.end = 0;
     out.tty = true;
-    try reader.print(out, request);
-    try testing.expect(mem.startsWith(u8, w.buffered(), "1 task · 0 notes · 0 facts · 0 rules\n\n"));
+    try reader.printGroups(out, p, null, request);
+    try testing.expect(mem.startsWith(u8, w.buffered(), "Inbox  1 task · 0 notes · 0 facts · 0 rules\n"));
     for ([_]api.Request{
         .{ .op = .overview, .all = true },
         .{ .op = .overview, .kind = .fact },

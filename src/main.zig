@@ -1734,7 +1734,7 @@ fn runList(init: std.process.Init, args: *Args, project: Project, out: Output) !
     });
     if (out.json) return out.result(records);
     if (show_counts) {
-        try out.list().typeCounts(counts);
+        try out.list().typeCounts(null, counts, std.enums.values(Record.Kind));
         if (records.len > 0) try out.term.writer.writeByte('\n');
     }
     try printRecordRows(init, project, out, records);
@@ -2211,6 +2211,8 @@ fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
     if (cmd == .timeline) return runTimeline(c, args, out);
     if (cmd == .list) {
         const needs_me = args.remove("--needs-me") != null;
+        const all = args.remove("--all") != null;
+        const grouped = out.tty and !out.quiet and !needs_me and !all;
         const request: api.Request = .{
             .op = .overview,
             .kind = try args.recordType(),
@@ -2219,14 +2221,19 @@ fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
             .descending = args.remove("--reverse") == null,
             .tag = try args.once("--tag"),
             .file = if (try args.once("--file")) |file| try recordPath(p.arena, file) else null,
-            .all = args.remove("--all") != null,
+            .all = all,
             .updated = args.remove("--updated") != null,
-            .limit = try args.listLimit(out),
+            .limit = if (grouped) try args.limit() orelse 10 else try args.listLimit(out),
         };
         try args.done();
         if (request.needs_me and request.all) return error.InvalidInput;
         var overview = (try c.send(request)).overview orelse return error.InvalidResponse;
         if (request.all) try overview.addDrafts(c, request);
+        if (grouped) {
+            const registry = Registry.openLocal(init, p);
+            defer if (registry) |r| r.close();
+            return overview.printGroups(out, p, registry, request);
+        }
         return overview.print(out, request);
     }
     if (cmd == .project and cmd.project != .status) {

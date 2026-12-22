@@ -565,20 +565,24 @@ pub fn command(cmd: Command) Page {
             .{ "--type TYPE", choices(Record.Kind, ", ") },
             .{ "--tag TAG", "Match a tag" },
             .{ "--file PATH", "Match a project-relative file" },
-            .{ "--limit N", "Limit rows after filtering (default 15 in text output)" },
+            .{ "--limit N", "Limit rows after filtering (text default 15, overview 10)" },
             .{ "--updated", "Sort by last update instead of creation" },
             .{ "--reverse", "Show the oldest items first" },
         },
-            \\The overview shows open tasks and pending incoming suggestions.
+            \\In a terminal, the overview has two groups. Inbox lists open
+            \\tasks and pending incoming suggestions. Records lists current
+            \\notes, facts and rules. Each group shows its 10 newest items and
+            \\counts the rest. Pipes, --quiet and --json return only open tasks
+            \\and suggestions.
+            \\
             \\Use --all to include sent and archived suggestions, saved records
             \\and private drafts. Use --records for knowledge and closed tasks.
             \\Use --records --all to include superseded records.
             \\
-            \\In a terminal, the header shows all four type counts before
-            \\--limit, including zeros. The overview counts open tasks and
-            \\incoming suggestions. With --records it counts saved knowledge
-            \\and closed tasks.
-            \\Filters, pipes, --quiet and --json omit the summary.
+            \\In a terminal, each heading includes type counts taken before
+            \\--limit, including zeros. With --records, the header counts
+            \\saved knowledge and closed tasks.
+            \\Filters, pipes, --quiet and --json omit the counts.
             \\
             \\Each row shows the ID, [type], title and optional slug. IDs start
             \\with s- for suggestions and d- for drafts. The terminal shows short
@@ -586,9 +590,10 @@ pub fn command(cmd: Command) Page {
             \\Use 'show ID' for details. To see claim IDs, use --mine --json.
             \\For planned checks and their action IDs, use --needs-me --json.
             \\
-            \\Text output shows the first 15 rows across all groups. Use --limit
-            \\to change the number of rows. With --json or --quiet, you get all
-            \\matches by default and --limit applies separately to each group.
+            \\Other text output shows the first 15 rows in total. Use --limit to
+            \\change the number of rows. With --json or --quiet, you get all
+            \\matches by default. For these and the terminal overview, --limit
+            \\applies separately to each group.
             \\
             \\Use --type task to inspect the queue. With --json, match each
             \\top-level .attempts entry to a task by its ID in .result.

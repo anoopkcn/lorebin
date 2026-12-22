@@ -59,6 +59,7 @@ pub const Filter = struct {
     task_status: ?Str = null,
     ready: bool = false,
     current_only: bool = false,
+    knowledge_only: bool = false,
     descending: bool = false,
     sort_by: enum { created, updated } = .created,
     tag: ?Str = null,
@@ -112,6 +113,7 @@ pub fn list(project: Project, filter: Filter) ![]const Record.Summary {
                 if (record.summary.type == .task and !mem.eql(u8, record.summary.status.?, status)) continue;
             }
             if (filter.counts_by_kind) |counts| counts.getPtr(record.summary.type).* += 1;
+            if (filter.knowledge_only and record.summary.type == .task) continue;
             if (filter.kind) |kind| if (record.summary.type != kind) continue;
             if (filter.ids) |ids| if (!contains(ids, record.summary.id)) continue;
             if (filter.tag) |tag| if (!contains(record.tags, tag)) continue;
@@ -186,7 +188,7 @@ fn listRows(db: *sql.sqlite3, arena: mem.Allocator, filter: Filter) ![]const Rec
     const query = try arena.printSentinel(
         \\SELECT id, revision, title, kind, status, slug, created, updated{s}{s} FROM records r
         \\WHERE (?1 IS NULL OR kind = ?1) AND (?2 IS NULL OR kind != 'task' OR status = ?2){s}
-        \\AND {s} AND {s} AND {s}{s}{s}
+        \\AND {s} AND {s} AND {s}{s}{s}{s}
         \\ORDER BY {s} {s}, id {s}
     , .{
         if (show_blocked) ", kind = 'task' AND " ++ blocked else "",
@@ -196,6 +198,7 @@ fn listRows(db: *sql.sqlite3, arena: mem.Allocator, filter: Filter) ![]const Rec
         file,
         reference,
         if (filter.reviews_only) " AND workflow IS NOT NULL" else "",
+        if (filter.knowledge_only) " AND kind != 'task'" else "",
         if (filter.ids != null) " AND id IN (SELECT value FROM json_each(?6))" else "",
         @tagName(filter.sort_by),
         direction,
