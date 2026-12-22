@@ -316,6 +316,7 @@ text: Str,
 files: []const Str,
 tags: []const Str,
 verified: ?Str,
+checked_files: ?Str = null,
 suggestion: ?Str = null,
 sections: []const Section,
 unclosed_block: bool = false,
@@ -848,7 +849,7 @@ pub fn dedupKey(record: *const Record) u64 {
     return dedupHash(record.text, record.positionOf(record.sections[0].text));
 }
 
-fn splice(record: Record, arena: mem.Allocator, old: Str, new: Str) !Str {
+pub fn splice(record: Record, arena: mem.Allocator, old: Str, new: Str) !Str {
     const start = record.positionOf(old);
     return mem.concat(arena, u8, &.{ record.text[0..start], new, record.text[start + old.len ..] });
 }

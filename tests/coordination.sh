@@ -452,7 +452,7 @@ echo checked >south/input
 claim=$(south list --mine --json | jq -r '.attempts[0].id')
 south finish "$claim" --verified now --message 'Checked over the socket.' >/dev/null
 south show "$socket_task" --full --json | jq -e '
-    .result.checks[0].observed.files | map(.path) == ["input"]
+    .result | (.checks[0].observed.files | map(.path) == ["input"]) and (.text | contains("Observed file") | not)
 ' >/dev/null
 stop
 rm host.sock

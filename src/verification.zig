@@ -112,7 +112,7 @@ pub const Check = struct {
             } else if (mem.cutPrefix(u8, field, observed_file)) |file| {
                 const hash, const path = mem.cutScalar(u8, file, ' ') orelse continue;
                 const missing = mem.eql(u8, hash, missing_file);
-                if (!missing and (hash.len != 64 or commitHash(hash) == null)) continue;
+                if (!missing and !validContentHash(hash)) continue;
                 try files.append(arena, .{ .path = path, .hash = if (missing) null else hash });
             } else if (mem.cutPrefix(u8, field, "Supplied tool: ")) |tool| {
                 try tools.append(arena, tool);
@@ -161,6 +161,7 @@ fn observe(project: Project, env: *const std.process.Environ.Map) !Observed {
 
 const observed_file = "Observed file: ";
 const missing_file = "missing";
+const content_hash_bytes = 8;
 const max_hashed_bytes = 4 * 1024 * 1024;
 
 pub const Content = union(enum) { hash: Str, missing, unsupported, unreadable };
@@ -192,6 +193,10 @@ fn contentError(err: anyerror) Content {
     };
 }
 
+fn validContentHash(value: Str) bool {
+    return value.len == 2 * content_hash_bytes and mem.findNone(u8, value, "0123456789abcdef") == null;
+}
+
 fn hashContent(arena: mem.Allocator, bytes: Str) !Str {
     const binary_probe = 8000;
     const text = mem.findScalar(u8, bytes[0..@min(bytes.len, binary_probe)], 0) == null;
@@ -202,7 +207,7 @@ fn hashContent(arena: mem.Allocator, bytes: Str) !Str {
         rest = rest[end + 1 ..];
     };
     hasher.update(rest);
-    var hash: [32]u8 = undefined;
+    var hash: [content_hash_bytes]u8 = undefined;
     hasher.final(&hash);
     return arena.dupe(u8, &std.fmt.bytesToHex(hash, .lower));
 }
@@ -213,9 +218,56 @@ test "file hashes ignore line endings in text and keep them in binary files" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     try testing.expectEqualStrings(try hashContent(arena, "a\nb\n"), try hashContent(arena, "a\r\nb\r\n"));
-    try testing.expectEqualStrings(try Record.revision(arena, "a\nb\n"), try hashContent(arena, "a\nb\n"));
+    try testing.expectEqualStrings((try Record.revision(arena, "a\nb\n"))[0 .. 2 * content_hash_bytes], try hashContent(arena, "a\nb\n"));
     try testing.expect(!mem.eql(u8, try hashContent(arena, "a\nb"), try hashContent(arena, "a\rb")));
     try testing.expect(!mem.eql(u8, try hashContent(arena, "\x00\n"), try hashContent(arena, "\x00\r\n")));
+}
+
+pub fn moveFiles(record: Record, arena: mem.Allocator, action: *Record.Timeline.Action) !Record {
+    var sections = mem.reverseIterator(record.sections);
+    const section, const check = while (sections.next()) |section| {
+        if (try Check.fromSection(arena, section)) |check| break .{ section, check };
+    } else return record;
+    if (check.observed.files.len == 0) return record;
+    var files: std.json.ObjectMap = .empty;
+    for (check.observed.files) |file|
+        try files.put(arena, file.path, if (file.hash) |hash| .{ .string = hash } else .null);
+    try action.put(arena, "checked_at", check.at);
+    try action.data.object.put(arena, "files", .{ .object = files });
+    var kept: std.ArrayList(u8) = .empty;
+    var lines = mem.splitScalar(u8, section.text, '\n');
+    while (lines.next()) |line| {
+        if (mem.startsWith(u8, line, "- " ++ observed_file)) continue;
+        try kept.appendSlice(arena, line);
+        if (lines.index != null) try kept.append(arena, '\n');
+    }
+    return Record.parse(arena, record.summary.id, try record.splice(arena, section.text, kept.items), null);
+}
+
+pub fn withSavedFiles(check: Check, arena: mem.Allocator, record: Record) !Check {
+    if (check.observed.files.len != 0) return check;
+    var result = check;
+    if (record.checked_files) |text| {
+        const data = try Record.model.Data.parse(arena, try arena.dupe(u8, text));
+        result.observed.files = try savedFiles(arena, data.value.object, check.at) orelse &.{};
+    } else for (record.actions) |action| {
+        result.observed.files = try savedFiles(arena, action.data.object, check.at) orelse continue;
+        break;
+    }
+    return result;
+}
+
+fn savedFiles(arena: mem.Allocator, data: std.json.ObjectMap, at: Str) !?[]const CheckedFile {
+    const checked_at = data.get("checked_at") orelse return null;
+    const saved = data.get("files") orelse return null;
+    if (checked_at != .string or saved != .object or !mem.eql(u8, checked_at.string, at)) return null;
+    var files: std.ArrayList(CheckedFile) = .empty;
+    for (saved.object.keys(), saved.object.values()) |path, value| switch (value) {
+        .null => try files.append(arena, .{ .path = path, .hash = null }),
+        .string => |hash| if (validContentHash(hash)) try files.append(arena, .{ .path = path, .hash = hash }),
+        else => {},
+    };
+    return files.items;
 }
 
 pub const Capture = struct {
@@ -270,7 +322,7 @@ pub const Capture = struct {
 pub fn checks(arena: mem.Allocator, record: Record) ![]const Check {
     var result: std.ArrayList(Check) = .empty;
     for (record.sections) |section| {
-        if (try Check.fromSection(arena, section)) |check| try result.append(arena, check);
+        if (try Check.fromSection(arena, section)) |check| try result.append(arena, try withSavedFiles(check, arena, record));
     }
     return result.items;
 }

@@ -43,7 +43,7 @@ pub const Baseline = struct {
             saved.text = try arena.dupe(u8, section.text);
             const check = try verification.Check.fromSection(arena, saved) orelse continue;
             if (record.verified) |date| if (!mem.eql(u8, date, check.at[0..10])) break null;
-            break check;
+            break try verification.withSavedFiles(check, arena, record);
         } else null;
         const inputs = if (latest) |check| check.supplied.inputs else &.{};
         var paths: std.StringArrayHashMapUnmanaged(void) = .empty;

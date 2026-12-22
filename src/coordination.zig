@@ -2,6 +2,7 @@ const std = @import("std");
 const State = @import("State.zig");
 const Project = @import("Project.zig");
 const Record = @import("Record.zig");
+const verification = @import("verification.zig");
 const Overview = @import("Overview.zig");
 const index = @import("index.zig");
 const sql = @import("sqlite");
@@ -707,7 +708,9 @@ fn apply(s: State, registry: ?Registry, actor: Principal, r: Request) !Reply {
             const prior = old orelse {
                 if (rec.actions.len != 0) return error.InvalidInput;
                 if (rec.summary.type == .task and !rec.taskHasStatus("OPEN")) return error.InvalidInput;
-                return stage(s, registry, null, try rec.withAction(p.arena, try Record.Timeline.creation(p.arena, rec, actor.name)));
+                var created = try Record.Timeline.creation(p.arena, rec, actor.name);
+                const saved = try verification.moveFiles(rec, p.arena, &created);
+                return stage(s, registry, null, try saved.withAction(p.arena, created));
             };
             if (prior.summary.type != rec.summary.type or !rec.sameActions(prior)) return error.InvalidInput;
             if (rec.summary.type == .task and !eq(prior.summary.status.?, rec.summary.status.?)) return error.InvalidInput;
@@ -715,14 +718,15 @@ fn apply(s: State, registry: ?Registry, actor: Principal, r: Request) !Reply {
             const revision = try rec.contentRevision(p.arena);
             if (r.verified) |date| {
                 if (!eq(rec.verified orelse "", date) or !eq(revision, try prior.contentRevision(p.arena))) return error.InvalidInput;
-                const check = try @import("verification.zig").Check.fromSection(p.arena, rec.sections[rec.sections.len - 1]) orelse return error.InvalidInput;
+                const check = try verification.Check.fromSection(p.arena, rec.sections[rec.sections.len - 1]) orelse return error.InvalidInput;
                 if (!eq(check.at[0..10], date) or !check.matches(rec.conditions)) return error.InvalidInput;
             }
             const base = if (prior.actions.len == 0) try rec.withAction(p.arena, try Record.Timeline.creation(p.arena, prior, null)) else rec;
             const name: Str = if (r.verified != null) "verified" else "edit";
             var action = Record.Timeline.Action.event(try Project.newId(p.arena, p.io), name, revision, .{ .at = rec.summary.updated, .actor = actor.name });
             try action.put(p.arena, "date", r.verified);
-            return stage(s, registry, prior, try base.withAction(p.arena, action));
+            const saved = try verification.moveFiles(base, p.arena, &action);
+            return stage(s, registry, prior, try saved.withAction(p.arena, action));
         },
         .status, .list => {
             var filter = r;

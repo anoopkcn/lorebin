@@ -2,7 +2,8 @@ const Workflow = @This();
 const std = @import("std");
 const Record = @import("Record.zig");
 const Project = @import("Project.zig");
-const Capture = @import("verification.zig").Capture;
+const verification = @import("verification.zig");
+const Capture = verification.Capture;
 const Str = []const u8;
 const Action = Record.Timeline.Action;
 const Edits = std.ArrayList(Record.Edit);
@@ -185,5 +186,6 @@ pub fn finish(flow: Workflow, p: Project, rec: Record, result: Result) !Record {
         try a.put(p.arena, "submission", flow.submission);
         try a.put(p.arena, "message", result.message);
     }
-    return updated.withAction(p.arena, a);
+    const saved = try verification.moveFiles(updated, p.arena, &a);
+    return saved.withAction(p.arena, a);
 }

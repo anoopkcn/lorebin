@@ -647,7 +647,7 @@ mkdir -p captures/checkout/project/src
     PATH=/nonexistent "$bin" show "$absent" --evidence --json | jq -e '.result.changed | length == 1 and (.[0].approximate | not)' >/dev/null
     PATH=/nonexistent "$bin" recall 'No repository' --json | jq -e '.result.matches[0].check.status == "changed"' >/dev/null
     echo sample >src/example
-    sed '/^- Observed file: /d' ".lorebin/records/$absent/RECORD.md" >../../unhashed
+    sed 's/,"files":{[^}]*}//' ".lorebin/records/$absent/RECORD.md" >../../unhashed
     cp ../../unhashed ".lorebin/records/$absent/RECORD.md"
     TZ=UTC0 touch -t 203712310000.00 src/example
     "$bin" show "$absent" --evidence --json | jq -e '.result.changed | length == 1 and .[0].approximate' >/dev/null
@@ -803,7 +803,7 @@ mkdir -p evidence/repo/project/src
     sed 's/Observed commit: .*/Observed commit: 0000000000000000000000000000000000000000/' "$file" >../../missing
     cp ../../missing "$file"
     "$bin" show "$a" --evidence --json | jq -e '.result.unknown | all(.name != "src/a b")' >/dev/null
-    sed '/^- Observed file: /d' ../../missing >../../unhashed
+    sed 's/,"files":{[^}]*}//' ../../missing >../../unhashed
     mv ../../unhashed ../../missing
     cp ../../missing "$file"
     "$bin" show "$a" --evidence --json | jq -e '
@@ -837,7 +837,7 @@ mkdir batched
     GIT_TRACE2_EVENT="$tmp/hash-calls" "$bin" doctor --stale --json >../hashed-report
     test ! -s ../hash-calls
     for record in .lorebin/records/*/RECORD.md; do
-        sed '/^- Observed file: /d' "$record" >../unhashed
+        sed 's/,"files":{[^}]*}//' "$record" >../unhashed
         cp ../unhashed "$record"
     done
     "$bin" sync >/dev/null
@@ -850,7 +850,19 @@ mkdir batched
     work=$("$bin" add "Finish with a check" --file shared)
     claim=$("$bin" claim "$work" --json | jq -r '.result.attempt.id')
     "$bin" finish "$claim" --verified now --message 'Checked.' >/dev/null
-    "$bin" show "$work" --full --json | jq -e '.result.checks[0].observed.files | length == 1 and .[0].path == "shared"' >/dev/null
+    "$bin" show "$work" --full --json | jq -e '
+        .result | (.checks[0].observed.files | length == 1 and .[0].path == "shared") and
+        (.timeline.actions[-1].data.files.shared | test("^[0-9a-f]{16}$")) and (.text | contains("Observed file") | not)
+    ' >/dev/null
+    draft=$("$bin" add "Checked draft" --type fact --file shared --file absent --verified now --draft)
+    submitted=$("$bin" draft --submit "$draft")
+    "$bin" show "$submitted" --full --json | jq -e '
+        .result | (.checks[0].observed.files | map({(.path): .hash}) | add | has("absent") and .absent == null and (.shared | length == 16)) and
+        (.timeline.actions[0].data.files | has("absent")) and (.text | contains("Observed file") | not)
+    ' >/dev/null
+    "$bin" timeline "$submitted" --plan verify --due 2099-01-01 --data '{"files":["shared"]}' >/dev/null
+    echo three >shared
+    "$bin" recall 'Checked draft' --json | jq -e '.result.matches[0].check.status == "changed"' >/dev/null
 )
 
 mkdir projects
