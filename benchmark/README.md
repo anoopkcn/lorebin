@@ -32,6 +32,7 @@ The [saved results](offline/RESULTS.md) cover the current source. Update them wh
 | Notice | Does Lorebin show the memory that a code change or a new version affects? | BM25 and file paths for code changes, the answer key for planned checks |
 | Check | Does Lorebin catch mistakes in memories without complaining about valid ones? | The answer key |
 | Trace | Does Lorebin return the memories behind a decision, or the ones a change affects, without unrelated ones? | BM25 and links followed without their verbs |
+| Typed links | Does one search return every memory an answer needs when it spans several linked memories? | BM25, and Lorebin with the links removed |
 | Cost | How long does a search take, and how much does it print? | Another build |
 
 The areas have separate scores because an average would hide what each one shows.
@@ -44,7 +45,7 @@ The areas have separate scores because an average would hide what each one shows
 | Unrelated | 24 questions the project has no records about | The same records |
 | Engineering | 12 questions, each asked of four short histories | Eight invented notes per history, with similar names, retracted results and conflicting rules |
 
-We sampled the project records with a fixed seed and wrote the questions before running any search on them. The [project cases](cases/project.json) give the record and the exact sentence that answers each question. Half of the project and unrelated questions are marked `held`. Do not use them to tune ranking or the cutoff for unrelated questions.
+We sampled the project records with a fixed seed and wrote the questions before running any search on them. The [project cases](cases/project.json) give the record and the exact sentence that answers each question. Half of the project and unrelated questions are marked `held`. Do not use them to tune ranking for either kind.
 
 Nine of the 48 engineering histories lack an answer, so the scores leave them out. Earlier Lorebin versions were tuned on the [engineering cases](cases/engineering.json), so treat that score as a regression check.
 
@@ -60,7 +61,7 @@ Every method gets the same question and can return up to three records and 2,400
 - **Complete evidence** means that the results contain every sentence needed to answer the question, each under the right record.
 - **Right record** ignores which passage was returned. It shows whether a miss came from ranking the record or choosing the passage.
 - **Typo** questions swap two letters in one long word.
-- **Nothing returned** is the correct result for an unrelated question. BM25 and word overlap have no cutoff, so they return something whenever a word matches.
+- **Nothing returned** is the correct result for an unrelated question. BM25 and word overlap return something whenever a word matches. Lorebin also returns something for most of them, because a stricter cutoff silenced real questions in other projects.
 
 ### Notice
 
@@ -90,6 +91,14 @@ The answer key follows what the [trace cases](cases/trace.json) say, not how the
 
 In the "question only" rows the starting memory is unknown. Lorebin takes its own first search result, and the link method takes the first BM25 result.
 
+### Typed links
+
+This area uses [five invented projects](cases/typed) with 60 memories each. They use the four memory types and the links between them, such as a rule that `assumes` a fact or a note that `supports` it. Each project has 22 answerable questions and 2 that no memory answers. We tuned Lorebin on three projects. The other two are marked `held` and were scored once, after the design was final.
+
+Language models wrote the projects and questions. One wrote the memories and links from a short description of the domain. Another saw only the texts, without the links, and wrote the questions and the answer key. Neither knew how Lorebin searches.
+
+Every method can return up to six records. Lorebin runs `recall` once, which gives three matches and up to three memories linked to them. The comparison without links runs the same search on the same texts with every link removed.
+
 ### Cost
 
 Cost measures the full `recall` process, including startup, with the project records alone and with generated notes added. Compare timings only within one run.
@@ -98,7 +107,7 @@ Cost measures the full `recall` process, including startup, with the project rec
 
 The project set covers one project, and its records were written with Lorebin in mind. One author wrote the questions, the code changes and the answer key. A search that finds the same answer in a different record counts as a miss for every method. With 36 questions, a difference of a few cases can be chance.
 
-Trace depends on the links people save. The invented links are more complete than those in most projects, so compare them with the project questions and the rows with a missing link.
+Trace and Typed links depend on the links people save. The invented projects link their memories more fully than this repository does, so expect a smaller gain where links are few. The invented links are more complete than those in most projects, so compare them with the project questions and the rows with a missing link.
 
 Decide and the planned checks in Notice follow documented behavior, so a full score there means that Lorebin does what it says. The counts in Check depend on how many variations we generate. Read each row by itself.
 

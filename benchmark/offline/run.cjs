@@ -11,9 +11,10 @@ const {grade, lostCases, percentile} = require('./score.cjs')
 const {decide, checkoutProject, reviewDiffs, diffBaselines, triggers, diffs} = require('./structured.cjs')
 const {check} = require('./check.cjs')
 const {trace, cases: traceCases} = require('./trace.cjs')
+const {typed, projects: typedProjects} = require('./typed.cjs')
 const {markdown} = require('./report.cjs')
 
-const areas = ['find', 'decide', 'notice', 'check', 'trace', 'cost']
+const areas = ['find', 'decide', 'notice', 'check', 'trace', 'typed', 'cost']
 
 const hash = data => createHash('sha256').update(data).digest('hex')
 
@@ -134,12 +135,13 @@ function main() {
     decide: () => perBuild(binaries, (binary, home) => decide(binary, path.join(home, 'project'), path.join(home, 'home'))),
     notice: () => notice(binaries),
     check: () => perBuild(binaries, check),
-    trace: () => trace(binaries, withTemp)
+    trace: () => trace(binaries, withTemp),
+    typed: () => typed(binaries, withTemp)
   }
   const rows = Object.keys(work).filter(area => chosen.includes(area)).flatMap(area => work[area]())
   const of = name => rows.filter(row => row.method === name)
   const run = {
-    created: new Date().toISOString(), limit, maxBytes, records: project.revision, cases: hash(JSON.stringify([cases, diffs, traceCases])),
+    created: new Date().toISOString(), limit, maxBytes, records: project.revision, cases: hash(JSON.stringify([cases, diffs, traceCases, typedProjects])),
     machine: {cpu: os.cpus()[0].model, platform: process.platform + '-' + process.arch, node: process.version},
     binaries: Object.fromEntries(binaries.map(([name, file]) => [name, {version: version(file), sha256: hash(fs.readFileSync(file))}])),
     lost: values.baseline ? lostCases(of('previous'), of('lorebin')) : undefined,

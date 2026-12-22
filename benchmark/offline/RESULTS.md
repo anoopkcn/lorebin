@@ -12,8 +12,8 @@ Lorebin is lorebin 0.17.0. Run on Apple M6 (darwin-arm64) with Node.js v26.15.1,
 | Project questions, right record in top three | 28/36 | 24/36 | 15/36 | - |
 | Project questions, right record first | 16/36 | 16/36 | 10/36 | - |
 | Project questions with a typo, complete evidence | 23/36 | 17/36 | 12/36 | - |
-| Unrelated questions, nothing returned | 17/24 | 0/24 | 0/24 | - |
-| Unrelated questions, held-out half | 5/12 | 0/12 | 0/12 | - |
+| Unrelated questions, nothing returned | 6/24 | 0/24 | 0/24 | - |
+| Unrelated questions, held-out half | 2/12 | 0/12 | 0/12 | - |
 | Engineering histories, complete evidence | 39/39 | 5/39 | 11/39 | 0/39 |
 | Engineering histories with a typo, complete evidence | 39/39 | 5/39 | 9/39 | 3/39 |
 
@@ -84,7 +84,7 @@ Questions answered with every needed record:
 | One wrong link added | 18/18 | 5/18 | 10/18 | 13/18 |
 | Project records, open half | 10/10 | 1/10 | 3/10 | 10/10 |
 | Project records, held-out half | 9/14 | 1/14 | 5/14 | 11/14 |
-| Question only, complete links | 14/18 | 5/18 | 8/18 | 12/18 |
+| Question only, complete links | 15/18 | 5/18 | 8/18 | 12/18 |
 | Question only, open half | 7/10 | 1/10 | 2/10 | 5/10 |
 | Question only, held-out half | 9/14 | 2/14 | 5/14 | 10/14 |
 
@@ -97,7 +97,7 @@ Needed records found, out of all needed records:
 | One wrong link added | 40/40 | 18/40 | 29/40 | 31/40 |
 | Project records, open half | 22/22 | 4/22 | 10/22 | 22/22 |
 | Project records, held-out half | 22/36 | 12/36 | 19/36 | 26/36 |
-| Question only, complete links | 36/40 | 18/40 | 24/40 | 27/40 |
+| Question only, complete links | 37/40 | 18/40 | 24/40 | 27/40 |
 | Question only, open half | 13/22 | 3/22 | 7/22 | 13/22 |
 | Question only, held-out half | 22/36 | 11/36 | 16/36 | 19/36 |
 
@@ -110,14 +110,27 @@ Returned records that belong in the answer, out of all returned records:
 | One wrong link added | 40/62 | 18/40 | 29/175 | 31/66 |
 | Project records, open half | 22/42 | 4/19 | 10/95 | 22/104 |
 | Project records, held-out half | 22/28 | 12/28 | 19/129 | 26/78 |
-| Question only, complete links | 36/40 | 18/40 | 24/175 | 27/47 |
+| Question only, complete links | 37/45 | 18/40 | 24/175 | 27/47 |
 | Question only, open half | 13/22 | 3/20 | 7/95 | 13/70 |
 | Question only, held-out half | 22/28 | 11/28 | 16/129 | 19/44 |
+
+## Typed links
+
+Questions answered with every needed record:
+
+| Measure | Lorebin | Lorebin without links, six records | BM25, six records |
+| --- | ---: | ---: | ---: |
+| Open projects | 51/66 | 37/66 | 39/66 |
+| Held-out projects | 35/44 | 21/44 | 22/44 |
+| Held-out, why | 7/12 | 2/12 | 2/12 |
+| Held-out, what is affected | 11/12 | 3/12 | 4/12 |
+| Held-out, what came of it | 5/8 | 4/8 | 4/8 |
+| Held-out, one record | 12/12 | 12/12 | 12/12 |
 
 ## Cost
 
 | Records | Build | Index (ms) | Median recall (ms) | p95 recall (ms) | Mean printed bytes | Complete evidence |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 182 | Lorebin | 18 | 8.1 | 13.2 | 3176 | 25/36 |
-| 1000 | Lorebin | 25 | 8.9 | 13.7 | 3029 | 25/36 |
-| 10000 | Lorebin | 158 | 14.0 | 52.7 | 2979 | 24/36 |
+| 182 | Lorebin | 18 | 8.5 | 13.5 | 3765 | 25/36 |
+| 1000 | Lorebin | 26 | 9.6 | 15.2 | 3661 | 25/36 |
+| 10000 | Lorebin | 156 | 14.5 | 51.0 | 3542 | 24/36 |

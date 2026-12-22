@@ -1,6 +1,6 @@
 const {tally} = require('./score.cjs')
 
-const names = {lorebin: 'Lorebin', previous: 'Previous Lorebin', bm25: 'BM25', 'bm25-ten': 'BM25, ten records', overlap: 'Word overlap', 'git-log': 'Git log', 'file-path': 'File path', links: 'Links without verbs'}
+const names = {lorebin: 'Lorebin', previous: 'Previous Lorebin', bm25: 'BM25', 'bm25-ten': 'BM25, ten records', overlap: 'Word overlap', 'git-log': 'Git log', 'file-path': 'File path', links: 'Links without verbs', 'unlinked-six': 'Lorebin without links, six records', 'bm25-six': 'BM25, six records'}
 const mistakes = {
   'link-command': 'Wrong link verb in a command',
   'link-in-file': 'Wrong link verb in a hand-edited file',
@@ -96,6 +96,15 @@ function markdown(run) {
   ])])
   add('check', 'Check', rows => Object.keys(binaries).flatMap(method => checkTables(rows, method)))
   add('trace', 'Trace', traceTables)
+  add('typed', 'Typed links', rows => {
+    const answerable = split => row => row.split === split && row.kind !== 'none'
+    const kind = name => row => row.split === 'held' && row.kind === name
+    return ['Questions answered with every needed record:', comparison(rows, [
+      ['Open projects', 'complete', answerable('open')], ['Held-out projects', 'complete', answerable('held')],
+      ['Held-out, why', 'complete', kind('why')], ['Held-out, what is affected', 'complete', kind('affects')],
+      ['Held-out, what came of it', 'complete', kind('result')], ['Held-out, one record', 'complete', kind('single')]
+    ])]
+  })
   if (run.cost.length) {
     parts.push('## Cost', table(['Records', 'Build', 'Index (ms)', 'Median recall (ms)', 'p95 recall (ms)', 'Mean printed bytes', 'Complete evidence'],
       run.cost.map(row => [row.records, names[row.method], Math.round(row.indexMs), row.medianMs.toFixed(1), row.p95Ms.toFixed(1), Math.round(row.printedBytes), `${row.complete}/${row.questions}`])))

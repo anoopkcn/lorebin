@@ -124,6 +124,23 @@ test('a trace is exact only without missing or extra memories', () => {
   assert.deepEqual(followLinks(links, 'a', 'affects'), ['a', 'b', 'c'])
 })
 
+test('typed projects have valid links, questions and an equal record limit', () => withTemp(home => {
+  const {projects, gradeAnswer, writeProject} = require('./typed.cjs')
+  for (const {name, split, records, questions} of projects) {
+    assert(['open', 'held'].includes(split), name)
+    const keys = new Set(records.map(record => record.key))
+    assert.equal(keys.size, records.length, name)
+    writeProject(path.join(home, name), records, true)
+    for (const {kind, needs, optional = []} of questions) {
+      assert.equal(needs.length === 0, kind === 'none', name)
+      for (const key of [...needs, ...optional]) assert(keys.has(key), name + ': ' + key)
+      assert(!needs.some(key => optional.includes(key)), name)
+    }
+  }
+  assert.deepEqual(gradeAnswer(['a', 'b'], ['o'], ['a', 'o', 'x']), {hits: 1, needed: 2, returned: 2, grade: {complete: false}})
+  assert.deepEqual(gradeAnswer([], [], []), {hits: 0, needed: 0, returned: 0, grade: {quiet: true}})
+}))
+
 test('the report covers every area', () => {
   const {markdown} = require('./report.cjs')
   const row = (area, fields) => ({area, id: area, method: 'lorebin', ...fields})
