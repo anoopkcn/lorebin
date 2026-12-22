@@ -32,6 +32,8 @@ Check each requested answer against the passage, its context, replacements and c
 
 Use `--brief` for one main passage per record or `--titles` for IDs and titles only. Filter by `--type`, `--tag` or task `--status`. Read a promising match with `show ID --full`.
 
+Recall JSON lists up to three memories linked to the matches in `.result.linked`. Each `via` names the link, such as a rule that assumes a fact. Read them when a question asks for reasons, effects or results, because the complete answer often spans several memories.
+
 If evidence is missing, check `.result.correction` and `.result.omitted` in recall JSON. Raise `--limit` or `--max-bytes` for omitted results. If the question found no relevant evidence, try `recall --broad QUERY` for weaker matches. Use `recall --full QUERY` to see why those records matched. Continue from the code or tests when the records run out.
 
 ### Read the memory and its timeline

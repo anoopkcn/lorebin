@@ -262,3 +262,26 @@ found "$(ids "$root" "$near" "$claim" "$rule")" "$root" --impact
 mv .lorebin/cache "$tmp/sources-index"
 : >.lorebin/cache
 "$bin" show "$root" --impact --json | cmp - traced
+
+mkdir "$tmp/linked"
+cd "$tmp/linked"
+"$bin" project --init >/dev/null
+note=$("$bin" add 'Canary lost 195 parcels' --type note --message 'The label printer skipped parcels heavier than nine kilos.')
+fact=$("$bin" add 'Printer drops heavy parcels' --type fact --message 'The scale reports overflow above nine kilos.')
+rule=$("$bin" add 'Weigh parcels by hand above nine kilos' --type rule --message 'Staff type the weight for every heavy parcel.')
+task=$("$bin" add 'Buy a bigger scale')
+origin=$("$bin" add 'Meeting minutes' --type note)
+"$bin" link "$rule" "$fact" >/dev/null
+"$bin" link "$note" "$fact" >/dev/null
+"$bin" link "$fact" "$task" >/dev/null
+"$bin" link "$rule" source "$origin" >/dev/null
+question='Why do staff weigh heavy parcels by hand'
+"$bin" recall "$question" --limit 1 --json >recalled
+jq -e --arg r "$rule" --arg f "$fact" --arg n "$note" --arg t "$task" '
+    .result | (.matches | map(.record.id)) == [$r] and (.linked | map(.record.id) | sort) == ([$f,$n,$t] | sort) and
+    any(.linked[]; .record.id==$f and .via=={source:$r,relation:"assumes",target:$f})' recalled >/dev/null
+"$bin" recall "$question" --limit 1 >output
+grep -Fxq "  Via:              $rule assumes $fact" output
+"$bin" recall "$question" --type rule --json | jq -e '.result | has("linked") | not' >/dev/null
+"$bin" unlink "$rule" "$fact" >/dev/null
+"$bin" recall "$question" --limit 1 --json | jq -e --arg r "$rule" '.result | (.matches | map(.record.id)) == [$r] and (has("linked") | not)' >/dev/null

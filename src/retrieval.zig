@@ -135,6 +135,7 @@ pub const Ranked = struct {
     omitted: usize,
     deferred: []const *Candidate = &.{},
     correction: ?Correction = null,
+    linked: []const @import("linked.zig").Match = &.{},
 };
 
 pub const Group = struct { project: Origin, ranked: Ranked };

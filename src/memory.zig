@@ -8,6 +8,7 @@ const ranking = @import("recall_rank.zig");
 const retrieval = @import("retrieval.zig");
 const evidence = @import("evidence.zig");
 const List = @import("List.zig");
+const linked = @import("linked.zig");
 const Str = []const u8;
 const Passage = retrieval.Passage;
 pub const selectPassage = ranking.selectPassage;
@@ -71,6 +72,7 @@ pub const Result = struct {
     empty_store: bool,
     attention: []const @import("attention.zig").Notice = &.{},
     matches: []const Match,
+    linked: []const linked.Match = &.{},
     omitted: usize,
     correction: ?retrieval.Correction = null,
     coverage: ?connected.Coverage = null,
@@ -78,7 +80,7 @@ pub const Result = struct {
     pub fn jsonStringify(result: Result, writer: *std.json.Stringify) !void {
         try writer.beginObject();
         inline for (@typeInfo(Result).@"struct".field_names) |key| {
-            if ((!mem.eql(u8, key, "attention") or result.attention.len > 0) and (!mem.eql(u8, key, "coverage") or result.coverage != null)) {
+            if ((!mem.eql(u8, key, "attention") or result.attention.len > 0) and (!mem.eql(u8, key, "linked") or result.linked.len > 0) and (!mem.eql(u8, key, "coverage") or result.coverage != null)) {
                 try writer.objectField(key);
                 try writer.write(@field(result, key));
             }
@@ -117,6 +119,7 @@ pub const Result = struct {
             try list.links(arena, match.sources.links);
             if (!list.shared_paths) try list.field("Path", try arena.print("{s}:{d}", .{ record.path, match.passages[0].line }));
         }
+        for (result.linked) |match| try match.print(arena, list);
         if (list.shared_paths) try list.pathTemplate();
         if (shared_verification) try list.field("Verification", "All results unverified");
         try list.omitted(result.omitted, .record, true);
@@ -267,6 +270,13 @@ pub fn recall(init: std.process.Init, project: ?Project, results: connected.Resu
         remaining -= extra.size();
         match.passages = try mem.concat(arena, Passage, &.{ &.{ item.primary, extra }, match.passages[1..] });
     };
+    const related = try arena.dupe(linked.Match, if (matches.len == 0) &.{} else ranked.linked);
+    for (related) |*match| {
+        const text = match.summary orelse continue;
+        match.summary = if (brief) null else try excerpt(arena, text, 240, .start);
+        const size = if (match.summary) |kept| kept.len else 0;
+        if (size > remaining) match.summary = null else remaining -= size;
+    }
     if (coverage) |*c| {
         if (matches.len == options.limit and c.deferred != 0) c.record_limit_reached = true;
         for (matches) |match| if (match.omitted_context) {
@@ -276,6 +286,7 @@ pub fn recall(init: std.process.Init, project: ?Project, results: connected.Resu
     return .{
         .empty_store = results.empty_store,
         .matches = matches,
+        .linked = related,
         .omitted = ranked.omitted + ranked.order.len - matches.len,
         .correction = ranked.correction,
         .coverage = coverage,

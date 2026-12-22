@@ -689,6 +689,9 @@ pub fn command(cmd: Command) Page {
             \\Use --brief to skip it. Follow replacements before acting on older
             \\evidence. Use 'show ID --evidence' to inspect verification conditions.
             \\A Spelling notice identifies a correction (.result.correction in JSON).
+            \\Up to three memories linked to the matches follow them. Via shows
+            \\the link (.result.linked in JSON). Source links do not count. Filters,
+            \\file lookups and searches across projects leave this list out.
             \\
             \\With --broad, matches lead to current replacements. The preview shows
             \\up to five records. JSON has no default record limit. Both share 8000

@@ -51,6 +51,7 @@ const previous_sha256 = [_]Str{
     "a3a9d0610d6039310758f47bdb94d71c17018bbc56ba96979bfd59006a7f6c11",
     "324122ac98e94ddd4dce373f73e9fe8b5505ab595d977d4bbd585702526031e9",
     "be72290443a3a51f8ba92b31ae75fd485c705360972be0b25dff50f15a0b61aa",
+    "920e438539f5d6d1186bac438779b13349e851905245f10f0c814a3008e3b5cb",
 };
 
 pub const Agent = enum { codex, claude, pi, antigravity, opencode };
