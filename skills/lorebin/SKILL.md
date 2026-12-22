@@ -49,7 +49,7 @@ Use `lorebin timeline ID --json` for live ownership in `.result.claim`. The time
 
 Use `show ID --explain` to trace the reasons behind a memory. If a fact changes, use `show FACT --relation assumes` to find rules that assume it. Use `show FACT --impact` to follow the effects further, including tasks that implement those rules. Each `via` entry preserves the original link direction. Traces skip pins to older revisions.
 
-Use `doctor --advice --json` to check for broken links in `.result.issues` and review evidence gaps or superseded assumptions in `.result.advice`. Advice alone leaves the exit status at zero.
+Use `doctor --advice --json` to check for broken links and mismatched exceptions in `.result.issues` and review evidence gaps or superseded assumptions in `.result.advice`. Advice alone leaves the exit status at zero.
 
 For a cited measurement, find `kind` equal to `BASED-ON` in `.result.memory.links`. Read its `target` at the cited `revision` with `lorebin show ID --revision HASH --format markdown`. Compare with `lorebin show ID --format markdown` for today's value. Without a pin, history may leave the exact value uncertain.
 
@@ -95,7 +95,7 @@ Remove a link with `unlink SOURCE TARGET` in the original order. If several link
 
 Use `resolve SUBJECT --context KEY=VALUE --json` with known conditions. For `resolved`, cite the selected IDs and use the whole `.result.data` object. For `unknown`, check `.result.missing`. For `conflict`, report the competing rules. Leave the choice open until the evidence resolves it.
 
-Use `link RULE constrained-by FACT` for a limit the rule must respect. To make an exception to a rule, extend it with a rule on the same subject under narrower conditions. A measurement alone cannot authorize a policy change.
+Use `link RULE constrained-by FACT` for a limit the rule must respect. To make an exception to a rule, extend it with a rule on the same subject under narrower conditions. Give the exception the same `--data` fields and value types. A measurement alone cannot authorize a policy change.
 
 ## Bring a memory back when conditions change
 

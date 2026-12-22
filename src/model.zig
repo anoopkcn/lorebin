@@ -105,6 +105,38 @@ pub const Data = struct {
         return values;
     }
 
+    pub const Difference = union(enum) {
+        missing: Str,
+        added: Str,
+        type: struct { name: Str, expected: Str, received: Str },
+    };
+
+    fn typeName(value: std.json.Value) Str {
+        return switch (value) {
+            .null => "null",
+            .bool => "true or false",
+            .integer, .float, .number_string => "a number",
+            .string => "text",
+            .array => "a list",
+            .object => "an object",
+        };
+    }
+
+    pub fn difference(data: Data, base: Data) ?Difference {
+        if (base.empty()) return null;
+        const fields = data.value.object;
+        const expected = base.value.object;
+        for (expected.keys(), expected.values()) |name, value| {
+            const other = fields.get(name) orelse return .{ .missing = name };
+            if (value == .null or other == .null) continue;
+            const want = typeName(value);
+            const got = typeName(other);
+            if (!mem.eql(u8, want, got)) return .{ .type = .{ .name = name, .expected = want, .received = got } };
+        }
+        for (fields.keys()) |name| if (!expected.contains(name)) return .{ .added = name };
+        return null;
+    }
+
     pub fn hasMetric(data: Data) bool {
         var entries = data.value.object.iterator();
         while (entries.next()) |pair| if (metric(pair.key_ptr.*, pair.value_ptr.*) != null) return true;
@@ -236,6 +268,25 @@ pub const Fields = struct {
         return null;
     }
 };
+
+test "rule data differs by missing fields, types and added fields" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const base = try Data.parse(arena.allocator(), "{\"rows\":1000,\"note\":null}");
+    const cases = [_]struct { Str, ?std.meta.Tag(Data.Difference) }{
+        .{ "{\"rows\":0.5,\"note\":\"any\"}", null },
+        .{ "{\"row\":5,\"note\":null}", .missing },
+        .{ "{}", .missing },
+        .{ "{\"rows\":\"lots\",\"note\":null}", .type },
+        .{ "{\"rows\":5,\"note\":null,\"extra\":1}", .added },
+    };
+    for (cases) |case| {
+        const text, const expected = case;
+        const actual = (try Data.parse(arena.allocator(), text)).difference(base);
+        try std.testing.expectEqual(expected, if (actual) |d| std.meta.activeTag(d) else null);
+    }
+    try std.testing.expect(base.difference(.{}) == null);
+}
 
 test "a known mismatch wins over a missing key" {
     const conditions = [_]Condition{ try .parse("lane=priority"), try .parse("driver=2") };

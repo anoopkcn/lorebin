@@ -151,7 +151,7 @@
       <h3 id="same-type">Linking two memories of the same type</h3>
       <ul>
         <li>A task <strong>requires</strong> another task when it must wait for that task to close. Lorebin rejects cycles.</li>
-        <li>A rule <strong>extends</strong> another rule by adding to it. If it covers the same subject under narrower conditions, it <a href="#resolve">takes precedence</a> when those conditions match. Otherwise both rules apply.</li>
+        <li>A rule <strong>extends</strong> another rule by adding to it. If it covers the same subject under narrower conditions, it <a href="#resolve">takes precedence</a> when those conditions match. Otherwise both rules apply. Two rules cannot extend each other.</li>
         <li>A fact <strong>qualifies</strong> another fact by adding a condition or limit. Both can be true.</li>
         <li>A note <strong>revisits</strong> another note by observing the same thing again, whether or not the results agree.</li>
       </ul>
@@ -289,7 +289,7 @@
       <pre class="output"><code>csv.rows  [resolved]        {"rows":1000}</code></pre>
       <p>The first line gives the answer. The records below it show which rules Lorebin considered and why they applied.</p>
       <h3 id="resolve">Set an exception</h3>
-      <p>Suppose the team approves a smaller batch on workers that share memory with another process. Keep the same subject, add a condition with <code>--context</code> and name the default with <code>--extends</code>.</p>
+      <p>Suppose the team approves a smaller batch on workers that share memory with another process. Keep the same subject, add a condition with <code>--context</code> and name the default with <code>--extends</code>. An exception needs the same data fields and value types as the rule it extends, so scripts can read either answer the same way.</p>
       <pre class="commands"><code><b>lorebin</b> add <span class="string">"Limit small workers to 500 rows"</span> <span class="option">--type</span> rule \
   <span class="option">--slug</span> <var>small-worker</var> <span class="option">--subject</span> csv.rows <span class="option">--context</span> worker=small \
   <span class="option">--data</span> <span class="string">'{"rows":500}'</span> <span class="option">--extends</span> <var>batch-limit</var> \
@@ -367,7 +367,7 @@ csv.rows  [unknown]
 <b>lorebin</b> show <var>memory-budget</var> <span class="option">--evidence</span> <span class="option">--dependency</span> csv=2.1
 <b>lorebin</b> doctor <span class="option">--stale</span> <span class="option">--dependency</span> csv=2.1</code></pre>
       <p>Use <code>--input PATH</code> for a file and <code>--tool NAME=VERSION</code> for a program. Lorebin also records the platform and available Git state. It never runs the test. A changed input is a reason to check again. It cannot tell you whether the result changed.</p>
-      <p>To inspect the links themselves, run <code>lorebin doctor --advice</code>. It reports broken links and cycles, then points out gaps such as facts without evidence, rules that assume superseded facts and closed test tasks without results. Advice alone leaves the exit code at zero.</p>
+      <p>To inspect the links themselves, run <code>lorebin doctor --advice</code>. It reports broken links, cycles and exceptions whose data does not match the default. It then points out gaps such as facts without evidence, rules that assume superseded facts and closed test tasks without results. Advice alone leaves the exit code at zero.</p>
 
       <h2 id="timeline">Plan a check</h2>
       <p>Any of the four types can have a planned check. Put it on the memory whose assumptions could change. Here the plan waits for the CSV library version to move away from 2.0.</p>

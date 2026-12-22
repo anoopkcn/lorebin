@@ -246,7 +246,19 @@ pub fn validateLinks(p: Project, record: Record) !void {
             diagnostic(.red, "{s}. Received {t} -> {t} ({s}).", .{ reason, record.summary.type, target.summary.type, link.target });
             return error.InvalidInput;
         }
+        if (link.kind != .EXTENDS) continue;
+        const reason = try record.domain().exceptionIssue(record.content.data, target.domain(), target.content.data, p.arena) orelse continue;
+        if (try p.savedException(record, link.target)) continue;
+        diagnostic(.red, "{s} ({s}).", .{ reason, link.target });
+        return error.InvalidInput;
     }
+}
+
+fn savedException(p: Project, record: Record, target: Str) !bool {
+    const prior = try p.readIfPresent(record.summary.id) orelse return false;
+    if (!mem.eql(u8, prior.content.data.bytes, record.content.data.bytes) or !prior.domain().same(record.domain())) return false;
+    for (prior.links) |link| if (link.kind == .EXTENDS and mem.eql(u8, link.target, target)) return true;
+    return false;
 }
 
 fn save(p: Project, registry: ?Registry, dir: Dir, record: Record, permissions: ?Io.File.Permissions) !Record.Summary {

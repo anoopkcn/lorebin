@@ -729,6 +729,16 @@ pub const Domain = struct {
             self.conditions.len > target.conditions.len and model.compare(target.conditions, self.conditions) == .matches;
     }
 
+    pub fn exceptionIssue(self: Domain, data: model.Data, target: Domain, base: model.Data, arena: mem.Allocator) !?Str {
+        if (!self.overrides(target)) return null;
+        const difference = data.difference(base) orelse return null;
+        return switch (difference) {
+            .missing => |name| try arena.print("The exception's data needs '{s}', which the rule it extends sets", .{name}),
+            .added => |name| try arena.print("The exception's data adds '{s}', which the rule it extends does not set", .{name}),
+            .type => |t| try arena.print("The exception sets '{s}' to {s}, but the rule it extends uses {s}", .{ t.name, t.received, t.expected }),
+        };
+    }
+
     pub fn issue(self: Domain, relation: Relation, target: Domain) ?Str {
         if (relation.typeIssue(self.kind, target.kind)) |reason| return reason;
         switch (relation) {

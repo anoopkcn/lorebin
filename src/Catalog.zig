@@ -257,6 +257,18 @@ const Node = struct {
     has_result: bool,
     report: bool,
     violation: bool,
+    created: Str,
+
+    fn precedes(node: Node, other: Node) bool {
+        const a = node.domain.conditions.len;
+        const b = other.domain.conditions.len;
+        return a < b or a == b and mem.lessThan(u8, node.created, other.created);
+    }
+
+    fn extends(node: Node, target: Str) bool {
+        for (node.links) |link| if (link.kind == .EXTENDS and mem.eql(u8, link.target, target)) return true;
+        return false;
+    }
 
     fn fromRecord(arena: mem.Allocator, record: *const Record) !Node {
         var stale_lines: std.ArrayList(usize) = .empty;
@@ -298,10 +310,12 @@ const Node = struct {
             .slug_line = record.slug_line,
             .stale_lines = stale_lines.items,
             .links = links,
+            .created = try arena.dupe(u8, record.summary.created),
         };
     }
 };
 
+const model = Record.model;
 const Graph = std.StringArrayHashMapUnmanaged(Node);
 const Replacements = @import("Replacements.zig");
 
@@ -388,7 +402,7 @@ fn cachedAcyclic(project: Project, source: Str, target: Str, kind: Record.Relati
     return true;
 }
 
-const acyclic = [_]Record.Relation{ .@"DEPENDS-ON", .SUPERSEDES };
+const acyclic = [_]Record.Relation{ .@"DEPENDS-ON", .SUPERSEDES, .EXTENDS };
 
 const Problem = struct {
     path: Str,
@@ -405,7 +419,7 @@ const Visit = enum { unseen, visiting, finished };
 
 const Advice = struct {
     id: Str,
-    kind: enum { missing_evidence, untested_fact, missing_rationale, superseded_assumption, missing_result, contradiction, violation },
+    kind: enum { missing_evidence, untested_fact, missing_rationale, superseded_assumption, missing_result, contradiction, violation, different_data },
     reason: Str,
     target: ?Str = null,
 };
@@ -463,6 +477,21 @@ fn review(arena: mem.Allocator, records: Graph, history: Replacements) ![]const 
             .note => {},
         }
     }
+    var defaults: std.StringHashMapUnmanaged(Str) = .empty;
+    for (records.keys(), records.values()) |id, record| {
+        if (record.unapproved or history.forId(id).len != 0 or record.choice == null) continue;
+        const entry = try defaults.getOrPutValue(arena, record.domain.subject.?, id);
+        if (record.precedes(records.get(entry.value_ptr.*).?)) entry.value_ptr.* = id;
+    }
+    for (records.keys(), records.values()) |id, record| {
+        if (record.unapproved or history.forId(id).len != 0 or record.choice == null) continue;
+        const target = defaults.get(record.domain.subject.?).?;
+        const default = records.get(target).?;
+        if (record.domain.same(default.domain) or record.extends(target) and record.domain.overrides(default.domain)) continue;
+        const data = try model.Data.parse(arena, record.choice.?);
+        if (data.empty() or data.difference(try model.Data.parse(arena, default.choice.?)) == null) continue;
+        try advice.append(arena, .{ .id = id, .kind = .different_data, .reason = "Rule data has different fields or types from another rule on this subject", .target = target });
+    }
     return advice.items;
 }
 
@@ -519,8 +548,15 @@ pub fn diagnose(refs: *Registry.References, include_advice: bool) !Report {
     }
     var replacements = try history.resolve(arena);
     var choices: Replacements.Choices = .{};
-    for (records.keys(), records.values()) |id, record| {
+    for (records.keys(), records.values()) |id, *record| {
         if (record.unapproved) continue;
+        if (replacements.forId(id).len == 0) for (record.links) |link| {
+            if (link.kind != .EXTENDS or replacements.forId(link.target).len != 0) continue;
+            const base = records.get(link.target) orelse continue;
+            if (base.unapproved or record.choice == null or base.choice == null) continue;
+            const reason = try record.domain.exceptionIssue(try model.Data.parse(arena, record.choice.?), base.domain, try model.Data.parse(arena, base.choice.?), arena) orelse continue;
+            try issues.append(arena, .at(record, link, reason));
+        };
         try choices.add(arena, &replacements, id, record.domain, record.choice orelse continue);
     }
     for (records.keys()) |id| {

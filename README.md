@@ -201,7 +201,7 @@ Run `lorebin link --help` for the defaults. Read from the source row to the targ
 | Fact | informs | guides | qualifies | explains |
 | Note | assesses | prompts | supports | revisits |
 
-A task linked to another task must wait for the target to close. Lorebin rejects prerequisite cycles. A rule that extends a broader rule on the same subject takes precedence when its narrower conditions match. Otherwise both rules apply. A fact **qualifies** another fact by adding a condition or limit. A note **revisits** an earlier observation, whether or not the results agree.
+A task linked to another task must wait for the target to close. Lorebin rejects cycles of `requires`, `extends` or `supersedes` links. A rule that extends a broader rule on the same subject takes precedence when its narrower conditions match. Otherwise both rules apply. Such an exception needs the same data fields and value types as the rule it extends, so a script can read either answer from `resolve` the same way. A fact **qualifies** another fact by adding a condition or limit. A note **revisits** an earlier observation, whether or not the results agree.
 
 Supply a verb when you mean something else. For example, `lorebin link batch-limit based-on retained` records a citation. If both links exist, use `lorebin unlink batch-limit based-on retained` to remove only the citation. Use `contradicts` for any two memories that cannot both be true. For example, a note can dispute a task's result with `lorebin link NOTE contradicts TASK`.
 
@@ -209,9 +209,9 @@ Use `lorebin link FACT based-on NOTE@HASH` to cite an exact revision. When the n
 
 ### Review links and evidence
 
-`lorebin doctor` reports invalid links and cycles in prerequisites or replacements. Add `--advice` to find facts without evidence, rules without rationales and closed test tasks without results. A fact counts as tested when it has a recorded verification or a closed task linked to it with `tests`.
+`lorebin doctor` reports invalid links, cycles and exceptions whose data does not match the rule they extend. Add `--advice` to find facts without evidence, rules without rationales and closed test tasks without results. A fact counts as tested when it has a recorded verification or a closed task linked to it with `tests`.
 
-Advice also flags rules that assume superseded facts, contradictions between current facts and reported violations. To report a violation, link a note to the rule with `assesses` and set `--data '{"compliance":"violation"}'` on the note.
+Advice also flags rules that assume superseded facts, contradictions between current facts, reported violations and rules on one subject whose data has different fields or types. To report a violation, link a note to the rule with `assesses` and set `--data '{"compliance":"violation"}'` on the note.
 
 `lorebin doctor --advice --json` returns structural problems in `.result.issues` and suggestions in `.result.advice`. Only structural problems cause exit code 2. Reviewing advice leaves records unchanged.
 

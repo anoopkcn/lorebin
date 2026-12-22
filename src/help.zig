@@ -743,7 +743,8 @@ pub fn command(cmd: Command) Page {
             \\
             \\For rules, --data sets the choice and --rationale explains it.
             \\Use --context for conditions, --supersedes to revise a choice and
-            \\--extends for a narrower exception.
+            \\--extends for a narrower exception. An exception needs the same
+            \\data fields and types as the rule it extends.
             \\Use --link TARGET to infer the verb from the two types. Only a
             \\task requiring another task blocks work. For a different meaning,
             \\use 'link SOURCE VERB TARGET'. See 'lorebin link --help'.
@@ -956,6 +957,8 @@ pub fn command(cmd: Command) Page {
             \\Flag current rules that replace the same earlier rule, even
             \\through a chain of replacements. Also flag different values for
             \\the same subject and conditions. Review the choices before resolving them.
+            \\Flag an exception whose data has different fields or types from the
+            \\rule it extends.
             \\
             \\For qualified source and origin links, distinguish unavailable projects
             \\from missing records in the selected checkout. Exit with code 2 on problems.
