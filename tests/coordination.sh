@@ -431,7 +431,7 @@ test "$private" = "$(west list --drafts --quiet)"
 test -z "$(west list --records --all --quiet)"
 stop
 gamma=$(host policy --grant gamma --role worker)
-socket_task=$(host add "Socket task")
+socket_task=$(host add "Socket task" --file input)
 mkdir south
 reject 2 host serve --listen "unix:$(printf '%0120d' 0)"
 reject 1 south project --join unix:host.sock
@@ -448,6 +448,12 @@ reject 1 south serve --listen unix:south.sock
 test ! -e south.sock
 start
 south list --mine --json | jq -e --arg task "$socket_task" '.attempts[0].task==$task' >/dev/null
+echo checked >south/input
+claim=$(south list --mine --json | jq -r '.attempts[0].id')
+south finish "$claim" --verified now --message 'Checked over the socket.' >/dev/null
+south show "$socket_task" --full --json | jq -e '
+    .result.checks[0].observed.files | map(.path) == ["input"]
+' >/dev/null
 stop
 rm host.sock
 echo keep >host.sock

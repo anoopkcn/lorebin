@@ -2354,9 +2354,9 @@ fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
             const capture = try captureVerification(init, args, p);
             r.id = try args.one();
             const checked = if (capture.conditions == null) capture else blk: {
-                const task = try s.get("SELECT task FROM attempts WHERE id=?", .{r.id});
-                const record = if (task) |id| try p.readIfPresent(id) else null;
-                break :blk try capture.withFiles(p, if (record) |found| found.files else &.{});
+                const claim = try c.send(.{ .op = .inspect, .id = r.id });
+                const task = try p.readIfPresent(claim.attempt.?.task);
+                break :blk try capture.withFiles(p, if (task) |record| record.files else &.{});
             };
             r.verified = checked.date;
             r.conditions = checked.conditions;
