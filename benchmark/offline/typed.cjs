@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const {writeRecord} = require('./cases.cjs')
+const {writeRecord, extractProject, projectCases} = require('./cases.cjs')
 const {bm25} = require('./methods.cjs')
 const {session} = require('./structured.cjs')
 
@@ -59,4 +59,32 @@ function typed(binaries, withTemp) {
   }))
 }
 
-module.exports = {projects, gradeAnswer, writeProject, typed}
+function weak(binaries, withTemp) {
+  const own = projectCases().map(({id, set, split, question, needs}) => ({id, split, question, needs: needs.flat().map(need => need.id), kind: set === 'unrelated' ? 'unrelated' : 'own'}))
+  return withTemp(home => {
+    const stores = projects.map(({name, split, records, questions}) => {
+      const dir = path.join(home, name)
+      const ids = writeProject(dir, records, true)
+      return {name, split, dir, questions: questions.map(({question, kind, needs}, i) => ({id: `${name}-${i + 1}`, split, question,
+        needs: needs.map(key => ids.get(key)), kind: kind === 'none' ? 'near' : 'own'}))}
+    })
+    const lore = path.join(home, 'lorebin')
+    extractProject(lore)
+    stores.push({name: 'lorebin', split: 'open', dir: lore, questions: own})
+    return binaries.flatMap(([method, binary]) => stores.flatMap(store => {
+      const {read} = session(binary, store.dir, path.join(home, method + '-' + store.name))
+      read('sync')
+      const others = stores.filter(other => other !== store && other.name !== 'lorebin').flatMap(other => other.questions
+        .filter(({needs}) => needs.length).map(item => ({...item, needs: [], kind: 'other', split: [store.split, other.split].includes('held') ? 'held' : 'open'})))
+      return [...store.questions, ...others].flatMap(item => {
+        const {matches, weak = false} = read('recall', '--local', '--limit', String(limit), item.question)
+        const found = matches.some(match => item.needs.includes(match.record.id))
+        if (item.needs.length && !found) return []
+        return [{area: 'weak', id: `weak-${store.name}-${item.id}`, kind: item.kind, split: item.split, method,
+          grade: item.needs.length ? {trusted: !weak} : {warned: weak || matches.length === 0}}]
+      })
+    }))
+  })
+}
+
+module.exports = {projects, gradeAnswer, writeProject, typed, weak}

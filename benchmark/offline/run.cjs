@@ -11,10 +11,10 @@ const {grade, lostCases, percentile} = require('./score.cjs')
 const {decide, checkoutProject, reviewDiffs, diffBaselines, triggers, diffs} = require('./structured.cjs')
 const {check} = require('./check.cjs')
 const {trace, cases: traceCases} = require('./trace.cjs')
-const {typed, projects: typedProjects} = require('./typed.cjs')
+const {typed, weak, projects: typedProjects} = require('./typed.cjs')
 const {markdown} = require('./report.cjs')
 
-const areas = ['find', 'decide', 'notice', 'check', 'trace', 'typed', 'cost']
+const areas = ['find', 'decide', 'notice', 'check', 'trace', 'typed', 'weak', 'cost']
 
 const hash = data => createHash('sha256').update(data).digest('hex')
 
@@ -136,7 +136,8 @@ function main() {
     notice: () => notice(binaries),
     check: () => perBuild(binaries, check),
     trace: () => trace(binaries, withTemp),
-    typed: () => typed(binaries, withTemp)
+    typed: () => typed(binaries, withTemp),
+    weak: () => weak(binaries, withTemp)
   }
   const rows = Object.keys(work).filter(area => chosen.includes(area)).flatMap(area => work[area]())
   const of = name => rows.filter(row => row.method === name)

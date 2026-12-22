@@ -105,6 +105,15 @@ function markdown(run) {
       ['Held-out, what came of it', 'complete', kind('result')], ['Held-out, one record', 'complete', kind('single')]
     ])]
   })
+  add('weak', 'Weak matches', rows => {
+    const of = (kind, split) => row => row.kind === kind && (!split || row.split === split)
+    return ['Questions the project cannot answer, marked weak or returned empty:', comparison(rows, [
+      ['From another project, open', 'warned', of('other', 'open')], ['From another project, held-out', 'warned', of('other', 'held')],
+      ['Unrelated to software', 'warned', of('unrelated')], ['On the project\'s own topic', 'warned', of('near')]
+    ]), 'Answers that include a needed record, not marked weak:', comparison(rows, [
+      ['Open', 'trusted', of('own', 'open')], ['Held-out', 'trusted', of('own', 'held')]
+    ])]
+  })
   if (run.cost.length) {
     parts.push('## Cost', table(['Records', 'Build', 'Index (ms)', 'Median recall (ms)', 'p95 recall (ms)', 'Mean printed bytes', 'Complete evidence'],
       run.cost.map(row => [row.records, names[row.method], Math.round(row.indexMs), row.medianMs.toFixed(1), row.p95Ms.toFixed(1), Math.round(row.printedBytes), `${row.complete}/${row.questions}`])))

@@ -33,6 +33,7 @@ The [saved results](offline/RESULTS.md) cover the current source. Update them wh
 | Check | Does Lorebin catch mistakes in memories without complaining about valid ones? | The answer key |
 | Trace | Does Lorebin return the memories behind a decision, or the ones a change affects, without unrelated ones? | BM25 and links followed without their verbs |
 | Typed links | Does one search return every memory an answer needs when it spans several linked memories? | BM25, and Lorebin with the links removed |
+| Weak matches | Does Lorebin warn when its results probably do not answer the question, without doubting good ones? | The answer key |
 | Cost | How long does a search take, and how much does it print? | Another build |
 
 The areas have separate scores because an average would hide what each one shows.
@@ -98,6 +99,12 @@ This area uses [five invented projects](cases/typed) with 60 memories each. They
 Language models wrote the projects and questions. One wrote the memories and links from a short description of the domain. Another saw only the texts, without the links, and wrote the questions and the answer key. Neither knew how Lorebin searches.
 
 Every method can return up to six records. Lorebin runs `recall` once, which gives three matches and up to three memories linked to them. The comparison without links runs the same search on the same texts with every link removed.
+
+### Weak matches
+
+`recall` marks its results as weak when they share few distinctive words with the question. To test this, we ask each project the questions written for the other invented projects, which its records cannot answer. We also use the unrelated questions and the ones that a project's own records leave open. A good answer is one that includes at least one record the question needs. It should not be marked weak.
+
+We chose the threshold on the open questions and scored the held-out ones once. The mark measures shared words, not meaning, so it misses many questions on the project's own topic that no record answers.
 
 ### Cost
 
