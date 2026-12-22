@@ -44,6 +44,51 @@ pub fn near(a: Str, b: Str) bool {
     return ascii.eqlIgnoreCase(a, b) or oneEdit(a, b);
 }
 
+fn similar(arena: mem.Allocator, db: *sql.sqlite3, statement: [:0]const u8, id: Str, name: Str) !?Str {
+    if (name.len < 4) return null;
+    const rows = try sqlite.prepare(db, statement);
+    defer _ = sql.sqlite3_finalize(rows);
+    try sqlite.bindAll(rows, .{id});
+    var found: ?Str = null;
+    while (try sqlite.step(rows)) {
+        const known = try sqlite.column(rows, 0);
+        if (mem.eql(u8, known, name)) return null;
+        if (found == null and near(name, known)) found = try arena.dupe(u8, known);
+    }
+    return found;
+}
+
+const subject_names = "SELECT DISTINCT subject FROM records WHERE subject IS NOT NULL AND id != ?1 ORDER BY subject";
+const condition_names = "SELECT DISTINCT name FROM conditions JOIN records USING(doc) WHERE id != ?1 ORDER BY name";
+
+fn suggest(label: Str, name: Str, known: Str) void {
+    @import("terminal.zig").diagnostic(.yellow, "{s} '{s}' is new. Did you mean '{s}'?", .{ label, name, known });
+}
+
+pub fn checkNames(project: Project, prior: ?Record, record: Record) !void {
+    const db = @import("index.zig").openSnapshot(project) catch return;
+    defer _ = sql.sqlite3_close(db);
+    const id = record.summary.id;
+    if (record.subject) |name| {
+        const known = if (prior) |old| mem.eql(u8, old.subject orelse "", name) else false;
+        if (!known) if (try similar(project.arena, db, subject_names, id, name)) |other| suggest("Subject", name, other);
+    }
+    for (record.conditions) |condition| {
+        const known = if (prior) |old| for (old.conditions) |c| {
+            if (mem.eql(u8, c.name, condition.name)) break true;
+        } else false else false;
+        if (!known) if (try similar(project.arena, db, condition_names, id, condition.name)) |other| suggest("Context key", condition.name, other);
+    }
+}
+
+pub fn checkPlan(project: Project, action: Str, changed: ?Str) !void {
+    if (near(action, "verify")) suggest("Action", action, "verify");
+    const name = mem.sliceTo(changed orelse return, '=');
+    const db = @import("index.zig").openSnapshot(project) catch return;
+    defer _ = sql.sqlite3_close(db);
+    if (try similar(project.arena, db, condition_names, "", name)) |other| suggest("Context key", name, other);
+}
+
 fn reversed(buffer: []u8, word: Str) Str {
     const bytes = buffer[0..word.len];
     for (word, 0..) |c, i| bytes[word.len - 1 - i] = c;

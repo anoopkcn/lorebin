@@ -95,7 +95,7 @@ Remove a link with `unlink SOURCE TARGET` in the original order. If several link
 
 Use `resolve SUBJECT --context KEY=VALUE --json` with known conditions. For `resolved`, cite the selected IDs and use the whole `.result.data` object. For `unknown`, check `.result.missing`. For `conflict`, report the competing rules. Leave the choice open until the evidence resolves it.
 
-Use `link RULE constrained-by FACT` for a limit the rule must respect. To make an exception to a rule, extend it with a rule on the same subject under narrower conditions. Give the exception the same `--data` fields and value types. A measurement alone cannot authorize a policy change.
+Use `link RULE constrained-by FACT` for a limit the rule must respect. To make an exception to a rule, extend it with a rule on the same subject under narrower conditions. Give the exception the same `--data` fields and value types. If Lorebin asks whether you meant another subject, context key or action, correct the name unless the new one is intended. A measurement alone cannot authorize a policy change.
 
 ## Bring a memory back when conditions change
 

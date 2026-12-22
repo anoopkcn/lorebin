@@ -30,6 +30,7 @@ const source = @import("source.zig");
 const verification_history = @import("verification.zig");
 const evidence = @import("evidence.zig");
 const graph = @import("graph.zig");
+const spelling = @import("spelling.zig");
 const model = Record.model;
 const memory = @import("memory.zig");
 const connected = @import("connected_recall.zig");
@@ -1260,6 +1261,7 @@ fn createEntry(init: std.process.Init, args: *Args, project: Project, out: Outpu
         const draft = try Record.parse(arena, "", text, "");
         text = try draft.edited(arena, .{ .new_section = conditions });
     }
+    if (target == null) spelling.checkNames(project, null, try Record.parse(arena, "", text, "")) catch {};
     const client = try args.session(init, project);
     defer client.close();
     if (!queued) return client.publish(out, .{ .op = .create, .text = text }, private);
@@ -1655,6 +1657,7 @@ fn editRecord(args: *Args, refs: *Registry.References, out: Output, id: Str, opt
     const record = try p.read(id);
     if (expected) |base| if (!eq(base, record.summary.revision)) return error.StaleRevision;
     const updated = try p.revised(record, edits);
+    spelling.checkNames(p, record, updated) catch {};
     return client.publish(out, .{ .op = .update, .id = id, .revision = record.summary.revision, .text = updated.text }, options.private);
 }
 
@@ -2148,6 +2151,7 @@ fn runTimeline(client: Session, args: *Args, out: Output) !void {
         edit.data = try args.once("--data");
         edit.note = try args.once("--note");
         edit.changed = try args.once("--changed");
+        if (edit.operation == .plan) spelling.checkPlan(client.state.project, edit.target, edit.changed) catch {};
         edit.closed = try args.once("--closed");
         edit.due = try args.once("--due");
         if (try args.once("--outcome")) |name| edit.outcome = std.meta.stringToEnum(Timeline.Outcome, name) orelse return error.InvalidInput;

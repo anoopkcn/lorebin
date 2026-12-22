@@ -15,6 +15,12 @@ reject() {
         exit 1
     fi
 }
+warns() {
+    want=$1
+    shift
+    "$bin" "$@" 2>err >/dev/null
+    grep -Fq "$want" err
+}
 silent() {
     "$bin" "$@" 2>err >/dev/null
     test ! -s err
@@ -62,6 +68,19 @@ advice '[.result.advice[] | select(.kind=="contradiction")] | length==1'
 "$bin" unlink default-limit peak-note >/dev/null
 "$bin" unlink peak-note default-limit >/dev/null
 advice 'all(.result.advice[]; .kind!="contradiction")'
+
+warns "Subject 'csv.row' is new. Did you mean 'csv.rows'?" add 'Near subject' --type note --slug near-note --subject csv.row
+silent edit near-note --subject csv.rows
+silent add 'Memory' --type fact --slug memory-fact --context worker.memory=256MiB
+warns "Context key 'worker.memroy' is new. Did you mean 'worker.memory'?" edit rows-fit --context worker.memroy=512MiB
+silent edit rows-fit --title 'Rows still fit'
+silent add 'Node one' --type note --context node1=up
+silent add 'Node two' --type note --context node2=up
+warns "Action 'verfiy' is new. Did you mean 'verify'?" timeline memory-fact --plan verfiy --due 2099-01-01
+warns "Context key 'worker.memry' is new. Did you mean 'worker.memory'?" timeline memory-fact --plan verify --changed worker.memry=1
+silent timeline memory-fact --plan verify --changed worker.memory
+"$bin" add 'Near JSON' --type note --subject csv.rowz --json 2>/dev/null | jq -e '.result.id' >/dev/null
+"$bin" doctor
 
 fact=$("$bin" show rows-fit --json | jq -r .result.record.id)
 file=.lorebin/records/$fact/RECORD.md

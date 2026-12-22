@@ -207,6 +207,8 @@ Supply a verb when you mean something else. For example, `lorebin link batch-lim
 
 Use `lorebin link FACT based-on NOTE@HASH` to cite an exact revision. When the note changes, traces skip the newer revision. Read the original with `lorebin show NOTE --revision HASH`. If several citations match, use `lorebin unlink FACT based-on NOTE@HASH` to remove one pin.
 
+When you save a subject, context key or planned action that differs by one letter from a known name, Lorebin saves it and prints a suggestion. For example, it asks whether `csv.row` should be `csv.rows`.
+
 ### Review links and evidence
 
 `lorebin doctor` reports invalid links, cycles and exceptions whose data does not match the rule they extend. It also reports a field it does not recognize if the name looks misspelled or the value points to a record. This catches mistakes in files edited by hand. Add `--advice` to find facts without evidence, rules without rationales and closed test tasks without results. A fact counts as tested when it has a recorded verification or a closed task linked to it with `tests`.
