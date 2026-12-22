@@ -122,18 +122,37 @@ pub const Data = struct {
         };
     }
 
-    pub fn difference(data: Data, base: Data) ?Difference {
+    pub fn difference(data: Data, base: Data, arena: mem.Allocator) !?Difference {
         if (base.empty()) return null;
         const fields = data.value.object;
         const expected = base.value.object;
         for (expected.keys(), expected.values()) |name, value| {
             const other = fields.get(name) orelse return .{ .missing = name };
-            if (value == .null or other == .null) continue;
-            const want = typeName(value);
-            const got = typeName(other);
-            if (!mem.eql(u8, want, got)) return .{ .type = .{ .name = name, .expected = want, .received = got } };
+            if (try typeDifference(arena, name, value, other)) |found| return found;
         }
         for (fields.keys()) |name| if (!expected.contains(name)) return .{ .added = name };
+        return null;
+    }
+
+    fn typeDifference(arena: mem.Allocator, name: Str, base: std.json.Value, value: std.json.Value) !?Difference {
+        if (base == .null or value == .null) return null;
+        const expected = typeName(base);
+        const received = typeName(value);
+        if (!mem.eql(u8, expected, received)) return .{ .type = .{ .name = name, .expected = expected, .received = received } };
+        switch (base) {
+            .object => |fields| for (fields.keys(), fields.values()) |key, item| {
+                const other = value.object.get(key) orelse continue;
+                if (try typeDifference(arena, try arena.print("{s}.{s}", .{ name, key }), item, other)) |found| return found;
+            },
+            .array => |items| {
+                if (items.items.len == 0) return null;
+                const first = items.items[0];
+                for (items.items[1..]) |item| if (!mem.eql(u8, typeName(first), typeName(item))) return null;
+                const label = try arena.print("{s}[]", .{name});
+                for (value.array.items) |item| if (try typeDifference(arena, label, first, item)) |found| return found;
+            },
+            else => {},
+        }
         return null;
     }
 
@@ -282,10 +301,30 @@ test "rule data differs by missing fields, types and added fields" {
     };
     for (cases) |case| {
         const text, const expected = case;
-        const actual = (try Data.parse(arena.allocator(), text)).difference(base);
+        const actual = try (try Data.parse(arena.allocator(), text)).difference(base, arena.allocator());
         try std.testing.expectEqual(expected, if (actual) |d| std.meta.activeTag(d) else null);
     }
-    try std.testing.expect(base.difference(.{}) == null);
+    try std.testing.expect(try base.difference(.{}, arena.allocator()) == null);
+}
+
+test "rule data differs by types inside objects and lists" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const base = try Data.parse(alloc, "{\"page\":{\"size\":10},\"hosts\":[\"a\"],\"mixed\":[1,\"a\"]}");
+    const cases = [_]struct { Str, ?Str }{
+        .{ "{\"page\":{\"size\":5},\"hosts\":[\"b\",\"c\"],\"mixed\":[\"b\"]}", null },
+        .{ "{\"page\":{\"width\":\"big\"},\"hosts\":[],\"mixed\":[true]}", null },
+        .{ "{\"page\":{\"size\":\"big\"},\"hosts\":[\"b\"],\"mixed\":[]}", "page.size" },
+        .{ "{\"page\":{\"size\":5},\"hosts\":[\"b\",1],\"mixed\":[]}", "hosts[]" },
+    };
+    for (cases) |case| {
+        const text, const expected = case;
+        const actual = try (try Data.parse(alloc, text)).difference(base, alloc);
+        if (expected) |name| {
+            try std.testing.expectEqualStrings(name, actual.?.type.name);
+        } else try std.testing.expect(actual == null);
+    }
 }
 
 test "a known mismatch wins over a missing key" {

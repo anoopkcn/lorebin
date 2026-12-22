@@ -505,7 +505,7 @@ fn review(arena: mem.Allocator, records: Graph, history: Replacements) ![]const 
         const default = records.get(target).?;
         if (record.domain.same(default.domain) or record.extends(target) and record.domain.overrides(default.domain)) continue;
         const data = try model.Data.parse(arena, record.choice.?);
-        if (data.empty() or data.difference(try model.Data.parse(arena, default.choice.?)) == null) continue;
+        if (data.empty() or try data.difference(try model.Data.parse(arena, default.choice.?), arena) == null) continue;
         try advice.append(arena, .{ .id = id, .kind = .different_data, .reason = "Rule data has different fields or types from another rule on this subject", .target = target });
     }
     return advice.items;

@@ -759,7 +759,7 @@ pub const Domain = struct {
 
     pub fn exceptionIssue(self: Domain, data: model.Data, target: Domain, base: model.Data, arena: mem.Allocator) !?Str {
         if (!self.overrides(target)) return null;
-        const difference = data.difference(base) orelse return null;
+        const difference = try data.difference(base, arena) orelse return null;
         return switch (difference) {
             .missing => |name| try arena.print("The exception's data needs '{s}', which the rule it extends sets", .{name}),
             .added => |name| try arena.print("The exception's data adds '{s}', which the rule it extends does not set", .{name}),

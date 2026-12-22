@@ -201,7 +201,7 @@ Run `lorebin link --help` for the defaults. Read from the source row to the targ
 | Fact | informs | guides | qualifies | explains |
 | Note | assesses | prompts | supports | revisits |
 
-A task linked to another task must wait for the target to close. Lorebin rejects cycles of `requires`, `extends` or `supersedes` links. A rule that extends a broader rule on the same subject takes precedence when its narrower conditions match. Otherwise both rules apply. Such an exception needs the same data fields and value types as the rule it extends, so a script can read either answer from `resolve` the same way. A fact **qualifies** another fact by adding a condition or limit. A note **revisits** an earlier observation, whether or not the results agree.
+A task linked to another task must wait for the target to close. Lorebin rejects cycles of `requires`, `extends` or `supersedes` links. A rule that extends a broader rule on the same subject takes precedence when its narrower conditions match. Otherwise both rules apply. Such an exception needs the same data fields and value types as the rule it extends, so a script can read either answer from `resolve` the same way. Lorebin also compares the types inside nested objects and lists. A fact **qualifies** another fact by adding a condition or limit. A note **revisits** an earlier observation, whether or not the results agree.
 
 Supply a verb when you mean something else. For example, `lorebin link batch-limit based-on retained` records a citation. If both links exist, use `lorebin unlink batch-limit based-on retained` to remove only the citation. Use `contradicts` for any two memories that cannot both be true. For example, a note can dispute a task's result with `lorebin link NOTE contradicts TASK`.
 
