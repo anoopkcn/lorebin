@@ -367,7 +367,7 @@ csv.rows  [unknown]
 <b>lorebin</b> show <var>memory-budget</var> <span class="option">--evidence</span> <span class="option">--dependency</span> csv=2.1
 <b>lorebin</b> doctor <span class="option">--stale</span> <span class="option">--dependency</span> csv=2.1</code></pre>
       <p>Use <code>--input PATH</code> for a file and <code>--tool NAME=VERSION</code> for a program. Lorebin also records the platform and available Git state. It never runs the test. A changed input is a reason to check again. It cannot tell you whether the result changed.</p>
-      <p>To inspect the links themselves, run <code>lorebin doctor --advice</code>. It reports broken links, cycles and exceptions whose data does not match the default. It then points out gaps such as facts without evidence, rules that assume superseded facts and closed test tasks without results. Advice alone leaves the exit code at zero.</p>
+      <p>To inspect the links themselves, run <code>lorebin doctor --advice</code>. It reports broken links, cycles, misspelled fields and exceptions whose data does not match the default. It then points out gaps such as facts without evidence, contradictions, rules that assume superseded facts and closed test tasks without results. Advice alone leaves the exit code at zero.</p>
 
       <h2 id="timeline">Plan a check</h2>
       <p>Any of the four types can have a planned check. Put it on the memory whose assumptions could change. Here the plan waits for the CSV library version to move away from 2.0.</p>

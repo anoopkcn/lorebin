@@ -32,6 +32,18 @@ fn oneEdit(a: Str, b: Str) bool {
         ascii.toLower(a[i + 1]) == ascii.toLower(b[i]) and ascii.eqlIgnoreCase(a[i + 2 ..], b[i + 2 ..]);
 }
 
+pub fn near(a: Str, b: Str) bool {
+    if (mem.eql(u8, a, b)) return false;
+    var i: usize = 0;
+    for (a) |c| if (ascii.isDigit(c)) {
+        while (i < b.len and !ascii.isDigit(b[i])) i += 1;
+        if (i == b.len or b[i] != c) return false;
+        i += 1;
+    };
+    for (b[i..]) |c| if (ascii.isDigit(c)) return false;
+    return ascii.eqlIgnoreCase(a, b) or oneEdit(a, b);
+}
+
 fn reversed(buffer: []u8, word: Str) Str {
     const bytes = buffer[0..word.len];
     for (word, 0..) |c, i| bytes[word.len - 1 - i] = c;
@@ -132,6 +144,13 @@ test "one edit includes a dropped letter, an extra letter, a substitution or a t
         try std.testing.expect(oneEdit(word, "Retrieval"));
     for ([_]Str{ "retrieval", "Reteival", "retriev", "retrevial" }) |word|
         try std.testing.expect(!oneEdit(word, "Retrieval"));
+}
+
+test "near names differ by one letter or by case, never by a digit" {
+    for ([_][2]Str{ .{ "csv.row", "csv.rows" }, .{ "worker.memroy", "worker.memory" }, .{ "CSV.rows", "csv.rows" }, .{ "v2.row", "v2.rows" } }) |pair|
+        try std.testing.expect(near(pair[0], pair[1]));
+    for ([_][2]Str{ .{ "csv.rows", "csv.rows" }, .{ "node1", "node2" }, .{ "node", "node2" }, .{ "node2", "node" }, .{ "csv.rows", "csv.bytes" } }) |pair|
+        try std.testing.expect(!near(pair[0], pair[1]));
 }
 
 test "correction works across the former two MiB limit and rejects an ambiguous word" {

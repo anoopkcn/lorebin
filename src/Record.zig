@@ -222,6 +222,31 @@ pub const Relation = enum {
     }
 };
 
+pub const UnknownField = struct {
+    key: Str,
+    value: Str,
+    line: usize,
+
+    const system = [_]Str{ "CHECK", "REVIEW", "ATTEMPT", "SENDER" };
+    const readable = [_]Str{ "ACTION", "SLUG", "TYPE", "STATUS", "CREATED", "UPDATED", "VERIFIED", "SUGGESTION", "FILES", "TAGS", "SUBJECT", "CONTEXT", "DATA", "COMMAND", "PRODUCER", "RUN", "EVENT", "REQUIRES" };
+    const min_similar = 5;
+
+    fn isSystem(key: Str) bool {
+        for (system) |name| if (mem.eql(u8, key, name)) return true;
+        return false;
+    }
+
+    pub fn correction(field: UnknownField) ?Str {
+        const near = @import("spelling.zig").near;
+        for (system ++ readable) |name| if (name.len >= min_similar and near(field.key, name)) return name;
+        for (std.enums.values(Relation)) |relation| {
+            const name = @tagName(relation);
+            if (name.len >= min_similar and near(field.key, name)) return name;
+        }
+        return null;
+    }
+};
+
 pub const Link = struct {
     kind: Relation,
     target: Str,
@@ -295,6 +320,7 @@ suggestion: ?Str = null,
 sections: []const Section,
 unclosed_block: bool = false,
 links: []const Link,
+unknown: []const UnknownField = &.{},
 
 pub const Memory = struct {
     id: Str,
@@ -510,6 +536,7 @@ pub fn parseWithActions(arena: mem.Allocator, id: Str, text: Str, known_revision
     var current: Section = .{ .heading = "", .level = 0, .start = 0 };
     var content_start: usize = 0;
     var links: std.ArrayList(Link) = .empty;
+    var unknown: std.ArrayList(UnknownField) = .empty;
     var saw_origin = false;
     var lines = mem.splitScalar(u8, text, '\n');
     var line_no: usize = 0;
@@ -641,7 +668,7 @@ pub fn parseWithActions(arena: mem.Allocator, id: Str, text: Str, known_revision
                 const link = Link.fromReference(relation, target, line_no) catch return invalid(path, line_no, "invalid pinned revision");
                 try links.append(arena, link);
             }
-        }
+        } else if (!UnknownField.isSystem(key)) try unknown.append(arena, .{ .key = key, .value = value, .line = line_no });
         saw_property = true;
         header_line = line_no;
         content_start = lines.index orelse text.len;
@@ -690,6 +717,7 @@ pub fn parseWithActions(arena: mem.Allocator, id: Str, text: Str, known_revision
         .sections = sections.items,
         .unclosed_block = fence.len != 0 or comment,
         .links = links.items,
+        .unknown = unknown.items,
     };
 }
 

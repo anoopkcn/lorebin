@@ -170,7 +170,7 @@ second=$("$bin" add 'Repeat measurement' --type note --slug repeat --link peak -
     any(.kind=="violation" and .id==$n and .target==$r) and all(.kind!="missing_result" and .kind!="missing_rationale"))' >/dev/null
 "$bin" link streams supersedes retained >/dev/null
 "$bin" doctor --advice --json | jq -e --arg r "$rule" --arg f "$fact" '
-    .result.advice | any(.kind=="superseded_assumption" and .id==$r and .target==$f) and all(.kind!="contradiction")' >/dev/null
+    .result.advice | any(.kind=="superseded_assumption" and .id==$r and .target==$f) and (map(select(.kind=="contradiction")) | length==1)' >/dev/null
 "$bin" resolve csv --json | jq -e --slurpfile b resolved '.result | .status=="resolved" and .data==$b[0].result.data' >/dev/null
 
 "$bin" add 'Limit small machines to 100 rows' --type rule --slug small --subject csv --context ram=low --data '{"limit":100}' >/dev/null

@@ -52,3 +52,34 @@ advice '.result | .issues==[] and ([.advice[] | select(.kind=="different_data")]
 
 reject link default-limit mac-limit
 grep -Fq "The 'extends' link would create a cycle" err
+
+silent add 'Rows fit' --type fact --slug rows-fit --evidence Run
+silent add 'Peak' --type note --slug peak-note
+"$bin" link default-limit contradicts peak-note >/dev/null
+advice '[.result.advice[] | select(.kind=="contradiction")] | length==1'
+"$bin" link peak-note contradicts default-limit >/dev/null
+advice '[.result.advice[] | select(.kind=="contradiction")] | length==1'
+"$bin" unlink default-limit peak-note >/dev/null
+"$bin" unlink peak-note default-limit >/dev/null
+advice 'all(.result.advice[]; .kind!="contradiction")'
+
+fact=$("$bin" show rows-fit --json | jq -r .result.record.id)
+file=.lorebin/records/$fact/RECORD.md
+cp "$file" saved
+field() {
+    awk -v line="$1" '{ print } /^- TYPE:/ { print line }' saved >"$file"
+}
+field '- PRIORITY: high'
+"$bin" doctor
+advice '.result | .issues==[] and any(.advice[]; .kind=="unknown_field" and (.reason | contains("PRIORITY")))'
+for line in "- OVERRIDES: $base" "- PARENT: $base@abc" '- ASUMES: nothing' '- assumes: nothing' '- SUBJCT: csv'; do
+    field "$line"
+    if "$bin" doctor >out; then exit 1; fi
+    grep -Fq "$file:4: unknown" out
+done
+grep -Fq "unknown field 'SUBJCT', did you mean 'SUBJECT'?" out
+field "- OVERRIDES: $base"
+if "$bin" doctor --json >issues; then exit 1; fi
+jq -e --arg base "$base" '.result | length==1 and .[0].target==$base and .[0].line==4' issues >/dev/null
+cp saved "$file"
+"$bin" doctor

@@ -209,9 +209,9 @@ Use `lorebin link FACT based-on NOTE@HASH` to cite an exact revision. When the n
 
 ### Review links and evidence
 
-`lorebin doctor` reports invalid links, cycles and exceptions whose data does not match the rule they extend. Add `--advice` to find facts without evidence, rules without rationales and closed test tasks without results. A fact counts as tested when it has a recorded verification or a closed task linked to it with `tests`.
+`lorebin doctor` reports invalid links, cycles and exceptions whose data does not match the rule they extend. It also reports a field it does not recognize if the name looks misspelled or the value points to a record. This catches mistakes in files edited by hand. Add `--advice` to find facts without evidence, rules without rationales and closed test tasks without results. A fact counts as tested when it has a recorded verification or a closed task linked to it with `tests`.
 
-Advice also flags rules that assume superseded facts, contradictions between current facts, reported violations and rules on one subject whose data has different fields or types. To report a violation, link a note to the rule with `assesses` and set `--data '{"compliance":"violation"}'` on the note.
+Advice also flags rules that assume superseded facts, contradictions between current memories, reported violations, other unrecognized fields and rules on one subject whose data has different fields or types. To report a violation, link a note to the rule with `assesses` and set `--data '{"compliance":"violation"}'` on the note.
 
 `lorebin doctor --advice --json` returns structural problems in `.result.issues` and suggestions in `.result.advice`. Only structural problems cause exit code 2. Reviewing advice leaves records unchanged.
 

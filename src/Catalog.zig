@@ -257,6 +257,7 @@ const Node = struct {
     has_result: bool,
     report: bool,
     violation: bool,
+    unknown: []const Record.UnknownField,
     created: Str,
 
     fn precedes(node: Node, other: Node) bool {
@@ -284,6 +285,11 @@ const Node = struct {
             link.target = try arena.dupe(u8, link.target);
             if (link.revision) |rev| link.revision = try arena.dupe(u8, rev);
         }
+        const unknown = try arena.dupe(Record.UnknownField, record.unknown);
+        for (unknown) |*field| {
+            field.key = try arena.dupe(u8, field.key);
+            field.value = try arena.dupe(u8, field.value);
+        }
         const has_result = for (record.actions) |action| {
             const end = action.completed orelse continue;
             if (end.outcome != .cancelled and action.get("note") != null) break true;
@@ -310,6 +316,7 @@ const Node = struct {
             .slug_line = record.slug_line,
             .stale_lines = stale_lines.items,
             .links = links,
+            .unknown = unknown,
             .created = try arena.dupe(u8, record.summary.created),
         };
     }
@@ -419,7 +426,7 @@ const Visit = enum { unseen, visiting, finished };
 
 const Advice = struct {
     id: Str,
-    kind: enum { missing_evidence, untested_fact, missing_rationale, superseded_assumption, missing_result, contradiction, violation, different_data },
+    kind: enum { missing_evidence, untested_fact, missing_rationale, superseded_assumption, missing_result, contradiction, violation, unknown_field, different_data },
     reason: Str,
     target: ?Str = null,
 };
@@ -455,8 +462,11 @@ fn review(arena: mem.Allocator, records: Graph, history: Replacements) ![]const 
                 .SOURCE => if (record.report and record.domain.kind == .note and other.domain.kind == .task) {
                     flags[j].has_result_note = true;
                 },
-                .CONTRADICTS => if (record.domain.kind == .fact and other.domain.kind == .fact) {
-                    try advice.append(arena, .{ .id = id, .kind = .contradiction, .reason = "Fact contradicts another current fact", .target = link.target });
+                .CONTRADICTS => {
+                    const listed = j < i and for (other.links) |back| {
+                        if (back.kind == .CONTRADICTS and mem.eql(u8, back.target, id)) break true;
+                    } else false;
+                    if (!listed) try advice.append(arena, .{ .id = id, .kind = .contradiction, .reason = "Contradicts another current memory", .target = link.target });
                 },
                 .ASSESSES => if (record.violation) {
                     try advice.append(arena, .{ .id = id, .kind = .violation, .reason = "Note reports a violation of the rule", .target = link.target });
@@ -477,6 +487,12 @@ fn review(arena: mem.Allocator, records: Graph, history: Replacements) ![]const 
             .note => {},
         }
     }
+    for (records.keys(), records.values()) |id, record| {
+        for (record.unknown) |field| {
+            if (try fieldIssue(arena, records, record.path, field) == null)
+                try advice.append(arena, .{ .id = id, .kind = .unknown_field, .reason = try arena.print("Lorebin does not use the field '{s}'", .{field.key}) });
+        }
+    }
     var defaults: std.StringHashMapUnmanaged(Str) = .empty;
     for (records.keys(), records.values()) |id, record| {
         if (record.unapproved or history.forId(id).len != 0 or record.choice == null) continue;
@@ -495,6 +511,18 @@ fn review(arena: mem.Allocator, records: Graph, history: Replacements) ![]const 
     return advice.items;
 }
 
+fn fieldIssue(arena: mem.Allocator, records: Graph, path: Str, field: Record.UnknownField) !?Problem {
+    if (field.correction()) |name|
+        return .{ .path = path, .line = field.line, .reason = try arena.print("unknown field '{s}', did you mean '{s}'?", .{ field.key, name }) };
+    var values = mem.tokenizeAny(u8, field.value, ", \t");
+    while (values.next()) |value| {
+        const target = mem.sliceTo(value, '@');
+        if (records.contains(target))
+            return .{ .path = path, .line = field.line, .reason = try arena.print("unknown link '{s}' to", .{field.key}), .target = target };
+    }
+    return null;
+}
+
 pub const Report = struct { issues: []const Problem, advice: []const Advice };
 
 pub fn diagnose(refs: *Registry.References, include_advice: bool) !Report {
@@ -511,6 +539,9 @@ pub fn diagnose(refs: *Registry.References, include_advice: bool) !Report {
             if ((try slugs.getOrPut(arena, slug)).found_existing) {
                 try issues.append(arena, .{ .path = record.path, .line = record.slug_line, .reason = "duplicate slug", .target = slug });
             }
+        }
+        for (record.unknown) |field| {
+            if (try fieldIssue(arena, records, record.path, field)) |problem| try issues.append(arena, problem);
         }
         for (record.stale_lines) |line| {
             try issues.append(arena, .{ .path = record.path, .line = line, .reason = "closed task has a nonempty Next step" });

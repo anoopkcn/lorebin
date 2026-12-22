@@ -49,7 +49,7 @@ Use `lorebin timeline ID --json` for live ownership in `.result.claim`. The time
 
 Use `show ID --explain` to trace the reasons behind a memory. If a fact changes, use `show FACT --relation assumes` to find rules that assume it. Use `show FACT --impact` to follow the effects further, including tasks that implement those rules. Each `via` entry preserves the original link direction. Traces skip pins to older revisions.
 
-Use `doctor --advice --json` to check for broken links and mismatched exceptions in `.result.issues` and review evidence gaps or superseded assumptions in `.result.advice`. Advice alone leaves the exit status at zero.
+Use `doctor --advice --json` to check for broken links, misspelled fields and mismatched exceptions in `.result.issues` and review evidence gaps, contradictions or superseded assumptions in `.result.advice`. Advice alone leaves the exit status at zero.
 
 For a cited measurement, find `kind` equal to `BASED-ON` in `.result.memory.links`. Read its `target` at the cited `revision` with `lorebin show ID --revision HASH --format markdown`. Compare with `lorebin show ID --format markdown` for today's value. Without a pin, history may leave the exact value uncertain.
 

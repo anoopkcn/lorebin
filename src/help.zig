@@ -958,7 +958,8 @@ pub fn command(cmd: Command) Page {
             \\through a chain of replacements. Also flag different values for
             \\the same subject and conditions. Review the choices before resolving them.
             \\Flag an exception whose data has different fields or types from the
-            \\rule it extends.
+            \\rule it extends. Flag an unknown field that looks misspelled or
+            \\points to a record. Other unknown fields appear with --advice.
             \\
             \\For qualified source and origin links, distinguish unavailable projects
             \\from missing records in the selected checkout. Exit with code 2 on problems.
