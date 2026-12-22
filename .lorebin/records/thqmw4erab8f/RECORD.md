@@ -3,13 +3,16 @@
 - TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-16T21:47:38.380Z
-- UPDATED: 2026-12-16T21:57:50.722Z
+- UPDATED: 2026-12-22T00:46:02.566Z
 - SLUG: skill-retrieval
 - TAGS: roadmap, v0.13
 - FILES: skills/lorebin/SKILL.md, skills/lorebin/references/records.md, skills/lorebin/references/handoff.md, tests/skill.sh
 - DEPENDS-ON: 8tahx6we9b88
 - SOURCE: 21sxdh72g88y, k35zp617errb
 - VERIFIED: 2026-12-16
+- IMPLEMENTS: 21sxdh72g88y
+- ACTION: {"id":"create","action":"create","revision":"e7aabb4978f3f5d87b026730f716b098c2f7988dc9f207513064cafb5b20898c","created":{"at":"2026-12-16T21:47:38.380Z"},"data":{}}
+- ACTION: {"id":"cwx8pj36e80h","action":"edit","revision":"26f553558c3a21a7cc05681bfbcbe6088b1156c5f67439a4aed1563381fc8c81","created":{"at":"2026-12-22T00:46:02.566Z","actor":"akc"},"data":{}}
 
 ## Objective
 

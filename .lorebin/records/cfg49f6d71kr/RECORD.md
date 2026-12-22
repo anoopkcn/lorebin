@@ -3,7 +3,7 @@
 - TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-16T02:08:23.049Z
-- UPDATED: 2026-12-16T02:55:07.271Z
+- UPDATED: 2026-12-22T00:46:02.536Z
 - SLUG: cli-suggestion
 - TAGS: roadmap, v0.11
 - FILES: src/main.zig, src/help.zig, src/Suggestion.zig, tests/cli.sh, skills/lorebin/references/suggestions.md
@@ -11,6 +11,9 @@
 - SOURCE: d56ry9n1tp2d, gsjew4a92bjr, 0fht20a6nxm8
 - FILES: src/index.zig
 - VERIFIED: 2026-12-16
+- IMPLEMENTS: d56ry9n1tp2d
+- ACTION: {"id":"create","action":"create","revision":"75381b1cf364ed9777b2fe8f564cd2630c215fd8cbfc9196d119d17d1f536d53","created":{"at":"2026-12-16T02:08:23.049Z"},"data":{}}
+- ACTION: {"id":"v63gw3t470fz","action":"edit","revision":"611f877b42a096ea33d45da5b8d89dc51896289851f62b27b760720a399aede3","created":{"at":"2026-12-22T00:46:02.536Z","actor":"akc"},"data":{}}
 
 ## Objective
 

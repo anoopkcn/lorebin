@@ -3,13 +3,16 @@
 - TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-16T02:08:23.019Z
-- UPDATED: 2026-12-16T02:54:42.099Z
+- UPDATED: 2026-12-22T00:46:02.455Z
 - SLUG: cli-flags
 - TAGS: roadmap, v0.11
 - FILES: src/main.zig, src/help.zig, src/index.zig, tests/cli.sh, tests/changes.sh
 - DEPENDS-ON: vh41wf5wky2j
 - SOURCE: d56ry9n1tp2d, 8134qvebzdgr, 941zdc1kdvaz
 - VERIFIED: 2026-12-16
+- IMPLEMENTS: 8134qvebzdgr
+- ACTION: {"id":"create","action":"create","revision":"86e16c61777e45b8a485aaacc5c377d1bfbf95bdfa024b40b11e1b35537fac15","created":{"at":"2026-12-16T02:08:23.019Z"},"data":{}}
+- ACTION: {"id":"2efyrpcgemn7","action":"edit","revision":"81062904c361261a5ced4e2b28ab0eaa4247307cd0c938336e9c416f24e42d3f","created":{"at":"2026-12-22T00:46:02.455Z","actor":"akc"},"data":{}}
 
 ## Objective
 

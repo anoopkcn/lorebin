@@ -2,13 +2,16 @@
 
 - TYPE: note
 - CREATED: 2026-12-19T15:40:27.038Z
-- UPDATED: 2026-12-19T15:40:27.038Z
+- UPDATED: 2026-12-22T00:46:02.978Z
 - SLUG: unprompted-use-recheck
 - TAGS: agents
 - FILES: skills/lorebin/SKILL.md, tests/skill/v2.md
 - CONTRADICTS: k35zp617errb
 - DATA: {"bundled_sessions":3,"bundled_loaded_skill":0,"v2_description_sessions":3,"v2_description_loaded_skill":3,"v2_description_found_task":1,"records_written":0,"correct_fixes":6,"readonly_sessions":6,"readonly_unchanged":6}
 - VERIFIED: 2026-12-19
+- PROMPTS: 86bvg9jrrbz1
+- ACTION: {"id":"create","action":"create","revision":"1fc6d6fd6cbbad980bf9dc22549848e1363692ab21e215e91d59b859d92a205d","created":{"at":"2026-12-19T15:40:27.038Z"},"data":{}}
+- ACTION: {"id":"7v2tnmvhx1q0","action":"edit","revision":"dbff70003a9f85fec126d6b4cce9cd9b8ebf5623b6cc5739089fcfcefb18b0e7","created":{"at":"2026-12-22T00:46:02.978Z","actor":"akc"},"data":{}}
 
 This rechecks k35zp617errb with Lorebin 0.14.2 at 246957f. The claim that an agent uses Lorebin on a bug report without being asked did not reproduce with the bundled skill.
 

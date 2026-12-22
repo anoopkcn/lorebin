@@ -3,9 +3,14 @@
 - TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-18T03:41:18.614Z
-- UPDATED: 2026-12-18T05:01:02.256Z
+- UPDATED: 2026-12-22T00:46:02.779Z
 - FILES: src/recall_rank.zig, src/review.zig, skills/lorebin/SKILL.md, tests/benchmark
 - SOURCE: w9xky4jc9r7w
+- PRODUCES: j3rc8f99hk8g
+- ACTION: {"id":"create","action":"create","revision":"ed0e159a546c0a0337db176c7d2b64e20a9f56de2622dc89d58b66ace3bd49ff","created":{"at":"2026-12-18T03:41:18.614Z"},"data":{}}
+- ACTION: {"id":"epmzxb1bj9pg","action":"edit","revision":"6137822933b08bab1833817859056b173a1a0e97b0dcb898092b6902d7b9dd6b","created":{"at":"2026-12-22T00:46:02.766Z","actor":"akc"},"data":{}}
+- PRODUCES: j9evw4t8axw5
+- ACTION: {"id":"2vfzktdmv8vw","action":"edit","revision":"ce87ceb77705b62586521aa46ca7a13237f7ef53a8c3050ea9154809a91b6abf","created":{"at":"2026-12-22T00:46:02.779Z","actor":"akc"},"data":{}}
 
 ## Findings
 

@@ -2,12 +2,14 @@
 
 - TYPE: note
 - CREATED: 2026-12-21T21:32:06.799Z
-- UPDATED: 2026-12-21T21:32:06.799Z
+- UPDATED: 2026-12-22T00:46:02.927Z
 - TAGS: agents
 - FILES: src/skill.zig, skills/lorebin/SKILL.md
 - SOURCE: a6pzwsssbe54, 86bvg9jrrbz1
 - DATA: {"hook_correct_fixes":3,"hook_denied_calls":1,"hook_duplicate_records":0,"hook_found_task":3,"hook_loaded_skill":3,"hook_saved_finding":2,"hook_search_before_code":3,"hook_sessions":3}
 - ACTION: {"id":"create","action":"create","revision":"1b57d764e6abda7076e130bbbf12aba47a0b5929ced03944e1260e5d757cf357","created":{"at":"2026-12-21T21:32:06.799Z","actor":"akc"},"data":{}}
+- REVISITS: a6pzwsssbe54
+- ACTION: {"id":"0x8xchpbj615","action":"edit","revision":"b87fbb20be57399ad4e17c0e424ce4716d29e3b66c357cbf2127392fdbb1e1d2","created":{"at":"2026-12-22T00:46:02.927Z","actor":"akc"},"data":{}}
 
 This follows a6pzwsssbe54, where 0 of 3 sessions with the hook found the open task. The guide and notice now ask for a search by reported symptom before reading the code.
 

@@ -2,7 +2,7 @@
 
 - TYPE: note
 - CREATED: 2026-12-20T15:57:14.973Z
-- UPDATED: 2026-12-20T15:57:36.152Z
+- UPDATED: 2026-12-22T00:46:02.886Z
 - DATA: {"excluded_pilots":1,"fixtures_with_skill":6,"fixtures_with_hook":3,"fixtures_without_hook":3,"direct_hook_notices":3}
 - ATTEMPT: a-5c5gaejtrknr
 - PRODUCER: akc
@@ -11,6 +11,9 @@
 - SOURCE: 86bvg9jrrbz1@a69065a4dcd764c2ee4ee8c755930556ec775d264af769aca36aca9705dc4439
 - CHECK: failed
 - SOURCE: ydpykmmmjkf6
+- REVISITS: ydpykmmmjkf6
+- ACTION: {"id":"create","action":"create","revision":"33b000039f7026c9399ddf4e2254c2188e588a53509ca137d2606f181a469c96","created":{"at":"2026-12-20T15:57:14.973Z"},"data":{"producer":"akc","run":"a-5c5gaejtrknr","event":"7bnhe8ptj9h1"}}
+- ACTION: {"id":"ejvk1a3qd52k","action":"edit","revision":"19c3f04b57fea1b6f208fbba37595d75ccbd1d77d4287fa71c0dde9eb2929ac8","created":{"at":"2026-12-22T00:46:02.886Z","actor":"akc"},"data":{}}
 
 Claude Code could not create its session environment directory under the local sandbox. In the pilot transcript, the `SessionStart` response reported `EPERM` with exit code 1. The session continued without the notice. Exclude it from both groups. The effect of the hook on skill use remains unmeasured.
 
