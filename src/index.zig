@@ -623,6 +623,8 @@ pub fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool)
     if (text_recall and request.max_hits == null) {
         if (!recall_query.weigh(query.*, entries.values())) return .{ .order = &.{}, .omitted = 0 };
         if (query.isQuestion()) try addRelevance(db, expression, &entries);
+        if (request.kind == null and request.tag == null and request.status == null)
+            recall_query.measureOverlap(query.*, entries.values(), try recordCount(db));
     }
     const replacements: Replacements = for (entries.values()) |*entry| {
         if (entry.kind() == .rule) break try .read(db, arena);
@@ -630,6 +632,13 @@ pub fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool)
     var ranked = try retrieval.rank(arena, entries, replacements, request.file, request.budget, .{ .rows = reader, .scorer = &scorer }, single);
     ranked.correction = correction;
     return ranked;
+}
+
+fn recordCount(db: *sql.sqlite3) !usize {
+    const stmt = try prepare(db, "SELECT count(*) FROM records");
+    defer _ = sql.sqlite3_finalize(stmt);
+    if (!try step(stmt)) return error.CorruptIndex;
+    return @intCast(sql.sqlite3_column_int64(stmt, 0));
 }
 
 fn addRelevance(db: *sql.sqlite3, expression: Str, entries: *retrieval.Candidates) !void {

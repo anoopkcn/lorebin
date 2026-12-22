@@ -168,6 +168,13 @@ pub fn correction(list: List, fix: @import("retrieval.zig").Correction) !void {
     try terminal.line(list.term, .yellow, "Spelling: {s} -> {s}", .{ fix.from, fix.to });
 }
 
+pub const weak_notice = "Weak matches: these share few words with the question and may be unrelated.";
+
+pub fn weak(list: *List) !void {
+    try terminal.line(list.term, .yellow, weak_notice, .{});
+    try list.term.writer.writeByte('\n');
+}
+
 pub fn omitted(list: List, count: usize, unit: enum { record, match, passage }, adjustable: bool) !void {
     if (count == 0) return;
     if (list.started) try list.term.writer.writeByte('\n');

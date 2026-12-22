@@ -790,7 +790,8 @@ fn runRecall(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void
         const titles = try retrieval.assemble(arena, results.ranked, .{ .titles = options.limit });
         var coverage = results.coverage;
         if (coverage) |*c| c.record_limit_reached = titles.matches.len < results.ranked.order.len + c.deferred;
-        return Search.titles(arena, titles, coverage, out);
+        const shown = results.ranked.order[0..@min(results.ranked.order.len, options.limit)];
+        return Search.titles(arena, titles, coverage, retrieval.weak(shown), out);
     }
     var result = try memory.recall(init, current, results, options, view == .brief);
     if (local_context) |context| {

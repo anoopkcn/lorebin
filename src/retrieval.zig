@@ -23,6 +23,7 @@ pub const Candidate = struct {
     },
     priority: ContextQuery.MatchPriority = .none,
     score: usize = 0,
+    overlap: f64 = 1,
     shared_fields: usize = 0,
     locations: ContextQuery.Locations = .{},
     direct: bool = false,
@@ -76,6 +77,12 @@ pub const Candidate = struct {
         return mem.lessThan(u8, a.id, b.id);
     }
 };
+
+pub fn weak(shown: []const *const Candidate) bool {
+    const min_overlap = 0.18;
+    for (shown) |candidate| if (candidate.overlap >= min_overlap) return false;
+    return shown.len != 0;
+}
 
 pub const Passage = struct {
     heading: Str,

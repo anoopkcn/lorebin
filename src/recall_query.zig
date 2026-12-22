@@ -1,7 +1,8 @@
 const std = @import("std");
 const mem = std.mem;
 const ascii = std.ascii;
-const Query = @import("ContextQuery.zig");
+const ContextQuery = @import("ContextQuery.zig");
+const Query = ContextQuery;
 const Record = @import("Record.zig");
 const retrieval = @import("retrieval.zig");
 const Str = []const u8;
@@ -249,6 +250,44 @@ pub fn weigh(query: Query, candidates: []retrieval.Candidate) bool {
             candidate.score += Query.Weight.title * 2;
     }
     return supported or total < 16 or words < 12 or terms.len > 64 or @as(usize, @popCount(seen)) * 3 > words * 2;
+}
+
+const filler = "about after all also any anyone as at because before being but by didn't doesn't doing don't each else ever every get gets give given go goes going got he her here him his if into isn't just know let like long make many me might more most much must need no not now off often once one only or other our out over own people per put same say she so some someone something still such take than their them then there they thing things too under until up us use used want way we well what's who's whose will without won't you your";
+
+fn conversational(word: Str) bool {
+    var words = mem.tokenizeScalar(u8, filler, ' ');
+    while (words.next()) |other| if (std.ascii.eqlIgnoreCase(word, other)) return true;
+    return ContextQuery.common(word);
+}
+
+pub fn measureOverlap(query: Query, candidates: []retrieval.Candidate, records: usize) void {
+    const min_records = 32;
+    const terms = query.terms.items;
+    if (records < min_records or terms.len > 64 or !query.isQuestion()) return;
+    var counts: [64]usize = @splat(0);
+    for (candidates) |*candidate| {
+        var bits = mask(candidate);
+        while (bits != 0) : (bits &= bits - 1) counts[@ctz(bits)] += 1;
+    }
+    var weights: [64]f64 = @splat(0);
+    var total: f64 = 0;
+    var named: u64 = 0;
+    for (terms, 0..) |term, i| {
+        if (term.reference) return;
+        if (term.part or conversational(term.raw)) continue;
+        if (mem.findAny(u8, term.raw, "._/") != null or mem.startsWith(u8, term.raw, "--")) named |= @as(u64, 1) << @intCast(i);
+        const share = (@as(f64, @floatFromInt(records)) + 1) / (@as(f64, @floatFromInt(counts[i])) + 0.5);
+        weights[i] = @max(0, @log(share));
+        total += weights[i];
+    }
+    if (total == 0) return;
+    for (candidates) |*candidate| {
+        var bits = mask(candidate);
+        if (bits & named != 0) continue;
+        var covered: f64 = 0;
+        while (bits != 0) : (bits &= bits - 1) covered += weights[@ctz(bits)];
+        candidate.overlap = covered / total;
+    }
 }
 
 fn duplicate(left: *const Record, right: *const Record) bool {

@@ -34,6 +34,8 @@ Use `--brief` for one main passage per record or `--titles` for IDs and titles o
 
 Recall JSON lists up to three memories linked to the matches in `.result.linked`. Each `via` names the link, such as a rule that assumes a fact. Read them when a question asks for reasons, effects or results, because the complete answer often spans several memories.
 
+If `.result.weak` is true, the matches share few words with the question. Read them before relying on them, and ask again in other words. A false value does not prove that the matches answer the question.
+
 If evidence is missing, check `.result.correction` and `.result.omitted` in recall JSON. Raise `--limit` or `--max-bytes` for omitted results. If the question found no relevant evidence, try `recall --broad QUERY` for weaker matches. Use `recall --full QUERY` to see why those records matched. Continue from the code or tests when the records run out.
 
 ### Read the memory and its timeline

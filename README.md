@@ -63,6 +63,8 @@ lorebin recall "date test"
 
 Below the matches, `recall` lists up to three memories connected to them by links such as `assumes`, `implements` or `supports`. For example, a question that finds a rule can also show the fact it assumes and the note behind that fact. The Via line shows the link. Memories connected only by `source` are left out.
 
+In a project with 32 or more records, `recall` warns about weak matches when the results share few words with your question. They may be unrelated, so read them before you rely on them.
+
 Use `lorebin recall --broad "date test"` to include weaker matches. Add `--type fact` to narrow the results or `--titles` to see only IDs and titles. Before saving another fact, try `lorebin recall --similar "The date test passes alone"` to check for duplicates.
 
 Run `lorebin list --records` to see the fact. This view includes saved notes, facts, rules and closed tasks. The terminal header shows all four counts, including zeros.

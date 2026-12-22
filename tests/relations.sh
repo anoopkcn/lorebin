@@ -285,3 +285,29 @@ grep -Fxq "  Via:              $rule assumes $fact" output
 "$bin" recall "$question" --type rule --json | jq -e '.result | has("linked") | not' >/dev/null
 "$bin" unlink "$rule" "$fact" >/dev/null
 "$bin" recall "$question" --limit 1 --json | jq -e --arg r "$rule" '.result | (.matches | map(.record.id)) == [$r] and (has("linked") | not)' >/dev/null
+
+mkdir "$tmp/weak"
+cd "$tmp/weak"
+"$bin" project --init >/dev/null
+i=0
+while [ $i -lt 40 ]; do
+    i=$((i + 1))
+    record=$(printf '%012d' $i)
+    mkdir ".lorebin/records/$record"
+    state=dry
+    [ $i -gt 4 ] || state=damp
+    printf '# Shelf report %d\n\n- TYPE: note\n- CREATED: 2026-01-01T00:00:00.000Z\n- UPDATED: 2026-01-01T00:00:00.000Z\n\nThe kitchen shelf was %s.\n' $i $state >".lorebin/records/$record/RECORD.md"
+done
+kept=$("$bin" add 'Collision recordings stay for 400 days' --type rule --message 'Lidar and camera data from any robot contact is archived.')
+"$bin" sync >/dev/null
+unrelated='Which plaster primer suits damp kitchen painting'
+known='How many days do robot collision recordings stay archived'
+"$bin" recall "$unrelated" --json | jq -e '.result | .weak and (.matches | length) > 0' >/dev/null
+"$bin" recall "$unrelated" >output
+grep -q '^Weak matches: ' output
+"$bin" recall "$unrelated" --titles --json | jq -e '.result.weak' >/dev/null
+"$bin" recall "$known" --json | jq -e --arg id "$kept" '.result | (.weak | not) and .matches[0].record.id==$id' >/dev/null
+"$bin" recall "$known" >output
+if grep -q 'Weak matches' output; then exit 1; fi
+"$bin" recall "$unrelated" --type note --json | jq -e '.result.weak | not' >/dev/null
+"$bin" recall 'kitchen' --json | jq -e '.result.weak | not' >/dev/null

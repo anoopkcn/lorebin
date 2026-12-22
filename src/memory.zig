@@ -73,6 +73,7 @@ pub const Result = struct {
     attention: []const @import("attention.zig").Notice = &.{},
     matches: []const Match,
     linked: []const linked.Match = &.{},
+    weak: bool = false,
     omitted: usize,
     correction: ?retrieval.Correction = null,
     coverage: ?connected.Coverage = null,
@@ -98,6 +99,7 @@ pub const Result = struct {
         if (result.correction) |fix| try list.correction(fix);
         if (result.empty_store) return w.writeAll(if (result.coverage == null) "No recorded engineering memory in this checkout.\n" else "No recorded engineering memory in the searched projects.\n");
         if (result.matches.len == 0 and result.omitted == 0) return w.writeAll("No relevant engineering memory found.\n");
+        if (result.weak) try list.weak();
         list.spaced = true;
         list.shared_paths = result.coverage == null and result.matches.len > 1;
         var all_unverified = true;
@@ -233,6 +235,8 @@ pub fn recall(init: std.process.Init, project: ?Project, results: connected.Resu
     }
     const checks = if (project) |p| try evidence.assess(p, init.environ_map, bases.items, options.comparison) else &.{};
     const matches = try arena.alloc(Match, selected.items.len);
+    const shown = try arena.alloc(*const retrieval.Candidate, selected.items.len);
+    for (shown, selected.items) |*candidate, item| candidate.* = item.candidate;
     for (matches, selected.items) |*match, item| {
         const candidate = item.candidate;
         const record = candidate.source.loaded;
@@ -287,6 +291,7 @@ pub fn recall(init: std.process.Init, project: ?Project, results: connected.Resu
         .empty_store = results.empty_store,
         .matches = matches,
         .linked = related,
+        .weak = retrieval.weak(shown),
         .omitted = ranked.omitted + ranked.order.len - matches.len,
         .correction = ranked.correction,
         .coverage = coverage,
