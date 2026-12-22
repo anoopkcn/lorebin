@@ -75,7 +75,20 @@ pub fn close(p: Project) void {
     Dir.closeMany(p.io, &.{ p.meta, p.root });
 }
 
+fn checkedOutBranch(arena: mem.Allocator, io: Io, root: Str) !?Str {
+    var git: Str = try Dir.path.join(arena, &.{ root, ".git" });
+    const limit: Io.Limit = .limited(4096);
+    if (Dir.cwd().readFileAlloc(io, git, arena, limit)) |text| {
+        const target = mem.cutPrefix(u8, mem.trimEnd(u8, text, "\r\n"), "gitdir: ") orelse return null;
+        git = try Dir.path.resolve(arena, &.{ root, target });
+    } else |err| if (err != error.IsDir) return null;
+    const head = try Dir.cwd().readFileAlloc(io, try Dir.path.join(arena, &.{ git, "HEAD" }), arena, limit);
+    const branch = mem.cutPrefix(u8, mem.trimEnd(u8, head, "\r\n"), "ref: refs/heads/") orelse return null;
+    return if (branch.len == 0 or branch[0] == '.') null else branch;
+}
+
 pub fn gitBranch(arena: mem.Allocator, io: Io, root: Str) ?Str {
+    if (checkedOutBranch(arena, io, root) catch null) |branch| return branch;
     const result = std.process.run(arena, io, .{
         .argv = &.{ "git", "-C", root, "symbolic-ref", "--quiet", "HEAD" },
         .stdout_limit = .limited(4096),

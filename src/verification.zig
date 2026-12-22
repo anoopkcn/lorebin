@@ -23,7 +23,7 @@ pub const Change = struct {
     }
 };
 
-const History = struct { count: usize = 0, latest: u64 = 0 };
+const History = struct { count: usize = 0, latest: u64 = 0, settled_at: ?u64 = null };
 pub const Files = std.StringArrayHashMapUnmanaged(History);
 
 const Date = struct { year: u16, month: u4, day: u8 };
@@ -240,6 +240,24 @@ pub fn runGit(project: Project, env: *const std.process.Environ.Map, argv: []con
 }
 
 pub fn boundedGit(project: Project, env: *const std.process.Environ.Map, argv: []const Str, limit: usize) !?Str {
+    const local = try gitEnvironment(project, env);
+    const result = std.process.run(project.arena, project.io, .{
+        .argv = argv,
+        .cwd = .{ .dir = project.root },
+        .environ_map = &local,
+        .stdout_limit = .limited(limit),
+        .stderr_limit = .limited(16 * 1024),
+        .timeout = git_timeout,
+    }) catch |err| switch (err) {
+        error.StreamTooLong => return error.GitOutputTooLong,
+        else => return null,
+    };
+    return if (result.term.success()) result.stdout else null;
+}
+
+const git_timeout: std.Io.Timeout = .{ .duration = .{ .clock = .awake, .raw = .fromSeconds(3) } };
+
+fn gitEnvironment(project: Project, env: *const std.process.Environ.Map) !std.process.Environ.Map {
     var local = try env.clone(project.arena);
     for ([_]Str{ "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_DIFF_OPTS", "GIT_EXTERNAL_DIFF", "GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS" }) |key| {
         _ = local.swapRemove(key);
@@ -249,38 +267,95 @@ pub fn boundedGit(project: Project, env: *const std.process.Environ.Map, argv: [
     try local.put("GIT_NO_LAZY_FETCH", "1");
     try local.put("GIT_ALLOW_PROTOCOL", "");
     try local.put("GIT_TERMINAL_PROMPT", "0");
-    const result = std.process.run(project.arena, project.io, .{
-        .argv = argv,
-        .cwd = .{ .dir = project.root },
-        .environ_map = &local,
-        .stdout_limit = .limited(limit),
-        .stderr_limit = .limited(16 * 1024),
-        .timeout = .{ .duration = .{ .clock = .awake, .raw = .fromSeconds(3) } },
-    }) catch |err| switch (err) {
-        error.StreamTooLong => return error.GitOutputTooLong,
-        else => return null,
-    };
-    return if (result.term.success()) result.stdout else null;
+    return local;
 }
+
+const HistoryReader = struct {
+    files: *Files,
+    since: u64,
+    unsettled: usize,
+    timestamp: u64 = 0,
+    expects_timestamp: bool = false,
+
+    fn init(files: *Files, since: u64) HistoryReader {
+        return .{ .files = files, .since = since, .unsettled = files.count() };
+    }
+
+    fn field(reader: *HistoryReader, value: Str) !void {
+        if (reader.expects_timestamp) {
+            reader.timestamp = try std.fmt.parseInt(u64, value, 10);
+            reader.expects_timestamp = false;
+        } else if (value.len == 0) {
+            reader.expects_timestamp = true;
+        } else if (reader.timestamp >= reader.since) {
+            const file = reader.files.getPtr(mem.trimStart(u8, value, "\n")) orelse return;
+            if (file.settled_at) |cutoff| if (file.latest < cutoff and reader.timestamp >= cutoff) {
+                reader.unsettled -= 1;
+            };
+            file.count += 1;
+            file.latest = @max(file.latest, reader.timestamp);
+        }
+    }
+};
 
 pub fn gitHistory(project: Project, env: *const std.process.Environ.Map, files: *Files, since: u64) !bool {
     const arena = project.arena;
     var argv: std.ArrayList(Str) = .empty;
     try argv.appendSlice(arena, &.{ "git", "--literal-pathspecs", "log", "--no-show-signature", "--no-renames", "--relative", "--format=%x00%ct", "--name-only", "-z", try arena.print("--since=@{d}", .{since}), "--" });
     try argv.appendSlice(arena, files.keys());
-    const output = try runGit(project, env, argv.items, 8 * 1024 * 1024) orelse return false;
-    var fields = mem.splitScalar(u8, output, 0);
-    var timestamp: u64 = 0;
-    while (fields.next()) |field| {
-        if (field.len == 0) {
-            timestamp = std.fmt.parseInt(u64, fields.next() orelse break, 10) catch return false;
-        } else if (timestamp >= since) {
-            const file = files.getPtr(mem.trimStart(u8, field, "\n")) orelse continue;
-            file.count += 1;
-            file.latest = @max(file.latest, timestamp);
+    const local = try gitEnvironment(project, env);
+    return readHistory(project, &local, argv.items, .init(files, since)) catch |err| switch (err) {
+        error.OutOfMemory => err,
+        else => false,
+    };
+}
+
+fn readHistory(project: Project, env: *const std.process.Environ.Map, argv: []const Str, start: HistoryReader) !bool {
+    const max_output = 8 * 1024 * 1024;
+    const io = project.io;
+    var history = start;
+    var child = try std.process.spawn(io, .{
+        .argv = argv,
+        .cwd = .{ .dir = project.root },
+        .environ_map = env,
+        .stdin = .ignore,
+        .stdout = .pipe,
+        .stderr = .ignore,
+    });
+    defer child.kill(io);
+    var buffer: std.Io.File.MultiReader.Buffer(1) = undefined;
+    var output: std.Io.File.MultiReader = undefined;
+    output.init(project.arena, io, buffer.toStreams(), &.{child.stdout.?});
+    defer output.deinit();
+    const bytes = output.reader(0);
+    var total: usize = 0;
+    while (output.fill(64, git_timeout)) |_| {
+        while (mem.findScalar(u8, bytes.buffered(), 0)) |end| {
+            try history.field(bytes.buffered()[0..end]);
+            bytes.toss(end + 1);
+            total += end + 1;
+            if (history.unsettled == 0) return true;
         }
-    }
-    return true;
+        if (total + bytes.bufferedLen() > max_output) return false;
+    } else |err| if (err != error.EndOfStream) return err;
+    try output.checkAnyError();
+    if (bytes.bufferedLen() != 0) try history.field(bytes.buffered());
+    return (try child.wait(io)).success();
+}
+
+test "history reading stops only after every file has a commit past its cutoff" {
+    const testing = std.testing;
+    var files: Files = .empty;
+    defer files.deinit(testing.allocator);
+    try files.put(testing.allocator, "a", .{ .settled_at = 20 });
+    try files.put(testing.allocator, "b", .{ .settled_at = 10 });
+    var history: HistoryReader = .init(&files, 5);
+    for ([_]Str{ "", "15", "\na", "b", "", "12", "\nb", "other" }) |field| try history.field(field);
+    try testing.expectEqual(1, history.unsettled);
+    for ([_]Str{ "", "25", "\na" }) |field| try history.field(field);
+    try testing.expectEqual(0, history.unsettled);
+    try testing.expectEqual(25, files.get("a").?.latest);
+    try testing.expectEqual(2, files.get("b").?.count);
 }
 
 pub fn changes(project: Project, record: Record, env: *const std.process.Environ.Map) ![]const Change {

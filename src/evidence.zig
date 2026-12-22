@@ -147,7 +147,7 @@ const Conditions = struct {
 
 const State = enum { same, changed, removed, unknown };
 const Paths = std.StringHashMapUnmanaged(State);
-const Trees = std.StringHashMapUnmanaged(Paths);
+const Trees = std.StringArrayHashMapUnmanaged(Paths);
 const max_output = 8 * 1024 * 1024;
 
 fn resolve(project: Project, env: Env, rev: Str) !Str {
@@ -157,10 +157,10 @@ fn resolve(project: Project, env: Env, rev: Str) !Str {
     return verification.commitHash(mem.trimEnd(u8, output, "\r\n")) orelse error.UnknownRevision;
 }
 
-fn readWorktree(project: Project, env: Env, paths: *Paths) !bool {
-    const output = try verification.runGit(project, env, &.{
-        "git", "-c", "core.fsmonitor=false", "status", "--porcelain=v1", "--no-renames", "--untracked-files=no", "-z", "--", ".",
-    }, max_output) orelse return false;
+const git_status = [_]Str{ "git", "-c", "core.fsmonitor=false", "status", "--porcelain=v1", "--no-renames", "--untracked-files=no", "-z", "--", "." };
+
+fn markWorktree(project: Project, env: Env, paths: *Paths, status: ?Str) !bool {
+    const output = status orelse return false;
     if (output.len == 0) return true;
     const root = try verification.runGit(project, env, &.{ "git", "rev-parse", "--show-prefix" }, 8192) orelse return false;
     const prefix = mem.trimEnd(u8, root, "\r\n");
@@ -198,6 +198,40 @@ fn readIndexDiff(project: Project, env: Env, paths: *Paths, hash: Str) !bool {
     return true;
 }
 
+const TreeReader = struct {
+    const max_workers = 4;
+
+    project: Project,
+    env: Env,
+    hashes: []const Str,
+    paths: []Paths,
+    readable: []bool,
+    next: std.atomic.Value(usize) = .init(0),
+
+    fn readAll(reader: *TreeReader) !void {
+        const io = reader.project.io;
+        var tasks: [max_workers - 1]std.Io.Future(anyerror!void) = undefined;
+        const started = @min(tasks.len, reader.hashes.len - 1);
+        for (tasks[0..started]) |*task| task.* = io.async(work, .{reader});
+        defer for (tasks[0..started]) |*task| task.cancel(io) catch {};
+        try reader.work();
+        for (tasks[0..started]) |*task| try task.await(io);
+    }
+
+    fn work(reader: *TreeReader) anyerror!void {
+        var scratch = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+        defer scratch.deinit();
+        var project = reader.project;
+        project.arena = scratch.allocator();
+        while (true) {
+            const i = reader.next.fetchAdd(1, .monotonic);
+            if (i >= reader.hashes.len) return;
+            _ = scratch.reset(.retain_capacity);
+            reader.readable[i] = try readIndexDiff(project, reader.env, &reader.paths[i], reader.hashes[i]);
+        }
+    }
+};
+
 const Batch = struct {
     project: Project,
     options: Options,
@@ -227,16 +261,42 @@ const Batch = struct {
                 } else {
                     const cutoff = verification.nextMidnight(base.verified orelse continue) orelse continue;
                     earliest = @min(earliest, cutoff);
-                    try batch.dates.put(project.arena, path, .{});
+                    const file = try batch.dates.getOrPutValue(project.arena, path, .{});
+                    file.value_ptr.settled_at = @max(file.value_ptr.settled_at orelse 0, cutoff);
                 }
             }
         }
-        if (batch.dates.count() > 0) batch.history = try verification.gitHistory(project, env, &batch.dates, earliest);
-        if (batch.trees.count() == 0) return;
+        const io = project.io;
+        var history = if (batch.dates.count() > 0) io.async(verification.gitHistory, .{ project, env, &batch.dates, earliest }) else null;
+        defer if (history) |*task| {
+            _ = task.cancel(io) catch {};
+        };
+        if (batch.trees.count() > 0) try batch.compareTrees(env);
+        if (history) |*task| batch.history = try task.await(io);
+    }
+
+    fn compareTrees(batch: *Batch, env: Env) !void {
+        const project = batch.project;
+        const io = project.io;
         var scratch = std.heap.ArenaAllocator.init(std.heap.page_allocator);
         defer scratch.deinit();
         var temp = project;
         temp.arena = scratch.allocator();
+        const trees = &batch.trees;
+        var reader: TreeReader = .{
+            .project = project,
+            .env = env,
+            .hashes = trees.keys(),
+            .paths = trees.values(),
+            .readable = try project.arena.alloc(bool, trees.count()),
+        };
+        @memset(reader.readable, false);
+        var diffs = io.async(TreeReader.readAll, .{&reader});
+        defer _ = diffs.cancel(io) catch {};
+        var status = if (batch.options.staged) null else io.async(verification.runGit, .{ temp, env, &git_status, max_output });
+        defer if (status) |*task| {
+            _ = task.cancel(io) catch {};
+        };
         const tracked = try verification.runGit(temp, env, &.{ "git", "ls-files", "-v", "-z", "--cached", "--", "." }, max_output);
         if (tracked) |names| {
             var fields = mem.tokenizeScalar(u8, names, 0);
@@ -245,14 +305,12 @@ const Batch = struct {
                 if (batch.worktree.getPtr(name)) |slot| slot.* = .same;
             }
         }
-        const available = batch.options.staged or try readWorktree(temp, env, &batch.worktree);
-        var trees = batch.trees.iterator();
-        while (trees.next()) |entry| {
-            _ = scratch.reset(.retain_capacity);
-            const hash = entry.key_ptr.*;
-            if (available and try readIndexDiff(temp, env, entry.value_ptr, hash)) continue;
+        const available = if (status) |*task| try markWorktree(temp, env, &batch.worktree, try task.await(io)) else true;
+        try diffs.await(io);
+        for (trees.keys(), trees.values(), reader.readable) |hash, *paths, readable| {
+            if (available and readable) continue;
             if (batch.since) |since| if (mem.eql(u8, since, hash)) return error.GitDiffFailed;
-            entry.value_ptr.clearRetainingCapacity();
+            paths.clearRetainingCapacity();
         }
     }
 
