@@ -36,7 +36,7 @@ On Linux and macOS, run the full suite from the `lorebin` repository. It uses Gi
 zig build test
 ```
 
-The installer copies [SKILL.md](skills/lorebin/SKILL.md) verbatim. When revising a released guide, add the previous file's SHA-256 digest to `previous_sha256` in [src/skill.zig](src/skill.zig) so setup can upgrade unchanged copies. The [skill tests](tests/skill.sh) also check that setup protects local edits.
+The installer copies [SKILL.md](skills/lorebin/SKILL.md) verbatim. When revising a released guide, add the previous file's SHA-256 digest to `previous_sha256` in [src/skill.zig](src/skill.zig) so setup can upgrade unchanged copies.
 
 The [memory test](tests/memory.sh) saves an incident measurement, replaces the decision based on it and recovers both in a fresh checkout. It checks conflicting advice, verification warnings, handoffs and Git changes with and without matching identifiers. Run it separately with `sh tests/memory.sh zig-out/bin/lorebin` after `zig build`.
 
@@ -54,7 +54,7 @@ The [rule tests](tests/rules.sh) check how Lorebin reports competing replacement
 
 The [relation tests](tests/relations.sh) check link types, task prerequisites, impact traces and optional advice. They compare graph results before and after a cited revision changes, with and without the SQLite index.
 
-Run `zig build benchmark` with Node.js 20 or later to compare Lorebin with two file-based baselines, replay misspelled questions and check persistence across restarts. Run `npm ci --prefix tests/benchmark --ignore-scripts` once for exact token counts. The [benchmark](benchmark/README.md) runs independently of Lorebin. The [integration guide](tests/benchmark/README.md) explains how to compare a saved run with `--baseline`.
+The [benchmark](benchmark/README.md) is a standalone package that runs independently of Lorebin. Run its tests with `node --test benchmark/test/*.test.cjs`, using Node.js 20 or later.
 
 On Windows x64, run the CI smoke test from Git Bash. It checks record updates, search, concurrent writes, file paths and project skill installation in a temporary directory.
 
@@ -67,48 +67,12 @@ bash tests/smoke.sh zig-out/bin/lorebin.exe
 
 `zig build test` runs [the graph test](tests/graph.sh) in a temporary project. It checks all four memory types, scoped choices, conflicting decisions, traversal in both directions and rebuilding SQLite from Markdown.
 
-## Try the sample investigation
-
-Run these commands from the repository root. The sample project in `tests/zenv` already contains closed tasks and a fact, so you can skip `lorebin project --init`.
-
-```sh
-lorebin --root tests/zenv recall --broad "reinstall" --max-bytes 300
-lorebin --root tests/zenv show r3nw
-```
-
-The first `recall --broad` result matches `reinstall` to `reinstalls` in a closed task's title. Its findings explain why pinning the version failed. The resolution describes the workaround. The second command uses the short ID `r3nw` to show the handoff summary. Add `--full` to read the Markdown.
-
-To find every record that lists `src/envbuild.zig`, query the sample checkout's index.
-
-```sh
-lorebin --root tests/zenv sync
-lorebin --root tests/zenv query --json --stdin <<'SQL'
-SELECT id, kind, status
-FROM records JOIN files USING (doc)
-WHERE path = 'src/envbuild.zig'
-ORDER BY created, id;
-SQL
-```
-
-The `result` object shows closed work and a fact. The fact has no status, so its third value is `null`.
-
-```json
-{
-  "columns": ["id", "kind", "status"],
-  "rows": [
-    ["r3nw8v2bk5ft", "task", "CLOSED"],
-    ["k7mx4p9q2v8d", "fact", null]
-  ]
-}
-```
-
 ## Package a release
 
-Set the candidate version in `build.zig.zon`. On Linux or macOS, run these checks from the repository root with Node.js 20 or later, `tar`, `zip`, `unzip` and `shasum` on your `PATH`.
+Set the candidate version in `build.zig.zon`. On Linux or macOS, run these checks from the repository root with `tar`, `zip`, `unzip` and `shasum` on your `PATH`.
 
 ```sh
 zig build test
-zig build benchmark
 zig build release
 (cd zig-out/releases && shasum -a 256 *.tar.gz *.zip > SHA256SUMS)
 version=$(sed -n 's/^ *\.version = "\([^"]*\)",$/\1/p' build.zig.zon)
@@ -119,7 +83,7 @@ The [package test](tests/release.sh) checks five archives in `zig-out/releases/`
 
 The test serves the local archives to the installer through a temporary replacement for `curl`. It checks the installed version, runs the smoke test, compares the embedded guides with their sources and verifies that a corrupt download leaves the previous binary intact. Only the package for the host platform runs.
 
-To check a candidate without publishing, run the [Release workflow](.github/workflows/release.yml) manually on its branch. The build job tests the Linux x86-64 package. The other [hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) test Linux ARM64, both macOS packages and Windows x64. Review the benchmark report and the results for each platform before tagging.
+To check a candidate without publishing, run the [Release workflow](.github/workflows/release.yml) manually on its branch. The build job tests the Linux x86-64 package. The other [hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) test Linux ARM64, both macOS packages and Windows x64. Review the results for each platform before tagging.
 
 Publishing requires a separate tag push. The tag must match the committed version prefixed with `v`. After the package checks pass, the tag workflow verifies the checksums again and publishes the five archives and `SHA256SUMS` on GitHub Releases.
 

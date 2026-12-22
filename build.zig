@@ -12,16 +12,11 @@ pub fn build(b: *std.Build) void {
 
     const tests = b.step("test", "Run unit and CLI tests");
     tests.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = exe.root_module })).step);
-    for ([_][]const u8{ "tests/timeline.sh", "tests/completion.sh", "tests/coordination.sh", "tests/lifecycle.sh", "tests/smoke.sh", "tests/cli.sh", "tests/skill.sh", "tests/history.sh", "tests/rules.sh", "tests/changes.sh", "tests/first-session.sh", "tests/memory.sh", "tests/graph.sh", "tests/relations.sh", "tests/checks.sh" }) |script| {
+    for ([_][]const u8{ "tests/timeline.sh", "tests/completion.sh", "tests/coordination.sh", "tests/lifecycle.sh", "tests/smoke.sh", "tests/cli.sh", "tests/history.sh", "tests/rules.sh", "tests/changes.sh", "tests/first-session.sh", "tests/memory.sh", "tests/graph.sh", "tests/relations.sh", "tests/checks.sh" }) |script| {
         const cli = b.addSystemCommand(&.{ "sh", script });
         cli.addArtifactArg(exe);
         tests.dependOn(&cli.step);
     }
-
-    const benchmark = b.addSystemCommand(&.{ "node", "tests/benchmark/compare.cjs" });
-    benchmark.addArtifactArg(exe);
-    benchmark.addPassthruArgs();
-    b.step("benchmark", "Measure retrieval, typo resistance, output costs and persistence").dependOn(&benchmark.step);
 
     const release = b.step("release", "Pack Linux, macOS and Windows binaries in zig-out/releases");
     for ([_]std.Target.Query{

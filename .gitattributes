@@ -1,4 +1,2 @@
 skills/lorebin/SKILL.md text eol=lf
-tests/skill/*.md text eol=lf
 tests/*.sh text eol=lf
-tests/benchmark/*.cjs text eol=lf

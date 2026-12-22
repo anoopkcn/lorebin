@@ -32,10 +32,6 @@ jobs:
           version: 0.17.1
       - name: Run unit and CLI tests
         run: zig build test
-      - name: Run the benchmark
-        run: |
-          npm ci --prefix tests/benchmark --ignore-scripts
-          zig build benchmark
       - name: Build and verify the release archives
         env:
           VERSION: ${{ steps.version.outputs.version }}

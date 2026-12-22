@@ -1,7 +1,6 @@
 #!/bin/sh
 set -eu
 bin=$(realpath "$1")
-fixture=$(realpath tests/zenv)
 tmp=$(mktemp -d)
 trap 'chmod -R u+rwx "$tmp" 2>/dev/null || true; rm -rf "$tmp"' EXIT
 cd "$tmp"
@@ -2791,7 +2790,43 @@ mkdir -p repo/.lorebin repo/nested/.lorebin
     cmp src/visible.zig nested/src/visible.zig
 )
 
-cp -R "$fixture" zenv
+mkdir -p zenv/.lorebin/records/r3nw8v2bk5ft zenv/.lorebin/records/k7mx4p9q2v8d
+cat >zenv/.lorebin/records/r3nw8v2bk5ft/RECORD.md <<'EOF2'
+# uv reinstalls module-provided packages pulled in as transitive dependencies
+
+- TYPE: task
+- CREATED: 2026-10-30T00:00:00.000Z
+- STATUS: CLOSED
+- FILES: src/envbuild.zig
+- TAGS: uv, modules, torch
+- VERIFIED: 2026-10-30
+
+## Attempts
+
+Pin the torch version supplied by EasyBuild.
+
+## Findings (checked 2026-10-30)
+
+Pinning failed on JURECA because the index lacked torch 2.9.1+cu128.
+
+## Resolution (2026-10-30)
+
+The resolver used local metadata-only wheels for module packages.
+EOF2
+cat >zenv/.lorebin/records/k7mx4p9q2v8d/RECORD.md <<'EOF2'
+# Check whether the package index has the module's exact version
+
+- TYPE: fact
+- CREATED: 2026-12-11T00:00:00.000Z
+- SOURCE: r3nw8v2bk5ft
+- FILES: src/envbuild.zig
+- TAGS: uv, modules, EasyBuild
+- VERIFIED: 2026-10-30
+
+On JURECA, the PyTorch module reported `2.9.1+cu128`. The package index did not offer that exact version, so pinning it failed.
+
+Before relying on a version constraint, check whether the resolver can find that build. The source task describes the local wheel workaround and its tests.
+EOF2
 cd zenv
 mkdir tasks
 task=r3nw8v2bk5ft
