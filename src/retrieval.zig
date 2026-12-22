@@ -21,6 +21,7 @@ pub const Candidate = struct {
         loaded: *const Record,
         pending: struct { doc: i64, estimate: preview.Estimate, kind: Record.Kind },
     },
+    without_content: ?struct { doc: i64, record: *Record } = null,
     priority: ContextQuery.MatchPriority = .none,
     score: usize = 0,
     overlap: f64 = 1,
@@ -43,6 +44,12 @@ pub const Candidate = struct {
             .links = record.links,
             .source = .{ .loaded = record },
         };
+    }
+
+    fn loadContent(c: *Candidate, arena: mem.Allocator, reader: ?Reader) !void {
+        const missing = c.without_content orelse return;
+        try reader.?.rows.readContent(arena, missing.doc, missing.record);
+        c.without_content = null;
     }
 
     fn textOnly(c: Candidate) bool {
@@ -273,6 +280,7 @@ pub fn rank(arena: mem.Allocator, entries: Candidates, replacements: Replacement
                 }
                 candidate.source = .{ .loaded = record };
             }
+            try candidate.loadContent(arena, reader);
         }
         const deferred = if (budget == .recall) order.items[selected.len..] else &.{};
         return .{ .order = selected, .omitted = deferred.len, .deferred = deferred };
@@ -302,6 +310,7 @@ pub fn rank(arena: mem.Allocator, entries: Candidates, replacements: Replacement
             omitted += choices.items.len;
             continue;
         }
+        try candidate.loadContent(arena, reader);
         order.items[count] = candidate;
         count += 1;
     }

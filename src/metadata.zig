@@ -110,6 +110,23 @@ pub const Rows = struct {
     }
 
     pub fn read(rows: Rows, arena: std.mem.Allocator, doc: i64, has_links: bool) !Record {
+        var record = try rows.readSearchable(arena, doc, has_links);
+        try rows.readContent(arena, doc, &record);
+        return record;
+    }
+
+    pub fn readContent(rows: Rows, arena: std.mem.Allocator, doc: i64, record: *Record) !void {
+        var fields: Record.model.Fields = .{};
+        fields.conditions = try readConditions(arena, try rows.select(.conditions, doc));
+        const properties = try rows.select(.properties, doc);
+        while (try sqlite.step(properties)) {
+            if (!try fields.property(arena, try sqlite.column(properties, 0), try text(arena, properties, 1))) return error.CorruptIndex;
+        }
+        record.content = fields.content(record.sections) catch return error.CorruptIndex;
+        record.conditions = fields.conditions.items;
+    }
+
+    pub fn readSearchable(rows: Rows, arena: std.mem.Allocator, doc: i64, has_links: bool) !Record {
         const row = try rows.select(.records, doc);
         if (!try sqlite.step(row)) return error.CorruptIndex;
         const markdown = try text(arena, row, 9);
@@ -133,17 +150,10 @@ pub const Rows = struct {
         if (key != 0 and (key >= header.len or !std.mem.startsWith(u8, header[key..], "UPDATED"))) return error.CorruptIndex;
 
         const info = try summary(arena, row);
-        var fields: Record.model.Fields = .{};
-        fields.conditions = try readConditions(arena, try rows.select(.conditions, doc));
-        const properties = try rows.select(.properties, doc);
-        while (try sqlite.step(properties)) {
-            if (!try fields.property(arena, try sqlite.column(properties, 0), try text(arena, properties, 1))) return error.CorruptIndex;
-        }
         return .{
             .summary = info,
-            .content = fields.content(sections.items) catch return error.CorruptIndex,
+            .content = .{},
             .subject = try optionalText(arena, row, 11),
-            .conditions = fields.conditions.items,
             .text = markdown,
             .updated_key = key,
             .verified = try optionalText(arena, row, 8),

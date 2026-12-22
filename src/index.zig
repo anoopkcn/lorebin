@@ -606,10 +606,12 @@ pub fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool)
             });
         } else {
             const record = try arena.create(Record);
-            record.* = try reader.read(arena, doc, has_links);
+            record.* = try reader.readSearchable(arena, doc, has_links);
             if (!request.includes(record.summary.type, record.summary.status, record.tags)) continue;
             if (text_hit) try to_score.append(arena, record);
-            try entries.putNoClobber(arena, record.summary.id, .loaded(record));
+            var candidate: retrieval.Candidate = .loaded(record);
+            candidate.without_content = .{ .doc = doc, .record = record };
+            try entries.putNoClobber(arena, record.summary.id, candidate);
         }
     }
     const hits = try scorer.scoreAll(project.io, fts, to_score.items);
