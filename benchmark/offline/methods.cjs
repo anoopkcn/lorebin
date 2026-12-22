@@ -87,12 +87,17 @@ function bm25(dir) {
   db.exec('COMMIT')
   const findRecords = db.prepare('SELECT rowid AS id FROM records WHERE records MATCH ? ORDER BY bm25(records), rowid LIMIT ?')
   const findPassages = db.prepare('SELECT body FROM passages WHERE passages MATCH ? AND record = ? ORDER BY bm25(passages), rowid')
-  return question => {
+  const rank = (question, count) => {
     const match = [...new Set(words(question))].map(word => `"${word}"`).join(' OR ')
-    const ranked = findRecords.all(match, limit).map(({id}) => ({...records[id - 1], key: id}))
+    return {match, ranked: findRecords.all(match, count).map(({id}) => ({...records[id - 1], key: id}))}
+  }
+  const search = question => {
+    const {match, ranked} = rank(question, limit)
     const results = ranked.map(record => ({...record, passages: findPassages.all(match, record.key).map(row => row.body)}))
     return pack(results, passages => [...passages])
   }
+  search.ids = (question, count) => rank(question, count).ranked.map(record => record.id)
+  return search
 }
 
 function gitLog(dir, home) {

@@ -31,6 +31,7 @@ The [saved results](offline/RESULTS.md) cover the current source. Update them wh
 | Decide | Does Lorebin return the approved value or measurement, and refuse when it is unknown or disputed? | The answer key |
 | Notice | Does Lorebin show the memory that a code change or a new version affects? | BM25 and file paths for code changes, the answer key for planned checks |
 | Check | Does Lorebin catch mistakes in memories without complaining about valid ones? | The answer key |
+| Trace | Does Lorebin return the memories behind a decision, or the ones a change affects, without unrelated ones? | BM25 and links followed without their verbs |
 | Cost | How long does a search take, and how much does it print? | Another build |
 
 The areas have separate scores because an average would hide what each one shows.
@@ -69,6 +70,26 @@ The [18 code changes](cases/diffs.json) edit Lorebin's source at the pinned comm
 
 The benchmark makes one mistake at a time in a small project. It then notes whether Lorebin blocked it, warned on save, reported it in `doctor` as a problem or as advice, or missed it. Some mistakes go beyond what Lorebin promises to catch. For example, Lorebin suggests only names that are one edit away, and it lets an exception set a value to null.
 
+### Trace
+
+Each question needs one to four memories that are connected to a known starting memory. It asks why a decision was made, what a change affects or what replaced an old decision.
+
+| Set | Questions | Records |
+| --- | --- | --- |
+| Invented | 18 questions, each asked with complete links, with one needed link missing and with one wrong link added | 42 invented memories with near-duplicates on the same topics |
+| Project | 10 questions about Lorebin's own development | Every record at the pinned commit |
+
+The answer key follows what the [trace cases](cases/trace.json) say, not how they are linked. We checked it by giving the texts without any links to a separate reader, a language model that did not see our answers. The same kind of reader set the key for the project questions. Memories that the reader called optional count neither for nor against a method.
+
+| Method | How it answers |
+| --- | --- |
+| Lorebin | It runs `show --explain`, `show --impact` or `show`, chosen by the kind of question, with the default depth of five links. |
+| BM25 | It searches for the question and the title of the starting memory. It returns exactly as many records as the answer needs, which a real search would not know. |
+| BM25, ten records | It runs the same search but returns ten records, so it finds more and includes more unrelated ones. |
+| Links without verbs | It follows every link out of the starting memory for reasons and every link into it for effects, up to five links. This shows what the verbs add. |
+
+In the "question only" rows the starting memory is unknown. Lorebin takes its own first search result, and the link method takes the first BM25 result.
+
 ### Cost
 
 Cost measures the full `recall` process, including startup, with the project records alone and with generated notes added. Compare timings only within one run.
@@ -76,6 +97,8 @@ Cost measures the full `recall` process, including startup, with the project rec
 ## Limits
 
 The project set covers one project, and its records were written with Lorebin in mind. One author wrote the questions, the code changes and the answer key. A search that finds the same answer in a different record counts as a miss for every method. With 36 questions, a difference of a few cases can be chance.
+
+Trace depends on the links people save. The invented links are more complete than those in most projects, so compare them with the project questions and the rows with a missing link.
 
 Decide and the planned checks in Notice follow documented behavior, so a full score there means that Lorebin does what it says. The counts in Check depend on how many variations we generate. Read each row by itself.
 

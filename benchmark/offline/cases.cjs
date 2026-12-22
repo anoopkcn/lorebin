@@ -48,12 +48,12 @@ function engineeringCases() {
   }))
 }
 
-function writeRecord(dir, {id, title = 'Project note', text}, minute) {
+function writeRecord(dir, {id, title = 'Project note', text, type = 'fact', fields = []}, minute) {
   const target = path.join(dir, '.lorebin/records', id)
   const time = new Date(Date.UTC(2020, 0, 1) + minute * 60000).toISOString()
   fs.mkdirSync(target, {recursive: true})
   fs.writeFileSync(path.join(target, 'RECORD.md'),
-    `# ${title}\n\n- TYPE: fact\n- CREATED: ${time}\n- UPDATED: ${time}\n\n${text}\n`, {flag: 'wx'})
+    `# ${title}\n\n- TYPE: ${type}\n- CREATED: ${time}\n- UPDATED: ${time}\n${fields.map(field => `- ${field}\n`).join('')}\n${text}\n`, {flag: 'wx'})
 }
 
 function extractProject(dir, part = '.lorebin') {

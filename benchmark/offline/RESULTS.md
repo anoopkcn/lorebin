@@ -60,10 +60,56 @@ The same checks on valid changes should stay quiet.
 | New or similar name | 0 | 1 | 0 | 0 | 17 | 18 |
 | Custom field | 0 | 0 | 0 | 5 | 0 | 5 |
 
+## Trace
+
+Questions answered with every needed record and no others:
+
+| Measure | Lorebin | BM25 | BM25, ten records | Links without verbs |
+| --- | ---: | ---: | ---: | ---: |
+| Complete links | 15/18 | 5/18 | 0/18 | 6/18 |
+| One needed link missing | 0/18 | 5/18 | 0/18 | 0/18 |
+| One wrong link added | 3/18 | 5/18 | 0/18 | 0/18 |
+| Project records | 5/10 | 1/10 | 0/10 | 1/10 |
+| Question only, complete links | 12/18 | 5/18 | 0/18 | 4/18 |
+| Question only, project records | 5/10 | 1/10 | 0/10 | 1/10 |
+
+Questions answered with every needed record:
+
+| Measure | Lorebin | BM25 | BM25, ten records | Links without verbs |
+| --- | ---: | ---: | ---: | ---: |
+| Complete links | 18/18 | 5/18 | 10/18 | 13/18 |
+| One needed link missing | 2/18 | 5/18 | 10/18 | 1/18 |
+| One wrong link added | 18/18 | 5/18 | 10/18 | 13/18 |
+| Project records | 10/10 | 1/10 | 3/10 | 10/10 |
+| Question only, complete links | 14/18 | 5/18 | 8/18 | 12/18 |
+| Question only, project records | 7/10 | 1/10 | 2/10 | 5/10 |
+
+Needed records found, out of all needed records:
+
+| Set | Lorebin | BM25 | BM25, ten records | Links without verbs |
+| --- | ---: | ---: | ---: | ---: |
+| Complete links | 40/40 | 18/40 | 29/40 | 28/40 |
+| One needed link missing | 15/40 | 18/40 | 29/40 | 12/40 |
+| One wrong link added | 40/40 | 18/40 | 29/40 | 31/40 |
+| Project records | 22/22 | 4/22 | 10/22 | 22/22 |
+| Question only, complete links | 36/40 | 18/40 | 24/40 | 27/40 |
+| Question only, project records | 14/22 | 3/22 | 7/22 | 13/22 |
+
+Returned records that belong in the answer, out of all returned records:
+
+| Set | Lorebin | BM25 | BM25, ten records | Links without verbs |
+| --- | ---: | ---: | ---: | ---: |
+| Complete links | 40/47 | 18/40 | 29/175 | 28/44 |
+| One needed link missing | 15/23 | 18/40 | 29/175 | 12/23 |
+| One wrong link added | 40/62 | 18/40 | 29/175 | 31/66 |
+| Project records | 22/73 | 4/19 | 10/95 | 22/104 |
+| Question only, complete links | 36/40 | 18/40 | 24/175 | 27/47 |
+| Question only, project records | 14/42 | 3/20 | 7/95 | 13/70 |
+
 ## Cost
 
 | Records | Build | Index (ms) | Median recall (ms) | p95 recall (ms) | Mean printed bytes | Complete evidence |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 182 | Lorebin | 18 | 8.1 | 12.5 | 3176 | 25/36 |
-| 1000 | Lorebin | 25 | 9.2 | 19.0 | 3029 | 25/36 |
-| 10000 | Lorebin | 154 | 13.3 | 50.9 | 2979 | 24/36 |
+| 182 | Lorebin | 18 | 7.8 | 12.6 | 3176 | 25/36 |
+| 1000 | Lorebin | 25 | 8.8 | 13.5 | 3029 | 25/36 |
+| 10000 | Lorebin | 153 | 13.4 | 48.6 | 2979 | 24/36 |

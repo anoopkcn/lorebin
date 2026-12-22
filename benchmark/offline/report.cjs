@@ -1,6 +1,6 @@
 const {tally} = require('./score.cjs')
 
-const names = {lorebin: 'Lorebin', previous: 'Previous Lorebin', bm25: 'BM25', overlap: 'Word overlap', 'git-log': 'Git log', 'file-path': 'File path'}
+const names = {lorebin: 'Lorebin', previous: 'Previous Lorebin', bm25: 'BM25', 'bm25-ten': 'BM25, ten records', overlap: 'Word overlap', 'git-log': 'Git log', 'file-path': 'File path', links: 'Links without verbs'}
 const mistakes = {
   'link-command': 'Wrong link verb in a command',
   'link-in-file': 'Wrong link verb in a hand-edited file',
@@ -28,6 +28,25 @@ function comparison(rows, measures) {
   }
   return table(['Measure', ...methods.map(name => names[name])],
     measures.map(([label, field, test]) => [label, ...methods.map(name => cell(name, field, test))]))
+}
+
+function traceTables(rows) {
+  const authored = variant => row => row.wording === 'given' && row.variant === variant
+  const own = row => row.wording === 'given' && row.set === 'project'
+  const question = row => row.wording === 'question'
+  const groups = [['Complete links', authored('clean')], ['One needed link missing', authored('missing')], ['One wrong link added', authored('wrong')],
+    ['Project records', own], ['Question only, complete links', row => question(row) && row.variant === 'clean'], ['Question only, project records', row => question(row) && row.set === 'project']]
+  const methods = Object.keys(names).filter(name => rows.some(row => row.method === name))
+  const share = (name, test, part, whole) => {
+    const chosen = rows.filter(row => row.method === name && test(row))
+    const sum = field => chosen.reduce((n, row) => n + row[field], 0)
+    return `${sum(part)}/${sum(whole)}`
+  }
+  const counts = (part, whole) => table(['Set', ...methods.map(name => names[name])], groups.map(([label, test]) => [label, ...methods.map(name => share(name, test, part, whole))]))
+  return ['Questions answered with every needed record and no others:', comparison(rows, groups.map(([label, test]) => [label, 'exact', test])),
+    'Questions answered with every needed record:', comparison(rows, groups.map(([label, test]) => [label, 'complete', test])),
+    'Needed records found, out of all needed records:', counts('hits', 'needed'),
+    'Returned records that belong in the answer, out of all returned records:', counts('hits', 'returned')]
 }
 
 function checkTables(rows, method) {
@@ -74,6 +93,7 @@ function markdown(run) {
     ['Check not due, stays quiet', 'correct', row => row.kind === 'not-due']
   ])])
   add('check', 'Check', rows => Object.keys(binaries).flatMap(method => checkTables(rows, method)))
+  add('trace', 'Trace', traceTables)
   if (run.cost.length) {
     parts.push('## Cost', table(['Records', 'Build', 'Index (ms)', 'Median recall (ms)', 'p95 recall (ms)', 'Mean printed bytes', 'Complete evidence'],
       run.cost.map(row => [row.records, names[row.method], Math.round(row.indexMs), row.medianMs.toFixed(1), row.p95Ms.toFixed(1), Math.round(row.printedBytes), `${row.complete}/${row.questions}`])))
