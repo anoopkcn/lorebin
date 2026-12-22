@@ -36,23 +36,7 @@ On Linux and macOS, run the full suite from the `lorebin` repository. It uses Gi
 zig build test
 ```
 
-The installer copies [SKILL.md](skills/lorebin/SKILL.md) verbatim. When revising a released guide, add the previous file's SHA-256 digest to `previous_sha256` in [src/skill.zig](src/skill.zig) so setup can upgrade unchanged copies.
-
-The [memory test](tests/memory.sh) saves an incident measurement, replaces the decision based on it and recovers both in a fresh checkout. It checks conflicting advice, verification warnings, handoffs and Git changes with and without matching identifiers. Run it separately with `sh tests/memory.sh zig-out/bin/lorebin` after `zig build`.
-
-The [timeline test](tests/timeline.sh) checks revision binding, conditional plans, ownership and recovery after an index rebuild.
-
-The [task lifecycle test](tests/lifecycle.sh) checks optional review in a standalone project and runs an author and a reviewer in separate Git worktrees against one host. The reviewer checks out the submitted commit, finds a defect and verifies the fix. The dependent task stays blocked until the review passes.
-
-The [first session test](tests/first-session.sh) exercises work handoffs across two local Git checkouts with separate home directories. It checks that one search and one summary recover the failed fix, then traces a changed line back to the closed task. Run it separately with `sh tests/first-session.sh zig-out/bin/lorebin` after `zig build`. The Windows smoke test runs it too.
-
-The [line history test](tests/history.sh) creates a temporary Git repository and a shallow clone on the same machine. It checks that a line still leads to the original task after a rename and that text retrieval works when Git cannot identify the change.
-
-The [change review tests](tests/changes.sh) stage one edit and leave another in the same file. They check the exact ranges for each view and confirm that reviewing them preserves the index and working files. The tests also compare removing the worker limit with reindenting the same line. Run `sh tests/changes.sh zig-out/bin/lorebin` to exercise these cases separately.
-
-The [rule tests](tests/rules.sh) check how Lorebin reports competing replacements, follows later revisions and clears the warning after a decision replaces both branches. Run them separately with `sh tests/rules.sh zig-out/bin/lorebin` after `zig build`.
-
-The [relation tests](tests/relations.sh) check link types, task prerequisites, impact traces and optional advice. They compare graph results before and after a cited revision changes, with and without the SQLite index.
+To run one shell test from `tests/`, build Lorebin and pass its path to the script. For example, run `sh tests/rules.sh zig-out/bin/lorebin`.
 
 The [benchmark](benchmark/README.md) is a standalone package that runs independently of Lorebin. Run its tests with `node --test benchmark/test/*.test.cjs`, using Node.js 20 or later.
 
@@ -62,10 +46,6 @@ On Windows x64, run the CI smoke test from Git Bash. It checks record updates, s
 zig build -Dtarget=x86_64-windows-gnu -Doptimize=ReleaseSafe
 bash tests/smoke.sh zig-out/bin/lorebin.exe
 ```
-
-## Check the record model
-
-`zig build test` runs [the graph test](tests/graph.sh) in a temporary project. It checks all four memory types, scoped choices, conflicting decisions, traversal in both directions and rebuilding SQLite from Markdown.
 
 ## Package a release
 
@@ -89,8 +69,8 @@ Publishing requires a separate tag push. The tag must match the committed versio
 
 ## Edit the website
 
-The website and documentation at [lorebin.io](https://lorebin.io) are the static files in `website/`. The [Pages workflow](.github/workflows/static.yml) publishes them on every push to `main`. The documentation in `website/docs/index.html` is written by hand for people who use Lorebin. It follows one example from start to finish, so run the commands of a section you change and paste their real output. Detailed syntax belongs in `lorebin --help`, and guidance for coding agents belongs in `skills/lorebin/SKILL.md`.
+The website and documentation at [lorebin.io](https://lorebin.io) are the static files in `website/`. The [Pages workflow](.github/workflows/static.yml) publishes them on every push to `main`. The documentation in `website/docs/index.html` is written by hand for people who use Lorebin. It follows one example from start to finish. Detailed syntax belongs in `lorebin --help`, and guidance for coding agents belongs in `skills/lorebin/SKILL.md`.
 
-The site has a light and a dark theme. Colors in `website/style.css` are `light-dark()` pairs, so check a visual change in both themes with the switch in the header.
+The site has a light and a dark theme. Colors in `website/style.css` are `light-dark()` pairs.
 
-Describe current behavior in the documentation and README. Leave out release numbers, changes from past releases and backward compatibility notes.
+Before you edit, run `lorebin recall --type rule --file PATH` to see the project rules for a file.
