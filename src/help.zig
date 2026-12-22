@@ -261,8 +261,12 @@ const verification = [_]Option{
 };
 const verification_details =
     \\With --verified now, Lorebin also records the commit and whether you
-    \\have local edits if Git is available. You can repeat --tool, --dependency
-    \\and --input. Run the check yourself before saving the result.
+    \\have local edits if Git is available. It saves a content hash of each
+    \\input, or of the record's files if you name none, so later comparisons
+    \\detect edits. Line endings in text files are ignored. Symlinks and
+    \\files over 4 MB have no hash and are compared through Git instead.
+    \\You can repeat --tool, --dependency and --input. Run the check yourself
+    \\before saving the result.
 ;
 const body_input = "--message TEXT | --stdin | --edit";
 const body = [_]Option{.{ body_input, "Supply the Markdown body" }};
@@ -415,9 +419,10 @@ pub const ShowView = enum {
 };
 
 const evidence = page("Compare a record's saved verification conditions.", "show ID --evidence", &versions,
-    \\Read the saved check without changing the record. Missing versions
-    \\are unknown. Use 'doctor --stale' to find changed conditions across
-    \\this checkout. After rerunning a check, use 'timeline ID --verify'.
+    \\Read the saved check without changing the record. Files are compared
+    \\with the content that was checked. Missing versions are unknown. Use
+    \\'doctor --stale' to find changed conditions across this checkout. After
+    \\rerunning a check, use 'timeline ID --verify'.
     \\
     \\  lorebin show parser --evidence --tool zig=0.18.0
 );

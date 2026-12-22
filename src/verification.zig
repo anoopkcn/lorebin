@@ -8,14 +8,14 @@ const Str = []const u8;
 
 pub const Change = struct {
     path: Str,
-    source: enum { git, mtime },
+    source: enum { git, mtime, content },
     approximate: bool,
     commits: ?usize,
     latest: ?Str,
 
     pub fn describe(change: Change, arena: mem.Allocator) !Str {
         return if (change.latest == null)
-            try arena.print("{s} ({s})", .{ change.path, if (change.approximate) "modified, approximate" else "changed since recorded commit" })
+            try arena.print("{s} ({s})", .{ change.path, if (change.approximate) "modified, approximate" else if (change.source == .content) "changed since check" else "changed since recorded commit" })
         else if (change.commits) |count|
             try arena.print("{s} ({d} commit{s}, latest {s})", .{ change.path, count, if (count == 1) "" else "s", change.latest.? })
         else
@@ -44,10 +44,18 @@ pub fn validDate(value: Str) bool {
 
 pub const heading_prefix = "Verification conditions (";
 
+pub const CheckedFile = struct { path: Str, hash: ?Str };
+
 const Observed = struct {
     platform: ?Str = null,
     commit: ?Str = null,
     local_edits: ?bool = null,
+    files: []const CheckedFile = &.{},
+
+    pub fn fileAt(observed: Observed, path: Str) ?CheckedFile {
+        for (observed.files) |file| if (mem.eql(u8, file.path, path)) return file;
+        return null;
+    }
 };
 
 pub const Check = struct {
@@ -90,6 +98,7 @@ pub const Check = struct {
         var tools: std.ArrayList(Str) = .empty;
         var dependencies: std.ArrayList(Str) = .empty;
         var inputs: std.ArrayList(Str) = .empty;
+        var files: std.ArrayList(CheckedFile) = .empty;
         var found = false;
         var lines = mem.splitScalar(u8, mem.trimStart(u8, section.text, " \t\r\n"), '\n');
         while (lines.next()) |raw| {
@@ -100,6 +109,11 @@ pub const Check = struct {
                 observed.commit = commitHash(hash);
             } else if (mem.cutPrefix(u8, field, "Observed local edits: ")) |edits| {
                 observed.local_edits = if (mem.eql(u8, edits, "yes")) true else if (mem.eql(u8, edits, "no")) false else null;
+            } else if (mem.cutPrefix(u8, field, observed_file)) |file| {
+                const hash, const path = mem.cutScalar(u8, file, ' ') orelse continue;
+                const missing = mem.eql(u8, hash, missing_file);
+                if (!missing and (hash.len != 64 or commitHash(hash) == null)) continue;
+                try files.append(arena, .{ .path = path, .hash = if (missing) null else hash });
             } else if (mem.cutPrefix(u8, field, "Supplied tool: ")) |tool| {
                 try tools.append(arena, tool);
             } else if (mem.cutPrefix(u8, field, "Supplied dependency: ")) |dependency| {
@@ -110,6 +124,7 @@ pub const Check = struct {
             found = true;
         }
         if (!found) return null;
+        observed.files = files.items;
         return .{
             .at = at,
             .observed = observed,
@@ -144,22 +159,104 @@ fn observe(project: Project, env: *const std.process.Environ.Map) !Observed {
     return result;
 }
 
+const observed_file = "Observed file: ";
+const missing_file = "missing";
+const max_hashed_bytes = 4 * 1024 * 1024;
+
+pub const Content = union(enum) { hash: Str, missing, unsupported, unreadable };
+
+pub fn readContent(project: Project, path: Str) !Content {
+    const io = project.io;
+    var scratch = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer scratch.deinit();
+    const dir, const name = openParent(project, path) catch |err| return contentError(err);
+    defer if (dir.handle != project.root.handle) dir.close(io);
+    const stat = dir.statFile(io, name, .{ .follow_symlinks = false }) catch |err| return contentError(err);
+    if (stat.kind != .file or stat.size > max_hashed_bytes) return .unsupported;
+    const file = dir.openFile(io, name, .{ .follow_symlinks = false }) catch |err| return contentError(err);
+    defer file.close(io);
+    var reader = file.readerStreaming(io, &.{});
+    const bytes = reader.interface.allocRemaining(scratch.allocator(), .limited(max_hashed_bytes + 1)) catch |err| switch (err) {
+        error.OutOfMemory => |e| return e,
+        error.StreamTooLong => return .unsupported,
+        else => return .unreadable,
+    };
+    return .{ .hash = try hashContent(project.arena, bytes) };
+}
+
+fn contentError(err: anyerror) Content {
+    return switch (err) {
+        error.FileNotFound => .missing,
+        error.NotDir, error.SymLinkLoop, error.IsDir => .unsupported,
+        else => .unreadable,
+    };
+}
+
+fn hashContent(arena: mem.Allocator, bytes: Str) !Str {
+    const binary_probe = 8000;
+    const text = mem.findScalar(u8, bytes[0..@min(bytes.len, binary_probe)], 0) == null;
+    var hasher = std.crypto.hash.Blake3.init(.{});
+    var rest = bytes;
+    if (text) while (mem.find(u8, rest, "\r\n")) |end| {
+        hasher.update(rest[0..end]);
+        rest = rest[end + 1 ..];
+    };
+    hasher.update(rest);
+    var hash: [32]u8 = undefined;
+    hasher.final(&hash);
+    return arena.dupe(u8, &std.fmt.bytesToHex(hash, .lower));
+}
+
+test "file hashes ignore line endings in text and keep them in binary files" {
+    const testing = std.testing;
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    try testing.expectEqualStrings(try hashContent(arena, "a\nb\n"), try hashContent(arena, "a\r\nb\r\n"));
+    try testing.expectEqualStrings(try Record.revision(arena, "a\nb\n"), try hashContent(arena, "a\nb\n"));
+    try testing.expect(!mem.eql(u8, try hashContent(arena, "a\nb"), try hashContent(arena, "a\rb")));
+    try testing.expect(!mem.eql(u8, try hashContent(arena, "\x00\n"), try hashContent(arena, "\x00\r\n")));
+}
+
 pub const Capture = struct {
     date: ?Str = null,
     conditions: ?Record.SectionText = null,
+    inputs: []const Str = &.{},
+
+    pub fn withFiles(capture: Capture, project: Project, record_files: []const Str) !Capture {
+        const conditions = capture.conditions orelse return capture;
+        const arena = project.arena;
+        var paths: std.StringArrayHashMapUnmanaged(void) = .empty;
+        for (if (capture.inputs.len != 0) capture.inputs else record_files) |file|
+            try paths.put(arena, relativePath(file) orelse continue, {});
+        var text: std.ArrayList(u8) = .empty;
+        try text.appendSlice(arena, conditions.text);
+        for (paths.keys()) |path| {
+            const content = switch (try readContent(project, path)) {
+                .hash => |hash| hash,
+                .missing => missing_file,
+                .unsupported, .unreadable => continue,
+            };
+            try text.appendSlice(arena, try arena.print("\n- " ++ observed_file ++ "{s} {s}", .{ content, path }));
+        }
+        var result = capture;
+        result.conditions.?.text = text.items;
+        return result;
+    }
 
     pub fn appendEdits(capture: Capture, arena: mem.Allocator, edits: *std.ArrayList(Record.Edit)) !void {
         if (capture.date) |date| try edits.append(arena, .{ .field = .{ .key = "VERIFIED", .value = date } });
         if (capture.conditions) |conditions| try edits.append(arena, .{ .new_section = conditions });
     }
 
-    pub fn now(project: Project, env: *const std.process.Environ.Map, supplied: Str) !Capture {
+    pub fn now(project: Project, env: *const std.process.Environ.Map, supplied: Str, inputs: []const Str) !Capture {
         const arena = project.arena;
         const observed = try observe(project, env);
         const at = try Record.timestamp(arena, project.io);
         const edits: Str = if (observed.local_edits) |dirty| if (dirty) "yes" else "no" else "unknown";
         return .{
             .date = at[0..10],
+            .inputs = inputs,
             .conditions = .{
                 .section = try arena.print(heading_prefix ++ "{s})", .{at}),
                 .text = try arena.print("- Observed platform: {s}\n- Observed commit: {s}\n- Observed local edits: {s}{s}", .{
@@ -212,24 +309,26 @@ pub fn relativePath(path: Str) ?Str {
     return name;
 }
 
-pub fn modifiedMillis(project: Project, path: Str) ?u64 {
+fn openParent(project: Project, path: Str) !struct { std.Io.Dir, Str } {
     var dir = project.root;
-    var owned = false;
-    defer if (owned) dir.close(project.io);
+    errdefer if (dir.handle != project.root.handle) dir.close(project.io);
     var parts = mem.splitScalar(u8, path, '/');
-    while (parts.next()) |part| {
-        if (parts.index == null) {
-            const stat = dir.statFile(project.io, part, .{ .follow_symlinks = false }) catch return null;
-            const millis = stat.mtime.toMilliseconds();
-            if (stat.kind != .file or millis < 0) return null;
-            return @intCast(millis);
-        }
-        const next = dir.openDir(project.io, part, .{ .follow_symlinks = false }) catch return null;
-        if (owned) dir.close(project.io);
-        owned = true;
+    while (true) {
+        const part = parts.next().?;
+        if (parts.index == null) return .{ dir, part };
+        const next = try dir.openDir(project.io, part, .{ .follow_symlinks = false });
+        if (dir.handle != project.root.handle) dir.close(project.io);
         dir = next;
     }
-    return null;
+}
+
+pub fn modifiedMillis(project: Project, path: Str) ?u64 {
+    const dir, const name = openParent(project, path) catch return null;
+    defer if (dir.handle != project.root.handle) dir.close(project.io);
+    const stat = dir.statFile(project.io, name, .{ .follow_symlinks = false }) catch return null;
+    const millis = stat.mtime.toMilliseconds();
+    if (stat.kind != .file or millis < 0) return null;
+    return @intCast(millis);
 }
 
 pub fn runGit(project: Project, env: *const std.process.Environ.Map, argv: []const Str, limit: usize) !?Str {

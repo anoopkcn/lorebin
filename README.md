@@ -157,7 +157,7 @@ lorebin list --needs-me --tool zig=0.18.0
 
 The check appears when the supplied version differs from the saved one. A missing version leaves it waiting. Lorebin never runs the saved command. Use `lorebin timeline socket-client` to see past, active and planned actions.
 
-After checking a memory yourself, record the conditions under which it held. You can compare them later for one record or find changed conditions across the checkout.
+After checking a memory yourself, record the conditions under which it held. Lorebin saves a hash of each file up to 4 MB, so it can tell when one changes. You can compare the conditions later for one record or find changed conditions across the checkout.
 
 ```sh
 lorebin timeline socket-client --verify --tool zig=0.17.1

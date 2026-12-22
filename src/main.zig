@@ -1029,27 +1029,30 @@ fn captureVerification(init: std.process.Init, args: *Args, project: Project) !v
 
 fn captureNow(init: std.process.Init, args: *Args, project: Project) !verification_history.Capture {
     var supplied = Io.Writer.Allocating.init(project.arena);
+    var inputs: std.ArrayList(Str) = .empty;
     inline for (.{ "tool", "dependency", "input" }) |kind| {
         while (try args.option("--" ++ kind)) |value| {
             var item = value;
             if (comptime mem.eql(u8, kind, "input")) {
                 if (mem.find(u8, value, "<!--") != null) return error.InvalidInput;
                 item = verification_history.relativePath(try recordPath(project.arena, value)) orelse return error.InvalidInput;
+                try inputs.append(project.arena, item);
             } else {
                 _ = try evidence.version(value);
             }
             try supplied.writer.print("\n- Supplied " ++ kind ++ ": {s}", .{item});
         }
     }
-    return verification_history.Capture.now(project, init.environ_map, supplied.written());
+    return verification_history.Capture.now(project, init.environ_map, supplied.written(), inputs.items);
 }
 
 fn recordVerification(init: std.process.Init, args: *Args, project: Project, out: Output) !void {
     const revision = try args.once("--revision");
-    const capture = try captureNow(init, args, project);
+    const observed = try captureNow(init, args, project);
     const id = try project.resolve(try args.one());
     const old = try project.read(id);
     if (revision) |rev| if (!eq(rev, old.summary.revision)) return error.StaleRevision;
+    const capture = try observed.withFiles(project, old.files);
     const updated = try project.revised(old, &.{
         .{ .field = .{ .key = "VERIFIED", .value = capture.date.? } },
         .{ .new_section = capture.conditions.? },
@@ -1257,9 +1260,10 @@ fn createEntry(init: std.process.Init, args: *Args, project: Project, out: Outpu
         text = try draft.edited(arena, .{ .new_section = .{ .section = entry[0], .text = value } });
         body = mem.trim(u8, text[header.len..], "\r\n");
     }
-    if (capture.conditions) |conditions| {
+    if (capture.conditions != null) {
         const draft = try Record.parse(arena, "", text, "");
-        text = try draft.edited(arena, .{ .new_section = conditions });
+        const checked = try capture.withFiles(project, draft.files);
+        text = try draft.edited(arena, .{ .new_section = checked.conditions.? });
     }
     if (target == null) spelling.checkNames(project, null, try Record.parse(arena, "", text, "")) catch {};
     const client = try args.session(init, project);
@@ -1632,7 +1636,11 @@ fn runEdit(args: *Args, refs: *Registry.References, out: Output) !void {
         else
             .{ .replace = .{ .section = heading.?, .text = text } });
     }
-    try capture.appendEdits(arena, &edits);
+    const checked = if (capture.conditions == null) capture else blk: {
+        const planned = try p.prepareUpdate(try p.read(item.record), edits.items);
+        break :blk try capture.withFiles(p, planned.files);
+    };
+    try checked.appendEdits(arena, &edits);
     return editRecord(args, refs, out, item.record, .{ .revision = revision, .private = private, .edits = edits.items });
 }
 
@@ -2113,7 +2121,7 @@ fn changedInputs(project: Project, record: Record, env: *const std.process.Envir
         if (condition.kind != .input) continue;
         try changed.append(project.arena, .{
             .path = condition.name,
-            .source = if (condition.approximate) .mtime else .git,
+            .source = if (condition.approximate) .mtime else if (base.check.?.observed.fileAt(condition.name) != null) .content else .git,
             .approximate = condition.approximate,
             .commits = null,
             .latest = null,
@@ -2344,9 +2352,14 @@ fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) !voi
             r.revision = try args.once("--revision");
             const input = try Input.withEditor(args);
             const capture = try captureVerification(init, args, p);
-            r.verified = capture.date;
-            r.conditions = capture.conditions;
             r.id = try args.one();
+            const checked = if (capture.conditions == null) capture else blk: {
+                const task = try s.get("SELECT task FROM attempts WHERE id=?", .{r.id});
+                const record = if (task) |id| try p.readIfPresent(id) else null;
+                break :blk try capture.withFiles(p, if (record) |found| found.files else &.{});
+            };
+            r.verified = checked.date;
+            r.conditions = checked.conditions;
             if (input) |body| r.message = try body.read(init, p);
         },
         .release => {

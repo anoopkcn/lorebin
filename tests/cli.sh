@@ -640,6 +640,16 @@ mkdir -p captures/checkout/project/src
     echo sample >src/example
     "$bin" edit "$absent" --verified now --input src/example >/dev/null
     TZ=UTC0 touch -t 203712310000.00 src/example
+    PATH=/nonexistent "$bin" show "$absent" --evidence --json | jq -e '.result | .changed == [] and (.unchanged | any(.name == "src/example"))' >/dev/null
+    printf 'sample\r\n' >src/example
+    PATH=/nonexistent "$bin" show "$absent" --evidence --json | jq -e '.result.changed == []' >/dev/null
+    echo other >src/example
+    PATH=/nonexistent "$bin" show "$absent" --evidence --json | jq -e '.result.changed | length == 1 and (.[0].approximate | not)' >/dev/null
+    PATH=/nonexistent "$bin" recall 'No repository' --json | jq -e '.result.matches[0].check.status == "changed"' >/dev/null
+    echo sample >src/example
+    sed '/^- Observed file: /d' ".lorebin/records/$absent/RECORD.md" >../../unhashed
+    cp ../../unhashed ".lorebin/records/$absent/RECORD.md"
+    TZ=UTC0 touch -t 203712310000.00 src/example
     "$bin" show "$absent" --evidence --json | jq -e '.result.changed | length == 1 and .[0].approximate' >/dev/null
     mv src/example ../../example
     git_init ..
@@ -758,6 +768,7 @@ mkdir -p evidence/repo/project/src
     dirty=$("$bin" add "Dirty baseline" --verified now --input src/b)
     "$bin" show "$dirty" --evidence --json | jq -e '.result | .changed == [] and (.unknown | any(.name == "src/b"))' >/dev/null
     mv ../../removed src/b
+    "$bin" show "$dirty" --evidence --json | jq -e '.result.changed | length == 1 and .[0].reason == "added since check"' >/dev/null
     TZ=UTC0 touch -t 202412120000.00 src/b
     cp ../.git/index ../../before
     "$bin" show "$b" --evidence --json | jq -e '.result.changed == []' >/dev/null
@@ -776,10 +787,24 @@ mkdir -p evidence/repo/project/src
     ' >/dev/null
     "$bin" review --dependency sqlite=3.57 --staged | grep -Fxq '  Recheck:          sqlite 3.56 -> 3.57'
     expect_error 2 review --commit HEAD --dependency sqlite=3.57
+    echo 'parseLocalDates();' >src/b
+    "$bin" edit "$b" --verified now >/dev/null
+    "$bin" show "$b" --evidence --json | jq -e '.result | .local_edits and (.unchanged | any(.name == "src/b"))' >/dev/null
+    git add src/b
+    git commit -qm 'Commit the checked edit'
+    "$bin" show "$b" --evidence --json | jq -e '.result.changed == []' >/dev/null
+    echo 'parseUtcDates();' >src/b
+    "$bin" doctor --stale --json | jq -e --arg b "$b" '.result | any(.id == $b)' >/dev/null
+    "$bin" show "$b" --brief --json | jq -e '.result.changed_files | length == 1 and .[0].source == "content"' >/dev/null
+    git checkout -q -- src/b
     "$bin" edit "$b" --verified 2020-01-01 >/dev/null
     "$bin" show "$b" --evidence --json | jq -e '.result | .at == null and .changed[0].approximate' >/dev/null
     file=".lorebin/records/$a/RECORD.md"
     sed 's/Observed commit: .*/Observed commit: 0000000000000000000000000000000000000000/' "$file" >../../missing
+    cp ../../missing "$file"
+    "$bin" show "$a" --evidence --json | jq -e '.result.unknown | all(.name != "src/a b")' >/dev/null
+    sed '/^- Observed file: /d' ../../missing >../../unhashed
+    mv ../../unhashed ../../missing
     cp ../../missing "$file"
     "$bin" show "$a" --evidence --json | jq -e '
         .result | .changed == [] and (.unknown | any(.name == "src/a b" and (.reason | contains("unavailable"))))
@@ -809,11 +834,23 @@ mkdir batched
     "$bin" sync >/dev/null
     "$bin" add "Replacement" --type fact --supersedes "$initial" >/dev/null
     echo two >shared
+    GIT_TRACE2_EVENT="$tmp/hash-calls" "$bin" doctor --stale --json >../hashed-report
+    test ! -s ../hash-calls
+    for record in .lorebin/records/*/RECORD.md; do
+        sed '/^- Observed file: /d' "$record" >../unhashed
+        cp ../unhashed "$record"
+    done
+    "$bin" sync >/dev/null
     GIT_TRACE2_EVENT="$tmp/calls" "$bin" doctor --stale --json >../batched-report
+    cmp ../hashed-report ../batched-report
     jq -e --arg initial "$initial" '.result | length == 99 and all(.id != $initial and .changed[0].name == "shared")' ../batched-report >/dev/null
     jq -se '[.[] | select(.event == "start")] | length > 0 and length <= 4' ../calls >/dev/null
     GIT_TRACE2_EVENT="$tmp/search-calls" "$bin" recall --broad shared --titles --limit 1 >/dev/null
     test ! -s ../search-calls
+    work=$("$bin" add "Finish with a check" --file shared)
+    claim=$("$bin" claim "$work" --json | jq -r '.result.attempt.id')
+    "$bin" finish "$claim" --verified now --message 'Checked.' >/dev/null
+    "$bin" show "$work" --full --json | jq -e '.result.checks[0].observed.files | length == 1 and .[0].path == "shared"' >/dev/null
 )
 
 mkdir projects

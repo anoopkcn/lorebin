@@ -240,6 +240,12 @@ const Batch = struct {
     dates: verification.Files = .empty,
     history: bool = false,
     since: ?Str = null,
+    contents: std.StringHashMapUnmanaged(verification.Content) = .empty,
+
+    fn checkedFile(batch: Batch, check: verification.Check, path: Str) ?verification.CheckedFile {
+        if (batch.options.staged or batch.options.since != null) return null;
+        return check.observed.fileAt(path);
+    }
 
     fn track(batch: *Batch, hash: Str, name: Str) !void {
         const arena = batch.project.arena;
@@ -257,7 +263,10 @@ const Batch = struct {
                 if (verification.relativePath(path) == null) continue;
                 if (batch.since) |hash| try batch.track(hash, path);
                 if (base.check) |check| {
-                    if (check.observed.local_edits == false) try batch.track(check.observed.commit orelse continue, path);
+                    if (batch.checkedFile(check, path) != null) {
+                        const content = try batch.contents.getOrPut(project.arena, path);
+                        if (!content.found_existing) content.value_ptr.* = try verification.readContent(project, path);
+                    } else if (check.observed.local_edits == false) try batch.track(check.observed.commit orelse continue, path);
                 } else {
                     const cutoff = verification.nextMidnight(base.verified orelse continue) orelse continue;
                     earliest = @min(earliest, cutoff);
@@ -326,6 +335,20 @@ const Batch = struct {
     fn compareFile(batch: Batch, c: *Conditions, base: Baseline, path: Str) !void {
         if (verification.relativePath(path) == null) return c.input(.unknown, path, "invalid input path", false);
         if (base.check) |check| {
+            if (batch.checkedFile(check, path)) |saved| return switch (batch.contents.get(path).?) {
+                .hash => |hash| if (saved.hash == null)
+                    c.input(.changed, path, "added since check", false)
+                else if (mem.eql(u8, hash, saved.hash.?))
+                    c.input(.unchanged, path, "matches checked content", false)
+                else
+                    c.input(.changed, path, "changed since check", false),
+                .missing => if (saved.hash == null)
+                    c.input(.unknown, path, "missing when checked", false)
+                else
+                    c.input(.changed, path, "removed", false),
+                .unsupported => c.input(.changed, path, "changed since check", false),
+                .unreadable => c.input(.unknown, path, "unavailable", false),
+            };
             if (check.observed.local_edits == true) return c.input(.unknown, path, "check included local edits", false);
             if (check.observed.commit) |hash| {
                 if (check.observed.local_edits == null) return c.input(.unknown, path, "local edits at check unknown", false);
