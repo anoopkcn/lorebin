@@ -621,8 +621,6 @@ pub fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool)
         candidate.reasons = hit.reasons;
     }
     if (text_recall and request.max_hits == null) {
-        const filtered = request.kind != null or request.tag != null or request.status != null;
-        if (!filtered and !recall_query.covered(query.*, entries.values(), try recordCount(db))) return .{ .order = &.{}, .omitted = 0 };
         if (!recall_query.weigh(query.*, entries.values())) return .{ .order = &.{}, .omitted = 0 };
         if (query.isQuestion()) try addRelevance(db, expression, &entries);
     }
@@ -632,13 +630,6 @@ pub fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool)
     var ranked = try retrieval.rank(arena, entries, replacements, request.file, request.budget, .{ .rows = reader, .scorer = &scorer }, single);
     ranked.correction = correction;
     return ranked;
-}
-
-fn recordCount(db: *sql.sqlite3) !usize {
-    const stmt = try prepare(db, "SELECT count(*) FROM records");
-    defer _ = sql.sqlite3_finalize(stmt);
-    if (!try step(stmt)) return error.CorruptIndex;
-    return @intCast(sql.sqlite3_column_int64(stmt, 0));
 }
 
 fn addRelevance(db: *sql.sqlite3, expression: Str, entries: *retrieval.Candidates) !void {
@@ -931,25 +922,6 @@ test "a question ranks a rare word above common words in a title" {
     defer _ = sql.sqlite3_close(db);
     const ranked = try matches(db, project, .{ .text = "Which quota limits the import job report", .budget = .{ .recall = .{ .limit = 3 } } }, false);
     try testing.expectEqualStrings(wanted.id, ranked.order[0].id);
-}
-
-test "a question with little in common with any record returns nothing in a larger project" {
-    const testing = std.testing;
-    var tmp: TestProject = undefined;
-    const project = try tmp.open();
-    defer tmp.close();
-    const request: Query = .{ .text = "Which plaster primer covers the kitchen report", .budget = .{ .recall = .{ .limit = 3 } } };
-    for (0..8) |_| _ = try project.createRecord(null, "Import report", .fact, "\nThe worker covers every row.\n");
-    _ = try sync.refresh(project, &.{});
-    for ([_]usize{ 0, 32 }) |more| {
-        for (0..more) |_| _ = try project.createRecord(null, "Import report", .fact, "\nThe worker covers every row.\n");
-        _ = try sync.refresh(project, &.{});
-        const db = try begin(try cachePath(project), .existing);
-        defer _ = sql.sqlite3_close(db);
-        try testing.expectEqual(more == 0, (try matches(db, project, request, false)).order.len != 0);
-        const known: Query = .{ .text = "Which worker covers every imported row", .budget = request.budget };
-        try testing.expectEqual(3, (try matches(db, project, known, false)).order.len);
-    }
 }
 
 test "previews preserve identifier matches, shared fields and linked records" {
