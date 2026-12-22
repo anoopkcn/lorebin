@@ -54,6 +54,8 @@ fn trimWord(word: Str) Str {
 }
 
 pub fn common(word: Str) bool {
+    const longest = "should".len;
+    if (word.len > longest) return false;
     var words = mem.tokenizeScalar(u8, "a an the and or of for to from on in with is are was were am be been being do does did have has had why how what when where which who can could would should i my it this that these those", ' ');
     while (words.next()) |w| if (ascii.eqlIgnoreCase(word, w)) return true;
     return false;
@@ -276,7 +278,51 @@ pub const Evidence = struct {
     }
 };
 
+const ByteClass = enum { separator, word, upper, non_ascii };
+
+const byte_classes = blk: {
+    var classes: [256]ByteClass = @splat(.separator);
+    for (&classes, 0..) |*class, c| {
+        class.* = if (!ascii.isAscii(c)) .non_ascii else if (ascii.isUpper(c)) .upper else if (ascii.isAlphanumeric(c)) .word else .separator;
+    }
+    break :blk classes;
+};
+
+fn isWord(text: Str) bool {
+    for (text) |c| if (!ascii.isAlphanumeric(c)) return false;
+    return true;
+}
+
+fn findWord(text: Str, word: Str) ?usize {
+    if (word.len == 0) return 0;
+    if (word.len > text.len) return null;
+    const lanes = std.simd.suggestVectorLength(u8) orelse 16;
+    const Block = @Vector(lanes, u8);
+    const last = word.len - 1;
+    var i: usize = 0;
+    while (i + last + lanes <= text.len) : (i += lanes) {
+        const left: Block = text[i..][0..lanes].*;
+        const right: Block = text[i + last ..][0..lanes].*;
+        const hits = eitherCase(lanes, left, word[0]) & eitherCase(lanes, right, word[last]);
+        if (!@reduce(.Or, hits)) continue;
+        const starts: [lanes]bool = hits;
+        for (starts, 0..) |hit, lane| {
+            if (hit and ascii.eqlIgnoreCase(text[i + lane ..][0..word.len], word)) return i + lane;
+        }
+    }
+    return i + (ascii.findIgnoreCase(text[i..], word) orelse return null);
+}
+
+fn eitherCase(comptime lanes: comptime_int, block: @Vector(lanes, u8), c: u8) @Vector(lanes, bool) {
+    return (block == @as(@Vector(lanes, u8), @splat(ascii.toLower(c)))) |
+        (block == @as(@Vector(lanes, u8), @splat(ascii.toUpper(c))));
+}
+
 pub const Scorer = struct {
+    const TermMask = u64;
+    const max_masked_terms = @bitSizeOf(TermMask);
+    const max_known_word = 64;
+
     module: sql.fts5_tokenizer,
     tokenizer: ?*sql.Fts5Tokenizer = null,
     query: Query,
@@ -285,6 +331,11 @@ pub const Scorer = struct {
     weight: usize = 0,
     text: Str = "",
     collecting: ?*Term = null,
+    matching: ?*TermMask = null,
+    initials: std.StaticBitSet(256) = .empty,
+    edges: std.StaticBitSet(256) = .empty,
+    runs: std.ArrayList(Str) = .empty,
+    known: std.StringHashMapUnmanaged(TermMask) = .empty,
 
     fn initWorker(q: Query, api: *sql.fts5_api) !Scorer {
         var ctx: ?*anyopaque = null;
@@ -296,6 +347,7 @@ pub const Scorer = struct {
         @memset(scorer.best, .{});
         if (api.xFindTokenizer.?(api, "porter", &ctx, &scorer.module) != sql.SQLITE_OK or
             scorer.module.xCreate.?(ctx, null, 0, &scorer.tokenizer) != sql.SQLITE_OK) return error.IndexFailed;
+        scorer.markInitials();
         return scorer;
     }
 
@@ -307,7 +359,17 @@ pub const Scorer = struct {
             try scorer.scan(term.raw);
         }
         scorer.collecting = null;
+        scorer.markInitials();
         return scorer;
+    }
+
+    fn markInitials(s: *Scorer) void {
+        for (s.query.terms.items) |term| {
+            const stem = term.stem orelse continue;
+            if (stem.len != 0) s.initials.set(stem[0]);
+            s.edges.set(ascii.toLower(term.raw[0]));
+            s.edges.set(ascii.toLower(term.raw[term.raw.len - 1]));
+        }
     }
 
     pub fn deinit(s: *Scorer) void {
@@ -331,7 +393,9 @@ pub const Scorer = struct {
         } else {
             for (s.query.terms.items, 0..) |term, i| {
                 if (!mem.eql(u8, term.stem orelse continue, stem)) continue;
-                s.observe(i, word) catch return sql.SQLITE_NOMEM;
+                if (s.matching) |mask| {
+                    mask.* |= @as(TermMask, 1) << @intCast(i);
+                } else s.observe(i, word) catch return sql.SQLITE_NOMEM;
             }
         }
         return sql.SQLITE_OK;
@@ -343,35 +407,89 @@ pub const Scorer = struct {
         try best.positions.append(s.query.arena, word);
     }
 
+    fn scanWord(s: *Scorer, text: Str, plain: bool) !void {
+        if (!plain or text.len > max_known_word or s.query.terms.items.len > max_masked_terms) return s.scan(text);
+        if (!s.initials.isSet(ascii.toLower(text[0]))) return;
+        var mask = s.known.get(text) orelse blk: {
+            var found: TermMask = 0;
+            s.matching = &found;
+            defer s.matching = null;
+            try s.scan(text);
+            const arena = s.query.arena;
+            try s.known.put(arena, try arena.dupe(u8, text), found);
+            break :blk found;
+        };
+        while (mask != 0) : (mask &= mask - 1) try s.observe(@ctz(mask), text);
+    }
+
     fn fieldText(s: *Scorer, text: Str, field: Str, weight: usize) !void {
         if (text.len == 0) return;
         s.field = field;
         s.weight = weight;
-        var start: usize = 0;
-        for (1..text.len) |i| {
-            if (!identifierBoundary(text, i)) continue;
-            try s.scan(text[start..i]);
-            start = i;
+        s.runs.clearRetainingCapacity();
+        var has_case = false;
+        var pos: usize = 0;
+        while (pos < text.len) : (pos += 1) {
+            if (byte_classes[text[pos]] == .separator) continue;
+            var start = pos;
+            var run_start = pos;
+            var plain = true;
+            while (pos < text.len) : (pos += 1) switch (byte_classes[text[pos]]) {
+                .separator => break,
+                .word => {},
+                .upper => if (pos > start and identifierBoundary(text, pos)) {
+                    has_case = true;
+                    try s.scanWord(text[start..pos], plain);
+                    start = pos;
+                    plain = true;
+                },
+                .non_ascii => {
+                    plain = false;
+                    try s.keepRun(text[run_start..pos]);
+                    run_start = pos + 1;
+                },
+            };
+            try s.keepRun(text[run_start..pos]);
+            try s.scanWord(text[start..pos], plain);
         }
-        try s.scan(text[start..]);
-        const has_case = start != 0;
         for (s.query.terms.items, 0..) |term, i| {
-            if (term.stem != null and !has_case) continue;
-            var rest = text;
-            while (ascii.findIgnoreCase(rest, term.raw)) |pos| {
-                const end = pos + term.raw.len;
-                if ((pos == 0 or !ascii.isAlphanumeric(rest[pos - 1])) and
-                    (end == rest.len or !ascii.isAlphanumeric(rest[end])))
-                    try s.observe(i, rest[pos..end]);
-                rest = rest[end..];
+            if (term.stem == null) {
+                try s.observeText(i, text);
+            } else if (has_case) {
+                if (!isWord(term.raw)) {
+                    try s.observeText(i, text);
+                } else for (s.runs.items) |run| {
+                    if (run.len == term.raw.len) {
+                        if (ascii.eqlIgnoreCase(run, term.raw)) try s.observe(i, run);
+                    } else if (run.len >= 2 * term.raw.len) try s.observeText(i, run);
+                }
             }
         }
     }
 
+    fn observeText(s: *Scorer, i: usize, text: Str) !void {
+        const raw = s.query.terms.items[i].raw;
+        var rest = text;
+        while (findWord(rest, raw)) |pos| {
+            const end = pos + raw.len;
+            if ((pos == 0 or !ascii.isAlphanumeric(rest[pos - 1])) and
+                (end == rest.len or !ascii.isAlphanumeric(rest[end])))
+                try s.observe(i, rest[pos..end]);
+            rest = rest[end..];
+        }
+    }
+
+    fn keepRun(s: *Scorer, run: Str) !void {
+        if (run.len == 0) return;
+        if (s.edges.isSet(ascii.toLower(run[0])) or s.edges.isSet(ascii.toLower(run[run.len - 1])))
+            try s.runs.append(s.query.arena, run);
+    }
+
     pub fn scoreAll(s: *Scorer, io: std.Io, api: *sql.fts5_api, records: []const *const Record) ![]const Hit {
         const hits = try s.query.arena.alloc(Hit, records.len);
-        const max_workers = 4;
-        const count = @min(max_workers, @max(1, records.len / 64));
+        const max_workers = 8;
+        const cores = std.Thread.getCpuCount() catch 1;
+        const count = @min(max_workers, cores, @max(1, records.len / 64));
         var workers: [max_workers - 1]Scorer = undefined;
         var tasks: [max_workers - 1]std.Io.Future(ScoreError!void) = undefined;
         var started: usize = 0;
@@ -483,4 +601,55 @@ pub fn keyHeading(heading: Str) bool {
         if (ascii.startsWithIgnoreCase(heading, key)) return true;
     }
     return false;
+}
+
+test "term search and word reuse agree with a full tokenizer scan" {
+    const testing = std.testing;
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var db: ?*sql.sqlite3 = null;
+    defer _ = sql.sqlite3_close(db);
+    try testing.expectEqual(sql.SQLITE_OK, sql.sqlite3_open(":memory:", &db));
+    const api = try @import("index.zig").ftsApi(db.?);
+    const query = try parse(arena, "caches readCache relational cafe skies zürich dying v2 anan foo-bar");
+    var scorer = try Scorer.init(query, api);
+    defer scorer.deinit();
+    const pieces = [_]Str{ "Cache", "caching", "readCache", "READCache", "relate", "relational", "café", "CAFÉ", "sky", "skies", "Zürich", "zurich", "die", "dying", "v2", "V2x", "foo-bar", "FOO-BAR", "foo_bar", "—", "\xc3", "\x00", " ", ".", "\n", &@as([70]u8, @splat('a')), "anan", "Anan", "éCache", "cacheé" };
+    var random = std.Random.DefaultPrng.init(1);
+    for (0..2000) |_| {
+        var text: std.ArrayList(u8) = .empty;
+        for (0..random.random().uintLessThan(usize, 24)) |_| {
+            try text.appendSlice(arena, pieces[random.random().uintLessThan(usize, pieces.len)]);
+            if (random.random().boolean()) try text.append(arena, ' ');
+        }
+        for (query.terms.items) |term|
+            try testing.expectEqual(ascii.findIgnoreCase(text.items, term.raw), findWord(text.items, term.raw));
+        try scorer.beginRecord("");
+        scorer.field = "body";
+        scorer.weight = Weight.body;
+        var start: usize = 0;
+        for (1..@max(1, text.items.len)) |i| {
+            if (!identifierBoundary(text.items, i)) continue;
+            try scorer.scan(text.items[start..i]);
+            start = i;
+        }
+        try scorer.scan(text.items[start..]);
+        for (query.terms.items, 0..) |term, i| {
+            if (term.stem == null or start != 0) try scorer.observeText(i, text.items);
+        }
+        const expected = try arena.dupe(Evidence, scorer.best);
+        for (expected) |*best| best.positions.items = try arena.dupe(Str, best.positions.items);
+        const actual = try scorer.scorePassage(text.items);
+        for (actual, expected) |got, want| {
+            try testing.expectEqual(want.weight, got.weight);
+            try testing.expectEqual(want.exact, got.exact);
+            if (want.weight != 0) try testing.expectEqual(want.word.ptr, got.word.ptr);
+            try testing.expectEqual(want.positions.items.len, got.positions.items.len);
+            for (want.positions.items, got.positions.items) |a, b| {
+                try testing.expectEqual(a.ptr, b.ptr);
+                try testing.expectEqual(a.len, b.len);
+            }
+        }
+    }
 }
