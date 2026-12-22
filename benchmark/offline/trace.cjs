@@ -91,7 +91,7 @@ function answer(item, binaries, dir, home) {
     answers.push([name, 'given', lorebinTrace(read, start, kind)], [name, 'question', match ? lorebinTrace(read, match.record.id, kind) : []])
   }
   return answers.map(([method, wording, records]) => ({
-    area: 'trace', id: `trace-${item.id}-${item.variant}`, set: item.set, variant: item.variant, kind, method, wording, records, ...grade(item, records)
+    area: 'trace', id: `trace-${item.id}-${item.variant}`, set: item.set, split: item.split, variant: item.variant, kind, method, wording, records, ...grade(item, records)
   }))
 }
 

@@ -32,10 +32,12 @@ function comparison(rows, measures) {
 
 function traceTables(rows) {
   const authored = variant => row => row.wording === 'given' && row.variant === variant
-  const own = row => row.wording === 'given' && row.set === 'project'
+  const own = split => row => row.set === 'project' && row.split === split
   const question = row => row.wording === 'question'
   const groups = [['Complete links', authored('clean')], ['One needed link missing', authored('missing')], ['One wrong link added', authored('wrong')],
-    ['Project records', own], ['Question only, complete links', row => question(row) && row.variant === 'clean'], ['Question only, project records', row => question(row) && row.set === 'project']]
+    ['Project records, open half', row => row.wording === 'given' && own('open')(row)], ['Project records, held-out half', row => row.wording === 'given' && own('held')(row)],
+    ['Question only, complete links', row => question(row) && row.variant === 'clean'],
+    ['Question only, open half', row => question(row) && own('open')(row)], ['Question only, held-out half', row => question(row) && own('held')(row)]]
   const methods = Object.keys(names).filter(name => rows.some(row => row.method === name))
   const share = (name, test, part, whole) => {
     const chosen = rows.filter(row => row.method === name && test(row))

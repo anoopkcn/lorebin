@@ -69,9 +69,11 @@ Questions answered with every needed record and no others:
 | Complete links | 15/18 | 5/18 | 0/18 | 6/18 |
 | One needed link missing | 0/18 | 5/18 | 0/18 | 0/18 |
 | One wrong link added | 3/18 | 5/18 | 0/18 | 0/18 |
-| Project records | 5/10 | 1/10 | 0/10 | 1/10 |
+| Project records, open half | 5/10 | 1/10 | 0/10 | 1/10 |
+| Project records, held-out half | 5/14 | 1/14 | 0/14 | 3/14 |
 | Question only, complete links | 12/18 | 5/18 | 0/18 | 4/18 |
-| Question only, project records | 5/10 | 1/10 | 0/10 | 1/10 |
+| Question only, open half | 5/10 | 1/10 | 0/10 | 1/10 |
+| Question only, held-out half | 5/14 | 2/14 | 0/14 | 3/14 |
 
 Questions answered with every needed record:
 
@@ -80,9 +82,11 @@ Questions answered with every needed record:
 | Complete links | 18/18 | 5/18 | 10/18 | 13/18 |
 | One needed link missing | 2/18 | 5/18 | 10/18 | 1/18 |
 | One wrong link added | 18/18 | 5/18 | 10/18 | 13/18 |
-| Project records | 10/10 | 1/10 | 3/10 | 10/10 |
+| Project records, open half | 10/10 | 1/10 | 3/10 | 10/10 |
+| Project records, held-out half | 9/14 | 1/14 | 5/14 | 11/14 |
 | Question only, complete links | 14/18 | 5/18 | 8/18 | 12/18 |
-| Question only, project records | 7/10 | 1/10 | 2/10 | 5/10 |
+| Question only, open half | 7/10 | 1/10 | 2/10 | 5/10 |
+| Question only, held-out half | 9/14 | 2/14 | 5/14 | 10/14 |
 
 Needed records found, out of all needed records:
 
@@ -91,9 +95,11 @@ Needed records found, out of all needed records:
 | Complete links | 40/40 | 18/40 | 29/40 | 28/40 |
 | One needed link missing | 15/40 | 18/40 | 29/40 | 12/40 |
 | One wrong link added | 40/40 | 18/40 | 29/40 | 31/40 |
-| Project records | 22/22 | 4/22 | 10/22 | 22/22 |
+| Project records, open half | 22/22 | 4/22 | 10/22 | 22/22 |
+| Project records, held-out half | 22/36 | 12/36 | 19/36 | 26/36 |
 | Question only, complete links | 36/40 | 18/40 | 24/40 | 27/40 |
-| Question only, project records | 14/22 | 3/22 | 7/22 | 13/22 |
+| Question only, open half | 13/22 | 3/22 | 7/22 | 13/22 |
+| Question only, held-out half | 22/36 | 11/36 | 16/36 | 19/36 |
 
 Returned records that belong in the answer, out of all returned records:
 
@@ -102,14 +108,16 @@ Returned records that belong in the answer, out of all returned records:
 | Complete links | 40/47 | 18/40 | 29/175 | 28/44 |
 | One needed link missing | 15/23 | 18/40 | 29/175 | 12/23 |
 | One wrong link added | 40/62 | 18/40 | 29/175 | 31/66 |
-| Project records | 22/73 | 4/19 | 10/95 | 22/104 |
+| Project records, open half | 22/42 | 4/19 | 10/95 | 22/104 |
+| Project records, held-out half | 22/28 | 12/28 | 19/129 | 26/78 |
 | Question only, complete links | 36/40 | 18/40 | 24/175 | 27/47 |
-| Question only, project records | 14/42 | 3/20 | 7/95 | 13/70 |
+| Question only, open half | 13/22 | 3/20 | 7/95 | 13/70 |
+| Question only, held-out half | 22/28 | 11/28 | 16/129 | 19/44 |
 
 ## Cost
 
 | Records | Build | Index (ms) | Median recall (ms) | p95 recall (ms) | Mean printed bytes | Complete evidence |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 182 | Lorebin | 18 | 7.8 | 12.6 | 3176 | 25/36 |
-| 1000 | Lorebin | 25 | 8.8 | 13.5 | 3029 | 25/36 |
-| 10000 | Lorebin | 153 | 13.4 | 48.6 | 2979 | 24/36 |
+| 182 | Lorebin | 18 | 8.1 | 13.2 | 3176 | 25/36 |
+| 1000 | Lorebin | 25 | 8.9 | 13.7 | 3029 | 25/36 |
+| 10000 | Lorebin | 158 | 14.0 | 52.7 | 2979 | 24/36 |

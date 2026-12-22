@@ -77,9 +77,9 @@ Each question needs one to four memories that are connected to a known starting 
 | Set | Questions | Records |
 | --- | --- | --- |
 | Invented | 18 questions, each asked with complete links, with one needed link missing and with one wrong link added | 42 invented memories with near-duplicates on the same topics |
-| Project | 10 questions about Lorebin's own development | Every record at the pinned commit |
+| Project | 24 questions about Lorebin's own development, 14 of them held out | Every record at the pinned commit |
 
-The answer key follows what the [trace cases](cases/trace.json) say, not how they are linked. We checked it by giving the texts without any links to a separate reader, a language model that did not see our answers. The same kind of reader set the key for the project questions. Memories that the reader called optional count neither for nor against a method.
+The answer key follows what the [trace cases](cases/trace.json) say, not how they are linked. We checked it by giving the texts without any links to a separate reader, a language model that did not see our answers. The same kind of reader set the key for the project questions. Memories that the reader called optional count neither for nor against a method. A fixed seed chose the starting memories of 18 held-out questions, and we wrote the questions before changing how traces work. Four had no clear answer in the texts, so we left them out. Do not use the remaining 14 to tune traces.
 
 | Method | How it answers |
 | --- | --- |
