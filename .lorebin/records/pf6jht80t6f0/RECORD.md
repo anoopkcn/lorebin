@@ -2,9 +2,12 @@
 
 - TYPE: fact
 - CREATED: 2026-12-18T18:13:12.947Z
-- UPDATED: 2026-12-18T18:13:12.947Z
+- UPDATED: 2026-12-22T01:05:00.071Z
 - FILES: tests/benchmark/design/README.md
-- BASED-ON: 2abqsybe1jn8, 876e4h95ncv7, ygj5pzq5495z, gcztq9hvsa9x
+- BASED-ON: 876e4h95ncv7, gcztq9hvsa9x
+- ACTION: {"id":"create","action":"create","revision":"a08da3ec2346dc78573d678e583bea64fa9a98fa2225ecc7d5f029e4c20fa7c1","created":{"at":"2026-12-18T18:13:12.947Z"},"data":{}}
+- ACTION: {"id":"6v2vd4x5zjng","action":"edit","revision":"6f37540725d5e5053cf61146de2094292a0b99694797a954e8c6fdfb70946bfc","created":{"at":"2026-12-22T01:05:00.059Z","actor":"akc"},"data":{}}
+- ACTION: {"id":"mbaspgn687kj","action":"edit","revision":"3c292be28e9c6759fc9e5733b21a3935cf26d6134366999d488f1364f520bb20","created":{"at":"2026-12-22T01:05:00.071Z","actor":"akc"},"data":{}}
 
 A record carries a stable identity and revision. An observation can identify a producing run and event. An attempt identifies the worker entitled to publish. Keep authorized work separate from suggestions. Treat outside observations as leads and save a local reproduction before using them to change local policy.
 
