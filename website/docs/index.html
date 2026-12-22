@@ -242,7 +242,7 @@
       <p>Start with the fact whose conditions changed. The first command finds direct neighbors linked by <code>assumes</code>. The second follows the effects of the change further.</p>
       <pre class="commands"><code><b>lorebin</b> show <var>memory-budget</var> <span class="option">--relation</span> assumes
 <b>lorebin</b> show <var>memory-budget</var> <span class="option">--impact</span></code></pre>
-      <p>The rule depends on the old budget, and the task implements that rule. Repeat the measurement before raising the limit. The trace leaves both records unchanged. Add <code>--depth 1</code> to either <code>--impact</code> or <code>--explain</code> to stop after one step.</p>
+      <p>The rule depends on the old budget, and the task implements that rule. Repeat the measurement before raising the limit. The trace leaves both records unchanged. Add <code>--depth 1</code> to either <code>--impact</code> or <code>--explain</code> to stop after one step. A trace takes at most one step along <code>source</code> links. Add <code>--relation source</code> to follow them all the way.</p>
       <h3 id="citations">Cite an exact revision</h3>
       <p>Use <code>based-on</code> when you need to preserve the precise measurement behind a conclusion. Read <code>.result.record.revision</code> from the note, then use that value in place of <code>HASH</code>. The example previews the citation.</p>
       <pre class="commands"><code><b>lorebin</b> show <var>batch-test</var> <span class="option">--json</span></code></pre>

@@ -47,7 +47,7 @@ Use `lorebin show ID --full --json` for a saved record. An ID, unique prefix or 
 
 Use `lorebin timeline ID --json` for live ownership in `.result.claim`. The timeline in `show` contains saved actions only. Use `show ID --history` for saved revisions and task attempts.
 
-Use `show ID --explain` to trace the reasons behind a memory. If a fact changes, use `show FACT --relation assumes` to find rules that assume it. Use `show FACT --impact` to follow the effects further, including tasks that implement those rules. Each `via` entry preserves the original link direction. Traces skip pins to older revisions.
+Use `show ID --explain` to trace the reasons behind a memory. If a fact changes, use `show FACT --relation assumes` to find rules that assume it. Use `show FACT --impact` to follow the effects further, including tasks that implement those rules. Each `via` entry preserves the original link direction. A trace goes no further than one step along `source` links. Add `--relation source` to follow them all the way. Traces skip pins to older revisions.
 
 Use `doctor --advice --json` to check for broken links, misspelled fields and mismatched exceptions in `.result.issues` and review evidence gaps, contradictions or superseded assumptions in `.result.advice`. Advice alone leaves the exit status at zero.
 

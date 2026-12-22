@@ -319,6 +319,7 @@ const Edge = struct {
 const Step = struct {
     depth: usize,
     via: ?Edge = null,
+    ends: bool = false,
 };
 
 const Filter = struct {
@@ -331,14 +332,27 @@ const Filter = struct {
     }
 };
 
-const Queue = std.StringArrayHashMapUnmanaged(Step);
+const Queue = struct {
+    const Visit = struct { id: Str, depth: usize };
+    arena: mem.Allocator,
+    any_source: bool,
+    found: std.StringArrayHashMapUnmanaged(Step) = .empty,
+    pending: std.ArrayList(Visit) = .empty,
 
-fn enqueue(arena: mem.Allocator, queue: *Queue, id: Str, next: Str, kind: Record.Relation, outgoing: bool, depth: usize) !void {
-    if (queue.contains(next)) return;
-    const neighbor = try arena.dupe(u8, next);
-    const via = Edge{ .source = if (outgoing) id else neighbor, .relation = kind.verb(), .target = if (outgoing) neighbor else id };
-    try queue.put(arena, neighbor, .{ .depth = depth, .via = via });
-}
+    fn add(queue: *Queue, id: Str, next: Str, kind: Record.Relation, outgoing: bool, depth: usize) !void {
+        const ends = kind == .SOURCE and !queue.any_source;
+        if (ends and depth > 1) return;
+        if (queue.found.getPtr(next)) |step| {
+            if (!step.ends or ends) return;
+            step.ends = false;
+            return queue.pending.append(queue.arena, .{ .id = queue.found.getKey(next).?, .depth = depth });
+        }
+        const neighbor = try queue.arena.dupe(u8, next);
+        const via = Edge{ .source = if (outgoing) id else neighbor, .relation = kind.verb(), .target = if (outgoing) neighbor else id };
+        try queue.found.put(queue.arena, neighbor, .{ .depth = depth, .via = via, .ends = ends });
+        if (!ends) try queue.pending.append(queue.arena, .{ .id = neighbor, .depth = depth });
+    }
+};
 
 const Indexed = struct {
     edges: *sql.sqlite3_stmt,
@@ -346,7 +360,7 @@ const Indexed = struct {
     rows: metadata.Rows,
     filter: Filter,
 
-    fn expand(store: Indexed, arena: mem.Allocator, queue: *Queue, id: Str, level: usize) !void {
+    fn expand(store: Indexed, queue: *Queue, id: Str, level: usize) !void {
         try sqlite.check(sql.sqlite3_reset(store.edges));
         try sqlite.bind(store.edges, 1, id);
         while (try sqlite.step(store.edges)) {
@@ -354,7 +368,7 @@ const Indexed = struct {
             const kind = std.meta.stringToEnum(Record.Relation, try sqlite.column(store.edges, 1)) orelse return error.CorruptIndex;
             if (!store.filter.follows(kind, outgoing)) continue;
             const next = try sqlite.column(store.edges, if (outgoing) 2 else 0);
-            try enqueue(arena, queue, id, next, kind, outgoing, level);
+            try queue.add(id, next, kind, outgoing, level);
         }
     }
 
@@ -371,9 +385,9 @@ const InMemory = struct {
     catalog: Catalog,
     edges: std.StringHashMapUnmanaged(std.ArrayList(Neighbor)) = .empty,
 
-    fn expand(store: InMemory, arena: mem.Allocator, queue: *Queue, id: Str, level: usize) !void {
+    fn expand(store: InMemory, queue: *Queue, id: Str, level: usize) !void {
         const neighbors = store.edges.get(id) orelse return;
-        for (neighbors.items) |next| try enqueue(arena, queue, id, next.id, next.kind, next.outgoing, level);
+        for (neighbors.items) |next| try queue.add(id, next.id, next.kind, next.outgoing, level);
     }
 
     fn read(store: InMemory, _: mem.Allocator, id: Str) !Record {
@@ -391,27 +405,29 @@ const Trace = struct {
     limit: usize,
 
     fn walk(trace: Trace, store: anytype, history: Replacements) !Result {
-        var queue: Queue = .empty;
-        try queue.put(trace.arena, trace.id, .{ .depth = 0 });
+        var queue: Queue = .{ .arena = trace.arena, .any_source = trace.filter.relation == .SOURCE };
+        try queue.found.put(trace.arena, trace.id, .{ .depth = 0 });
+        try queue.pending.append(trace.arena, .{ .id = trace.id, .depth = 0 });
         var i: usize = 0;
-        while (i < queue.count()) : (i += 1) {
-            const level = queue.values()[i].depth;
-            if (level >= trace.depth) break;
-            try store.expand(trace.arena, &queue, queue.keys()[i], level + 1);
+        while (i < queue.pending.items.len) : (i += 1) {
+            const visit = queue.pending.items[i];
+            if (visit.depth >= trace.depth) break;
+            try store.expand(&queue, visit.id, visit.depth + 1);
         }
+        const found = queue.found;
         const skip = @intFromBool(trace.filter.direction == .direct);
-        const matches = try trace.arena.alloc(Node, @min(trace.limit, queue.count() - skip));
+        const matches = try trace.arena.alloc(Node, @min(trace.limit, found.count() - skip));
         const bases = try trace.arena.alloc(evidence.Baseline, matches.len);
         for (matches, 0..) |*node, j| {
-            const record = try store.read(trace.arena, queue.keys()[j + skip]);
+            const record = try store.read(trace.arena, found.keys()[j + skip]);
             node.* = Node.init(&record, history, model.compare(record.conditions, trace.context.conditions));
-            const step = queue.values()[j + skip];
+            const step = found.values()[j + skip];
             node.depth = step.depth;
             node.via = step.via;
             bases[j] = try .fromRecord(trace.arena, record);
         }
         try trace.context.assess(matches, bases);
-        return .{ .matches = matches, .omitted = queue.count() - skip - matches.len };
+        return .{ .matches = matches, .omitted = found.count() - skip - matches.len };
     }
 
     fn indexed(db: *sql.sqlite3, trace: Trace) !Result {

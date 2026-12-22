@@ -236,3 +236,29 @@ jq -e '.result.issues | length==2 and all(.line>1) and any(.reason|contains("ass
 "$bin" unlink split assumes retained >/dev/null
 "$bin" unlink ship requires peak >/dev/null
 "$bin" doctor
+
+mkdir "$tmp/sources"
+cd "$tmp/sources"
+"$bin" project --init >/dev/null
+root=$("$bin" add 'Measured loss' --type note)
+near=$("$bin" add 'Loss review' --type fact --source "$root")
+far=$("$bin" add 'Unrelated follow-up' --type fact --source "$near")
+rule=$("$bin" add 'Limit from the review' --type rule --link "$near")
+found() {
+    want=$1
+    shift
+    "$bin" show "$@" --json | jq -e --argjson want "$want" '.result.matches | map(.record.id) | sort == ($want | sort)' >/dev/null
+}
+ids() { printf '%s\n' "$@" | jq -R . | jq -sc .; }
+found "$(ids "$root" "$near")" "$root" --impact
+found "$(ids "$root" "$near" "$far")" "$root" --impact --relation source
+found "$(ids "$far" "$near")" "$far" --explain
+found "$(ids "$rule" "$near")" "$rule" --explain
+claim=$("$bin" add 'Loss is confirmed' --type fact)
+"$bin" link "$root" supports "$claim" >/dev/null
+"$bin" link "$claim" qualifies "$near" >/dev/null
+found "$(ids "$root" "$near" "$claim" "$rule")" "$root" --impact
+"$bin" show "$root" --impact --json >traced
+mv .lorebin/cache "$tmp/sources-index"
+: >.lorebin/cache
+"$bin" show "$root" --impact --json | cmp - traced

@@ -188,7 +188,7 @@ lorebin show batch-limit --explain
 lorebin show retained --relation assumes
 ```
 
-`--impact` follows a change. `--explain` follows the reasons behind a memory. Each trace shows the first link that reached each memory in its original direction. Use `--depth` to limit the number of steps. Use `--relation` on its own for direct neighbors in either direction.
+`--impact` follows a change. `--explain` follows the reasons behind a memory. Each trace shows the first link that reached each memory in its original direction. A trace follows a `source` link only from the memory you name and stops there, because `source` says where a memory came from and not whether it depends on it. To follow the whole chain of sources, add `--relation source` to either option. Use `--depth` to limit the number of steps. Use `--relation` on its own for direct neighbors in either direction.
 
 ### Choose a verb
 

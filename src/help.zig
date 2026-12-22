@@ -828,6 +828,8 @@ pub fn command(cmd: Command) Page {
             \\rules. Use --tool and --dependency to compare versions.
             \\Use --impact to see what may need review. Via shows the original
             \\direction of each link. A trace skips pins to older revisions.
+            \\It takes at most one step along source links. Use --relation source
+            \\with --explain or --impact to follow them all the way.
             \\Use --relation alone for direct links in either direction.
             \\See 'lorebin link --help' for the link verbs.
             \\
