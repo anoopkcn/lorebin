@@ -70,8 +70,8 @@ test "$(grep -Ec '^  (status|verify)( |$)' help)" = 0
 grep -Fq -- '[--inbox]' help
 grep -Fq -- '[--outbox]' help
 test "$(grep -Eic 'propos|--suggest|--sent|--both' help)" = 0
-reject 2 local_bin add "Retired alias" -m message
-reject 2 local_bin list -n 2
+reject 2 local_bin add "Retired alias" -e
+reject 2 local_bin list -a
 reject 2 local_bin policy show
 reject 2 local_bin policy --grant dev --role worker --revoke dev
 reject 2 local_bin project --join host --leave

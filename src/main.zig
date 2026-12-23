@@ -61,7 +61,7 @@ const Args = struct {
                 flag_end = values.items.len;
                 continue;
             }
-            values.appendAssumeCapacity(arg);
+            values.appendAssumeCapacity(if (flag_end == null) commands.longFlag(arg) else arg);
         }
         return .{ .values = values, .flag_end = flag_end orelse values.items.len };
     }

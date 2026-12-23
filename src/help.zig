@@ -38,14 +38,21 @@ pub const Page = struct {
     globals: []const Option,
 };
 
+fn optionLabel(comptime syntax: Str) Str {
+    for (commands.short_flags) |flag| {
+        if (mem.eql(u8, syntax, flag[1]) or mem.startsWith(u8, syntax, flag[1] ++ " ")) return flag[0] ++ ", " ++ syntax;
+    }
+    return syntax;
+}
+
 fn optionList(comptime options: []const Option) Str {
     var width: usize = 0;
     for (options) |opt| {
-        if (opt[1].len != 0) width = @max(width, opt[0].len);
+        if (opt[1].len != 0) width = @max(width, optionLabel(opt[0]).len);
     }
     var rows: Str = "";
     for (options) |opt| {
-        const label = opt[0];
+        const label = optionLabel(opt[0]);
         rows = rows ++ "  " ++ label;
         if (opt[1].len != 0) rows = rows ++ spaces[0 .. width + 2 - label.len] ++ opt[1];
         rows = rows ++ "\n";
@@ -203,6 +210,12 @@ pub fn extra(cmd: Command) ?Extra {
     };
 }
 
+const short_options = blk: {
+    var options: [commands.short_flags.len]Option = undefined;
+    for (&options, commands.short_flags) |*option, flag| option.* = .{ flag[0], flag[1] };
+    break :blk options;
+};
+
 pub const all = blk: {
     @setEvalBranchQuota(500000);
     var text: Str = "Usage: lorebin <command> [arguments] [options]\n\n";
@@ -216,7 +229,7 @@ pub const all = blk: {
         "\n  A record contains a memory and its timeline. TYPE is the memory type.\n" ++
         "  Use --plan NAME to plan an action. ACTION is the ID returned by --plan.\n" ++
         "\nLink verbs (VERB):\n" ++
-        link_verbs ++ "\n\nGlobal options:\n" ++ optionList(&menu_options);
+        link_verbs ++ "\n\nShort flags:\n" ++ optionList(&short_options) ++ "\nGlobal options:\n" ++ optionList(&menu_options);
 };
 
 fn checkWidth(text: Str) !void {

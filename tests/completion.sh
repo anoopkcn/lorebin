@@ -23,7 +23,7 @@ awk '
 ' reference >commands
 
 globals() {
-    awk '/^Global options:/ {show=1} show && /^  --/ {print $1}'
+    awk '/^Global options:/ {show=1} show {sub(/^  -[a-z], /, "  ")} show && /^  --/ {print $1}'
 }
 
 { cat commands; globals <reference; } | sort -u >root

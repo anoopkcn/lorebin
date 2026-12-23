@@ -85,8 +85,16 @@ grep -Fq -- '--titles' reference
 expect_error 2 unknown
 expect_error 2 unknown --help
 expect_error 2 --help --all --all
-expect_error 2 -h
-expect_error 2 project --init -h
+"$bin" --help >long
+"$bin" -h | cmp - long
+"$bin" --help --all >long
+"$bin" -h --all | cmp - long
+"$bin" --version >long
+"$bin" -v | cmp - long
+"$bin" project --init -h >help
+"$bin" project --help | cmp - help
+test ! -e .lorebin
+expect_error 2 -x
 for command in add list show edit link unlink remove recall accept dismiss review draft timeline claim report finish reopen resolve project policy serve sync doctor query skill completion; do
     "$bin" "$command" --help >help
     "$bin" --root missing "$command" --help --json | jq -j .result | cmp - help
@@ -109,6 +117,34 @@ grep -q -- '--since' help
 grep -q -- '--limit' help
 test ! -e missing
 test ! -e .lorebin
+
+"$bin" edit --help | grep -q '^  -a, --append SECTION'
+"$bin" list --help | grep -q '^  -r, --reverse '
+mkdir -p short
+(
+    cd short
+    "$bin" project --init >/dev/null
+    first=$("$bin" add "Cache note" -t note -f src/cache.zig -m "Cache body")
+    "$bin" add "Cache fact" --type fact --file src/cache.zig --message "Cache fact body" >/dev/null
+    "$bin" edit "$first" -a Findings -m "Short text"
+    "$bin" show "$first" --format markdown >record
+    grep -q '^- TYPE: note$' record
+    grep -q '^Cache body$' record
+    grep -q '^## Findings$' record
+    grep -q '^Short text$' record
+    "$bin" list --records --reverse --limit 1 --type note --file src/cache.zig --json >long
+    "$bin" list --records -r -n 1 -t note -f src/cache.zig --json | cmp - long
+    jq -e --arg id "$first" '.result | length == 1 and .[0].id == $id' long >/dev/null
+    "$bin" recall --brief --limit 1 cache --json >long
+    "$bin" recall -b -n 1 cache --json | cmp - long
+    "$bin" show "$first" --brief >long
+    "$bin" show "$first" -b | cmp - long
+    literal=$("$bin" add -t note -- -m)
+    "$bin" show "$literal" --json | jq -e '.result.record.title == "-m"' >/dev/null
+    expect_error 2 add "Missing text" -m -t note
+    expect_error 2 list -v
+    expect_error 2 list -a
+)
 
 mkdir -p location/src
 (

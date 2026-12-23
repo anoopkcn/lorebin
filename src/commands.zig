@@ -91,6 +91,23 @@ pub fn choicesExcept(comptime E: type, comptime separator: Str, comptime exclude
     return result;
 }
 
+pub const short_flags = [_]struct { Str, Str }{
+    .{ "-h", "--help" },
+    .{ "-v", "--version" },
+    .{ "-a", "--append" },
+    .{ "-n", "--limit" },
+    .{ "-m", "--message" },
+    .{ "-r", "--reverse" },
+    .{ "-b", "--brief" },
+    .{ "-f", "--file" },
+    .{ "-t", "--type" },
+};
+
+pub fn longFlag(arg: Str) Str {
+    for (short_flags) |flag| if (std.mem.eql(u8, arg, flag[0])) return flag[1];
+    return arg;
+}
+
 pub const Shell = enum { bash, zsh, fish };
 pub const TaskStatus = enum { open, closed };
 
