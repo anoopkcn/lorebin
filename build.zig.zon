@@ -1,7 +1,7 @@
 .{
     .name = .lorebin,
     .fingerprint = 0xf2547301d29adb34,
-    .version = "0.17.2",
+    .version = "0.17.3",
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
         .sqlite = .{
