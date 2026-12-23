@@ -121,11 +121,29 @@ pub fn generate(arena: mem.Allocator, shell: commands.Shell) !Str {
     return result.written();
 }
 
+fn aliases(comptime fish: bool) Str {
+    comptime var text: Str = "";
+    inline for (commands.short_flags) |flag| {
+        text = text ++ if (fish)
+            "            case " ++ flag[0] ++ "\n                set word " ++ flag[1] ++ "\n"
+        else
+            "      " ++ flag[0] ++ ") word=" ++ flag[1] ++ " ;;\n";
+    }
+    return text;
+}
+
+const shell_aliases = aliases(false);
+const fish_aliases = aliases(true);
+
 const shell_start =
     \\  local topic='' word choices='' pos=0 help='' view=''
     \\  for word in "${input[@]}"; do
     \\    [[ $word == -- ]] && return 0
     \\    if [[ -n $choices ]]; then choices=''; continue; fi
+    \\    case $word in
+    \\
+++ shell_aliases ++
+    \\    esac
     \\    case $word in
     \\      --version) return 0 ;;
     \\      --help) help=1 ;;
@@ -163,6 +181,10 @@ const fish_start =
     \\        if test -n "$choices"
     \\            set choices ''
     \\            continue
+    \\        end
+    \\        switch "$word"
+    \\
+++ fish_aliases ++
     \\        end
     \\        switch "$word"
     \\            case --version

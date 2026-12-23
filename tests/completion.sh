@@ -87,9 +87,15 @@ for shell in bash zsh fish; do
         compare "$cmd.expected" --root list "$cmd"
     done <commands
     expect '--all' --help
+    expect '--all' -h
+    expect '' -v
     expect '' add --
     expect '' add --tag
     expect 'task note fact rule' --agent recall add --type
+    expect 'task note fact rule' add -t
+    expect '' add -m
+    expect '' list -n
+    expect "$verbs $(cat link.expected)" link -h SOURCE
     expect 'human independent both' add --review
     expect 'task note' policy --type
     expect 'none metric command subject' policy --acceptance automatic --require
