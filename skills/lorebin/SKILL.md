@@ -160,10 +160,12 @@ Use `lorebin list` for open tasks and incoming suggestions. For a status request
 
 Use `add TITLE --link TASK` to create work that requires a prerequisite task to close first. Use `--require-check` for a passing check and `--review human`, `independent` or `both` for review of a task's result.
 
-1. For authorized work, run `lorebin claim TASK --request-id KEY --json`. Use `.result.attempt.id` as `CLAIM` and `.result.attempt.task` as `TASK`. Omit the task only to take the next eligible job. `.result.empty` means a poll took nothing. Renew a live lease with `claim CLAIM --renew`.
+1. For authorized work, run `lorebin claim TASK --request-id KEY --json`. Use `.result.attempt.id` as `CLAIM` and `.result.attempt.task` as `TASK`. Omit the task only to take the next eligible job. `.result.empty` means a poll took nothing. Renew a live lease with `claim CLAIM --renew`. A lease lasts 900 seconds by default. For longer work, add `--lease SECONDS` when claiming or renewing.
 2. Read `show TASK --handoff`. Run the check or use a verified result supplied for this attempt. Save a note with `report CLAIM --check passed --metric rows=2 --message TEXT --json` using the actual outcome and measurements. Confirm the report with `show REPORT --format markdown` using `.result.id`.
 3. If a check is required, the latest check on this attempt must have passed and its report must be unchanged. Use `finish CLAIM --message TEXT --json` and include `--commit HASH` for committed work. To hand off a failure, report `--check failed` with the evidence, then `claim CLAIM --release --reason TEXT`. Confirm release and leave other claims alone.
 4. Check `show TASK --full --json`. Only `.result.record.status` equal to `CLOSED` means the task is done. Read `.result.workflow.phase` for pending review.
+
+If new evidence shows that a closed task is not done, use `reopen TASK --revision HASH` when the request allows it. Add the evidence with `edit TASK --append Findings --message TEXT` and claim the task again before working on it.
 
 For `submitted`, inspect the submission and its evidence. With human approval for this exact result, use `accept TASK --revision HASH`. Request changes with `review TASK --request --revision HASH --message TEXT`. For `review`, a different worker uses `claim --review`, checks the submitted commit and reports a passing check on the new claim before finishing. A failed independent check followed by release returns the task for changes. For `changes_requested`, reclaim the same task and submit fresh evidence.
 
@@ -188,12 +190,15 @@ Read incoming suggestions with `list --inbox` and sent ones with `list --outbox`
 
 - Use `review SUGGESTION --message TEXT` for a private assessment, `--request` to ask the sender for changes or `--reply` to respond.
 - For one approved item, use `accept SUGGESTION --type TYPE --json`. Respect disabled acceptance. Rules need separate approval and `--type rule`. On a shared project, editors and owners can approve a rule, but only the owner can approve one that replaces or overrides another. Preview automatic batches with `accept --automatic --dry-run`. Keep unrelated suggestions pending.
+- To decline a suggestion when the user or project owner has decided against it, use `dismiss SUGGESTION --message TEXT` and give the reason. To retract one you sent to another project, use `dismiss SUGGESTION --withdraw --message TEXT` from the sending project.
 - Confirm acceptance with `show SUGGESTION --history --json`. Read the new memory using `.result.record_id` from history. Use the memory ID for subsequent work.
 - To merge into a standalone task or fact, inspect `accept SUGGESTION --into ID --preview --json`. Apply its `.result.revision` with `--revision HASH` in place of `--preview` in the same checkout, branch and commit.
 
 ### Drafts and edits
 
-Inspect `list --drafts` and `show DRAFT --json` for the target, base and proposed content. A new draft can go to review with `draft --submit DRAFT --inbox`. Submit an authorized direct change with `draft --submit DRAFT`. An edit draft requires the original base and cannot go to the inbox.
+Correct outdated text in place so a later reader does not find two conflicting answers. Use `edit ID --replace SECTION --message TEXT` to rewrite a section or `edit ID --clear SECTION` to remove it with its subsections. Read the section first and pass `--revision HASH`. Use `--add-tag`, `--remove-tag`, `--add-file` and `--remove-file` to keep tags and paths current. If the conclusion itself changed, save a new memory and link it with `supersedes`.
+
+Inspect `list --drafts` and `show DRAFT --json` for the target, base and proposed content. A new draft can go to review with `draft --submit DRAFT --inbox`. Submit an authorized direct change with `draft --submit DRAFT`. Delete a draft you created and no longer need with `draft --discard DRAFT`. An edit draft requires the original base and cannot go to the inbox.
 
 On a stale edit (exit 5), compare `show ID --revision BASE --format markdown` with the current record. Keep the original draft. Prepare a new private edit against the current record revision with only the intended changes. Verify its target, base and content, including concurrent edits.
 
