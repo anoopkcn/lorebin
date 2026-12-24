@@ -26,7 +26,7 @@ pub fn runList(init: std.process.Init, args: *Args, project: Project, out: Outpu
         const status = try args.once("--status");
         if (all and status != null) return invalid("Choose either --all or --status.", .{});
         try args.done();
-        const here = project.id orelse return error.LegacyProject;
+        const here = project.id;
         const filter: Suggestion.ListFilter = .{
             .box = box,
             .kind = kind,
@@ -110,7 +110,7 @@ pub fn printSimilar(init: std.process.Init, current: ?Project, registry: ?Regist
     if (resolved.selection.mode == .projects) try resolved.selection.resolve(registry orelse return error.ProjectUnavailable);
     const result = try similarity.find(init, current, registry, resolved);
     if (out.json) return out.writeJson(.{
-        .version = 1,
+        .version = Output.json_version,
         .result = result.matches,
         .incomplete = result.skipped.len != 0,
         .skipped = result.skipped,

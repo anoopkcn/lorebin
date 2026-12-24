@@ -2,7 +2,6 @@ const Writer = @This();
 const std = @import("std");
 const sql = @import("sqlite");
 const sqlite = @import("sqlite.zig");
-const Request = @import("../protocol/Request.zig");
 const State = @import("State.zig");
 const Project = @import("Project.zig");
 const Record = @import("../model/Record.zig");
@@ -90,12 +89,50 @@ pub const Receipt = union(enum) {
     fresh: ?RequestKey,
 };
 
-pub fn receipt(w: Writer, actor: Str, r: Request) !Receipt {
+fn stableText(arena: std.mem.Allocator, text: Str) !Str {
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    var header = false;
+    var result = std.Io.Writer.Allocating.init(arena);
+    var start: usize = 0;
+    while (lines.index) |offset| {
+        const line = lines.next().?;
+        if (!std.mem.startsWith(u8, line, "- ")) {
+            if (header) break;
+            continue;
+        }
+        header = true;
+        if (!std.mem.startsWith(u8, line, "- CREATED:") and !std.mem.startsWith(u8, line, "- UPDATED:")) continue;
+        try result.writer.writeAll(text[start..offset]);
+        start = lines.index orelse text.len;
+    }
+    if (start == 0) return text;
+    try result.writer.writeAll(text[start..]);
+    return result.written();
+}
+
+test "request identity ignores only timestamps in the record header" {
+    var scratch = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer scratch.deinit();
+    const first = "# Title\n\n- TYPE: fact\n- CREATED: then\n- TAGS: code\n- UPDATED: now\n";
+    const body = "\n## Notes\n\n- UPDATED: in the example\n";
+    try std.testing.expectEqualStrings("# Title\n\n- TYPE: fact\n- TAGS: code\n" ++ body, try stableText(scratch.allocator(), first ++ body));
+}
+
+fn commandDigest(s: State, command: Command.Mutation) !Str {
+    var stable = command;
+    switch (stable) {
+        inline .create, .suggest, .report, .update => |*payload| payload.text = try stableText(s.project.arena, payload.text),
+        else => {},
+    }
+    return Record.revision(s.project.arena, try s.encode(stable));
+}
+
+pub fn receipt(w: Writer, actor: Str, request_id: ?Str, command: Command.Mutation) !Receipt {
     const s = w.state;
-    const key = r.key orelse return .{ .fresh = null };
+    const key = request_id orelse return .{ .fresh = null };
     if (key.len == 0 or key.len > 255) return error.InvalidInput;
     if (try s.get("SELECT key FROM retired WHERE actor=? AND key=?", .{ actor, key }) != null) return error.KeyReused;
-    const hash = try r.digest(s.project.arena);
+    const hash = try commandDigest(s, command);
     const q = try s.prepare("SELECT request,response FROM receipts WHERE actor=? AND key=?", .{ actor, key });
     defer _ = sql.sqlite3_finalize(q);
     if (try sqlite.step(q)) {
@@ -178,7 +215,7 @@ pub const Inputs = struct {
                 else => continue,
             }
             const target = if (Project.qualified(link.target)) |qualified| blk: {
-                if (!eq(p.id orelse "", qualified.project)) return error.RestrictedEvidence;
+                if (!eq(p.id, qualified.project)) return error.RestrictedEvidence;
                 break :blk qualified.id;
             } else link.target;
             if (!Project.isId(target) or !try p.hasRecord(target)) return error.RestrictedEvidence;

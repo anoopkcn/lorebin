@@ -175,7 +175,7 @@ pub fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) 
         const reg = try checkout.registry(init, p, !dry);
         defer reg.close();
         var rows: std.ArrayList(lorebin.Reply.Suggestion) = .empty;
-        const here = p.id orelse return error.LegacyProject;
+        const here = p.id;
         const delegation = try lorebin.storage.Policy.Delegation.load(s);
         for (try Suggestion.list(reg, here, .{ .box = .inbox, .include_body = true })) |item| {
             if (item.state.status != .pending or delegation.from == null and !eq(item.state.sender, here)) continue;
@@ -325,12 +325,12 @@ fn runTaskQuery(c: Session, args: *Args, out: Output) !void {
         if (out.json) return out.result(.{ .mode = mode, .url = url, .project = reply.project, .generation = reply.generation, .actor = reply.actor, .open = open, .attempts = reply.attempts });
         try w.print("Mode      {s}\n", .{mode});
         if (url) |address| try w.print("Service   {s}\n", .{address});
-        try w.print("Project   {s}\nAgent     {s}\nOpen      {d}\nClaimed   {d}\n", .{ reply.project orelse "local", reply.actor orelse return error.InvalidResponse, open, reply.attempts.len });
+        try w.print("Project   {s}\nAgent     {s}\nOpen      {d}\nClaimed   {d}\n", .{ reply.project orelse return error.InvalidResponse, reply.actor orelse return error.InvalidResponse, open, reply.attempts.len });
         for (reply.attempts) |a| try w.print("{s}  {s}  {s}\n", .{ a.task, a.id, a.actor });
         return;
     }
     if (out.json) return out.writeJson(.{
-        .version = 1,
+        .version = Output.json_version,
         .result = reply.items,
         .attempts = reply.attempts,
         .workflows = reply.workflows,

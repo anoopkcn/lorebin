@@ -48,7 +48,7 @@ pub const Projects = struct {
         var correction: ?retrieval.Correction = null;
         var omitted: usize = 0;
         for (projects.groups, searched) |*group, *id| {
-            id.* = group.project.id orelse "local";
+            id.* = group.project.id;
             const ranked = group.ranked;
             omitted += ranked.omitted;
             if (ranked.correction) |fix| {
@@ -97,9 +97,9 @@ pub fn collect(current: ?Project, registry: Registry, selection: Registry.Select
     const arena = registry.arena;
     var selected = selection.projects;
     if (selection.mode == .connected) {
-        try selected.put(arena, current.?.id.?, depth);
+        try selected.put(arena, current.?.id, depth);
     } else if (selection.mode == .global) {
-        if (current) |p| try selected.put(arena, p.id orelse "", 0);
+        if (current) |p| try selected.put(arena, p.id, 0);
         for (try registry.projectIds(null)) |id| try selected.put(arena, id, 0);
     }
     var groups: std.ArrayList(retrieval.Group) = .empty;
@@ -109,7 +109,7 @@ pub fn collect(current: ?Project, registry: Registry, selection: Registry.Select
     var i: usize = 0;
     while (i < selected.count()) : (i += 1) {
         const id = selected.keys()[i];
-        const here = current != null and mem.eql(u8, current.?.id orelse "", id);
+        const here = current != null and mem.eql(u8, current.?.id, id);
         const project = if (here) current.? else registry.resolve(id) catch |err| {
             const reason: @FieldType(Skipped, "reason") = switch (err) {
                 error.Ambiguous => .ambiguous,

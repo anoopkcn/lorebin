@@ -213,7 +213,7 @@ pub fn suggestion(list: *List, s: Suggestion, box: Suggestion.Box, view: Suggest
 }
 
 pub fn suggestionDetails(list: *List, project: Project, s: Suggestion, draft: Record, view: SuggestionView) !void {
-    try list.suggestion(s, s.state.boxFor(project.id.?), view, try s.senderLabel(project));
+    try list.suggestion(s, s.state.boxFor(project.id), view, try s.senderLabel(project));
     try list.contentDetails(project.arena, draft.summary, draft, view != .full);
     try list.links(project.arena, draft.links);
     if (draft.files.len != 0) try list.field("Files", try mem.join(project.arena, ", ", draft.files));

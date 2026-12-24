@@ -200,7 +200,7 @@ pub fn view(s: *const Suggestion, project: Str) View {
 }
 
 fn checkRecipient(r: Registry, p: Project, recipient: Str) !void {
-    if (mem.eql(u8, p.id.?, recipient)) return;
+    if (mem.eql(u8, p.id, recipient)) return;
     for (try r.projectIds(p)) |target| {
         if (mem.eql(u8, target, recipient)) return;
     }
@@ -330,7 +330,7 @@ pub fn respond(r: Registry, p: Project, ref: Str, event: Event, review: Review) 
     const ctx = Context.capture(p);
     try sqlite.exec(r.db, "BEGIN IMMEDIATE");
     errdefer sqlite.exec(r.db, "ROLLBACK") catch {};
-    const here = p.id.?;
+    const here = p.id;
     const item = try get(r, here, box, ref);
     if (item.state.status != .pending) return error.NotPending;
     try checkRecipient(r, p, item.state.recipient);
@@ -412,7 +412,7 @@ pub fn edit(s: Suggestion, r: Registry, p: Project, replacement: ?Content, edits
     const ctx = if (changed) Context.capture(p) else Context{};
     try sqlite.exec(r.db, "BEGIN IMMEDIATE");
     errdefer sqlite.exec(r.db, "ROLLBACK") catch {};
-    const here = p.id.?;
+    const here = p.id;
     var item = try get(r, here, null, s.id);
     const id = item.id;
     if (replacement != null) {
@@ -509,7 +509,7 @@ fn previewIfMissing(s: Suggestion, r: Registry, p: Project, record: Record) !?Pr
     const text = addition.written();
     const ctx = Context.capture(p);
     const revision = try Record.revision(arena, try mem.join(arena, "\x00", &.{
-        p.id.?, try Registry.stamp(p), ctx.branch orelse "", ctx.commit orelse "", record.summary.id, record.summary.revision, text,
+        p.id, try Registry.stamp(p), ctx.branch orelse "", ctx.commit orelse "", record.summary.id, record.summary.revision, text,
     }));
     return .{
         .id = s.id,
@@ -540,7 +540,7 @@ pub fn send(r: Registry, p: Project, suggestion: Suggestion, resubmit: bool) !Su
     try p.validateLinks(try suggestion.asRecord(p));
     const fingerprint = try suggestion.digest(r.arena);
     var ctx = Context.capture(p);
-    if (suggestion.localSource(p.id.?)) |id| {
+    if (suggestion.localSource(p.id)) |id| {
         const record = p.read(id) catch null;
         if (record) |item| ctx.revision = item.summary.revision;
     }
@@ -570,7 +570,7 @@ pub fn send(r: Registry, p: Project, suggestion: Suggestion, resubmit: bool) !Su
 }
 
 pub fn finish(r: Registry, p: Project, id: Str, box: Box, reason: ?Str) !Suggestion {
-    const project = p.id.?;
+    const project = p.id;
     const ctx = Context.capture(p);
     try sqlite.exec(r.db, "BEGIN IMMEDIATE");
     errdefer sqlite.exec(r.db, "ROLLBACK") catch {};
@@ -588,16 +588,16 @@ pub const Target = struct { id: Str, revision: Str };
 
 fn checkAcceptance(s: Suggestion, state: State, p: Project) !void {
     if (try state.acceptance() == .disabled) return error.AcceptanceDisabled;
-    if (s.localSource(p.id.?)) |source| {
+    if (s.localSource(p.id)) |source| {
         if (!try p.hasRecord(source)) return error.MissingRecord;
     }
 }
 
 fn localSourceUnavailable(s: Suggestion, r: Registry, p: Project) !bool {
-    const source = s.localSource(p.id.?) orelse return false;
+    const source = s.localSource(p.id) orelse return false;
     if (try p.hasRecord(source)) return false;
     for (try r.worktrees(p)) |other| {
-        const peer = try r.checkout(p.id.?, other.path, other.key) orelse continue;
+        const peer = try r.checkout(p.id, other.path, other.key) orelse continue;
         defer peer.close();
         if (try peer.hasRecord(source)) return false;
     }
@@ -605,7 +605,7 @@ fn localSourceUnavailable(s: Suggestion, r: Registry, p: Project) !bool {
 }
 
 fn withOrigin(s: Suggestion, p: Project) !Suggestion {
-    const source = s.localSource(p.id.?) orelse return error.CorruptIndex;
+    const source = s.localSource(p.id) orelse return error.CorruptIndex;
     var detached = s;
     detached.source = null;
     detached.properties = try p.arena.print("- ORIGIN: {s}/{s}\n{s}", .{ s.state.sender, source, s.properties });
@@ -677,7 +677,7 @@ pub fn accept(r: Registry, state: State, id: Str, options: Acceptance) !Suggesti
     const into = options.into;
     const lock = try p.lockWrite(null);
     defer lock.close(p.io);
-    if (!mem.eql(u8, p.id.?, try p.readProjectId("id") orelse "")) return error.WrongCheckout;
+    if (!mem.eql(u8, p.id, try p.readProjectId("id") orelse "")) return error.WrongCheckout;
     var project = p;
     const opened = if (project.records == null) try project.openRecords() else null;
     defer if (opened) |dir| dir.close(project.io);
@@ -696,7 +696,7 @@ pub fn accept(r: Registry, state: State, id: Str, options: Acceptance) !Suggesti
         var row = row_blk: {
             const stmt = try select(r, .reservation, "id = ?2 AND recipient = ?1");
             defer _ = sql.sqlite3_finalize(stmt);
-            try sqlite.bindAll(stmt, .{ project.id.?, id });
+            try sqlite.bindAll(stmt, .{ project.id, id });
             if (!try sqlite.step(stmt)) return error.NoSuggestion;
             if (try sqlite.optionalColumn(stmt, 15)) |key| {
                 if (!mem.eql(u8, checkout, key)) return error.WrongCheckout;
@@ -752,7 +752,7 @@ pub fn accept(r: Registry, state: State, id: Str, options: Acceptance) !Suggesti
         try sqlite.exec(r.db, "BEGIN IMMEDIATE");
         errdefer sqlite.exec(r.db, "ROLLBACK") catch {};
         try r.write("UPDATE suggestions SET status = 'accepted' WHERE id = ?", .{id});
-        try ctx.save(r, id, project.id.?, .accepted, null);
+        try ctx.save(r, id, project.id, .accepted, null);
         try sqlite.exec(r.db, "COMMIT");
         s.state.status = .accepted;
         s.request = null;

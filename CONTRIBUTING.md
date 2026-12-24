@@ -37,15 +37,15 @@ const dep = b.dependency("lorebin", .{ .target = target, .optimize = optimize })
 exe.root_module.addImport("lorebin", dep.module("lorebin"));
 ```
 
-For a standalone checkout, call `Project.open` with an arena allocator, then call `Queue.open` with the project, an optional registry and a trusted principal. Set the principal's role explicitly when acting for another user. It defaults to the local owner. A joined checkout needs its host to authorize access and handle commands.
+[The library examples](tests/library.zig) show how to open a standalone queue and retry a claim across sessions. A principal defaults to the local owner. Set the role explicitly when acting for another user. Use `queue.query` for reads and `queue.submit` for changes. A joined checkout needs its host to authorize commands. Close the queue promptly to release its state lock. The project arena owns the reply data.
 
-Use `queue.query` to read and `queue.submit` to make a change. Reuse the same request ID when retrying the same command as the same actor. Close the queue promptly because it holds the project state lock. Close the project before freeing the arena, which owns the reply data. [The library tests](tests/library.zig) show how to retry a claim across sessions.
+The v2 API replaces `lorebin.Request` with `lorebin.protocol.Request` for transport. The old `Queue.perform` entry point is gone. Pass a typed `lorebin.commands.Action` and an optional request ID to `queue.execute`. Use `Project.fork` to give an initialized checkout a new identity. Repeating a write with the same actor, ID and payload returns the original receipt. Changing the payload returns `KeyReused`. Check the outcome of any pending v1 write before upgrading because the receipt format changed.
 
 ## Find the code for a change
 
 - [The model](src/model) parses and renders Markdown records. A record revision covers the entire file. A content revision lets a check stay valid across a timeline-only change.
 - [The decision functions](src/engine) take facts as inputs. Change task eligibility here so that lists, overviews and claims agree. Keep rule resolution independent of [search ranking](src/search) so a display limit cannot hide a conflict.
-- [The queue](src/Queue.zig) handles typed queries and commands from the [CLI](src/interfaces/cli) and the [host](src/interfaces/http). Keep compatibility with existing JSON requests and retry receipts in [the protocol adapter](src/protocol).
+- [The queue](src/Queue.zig) handles typed queries and commands from the [CLI](src/interfaces/cli) and the [host](src/interfaces/http). The [host protocol](src/protocol/Host.zig) carries commands and snapshots.
 - [The writer](src/storage/Writer.zig) checks claims, records pending writes and completes them on disk. Keep leases, receipts and pending writes in `.lorebin/state`. Only rebuildable indexes belong in `.lorebin/cache`.
 
 ## Run the tests

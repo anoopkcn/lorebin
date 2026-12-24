@@ -6,7 +6,7 @@ pub const Task = enum { list, claim, renew, report, release, finish, reopen };
 pub const Show = enum { item, handoff, history, references, evidence, trace };
 pub const Suggestion = enum { list, history, review, request, reply, accept, dismiss, withdraw, process };
 pub const Draft = enum { list, edit, submit, discard };
-pub const Project = enum { show, init, status, list, join, leave, connections, connect, disconnect, scope, discover, prefer, forget, fork, upgrade };
+pub const Project = enum { show, init, status, list, join, leave, connections, connect, disconnect, scope, discover, prefer, forget, fork };
 pub const Policy = enum { show, set, grant, revoke };
 
 pub const Command = union(enum) {

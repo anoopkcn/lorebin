@@ -29,21 +29,18 @@ git_init() {
 }
 
 (
-    mkdir dated
-    cd dated
-    export XDG_DATA_HOME="$tmp/dated/data"
-    record=.lorebin/records/20261212-aaaaaaaaaa
+    mkdir invalid-id
+    cd invalid-id
+    export XDG_DATA_HOME="$tmp/invalid-id/data"
+    "$bin" project --init >/dev/null
+    record=.lorebin/records/not-an-id
     mkdir -p "$record"
-    echo 'Old record' >"$record/RECORD.md"
-    expect_error 2 project --upgrade
-    test ! -e .lorebin/id
+    echo "An invalid record path" >"$record/RECORD.md"
     expect_error 2 sync
     grep -Fq "$record" err
     expect_error 2 doctor
     mv "$record/RECORD.md" "$record/attachment.md"
     "$bin" sync >/dev/null
-    "$bin" project --upgrade >/dev/null
-    test -s .lorebin/id
 )
 
 menu=$(env -u NO_COLOR TERM=xterm-256color CLICOLOR_FORCE=1 "$bin" --help)
@@ -161,7 +158,7 @@ mkdir -p location/src
     "$bin" recall --line src/cache.zig:1 --json | cmp - first
     "$bin" recall --line ./src/cache.zig:1 --json | cmp - first
     jq -e --arg note "$note" '
-        .version == 1 and (.result | .path == "src/cache.zig" and .line == 1 and
+        .version == 2 and (.result | .path == "src/cache.zig" and .line == 1 and
         .history.status == "unavailable" and .omitted == 0 and (.matches | length == 1) and
         (.matches[0] | .record.id == $note and .identifier.name == "flushCache" and
         .identifier.terms == ["flushCache"] and .git == null and .passages[0].text == "Call flushCache on exit."))
@@ -1843,6 +1840,8 @@ mkdir references
     id=$(printf '%.12s' "${peer#p-}")
     target="$peer/$id"
     record=".lorebin/records/$id/RECORD.md"
+    mkdir local
+    "$bin" --root local project --init >/dev/null
     for dir in local peer; do
         mkdir -p "$dir/.lorebin/records/$id"
         printf '# Evidence in %s\n\n- TYPE: fact\n- CREATED: 2026-12-01T00:00:00.000Z\n' "$dir" >"$dir/$record"
@@ -1851,8 +1850,6 @@ mkdir references
     task=$("$bin" --root local add "Review quartz" --source "$target")
     "$bin" --root local show "$target" --references --json | jq -e --arg task "$task" '.result | map(.id // .line) == [$task,1,3]' >/dev/null
     "$bin" --root local doctor
-    test ! -e local/.lorebin/id
-    "$bin" --root local project --upgrade >/dev/null
     "$bin" --root local show --references "$(printf '%.6s' "$id")" --json | jq -e '.result | map(.line) == [2,3,4,5]' >/dev/null
     "$bin" --root local show --references "$peer/$(printf '%.6s' "$id")" --json | jq -e --arg task "$task" '.result | map(.id // .line) == [$task,1,3]' >/dev/null
     expect_error 2 --root local add Bad --source "bad_name/$id"
@@ -2026,15 +2023,16 @@ mkdir connections
 )
 
 mkdir -p clone/.lorebin
-test -z "$("$bin" --root clone list --records)"
-"$bin" --root clone project --json | jq -e '.result.id == null' >/dev/null
-"$bin" --root clone recall --broad quartz --json | jq -e '.result.matches == []' >/dev/null
-expect_error 2 --root clone recall --broad quartz --connected
-test ! -e clone/.lorebin/id
+expect_error 2 --root clone list --records
 expect_error 2 --root clone project --fork
-"$bin" --root clone project --upgrade >/dev/null
-legacy=$(cat clone/.lorebin/id)
-"$bin" --root clone project --upgrade --json | jq -e --arg id "$legacy" '.result.id == $id' >/dev/null
+expect_error 2 --root clone project --upgrade
+test ! -e clone/.lorebin/id
+"$bin" --root clone project --init >/dev/null
+identity=$(cat clone/.lorebin/id)
+"$bin" --root clone project --init >/dev/null
+"$bin" --root clone project --json | jq -e --arg id "$identity" '.result.id == $id' >/dev/null
+test -z "$("$bin" --root clone list --records)"
+"$bin" --root clone recall --broad quartz --json | jq -e '.result.matches == []' >/dev/null
 "$bin" --root clone add -- "--json flag" >/dev/null
 "$bin" --root clone recall --broad -- --json | grep -q -- '--json flag'
 literal=$("$bin" --root clone add -- --help)
@@ -2056,7 +2054,8 @@ test "$(grep -c '^  ' preview)" -eq 3
 "$bin" --root clone recall --broad tailmarker --full >details
 grep -q 'tailmarker ends it\.' details
 "$bin" --root clone recall --broad tailmarker --full --max-bytes 1 | grep -Fxq '1 passage omitted.'
-mkdir -p many/.lorebin/records
+mkdir many
+"$bin" --root many project --init >/dev/null
 i=100
 while [ "$i" -lt 400 ]; do
     mkdir "many/.lorebin/records/000000000$i"
@@ -2172,7 +2171,7 @@ test "$project" = "$(cat .lorebin/id)"
 test "$(cd sub && "$bin" list --type task)" = "$id  [task]  Check versions"
 test "$(cd sub && "$bin" list --records)" = "$note  [fact]  Evidence"
 expect_error 3 --root sub list --records
-"$bin" show "$(printf '%.6s' "$note")" --json | jq -e --arg id "$note" '.version == 1 and .result.record.id == $id' >/dev/null
+"$bin" show "$(printf '%.6s' "$note")" --json | jq -e --arg id "$note" '.version == 2 and .result.record.id == $id' >/dev/null
 
 file=.lorebin/records/$id/RECORD.md
 cat >"$file" <<'MARKDOWN'
@@ -2258,7 +2257,8 @@ printf '%s\n' "- DEPENDS-ON: $second" "- SOURCE: 999999999999" >>".lorebin/recor
 expect_problems --json
 jq -e '[.result[].reason] | sort == ["cycle in requires links", "missing target"]' issues >/dev/null
 
-mkdir -p replacements/.lorebin
+mkdir replacements
+"$bin" --root replacements project --init >/dev/null
 (
     cd replacements
     task=$("$bin" add "Review retention")
@@ -2395,7 +2395,8 @@ mkdir -p removal/project
     run_in_checkout doctor
 )
 
-mkdir -p snapshots/.lorebin
+mkdir snapshots
+"$bin" --root snapshots project --init >/dev/null
 (
     cd snapshots
     original=$("$bin" add "Original marker")
@@ -2419,7 +2420,7 @@ mkdir -p snapshots/.lorebin
     "$bin" recall --broad beryllium --json | jq -e --arg id "$saved" '
         .result.matches[0].record | .id == $id and .status == "CLOSED"' >/dev/null
     test -z "$("$bin" recall --broad --file external.zig)"
-    "$bin" sync --json | jq -e '.version == 1 and .result == {"added":0,"updated":1,"removed":0}' >/dev/null
+    "$bin" sync --json | jq -e '.version == 2 and .result == {"added":0,"updated":1,"removed":0}' >/dev/null
     "$bin" recall --broad --file external.zig | grep -q "$original"
     test -z "$("$bin" recall --broad original)"
     printf '# Broken\n\n- TYPE: task\n- CREATED: 2026-12-01T00:00:00.000Z\n' >"$record"
@@ -2477,7 +2478,8 @@ mkdir -p snapshots/.lorebin
     test "$("$bin" list --ready)" = "$recovered  [task]  Recoverable write"
 )
 
-mkdir -p targeted/.lorebin
+mkdir targeted
+"$bin" --root targeted project --init >/dev/null
 (
     cd targeted
     one=$("$bin" add "First entry")
@@ -2542,7 +2544,7 @@ mkdir reports
 WITH hits AS (SELECT rowid AS doc FROM docs WHERE docs MATCH 'copper')
 SELECT id, tag FROM hits JOIN records USING(doc) JOIN tags USING(doc);
 EOF
-    jq -e --arg id "$id" '.version == 1 and .result == {columns:["id","tag"],rows:[[$id,"tools"]]}' out >/dev/null
+    jq -e --arg id "$id" '.version == 2 and .result == {columns:["id","tag"],rows:[[$id,"tools"]]}' out >/dev/null
     "$bin" query --json "SELECT 1 AS n, 2.5 AS n, NULL AS missing, 'a;b' AS s, X'00FF' AS bytes;" |
         jq -e --arg bytes "X'00FF'" '.result == {columns:["n","n","missing","s","bytes"],rows:[[1,2.5,null,"a;b",$bytes]]}' >/dev/null
     "$bin" query "SELECT id FROM records WHERE 0" --json |
@@ -2619,7 +2621,8 @@ mkdir duplicates
     jq -e --arg id "$exact" '.result.duplicates | length == 3 and .[0].id == $id' matches >/dev/null
 )
 
-mkdir -p similar/.lorebin
+mkdir similar
+"$bin" --root similar project --init >/dev/null
 (
     cd similar
     title=$("$bin" add "Copper relay")
@@ -2781,7 +2784,8 @@ mkdir similar-worktrees
     "$bin" --root a recall --similar Cobalt --local --json | jq -e '(.incomplete | not) and .skipped == []' >/dev/null
 )
 
-mkdir -p budget/.lorebin
+mkdir budget
+"$bin" --root budget project --init >/dev/null
 (
     cd budget
     found=$("$bin" add "Find the cause of the failure" --file src/main.zig)
@@ -2794,6 +2798,8 @@ mkdir -p budget/.lorebin
         and [.matches[].passages[].text] == ["An early observation.", "The cache was stale."]' >/dev/null
 )
 
+mkdir lines
+"$bin" --root lines project --init >/dev/null
 mkdir -p lines/.lorebin/records/000000000000
 (
     cd lines
@@ -2814,7 +2820,8 @@ mkdir -p lines/.lorebin/records/000000000000
         [.result.matches[0].passages[].line] == [10,12,18]' >/dev/null
 )
 
-mkdir -p retrieval/.lorebin
+mkdir retrieval
+"$bin" --root retrieval project --init >/dev/null
 (
     cd retrieval
     title=$("$bin" add "Checksum error" --file src/a.zig --tag releases)
@@ -2879,6 +2886,8 @@ mkdir -p repo/.lorebin repo/nested/.lorebin
     cmp src/visible.zig nested/src/visible.zig
 )
 
+mkdir zenv
+"$bin" --root zenv project --init >/dev/null
 mkdir -p zenv/.lorebin/records/r3nw8v2bk5ft zenv/.lorebin/records/k7mx4p9q2v8d
 cat >zenv/.lorebin/records/r3nw8v2bk5ft/RECORD.md <<'EOF2'
 # uv reinstalls module-provided packages pulled in as transitive dependencies

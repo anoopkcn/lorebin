@@ -838,9 +838,9 @@ test "parse keeps preamble bullets, multi-line header comments, inline backticks
     try testing.expectEqualStrings("Next step", rec.sections[2].heading);
 
     const prefix = mem.cut(u8, doc, "- VERIFIED:").?[0];
-    const legacy = try parse(alloc, rec.summary.id, prefix, null);
+    const unstamped = try parse(alloc, rec.summary.id, prefix, null);
     const stamp = "2026-12-02T00:00:00.000Z";
-    const stamped = try legacy.edited(alloc, .{ .field = .{ .key = "UPDATED", .value = stamp } });
+    const stamped = try unstamped.edited(alloc, .{ .field = .{ .key = "UPDATED", .value = stamp } });
     try testing.expectEqualStrings(stamp, (try parse(alloc, rec.summary.id, stamped, null)).summary.updated);
 
     try testing.expectError(error.InvalidRecord, parse(alloc, "aaaaaaaaaaaa", "# T\n\n- TYPE: task\n- CREATED: 2026-12-01T00:00:00.000Z\n- STATUS: open\n", null));
@@ -889,8 +889,8 @@ test "record timestamps require UTC milliseconds and updates cannot precede crea
     try testing.expectError(error.InvalidRecord, parse(arena.allocator(), "aaaaaaaaaaaa", header, null));
     try testing.expectError(error.InvalidRecord, parse(arena.allocator(), "aaaaaaaaaaaa", header ++ field ++ field, null));
     const later = "- UPDATED: 2026-12-01T00:00:00.001Z\n";
-    const legacy = try parse(arena.allocator(), "aaaaaaaaaaaa", header ++ field, null);
-    try testing.expectEqualStrings(legacy.summary.created, legacy.summary.updated);
+    const unstamped = try parse(arena.allocator(), "aaaaaaaaaaaa", header ++ field, null);
+    try testing.expectEqualStrings(unstamped.summary.created, unstamped.summary.updated);
     const changed = try parse(arena.allocator(), "aaaaaaaaaaaa", header ++ later ++ field, null);
     try testing.expectEqualStrings("2026-12-01T00:00:00.001Z", changed.summary.updated);
     try testing.expectError(error.InvalidRecord, parse(arena.allocator(), "aaaaaaaaaaaa", header ++ field ++ later ++ later, null));

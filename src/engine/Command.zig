@@ -1,3 +1,6 @@
+const std = @import("std");
+const Identity = @import("../model/Identity.zig");
+const Role = @import("Eligibility.zig").Role;
 const Record = @import("../model/Record.zig");
 const Revision = Record.RecordRevision;
 const Str = []const u8;
@@ -133,10 +136,64 @@ pub const Mutation = union(enum) {
     reply: Comment,
 };
 
-pub const Route = struct { project: ?Str = null, generation: ?Str = null, key: ?Str = null };
-
 pub const Action = union(enum) {
     query: Query,
     mutation: Mutation,
     process: bool,
+
+    fn minimumRole(action: Action) Role {
+        return switch (action) {
+            .query => |q| switch (q) {
+                .events, .suggestions => .worker,
+                .timeline, .inspect, .history, .overview, .list, .status, .policy => .reader,
+            },
+            .mutation => |m| mutationRole(m),
+            .process => .editor,
+        };
+    }
+
+    pub fn mutationRole(tag: std.meta.Tag(Mutation)) Role {
+        return switch (tag) {
+            .create, .change_action, .claim, .renew, .report, .finish, .release, .request_changes, .suggest, .withdraw, .reply => .worker,
+            .update, .remove, .reopen, .accept_work, .accept, .dismiss, .review, .request => .editor,
+        };
+    }
+
+    pub fn validate(action: Action, role: Role) !void {
+        if (@backingInt(role) < @backingInt(action.minimumRole())) return error.AccessDenied;
+        switch (action) {
+            .query => |q| switch (q) {
+                inline .list, .status, .overview, .suggestions => |payload| if (payload.limit == 0) return error.InvalidInput,
+                .history => |payload| if (!Identity.isId(payload.id)) return error.InvalidInput,
+                else => {},
+            },
+            .mutation => |m| switch (m) {
+                inline .claim, .renew => |payload| if (payload.lease == 0 or payload.lease > 86400) return error.InvalidInput,
+                inline .update, .remove => |payload| if (!Identity.isId(payload.id)) return error.InvalidInput,
+                else => {},
+            },
+            .process => {},
+        }
+    }
+
+    pub fn changesRecords(action: Action) bool {
+        return switch (action) {
+            .query => false,
+            .process => |dry_run| !dry_run,
+            .mutation => |m| switch (m) {
+                .claim, .renew, .suggest, .withdraw, .dismiss, .review, .request, .reply => false,
+                .remove => |r| !r.dry_run,
+                .change_action, .create, .report, .finish, .reopen, .update, .accept, .accept_work, .request_changes, .release => true,
+            },
+        };
+    }
 };
+
+test "operation validation uses only the requested payload" {
+    const testing = @import("std").testing;
+    try testing.expectError(error.InvalidInput, (Action{ .mutation = .{ .claim = .{ .lease = 0 } } }).validate(.worker));
+    try testing.expectError(error.InvalidInput, (Action{ .mutation = .{ .renew = .{ .id = "attempt", .lease = 86401 } } }).validate(.worker));
+    try testing.expectError(error.InvalidInput, (Action{ .query = .{ .list = .{ .limit = 0 } } }).validate(.reader));
+    try testing.expectError(error.AccessDenied, (Action{ .query = .{ .suggestions = .{} } }).validate(.reader));
+    try testing.expectError(error.InvalidInput, (Action{ .query = .{ .history = .{ .id = "not-an-id" } } }).validate(.reader));
+}

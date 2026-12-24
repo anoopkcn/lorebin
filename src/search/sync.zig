@@ -1,6 +1,7 @@
 const std = @import("std");
 const Io = std.Io;
 const sql = @import("sqlite");
+const sqlite = @import("../storage/sqlite.zig");
 const Project = @import("../storage/Project.zig");
 const Catalog = @import("../storage/Catalog.zig");
 const Changes = @import("Changes.zig");
@@ -89,7 +90,7 @@ fn update(project: Project, mode: Mode, ids: []const Str) !Changes.Summary {
         try populate(db, current)
     else
         try refreshExisting(db, current, if (pending) &.{} else ids);
-    try index.commit(db);
+    try sqlite.exec(db, "COMMIT");
     if (pending and lock != null) try cache.deleteFile(project.io, "index.pending");
     return summary;
 }
@@ -152,7 +153,7 @@ pub const Save = struct {
         const db = try index.begin(try index.indexPath(save.project, save.cache), .existing);
         defer _ = sql.sqlite3_close(db);
         try index.updateRecord(db, save.project.arena, change);
-        try index.commit(db);
+        try sqlite.exec(db, "COMMIT");
         try save.clearMarker();
     }
 };

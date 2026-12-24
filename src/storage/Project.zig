@@ -20,12 +20,11 @@ pub const isProjectId = Identity.isProjectId;
 pub const isSuggestionId = Identity.isSuggestionId;
 pub const qualified = Identity.qualified;
 const alphabet = Identity.alphabet;
-const validDigits = Identity.validDigits;
 
 arena: mem.Allocator,
 io: Io,
 path: Str,
-id: ?Str = null,
+id: Str,
 root: Dir,
 meta: Dir,
 records: ?Dir = null,
@@ -63,7 +62,7 @@ pub fn openUnchecked(arena: mem.Allocator, io: Io, selected: ?Str, create: bool)
     while (true) {
         const root = try Dir.openDirAbsolute(io, path, .{ .iterate = true });
         errdefer root.close(io);
-        const fresh = create and try root.createDirPathStatus(io, ".lorebin", .default_dir) == .created;
+        if (create) try root.createDirPath(io, ".lorebin");
         const meta = root.openDir(io, ".lorebin", .{ .follow_symlinks = false }) catch |err| switch (err) {
             error.FileNotFound => {
                 if (selected != null) return error.NoProject;
@@ -82,8 +81,16 @@ pub fn openUnchecked(arena: mem.Allocator, io: Io, selected: ?Str, create: bool)
                 .flags = .{ .exclusive = true },
             }) catch |err| if (err != error.PathAlreadyExists) return err;
         }
-        var project: Project = .{ .arena = arena, .io = io, .path = path, .root = root, .meta = meta };
-        if (fresh) try project.assignId(false) else project.id = try project.readProjectId("id");
+        const id = try readId(arena, io, meta, path, "id") orelse blk: {
+            if (!create) return error.MissingProjectId;
+            const candidate = try randomId(arena, io, "p-", project_id_len);
+            writeAtomic(io, meta, "id", try arena.print("{s}\n", .{candidate}), null) catch |err| switch (err) {
+                error.PathAlreadyExists => break :blk try readId(arena, io, meta, path, "id") orelse return error.MissingProjectId,
+                else => return err,
+            };
+            break :blk candidate;
+        };
+        var project: Project = .{ .arena = arena, .io = io, .path = path, .root = root, .meta = meta, .id = id };
         project.records = try project.openRecords();
         return project;
     }
@@ -124,24 +131,24 @@ pub fn gitBranch(arena: mem.Allocator, io: Io, root: Str) ?Str {
     return mem.cutPrefix(u8, mem.trimEnd(u8, result.stdout, "\r\n"), "refs/heads/");
 }
 
-pub fn readProjectId(p: Project, name: Str) !?Str {
-    const file = p.meta.openFile(p.io, name, .{ .follow_symlinks = false }) catch |err| switch (err) {
+fn readId(arena: mem.Allocator, io: Io, meta: Dir, path: Str, name: Str) !?Str {
+    const file = meta.openFile(io, name, .{ .follow_symlinks = false }) catch |err| switch (err) {
         error.FileNotFound => return null,
         else => return err,
     };
-    defer file.close(p.io);
+    defer file.close(io);
     var buf: [64]u8 = undefined;
-    const bytes = buf[0..try file.readPositionalAll(p.io, &buf, 0)];
+    const bytes = buf[0..try file.readPositionalAll(io, &buf, 0)];
     const id = mem.trimEnd(u8, bytes, "\r\n");
     if (bytes.len == buf.len or !isProjectId(id)) {
-        const hint: Str = if (mem.startsWith(u8, id, "p-") and isDateBasedId(id[2..]))
-            " Use the previous Lorebin version until the date-based IDs are migrated."
-        else
-            "";
-        diagnostic(.red, "Invalid project ID in {s}/.lorebin/{s}.{s}", .{ p.path, name, hint });
+        diagnostic(.red, "Invalid project ID in {s}/.lorebin/{s}.", .{ path, name });
         return error.InvalidRecord;
     }
-    return try p.arena.dupe(u8, id);
+    return try arena.dupe(u8, id);
+}
+
+pub fn readProjectId(p: Project, name: Str) !?Str {
+    return readId(p.arena, p.io, p.meta, p.path, name);
 }
 
 pub fn isProjectRef(value: Str) bool {
@@ -164,28 +171,21 @@ pub fn suggestedConnections(p: Project) ![]const Str {
             diagnostic(.red, "Expected one project ID per line in {s}/.lorebin/connections.", .{p.path});
             return error.InvalidRecord;
         }
-        if (p.id != null and mem.eql(u8, p.id.?, id)) continue;
+        if (mem.eql(u8, p.id, id)) continue;
         try targets.put(p.arena, id, {});
     }
     return targets.keys();
 }
 
-pub fn assignId(p: *Project, fork: bool) !void {
-    if (fork and p.id == null) return error.LegacyProject;
-    if (!fork and p.id != null) return;
+pub fn fork(p: *Project) !void {
     const lock = try p.lockWrite(null);
     defer lock.close(p.io);
-    p.id = try p.readProjectId("id");
-    if (fork) {
-        const parent = p.id orelse return error.LegacyProject;
-        try writeAtomic(p.io, p.meta, "forked-from", try p.arena.print("{s}\n", .{parent}), .default_file);
-    } else {
-        if (p.id != null) return;
-        try p.scanRecordIds(null);
-    }
-    const id = try p.arena.print("{s}\n", .{try randomId(p.arena, p.io, "p-", project_id_len)});
-    try writeAtomic(p.io, p.meta, "id", id, if (fork) .default_file else null);
-    p.id = id[0 .. id.len - 1];
+    const parent = try p.readProjectId("id") orelse return error.MissingProjectId;
+    if (!mem.eql(u8, p.id, parent)) return error.GenerationChanged;
+    const id = try randomId(p.arena, p.io, "p-", project_id_len);
+    try writeAtomic(p.io, p.meta, "forked-from", try p.arena.print("{s}\n", .{parent}), .default_file);
+    try writeAtomic(p.io, p.meta, "id", try p.arena.print("{s}\n", .{id}), .default_file);
+    p.id = id;
 }
 
 fn randomId(arena: mem.Allocator, io: Io, comptime prefix: Str, comptime len: usize) !Str {
@@ -244,7 +244,7 @@ pub fn lockSlug(p: Project, registry: ?Registry, id: Str, slug: Str) !Io.File {
     errdefer guard.close(p.io);
     const owner = for (try p.byReference(slug)) |record| {
         if (!mem.eql(u8, record.id, id) and mem.eql(u8, record.slug orelse "", slug)) break record.id;
-    } else if (registry != null and p.id != null) try registry.?.suggestionBySlug(p.id.?, slug, id) else null;
+    } else if (registry != null) try registry.?.suggestionBySlug(p.id, slug, id) else null;
     if (owner) |other| {
         diagnostic(.red, "Slug '{s}' is already used by {s}.", .{ slug, other });
         return error.Ambiguous;
@@ -317,11 +317,6 @@ pub fn writeAtomic(io: Io, dir: Dir, name: Str, text: Str, permissions: ?Io.File
     if (permissions != null) try file.replace(io) else try file.link(io);
 }
 
-fn isDateBasedId(name: Str) bool {
-    return name.len == 19 and name[8] == '-' and
-        mem.findNone(u8, name[0..8], "0123456789") == null and validDigits(name[9..]);
-}
-
 fn byId(_: void, a: Str, b: Str) bool {
     return mem.lessThan(u8, a, b);
 }
@@ -347,13 +342,7 @@ pub fn statRecord(p: Project, id: Str) !?Io.File.Stat {
 
 pub fn ids(p: Project) ![]const Str {
     var list: std.ArrayList(Str) = .empty;
-    try p.scanRecordIds(&list);
-    mem.sort(Str, list.items, {}, byId);
-    return list.items;
-}
-
-fn scanRecordIds(p: Project, list: ?*std.ArrayList(Str)) !void {
-    const records = p.records orelse return;
+    const records = p.records orelse return &.{};
     var buffer: [64 * 1024]u8 align(@alignOf(usize)) = undefined;
     var reader: Dir.Reader = .init(records, &buffer);
     var entries: [256]Dir.Entry = undefined;
@@ -363,13 +352,15 @@ fn scanRecordIds(p: Project, list: ?*std.ArrayList(Str)) !void {
         for (entries[0..n]) |entry| {
             if (entry.kind != .directory) continue;
             if (isId(entry.name)) {
-                if (list) |items| try items.append(p.arena, try p.arena.dupe(u8, entry.name));
-            } else if (isDateBasedId(entry.name) and try p.hasRecord(entry.name)) {
-                diagnostic(.red, "Found a date-based record ID in .lorebin/records/{s}. Use the previous Lorebin version until the IDs are migrated.", .{entry.name});
+                try list.append(p.arena, try p.arena.dupe(u8, entry.name));
+            } else if (try p.hasRecord(entry.name)) {
+                diagnostic(.red, "Invalid record ID in .lorebin/records/{s}.", .{entry.name});
                 return error.InvalidRecord;
             }
         }
     }
+    mem.sort(Str, list.items, {}, byId);
+    return list.items;
 }
 
 fn byReference(p: Project, ref: Str) ![]const Record.Summary {

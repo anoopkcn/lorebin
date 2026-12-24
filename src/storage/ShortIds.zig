@@ -16,16 +16,16 @@ pub fn load(project: Project, registry: ?Registry, displayed: ?[]const Str) !Sho
 }
 
 pub fn includeProject(ids: *ShortIds, project: Project, registry: ?Registry, displayed: ?[]const Str) !void {
-    if (registry) |r| if (project.id) |id| {
+    if (registry) |r| {
         const stmt = try sqlite.prepare(r.db,
             \\SELECT id, slug FROM suggestions
             \\LEFT JOIN suggestion_metadata ON suggestion = id AND project = ?1
             \\WHERE sender = ?1 OR recipient = ?1 ORDER BY id
         );
         defer _ = sql.sqlite3_finalize(stmt);
-        try sqlite.bind(stmt, 1, id);
+        try sqlite.bind(stmt, 1, project.id);
         try ids.collect(project.arena, stmt, Project.suggestion_id_len);
-    };
+    }
     try sync.query(void, project, records, .{ ids, project.arena, displayed });
 }
 
@@ -42,9 +42,7 @@ pub fn includeSuggestions(ids: *ShortIds, state: @import("State.zig"), author: ?
 }
 
 fn records(db: *sql.sqlite3, ids: *ShortIds, arena: std.mem.Allocator, displayed: ?[]const Str) !void {
-    if (displayed) |keys| {
-        if (try sqlite.hasIndex(db, "records_slug")) return ids.checkPrefixes(db, arena, keys);
-    }
+    if (displayed) |keys| return ids.checkPrefixes(db, arena, keys);
     const stmt = try sqlite.prepare(db, "SELECT id, slug FROM records ORDER BY id");
     defer _ = sql.sqlite3_finalize(stmt);
     try ids.collect(arena, stmt, Project.id_len);

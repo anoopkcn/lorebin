@@ -1,3 +1,4 @@
+pub const json_version = 2;
 const lorebin = @import("lorebin");
 const Output = @This();
 const std = @import("std");
@@ -55,7 +56,7 @@ pub fn writeJson(out: Output, value: anytype) !void {
 }
 
 pub fn result(out: Output, value: anytype) !void {
-    try out.writeJson(.{ .version = 1, .result = value });
+    try out.writeJson(.{ .version = json_version, .result = value });
 }
 
 pub fn helpPage(out: Output, value: Str) !void {
@@ -97,13 +98,13 @@ pub fn titleMatch(out: Output, project: ?Str, id: Str, title: Str) !void {
 
 pub fn projectInfo(out: Output, project: Project, registry: ?Registry) !void {
     const parent = try project.readProjectId("forked-from");
-    const slug = if (registry != null and project.id != null)
-        (try registry.?.slugs()).forCheckout(project.id.?, project.path)
+    const slug = if (registry != null)
+        (try registry.?.slugs()).forCheckout(project.id, project.path)
     else
         null;
     if (out.json) return out.result(.{ .id = project.id, .slug = slug, .path = project.path, .forked_from = parent });
     var rows = out.list();
-    try rows.item(project.id orelse "No project ID", "project", null, null);
+    try rows.item(project.id, "project", null, null);
     try rows.field("Path", project.path);
     if (slug) |name| try rows.idField("Slug", name);
     if (parent) |id| try rows.idField("Forked from", id);

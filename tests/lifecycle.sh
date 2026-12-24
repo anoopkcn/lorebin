@@ -40,7 +40,7 @@ claim=$(local_bin claim "$suggestion")
 test "$human" = "$(local_bin finish "$claim" --message "Ready for review")"
 test "$human" = "$(local_bin list --needs-me --quiet)"
 local_bin show "$suggestion" --handoff --json | jq -e --arg id "$human" '
-    .result | .record.id == $id and .workflow.phase == "submitted"' >/dev/null
+    .result | .record.id == $id and .workflow.state.submitted.implementer != null' >/dev/null
 test -z "$(local_bin list --records --type task --quiet)"
 reject 4 local_bin claim "$human"
 reject 4 local_bin edit "$human" --title "Switched result"
@@ -81,7 +81,7 @@ test -z "$(local_bin claim --review --agent alice --quiet)"
 test -z "$(local_bin claim --tag config --agent bob --quiet)"
 test "$task" = "$(local_bin list --ready --tag config --agent bob --quiet)"
 review=$(local_bin claim --review --agent bob --json | jq -er '
-    .result | select(.workflow.phase=="review" and .workflow.implementer=="alice" and .workflow.commit=="1234567") | .id')
+    .result | select(.workflow.state.review.submission | .implementer=="alice" and .commit=="1234567") | .id')
 reject 4 local_bin finish "$review" --agent bob
 local_bin report "$review" --agent bob --check passed >/dev/null
 reject 5 local_bin finish "$review" --agent bob --commit 1234568
@@ -174,7 +174,7 @@ reject 4 author claim "$task" --agent forged
 reject 4 author claim "$dependent"
 reviewer claim "$task" --json >claim.json
 review=$(jq -er .result.id claim.json)
-git -C reviewer checkout -q --detach "$(jq -er .result.workflow.commit claim.json)"
+git -C reviewer checkout -q --detach "$(jq -er .result.workflow.state.review.submission.commit claim.json)"
 test "$(git -C reviewer rev-parse HEAD)" = "$first"
 test "$(cat reviewer/config)" != "name=demo"
 reviewer report "$review" --check failed --message "Carriage return in name" >/dev/null
@@ -196,7 +196,7 @@ reject 4 reviewer claim "$task"
 host accept config >/dev/null
 reviewer claim --review --json >claim.json
 review=$(jq -er .result.id claim.json)
-git -C reviewer checkout -q --detach "$(jq -er .result.workflow.commit claim.json)"
+git -C reviewer checkout -q --detach "$(jq -er .result.workflow.state.review.submission.commit claim.json)"
 test "$(git -C reviewer rev-parse HEAD)" = "$fixed"
 test "$(cat reviewer/config)" = "name=demo"
 reject 4 reviewer finish "$review"
@@ -216,7 +216,7 @@ host timeline "$task" --json | jq -e --arg fixed "$fixed" '
 grep -q 'Carriage return in name' closed
 grep -q 'Recheck the config reader' closed
 host show "$task" --history --json | jq -e '
-    .workflows[0].workflow.phase == "completed" and
+    .workflows[0].workflow.state.completed.reviewed.actor != null and
     .attempts[2].status == "released" and
     .attempts[2].reason == "Recheck the config reader" and
     .reports[2].attempt == .attempts[2].id and

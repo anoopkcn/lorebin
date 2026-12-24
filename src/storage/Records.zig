@@ -46,7 +46,7 @@ fn resolveSuggestedWork(s: State, registry: ?Registry, ref: Str) !Str {
         if (try sqlite.step(q)) return error.Ambiguous;
         break :blk .{ suggestion_id, target orelse return error.NotReady };
     } else blk: {
-        const item = try @import("Suggestion.zig").get(registry orelse return error.MissingRecord, p.id orelse return error.MissingRecord, .inbox, ref);
+        const item = try @import("Suggestion.zig").get(registry orelse return error.MissingRecord, p.id, .inbox, ref);
         if (item.state.status != .accepted or item.type != .task) return error.NotReady;
         break :blk .{ item.id, item.state.record_id orelse return error.MissingRecord };
     };

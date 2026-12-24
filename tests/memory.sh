@@ -26,7 +26,7 @@ printf '3\n' >limit
 git add settings limit .lorebin
 git commit -qm 'Set the initial retry limit'
 
-"$bin" recall missing --json | jq -e '.version == 1 and (.result | .empty_store and .matches == [] and .omitted == 0)' >/dev/null
+"$bin" recall missing --json | jq -e '.version == 2 and (.result | .empty_store and .matches == [] and .omitted == 0)' >/dev/null
 "$bin" recall --file settings | grep -q 'No recorded engineering memory'
 "$bin" recall --line settings:1 --json | jq -e '.result.empty_store' >/dev/null
 "$bin" list --type task | grep -q 'No unfinished work'

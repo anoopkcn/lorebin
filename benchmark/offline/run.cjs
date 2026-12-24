@@ -5,7 +5,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const {parseArgs} = require('node:util')
-const {project, projectCases, engineeringCases, writeRecord, extractProject, filler} = require('./cases.cjs')
+const {project, projectCases, engineeringCases, initProject, writeRecord, extractProject, filler} = require('./cases.cjs')
 const {limit, maxBytes, lorebin, overlap, bm25, gitLog, checkResults} = require('./methods.cjs')
 const {grade, lostCases, percentile} = require('./score.cjs')
 const {session, decide, checkoutProject, reviewDiffs, diffBaselines, triggers, diffs} = require('./structured.cjs')
@@ -51,7 +51,7 @@ function find(methods) {
   for (const item of engineeringCases()) {
     withTemp(home => {
       const dir = path.join(home, 'project')
-      fs.mkdirSync(path.join(dir, '.lorebin/records'), {recursive: true})
+      initProject(dir)
       item.notes.forEach((note, i) => writeRecord(dir, note, i))
       for (const [name, open] of methods) ask(open(dir, home), item, name, rows)
     })

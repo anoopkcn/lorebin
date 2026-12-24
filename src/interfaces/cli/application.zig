@@ -95,7 +95,7 @@ pub fn main(init: std.process.Init) !u8 {
         error.StaleReservation => return 5,
         error.WrongCheckout => return fail(4, "Retry in the checkout where acceptance started."),
         error.SuggestionConflict => return fail(4, "The record conflicts with this suggestion's acceptance. Check the target and suggestion ID."),
-        error.LegacyProject => return fail(2, "This project has no ID. Run 'lorebin project --upgrade'."),
+        error.MissingProjectId => return fail(2, "Missing .lorebin/id. Restore the project ID or run 'lorebin project --init' to create one."),
         error.UnsupportedRegistryVersion => return fail(1, "Unsupported project registry version. Keep registry.sqlite and use a compatible Lorebin version."),
         error.DoctorProblems, error.RemovalBlocked => 2,
         error.RecordOnly => return fail(2, "Use 'remove' with a local record ID or slug. Select the checkout with --root DIR."),

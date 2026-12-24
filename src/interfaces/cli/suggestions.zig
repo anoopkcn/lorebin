@@ -21,7 +21,7 @@ const Input = record_input.Input;
 const eq = arguments.eq;
 
 pub fn runSuggestionEdit(init: std.process.Init, args: *Args, project: Project, out: Output, item: Suggestion, title: ?Str, input: ?Input, labels: []const Record.Edit) !void {
-    const here = project.id orelse return error.LegacyProject;
+    const here = project.id;
     {
         const client = try args.session(init, project);
         defer client.close();
@@ -72,7 +72,7 @@ pub fn runHistory(init: std.process.Init, args: *Args, root: ?Str, out: Output) 
 }
 
 pub fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Output, cmd: commands.Suggestion) !void {
-    const here = project.id orelse return error.LegacyProject;
+    const here = project.id;
     if (cmd == .list) return listing.runList(init, args, project, out);
     const client = try args.session(init, project);
     defer client.close();

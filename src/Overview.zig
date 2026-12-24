@@ -3,7 +3,8 @@ const std = @import("std");
 const mem = std.mem;
 const sql = @import("sqlite");
 const sqlite = @import("storage/sqlite.zig");
-const api = @import("Queue.zig");
+const Queue = @import("Queue.zig");
+const Command = @import("engine/Command.zig");
 const Proposals = @import("storage/Proposals.zig");
 const Workflow = @import("model/Workflow.zig");
 const Reply = @import("protocol/Reply.zig");
@@ -181,7 +182,7 @@ pub fn load(s: State, registry: ?Registry, actor: Principal, r: Options) !Overvi
     result.records = records.items;
     var suggestions: Rows = .empty;
     const hosted = try s.setting("hosted") != null;
-    const can_list_suggestions = if (hosted) actor.role != .reader else registry != null and p.id != null;
+    const can_list_suggestions = if (hosted) actor.role != .reader else registry != null;
     if (can_list_suggestions) {
         if (hosted) try sharedSuggestions(&suggestions, s, actor, r) else try localSuggestions(&suggestions, registry.?, p, r);
     }
@@ -202,7 +203,7 @@ pub fn load(s: State, registry: ?Registry, actor: Principal, r: Options) !Overvi
 }
 
 fn localSuggestions(rows: *Rows, reg: Registry, p: Project, r: Options) !void {
-    const here = p.id.?;
+    const here = p.id;
     const query = (
         \\SELECT s.id,s.kind,s.title,s.status,s.recipient,
         \\  CASE WHEN ?2 THEN max(e.timestamp) ELSE min(e.timestamp) END,m.slug,s.sender,s.sender_name
@@ -383,49 +384,49 @@ test "review selection agrees across overview, ready list and claims with and wi
     defer tmp.close();
     const s = try State.open(p);
     defer s.close();
-    const alice: Principal = .{ .name = "alice", .role = .worker };
-    const bob: Principal = .{ .name = "bob", .role = .worker };
-    const reader: Principal = .{ .name = "reader", .role = .reader };
+    const alice = Queue.init(s, null, .{ .name = "alice", .role = .worker });
+    const bob = Queue.init(s, null, .{ .name = "bob", .role = .worker });
+    const reader = Queue.init(s, null, .{ .name = "reader", .role = .reader });
     const dep = try p.createRecord(null, "Install", .task, "");
     const task = try p.createRecord(null, "Check", .task, try p.arena.print("- TAGS: demo\n- REVIEW: independent\n- DEPENDS-ON: {s}\n", .{dep.id}));
-    const first = try api.perform(s, null, alice, .{ .op = .claim, .id = dep.id });
-    _ = try api.perform(s, null, alice, .{ .op = .finish, .id = first.id });
-    const named: api.Request = .{ .op = .claim, .id = task.id };
-    const lease = try api.perform(s, null, alice, named);
-    _ = try api.perform(s, null, alice, .{ .op = .finish, .id = lease.id });
-    const ready: api.Request = .{ .op = .list, .ready = true, .tag = "demo" };
-    const attention: Options = .{ .needs_me = true, .tag = "demo" };
-    const poll: api.Request = .{ .op = .claim, .review = true };
+    const first = try alice.submit(.{ .claim = .{ .id = dep.id } }, null);
+    _ = try alice.submit(.{ .finish = .{ .id = first.id.? } }, null);
+    const named: Command.Mutation = .{ .claim = .{ .id = task.id } };
+    const lease = try alice.submit(named, null);
+    _ = try alice.submit(.{ .finish = .{ .id = lease.id.? } }, null);
+    const ready: Command.Query = .{ .list = .{ .ready = true, .tag = "demo" } };
+    const attention: Command.Query = .{ .overview = .{ .needs_me = true, .tag = "demo" } };
+    const poll: Command.Mutation = .{ .claim = .{ .review = true } };
     for ([_]bool{ true, false }) |indexed| {
         if (!indexed) {
             try p.meta.deleteTree(p.io, "cache");
             try p.meta.writeFile(p.io, .{ .sub_path = "cache", .data = "" });
         }
-        try testing.expectEqual(0, (try api.perform(s, null, alice, ready)).items.len);
-        try testing.expectEqual(0, (try load(s, null, alice, attention)).items.tasks.len);
-        try testing.expectEqual(0, (try load(s, null, reader, attention)).items.tasks.len);
-        try testing.expectEqual(1, (try api.perform(s, null, reader, ready)).items.len);
-        try testing.expectError(error.AccessDenied, api.perform(s, null, reader, named));
-        try testing.expectError(error.NotReady, api.perform(s, null, alice, named));
-        try testing.expect((try api.perform(s, null, alice, poll)).empty);
-        try testing.expect((try api.perform(s, null, bob, .{ .op = .claim, .tag = "demo" })).empty);
-        try testing.expectEqualStrings(task.id, (try api.perform(s, null, bob, ready)).items[0].id);
-        try testing.expectEqualStrings(task.id, (try load(s, null, bob, attention)).items.tasks[0].id);
-        const held = try api.perform(s, null, bob, named);
-        try testing.expectEqual(0, (try api.perform(s, null, bob, ready)).items.len);
-        try testing.expectEqual(0, (try load(s, null, bob, attention)).items.tasks.len);
-        try testing.expect((try api.perform(s, null, bob, poll)).empty);
+        try testing.expectEqual(0, (try alice.query(ready)).items.len);
+        try testing.expectEqual(0, (try alice.query(attention)).overview.?.items.tasks.len);
+        try testing.expectEqual(0, (try reader.query(attention)).overview.?.items.tasks.len);
+        try testing.expectEqual(1, (try reader.query(ready)).items.len);
+        try testing.expectError(error.AccessDenied, reader.submit(named, null));
+        try testing.expectError(error.NotReady, alice.submit(named, null));
+        try testing.expect((try alice.submit(poll, null)).empty);
+        try testing.expect((try bob.submit(.{ .claim = .{ .tag = "demo" } }, null)).empty);
+        try testing.expectEqualStrings(task.id, (try bob.query(ready)).items[0].id);
+        try testing.expectEqualStrings(task.id, (try bob.query(attention)).overview.?.items.tasks[0].id);
+        const held = try bob.submit(named, null);
+        try testing.expectEqual(0, (try bob.query(ready)).items.len);
+        try testing.expectEqual(0, (try bob.query(attention)).overview.?.items.tasks.len);
+        try testing.expect((try bob.submit(poll, null)).empty);
         try s.write("UPDATE attempts SET expiry=? WHERE id=?", .{ s.now(), held.id.? });
-        try testing.expectEqual(1, (try load(s, null, bob, attention)).items.tasks.len);
-        const next = try api.perform(s, null, bob, poll);
+        try testing.expectEqual(1, (try bob.query(attention)).overview.?.items.tasks.len);
+        const next = try bob.submit(poll, null);
         try testing.expectEqualStrings(task.id, next.record.?.id);
-        _ = try api.perform(s, null, bob, .{ .op = .release, .id = next.id });
-        _ = try api.perform(s, null, .{ .name = "editor" }, .{ .op = .reopen, .id = dep.id });
-        try testing.expectEqual(0, (try api.perform(s, null, bob, ready)).items.len);
-        try testing.expectEqual(0, (try load(s, null, bob, attention)).items.tasks.len);
-        try testing.expectError(error.NotReady, api.perform(s, null, bob, named));
-        try testing.expect((try api.perform(s, null, bob, poll)).empty);
-        const again = try api.perform(s, null, alice, .{ .op = .claim, .id = dep.id });
-        _ = try api.perform(s, null, alice, .{ .op = .finish, .id = again.id });
+        _ = try bob.submit(.{ .release = .{ .id = next.id.? } }, null);
+        _ = try Queue.init(s, null, .{ .name = "editor" }).submit(.{ .reopen = .{ .id = dep.id } }, null);
+        try testing.expectEqual(0, (try bob.query(ready)).items.len);
+        try testing.expectEqual(0, (try bob.query(attention)).overview.?.items.tasks.len);
+        try testing.expectError(error.NotReady, bob.submit(named, null));
+        try testing.expect((try bob.submit(poll, null)).empty);
+        const again = try alice.submit(.{ .claim = .{ .id = dep.id } }, null);
+        _ = try alice.submit(.{ .finish = .{ .id = again.id.? } }, null);
     }
 }

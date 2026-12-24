@@ -7,7 +7,7 @@ const preview = @import("preview.zig");
 const ContextQuery = @import("ContextQuery.zig");
 const Str = []const u8;
 
-pub const Origin = struct { id: ?Str, root: Str, local: bool };
+pub const Origin = struct { id: Str, root: Str, local: bool };
 
 pub const Candidate = struct {
     id: Str,
@@ -78,7 +78,7 @@ pub const Candidate = struct {
         if (a.score != b.score) return a.score > b.score;
         if (a.project != b.project and a.project.?.local != b.project.?.local) return a.project.?.local;
         if (a.shared_fields != b.shared_fields) return a.shared_fields > b.shared_fields;
-        if (a.project != b.project) return mem.lessThan(u8, a.project.?.id.?, b.project.?.id.?);
+        if (a.project != b.project) return mem.lessThan(u8, a.project.?.id, b.project.?.id);
         const order = mem.order(u8, a.created, b.created);
         if (order != .eq) return order == .lt;
         return mem.lessThan(u8, a.id, b.id);

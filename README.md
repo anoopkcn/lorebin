@@ -19,6 +19,10 @@ lorebin --version
 
 On Windows, follow the [PowerShell instructions](https://lorebin.io/docs/#powershell). You can also [build Lorebin from source](CONTRIBUTING.md#build-lorebin-from-source).
 
+### Upgrading to 0.18
+
+Upgrade shared hosts and clients together. The host now uses `/v2/project`. CLI JSON has `version` 2 and reports task progress under `workflow.state`. Every checkout needs `.lorebin/id`. Restore a missing ID from the same project before opening an existing checkout. `lorebin project --init` creates a new identity when the file is absent. Lorebin requires registry schema 9 and leaves older registries untouched.
+
 ## Quick start
 
 Run this once in the root of a new project. An empty folder works too if you only want to try the examples.

@@ -14,7 +14,7 @@ pub const Attempt = Eligibility.Attempt;
 pub const commands = @import("engine/Command.zig");
 pub const Command = commands.Mutation;
 pub const Query = commands.Query;
-pub const Request = @import("protocol/Request.zig");
+pub const protocol = @import("protocol/Host.zig");
 pub const Reply = @import("protocol/Reply.zig");
 pub const Overview = @import("Overview.zig");
 pub const Eligibility = @import("engine/Eligibility.zig");
@@ -84,5 +84,6 @@ test {
     _ = search.spelling;
     _ = @import("storage/remove.zig");
     _ = @import("engine/Decision.zig");
-    _ = Request;
+    _ = protocol;
+    _ = commands;
 }

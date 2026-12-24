@@ -38,7 +38,7 @@ pub fn run(project: Project, ref: Str, id: Str, revision: ?Str, dry_run: bool) !
 
     var scan: source.Scan = .{
         .id = id,
-        .qualified = if (project.id) |key| try arena.print("{s}/{s}", .{ key, id }) else null,
+        .qualified = try arena.print("{s}/{s}", .{ project.id, id }),
         .locations_only = true,
     };
     var found: ?struct { title: Str, revision: Str } = null;

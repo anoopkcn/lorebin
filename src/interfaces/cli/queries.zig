@@ -125,7 +125,6 @@ pub fn runRecall(init: std.process.Init, args: *Args, root: ?Str, out: Output) !
         }
     }
 
-    if (selection.mode == .connected and current.?.id == null) return error.LegacyProject;
     const registry = if (selection.mode == null or selection.mode == .local)
         Registry.openLocal(init, current.?)
     else

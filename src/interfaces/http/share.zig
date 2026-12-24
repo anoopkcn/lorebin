@@ -6,10 +6,11 @@ const State = @import("../../storage/State.zig");
 const Project = @import("../../storage/Project.zig");
 const Record = @import("../../model/Record.zig");
 const api = @import("../../Queue.zig");
-const endpoint = "/v1/project";
+const protocol = @import("../../protocol/Host.zig");
+const Command = @import("../../engine/Command.zig");
+const endpoint = protocol.endpoint;
 const socket_scheme = "unix:";
 const socket_path_max = if (@import("builtin").os.tag == .windows) Io.net.UnixAddress.max_len else @typeInfo(@FieldType(std.posix.sockaddr.un, "path")).array.len - 1;
-const Envelope = struct { reply: ?api.Reply = null, failure: ?Str = null };
 const Env = std.process.Environ.Map;
 
 pub fn access(env: *const Env) Project.Access {
@@ -79,13 +80,12 @@ fn handle(init: std.process.Init, p: Project, stream: Io.net.Stream) !void {
     }
     const token = bearer orelse return req.respond("", .{ .status = .unauthorized, .keep_alive = false });
     const body = try (try req.readerExpectContinue(&.{})).allocRemaining(p.arena, .limited(8 * 1024 * 1024));
-    const result: Envelope = if (Host.execute(init, p, token, body)) |reply| .{ .reply = reply } else |err| .{ .failure = @errorName(err) };
+    const result = Host.execute(init, p, token, body) catch |err| protocol.Response{ .failure = @errorName(err) };
     const bytes = try std.json.Stringify.valueAlloc(p.arena, result, .{});
-    try req.respond(bytes, .{ .status = if (result.failure) |failure| if (eq(failure, "AccessDenied")) .forbidden else .bad_request else .ok, .keep_alive = false, .extra_headers = &.{ .{ .name = "content-type", .value = "application/json" }, .{ .name = "cache-control", .value = "no-store" } } });
+    try req.respond(bytes, .{ .status = if (result == .failure) if (eq(result.failure, "AccessDenied")) .forbidden else .bad_request else .ok, .keep_alive = false, .extra_headers = &.{ .{ .name = "content-type", .value = "application/json" }, .{ .name = "cache-control", .value = "no-store" } } });
 }
 
 pub fn serve(init: std.process.Init, p: Project, listen: Str, restore: bool) !void {
-    if (p.id == null) return error.LegacyProject;
     const socket: ?Str = if (eq(listen, "unix")) blk: {
         try p.meta.createDirPath(p.io, "state");
         break :blk try p.arena.print("{s}/.lorebin/state/serve.sock", .{p.path});
@@ -103,7 +103,7 @@ pub fn serve(init: std.process.Init, p: Project, listen: Str, restore: bool) !vo
     };
     defer listener.deinit(p.io);
     try Host.start(init, p, restore);
-    @import("../../model/diagnostics.zig").diagnostic(.green, "Serving {s} on {s}{s}", .{ p.id.?, if (socket == null) "http://" else socket_scheme, socket orelse listen });
+    @import("../../model/diagnostics.zig").diagnostic(.green, "Serving {s} on {s}{s}", .{ p.id, if (socket == null) "http://" else socket_scheme, socket orelse listen });
     var group: Io.Group = .init;
     defer group.cancel(p.io);
     while (true) {
@@ -152,7 +152,7 @@ fn exchange(p: Project, address: Io.net.UnixAddress, bearer: Str, payload: Str, 
     return head.status;
 }
 
-fn fetch(s: State, url: Str, token: Str, r: api.Request) !api.Reply {
+fn fetch(s: State, url: Str, token: Str, r: protocol.Request) !protocol.Response {
     const p = s.project;
     const a = p.arena;
     const bearer = try a.print("Bearer {s}", .{token});
@@ -169,8 +169,9 @@ fn fetch(s: State, url: Str, token: Str, r: api.Request) !api.Reply {
         const result = client.fetch(.{ .method = .POST, .location = .{ .url = try a.print("{s}" ++ endpoint, .{url}) }, .redirect_behavior = .not_allowed, .headers = .{ .authorization = .{ .override = bearer } }, .payload = payload, .response_writer = &response.writer }) catch return error.Offline;
         break :blk result.status;
     };
-    const envelope = s.decode(Envelope, response.written()) catch return error.InvalidResponse;
-    if (envelope.failure) |message| {
+    const envelope = s.decode(protocol.Response, response.written()) catch return error.InvalidResponse;
+    if (envelope == .failure) {
+        const message = envelope.failure;
         inline for (.{ error.AccessDenied, error.GenerationChanged, error.StaleRevision, error.StaleAttempt, error.UnknownAttempt, error.AlreadyClaimed, error.CheckRequired, error.KeyReused, error.NotReady, error.MissingRecord, error.NotPending, error.NoSuggestion, error.AcceptanceDisabled, error.RuleApproval, error.RuleOwner, error.PendingConflict, error.RestrictedEvidence, error.InvalidInput, error.Ambiguous, error.SuggestionType }) |err| {
             if (eq(message, @errorName(err))) {
                 if (err == error.AccessDenied or err == error.GenerationChanged) try s.set("expires", "0");
@@ -180,20 +181,25 @@ fn fetch(s: State, url: Str, token: Str, r: api.Request) !api.Reply {
         return error.InvalidResponse;
     }
     if (status != .ok) return error.InvalidResponse;
-    return envelope.reply orelse error.InvalidResponse;
+    return envelope;
 }
 
-fn verify(s: State, reply: api.Reply, token: Str) !void {
-    var copy = reply;
-    copy.digest = null;
-    const a = s.project.arena;
-    if (!Project.isProjectId(reply.project orelse "") or reply.authority == null or reply.actor == null or reply.generation == null or !eq(reply.grant orelse "", try Record.revision(a, try Record.revision(a, token))) or !eq(reply.digest orelse "", try Record.revision(a, try s.encode(copy)))) return error.InvalidResponse;
-    if (try s.setting("authority")) |authority| if (!eq(authority, reply.authority.?)) return error.GenerationChanged;
+fn fetchSnapshot(s: State, url: Str, token: Str, request: protocol.Sync) !protocol.Snapshot {
+    const response = try fetch(s, url, token, .{ .snapshot = request });
+    if (response != .snapshot) return error.InvalidResponse;
+    const packet = response.snapshot;
+    const data = packet.data;
+    const arena = s.project.arena;
+    if (!Project.isProjectId(data.project)) return error.InvalidResponse;
+    if (!eq(data.grant, try Record.revision(arena, try Record.revision(arena, token)))) return error.InvalidResponse;
+    if (!eq(packet.digest, try Record.revision(arena, try s.encode(data)))) return error.InvalidResponse;
+    if (try s.setting("authority")) |authority| if (!eq(authority, data.authority)) return error.GenerationChanged;
+    return data;
 }
 
 pub fn join(s: State, env: *const Env, address: Str) !void {
     const p = s.project;
-    const local = p.id orelse return error.LegacyProject;
+    const local = p.id;
     if (try s.setting("hosted") != null or try s.setting("url") != null) return error.NonemptyProject;
     const url = if (socketPath(address)) |path| blk: {
         if (path.len == 0) return error.InvalidInput;
@@ -201,8 +207,7 @@ pub fn join(s: State, env: *const Env, address: Str) !void {
         break :blk try p.arena.print(socket_scheme ++ "{s}", .{try Io.Dir.path.join(p.arena, &.{ dir, Io.Dir.path.basename(path) })});
     } else mem.trimEnd(u8, address, "/");
     const token = try credential(s, env);
-    const packet = try fetch(s, url, token, .{ .op = .snapshot });
-    try verify(s, packet, token);
+    const packet = try fetchSnapshot(s, url, token, .{});
     try Mirror.join(s, local, url, token, packet);
 }
 
@@ -210,9 +215,14 @@ pub fn refresh(s: State, env: *const Env, reset: bool) !void {
     const url = try s.setting("url") orelse return error.AccessDenied;
     const token = try credential(s, env);
     const full = reset or try s.setting("pending_snapshot") != null;
-    const packet = try fetch(s, url, token, .{ .op = .snapshot, .project = s.project.id, .generation = if (full) null else try s.setting("generation"), .after = if (full) null else try number(s, "sequence") });
-    try verify(s, packet, token);
-    if (!eq(packet.project.?, s.project.id orelse "")) return error.GenerationChanged;
+    const packet = try fetchSnapshot(s, url, token, .{
+        .project = s.project.id,
+        .since = if (full) null else .{
+            .generation = try s.setting("generation") orelse return error.GenerationChanged,
+            .sequence = try number(s, "sequence"),
+        },
+    });
+    if (!eq(packet.project, s.project.id)) return error.GenerationChanged;
     if (!full and packet.sequence == try number(s, "sequence") and packet.documents.len == 0 and packet.removed.len == 0) {
         try s.set("expires", try s.project.arena.print("{d}", .{packet.expires}));
         try s.set("fetched", try s.project.arena.print("{d}", .{s.now()}));
@@ -223,24 +233,24 @@ pub fn refresh(s: State, env: *const Env, reset: bool) !void {
 
 pub const leave = Mirror.leave;
 
-pub fn send(s: State, env: *const Env, url: Str, request: api.Request) !api.Reply {
-    var r = request;
-    r.project = s.project.id;
-    r.generation = try s.setting("generation") orelse return error.GenerationChanged;
-    r.key = r.key orelse try s.id("req-");
-    const result = fetch(s, url, try credential(s, env), r) catch |err| {
-        if (err == error.Offline and request.key == null) switch (r.op) {
-            .change_action, .create, .report, .finish, .reopen, .update, .remove, .accept, .accept_work, .request_changes, .process, .renew, .claim, .release, .suggest, .withdraw, .dismiss, .review, .request, .reply => @import("../../model/diagnostics.zig").diagnostic(.yellow, "Retry with --request-id {s} to recover the result.", .{r.key.?}),
-            else => {},
-        };
+pub fn send(s: State, env: *const Env, url: Str, action: Command.Action, key: ?Str) !api.Reply {
+    const request_id = key orelse try s.id("req-");
+    const request: protocol.Request = .{ .execute = .{
+        .project = s.project.id,
+        .generation = try s.setting("generation") orelse return error.GenerationChanged,
+        .key = request_id,
+        .action = action,
+    } };
+    const response = fetch(s, url, try credential(s, env), request) catch |err| {
+        if (err == error.Offline and key == null and action == .mutation) {
+            @import("../../model/diagnostics.zig").diagnostic(.yellow, "Retry with --request-id {s} to recover the result.", .{request_id});
+        }
         return err;
     };
-    switch (r.op) {
-        .change_action, .create, .report, .finish, .reopen, .update, .remove, .accept, .accept_work, .request_changes, .release, .process => refresh(s, env, false) catch |err| {
-            try s.set("expires", "0");
-            @import("../../model/diagnostics.zig").diagnostic(.yellow, "The host returned a receipt. Run 'lorebin sync' to refresh this checkout ({t}).", .{err});
-        },
-        else => {},
-    }
-    return result;
+    if (response != .reply) return error.InvalidResponse;
+    if (action.changesRecords()) refresh(s, env, false) catch |err| {
+        try s.set("expires", "0");
+        @import("../../model/diagnostics.zig").diagnostic(.yellow, "The host returned a receipt. Run 'lorebin sync' to refresh this checkout ({t}).", .{err});
+    };
+    return response.reply;
 }

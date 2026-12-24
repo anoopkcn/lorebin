@@ -204,68 +204,6 @@ pub fn finish(flow: Workflow, actor: Str, hash: ?Str) !Finish {
     };
 }
 
-const Wire = struct {
-    review: Review = .none,
-    phase: Phase = .implementation,
-    implementer: ?Str = null,
-    implementation_check: ?Str = null,
-    commit: ?Str = null,
-    approved_by: ?Str = null,
-    reviewer: ?Str = null,
-    submission: ?Str = null,
-    revision: ?Str = null,
-
-    fn state(wire: Wire) !State {
-        switch (wire.phase) {
-            .implementation => return .implementation,
-            .changes_requested => return .changes_requested,
-            .completed => if (wire.submission == null) return .{ .completed = .{ .direct = wire.commit } },
-            .submitted, .review => {},
-        }
-        const sub = Submission{
-            .id = wire.submission orelse return error.UnexpectedToken,
-            .revision = Record.ContentRevision.init(wire.revision orelse return error.UnexpectedToken),
-            .implementer = wire.implementer orelse return error.UnexpectedToken,
-            .check = wire.implementation_check,
-            .commit = wire.commit,
-        };
-        if (wire.phase == .submitted) {
-            if (wire.review != .human and wire.review != .both) return error.UnexpectedToken;
-            return .{ .submitted = sub };
-        }
-        if (wire.review == .human and wire.phase == .completed) {
-            return .{ .completed = .{ .approved = .{ .submission = sub, .actor = wire.approved_by orelse return error.UnexpectedToken } } };
-        }
-        if (wire.review != .independent and wire.review != .both) return error.UnexpectedToken;
-        if (wire.review == .both and wire.approved_by == null) return error.UnexpectedToken;
-        const request = ReviewRequest{ .submission = sub, .approved_by = wire.approved_by };
-        if (wire.phase == .review) return .{ .review = request };
-        const actor = wire.reviewer orelse return error.UnexpectedToken;
-        if (eq(actor, sub.implementer)) return error.UnexpectedToken;
-        return .{ .completed = .{ .reviewed = .{ .request = request, .actor = actor } } };
-    }
-};
-
-pub fn jsonParse(arena: std.mem.Allocator, source: anytype, options: std.json.ParseOptions) !Workflow {
-    const wire = try std.json.innerParse(Wire, arena, source, options);
-    return .{ .review = wire.review, .state = try wire.state() };
-}
-
-pub fn jsonStringify(flow: Workflow, writer: *std.json.Stringify) !void {
-    const sub = flow.submission();
-    try writer.write(Wire{
-        .review = flow.review,
-        .phase = flow.phase(),
-        .implementer = flow.implementer(),
-        .implementation_check = flow.implementationCheck(),
-        .commit = flow.commit(),
-        .approved_by = flow.approvedBy(),
-        .reviewer = flow.reviewer(),
-        .submission = if (sub) |s| s.id else null,
-        .revision = if (sub) |s| s.revision.bytes else null,
-    });
-}
-
 test "historical submissions retain their actor, approval and evidence on the wire" {
     const testing = std.testing;
     var scratch = std.heap.ArenaAllocator.init(testing.allocator);
@@ -287,8 +225,7 @@ test "historical submissions retain their actor, approval and evidence on the wi
         "- ACTION: {\"id\":\"sub\",\"action\":\"submit\",\"revision\":\"" ++ hash ++ "\",\"created\":{\"at\":\"2026-01-01T01:00:00.000Z\",\"actor\":\"alice\"},\"data\":{\"commit\":\"abcdef1\",\"check\":\"" ++ pin ++ "\"}}\n" ++
         "- ACTION: {\"id\":\"ok\",\"action\":\"approve\",\"revision\":\"" ++ hash ++ "\",\"created\":{\"at\":\"2026-01-01T02:00:00.000Z\",\"actor\":\"owner\"},\"data\":{\"submission\":\"sub\"}}\n";
     const flow = try parse(try Record.parse(arena, "aaaaaaaaaaaa", doc, null));
-    const wire = "{\"review\":\"both\",\"phase\":\"review\",\"implementer\":\"alice\",\"implementation_check\":\"" ++ pin ++ "\",\"commit\":\"abcdef1\",\"approved_by\":\"owner\",\"reviewer\":null,\"submission\":\"sub\",\"revision\":\"" ++ hash ++ "\"}";
-    try testing.expectEqualStrings(wire, try std.json.Stringify.valueAlloc(arena, flow, .{}));
+    const wire = try std.json.Stringify.valueAlloc(arena, flow, .{});
     const restored = try std.json.parseFromSliceLeaky(Workflow, arena, wire, .{});
     try testing.expectEqualDeep(flow, restored);
     try testing.expect(!restored.canReview("alice"));
@@ -302,15 +239,13 @@ test "historical submissions retain their actor, approval and evidence on the wi
     try testing.expectError(error.StaleRevision, sub.evidence(Record.ContentRevision.init(&report_hash)));
 }
 
-test "workflow snapshots require a complete submission for review and accept older closed tasks" {
+test "a review snapshot requires the submitted work" {
     const testing = std.testing;
     var scratch = std.heap.ArenaAllocator.init(testing.allocator);
     defer scratch.deinit();
-    const arena = scratch.allocator();
-    const closed = try std.json.parseFromSliceLeaky(Workflow, arena, "{\"phase\":\"completed\"}", .{});
-    try testing.expectEqualDeep(fromStatus(true), closed);
-    try testing.expectError(error.UnexpectedToken, std.json.parseFromSliceLeaky(Workflow, arena, "{\"review\":\"independent\",\"phase\":\"review\"}", .{}));
-    try testing.expectError(error.UnexpectedToken, std.json.parseFromSliceLeaky(Workflow, arena, "{\"review\":\"human\",\"phase\":\"submitted\",\"submission\":\"sub\",\"revision\":\"hash\"}", .{}));
+    try testing.expectError(error.MissingField, std.json.parseFromSliceLeaky(Workflow, scratch.allocator(),
+        \\{"review":"independent","state":{"review":{}}}
+    , .{}));
 }
 
 test "workflow transitions round trip every review mode through completion and reopening" {

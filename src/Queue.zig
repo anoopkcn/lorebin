@@ -16,7 +16,6 @@ const Writer = @import("storage/Writer.zig");
 
 pub const Role = Eligibility.Role;
 pub const Principal = Eligibility.Principal;
-pub const Request = @import("protocol/Request.zig");
 pub const Reply = @import("protocol/Reply.zig");
 pub const recover = Writer.recover;
 
@@ -25,19 +24,6 @@ const Queue = @This();
 state: State,
 registry: ?Registry,
 actor: Principal,
-
-fn eq(a: Str, b: Str) bool {
-    return std.mem.eql(u8, a, b);
-}
-
-fn authorize(actor: Principal, op: Request.Operation) !void {
-    const minimum: Role = switch (op) {
-        .timeline, .list, .overview, .inspect, .history, .snapshot, .status, .policy => .reader,
-        .create, .change_action, .claim, .renew, .report, .finish, .release, .request_changes, .suggest, .withdraw, .suggestions, .reply, .events => .worker,
-        else => .editor,
-    };
-    if (@backingInt(actor.role) < @backingInt(minimum)) return error.AccessDenied;
-}
 
 fn mutate(w: Writer, actor: Principal, command: Command.Mutation) !Reply {
     const s = w.state;
@@ -112,13 +98,17 @@ fn read(s: State, registry: ?Registry, actor: Principal, selection: Command.Quer
     }
 }
 
+pub fn init(state: State, registry: ?Registry, actor: Principal) Queue {
+    return .{ .state = state, .registry = registry, .actor = actor };
+}
+
 pub fn open(project: Project, registry: ?Registry, actor: Principal) !Queue {
     try Policy.validateName(actor.name);
     const state = try State.open(project);
     errdefer state.close();
     if (try state.setting("url") != null) return error.AccessDenied;
     try recover(state, registry);
-    return .{ .state = state, .registry = registry, .actor = actor };
+    return init(state, registry, actor);
 }
 
 pub fn close(queue: Queue) void {
@@ -134,40 +124,21 @@ pub fn submit(queue: Queue, command: Command.Mutation, key: ?Str) !Reply {
 }
 
 pub fn execute(queue: Queue, action: Command.Action, key: ?Str) anyerror!Reply {
-    const packet = Request.encode(action).routed(.{ .key = key });
-    try authorize(queue.actor, packet.op);
-    try packet.validate();
-    return queue.dispatch(action, packet);
-}
-
-pub fn perform(s: State, registry: ?Registry, actor: Principal, r: Request) anyerror!Reply {
-    const queue: Queue = .{ .state = s, .registry = registry, .actor = actor };
-    try authorize(actor, r.op);
-    return queue.dispatch(try r.decode(), r);
-}
-
-fn dispatch(queue: Queue, action: Command.Action, r: Request) anyerror!Reply {
-    const s = queue.state;
-    const registry = queue.registry;
-    const actor = queue.actor;
-    if (try s.setting("url") != null) return error.AccessDenied;
-    if (r.id) |id| switch (r.op) {
-        .update, .history, .remove => if (!Project.isId(id)) return error.InvalidInput,
-        else => {},
-    };
-    try recover(s, registry);
-    if (r.generation) |generation| try s.validate(generation);
-    if (r.project) |id| if (!eq(id, s.project.id orelse "")) return error.GenerationChanged;
+    try action.validate(queue.actor.role);
+    if (try queue.state.setting("url") != null) return error.AccessDenied;
+    try recover(queue.state, queue.registry);
     switch (action) {
         .process => |dry_run| return queue.process(dry_run),
         .query => |selection| {
-            const reply = try read(s, registry, actor, selection);
-            if (r.compact and (selection == .list or selection == .suggestions)) {
-                return .{ .overview = try Overview.fromList(s, registry, actor, reply) };
-            }
+            const reply = try read(queue.state, queue.registry, queue.actor, selection);
+            const compact = switch (selection) {
+                inline .list, .suggestions => |filter| filter.compact,
+                else => false,
+            };
+            if (compact) return .{ .overview = try Overview.fromList(queue.state, queue.registry, queue.actor, reply) };
             return reply;
         },
-        .mutation => |command| return queue.commit(command, r),
+        .mutation => |command| return queue.commit(command, key),
     }
 }
 
@@ -193,10 +164,10 @@ fn process(queue: Queue, dry_run: bool) !Reply {
     return .{ .suggestions = accepted.items };
 }
 
-fn commit(queue: Queue, command: Command.Mutation, r: Request) !Reply {
+fn commit(queue: Queue, command: Command.Mutation, key: ?Str) !Reply {
     const s = queue.state;
     const writer = Writer.init(s, queue.registry);
-    const receipt = try writer.receipt(queue.actor.name, r);
+    const receipt = try writer.receipt(queue.actor.name, key, command);
     if (receipt == .replay) return receipt.replay;
     try s.exec("BEGIN IMMEDIATE");
     errdefer s.rollback();
@@ -212,30 +183,30 @@ test "limits follow eligibility and compact status includes every open task" {
     defer checkout.close();
     const s = try State.open(p);
     defer s.close();
-    const actor = Principal{ .name = "owner" };
+    const queue = Queue.init(s, null, .{ .name = "owner" });
     for (0..3) |_| _ = try p.createRecord(null, "Build", .task, "");
-    const tasks = (try perform(s, null, actor, .{ .op = .list })).items;
-    const first = try perform(s, null, actor, .{ .op = .claim, .id = tasks[0].id });
-    const other = Principal{ .name = "worker" };
-    _ = try perform(s, null, other, .{ .op = .claim, .id = tasks[1].id });
-    const request = Request{ .op = .list, .ready = true, .limit = 1 };
-    const ready = try perform(s, null, actor, request);
+    const tasks = (try queue.query(.{ .list = .{} })).items;
+    const first = try queue.submit(.{ .claim = .{ .id = tasks[0].id } }, null);
+    const other = Queue.init(s, null, .{ .name = "worker" });
+    _ = try other.submit(.{ .claim = .{ .id = tasks[1].id } }, null);
+    const request: Command.Query = .{ .list = .{ .ready = true, .limit = 1 } };
+    const ready = try queue.query(request);
     try testing.expectEqual(1, ready.items.len);
     try testing.expectEqualStrings(tasks[2].id, ready.items[0].id);
-    const mine = try perform(s, null, actor, .{ .op = .list, .mine = true, .descending = true, .limit = 1 });
+    const mine = try queue.query(.{ .list = .{ .mine = true, .descending = true, .limit = 1 } });
     try testing.expectEqualStrings(first.id.?, mine.attempts[0].id);
-    const full = try perform(s, null, actor, .{ .op = .status });
-    const compact = try perform(s, null, actor, .{ .op = .status, .compact = true });
+    const full = try queue.query(.{ .status = .{} });
+    const compact = try queue.query(.{ .status = .{ .compact = true } });
     try testing.expectEqual(3, compact.overview.?.items.counts.tasks);
     try testing.expectEqualDeep(full.attempts, compact.attempts);
     try testing.expectEqual(0, compact.items.len);
-    const overview = (try perform(s, null, actor, .{ .op = .overview, .limit = 1 })).overview.?;
+    const overview = (try queue.query(.{ .overview = .{ .limit = 1 } })).overview.?;
     try testing.expectEqual(1, overview.items.tasks.len);
     try testing.expectEqual(3, overview.items.counts.tasks);
     try p.meta.deleteTree(p.io, "cache");
     try p.meta.writeFile(p.io, .{ .sub_path = "cache", .data = "" });
-    try testing.expectEqualDeep(ready.items, (try perform(s, null, actor, request)).items);
-    const next = try perform(s, null, actor, .{ .op = .claim });
+    try testing.expectEqualDeep(ready.items, (try queue.query(request)).items);
+    const next = try queue.submit(.{ .claim = .{} }, null);
     try testing.expectEqualStrings(tasks[2].id, next.record.?.id);
 }
 
@@ -246,18 +217,17 @@ test "a task retains its timeline and custom metadata through completion and reo
     defer checkout.close();
     const s = try State.open(p);
     defer s.close();
-    const actor = Principal{ .name = "owner" };
+    const queue = Queue.init(s, null, .{ .name = "owner" });
     const headers = "- TEAM: client\n";
     const text = try Record.render(p.arena, p.io, "Example", .task, headers);
-    const id = (try perform(s, null, actor, .{ .op = .create, .text = text })).id.?;
+    const id = (try queue.submit(.{ .create = .{ .text = text } }, null)).id.?;
     const prior = try p.read(id);
     const update = try p.revised(prior, &.{.{ .title = "Renamed" }});
-    _ = try perform(s, null, actor, .{ .op = .update, .id = id, .revision = prior.summary.revision, .text = update.text });
-    const lease = (try perform(s, null, actor, .{ .op = .claim, .id = id })).id.?;
-    const done = Request{ .op = .finish, .id = lease };
-    try testing.expect(std.mem.endsWith(u8, try s.encode(done), "\"after\":null}"));
-    _ = try perform(s, null, actor, done);
-    _ = try perform(s, null, actor, .{ .op = .reopen, .id = id });
+    _ = try queue.submit(.{ .update = .{ .id = id, .revision = prior.recordRevision(), .text = update.text } }, null);
+    const lease = (try queue.submit(.{ .claim = .{ .id = id } }, null)).id.?;
+    const done: Command.Mutation = .{ .finish = .{ .id = lease } };
+    _ = try queue.submit(done, null);
+    _ = try queue.submit(.{ .reopen = .{ .id = id } }, null);
     const reopened = try p.read(id);
     try testing.expectEqualStrings("Renamed", reopened.summary.title);
     try testing.expect(std.mem.find(u8, reopened.text, headers) != null);
@@ -265,7 +235,7 @@ test "a task retains its timeline and custom metadata through completion and reo
     try testing.expectEqualStrings("reopen", reopened.actions[3].action);
     try testing.expectEqualStrings("close", reopened.actions[2].action);
     try testing.expectEqualStrings(reopened.actions[1].revision, reopened.actions[3].revision);
-    try testing.expectError(error.InvalidInput, perform(s, null, actor, .{ .op = .update, .id = id, .revision = reopened.summary.revision, .text = text }));
+    try testing.expectError(error.InvalidInput, queue.submit(.{ .update = .{ .id = id, .revision = reopened.recordRevision(), .text = text } }, null));
 }
 
 test "workers and editors can add every type but only the owner changes a rule" {
@@ -275,15 +245,16 @@ test "workers and editors can add every type but only the owner changes a rule" 
     defer checkout.close();
     const s = try State.open(p);
     defer s.close();
-    const editor = Principal{ .name = "editor", .role = .editor };
-    const alice = Principal{ .name = "alice", .role = .worker };
+    const editor = Queue.init(s, null, .{ .name = "editor", .role = .editor });
+    const alice = Queue.init(s, null, .{ .name = "alice", .role = .worker });
+    const reader = Queue.init(s, null, .{ .name = "reader", .role = .reader });
     for (std.enums.values(Record.Kind)) |kind| {
         const text = try Record.render(p.arena, p.io, "Added", kind, "- SUBJECT: retries\n");
-        for ([_]Principal{ alice, editor }) |actor| {
-            const added = try perform(s, null, actor, .{ .op = .create, .text = text });
+        for ([_]Queue{ alice, editor }) |queue| {
+            const added = try queue.submit(.{ .create = .{ .text = text } }, null);
             if (kind != .rule) continue;
             const old = try p.read(added.id.?);
-            try testing.expectError(error.RuleOwner, perform(s, null, editor, .{ .op = .update, .id = old.summary.id, .revision = old.summary.revision, .text = old.text }));
+            try testing.expectError(error.RuleOwner, editor.submit(.{ .update = .{ .id = old.summary.id, .revision = old.recordRevision(), .text = old.text } }, null));
             for ([_]struct { Str, Str }{
                 .{ "- CONTEXT: os=macos\n", "" },
                 .{ "", "+supersedes" },
@@ -291,21 +262,21 @@ test "workers and editors can add every type but only the owner changes a rule" 
                 const context, const suffix = entry;
                 const link = try p.arena.print("- SUBJECT: retries\n{s}- EXTENDS: {s}{s}\n", .{ context, old.summary.id, suffix });
                 const change = try Record.render(p.arena, p.io, "Changed", .rule, link);
-                try testing.expectError(error.RuleOwner, perform(s, null, actor, .{ .op = .create, .text = change }));
-                const suggestion = (try perform(s, null, alice, .{ .op = .suggest, .text = change })).id.?;
-                try testing.expectError(error.RuleOwner, perform(s, null, editor, .{ .op = .accept, .id = suggestion, .kind = .rule }));
+                try testing.expectError(error.RuleOwner, queue.submit(.{ .create = .{ .text = change } }, null));
+                const suggestion = (try alice.submit(.{ .suggest = .{ .text = change } }, null)).id.?;
+                try testing.expectError(error.RuleOwner, editor.submit(.{ .accept = .{ .id = suggestion, .kind = .rule } }, null));
             }
             const link = try p.arena.print("- SUBJECT: logging\n- EXTENDS: {s}\n", .{old.summary.id});
             const extension = try Record.render(p.arena, p.io, "Extension", .rule, link);
-            _ = try perform(s, null, actor, .{ .op = .create, .text = extension });
+            _ = try queue.submit(.{ .create = .{ .text = extension } }, null);
         }
-        try testing.expectError(error.AccessDenied, perform(s, null, .{ .name = "reader", .role = .reader }, .{ .op = .create, .text = text }));
+        try testing.expectError(error.AccessDenied, reader.submit(.{ .create = .{ .text = text } }, null));
     }
     const rule = try Record.render(p.arena, p.io, "Suggested", .rule, "");
-    const suggestion = (try perform(s, null, alice, .{ .op = .suggest, .text = rule })).id.?;
-    try testing.expectError(error.AccessDenied, perform(s, null, alice, .{ .op = .accept, .id = suggestion, .kind = .rule }));
-    try testing.expectError(error.RuleApproval, perform(s, null, editor, .{ .op = .accept, .id = suggestion }));
-    const accepted = try perform(s, null, editor, .{ .op = .accept, .id = suggestion, .kind = .rule });
+    const suggestion = (try alice.submit(.{ .suggest = .{ .text = rule } }, null)).id.?;
+    try testing.expectError(error.AccessDenied, alice.submit(.{ .accept = .{ .id = suggestion, .kind = .rule } }, null));
+    try testing.expectError(error.RuleApproval, editor.submit(.{ .accept = .{ .id = suggestion } }, null));
+    const accepted = try editor.submit(.{ .accept = .{ .id = suggestion, .kind = .rule } }, null);
     try testing.expectEqual(Record.Kind.rule, accepted.record.?.type);
 }
 
@@ -316,32 +287,32 @@ test "review leases and rework stay bound to the submitted task revision" {
     defer checkout.close();
     const s = try State.open(p);
     defer s.close();
-    const editor = Principal{ .name = "editor", .role = .editor };
-    const alice = Principal{ .name = "alice", .role = .worker };
-    const bob = Principal{ .name = "bob", .role = .worker };
+    const editor = Queue.init(s, null, .{ .name = "editor", .role = .editor });
+    const alice = Queue.init(s, null, .{ .name = "alice", .role = .worker });
+    const bob = Queue.init(s, null, .{ .name = "bob", .role = .worker });
     const text = try Record.render(p.arena, p.io, "Task", .task, "- REVIEW: both\n- SLUG: config\n");
-    const id = (try perform(s, null, editor, .{ .op = .create, .text = text })).id.?;
-    const impl = (try perform(s, null, alice, .{ .op = .claim, .id = "config" })).id.?;
-    const submission = try perform(s, null, alice, .{ .op = .finish, .id = impl, .commit = "abcdef0" });
-    const approval = Request{ .op = .accept_work, .id = id, .revision = submission.record.?.revision };
-    try testing.expectError(error.AccessDenied, perform(s, null, alice, approval));
-    _ = try perform(s, null, editor, approval);
-    const poll = Request{ .op = .claim, .review = true };
-    try testing.expect((try perform(s, null, alice, poll)).empty);
-    const review = (try perform(s, null, bob, poll)).id.?;
+    const id = (try editor.submit(.{ .create = .{ .text = text } }, null)).id.?;
+    const impl = (try alice.submit(.{ .claim = .{ .id = "config" } }, null)).id.?;
+    const submission = try alice.submit(.{ .finish = .{ .id = impl, .commit = "abcdef0" } }, null);
+    const approval: Command.Mutation = .{ .accept_work = .{ .id = id, .revision = .init(submission.record.?.revision) } };
+    try testing.expectError(error.AccessDenied, alice.submit(approval, null));
+    _ = try editor.submit(approval, null);
+    const poll: Command.Mutation = .{ .claim = .{ .review = true } };
+    try testing.expect((try alice.submit(poll, null)).empty);
+    const review = (try bob.submit(poll, null)).id.?;
     try s.write("UPDATE attempts SET expiry=0 WHERE id=?", .{review});
-    try testing.expectError(error.StaleAttempt, perform(s, null, bob, .{ .op = .finish, .id = review }));
-    try testing.expectError(error.AccessDenied, perform(s, null, bob, .{ .op = .request_changes, .id = id, .message = "Change" }));
-    const next = (try perform(s, null, bob, poll)).id.?;
-    const failed = try perform(s, null, bob, .{ .op = .report, .id = next, .passed = false, .text = try Record.render(p.arena, p.io, "Check failed", .note, "") });
-    const change = Request{ .op = .request_changes, .id = id, .message = "Change", .key = "reject" };
-    _ = try perform(s, null, bob, change);
-    const fix = (try perform(s, null, alice, .{ .op = .claim })).id.?;
-    _ = try perform(s, null, alice, .{ .op = .finish, .id = fix, .commit = "abcdef1" });
-    _ = try perform(s, null, bob, change);
-    try testing.expectError(error.StaleRevision, perform(s, null, editor, approval));
-    try testing.expectError(error.StaleAttempt, perform(s, null, bob, .{ .op = .renew, .id = next }));
-    const versions = try perform(s, null, editor, .{ .op = .history, .id = id });
+    try testing.expectError(error.StaleAttempt, bob.submit(.{ .finish = .{ .id = review } }, null));
+    try testing.expectError(error.AccessDenied, bob.submit(.{ .request_changes = .{ .id = id, .message = "Change" } }, null));
+    const next = (try bob.submit(poll, null)).id.?;
+    const failed = try bob.submit(.{ .report = .{ .id = next, .passed = false, .text = try Record.render(p.arena, p.io, "Check failed", .note, "") } }, null);
+    const change: Command.Mutation = .{ .request_changes = .{ .id = id, .message = "Change" } };
+    _ = try bob.submit(change, "reject");
+    const fix = (try alice.submit(.{ .claim = .{} }, null)).id.?;
+    _ = try alice.submit(.{ .finish = .{ .id = fix, .commit = "abcdef1" } }, null);
+    _ = try bob.submit(change, "reject");
+    try testing.expectError(error.StaleRevision, editor.submit(approval, null));
+    try testing.expectError(error.StaleAttempt, bob.submit(.{ .renew = .{ .id = next } }, null));
+    const versions = try editor.query(.{ .history = .{ .id = id } });
     try testing.expectEqual(Workflow.Phase.submitted, versions.workflows[0].workflow.phase());
     try testing.expectEqual(Workflow.Phase.changes_requested, versions.workflows[1].workflow.phase());
     try testing.expectEqual(Workflow.Phase.review, versions.workflows[2].workflow.phase());
@@ -357,7 +328,7 @@ test "review leases and rework stay bound to the submitted task revision" {
     try testing.expectEqualStrings(failed.id.?, versions.reports[0].id);
     try testing.expectEqualStrings(failed.record.?.revision, versions.reports[0].revision);
     try testing.expect(versions.reports[0].check == .failed);
-    const compact = try perform(s, null, editor, .{ .op = .history, .id = id, .compact = true });
+    const compact = try editor.query(.{ .history = .{ .id = id, .compact = true } });
     try testing.expect(compact.items.len == 0 and compact.workflows.len == 0 and compact.attempts.len == 0 and compact.reports.len == 0);
     var lines = std.mem.splitScalar(u8, compact.body.?, '\n');
     for (versions.items) |item| try testing.expectEqualStrings(item.revision, lines.next().?);
@@ -371,7 +342,7 @@ test "history preserves archived revisions and shows unpublished file edits firs
     defer checkout.close();
     const s = try State.open(p);
     defer s.close();
-    const actor = Principal{ .name = "owner" };
+    const queue = Queue.init(s, null, .{ .name = "owner" });
     const first = try p.publish(null, null, try Record.render(p.arena, p.io, "Original", .fact, ""));
     const id = first.id;
     try s.version(try p.read(id));
@@ -380,22 +351,22 @@ test "history preserves archived revisions and shows unpublished file edits firs
     const old = "# Old record\n\n- TYPE: retired\n";
     const archived = try Record.revision(p.arena, old);
     try s.write("INSERT INTO versions(id,revision,body) VALUES(?,?,?),(?,'','')", .{ id, archived, old, id });
-    const saved = try perform(s, null, actor, .{ .op = .history, .id = id, .compact = true });
+    const saved = try queue.query(.{ .history = .{ .id = id, .compact = true } });
     try testing.expectEqualStrings(try std.mem.join(p.arena, "\n", &.{ second.revision, first.revision }), saved.body.?);
     try testing.expectEqualStrings(archived, saved.archived[0]);
 
     const current = try p.update(null, id, second.revision, &.{.{ .title = "External" }});
-    const full = try perform(s, null, actor, .{ .op = .history, .id = id });
+    const full = try queue.query(.{ .history = .{ .id = id } });
     try testing.expectEqual(3, full.items.len);
     for (full.items, [_]Record.Summary{ current, second, first }) |item, expected| {
         try testing.expectEqualStrings(expected.revision, item.revision);
         try testing.expectEqualStrings(expected.title, item.title);
     }
     try testing.expectEqualStrings(archived, full.archived[0]);
-    const compact = try perform(s, null, actor, .{ .op = .history, .id = id, .compact = true });
+    const compact = try queue.query(.{ .history = .{ .id = id, .compact = true } });
     try testing.expectEqualStrings(try std.mem.join(p.arena, "\n", &.{ current.revision, second.revision, first.revision }), compact.body.?);
     try testing.expectEqualStrings(archived, compact.archived[0]);
-    const pinned = try perform(s, null, actor, .{ .op = .history, .id = id, .revision = archived });
+    const pinned = try queue.query(.{ .history = .{ .id = id, .revision = .init(archived) } });
     try testing.expectEqualStrings(old, pinned.body.?);
 }
 
@@ -406,18 +377,18 @@ test "a receipt failure rolls back the claim and retrying an empty poll cannot a
     defer checkout.close();
     const s = try State.open(project);
     defer s.close();
-    const first = Principal{ .name = "first" };
-    const second = Principal{ .name = "second" };
-    const poll = Request{ .op = .claim, .key = "empty" };
-    try testing.expect((try perform(s, null, first, poll)).empty);
-    _ = try perform(s, null, first, .{ .op = .create, .text = try Record.render(project.arena, project.io, "Task", .task, "") });
-    try testing.expect((try perform(s, null, first, poll)).empty);
+    const first = Queue.init(s, null, .{ .name = "first" });
+    const second = Queue.init(s, null, .{ .name = "second" });
+    const poll: Command.Mutation = .{ .claim = .{} };
+    try testing.expect((try first.submit(poll, "empty")).empty);
+    _ = try first.submit(.{ .create = .{ .text = try Record.render(project.arena, project.io, "Task", .task, "") } }, null);
+    try testing.expect((try first.submit(poll, "empty")).empty);
     try s.exec("CREATE TRIGGER broken BEFORE INSERT ON receipts BEGIN SELECT RAISE(ABORT,'disk error'); END");
-    try testing.expectError(error.IndexFailed, perform(s, null, first, .{ .op = .claim, .key = "claim" }));
+    try testing.expectError(error.IndexFailed, first.submit(.{ .claim = .{} }, "claim"));
     try s.exec("DROP TRIGGER broken");
-    const result = try perform(s, null, second, .{ .op = .claim, .key = "claim" });
+    const result = try second.submit(.{ .claim = .{} }, "claim");
     try testing.expectEqual(1, result.attempt.?.number);
-    try testing.expectEqualStrings(second.name, result.attempt.?.actor);
+    try testing.expectEqualStrings(second.actor.name, result.attempt.?.actor);
 }
 
 test "a committed write intent survives restart, preserves a conflicting edit and replays once" {
@@ -440,7 +411,7 @@ test "a committed write intent survives restart, preserves a conflicting edit an
     _ = try p.update(null, id, old.summary.revision, &.{.{ .title = "Intervening" }});
     const s = try State.open(p);
     defer s.close();
-    try testing.expectError(error.PendingConflict, perform(s, null, .{ .name = "a" }, .{ .op = .claim }));
+    try testing.expectError(error.PendingConflict, Queue.init(s, null, .{ .name = "a" }).submit(.{ .claim = .{} }, null));
     try testing.expectEqualStrings("Intervening", (try p.read(id)).summary.title);
     const dir = try p.records.?.openDir(p.io, id, .{});
     defer dir.close(p.io);

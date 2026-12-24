@@ -27,7 +27,7 @@ pub fn recall(result: lorebin.search.recall.Result, arena: mem.Allocator, list: 
         const record = match.record;
         try list.details(arena, record, match);
         if (match.project) |p| {
-            try list.idField(if (p.local) "Local" else "Outside lead", if (p.id) |id| try arena.print("{s}/{s}", .{ id, record.id }) else record.id);
+            try list.idField(if (p.local) "Local" else "Outside lead", try arena.print("{s}/{s}", .{ p.id, record.id }));
             if (!p.local) try list.field("Checkout", p.root);
         }
         try list.replacements(match.superseded_by);
@@ -59,7 +59,7 @@ pub fn similar(m: lorebin.search.similar.Match, arena: mem.Allocator, list: *Lis
     } else {
         try list.recordTitle(h.id, h.type, h.status, h.title, null);
     }
-    if (m.project.id) |id| try list.idField("Project", id);
+    try list.idField("Project", m.project.id);
     if (h.suggestion != null) return list.field("Matched", try mem.join(arena, ", ", h.reasons));
     for (m.revisions.items, 0..) |rev, i| {
         const item = rev.hit;

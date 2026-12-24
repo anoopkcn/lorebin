@@ -14,12 +14,12 @@ pub const Item = union(enum) { record: Str, suggestion: Suggestion };
 pub fn resolveItem(project: Project, registry: ?Registry, target: Project.Reference) !Item {
     const ref = target.ref;
     if (target.project) |id| {
-        if (!mem.eql(u8, project.id orelse "", id)) return error.ExternalEdit;
+        if (!mem.eql(u8, project.id, id)) return error.ExternalEdit;
         return .{ .record = try project.resolve(ref) };
     }
     const id = project.resolve(ref) catch |err| if (err == error.MissingRecord) null else return err;
-    const suggestion = if (!Project.isId(ref) and registry != null and project.id != null)
-        Suggestion.get(registry.?, project.id.?, null, ref) catch |err| if (err == error.NoSuggestion) null else return err
+    const suggestion = if (!Project.isId(ref) and registry != null)
+        Suggestion.get(registry.?, project.id, null, ref) catch |err| if (err == error.NoSuggestion) null else return err
     else
         null;
     if (suggestion) |item| {

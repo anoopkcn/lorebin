@@ -53,7 +53,7 @@ fn resolveLink(refs: *Registry.References, kind: Record.LinkField, value: Str) !
     link.target = if (kind == .SOURCE) try refs.resolveTarget(link.target) else try project.resolve(link.target);
     if (link.properties.revision) |rev| {
         const qualified = Project.qualified(link.target);
-        const foreign = qualified != null and !eq(qualified.?.project, project.id orelse "");
+        const foreign = qualified != null and !eq(qualified.?.project, project.id);
         const other = if (foreign) try refs.external(qualified.?.project) else project;
         defer if (foreign) other.close();
         const rec = try other.read(if (qualified) |t| t.id else link.target);
@@ -291,7 +291,7 @@ pub fn createEntry(init: std.process.Init, args: *Args, project: Project, out: O
             return invalid("Use 'add TITLE --to PROJECT' with one --source and a message.", .{});
     }
     const title = try args.one();
-    const here = if (queued) project.id orelse return error.LegacyProject else "";
+    const here = project.id;
     const recipient = if (target) |name| blk: {
         if (Project.isProjectId(name)) break :blk name;
         refs.registry = try checkout.registry(init, project, true);

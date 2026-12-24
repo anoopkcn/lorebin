@@ -39,16 +39,16 @@ pub fn runSkill(init: std.process.Init, args: *Args, root: ?Str, out: Output) !v
 
 pub fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
     const action = args.topic.project;
-    if (action == .show or action == .init or action == .upgrade or action == .fork) {
+    if (action == .show or action == .init or action == .fork) {
         try args.done();
         var project = try checkout.open(init, root, action == .init);
         defer project.close();
-        if (action == .upgrade or action == .fork) {
+        if (action == .fork) {
             const client = try args.session(init, project);
             defer client.close();
             if (try client.shared()) return error.AccessDenied;
-            try project.assignId(action == .fork);
-            if (action == .fork) try client.state.fork();
+            try project.fork();
+            try client.state.fork();
         }
         const registry = Registry.openLocal(init, project);
         defer if (registry) |r| r.close();
@@ -63,7 +63,7 @@ pub fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) 
     if (action == .connections or action == .connect or action == .disconnect or action == .scope) {
         const project = try checkout.open(init, root, false);
         defer project.close();
-        const id = project.id orelse return error.LegacyProject;
+        const id = project.id;
         if (action == .scope) {
             const update = if (args.values.items.len == 0) null else std.meta.stringToEnum(Registry.Scope, args.take()) orelse return error.InvalidInput;
             try args.done();
@@ -98,7 +98,7 @@ pub fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) 
             if (mem.findAny(u8, name, "/\\") == null) return error.InvalidInput;
             const peer = try checkout.open(init, name, false);
             defer peer.close();
-            const peer_id = peer.id orelse return error.LegacyProject;
+            const peer_id = peer.id;
             const registered = try checkout.registry(init, peer, true);
             registered.close();
             break :blk peer_id;
@@ -116,7 +116,6 @@ pub fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) 
         .prefer => {
             const project = try checkout.open(init, try args.one(), false);
             defer project.close();
-            if (project.id == null) return error.LegacyProject;
             const registry = try checkout.registry(init, project, true);
             defer registry.close();
             try registry.prefer(project);

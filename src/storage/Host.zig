@@ -9,7 +9,7 @@ const Record = @import("../model/Record.zig");
 const Catalog = @import("Catalog.zig");
 const Registry = @import("Registry.zig");
 const api = @import("../Queue.zig");
-const Command = @import("../engine/Command.zig");
+const protocol = @import("../protocol/Host.zig");
 const Writer = @import("Writer.zig");
 
 fn eq(a: Str, b: Str) bool {
@@ -77,15 +77,15 @@ fn capture(state: State) !void {
     try s.exec("COMMIT");
 }
 
-fn snapshot(s: State, actor: api.Principal, grant: Str, route: Command.Route, cursor: ?i64) !api.Reply {
+fn snapshot(s: State, actor: api.Principal, grant: Str, request: protocol.Sync) !protocol.Response {
     const p = s.project;
     const generation = try s.generation();
-    if (route.project) |id| if (!eq(id, p.id.?)) return error.GenerationChanged;
-    if (route.generation) |g| if (!eq(generation, g)) return error.GenerationChanged;
+    if (request.project) |id| if (!eq(id, p.id)) return error.GenerationChanged;
+    if (request.since) |since| if (!eq(generation, since.generation)) return error.GenerationChanged;
     const sequence = std.fmt.parseInt(i64, (try s.get("SELECT coalesce(max(seq),0) FROM versions", .{})).?, 10) catch return error.IndexFailed;
-    const after = cursor orelse 0;
+    const after = if (request.since) |since| since.sequence else 0;
     if (after < 0 or after > sequence) return error.GenerationChanged;
-    var docs: std.ArrayList(api.Reply.Document) = .empty;
+    var docs: std.ArrayList(protocol.Snapshot.Document) = .empty;
     var removed: std.ArrayList(Str) = .empty;
     const q = try s.prepare("SELECT id,revision,body FROM versions WHERE seq IN (SELECT max(seq) FROM versions WHERE seq>? GROUP BY id) ORDER BY id", .{after});
     defer _ = sql.sqlite3_finalize(q);
@@ -93,15 +93,14 @@ fn snapshot(s: State, actor: api.Principal, grant: Str, route: Command.Route, cu
         const id = try sqlite.copyColumn(p.arena, q, 0);
         const revision = try sqlite.copyColumn(p.arena, q, 1);
         if (revision.len == 0) {
-            if (cursor != null) try removed.append(p.arena, id);
+            if (request.since != null) try removed.append(p.arena, id);
         } else try docs.append(p.arena, .{ .id = id, .body = try sqlite.copyColumn(p.arena, q, 2), .revision = revision });
     }
-    var reply = api.Reply{ .documents = docs.items, .removed = removed.items, .actor = actor.name, .project = p.id, .generation = generation, .authority = try identity(s), .sequence = sequence, .expires = s.now() + try number(s, "offline"), .grant = grant };
-    reply.digest = try Record.revision(p.arena, try s.encode(reply));
-    return reply;
+    const reply = protocol.Snapshot{ .documents = docs.items, .removed = removed.items, .actor = actor.name, .project = p.id, .generation = generation, .authority = try identity(s), .sequence = sequence, .expires = s.now() + try number(s, "offline"), .grant = grant };
+    return .{ .snapshot = .{ .data = reply, .digest = try Record.revision(p.arena, try s.encode(reply)) } };
 }
 
-pub fn execute(init: std.process.Init, p: Project, token: Str, payload: Str) !api.Reply {
+pub fn execute(init: std.process.Init, p: Project, token: Str, payload: Str) !protocol.Response {
     const s = try State.open(p);
     defer s.close();
     const hash = try Record.revision(p.arena, token);
@@ -111,15 +110,21 @@ pub fn execute(init: std.process.Init, p: Project, token: Str, payload: Str) !ap
         if (!try sqlite.step(q)) return error.AccessDenied;
         break :blk .{ .name = try sqlite.copyColumn(p.arena, q, 0), .role = std.meta.stringToEnum(api.Role, try sqlite.column(q, 1)) orelse return error.AccessDenied };
     };
-    const r = try s.decode(api.Request, payload);
+    const request = try s.decode(protocol.Request, payload);
     const reg = Registry.openLocal(init, p);
     defer if (reg) |g| g.close();
-    if (r.op == .snapshot) {
-        try api.recover(s, reg);
-        return snapshot(s, actor, try Record.revision(p.arena, hash), .{ .project = r.project, .generation = r.generation }, r.after);
+    switch (request) {
+        .snapshot => |sync| {
+            try api.recover(s, reg);
+            return snapshot(s, actor, try Record.revision(p.arena, hash), sync);
+        },
+        .execute => |call| {
+            if (!eq(call.project, p.id)) return error.GenerationChanged;
+            try s.validate(call.generation);
+            const queue = api.init(s, reg, actor);
+            return .{ .reply = try queue.execute(call.action, call.key) };
+        },
     }
-    if (r.generation == null or r.project == null or r.key == null) return error.InvalidInput;
-    return api.perform(s, reg, actor, r);
 }
 
 pub fn start(init: std.process.Init, p: Project, restore: bool) !void {

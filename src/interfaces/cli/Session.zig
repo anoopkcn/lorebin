@@ -46,32 +46,22 @@ pub fn process(c: Session, dry_run: bool) !lorebin.Reply {
 fn send(c: Session, action: lorebin.commands.Action) !lorebin.Reply {
     const s = c.state;
     if (try s.setting("url")) |url| {
-        const packet = lorebin.Request.encode(action).routed(.{ .key = c.key });
-        return lorebin.http.send(s, c.init.environ_map, url, packet);
+        return lorebin.http.send(s, c.init.environ_map, url, action, c.key);
     }
     const reg = Registry.openLocal(c.init, s.project);
     defer if (reg) |g| g.close();
-    const queue: lorebin.Queue = .{ .state = s, .registry = reg, .actor = .{ .name = c.actor } };
-    return queue.execute(action, c.key);
+    return lorebin.Queue.init(s, reg, .{ .name = c.actor }).execute(action, c.key);
 }
 
 pub fn queryForOutput(c: Session, out: Output, request: lorebin.Query) !lorebin.Reply {
-    const use_compact = switch (request) {
-        .history => out.quiet and !out.json,
-        .status => true,
-        .list, .suggestions => out.tty and !out.quiet and try c.shared(),
-        else => false,
-    };
-    if (!use_compact) return c.query(request);
-    var compact = request;
-    switch (compact) {
-        inline .history, .status, .list, .suggestions => |*r| r.compact = true,
-        else => unreachable,
+    var selection = request;
+    switch (selection) {
+        .history => |*r| r.compact = out.quiet and !out.json,
+        .status => |*r| r.compact = true,
+        inline .list, .suggestions => |*r| r.compact = out.tty and !out.quiet and try c.shared(),
+        else => {},
     }
-    return c.query(compact) catch |err| switch (err) {
-        error.InvalidInput => c.query(request),
-        else => err,
-    };
+    return c.query(selection);
 }
 
 pub const Publication = Drafts.Publication;
@@ -85,7 +75,7 @@ pub fn publish(c: Session, out: Output, publication: Publication, draft: bool) !
     if (publication == .suggest and !try c.shared()) {
         const s = c.state;
         const p = s.project;
-        const here = p.id orelse return error.LegacyProject;
+        const here = p.id;
         const rec = try Record.parse(p.arena, "", publication.suggest, null);
         var properties = std.Io.Writer.Allocating.init(p.arena);
         var source: ?Str = null;

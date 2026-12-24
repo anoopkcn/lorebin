@@ -180,7 +180,7 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
     const name = if (info) value else reference.project;
     const current = try arguments.openCheckout(init, root, name != null or bare_slug);
     defer if (current) |p| p.close();
-    const registry = if (current != null and (name == null or mem.eql(u8, current.?.id orelse "", name.?)) and !selection.allowsNoProject())
+    const registry = if (current != null and (name == null or mem.eql(u8, current.?.id, name.?)) and !selection.allowsNoProject())
         Registry.openLocal(init, current.?)
     else
         try checkout.registry(init, current, false);
@@ -199,7 +199,7 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
         if (!Project.isProjectId(key)) reference.project = try registry.?.projectId(key);
         target = reference.project;
     }
-    const local = target == null or (current != null and mem.eql(u8, current.?.id orelse "", target.?));
+    const local = target == null or (current != null and mem.eql(u8, current.?.id, target.?));
     const project = if (local) current.? else try registry.?.resolve(target.?);
     defer if (!local) project.close();
     if (info or (bare_slug and target != null)) {
@@ -236,7 +236,7 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
     if (out.quiet) return out.printId(record.summary.id);
     if (view != .similar and record.summary.state == .suggested) {
         const item = &target_item.suggestion;
-        const here = project.id.?;
+        const here = project.id;
         if (view == .brief and out.json) record.content = record.content.preview(480);
         if (view == .full) try item.loadEvidence(registry.?, here) else item.body = null;
         if (out.json) {

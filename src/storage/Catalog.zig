@@ -595,7 +595,7 @@ pub fn diagnose(refs: *Registry.References, include_advice: bool) !Report {
             if (link.kind != .SOURCE and link.kind != .ORIGIN) {
                 const reason = try arena.print("The '{s}' link must be local", .{link.kind.verb()});
                 try issues.append(arena, .at(record, link, reason));
-            } else if (mem.eql(u8, refs.local.id orelse "", ref.project)) {
+            } else if (mem.eql(u8, refs.local.id, ref.project)) {
                 if (!records.contains(ref.id)) try issues.append(arena, .at(record, link, "missing target"));
             } else {
                 const group = try projects.getOrPut(arena, ref.project);

@@ -42,7 +42,7 @@ const Revision = struct {
 };
 
 pub const Match = struct {
-    project: struct { id: ?Str, local: bool },
+    project: struct { id: Str, local: bool },
     best: index.SimilarMatch,
     revisions: std.ArrayList(Revision) = .empty,
 
@@ -62,7 +62,7 @@ pub const Match = struct {
         if (a.best.stronger(b.best)) return true;
         if (b.best.stronger(a.best)) return false;
         if (a.project.local != b.project.local) return a.project.local;
-        const order = mem.order(u8, a.project.id orelse "", b.project.id orelse "");
+        const order = mem.order(u8, a.project.id, b.project.id);
         if (order != .eq) return order == .lt;
         return mem.lessThan(u8, a.best.id, b.best.id);
     }
@@ -108,7 +108,7 @@ const Collector = struct {
 
     fn collect(c: *Collector, p: Project, inbox: ?Registry, local: bool, key: ?Str) !void {
         var query = c.query;
-        if (!mem.eql(u8, p.id orelse "", c.exclude_project)) query.exclude = null;
+        if (!mem.eql(u8, p.id, c.exclude_project)) query.exclude = null;
         const hits = index.similar(p, inbox, query) catch |err| {
             if (local and key == null) return err;
             return c.skip(p.id, p.path, err);
@@ -142,7 +142,7 @@ const Collector = struct {
                 try missing.put(c.arena, m.best.id, i);
             }
             if (missing.count() == 0) continue;
-            const p = if (loc.key) |key| try r.checkout(current.id.?, loc.root, key) orelse {
+            const p = if (loc.key) |key| try r.checkout(current.id, loc.root, key) orelse {
                 try c.skip(current.id, loc.root, error.ProjectUnavailable);
                 continue;
             } else current;
@@ -166,15 +166,15 @@ pub fn find(init: std.process.Init, current: ?Project, registry: ?Registry, requ
     var mode = selection.mode orelse .local;
     if (selection.mode == null and here != null and registry != null)
         mode = if (try registry.?.searchScope(current.?, null) == .connected) .connected else .worktrees;
-    if ((mode == .connected or mode == .worktrees) and here == null) return error.LegacyProject;
+    if ((mode == .connected or mode == .worktrees) and here == null) return error.NoProject;
     if (current != null and (mode != .projects or selection.projects.contains(here orelse ""))) {
-        const trees: []const Registry.Worktree = if (mode != .local and here != null and registry != null)
+        const trees: []const Registry.Worktree = if (mode != .local and registry != null)
             try registry.?.worktrees(current.?)
         else
             &.{};
         if (trees.len == 0) c.query.limit = limit;
-        try c.collect(current.?, if (here != null) registry else null, true, null);
-        if (here != null and registry == null) try c.skip(here, current.?.path, error.RegistryUnavailable);
+        try c.collect(current.?, registry, true, null);
+        if (registry == null) try c.skip(here, current.?.path, error.RegistryUnavailable);
         for (trees) |tree| {
             const p = try registry.?.checkout(here.?, tree.path, tree.key) orelse {
                 try c.skip(here, tree.path, error.ProjectUnavailable);

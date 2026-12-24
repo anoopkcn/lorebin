@@ -74,7 +74,7 @@ fn full(arena: mem.Allocator, result: retrieval.Result, current: ?Project, opene
     for (result.matches) |match| {
         try list.record(match.record);
         if (match.project) |p| {
-            try list.idField("Project", p.id orelse "local");
+            try list.idField("Project", p.id);
             try list.field("Checkout", p.root);
         }
         try list.field("Matched", try mem.join(arena, ", ", match.reasons));
@@ -119,8 +119,8 @@ fn print(init: std.process.Init, result: retrieval.Result, current: ?Project, re
         var qualifier: ?Str = null;
         if (match.project) |p| if (!p.local) {
             if (names == null) names = try registry.?.slugs();
-            const slug = names.?.forCheckout(p.id.?, p.root);
-            qualifier = if (out.tty) slug orelse p.id.? else p.id.?;
+            const slug = names.?.forCheckout(p.id, p.root);
+            qualifier = if (out.tty) slug orelse p.id else p.id;
             if (!out.tty or slug == null) project = slug orelse std.Io.Dir.path.basename(p.root);
             id = try s.arena.print("{s}/{s}", .{ qualifier.?, record.id });
         };

@@ -56,7 +56,14 @@ function writeRecord(dir, {id, title = 'Project note', text, type = 'fact', fiel
     `# ${title}\n\n- TYPE: ${type}\n- CREATED: ${time}\n- UPDATED: ${time}\n${fields.map(field => `- ${field}\n`).join('')}\n${text}\n`, {flag: 'wx'})
 }
 
+function initProject(dir) {
+  const id = createHash('sha256').update(path.basename(dir)).digest('hex').slice(0, 16)
+  fs.mkdirSync(path.join(dir, '.lorebin/records'), {recursive: true})
+  fs.writeFileSync(path.join(dir, '.lorebin/id'), `p-${id}\n`, {flag: 'wx'})
+}
+
 function writeProject(dir, records) {
+  initProject(dir)
   const ids = new Map(records.map(({key}, i) => [key, String(i + 1).padStart(12, '0')]))
   records.forEach(({key, type, title, text, links}, i) => {
     const fields = links.map(([verb, target, property]) => {
@@ -107,4 +114,4 @@ function checkCases(cases) {
   }
 }
 
-module.exports = {project, flat, mistype, projectCases, engineeringCases, writeRecord, writeProject, extractProject, filler, checkCases}
+module.exports = {project, flat, mistype, projectCases, engineeringCases, initProject, writeRecord, writeProject, extractProject, filler, checkCases}

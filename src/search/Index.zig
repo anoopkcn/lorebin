@@ -30,7 +30,7 @@ const preview = @import("preview.zig");
 const recall_query = @import("recall_query.zig");
 const retrieval = @import("retrieval.zig");
 const Result = retrieval.Result;
-const schema_version: c_int = 22;
+const schema_version: c_int = 23;
 const min_staged_hits = 128;
 const max_tag_rows: usize = 2048;
 
@@ -335,8 +335,8 @@ fn duplicateRows(db: *sql.sqlite3, project: Project, registry: ?Registry, title:
         const results = if (same) &exact else &related;
         try results.append(arena, .{ .id = try sqlite.copyColumn(arena, stmt, 0), .title = try arena.dupe(u8, candidate) });
     }
-    if (registry != null and project.id != null) {
-        for (try Suggestion.list(registry.?, project.id.?, .{ .box = .inbox, .kind = kind })) |item| {
+    if (registry != null) {
+        for (try Suggestion.list(registry.?, project.id, .{ .box = .inbox, .kind = kind })) |item| {
             const same = std.ascii.eqlIgnoreCase(title, item.title);
             if (!same) {
                 if (files.len == 0 or !try query.hasSimilarTitle(item.title)) continue;
@@ -453,7 +453,7 @@ fn similarRows(db: *sql.sqlite3, project: Project, registry: ?Registry, request:
     }
 
     const inbox = registry orelse return ranked.items;
-    const items = try Suggestion.list(inbox, project.id.?, .{ .box = .inbox, .kind = request.kind });
+    const items = try Suggestion.list(inbox, project.id, .{ .box = .inbox, .kind = request.kind });
     var last_match: std.StringHashMapUnmanaged(usize) = .empty;
     for (request.files) |path| try last_match.put(arena, path, 0);
     for (items, 1..) |*item, i| {
@@ -505,7 +505,6 @@ fn copyRows(db: *sql.sqlite3, arena: mem.Allocator, ids: []const Str) ![]const S
 
 fn selectiveTag(db: *sql.sqlite3, tag: ?Str) !?Str {
     const value = tag orelse return null;
-    if (!try sqlite.hasIndex(db, "tags_tag")) return null;
     const probe = try prepare(db, "SELECT 1 FROM tags WHERE tag = ? LIMIT 1 OFFSET ?");
     defer _ = sql.sqlite3_finalize(probe);
     try sqlite.bindAll(probe, .{ value, max_tag_rows });
@@ -743,26 +742,20 @@ pub fn open(path: [:0]const u8, mode: sqlite.Mode) !struct { db: *sql.sqlite3, c
         \\CREATE TABLE files(doc INTEGER, position INTEGER, path TEXT, PRIMARY KEY(doc, position)) WITHOUT ROWID;
         \\CREATE TABLE tags(doc INTEGER, position INTEGER, tag TEXT, PRIMARY KEY(doc, position)) WITHOUT ROWID;
         \\CREATE TABLE links(doc INTEGER, position INTEGER, kind TEXT, target TEXT, line INTEGER, revision TEXT, supersedes INTEGER, contradicts INTEGER, is_constraint INTEGER, PRIMARY KEY(doc, position)) WITHOUT ROWID;
+        \\CREATE INDEX records_subject ON records(subject, doc) WHERE subject IS NOT NULL;
+        \\CREATE INDEX note_identity ON properties(name,value,doc);
+        \\CREATE INDEX conditions_key ON conditions(name, value, doc);
+        \\CREATE INDEX records_created ON records(created, id);
+        \\CREATE INDEX records_updated ON records(updated, id);
+        \\CREATE INDEX files_path ON files(path, doc);
+        \\CREATE INDEX links_target ON links(target, doc);
+        \\CREATE INDEX links_supersedes ON links(target, doc) WHERE supersedes;
+        \\CREATE INDEX records_slug ON records(slug) WHERE slug IS NOT NULL;
+        \\CREATE INDEX records_kind_status ON records(kind, status);
+        \\CREATE INDEX tags_tag ON tags(tag, doc);
         \\PRAGMA user_version = {d};
     , .{schema_version}));
     return .{ .db = handle, .created = true };
-}
-
-pub fn commit(db: *sql.sqlite3) !void {
-    if (sql.sqlite3_db_readonly(db, "main") == 0) try sqlite.exec(db,
-        \\CREATE INDEX IF NOT EXISTS records_subject ON records(subject, doc) WHERE subject IS NOT NULL;
-        \\CREATE INDEX IF NOT EXISTS note_identity ON properties(name,value,doc);
-        \\CREATE INDEX IF NOT EXISTS conditions_key ON conditions(name, value, doc);
-        \\CREATE INDEX IF NOT EXISTS records_created ON records(created, id);
-        \\CREATE INDEX IF NOT EXISTS records_updated ON records(updated, id);
-        \\CREATE INDEX IF NOT EXISTS files_path ON files(path, doc);
-        \\CREATE INDEX IF NOT EXISTS links_target ON links(target, doc);
-        \\CREATE INDEX IF NOT EXISTS links_supersedes ON links(target, doc) WHERE supersedes;
-        \\CREATE INDEX IF NOT EXISTS records_slug ON records(slug) WHERE slug IS NOT NULL;
-        \\CREATE INDEX IF NOT EXISTS records_kind_status ON records(kind, status);
-        \\CREATE INDEX IF NOT EXISTS tags_tag ON tags(tag, doc);
-    );
-    try sqlite.exec(db, "COMMIT");
 }
 
 pub const Change = union(enum) { put: Record, remove: Str };
@@ -865,7 +858,7 @@ fn write(path: [:0]const u8, loader: *Catalog.Loader) !void {
     const db = try begin(path, .create);
     defer _ = sql.sqlite3_close(db);
     try apply(db, loader.project.arena, try Changes.detect(db, loader));
-    try commit(db);
+    try sqlite.exec(db, "COMMIT");
 }
 
 test "list states agree with and without the index" {
@@ -1027,7 +1020,7 @@ test "file recall ranks links and replacements before loading selected bodies" {
     try testing.expectError(error.CorruptIndex, matches(db, project, .{ .file = "settings", .budget = .{ .recall = .{ .limit = 2 } } }, true));
 }
 
-test "older snapshots stay readable and gain lookup indexes on sync" {
+test "new snapshots include lookup indexes" {
     const testing = std.testing;
     var tmp: TestProject = undefined;
     const project = try tmp.open();
@@ -1037,22 +1030,13 @@ test "older snapshots stay readable and gain lookup indexes on sync" {
     const id = "zzzzzzzzzzzz";
     _ = try project.publish(null, id, try Record.render(alloc, io, "Last", .fact, "- SLUG: endpoint\n- TAGS: end, end\n- FILES: last, last\n"));
     _ = try sync.refresh(project, &.{});
-    const path = try cachePath(project);
-    {
-        const db = try begin(path, .existing);
-        defer _ = sql.sqlite3_close(db);
-        try sqlite.exec(db, "DROP INDEX records_slug; DROP INDEX records_kind_status; DROP INDEX tags_tag; COMMIT");
-    }
-    for (0..2) |i| {
-        if (i == 1) try testing.expectEqualDeep(Changes.Summary{}, try sync.refresh(project, &.{}));
-        try testing.expectEqualStrings(id, try project.resolve("endpoint"));
-        try testing.expectEqualStrings(id, try project.resolve("zzzz"));
-        try testing.expectEqual(1, (try list(project, .{ .tag = "end", .file = "last" })).len);
-        const db = try openSnapshot(project);
-        defer _ = sql.sqlite3_close(db);
-        for ([_]Str{ "records_slug", "records_kind_status", "tags_tag" }) |name| {
-            try testing.expectEqual(i == 1, try sqlite.hasIndex(db, name));
-        }
+    try testing.expectEqualStrings(id, try project.resolve("endpoint"));
+    try testing.expectEqualStrings(id, try project.resolve("zzzz"));
+    try testing.expectEqual(1, (try list(project, .{ .tag = "end", .file = "last" })).len);
+    const db = try openSnapshot(project);
+    defer _ = sql.sqlite3_close(db);
+    for ([_]Str{ "records_slug", "records_kind_status", "tags_tag" }) |name| {
+        try testing.expect(try sqlite.hasIndex(db, name));
     }
 }
 

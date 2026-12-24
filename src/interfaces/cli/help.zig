@@ -379,7 +379,6 @@ const project = page("Show this checkout or choose a project action.", "project"
     .{ "--scope [" ++ choices(lorebin.storage.Registry.Scope, "|") ++ "]", "Show or change the default recall scope" },
     .{ "--join URL|unix:PATH", "Join a shared project" },
     .{ "--leave", "Detach from the host and keep private drafts" },
-    .{ "--upgrade", "Assign an ID to a project without one" },
     .{ "--fork", "Save the old ID in .lorebin/forked-from and assign a new ID" },
 },
     \\Use --connect to look up knowledge in another project. Use --join
@@ -392,8 +391,7 @@ const project = page("Show this checkout or choose a project action.", "project"
     \\'recall --similar' checks its worktrees. Connected scope adds
     \\enabled direct connections.
     \\
-    \\After --upgrade, commit .lorebin/id so checkouts share this identity.
-    \\Projects with date-based record IDs need a separate migration first.
+    \\Commit .lorebin/id so checkouts share this identity.
     \\
     \\Examples:
     \\  lorebin project --init

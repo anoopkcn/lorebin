@@ -83,7 +83,7 @@ test "the terminal view groups open work and saved knowledge with separate limit
     try s.set("hosted", "1");
     const editor: lorebin.Principal = .{ .name = "editor", .role = .editor };
     const body = try Record.render(p.arena, p.io, "Suggested result", .note, "");
-    _ = try lorebin.Queue.perform(s, null, .{ .name = "worker", .role = .worker }, .{ .op = .suggest, .text = body });
+    _ = try lorebin.Queue.init(s, null, .{ .name = "worker", .role = .worker }).submit(.{ .suggest = .{ .text = body } }, null);
     try s.write("UPDATE events SET created=created+60 WHERE proposal IS NOT NULL", .{});
     var buf: [1024]u8 = undefined;
     var w = std.Io.Writer.fixed(&buf);
@@ -114,21 +114,21 @@ test "shared lists use distinct short IDs even when the limit hides a matching p
     const s = try State.open(p);
     defer s.close();
     try s.set("hosted", "1");
-    const editor: lorebin.Principal = .{ .name = "editor", .role = .editor };
+    const editor = lorebin.Queue.init(s, null, .{ .name = "editor", .role = .editor });
     _ = try p.createRecord(null, "Run checks", .task, "- SLUG: checks\n");
     const body = try Record.render(p.arena, p.io, "Check the results", .task, "");
     for ([_]Str{ "s-123450000000", "s-123460000000" }) |id| {
         try s.write("INSERT INTO proposals VALUES(?,'worker',?,'pending',NULL,NULL)", .{ id, body });
     }
-    const request: lorebin.Request = .{ .op = .suggestions, .compact = true, .box = .inbox, .limit = 1 };
-    const inbox = (try lorebin.Queue.perform(s, null, editor, request)).overview.?;
+    const request: lorebin.Query = .{ .suggestions = .{ .compact = true, .box = .inbox, .limit = 1 } };
+    const inbox = (try editor.query(request)).overview.?;
     var buf: [256]u8 = undefined;
     var w = std.Io.Writer.fixed(&buf);
     const out: Output = .{ .term = .{ .writer = &w, .mode = .no_color }, .tty = true, .json = false };
     try printRows(inbox, out);
     try testing.expectEqualStrings("s-12345  [task]  Check the results\n", w.buffered());
-    const ready: lorebin.Request = .{ .op = .list, .ready = true, .compact = true };
-    const tasks = (try lorebin.Queue.perform(s, null, editor, ready)).overview.?;
+    const ready: lorebin.Query = .{ .list = .{ .ready = true, .compact = true } };
+    const tasks = (try editor.query(ready)).overview.?;
     w.end = 0;
     try printRows(tasks, out);
     try testing.expectEqualStrings(try p.arena.print("{s}  [task]  Run checks · checks\n", .{tasks.items.tasks[0].id[0..4]}), w.buffered());
@@ -149,11 +149,11 @@ test "overview counts open tasks and visible incoming suggestions by type before
     const worker: lorebin.Principal = .{ .name = "worker", .role = .worker };
     for ([_]lorebin.Principal{ editor, worker }) |author| {
         const body = try Record.render(p.arena, p.io, author.name, .fact, "");
-        _ = try lorebin.Queue.perform(s, null, author, .{ .op = .suggest, .text = body });
+        _ = try lorebin.Queue.init(s, null, author).submit(.{ .suggest = .{ .text = body } }, null);
     }
 
     const body = try Record.render(p.arena, p.io, "Check the results", .task, "");
-    _ = try lorebin.Queue.perform(s, null, worker, .{ .op = .suggest, .text = body });
+    _ = try lorebin.Queue.init(s, null, worker).submit(.{ .suggest = .{ .text = body } }, null);
     const request: Options = .{ .updated = true, .limit = 1 };
     const overview = try Overview.load(s, null, editor, request);
     try testing.expectEqual(Record.Counts.initDefault(0, .{ .task = 2, .fact = 1 }), overview.summary.?.records);
