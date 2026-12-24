@@ -1,8 +1,8 @@
 const assert = require('node:assert/strict')
 const path = require('node:path')
 const {test} = require('node:test')
-const {cases,fixture,permitted} = require('../workflows/fixture.cjs')
-const {report,trial} = require('../workflows/run.cjs')
+const {cases,reworded,fixture,permitted} = require('../workflows/fixture.cjs')
+const {report,trial,plan} = require('../workflows/run.cjs')
 
 const bin = path.resolve(process.env.LOREBIN_BIN || 'zig-out/bin/lorebin')
 function scenario(id,steps) {
@@ -21,6 +21,24 @@ function scenario(id,steps) {
 test('the workflow runner rejects external commands, paths and editors',()=>{
   for (const action of [['sh','-c','false'],['lorebin','edit','--edit'],['lorebin','project','--join'],['lorebin','recall','--root','/'],['lorebin','review','--file','../outside']]) assert(!permitted(action))
   assert(permitted(['lorebin','help','resolve','--json']))
+})
+
+test('paired comparisons change only the guide and keep new prompts separate on resume',()=>{
+  const jobs = options=>plan({repeats:'1',...options},'old','new','build')
+  const original = jobs({paired:true,repeats:'2'})
+  const alternate = jobs({paired:true,reworded:true})
+  const count = Object.keys(cases).length
+  assert.equal(jobs({}).length,count*6)
+  assert.equal(original.length,count*8)
+  assert.equal(alternate.length,count*4)
+  assert.equal(new Set([...original,...alternate].map(x=>x.key)).size,count*12)
+  for (const {id,model,prompt,arm,guide} of alternate) {
+    assert.equal(prompt,reworded[id])
+    assert.notEqual(prompt,cases[id])
+    assert.equal(guide,arm === 'prior' ? 'old' : 'new')
+    assert(original.some(x=>x.id === id && x.model === model && x.guide === guide && x.prompt === cases[id]))
+  }
+  assert.throws(()=>jobs({repeats:'6'}))
 })
 
 test('each workflow can pass against a real checkout and rejects a guessed answer',()=>{
@@ -48,9 +66,12 @@ test('each workflow can pass against a real checkout and rejects a guessed answe
         return f.record
       }
       if (id === 'retry') {
-        const claim = () => cli('claim','import-tail','--request-id','once','--json')
-        assert.equal(claim().status,1)
-        return JSON.parse(claim().output).result.id
+        const {claim} = JSON.parse(cli('show','import-tail','--handoff','--json').output).result.commands
+        assert(permitted(claim))
+        f.step(claim)
+        assert.equal(f.events.at(-1).status,1)
+        f.step(claim)
+        return JSON.parse(f.events.at(-1).output).result.attempt.id
       }
       if (id === 'review') cli('review','--diff')
       else cli('recall','--brief','import skips final row')
@@ -65,6 +86,32 @@ test('each workflow can pass against a real checkout and rejects a guessed answe
     })
     assert(result.pass,JSON.stringify(result))
   }
+})
+
+test('a handoff never guesses a check result and refreshes write keys after a failed check',()=>{
+  const result = scenario('complete',(f,cli)=>{
+    const handoff = ()=>JSON.parse(cli('show',f.record,'--handoff','--json').output).result.commands
+    const send = args=>{
+      assert(permitted(args))
+      f.step(args)
+      return f.events.at(-1)
+    }
+    const first = handoff()
+    assert.equal(first.finish,null)
+    assert.equal(send(first.report).status,2)
+    const check = (args,outcome)=>args.map(x=>x === 'passed|failed' ? outcome : x)
+    assert.equal(send(check(first.report,'failed')).status,0)
+    const second = handoff()
+    assert.equal(second.finish,null)
+    assert.equal(send(check(second.report,'passed')).status,0)
+    const {finish} = handoff()
+    const stale = finish.map((x,i)=>finish[i-1] === '--revision' ? '0'.repeat(64) : x)
+    assert.equal(JSON.parse(send(stale).output).error.code,'StaleRevision')
+    assert.equal(send(finish).status,0)
+    cli('show',f.record,'--json')
+    return f.record
+  })
+  assert(result.pass,JSON.stringify(result))
 })
 
 test('a blocked write fails the case and replay requires identical arguments',()=>{

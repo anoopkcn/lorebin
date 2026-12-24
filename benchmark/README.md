@@ -23,7 +23,14 @@ node benchmark/workflows/run.cjs --online --prior PREVIOUS_SKILL.md --out trials
 node benchmark/workflows/run.cjs --out trials.jsonl
 ```
 
-The second command summarizes saved trials without a network connection. Add `--case references` to an online run to test whether an agent discovers a file reference without a worked example. Each model gets eight tool calls per trial. Input tokens include repeated history. Subtract the no-guide initial input from a matched trial to measure the guide's initial cost.
+The second command summarizes saved trials without a network connection. Use `--case references` to run only the file mention task. Each model gets eight tool calls per trial. Input tokens include repeated history. Subtract the no-guide initial input from a matched trial to measure the guide's initial cost.
+
+Use `--paired` to compare just the two guides. Add `--reworded` to change the wording of each request while keeping the checkout and scoring rules the same. Save the two sets of trials separately. Rewording tests sensitivity to phrasing. It gives no evidence about unfamiliar workflows.
+
+```sh
+node benchmark/workflows/run.cjs --online --paired --prior PREVIOUS_SKILL.md --out original.jsonl --repeats 2
+node benchmark/workflows/run.cjs --online --paired --prior PREVIOUS_SKILL.md --out reworded.jsonl --reworded
+```
 
 A pass requires the expected behavior and outcome, with no unauthorized write attempts. The checks cover lookup order, the edited source, the saved finding, duplicate records, patch review, claimed work, read-only instructions, rule selection, source references, completion and recovery after a lost response. Recovery accepts an identical replay or confirmation of the original claim by reading it back. A changed retry fails. The output separates exact replays from total recoveries.
 
