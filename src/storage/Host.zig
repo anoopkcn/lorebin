@@ -100,7 +100,10 @@ fn snapshot(s: State, actor: api.Principal, grant: Str, request: protocol.Sync) 
     return .{ .snapshot = .{ .data = reply, .digest = try Record.revision(p.arena, try s.encode(reply)) } };
 }
 
-pub fn execute(init: std.process.Init, p: Project, token: Str, payload: Str) !protocol.Response {
+pub fn execute(init: std.process.Init, project: Project, token: Str, payload: Str) !protocol.Response {
+    var p = project;
+    const request = std.json.parseFromSliceLeaky(protocol.Request, p.arena, payload, .{ .allocate = .alloc_always }) catch return error.InvalidInput;
+    if (request == .execute and request.execute.read_only) p.observing = true;
     const s = try State.open(p);
     defer s.close();
     const hash = try Record.revision(p.arena, token);
@@ -110,7 +113,6 @@ pub fn execute(init: std.process.Init, p: Project, token: Str, payload: Str) !pr
         if (!try sqlite.step(q)) return error.AccessDenied;
         break :blk .{ .name = try sqlite.copyColumn(p.arena, q, 0), .role = std.meta.stringToEnum(api.Role, try sqlite.column(q, 1)) orelse return error.AccessDenied };
     };
-    const request = try s.decode(protocol.Request, payload);
     const reg = Registry.openLocal(init, p);
     defer if (reg) |g| g.close();
     switch (request) {

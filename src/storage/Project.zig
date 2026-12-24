@@ -29,6 +29,18 @@ root: Dir,
 meta: Dir,
 records: ?Dir = null,
 access: ?Access = null,
+observing: bool = false,
+
+pub fn readOnlyEnv(env: *const std.process.Environ.Map) bool {
+    const value = env.get("LOREBIN_READ_ONLY") orelse return false;
+    return !std.mem.eql(u8, value, "0");
+}
+
+pub fn readOnly(p: Project) bool {
+    if (p.observing) return true;
+    const a = p.access orelse return false;
+    return readOnlyEnv(a.environment) or a.environment.contains("LOREBIN_OBSERVE");
+}
 
 pub const Access = struct {
     environment: *const std.process.Environ.Map,
@@ -444,6 +456,7 @@ fn lockInCache(p: Project, name: Str) !Io.File {
 }
 
 pub fn lockWrite(p: Project, id: ?Str) !Io.File {
+    if (p.readOnly()) return error.ReadOnly;
     if (@import("builtin").os.tag != .windows) {
         const dir = if (id != null) p.records.? else p.meta;
         return dir.openFile(p.io, id orelse ".", .{ .lock = .exclusive, .follow_symlinks = false });

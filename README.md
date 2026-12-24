@@ -294,8 +294,12 @@ Each command uses flags for related actions. For example, `lorebin claim TASK` t
 | Project mode, actor, open tasks and claims | `lorebin project --status` |
 | Everyday commands | `lorebin --help` |
 | All commands and options | `lorebin --help --all` |
+| Machine-readable command list | `lorebin help --json` |
+| Effects, requirements, flags and examples | `lorebin help claim --json` |
 | Options and examples for one command | `lorebin claim --help` |
 | Installed version | `lorebin --version` |
+
+`lorebin help --json` lists commands and their effects under `.result.commands`. For one command, read `.result.options` for general flags and `.result.views` for flags that apply to a specific view. For example, `lorebin help show --json` lists `--depth` under `--trace`.
 
 ## Coding agents
 
@@ -308,6 +312,21 @@ lorebin skill --setup
 For Claude Code, Codex and Antigravity, setup also registers a hook that tells the agent when a project has records. Codex requires approval through `/hooks`. Use `--no-hook` to install just the guide. Pi and OpenCode get the guide alone.
 
 Run `lorebin skill` to read the bundled guide or `lorebin skill --status` to check which guides and hooks are installed.
+
+### Control agent writes
+
+Set `LOREBIN_READ_ONLY=1` in the agent runner to block writes, including project setup, claims and policy changes. Use `--read-only` for one command. Reads use temporary storage if the index is missing. A pending write or expired shared snapshot may need an authorized writer to recover or sync first.
+
+To permit selected operations, set `LOREBIN_ALLOW_WRITES` to a comma-separated list from `lorebin help COMMAND --json` under `.result.write_operations`. An empty list denies all writes. Read-only mode takes precedence. Without either setting, normal project permissions apply.
+
+```sh
+LOREBIN_READ_ONLY=1 lorebin show import-tail --json
+LOREBIN_ALLOW_WRITES=claim,report lorebin claim import-tail --request-id import-1 --json
+```
+
+A restricted queue write needs a unique `--request-id`. Retry an uncertain write with the original ID, actor and arguments. Restricted record changes, including finish and reopen, require the current `--revision`. Use the task revision for a task approval or change request and include a request ID for either operation. The runner must control the environment and executable. These settings cannot constrain a shell that can unset them or edit files directly.
+
+For a current task, `show`, `timeline` and `claim` expose `.result.available_actions` and `.result.blocked_actions` in JSON. Use the claim ID starting with `a-` for reports and completion. A retry returns the original receipt. Read the task again for live actions. On failure, `--json` writes a diagnostic to standard error with `error.code`, `error.exit_code`, `error.message`, `error.retryable` and `error.recovery`. Previews and duplicate matches remain on standard output.
 
 ## Contributing
 

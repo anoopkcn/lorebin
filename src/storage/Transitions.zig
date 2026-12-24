@@ -51,7 +51,7 @@ pub fn requestChanges(p: Project, rec: Record, actor: Str, reason: Str, check: ?
     return updated.withAction(p.arena, a);
 }
 
-fn checkEvidence(sub: Workflow.Submission, p: Project, rec: Record) !void {
+pub fn checkEvidence(sub: Workflow.Submission, p: Project, rec: Record) !void {
     const evidence = try sub.evidence(try rec.contentRevision(p.arena)) orelse return;
     const report = try p.readIfPresent(evidence.id) orelse return error.StaleRevision;
     if (!report.recordRevision().eql(evidence.revision)) return error.StaleRevision;
@@ -60,7 +60,6 @@ fn checkEvidence(sub: Workflow.Submission, p: Project, rec: Record) !void {
 pub fn approve(flow: Workflow, p: Project, rec: Record, actor: Str) !Record {
     if (flow.state != .submitted) return error.NotReady;
     const sub = flow.state.submitted;
-    try checkEvidence(sub, p, rec);
     var a = try event(p, rec, actor, "approve");
     try a.put(p.arena, "submission", sub.id);
     const updated = if (flow.review == .human) try p.revised(rec, &.{field("STATUS", "CLOSED")}) else rec;
@@ -79,7 +78,6 @@ pub const Result = struct {
 pub fn finish(flow: Workflow, p: Project, rec: Record, result: Result) !Record {
     const decision = try flow.finish(result.actor, result.commit);
     const reviewing = decision == .review_passed;
-    if (reviewing) try checkEvidence(decision.review_passed, p, rec);
     const submit = decision == .submit;
     var edits: Edits = .empty;
     if (!reviewing) {

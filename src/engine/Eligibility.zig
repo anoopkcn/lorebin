@@ -16,6 +16,21 @@ pub const Attempt = struct {
     reason: ?Str = null,
 };
 
+pub const Actions = struct {
+    pub const Name = enum { claim, renew, report, release, finish, accept, request_changes, reopen };
+    pub const Block = struct { action: Name, reason: Str };
+    available_actions: []const Name = &.{},
+    blocked_actions: []const Block = &.{},
+
+    pub fn add(a: *Actions, arena: std.mem.Allocator, name: Name, reason: ?Str) !void {
+        if (reason) |why| {
+            a.blocked_actions = try std.mem.concat(arena, Block, &.{ a.blocked_actions, &.{.{ .action = name, .reason = why }} });
+        } else {
+            a.available_actions = try std.mem.concat(arena, Name, &.{ a.available_actions, &.{name} });
+        }
+    }
+};
+
 pub const Operation = enum {
     ready,
     named_claim,

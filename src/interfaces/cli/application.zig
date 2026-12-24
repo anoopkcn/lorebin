@@ -44,7 +44,43 @@ pub fn main(init: std.process.Init) !u8 {
     var args = try Args.init(arena, argv);
     var buffer: [4096]u8 = undefined;
     var stdout = Io.File.stdout().writerStreaming(init.io, &buffer);
-    const code: u8 = if (run(init, &args, &stdout.interface)) 0 else |err| switch (err) {
+    var messages = Io.Writer.Allocating.init(arena);
+    const json = args.flagIndex("--json") != null;
+    if (json) terminal.capture = &messages.writer;
+    defer terminal.capture = null;
+    var code: u8 = 0;
+    run(init, &args, &stdout.interface) catch |err| {
+        code = explain(&args, err);
+        if (json and err != error.WriteFailed) {
+            terminal.capture = null;
+            const message = mem.trim(u8, messages.written(), " \r\n\t");
+            const response = try std.json.Stringify.valueAlloc(arena, .{ .version = Output.json_version, .@"error" = .{
+                .code = @errorName(err),
+                .message = if (message.len != 0) message else @errorName(err),
+                .exit_code = code,
+                .retryable = err == error.Offline and args.key != null,
+                .recovery = recovery(err),
+            } }, .{});
+            terminal.color_allowed = false;
+            diagnostic(.red, "{s}", .{response});
+        }
+    };
+    terminal.capture = null;
+    if (json and code == 0 and messages.written().len != 0) diagnostic(.yellow, "{s}", .{mem.trimEnd(u8, messages.written(), "\n")});
+    stdout.interface.flush() catch |err| {
+        if ((stdout.err orelse err) != error.BrokenPipe) return err;
+        if (code == 0) return 1;
+    };
+    if (!json and code == 4 and args.topic == .skill) diagnostic(.red, "Skill conflict. Review the reported paths before trying again.", .{});
+    return code;
+}
+
+fn explain(args: *Args, err: anyerror) u8 {
+    return switch (err) {
+        error.ReadOnly => return fail(4, "Read-only mode forbids this operation."),
+        error.UnauthorizedOperation => return fail(4, "This operation is outside the authorized writes."),
+        error.RequestIdRequired => return fail(2, "Supply --request-id for this write."),
+        error.RevisionRequired => return fail(2, "Supply the current record --revision for this write."),
         error.InvalidInput => {
             if (args.verb.len == 0) {
                 diagnostic(.red, "Invalid arguments. Run 'lorebin --help' for usage.", .{});
@@ -57,7 +93,7 @@ pub fn main(init: std.process.Init) !u8 {
         error.InvalidResponse => return fail(1, "The service returned an invalid response."),
         error.AddressInUse => return fail(1, "The address is in use. Another server may be running, or the socket path names an existing file."),
         error.SocketPathTooLong => return fail(2, "The socket path is too long for this system. Choose a shorter one with unix:PATH."),
-        error.UnknownAttempt => return fail(3, "Claim not found. Run 'lorebin list --mine'."),
+        error.UnknownAttempt => return fail(3, "Claim not found. Use an attempt ID from 'lorebin list --mine --json'."),
         error.PlanWaiting => return fail(4, "This action is waiting. Check the trigger, current conditions and start time."),
         error.ActionEnded => return fail(4, "This action has ended. Plan a new action to repeat it."),
         error.NotReady, error.AlreadyClaimed => return fail(4, "Work is unavailable. Check 'lorebin list --ready'."),
@@ -107,22 +143,35 @@ pub fn main(init: std.process.Init) !u8 {
         error.GitFailed => return fail(1, "Git could not list the project's files, so Lorebin cannot tell which ones Git ignores."),
         error.StaleRevision => return fail(5, "Revision changed. Read the record again before updating it."),
         else => {
-            if (err != error.WriteFailed or (stdout.err orelse err) != error.BrokenPipe)
+            if (err != error.WriteFailed)
                 diagnostic(.red, "lorebin: {t}", .{err});
             return 1;
         },
     };
-    stdout.interface.flush() catch |err| {
-        if ((stdout.err orelse err) != error.BrokenPipe) return err;
-        if (code == 0) return 1;
+}
+
+fn recovery(err: anyerror) Str {
+    return switch (err) {
+        error.ReadOnly, error.UnauthorizedOperation, error.AccessDenied => "Stop. Request authorization before attempting a write.",
+        error.RevisionRequired, error.StaleRevision, error.StaleMerge => "Read the current revision, reconcile changes and submit a new request.",
+        error.UnknownAttempt => "Use the a- claim ID from .attempts in lorebin list --mine --json.",
+        error.DoctorProblems => "Inspect the reported issues on stdout and correct affected records.",
+        error.RemovalBlocked => "Review references and attachments in the removal preview before retrying.",
+        error.CheckRequired => "Run the check and report its result on this claim before finishing.",
+        error.RequestIdRequired => "Choose a unique --request-id. Preserve it for identical retries.",
+        error.KeyReused => "Check the original outcome. Use a new request ID only for new work.",
+        error.Offline => "Retry an uncertain coordinated write only with the original actor, request ID and arguments.",
+        error.StaleAttempt, error.NotReady, error.AlreadyClaimed => "Inspect the current task with lorebin timeline TASK --json.",
+        error.PendingConflict, error.RefreshRequired => "Ask an authorized writer to reconcile or sync the project.",
+        error.MissingRecord, error.PossibleDuplicate, error.Ambiguous => "Use lorebin recall to confirm the record ID.",
+        else => "Inspect the diagnostic and lorebin help COMMAND --json before proceeding.",
     };
-    if (code == 4 and args.topic == .skill) diagnostic(.red, "Skill conflict. Review the reported paths before trying again.", .{});
-    return code;
 }
 
 fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     const arena = init.arena.allocator();
     const io = init.io;
+    if (args.remove("--read-only") != null) try init.environ_map.put("LOREBIN_READ_ONLY", "1");
     const json = args.flagIndex("--json") != null;
     var out = try Output.init(io, init.environ_map, writer, json);
     out.quiet = args.remove("--quiet") != null;
@@ -150,7 +199,11 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         return out.helpPage(help.command(args.topic).full);
     }
     switch (args.topic) {
-        .skill => return projects.runSkill(init, args, root, out),
+        .help => {
+            const target = if (args.values.items.len == 0) null else commands.parse(try args.one()) orelse return error.InvalidInput;
+            if (json) return @import("discovery.zig").write(out, arena, target);
+            return out.helpPage(if (target) |cmd| help.command(cmd).full else help.overview);
+        },
         .project => args.topic = .{ .project = try args.action(commands.Project, .show) },
         .policy => args.topic = .{ .policy = if (args.flagIndex("--grant") != null)
             .grant
@@ -190,7 +243,9 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         else => {},
     }
     const cmd = args.topic;
+    try @import("access.zig").check(init.environ_map, args.*);
     switch (cmd) {
+        .skill => return projects.runSkill(init, args, root, out),
         .version => {
             try args.done();
             if (out.json) return out.result(version);

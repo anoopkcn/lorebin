@@ -58,10 +58,12 @@ pub fn publishReserved(w: Writer, effect: Reservation) !Revision {
 
 pub fn recover(s: State, registry: ?Registry) !void {
     if (try s.get("SELECT body FROM intent WHERE slot=1", .{})) |body| {
+        if (s.project.readOnly()) return error.PendingConflict;
         const pending = try s.decode(Intent, body);
         try materialize(s.project, registry, pending);
         try s.exec("DELETE FROM intent WHERE slot=1");
     }
+    if (s.project.readOnly()) return;
     s.dir.deleteFile(s.project.io, "pending") catch |err| if (err != error.FileNotFound) return err;
 }
 

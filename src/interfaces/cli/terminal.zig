@@ -7,6 +7,7 @@ const Str = []const u8;
 
 pub const id_color: Color = .cyan;
 pub const title_color: Color = .bold;
+pub threadlocal var capture: ?*Io.Writer = null;
 pub var color_allowed = false;
 
 fn print(t: Io.Terminal, color: ?Color, comptime fmt: Str, args: anytype) !void {
@@ -38,6 +39,7 @@ fn lockStderr(buffer: []u8) Io.Terminal {
 }
 
 pub fn diagnostic(color: Color, comptime fmt: Str, args: anytype) void {
+    if (capture) |w| return w.print(fmt ++ "\n", args) catch {};
     var buffer: [256]u8 = undefined;
     const t = lockStderr(&buffer);
     defer std.debug.unlockStderr();
@@ -45,6 +47,7 @@ pub fn diagnostic(color: Color, comptime fmt: Str, args: anytype) void {
 }
 
 pub fn diagnosticCandidate(id: Str, title: Str) void {
+    if (capture) |w| return w.print("{s}  {s}\n", .{ id, title }) catch {};
     var buffer: [256]u8 = undefined;
     const t = lockStderr(&buffer);
     defer std.debug.unlockStderr();

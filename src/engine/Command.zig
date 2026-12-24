@@ -176,6 +176,14 @@ pub const Action = union(enum) {
         }
     }
 
+    pub fn writes(action: Action) bool {
+        return switch (action) {
+            .query => false,
+            .process => |dry| !dry,
+            .mutation => |m| m != .remove or !m.remove.dry_run,
+        };
+    }
+
     pub fn changesRecords(action: Action) bool {
         return switch (action) {
             .query => false,

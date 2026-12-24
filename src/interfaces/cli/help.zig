@@ -31,6 +31,7 @@ const width_limit = 88;
 const spaces: [width_limit]u8 = @splat(' ');
 const Option = struct { Str, Str };
 pub const Page = struct {
+    purpose: Str,
     full: Str,
     compact: Str,
     usage: Str,
@@ -61,6 +62,7 @@ fn optionList(comptime options: []const Option) Str {
 }
 
 const common_options = [_]Option{
+    .{ "--read-only", "Reject writes and use temporary storage for missing indexes" },
     .{ "--root DIR", "Use this directory as the project root" },
     .{ "--json", "Print the result as JSON" },
     .{ "--help", "Show help for this command" },
@@ -118,6 +120,7 @@ fn sharedPage(comptime sets: []const Shared, comptime summary: Str, comptime usa
         const flags = if (full.len == 0) "" else optionList(full) ++ "\n";
         const globals: []const Option = if (mem.eql(u8, usage, "skill")) &common_options else &global_options;
         break :blk .{
+            .purpose = summary,
             .usage = usage,
             .options = full,
             .globals = globals,
@@ -137,7 +140,7 @@ pub const overview =
     \\Everyday commands:
     \\  add         Create a task, note, fact or rule
     \\  list        Show open tasks and incoming suggestions
-    \\  show        Read a memory or suggestion
+    \\  show        Read a memory or find file mentions with --references
     \\  timeline    View a memory's timeline or manage planned actions
     \\  edit        Update a memory, suggestion or draft
     \\  link        Connect two memories in the order you give them
@@ -166,6 +169,7 @@ pub const overview =
     \\
     \\Run 'lorebin --help --all' for all commands and options.
     \\Run 'lorebin <command> --help' for examples.
+    \\Run 'lorebin help [COMMAND] --json' for structured help.
     \\Run 'lorebin --version' to see the installed version.
     \\
 ;
@@ -238,7 +242,7 @@ fn checkWidth(text: Str) !void {
 
 test "the menu highlights everyday commands and the reference covers every command" {
     @setEvalBranchQuota(500000);
-    try std.testing.expectEqual(26, commands.public_commands.len);
+    try std.testing.expectEqual(27, commands.public_commands.len);
     inline for (commands.public_commands) |cmd| {
         const name = comptime cmd.path();
         const featured = switch (cmd) {
@@ -539,6 +543,7 @@ fn taskAction(action: commands.Task) Page {
             .{ "--review", "Poll for an independent review" },
             .{ "--tag TAG", "Require a matching tag" },
             .{ "--renew", "Extend the lease for CLAIM" },
+            .{ "--revision HASH", "Require this task revision when renewing" },
             .{ "--lease SECONDS", "Set the initial or renewed duration (default 900)" },
             .{ "--release", "Return CLAIM to the queue" },
             .{ "--reason TEXT", "Explain why you released the claim" },
@@ -551,17 +556,19 @@ fn taskAction(action: commands.Task) Page {
             \\and finish. Report a failed review with 'report CLAIM --check failed'
             \\before releasing the claim to send the same task back for changes.
             \\
+            \\  lorebin claim import-tail --request-id work-1 --json
             \\  lorebin claim --tag import --json
             \\  lorebin claim --review --json
             \\  lorebin claim a-0123456789ab --renew --lease 600
             \\  lorebin claim a-0123456789ab --release --reason "Waiting for logs"
         ),
-        .report => page("Save a note for this attempt.", "report CLAIM", &(body ++ [_]Option{
+        .report => page("Write a progress note or check result for an active claim.", "report CLAIM", &(body ++ [_]Option{
             .{ "--title TITLE", "Name the note" },
             .{ "--subject SUBJECT", "Group the note with memories on this subject" },
             .{ "--context KEY=VALUE ...", "Record the conditions for the note" },
         } ++ measurements ++ [_]Option{
             .{ "--unit NAME", "Set the unit for all supplied metrics" },
+            .{ "--revision HASH", "Require this task revision" },
             .{ "--check passed|failed", "Report a check you ran for this attempt" },
         }), "Example:\n  lorebin report a-0123456789ab --metric rows=128 --check passed"),
         .finish => sharedPage(&.{.verification}, "Complete an attempt and apply the task's review policy.", "finish CLAIM", &(body ++ [_]Option{
@@ -575,7 +582,7 @@ fn taskAction(action: commands.Task) Page {
             \\
             \\  lorebin finish a-0123456789ab --message "The import tests passed."
         ),
-        .reopen => page("Reopen a completed task.", "reopen TASK [--revision HASH]", &.{}, ""),
+        .reopen => page("Reopen a completed task.", "reopen TASK [--revision HASH]", &.{.{ "--revision HASH", "Require this task revision" }}, ""),
     };
 }
 
@@ -714,7 +721,16 @@ pub fn command(cmd: Command) Page {
             \\  source <(lorebin completion zsh)
             \\  lorebin completion fish | source
         ),
-        .help, .version => unreachable,
+        .version => unreachable,
+        .help => page("Discover commands or inspect one command.", "help [COMMAND]", &.{},
+            \\Use --json for command effects, options and examples.
+            \\Set LOREBIN_READ_ONLY=1 to reject writes for the whole session.
+            \\LOREBIN_ALLOW_WRITES accepts comma-separated operation names.
+            \\When set, only listed writes are allowed. Read-only mode takes precedence.
+            \\
+            \\  lorebin help --json
+            \\  lorebin help claim --json
+        ),
         .resolve => page("Resolve one subject using explicit conditions and overrides.", "resolve SUBJECT [--context KEY=VALUE ...]", &versions,
             \\An applicable rule returns its entire data object. Conditions
             \\use exact text. Supply --context KEY=VALUE for each condition.
@@ -861,7 +877,7 @@ pub fn command(cmd: Command) Page {
             \\  lorebin review --staged
             \\  lorebin review --commit HEAD
         ),
-        .show => page("Read a memory, its links and history, or a suggestion.", "show ID", &([_]Option{
+        .show => page("Read a memory or suggestion. Find source mentions with --references.", "show ID", &([_]Option{
             .{ "--brief | --full | --handoff", "Select a level of detail or a task handoff" },
             .{ "--revision HASH", "Read an exact record revision" },
             .{ "--format markdown", "Print the stored Markdown" },

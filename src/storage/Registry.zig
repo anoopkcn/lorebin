@@ -97,6 +97,26 @@ fn connect(init: std.process.Init, current: ?Project, writable: bool) !Registry 
         try Dir.path.join(arena, &.{ env.get("HOME") orelse return error.MissingHome, ".local/share" });
     if (!Dir.path.isAbsolute(base)) return error.MissingHome;
     const path = try Dir.path.join(arena, &.{ base, "lorebin" });
+    if (Project.readOnlyEnv(env) or env.contains("LOREBIN_OBSERVE") or (current != null and current.?.readOnly())) {
+        if (writable) return error.ReadOnly;
+        const file = try arena.printSentinel("{s}/registry.sqlite", .{path}, 0);
+        var db: ?*sql.sqlite3 = null;
+        errdefer _ = sql.sqlite3_close(db);
+        if (Dir.cwd().statFile(init.io, file, .{ .follow_symlinks = false })) |_| {
+            var actual: [Dir.max_path_bytes]u8 = undefined;
+            const base_dir = try Dir.cwd().openDir(init.io, path, .{});
+            defer base_dir.close(init.io);
+            const absolute = try arena.printSentinel("{s}/registry.sqlite", .{actual[0..try base_dir.realPath(init.io, &actual)]}, 0);
+            if (!try sqlite.open(&db, absolute, .read_only)) return error.IndexFailed;
+            if (try sqlite.userVersion(db.?) != schema_version) return error.UnsupportedRegistryVersion;
+        } else |err| {
+            if (err != error.FileNotFound) return err;
+            _ = try sqlite.open(&db, ":memory:", .create);
+            try sqlite.exec(db.?, schema);
+            try sqlite.exec(db.?, "PRAGMA query_only=ON");
+        }
+        return .{ .arena = arena, .io = init.io, .db = db.? };
+    }
     const key = if (current) |p| try stamp(p) else null;
     const dir = try Dir.cwd().createDirPathOpen(init.io, path, .{});
     defer dir.close(init.io);

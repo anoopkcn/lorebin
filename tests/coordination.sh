@@ -43,7 +43,7 @@ reject() {
 }
 local_bin project --init >/dev/null
 test "$(local_bin list --type task --json | jq -r '.result|length')" = 0
-for old in status verify done resume suggestion new ls todo why similar work record proposal remember inbox records help version init history ref explain request reply withdraw process renew release; do
+for old in status verify done resume suggestion new ls todo why similar work record proposal remember inbox records version init history ref explain request reply withdraw process renew release; do
     reject 2 local_bin "$old" --help
 done
 reject 2 local_bin list --records --ready
@@ -298,6 +298,8 @@ fi
 claim=$(jq -er '.result.attempt.id' "$key")
 test "$actor" = "$(jq -er '.result.attempt.actor' "$key")"
 reader show "$task" | grep -Fq "claimed by $actor"
+reader timeline "$task" --read-only --json | jq -e '.result | .available_actions == [] and (.blocked_actions | any(.reason=="AccessDenied"))' >/dev/null
+"$winner" show "$claim" --json | jq -e '.result | .available_actions == ["report","renew","release"] and .blocked_actions == [{"action":"finish","reason":"CheckRequired"}]' >/dev/null
 reader list --json | jq -e --arg task "$task" --arg actor "$actor" '
     .result | .tasks == [.tasks[0]] and .tasks[0].id == $task and .tasks[0].status == "claimed" and .tasks[0].actor == $actor
 ' >/dev/null

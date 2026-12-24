@@ -36,6 +36,15 @@ pub fn query(c: Session, request: lorebin.Query) !lorebin.Reply {
 }
 
 pub fn mutate(c: Session, command: lorebin.Command) !lorebin.Reply {
+    if (c.init.environ_map.get("LOREBIN_ALLOW_WRITES") != null) {
+        switch (command) {
+            inline .accept_work, .request_changes => |op| {
+                if (op.revision == null) return error.RevisionRequired;
+                if (c.key == null or c.key.?.len == 0) return error.RequestIdRequired;
+            },
+            else => {},
+        }
+    }
     return c.send(.{ .mutation = command });
 }
 
@@ -45,6 +54,7 @@ pub fn process(c: Session, dry_run: bool) !lorebin.Reply {
 
 fn send(c: Session, action: lorebin.commands.Action) !lorebin.Reply {
     const s = c.state;
+    if (s.project.readOnly() and action.writes()) return error.ReadOnly;
     if (try s.setting("url")) |url| {
         return lorebin.http.send(s, c.init.environ_map, url, action, c.key);
     }

@@ -27,11 +27,11 @@ pub fn run(project: Project, ref: Str, id: Str, revision: ?Str, dry_run: bool) !
     const io = project.io;
     const arena = project.arena;
     const records = project.records orelse return error.MissingRecord;
-    const guard = try project.lockWrite(null);
-    defer guard.close(io);
+    const guard = if (dry_run and project.readOnly()) null else try project.lockWrite(null);
+    defer if (guard) |file| file.close(io);
     if (!try project.hasRecord(id)) return error.MissingRecord;
-    const lock = try project.lockWrite(id);
-    defer lock.close(io);
+    const lock = if (dry_run and project.readOnly()) null else try project.lockWrite(id);
+    defer if (lock) |file| file.close(io);
     const writer = if (dry_run) null else try sync.Save.begin(project);
     defer if (writer) |w| w.close();
     errdefer if (writer) |w| w.clearMarker() catch {};

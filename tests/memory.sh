@@ -201,8 +201,8 @@ docs=$("$bin" add "Update documentation" --requires retry-fix)
 "$bin" list --ready --json | jq -e --arg fix "$fix" --arg docs "$docs" 'any(.result[]; .id==$fix) and all(.result[]; .id!=$docs)' >/dev/null
 "$bin" edit retry-fix --append Resolution --message "Initial fix." >/dev/null
 "$bin" edit retry-fix --append "Next step (second run)" --message "Retry the slow lane." >/dev/null
-"$bin" show retry-fix --full --json >before
 claim=$("$bin" claim retry-fix)
+"$bin" show retry-fix --full --json >before
 reject 5 finish "$claim" --revision "$rev"
 reject 2 finish "$claim" --message "   "
 reject 2 finish "$claim" --message "Conflicting inputs" --stdin

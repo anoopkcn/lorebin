@@ -14,7 +14,7 @@ fn eq(a: Str, b: Str) bool {
 project: Project,
 db: *sql.sqlite3,
 dir: Io.Dir,
-lock: Io.File,
+lock: ?Io.File,
 
 const schema =
     \\CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
@@ -36,7 +36,33 @@ const schema =
     \\CREATE TABLE IF NOT EXISTS proposals(id TEXT PRIMARY KEY,actor TEXT,body TEXT,status TEXT,record TEXT,reason TEXT);
 ;
 
+fn observe(p: Project) !State {
+    const dir = p.meta.openDir(p.io, "state", .{ .follow_symlinks = false }) catch |err| switch (err) {
+        error.FileNotFound => try p.meta.openDir(p.io, ".", .{}),
+        else => return err,
+    };
+    errdefer dir.close(p.io);
+    const lock = p.meta.openFile(p.io, "state/state.lock", .{ .lock = .shared, .follow_symlinks = false }) catch |err| switch (err) {
+        error.FileNotFound => null,
+        else => return err,
+    };
+    errdefer if (lock) |file| file.close(p.io);
+    var db: ?*sql.sqlite3 = null;
+    errdefer _ = sql.sqlite3_close(db);
+    if (p.meta.statFile(p.io, "state/lorebin.sqlite", .{ .follow_symlinks = false })) |_| {
+        const path = try p.arena.printSentinel("{s}/.lorebin/state/lorebin.sqlite", .{p.path}, 0);
+        if (!try sqlite.open(&db, path, .read_only)) return error.IndexFailed;
+    } else |err| {
+        if (err != error.FileNotFound) return err;
+        _ = try sqlite.open(&db, ":memory:", .create);
+        try sqlite.exec(db.?, schema);
+        try sqlite.exec(db.?, "PRAGMA query_only=ON");
+    }
+    return .{ .project = p, .db = db.?, .dir = dir, .lock = lock };
+}
+
 pub fn open(p: Project) !State {
+    if (p.readOnly()) return observe(p);
     const dir = try p.meta.createDirPathOpen(p.io, "state", .{ .open_options = .{ .follow_symlinks = false } });
     errdefer dir.close(p.io);
     dir.writeFile(p.io, .{ .sub_path = ".gitignore", .data = "*\n", .flags = .{ .exclusive = true } }) catch |err| if (err != error.PathAlreadyExists) return err;
@@ -53,7 +79,7 @@ pub fn open(p: Project) !State {
 
 pub fn close(s: State) void {
     _ = sql.sqlite3_close(s.db);
-    s.lock.close(s.project.io);
+    if (s.lock) |lock| lock.close(s.project.io);
     s.dir.close(s.project.io);
 }
 

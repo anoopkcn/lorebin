@@ -39,7 +39,6 @@ pub const Command = union(enum) {
         return switch (cmd) {
             .task => |action| @tagName(action),
             .suggestion => |action| @tagName(action),
-            .help => "--help",
             .version => "--version",
             else => @tagName(cmd),
         };
@@ -73,6 +72,7 @@ pub const public_commands: []const Command = &.{
     .query,
     .skill,
     .completion,
+    .help,
 };
 
 pub fn parse(name: Str) ?Command {

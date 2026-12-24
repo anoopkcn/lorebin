@@ -164,7 +164,8 @@ pub fn claim(s: State, registry: ?Registry, actor: Principal, r: Command.Claim) 
     try s.write("INSERT INTO attempts SELECT ?,?,?,coalesce(max(number),0)+1,?,'active',? FROM attempts WHERE task=?", .{ id, task, actor.name, now + r.lease, item.summary.revision, task });
     const states = try p.arena.alloc(TaskState, 1);
     states[0] = .{ .id = task, .workflow = facts.workflow };
-    return .{ .id = id, .attempt = try attempt(s, id), .record = item.summary, .body = item.text, .workflows = states };
+    const a = try attempt(s, id);
+    return .{ .id = id, .attempt = a, .actions = try actions(s, actor, item, a), .record = item.summary, .body = item.text, .workflows = states };
 }
 
 fn leaseExpiry(s: State, task: Str) !?i64 {
@@ -190,11 +191,8 @@ fn latestCheck(s: State, id: Str) !?Check {
     return .{ .id = try sqlite.copyColumn(s.project.arena, q, 0), .revision = try sqlite.copyColumn(s.project.arena, q, 1), .passed = sql.sqlite3_column_int(q, 2) == 1 };
 }
 
-pub fn finish(w: Writer, actor: Principal, r: Command.Finish) !Reply {
-    const s = w.state;
-    const a, const previous = try work(s, actor, r.id, r.revision);
+fn finishCheck(s: State, flow: Workflow, previous: Record, a: Attempt) !?Str {
     const p = s.project;
-    const flow = try workflow(previous);
     try Eligibility.requireFinish(flow, a.actor, try blockedByPrerequisites(p, previous));
     var required = flow.phase() == .review or eq(try s.setting("checks") orelse "optional", "required");
     for (previous.properties) |prop| if (eq(prop.key, "CHECK") and eq(prop.value, "required")) {
@@ -208,6 +206,66 @@ pub fn finish(w: Writer, actor: Principal, r: Command.Finish) !Reply {
         if (!eq(evidence.summary.revision, check.revision)) return error.CheckRequired;
         check_ref = try p.arena.print("{s}@{s}", .{ check.id, check.revision });
     }
+    if (flow.phase() == .review) try Transitions.checkEvidence(flow.submission().?, p, previous);
+    return check_ref;
+}
+
+fn blockReason(result: anyerror!void) !?Str {
+    result catch |err| switch (err) {
+        error.NotReady, error.AccessDenied, error.StaleRevision, error.CheckRequired, error.StaleAttempt, error.AlreadyClaimed => return @errorName(err),
+        else => return err,
+    };
+    return null;
+}
+
+fn canFinish(s: State, flow: Workflow, task: Record, a: Attempt) !void {
+    _ = try finishCheck(s, flow, task, a);
+}
+
+fn canApprove(s: State, flow: Workflow, task: Record, actor: Principal) !void {
+    try Eligibility.requireApproval(flow, actor, try blockedByPrerequisites(s.project, task));
+    try Transitions.checkEvidence(flow.submission().?, s.project, task);
+}
+
+pub fn actions(s: State, actor: Principal, task: Record, lease: ?Attempt) !Eligibility.Actions {
+    var result: Eligibility.Actions = .{};
+    if (task.summary.type != .task) return result;
+    const p = s.project;
+    const flow = try workflow(task);
+    const arena = p.arena;
+    if (lease) |a| {
+        const denied = try blockReason(requireOwner(actor, a));
+        const stale = denied orelse try blockReason(current(task, a, null));
+        try result.add(arena, .report, stale);
+        try result.add(arena, .renew, stale);
+        try result.add(arena, .release, denied);
+        try result.add(arena, .finish, stale orelse try blockReason(canFinish(s, flow, task, a)));
+        if (flow.phase() == .review) try result.add(arena, .request_changes, stale);
+        return result;
+    }
+    const editor = @backingInt(actor.role) >= @backingInt(Command.Action.mutationRole(.accept_work));
+    switch (flow.phase()) {
+        .completed => try result.add(arena, .reopen, if (editor) null else "AccessDenied"),
+        .submitted => {
+            try result.add(arena, .accept, try blockReason(canApprove(s, flow, task, actor)));
+            try result.add(arena, .request_changes, if (editor) null else "AccessDenied");
+        },
+        else => {
+            const facts: Eligibility = .{ .workflow = flow, .blocked = try blockedByPrerequisites(p, task) };
+            const d = facts.decide(actor, .named_claim, s.now());
+            try result.add(arena, .claim, try blockReason(d.require()));
+            if (flow.phase() == .review) try result.add(arena, .request_changes, if (editor) null else "AccessDenied");
+        },
+    }
+    return result;
+}
+
+pub fn finish(w: Writer, actor: Principal, r: Command.Finish) !Reply {
+    const s = w.state;
+    const a, const previous = try work(s, actor, r.id, r.revision);
+    const p = s.project;
+    const flow = try workflow(previous);
+    const check_ref = try finishCheck(s, flow, previous, a);
     const updated = try Transitions.finish(flow, p, try previous.ensureCreation(p.arena), .{
         .actor = a.actor,
         .attempt = a.id,
@@ -263,24 +321,32 @@ pub fn reviewTask(w: Writer, actor: Principal, target: Command.Target, changes: 
         if (lease) |id| try releaseLease(s, id, reason);
         return result;
     }
-    try Eligibility.requireApproval(flow, actor, try blockedByPrerequisites(p, task));
+    try canApprove(s, flow, task, actor);
     return w.stage(task, try Transitions.approve(flow, p, task, actor.name), .unclaimed);
 }
 
 fn owned(s: State, actor: Principal, id: Str) !Attempt {
     const a = try attempt(s, id);
-    if (!eq(a.actor, actor.name)) return error.AccessDenied;
-    if (!eq(a.status, "active")) return error.StaleAttempt;
+    try requireOwner(actor, a);
     return a;
+}
+
+fn requireOwner(actor: Principal, a: Attempt) !void {
+    if (actor.role == .reader or !eq(a.actor, actor.name)) return error.AccessDenied;
+    if (!eq(a.status, "active")) return error.StaleAttempt;
 }
 
 fn work(s: State, actor: Principal, id: Str, revision: ?Record.RecordRevision) !struct { Attempt, Record } {
     const a = try owned(s, actor, id);
     const task = try s.project.read(a.task);
     try Records.authoritative(s, task);
+    try current(task, a, revision);
+    return .{ a, task };
+}
+
+fn current(task: Record, a: Attempt, revision: ?Record.RecordRevision) !void {
     if (!task.taskHasStatus("OPEN") or !eq(task.summary.revision, a.revision)) return error.StaleRevision;
     if (revision) |rev| if (!rev.eql(task.recordRevision())) return error.StaleRevision;
-    return .{ a, task };
 }
 
 pub fn report(w: Writer, actor: Principal, r: Command.Report) !Reply {
@@ -301,9 +367,9 @@ pub fn report(w: Writer, actor: Principal, r: Command.Report) !Reply {
 }
 
 pub fn renew(s: State, actor: Principal, r: Command.Renew) !Reply {
-    const a, _ = try work(s, actor, r.id, r.revision);
+    const a, const task = try work(s, actor, r.id, r.revision);
     try s.write("UPDATE attempts SET expiry=? WHERE id=?", .{ s.now() + r.lease, a.id });
-    return .{ .id = a.id, .attempt = try attempt(s, a.id) };
+    return .{ .id = a.id, .attempt = try attempt(s, a.id), .actions = try actions(s, actor, task, a) };
 }
 
 pub fn release(w: Writer, actor: Principal, r: Command.Reason) !Reply {

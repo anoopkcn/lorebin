@@ -13,6 +13,7 @@ pub const Request = union(enum) {
         project: Str,
         generation: Str,
         key: Str,
+        read_only: bool = false,
         action: Command.Action,
     },
 };

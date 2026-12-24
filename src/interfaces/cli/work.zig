@@ -49,7 +49,10 @@ fn runTimeline(client: Session, args: *Args, out: Output) !void {
     const rec = try Record.parse(arena, reply.id.?, reply.body.?, null);
     var timeline = try Timeline.fromRecord(arena, rec);
     if (reply.attempt) |lease| timeline.claim = .{ .id = lease.id, .actor = lease.actor, .expires = lease.expires };
-    if (out.json) return out.result(timeline);
+    if (out.json) {
+        const actions = try @import("access.zig").actions(client.init, reply.actions);
+        return out.result(.{ .memory_id = timeline.memory_id, .revision = timeline.revision, .actions = timeline.actions, .claim = timeline.claim, .available_actions = actions.available_actions, .blocked_actions = actions.blocked_actions });
+    }
     const w = out.term.writer;
     if (timeline.claim) |lease| {
         if (out.quiet) try out.printId(lease.id) else try w.print("{s}  [present]  claim · {s}\n", .{ lease.id, lease.actor });
@@ -195,7 +198,7 @@ fn taskMutation(c: Session, args: *Args) !lorebin.Command {
         .claim, .renew => {
             const seconds = try args.count("--lease", 1) orelse lorebin.commands.default_lease;
             const lease = std.math.cast(u32, seconds) orelse return error.InvalidInput;
-            if (args.topic.task == .renew) return .{ .renew = .{ .id = try args.one(), .lease = lease } };
+            if (args.topic.task == .renew) return .{ .renew = .{ .revision = lorebin.commands.revision(try args.once("--revision")), .id = try args.one(), .lease = lease } };
             const tag = try args.once("--tag");
             const review_only = args.remove("--review") != null;
             return .{ .claim = .{
@@ -207,9 +210,10 @@ fn taskMutation(c: Session, args: *Args) !lorebin.Command {
         },
         .report => {
             const input = try Input.withEditor(args);
+            const revision = lorebin.commands.revision(try args.once("--revision"));
             const title = try args.once("--title") orelse "Work report";
             const passed: ?bool = if (try args.once("--check")) |value|
-                if (eq(value, "passed")) true else if (eq(value, "failed")) false else return error.InvalidInput
+                if (eq(value, "passed")) true else if (eq(value, "failed")) false else return invalid("Use --check passed or --check failed. Describe the check with --message.", .{})
             else
                 null;
             var properties = Io.Writer.Allocating.init(p.arena);
@@ -218,7 +222,7 @@ fn taskMutation(c: Session, args: *Args) !lorebin.Command {
             const id = try args.one();
             const header = try Record.render(p.arena, p.io, title, .note, properties.written());
             const text = if (input) |body| try p.arena.print("{s}\n{s}\n", .{ header, try body.read(c.init, p) }) else header;
-            return .{ .report = .{ .id = id, .passed = passed, .text = text } };
+            return .{ .report = .{ .id = id, .revision = revision, .passed = passed, .text = text } };
         },
         .finish => {
             const commit = try args.once("--commit");
@@ -261,7 +265,10 @@ fn runTaskMutation(c: Session, args: *Args, out: Output) !void {
         .claim, .renew, .release => {},
         else => unreachable,
     }
+    const actions = try @import("access.zig").actions(c.init, reply.actions);
     if (out.json) return out.result(.{
+        .available_actions = actions.available_actions,
+        .blocked_actions = actions.blocked_actions,
         .project = reply.project,
         .generation = reply.generation,
         .authority = reply.authority,

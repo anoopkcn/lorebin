@@ -24,6 +24,7 @@ fn exists(io: Io, dir: Io.Dir, name: Str) !bool {
 }
 
 pub fn refresh(project: Project, ids: []const Str) !Changes.Summary {
+    if (project.readOnly()) return error.ReadOnly;
     var selected: std.StringArrayHashMapUnmanaged(void) = .empty;
     for (ids) |id| {
         if (!Project.isId(id)) return error.InvalidInput;
@@ -34,6 +35,17 @@ pub fn refresh(project: Project, ids: []const Str) !Changes.Summary {
 
 pub fn query(comptime T: type, project: Project, comptime read: anytype, args: anytype) !T {
     return run(T, project, true, read, args) catch |err| {
+        if (project.readOnly()) {
+            switch (err) {
+                error.FileNotFound, error.IndexFailed, error.CorruptIndex => {},
+                else => return err,
+            }
+            const db = try index.begin(":memory:", .create);
+            defer _ = sql.sqlite3_close(db);
+            _ = try populate(db, project);
+            try sqlite.exec(db, "PRAGMA query_only=ON");
+            return @call(.auto, read, .{db} ++ args);
+        }
         switch (err) {
             error.FileNotFound, error.IndexFailed => _ = try reconcile(project, .ensure, &.{}),
             error.CorruptIndex => _ = try reconcile(project, .rebuild, &.{}),

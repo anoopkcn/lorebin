@@ -2599,7 +2599,7 @@ mkdir duplicates
     code=0
     "$bin" add --check "Fix cache corruption" --json >matches 2>err || code=$?
     test "$code" = 4
-    test ! -s err
+    jq -e '.error.code == "PossibleDuplicate" and .error.exit_code == 4' err >/dev/null
     jq -e --arg id "$first" '.result.duplicates == [{id:$id,title:"Fix cache corruption"}]' matches >/dev/null
     "$bin" add --check "Repair cache corruption" --file other >/dev/null
     "$bin" add --check "Improve cache tests" --file src/cache >/dev/null

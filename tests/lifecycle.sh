@@ -40,7 +40,7 @@ claim=$(local_bin claim "$suggestion")
 test "$human" = "$(local_bin finish "$claim" --message "Ready for review")"
 test "$human" = "$(local_bin list --needs-me --quiet)"
 local_bin show "$suggestion" --handoff --json | jq -e --arg id "$human" '
-    .result | .record.id == $id and .workflow.state.submitted.implementer != null' >/dev/null
+    .result | .record.id == $id and .available_actions == ["accept","request_changes"] and .workflow.state.submitted.implementer != null' >/dev/null
 test -z "$(local_bin list --records --type task --quiet)"
 reject 4 local_bin claim "$human"
 reject 4 local_bin edit "$human" --title "Switched result"
@@ -76,6 +76,8 @@ author_claim=$(local_bin claim "$task" --agent alice)
 local_bin finish "$author_claim" --agent alice --commit 1234567 >/dev/null
 reject 4 local_bin accept "$task"
 reject 4 local_bin claim "$task" --agent alice
+local_bin show "$task" --agent alice --json | jq -e '.result.blocked_actions | any(.action=="claim" and .reason=="NotReady")' >/dev/null
+local_bin show "$task" --agent bob --json | jq -e '.result.available_actions | index("claim") != null' >/dev/null
 test -z "$(local_bin list --ready --tag config --agent alice --quiet)"
 test -z "$(local_bin claim --review --agent alice --quiet)"
 test -z "$(local_bin claim --tag config --agent bob --quiet)"
@@ -98,12 +100,14 @@ submit_checked() {
 submit_checked
 local_bin edit "$evidence" --title "Edited check" >/dev/null
 reject 5 local_bin accept "$checked"
+local_bin show "$checked" --json | jq -e '.result.blocked_actions | any(.action=="accept" and .reason=="StaleRevision")' >/dev/null
 local_bin review "$checked" --request --message "Rerun the check" >/dev/null
 submit_checked
 local_bin accept "$checked" >/dev/null
 review=$(local_bin claim "$checked" --agent bob)
 local_bin report "$review" --agent bob --check passed >/dev/null
 local_bin edit "$evidence" --title "Edited again" >/dev/null
+local_bin show "$review" --agent bob --json | jq -e '.result.blocked_actions | any(.action=="finish" and .reason=="StaleRevision")' >/dev/null
 reject 5 local_bin finish "$review" --agent bob
 local_bin review "$checked" --request --agent bob --message "Rerun it again" >/dev/null
 

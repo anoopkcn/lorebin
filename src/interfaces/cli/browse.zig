@@ -40,7 +40,7 @@ pub fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !vo
     switch (args.topic.show) {
         .item => if (args.flagIndex("--relation") == null) return showItem(init, args, root, out),
         .history => return suggestions.runHistory(init, args, root, out),
-        .handoff => return runItem(init, root, out, try args.one(), .inspect, .{}),
+        .handoff => return runItem(init, root, out, try args.one(), .inspect, .{ .agent = args.agent }),
         else => {},
     }
     const project = try checkout.open(init, root, false);
@@ -103,7 +103,7 @@ fn showItem(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void 
     } else .summary;
     if (args.values.items.len != 1)
         return invalid("Use '{s}' with one ID or slug.", .{if (mode) |v| v.usage() else "show ID"});
-    return runItem(init, root, out, try args.one(), view, .{ .revision = rev, .markdown = format != null });
+    return runItem(init, root, out, try args.one(), view, .{ .revision = rev, .markdown = format != null, .agent = args.agent });
 }
 
 fn showSessionItem(c: Session, out: Output, ref: Str, partial: bool, rev: ?Str, format: ?Str, mode: ?help.ShowView) !bool {
@@ -113,7 +113,8 @@ fn showSessionItem(c: Session, out: Output, ref: Str, partial: bool, rev: ?Str, 
         if (rev != null or format != null) return error.InvalidInput;
         const result = try c.query(.{ .inspect = .{ .id = ref } });
         if (out.json) {
-            try out.result(result);
+            const actions = try @import("access.zig").actions(c.init, result.actions);
+            try out.result(.{ .id = result.id, .attempt = result.attempt, .record = result.record, .available_actions = actions.available_actions, .blocked_actions = actions.blocked_actions });
         } else if (out.quiet) {
             try out.printId(ref);
         } else if (mode == .full) {
@@ -171,7 +172,7 @@ fn readRevision(init: std.process.Init, project: Project, id: Str, revision: Str
     return body;
 }
 
-pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view: ItemView, options: struct { revision: ?Str = null, markdown: bool = false }) !void {
+pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view: ItemView, options: struct { revision: ?Str = null, markdown: bool = false, agent: ?Str = null }) !void {
     const arena = init.arena.allocator();
     var selection: Registry.Selection = if (view == .similar) view.similar.selection else .{};
     var reference = try Project.splitReference(value);
@@ -270,6 +271,20 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
             .query = query,
         }, out);
     }
+    var attempt: ?lorebin.Attempt = null;
+    const actions: lorebin.Eligibility.Actions = if (out.json and record.summary.type == .task and options.revision == null) blk: {
+        var observing = project;
+        observing.observing = true;
+        const session = try Session.open(init, observing, options.agent, null);
+        defer session.close();
+        const live = session.query(.{ .timeline = .{ .id = record.summary.id } }) catch |err| switch (err) {
+            error.Offline, error.GenerationChanged => break :blk .{},
+            else => return err,
+        };
+        if (!eq(live.record.?.revision, record.summary.revision)) break :blk .{};
+        attempt = live.attempt;
+        break :blk try @import("access.zig").actions(init, live.actions);
+    } else .{};
     const replacements: ?[]const Str = if (record.summary.type == .task) null else blk: {
         const history = index.replacementHistory(project) catch |err| {
             diagnostic(.yellow, "Could not check for replacements ({t}).", .{err});
@@ -283,6 +298,9 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
             return out.result(.{
                 .record = record.summary,
                 .memory = try record.memory(arena),
+                .attempt = attempt,
+                .available_actions = actions.available_actions,
+                .blocked_actions = actions.blocked_actions,
                 .timeline = try Record.Timeline.fromRecord(arena, record),
                 .subject = record.subject,
                 .conditions = record.conditions,
@@ -341,7 +359,7 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
             null;
         return Show.init(arena, out, view == .brief).render(record, .{ .owner = owner, .unresolved = unresolved.items, .changed = changed });
     }
-    try printWorkSummary(arena, record, unresolved.items, changed, view, out);
+    try printWorkSummary(arena, record, unresolved.items, changed, view, out, actions, attempt);
 }
 
 fn changedInputs(project: Project, record: Record, env: *const std.process.Environ.Map) ![]const verification_history.Change {
@@ -392,13 +410,16 @@ test "brief excerpts prefer whole words and keep UTF-8 intact" {
     try std.testing.expectEqualStrings("... 語版", try excerpt(a, "日本語版", 8, .end));
 }
 
-fn printWorkSummary(arena: mem.Allocator, record: Record, unresolved: []const Str, changed: []const verification_history.Change, view: ItemView, out: Output) !void {
+fn printWorkSummary(arena: mem.Allocator, record: Record, unresolved: []const Str, changed: []const verification_history.Change, view: ItemView, out: Output, actions: lorebin.Eligibility.Actions, attempt: ?lorebin.Attempt) !void {
     const work = record.taskSummary();
     const flow = try lorebin.Workflow.parse(record);
     if (view == .brief) {
         return out.result(.{
             .record = briefRecord(record.summary),
             .workflow = flow,
+            .attempt = attempt,
+            .available_actions = actions.available_actions,
+            .blocked_actions = actions.blocked_actions,
             .objective = if (work.objective) |text| try excerpt(arena, text, 240, .start) else null,
             .progress = if (work.progress) |text| try excerpt(arena, text, 480, .end) else null,
             .verification = if (work.verification) |text| try excerpt(arena, text, 320, .end) else null,
@@ -423,6 +444,9 @@ fn printWorkSummary(arena: mem.Allocator, record: Record, unresolved: []const St
                 .tags = if (mode == .handoff) {} else record.tags,
                 .links = record.links,
                 .workflow = flow,
+                .attempt = attempt,
+                .available_actions = actions.available_actions,
+                .blocked_actions = actions.blocked_actions,
                 .objective = work.objective orelse record.summary.title,
                 .attempts = if (mode == .handoff) work.attempts else {},
                 .progress = progress,

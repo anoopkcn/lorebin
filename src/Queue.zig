@@ -53,11 +53,13 @@ fn read(s: State, registry: ?Registry, actor: Principal, selection: Command.Quer
         .timeline => |r| {
             const id = try Records.resolveRecord(s, registry, r.id);
             const rec = try p.read(id);
+            const active = if (try s.active(id)) |lease| try Tasks.attempt(s, lease) else null;
             return .{
                 .id = id,
                 .body = rec.text,
                 .record = rec.summary,
-                .attempt = if (try s.active(id)) |lease| try Tasks.attempt(s, lease) else null,
+                .attempt = active,
+                .actions = try Tasks.actions(s, actor, rec, active),
             };
         },
         .policy => return .{ .policy = try Policy.load(s) },
@@ -72,13 +74,14 @@ fn read(s: State, registry: ?Registry, actor: Principal, selection: Command.Quer
             var reply = try Tasks.listTasks(s, actor, if (selection == .status) .status else .list, filter);
             reply.actor = actor.name;
             reply.project = p.id;
-            reply.generation = try s.generation();
+            reply.generation = if (p.readOnly()) try s.setting("generation") else try s.generation();
             reply.authority = try s.setting("authority");
             return reply;
         },
         .inspect => |r| {
             const a = try Tasks.attempt(s, r.id);
-            return .{ .id = a.id, .attempt = a, .record = (try p.read(a.task)).summary };
+            const task = try p.read(a.task);
+            return .{ .id = a.id, .attempt = a, .record = task.summary, .actions = try Tasks.actions(s, actor, task, a) };
         },
         .history => |r| {
             const id = r.id;
@@ -124,6 +127,7 @@ pub fn submit(queue: Queue, command: Command.Mutation, key: ?Str) !Reply {
 }
 
 pub fn execute(queue: Queue, action: Command.Action, key: ?Str) anyerror!Reply {
+    if (queue.state.project.readOnly() and action.writes()) return error.ReadOnly;
     try action.validate(queue.actor.role);
     if (try queue.state.setting("url") != null) return error.AccessDenied;
     try recover(queue.state, queue.registry);
@@ -167,6 +171,7 @@ fn process(queue: Queue, dry_run: bool) !Reply {
 fn commit(queue: Queue, command: Command.Mutation, key: ?Str) !Reply {
     const s = queue.state;
     const writer = Writer.init(s, queue.registry);
+    if (command == .remove and command.remove.dry_run) return mutate(writer, queue.actor, command);
     const receipt = try writer.receipt(queue.actor.name, key, command);
     if (receipt == .replay) return receipt.replay;
     try s.exec("BEGIN IMMEDIATE");
@@ -422,4 +427,27 @@ test "a committed write intent survives restart, preserves a conflicting edit an
     try recover(s, null);
     try testing.expectEqual(2, (try s.history(id, false)).items.len);
     try testing.expect(try s.get("SELECT body FROM intent", .{}) == null);
+}
+
+test "observing the queue cannot create a receipt, recover a write or change a lease" {
+    const testing = std.testing;
+    var checkout: @import("testing/TestProject.zig") = undefined;
+    var project = try checkout.open();
+    defer checkout.close();
+    const rec = try project.createRecord(null, "Investigate", .task, "");
+    {
+        const s = try State.open(project);
+        defer s.close();
+        try s.write("INSERT INTO intent VALUES(1,?)", .{"pending"});
+    }
+    project.observing = true;
+    const s = try State.open(project);
+    defer s.close();
+    const q = Queue.init(s, null, .{ .name = "owner" });
+    try testing.expectError(error.ReadOnly, q.submit(.{ .claim = .{ .id = rec.id } }, "key"));
+    try testing.expectError(error.ReadOnly, q.execute(.{ .process = false }, null));
+    try testing.expectError(error.PendingConflict, q.query(.{ .timeline = .{ .id = rec.id } }));
+    try testing.expectEqualStrings("pending", (try s.get("SELECT body FROM intent WHERE slot=1", .{})).?);
+    try testing.expect(try s.active(rec.id) == null);
+    try testing.expect(try s.get("SELECT key FROM receipts", .{}) == null);
 }

@@ -58,6 +58,7 @@ fn checkAccess(p: Project, env: *const Env) anyerror!void {
         @import("../../model/diagnostics.zig").diagnostic(.dim, "Shared snapshot, age {d}s. Use 'lorebin sync' to refresh.", .{s.now() - try number(s, "fetched")});
         return;
     }
+    if (p.readOnly()) return error.RefreshRequired;
     try refresh(s, env, false);
 }
 
@@ -174,7 +175,7 @@ fn fetch(s: State, url: Str, token: Str, r: protocol.Request) !protocol.Response
         const message = envelope.failure;
         inline for (.{ error.AccessDenied, error.GenerationChanged, error.StaleRevision, error.StaleAttempt, error.UnknownAttempt, error.AlreadyClaimed, error.CheckRequired, error.KeyReused, error.NotReady, error.MissingRecord, error.NotPending, error.NoSuggestion, error.AcceptanceDisabled, error.RuleApproval, error.RuleOwner, error.PendingConflict, error.RestrictedEvidence, error.InvalidInput, error.Ambiguous, error.SuggestionType }) |err| {
             if (eq(message, @errorName(err))) {
-                if (err == error.AccessDenied or err == error.GenerationChanged) try s.set("expires", "0");
+                if (!s.project.readOnly() and (err == error.AccessDenied or err == error.GenerationChanged)) try s.set("expires", "0");
                 return err;
             }
         }
@@ -238,6 +239,7 @@ pub fn send(s: State, env: *const Env, url: Str, action: Command.Action, key: ?S
     const request: protocol.Request = .{ .execute = .{
         .project = s.project.id,
         .generation = try s.setting("generation") orelse return error.GenerationChanged,
+        .read_only = s.project.readOnly(),
         .key = request_id,
         .action = action,
     } };

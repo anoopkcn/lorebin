@@ -43,6 +43,7 @@ pub fn build(b: *std.Build) void {
         "tests/graph.sh",
         "tests/relations.sh",
         "tests/checks.sh",
+        "tests/agents.sh",
     }) |script| {
         const cli = b.addSystemCommand(&.{ "sh", script });
         cli.addArtifactArg(exe);
