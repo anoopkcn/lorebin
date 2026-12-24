@@ -17,45 +17,8 @@ const document = @embedFile("skill.md");
 const skill = mem.cut(u8, document, "\n---\n") orelse @compileError("Missing skill front matter");
 pub const guide = mem.trimStart(u8, skill[1], "\n");
 const previous_sha256 = [_]Str{
-    "6582d2741dedb93b5058ab24dc9b04c75742dfe7b822703c6168065f1b758424",
-    "b54f782162d990880e30a9f4aab0ebc13c7778081dfdcb57cf523aceb0f3f969",
-    "82936c299ee72d1e192278dc7df2af764185c4cc20440bf73c985dfceb2e1bff",
-    "30ab7c64fa18a6d9469cd77a7b43616ec73278859e3b1dfc51b1e249583eaac5",
-    "76c07be37bdf9c2c0afe1a2f2f59d9b1140afd642783701d96a5ec31670dc598",
-    "384c0d3ce7e250c305631712885a9e8fdfa7b0618de3690d7872d8bdcfa1edca",
-    "fcb56036b6013ff404f7944fc2cfeae8b098a33bd6961dde2c15542f32c385d2",
-    "7da2bd0b730534fd0785043313ef69092bc5a7b885bbda66098ce85a8cef32be",
-    "82cd08e7ee1d83a65185131c05e76f968c04cf6e910a3d00e81b7ffcdcac7c9b",
-    "c2d985f3d4dc0d65bf33d6eb59768c616a8fd67857f6d193f05654aedae03aa9",
-    "906827263e21ade487ddf23b634441a12c8eee1351faa2ba364582aea8241955",
-    "eea24416c0953ba1690561fab37709d2ad1d84d82bc7c2f485e4021da1fb8b38",
-    "dd0a21b6e9d67cb733bda210ce468b673f9db1da0319b55278a2ebb28655b996",
-    "0dbca79abe23ff80bbac8748a3def21bad97340f1f63bb369e2a2a9a0286a03e",
-    "02ddad925c6d04bbe9b7d693c34ef3a8f7b27f0d0a9b2ede2ca4e3254d064318",
-    "f99a286e01838d50bb3894b2bb81a9a307d2c33591f1a4cb3df643c3b05d8f37",
-    "a5f185c7f448b97c2287ecc24689716c452aa05a1b3405083e47bfd905f2aa9e",
-    "48a76a4c664764ef64e91223039407e7948456c7cac8d94780f4b750e12179aa",
-    "c428471ff6f6fb51adefd641fe44c7654d493eb503f335104562c99202eb961f",
-    "7e8073579f3bd11ce01c159fc1111673b47699d0a4758cd396db885748f7b2aa",
-    "c06a12b50cf54bf3176bdbbe7e6f31fa646257eb921eea42c48b7fa15e908613",
-    "d2763061bc29eb0e188d52badfffab9959a673113e34b869752ab42dc6aa6479",
-    "32c0a479aa592d4558432269626993e48f0d9393cf285e7c4592579edf52671e",
-    "a29d1c12e39b3f679cfabf330739dd4a49bcb11986f1196fb192b6b7e419c32f",
-    "01d0538ff25c269e5212dbdf0b41d468a214bcaac21ee06f392c0b4c927cd988",
-    "be851f87061cf53c48013d2c65f938eef257867d35d38e8383dd6efd6b101bc6",
-    "fc308b8ef8dc90709b1a0bc2e8f308c65574f77cdb514ca728c5f55b66c080c4",
-    "70dfaee545dc75703595cfd389493e0b146ec0be8cf619963d118db9a66f49f2",
-    "6399c35e7828768012650d69dbaf596cfd7cfbc4baedaf971a0a8d2e5e426aec",
-    "2a4e746181ad98e3dba347b80f4f3416375e3085107d94c798651fdf59e97a59",
-    "ef027676fcea30e6cf56713a5e8b035a15f1707362f473fb0dd8b4cdd231762a",
-    "a3a9d0610d6039310758f47bdb94d71c17018bbc56ba96979bfd59006a7f6c11",
-    "324122ac98e94ddd4dce373f73e9fe8b5505ab595d977d4bbd585702526031e9",
-    "be72290443a3a51f8ba92b31ae75fd485c705360972be0b25dff50f15a0b61aa",
-    "920e438539f5d6d1186bac438779b13349e851905245f10f0c814a3008e3b5cb",
-    "dbfa3174c918429691581bfc3a91185af1725ac28513e11ddf4c114db33789d4",
-    "1137d366826d2e76aec4a456542a6472532d32cce0446b26afc383da3bcf9466",
+    "d924fd5a3ff60c6fd0037d96c873332855a86c2ca1732e87e04cd1799636db35",
     "b74e2fc3abd0ecd850baed1dbf1917b856d3f99ffcbb2aec868937a4e299df93",
-    "e48644a3ac75ab15caa2eaccd1fb1806e639a85713491bb7b76ece19e40462c8",
 };
 
 pub const Agent = enum { codex, claude, pi, antigravity, opencode };
@@ -530,12 +493,9 @@ pub fn notice(arena: mem.Allocator, io: Io, agent: ?Agent) !Str {
     while (!exists(io, try Dir.path.join(arena, &.{ path, ".lorebin" }), false)) {
         path = Dir.path.dirname(path) orelse return if (structured) "{}\n" else "";
     }
-    const text = try std.fmt.allocPrint(arena, "This project has Lorebin records in {s}{c}.lorebin. " ++
-        "Read the lorebin skill once per conversation, then check relevant records before investigating bugs, reviewing patches or making substantial changes. " ++
-        "For a bug, search for the reported symptom before reading the code. " ++
-        "Save durable findings from that work before the final reply. " ++
-        "For routine edits, skip Lorebin unless asked to track them. On later turns, reuse the skill without announcing it. " ++
-        "Reread only sections missing from context.", .{ path, Dir.path.sep });
+    if (!exists(io, try Dir.path.join(arena, &.{ path, ".lorebin", "id" }), false)) return if (structured) "{}\n" else "";
+    const text = "Use the lorebin skill for bugs, patch reviews and substantial changes. " ++
+        "Search the reported symptom with lorebin recall before reading code. Skip routine edits.";
     if (!structured) return mem.concat(arena, u8, &.{ text, "\n" });
     const steps = [_]struct { systemMessage: struct { systemMessage: Str } }{.{ .systemMessage = .{ .systemMessage = text } }};
     return mem.concat(arena, u8, &.{ try std.json.Stringify.valueAlloc(arena, .{ .injectSteps = &steps }, .{}), "\n" });

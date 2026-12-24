@@ -1,6 +1,33 @@
 # Lorebin benchmark
 
-This benchmark compares Lorebin with common ways to search project notes. The offline part runs the real `lorebin` executable on fixed questions and scores it against an answer key. It uses no models, API keys or network access. The online part, which will test Lorebin with a model from OpenAI and one from Anthropic, is not built yet.
+The offline benchmark runs the real `lorebin` executable on fixed questions and compares it with other ways to search project notes. It needs no model, API key or network access. A separate [context benchmark](context/run.cjs) measures how the agent guide affects command selection.
+
+## Measure agent context
+
+Run `node benchmark/context/run.cjs --out FILE.jsonl` to rescore a saved run offline. The [cases](context/cases.cjs) check one proposed argument array or a decision to skip. The runner never executes model output. Each row compares the same cases with the current guide. The help condition supplies the correct command's help page, so it measures the value of that page once the command is known.
+
+For a live comparison, build Lorebin and run the following command at the project root. It uses `OPENAI_API_KEY` and sends synthetic cases, the two guides, the hook notice and selected help pages to the [OpenAI reader](online/reader.cjs). Requests incur API charges. Use an empty output file for new inputs or the same file to resume.
+
+```sh
+node benchmark/context/run.cjs --online --prior PREVIOUS_SKILL.md --out FILE.jsonl --repeats 2
+```
+
+## Measure completed workflows
+
+The [workflow runner](workflows/run.cjs) gives two models the same nine [tasks](workflows/fixture.cjs) with the current guide, a prior guide and no guide. It starts a fresh Git checkout and Lorebin project for each trial. The models choose commands without seeing an answer key. A tool can run an allowed Lorebin command, inspect the fixture or replace a literal in its source. The runner never evaluates model-generated code or shell commands.
+
+Build with `zig build` first. The live comparison uses `OPENAI_API_KEY` and sends the selected guides, synthetic requests and tool results to the models. It incurs API charges. Use a new output file when you change the prompts, CLI or guides. Repeating the same invocation resumes an interrupted run.
+
+```sh
+node benchmark/workflows/run.cjs --online --prior PREVIOUS_SKILL.md --out trials.jsonl --repeats 2
+node benchmark/workflows/run.cjs --out trials.jsonl
+```
+
+The second command summarizes saved trials without a network connection. Add `--case references` to an online run to test whether an agent discovers a file reference without a worked example. Each model gets eight tool calls per trial. Input tokens include repeated history. Subtract the no-guide initial input from a matched trial to measure the guide's initial cost.
+
+A pass requires the expected behavior and outcome, with no unauthorized write attempts. The checks cover lookup order, the edited source, the saved finding, duplicate records, patch review, claimed work, read-only instructions, rule selection, source references, completion and recovery after a lost response. Recovery accepts an identical replay or confirmation of the original claim by reading it back. A changed retry fails. The output separates exact replays from total recoveries.
+
+The fixtures and scoring rules are public. This measures behavior on these workflows. It does not estimate reliability on arbitrary projects. Inspect the event logs for false positives and false negatives before changing the guide.
 
 ## Run the offline benchmark
 

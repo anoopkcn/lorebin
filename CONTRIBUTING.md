@@ -45,7 +45,7 @@ Use `queue.execute` in place of `Queue.perform`. Pass a typed `lorebin.commands.
 
 ## Check the design
 
-[The import checks](tests/architecture.zig) enforce the boundary between the model, decision functions and storage. [The queue](src/Queue.zig) handles typed actions for both the CLI and the host. [The coordination tests](tests/coordination.sh) exercise the public commands.
+[The import checks](tests/architecture.zig) enforce the boundary between the model, decision functions and storage. [The queue](src/Queue.zig) handles typed actions for both the CLI and the host. [The coordination tests](tests/coordination.sh) exercise the public commands. [The skill tests](tests/skill.sh) run the examples against an isolated project.
 
 ## Run the tests
 
@@ -57,7 +57,7 @@ zig build test
 
 To run one shell test from `tests/`, build Lorebin and pass its path to the script. For example, run `sh tests/rules.sh zig-out/bin/lorebin`.
 
-The [benchmark](benchmark/README.md) compares Lorebin with other ways to search project notes. Run its tests with `node --test benchmark/offline/*.test.cjs`, using Node.js 24 or later.
+The [benchmark](benchmark/README.md) compares Lorebin with other ways to search project notes. Build with `zig build` first, then run `node --test benchmark/offline/*.test.cjs` with Node.js 24 or later. These include the workflow checks and require no API key.
 
 On Windows x64, run the CI smoke test from Git Bash. It checks record updates, search, concurrent writes, file paths and project skill installation in a temporary directory.
 
