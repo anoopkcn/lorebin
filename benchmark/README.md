@@ -19,9 +19,9 @@ To compare two builds, pass the older one as the baseline.
 node benchmark/offline/run.cjs --baseline PATH_TO_OLDER_LOREBIN
 ```
 
-The command exits with 1 if the newer build fails a case that the older build passed, even if it improves elsewhere. The baseline must support the current commands, including `extends` links.
+The command exits with 1 if the newer build fails a case that the older build passed, even if it improves elsewhere. The baseline must support the current commands, including `show ID --trace` for the trace benchmark.
 
-The [saved results](offline/RESULTS.md) cover the current source. Update them when a change affects a score.
+The [saved results](offline/RESULTS.md) list the build used for each run. Update them when a change affects a score.
 
 ## What it measures
 
@@ -70,9 +70,13 @@ The [18 code changes](cases/diffs.json) edit Lorebin's source at the pinned comm
 
 ### Check
 
+The link checks try every verb for every ordered pair of memory types. They also try each of the three properties on all 16 pairs. A valid contradiction between facts can still prompt a review in `doctor --advice`.
+
 The benchmark makes one mistake at a time in a small project. It then notes whether Lorebin blocked it, warned on save, reported it in `doctor` as a problem or as advice, or missed it. Some mistakes go beyond what Lorebin promises to catch. For example, Lorebin suggests only names that are one edit away, and it lets an exception set a value to null.
 
 ### Trace
+
+The benchmark uses the current link format. When extracting the pinned project, it converts rule replacements to `extends` with `supersedes` and preserves the earlier task cited by the recheck as a source. The invented projects also use source citations where an old conflict involved a note. The questions and answer keys are unchanged.
 
 Each question needs one to four memories that are connected to a known starting memory. It asks why a decision was made, what a change affects or what replaced an old decision.
 
@@ -85,10 +89,10 @@ The answer key follows what the [trace cases](cases/trace.json) say, not how the
 
 | Method | How it answers |
 | --- | --- |
-| Lorebin | It runs `show --explain`, `show --impact` or `show`, chosen by the kind of question, with the default depth of five links. |
+| Lorebin | It runs `show ID --trace --depth 5` for reasons and effects. For questions about the current memory, it reads `superseded_by` from `show ID`. |
 | BM25 | It searches for the question and the title of the starting memory. It returns exactly as many records as the answer needs, which a real search would not know. |
 | BM25, ten records | It runs the same search but returns ten records, so it finds more and includes more unrelated ones. |
-| Links without verbs | It follows every link out of the starting memory for reasons and every link into it for effects, up to five links. This shows what the verbs add. |
+| Links without verbs | It follows every link out of the starting memory for reasons and every link into it for effects, up to five links. This baseline uses link direction alone. Lorebin follows typed links in both directions and skips citations by default. |
 
 In the "question only" rows the starting memory is unknown. Lorebin takes its own first search result, and the link method takes the first BM25 result.
 

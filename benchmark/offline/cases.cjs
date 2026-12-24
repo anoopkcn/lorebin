@@ -59,9 +59,10 @@ function writeRecord(dir, {id, title = 'Project note', text, type = 'fact', fiel
 function writeProject(dir, records) {
   const ids = new Map(records.map(({key}, i) => [key, String(i + 1).padStart(12, '0')]))
   records.forEach(({key, type, title, text, links}, i) => {
-    const fields = links.map(([verb, target]) => {
+    const fields = links.map(([verb, target, property]) => {
       assert(ids.has(target), 'Unknown memory: ' + target)
-      return `${verb === 'requires' ? 'DEPENDS-ON' : verb.toUpperCase()}: ${ids.get(target)}`
+      const field = verb === 'requires' ? 'DEPENDS-ON' : verb.toUpperCase()
+      return `${field}: ${ids.get(target)}${property ? '+' + property : ''}`
     })
     if (type === 'task') fields.unshift('STATUS: OPEN')
     writeRecord(dir, {id: ids.get(key), type, title, text, fields}, i)
@@ -73,6 +74,16 @@ function extractProject(dir, part = '.lorebin') {
   fs.mkdirSync(dir, {recursive: true})
   const archive = execFileSync('git', ['-C', root, 'archive', project.revision, part], {maxBuffer: 1 << 28})
   execFileSync('tar', ['-xf', '-', '-C', dir], {input: archive})
+  const base = path.join(dir, '.lorebin/records')
+  for (const id of fs.readdirSync(base)) {
+    const file = path.join(base, id, 'RECORD.md')
+    const text = fs.readFileSync(file, 'utf8')
+    const updated = text.replace(/^- SUPERSEDES: (.+)$/gm, (_, targets) => {
+      assert(text.includes('- TYPE: rule'))
+      return '- EXTENDS: ' + targets.split(', ').map(target => target + '+supersedes').join(', ')
+    }).replace(/^- CONTRADICTS: k35zp617errb$/m, '- SOURCE: k35zp617errb')
+    if (text !== updated) fs.writeFileSync(file, updated)
+  }
 }
 
 function filler(index) {

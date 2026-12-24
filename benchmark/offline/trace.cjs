@@ -9,7 +9,7 @@ const cases = require('../cases/trace.json')
 const depth = 5
 const variants = ['clean', 'missing', 'wrong']
 function linksFor({drop, wrong}, variant) {
-  const links = cases.records.flatMap(record => record.links.map(([verb, target]) => [record.key, verb, target]))
+  const links = cases.records.flatMap(record => record.links.map(link => [record.key, ...link]))
   if (variant === 'wrong') return [...links, wrong]
   if (variant === 'clean') return links
   return links.filter(([source, , target]) => source !== drop[0] || target !== drop[1])
@@ -18,7 +18,7 @@ function linksFor({drop, wrong}, variant) {
 function readLinks(dir) {
   const base = path.join(dir, '.lorebin/records')
   const known = new Set(fs.readdirSync(base))
-  const names = /^- (?:DEPENDS-ON|SOURCE|SUPERSEDES|EXTENDS|BASED-ON|CONSTRAINED-BY|CONTRADICTS|SUPPORTS|INFORMS|PRODUCES|DERIVED-FROM|MANDATES|ASSUMES|GOVERNS|IMPLEMENTS|TESTS|GUIDES|EXPLAINS|ASSESSES|PROMPTS|QUALIFIES|REVISITS): (.*)$/
+  const names = /^- (?:DEPENDS-ON|SOURCE|EXTENDS|BASED-ON|SUPPORTS|INFORMS|PRODUCES|DERIVED-FROM|MANDATES|ASSUMES|GOVERNS|IMPLEMENTS|TESTS|GUIDES|EXPLAINS|ASSESSES|PROMPTS|QUALIFIES|REVISITS): (.*)$/
   return [...known].flatMap(source => {
     const header = fs.readFileSync(path.join(base, source, 'RECORD.md'), 'utf8').split('\n').slice(1)
     const end = header.findIndex(line => line && !/^- [A-Z-]+: /.test(line))
@@ -44,7 +44,7 @@ function lorebinTrace(read, start, kind) {
     const replacements = read('show', start).superseded_by
     return replacements?.length ? replacements : [start]
   }
-  const {matches, omitted} = read('show', start, kind === 'why' ? '--explain' : '--impact', '--depth', String(depth), '--limit', '200')
+  const {matches, omitted} = read('show', start, '--trace', '--depth', String(depth), '--limit', '200')
   assert.equal(omitted, 0)
   return matches.map(match => match.record.id)
 }

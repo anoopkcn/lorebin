@@ -4,7 +4,7 @@ const names = {lorebin: 'Lorebin', previous: 'Previous Lorebin', bm25: 'BM25', '
 const mistakes = {
   'link-command': 'Wrong link verb in a command',
   'link-in-file': 'Wrong link verb in a hand-edited file',
-  contradiction: 'Two memories linked as contradicting',
+  'invalid-property': 'Property on an incompatible link',
   exception: 'Exception with different fields or types',
   'changed-rule': 'Main rule changed without its exception',
   'name-one-edit': 'Misspelled name, one edit',
@@ -13,7 +13,7 @@ const mistakes = {
   'field-one-edit': 'Misspelled field, one edit',
   'field-two-edits': 'Misspelled field, two edits'
 }
-const valid = {'valid-link': 'Correct link', 'valid-exception': 'Correct exception', 'valid-name': 'New or similar name', 'valid-field': 'Custom field'}
+const valid = {'valid-link': 'Correct link', 'valid-property': 'Property on a compatible link', 'valid-exception': 'Correct exception', 'valid-name': 'New or similar name', 'valid-field': 'Custom field'}
 
 function table(head, rows, align = '---:') {
   const line = cells => '| ' + cells.join(' | ') + ' |'

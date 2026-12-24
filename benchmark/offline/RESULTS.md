@@ -1,6 +1,6 @@
 # Offline benchmark results
 
-Lorebin is lorebin 0.17.0. Run on Apple M6 (darwin-arm64) with Node.js v26.15.1, 2026-12-22.
+The check, trace, typed links and weak matches results use Lorebin 0.17.3 from the working tree on 2026-12-24. The other results use Lorebin 0.17.0 from 2026-12-22. Both runs used Apple M6 (darwin-arm64) with Node.js v26.15.1.
 
 ## Find
 
@@ -42,7 +42,7 @@ Lorebin is lorebin 0.17.0. Run on Apple M6 (darwin-arm64) with Node.js v26.15.1,
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Wrong link verb in a command | 240 | 0 | 0 | 0 | 0 | 240 |
 | Wrong link verb in a hand-edited file | 0 | 0 | 240 | 0 | 0 | 240 |
-| Two memories linked as contradicting | 0 | 0 | 0 | 16 | 0 | 16 |
+| Property on an incompatible link | 43 | 0 | 0 | 0 | 0 | 43 |
 | Exception with different fields or types | 8 | 0 | 0 | 0 | 1 | 9 |
 | Main rule changed without its exception | 0 | 0 | 8 | 0 | 1 | 9 |
 | Misspelled name, one edit | 0 | 47 | 0 | 0 | 1 | 48 |
@@ -56,6 +56,7 @@ The same checks on valid changes should stay quiet.
 | Case | Blocked | Warned on save | Doctor problem | Doctor advice | Quiet | Total |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Correct link | 0 | 0 | 0 | 0 | 15 | 15 |
+| Property on a compatible link | 0 | 0 | 0 | 1 | 4 | 5 |
 | Correct exception | 0 | 0 | 0 | 0 | 6 | 6 |
 | New or similar name | 0 | 1 | 0 | 0 | 17 | 18 |
 | Custom field | 0 | 0 | 0 | 5 | 0 | 5 |
@@ -66,53 +67,53 @@ Questions answered with every needed record and no others:
 
 | Measure | Lorebin | BM25 | BM25, ten records | Links without verbs |
 | --- | ---: | ---: | ---: | ---: |
-| Complete links | 15/18 | 5/18 | 0/18 | 6/18 |
+| Complete links | 6/18 | 5/18 | 0/18 | 6/18 |
 | One needed link missing | 0/18 | 5/18 | 0/18 | 0/18 |
-| One wrong link added | 3/18 | 5/18 | 0/18 | 0/18 |
-| Project records, open half | 5/10 | 1/10 | 0/10 | 1/10 |
-| Project records, held-out half | 5/14 | 1/14 | 0/14 | 3/14 |
-| Question only, complete links | 12/18 | 5/18 | 0/18 | 4/18 |
-| Question only, open half | 5/10 | 1/10 | 0/10 | 1/10 |
-| Question only, held-out half | 5/14 | 2/14 | 0/14 | 3/14 |
+| One wrong link added | 6/18 | 5/18 | 0/18 | 0/18 |
+| Project records, open half | 3/10 | 1/10 | 0/10 | 1/10 |
+| Project records, held-out half | 3/14 | 1/14 | 0/14 | 3/14 |
+| Question only, complete links | 6/18 | 5/18 | 0/18 | 4/18 |
+| Question only, open half | 3/10 | 1/10 | 0/10 | 1/10 |
+| Question only, held-out half | 3/14 | 2/14 | 0/14 | 3/14 |
 
 Questions answered with every needed record:
 
 | Measure | Lorebin | BM25 | BM25, ten records | Links without verbs |
 | --- | ---: | ---: | ---: | ---: |
-| Complete links | 18/18 | 5/18 | 10/18 | 13/18 |
+| Complete links | 14/18 | 5/18 | 10/18 | 13/18 |
 | One needed link missing | 2/18 | 5/18 | 10/18 | 1/18 |
-| One wrong link added | 18/18 | 5/18 | 10/18 | 13/18 |
-| Project records, open half | 10/10 | 1/10 | 3/10 | 10/10 |
-| Project records, held-out half | 9/14 | 1/14 | 5/14 | 11/14 |
-| Question only, complete links | 15/18 | 5/18 | 8/18 | 12/18 |
-| Question only, open half | 7/10 | 1/10 | 2/10 | 5/10 |
-| Question only, held-out half | 9/14 | 2/14 | 5/14 | 10/14 |
+| One wrong link added | 14/18 | 5/18 | 10/18 | 13/18 |
+| Project records, open half | 7/10 | 1/10 | 3/10 | 10/10 |
+| Project records, held-out half | 7/14 | 1/14 | 5/14 | 11/14 |
+| Question only, complete links | 14/18 | 5/18 | 8/18 | 12/18 |
+| Question only, open half | 5/10 | 1/10 | 2/10 | 5/10 |
+| Question only, held-out half | 7/14 | 2/14 | 5/14 | 10/14 |
 
 Needed records found, out of all needed records:
 
 | Set | Lorebin | BM25 | BM25, ten records | Links without verbs |
 | --- | ---: | ---: | ---: | ---: |
-| Complete links | 40/40 | 18/40 | 29/40 | 28/40 |
-| One needed link missing | 15/40 | 18/40 | 29/40 | 12/40 |
-| One wrong link added | 40/40 | 18/40 | 29/40 | 31/40 |
-| Project records, open half | 22/22 | 4/22 | 10/22 | 22/22 |
-| Project records, held-out half | 22/36 | 12/36 | 19/36 | 26/36 |
-| Question only, complete links | 37/40 | 18/40 | 24/40 | 27/40 |
-| Question only, open half | 13/22 | 3/22 | 7/22 | 13/22 |
-| Question only, held-out half | 22/36 | 11/36 | 16/36 | 19/36 |
+| Complete links | 34/40 | 18/40 | 29/40 | 28/40 |
+| One needed link missing | 13/40 | 18/40 | 29/40 | 12/40 |
+| One wrong link added | 34/40 | 18/40 | 29/40 | 31/40 |
+| Project records, open half | 15/22 | 4/22 | 10/22 | 22/22 |
+| Project records, held-out half | 19/36 | 12/36 | 19/36 | 26/36 |
+| Question only, complete links | 34/40 | 18/40 | 24/40 | 27/40 |
+| Question only, open half | 8/22 | 3/22 | 7/22 | 13/22 |
+| Question only, held-out half | 19/36 | 11/36 | 16/36 | 19/36 |
 
 Returned records that belong in the answer, out of all returned records:
 
 | Set | Lorebin | BM25 | BM25, ten records | Links without verbs |
 | --- | ---: | ---: | ---: | ---: |
-| Complete links | 40/47 | 18/40 | 29/175 | 28/44 |
-| One needed link missing | 15/23 | 18/40 | 29/175 | 12/23 |
-| One wrong link added | 40/62 | 18/40 | 29/175 | 31/66 |
-| Project records, open half | 22/42 | 4/19 | 10/95 | 22/104 |
-| Project records, held-out half | 22/28 | 12/28 | 19/129 | 26/78 |
-| Question only, complete links | 37/45 | 18/40 | 24/175 | 27/47 |
-| Question only, open half | 13/22 | 3/20 | 7/95 | 13/70 |
-| Question only, held-out half | 22/28 | 11/28 | 16/129 | 19/44 |
+| Complete links | 34/59 | 18/40 | 29/173 | 28/44 |
+| One needed link missing | 13/35 | 18/40 | 29/173 | 12/23 |
+| One wrong link added | 34/59 | 18/40 | 29/173 | 31/66 |
+| Project records, open half | 15/59 | 4/19 | 10/95 | 22/104 |
+| Project records, held-out half | 19/83 | 12/28 | 19/129 | 26/78 |
+| Question only, complete links | 34/59 | 18/40 | 24/173 | 27/47 |
+| Question only, open half | 8/29 | 3/20 | 7/95 | 13/70 |
+| Question only, held-out half | 19/87 | 11/28 | 16/129 | 19/44 |
 
 ## Typed links
 
@@ -121,10 +122,10 @@ Questions answered with every needed record:
 | Measure | Lorebin | Lorebin without links, six records | BM25, six records |
 | --- | ---: | ---: | ---: |
 | Open projects | 51/66 | 37/66 | 39/66 |
-| Held-out projects | 35/44 | 21/44 | 22/44 |
+| Held-out projects | 34/44 | 21/44 | 22/44 |
 | Held-out, why | 7/12 | 2/12 | 2/12 |
 | Held-out, what is affected | 11/12 | 3/12 | 4/12 |
-| Held-out, what came of it | 5/8 | 4/8 | 4/8 |
+| Held-out, what came of it | 4/8 | 4/8 | 4/8 |
 | Held-out, one record | 12/12 | 12/12 | 12/12 |
 
 ## Weak matches

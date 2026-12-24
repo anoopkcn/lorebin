@@ -122,7 +122,13 @@ function check(binary, home) {
         attempt(valid ? 'valid-link' : 'link-command', id, valid, ['link', source, verb, target])
         if (!valid) handEdit('link-in-file', id, false, source, field(verb === 'requires' ? 'DEPENDS-ON' : verb.toUpperCase(), target))
       }
-      attempt('contradiction', `${from}-${to}`, false, ['link', source, 'contradicts', target])
+      for (const [property, valid] of [
+        ['contradicts', from === 'fact' && to === 'fact'],
+        ['constraint', from === 'rule' && to === 'fact'],
+        ['supersedes', from === to && from !== 'task']
+      ]) {
+        attempt(valid ? 'valid-property' : 'invalid-property', [from, property, to].join('-'), valid, ['link', source, target, '--' + property])
+      }
     }
   }
   for (const name of subjects) {
