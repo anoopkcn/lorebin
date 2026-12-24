@@ -1,0 +1,219 @@
+const std = @import("std");
+const mem = std.mem;
+const Project = @import("../storage/Project.zig");
+const Registry = @import("../storage/Registry.zig");
+const index = @import("Index.zig");
+const diagnostic = @import("../model/diagnostics.zig").diagnostic;
+const Str = []const u8;
+
+pub const Request = struct {
+    selection: Registry.Selection,
+    query: index.SimilarQuery,
+    limit: ?usize,
+    external: ?Project = null,
+};
+
+const Location = struct {
+    root: Str,
+    branch: ?Str = null,
+    checked: bool = false,
+    key: ?Str = null,
+
+    pub fn jsonStringify(loc: Location, writer: *std.json.Stringify) !void {
+        try writer.write(.{ .root = loc.root, .branch = loc.branch });
+    }
+};
+
+const Revision = struct {
+    hit: index.SimilarMatch,
+    locations: std.ArrayList(*Location) = .empty,
+
+    pub fn jsonStringify(rev: Revision, writer: *std.json.Stringify) !void {
+        const h = rev.hit;
+        try writer.write(.{
+            .revision = h.revision.?,
+            .title = h.title,
+            .type = h.type,
+            .status = h.status,
+            .reasons = h.reasons,
+            .locations = rev.locations.items,
+        });
+    }
+};
+
+pub const Match = struct {
+    project: struct { id: ?Str, local: bool },
+    best: index.SimilarMatch,
+    revisions: std.ArrayList(Revision) = .empty,
+
+    fn add(m: *Match, arena: mem.Allocator, hit: index.SimilarMatch, loc: *Location) !void {
+        for (m.revisions.items) |*rev| {
+            if (mem.eql(u8, rev.hit.revision.?, hit.revision.?)) return rev.locations.append(arena, loc);
+        }
+        var rev: Revision = .{ .hit = hit };
+        try rev.locations.append(arena, loc);
+        if (hit.stronger(m.best)) {
+            m.best = hit;
+            try m.revisions.insert(arena, 0, rev);
+        } else try m.revisions.append(arena, rev);
+    }
+
+    fn before(_: void, a: Match, b: Match) bool {
+        if (a.best.stronger(b.best)) return true;
+        if (b.best.stronger(a.best)) return false;
+        if (a.project.local != b.project.local) return a.project.local;
+        const order = mem.order(u8, a.project.id orelse "", b.project.id orelse "");
+        if (order != .eq) return order == .lt;
+        return mem.lessThan(u8, a.best.id, b.best.id);
+    }
+
+    pub fn jsonStringify(m: Match, writer: *std.json.Stringify) !void {
+        const h = m.best;
+        try writer.write(.{
+            .id = h.id,
+            .title = h.title,
+            .type = h.type,
+            .status = h.status,
+            .scope = if (h.suggestion != null) @as(Str, "inbox") else "record",
+            .reasons = h.reasons,
+            .project = m.project,
+            .revisions = m.revisions.items,
+        });
+    }
+};
+
+const Skipped = struct { project: ?Str, root: ?Str, reason: Str };
+pub const Result = struct { matches: []const Match, skipped: []const Skipped };
+
+const Collector = struct {
+    arena: mem.Allocator,
+    query: index.SimilarQuery,
+    exclude_project: Str,
+    matches: std.ArrayList(Match) = .empty,
+    local_records: std.StringArrayHashMapUnmanaged(usize) = .empty,
+    worktrees: std.ArrayList(*Location) = .empty,
+    skipped: std.ArrayList(Skipped) = .empty,
+
+    fn skip(c: *Collector, id: ?Str, root: ?Str, err: anyerror) !void {
+        if (err == error.OutOfMemory) return err;
+        try c.skipped.append(c.arena, .{ .project = id, .root = root, .reason = @errorName(err) });
+        const reason = switch (err) {
+            error.Ambiguous => "several checkouts are available",
+            error.ProjectUnavailable => "checkout unavailable",
+            error.RegistryUnavailable => "registry unavailable",
+            else => @errorName(err),
+        };
+        diagnostic(.yellow, "Incomplete results for {s} ({s}).", .{ root orelse id orelse "local project", reason });
+    }
+
+    fn collect(c: *Collector, p: Project, inbox: ?Registry, local: bool, key: ?Str) !void {
+        var query = c.query;
+        if (!mem.eql(u8, p.id orelse "", c.exclude_project)) query.exclude = null;
+        const hits = index.similar(p, inbox, query) catch |err| {
+            if (local and key == null) return err;
+            return c.skip(p.id, p.path, err);
+        };
+        const loc = try c.arena.create(Location);
+        loc.* = .{ .root = p.path, .key = key };
+        if (local) try c.worktrees.append(c.arena, loc);
+        for (hits) |hit| {
+            var i = c.matches.items.len;
+            if (local and hit.suggestion == null) {
+                const entry = try c.local_records.getOrPut(c.arena, hit.id);
+                if (entry.found_existing) i = entry.value_ptr.* else entry.value_ptr.* = i;
+            }
+            if (i == c.matches.items.len) try c.matches.append(c.arena, .{
+                .project = .{ .id = p.id, .local = local },
+                .best = hit,
+            });
+            if (hit.suggestion == null) try c.matches.items[i].add(c.arena, hit, loc);
+        }
+    }
+
+    fn addCopies(c: *Collector, r: Registry, current: Project, matches: []Match) !void {
+        const missing = &c.local_records;
+        for (c.worktrees.items) |loc| {
+            missing.clearRetainingCapacity();
+            records: for (matches, 0..) |m, i| {
+                if (!m.project.local or m.best.suggestion != null) continue;
+                for (m.revisions.items) |rev| {
+                    if (mem.indexOfScalar(*Location, rev.locations.items, loc) != null) continue :records;
+                }
+                try missing.put(c.arena, m.best.id, i);
+            }
+            if (missing.count() == 0) continue;
+            const p = if (loc.key) |key| try r.checkout(current.id.?, loc.root, key) orelse {
+                try c.skip(current.id, loc.root, error.ProjectUnavailable);
+                continue;
+            } else current;
+            defer if (loc.key != null) p.close();
+            const copies = index.copies(p, missing.keys()) catch |err| {
+                try c.skip(p.id, p.path, err);
+                continue;
+            };
+            for (copies) |record| try matches[missing.get(record.id).?].add(c.arena, record, loc);
+        }
+    }
+};
+
+pub fn find(init: std.process.Init, current: ?Project, registry: ?Registry, request: Request) !Result {
+    const arena = init.arena.allocator();
+    const selection = request.selection;
+    const here = if (current) |p| p.id else null;
+    const external_id = if (request.external) |p| p.id else null;
+    const limit = request.limit orelse 10;
+    var c: Collector = .{ .arena = arena, .query = request.query, .exclude_project = external_id orelse here orelse "" };
+    var mode = selection.mode orelse .local;
+    if (selection.mode == null and here != null and registry != null)
+        mode = if (try registry.?.searchScope(current.?, null) == .connected) .connected else .worktrees;
+    if ((mode == .connected or mode == .worktrees) and here == null) return error.LegacyProject;
+    if (current != null and (mode != .projects or selection.projects.contains(here orelse ""))) {
+        const trees: []const Registry.Worktree = if (mode != .local and here != null and registry != null)
+            try registry.?.worktrees(current.?)
+        else
+            &.{};
+        if (trees.len == 0) c.query.limit = limit;
+        try c.collect(current.?, if (here != null) registry else null, true, null);
+        if (here != null and registry == null) try c.skip(here, current.?.path, error.RegistryUnavailable);
+        for (trees) |tree| {
+            const p = try registry.?.checkout(here.?, tree.path, tree.key) orelse {
+                try c.skip(here, tree.path, error.ProjectUnavailable);
+                continue;
+            };
+            defer p.close();
+            try c.collect(p, null, true, tree.key);
+        }
+    }
+    if (registry) |r| {
+        c.query.limit = limit;
+        const targets: []const Str = switch (mode) {
+            .local, .worktrees => &.{},
+            .projects => selection.projects.keys(),
+            .connected => try r.projectIds(current.?),
+            .global => try r.projectIds(null),
+        };
+        for (targets) |id| {
+            if (mem.eql(u8, here orelse "", id)) continue;
+            const resolved = mem.eql(u8, id, external_id orelse "");
+            const p = if (resolved) request.external.? else r.resolve(id) catch |err| {
+                try c.skip(id, null, err);
+                continue;
+            };
+            defer if (!resolved) p.close();
+            try c.collect(p, null, false, null);
+        }
+    }
+    mem.sort(Match, c.matches.items, {}, Match.before);
+    const matches = c.matches.items[0..@min(limit, c.matches.items.len)];
+    if (c.worktrees.items.len > 1) try c.addCopies(registry.?, current.?, matches);
+    for (matches) |m| {
+        for (m.revisions.items) |rev| {
+            for (rev.locations.items) |loc| {
+                if (loc.checked) continue;
+                loc.branch = Project.gitBranch(arena, init.io, loc.root);
+                loc.checked = true;
+            }
+        }
+    }
+    return .{ .matches = matches, .skipped = c.skipped.items };
+}

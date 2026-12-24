@@ -3,7 +3,8 @@ const std = @import("std");
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
-    const exe = addLorebin(b, target, optimize, null);
+    const library = addLibrary(b, target, optimize, false);
+    const exe = addLorebin(b, library, target, optimize, false);
     b.installArtifact(exe);
 
     const run = b.addRunArtifact(exe);
@@ -11,7 +12,15 @@ pub fn build(b: *std.Build) void {
     b.step("run", "Run Lorebin").dependOn(&run.step);
 
     const tests = b.step("test", "Run unit and CLI tests");
+    tests.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = library })).step);
     tests.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = exe.root_module })).step);
+    const consumer = b.createModule(.{
+        .root_source_file = b.path("tests/library.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    consumer.addImport("lorebin", library);
+    tests.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = consumer })).step);
     for ([_][]const u8{ "tests/timeline.sh", "tests/completion.sh", "tests/coordination.sh", "tests/lifecycle.sh", "tests/smoke.sh", "tests/cli.sh", "tests/history.sh", "tests/rules.sh", "tests/changes.sh", "tests/first-session.sh", "tests/memory.sh", "tests/graph.sh", "tests/relations.sh", "tests/checks.sh" }) |script| {
         const cli = b.addSystemCommand(&.{ "sh", script });
         cli.addArtifactArg(exe);
@@ -27,7 +36,7 @@ pub fn build(b: *std.Build) void {
         .{ .cpu_arch = .x86_64, .os_tag = .windows, .abi = .gnu },
     }) |query| {
         const platform = b.resolveTargetQuery(query);
-        const binary = addLorebin(b, platform, .ReleaseSafe, true);
+        const binary = addLorebin(b, addLibrary(b, platform, .ReleaseSafe, true), platform, .ReleaseSafe, true);
         const windows = platform.result.os.tag == .windows;
         const ext = if (windows) "zip" else "tar.gz";
         const name = b.fmt("lorebin-{t}-{t}.{s}", .{ platform.result.cpu.arch, platform.result.os.tag, ext });
@@ -46,18 +55,7 @@ pub fn build(b: *std.Build) void {
     }
 }
 
-fn addLorebin(
-    b: *std.Build,
-    target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
-    strip: ?bool,
-) *std.Build.Step.Compile {
-    const sqlite = b.dependency("sqlite", .{});
-    const bindings = b.addTranslateC(.{
-        .root_source_file = sqlite.path("sqlite3.h"),
-        .target = target,
-        .optimize = optimize,
-    });
+fn addLorebin(b: *std.Build, library: *std.Build.Module, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, strip: bool) *std.Build.Step.Compile {
     const mod = b.createModule(.{
         .root_source_file = b.path("src/main.zig"),
         .target = target,
@@ -68,10 +66,28 @@ fn addLorebin(
     options.addOption([]const u8, "version", @import("build.zig.zon").version);
     mod.addOptions("options", options);
     mod.addAnonymousImport("skill.md", .{ .root_source_file = b.path("skills/lorebin/SKILL.md") });
+    mod.addImport("lorebin", library);
+    return b.addExecutable(.{ .name = "lorebin", .root_module = mod });
+}
+
+fn addLibrary(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, release: bool) *std.Build.Module {
+    const sqlite = b.dependency("sqlite", .{});
+    const bindings = b.addTranslateC(.{
+        .root_source_file = sqlite.path("sqlite3.h"),
+        .target = target,
+        .optimize = optimize,
+    });
+    const config: std.Build.Module.CreateOptions = .{
+        .root_source_file = b.path("src/lorebin.zig"),
+        .target = target,
+        .optimize = optimize,
+        .strip = if (release) true else null,
+    };
+    const mod = if (release) b.createModule(config) else b.addModule("lorebin", config);
     mod.addImport("sqlite", bindings.createModule());
     mod.addCSourceFile(.{
         .file = sqlite.path("sqlite3.c"),
         .flags = &.{ "-DSQLITE_ENABLE_FTS5", "-DSQLITE_OMIT_LOAD_EXTENSION" },
     });
-    return b.addExecutable(.{ .name = "lorebin", .root_module = mod });
+    return mod;
 }

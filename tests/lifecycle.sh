@@ -61,7 +61,14 @@ task_body "$human" >reopened
 test "$(grep -Ec '^- (APPROVED-BY|COMMIT|PHASE|IMPLEMENTER):' reopened)" = 0
 grep -q '^- REVIEW: human' reopened
 rev=$(local_bin accept "$merged" --into "$human" --preview --json | jq -er .result.revision)
+claim=$(local_bin claim "$human")
+reject 4 local_bin accept "$merged" --into "$human" --revision "$rev"
+local_bin show "$merged" --json | jq -e '.result.status == "pending" and .result.record_id == null' >/dev/null
+local_bin claim "$claim" --release >/dev/null
 local_bin accept "$merged" --into "$human" --revision "$rev" >/dev/null
+claim=$(local_bin claim "$human")
+test "$human" = "$(local_bin accept "$merged" --into "$human" --revision "$rev")"
+local_bin claim "$claim" --release >/dev/null
 reject 4 local_bin claim "$merged"
 
 task=$(local_bin add "Read config" --review independent --tag config)

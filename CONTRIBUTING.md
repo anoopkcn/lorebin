@@ -28,6 +28,26 @@ For future sessions, copy `lorebin` or `lorebin.exe` from `zig-out/bin/` to a di
 
 The [CI workflow](https://github.com/anoopkcn/lorebin/actions/workflows/ci.yml) runs only on tag pushes. To try a tagged Windows build without Zig, sign in to GitHub, open the successful run for that tag and download `lorebin-x86_64-windows` under **Artifacts**. Extract the ZIP and run `lorebin.exe --version`. The release checksums apply only to the files on the corresponding release page.
 
+## Use the Zig library
+
+The package exports the `lorebin` module from [src/lorebin.zig](src/lorebin.zig). Once the package is in your `build.zig.zon`, add the module to the target that uses it.
+
+```zig
+const dep = b.dependency("lorebin", .{ .target = target, .optimize = optimize });
+exe.root_module.addImport("lorebin", dep.module("lorebin"));
+```
+
+For a standalone checkout, call `Project.open` with an arena allocator, then call `Queue.open` with the project, an optional registry and a trusted principal. Set the principal's role explicitly when acting for another user. It defaults to the local owner. A joined checkout needs its host to authorize access and handle commands.
+
+Use `queue.query` to read and `queue.submit` to make a change. Reuse the same request ID when retrying the same command as the same actor. Close the queue promptly because it holds the project state lock. Close the project before freeing the arena, which owns the reply data. [The library tests](tests/library.zig) show how to retry a claim across sessions.
+
+## Find the code for a change
+
+- [The model](src/model) parses and renders Markdown records. A record revision covers the entire file. A content revision lets a check stay valid across a timeline-only change.
+- [The decision functions](src/engine) take facts as inputs. Change task eligibility here so that lists, overviews and claims agree. Keep rule resolution independent of [search ranking](src/search) so a display limit cannot hide a conflict.
+- [The queue](src/Queue.zig) handles typed queries and commands from the [CLI](src/interfaces/cli) and the [host](src/interfaces/http). Keep compatibility with existing JSON requests and retry receipts in [the protocol adapter](src/protocol).
+- [The writer](src/storage/Writer.zig) checks claims, records pending writes and completes them on disk. Keep leases, receipts and pending writes in `.lorebin/state`. Only rebuildable indexes belong in `.lorebin/cache`.
+
 ## Run the tests
 
 On Linux and macOS, run the full suite from the `lorebin` repository. It uses Git, a POSIX shell, `realpath` and `jq`.
@@ -63,7 +83,7 @@ The [package test](tests/release.sh) checks five archives in `zig-out/releases/`
 
 The test serves the local archives to the installer through a temporary replacement for `curl`. It checks the installed version, runs the smoke test, compares the embedded guides with their sources, upgrades the guide from the previous release tag and verifies that a corrupt download leaves the previous binary intact. Only the package for the host platform runs.
 
-When you change `skills/lorebin/SKILL.md`, add the SHA-256 checksum of the last released guide to `previous_sha256` in `src/skill.zig` if it is missing. Setup replaces an installed guide only when it recognizes the old copy. The package test needs the earlier release tags in your clone and prints the missing checksum if the upgrade fails.
+When you change `skills/lorebin/SKILL.md`, add the SHA-256 checksum of the last released guide to `previous_sha256` in `src/interfaces/cli/skill.zig` if it is missing. Setup replaces an installed guide only when it recognizes the old copy. The package test needs the earlier release tags in your clone and prints the missing checksum if the upgrade fails.
 
 To check a candidate without publishing, run the [Release workflow](.github/workflows/release.yml) manually on its branch. The build job tests the Linux x86-64 package. The other [hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) test Linux ARM64, both macOS packages and Windows x64. Review the results for each platform before tagging.
 

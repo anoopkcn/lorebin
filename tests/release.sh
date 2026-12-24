@@ -68,7 +68,7 @@ previous=$(git describe --tags --abbrev=0 --match 'v*' --exclude "v$version") ||
 git show "$previous:skills/lorebin/SKILL.md" >"$tmp/.agents/skills/lorebin/SKILL.md"
 if ! "$bin" --root "$tmp" skill --setup --project --agent codex; then
     digest=$(shasum -a 256 "$tmp/.agents/skills/lorebin/SKILL.md" | cut -d ' ' -f 1)
-    echo "Setup cannot upgrade the guide from $previous. Add $digest to previous_sha256 in src/skill.zig" >&2
+    echo "Setup cannot upgrade the guide from $previous. Add $digest to previous_sha256 in src/interfaces/cli/skill.zig" >&2
     exit 1
 fi
 cmp skills/lorebin/SKILL.md "$tmp/.agents/skills/lorebin/SKILL.md"

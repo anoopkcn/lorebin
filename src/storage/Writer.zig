@@ -1,0 +1,195 @@
+const Writer = @This();
+const std = @import("std");
+const sql = @import("sqlite");
+const sqlite = @import("sqlite.zig");
+const Request = @import("../protocol/Request.zig");
+const State = @import("State.zig");
+const Project = @import("Project.zig");
+const Record = @import("../model/Record.zig");
+const Registry = @import("Registry.zig");
+const Reply = @import("../protocol/Reply.zig");
+const Decision = @import("../engine/Decision.zig");
+const Removal = @import("remove.zig");
+const Command = @import("../engine/Command.zig");
+const Str = []const u8;
+const Revision = Record.RecordRevision;
+pub const Authority = Decision.Authority;
+pub const Intent = struct { id: Str, base: ?Revision, body: ?Str, ref: ?Str = null };
+
+state: State,
+registry: ?Registry,
+
+pub fn init(state: State, registry: ?Registry) Writer {
+    return .{ .state = state, .registry = registry };
+}
+
+fn eq(a: Str, b: Str) bool {
+    return std.mem.eql(u8, a, b);
+}
+
+pub fn guard(w: Writer, id: Str, authority: Authority) !void {
+    try authority.require(try w.state.active(id));
+}
+
+pub const Reservation = union(enum) {
+    create: Record,
+    append: struct { record: Record, base: Revision },
+    acknowledge: Revision,
+
+    pub fn check(effect: Reservation, writer: Writer) !void {
+        const id = switch (effect) {
+            .create => |rec| rec.summary.id,
+            .append => |change| change.record.summary.id,
+            .acknowledge => return,
+        };
+        try writer.guard(id, .unclaimed);
+    }
+};
+
+pub fn publishReserved(w: Writer, effect: Reservation) !Revision {
+    try effect.check(w);
+    const p = w.state.project;
+    const saved = switch (effect) {
+        .acknowledge => |revision| return revision,
+        .create => |rec| try p.publish(w.registry, rec.summary.id, rec.text),
+        .append => |change| try p.updateLocked(w.registry, change.record.summary.id, change.base.bytes, &.{.{ .rewrite = change.record.text }}),
+    };
+    return Revision.init(saved.revision);
+}
+
+pub fn recover(s: State, registry: ?Registry) !void {
+    if (try s.get("SELECT body FROM intent WHERE slot=1", .{})) |body| {
+        const pending = try s.decode(Intent, body);
+        try materialize(s.project, registry, pending);
+        try s.exec("DELETE FROM intent WHERE slot=1");
+    }
+    s.dir.deleteFile(s.project.io, "pending") catch |err| if (err != error.FileNotFound) return err;
+}
+
+fn materialize(p: Project, registry: ?Registry, pending: Intent) !void {
+    const id = pending.id;
+    if (!Project.isId(id)) return error.PendingConflict;
+    const target = if (pending.body) |text| try Record.parse(p.arena, id, text, null) else null;
+    const old = try p.readIfPresent(id);
+    const effect = try Decision.recover(pending.base, if (old) |r| r.recordRevision() else null, if (target) |r| r.recordRevision() else null);
+    switch (effect) {
+        .done => {},
+        .create => _ = try p.publish(registry, id, target.?.text),
+        .replace => try p.replaceRecord(registry, target.?, pending.base.?.bytes),
+        .remove => {
+            const report = try Removal.run(p, pending.ref orelse id, id, pending.base.?.bytes, false);
+            if (report.blocked()) return error.PendingConflict;
+        },
+    }
+}
+
+const RequestKey = struct { actor: Str, key: Str, hash: Str };
+
+pub const Receipt = union(enum) {
+    replay: Reply,
+    fresh: ?RequestKey,
+};
+
+pub fn receipt(w: Writer, actor: Str, r: Request) !Receipt {
+    const s = w.state;
+    const key = r.key orelse return .{ .fresh = null };
+    if (key.len == 0 or key.len > 255) return error.InvalidInput;
+    if (try s.get("SELECT key FROM retired WHERE actor=? AND key=?", .{ actor, key }) != null) return error.KeyReused;
+    const hash = try r.digest(s.project.arena);
+    const q = try s.prepare("SELECT request,response FROM receipts WHERE actor=? AND key=?", .{ actor, key });
+    defer _ = sql.sqlite3_finalize(q);
+    if (try sqlite.step(q)) {
+        if (!eq(try sqlite.column(q, 0), hash)) return error.KeyReused;
+        return .{ .replay = try s.decode(Reply, try sqlite.column(q, 1)) };
+    }
+    return .{ .fresh = .{ .actor = actor, .key = key, .hash = hash } };
+}
+
+pub fn commit(w: Writer, reply: *Reply, request: ?RequestKey) !void {
+    const s = w.state;
+    reply.project = s.project.id;
+    reply.generation = try s.generation();
+    reply.authority = try s.setting("authority") orelse reply.generation;
+    if (request) |item| {
+        reply.request_id = item.key;
+        try s.write("INSERT INTO receipts VALUES(?,?,?,?)", .{ item.actor, item.key, item.hash, try s.encode(reply.*) });
+    }
+    if (try s.get("SELECT slot FROM intent", .{}) != null) try s.dir.writeFile(s.project.io, .{ .sub_path = "pending", .data = "1\n", .flags = .{ .exclusive = true } });
+    try s.exec("COMMIT");
+    try recover(s, w.registry);
+}
+
+pub fn remove(w: Writer, old: Record, r: Command.Removal) !Removal.Report {
+    const s = w.state;
+    const id = old.summary.id;
+    try w.guard(id, .unclaimed);
+    var result = try Removal.run(s.project, r.ref orelse id, id, r.revision.bytes, true);
+    result.dry_run = r.dry_run;
+    if (result.blocked() or r.dry_run) return result;
+    result.removed = true;
+    const pending = Intent{ .id = id, .base = old.recordRevision(), .body = null, .ref = r.ref };
+    try s.write("INSERT INTO intent VALUES(1,?)", .{try s.encode(pending)});
+    try s.version(old);
+    try s.write("INSERT INTO versions(id,revision,body) VALUES(?,'','')", .{id});
+    return result;
+}
+
+pub fn stage(w: Writer, old: ?Record, record: Record, authority: Authority) !Reply {
+    const s = w.state;
+    const registry = w.registry;
+    const p = s.project;
+    const id = record.summary.id;
+    if (old) |prior| if (!eq(prior.summary.id, id)) return error.InvalidRecord;
+    try w.guard(id, authority);
+    try p.validateLinks(record);
+    if (try s.setting("hosted") != null) {
+        var inputs: Inputs = .{};
+        try inputs.validate(s, record);
+    }
+    if (record.summary.slug) |slug| {
+        const slug_lock = try p.lockSlug(registry, id, slug);
+        slug_lock.close(p.io);
+    }
+    if (old) |prior| {
+        if (!eq(prior.summary.created, record.summary.created)) return error.InvalidRecord;
+        try @import("Catalog.zig").validateEdit(p, prior, record);
+        try s.version(prior);
+    } else if (try p.hasRecord(id)) return error.StaleRevision;
+    try s.version(record);
+    const intent = Intent{ .id = id, .base = if (old) |r| r.recordRevision() else null, .body = record.text };
+    try s.write("INSERT INTO intent VALUES(1,?)", .{try s.encode(intent)});
+    return .{ .id = id, .record = record.summary };
+}
+
+pub const Inputs = struct {
+    checked: std.StringHashMapUnmanaged(void) = .empty,
+    path: std.StringHashMapUnmanaged(void) = .empty,
+
+    pub fn validate(inputs: *Inputs, s: State, rec: Record) anyerror!void {
+        const p = s.project;
+        const id = rec.summary.id;
+        if (inputs.checked.contains(rec.summary.revision)) return;
+        if (inputs.path.count() >= 128 or (try inputs.path.getOrPut(p.arena, id)).found_existing) return error.RestrictedEvidence;
+        defer _ = inputs.path.remove(id);
+        for (rec.links) |link| {
+            switch (link.kind) {
+                .@"BASED-ON", .@"DERIVED-FROM", .@"DEPENDS-ON", .ASSUMES => {},
+                .SOURCE => if (rec.summary.type == .note) continue,
+                else => continue,
+            }
+            const target = if (Project.qualified(link.target)) |qualified| blk: {
+                if (!eq(p.id orelse "", qualified.project)) return error.RestrictedEvidence;
+                break :blk qualified.id;
+            } else link.target;
+            if (!Project.isId(target) or !try p.hasRecord(target)) return error.RestrictedEvidence;
+            var input = try p.read(target);
+            if (link.properties.revision) |rev| if (!eq(input.summary.revision, rev)) {
+                const body = try s.get("SELECT body FROM versions WHERE id=? AND revision=?", .{ target, rev }) orelse return error.RestrictedEvidence;
+                input = try Record.parse(p.arena, target, body, null);
+                if (!eq(input.summary.revision, rev)) return error.RestrictedEvidence;
+            };
+            try inputs.validate(s, input);
+        }
+        try inputs.checked.put(p.arena, rec.summary.revision, {});
+    }
+};

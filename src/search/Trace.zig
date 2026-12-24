@@ -1,0 +1,189 @@
+const std = @import("std");
+const mem = std.mem;
+const sql = @import("sqlite");
+const sqlite = @import("../storage/sqlite.zig");
+const sync = @import("sync.zig");
+const metadata = @import("metadata.zig");
+const Project = @import("../storage/Project.zig");
+const Catalog = @import("../storage/Catalog.zig");
+const Record = @import("../model/Record.zig");
+const Replacements = @import("../engine/Replacements.zig");
+const ReplacementRows = @import("ReplacementRows.zig");
+const Str = []const u8;
+
+pub const View = enum { direct, trace };
+
+pub const Edge = struct {
+    source: Str,
+    relation: Str,
+    target: Str,
+    properties: Record.LinkProperties = .{},
+
+    pub fn jsonStringify(edge: Edge, writer: *std.json.Stringify) !void {
+        if (edge.properties.hasFlags() or edge.properties.revision != null) {
+            try writer.write(.{ .source = edge.source, .relation = edge.relation, .target = edge.target, .properties = edge.properties });
+        } else try writer.write(.{ .source = edge.source, .relation = edge.relation, .target = edge.target });
+    }
+
+    pub fn describe(edge: Edge, arena: mem.Allocator) !Str {
+        const target = try edge.properties.describe(arena, edge.target);
+        return arena.print("{s} {s} {s}", .{ edge.source, edge.relation, target });
+    }
+};
+
+const Step = struct {
+    depth: usize,
+    via: ?Edge = null,
+};
+
+fn follows(link: Record.Link, relation: ?Record.LinkField) bool {
+    return if (relation) |only| link.kind == only else link.kind.typed() != null;
+}
+
+const Queue = struct {
+    arena: mem.Allocator,
+    found: std.StringArrayHashMapUnmanaged(Step) = .empty,
+
+    fn add(queue: *Queue, id: Str, next: Str, link: Record.Link, outgoing: bool, depth: usize) !void {
+        if (queue.found.contains(next)) return;
+        const neighbor = try queue.arena.dupe(u8, next);
+        const via = Edge{ .source = if (outgoing) id else neighbor, .relation = link.kind.verb(), .target = if (outgoing) neighbor else id, .properties = link.properties };
+        try queue.found.put(queue.arena, neighbor, .{ .depth = depth, .via = via });
+    }
+};
+
+pub const neighbor_query =
+    \\SELECT r.id, l.kind, l.target, l.position, 1, l.supersedes, l.contradicts, l.is_constraint, l.revision FROM records r JOIN links l USING(doc)
+    \\JOIN records t ON t.id = l.target WHERE r.id = ?1 AND (l.revision IS NULL OR l.revision = t.revision)
+    \\UNION ALL
+    \\SELECT r.id, l.kind, l.target, l.position, 0, l.supersedes, l.contradicts, l.is_constraint, l.revision FROM links l JOIN records r USING(doc)
+    \\JOIN records t ON t.id = l.target WHERE l.target = ?1 AND (l.revision IS NULL OR l.revision = t.revision) ORDER BY 1, 4
+;
+
+pub fn readEdge(arena: mem.Allocator, edges: *sql.sqlite3_stmt) !Record.Link {
+    return .{
+        .kind = std.meta.stringToEnum(Record.LinkField, try sqlite.column(edges, 1)) orelse return error.CorruptIndex,
+        .target = try sqlite.column(edges, 2),
+        .properties = try metadata.readLinkProperties(arena, edges, 5),
+        .line = 0,
+    };
+}
+
+const Indexed = struct {
+    edges: *sql.sqlite3_stmt,
+    lookup: *sql.sqlite3_stmt,
+    rows: metadata.Rows,
+    relation: ?Record.LinkField,
+
+    fn expand(store: Indexed, queue: *Queue, id: Str, level: usize) !void {
+        try sqlite.check(sql.sqlite3_reset(store.edges));
+        try sqlite.bind(store.edges, 1, id);
+        while (try sqlite.step(store.edges)) {
+            const outgoing = sql.sqlite3_column_int(store.edges, 4) != 0;
+            const link = try readEdge(queue.arena, store.edges);
+            if (!follows(link, store.relation)) continue;
+            const next = if (outgoing) link.target else try sqlite.column(store.edges, 0);
+            try queue.add(id, next, link, outgoing, level);
+        }
+    }
+
+    fn read(store: Indexed, arena: mem.Allocator, id: Str) !*const Record {
+        try sqlite.check(sql.sqlite3_reset(store.lookup));
+        try sqlite.bind(store.lookup, 1, id);
+        if (!try sqlite.step(store.lookup)) return error.MissingRecord;
+        const record = try arena.create(Record);
+        record.* = try store.rows.read(arena, sql.sqlite3_column_int64(store.lookup, 0), true);
+        return record;
+    }
+};
+
+const InMemory = struct {
+    const Neighbor = struct { id: Str, link: Record.Link, outgoing: bool };
+    catalog: Catalog,
+    edges: std.StringHashMapUnmanaged(std.ArrayList(Neighbor)) = .empty,
+
+    fn expand(store: InMemory, queue: *Queue, id: Str, level: usize) !void {
+        const neighbors = store.edges.get(id) orelse return;
+        for (neighbors.items) |next| try queue.add(id, next.id, next.link, next.outgoing, level);
+    }
+
+    fn read(store: InMemory, _: mem.Allocator, id: Str) !*const Record {
+        return store.catalog.records.get(id) orelse error.MissingRecord;
+    }
+};
+
+pub const Result = struct {
+    matches: []const Match,
+    omitted: usize,
+    history: Replacements,
+};
+
+pub const Match = struct {
+    record: *const Record,
+    depth: usize,
+    via: ?Edge,
+};
+
+pub const Query = struct {
+    id: Str,
+    view: View,
+    relation: ?Record.LinkField,
+    depth: usize,
+    limit: usize,
+
+    fn walk(trace: Query, arena: mem.Allocator, store: anytype, history: Replacements) !Result {
+        var queue: Queue = .{ .arena = arena };
+        const found = &queue.found;
+        try found.put(arena, trace.id, .{ .depth = 0 });
+        var i: usize = 0;
+        while (i < found.count()) : (i += 1) {
+            const depth = found.values()[i].depth;
+            if (depth >= trace.depth) break;
+            try store.expand(&queue, found.keys()[i], depth + 1);
+        }
+        const skip = @intFromBool(trace.view == .direct);
+        const matches = try arena.alloc(Match, @min(trace.limit, found.count() - skip));
+        for (matches, skip..) |*match, j| {
+            const step = found.values()[j];
+            match.* = .{
+                .record = try store.read(arena, found.keys()[j]),
+                .depth = step.depth,
+                .via = step.via,
+            };
+        }
+        return .{ .matches = matches, .omitted = found.count() - skip - matches.len, .history = history };
+    }
+
+    fn indexed(db: *sql.sqlite3, arena: mem.Allocator, trace: Query) !Result {
+        const edges = try sqlite.prepare(db, neighbor_query);
+        defer _ = sql.sqlite3_finalize(edges);
+        const lookup = try sqlite.prepare(db, "SELECT doc FROM records WHERE id = ?");
+        defer _ = sql.sqlite3_finalize(lookup);
+        const rows = try metadata.Rows.init(db, metadata.selects);
+        defer rows.deinit();
+        const store = Indexed{ .edges = edges, .lookup = lookup, .rows = rows, .relation = trace.relation };
+        return trace.walk(arena, store, try ReplacementRows.read(db, arena));
+    }
+
+    pub fn load(trace: Query, project: Project) !Result {
+        const arena = project.arena;
+        return sync.query(Result, project, indexed, .{ arena, trace }) catch |err| {
+            if (!sync.canFallback(err)) return err;
+            const catalog = try Catalog.load(project);
+            var store = InMemory{ .catalog = catalog };
+            for (catalog.records.values()) |record| {
+                for (record.links) |link| {
+                    const linked = catalog.records.get(link.target) orelse continue;
+                    if (link.properties.revision) |rev| if (!mem.eql(u8, rev, linked.summary.revision)) continue;
+                    if (!follows(link, trace.relation)) continue;
+                    for ([_]bool{ true, false }) |outgoing| {
+                        const start, const end = if (outgoing) .{ record.summary.id, link.target } else .{ link.target, record.summary.id };
+                        const list = try store.edges.getOrPutValue(arena, start, .empty);
+                        try list.value_ptr.append(arena, .{ .id = end, .link = link, .outgoing = outgoing });
+                    }
+                }
+            }
+            return trace.walk(arena, store, try Replacements.fromRecords(arena, catalog.records));
+        };
+    }
+};

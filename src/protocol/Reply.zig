@@ -1,0 +1,37 @@
+const Record = @import("../model/Record.zig");
+const Overview = @import("../Overview.zig");
+const Attempt = @import("../engine/Eligibility.zig").Attempt;
+const TaskState = @import("../model/Workflow.zig").TaskState;
+const Policy = @import("../storage/Policy.zig");
+const Str = []const u8;
+
+pub const Report = struct { id: Str, attempt: Str, revision: Str, check: enum { recorded, passed, failed } };
+pub const Document = struct { id: Str, body: Str, revision: Str };
+pub const Suggestion = struct { id: Str, actor: Str, status: Str, title: Str, kind: Record.Kind, record: ?Str, body: ?Str = null };
+pub const Event = struct { actor: Str, event: Str, message: ?Str, section: ?Str, created: i64 };
+overview: ?Overview = null,
+history: []const Event = &.{},
+policy: ?Policy = null,
+id: ?Str = null,
+empty: bool = false,
+attempt: ?Attempt = null,
+record: ?Record.Summary = null,
+body: ?Str = null,
+items: []const Record.Summary = &.{},
+suggestions: []const Suggestion = &.{},
+attempts: []const Attempt = &.{},
+reports: []const Report = &.{},
+workflows: []const TaskState = &.{},
+documents: []const Document = &.{},
+archived: []const Str = &.{},
+removed: []const Str = &.{},
+generation: ?Str = null,
+project: ?Str = null,
+sequence: i64 = 0,
+expires: i64 = 0,
+actor: ?Str = null,
+digest: ?Str = null,
+request_id: ?Str = null,
+authority: ?Str = null,
+grant: ?Str = null,
+removal: ?@import("../storage/remove.zig").Report = null,
