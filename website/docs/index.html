@@ -156,8 +156,10 @@
         <li>A note <strong>revisits</strong> another note by observing the same thing again, whether or not the results agree.</li>
       </ul>
       <p>If two memories only share a topic, give them a common <code>--subject</code> or tag.</p>
-      <h3 id="explicit-relations">Choosing a different verb</h3>
-      <p>Use <code>link SOURCE VERB TARGET</code> when the default would make the wrong claim. You can name a source with <code>source</code>, cite evidence with <a href="#citations"><code>based-on</code></a> or identify the original record you adapted with <code>derived-from</code>. Use <code>constrained-by</code> when a rule must respect a limit established by a fact. Use <code>contradicts</code> for any two memories that cannot both be true. Use <code>supersedes</code> for a <a href="#decision-history">replacement</a>.</p>
+      <h3 id="explicit-relations">Refine a link</h3>
+      <p>Properties belong to a typed link. For example, <code>link batch-limit memory-budget --constraint</code> marks the fact as a limit the rule must respect. When creating the rule with <code>add</code>, use <code>--constraint memory-budget</code>.</p>
+      <p>Use <code>link FACT OTHER_FACT --contradicts</code> for a conflict visible from either fact. Use <code>--supersedes</code> for a <a href="#decision-history">replacement</a>. If one fact both contradicts and replaces another fact, use both flags on the same <code>qualifies</code> link. Use the same flags with <code>unlink</code> to clear those properties and keep the link.</p>
+      <p>Use <code>link NOTE FACT@HASH</code> when a note supports a specific revision of the fact. You can also name a source with <code>source</code>, cite evidence with <a href="#citations"><code>based-on</code></a> or identify the original record you adapted with <code>derived-from</code>. These references are separate from typed relations.</p>
 
       <h2 id="install">Install</h2>
       <p>The <a href="https://github.com/anoopkcn/lorebin/releases/latest">latest release</a> runs on macOS and Linux (x64 and ARM64) and on Windows (x64). You can also <a href="https://github.com/anoopkcn/lorebin/blob/HEAD/CONTRIBUTING.md#build-lorebin-from-source">build Lorebin from source</a>.</p>
@@ -223,32 +225,48 @@
       <p>Run <code>lorebin list</code> in a terminal to see the open task under Inbox and the note, fact and rule under Records. Once the task closes, it appears in <code>lorebin list --records</code> with the same ID and links.</p>
 
       <h2 id="trace">Trace a decision</h2>
-      <p>Why 1,000 rows? Start at the rule and follow its reasons with <code>--explain</code>. Here are the relevant lines from the result.</p>
-      <pre class="commands"><code><b>lorebin</b> show <var>batch-limit</var> <span class="option">--explain</span></code></pre>
-      <pre class="output"><code><span>bjfv7aw3enar</span>  [rule]
-<b>  Title:</b>            Limit CSV batches to 1,000 rows
-<b>  Rationale:</b>        Use the largest batch we tested that fit in 256 MiB.
+      <p>Why 1,000 rows? Start at the rule and follow the links to the test. A trace follows the 16 typed relations in both directions.</p>
+      <pre class="commands"><code><b>lorebin</b> show <var>batch-limit</var> <span class="option">--trace</span></code></pre>
+      <pre class="output tree detailed"><code><span>bjfv7aw3enar</span>          [rule]       <b>Starting memory</b>
+Limit CSV batches to 1,000 rows · <span>batch-limit</span>
+│
+├── <span>796ykrtnz09m</span>      [fact]       1 step    <b>→ assumes</b>
+│   A 2,000-row batch exceeds the worker's 256 MiB budget · <span>memory-budget</span>
+│   │
+│   └── <span>mpf56zb21yh3</span>  [note]       2 steps   <b>← supports</b>
+│       CSV batch test · <span>batch-test</span>
+│
+└── <span>cy0en8z25kyn</span>      [open task]  1 step    <b>← implements</b>
+    Split large CSV imports · <span>split-csv</span></code></pre>
+      <p><strong>One step crosses one link.</strong> The rule is the starting memory at depth 0. The fact and the task are each one step away. The test note is two steps away because you reach it through the fact. Each memory appears once at its shortest distance.</p>
+      <p>The arrows show the saved direction. Read <code>→</code> from parent to child and <code>←</code> from child to parent. The rule <strong>assumes</strong> the fact. The note <strong>supports</strong> that same fact. Open the note to see the measurements.</p>
+      <pre class="commands"><code><b>lorebin</b> show <var>batch-test</var> <span class="option">--brief</span></code></pre>
+      <pre class="output"><code>CSV batch test
 
-<span>796ykrtnz09m</span>  [fact]
-<b>  Title:</b>            A 2,000-row batch exceeds the worker's 256 MiB budget
-<b>  Via:</b>              <span>bjfv7aw3enar</span> assumes <span>796ykrtnz09m</span>
+<span>mpf56zb21yh3</span> · note · <span>batch-test</span>
 
-<span>mpf56zb21yh3</span>  [note]
-<b>  Title:</b>            CSV batch test
-<b>  Via:</b>              <span>mpf56zb21yh3</span> supports <span>796ykrtnz09m</span>
-<b>  Summary:</b>          Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.</code></pre>
-      <p>The test tells you that 1,000 rows fit and 2,000 did not. It leaves the sizes in between untested. Each <code>Via</code> line shows the link in the order you saved it, even when Lorebin followed it backwards.</p>
+Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.</code></pre>
+      <p>The test tells you that 1,000 rows fit and 2,000 did not. It leaves the sizes in between untested.</p>
       <h3 id="impact">What if the worker gets 512 MiB?</h3>
-      <p>Start with the fact whose conditions changed. The first command finds direct neighbors linked by <code>assumes</code>. The second follows the effects of the change further.</p>
+      <p>Start at the fact whose conditions changed. Add <code>--brief</code> for a tree of memory IDs, types and step counts. Each branch shows how you reached a memory from the starting point.</p>
+      <pre class="commands"><code><b>lorebin</b> show <var>memory-budget</var> <span class="option">--trace --brief</span></code></pre>
+      <pre class="output tree"><code><span>796ykrtnz09m</span>          [fact]     <b>Starting memory</b>
+│
+├── <span>bjfv7aw3enar</span>      [rule]     1 step
+│   └── <span>cy0en8z25kyn</span>  [task]     2 steps
+│
+└── <span>mpf56zb21yh3</span>      [note]     1 step</code></pre>
+      <p>The rule is now one step away. The task sits under the rule because that is how the trace reached it. If several paths reach the same memory, the tree shows the first shortest path. Omit <code>--brief</code> to see titles, link direction and warnings. Review the rule and repeat the test before raising the limit.</p>
+      <p>By default a trace follows up to two steps and shows up to 30 memories, including the starting memory. Use <code>--depth 1</code> for direct neighbors, <code>--depth 0</code> for the starting memory alone or <code>--limit N</code> to change how many memories appear.</p>
+      <p>Use <code>--relation</code> alone to list direct links with a given verb. Combine it with <code>--trace</code> to filter every step. The first command finds the rule that assumes the fact. The second follows only <code>extends</code> links, up to three steps.</p>
       <pre class="commands"><code><b>lorebin</b> show <var>memory-budget</var> <span class="option">--relation</span> assumes
-<b>lorebin</b> show <var>memory-budget</var> <span class="option">--impact</span></code></pre>
-      <p>The rule depends on the old budget, and the task implements that rule. Repeat the measurement before raising the limit. The trace leaves both records unchanged. Add <code>--depth 1</code> to either <code>--impact</code> or <code>--explain</code> to stop after one step. A trace takes at most one step along <code>source</code> links. Add <code>--relation source</code> to follow them all the way.</p>
+<b>lorebin</b> show <var>batch-limit</var> <span class="option">--trace --relation</span> extends <span class="option">--depth</span> 3</code></pre>
       <h3 id="citations">Cite an exact revision</h3>
       <p>Use <code>based-on</code> when you need to preserve the precise measurement behind a conclusion. Read <code>.result.record.revision</code> from the note, then use that value in place of <code>HASH</code>. The example previews the citation.</p>
       <pre class="commands"><code><b>lorebin</b> show <var>batch-test</var> <span class="option">--json</span></code></pre>
       <pre class="commands"><code><b>lorebin</b> link <var>memory-budget</var> based-on <var>batch-test</var>@<var>HASH</var> <span class="option">--dry-run</span>
 <b>lorebin</b> show <var>batch-test</var> <span class="option">--revision</span> <var>HASH</var> <span class="option">--format</span> markdown</code></pre>
-      <p>Remove <code>--dry-run</code> to save the citation. If the note changes, traces skip the old pin. Read the original with <code>--revision</code> before using its numbers. A separate unpinned link still follows the current note.</p>
+      <p>Remove <code>--dry-run</code> to save the citation. Use <code>show memory-budget --trace --relation based-on</code> to follow these citations. If the note changes, traces skip the old pin. Read the original with <code>--revision</code> before using its numbers. A separate unpinned link still follows the current note.</p>
       <h3 id="unlink">Remove a link</h3>
       <p>Use <code>unlink</code> in the original order. If several links match, specify the verb and, for a pinned citation, the revision. Removing a link keeps both records.</p>
       <pre class="commands"><code><b>lorebin</b> unlink <var>batch-limit</var> assumes <var>memory-budget</var> <span class="option">--dry-run</span></code></pre>
@@ -304,7 +322,7 @@ csv.rows  [unknown]
 <b>  Missing context:</b>  worker</code></pre>
       <p>Without the worker type, Lorebin cannot tell whether the exception applies. Supply the missing condition. If applicable rules disagree and neither takes precedence, you get <code>conflict</code>. Review the competing rules before choosing a value.</p>
       <h3 id="decision-history">Replace a decision</h3>
-      <p>When the team changes its mind, create a rule with <code>--supersedes batch-limit</code> and the same subject and conditions as the old rule. You can also use <code>link NEW supersedes OLD</code> between existing records. This works for two notes, two facts or two rules. The old record remains available for history.</p>
+      <p>When the team changes its mind, create a rule with <code>--supersedes batch-limit</code> and the same subject and conditions as the old rule. You can also use <code>link NEW OLD --supersedes</code> between existing records. This works for two notes, two facts or two rules. The old record remains available for history.</p>
       <p>Use <code>list --records --type rule</code> for current rules and add <code>--all</code> to include replacements and their predecessors. Check any exceptions with <code>resolve</code> after changing a default.</p>
 
       <h2 id="tasks">Track a task</h2>

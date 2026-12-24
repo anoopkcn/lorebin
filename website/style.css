@@ -610,6 +610,8 @@ section article a { margin-top: auto; }
   .guide pre.output code { white-space: pre-line; }
 }
 code var { color: light-dark(#8b315f, #f5a8cd); font-style: normal; white-space: nowrap; }
+.terminal samp.tree, .guide pre.tree code { white-space: pre-wrap; font-size: clamp(.75rem, 3.35cqi, 1em); }
+.terminal samp.detailed, .guide pre.detailed code { font-size: clamp(.75rem, 2.8cqi, 1em); }
 pre var { color: #ffb4d7; }
 .guide :is(h2:first-of-type, h3)[id] { scroll-margin-top: 1.25rem; }
 .guide h3 + details { scroll-margin-top: 3.75rem; }

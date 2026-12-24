@@ -96,7 +96,7 @@
         </fieldset>
         <div class="captions">
           <p class="limit" id="about-limit">Follow the rule back to the fact it assumes and the test that supports it.</p>
-          <p class="impact" id="about-impact">Start with the assumption that changed. Find the rule and the work that depend on it.</p>
+          <p class="impact" id="about-impact">Each step crosses one link. From the fact that changed, the rule is one step away and the task is two.</p>
           <p class="due" id="about-due">Plan a check for when the worker’s memory changes. The fact comes back to you when it does.</p>
           <p class="resume" id="about-resume">Open the task in a new session to see what went wrong and which case to test next.</p>
         </div>
@@ -148,55 +148,99 @@
         <pre class="limit agent"><code><span class="prompt"><b>You</b>
 Why do we split CSV imports into batches of 1,000?</span>
 <b>Agent</b>
-<kbd><i>$</i> lorebin show <span>batch-limit</span> <span>--explain</span></kbd>
+<kbd><i>$</i> lorebin show <span>batch-limit</span> <span>--trace</span></kbd>
 
-<samp><span>bjfv7aw3enar</span>  <em class="plans">[rule]</em></samp>
-<samp class="record">  <b>Rationale:</b>        Use the largest batch we tested that fit in 256 MiB.</samp>
-<samp><span>796ykrtnz09m</span>  <em class="knows">[fact]</em></samp>
-<samp class="record">  <b>Via:</b>              bjfv7aw3enar <em class="plans">assumes</em> 796ykrtnz09m</samp>
-<samp><span>mpf56zb21yh3</span>  <em class="knows">[note]</em></samp>
-<samp class="record">  <b>Via:</b>              mpf56zb21yh3 <em class="knows">supports</em> 796ykrtnz09m</samp>
-<samp class="record">  <b>Summary:</b>          Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.</samp>
+<samp class="tree detailed"><span>bjfv7aw3enar</span>          <em class="plans">[rule]</em>       <b>Starting memory</b>
+Limit CSV batches to 1,000 rows · <span>batch-limit</span>
+│
+├── <span>796ykrtnz09m</span>      <em class="knows">[fact]</em>       1 step    <em>→ assumes</em>
+│   A 2,000-row batch exceeds the worker's 256 MiB budget · <span>memory-budget</span>
+│   │
+│   └── <span>mpf56zb21yh3</span>  <em class="knows">[note]</em>       2 steps   <em>← supports</em>
+│       CSV batch test · <span>batch-test</span>
+│
+└── <span>cy0en8z25kyn</span>      <em class="plans">[open task]</em>  1 step    <em>← implements</em>
+    Split large CSV imports · <span>split-csv</span></samp>
+
+<kbd><i>$</i> lorebin show <span>batch-test</span> <span>--brief</span></kbd>
+
+<samp>CSV batch test</samp>
+<samp><span>mpf56zb21yh3</span> · note · <span>batch-test</span></samp>
+<samp>Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.</samp>
 
 The <em>1,000-row batch</em> left 64 MiB to spare. The larger one exceeded the budget. The test only covered those two sizes.</code></pre>
         <pre class="limit developer"><code><i>$</i> lorebin resolve csv.rows
 
 <samp>csv.rows  <em>[resolved]</em>        {"rows":1000}</samp>
 
-<i>$</i> lorebin show <span>batch-limit</span> <span>--explain</span>
+<i>$</i> lorebin show <span>batch-limit</span> <span>--trace</span>
 
-<samp><span>bjfv7aw3enar</span>  <em class="plans">[rule]</em></samp>
-<samp class="record">  <b>Rationale:</b>        Use the largest batch we tested that fit in 256 MiB.</samp>
-<samp><span>796ykrtnz09m</span>  <em class="knows">[fact]</em></samp>
-<samp class="record">  <b>Via:</b>              bjfv7aw3enar <em class="plans">assumes</em> 796ykrtnz09m</samp>
-<samp><span>mpf56zb21yh3</span>  <em class="knows">[note]</em></samp>
-<samp class="record">  <b>Via:</b>              mpf56zb21yh3 <em class="knows">supports</em> 796ykrtnz09m</samp>
-<samp class="record">  <b>Summary:</b>          Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.</samp></code></pre>
+<samp class="tree detailed"><span>bjfv7aw3enar</span>          <em class="plans">[rule]</em>       <b>Starting memory</b>
+Limit CSV batches to 1,000 rows · <span>batch-limit</span>
+│
+├── <span>796ykrtnz09m</span>      <em class="knows">[fact]</em>       1 step    <em>→ assumes</em>
+│   A 2,000-row batch exceeds the worker's 256 MiB budget · <span>memory-budget</span>
+│   │
+│   └── <span>mpf56zb21yh3</span>  <em class="knows">[note]</em>       2 steps   <em>← supports</em>
+│       CSV batch test · <span>batch-test</span>
+│
+└── <span>cy0en8z25kyn</span>      <em class="plans">[open task]</em>  1 step    <em>← implements</em>
+    Split large CSV imports · <span>split-csv</span></samp>
+
+<i>$</i> lorebin show <span>batch-test</span> <span>--brief</span>
+
+<samp>CSV batch test</samp>
+<samp><span>mpf56zb21yh3</span> · note · <span>batch-test</span></samp>
+<samp>Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.</samp></code></pre>
         <pre class="impact agent"><code><span class="prompt"><b>You</b>
 The worker now has 512 MiB. Can we double the batch size?</span>
 <b>Agent</b>
-<kbd><i>$</i> lorebin show <span>memory-budget</span> <span>--impact</span></kbd>
+<kbd><i>$</i> lorebin show <span>memory-budget</span> <span>--trace</span> <span>--brief</span></kbd>
 
-<samp><span>bjfv7aw3enar</span>  <em class="plans">[rule]</em></samp>
-<samp class="record">  <b>Title:</b>            Limit CSV batches to 1,000 rows</samp>
-<samp class="record">  <b>Via:</b>              bjfv7aw3enar <em class="plans">assumes</em> 796ykrtnz09m</samp>
-<samp><span>cy0en8z25kyn</span>  <em class="plans">[open task]</em></samp>
-<samp class="record">  <b>Title:</b>            Split large CSV imports</samp>
-<samp class="record">  <b>Via:</b>              cy0en8z25kyn <em class="plans">implements</em> bjfv7aw3enar</samp>
+<samp class="tree"><span>796ykrtnz09m</span>          <em class="knows">[fact]</em>     <b>Starting memory</b>
+│
+├── <span>bjfv7aw3enar</span>      <em class="plans">[rule]</em>     1 step
+│   └── <span>cy0en8z25kyn</span>  <em class="plans">[task]</em>     2 steps
+│
+└── <span>mpf56zb21yh3</span>      <em class="knows">[note]</em>     1 step</samp>
+
+<kbd><i>$</i> lorebin show <span>bjfv7aw3enar</span> <span>--brief</span></kbd>
+
+<samp>Limit CSV batches to 1,000 rows</samp>
+<samp><span>bjfv7aw3enar</span> · rule · <span>batch-limit</span></samp>
+
+<samp><b>Data</b></samp>
+<samp>  {"rows":1000}</samp>
+
+<samp><b>Subject</b></samp>
+<samp>  csv.rows</samp>
+
+<samp><b>Rationale</b></samp>
+<samp>  Use the largest batch we tested that fit in 256 MiB.</samp>
 
 The <em>1,000-row rule</em> still applies. I'd rerun the 2,000-row test on the new worker before changing the rule and the split logic.</code></pre>
-        <pre class="impact developer"><code><i>$</i> lorebin show <span>memory-budget</span> <span>--impact</span>
+        <pre class="impact developer"><code><i>$</i> lorebin show <span>memory-budget</span> <span>--trace</span> <span>--brief</span>
 
-<samp><span>796ykrtnz09m</span>  <em class="knows">[fact]</em></samp>
-<samp class="record">  <b>Title:</b>            A 2,000-row batch exceeds the worker's 256 MiB budget</samp>
+<samp class="tree"><span>796ykrtnz09m</span>          <em class="knows">[fact]</em>     <b>Starting memory</b>
+│
+├── <span>bjfv7aw3enar</span>      <em class="plans">[rule]</em>     1 step
+│   └── <span>cy0en8z25kyn</span>  <em class="plans">[task]</em>     2 steps
+│
+└── <span>mpf56zb21yh3</span>      <em class="knows">[note]</em>     1 step</samp>
 
-<samp><span>bjfv7aw3enar</span>  <em class="plans">[rule]</em></samp>
-<samp class="record">  <b>Title:</b>            Limit CSV batches to 1,000 rows</samp>
-<samp class="record">  <b>Via:</b>              bjfv7aw3enar <em class="plans">assumes</em> 796ykrtnz09m</samp>
+<i>$</i> lorebin show <span>bjfv7aw3enar</span> <span>--brief</span>
 
-<samp><span>cy0en8z25kyn</span>  <em class="plans">[open task]</em></samp>
-<samp class="record">  <b>Title:</b>            Split large CSV imports</samp>
-<samp class="record">  <b>Via:</b>              cy0en8z25kyn <em class="plans">implements</em> bjfv7aw3enar</samp></code></pre>
+<samp>Limit CSV batches to 1,000 rows</samp>
+<samp><span>bjfv7aw3enar</span> · rule · <span>batch-limit</span></samp>
+
+<samp><b>Data</b></samp>
+<samp>  {"rows":1000}</samp>
+
+<samp><b>Subject</b></samp>
+<samp>  csv.rows</samp>
+
+<samp><b>Rationale</b></samp>
+<samp>  Use the largest batch we tested that fit in 256 MiB.</samp></code></pre>
         <pre class="due agent"><code><span class="prompt"><b>You</b>
 We moved to 512 MiB workers. Does anything need another look?</span>
 <b>Agent</b>
