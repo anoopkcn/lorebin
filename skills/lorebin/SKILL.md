@@ -20,6 +20,7 @@ Run one command per tool call, without pipes, shell variables or command substit
 | What if I remember only a few words? | `lorebin recall --broad "last row" --type note` |
 | Has someone already suggested this fix? | `lorebin recall --similar "Keep the last CSV row"` |
 | What depends on this code? | `lorebin recall --brief --file src/csv.zig` or `lorebin recall --line PATH:LINE` |
+| How is this memory connected to others? | `lorebin show ID --trace --brief --json` |
 | What could this patch invalidate? | `lorebin review --diff`, `lorebin review --staged` or `lorebin review --commit HASH` |
 | Which setting applies here? | `lorebin resolve import.workers --context format=csv --json` |
 | What needs attention now? | `lorebin list --needs-me --json` |
@@ -51,7 +52,15 @@ Use `lorebin show ID --full --json` for a saved record. An ID, unique prefix or 
 
 Use `lorebin timeline ID --json` for live ownership in `.result.claim`. The timeline in `show` contains saved actions only. Use `show ID --history` for saved revisions and task attempts.
 
-Use `show ID --explain` to trace the reasons behind a memory. If a fact changes, use `show FACT --relation assumes` to find rules that assume it. Use `show FACT --impact` to follow the effects further, including tasks that implement those rules. Each `via` entry preserves the original link direction. A trace goes no further than one step along `source` links. Add `--relation source` to follow them all the way. Traces skip pins to older revisions.
+### Trace links
+
+Use `lorebin show ID --trace` to follow the 16 typed relations in both directions. One step crosses one link. If a rule assumes a fact and a task implements the rule, the rule is one step from the fact and the task is two steps away. Each memory appears once at its shortest distance. The default is two steps. Use `--depth 1` for direct neighbors or `--depth 0` for the starting memory alone.
+
+The tree shows the first shortest path to each memory. Read `→` as parent to child and `←` as child to parent. For example, `← implements` beside a task means that task implements its parent rule. Check the verb, properties and warnings before drawing a conclusion. Use `--brief` for just IDs, types and step counts.
+
+With `--brief --json`, each entry in `.result.matches` keeps `record`, `depth`, `via`, `applicability` and `superseded_by`. Read `via.source`, `via.relation`, `via.target` and any `via.properties` in the saved direction. Omit `--brief` for evidence and check details. If `.result.omitted` is positive, raise `--limit` from the default of 30 memories, including the starting memory.
+
+Use `show ID --relation assumes` for direct assumptions or `show ID --trace --relation extends` to filter every step. Citations require an explicit filter such as `--relation based-on`. Traces skip links pinned to older revisions.
 
 A trace finds only linked memories. If it returns little or leaves part of the question unanswered, run `recall` with the question too, because a link may be missing.
 
@@ -91,9 +100,13 @@ If a batch limit depends on the importer keeping every row in memory, use `loreb
 
 Preview the verb with `lorebin link SOURCE TARGET --dry-run --json` and check `.result.relation`. Only the source changes when you save. Use `--revision HASH` to guard the source against concurrent edits. To link a new memory as you save it, use `add TITLE --type TYPE --link TARGET`.
 
-Check same-type links carefully. Linking two tasks makes the first wait for the second to close. A rule that extends a broader rule on the same subject takes precedence when its narrower conditions match. Otherwise both rules apply. A fact qualifies another by adding a condition or limit. A note revisits an earlier observation whether or not the results agree. For any two memories that cannot both be true, use `link SOURCE contradicts TARGET`. To replace an earlier note, fact or rule of the same type, subject and conditions, use `link SOURCE supersedes TARGET`.
+Check same-type links carefully. Linking two tasks makes the first wait for the second to close. A rule that extends a broader rule on the same subject takes precedence when its narrower conditions match. Otherwise both rules apply. A fact qualifies another by adding a condition or limit. A note revisits an earlier observation whether or not the results agree.
 
-Use `link NOTE FACT` when an observation supports a conclusion. To cite the exact measurement behind the conclusion, use `link FACT based-on NOTE@HASH` with the note's `record.revision`.
+Use `link FACT OTHER_FACT --contradicts` for conflicting facts. To replace an earlier note, fact or rule of the same type, subject and conditions, use `link NEW OLD --supersedes`. If a fact both contradicts and replaces another fact, put both flags on the same `qualifies` link. Check `.result.properties` with `--dry-run --json`. Use the same flags with `unlink` to clear just those properties.
+
+With `add`, put the target after the property flag, as in `add TITLE --type rule --constraint FACT`. Run `doctor --json` after manual changes. If it reports a standalone property field, check the source, target and evidence before converting it. Only facts can contradict each other.
+
+Use `link NOTE FACT` when an observation supports a conclusion. Use `link NOTE FACT@HASH` to pin the fact's revision. To cite the exact measurement behind the conclusion, use `link FACT based-on NOTE@HASH` with the note's `record.revision`.
 
 Remove a link with `unlink SOURCE TARGET` in the original order. If several links match, specify the verb with `unlink SOURCE VERB TARGET`. Use `TARGET@HASH` to select one pinned citation.
 
@@ -101,7 +114,7 @@ Remove a link with `unlink SOURCE TARGET` in the original order. If several link
 
 Use `resolve SUBJECT --context KEY=VALUE --json` with known conditions. For `resolved`, cite the selected IDs and use the whole `.result.data` object. For `unknown`, check `.result.missing`. For `conflict`, report the competing rules. Leave the choice open until the evidence resolves it.
 
-Use `link RULE constrained-by FACT` for a limit the rule must respect. To make an exception to a rule, extend it with a rule on the same subject under narrower conditions. Give the exception the same `--data` fields and value types. If Lorebin asks whether you meant another subject, context key or action, correct the name unless the new one is intended. A measurement alone cannot authorize a policy change.
+Use `link RULE FACT --constraint` for a limit the rule must respect. To make an exception to a rule, extend it with a rule on the same subject under narrower conditions. Give the exception the same `--data` fields and value types. If Lorebin asks whether you meant another subject, context key or action, correct the name unless the new one is intended. A measurement alone cannot authorize a policy change.
 
 ## Bring a memory back when conditions change
 
@@ -196,7 +209,7 @@ Read incoming suggestions with `list --inbox` and sent ones with `list --outbox`
 
 ### Drafts and edits
 
-Correct outdated text in place so a later reader does not find two conflicting answers. Use `edit ID --replace SECTION --message TEXT` to rewrite a section or `edit ID --clear SECTION` to remove it with its subsections. Read the section first and pass `--revision HASH`. Use `--add-tag`, `--remove-tag`, `--add-file` and `--remove-file` to keep tags and paths current. If the conclusion itself changed, save a new memory and link it with `supersedes`.
+Correct outdated text in place so a later reader does not find two conflicting answers. Use `edit ID --replace SECTION --message TEXT` to rewrite a section or `edit ID --clear SECTION` to remove it with its subsections. Read the section first and pass `--revision HASH`. Use `--add-tag`, `--remove-tag`, `--add-file` and `--remove-file` to keep tags and paths current. If the conclusion itself changed, save a new memory and link it with `--supersedes`.
 
 Inspect `list --drafts` and `show DRAFT --json` for the target, base and proposed content. A new draft can go to review with `draft --submit DRAFT --inbox`. Submit an authorized direct change with `draft --submit DRAFT`. Delete a draft you created and no longer need with `draft --discard DRAFT`. An edit draft requires the original base and cannot go to the inbox.
 

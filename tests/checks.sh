@@ -60,13 +60,26 @@ reject link default-limit mac-limit
 grep -Fq "The 'extends' link would create a cycle" err
 
 silent add 'Rows fit' --type fact --slug rows-fit --evidence Run
-silent add 'Peak' --type note --slug peak-note
-"$bin" link default-limit contradicts peak-note >/dev/null
+peak=$("$bin" add 'Peak' --type note --slug peak-note)
+reject link default-limit peak-note --contradicts
+file=".lorebin/records/$base/RECORD.md"
+cp "$file" saved-rule
+for key in CONTRADICTS SUPERSEDES CONSTRAINED-BY; do
+    sed "s/^- TYPE: rule$/- TYPE: rule\\
+- $key: $peak/" saved-rule >"$file"
+    if "$bin" doctor --json >issues; then exit 1; fi
+    jq -e --arg key "$key" '.result | length==1 and .[0].line==4 and (.[0].reason | contains($key))' issues >/dev/null
+    reject edit default-limit --title Changed
+    grep -Fq "$key" err
+done
+cp saved-rule "$file"
+silent add 'Rows exceed the budget' --type fact --slug overflow --evidence Run
+"$bin" link rows-fit overflow --contradicts >/dev/null
 advice '[.result.advice[] | select(.kind=="contradiction")] | length==1'
-"$bin" link peak-note contradicts default-limit >/dev/null
+"$bin" link overflow rows-fit --contradicts >/dev/null
 advice '[.result.advice[] | select(.kind=="contradiction")] | length==1'
-"$bin" unlink default-limit peak-note >/dev/null
-"$bin" unlink peak-note default-limit >/dev/null
+"$bin" unlink rows-fit overflow >/dev/null
+"$bin" unlink overflow rows-fit >/dev/null
 advice 'all(.result.advice[]; .kind!="contradiction")'
 
 warns "Subject 'csv.row' is new. Did you mean 'csv.rows'?" add 'Near subject' --type note --slug near-note --subject csv.row

@@ -247,15 +247,21 @@ pub fn validateLinks(p: Project, record: Record) !void {
         diagnostic(.red, "Only a task can be OPEN or CLOSED.", .{});
         return error.InvalidInput;
     }
+    for (record.unknown) |field| {
+        if (field.retiredLink()) |reason| {
+            diagnostic(.red, "{s}.", .{reason});
+            return error.InvalidInput;
+        }
+    }
     for (record.links) |link| {
         if (record.summary.state == .suggested and isId(link.target) and !try p.hasRecord(link.target)) return error.MissingRecord;
-        if (!link.kind.checksTarget()) continue;
+        if (link.kind.typed() == null) continue;
         if (mem.eql(u8, link.target, record.summary.id)) {
             diagnostic(.red, "The '{s}' link requires two different memories.", .{link.kind.verb()});
             return error.InvalidInput;
         }
         const target = try p.read(link.target);
-        if (record.domain().issue(link.kind, target.domain())) |reason| {
+        if (record.domain().issue(link, target.domain())) |reason| {
             diagnostic(.red, "{s}. Received {t} -> {t} ({s}).", .{ reason, record.summary.type, target.summary.type, link.target });
             return error.InvalidInput;
         }

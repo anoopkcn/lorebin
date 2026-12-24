@@ -2,7 +2,7 @@ const std = @import("std");
 const Str = []const u8;
 
 pub const Task = enum { list, claim, renew, report, release, finish, reopen };
-pub const Show = enum { item, handoff, history, references, evidence, explain, impact };
+pub const Show = enum { item, handoff, history, references, evidence, trace };
 pub const Suggestion = enum { list, history, review, request, reply, accept, dismiss, withdraw, process };
 pub const Draft = enum { list, edit, submit, discard };
 pub const Project = enum { show, init, status, list, join, leave, connections, connect, disconnect, scope, discover, prefer, forget, fork, upgrade };
@@ -111,9 +111,8 @@ pub fn longFlag(arg: Str) Str {
 pub const Shell = enum { bash, zsh, fish };
 pub const TaskStatus = enum { open, closed };
 
-const Relation = @import("Record.zig").Relation;
+const LinkField = @import("Record.zig").LinkField;
 
-pub const creation_links = [_]Relation{
-    .SOURCE,     .@"BASED-ON", .@"DERIVED-FROM", .@"CONSTRAINED-BY", .CONTRADICTS,
-    .SUPERSEDES, .EXTENDS,     .@"DEPENDS-ON",
+pub const creation_links = [_]LinkField{
+    .SOURCE, .@"BASED-ON", .@"DERIVED-FROM", .EXTENDS, .@"DEPENDS-ON",
 };

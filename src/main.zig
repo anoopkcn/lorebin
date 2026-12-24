@@ -535,21 +535,35 @@ fn versionContext(context: graph.Context) !graph.Context {
     return result;
 }
 
-fn parseRelation(name: Str) !Record.Relation {
-    return Record.Relation.parseVerb(name) orelse invalid("Unknown link verb '{s}'. Run 'lorebin link --help' to see the verbs.", .{name});
+fn parseLinkField(name: Str) !Record.LinkField {
+    return Record.LinkField.parseVerb(name) orelse invalid("Unknown link verb '{s}'. Run 'lorebin link --help' to see the verbs.", .{name});
 }
 
 fn inferLink(project: Project, from: Record.Kind, to: Str) !Record.Link {
-    if (mem.findScalar(u8, to, '@') != null) return invalid("For a pinned citation, use 'link SOURCE based-on TARGET@HASH'.", .{});
-    const target = try project.read(try project.resolve(to));
-    return .{ .kind = Record.Relation.suggest(from, target.summary.type), .target = target.summary.id, .line = 0 };
+    const ref = try Record.Link.fromReference(.SOURCE, to, 0);
+    const target = try project.read(try project.resolve(ref.target));
+    const relation = Record.Relation.suggest(from, target.summary.type);
+    if (ref.properties.revision) |pin| {
+        if (relation != .SUPPORTS) return invalid("For a pinned citation, use 'link SOURCE based-on TARGET@HASH'.", .{});
+        if (!eq(target.summary.revision, pin)) return error.StaleRevision;
+    }
+    return .{ .kind = relation.field(), .target = target.summary.id, .line = 0, .properties = ref.properties };
 }
 
-fn resolveLink(refs: *Registry.References, kind: Record.Relation, value: Str) !Record.Link {
+fn newLink(refs: *Registry.References, from: Record.Kind, field: ?Record.LinkField, to: Str, flags: Record.LinkProperties) !Record.Link {
+    var link = if (field) |key| try resolveLink(refs, key, to) else try inferLink(refs.local, from, to);
+    if (!flags.hasFlags()) return link;
+    const relation = link.kind.typed() orelse return invalid("Use relation properties with a typed link.", .{});
+    link.properties.setFlags(flags, true);
+    if (relation.propertyIssue(link.properties)) |reason| return invalid("{s}.", .{reason});
+    return link;
+}
+
+fn resolveLink(refs: *Registry.References, kind: Record.LinkField, value: Str) !Record.Link {
     const project = refs.local;
     var link = try Record.Link.fromReference(kind, value, 0);
     link.target = if (kind == .SOURCE) try refs.resolveTarget(link.target) else try project.resolve(link.target);
-    if (link.revision) |rev| {
+    if (link.properties.revision) |rev| {
         const qualified = Project.qualified(link.target);
         const foreign = qualified != null and !eq(qualified.?.project, project.id orelse "");
         const other = if (foreign) try refs.external(qualified.?.project) else project;
@@ -560,18 +574,18 @@ fn resolveLink(refs: *Registry.References, kind: Record.Relation, value: Str) !R
     return link;
 }
 
-fn existingLink(refs: *Registry.References, original: Record, kind: ?Record.Relation, to: Str) !Record.Link {
+fn existingLink(refs: *Registry.References, original: Record, kind: ?Record.LinkField, to: Str, flags: Record.LinkProperties) !Record.Link {
     const ref = try Record.Link.fromReference(kind orelse .SOURCE, to, 0);
     const target = if (Project.isId(ref.target) or Project.qualified(ref.target) != null) ref.target else try refs.resolveTarget(ref.target);
     var found: ?Record.Link = null;
     for (original.links) |link| {
-        if (link.kind == .ORIGIN or !eq(link.target, target)) continue;
+        if (link.kind == .ORIGIN or !eq(link.target, target) or !link.properties.includesFlags(flags)) continue;
         if (kind) |only| if (link.kind != only) continue;
-        if (ref.revision) |rev| if (!eq(link.revision orelse "", rev)) continue;
+        if (ref.properties.revision) |rev| if (!eq(link.properties.revision orelse "", rev)) continue;
         if (found) |other| {
             if (other.kind != link.kind)
                 return invalid("Both '{s}' and '{s}' link these memories. Use 'unlink SOURCE VERB TARGET'.", .{ other.kind.verb(), link.kind.verb() });
-            if (!eq(link.revision orelse "", other.revision orelse ""))
+            if (!eq(link.properties.revision orelse "", other.properties.revision orelse ""))
                 return invalid("Several revisions are linked. Use 'unlink SOURCE {s} TARGET@HASH'.", .{link.kind.verb()});
         }
         found = link;
@@ -583,11 +597,13 @@ fn runLink(args: *Args, refs: *Registry.References, out: Output) !void {
     const project = refs.local;
     const remove = args.topic == .unlink;
     const preview = args.remove("--dry-run") != null;
+    var flags: Record.LinkProperties = .{};
+    inline for (Record.LinkProperties.flag_names) |key| @field(flags, key) = args.remove("--" ++ key) != null;
     const revision = try args.once("--revision");
     const values = args.values.items;
     if (values.len != 2 and values.len != 3) return invalid("Use 'lorebin {s} SOURCE [VERB] TARGET'.", .{args.verb});
     for (values[0..args.flag_end]) |arg| if (mem.startsWith(u8, arg, "-")) return error.InvalidInput;
-    const verb = if (values.len == 3) try parseRelation(try singleLine(values[1])) else null;
+    const verb = if (values.len == 3) try parseLinkField(try singleLine(values[1])) else null;
     if (verb == .ORIGIN) return invalid("Origin is recorded when the memory is created.", .{});
     const from = switch (try editTarget(refs, try singleLine(values[0]))) {
         .record => |id| id,
@@ -596,19 +612,24 @@ fn runLink(args: *Args, refs: *Registry.References, out: Output) !void {
     const original = try project.read(from);
     if (revision) |rev| if (!eq(rev, original.summary.revision)) return error.StaleRevision;
     const to = try singleLine(values[values.len - 1]);
-    const link: Record.Link = if (remove)
-        try existingLink(refs, original, verb, to)
-    else if (verb) |kind|
-        try resolveLink(refs, kind, to)
-    else
-        try inferLink(project, original.summary.type, to);
+    var link = if (remove) try existingLink(refs, original, verb, to, flags) else try newLink(refs, original.summary.type, verb, to, flags);
     if (!remove and eq(from, link.target)) return invalid("Choose two different memories.", .{});
-    const target = try link.reference(project.arena);
-    const updated = try project.prepareUpdate(original, &.{.{ .field = .{
-        .key = @tagName(link.kind),
-        .value = target,
-        .action = if (remove) .remove else .add,
-    } }});
+    var edits: std.ArrayList(Record.Edit) = .empty;
+    if (remove) {
+        try edits.append(project.arena, try link.edit(project.arena, .remove));
+        link.properties.setFlags(flags, false);
+    } else {
+        for (original.links) |old| {
+            if (link.sameEdge(old)) link.properties.setFlags(old.properties, true);
+        }
+        for (original.links) |old| {
+            if (link.sameEdge(old) and !old.properties.includesFlags(link.properties))
+                try edits.append(project.arena, try old.edit(project.arena, .remove));
+        }
+    }
+    if (!remove or flags.hasFlags()) try edits.append(project.arena, try link.edit(project.arena, .add));
+    const target = try link.display(project.arena);
+    const updated = try project.prepareUpdate(original, edits.items);
     const changed = !eq(updated.summary.revision, original.summary.revision);
     var result = original.summary;
     if (preview) {
@@ -626,7 +647,8 @@ fn runLink(args: *Args, refs: *Registry.References, out: Output) !void {
         .source = from,
         .relation = link.kind.verb(),
         .target = link.target,
-        .target_revision = link.revision,
+        .target_revision = link.properties.revision,
+        .properties = link.properties,
         .revision = result.revision,
         .operation = args.verb,
         .dry_run = preview,
@@ -634,7 +656,9 @@ fn runLink(args: *Args, refs: *Registry.References, out: Output) !void {
         .changed = changed and !preview,
     });
     if (out.quiet) return out.printId(from);
-    const suffix: Str = if (!changed) " (already linked)" else if (preview)
+    const suffix: Str = if (!changed) " (already linked)" else if (remove and flags.hasFlags())
+        if (preview) " (would update)" else " (updated)"
+    else if (preview)
         if (remove) " (would remove)" else " (would add)"
     else if (remove) " (removed)" else "";
     try out.term.writer.print("{s} {s} {s}{s}\n", .{ from, link.kind.verb(), target, suffix });
@@ -647,17 +671,22 @@ fn runGraph(init: std.process.Init, args: *Args, project: Project, out: Output) 
         const result = try graph.resolve(try args.one(), context);
         return out.render(arena, result);
     }
-    const relation = if (try args.once("--relation")) |name| try parseRelation(name) else null;
-    const direction: graph.Direction = switch (args.topic.show) {
-        .explain => .explain,
-        .impact => .impact,
-        .item => .direct,
-        else => unreachable,
-    };
-    const depth = if (direction == .direct) 1 else try args.count("--depth", 0) orelse 5;
+    const relation = if (try args.once("--relation")) |name| try parseLinkField(name) else null;
+    const view: graph.View = if (args.topic.show == .trace) .trace else .direct;
+    const brief = view == .trace and args.remove("--brief") != null;
+    const depth = if (view == .direct) 1 else try args.count("--depth", 0) orelse 2;
     const limit = try args.limit() orelse 30;
     const id = try project.resolve(try args.one());
-    const result = try graph.explain(id, context, direction, relation, depth, limit);
+    const result = try graph.traverse(id, context, view, relation, depth, limit);
+    if (brief and out.json) return out.result(.{ .matches = try result.briefMatches(arena), .omitted = result.omitted });
+    if (view == .trace and !out.json) {
+        if (out.quiet) {
+            for (result.matches) |node| try out.printId(node.record.id);
+            return;
+        }
+        var rows = out.list();
+        return result.printTrace(arena, &rows, brief);
+    }
     return out.render(arena, result);
 }
 
@@ -1062,36 +1091,11 @@ fn recordVerification(init: std.process.Init, args: *Args, project: Project, out
     return client.publish(out, .{ .op = .update, .id = id, .revision = old.summary.revision, .text = updated.text, .verified = capture.date }, false);
 }
 
-const Field = union(enum) {
-    tag,
-    file,
-    link: Record.Relation,
-
-    fn key(field: Field) Str {
-        return switch (field) {
-            .tag => "TAGS",
-            .file => "FILES",
-            .link => |relation| @tagName(relation),
-        };
-    }
-
-    fn resolve(field: Field, refs: *Registry.References, value: Str) !Str {
-        return switch (field) {
-            .tag => checkedItem(value),
-            .file => recordPath(refs.local.arena, try checkedItem(value)),
-            .link => |kind| (try resolveLink(refs, kind, value)).reference(refs.local.arena),
-        };
-    }
-};
-
-const fields = blk: {
+const link_options = blk: {
     @setEvalBranchQuota(5000);
-    const Option = struct { Str, Field };
-    var items: []const Option = &.{ .{ "--tag", .tag }, .{ "--file", .file } };
-    for (commands.creation_links) |kind| {
-        items = items ++ [_]Option{.{ "--" ++ kind.name(.option), .{ .link = kind } }};
-    }
-    break :blk items;
+    var options: [commands.creation_links.len]struct { Str, Record.LinkField } = undefined;
+    for (commands.creation_links, &options) |kind, *opt| opt.* = .{ "--" ++ kind.name(.option), kind };
+    break :blk options;
 };
 
 fn checkDuplicates(project: Project, registry: ?Registry, title: Str, kind: Record.Kind, files: []const Str, out: Output) !void {
@@ -1147,6 +1151,15 @@ fn attributeValue(text: Str) !Str {
     return text;
 }
 
+fn appendLink(arena: mem.Allocator, links: *std.ArrayList(Record.Link), link: Record.Link) !void {
+    for (links.items) |*old| {
+        if (!old.sameEdge(link)) continue;
+        old.properties.setFlags(link.properties, true);
+        return;
+    }
+    try links.append(arena, link);
+}
+
 fn createEntry(init: std.process.Init, args: *Args, project: Project, out: Output) !void {
     const arena = project.arena;
     const target = try args.once("--to");
@@ -1186,21 +1199,33 @@ fn createEntry(init: std.process.Init, args: *Args, project: Project, out: Outpu
         try properties.writer.print("- SLUG: {s}\n", .{try checkedItem(slug)});
     };
     if (target == null) {
+        var links: std.ArrayList(Record.Link) = .empty;
         while (try args.option("--link")) |to| {
-            const link = try inferLink(project, kind, to);
-            try properties.writer.print("- {t}: {s}\n", .{ link.kind, link.target });
+            try appendLink(arena, &links, try newLink(&refs, kind, null, to, .{}));
         }
-        for (fields) |option| {
+        for (link_options) |option| {
             const flag, const field = option;
-            if (field == .link and queued and field.link == .SOURCE) continue;
-            if (field == .link and field.link == .@"DEPENDS-ON" and kind != .task and args.flagIndex(flag) != null)
+            if (queued and field == .SOURCE) continue;
+            if (field == .@"DEPENDS-ON" and kind != .task and args.flagIndex(flag) != null)
                 return invalid("The {s} flag expects task -> task.", .{flag});
+            while (try args.option(flag)) |value| {
+                try appendLink(arena, &links, try newLink(&refs, kind, field, value, .{}));
+            }
+        }
+        inline for (Record.LinkProperties.flag_names) |key| {
+            var flags: Record.LinkProperties = .{};
+            @field(flags, key) = true;
+            while (try args.option("--" ++ key)) |value| {
+                try appendLink(arena, &links, try newLink(&refs, kind, null, value, flags));
+            }
+        }
+        inline for (.{ "--tag", "--file" }, .{ "TAGS", "FILES" }) |flag, key| {
             var first = true;
             while (try args.option(flag)) |value| {
-                if (first) try properties.writer.print("- {s}: ", .{field.key()}) else try properties.writer.writeAll(", ");
-                var resolved = try field.resolve(&refs, value);
-                if (field == .file) {
-                    resolved = verification_history.relativePath(resolved) orelse return error.InvalidInput;
+                if (first) try properties.writer.writeAll("- " ++ key ++ ": ") else try properties.writer.writeAll(", ");
+                var resolved = try checkedItem(value);
+                if (comptime eq(flag, "--file")) {
+                    resolved = verification_history.relativePath(try recordPath(arena, resolved)) orelse return error.InvalidInput;
                     if (check) try files.append(arena, resolved);
                 }
                 try properties.writer.writeAll(resolved);
@@ -1208,6 +1233,7 @@ fn createEntry(init: std.process.Init, args: *Args, project: Project, out: Outpu
             }
             if (!first) try properties.writer.writeByte('\n');
         }
+        for (links.items) |link| try properties.writer.print("- {t}: {s}\n", .{ link.kind, try link.reference(arena) });
     }
 
     try writeAttributes(args, arena, &properties.writer, kind);
@@ -1797,7 +1823,7 @@ fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
     const project = try Project.open(arena, init.io, root, false);
     defer project.close();
     switch (args.topic.show) {
-        .item, .impact, .explain => return runGraph(init, args, project, out),
+        .item, .trace => return runGraph(init, args, project, out),
         .evidence => {
             const options = try comparisonOptions(arena, args);
             const id = try project.resolve(try args.one());
@@ -2488,7 +2514,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     if (args.topic != .version) args.verb = first;
     if (help_flag) {
         if (args.topic == .version) return error.InvalidInput;
-        if (help.extra(args.topic)) |other| {
+        for (help.extras(args.topic)) |other| {
             if (args.remove(other.flag) != null) return out.helpPage(other.page.full);
         }
         if (args.topic == .show) {

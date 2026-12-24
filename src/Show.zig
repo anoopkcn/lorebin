@@ -211,7 +211,7 @@ fn references(s: Show, rec: Record, info: Context) !void {
     }
     if (rec.tags.len > 0) try s.section("Tags", try mem.join(s.arena, ", ", rec.tags));
     if (info.target) |id| try s.reference("Target", id);
-    inline for (std.enums.values(Record.Relation)) |kind| {
+    inline for (std.enums.values(Record.LinkField)) |kind| {
         var started = false;
         for (rec.links) |link| {
             if (link.kind != kind) continue;
@@ -220,7 +220,7 @@ fn references(s: Show, rec: Record, info: Context) !void {
                 try s.heading(kind.name(.label));
                 started = true;
             }
-            const id = try link.reference(s.arena);
+            const id = try link.display(s.arena);
             try s.line(2, id, terminal.id_color);
         }
     }

@@ -9,6 +9,7 @@ const Catalog = @import("Catalog.zig");
 const Record = @import("Record.zig");
 const Replacements = @import("Replacements.zig");
 const List = @import("List.zig");
+const terminal = @import("terminal.zig");
 const model = Record.model;
 const Str = []const u8;
 const evidence = @import("evidence.zig");
@@ -99,7 +100,7 @@ const Node = struct {
 
     fn print(node: Node, arena: mem.Allocator, list: *List) !void {
         try list.details(arena, node.record, node);
-        if (node.via) |via| try list.field("Via", try arena.print("{s} {s} {s}", .{ via.source, via.relation, via.target }));
+        if (node.via) |via| try list.field("Via", try via.describe(arena));
         if (node.summary) |text| try list.field("Summary", text);
         if (node.content.evidence) |text| try list.field("Evidence", text);
         if (node.lifecycle != .closed) {
@@ -118,6 +119,61 @@ pub const Result = struct {
     matches: []const Node,
     omitted: usize,
 
+    const BriefMatch = struct {
+        record: Record.Summary,
+        depth: usize,
+        via: ?Edge,
+        applicability: model.Applicability,
+        superseded_by: []const Str,
+    };
+
+    pub fn briefMatches(result: Result, arena: mem.Allocator) ![]const BriefMatch {
+        const matches = try arena.alloc(BriefMatch, result.matches.len);
+        for (result.matches, matches) |node, *match| match.* = .{
+            .record = node.record,
+            .depth = node.depth,
+            .via = node.via,
+            .applicability = node.applicability,
+            .superseded_by = node.superseded_by,
+        };
+        return matches;
+    }
+
+    pub fn printTrace(result: Result, arena: mem.Allocator, list: *List, brief: bool) !void {
+        if (result.matches.len == 0) return;
+        var children: std.StringHashMapUnmanaged(std.ArrayList(usize)) = .empty;
+        var tree = TraceTree{ .arena = arena, .term = list.term, .columns = list.columns, .brief = brief };
+        for (result.matches, 0..) |node, i| {
+            tree.id_width = @max(tree.id_width, node.depth * 4 + node.record.id.len);
+            tree.label_width = @max(tree.label_width, tree.label(node.record).len);
+            const edge = node.via orelse continue;
+            const parent = if (mem.eql(u8, edge.source, node.record.id)) edge.target else edge.source;
+            const group = try children.getOrPutValue(arena, parent, .empty);
+            try group.value_ptr.append(arena, i);
+        }
+
+        const remaining = try arena.alloc([]const usize, result.matches[result.matches.len - 1].depth + 1);
+        remaining[0] = &.{0};
+        var depth: usize = 0;
+        while (true) {
+            const siblings = remaining[depth];
+            if (siblings.len == 0) {
+                if (depth == 0) break;
+                depth -= 1;
+                continue;
+            }
+            remaining[depth] = siblings[1..];
+            const node = &result.matches[siblings[0]];
+            try tree.row(node, remaining[1 .. depth + 1]);
+            if (children.get(node.record.id)) |group| {
+                depth += 1;
+                remaining[depth] = group.items;
+            }
+        }
+        list.started = true;
+        try list.omitted(result.omitted, .record, false);
+    }
+
     pub fn print(result: Result, arena: mem.Allocator, list: *List) !void {
         for (result.attention) |notice| try notice.print(arena, list);
         if (result.resolution) |choice| try choice.print(arena, list);
@@ -125,6 +181,95 @@ pub const Result = struct {
         for (result.matches) |node| try node.print(arena, list);
         try list.omitted(result.omitted, .record, false);
         if (result.matches.len == 0) try list.term.writer.writeAll("No matching records.\n");
+    }
+};
+
+const TraceTree = struct {
+    arena: mem.Allocator,
+    term: std.Io.Terminal,
+    columns: usize,
+    brief: bool,
+    id_width: usize = 0,
+    label_width: usize = 7,
+
+    const Path = []const []const usize;
+
+    fn label(tree: TraceTree, record: Record.Summary) Str {
+        return if (tree.brief) @tagName(record.type) else List.recordLabel(record.type, record.status);
+    }
+
+    fn indent(tree: TraceTree, path: Path) !void {
+        for (path) |others| try terminal.write(tree.term, .dim, if (others.len == 0) "    " else "│   ");
+    }
+
+    fn line(tree: TraceTree, path: Path, color: ?std.Io.Terminal.Color, text: Str) !void {
+        const margin = path.len * 4;
+        const available = tree.columns -| margin;
+        const width = if (color == null) terminal.titleWidth(text, available) else available;
+        var rest = text;
+        while (rest.len > 0) {
+            try tree.indent(path);
+            const end = if (width > 0) terminal.lineEnd(rest, margin, margin + width) else rest.len;
+            try terminal.write(tree.term, color, rest[0..end]);
+            try tree.term.writer.writeByte('\n');
+            rest = mem.trimStart(u8, rest[end..], " \t");
+        }
+    }
+
+    fn heading(tree: TraceTree, node: *const Node, path: Path) !void {
+        const record = node.record;
+        const depth = path.len;
+        if (depth > 0) {
+            const ancestors = path[0 .. depth - 1];
+            if (depth == 1 or !tree.brief) {
+                try tree.indent(ancestors);
+                try terminal.line(tree.term, .dim, "│", .{});
+            }
+            try tree.indent(ancestors);
+            try terminal.write(tree.term, .dim, if (path[depth - 1].len == 0) "└── " else "├── ");
+        }
+        const term = tree.term;
+        const used = depth * 4 + record.id.len;
+        const name = tree.label(record);
+        const narrow = tree.columns != 0 and tree.id_width + tree.label_width + "  []  Starting memory".len > tree.columns;
+        const width = if (narrow) used else tree.id_width;
+        const gap = if (narrow) 2 else tree.label_width - name.len + 2;
+        try terminal.write(term, terminal.id_color, record.id);
+        try term.writer.splatByteAll(' ', width - used + 2);
+        try term.writer.print("[{s}]", .{name});
+        const steps = if (depth == 0) "Starting memory" else try tree.arena.print("{d} step{s}", .{ depth, if (depth == 1) "" else "s" });
+        const end = width + name.len + 4 + gap + steps.len;
+        if (tree.columns != 0 and end > tree.columns) {
+            try term.writer.writeByte('\n');
+            try tree.indent(path);
+        } else try term.writer.splatByteAll(' ', gap);
+        try terminal.write(term, if (depth == 0) .bold else .dim, steps);
+        if (tree.brief) return term.writer.writeByte('\n');
+        const edge = node.via orelse return term.writer.writeByte('\n');
+        const arrow: Str = if (mem.eql(u8, edge.source, record.id)) "←" else "→";
+        const relation = try edge.properties.describe(tree.arena, edge.relation);
+        const link = try tree.arena.print("{s} {s}", .{ arrow, relation });
+        const space: usize = if (depth == 1) 4 else 3;
+        if (tree.columns != 0 and terminal.endColumn(link, end + space) > tree.columns) {
+            try term.writer.writeByte('\n');
+            return tree.line(path, .green, link);
+        }
+        try term.writer.splatByteAll(' ', space);
+        try terminal.line(term, .green, "{s}", .{link});
+    }
+
+    fn row(tree: TraceTree, node: *const Node, path: Path) !void {
+        try tree.heading(node, path);
+        if (tree.brief) return;
+        const record = node.record;
+        const title = if (record.slug) |slug| try tree.arena.print("{s} · {s}", .{ record.title, slug }) else record.title;
+        try tree.line(path, null, title);
+        if (record.type != .task) {
+            if (record.status) |status| try tree.line(path, .yellow, status);
+        }
+        if (record.conflicts_with) |id| try tree.line(path, .yellow, try tree.arena.print("Conflicts with: {s}", .{id}));
+        if (node.applicability != .matches) try tree.line(path, .yellow, try tree.arena.print("Context: {t}", .{node.applicability}));
+        for (node.superseded_by) |id| try tree.line(path, .yellow, try tree.arena.print("Superseded by: {s}", .{id}));
     }
 };
 
@@ -186,7 +331,7 @@ const Rules = struct {
             }
         }
         const result = &rules.choice;
-        var chosen: std.StringArrayHashMapUnmanaged(void) = .empty;
+        var chosen: std.ArrayList(Str) = .empty;
         var missing: std.StringArrayHashMapUnmanaged(void) = .empty;
         var conflict = false;
         for (rules.candidates.values()) |*node| {
@@ -211,17 +356,12 @@ const Rules = struct {
                 if (!mem.eql(u8, previous.bytes, value.bytes)) conflict = true;
             }
             result.data = value;
-            try chosen.put(arena, node.record.id, {});
-        }
-        for (chosen.keys()) |id| {
-            for (rules.candidates.get(id).?.links) |link| {
-                if (link.kind == .CONTRADICTS and chosen.contains(link.target)) conflict = true;
-            }
+            try chosen.append(arena, node.record.id);
         }
         result.missing = missing.keys();
         if (conflict or result.missing.len != 0) result.data = null;
         result.status = if (conflict) .conflict else if (result.data == null) .unknown else .resolved;
-        if (result.status == .resolved) result.ids = chosen.keys();
+        if (result.status == .resolved) result.ids = chosen.items;
         return rules;
     }
 };
@@ -245,7 +385,7 @@ pub fn recall(catalog: Catalog, subject: Str, context: Context, limit: usize) !R
                     if (selected.count() == capacity) break :sources;
                     if (!link.kind.isBasis() or selected.contains(link.target)) continue;
                     const source = catalog.records.get(link.target) orelse continue;
-                    if (link.revision) |rev| if (!mem.eql(u8, rev, source.summary.revision)) continue;
+                    if (link.properties.revision) |rev| if (!mem.eql(u8, rev, source.summary.revision)) continue;
                     if (!Record.isEvidence(source.summary.type)) continue;
                     const node = Node.init(source, history, model.compare(source.conditions, context.conditions));
                     if (node.lifecycle == .current and node.applicability == .matches)
@@ -308,75 +448,79 @@ pub fn resolve(subject: Str, context: Context) !Resolution {
     return .{ .choice = rules.choice, .candidates = nodes };
 }
 
-pub const Direction = enum { explain, impact, direct };
+pub const View = enum { direct, trace };
 
 pub const Edge = struct {
     source: Str,
     relation: Str,
     target: Str,
+    properties: Record.LinkProperties = .{},
+
+    pub fn jsonStringify(edge: Edge, writer: *std.json.Stringify) !void {
+        if (edge.properties.hasFlags() or edge.properties.revision != null) {
+            try writer.write(.{ .source = edge.source, .relation = edge.relation, .target = edge.target, .properties = edge.properties });
+        } else try writer.write(.{ .source = edge.source, .relation = edge.relation, .target = edge.target });
+    }
+
+    pub fn describe(edge: Edge, arena: mem.Allocator) !Str {
+        const target = try edge.properties.describe(arena, edge.target);
+        return arena.print("{s} {s} {s}", .{ edge.source, edge.relation, target });
+    }
 };
 
 const Step = struct {
     depth: usize,
     via: ?Edge = null,
-    ends: bool = false,
 };
 
-const Filter = struct {
-    direction: Direction,
-    relation: ?Record.Relation,
-
-    fn follows(filter: Filter, kind: Record.Relation, outgoing: bool) bool {
-        if (filter.relation) |only| if (kind != only) return false;
-        return filter.direction == .direct or kind.follows(filter.direction == .impact, outgoing);
-    }
-};
+fn follows(link: Record.Link, relation: ?Record.LinkField) bool {
+    return if (relation) |only| link.kind == only else link.kind.typed() != null;
+}
 
 const Queue = struct {
-    const Visit = struct { id: Str, depth: usize };
     arena: mem.Allocator,
-    any_source: bool,
     found: std.StringArrayHashMapUnmanaged(Step) = .empty,
-    pending: std.ArrayList(Visit) = .empty,
 
-    fn add(queue: *Queue, id: Str, next: Str, kind: Record.Relation, outgoing: bool, depth: usize) !void {
-        const ends = kind == .SOURCE and !queue.any_source;
-        if (ends and depth > 1) return;
-        if (queue.found.getPtr(next)) |step| {
-            if (!step.ends or ends) return;
-            step.ends = false;
-            return queue.pending.append(queue.arena, .{ .id = queue.found.getKey(next).?, .depth = depth });
-        }
+    fn add(queue: *Queue, id: Str, next: Str, link: Record.Link, outgoing: bool, depth: usize) !void {
+        if (queue.found.contains(next)) return;
         const neighbor = try queue.arena.dupe(u8, next);
-        const via = Edge{ .source = if (outgoing) id else neighbor, .relation = kind.verb(), .target = if (outgoing) neighbor else id };
-        try queue.found.put(queue.arena, neighbor, .{ .depth = depth, .via = via, .ends = ends });
-        if (!ends) try queue.pending.append(queue.arena, .{ .id = neighbor, .depth = depth });
+        const via = Edge{ .source = if (outgoing) id else neighbor, .relation = link.kind.verb(), .target = if (outgoing) neighbor else id, .properties = link.properties };
+        try queue.found.put(queue.arena, neighbor, .{ .depth = depth, .via = via });
     }
 };
 
 pub const neighbor_query =
-    \\SELECT r.id, l.kind, l.target, l.position, 1 FROM records r JOIN links l USING(doc)
+    \\SELECT r.id, l.kind, l.target, l.position, 1, l.supersedes, l.contradicts, l.is_constraint, l.revision FROM records r JOIN links l USING(doc)
     \\JOIN records t ON t.id = l.target WHERE r.id = ?1 AND (l.revision IS NULL OR l.revision = t.revision)
     \\UNION ALL
-    \\SELECT r.id, l.kind, l.target, l.position, 0 FROM links l JOIN records r USING(doc)
+    \\SELECT r.id, l.kind, l.target, l.position, 0, l.supersedes, l.contradicts, l.is_constraint, l.revision FROM links l JOIN records r USING(doc)
     \\JOIN records t ON t.id = l.target WHERE l.target = ?1 AND (l.revision IS NULL OR l.revision = t.revision) ORDER BY 1, 4
 ;
+
+pub fn readEdge(arena: mem.Allocator, edges: *sql.sqlite3_stmt) !Record.Link {
+    return .{
+        .kind = std.meta.stringToEnum(Record.LinkField, try sqlite.column(edges, 1)) orelse return error.CorruptIndex,
+        .target = try sqlite.column(edges, 2),
+        .properties = try metadata.readLinkProperties(arena, edges, 5),
+        .line = 0,
+    };
+}
 
 const Indexed = struct {
     edges: *sql.sqlite3_stmt,
     lookup: *sql.sqlite3_stmt,
     rows: metadata.Rows,
-    filter: Filter,
+    relation: ?Record.LinkField,
 
     fn expand(store: Indexed, queue: *Queue, id: Str, level: usize) !void {
         try sqlite.check(sql.sqlite3_reset(store.edges));
         try sqlite.bind(store.edges, 1, id);
         while (try sqlite.step(store.edges)) {
             const outgoing = sql.sqlite3_column_int(store.edges, 4) != 0;
-            const kind = std.meta.stringToEnum(Record.Relation, try sqlite.column(store.edges, 1)) orelse return error.CorruptIndex;
-            if (!store.filter.follows(kind, outgoing)) continue;
-            const next = try sqlite.column(store.edges, if (outgoing) 2 else 0);
-            try queue.add(id, next, kind, outgoing, level);
+            const link = try readEdge(queue.arena, store.edges);
+            if (!follows(link, store.relation)) continue;
+            const next = if (outgoing) link.target else try sqlite.column(store.edges, 0);
+            try queue.add(id, next, link, outgoing, level);
         }
     }
 
@@ -389,13 +533,13 @@ const Indexed = struct {
 };
 
 const InMemory = struct {
-    const Neighbor = struct { id: Str, kind: Record.Relation, outgoing: bool };
+    const Neighbor = struct { id: Str, link: Record.Link, outgoing: bool };
     catalog: Catalog,
     edges: std.StringHashMapUnmanaged(std.ArrayList(Neighbor)) = .empty,
 
     fn expand(store: InMemory, queue: *Queue, id: Str, level: usize) !void {
         const neighbors = store.edges.get(id) orelse return;
-        for (neighbors.items) |next| try queue.add(id, next.id, next.kind, next.outgoing, level);
+        for (neighbors.items) |next| try queue.add(id, next.id, next.link, next.outgoing, level);
     }
 
     fn read(store: InMemory, _: mem.Allocator, id: Str) !Record {
@@ -408,22 +552,22 @@ const Trace = struct {
     arena: mem.Allocator,
     id: Str,
     context: Context,
-    filter: Filter,
+    view: View,
+    relation: ?Record.LinkField,
     depth: usize,
     limit: usize,
 
     fn walk(trace: Trace, store: anytype, history: Replacements) !Result {
-        var queue: Queue = .{ .arena = trace.arena, .any_source = trace.filter.relation == .SOURCE };
-        try queue.found.put(trace.arena, trace.id, .{ .depth = 0 });
-        try queue.pending.append(trace.arena, .{ .id = trace.id, .depth = 0 });
+        var queue: Queue = .{ .arena = trace.arena };
+        const found = &queue.found;
+        try found.put(trace.arena, trace.id, .{ .depth = 0 });
         var i: usize = 0;
-        while (i < queue.pending.items.len) : (i += 1) {
-            const visit = queue.pending.items[i];
-            if (visit.depth >= trace.depth) break;
-            try store.expand(&queue, visit.id, visit.depth + 1);
+        while (i < found.count()) : (i += 1) {
+            const depth = found.values()[i].depth;
+            if (depth >= trace.depth) break;
+            try store.expand(&queue, found.keys()[i], depth + 1);
         }
-        const found = queue.found;
-        const skip = @intFromBool(trace.filter.direction == .direct);
+        const skip = @intFromBool(trace.view == .direct);
         const matches = try trace.arena.alloc(Node, @min(trace.limit, found.count() - skip));
         const bases = try trace.arena.alloc(evidence.Baseline, matches.len);
         for (matches, 0..) |*node, j| {
@@ -445,15 +589,15 @@ const Trace = struct {
         defer _ = sql.sqlite3_finalize(lookup);
         const rows = try metadata.Rows.init(db, metadata.selects);
         defer rows.deinit();
-        const store = Indexed{ .edges = edges, .lookup = lookup, .rows = rows, .filter = trace.filter };
+        const store = Indexed{ .edges = edges, .lookup = lookup, .rows = rows, .relation = trace.relation };
         return trace.walk(store, try Replacements.read(db, trace.arena));
     }
 };
 
-pub fn explain(id: Str, context: Context, direction: Direction, relation: ?Record.Relation, depth: usize, limit: usize) !Result {
+pub fn traverse(id: Str, context: Context, view: View, relation: ?Record.LinkField, depth: usize, limit: usize) !Result {
     const project = context.project;
     const arena = project.arena;
-    const trace = Trace{ .arena = arena, .id = id, .context = context, .filter = .{ .direction = direction, .relation = relation }, .depth = depth, .limit = limit };
+    const trace = Trace{ .arena = arena, .id = id, .context = context, .view = view, .relation = relation, .depth = depth, .limit = limit };
     return sync.query(Result, project, Trace.indexed, .{trace}) catch |err| {
         if (!sync.canFallback(err)) return err;
         const catalog = try Catalog.load(project);
@@ -461,12 +605,12 @@ pub fn explain(id: Str, context: Context, direction: Direction, relation: ?Recor
         for (catalog.records.values()) |record| {
             for (record.links) |link| {
                 const linked = catalog.records.get(link.target) orelse continue;
-                if (link.revision) |rev| if (!mem.eql(u8, rev, linked.summary.revision)) continue;
+                if (link.properties.revision) |rev| if (!mem.eql(u8, rev, linked.summary.revision)) continue;
+                if (!follows(link, relation)) continue;
                 for ([_]bool{ true, false }) |outgoing| {
-                    if (!trace.filter.follows(link.kind, outgoing)) continue;
                     const start, const end = if (outgoing) .{ record.summary.id, link.target } else .{ link.target, record.summary.id };
                     const list = try store.edges.getOrPutValue(arena, start, .empty);
-                    try list.value_ptr.append(arena, .{ .id = end, .kind = link.kind, .outgoing = outgoing });
+                    try list.value_ptr.append(arena, .{ .id = end, .link = link, .outgoing = outgoing });
                 }
             }
         }

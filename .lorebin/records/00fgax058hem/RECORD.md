@@ -2,10 +2,12 @@
 
 - TYPE: rule
 - CREATED: 2026-12-20T04:06:25.514Z
-- UPDATED: 2026-12-20T04:06:25.514Z
+- UPDATED: 2026-12-24T03:19:42.052Z
 - FILES: src/Registry.zig, src/Project.zig, src/main.zig
 - SOURCE: 50br4y8t88vw
-- SUPERSEDES: e2z4c29cg2bb
+- EXTENDS: e2z4c29cg2bb+supersedes
+- ACTION: {"id":"create","action":"create","revision":"f857351a9ba8816cbe5b280b8f6af435b67ea7708eca4956a6af44f8405a71a6","created":{"at":"2026-12-20T04:06:25.514Z"},"data":{}}
+- ACTION: {"id":"zafmhw71bd8z","action":"edit","revision":"7ac9bea35b368fe3a97c3ba5ed34fc861e792979e70966409045bc55ecf29074","created":{"at":"2026-12-24T03:19:42.052Z","actor":"akc"},"data":{}}
 
 A command inside a checkout uses that checkout. To target another directory explicitly, pass `--root DIR`. Use `lorebin project --list` to see registered checkouts and `lorebin project --prefer DIR` to select one for external reads.
 

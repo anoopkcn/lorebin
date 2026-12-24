@@ -3,6 +3,7 @@ const Project = @import("Project.zig");
 const Record = @import("Record.zig");
 const model = Record.model;
 const index = @import("index.zig");
+const Replacements = @import("Replacements.zig");
 const sqlite = @import("sqlite.zig");
 const sql = @import("sqlite");
 const Str = []const u8;
@@ -62,16 +63,19 @@ fn eq(a: Str, b: Str) bool {
 fn candidates(p: Project, q: Query) ![]const Str {
     const db = try index.openSnapshot(p);
     defer _ = sql.sqlite3_close(db);
+    const replacements = try Replacements.readLinks(db, p.arena);
     const stmt = try sqlite.prepare(db,
         \\SELECT r.id FROM properties AS a JOIN properties AS b USING(doc) JOIN records AS r USING(doc)
         \\WHERE a.name='PRODUCER' AND a.value=? AND b.name='RUN' AND b.value=? AND r.subject=?
-        \\AND NOT EXISTS(SELECT 1 FROM links WHERE kind='SUPERSEDES' AND target=r.id)
         \\ORDER BY r.id
     );
     defer _ = sql.sqlite3_finalize(stmt);
     try sqlite.bindAll(stmt, .{ q.producer, q.run, q.subject });
     var ids: std.ArrayList(Str) = .empty;
-    while (try sqlite.step(stmt)) try ids.append(p.arena, try sqlite.copyColumn(p.arena, stmt, 0));
+    while (try sqlite.step(stmt)) {
+        const id = try sqlite.column(stmt, 0);
+        if (replacements.forId(id).len == 0) try ids.append(p.arena, try p.arena.dupe(u8, id));
+    }
     return ids.items;
 }
 

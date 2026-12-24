@@ -33,7 +33,7 @@ pub const Delegation = struct {
         if ((try index.duplicates(p, null, rec.summary.title, kind, rec.files)).len != 0) return false;
         for (rec.links) |link| {
             if (!Project.isId(link.target) or !try p.hasRecord(link.target)) return false;
-            if (link.revision) |rev| if (!eq((try p.read(link.target)).summary.revision, rev)) return false;
+            if (link.properties.revision) |rev| if (!eq((try p.read(link.target)).summary.revision, rev)) return false;
         }
         return true;
     }
@@ -197,7 +197,7 @@ pub const Inputs = struct {
         defer _ = inputs.path.remove(id);
         for (rec.links) |link| {
             switch (link.kind) {
-                .@"BASED-ON", .@"DERIVED-FROM", .@"CONSTRAINED-BY", .@"DEPENDS-ON", .ASSUMES => {},
+                .@"BASED-ON", .@"DERIVED-FROM", .@"DEPENDS-ON", .ASSUMES => {},
                 .SOURCE => if (rec.summary.type == .note) continue,
                 else => continue,
             }
@@ -207,7 +207,7 @@ pub const Inputs = struct {
             } else link.target;
             if (!Project.isId(target) or !try p.hasRecord(target)) return error.RestrictedEvidence;
             var input = try p.read(target);
-            if (link.revision) |rev| if (!eq(input.summary.revision, rev)) {
+            if (link.properties.revision) |rev| if (!eq(input.summary.revision, rev)) {
                 const body = try s.get("SELECT body FROM versions WHERE id=? AND revision=?", .{ target, rev }) orelse return error.RestrictedEvidence;
                 input = try Record.parse(p.arena, target, body, null);
                 if (!eq(input.summary.revision, rev)) return error.RestrictedEvidence;
@@ -650,10 +650,9 @@ fn handleSuggestion(s: State, registry: ?Registry, actor: Principal, r: Request)
 }
 
 fn changesRule(p: Project, rec: Record) !bool {
-    if (rec.summary.type == .rule) for (rec.links) |link| switch (link.kind) {
-        .SUPERSEDES => return true,
-        .EXTENDS => if (rec.domain().overrides((try p.read(link.target)).domain())) return true,
-        else => {},
+    if (rec.summary.type == .rule) for (rec.links) |link| {
+        if (link.properties.supersedes) return true;
+        if (link.kind == .EXTENDS and rec.domain().overrides((try p.read(link.target)).domain())) return true;
     };
     return false;
 }
@@ -941,9 +940,12 @@ test "workers and editors can add every type but only the owner changes a rule" 
             if (kind != .rule) continue;
             const old = try p.read(added.id.?);
             try testing.expectError(error.RuleOwner, perform(s, null, editor, .{ .op = .update, .id = old.summary.id, .revision = old.summary.revision, .text = old.text }));
-            for ([_]Str{ "SUPERSEDES", "EXTENDS" }) |verb| {
-                const context: Str = if (eq(verb, "EXTENDS")) "- CONTEXT: os=macos\n" else "";
-                const link = try p.arena.print("- SUBJECT: retries\n{s}- {s}: {s}\n", .{ context, verb, old.summary.id });
+            for ([_]struct { Str, Str }{
+                .{ "- CONTEXT: os=macos\n", "" },
+                .{ "", "+supersedes" },
+            }) |entry| {
+                const context, const suffix = entry;
+                const link = try p.arena.print("- SUBJECT: retries\n{s}- EXTENDS: {s}{s}\n", .{ context, old.summary.id, suffix });
                 const change = try Record.render(p.arena, p.io, "Changed", .rule, link);
                 try testing.expectError(error.RuleOwner, perform(s, null, actor, .{ .op = .create, .text = change }));
                 const suggestion = (try perform(s, null, alice, .{ .op = .suggest, .text = change })).id.?;

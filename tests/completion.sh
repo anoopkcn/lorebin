@@ -31,7 +31,6 @@ common=$("$bin" recall --help | globals)
 verbs=$(awk '
     /^  From \/ To/ {table=1; next}
     table && /^  (rule|note|fact|task) / {$1=""; print}
-    /^  Other verbs:/ {$1=$2=""; print}
 ' reference)
 while read -r cmd; do
     {
@@ -79,7 +78,7 @@ expect() {
 for shell in bash zsh fish; do
     "$bin" completion "$shell" >script
     "$bin" completion "$shell" --json | jq -j .result | cmp - script
-    test "$(grep -Ec 'search|remember|work add|record edit|skill setup|--propos|--suggest|--sent|--both|--depends-on|--add-assumes|--infer-link' script)" = 0
+    test "$(grep -Ec 'search|remember|work add|record edit|skill setup|--propos|--suggest|--sent|--both|--depends-on|--add-assumes|--infer-link|--impact|--explain' script)" = 0
     if test "$shell" != bash; then command -v "$shell" >/dev/null || continue; fi
     "$shell" -n script
     compare root
@@ -109,8 +108,12 @@ for shell in bash zsh fish; do
     expect "$common --tool --dependency" show ID --evidence
     expect "$common --tool --dependency --since --limit" doctor --stale
     expect "$common --file --type --id --limit --local --worktrees --connected --project --global" recall --similar
-    expect "$verbs origin" show ID --relation
+    filters="$verbs source based-on derived-from"
+    expect "$filters" show ID --relation
+    expect "$common --brief --depth --limit --relation --context --tool --dependency" show ID --trace
+    expect "$filters" show --trace ID --brief --depth 1 --relation
     for cmd in link unlink; do
         expect "$verbs $(cat "$cmd.expected")" "$cmd" --revision HASH SOURCE
+        compare "$cmd.expected" "$cmd" SOURCE TARGET
     done
 done

@@ -192,21 +192,20 @@ const link_verbs = blk: {
             table = table ++ std.fmt.comptimePrint("{s:<14}", .{verb});
         }
     }
-    table = mem.trimEnd(u8, table, " ") ++ "\n\n  Other verbs:";
-    for (std.enums.values(Record.Relation)) |relation| {
-        if (relation.signature() == null and relation != .ORIGIN) table = table ++ " " ++ relation.verb();
-    }
-    break :blk table ++ "\n  Set origin with 'add --origin' and find it with 'show ID --relation origin'.";
+    break :blk mem.trimEnd(u8, table, " ");
 };
 
 const Extra = struct { flag: Str, page: Page };
 
-pub fn extra(cmd: Command) ?Extra {
+pub fn extras(cmd: Command) []const Extra {
     return switch (cmd) {
-        .recall => .{ .flag = "--similar", .page = similar },
-        .show => .{ .flag = "--evidence", .page = evidence },
-        .doctor => .{ .flag = "--stale", .page = stale },
-        else => null,
+        .recall => &.{.{ .flag = "--similar", .page = similar }},
+        .show => &.{
+            .{ .flag = "--evidence", .page = evidence },
+            .{ .flag = "--trace", .page = trace },
+        },
+        .doctor => &.{.{ .flag = "--stale", .page = stale }},
+        else => &.{},
     };
 }
 
@@ -221,7 +220,7 @@ pub const all = blk: {
     var text: Str = "Usage: lorebin <command> [arguments] [options]\n\n";
     for (commands.public_commands) |cmd| {
         text = text ++ command(cmd).compact;
-        if (extra(cmd)) |other| text = text ++ other.page.compact;
+        for (extras(cmd)) |other| text = text ++ other.page.compact;
     }
     text = text ++ "\nShared options:\n";
     for (std.enums.values(Shared)) |set| text = text ++ compact(@tagName(set) ++ ":", set.flags());
@@ -252,7 +251,7 @@ test "the menu highlights everyday commands and the reference covers every comma
         try std.testing.expectEqual(1, mem.count(u8, all, description.compact));
         try std.testing.expect(mem.find(u8, description.full, "  lorebin " ++ name ++ " ") != null);
         try checkWidth(description.full);
-        if (extra(cmd)) |other| {
+        for (extras(cmd)) |other| {
             try std.testing.expectEqual(1, mem.count(u8, all, other.page.compact));
             try std.testing.expect(mem.find(u8, other.page.usage, other.flag) != null);
             try checkWidth(other.page.full);
@@ -266,6 +265,12 @@ const versions = [_]Option{
     .{ "--tool NAME=VERSION ...", "Compare tool versions" },
     .{ "--dependency NAME=VERSION ...", "Compare dependency versions" },
 };
+const trace_options = [_]Option{
+    .{ "--relation VERB", "List direct links or filter a trace by verb" },
+    .{ "--depth N", "Follow at most N links from the starting memory" },
+    .{ "--limit N", "Show at most N memories (default 30)" },
+    .{ "--context KEY=VALUE ...", "Set conditions for a trace" },
+} ++ versions;
 const verification = [_]Option{
     .{ "--verified YYYY-MM-DD|now", "Record a date or the UTC time and platform" },
     .{ "--tool NAME=VERSION", "Record a tool version with --verified now" },
@@ -312,15 +317,16 @@ const links = blk: {
             .SOURCE => .{ flag ++ " ID[@HASH]", "Cite evidence at an optional exact revision" },
             .@"BASED-ON" => .{ flag ++ " ID[@HASH]", "Cite a reason for this memory" },
             .@"DERIVED-FROM" => .{ flag ++ " ID[@HASH]", "Cite the original memory" },
-            .@"CONSTRAINED-BY" => .{ flag ++ " FACT", "Cite a fact that limits the choice" },
-            .CONTRADICTS => .{ flag ++ " ID", "Dispute a memory of any type" },
-            .SUPERSEDES => .{ flag ++ " ID", "Replace a note, fact or rule of the same type" },
             .EXTENDS => .{ flag ++ " RULE", "Add to a rule or make an exception to it" },
             .@"DEPENDS-ON" => .{ flag ++ " TASK", "Require another task to close first" },
             else => unreachable,
         };
     }
-    break :blk options;
+    break :blk options ++ [_]Option{
+        .{ "--constraint FACT", "Mark a fact as a constraint on this rule" },
+        .{ "--contradicts FACT", "Mark a conflict with another fact" },
+        .{ "--supersedes ID", "Replace a note, fact or rule of the same type" },
+    };
 };
 const note = [_]Option{
     .{ "--unit NAME", "Measurement unit, such as utc_ms or utc_s" },
@@ -345,10 +351,20 @@ const labels = [_]Option{
     .{ "--add-tag TAG", "Add a tag (repeatable)" },
     .{ "--remove-tag TAG", "Remove a tag (repeatable)" },
 };
-const link_flags = [_]Option{
-    .{ "--dry-run", "Preview the link without changing either memory" },
+const link_changes = [_]Option{
+    .{ "--dry-run", "Preview the change without saving it" },
     .{ "--revision HASH", "Require this revision of the source" },
 };
+const link_flags = [_]Option{
+    .{ "--contradicts", "Mark a conflict between two facts" },
+    .{ "--supersedes", "Replace a fact, note or rule in the same scope" },
+    .{ "--constraint", "Mark a fact as a constraint on a rule" },
+} ++ link_changes;
+const unlink_flags = [_]Option{
+    .{ "--contradicts", "Clear the conflict between two facts" },
+    .{ "--supersedes", "Clear the replacement of a fact, note or rule" },
+    .{ "--constraint", "Clear the constraint on a rule" },
+} ++ link_changes;
 
 const project = page("Show this checkout or choose a project action.", "project", &.{
     .{ "--init", "Initialize a project here or under --root DIR" },
@@ -425,11 +441,38 @@ pub const ShowView = enum {
 
     pub fn help(view: ShowView) Page {
         return switch (view) {
-            .brief => page("Show a short record or suggestion summary.", ShowView.brief.usage(), &.{}, "Include warnings and the next step when available."),
+            .brief => page("Show a short record or suggestion summary.", ShowView.brief.usage(), &.{}, "Include warnings and the next step when available.\nWith --trace, show a tree of memory IDs, types and step counts."),
             .full => page("Read a complete record or suggestion.", ShowView.full.usage(), &.{}, "Include the record revision or visible suggestion evidence.\nWith --json, .result.checks lists recorded conditions when present."),
         };
     }
 };
+
+const trace = page("Follow links in both directions from one memory.", "show ID --trace", &([_]Option{
+    .{ "--brief", "Show a tree of memory IDs, types and step counts" },
+} ++ trace_options),
+    \\One step crosses one link. The starting memory is at depth 0.
+    \\Direct neighbors are 1 step away. Memories reached through one
+    \\other memory are 2 steps away. Each memory appears once, at its
+    \\shortest distance. The arrow shows the saved direction of the link.
+    \\Read → as parent to child and ← as child to parent. For example,
+    \\← implements under a rule means the child task implements the rule.
+    \\
+    \\By default Lorebin follows the 16 typed relations for up to 2 steps.
+    \\Use --depth 0 for the starting memory alone. The limit includes it.
+    \\Use --relation VERB to filter every step. To follow citations, use
+    \\--relation source, based-on or derived-from. Traces skip
+    \\links pinned to older revisions.
+    \\
+    \\The tree shows the first shortest path to each memory. Step counts
+    \\always start at the root. Use --brief to hide titles, link details
+    \\and warnings. Use --quiet for IDs only.
+    \\With --brief --json, each match keeps its record, depth, via,
+    \\applicability and superseded_by fields.
+    \\
+    \\  lorebin show memory-budget --trace
+    \\  lorebin show memory-budget --trace --brief --depth 1
+    \\  lorebin show batch-limit --trace --relation extends --depth 3
+);
 
 const evidence = page("Compare a record's saved verification conditions.", "show ID --evidence", &versions,
     \\Read the saved check without changing the record. Files are compared
@@ -827,13 +870,8 @@ pub fn command(cmd: Command) Page {
             .{ "--history", "List revisions, work attempts or suggestion events" },
             .{ "--references", "Find mentions in records and source files" },
             .{ "--evidence", "Compare the conditions of the last recorded check" },
-            .{ "--explain", "Trace evidence and dependencies" },
-            .{ "--impact", "Trace memories that a change could affect" },
-            .{ "--relation VERB", "List direct links or filter a trace by link verb" },
-            .{ "--depth N", "Follow at most N levels in a trace (default 5)" },
-            .{ "--limit N", "Show at most N related items (default 30)" },
-            .{ "--context KEY=VALUE ...", "Set conditions for a trace" },
-        } ++ versions),
+            .{ "--trace", "Follow typed links both ways (default 2 steps)" },
+        } ++ trace_options),
             \\Read the title and summary first. Use 'timeline ID' to see actions.
             \\Tasks show the next step and any blockers. Notes show metrics
             \\and the recorded command. Use --brief for a short summary, --full for
@@ -854,20 +892,21 @@ pub fn command(cmd: Command) Page {
             \\After removal use the full ID for history and saved revisions.
             \\
             \\With --references, use PROJECT/ID to find qualified mentions in
-            \\this checkout. With --explain, follow supporting records and earlier
-            \\rules. Use --tool and --dependency to compare versions.
-            \\Use --impact to see what may need review. Via shows the original
-            \\direction of each link. A trace skips pins to older revisions.
-            \\It takes at most one step along source links. Use --relation source
-            \\with --explain or --impact to follow them all the way.
-            \\Use --relation alone for direct links in either direction.
-            \\See 'lorebin link --help' for the link verbs.
+            \\this checkout. Use --tool and --dependency to compare versions.
+            \\
+            \\Each step in --trace crosses one link in either direction. The
+            \\starting memory is at depth 0. Use --depth 1 for direct neighbors.
+            \\Each memory appears once, at its shortest distance. Read → as parent
+            \\to child and ← as child to parent. Use --brief for just IDs, types
+            \\and step counts.
+            \\Use --relation VERB alone for direct links or with --trace to filter
+            \\every step. See 'show --trace --help' and 'link --help' for details.
             \\
             \\  lorebin show config --history
             \\  lorebin show config --references
-            \\  lorebin show retry-policy --explain
-            \\  lorebin show memory-use --relation assumes
-            \\  lorebin show memory-use --impact --depth 2
+            \\  lorebin show memory-budget --trace
+            \\  lorebin show memory-budget --trace --brief --depth 1
+            \\  lorebin show memory-budget --relation assumes
         ),
         .edit => sharedPage(&.{.verification}, "Edit a memory, suggestion or draft.", "edit ID", &(labels ++ [_]Option{
             .{ "--draft", "Save changes privately" },
@@ -928,24 +967,27 @@ pub fn command(cmd: Command) Page {
             \\When a task requires another task, the target must close first.
             \\A rule that extends a broader rule on the same subject takes
             \\precedence when its conditions match. Otherwise both rules apply.
-            \\Use supersedes for notes, facts or rules of the same type with
-            \\the same subject and conditions. Use constrained-by with a fact.
-            \\Use contradicts for any two memories that cannot both be true.
-            \\Use TARGET@HASH with source, based-on or derived-from to pin a
-            \\revision. Use source for PROJECT/ID.
+            \\Use --contradicts between facts and --constraint from a rule to
+            \\a fact. Use --supersedes between two notes, facts or rules of
+            \\the same type, subject and context. A fact can both contradict
+            \\and replace another fact on the same qualifies link.
+            \\Pin the target of a supports link with FACT@HASH. For citations,
+            \\use source, based-on or derived-from with ID or ID@HASH.
+            \\Use source for PROJECT/ID.
             \\
-            \\  lorebin link batch-limit memory-use
-            \\  lorebin link batch-limit memory-use --dry-run
-            \\  lorebin link memory-use based-on run-42
-            \\  lorebin show memory-use --impact
+            \\  lorebin link batch-limit memory-budget --dry-run
+            \\  lorebin link batch-limit memory-budget --constraint
+            \\  lorebin show memory-budget --trace
         ),
-        .unlink => page("Remove one link and keep both memories.", "unlink SOURCE [VERB] TARGET", &link_flags,
-            \\Use the same order as 'link'. If more than one link points
+        .unlink => page("Remove a link or clear its properties. Keep both memories.", "unlink SOURCE [VERB] TARGET", &unlink_flags,
+            \\Use a property flag to clear just that property. Without one,
+            \\remove the whole link. If more than one link points
             \\to the target, specify the verb. Add @HASH to select one of
             \\several citations. Use 'show SOURCE --full' to see saved links.
             \\
-            \\  lorebin unlink batch-limit memory-use
-            \\  lorebin unlink memory-use based-on run-42 --dry-run
+            \\  lorebin unlink batch-limit memory-budget --constraint
+            \\  lorebin unlink batch-limit memory-budget
+            \\  lorebin unlink memory-budget based-on batch-test --dry-run
         ),
         .sync => page("Refresh a shared snapshot or rebuild the local search index.", "sync [ID ...]", &.{},
             \\On a joined checkout, run 'sync' without IDs to fetch the latest snapshot.
@@ -981,11 +1023,13 @@ pub fn command(cmd: Command) Page {
             .{ "--advice", "Include optional checks for evidence and review" },
             .{ "--stale", "List records with changed verification conditions" },
         },
-            \\Check each link verb against its source and target memory types.
-            \\Run 'lorebin link --help' for the table of inferred verbs.
+            \\Check each link verb and its properties against both memory types.
+            \\Use +contradicts on QUALIFIES and +constraint on ASSUMES. Use
+            \\+supersedes on EXTENDS, QUALIFIES or REVISITS when the subject
+            \\and conditions match. Run 'lorebin link --help' for the verb table.
             \\Report duplicate slugs, missing targets, invalid prerequisites, cycles
-            \\and closed tasks with a nonempty Next step section. Flag supersedes
-            \\links on tasks, across memory types or on unapproved replacements.
+            \\and closed tasks with a nonempty Next step section. Flag unapproved
+            \\replacements and the old standalone property fields.
             \\Flag current rules that replace the same earlier rule, even
             \\through a chain of replacements. Also flag different values for
             \\the same subject and conditions. Review the choices before resolving them.

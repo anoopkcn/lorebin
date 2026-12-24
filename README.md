@@ -182,18 +182,39 @@ lorebin link batch-limit retained
 
 The preview shows the verb `assumes`. The rule assumes the importer retains all the rows in a batch. Only the rule changes. Reversing the order would make a separate claim that the fact informed the decision. Use `lorebin unlink batch-limit retained` to remove the link and keep both memories.
 
-Both commands accept IDs, unique prefixes and slugs. Use `--revision HASH` to reject a change if the source has moved on since you read it. In JSON, `.result.relation` gives the verb and `.result.changed` tells you whether Lorebin saved a change. Previews and repeated links leave the source unchanged.
+Both commands accept IDs, unique prefixes and slugs. Use `--revision HASH` to reject a change if the source has moved on since you read it. In JSON, `.result.relation` gives the verb, `.result.properties` shows any link properties and `.result.changed` tells you whether Lorebin saved a change. Previews and repeated links leave the source unchanged.
 
-You can also link a new memory as you create it. The task below implements the rule. If the importer starts streaming rows, follow the impact of the change from the fact through the rule to the task.
+### Read a trace
+
+You can link a new memory as you create it. The task below implements the rule. If the importer starts streaming rows, start at the fact that changed to see which rule and task to review.
 
 ```sh
 lorebin add "Split large imports" --link batch-limit
-lorebin show retained --impact
-lorebin show batch-limit --explain
-lorebin show retained --relation assumes
+lorebin show retained --trace
 ```
 
-`--impact` follows a change. `--explain` follows the reasons behind a memory. Each trace shows the first link that reached each memory in its original direction. A trace follows a `source` link only from the memory you name and stops there, because `source` says where a memory came from and not whether it depends on it. To follow the whole chain of sources, add `--relation source` to either option. Use `--depth` to limit the number of steps. Use `--relation` on its own for direct neighbors in either direction.
+**One step crosses one link.** The trace starts at the fact, at depth 0. The rule is one step away because it assumes the fact. The task is two steps away because it implements the rule. If you start at the rule instead, the fact and the task are both one step away.
+
+`--trace` follows the 16 typed relations in both directions. The tree shows each memory once, on the first shortest path to it. The arrow shows the saved direction. Read `→` from parent to child and `←` from child to parent. For example, `← implements` beside the task means the task implements its parent rule.
+
+Add `--brief` for just the IDs, types and step counts.
+
+```sh
+lorebin show retained --trace --brief
+```
+
+```text
+796ykrtnz09m          [fact]     Starting memory
+│
+└── bjfv7aw3enar      [rule]     1 step
+    └── cy0en8z25kyn  [task]     2 steps
+```
+
+By default Lorebin follows up to two steps and shows up to 30 memories, including the starting memory. Use `--depth 1` for direct neighbors or `--depth 0` for the starting memory alone. Use `--limit N` to change how many memories appear.
+
+Use `lorebin show retained --relation assumes` to find rules that assume the fact. Combine `--relation` with `--trace` to filter every step. To follow citations, specify the reference, for example `--trace --relation based-on`.
+
+Use `--quiet` for IDs only. With `--json`, each entry in `.result.matches` gives the memory's `depth` and the link that led to it in `via`. The starting memory has no incoming step. Read `via.source`, `via.relation`, `via.target` and any `via.properties` in the saved direction. Check `.result.omitted` to see how many memories fell outside the limit.
 
 ### Choose a verb
 
@@ -206,9 +227,28 @@ Run `lorebin link --help` for the defaults. Read from the source row to the targ
 | Fact | informs | guides | qualifies | explains |
 | Note | assesses | prompts | supports | revisits |
 
-A task linked to another task must wait for the target to close. Lorebin rejects cycles of `requires`, `extends` or `supersedes` links. A rule that extends a broader rule on the same subject takes precedence when its narrower conditions match. Otherwise both rules apply. Such an exception needs the same data fields and value types as the rule it extends, so a script can read either answer from `resolve` the same way. Lorebin also compares the types inside nested objects and lists. A fact **qualifies** another fact by adding a condition or limit. A note **revisits** an earlier observation, whether or not the results agree.
+A task linked to another task must wait for the target to close. Lorebin rejects cycles in task prerequisites, rule extensions and chains of replacements.
 
-Supply a verb when you mean something else. For example, `lorebin link batch-limit based-on retained` records a citation. If both links exist, use `lorebin unlink batch-limit based-on retained` to remove only the citation. Use `contradicts` for any two memories that cannot both be true. For example, a note can dispute a task's result with `lorebin link NOTE contradicts TASK`.
+A rule that extends a broader rule on the same subject takes precedence when its narrower conditions match. Otherwise both rules apply. Such an exception needs the same data fields and value types as the rule it extends, so a script can read either answer from `resolve` the same way. Lorebin also compares the types inside nested objects and lists.
+
+A fact **qualifies** another fact by adding a condition or limit. A note **revisits** an earlier observation, whether or not the results agree.
+
+### Refine a link
+
+| Command | Meaning |
+| --- | --- |
+| `lorebin link FACT OTHER_FACT --contradicts` | The facts conflict. You can discover the conflict from either fact. |
+| `lorebin link NEW OLD --supersedes` | The new memory replaces the old one. Both must be notes, facts or rules of the same type with the same subject and conditions. |
+| `lorebin link RULE FACT --constraint` | The rule assumes the fact as a limit it must respect. |
+| `lorebin link NOTE FACT@HASH` | The note supports the specified revision of the fact. |
+
+Flags update the existing link. A fact can both contradict and replace another fact. Use `lorebin link NEW OLD --contradicts --supersedes` to record both properties. Lorebin saves them in the order `+contradicts+supersedes` on a single `QUALIFIES` target. Use `lorebin unlink NEW OLD --supersedes` to clear just the replacement property. Use `lorebin unlink NEW OLD` to remove the whole link.
+
+When creating a memory, pass the target after the flag, for example `lorebin add "Stay below the memory budget" --type rule --constraint retained`. Lorebin saves the property on the typed link. In Markdown that looks like `- ASSUMES: 796ykrtnz09m+constraint`.
+
+Run `lorebin doctor` after editing records by hand. It reports standalone `CONTRADICTS`, `SUPERSEDES` and `CONSTRAINED-BY` fields and tells you which typed link can carry the property. Check both memory types before converting an old entry.
+
+Keep citations separate when you only need to identify a source. For example, `lorebin link batch-limit based-on retained` cites the fact without asserting a new typed relation. If both links exist, use `lorebin unlink batch-limit based-on retained` to remove only the citation.
 
 Use `lorebin link FACT based-on NOTE@HASH` to cite an exact revision. When the note changes, traces skip the newer revision. Read the original with `lorebin show NOTE --revision HASH`. If several citations match, use `lorebin unlink FACT based-on NOTE@HASH` to remove one pin.
 

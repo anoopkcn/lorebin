@@ -28,7 +28,7 @@ const preview = @import("preview.zig");
 const recall_query = @import("recall_query.zig");
 const retrieval = @import("retrieval.zig");
 const Result = retrieval.Result;
-const schema_version: c_int = 20;
+const schema_version: c_int = 22;
 const min_staged_hits = 128;
 const max_tag_rows: usize = 2048;
 
@@ -560,7 +560,7 @@ pub fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool)
         \\), wanted(doc) AS (
         \\  SELECT doc FROM neighbors
         \\  UNION SELECT l.doc FROM wanted w JOIN records s ON s.doc = w.doc
-        \\    JOIN links l ON l.target = s.id WHERE l.kind = 'SUPERSEDES'
+        \\    JOIN links l ON l.target = s.id WHERE l.supersedes
         \\)
     ;
     const text_hits = if (staged)
@@ -732,7 +732,7 @@ pub fn open(path: [:0]const u8, mode: sqlite.Mode) !struct { db: *sql.sqlite3, c
         \\CREATE TABLE sections(doc INTEGER, position INTEGER, heading TEXT, level INTEGER, start INTEGER, body INTEGER, end INTEGER, PRIMARY KEY(doc, position)) WITHOUT ROWID;
         \\CREATE TABLE files(doc INTEGER, position INTEGER, path TEXT, PRIMARY KEY(doc, position)) WITHOUT ROWID;
         \\CREATE TABLE tags(doc INTEGER, position INTEGER, tag TEXT, PRIMARY KEY(doc, position)) WITHOUT ROWID;
-        \\CREATE TABLE links(doc INTEGER, position INTEGER, kind TEXT, target TEXT, line INTEGER,revision TEXT, PRIMARY KEY(doc, position)) WITHOUT ROWID;
+        \\CREATE TABLE links(doc INTEGER, position INTEGER, kind TEXT, target TEXT, line INTEGER, revision TEXT, supersedes INTEGER, contradicts INTEGER, is_constraint INTEGER, PRIMARY KEY(doc, position)) WITHOUT ROWID;
         \\PRAGMA user_version = {d};
     , .{schema_version}));
     return .{ .db = handle, .created = true };
@@ -747,7 +747,7 @@ pub fn commit(db: *sql.sqlite3) !void {
         \\CREATE INDEX IF NOT EXISTS records_updated ON records(updated, id);
         \\CREATE INDEX IF NOT EXISTS files_path ON files(path, doc);
         \\CREATE INDEX IF NOT EXISTS links_target ON links(target, doc);
-        \\CREATE INDEX IF NOT EXISTS links_supersedes ON links(target, doc) WHERE kind = 'SUPERSEDES';
+        \\CREATE INDEX IF NOT EXISTS links_supersedes ON links(target, doc) WHERE supersedes;
         \\CREATE INDEX IF NOT EXISTS records_slug ON records(slug) WHERE slug IS NOT NULL;
         \\CREATE INDEX IF NOT EXISTS records_kind_status ON records(kind, status);
         \\CREATE INDEX IF NOT EXISTS tags_tag ON tags(tag, doc);
@@ -867,7 +867,7 @@ test "list states agree with and without the index" {
     const review = try project.createRecord(null, "Review", .task, "");
     const publish = try project.createRecord(null, "Publish", .task, try arena.print("- DEPENDS-ON: {s}\n", .{review.id}));
     const original = try project.createRecord(null, "Original", .fact, "");
-    const supersedes = try arena.print("- SUPERSEDES: {s}\n", .{original.id});
+    const supersedes = try arena.print("- QUALIFIES: {s}+supersedes\n", .{original.id});
     _ = try project.createRecord(null, "Replacement", .fact, supersedes);
     _ = try project.createRecord(null, "Other replacement", .fact, supersedes);
     const closed = try project.createRecord(null, "Prepare", .task, "");
@@ -998,7 +998,7 @@ test "file recall ranks links and replacements before loading selected bodies" {
     const note = try project.createRecord(null, "Replay", .note, "- DATA: {\"ticks\":123}\n");
     const old = try project.createRecord(null, "Previous", .rule, "- FILES: settings\n");
     const choice = try project.createRecord(null, "Current", .rule, try project.arena.print(
-        "- FILES: settings\n- SUPERSEDES: {s}\n- BASED-ON: {s}\n",
+        "- FILES: settings\n- EXTENDS: {s}+supersedes\n- BASED-ON: {s}\n",
         .{ old.id, note.id },
     ));
     _ = try sync.refresh(project, &.{});

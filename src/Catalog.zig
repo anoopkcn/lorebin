@@ -241,6 +241,7 @@ pub const Loader = struct {
 
 const Node = struct {
     path: Str,
+    revision: Str,
     domain: Record.Domain,
     choice: ?Str,
     unapproved: bool,
@@ -283,7 +284,7 @@ const Node = struct {
         const links = try arena.dupe(Record.Link, record.links);
         for (links) |*link| {
             link.target = try arena.dupe(u8, link.target);
-            if (link.revision) |rev| link.revision = try arena.dupe(u8, rev);
+            if (link.properties.revision) |rev| link.properties.revision = try arena.dupe(u8, rev);
         }
         const unknown = try arena.dupe(Record.UnknownField, record.unknown);
         for (unknown) |*field| {
@@ -308,6 +309,7 @@ const Node = struct {
             .report = report,
             .violation = if (compliance) |v| v == .string and mem.eql(u8, v.string, "violation") else false,
             .path = try arena.dupe(u8, record.summary.path),
+            .revision = try arena.dupe(u8, record.summary.revision),
             .domain = try record.domain().copy(arena),
             .choice = if (record.summary.type == .rule and record.subject != null) try arena.dupe(u8, record.content.data.bytes) else null,
             .unapproved = Record.isUnapproved(record.summary.status),
@@ -347,7 +349,7 @@ pub fn validateEdit(project: Project, previous: Record, current: Record) !void {
         for (records.keys(), records.values()) |other, record| {
             for (record.links) |link| {
                 if (!mem.eql(u8, link.target, id)) continue;
-                if (record.domain.issue(link.kind, current.domain())) |reason| {
+                if (record.domain.issue(link, current.domain())) |reason| {
                     @import("terminal.zig").diagnostic(.red, "Change would invalidate {s} ({s}).", .{ other, reason });
                     return error.InvalidInput;
                 }
@@ -358,12 +360,12 @@ pub fn validateEdit(project: Project, previous: Record, current: Record) !void {
 }
 
 fn validateAcyclic(project: Project, previous: Record, links: []const Record.Link) !void {
-    for (acyclic) |kind| {
+    for (std.enums.values(Cycle)) |kind| {
         var seen: std.StringArrayHashMapUnmanaged(void) = .empty;
         for (links) |link| {
-            if (link.kind != kind) continue;
+            if (!kind.matches(link)) continue;
             for (previous.links) |old| {
-                if (old.kind == kind and mem.eql(u8, old.target, link.target)) break;
+                if (kind.matches(old) and mem.eql(u8, old.target, link.target)) break;
             } else try seen.put(project.arena, link.target, {});
         }
         if (seen.count() == 1 and (cachedAcyclic(project, previous.summary.id, seen.keys()[0], kind) catch false)) continue;
@@ -376,20 +378,21 @@ fn validateAcyclic(project: Project, previous: Record, links: []const Record.Lin
             }
             const record = try project.readIfPresent(next) orelse continue;
             for (record.links) |link| {
-                if (link.kind == kind) try seen.put(project.arena, link.target, {});
+                if (kind.matches(link)) try seen.put(project.arena, link.target, {});
             }
         }
     }
 }
 
-fn cachedAcyclic(project: Project, source: Str, target: Str, kind: Record.Relation) !bool {
+fn cachedAcyclic(project: Project, source: Str, target: Str, kind: Cycle) !bool {
     const db = try index.openSnapshot(project);
     defer _ = sql.sqlite3_close(db);
     const rows = try sqlite.prepare(db,
         \\WITH RECURSIVE reachable(id) AS (
         \\  VALUES(?1)
         \\  UNION SELECT links.target FROM reachable
-        \\  JOIN records USING(id) JOIN links USING(doc) WHERE links.kind=?2
+        \\  JOIN records USING(id) JOIN links USING(doc)
+        \\  WHERE links.kind=?2 OR (?2='SUPERSEDES' AND links.supersedes AND links.kind!='EXTENDS')
         \\)
         \\SELECT id, stamp FROM reachable LEFT JOIN records USING(id)
     );
@@ -409,7 +412,27 @@ fn cachedAcyclic(project: Project, source: Str, target: Str, kind: Record.Relati
     return true;
 }
 
-const acyclic = [_]Record.Relation{ .@"DEPENDS-ON", .SUPERSEDES, .EXTENDS };
+const Cycle = enum {
+    @"DEPENDS-ON",
+    EXTENDS,
+    SUPERSEDES,
+
+    fn matches(cycle: Cycle, link: Record.Link) bool {
+        return switch (cycle) {
+            .@"DEPENDS-ON" => link.kind == .@"DEPENDS-ON",
+            .EXTENDS => link.kind == .EXTENDS,
+            .SUPERSEDES => link.properties.supersedes and link.kind != .EXTENDS,
+        };
+    }
+
+    fn verb(cycle: Cycle) Str {
+        return switch (cycle) {
+            .@"DEPENDS-ON" => "requires",
+            .EXTENDS => "extends",
+            .SUPERSEDES => "supersedes",
+        };
+    }
+};
 
 const Problem = struct {
     path: Str,
@@ -447,11 +470,20 @@ fn review(arena: mem.Allocator, records: Graph, history: Replacements) ![]const 
             if (link.kind.isSource()) flags[i].supported = true;
             const j = records.getIndex(link.target) orelse continue;
             const other = &records.values()[j];
-            if (other.unapproved or i == j or record.domain.issue(link.kind, other.domain) != null) continue;
+            if (other.unapproved or i == j or record.domain.issue(link, other.domain) != null) continue;
+            if (link.kind == .SUPPORTS) {
+                if (link.properties.revision) |rev| if (!mem.eql(u8, rev, other.revision)) continue;
+            }
             if (link.kind == .TESTS) flags[i].is_test_task = true;
             if (history.forId(link.target).len != 0) {
                 if (link.kind == .ASSUMES) try advice.append(arena, .{ .id = id, .kind = .superseded_assumption, .reason = "Rule assumes a superseded fact", .target = link.target });
                 continue;
+            }
+            if (link.properties.contradicts) {
+                const listed = j < i and for (other.links) |back| {
+                    if (back.properties.contradicts and mem.eql(u8, back.target, id)) break true;
+                } else false;
+                if (!listed) try advice.append(arena, .{ .id = id, .kind = .contradiction, .reason = "Contradicts another current memory", .target = link.target });
             }
             switch (link.kind) {
                 .SUPPORTS => flags[j].supported = true,
@@ -461,12 +493,6 @@ fn review(arena: mem.Allocator, records: Graph, history: Replacements) ![]const 
                 .PRODUCES => flags[i].has_result_note = true,
                 .SOURCE => if (record.report and record.domain.kind == .note and other.domain.kind == .task) {
                     flags[j].has_result_note = true;
-                },
-                .CONTRADICTS => {
-                    const listed = j < i and for (other.links) |back| {
-                        if (back.kind == .CONTRADICTS and mem.eql(u8, back.target, id)) break true;
-                    } else false;
-                    if (!listed) try advice.append(arena, .{ .id = id, .kind = .contradiction, .reason = "Contradicts another current memory", .target = link.target });
                 },
                 .ASSESSES => if (record.violation) {
                     try advice.append(arena, .{ .id = id, .kind = .violation, .reason = "Note reports a violation of the rule", .target = link.target });
@@ -512,6 +538,7 @@ fn review(arena: mem.Allocator, records: Graph, history: Replacements) ![]const 
 }
 
 fn fieldIssue(arena: mem.Allocator, records: Graph, path: Str, field: Record.UnknownField) !?Problem {
+    if (field.retiredLink()) |reason| return .{ .path = path, .line = field.line, .reason = reason };
     if (field.correction()) |name|
         return .{ .path = path, .line = field.line, .reason = try arena.print("unknown field '{s}', did you mean '{s}'?", .{ field.key, name }) };
     var values = mem.tokenizeAny(u8, field.value, ", \t");
@@ -550,14 +577,14 @@ pub fn diagnose(refs: *Registry.References, include_advice: bool) !Report {
             if (link.kind == .ORIGIN and record.from_suggestion) continue;
             const target = records.getPtr(link.target);
             if (target) |other| {
-                if (link.kind.checksTarget() and mem.eql(u8, id, link.target) and link.kind != .SUPERSEDES and link.kind != .@"DEPENDS-ON") {
+                if (link.kind.typed() != null and mem.eql(u8, id, link.target) and !link.properties.supersedes and link.kind != .@"DEPENDS-ON") {
                     try issues.append(arena, .at(record, link, "A link requires two different memories"));
-                } else if (record.domain.issue(link.kind, other.domain)) |reason| {
+                } else if (record.domain.issue(link, other.domain)) |reason| {
                     try issues.append(arena, .at(record, link, reason));
-                } else if (link.kind == .SUPERSEDES and !record.unapproved)
+                } else if (link.properties.supersedes and !record.unapproved)
                     try history.add(arena, id, link.target, record.domain.kind);
             }
-            if (link.kind == .SUPERSEDES and record.unapproved)
+            if (link.properties.supersedes and record.unapproved)
                 try issues.append(arena, .at(record, link, "unapproved record cannot supersede"));
             if (target != null) continue;
             const ref = Project.qualified(link.target) orelse {
@@ -612,7 +639,7 @@ pub fn diagnose(refs: *Registry.References, include_advice: bool) !Report {
         }
     }
     const marks = try arena.alloc(Visit, records.count());
-    for (acyclic) |kind| {
+    for (std.enums.values(Cycle)) |kind| {
         @memset(marks, .unseen);
         for (marks, 0..) |mark, i| {
             if (mark == .unseen) try visit(arena, records, i, kind, marks, &issues);
@@ -621,11 +648,11 @@ pub fn diagnose(refs: *Registry.References, include_advice: bool) !Report {
     return .{ .issues = issues.items, .advice = if (include_advice) try review(arena, records, replacements) else &.{} };
 }
 
-fn visit(arena: mem.Allocator, records: Graph, i: usize, kind: Record.Relation, marks: []Visit, issues: *std.ArrayList(Problem)) !void {
+fn visit(arena: mem.Allocator, records: Graph, i: usize, kind: Cycle, marks: []Visit, issues: *std.ArrayList(Problem)) !void {
     marks[i] = .visiting;
     const record = &records.values()[i];
     for (record.links) |link| {
-        if (link.kind != kind) continue;
+        if (!kind.matches(link)) continue;
         const j = records.getIndex(link.target) orelse continue;
         if (kind == .@"DEPENDS-ON" and records.values()[j].domain.kind != .task) continue;
         switch (marks[j]) {
@@ -703,7 +730,7 @@ test "cached dependency paths reject cycles and recheck every file before accept
     }.now;
     later.io.vtable = &table;
     _ = try @import("sync.zig").refresh(later, &.{});
-    const kind = Record.Relation.@"DEPENDS-ON";
+    const kind = Cycle.@"DEPENDS-ON";
     try testing.expect(try cachedAcyclic(later, source.id, target.id, kind));
     try testing.expect(!try cachedAcyclic(later, leaf.id, target.id, kind));
     try validateEdit(later, current, proposed);

@@ -16,7 +16,7 @@ pub const inserts = Queries.init(.{
     .sections = "INSERT INTO sections VALUES (?,?,?,?,?,?,?)",
     .files = "INSERT INTO files VALUES (?,?,?)",
     .tags = "INSERT INTO tags VALUES (?,?,?)",
-    .links = "INSERT INTO links VALUES (?,?,?,?,?,?)",
+    .links = "INSERT INTO links VALUES (?,?,?,?,?,?,?,?,?)",
 });
 
 pub const selects = Queries.init(.{
@@ -27,8 +27,17 @@ pub const selects = Queries.init(.{
     .sections = "SELECT heading, level, start, body, end FROM sections WHERE doc = ? ORDER BY position",
     .files = "SELECT path FROM files WHERE doc = ? ORDER BY position",
     .tags = "SELECT tag FROM tags WHERE doc = ? ORDER BY position",
-    .links = "SELECT kind, target, line, revision FROM links WHERE doc = ? ORDER BY position",
+    .links = "SELECT kind, target, line, supersedes, contradicts, is_constraint, revision FROM links WHERE doc = ? ORDER BY position",
 });
+
+pub fn readLinkProperties(arena: std.mem.Allocator, stmt: Statement, first: c_int) !Record.LinkProperties {
+    return .{
+        .supersedes = sql.sqlite3_column_int(stmt, first) != 0,
+        .contradicts = sql.sqlite3_column_int(stmt, first + 1) != 0,
+        .constraint = sql.sqlite3_column_int(stmt, first + 2) != 0,
+        .revision = try optionalText(arena, stmt, first + 3),
+    };
+}
 
 pub const Rows = struct {
     statements: std.EnumArray(Table, Statement),
@@ -77,7 +86,7 @@ pub const Rows = struct {
         }
         for (record.files, 0..) |file, i| try sqlite.run(rows.statements.get(.files), .{ doc, i, file });
         for (record.tags, 0..) |tag, i| try sqlite.run(rows.statements.get(.tags), .{ doc, i, tag });
-        for (record.links, 0..) |link, i| try sqlite.run(rows.statements.get(.links), .{ doc, i, @tagName(link.kind), link.target, link.line, link.revision });
+        for (record.links, 0..) |link, i| try sqlite.run(rows.statements.get(.links), .{ doc, i, @tagName(link.kind), link.target, link.line, link.properties.revision, @intFromBool(link.properties.supersedes), @intFromBool(link.properties.contradicts), @intFromBool(link.properties.constraint) });
     }
 
     fn select(rows: Rows, table: Table, doc: i64) !Statement {
@@ -100,10 +109,10 @@ pub const Rows = struct {
         var list: std.ArrayList(Record.Link) = .empty;
         while (try sqlite.step(edges)) {
             try list.append(arena, .{
-                .kind = std.meta.stringToEnum(Record.Relation, try sqlite.column(edges, 0)) orelse return error.CorruptIndex,
+                .kind = std.meta.stringToEnum(Record.LinkField, try sqlite.column(edges, 0)) orelse return error.CorruptIndex,
                 .target = try text(arena, edges, 1),
                 .line = try number(edges, 2),
-                .revision = try optionalText(arena, edges, 3),
+                .properties = try readLinkProperties(arena, edges, 3),
             });
         }
         return list.items;

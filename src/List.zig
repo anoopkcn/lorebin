@@ -163,7 +163,7 @@ pub fn assessment(list: List, arena: mem.Allocator, check: Assessment) !void {
 
 pub fn links(list: List, arena: mem.Allocator, items: []const Record.Link) !void {
     for (items) |link| switch (link.kind) {
-        inline else => |kind| try list.idField(kind.name(.label), try link.reference(arena)),
+        inline else => |kind| try list.idField(kind.name(.label), try link.display(arena)),
     };
 }
 

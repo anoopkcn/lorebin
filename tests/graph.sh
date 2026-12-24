@@ -45,7 +45,9 @@ finding=$("$bin" add --type fact 'Large batches drop rows' --subject "$subject" 
 reject edit limit --data false
 constraint=$("$bin" add 'No loss' --type fact --subject "$subject" --data '{"rejected":0}' --slug lossless)
 old=$("$bin" add 'Old driver' --type rule --subject "$subject" --context driver=1 --data '{"limit":32}')
-default=$("$bin" add 'Normal traffic' --type rule --subject "$subject" --context driver=2 --data '{"limit":16}' --based-on limit --constrained-by lossless --slug normal)
+default=$("$bin" add 'Normal traffic' --type rule --subject "$subject" --context driver=2 --data '{"limit":16}' --based-on limit --constraint lossless --slug normal)
+"$bin" link replay limit >/dev/null
+"$bin" link normal limit >/dev/null
 recheck='Review uniform batching after 11 consecutive clean days and operations approval.'
 special=$("$bin" add 'Priority traffic' --type rule --subject "$subject" --context lane=priority --context driver=2 --data '{"limit":4}' --extends normal --slug priority --rationale "Bound latency." --recheck "$recheck" --file priority.json)
 "$bin" add --type fact 'Other subsystem' --subject sender2.batch_size >/dev/null
@@ -65,7 +67,7 @@ for args in 'list --ready' 'list --type task'; do
     test "$(cat output)" = "$work  [task]  Investigate batching · investigate"
 done
 printf '%s\n' "$work  [open task]" '  Title:            Investigate batching' '  Slug:             investigate' >header
-for args in 'recall batching' 'show --handoff investigate' 'show investigate --evidence' 'recall --broad --local batching --full' 'show investigate --explain'; do
+for args in 'recall batching' 'show --handoff investigate' 'show investigate --evidence' 'recall --broad --local batching --full'; do
     "$bin" $args >output 2>diagnostics
     test ! -s diagnostics
     head -n 3 output | cmp - header
@@ -88,11 +90,11 @@ test ! -e unexpected
 "$bin" show lossless | grep -A1 -Fx 'Data' | grep -Fxq '  {"rejected":0}'
 "$bin" show normal >output
 grep -A1 -Fx 'Based on' output | grep -Fxq "  $finding"
-grep -A1 -Fx 'Constrained by' output | grep -Fxq "  $constraint"
-for args in 'show normal --explain' 'recall sender.batch_size --limit 20' 'resolve sender.batch_size --context driver=2 --context lane=normal'; do
+grep -A1 -Fx 'Assumes' output | grep -Fxq "  $constraint (constraint)"
+for args in 'show priority --relation extends' 'recall sender.batch_size --limit 20' 'resolve sender.batch_size --context driver=2 --context lane=normal'; do
     "$bin" $args >output
     grep -Fxq "  Based on:         $finding" output
-    grep -Fxq "  Constrained by:   $constraint" output
+    grep -Fxq "  Assumes:          $constraint (constraint)" output
 done
 "$bin" recall --broad --local batching --full >output
 test "$(grep -Fc 'Passage:          Investigate batching' output)" = 0
@@ -104,8 +106,8 @@ test "$(grep -Fc 'Investigate batching' output)" = 1
 "$bin" list --type task --json | jq -e '.result == []' >/dev/null
 "$bin" resolve "$subject" --context driver=1 --json | jq -e --arg old "$old" '.result | .data.limit==32 and .ids==[$old]' >/dev/null
 "$bin" resolve "$subject" --context driver=2 --context lane=normal --json | jq -e --arg id "$default" '.result | .data.limit==16 and .ids==[$id] and .candidates[0].record.id==$id' >/dev/null
-"$bin" recall "$subject" --context driver=2 --context lane=normal --limit 3 --json | jq -e --arg decision "$default" --arg why "$finding" --arg measurement "$obs" '
-    .result | [.matches[].record.id] == [$decision, $why, $measurement] and .omitted == 4' >/dev/null
+"$bin" recall "$subject" --context driver=2 --context lane=normal --limit 4 --json | jq -e --arg decision "$default" --arg why "$finding" --arg constraint "$constraint" --arg measurement "$obs" '
+    .result | [.matches[].record.id] == [$decision, $why, $constraint, $measurement] and .omitted == 3' >/dev/null
 "$bin" resolve "$subject" --context driver=2 --json | jq -e '.result | .status=="unknown" and .data==null and .missing==["lane"]' >/dev/null
 "$bin" recall "$subject" --context driver=2 --limit 1 --json | jq -e --arg id "$special" '
     .result | .matches[0].record.id==$id and (.resolution | .status=="unknown" and .data==null and .missing==["lane"])' >/dev/null
@@ -130,7 +132,7 @@ for args in 'show priority' 'show priority --brief'; do
     grep -A1 -Fx 'Data' output | grep -Fxq '  {"limit":4}'
     grep -A1 -Fx 'Rationale' output | grep -Fxq '  Bound latency.'
 done
-for args in 'show priority --explain' 'recall --subject sender.batch_size' 'recall --brief --file priority.json' 'resolve sender.batch_size --context driver=2 --context lane=priority'; do
+for args in 'show normal --relation extends' 'recall --subject sender.batch_size' 'recall --brief --file priority.json' 'resolve sender.batch_size --context driver=2 --context lane=priority'; do
     "$bin" $args >output
     test "$(grep -Fc "$recheck" output)" = 1
     grep -Fxq "  Recheck:          $recheck" output
@@ -141,23 +143,23 @@ done
 "$bin" recall --brief --file priority.json --json | jq -e --arg rule "$recheck" '.result.matches[0] | .content.recheck == $rule and (.omitted_context | not) and all(.passages[]; .text != $rule)' >/dev/null
 "$bin" recall --file priority.json --max-bytes 16 --json | jq -e '.result.matches[0] | .omitted_context and .content.recheck == null and .content.data.limit == 4' >/dev/null
 "$bin" recall --file priority.json --max-bytes 16 | grep -q 'More context'
-"$bin" show priority --explain --json >reasons
+"$bin" show priority --trace --depth 4 --json >reasons
 "$bin" recall "$subject" --context driver=2 --dependency driver=3 --json | jq -e --arg id "$obs" '.result.matches | any(.record.id==$id and .applicability=="matches" and .check.status=="changed")' >/dev/null
-"$bin" show priority --explain --dependency driver=3 --json | jq -e --arg id "$obs" '.result.matches | any(.record.id==$id and .check.status=="changed")' >/dev/null
+"$bin" show priority --trace --depth 4 --dependency driver=3 --json | jq -e --arg id "$obs" '.result.matches | any(.record.id==$id and .check.status=="changed")' >/dev/null
 jq -e --arg w "$work" --arg obs "$obs" --arg f "$finding" --arg c "$constraint" --arg d "$default" --arg p "$special" '.result.matches | map(.record.id) | sort == ([$w,$obs,$f,$c,$d,$p] | sort)' reasons >/dev/null
-"$bin" show investigate --impact --json | jq -e --arg id "$special" '.result.matches | any(.record.id==$id and .depth==4)' >/dev/null
-"$bin" show priority --explain --depth 0 --json | jq -e '.result.matches|length==1' >/dev/null
-"$bin" show priority --explain --limit 2 --json | jq -e '.result.omitted==4' >/dev/null
-"$bin" link replay based-on priority >/dev/null
-"$bin" show priority --explain --json | jq -e '.result.matches|length==6' >/dev/null
-"$bin" unlink replay based-on priority >/dev/null
+"$bin" show investigate --trace --depth 4 --json | jq -e --arg id "$special" '.result.matches | any(.record.id==$id and .depth==4)' >/dev/null
+"$bin" show priority --trace --depth 0 --json | jq -e '.result.matches|length==1' >/dev/null
+"$bin" show priority --trace --depth 4 --limit 2 --json | jq -e '.result.omitted==4' >/dev/null
+"$bin" link replay priority >/dev/null
+"$bin" show priority --trace --depth 4 --json | jq -e '.result.matches|length==6' >/dev/null
+"$bin" unlink replay priority >/dev/null
 "$bin" recall "$subject" --json >before
-"$bin" show priority --explain --json >reasons
+"$bin" show priority --trace --depth 4 --json >reasons
 mv .lorebin/cache "$tmp/old-index"
 : >.lorebin/cache
 "$bin" recall "$subject" --json | cmp - before
 "$bin" resolve "$subject" --context driver=2 --context lane=priority --json | cmp - resolved
-"$bin" show priority --explain --json | cmp - reasons
+"$bin" show priority --trace --depth 4 --json | cmp - reasons
 mv .lorebin/cache "$tmp/blocked"
 "$bin" sync >/dev/null
 "$bin" recall "$subject" --json | cmp - before
@@ -170,7 +172,7 @@ mv .lorebin/cache "$tmp/blocked"
 "$bin" add --type fact 'Receipt duplicate' --slug receipts --evidence 'This passage exceeds a tiny budget and should stay out of JSON.' >/dev/null
 "$bin" recall "Receipt duplicate" --max-bytes 18 --json | jq -e '.result.matches | length==1 and .[0].omitted_context and .[0].content.evidence==null' >/dev/null
 reject add bad --type rule --subject "$subject" --context driver=2 --context lane=x --supersedes normal
-reject add bad --type rule --subject "$subject" --constrained-by replay
+reject add bad --type rule --subject "$subject" --constraint replay
 reject add bad --type rule --extends limit
 reject add bad --type note --data null
 reject add bad --type note --metric value=1e9999
@@ -194,7 +196,7 @@ if "$bin" doctor --json >issues; then exit 1; fi
 jq -e '.result | length==1 and .[0].reason=="competing current rule"' issues >/dev/null
 merged=$("$bin" add 'Approved reconciliation' --type rule --subject "$subject" --context driver=2 --context lane=priority --data '{"limit":6}' --extends normal --supersedes "$peer" --supersedes priority)
 "$bin" show "$merged" --brief --json | jq -e '.result.record.conflicts_with == null' >/dev/null
-reject link priority supersedes "$merged"
+reject link priority "$merged" --supersedes
 reject edit "$merged" --context lane=normal
 "$bin" resolve "$subject" --context driver=2 --context lane=priority --json | jq -e --arg rule "$recheck" '.result | .status=="resolved" and .data.limit==6 and all(.candidates[]; .content.recheck != $rule or .lifecycle == "superseded")' >/dev/null
 "$bin" resolve "$subject" --context driver=2 --context lane=normal | grep -q '^sender.batch_size  \[resolved\]        {"limit":16}$'

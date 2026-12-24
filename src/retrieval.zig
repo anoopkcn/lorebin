@@ -225,7 +225,7 @@ pub fn rank(arena: mem.Allocator, entries: Candidates, replacements: Replacement
         for (source.links) |link| {
             const target = entries.getPtr(link.target) orelse continue;
             if (source == target) continue;
-            if (link.revision) |rev| if (!mem.eql(u8, rev, target.revision)) continue;
+            if (link.properties.revision) |rev| if (!mem.eql(u8, rev, target.revision)) continue;
             target.referenced = true;
             if (!source.direct and !target.direct) continue;
             if (source.priority == .none) source.priority = .linked;

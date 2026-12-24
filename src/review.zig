@@ -541,8 +541,8 @@ test "line evidence follows current replacements, orders ties and shares one byt
     const alloc = project.arena;
     try project.root.writeFile(io, .{ .sub_path = "code", .data = "flushCache();" });
     const old = try project.createRecord(null, "Original", .fact, "\nUse flushCache before every write.\n");
-    const middle = try project.createRecord(null, "Intermediate", .fact, try alloc.print("- SUPERSEDES: {s}\n\nAnother plan.\n", .{old.id}));
-    const current = try project.createRecord(null, "Latest", .fact, try alloc.print("- SUPERSEDES: {s}\n\nWait until shutdown.\n", .{middle.id}));
+    const middle = try project.createRecord(null, "Intermediate", .fact, try alloc.print("- QUALIFIES: {s}+supersedes\n\nAnother plan.\n", .{old.id}));
+    const current = try project.createRecord(null, "Latest", .fact, try alloc.print("- QUALIFIES: {s}+supersedes\n\nWait until shutdown.\n", .{middle.id}));
     const body = "Call flushCache on exit.";
     const record = "# Stable\n\n- TYPE: fact\n- CREATED: 2026-12-01T00:00:00.000Z\n\n## Findings\n\n" ++ body ++ "\n";
     for ([_]Str{ "bbbbbbbbbbbb", "aaaaaaaaaaaa" }) |id| _ = try project.publish(null, id, record);

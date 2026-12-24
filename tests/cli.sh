@@ -69,12 +69,16 @@ grep -Fq '  doctor' reference
 grep -Fq 'VISUAL or EDITOR' help
 grep -Fq '  recall --similar ' reference
 grep -Fq '  show ID --evidence ' reference
+grep -Fq '  show ID --trace [--brief]' reference
+"$bin" show --trace --help >trace-help
+grep -Fq "One step crosses one link" trace-help
+"$bin" show --brief --trace -h | cmp - trace-help
 grep -Fq '  doctor --stale ' reference
 grep -Fq '  skill ' reference
 grep -Fq '  link SOURCE [VERB] TARGET' reference
 grep -Fq '  unlink SOURCE [VERB] TARGET' reference
 grep -Fq -- '--link TARGET' reference
-test "$(grep -Ec -- '--add-assumes|--remove-dependency|--infer-link|--explain --reverse' reference)" = 0
+test "$(grep -Ec -- '--add-assumes|--remove-dependency|--infer-link|--explain|--impact' reference)" = 0
 grep -Fq '  verification: [--verified ' reference
 "$bin" --root missing list --help --json | jq -e '.result | contains("--reverse")' >/dev/null
 expect_error 2 search cache
@@ -1891,10 +1895,10 @@ mkdir references
     "$bin" project --prefer moved >/dev/null
     "$bin" --root local doctor
 
-    printf '%s\n' "- SOURCE: p-bad/$id" "- DEPENDS-ON: $target" "- SUPERSEDES: $target" >>"local/$record"
+    printf '%s\n' "- SOURCE: p-bad/$id" "- DEPENDS-ON: $target" "- EXTENDS: $target+supersedes" >>"local/$record"
     expect_problems --root local --json
     jq -r '.result[].reason' issues | LC_ALL=C sort >reasons
-    printf '%s\n' "The 'requires' link must be local" "The 'supersedes' link must be local" "invalid qualified reference" | cmp - reasons
+    printf '%s\n' "The 'extends' link must be local" "The 'requires' link must be local" "invalid qualified reference" | cmp - reasons
 )
 
 mkdir connections
@@ -2268,8 +2272,8 @@ mkdir -p replacements/.lorebin
     expect_error 2 add "Change retention" --type fact --supersedes "$rule"
     followup=$("$bin" add "Check retention")
     mixed=$("$bin" add "Change retention" --type fact)
-    printf -- '- SUPERSEDES: %s\n' "$task" >>".lorebin/records/$followup/RECORD.md"
-    printf -- '- SUPERSEDES: %s\n' "$rule" >>".lorebin/records/$mixed/RECORD.md"
+    printf -- '- QUALIFIES: %s+supersedes\n' "$task" >>".lorebin/records/$followup/RECORD.md"
+    printf -- '- QUALIFIES: %s+supersedes\n' "$rule" >>".lorebin/records/$mixed/RECORD.md"
     suggestion=$("$bin" add "Keep three backups" --type rule --supersedes "$rule")
     printf -- '- STATUS: SUGGESTED\n' >>".lorebin/records/$suggestion/RECORD.md"
     draft=$("$bin" add "Restore from the cloud" --type fact --supersedes "$update")
@@ -2286,8 +2290,8 @@ mkdir -p replacements/.lorebin
     "$bin" recall --broad review --json | jq -e --arg task "$task" --arg followup "$followup" '
         [.result.matches[].record.id] == [$task, $followup]' >/dev/null
     sort >expected <<EOF
-.lorebin/records/$followup/RECORD.md:8: Tasks cannot use the 'supersedes' link $task
-.lorebin/records/$mixed/RECORD.md:7: The 'supersedes' link requires the same memory type $rule
+.lorebin/records/$followup/RECORD.md:8: The 'qualifies' link expects fact -> fact $task
+.lorebin/records/$mixed/RECORD.md:7: The 'qualifies' link expects fact -> fact $rule
 .lorebin/records/$suggestion/RECORD.md:6: unapproved record cannot supersede $rule
 .lorebin/records/$draft/RECORD.md:6: unapproved record cannot supersede $update
 EOF
@@ -2961,8 +2965,8 @@ mid=zzzzzzzzzzzz
 new=mmmmmmmmmmmm
 mkdir -p ".lorebin/records/$old" ".lorebin/records/$mid" ".lorebin/records/$new"
 printf '# Old deployment rules\n\n- TYPE: rule\n- CREATED: 2026-12-01T01:00:00.000Z\n' >".lorebin/records/$old/RECORD.md"
-printf '# Interim policy\n\n- TYPE: rule\n- CREATED: 2026-12-12T00:00:00.000Z\n- SUPERSEDES: %s\n' "$old" >".lorebin/records/$mid/RECORD.md"
-printf '# Current policy\n\n- TYPE: rule\n- CREATED: 2026-12-12T00:00:00.000Z\n- SUPERSEDES: %s\n\n## Policy\n\nUse containers.\n' "$mid" >".lorebin/records/$new/RECORD.md"
+printf '# Interim policy\n\n- TYPE: rule\n- CREATED: 2026-12-12T00:00:00.000Z\n- EXTENDS: %s+supersedes\n' "$old" >".lorebin/records/$mid/RECORD.md"
+printf '# Current policy\n\n- TYPE: rule\n- CREATED: 2026-12-12T00:00:00.000Z\n- EXTENDS: %s+supersedes\n\n## Policy\n\nUse containers.\n' "$mid" >".lorebin/records/$new/RECORD.md"
 "$bin" sync >/dev/null
 printf '%s\n' rule rule fact rule task >labels
 "$bin" list --records --all | cut -d '[' -f2 | cut -d ']' -f1 | cmp - labels
@@ -2983,11 +2987,11 @@ grep -q "Superseded by $new" warning
     and (.result.matches[0].passages | any(.text == "Use containers."))' >/dev/null
 "$bin" recall --broad containers --json | jq -e --arg new "$new" '
     [.result.matches[].record.id] == [$new]' >/dev/null
-printf -- '- SUPERSEDES: %s\n' "$new" >>".lorebin/records/$old/RECORD.md"
+printf -- '- EXTENDS: %s+supersedes\n' "$new" >>".lorebin/records/$old/RECORD.md"
 "$bin" sync "$old" >/dev/null
 "$bin" list --records --type rule --json | jq -e '.result | length == 3' >/dev/null
 expect_problems --json
-jq -e '[.result[].reason] == ["cycle in supersedes links"]' issues >/dev/null
+jq -e '[.result[].reason] == ["cycle in extends links"]' issues >/dev/null
 rm -rf ".lorebin/records/$old" ".lorebin/records/$mid" ".lorebin/records/$new"
 "$bin" sync "$old" "$mid" "$new" >/dev/null
 

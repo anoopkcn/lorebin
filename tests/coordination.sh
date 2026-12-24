@@ -106,7 +106,7 @@ reject 2 local_bin claim "$claim" --release --release --agent "$owner"
 reject 2 local_bin claim "$claim" --renew --review --agent "$owner"
 grep -Fq 'lorebin claim --help' err
 reject 2 local_bin show "$t" --history --references
-reject 2 local_bin show "$t" --explain --full
+reject 2 local_bin show "$t" --trace --full
 grep -Fq 'lorebin show --help' err
 reject 1 local_bin claim "$claim" --renew --agent wrong
 local_bin claim "$claim" --renew --agent "$owner" --lease 60 >/dev/null

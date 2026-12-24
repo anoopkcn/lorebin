@@ -267,7 +267,7 @@ pub fn creation(arena: mem.Allocator, rec: Record, actor: ?Str) !Action {
         for (rec.properties) |prop| if (mem.eql(u8, prop.key, "SENDER")) {
             name = prop.value;
         };
-        a.source = .{ .project_id = ref.project, .record_id = ref.id, .revision = link.revision, .name = name };
+        a.source = .{ .project_id = ref.project, .record_id = ref.id, .revision = link.properties.revision, .name = name };
         break;
     };
     return a;

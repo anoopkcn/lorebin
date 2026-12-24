@@ -5,6 +5,7 @@ const sql = @import("sqlite");
 const sqlite = @import("sqlite.zig");
 const Catalog = @import("Catalog.zig");
 const Record = @import("Record.zig");
+const metadata = @import("metadata.zig");
 const Str = []const u8;
 const Ids = std.StringArrayHashMapUnmanaged(void);
 
@@ -100,9 +101,10 @@ pub fn fromCatalog(catalog: Catalog) !Replacements {
         const newer = record.summary;
         if (newer.type == .task or Record.isUnapproved(newer.status)) continue;
         for (record.links) |link| {
-            if (link.kind != .SUPERSEDES) continue;
+            if (!link.properties.supersedes) continue;
             const older = catalog.records.get(link.target) orelse continue;
-            if (newer.type == older.summary.type) try graph.add(catalog.arena, newer.id, link.target, newer.type);
+            if (record.domain().issue(link, older.domain()) == null)
+                try graph.add(catalog.arena, newer.id, link.target, newer.type);
         }
     }
     var result = try graph.resolve(catalog.arena);
@@ -114,19 +116,39 @@ pub fn fromCatalog(catalog: Catalog) !Replacements {
     return result;
 }
 
+fn readDomain(arena: mem.Allocator, stmt: *sql.sqlite3_stmt, first: c_int, conditions: *sql.sqlite3_stmt) !Record.Domain {
+    try sqlite.check(sql.sqlite3_reset(conditions));
+    try sqlite.bindAll(conditions, .{sql.sqlite3_column_int64(stmt, first)});
+    return .{
+        .kind = std.meta.stringToEnum(Record.Kind, try sqlite.column(stmt, first + 1)) orelse return error.CorruptIndex,
+        .subject = try sqlite.optionalColumn(stmt, first + 2),
+        .conditions = (try metadata.readConditions(arena, conditions)).items,
+    };
+}
+
 pub fn readLinks(db: *sql.sqlite3, arena: mem.Allocator) !Replacements {
     const stmt = try sqlite.prepare(db,
-        \\SELECT r.id, l.target, r.status, r.kind FROM links l
+        \\SELECT r.id, l.target, r.status, l.kind, r.doc, r.kind, r.subject, old.doc, old.kind, old.subject FROM links l
         \\JOIN records r ON r.doc = l.doc JOIN records old ON old.id = l.target
-        \\WHERE l.kind = 'SUPERSEDES' AND r.kind != 'task' AND r.kind = old.kind
+        \\WHERE l.supersedes
         \\ORDER BY r.id, l.position
     );
     defer _ = sql.sqlite3_finalize(stmt);
+    const conditions = try sqlite.prepare(db, metadata.selects.get(.conditions));
+    defer _ = sql.sqlite3_finalize(conditions);
     var graph: Graph = .{};
     while (try sqlite.step(stmt)) {
         if (Record.isUnapproved(try sqlite.optionalColumn(stmt, 2))) continue;
-        const kind = std.meta.stringToEnum(Record.Kind, try sqlite.column(stmt, 3)) orelse return error.CorruptIndex;
-        try graph.add(arena, try sqlite.copyColumn(arena, stmt, 0), try sqlite.copyColumn(arena, stmt, 1), kind);
+        const newer = try readDomain(arena, stmt, 4, conditions);
+        const older = try readDomain(arena, stmt, 7, conditions);
+        const link = Record.Link{
+            .kind = std.meta.stringToEnum(Record.LinkField, try sqlite.column(stmt, 3)) orelse return error.CorruptIndex,
+            .target = try sqlite.copyColumn(arena, stmt, 1),
+            .line = 0,
+            .properties = .{ .supersedes = true },
+        };
+        if (newer.issue(link, older) == null)
+            try graph.add(arena, try sqlite.copyColumn(arena, stmt, 0), link.target, newer.kind);
     }
     return graph.resolve(arena);
 }
@@ -142,7 +164,6 @@ pub fn read(db: *sql.sqlite3, arena: mem.Allocator) !Replacements {
         \\) ORDER BY r.id
     );
     defer _ = sql.sqlite3_finalize(stmt);
-    const metadata = @import("metadata.zig");
     const conditions = try sqlite.prepare(db, metadata.selects.get(.conditions));
     defer _ = sql.sqlite3_finalize(conditions);
     var choices: Choices = .{};

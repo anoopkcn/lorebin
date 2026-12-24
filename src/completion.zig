@@ -29,19 +29,17 @@ fn withGlobals(flags: *Flags, arena: mem.Allocator, page: help.Page) !Str {
     return mem.join(arena, " ", flags.keys());
 }
 
-fn verbs(comptime include_origin: bool) Str {
+fn verbs() Str {
     return comptime blk: {
         @setEvalBranchQuota(10000);
         var text: Str = "";
-        for (std.enums.values(Relation)) |kind| {
-            if (kind != .ORIGIN or include_origin) text = text ++ " " ++ kind.verb();
-        }
+        for (std.enums.values(Relation)) |kind| text = text ++ " " ++ kind.verb();
         break :blk text[1..];
     };
 }
 
 fn candidates(arena: mem.Allocator, value: Str) !Str {
-    if (mem.eql(u8, value, "VERB")) return verbs(true);
+    if (mem.eql(u8, value, "VERB")) return comptime verbs() ++ " source based-on derived-from";
     for (help.values) |entry| {
         if (mem.eql(u8, entry[0], value)) return mem.replaceOwned(u8, arena, entry[1], " | ", " ");
     }
@@ -81,7 +79,7 @@ pub fn generate(arena: mem.Allocator, shell: commands.Shell) !Str {
         var flags: Flags = .empty;
         const page = help.command(cmd);
         try collectPage(&flags, arena, page);
-        if (help.extra(cmd)) |other| {
+        for (help.extras(cmd)) |other| {
             var scoped: Flags = .empty;
             try collectPage(&scoped, arena, other.page);
             for (scoped.keys(), scoped.values()) |name, value| try flags.put(arena, name, value);
@@ -100,7 +98,7 @@ pub fn generate(arena: mem.Allocator, shell: commands.Shell) !Str {
         }
         const words = try withGlobals(&flags, arena, page);
         switch (cmd) {
-            .link, .unlink => try branch(&topics.writer, fish, try arena.print("{s}:1", .{topic}), try arena.print("{s} {s}", .{ words, verbs(false) })),
+            .link, .unlink => try branch(&topics.writer, fish, try arena.print("{s}:1", .{topic}), try arena.print("{s} {s}", .{ words, verbs() })),
             .completion => try branch(&topics.writer, fish, "completion:0", try arena.print("{s} {s}", .{ words, commands.choices(commands.Shell, " ") })),
             else => {},
         }

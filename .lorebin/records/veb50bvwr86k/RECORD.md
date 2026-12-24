@@ -2,9 +2,13 @@
 
 - TYPE: rule
 - CREATED: 2026-12-20T04:05:56.971Z
-- UPDATED: 2026-12-20T04:05:56.971Z
+- UPDATED: 2026-12-24T03:19:41.976Z
 - FILES: src/commands.zig, src/main.zig, src/help.zig, tests/lifecycle.sh
-- SUPERSEDES: 8134qvebzdgr, d56ry9n1tp2d
+- EXTENDS: 8134qvebzdgr+supersedes
+- ACTION: {"id":"create","action":"create","revision":"691d21773b46f7d476097f082afb00428c0e2a39daf2f45d354abc26d328f11c","created":{"at":"2026-12-20T04:05:56.971Z"},"data":{}}
+- ACTION: {"id":"zct1svhgbmpe","action":"edit","revision":"4ae7a170b59049e8dec0ed8970290515c52e565b6743b9e706353404ed1721bb","created":{"at":"2026-12-24T03:19:41.936Z","actor":"akc"},"data":{}}
+- EXTENDS: d56ry9n1tp2d+supersedes
+- ACTION: {"id":"k8nnphs5bx6g","action":"edit","revision":"daab90238ea49af3694f1ce919d9b8e34a0e8aaf61570514a19e688f2bda88f3","created":{"at":"2026-12-24T03:19:41.976Z","actor":"akc"},"data":{}}
 
 ## Decision
 

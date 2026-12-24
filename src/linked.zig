@@ -18,7 +18,7 @@ pub const Match = struct {
 
     pub fn print(match: Match, arena: mem.Allocator, list: *List) !void {
         try list.record(match.record);
-        try list.field("Via", try arena.print("{s} {s} {s}", .{ match.via.source, match.via.relation, match.via.target }));
+        try list.field("Via", try match.via.describe(arena));
         try list.replacements(match.superseded_by);
         if (match.summary) |text| try list.field("Summary", text);
     }
@@ -47,7 +47,8 @@ fn spread(arena: mem.Allocator, edges: *sql.sqlite3_stmt, seed: Str, weight: f64
         try sqlite.check(sql.sqlite3_reset(edges));
         try sqlite.bind(edges, 1, id);
         while (try sqlite.step(edges)) {
-            const kind = std.meta.stringToEnum(Record.Relation, try sqlite.column(edges, 1)) orelse return error.CorruptIndex;
+            const link = try graph.readEdge(arena, edges);
+            const kind = link.kind;
             if (kind == .SOURCE or kind == .ORIGIN or kind == .@"DERIVED-FROM") continue;
             const outgoing = sql.sqlite3_column_int(edges, 4) != 0;
             const next = try sqlite.copyColumn(arena, edges, if (outgoing) 2 else 0);
@@ -55,6 +56,7 @@ fn spread(arena: mem.Allocator, edges: *sql.sqlite3_stmt, seed: Str, weight: f64
             try reached.put(arena, next, .{ .share = share, .via = .{
                 .source = if (outgoing) id else next,
                 .relation = kind.verb(),
+                .properties = link.properties,
                 .target = if (outgoing) next else id,
             } });
         }

@@ -827,7 +827,7 @@ test "a version 8 inbox stays readable and keeps the original reference across i
     const accepted = try acceptForTest(r, p, item.id, .{});
     const record = try p.read(accepted.state.record_id.?);
     try testing.expectEqual(1, record.links.len);
-    try testing.expectEqual(Record.Relation.ORIGIN, record.links[0].kind);
+    try testing.expectEqual(Record.LinkField.ORIGIN, record.links[0].kind);
     try testing.expectEqualStrings(try p.arena.print("{s}/{s}", .{ p.id.?, source.id }), record.links[0].target);
     try testing.expectEqualStrings(source.id, accepted.source.?);
 }

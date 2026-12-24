@@ -101,13 +101,82 @@ const Paragraphs = struct {
 
 pub const Relation = enum {
     @"DEPENDS-ON",
+    EXTENDS,
+    SUPPORTS,
+    INFORMS,
+    PRODUCES,
+    MANDATES,
+    ASSUMES,
+    GOVERNS,
+    IMPLEMENTS,
+    TESTS,
+    GUIDES,
+    EXPLAINS,
+    ASSESSES,
+    PROMPTS,
+    QUALIFIES,
+    REVISITS,
+
+    pub const Signature = struct {
+        source: Kind,
+        target: Kind,
+    };
+
+    pub fn signature(relation: Relation) Signature {
+        return switch (relation) {
+            .EXTENDS => .{ .source = .rule, .target = .rule },
+            .MANDATES => .{ .source = .rule, .target = .task },
+            .ASSUMES => .{ .source = .rule, .target = .fact },
+            .GOVERNS => .{ .source = .rule, .target = .note },
+            .IMPLEMENTS => .{ .source = .task, .target = .rule },
+            .@"DEPENDS-ON" => .{ .source = .task, .target = .task },
+            .TESTS => .{ .source = .task, .target = .fact },
+            .PRODUCES => .{ .source = .task, .target = .note },
+            .INFORMS => .{ .source = .fact, .target = .rule },
+            .GUIDES => .{ .source = .fact, .target = .task },
+            .EXPLAINS => .{ .source = .fact, .target = .note },
+            .ASSESSES => .{ .source = .note, .target = .rule },
+            .PROMPTS => .{ .source = .note, .target = .task },
+            .SUPPORTS => .{ .source = .note, .target = .fact },
+            .REVISITS => .{ .source = .note, .target = .note },
+            .QUALIFIES => .{ .source = .fact, .target = .fact },
+        };
+    }
+
+    pub fn suggest(source: Kind, target: Kind) Relation {
+        for (std.enums.values(Relation)) |relation| {
+            const sig = relation.signature();
+            if (sig.source == source and sig.target == target) return relation;
+        }
+        unreachable;
+    }
+
+    pub fn field(relation: Relation) LinkField {
+        return switch (relation) {
+            inline else => |kind| @field(LinkField, @tagName(kind)),
+        };
+    }
+
+    pub fn verb(relation: Relation) Str {
+        return relation.field().verb();
+    }
+
+    pub fn propertyIssue(relation: Relation, props: LinkProperties) ?Str {
+        if (props.contradicts and relation != .QUALIFIES) return "--contradicts requires fact -> fact";
+        if (props.supersedes and relation != .EXTENDS and relation != .QUALIFIES and relation != .REVISITS)
+            return "--supersedes requires two rules, two facts or two notes";
+        if (props.constraint and relation != .ASSUMES) return "--constraint requires rule -> fact";
+        if (props.revision != null and relation != .SUPPORTS) return "Only note -> fact supports a pinned target among typed relations";
+        return null;
+    }
+};
+
+pub const LinkField = enum {
+    @"DEPENDS-ON",
     SOURCE,
-    SUPERSEDES,
     ORIGIN,
     EXTENDS,
     @"BASED-ON",
-    @"CONSTRAINED-BY",
-    CONTRADICTS,
     SUPPORTS,
     INFORMS,
     PRODUCES,
@@ -124,71 +193,30 @@ pub const Relation = enum {
     QUALIFIES,
     REVISITS,
 
-    pub const Signature = struct {
-        source: Kind,
-        target: Kind,
-        impact: enum { forward, backward },
-    };
-
-    pub fn signature(relation: Relation) ?Signature {
-        return switch (relation) {
-            .EXTENDS => .{ .source = .rule, .target = .rule, .impact = .backward },
-            .MANDATES => .{ .source = .rule, .target = .task, .impact = .forward },
-            .ASSUMES => .{ .source = .rule, .target = .fact, .impact = .backward },
-            .GOVERNS => .{ .source = .rule, .target = .note, .impact = .forward },
-            .IMPLEMENTS => .{ .source = .task, .target = .rule, .impact = .backward },
-            .@"DEPENDS-ON" => .{ .source = .task, .target = .task, .impact = .backward },
-            .TESTS => .{ .source = .task, .target = .fact, .impact = .backward },
-            .PRODUCES => .{ .source = .task, .target = .note, .impact = .forward },
-            .INFORMS => .{ .source = .fact, .target = .rule, .impact = .forward },
-            .GUIDES => .{ .source = .fact, .target = .task, .impact = .forward },
-            .EXPLAINS => .{ .source = .fact, .target = .note, .impact = .forward },
-            .ASSESSES => .{ .source = .note, .target = .rule, .impact = .forward },
-            .PROMPTS => .{ .source = .note, .target = .task, .impact = .forward },
-            .SUPPORTS => .{ .source = .note, .target = .fact, .impact = .forward },
-            .REVISITS => .{ .source = .note, .target = .note, .impact = .forward },
-            .QUALIFIES => .{ .source = .fact, .target = .fact, .impact = .forward },
-            .SOURCE, .@"BASED-ON", .@"DERIVED-FROM", .ORIGIN, .SUPERSEDES, .@"CONSTRAINED-BY", .CONTRADICTS => null,
+    pub fn typed(kind: LinkField) ?Relation {
+        return switch (kind) {
+            .SOURCE, .@"BASED-ON", .@"DERIVED-FROM", .ORIGIN => null,
+            inline else => |field| @field(Relation, @tagName(field)),
         };
     }
 
-    pub fn suggest(source: Kind, target: Kind) Relation {
-        for (std.enums.values(Relation)) |relation| {
-            const sig = relation.signature() orelse continue;
-            if (sig.source == source and sig.target == target) return relation;
-        }
-        unreachable;
-    }
-
-    pub fn verb(relation: Relation) Str {
+    pub fn verb(relation: LinkField) Str {
         return switch (relation) {
             inline else => |kind| kind.name(.option),
         };
     }
 
-    pub fn parseVerb(value: Str) ?Relation {
-        for (std.enums.values(Relation)) |relation| {
+    pub fn parseVerb(value: Str) ?LinkField {
+        for (std.enums.values(LinkField)) |relation| {
             if (std.ascii.eqlIgnoreCase(value, relation.verb())) return relation;
         }
         return null;
     }
 
-    pub fn checksTarget(relation: Relation) bool {
-        return relation.signature() != null or relation == .SUPERSEDES or relation == .@"CONSTRAINED-BY" or relation == .CONTRADICTS;
-    }
-
-    pub fn follows(relation: Relation, impact: bool, outgoing: bool) bool {
-        if (relation == .CONTRADICTS) return true;
-        const sig = relation.signature() orelse return outgoing != impact;
-        return switch (sig.impact) {
-            .forward => outgoing == impact,
-            .backward => outgoing != impact,
-        };
-    }
-
-    fn typeIssue(relation: Relation, source: Kind, target: Kind) ?Str {
+    fn typeIssue(relation: LinkField, source: Kind, target: Kind) ?Str {
         switch (relation) {
-            inline else => |kind| if (comptime kind.signature()) |sig| {
+            inline else => |kind| if (comptime kind.typed()) |rel| {
+                const sig = comptime rel.signature();
                 if (source != sig.source or target != sig.target) {
                     const expected = comptime "The '" ++ kind.verb() ++ "' link expects " ++ @tagName(sig.source) ++ " -> " ++ @tagName(sig.target);
                     if (kind == .@"DEPENDS-ON" and target != .task) return expected ++ ". Use 'based-on' to cite evidence";
@@ -199,15 +227,15 @@ pub const Relation = enum {
         return null;
     }
 
-    pub fn isSource(kind: Relation) bool {
+    pub fn isSource(kind: LinkField) bool {
         return kind == .SOURCE or kind == .@"BASED-ON" or kind == .@"DERIVED-FROM";
     }
 
-    pub fn isBasis(kind: Relation) bool {
+    pub fn isBasis(kind: LinkField) bool {
         return kind.isSource() or kind == .ASSUMES;
     }
 
-    pub fn name(comptime relation: Relation, comptime format: enum { option, label }) Str {
+    pub fn name(comptime relation: LinkField, comptime format: enum { option, label }) Str {
         if (relation == .@"DEPENDS-ON") return if (format == .label) "Requires" else "requires";
         return comptime blk: {
             const key = @tagName(relation);
@@ -236,10 +264,17 @@ pub const UnknownField = struct {
         return false;
     }
 
+    pub fn retiredLink(field: UnknownField) ?Str {
+        if (mem.eql(u8, field.key, "CONTRADICTS")) return "CONTRADICTS is not a relation. Use QUALIFIES: FACT+contradicts between facts";
+        if (mem.eql(u8, field.key, "CONSTRAINED-BY")) return "CONSTRAINED-BY is not a relation. Use ASSUMES: FACT+constraint on a rule";
+        if (mem.eql(u8, field.key, "SUPERSEDES")) return "SUPERSEDES is not a relation. Add +supersedes to the target of an EXTENDS, QUALIFIES or REVISITS link";
+        return null;
+    }
+
     pub fn correction(field: UnknownField) ?Str {
         const near = @import("spelling.zig").near;
         for (system ++ readable) |name| if (name.len >= min_similar and near(field.key, name)) return name;
-        for (std.enums.values(Relation)) |relation| {
+        for (std.enums.values(LinkField)) |relation| {
             const name = @tagName(relation);
             if (name.len >= min_similar and near(field.key, name)) return name;
         }
@@ -247,26 +282,142 @@ pub const UnknownField = struct {
     }
 };
 
-pub const Link = struct {
-    kind: Relation,
-    target: Str,
+pub const LinkProperties = struct {
+    contradicts: bool = false,
+    supersedes: bool = false,
+    constraint: bool = false,
     revision: ?Str = null,
-    line: usize,
 
-    pub fn fromReference(kind: Relation, value: Str, line: usize) !Link {
-        const target = if (kind.isSource()) mem.sliceTo(value, '@') else value;
-        const pin = if (target.len < value.len) value[target.len + 1 ..] else null;
-        if (pin) |rev| if (!validRevision(rev)) return error.InvalidInput;
-        return .{ .kind = kind, .target = target, .revision = pin, .line = line };
+    pub const flag_names = .{ "constraint", "contradicts", "supersedes" };
+
+    pub fn hasFlags(props: LinkProperties) bool {
+        return props.contradicts or props.supersedes or props.constraint;
     }
 
-    pub fn reference(link: Link, arena: mem.Allocator) !Str {
-        const revision_id = link.revision orelse return link.target;
-        return arena.print("{s}@{s}", .{ link.target, revision_id });
+    pub fn includesFlags(props: LinkProperties, flags: LinkProperties) bool {
+        inline for (flag_names) |key| {
+            if (@field(flags, key) and !@field(props, key)) return false;
+        }
+        return true;
+    }
+
+    pub fn setFlags(props: *LinkProperties, flags: LinkProperties, enabled: bool) void {
+        inline for (flag_names) |key| {
+            if (@field(flags, key)) @field(props, key) = enabled;
+        }
+    }
+
+    fn suffix(props: LinkProperties) Str {
+        if (props.contradicts) return if (props.supersedes) "+contradicts+supersedes" else "+contradicts";
+        if (props.supersedes) return "+supersedes";
+        if (props.constraint) return "+constraint";
+        return "";
+    }
+
+    pub fn describe(props: LinkProperties, arena: mem.Allocator, target: Str) !Str {
+        if (props.revision) |rev| return arena.print("{s}@{s}", .{ target, rev });
+        if (!props.hasFlags()) return target;
+        const flags = if (props.contradicts and props.supersedes) "contradicts, supersedes" else props.suffix()[1..];
+        return arena.print("{s} ({s})", .{ target, flags });
+    }
+
+    pub fn jsonStringify(props: LinkProperties, writer: *std.json.Stringify) !void {
+        try writer.beginObject();
+        inline for (flag_names) |key| {
+            if (@field(props, key)) {
+                try writer.objectField(key);
+                try writer.write(true);
+            }
+        }
+        if (props.revision) |rev| {
+            try writer.objectField("revision");
+            try writer.write(rev);
+        }
+        try writer.endObject();
     }
 };
 
+pub const Link = struct {
+    kind: LinkField,
+    target: Str,
+    properties: LinkProperties = .{},
+    line: usize,
+
+    pub fn jsonStringify(link: Link, writer: *std.json.Stringify) !void {
+        try writer.write(.{ .kind = link.kind, .target = link.target, .revision = link.properties.revision, .properties = link.properties, .line = link.line });
+    }
+
+    pub fn fromReference(kind: LinkField, value: Str, line: usize) !Link {
+        const target = mem.sliceTo(value, '@');
+        const pin = if (target.len < value.len) value[target.len + 1 ..] else null;
+        if (pin) |rev| if ((!kind.isSource() and kind != .SUPPORTS) or !validRevision(rev)) return error.InvalidInput;
+        return .{ .kind = kind, .target = target, .properties = .{ .revision = pin }, .line = line };
+    }
+
+    fn parse(kind: LinkField, value: Str, line: usize) !Link {
+        const base, const flags = mem.cutScalar(u8, value, '+') orelse return fromReference(kind, value, line);
+        const relation = kind.typed() orelse return error.InvalidInput;
+        var link = try fromReference(kind, base, line);
+        const props = &link.properties;
+        var parts = mem.splitScalar(u8, flags, '+');
+        while (parts.next()) |flag| {
+            inline for (LinkProperties.flag_names) |key| {
+                if (mem.eql(u8, flag, key)) {
+                    @field(props, key) = true;
+                    break;
+                }
+            } else return error.InvalidInput;
+        }
+        if (relation.propertyIssue(props.*) != null or !mem.eql(u8, flags, props.suffix()[1..])) return error.InvalidInput;
+        return link;
+    }
+
+    pub fn reference(link: Link, arena: mem.Allocator) !Str {
+        if (link.properties.revision) |rev| return arena.print("{s}@{s}", .{ link.target, rev });
+        if (link.properties.hasFlags()) return arena.print("{s}{s}", .{ link.target, link.properties.suffix() });
+        return link.target;
+    }
+
+    pub fn display(link: Link, arena: mem.Allocator) !Str {
+        return link.properties.describe(arena, link.target);
+    }
+
+    pub fn sameEdge(link: Link, other: Link) bool {
+        return link.kind == other.kind and mem.eql(u8, link.target, other.target) and
+            mem.eql(u8, link.properties.revision orelse "", other.properties.revision orelse "");
+    }
+
+    pub fn edit(link: Link, arena: mem.Allocator, action: Edit.Action) !Edit {
+        return .{ .field = .{ .key = @tagName(link.kind), .value = try link.reference(arena), .action = action } };
+    }
+};
+
+test "typed links round trip only with properties permitted by their relation" {
+    const testing = std.testing;
+    const pin: [64]u8 = @splat('a');
+    for ([_]struct { LinkField, Str }{
+        .{ .QUALIFIES, "aaaaaaaaaaaa+contradicts" },
+        .{ .QUALIFIES, "aaaaaaaaaaaa+contradicts+supersedes" },
+        .{ .EXTENDS, "aaaaaaaaaaaa+supersedes" },
+        .{ .REVISITS, "aaaaaaaaaaaa+supersedes" },
+        .{ .ASSUMES, "aaaaaaaaaaaa+constraint" },
+        .{ .SUPPORTS, "aaaaaaaaaaaa@" ++ pin },
+    }) |example| {
+        const field, const value = example;
+        const link = try Link.parse(field, value, 1);
+        const saved = try link.reference(testing.allocator);
+        defer testing.allocator.free(saved);
+        try testing.expectEqualStrings(value, saved);
+    }
+    try testing.expectError(error.InvalidInput, Link.parse(.QUALIFIES, "aaaaaaaaaaaa+constraint", 1));
+    try testing.expectError(error.InvalidInput, Link.parse(.EXTENDS, "aaaaaaaaaaaa+contradicts", 1));
+    try testing.expectError(error.InvalidInput, Link.parse(.SUPPORTS, "aaaaaaaaaaaa+unknown", 1));
+    try testing.expectError(error.InvalidInput, Link.parse(.SOURCE, "aaaaaaaaaaaa+supersedes", 1));
+    try testing.expectError(error.InvalidInput, Link.parse(.SUPPORTS, "aaaaaaaaaaaa@short", 1));
+}
+
 test "each pair of memory types suggests exactly one verb and checks its direction" {
+    try std.testing.expectEqual(16, std.enums.values(Relation).len);
     const kinds = [_]Kind{ .rule, .task, .fact, .note };
     const matrix = [_][4]Str{
         .{ "extends", "mandates", "assumes", "governs" },
@@ -278,11 +429,11 @@ test "each pair of memory types suggests exactly one verb and checks its directi
         for (kinds, row) |to, verb| {
             const suggested = Relation.suggest(from, to);
             try std.testing.expectEqualStrings(verb, suggested.verb());
-            try std.testing.expectEqual(suggested, Relation.parseVerb(verb).?);
+            try std.testing.expectEqual(suggested.field(), LinkField.parseVerb(verb).?);
             for (std.enums.values(Relation)) |other| {
-                const sig = other.signature() orelse continue;
+                const sig = other.signature();
                 try std.testing.expectEqual(other == suggested, sig.source == from and sig.target == to);
-                try std.testing.expectEqual(other == suggested, other.typeIssue(from, to) == null);
+                try std.testing.expectEqual(other == suggested, other.field().typeIssue(from, to) == null);
             }
         }
     }
@@ -658,7 +809,7 @@ pub fn parseWithActions(arena: mem.Allocator, id: Str, text: Str, known_revision
                 const trimmed = mem.trim(u8, item, " \t");
                 if (trimmed.len != 0) try list.append(arena, trimmed);
             }
-        } else if (std.meta.stringToEnum(Relation, key)) |relation| {
+        } else if (std.meta.stringToEnum(LinkField, key)) |relation| {
             if (relation == .ORIGIN) {
                 if (saw_origin) return invalid(path, line_no, "duplicate ORIGIN");
                 if (Project.qualified(value) == null) return invalid(path, line_no, "ORIGIN requires one qualified record ID");
@@ -666,7 +817,7 @@ pub fn parseWithActions(arena: mem.Allocator, id: Str, text: Str, known_revision
             }
             var targets = mem.tokenizeAny(u8, value, ", \t");
             while (targets.next()) |target| {
-                const link = Link.fromReference(relation, target, line_no) catch return invalid(path, line_no, "invalid pinned revision");
+                const link = Link.parse(relation, target, line_no) catch return invalid(path, line_no, "invalid link property or pinned revision");
                 try links.append(arena, link);
             }
         } else if (!UnknownField.isSystem(key)) try unknown.append(arena, .{ .key = key, .value = value, .line = line_no });
@@ -768,17 +919,11 @@ pub const Domain = struct {
         };
     }
 
-    pub fn issue(self: Domain, relation: Relation, target: Domain) ?Str {
+    pub fn issue(self: Domain, link: Link, target: Domain) ?Str {
+        const relation = link.kind;
         if (relation.typeIssue(self.kind, target.kind)) |reason| return reason;
-        switch (relation) {
-            .SUPERSEDES => {
-                if (self.kind == .task) return "Tasks cannot use the 'supersedes' link";
-                if (self.kind != target.kind) return "The 'supersedes' link requires the same memory type";
-                if (!self.same(target)) return "The 'supersedes' link requires the same subject and conditions";
-            },
-            .@"CONSTRAINED-BY" => if (target.kind != .fact) return "The 'constrained-by' link must target a fact",
-            else => {},
-        }
+        if (relation.typed()) |kind| if (kind.propertyIssue(link.properties)) |reason| return reason;
+        if (link.properties.supersedes and !self.same(target)) return "The supersedes property requires the same subject and conditions";
         return null;
     }
 };
@@ -823,10 +968,12 @@ pub const SectionText = struct { section: Str, text: Str };
 pub const Edit = union(enum) {
     rewrite: Str,
     title: Str,
-    field: struct { key: Str, value: ?Str, action: enum { set, add, remove } = .set },
+    field: struct { key: Str, value: ?Str, action: Action = .set },
     append: SectionText,
     new_section: SectionText,
     replace: struct { section: Str, text: ?Str },
+
+    pub const Action = enum { set, add, remove };
 };
 
 fn positionOf(record: Record, value: Str) usize {
