@@ -5,7 +5,12 @@ export LC_ALL=C
 version=$(sed -n 's/^ *\.version = "\([^"]*\)",$/\1/p' build.zig.zon)
 test -n "$version"
 test "${1#v}" = "$version"
-releases=$(realpath zig-out/releases)
+if test "${2-}" = --pack; then
+    releases=$(realpath "$3")
+    (cd "$releases" && shasum -a 256 *.tar.gz *.zip >SHA256SUMS)
+else
+    releases=$(realpath zig-out/releases)
+fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 list_tar() {

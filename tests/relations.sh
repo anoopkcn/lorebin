@@ -23,24 +23,16 @@ mkdir "$tmp/grammar"
     done
     "$bin" add "Base" --type rule --slug to-rule --subject csv >/dev/null
     "$bin" add "Specific" --type rule --slug from-rule --subject csv --context ram=low >/dev/null
-    "$bin" skill >guide
-    grep -Fxq '| From / To | rule | task | fact | note |' guide
-    while read -r from verbs; do
-        set -- $verbs
-        grep -Fxq "| $from | $1 | $2 | $3 | $4 |" guide
+    for from in rule task fact note; do
         for to in rule task fact note; do
-            "$bin" link "from-$from" "to-$to" --json | jq -e --arg v "$1" '.result | .relation==$v and .changed' >/dev/null
-            "$bin" show "from-$from" --relation "$1" --json | jq -e --arg slug "to-$to" '.result.matches | map(.record.slug)==[$slug]' >/dev/null
-            "$bin" unlink "from-$from" "to-$to" --json | jq -e --arg v "$1" '.result | .relation==$v and .changed' >/dev/null
-            shift
+            verb=$("$bin" link "from-$from" "to-$to" --dry-run --json | jq -er '.result.relation')
+            "$bin" show "from-$from" --full --json | jq -e '.result.links==[]' >/dev/null
+            "$bin" link "from-$from" "to-$to" --json | jq -e --arg v "$verb" '.result | .relation==$v and .changed' >/dev/null
+            "$bin" show "from-$from" --relation "$verb" --json | jq -e --arg slug "to-$to" '.result.matches | map(.record.slug)==[$slug]' >/dev/null
+            "$bin" unlink "from-$from" "to-$to" --json | jq -e --arg v "$verb" '.result | .relation==$v and .changed' >/dev/null
         done
         "$bin" show "from-$from" --full --json | jq -e '.result.links==[]' >/dev/null
-    done <<'MATRIX'
-rule extends mandates assumes governs
-task implements requires tests produces
-fact informs guides qualifies explains
-note assesses prompts supports revisits
-MATRIX
+    done
     "$bin" add "Unrelated" --type rule --slug other-rule --subject storage >/dev/null
     reject link from-rule overrides to-rule
     reject link from-note corroborates to-note

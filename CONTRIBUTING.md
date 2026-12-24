@@ -39,14 +39,13 @@ exe.root_module.addImport("lorebin", dep.module("lorebin"));
 
 [The library examples](tests/library.zig) show how to open a standalone queue and retry a claim across sessions. A principal defaults to the local owner. Set the role explicitly when acting for another user. Use `queue.query` for reads and `queue.submit` for changes. A joined checkout needs its host to authorize commands. Close the queue promptly to release its state lock. The project arena owns the reply data.
 
-The v2 API replaces `lorebin.Request` with `lorebin.protocol.Request` for transport. The old `Queue.perform` entry point is gone. Pass a typed `lorebin.commands.Action` and an optional request ID to `queue.execute`. Use `Project.fork` to give an initialized checkout a new identity. Repeating a write with the same actor, ID and payload returns the original receipt. Changing the payload returns `KeyReused`. Check the outcome of any pending v1 write before upgrading because the receipt format changed.
+The v2 API replaces `lorebin.Request` with `lorebin.protocol.Request` for transport. Use `Project.fork` to give an initialized checkout a new identity.
 
-## Find the code for a change
+Use `queue.execute` in place of `Queue.perform`. Pass a typed `lorebin.commands.Action` and an optional request ID. Repeating a write with the same actor, ID and payload returns the original receipt. Changing the payload returns `KeyReused`. Check the outcome of any pending v1 write before upgrading because the receipt format changed.
 
-- [The model](src/model) parses and renders Markdown records. A record revision covers the entire file. A content revision lets a check stay valid across a timeline-only change.
-- [The decision functions](src/engine) take facts as inputs. Change task eligibility here so that lists, overviews and claims agree. Keep rule resolution independent of [search ranking](src/search) so a display limit cannot hide a conflict.
-- [The queue](src/Queue.zig) handles typed queries and commands from the [CLI](src/interfaces/cli) and the [host](src/interfaces/http). The [host protocol](src/protocol/Host.zig) carries commands and snapshots.
-- [The writer](src/storage/Writer.zig) checks claims, records pending writes and completes them on disk. Keep leases, receipts and pending writes in `.lorebin/state`. Only rebuildable indexes belong in `.lorebin/cache`.
+## Check the design
+
+[The import checks](tests/architecture.zig) enforce the boundary between the model, decision functions and storage. [The queue](src/Queue.zig) handles typed actions for both the CLI and the host. [The coordination tests](tests/coordination.sh) exercise the public commands.
 
 ## Run the tests
 
@@ -69,21 +68,13 @@ bash tests/smoke.sh zig-out/bin/lorebin.exe
 
 ## Package a release
 
-Set the candidate version in `build.zig.zon`. On Linux or macOS, run these checks from the repository root with `tar`, `zip`, `unzip` and `shasum` on your `PATH`.
+Set the version in `build.zig.zon` and fetch the previous release tag. On Linux or macOS, run the following command with `tar`, `zip`, `unzip` and `shasum` on your `PATH`.
 
 ```sh
-zig build test
-zig build release
-(cd zig-out/releases && shasum -a 256 *.tar.gz *.zip > SHA256SUMS)
-version=$(sed -n 's/^ *\.version = "\([^"]*\)",$/\1/p' build.zig.zon)
-sh tests/release.sh "v$version"
+zig build check-release
 ```
 
-The [package test](tests/release.sh) checks five archives in `zig-out/releases/`. Linux and macOS each get `x86_64` and `aarch64` tarballs. Windows x64 gets `lorebin-x86_64-windows.zip`. Each archive must contain only the executable and the license. The Linux binaries link statically against musl.
-
-The test serves the local archives to the installer through a temporary replacement for `curl`. It checks the installed version, runs the smoke test, compares the embedded guides with their sources, upgrades the guide from the previous release tag and verifies that a corrupt download leaves the previous binary intact. Only the package for the host platform runs.
-
-When you change `skills/lorebin/SKILL.md`, add the SHA-256 checksum of the last released guide to `previous_sha256` in `src/interfaces/cli/skill.zig` if it is missing. Setup replaces an installed guide only when it recognizes the old copy. The package test needs the earlier release tags in your clone and prints the missing checksum if the upgrade fails.
+This runs the tests and verifies the five archives in `zig-out/releases/`. The [installer test](tests/release.sh) uses local files, runs the host binary and checks the guide upgrade from the previous release.
 
 To check a candidate without publishing, run the [Release workflow](.github/workflows/release.yml) manually on its branch. The build job tests the Linux x86-64 package. The other [hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) test Linux ARM64, both macOS packages and Windows x64. Review the results for each platform before tagging.
 

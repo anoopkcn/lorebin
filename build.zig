@@ -21,7 +21,29 @@ pub fn build(b: *std.Build) void {
     });
     consumer.addImport("lorebin", library);
     tests.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = consumer })).step);
-    for ([_][]const u8{ "tests/timeline.sh", "tests/completion.sh", "tests/coordination.sh", "tests/lifecycle.sh", "tests/smoke.sh", "tests/cli.sh", "tests/history.sh", "tests/rules.sh", "tests/changes.sh", "tests/first-session.sh", "tests/memory.sh", "tests/graph.sh", "tests/relations.sh", "tests/checks.sh" }) |script| {
+    const architecture = b.addRunArtifact(b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("tests/architecture.zig"),
+        .target = b.graph.host,
+    }) }));
+    architecture.setCwd(b.path("."));
+    architecture.has_side_effects = true;
+    tests.dependOn(&architecture.step);
+    for ([_][]const u8{
+        "tests/timeline.sh",
+        "tests/completion.sh",
+        "tests/coordination.sh",
+        "tests/lifecycle.sh",
+        "tests/smoke.sh",
+        "tests/cli.sh",
+        "tests/history.sh",
+        "tests/rules.sh",
+        "tests/changes.sh",
+        "tests/first-session.sh",
+        "tests/memory.sh",
+        "tests/graph.sh",
+        "tests/relations.sh",
+        "tests/checks.sh",
+    }) |script| {
         const cli = b.addSystemCommand(&.{ "sh", script });
         cli.addArtifactArg(exe);
         tests.dependOn(&cli.step);
@@ -53,6 +75,11 @@ pub fn build(b: *std.Build) void {
         }
         release.dependOn(&b.addInstallFileWithDir(archive, .{ .custom = "releases" }, name).step);
     }
+    const verify = b.addSystemCommand(&.{ "sh", "tests/release.sh", "v" ++ @import("build.zig.zon").version, "--pack" });
+    verify.addDirectoryArg(.{ .relative = .{ .base = .install_prefix, .sub_path = "releases" } });
+    verify.step.dependOn(release);
+    verify.step.dependOn(tests);
+    b.step("check-release", "Test the build, package it and verify the installer").dependOn(&verify.step);
 }
 
 fn addLorebin(b: *std.Build, library: *std.Build.Module, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, strip: bool) *std.Build.Step.Compile {

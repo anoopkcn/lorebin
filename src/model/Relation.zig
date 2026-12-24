@@ -49,12 +49,28 @@ pub const Relation = enum {
         };
     }
 
-    pub fn suggest(source: Kind, target: Kind) Relation {
-        for (std.enums.values(Relation)) |relation| {
-            const sig = relation.signature();
-            if (sig.source == source and sig.target == target) return relation;
+    const verbs = blk: {
+        @setEvalBranchQuota(10000);
+        const Row = std.EnumArray(Kind, Relation);
+        var table: std.EnumArray(Kind, Row) = undefined;
+        for (std.enums.values(Kind)) |source| {
+            var row: Row = undefined;
+            var seen: std.EnumSet(Kind) = .empty;
+            for (std.enums.values(Relation)) |relation| {
+                const sig = relation.signature();
+                if (sig.source != source) continue;
+                if (seen.contains(sig.target)) @compileError("Duplicate link from " ++ @tagName(source) ++ " to " ++ @tagName(sig.target));
+                seen.insert(sig.target);
+                row.set(sig.target, relation);
+            }
+            if (seen.count() != std.enums.values(Kind).len) @compileError("Incomplete links from " ++ @tagName(source));
+            table.set(source, row);
         }
-        unreachable;
+        break :blk table;
+    };
+
+    pub fn suggest(source: Kind, target: Kind) Relation {
+        return verbs.get(source).get(target);
     }
 
     pub fn field(relation: Relation) LinkField {

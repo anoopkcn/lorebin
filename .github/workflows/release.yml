@@ -31,15 +31,8 @@ jobs:
       - uses: mlugg/setup-zig@v2
         with:
           version: 0.17.1
-      - name: Run unit and CLI tests
-        run: zig build test
-      - name: Build and verify the release archives
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          zig build release
-          (cd zig-out/releases && sha256sum *.tar.gz *.zip > SHA256SUMS)
-          sh tests/release.sh "v$VERSION"
+      - name: Test the build and verify the release archives
+        run: zig build check-release
       - uses: actions/upload-artifact@v7
         with:
           name: release-archives
