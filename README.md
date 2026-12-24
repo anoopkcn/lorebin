@@ -328,6 +328,20 @@ A restricted queue write needs a unique `--request-id`. Retry an uncertain write
 
 For a current task, `show`, `timeline` and `claim` expose `.result.available_actions` and `.result.blocked_actions` in JSON. Use the claim ID starting with `a-` for reports and completion. A retry returns the original receipt. Read the task again for live actions. On failure, `--json` writes a diagnostic to standard error with `error.code`, `error.exit_code`, `error.message`, `error.retryable` and `error.recovery`. Previews and duplicate matches remain on standard output.
 
+### Use prepared commands
+
+For an open task in the current project, `lorebin show TASK --handoff --json` returns argument arrays under `.result.commands`. Each entry is `null` when unavailable. The handoff respects the current actor, task state and runner permissions. It never grants permission to act.
+
+| Entry | When to use it |
+| --- | --- |
+| `claim` | Take the named task when authorized. Read the claim ID from `.result.attempt.id` in the reply. |
+| `report` | Record an observed check on the active claim. Replace the single argument `passed\|failed` with `passed` or `failed`. |
+| `finish` | Finish the active claim when authorized. Read a fresh handoff after reporting a required check, then verify the task state with `show`. |
+
+Use the same project and actor. Pass each array element as one argument without shell evaluation. Save the exact command before sending it. Each handoff generates fresh request IDs. If a reply is lost, retry the saved command unchanged to recover the receipt. If the task revision has changed, review the new state before starting another write.
+
+`report --json` returns the saved note in `.result`. The separate `.task_at_report` snapshot identifies the open task, task revision and claim at the time of the report. Reporting a passing check leaves the task open. Run the snapshot's `handoff` array to refresh the available commands. If the task has since closed, the handoff is unavailable. Use `lorebin show TASK --json` to verify its current status.
+
 ## Contributing
 
 The [contributing guide](CONTRIBUTING.md) explains how to build Lorebin, run the tests and edit the website.

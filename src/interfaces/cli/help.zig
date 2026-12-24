@@ -891,6 +891,10 @@ pub fn command(cmd: Command) Page {
             \\and the recorded command. Use --brief for a short summary, --full for
             \\the full record or --json for scripts. For an open task, use
             \\--handoff for attempts, progress, blockers and next steps.
+            \\For a local task, --handoff --json prepares eligible claim, report
+            \\and finish commands in .result.commands. Replace passed|failed
+            \\with the observed check outcome. For retries, reuse the saved
+            \\arguments. Reading a new handoff generates new request IDs.
             \\
             \\Use an ID, unique prefix or slug. Local records and suggestions take
             \\priority over projects. Use PROJECT/ID or PROJECT/SLUG for a registered

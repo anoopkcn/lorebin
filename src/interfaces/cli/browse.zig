@@ -359,7 +359,11 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
             null;
         return Show.init(arena, out, view == .brief).render(record, .{ .owner = owner, .unresolved = unresolved.items, .changed = changed });
     }
-    try printWorkSummary(arena, record, unresolved.items, changed, view, out, actions, attempt);
+    const commands = if (local and view == .inspect and out.json)
+        try HandoffCommands.prepare(project, record.summary, actions, attempt)
+    else
+        HandoffCommands{};
+    try printWorkSummary(arena, record, unresolved.items, changed, view, out, actions, attempt, commands);
 }
 
 fn changedInputs(project: Project, record: Record, env: *const std.process.Environ.Map) ![]const verification_history.Change {
@@ -410,7 +414,38 @@ test "brief excerpts prefer whole words and keep UTF-8 intact" {
     try std.testing.expectEqualStrings("... 語版", try excerpt(a, "日本語版", 8, .end));
 }
 
-fn printWorkSummary(arena: mem.Allocator, record: Record, unresolved: []const Str, changed: []const verification_history.Change, view: ItemView, out: Output, actions: lorebin.Eligibility.Actions, attempt: ?lorebin.Attempt) !void {
+const HandoffCommands = struct {
+    claim: ?[6]Str = null,
+    report: ?[10]Str = null,
+    finish: ?[8]Str = null,
+
+    fn prepare(project: Project, task: Record.Summary, actions: lorebin.Eligibility.Actions, attempt: ?lorebin.Attempt) !HandoffCommands {
+        var result: HandoffCommands = .{};
+        for (actions.available_actions) |action| {
+            switch (action) {
+                .claim => result.claim = .{ "lorebin", "claim", task.id, "--request-id", try key(project, "claim"), "--json" },
+                .report, .finish => {
+                    const active = attempt orelse return error.InvalidResponse;
+                    if (!eq(active.task, task.id) or !eq(active.status, "active")) return error.InvalidResponse;
+                    const request = try key(project, @tagName(action));
+                    if (action == .report) {
+                        result.report = .{ "lorebin", "report", active.id, "--check", "passed|failed", "--revision", task.revision, "--request-id", request, "--json" };
+                    } else {
+                        result.finish = .{ "lorebin", "finish", active.id, "--revision", task.revision, "--request-id", request, "--json" };
+                    }
+                },
+                else => {},
+            }
+        }
+        return result;
+    }
+
+    fn key(project: Project, verb: Str) !Str {
+        return project.arena.print("{s}-{s}", .{ verb, try Project.newId(project.arena, project.io) });
+    }
+};
+
+fn printWorkSummary(arena: mem.Allocator, record: Record, unresolved: []const Str, changed: []const verification_history.Change, view: ItemView, out: Output, actions: lorebin.Eligibility.Actions, attempt: ?lorebin.Attempt, commands: HandoffCommands) !void {
     const work = record.taskSummary();
     const flow = try lorebin.Workflow.parse(record);
     if (view == .brief) {
@@ -447,6 +482,7 @@ fn printWorkSummary(arena: mem.Allocator, record: Record, unresolved: []const St
                 .attempt = attempt,
                 .available_actions = actions.available_actions,
                 .blocked_actions = actions.blocked_actions,
+                .commands = if (mode == .handoff) commands else {},
                 .objective = work.objective orelse record.summary.title,
                 .attempts = if (mode == .handoff) work.attempts else {},
                 .progress = progress,

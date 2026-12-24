@@ -26,6 +26,10 @@ snapshot() {
     find .lorebin "$XDG_DATA_HOME" -type f -exec shasum -a 256 {} + | sort
 }
 
+no_commands() {
+    "$bin" show "$@" --handoff --json | jq -e '.result.commands | all(. == null)' >/dev/null
+}
+
 "$bin" help --json >"$tmp/help"
 jq -e '.result.commands | (length == 27 and (map(.command) | unique | length) == 27)
     and all(.[]; .purpose != "" and (.effect == "read" or .effect == "mixed" or .effect == "write"))' "$tmp/help" >/dev/null
@@ -59,6 +63,7 @@ task=$("$bin" add 'Replay import' --require-check)
 other=$("$bin" add 'Waiting on import' --requires "$task")
 rev=$("$bin" show "$task" --json | jq -er '.result.record.revision')
 "$bin" show "$task" --handoff --json | jq -e '.result.available_actions == ["claim"]' >/dev/null
+no_commands "$other"
 "$bin" timeline "$other" --json | jq -e '.result | .available_actions == [] and .blocked_actions == [{"action":"claim","reason":"NotReady"}]' >/dev/null
 test ! -e .lorebin/cache/index.sqlite
 snapshot >"$tmp/before"
@@ -80,6 +85,7 @@ failure 4 ReadOnly timeline "$task" --plan test
 failure 4 ReadOnly timeline "$task" --verify
 failure 4 ReadOnly skill --setup
 "$bin" show "$task" --json | jq -e '.result | .available_actions == [] and .blocked_actions[0].reason == "ReadOnly"' >/dev/null
+no_commands "$task"
 "$bin" remove "$other" --dry-run --json | jq -e '.result.dry_run' >/dev/null
 "$bin" recall --local 'Replay import' --json | grep -q "$task"
 "$bin" list --ready --json | grep -q "$task"
@@ -99,12 +105,19 @@ claim=$(jq -er .result.id "$tmp/claim")
 jq -e '.result | .available_actions == ["report"] and (.blocked_actions | any(.action=="finish" and .reason=="CheckRequired"))' "$tmp/claim" >/dev/null
 "$bin" claim "$task" --request-id once --json | cmp - "$tmp/claim"
 failure 5 KeyReused claim "$other" --request-id once
+failure 3 UnknownAttempt report "$task" --check passed --request-id wrong-target
+jq -e '.error.recovery | contains("report CLAIM") and contains("--request-id")' "$tmp/error" >/dev/null
 failure 2 RevisionRequired finish "$claim" --request-id finish
 failure 4 CheckRequired finish "$claim" --request-id finish --revision "$rev"
 failure 5 StaleRevision report "$claim" --request-id report --revision "$(printf '%064d' 0)" --check passed
 "$bin" report "$claim" --check passed --revision "$rev" --request-id report >/dev/null
 "$bin" show "$claim" --json | jq -e '.result.available_actions == ["report","finish"]' >/dev/null
 "$bin" show "$task" --agent bob --json | jq -e '.result | .available_actions == [] and (.blocked_actions | all(.reason=="AccessDenied"))' >/dev/null
+no_commands "$task" --read-only
+no_commands "$task" --agent bob
+LOREBIN_ALLOW_WRITES=report "$bin" show "$task" --handoff --json | jq -e --arg claim "$claim" '
+    .result.commands | .report[2] == $claim and .claim == null and .finish == null
+' >/dev/null
 "$bin" finish "$claim" --request-id finish --revision "$rev" >/dev/null
 unset LOREBIN_ALLOW_WRITES
 "$bin" timeline "$task" --json | jq -e '.result.available_actions == ["reopen"]' >/dev/null

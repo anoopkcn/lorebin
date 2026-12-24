@@ -93,7 +93,7 @@ fn explain(args: *Args, err: anyerror) u8 {
         error.InvalidResponse => return fail(1, "The service returned an invalid response."),
         error.AddressInUse => return fail(1, "The address is in use. Another server may be running, or the socket path names an existing file."),
         error.SocketPathTooLong => return fail(2, "The socket path is too long for this system. Choose a shorter one with unix:PATH."),
-        error.UnknownAttempt => return fail(3, "Claim not found. Use an attempt ID from 'lorebin list --mine --json'."),
+        error.UnknownAttempt => return fail(3, "Claim not found. Get the active a- ID from 'lorebin list --mine --json'."),
         error.PlanWaiting => return fail(4, "This action is waiting. Check the trigger, current conditions and start time."),
         error.ActionEnded => return fail(4, "This action has ended. Plan a new action to repeat it."),
         error.NotReady, error.AlreadyClaimed => return fail(4, "Work is unavailable. Check 'lorebin list --ready'."),
@@ -154,7 +154,7 @@ fn recovery(err: anyerror) Str {
     return switch (err) {
         error.ReadOnly, error.UnauthorizedOperation, error.AccessDenied => "Stop. Request authorization before attempting a write.",
         error.RevisionRequired, error.StaleRevision, error.StaleMerge => "Read the current revision, reconcile changes and submit a new request.",
-        error.UnknownAttempt => "Use the a- claim ID from .attempts in lorebin list --mine --json.",
+        error.UnknownAttempt => "Pass the matching .attempts[].id as CLAIM in 'lorebin report CLAIM' or 'lorebin finish CLAIM'. Use a separate --request-id for each new write.",
         error.DoctorProblems => "Inspect the reported issues on stdout and correct affected records.",
         error.RemovalBlocked => "Review references and attachments in the removal preview before retrying.",
         error.CheckRequired => "Run the check and report its result on this claim before finishing.",

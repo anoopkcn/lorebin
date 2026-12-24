@@ -363,7 +363,9 @@ pub fn report(w: Writer, actor: Principal, r: Command.Report) !Reply {
     rec = try Record.parse(p.arena, id, text, null);
     rec = try rec.withAction(p.arena, try Record.Timeline.creation(p.arena, rec, a.actor));
     try s.write("INSERT INTO reports VALUES(?,?,?,?)", .{ id, a.id, rec.summary.revision, @as(i64, if (r.passed) |ok| @intFromBool(ok) else -1) });
-    return w.stage(null, rec, .unclaimed);
+    var reply = try w.stage(null, rec, .unclaimed);
+    reply.attempt = a;
+    return reply;
 }
 
 pub fn renew(s: State, actor: Principal, r: Command.Renew) !Reply {

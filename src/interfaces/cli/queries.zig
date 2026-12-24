@@ -202,8 +202,8 @@ pub fn runReview(init: std.process.Init, args: *Args, project: Project, out: Out
     if (out.json) return out.result(result);
     const w = out.term.writer;
     switch (result.mode) {
-        .diff => try terminal.line(out.term, .bold, "Unstaged changes (index to working tree)", .{}),
-        .staged => try terminal.line(out.term, .bold, "Staged changes (Git index for the next commit)", .{}),
+        .diff => try terminal.line(out.term, .bold, "Memories for unstaged changes (inspect the patch with 'git diff')", .{}),
+        .staged => try terminal.line(out.term, .bold, "Memories for staged changes (inspect the patch with 'git diff --staged')", .{}),
         .commit => {
             const commit = result.commit.?;
             try terminal.line(out.term, .bold, "Commit {s}", .{commit.hash});

@@ -260,6 +260,19 @@ fn taskMutation(c: Session, args: *Args) !lorebin.Command {
 fn runTaskMutation(c: Session, args: *Args, out: Output) !void {
     const command = try taskMutation(c, args);
     const reply = try c.mutate(command);
+    if (out.json and command == .report) {
+        if (reply.attempt) |claim| return out.writeJson(.{
+            .version = Output.json_version,
+            .result = reply.record orelse return error.InvalidResponse,
+            .task_at_report = .{
+                .id = claim.task,
+                .status = "OPEN",
+                .revision = claim.revision,
+                .claim_id = claim.id,
+                .handoff = [_]Str{ "lorebin", "show", claim.task, "--handoff", "--json" },
+            },
+        });
+    }
     switch (command) {
         .finish, .report, .reopen => return out.saved(reply.record orelse return error.InvalidResponse),
         .claim, .renew, .release => {},
