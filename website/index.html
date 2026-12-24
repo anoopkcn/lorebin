@@ -76,7 +76,7 @@
           <label>
             <input class="hidden" type="radio" name="example" value="limit" aria-describedby="about-limit" checked>
             Why 1,000 rows?
-            <span><i class="plans">Rule</i> → <i class="knows">Fact</i> → <i class="knows">Note</i></span>
+            <span><i class="knows">Note</i> + <i class="plans">Rule</i></span>
           </label>
           <label>
             <input class="hidden" type="radio" name="example" value="impact" aria-describedby="about-impact">
@@ -95,9 +95,9 @@
           </label>
         </fieldset>
         <div class="captions">
-          <p class="limit" id="about-limit">Follow the rule back to the fact it assumes and the test that supports it.</p>
-          <p class="impact" id="about-impact">Each step crosses one link. From the fact that changed, the rule is one step away and the task is two.</p>
-          <p class="due" id="about-due">Plan a check for when the worker’s memory changes. The fact comes back to you when it does.</p>
+          <p class="limit" id="about-limit">Search for “CSV batch” to find the test results and the rule the team chose.</p>
+          <p class="impact" id="about-impact">Trace the old memory budget to the rule that depends on it and the task that implements the rule.</p>
+          <p class="due" id="about-due">The team scheduled a check for when the worker’s memory changes. See which fact needs another test.</p>
           <p class="resume" id="about-resume">Open the task in a new session to see what went wrong and which case to test next.</p>
         </div>
         <a class="try" href="docs/#save">Try this example in the docs <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></a>
@@ -146,145 +146,74 @@
         </div>
         <div class="screen" role="region" aria-label="Terminal output">
         <pre class="limit agent"><code><span class="prompt"><b>You</b>
-Why do we split CSV imports into batches of 1,000?</span>
+Why do we cap CSV batches at 1,000 rows?</span>
 <b>Agent</b>
-<kbd><i>$</i> lorebin show <span>batch-limit</span> <span>--trace</span></kbd>
+<kbd><i>$</i> lorebin recall <em>"CSV batch"</em></kbd>
 
-<samp class="tree detailed"><span>bjfv7aw3enar</span>          <em class="plans">[rule]</em>       <b>Starting memory</b>
-Limit CSV batches to 1,000 rows · <span>batch-limit</span>
-│
-├── <span>796ykrtnz09m</span>      <em class="knows">[fact]</em>       1 step    <em>→ assumes</em>
-│   A 2,000-row batch exceeds the worker's 256 MiB budget · <span>memory-budget</span>
-│   │
-│   └── <span>mpf56zb21yh3</span>  <em class="knows">[note]</em>       2 steps   <em>← supports</em>
-│       CSV batch test · <span>batch-test</span>
-│
-└── <span>cy0en8z25kyn</span>      <em class="plans">[open task]</em>  1 step    <em>← implements</em>
-    Split large CSV imports · <span>split-csv</span></samp>
+<samp><span>mpf56zb21yh3</span>  <em class="knows">[note]</em></samp>
+<samp class="record">  <b>Line 11:</b>          Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.</samp>
 
-<kbd><i>$</i> lorebin show <span>batch-test</span> <span>--brief</span></kbd>
+<samp><span>bjfv7aw3enar</span>  <em class="plans">[rule]</em></samp>
+<samp class="record">  <b>Rationale:</b>        Use the largest batch we tested that fit in 256 MiB.</samp>
 
-<samp>CSV batch test</samp>
-<samp><span>mpf56zb21yh3</span> · note · <span>batch-test</span></samp>
-<samp>Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.</samp>
+At <em>1,000 rows</em> we had 64 MiB to spare. At 2,000 we went 96 MiB over budget.</code></pre>
+        <pre class="limit developer"><code><i>$</i> lorebin recall <em>"CSV batch"</em>
 
-The <em>1,000-row batch</em> left 64 MiB to spare. The larger one exceeded the budget. The test only covered those two sizes.</code></pre>
-        <pre class="limit developer"><code><i>$</i> lorebin resolve csv.rows
+<samp><span>mpf56zb21yh3</span>  <em class="knows">[note]</em></samp>
+<samp class="record">  <b>Title:</b>            CSV batch test</samp>
+<samp class="record">  <b>Line 11:</b>          Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.</samp>
 
-<samp>csv.rows  <em>[resolved]</em>        {"rows":1000}</samp>
-
-<i>$</i> lorebin show <span>batch-limit</span> <span>--trace</span>
-
-<samp class="tree detailed"><span>bjfv7aw3enar</span>          <em class="plans">[rule]</em>       <b>Starting memory</b>
-Limit CSV batches to 1,000 rows · <span>batch-limit</span>
-│
-├── <span>796ykrtnz09m</span>      <em class="knows">[fact]</em>       1 step    <em>→ assumes</em>
-│   A 2,000-row batch exceeds the worker's 256 MiB budget · <span>memory-budget</span>
-│   │
-│   └── <span>mpf56zb21yh3</span>  <em class="knows">[note]</em>       2 steps   <em>← supports</em>
-│       CSV batch test · <span>batch-test</span>
-│
-└── <span>cy0en8z25kyn</span>      <em class="plans">[open task]</em>  1 step    <em>← implements</em>
-    Split large CSV imports · <span>split-csv</span></samp>
-
-<i>$</i> lorebin show <span>batch-test</span> <span>--brief</span>
-
-<samp>CSV batch test</samp>
-<samp><span>mpf56zb21yh3</span> · note · <span>batch-test</span></samp>
-<samp>Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.</samp></code></pre>
+<samp><span>bjfv7aw3enar</span>  <em class="plans">[rule]</em></samp>
+<samp class="record">  <b>Title:</b>            Limit CSV batches to 1,000 rows</samp>
+<samp class="record">  <b>Rationale:</b>        Use the largest batch we tested that fit in 256 MiB.</samp></code></pre>
         <pre class="impact agent"><code><span class="prompt"><b>You</b>
-The worker now has 512 MiB. Can we double the batch size?</span>
+Can we double the batch size with 512 MiB?</span>
 <b>Agent</b>
-<kbd><i>$</i> lorebin show <span>memory-budget</span> <span>--trace</span> <span>--brief</span></kbd>
+<kbd><i>$</i> lorebin show <span>memory-budget</span> <span>--trace</span></kbd>
 
-<samp class="tree"><span>796ykrtnz09m</span>          <em class="knows">[fact]</em>     <b>Starting memory</b>
+<samp class="tree"><em class="knows">[fact]</em>       <b>Starting memory</b>
+A 2,000-row batch exceeds the worker's 256 MiB budget
+└── <em class="plans">[rule]</em>       1 step
+    Limit CSV batches to 1,000 rows
+    └── <em class="plans">[open task]</em>  2 steps
+        Split large CSV imports</samp>
+
+The <em>1,000-row rule</em> still applies. Retest 2,000 rows before changing it.</code></pre>
+        <pre class="impact developer"><code><i>$</i> lorebin show <span>memory-budget</span> <span>--trace</span>
+
+<samp class="tree"><em class="knows">[fact]</em>       <b>Starting memory</b>
+A 2,000-row batch exceeds the worker's 256 MiB budget
 │
-├── <span>bjfv7aw3enar</span>      <em class="plans">[rule]</em>     1 step
-│   └── <span>cy0en8z25kyn</span>  <em class="plans">[task]</em>     2 steps
-│
-└── <span>mpf56zb21yh3</span>      <em class="knows">[note]</em>     1 step</samp>
-
-<kbd><i>$</i> lorebin show <span>bjfv7aw3enar</span> <span>--brief</span></kbd>
-
-<samp>Limit CSV batches to 1,000 rows</samp>
-<samp><span>bjfv7aw3enar</span> · rule · <span>batch-limit</span></samp>
-
-<samp><b>Data</b></samp>
-<samp>  {"rows":1000}</samp>
-
-<samp><b>Subject</b></samp>
-<samp>  csv.rows</samp>
-
-<samp><b>Rationale</b></samp>
-<samp>  Use the largest batch we tested that fit in 256 MiB.</samp>
-
-The <em>1,000-row rule</em> still applies. I'd rerun the 2,000-row test on the new worker before changing the rule and the split logic.</code></pre>
-        <pre class="impact developer"><code><i>$</i> lorebin show <span>memory-budget</span> <span>--trace</span> <span>--brief</span>
-
-<samp class="tree"><span>796ykrtnz09m</span>          <em class="knows">[fact]</em>     <b>Starting memory</b>
-│
-├── <span>bjfv7aw3enar</span>      <em class="plans">[rule]</em>     1 step
-│   └── <span>cy0en8z25kyn</span>  <em class="plans">[task]</em>     2 steps
-│
-└── <span>mpf56zb21yh3</span>      <em class="knows">[note]</em>     1 step</samp>
-
-<i>$</i> lorebin show <span>bjfv7aw3enar</span> <span>--brief</span>
-
-<samp>Limit CSV batches to 1,000 rows</samp>
-<samp><span>bjfv7aw3enar</span> · rule · <span>batch-limit</span></samp>
-
-<samp><b>Data</b></samp>
-<samp>  {"rows":1000}</samp>
-
-<samp><b>Subject</b></samp>
-<samp>  csv.rows</samp>
-
-<samp><b>Rationale</b></samp>
-<samp>  Use the largest batch we tested that fit in 256 MiB.</samp></code></pre>
+└── <em class="plans">[rule]</em>       <em>← assumes</em>
+    Limit CSV batches to 1,000 rows
+    │
+    └── <em class="plans">[open task]</em>  <em>← implements</em>
+        Split large CSV imports</samp></code></pre>
         <pre class="due agent"><code><span class="prompt"><b>You</b>
-We moved to 512 MiB workers. Does anything need another look?</span>
+What should we recheck on the new 512 MiB workers?</span>
 <b>Agent</b>
 <kbd><i>$</i> lorebin list <span>--needs-me</span> <span>--context</span> worker.memory=512MiB</kbd>
 
 <samp><span>796ykrtnz09m</span>  <em class="knows">[fact]</em>  A 2,000-row batch exceeds the worker's 256 MiB budget · <span>memory-budget</span></samp>
 
-One fact does. Someone planned a check for when <em>worker.memory</em> changed from 256 MiB. I'll rerun the 2,000-row test before we rely on that limit again.</code></pre>
-        <pre class="due developer"><code><i>$</i> lorebin timeline <span>memory-budget</span> <span>--plan</span> verify \
-  <span>--changed</span> worker.memory=256MiB
+Rerun the <em>2,000-row test</em> and compare peak memory with the new 512 MiB budget.</code></pre>
+        <pre class="due developer"><code><i>$</i> lorebin list <span>--needs-me</span> <span>--context</span> worker.memory=512MiB
 
-<samp><span>mhyd400a881k</span></samp>
-
-<i>$</i> lorebin list <span>--needs-me</span> <span>--context</span> worker.memory=512MiB
-
-<samp><span>796ykrtnz09m</span>  <em class="knows">[fact]</em>  A 2,000-row batch exceeds the worker's 256 MiB budget · <span>memory-budget</span></samp>
-
-<i>$</i> lorebin timeline <span>memory-budget</span>
-
-<samp><span>mhyd400a881k</span>  <em class="knows">[future]</em>  verify · sam · 2026-12-21T23:54:24.737Z · when worker.memory changes from 256MiB</samp></code></pre>
+<samp><span>796ykrtnz09m</span>  <em class="knows">[fact]</em>  A 2,000-row batch exceeds the worker's 256 MiB budget · <span>memory-budget</span></samp></code></pre>
         <pre class="resume agent"><code><span class="prompt"><b>You</b>
 Pick up the CSV fix. What failed last time?</span>
 <b>Agent</b>
 <kbd><i>$</i> lorebin show <span>split-csv</span> <span>--handoff</span></kbd>
 
 <samp><span>cy0en8z25kyn</span>  <em class="plans">[open task]</em></samp>
-<samp class="record">  <b>Title:</b>            Split large CSV imports</samp>
 <samp class="record">  <b>Attempts:</b>         The first patch dropped row 1,001.</samp>
 <samp class="record">  <b>Next step:</b>        Test a file with 1,001 rows.</samp>
 
-The first row of the second batch went missing. I'll check that the importer returns <em>two batches</em> with 1,000 rows in the first and one in the second.</code></pre>
-        <pre class="resume developer"><code><i>$</i> lorebin list <span>--ready</span>
-
-<samp><span>cy0en8z25kyn</span>  <em class="plans">[task]</em>  Split large CSV imports · <span>split-csv</span></samp>
-
-<i>$</i> lorebin edit <span>split-csv</span> <span>--append</span> Attempts \
-  <span>--message</span> <em>"The first patch dropped row 1,001."</em>
-
-<samp><span>cy0en8z25kyn</span></samp>
-
-<i>$</i> lorebin show <span>split-csv</span> <span>--handoff</span>
+We lost the first row of the second batch. I'll check that <em>row 1,001</em> starts a new batch.</code></pre>
+        <pre class="resume developer"><code><i>$</i> lorebin show <span>split-csv</span> <span>--handoff</span>
 
 <samp><span>cy0en8z25kyn</span>  <em class="plans">[open task]</em></samp>
-<samp class="record">  <b>Slug:</b>             <span>split-csv</span></samp>
+<samp class="record">  <b>Title:</b>            Split large CSV imports</samp>
 <samp class="record">  <b>Attempts:</b>         The first patch dropped row 1,001.</samp>
 <samp class="record">  <b>Next step:</b>        Test a file with 1,001 rows.</samp></code></pre>
         </div>
