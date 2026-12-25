@@ -50,6 +50,7 @@ pub fn build(b: *std.Build) void {
         "tests/agents.sh",
     }) |script| {
         const cli = b.addSystemCommand(&.{ "sh", script });
+        cli.setName(script);
         cli.addArtifactArg(exe);
         tests.dependOn(&cli.step);
     }
@@ -66,7 +67,8 @@ pub fn build(b: *std.Build) void {
         const binary = addLorebin(b, addLibrary(b, platform, .ReleaseSafe, true), platform, .ReleaseSafe, true);
         const windows = platform.result.os.tag == .windows;
         const ext = if (windows) "zip" else "tar.gz";
-        const name = b.fmt("lorebin-{t}-{t}.{s}", .{ platform.result.cpu.arch, platform.result.os.tag, ext });
+        const platform_name = b.fmt("{t}-{t}", .{ platform.result.cpu.arch, platform.result.os.tag });
+        const name = b.fmt("lorebin-{s}.{s}", .{ platform_name, ext });
         const pack = if (windows) b.addSystemCommand(&.{ "zip", "-qj" }) else b.addSystemCommand(&.{ "tar", "--format=ustar", "-czf" });
         const archive = pack.addOutputFileArg(name);
         pack.addFileInput(b.path("LICENSE"));
@@ -78,7 +80,9 @@ pub fn build(b: *std.Build) void {
             pack.addDirectoryArg(binary.getEmittedBinDirectory());
             pack.addArg("lorebin");
         }
-        release.dependOn(&b.addInstallFileWithDir(archive, .{ .custom = "releases" }, name).step);
+        const package = b.step(b.fmt("release-{s}", .{platform_name}), b.fmt("Pack {s}", .{name}));
+        package.dependOn(&b.addInstallFileWithDir(archive, .{ .custom = "releases" }, name).step);
+        release.dependOn(package);
     }
     const verify = b.addSystemCommand(&.{ "sh", "tests/release.sh", "v" ++ @import("build.zig.zon").version, "--pack" });
     verify.addDirectoryArg(.{ .relative = .{ .base = .install_prefix, .sub_path = "releases" } });

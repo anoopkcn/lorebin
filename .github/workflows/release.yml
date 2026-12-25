@@ -12,7 +12,7 @@ jobs:
   conformance:
     uses: ./.github/workflows/tmp.yml
 
-  build:
+  prepare:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -20,7 +20,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          fetch-depth: 0
       - name: Read the candidate version and check release tags
         id: version
         run: |
@@ -31,14 +30,63 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: mlugg/setup-zig@v2
         with:
           version: 0.17.1
-      - name: Test the build and verify the release archives
-        run: zig build check-release
+          cache-key: release-test
+      - name: Run unit and CLI tests
+        run: zig build test --summary all
+
+  build:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [x86_64-linux, aarch64-linux, x86_64-macos, aarch64-macos, x86_64-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+          cache-key: release-${{ matrix.target }}
+      - name: Build and pack the release binary
+        run: zig build release-${{ matrix.target }} --summary all
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-${{ matrix.target }}
+          path: zig-out/releases/lorebin-${{ matrix.target }}.*
+          compression-level: 0
+          if-no-files-found: error
+
+  verify:
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: zig-out/releases
+      - name: Create checksums and verify the release archives and installer
+        run: sh tests/release.sh "v$VERSION" --pack zig-out/releases
       - name: Include release notes when available
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
         run: |
           notes="releases/v$VERSION.md"
           if test -f "$notes"; then
@@ -52,7 +100,7 @@ jobs:
           if-no-files-found: error
 
   unix:
-    needs: build
+    needs: [prepare, verify]
     strategy:
       fail-fast: false
       matrix:
@@ -69,11 +117,11 @@ jobs:
           path: zig-out/releases
       - name: Verify the archives and test the installed executable
         env:
-          VERSION: ${{ needs.build.outputs.version }}
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: sh tests/release.sh "v$VERSION"
 
   windows:
-    needs: build
+    needs: [prepare, verify]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -86,7 +134,7 @@ jobs:
       - name: Verify the Windows ZIP and version
         working-directory: releases
         env:
-          VERSION: ${{ needs.build.outputs.version }}
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           $zip = "lorebin-x86_64-windows.zip"
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
@@ -104,7 +152,7 @@ jobs:
 
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [conformance, unix, windows]
+    needs: [conformance, test, unix, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write

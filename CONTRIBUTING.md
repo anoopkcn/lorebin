@@ -115,7 +115,9 @@ zig build check-release
 
 This runs the tests and verifies the five archives in `zig-out/releases/`. The [installer test](tests/release.sh) uses local files, runs the host binary and checks the skill upgrade from the previous release. When upgrading from `v0.18.1`, it also converts a temporary copy of that tag's records, runs `doctor` and checks that a second preview finds no remaining work.
 
-To check a candidate without publishing, run the [Release workflow](.github/workflows/release.yml) manually on its branch. The build job tests the Linux x86-64 package. The other [hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) test Linux ARM64, both macOS packages and Windows x64. Review the results for each platform before tagging.
+To check a candidate without publishing, run the [Release workflow](.github/workflows/release.yml) manually on its branch. The unit and CLI tests run in parallel with five package builds. Each build uses a separate runner and prints step timings. To reproduce one build locally, use the target name from the job, for example `zig build release-x86_64-linux --summary all`.
+
+The verification job collects the five archives, generates `SHA256SUMS` and tests the Linux x86-64 installer. The other [hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) test Linux ARM64, both macOS packages and Windows x64. Review the results for each platform before tagging.
 
 The release workflow looks for a Markdown file named after the tag, such as [`releases/v0.19.0.md`](releases/v0.19.0.md). If the file is absent, GitHub generates the release notes.
 
