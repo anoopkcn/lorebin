@@ -33,10 +33,11 @@ const Mode = enum { catalog, search, links };
 pub const Entry = struct { record: *const Record, stamp: ?Str = null };
 
 pub const Batches = struct {
-    const size = 1024;
+    pub const size = 1024;
 
     project: Project,
     ids: []const Str,
+    batch_size: usize = size,
     scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator),
     problems: ?*std.ArrayList(Issue) = null,
 
@@ -53,7 +54,7 @@ pub const Batches = struct {
         _ = batches.scratch.reset(.retain_capacity);
         var project = batches.project;
         project.arena = batches.scratch.allocator();
-        const ids = batches.ids[0..@min(size, batches.ids.len)];
+        const ids = batches.ids[0..@min(batches.batch_size, batches.ids.len)];
         batches.ids = batches.ids[ids.len..];
         var loader = try scanIds(project, mode, ids);
         loader.diagnosing = batches.problems != null;

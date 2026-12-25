@@ -119,12 +119,29 @@ fn refreshExisting(db: *sql.sqlite3, project: Project, ids: []const Str) !Change
 }
 
 fn populate(db: *sql.sqlite3, project: Project) !Changes.Summary {
-    var batches = try Catalog.Batches.init(project);
-    defer batches.deinit();
+    const Batches = Catalog.Batches;
+    var first = try Batches.init(project);
+    defer first.deinit();
+    var second: Batches = .{ .project = project, .ids = &.{} };
+    defer second.deinit();
+    if (first.ids.len > Batches.size) {
+        first.batch_size = Batches.size / 2;
+        second.batch_size = first.batch_size;
+    }
+    var current = &first;
+    var next = &second;
+    var pending = try current.next(.search);
     var summary: Changes.Summary = .{};
-    while (try batches.next(.search)) |batch| {
-        try index.apply(db, batches.scratch.allocator(), .{ .put = batch });
+    while (pending) |batch| {
+        next.ids = current.ids;
+        var loading = if (next.ids.len != 0) project.io.async(Batches.next, .{ next, .search }) else null;
+        defer if (loading) |*task| {
+            _ = task.cancel(project.io) catch {};
+        };
+        try index.apply(db, current.scratch.allocator(), .{ .put = batch });
         summary.added += batch.len;
+        pending = if (loading) |*task| try task.await(project.io) else null;
+        std.mem.swap(*Batches, &current, &next);
     }
     return summary;
 }
