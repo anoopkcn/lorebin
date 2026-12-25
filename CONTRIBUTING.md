@@ -45,7 +45,7 @@ Use `project.read(id)` for a published record. If you already have the Markdown,
 
 Pass `.trace` to `search.graph.traverse` for typed links in both directions. Set `search.graph.Context.follow` to `.reasons` for evidence and prerequisites or `.effects` for memories that depend on the starting record. Both directions also follow `based-on` and `derived-from` citations. Each result keeps the original link direction in `via`. The `.direct` view ignores `follow`.
 
-Without a relation filter, `.reasons` and `.effects` append direct `source` citations where a branch has no more specific link in that direction. These records come last, so use each result's `depth` to determine its distance. Pass `.SOURCE` as the relation to follow citation chains.
+Without a relation filter, `.reasons` and `.effects` append direct `source` citations where a branch has no more specific link in that direction. If an `.effects` branch ends at a rule, the trace also appends notes that assess the rule. These notes provide context and the trace stops there. The appended records come last, so use each result's `depth` to determine its distance. Pass `.SOURCE` as the relation to follow citation chains.
 
 For unfiltered local text searches, `search.recall.Result.unmatched` lists query terms that matched no candidate, in query order. The check skips filler words and counts each word stem once. An empty slice can also mean the check did not run. JSON omits an empty list. Use `result.weak` to check for a warning. A useful answer can have unmatched terms.
 

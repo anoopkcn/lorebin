@@ -158,6 +158,10 @@ The [new open set](../README.md#fresh-evidence-questions-for-0210) uses Lorebin 
 
 Both project misses concern the rule for silent record mistakes. Its citation points to an earlier revision of the evidence. The later assessment of the rule appears under reasons, while the follow-up question asks for effects. All 12 unrelated records came from the question about the original decision.
 
+Search found the intended rule and returned its checks and rationale for both questions. The same records were missing when the trace started directly at the rule, so changing the search passage would leave both gaps.
+
+The development build on top of `756a7eb` shows assessments as context when an effects trace reaches a rule with no further dependents. It found the follow-up measurement in both starting modes. Each mode now has seven complete and exact answers out of eight, with the same 12 unrelated records. No open case lost evidence. The original decision still lacks the evidence pinned to an earlier revision.
+
 ## Typed links
 
 With every link removed, `recall --expand` found all the needed records for 30 of 44 held-out questions. Ordinary recall with six matches did so for 21. Expansion gained ten complete answers and lost one. It returned 145 unrelated records across those questions, down from 176 with six matches. With the original links, ordinary recall found complete evidence for 34 questions.

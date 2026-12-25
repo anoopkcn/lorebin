@@ -38,30 +38,30 @@ const Step = struct {
 };
 
 const Queue = struct {
-    const Citation = struct { id: Str, step: Step };
+    const Fallback = struct { id: Str, step: Step };
 
     arena: mem.Allocator,
     query: Query,
     found: std.StringArrayHashMapUnmanaged(Step) = .empty,
-    citations: std.ArrayList(Citation) = .empty,
+    fallbacks: std.ArrayList(Fallback) = .empty,
     has_specific: bool = false,
 
     fn expand(queue: *Queue, store: anytype, id: Str, depth: usize) !void {
-        const first = queue.citations.items.len;
+        const first = queue.fallbacks.items.len;
         queue.has_specific = false;
         try store.expand(queue, id, depth);
-        if (queue.has_specific) queue.citations.shrinkRetainingCapacity(first);
+        if (queue.has_specific) queue.fallbacks.shrinkRetainingCapacity(first);
     }
 
     fn add(queue: *Queue, id: Str, next: Str, link: Record.Link, outgoing: bool, depth: usize) !void {
-        const citation = link.kind == .SOURCE and queue.query.relation == null;
-        if (!citation) queue.has_specific = true;
-        if (citation and queue.has_specific) return;
+        const fallback = (link.kind == .SOURCE and queue.query.relation == null) or queue.query.assessmentContext(link.kind, outgoing);
+        if (!fallback) queue.has_specific = true;
+        if (fallback and queue.has_specific) return;
         if (queue.found.contains(next)) return;
         const neighbor = try queue.arena.dupe(u8, next);
         const via = Edge{ .source = if (outgoing) id else neighbor, .relation = link.kind.verb(), .target = if (outgoing) neighbor else id, .properties = link.properties };
         const step = Step{ .depth = depth, .via = via };
-        if (citation) return queue.citations.append(queue.arena, .{ .id = neighbor, .step = step });
+        if (fallback) return queue.fallbacks.append(queue.arena, .{ .id = neighbor, .step = step });
         try queue.found.put(queue.arena, neighbor, step);
     }
 };
@@ -145,11 +145,15 @@ pub const Query = struct {
     depth: usize,
     limit: usize,
 
+    fn assessmentContext(trace: Query, kind: Record.LinkField, outgoing: bool) bool {
+        return trace.relation == null and trace.follow == .effects and !outgoing and kind == .ASSESSES;
+    }
+
     fn follows(trace: Query, link: Record.Link, outgoing: bool) bool {
         if (trace.relation) |only| if (link.kind != only) return false;
         const direction = trace.follow orelse return trace.relation != null or link.kind.typed() != null;
         if (trace.relation == null and link.kind == .ORIGIN) return false;
-        if (link.properties.contradicts) return true;
+        if (link.properties.contradicts or trace.assessmentContext(link.kind, outgoing)) return true;
         const forward: Follow = if (link.properties.supersedes) .reasons else switch (link.kind) {
             .REQUIRES, .EXTENDS, .ASSUMES, .IMPLEMENTS, .TESTS, .REVISITS => .reasons,
             .SOURCE, .ORIGIN, .@"BASED-ON", .@"DERIVED-FROM" => .reasons,
@@ -168,7 +172,7 @@ pub const Query = struct {
             if (depth >= trace.depth) break;
             try queue.expand(store, found.keys()[i], depth + 1);
         }
-        for (queue.citations.items) |citation| _ = try found.getOrPutValue(arena, citation.id, citation.step);
+        for (queue.fallbacks.items) |fallback| _ = try found.getOrPutValue(arena, fallback.id, fallback.step);
         const skip = @intFromBool(trace.view == .direct);
         const matches = try arena.alloc(Match, @min(trace.limit, found.count() - skip));
         for (matches, skip..) |*match, j| {

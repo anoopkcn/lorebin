@@ -480,6 +480,31 @@ mv .lorebin/cache "$tmp/sources-index"
 : >.lorebin/cache
 "$bin" show "$root" --trace --depth 3 --json | cmp - traced
 
+mkdir "$tmp/assessments"
+cd "$tmp/assessments"
+"$bin" project --init >/dev/null
+limit=$("$bin" add 'Printer loses labels' --type fact)
+rule=$("$bin" add 'Print five labels per batch' --type rule --link "$limit")
+sample=$("$bin" add 'Five labels printed correctly' --type note --link "$rule")
+later=$("$bin" add 'Test another printer' --type note --link "$sample")
+found "$(ids "$rule" "$sample" "$limit")" "$rule" --trace --follow reasons
+found "$(ids "$sample" "$rule" "$later")" "$sample" --trace --follow effects
+found "$(ids "$rule")" "$rule" --trace --follow effects --relation assesses
+found "$(ids "$rule")" "$rule" --trace --follow effects --depth 0
+found "$(ids "$rule" "$sample")" "$rule" --trace --follow effects --depth 4
+"$bin" show "$limit" --trace --follow effects --depth 4 --json >observed
+jq -e --arg rule "$rule" --arg note "$sample" '
+    .result.matches | length==3 and .[2].depth==2 and .[2].record.id==$note and
+    .[2].via=={source:$note,relation:"assesses",target:$rule}' observed >/dev/null
+mv .lorebin/cache "$tmp/assessments-index"
+: >.lorebin/cache
+"$bin" show "$limit" --trace --follow effects --depth 4 --json | cmp - observed
+mv .lorebin/cache "$tmp/assessments-blocked"
+summary=$("$bin" add 'Printer review' --type note --source "$rule")
+found "$(ids "$rule" "$sample" "$summary")" "$rule" --trace --follow effects
+task=$("$bin" add 'Split the print job' --type task --link "$rule")
+found "$(ids "$rule" "$task")" "$rule" --trace --follow effects
+
 mkdir "$tmp/branches"
 cd "$tmp/branches"
 "$bin" project --init >/dev/null

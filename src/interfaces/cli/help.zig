@@ -472,6 +472,10 @@ const trace = page("Follow links from one memory.", "show ID --trace", &([_]Opti
     \\memory for reasons or the citing memory for effects and stops
     \\there. Check these leads before drawing conclusions.
     \\
+    \\Without a relation filter, an effects branch that ends at a
+    \\rule also shows notes that assess it. These notes provide
+    \\context only. The trace stops at each note.
+    \\
     \\Use --relation VERB to filter every step or select a citation
     \\such as source. Use --relation source to follow a chain of
     \\citations. Traces skip links pinned to older revisions.
