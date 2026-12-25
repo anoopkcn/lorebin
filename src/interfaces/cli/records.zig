@@ -33,7 +33,7 @@ fn inferLink(project: Project, from: Record.Kind, to: Str) !Record.Link {
     const relation = Record.Relation.suggest(from, target.summary.type);
     if (ref.properties.revision) |pin| {
         if (relation != .SUPPORTS) return invalid("For a pinned citation, use 'link SOURCE based-on TARGET@HASH'.", .{});
-        if (!eq(target.summary.revision, pin)) return error.StaleRevision;
+        if (!eq(target.statement.bytes, pin)) return error.StaleRevision;
     }
     return .{ .kind = relation.field(), .target = target.summary.id, .line = 0, .properties = ref.properties };
 }
@@ -51,13 +51,13 @@ fn resolveLink(refs: *Registry.References, kind: Record.LinkField, value: Str) !
     const project = refs.local;
     var link = try Record.Link.fromReference(kind, value, 0);
     link.target = if (kind == .SOURCE) try refs.resolveTarget(link.target) else try project.resolve(link.target);
-    if (link.properties.revision) |rev| {
+    if (link.properties.revision != null) {
         const qualified = Project.qualified(link.target);
         const foreign = qualified != null and !eq(qualified.?.project, project.id);
         const other = if (foreign) try refs.external(qualified.?.project) else project;
         defer if (foreign) other.close();
         const rec = try other.read(if (qualified) |t| t.id else link.target);
-        if (!eq(rec.summary.revision, rev)) return error.StaleRevision;
+        if (!link.matchesVersion(rec.summary.revision, rec.statement.bytes)) return error.StaleRevision;
     }
     return link;
 }

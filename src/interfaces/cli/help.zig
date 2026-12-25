@@ -1012,7 +1012,7 @@ pub fn command(cmd: Command) Page {
             \\a fact. Use --supersedes between two notes, facts or rules of
             \\the same type, subject and context. A fact can both contradict
             \\and replace another fact on the same qualifies link.
-            \\Pin the target of a supports link with FACT@HASH. For citations,
+            \\Pin a supports link with FACT@STATEMENT. For citations,
             \\use source, based-on or derived-from with ID or ID@HASH.
             \\Use source for PROJECT/ID.
             \\

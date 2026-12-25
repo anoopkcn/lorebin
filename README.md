@@ -287,7 +287,7 @@ A fact **qualifies** another fact by adding a condition or limit. A note **revis
 | `lorebin link FACT OTHER_FACT --contradicts` | The facts conflict. You can discover the conflict from either fact. |
 | `lorebin link NEW OLD --supersedes` | The new memory replaces the old one. Both must be notes, facts or rules of the same type with the same subject and conditions. |
 | `lorebin link RULE FACT --constraint` | The rule assumes the fact as a limit it must respect. |
-| `lorebin link NOTE FACT@HASH` | The note supports the specified revision of the fact. |
+| `lorebin link NOTE FACT@STATEMENT` | The note supports that statement of the fact, even after a tag change or verification check. |
 
 Flags update the existing link. A fact can both contradict and replace another fact. Use `lorebin link NEW OLD --contradicts --supersedes` to record both properties. Lorebin saves them in the order `+contradicts+supersedes` on a single `QUALIFIES` target. Use `lorebin unlink NEW OLD --supersedes` to clear just the replacement property. Use `lorebin unlink NEW OLD` to remove the whole link.
 

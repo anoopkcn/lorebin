@@ -50,7 +50,10 @@ pub const Delegation = struct {
         if ((try index.duplicates(p, null, rec.summary.title, kind, rec.files)).len != 0) return false;
         for (rec.links) |link| {
             if (!Project.isId(link.target) or !try p.hasRecord(link.target)) return false;
-            if (link.properties.revision) |rev| if (!eq((try p.read(link.target)).summary.revision, rev)) return false;
+            if (link.properties.revision != null) {
+                const target = try p.read(link.target);
+                if (!link.matchesVersion(target.summary.revision, target.statement.bytes)) return false;
+            }
         }
         return true;
     }

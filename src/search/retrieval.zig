@@ -12,6 +12,7 @@ pub const Origin = struct { id: Str, root: Str, local: bool };
 pub const Candidate = struct {
     id: Str,
     revision: Str,
+    statement: Str,
     created: Str,
     project: ?*const Origin = null,
     files: []const Str,
@@ -38,6 +39,7 @@ pub const Candidate = struct {
         return .{
             .id = record.summary.id,
             .revision = record.summary.revision,
+            .statement = record.statement.bytes,
             .created = record.summary.created,
             .files = record.files,
             .tags = record.tags,
@@ -225,7 +227,7 @@ pub fn rank(arena: mem.Allocator, entries: Candidates, replacements: Replacement
         for (source.links) |link| {
             const target = entries.getPtr(link.target) orelse continue;
             if (source == target) continue;
-            if (link.properties.revision) |rev| if (!mem.eql(u8, rev, target.revision)) continue;
+            if (!link.matchesVersion(target.revision, target.statement)) continue;
             target.referenced = true;
             if (!source.direct and !target.direct) continue;
             if (source.priority == .none) source.priority = .linked;

@@ -236,6 +236,11 @@ pub const Link = struct {
         try writer.write(.{ .kind = link.kind, .target = link.target, .revision = link.properties.revision, .properties = link.properties, .line = link.line });
     }
 
+    pub fn matchesVersion(link: Link, revision: Str, statement: Str) bool {
+        const pin = link.properties.revision orelse return true;
+        return mem.eql(u8, pin, if (link.kind == .SUPPORTS) statement else revision);
+    }
+
     pub fn fromReference(kind: LinkField, value: Str, line: usize) !Link {
         const target = mem.sliceTo(value, '@');
         const pin = if (target.len < value.len) value[target.len + 1 ..] else null;

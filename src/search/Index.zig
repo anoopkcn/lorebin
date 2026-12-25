@@ -579,14 +579,14 @@ pub fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool)
         \\)
     ;
     const text_hits = if (staged)
-        try arena.print("SELECT docs.rowid, 1, s.id, preview(docs, r.spans, r.markdown{s}), s.kind, s.status, s.created, s.revision " ++
+        try arena.print("SELECT docs.rowid, 1, s.id, preview(docs, r.spans, r.markdown{s}), s.kind, s.status, s.created, s.revision, s.statement " ++
             "FROM docs CROSS JOIN records s ON docs.rowid = s.doc LEFT JOIN content r ON s.doc = r.doc WHERE docs MATCH ?1", .{if (request.budget == .recall and request.budget.recall.connected) ", s.kind" else ""})
     else if (expand)
-        "SELECT h.doc, 1, s.id, NULL, NULL, NULL, NULL, NULL FROM hits h CROSS JOIN records s ON s.doc = h.doc"
+        "SELECT h.doc, 1, s.id, NULL, NULL, NULL, NULL, NULL, NULL FROM hits h CROSS JOIN records s ON s.doc = h.doc"
     else
-        "SELECT rowid, 1, NULL, NULL, NULL, NULL, NULL, NULL FROM docs WHERE docs MATCH ?1";
+        "SELECT rowid, 1, NULL, NULL, NULL, NULL, NULL, NULL, NULL FROM docs WHERE docs MATCH ?1";
     const related =
-        \\ UNION ALL SELECT w.doc, 0, s.id, NULL, s.kind, s.status, s.created, s.revision
+        \\ UNION ALL SELECT w.doc, 0, s.id, NULL, s.kind, s.status, s.created, s.revision, s.statement
         \\ FROM wanted w CROSS JOIN records s ON s.doc = w.doc WHERE w.doc NOT IN hits
     ;
     const statement = try arena.printSentinel("{s} {s}{s}{s}{s}", .{
@@ -619,6 +619,7 @@ pub fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool)
             try entries.putNoClobber(arena, id, .{
                 .id = id,
                 .revision = if (has_links) try sqlite.copyColumn(arena, stmt, 7) else "",
+                .statement = if (has_links) try sqlite.copyColumn(arena, stmt, 8) else "",
                 .created = try sqlite.copyColumn(arena, stmt, 6),
                 .source = .{ .pending = .{ .doc = doc, .estimate = estimate, .kind = kind } },
                 .files = if (request.file != null) try reader.strings(arena, .files, doc) else &.{},

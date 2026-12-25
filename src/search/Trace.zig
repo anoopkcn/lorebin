@@ -54,10 +54,10 @@ const Queue = struct {
 
 pub const neighbor_query =
     \\SELECT r.id, l.kind, l.target, l.position, 1, l.supersedes, l.contradicts, l.is_constraint, l.revision FROM records r JOIN links l USING(doc)
-    \\JOIN records t ON t.id = l.target WHERE r.id = ?1 AND (l.revision IS NULL OR l.revision = t.revision)
+    \\JOIN records t ON t.id = l.target WHERE r.id = ?1 AND (l.revision IS NULL OR l.revision = CASE WHEN l.kind='SUPPORTS' THEN t.statement ELSE t.revision END)
     \\UNION ALL
     \\SELECT r.id, l.kind, l.target, l.position, 0, l.supersedes, l.contradicts, l.is_constraint, l.revision FROM links l JOIN records r USING(doc)
-    \\JOIN records t ON t.id = l.target WHERE l.target = ?1 AND (l.revision IS NULL OR l.revision = t.revision) ORDER BY 1, 4
+    \\JOIN records t ON t.id = l.target WHERE l.target = ?1 AND (l.revision IS NULL OR l.revision = CASE WHEN l.kind='SUPPORTS' THEN t.statement ELSE t.revision END) ORDER BY 1, 4
 ;
 
 pub fn readEdge(arena: mem.Allocator, edges: *sql.sqlite3_stmt) !Record.Link {
@@ -174,7 +174,7 @@ pub const Query = struct {
             for (catalog.records.values()) |record| {
                 for (record.links) |link| {
                     const linked = catalog.records.get(link.target) orelse continue;
-                    if (link.properties.revision) |rev| if (!mem.eql(u8, rev, linked.summary.revision)) continue;
+                    if (!link.matchesVersion(linked.summary.revision, linked.statement.bytes)) continue;
                     if (!follows(link, trace.relation)) continue;
                     for ([_]bool{ true, false }) |outgoing| {
                         const start, const end = if (outgoing) .{ record.summary.id, link.target } else .{ link.target, record.summary.id };

@@ -241,7 +241,7 @@ pub const Loader = struct {
 
 const Node = struct {
     path: Str,
-    revision: Str,
+    statement: Str,
     domain: Record.Domain,
     choice: ?Str,
     unapproved: bool,
@@ -311,7 +311,7 @@ const Node = struct {
             .report = report,
             .violation = if (compliance) |v| v == .string and mem.eql(u8, v.string, "violation") else false,
             .path = try arena.dupe(u8, record.summary.path),
-            .revision = try arena.dupe(u8, record.summary.revision),
+            .statement = try arena.dupe(u8, record.statement.bytes),
             .domain = try record.domain().copy(arena),
             .choice = if (record.summary.type == .rule and record.subject != null) try arena.dupe(u8, record.content.data.bytes) else null,
             .unapproved = Record.isUnapproved(record.summary.status),
@@ -486,7 +486,7 @@ fn review(project: Project, records: Graph, history: Replacements) ![]const Advi
             const other = &records.values()[j];
             if (other.unapproved or other.inactive or i == j or record.domain.issue(link, other.domain) != null) continue;
             if (link.kind == .SUPPORTS) {
-                if (link.properties.revision) |rev| if (!mem.eql(u8, rev, other.revision)) continue;
+                if (link.properties.revision) |rev| if (!mem.eql(u8, rev, other.statement)) continue;
             }
             if (link.kind == .TESTS) flags[i].is_test_task = true;
             if (history.forId(link.target).len != 0) {

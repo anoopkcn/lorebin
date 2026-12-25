@@ -119,10 +119,19 @@ mkdir "$tmp/grammar"
     mv .lorebin/cache "$tmp/grammar-blocked"
     "$bin" sync >/dev/null
     "$bin" show to-fact --trace --json | cmp - trace
-    rev=$("$bin" show to-fact --json | jq -r .result.record.revision)
+    rev=$("$bin" timeline to-fact --json | jq -r .result.statement)
+    generation=$("$bin" timeline to-fact --json | jq -r .result.record_revision)
+    code=0
+    "$bin" link from-note "to-fact@$generation" >out 2>err || code=$?
+    test "$code" = 5
+    test ! -s out
+    "$bin" link from-note supports "to-fact@$rev" --dry-run --json | jq -e --arg rev "$rev" '.result.properties.revision==$rev' >/dev/null
     "$bin" link from-note "to-fact@$rev" --json | jq -e --arg rev "$rev" '
         .result | .relation=="supports" and .properties.revision==$rev' >/dev/null
     "$bin" link from-note "to-fact@$rev" --json | jq -e '.result.already_linked' >/dev/null
+    "$bin" show to-fact --trace --json | jq -e --arg rev "$rev" '.result.matches|any(.via.properties.revision==$rev)' >/dev/null
+    "$bin" edit to-fact --add-tag reviewed >/dev/null
+    "$bin" timeline to-fact --verify >/dev/null
     "$bin" show to-fact --trace --json | jq -e --arg rev "$rev" '.result.matches|any(.via.properties.revision==$rev)' >/dev/null
     "$bin" edit to-fact --title "Revised fact" >/dev/null
     "$bin" show to-fact --trace --json | jq -e '.result.matches|all(.record.slug!="from-note")' >/dev/null
