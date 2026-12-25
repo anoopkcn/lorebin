@@ -448,6 +448,7 @@ csv.rows  [resolved]        {"rows":500}</code></pre>
       <p>After a pull, merge or branch switch, refresh the index and check that all references still work.</p>
       <pre class="commands"><code><b>lorebin</b> sync
 <b>lorebin</b> doctor</code></pre>
+      <p>During a two-branch merge, Lorebin can compare the current files with both branches and their common ancestor. It can also check a merge at <code>HEAD</code> while the records are clean. If each branch withdrew a different copy of the same fact, the merge may leave no current copy. Review the original records before deciding what to keep. Use <code>lorebin doctor --since REV</code> to focus on changes since a Git revision, including local edits.</p>
       <p>Each standalone checkout has its own queue. Two worktrees can claim the same task even when they share a project ID. On one machine, use the same <code>--root DIR</code> for all queue commands. To coordinate across machines, join a shared host.</p>
 
       <h2 id="shared">Share a task queue</h2>

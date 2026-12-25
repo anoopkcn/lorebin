@@ -31,7 +31,12 @@ fn print(arena: std.mem.Allocator, out: Output, report: Doctor.Report, all: bool
     const counts = report.counts;
     try writer.print("{d} {s} checked   Fix {d}   Review {d}   Improve {d}\n", .{ report.checked, if (report.checked == 1) "memory" else "memories", counts.fix, counts.review, counts.improve });
     if (report.checks_deferred) {
-        try writer.writeAll("Fix the unreadable records and rerun doctor to check links and evidence.\n");
+        try writer.writeAll("Fix the unreadable records and rerun doctor to check links, evidence and merges.\n");
+    } else switch (report.merge) {
+        .current => if (all) try writer.writeAll("Checked the current checkout only.\n"),
+        .pending => try writer.writeAll("Compared the pending merge with both branches.\n"),
+        .committed => try writer.writeAll("Compared the latest merge with both parents.\n"),
+        .unavailable => try terminal.line(out.term, .yellow, "Merge comparison incomplete. Check the original branches.", .{}),
     }
     var remaining = report.findings;
     var omitted = report.omitted;

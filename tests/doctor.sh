@@ -5,7 +5,7 @@ bin=$(realpath "$1")
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home" XDG_DATA_HOME="$tmp/data" LOREBIN_AGENT=owner GIT_CONFIG_NOSYSTEM=1
-mkdir "$HOME" "$tmp/project"
+mkdir "$HOME" "$tmp/project" "$tmp/merge"
 cd "$tmp/project"
 
 run() {
@@ -90,3 +90,60 @@ code=0
 report || code=$?
 test "$code" = 2
 check '.result | .checks_deferred and .counts.fix==2 and (.findings|map(.kind)|sort)==["invalid_record","unresolved_merge"] and all(.findings[]; .line>0 and (.path|endswith("/RECORD.md")))'
+
+cd "$tmp/merge"
+repository
+first=$(run add 'Exports finish in one week' --type fact)
+second=$(run add 'Exports finish in one week' --type fact)
+fact=$(run add 'Exports take three days' --type fact --subject study.time --context site=studio)
+left=$(run add 'Run one took four days' --type note --context site=studio)
+right=$(run add 'Run two took six days' --type note --context site=studio)
+run timeline "$fact" --assess contrary --note "$left" >/dev/null
+run timeline "$fact" --assess contrary --note "$right" >/dev/null
+save 'Start both branches with the same claims and observations'
+git switch -qc left
+run timeline "$first" --withdraw >/dev/null
+run timeline "$left" --withdraw >/dev/null
+save 'Retain the second claim and observation'
+git switch -qc right main
+run sync >/dev/null
+run timeline "$second" --withdraw >/dev/null
+run timeline "$right" --withdraw >/dev/null
+save 'Retain the first claim and observation'
+git merge -q --no-ff --no-commit left
+report
+check --arg fact "$fact" '.result | .merge=="pending" and .counts.fix==0 and
+    any(.findings[]; .kind=="lost_claim" and (.records|length)==2) and
+    any(.findings[]; .kind=="lost_evidence" and .records==[$fact])'
+save 'Combine both branches to check the published merge'
+report
+check '.result | .merge=="committed" and ([.findings[] | select(.level=="review") | .kind] | sort)==["lost_claim","lost_evidence"]'
+git diff --exit-code HEAD -- .lorebin
+run add 'A local follow-up' >/dev/null
+report
+check '.result.merge=="current" and all(.result.findings[]; .kind!="lost_claim" and .kind!="lost_evidence")'
+
+mkdir "$tmp/edits"
+cd "$tmp/edits"
+repository
+shared=$(run add 'The export meets the deadline' --type fact)
+save 'Share the claim to test concurrent assessments'
+git switch -qc left
+early=$(run add 'Export finished early' --type note)
+run timeline "$shared" --assess consistent --note "$early" >/dev/null
+save 'Record the early export for comparison'
+git switch -qc right main
+run sync >/dev/null
+late=$(run add 'Export finished late' --type note)
+run timeline "$shared" --assess contrary --note "$late" >/dev/null
+save 'Record the late export for comparison'
+if git merge -q --no-ff --no-commit left >"$tmp/conflict"; then exit 1; fi
+code=0
+report || code=$?
+test "$code" = 2
+check '.result.checks_deferred and .result.findings[0].kind=="unresolved_merge"'
+file=".lorebin/records/$shared/RECORD.md"
+git show ":2:$file" >"$file"
+git add "$file"
+report
+check --arg id "$shared" '.result.merge=="pending" and any(.result.findings[]; .kind=="divergent_edit" and .records==[$id])'

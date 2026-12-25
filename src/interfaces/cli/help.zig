@@ -1062,7 +1062,8 @@ pub fn command(cmd: Command) Page {
             \\rationale or results. Only Fix findings cause exit code 2.
             \\
             \\Inspect open tasks before starting another investigation. Doctor never
-            \\changes memories or creates tasks.
+            \\changes memories or creates tasks. With a two-parent Git merge, check
+            \\the effect of combining changes when the inputs are available.
             \\Missing versions are unknown. With --since, a verification warning
             \\requires a changed input file. Dates and file times are approximate.
             \\Use --json for all findings, their records and suggested actions.

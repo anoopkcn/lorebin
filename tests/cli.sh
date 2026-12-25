@@ -876,7 +876,7 @@ mkdir batched
     "$bin" doctor --limit 11 >../limited
     grep -Fxq 'Review' ../limited
     if grep -Fxq 'Improve' ../limited; then exit 1; fi
-    test ! -s ../hash-calls
+    jq -se '[.[] | select(.event == "start")] | length == 1 and .[0].argv[1] == "rev-parse"' ../hash-calls >/dev/null
     for record in .lorebin/records/*/RECORD.md; do
         sed 's/,"files":{[^}]*}//' "$record" >../unhashed
         cp ../unhashed "$record"
@@ -885,7 +885,7 @@ mkdir batched
     GIT_TRACE2_EVENT="$tmp/calls" "$bin" doctor --json >../batched-report
     cmp ../hashed-report ../batched-report
     jq -e --arg initial "$initial" '.result.findings | map(select(.kind=="stale") | .check) | length == 99 and all(.id != $initial and .changed[0].name == "shared")' ../batched-report >/dev/null
-    jq -se '[.[] | select(.event == "start")] | length > 0 and length <= 4' ../calls >/dev/null
+    jq -se '[.[] | select(.event == "start")] | length > 1 and length <= 5' ../calls >/dev/null
     GIT_TRACE2_EVENT="$tmp/search-calls" "$bin" recall --broad shared --titles --limit 1 >/dev/null
     test ! -s ../search-calls
     work=$("$bin" add "Finish with a check" --file shared)

@@ -325,6 +325,10 @@ Lorebin groups current facts and open tasks with matching titles in the same sco
 
 Use `--since REV` to focus on changed records, their direct connections and changed files, including local edits. With this filter a verification warning requires a changed input file. Omit the filter to check the whole project before accepting a merge.
 
+During a two-branch Git merge, Lorebin compares the checkout with the common ancestor and both branch tips. It also checks a two-parent merge at `HEAD` while the project's records are clean. This can reveal that each branch withdrew a different copy of a claim or that no contrary observation still applies.
+
+In JSON, `.result.merge` is `pending` or `committed` when Lorebin compared both branches. A value of `current` means it checked only the checkout. A value of `unavailable` means it could not complete the comparison. Lorebin needs a single common ancestor, matching project IDs and locally available records. It reads up to 16 MiB of distinct Git objects for the comparison.
+
 `lorebin doctor --json` returns `.result.counts` and `.result.findings`. Each finding includes its level, kind, record IDs, reason, suggested action, evidence and linked investigations. For changed verification inputs, read the details in `.check`. The `--limit N` option caps the findings and keeps the full counts. If a record cannot be parsed, `.result.checks_deferred` is true. Fix the reported files and run the check again.
 
 ## Where to go next

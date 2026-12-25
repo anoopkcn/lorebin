@@ -9,6 +9,7 @@ const Replacements = @import("../engine/Replacements.zig");
 const Resolution = @import("../engine/Resolution.zig");
 const evidence = @import("evidence.zig");
 const verification = @import("verification.zig");
+const Merge = @import("Merge.zig");
 const model = Record.model;
 const Str = []const u8;
 const Env = *const std.process.Environ.Map;
@@ -39,6 +40,9 @@ pub const Kind = enum {
     rule_overlap,
     incomplete_scope,
     approval_changed,
+    lost_claim,
+    lost_evidence,
+    divergent_edit,
     missing_evidence,
     untested_fact,
     missing_rationale,
@@ -78,6 +82,9 @@ pub const Kind = enum {
             .incomplete_scope => "Run resolve for the contexts you use before relying on these rules.",
             .rule_overlap => "Review the competing values in this context and approve an explicit exception if needed.",
             .approval_changed => "Confirm that the exception still applies to the current base approval.",
+            .lost_claim => "Check whether the merge should retain a current claim.",
+            .lost_evidence => "Review the changes to the observations before relying on the claim.",
+            .divergent_edit => "Compare both parent timelines and account for each missing change.",
             .missing_evidence => "Record an observation and assess it against this claim.",
             .untested_fact => "Design a repeatable test of the claim.",
             .missing_rationale => "Record why the project adopted the rule.",
@@ -133,6 +140,7 @@ pub const Report = struct {
     checked: usize,
     checks_deferred: bool,
     counts: Counts,
+    merge: Merge.Status,
     findings: []const Finding,
     omitted: usize,
 };
@@ -171,14 +179,14 @@ pub fn diagnose(refs: *Registry.References, options: evidence.Options, limit: ?u
     const env = refs.init.environ_map;
     const scan = try Catalog.inspect(refs);
     var d = Doctor{ .project = project, .records = scan.records, .history = scan.history, .issues = scan.issues };
-    const focus = if (scan.incomplete) null else try d.check(env, options);
+    const checks: Checks = if (scan.incomplete) .{ .merge = .unavailable, .focus = null } else try d.check(env, options);
     var counts: Counts = .{};
     var findings: std.ArrayList(Finding) = .empty;
     var omitted: usize = 0;
     for (std.enums.values(Level)) |level| {
         for (d.issues.items) |item| {
             if (item.kind.level() != level) continue;
-            if (focus) |ids| if (!item.affected(ids)) continue;
+            if (checks.focus) |ids| if (!item.affected(ids)) continue;
             switch (level) {
                 .fix => counts.fix += 1,
                 .review => counts.review += 1,
@@ -195,12 +203,15 @@ pub fn diagnose(refs: *Registry.References, options: evidence.Options, limit: ?u
         .checked = d.records.count() + if (scan.incomplete) scan.issues.items.len else 0,
         .checks_deferred = scan.incomplete,
         .counts = counts,
+        .merge = checks.merge,
         .findings = findings.items,
         .omitted = omitted,
     };
 }
 
-fn check(d: *Doctor, env: Env, options: evidence.Options) !?Ids {
+const Checks = struct { merge: Merge.Status, focus: ?Ids };
+
+fn check(d: *Doctor, env: Env, options: evidence.Options) !Checks {
     const project = d.project;
     const arena = project.arena;
     var bases: std.ArrayList(evidence.Baseline) = .empty;
@@ -215,11 +226,12 @@ fn check(d: *Doctor, env: Env, options: evidence.Options) !?Ids {
     }
     try d.review();
     try d.compare();
+    const merge = try Merge.check(d, env);
     const changes = try evidence.changedWithRevision(project, env, bases.items, options);
     for (changes.reports) |changed| {
         try d.add(.{ .id = changed.id, .kind = .stale, .reason = try changed.warning(arena), .check = changed });
     }
-    return if (changes.since) |hash| try d.focusOn(env, hash) else null;
+    return .{ .merge = merge, .focus = if (changes.since) |hash| try d.focusOn(env, hash) else null };
 }
 
 fn focusOn(d: Doctor, env: Env, hash: Str) !Ids {
@@ -254,7 +266,7 @@ fn focusOn(d: Doctor, env: Env, hash: Str) !Ids {
     return affected;
 }
 
-fn add(d: *Doctor, item: Issue) !void {
+pub fn add(d: *Doctor, item: Issue) !void {
     try d.issues.append(d.project.arena, item);
 }
 
@@ -437,7 +449,7 @@ fn compare(d: *Doctor) !void {
     }
 }
 
-fn comparisonKey(arena: mem.Allocator, domain: Record.Domain, name: Str) !Str {
+pub fn comparisonKey(arena: mem.Allocator, domain: Record.Domain, name: Str) !Str {
     const conditions = try arena.dupe(model.Condition, domain.conditions);
     mem.sort(model.Condition, conditions, {}, struct {
         fn less(_: void, a: model.Condition, b: model.Condition) bool {

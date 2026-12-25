@@ -219,7 +219,7 @@ pub fn boundedGit(project: Project, env: *const std.process.Environ.Map, argv: [
 
 const git_timeout: std.Io.Timeout = .{ .duration = .{ .clock = .awake, .raw = .fromSeconds(3) } };
 
-fn gitEnvironment(project: Project, env: *const std.process.Environ.Map) !std.process.Environ.Map {
+pub fn gitEnvironment(project: Project, env: *const std.process.Environ.Map) !std.process.Environ.Map {
     var local = try env.clone(project.arena);
     for ([_]Str{ "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_DIFF_OPTS", "GIT_EXTERNAL_DIFF", "GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS" }) |key| {
         _ = local.swapRemove(key);
