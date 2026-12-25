@@ -31,6 +31,7 @@ pub const Candidate = struct {
     direct: bool = false,
     matched_text: bool = false,
     missing_pair: bool = false,
+    missing_focus: bool = false,
     referenced: bool = false,
     conflicts_with: ?Str = null,
     superseded_by: []const Str = &.{},
@@ -148,13 +149,23 @@ pub const Ranked = struct {
     correction: ?Correction = null,
     linked: []const @import("linked.zig").Match = &.{},
     leads: []const @import("leads.zig").Lead = &.{},
+    unmatched: []const Str = &.{},
 
-    pub fn weak(ranked: Ranked, limit: usize) bool {
+    pub fn hasOverlap(ranked: Ranked, limit: usize) bool {
         const min_overlap = 0.18;
         for (ranked.order[0..@min(ranked.order.len, limit)]) |candidate| {
-            if (candidate.overlap >= min_overlap and !candidate.missing_pair) return false;
+            if (candidate.overlap >= min_overlap and !candidate.missing_pair) return true;
         }
-        return ranked.order.len != 0;
+        return false;
+    }
+
+    pub fn weak(ranked: Ranked, limit: usize) bool {
+        if (ranked.order.len == 0) return false;
+        if (!ranked.hasOverlap(limit)) return true;
+        for (ranked.order[0..@min(ranked.order.len, limit)]) |candidate| {
+            if (!candidate.missing_focus) return false;
+        }
+        return true;
     }
 };
 

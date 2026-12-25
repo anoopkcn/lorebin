@@ -269,7 +269,7 @@ Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.</code></pre>
       <p>If the test mentions peak memory, another note might report peak memory without mentioning CSV. Add <code>--expand</code> to search again using words from the first three matches.</p>
       <pre class="commands"><code><b>lorebin</b> recall <span class="option">--local --expand</span> <span class="string">"CSV batch test"</span></code></pre>
       <p>Look for <strong>Text lead</strong> and the shared words. Open the record to check whether it answers your question. Saved links take priority. Linked memories and text leads together add up to three records.</p>
-      <p>Use this option with an unfiltered local text search. Lorebin skips the second search when it marks the results weak. JSON lists text leads under <code>.result.leads</code> and saved links under <code>.result.linked</code>.</p>
+      <p>Use this option with an unfiltered local text search. Lorebin skips the second search if too few words match. A warning about a missing name or phrase can still allow text leads. JSON lists text leads under <code>.result.leads</code> and saved links under <code>.result.linked</code>.</p>
       <h3 id="search">Choose where to look</h3>
       <table>
         <thead><tr><th>What you know</th><th>Command</th></tr></thead>
@@ -285,7 +285,8 @@ Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.</code></pre>
       <p>Use <code>--brief</code> for one main passage per record or <code>--titles</code> for IDs and titles only. Narrow the matches with <code>--type</code>, <code>--tag</code> or a task status such as <code>--status open</code>. Use <code>--full</code> to see broad matches with their passages, paths and reasons.</p>
       <p>In a terminal, <code>list</code> shows open tasks and incoming suggestions under Inbox, and the latest notes, facts and rules under Records. Piped output contains only the first group. <code>list --records</code> shows notes, facts, rules and closed tasks. Use <code>list --all</code> to include private drafts and archived suggestions too. Narrow the results with <code>--type</code>, <code>--file</code> or <code>--tag</code>.</p>
       <h3 id="no-results">When a search misses a record</h3>
-      <p>A <strong>Weak matches</strong> warning means no result brings together enough distinctive words from your question. A record about CSV imports might say nothing about the memory limit. Check the records before relying on them.</p>
+      <p>Check <strong>Unmatched words</strong> to see which terms matched no local record. If you ask about CSV imports on Windows and Windows appears in this list, check the platform before relying on the result. A record can also use a synonym.</p>
+      <p><strong>Weak matches</strong> warns when the results share too few words with the question or appear to miss a name or phrase. JSON reports the warning in <code>.result.weak</code> and lists unmatched words in <code>.result.unmatched</code> when there are any.</p>
       <p>Try a distinctive term, a file name or a number with its unit. Check for spelling corrections. If <code>recall</code> omits records, raise <code>--limit</code> or <code>--max-bytes</code>. Try <code>recall --broad</code> to see weaker matches. After a pull or a manual edit, refresh the index with <code>lorebin sync</code>.</p>
       <p>Before saving another record about the same issue, try <code>lorebin recall --similar "CSV batch test"</code>. The <code>add --check</code> command writes a record if it finds no likely duplicate.</p>
 

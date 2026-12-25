@@ -187,6 +187,11 @@ pub fn correction(list: List, fix: lorebin.search.retrieval.Correction) !void {
 
 pub const weak_notice = "Weak matches: these records may cover the topic without answering the question.";
 
+pub fn unmatchedWords(arena: mem.Allocator, words: []const Str) !Str {
+    const text = try mem.join(arena, ", ", words);
+    return lorebin.search.recall.excerpt(arena, text, 120, .start);
+}
+
 pub fn weak(list: *List) !void {
     try terminal.line(list.term, .yellow, weak_notice, .{});
     try list.term.writer.writeByte('\n');

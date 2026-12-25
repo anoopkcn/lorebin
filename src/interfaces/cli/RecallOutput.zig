@@ -2,6 +2,7 @@ const lorebin = @import("lorebin");
 const std = @import("std");
 const mem = std.mem;
 const List = @import("List.zig");
+const terminal = @import("terminal.zig");
 const Suggestion = lorebin.storage.Suggestion;
 
 pub fn recall(result: lorebin.search.recall.Result, arena: mem.Allocator, list: *List) !void {
@@ -14,6 +15,8 @@ pub fn recall(result: lorebin.search.recall.Result, arena: mem.Allocator, list: 
     if (result.correction) |fix| try list.correction(fix);
     if (result.empty_store) return w.writeAll(if (result.coverage == null) "No recorded engineering memory in this checkout.\n" else "No recorded engineering memory in the searched projects.\n");
     if (result.matches.len == 0 and result.omitted == 0) return w.writeAll("No relevant engineering memory found.\n");
+    if (result.unmatched.len != 0)
+        try terminal.line(list.term, .dim, "Unmatched words: {s}", .{try List.unmatchedWords(arena, result.unmatched)});
     if (result.weak) try list.weak();
     list.spaced = true;
     list.shared_paths = result.coverage == null and result.matches.len > 1;

@@ -145,7 +145,7 @@ Language models wrote the projects and questions. One wrote the memories and lin
 
 Lorebin runs `recall` once, which gives three matches and up to three memories linked to them. We then remove every link while keeping the texts and questions unchanged. We compare three matches, six matches and three matches with `--expand`, which can add up to three text leads. BM25 returns up to six records.
 
-For each of the first three matches, `--expand` searches the local index using the title and a matching passage. It considers the first ten BM25 results from each search. A lead must share at least two distinct word stems with a match. Lorebin adds the reciprocal ranks of qualifying results across these searches and the first ten results of the original search. It skips expansion on weak matches. The benchmark checks that each lead names an original match and that the results contain no duplicates or saved links.
+For each of the first three matches, `--expand` searches the local index using the title and a matching passage. It considers the first ten BM25 results from each search. A lead must share at least two distinct word stems with a match. Lorebin adds the reciprocal ranks of qualifying results across these searches and the first ten results of the original search. It skips expansion when too few words match. The benchmark checks that each lead names an original match and that the results contain no duplicates or saved links.
 
 We tested the method on the open projects before scoring the two held-out projects. The record counts add up results across questions. The same record can count on several questions. Optional records count toward neither needed nor unrelated records.
 
@@ -157,7 +157,9 @@ We count a warning or an empty result as a success on these questions. Among ans
 
 `recall` gives more weight to words that appear in fewer records. A match needs at least 18 percent of the question's total word weight. It also checks whether distinctive words occur together. A word is distinctive if it appears in fewer than a quarter of the records. If the question has at least three distinctive word stems and the project contains fewer than three of them, a match must contain two together. A matching name such as a file path or a command flag still counts on its own.
 
-We chose both checks on the open questions. The report separates these from the held-out questions. Shared words can still give a false impression that a record answers the question, and a useful answer in different words can trigger a warning.
+When the overlap check passes, Lorebin can still warn about a missing name or phrase. It uses capitalization to recognize possible names. If some distinctive terms are missing and few remain, it looks for support in a title, a close pair of query words or three distinctive terms in one result. Two consecutive missing words make a title match alone insufficient. These warnings leave expansion available.
+
+We chose the checks on the open questions. The report separates these from the held-out questions. Each weak-match row in `results.json` includes the number of unmatched terms in `unmatched`. A term can be missing even when a record answers the question in different words. The score counts only warnings and empty results as detections.
 
 ### Cost
 

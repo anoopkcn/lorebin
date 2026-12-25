@@ -259,10 +259,20 @@ pub fn isFiller(word: Str) bool {
     return false;
 }
 
-pub fn measureOverlap(query: Query, candidates: []retrieval.Candidate, records: usize) void {
+fn looksLikeName(word: Str, first: bool) bool {
+    if (word.len < 3) return false;
+    var capitalized = false;
+    for (word, 0..) |c, i| {
+        if (!ascii.isAlphabetic(c)) return false;
+        if ((!first or i != 0) and ascii.isUpper(c)) capitalized = true;
+    }
+    return capitalized;
+}
+
+pub fn measureOverlap(query: Query, candidates: []const Candidate, ranked: []const *Candidate, records: usize) ![]const Str {
     const min_records = 32;
     const terms = query.terms.items;
-    if (records < min_records or terms.len > 64) return;
+    if (records < min_records or terms.len > 64) return &.{};
     var counts: [64]usize = @splat(0);
     var seen: u64 = 0;
     for (candidates) |*candidate| {
@@ -273,9 +283,12 @@ pub fn measureOverlap(query: Query, candidates: []retrieval.Candidate, records: 
     var weights: [64]f64 = @splat(0);
     var total: f64 = 0;
     var named: u64 = 0;
+    var missing_name = false;
+    var missing_stems: u64 = 0;
+    var unmatched: std.ArrayList(Str) = .empty;
     var distinctive: u64 = 0;
     next_term: for (terms, 0..) |term, i| {
-        if (term.reference) return;
+        if (term.reference) return &.{};
         if (term.part or isFiller(term.raw)) continue;
         const bit = @as(u64, 1) << @intCast(i);
         if (mem.findAny(u8, term.raw, "._/") != null or mem.startsWith(u8, term.raw, "--")) named |= bit;
@@ -289,17 +302,32 @@ pub fn measureOverlap(query: Query, candidates: []retrieval.Candidate, records: 
             }
         }
         distinctive |= bit;
+        if (counts[i] != 0) continue;
+        if (term.stem != null) {
+            missing_stems |= bit;
+            if (looksLikeName(term.raw, i == 0)) missing_name = true;
+        }
+        for (term.raw) |c| if (ascii.isControl(c)) continue :next_term;
+        try unmatched.append(query.arena, term.raw);
     }
-    if (total == 0) return;
-    const require_pair = @popCount(distinctive) >= 3 and @popCount(distinctive & seen) < 3;
-    for (candidates) |*candidate| {
+    if (total == 0) return &.{};
+    const known = @popCount(distinctive & seen);
+    const absent = @popCount(distinctive & ~seen);
+    const incomplete = @popCount(distinctive) >= 3 and absent > 0;
+    const missing_phrase = incomplete and missing_stems & (missing_stems >> 1) != 0;
+    const sparse = incomplete and (known <= 3 or absent >= known);
+    for (ranked) |candidate| {
         var bits = mask(candidate);
         if (bits & named != 0) continue;
-        candidate.missing_pair = require_pair and @popCount(bits & distinctive) < 2;
+        const shared = @popCount(bits & distinctive);
+        candidate.missing_pair = incomplete and known < 3 and shared < 2;
+        const check_phrase = missing_phrase or (sparse and candidate.locations.wordsIn(candidate.source.loaded.summary.title).mask & distinctive == 0);
+        candidate.missing_focus = missing_name or (check_phrase and shared < 3 and phrases(query, candidate.locations, distinctive) == 0);
         var covered: f64 = 0;
         while (bits != 0) : (bits &= bits - 1) covered += weights[@ctz(bits)];
         candidate.overlap = covered / total;
     }
+    return unmatched.items;
 }
 
 fn duplicate(left: *const Record, right: *const Record) bool {

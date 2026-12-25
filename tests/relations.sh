@@ -593,3 +593,27 @@ scattered='kitchen shelf hinge varnish warranty'
 "$bin" recall 'kitchen shelf parts.md varnish warranty' --json | jq -e '.result.weak | not' >/dev/null
 "$bin" recall 'kitchen shelf hinge varnish robot warranty' --json | jq -e '.result.weak | not' >/dev/null
 "$bin" recall 'kitchen shelf hinges varnish' --json | jq -e '.result.weak | not' >/dev/null
+
+shift=$("$bin" add 'Workshop tasks' --type note --message 'To send a message when the shift changes, contact the duty manager.' --file ops.md)
+channel='How do I send a Slack message when the shift changes'
+"$bin" recall "$channel" --json | jq -e --arg id "$shift" '
+    .result | .weak and .unmatched==["Slack"] and .matches[0].record.id==$id' >/dev/null
+"$bin" recall "$channel" --titles --json | jq -e '.result | .weak and .unmatched==["Slack"]' >/dev/null
+"$bin" recall "$channel" --titles >titles 2>notice
+grep -q '^Unmatched words: Slack$' notice
+"$bin" recall "$channel" --brief >output
+grep -q '^Unmatched words: Slack$' output
+"$bin" recall "$channel" --type note --json | jq -e '.result | (.weak | not) and (has("unmatched") | not)' >/dev/null
+"$bin" recall 'How do I send a message when the shift changes' --json | jq -e '.result | (.weak | not) and (has("unmatched") | not)' >/dev/null
+"$bin" recall "$channel in ops.md" --json | jq -e '.result | (.weak | not) and .unmatched==["Slack"]' >/dev/null
+
+service=$("$bin" add 'Service schedule' --type note --message 'Inspect the kitchen shelf. Replace the brackets on the door.')
+"$bin" add 'Waterproof paint' --type note --message 'The kitchen shelf needs a new weather seal for each hinge.' >/dev/null
+"$bin" recall 'kitchen shelf inspect damaged brackets' --expand --json | jq -e --arg id "$service" '
+    .result | .weak and .unmatched==["damaged"] and .matches[0].record.id==$id and (.leads | length)>0' >/dev/null
+"$bin" recall 'kitchen shelf weather seal insurance' --json | jq -e '.result | (.weak | not) and .unmatched==["insurance"]' >/dev/null
+"$bin" recall 'kitchen shelf hinge repair accidental damage' --json | jq -e '
+    .result | (.weak | not) and .unmatched==["accidental","damage"]' >/dev/null
+"$bin" recall 'kitchen shelf hinge repair warranty warranties' --json | jq -e '
+    .result | (.weak | not) and .unmatched==["warranty"]' >/dev/null
+"$bin" recall 'kitchen shelf hinge repair double-sided' --json | jq -e '.result.unmatched==["double-sided"]' >/dev/null

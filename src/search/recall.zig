@@ -75,6 +75,7 @@ pub const Result = struct {
     linked: []const linked.Match = &.{},
     leads: []const Lead = &.{},
     weak: bool = false,
+    unmatched: []const Str = &.{},
     omitted: usize,
     correction: ?retrieval.Correction = null,
     coverage: ?connected.Coverage = null,
@@ -82,7 +83,7 @@ pub const Result = struct {
     pub fn jsonStringify(result: Result, writer: *std.json.Stringify) !void {
         try writer.beginObject();
         inline for (@typeInfo(Result).@"struct".field_names) |key| {
-            const include = if (comptime mem.eql(u8, key, "attention") or mem.eql(u8, key, "linked") or mem.eql(u8, key, "leads"))
+            const include = if (comptime mem.eql(u8, key, "attention") or mem.eql(u8, key, "linked") or mem.eql(u8, key, "leads") or mem.eql(u8, key, "unmatched"))
                 @field(result, key).len != 0
             else if (comptime mem.eql(u8, key, "coverage"))
                 result.coverage != null
@@ -271,6 +272,7 @@ pub fn recall(init: std.process.Init, project: ?Project, results: connected.Resu
         .linked = related,
         .leads = leads.items,
         .weak = ranked.weak(options.limit),
+        .unmatched = if (matches.len == 0) &.{} else ranked.unmatched,
         .omitted = ranked.omitted + ranked.order.len - matches.len,
         .correction = ranked.correction,
         .coverage = coverage,

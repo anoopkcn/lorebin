@@ -163,7 +163,7 @@ pub fn runRecall(init: std.process.Init, args: *Args, root: ?Str, out: Output) !
         const titles = try retrieval.assemble(arena, results.ranked, .{ .titles = options.limit });
         var coverage = results.coverage;
         if (coverage) |*c| c.record_limit_reached = titles.matches.len < results.ranked.order.len + c.deferred;
-        return Search.titles(arena, titles, coverage, results.ranked.weak(options.limit), out);
+        return Search.titles(arena, titles, coverage, results.ranked.weak(options.limit), results.ranked.unmatched, out);
     }
     var result = try memory.recall(init, current, results, options, view == .brief);
     if (local_context) |context| {

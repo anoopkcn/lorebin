@@ -649,18 +649,16 @@ pub fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool)
         candidate.locations = hit.locations;
         candidate.reasons = hit.reasons;
     }
-    if (text_recall and request.max_hits == null) {
-        if (!recall_query.weigh(query.*, entries.values())) return .{ .order = &.{}, .omitted = 0 };
-        if (query.wordCount() > 3) {
-            try addRelevance(db, expression, &entries);
-            if (request.kind == null and request.tag == null and request.status == null)
-                recall_query.measureOverlap(query.*, entries.values(), try recordCount(db));
-        }
-    }
+    const weighted = text_recall and request.max_hits == null;
+    if (weighted and !recall_query.weigh(query.*, entries.values())) return .{ .order = &.{}, .omitted = 0 };
+    const long_query = weighted and query.wordCount() > 3;
+    if (long_query) try addRelevance(db, expression, &entries);
     const replacements: Replacements = for (entries.values()) |*entry| {
         if (entry.kind() == .rule) break try ReplacementRows.read(db, arena);
     } else if (has_links) try ReplacementRows.readLinks(db, arena) else .{};
     var ranked = try retrieval.rank(arena, entries, replacements, request.file, request.budget, .{ .rows = reader, .scorer = &scorer }, single);
+    if (long_query and request.kind == null and request.tag == null and request.status == null and ranked.order.len != 0)
+        ranked.unmatched = try recall_query.measureOverlap(query.*, entries.values(), ranked.order, try recordCount(db));
     ranked.correction = correction;
     return ranked;
 }

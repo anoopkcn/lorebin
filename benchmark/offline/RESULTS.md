@@ -173,30 +173,30 @@ The development build on top of `a78322f` ran on the machine and date above. Its
 
 ## Weak matches
 
-Checking whether distinctive words occur together caught four more unanswered questions on the open projects' own topics. Both builds missed all four such questions on the held-out projects. The new check caught three more held-out questions in the other categories. It added no warnings to answers that included a needed record.
+The new check warned on one of the four unanswered questions about the held-out projects, up from zero. It also caught 34 more questions from other projects and two more unrelated questions on the held-out sets. The cost was two more false warnings among 49 held-out answers with a needed record. The baseline comparison flags both as regressions.
 
-After choosing the check, we wrote ten more questions about Lorebin that the pinned records leave unanswered. Each build returned nothing twice and warned once. The other seven searches returned records without a warning. For example, a question about syncing tasks with Trello found records about syncing the search index.
+All four questions about the held-out projects had unmatched words. So did 33 of the 49 useful held-out answers. We report the words so readers can see which part of the question to check. The word list alone does not count as a warning.
 
-Both builds use the development tree on top of `a78322f`. Previous Lorebin uses the original word overlap check alone. The comparison ran on the machine and date above. Both builds returned the same record IDs in the same order on all 110 Typed links questions, both with links and with `--expand` after removing the links.
+Previous Lorebin is `d1ffc10`. The development build adds the name and phrase checks. An initial run that skipped expansion on every warning lost one complete answer in each split. Keeping expansion available when enough words match restored both answers. The final comparison returned identical record IDs in the same order for all 110 Typed links questions, both with links and with `--expand` after removing the links. Both builds ran on the machine and date above.
 
 Questions the project cannot answer, marked weak or returned empty:
 
 | Measure | Lorebin | Previous Lorebin |
 | --- | ---: | ---: |
-| From another project, open | 132/198 | 130/198 |
-| From another project, held-out | 261/352 | 260/352 |
-| Unrelated to Lorebin, open | 12/12 | 10/12 |
-| Unrelated to Lorebin, held-out | 7/12 | 5/12 |
-| On the invented project's own topic, open | 6/6 | 2/6 |
-| On the invented project's own topic, held-out | 0/4 | 0/4 |
-| About Lorebin, open | 3/10 | 3/10 |
+| From another project, open | 156/198 | 132/198 |
+| From another project, held-out | 295/352 | 261/352 |
+| Unrelated to Lorebin, open | 12/12 | 12/12 |
+| Unrelated to Lorebin, held-out | 9/12 | 7/12 |
+| On the invented project's own topic, open | 6/6 | 6/6 |
+| On the invented project's own topic, held-out | 1/4 | 0/4 |
+| About Lorebin, open | 7/10 | 3/10 |
 
 Answers that include a needed record, not marked weak:
 
 | Measure | Lorebin | Previous Lorebin |
 | --- | ---: | ---: |
 | Open | 66/71 | 66/71 |
-| Held-out | 47/49 | 47/49 |
+| Held-out | 45/49 | 47/49 |
 
 ## Cost
 

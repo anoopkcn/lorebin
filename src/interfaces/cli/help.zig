@@ -799,8 +799,10 @@ pub fn command(cmd: Command) Page {
             \\Up to three memories linked to the matches follow them. Via shows
             \\the link (.result.linked in JSON). Source links do not count. Filters,
             \\file lookups and searches across projects leave this list out.
-            \\'Weak matches' (.result.weak in JSON) means no result matches enough
-            \\distinctive words together. Check that the records answer the question.
+            \\'Unmatched words' lists terms missing from the local search
+            \\(.result.unmatched in JSON). A record may use different words.
+            \\'Weak matches' (.result.weak in JSON) warns when the results may
+            \\cover only the topic or miss a name in your question.
             \\Lorebin checks questions of four or more words in projects with at
             \\least 32 records. Filters and --broad skip this check.
             \\
@@ -808,8 +810,9 @@ pub fn command(cmd: Command) Page {
             \\three matches. Text leads fill any of the three slots left after
             \\linked memories. Check the shared words and read each lead before
             \\relying on it. A text match alone does not establish a link.
-            \\Use --expand for unfiltered local text searches. Weak matches
-            \\do not trigger a second search. JSON lists leads in .result.leads.
+            \\Use --expand for unfiltered local text searches. Lorebin skips
+            \\the second search if too few words match. A missing name alone
+            \\can trigger a warning and still allow leads in .result.leads.
             \\
             \\With --broad, matches lead to current replacements. The preview shows
             \\up to five records. JSON has no default record limit. Both share 8000

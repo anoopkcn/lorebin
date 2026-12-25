@@ -83,10 +83,10 @@ function weak(binaries, withTemp) {
       const others = stores.filter(other => other !== store && other.name !== 'lorebin').flatMap(other => other.questions
         .filter(({needs}) => needs.length).map(item => ({...item, needs: [], kind: 'other', split: [store.split, other.split].includes('held') ? 'held' : 'open'})))
       return [...store.questions, ...others].flatMap(item => {
-        const {matches, weak = false} = read('recall', '--local', '--limit', String(limit), item.question)
+        const {matches, weak = false, unmatched = []} = read('recall', '--local', '--limit', String(limit), item.question)
         const found = matches.some(match => item.needs.includes(match.record.id))
         if (item.needs.length && !found) return []
-        return [{area: 'weak', id: `weak-${store.name}-${item.id}`, kind: item.kind, split: item.split, method,
+        return [{area: 'weak', id: `weak-${store.name}-${item.id}`, kind: item.kind, split: item.split, method, unmatched: unmatched.length,
           grade: item.needs.length ? {trusted: !weak} : {warned: weak || matches.length === 0}}]
       })
     }))

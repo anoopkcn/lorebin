@@ -71,7 +71,9 @@ lorebin recall "date test"
 
 Below the matches, `recall` lists up to three memories connected to them by links such as `assumes`, `implements` or `supports`. For example, a question that finds a rule can also show the fact it assumes and the note behind that fact. The Via line shows the link. Memories connected only by `source` are left out.
 
-In a project with 32 or more records, `recall` warns about weak matches when no result brings together enough distinctive words from your question. For example, records about a booking site may say nothing about resetting a password. The warning leaves the matches in place. Check them before relying on them.
+Check **Unmatched words** when a result covers the right topic. For example, if you ask about sending a Slack message when a task closes, the records might describe closing tasks but never mention Slack. A useful answer can also use different wording, such as "lift" for "elevator".
+
+**Weak matches** warns when the records share too little of your question or appear to miss an important name or phrase. It leaves the matches in place. These checks apply to unfiltered text searches with at least four search words in projects with at least 32 records. JSON reports the warning in `.result.weak`. Local searches list unmatched words in `.result.unmatched` when there are any.
 
 If useful evidence might be in a record nobody linked, try a second search using words from the top matches.
 
@@ -81,7 +83,7 @@ lorebin recall --local --expand "date test"
 
 For example, the first match might mention a shared clock fixture. Lorebin can then find a note about that fixture even if the note never mentions the date test. Look for **Text lead** and the words that led to it. Read the record with `show ID --full` before drawing a conclusion.
 
-`--expand` keeps the original matches and gives saved links priority. Linked memories and text leads together add up to three records. Only unfiltered local text searches support expansion. Lorebin skips the second search when it marks the matches weak. In JSON, each entry in `.result.leads` identifies the original match in `seed` and lists search words in `terms`. Use `--brief` to omit the extra passages.
+`--expand` keeps the original matches and gives saved links priority. Linked memories and text leads together add up to three records. Only unfiltered local text searches support expansion. Lorebin skips the second search if too few words match. A warning about a missing name or phrase can still leave enough matching words to find leads. In JSON, each entry in `.result.leads` identifies the original match in `seed` and lists search words in `terms`. Use `--brief` to omit the extra passages.
 
 Use `lorebin recall --broad "date test"` to include weaker matches. Add `--type fact` to narrow the results or `--titles` to see only IDs and titles. Before saving another fact, try `lorebin recall --similar "The date test passes alone"` to check for duplicates.
 

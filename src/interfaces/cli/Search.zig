@@ -23,7 +23,7 @@ now: u64,
 
 pub fn render(init: std.process.Init, current: ?Project, registry: ?Registry, matches: retrieval.Result, view: View, limit: ?usize, out: Output) !void {
     const arena = init.arena.allocator();
-    if (view == .titles) return titles(arena, matches, null, false, out);
+    if (view == .titles) return titles(arena, matches, null, false, &.{}, out);
     var result = matches;
     const cap = if (view == .full or out.json) limit else limit orelse default_limit;
     if (cap) |n| if (n < result.matches.len) {
@@ -43,13 +43,14 @@ pub fn render(init: std.process.Init, current: ?Project, registry: ?Registry, ma
     return print(init, result, current, registry, out);
 }
 
-pub fn titles(arena: mem.Allocator, result: retrieval.Result, coverage: ?Coverage, weak: bool, out: Output) !void {
+pub fn titles(arena: mem.Allocator, result: retrieval.Result, coverage: ?Coverage, weak: bool, unmatched: []const Str, out: Output) !void {
     const Entry = struct { id: Str, title: Str, project: ?Str };
     if (!out.json) if (result.correction) |fix| terminal.diagnostic(.yellow, "Spelling: {s} -> {s}", .{ fix.from, fix.to });
     if (!out.json) if (coverage) |c| {
         for (c.skipped) |skip| terminal.diagnostic(.yellow, "Skipped {s} ({t}).", .{ skip.project, skip.reason });
         for (c.corrections) |fix| terminal.diagnostic(.yellow, "Spelling in {s}: {s} -> {s}", .{ fix.project, fix.spelling.from, fix.spelling.to });
     };
+    if (unmatched.len != 0 and !out.json) terminal.diagnostic(.dim, "Unmatched words: {s}", .{try List.unmatchedWords(arena, unmatched)});
     if (weak and !out.json) terminal.diagnostic(.yellow, List.weak_notice, .{});
     var matches: std.ArrayList(Entry) = .empty;
     for (result.matches) |match| {
@@ -62,6 +63,7 @@ pub fn titles(arena: mem.Allocator, result: retrieval.Result, coverage: ?Coverag
     }
     if (out.json) {
         if (coverage) |c| return out.result(.{ .matches = matches.items, .weak = weak, .correction = result.correction, .coverage = c });
+        if (unmatched.len != 0) return out.result(.{ .matches = matches.items, .weak = weak, .correction = result.correction, .unmatched = unmatched });
         try out.result(.{ .matches = matches.items, .weak = weak, .correction = result.correction });
     }
 }
