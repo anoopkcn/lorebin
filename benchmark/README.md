@@ -165,6 +165,14 @@ We chose the checks on the open questions. The report separates these from the h
 
 Cost measures the full `recall` process, including startup, with the project records alone and with generated notes added. Compare timings only within one run.
 
+To compare first searches and repeated searches, build both executables with `-Doptimize=ReleaseSafe` and run the following command.
+
+```sh
+node benchmark/offline/latency.cjs --baseline PATH_TO_OLDER_LOREBIN --lorebin zig-out/bin/lorebin
+```
+
+The runner creates a separate project for each build with 50,000 facts and 12 notes by default. Change the fact count with `--size` and the number of timed calls with `--repeats`. Each command runs once before timing. The first series uses `--read-only` on an index with no saved ranking for the query. The repeat series allows cache writes. Both series include process startup and JSON output. The runner alternates the order of the builds and checks every reply against the first one byte for byte. The operating system can keep files in memory in both series.
+
 ## Limits
 
 The project set covers one project, and its records were written with Lorebin in mind. One author wrote the questions, the code changes and the answer key. A search that finds the same answer in a different record counts as a miss for every method. With 36 questions, a difference of a few cases can be chance.

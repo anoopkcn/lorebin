@@ -142,7 +142,13 @@ pub fn runRecall(init: std.process.Init, args: *Args, root: ?Str, out: Output) !
     if (expand and selection.mode != .local) return invalid("Use --local with --expand.", .{});
     const options = lookupOptions(comparison, limit, bytes);
     if (!broad) {
-        query.budget = .{ .recall = .{ .limit = options.limit, .max_bytes = options.max_bytes, .connected = selection.mode != .local, .expand = expand } };
+        query.budget = .{ .recall = .{
+            .limit = options.limit,
+            .max_bytes = options.max_bytes,
+            .connected = selection.mode != .local,
+            .expand = expand,
+            .reuse_ranking = true,
+        } };
     } else if (view == .titles) {
         query.budget = .{ .titles = limit orelse Search.default_limit };
     } else if (bytes) |n| {

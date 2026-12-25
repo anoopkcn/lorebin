@@ -78,6 +78,13 @@ fn weight(position: usize) f64 {
     return 1 / @as(f64, @floatFromInt(position + 1));
 }
 
+pub fn restore(db: *sql.sqlite3, arena: mem.Allocator, seed: *const retrieval.Candidate, bytes: usize, record: *const Record) !Lead {
+    const query = try seedQuery(arena, seed, bytes);
+    var scorer = try Query.Scorer.init(query, try index.ftsApi(db));
+    defer scorer.deinit();
+    return try match(arena, &scorer, seed.id, record) orelse error.CorruptIndex;
+}
+
 pub fn find(db: *sql.sqlite3, arena: mem.Allocator, ranked: retrieval.Ranked, budget: retrieval.RecallBudget) ![]const Lead {
     const slots = linked.max_matches - ranked.linked.len;
     const shown = ranked.order[0..@min(ranked.order.len, budget.limit)];

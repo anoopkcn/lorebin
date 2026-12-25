@@ -30,7 +30,7 @@ const preview = @import("preview.zig");
 const recall_query = @import("recall_query.zig");
 const retrieval = @import("retrieval.zig");
 const Result = retrieval.Result;
-const schema_version: c_int = 25;
+const schema_version: c_int = 26;
 const min_staged_hits = 128;
 const max_filter_rows: usize = 2048;
 
@@ -574,6 +574,7 @@ pub fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool)
     const text_recall = request.budget == .recall and request.file == null;
     const weighted = text_recall and request.max_hits == null;
     const long_query = weighted and query.wordCount() > 3;
+    if (text_recall and request.budget.recall.reuse_ranking) scorer.explain = false;
 
     const has_links = blk: {
         const links = try prepare(db, "SELECT 1 FROM links LIMIT 1");
@@ -789,9 +790,13 @@ pub fn open(path: [:0]const u8, mode: sqlite.Mode) !struct { db: *sql.sqlite3, c
 
     const ver = try sqlite.userVersion(handle);
     if (ver == schema_version) return .{ .db = handle, .created = false };
+    if (ver == 25) {
+        if (sql.sqlite3_db_readonly(handle, "main") == 0) try addGeneration(handle);
+        return .{ .db = handle, .created = false };
+    }
     if (mode != .create) return error.IndexFailed;
     if (ver != 0 or try sqlite.hasSchema(handle)) return error.CorruptIndex;
-    try sqlite.exec(handle, std.fmt.comptimePrint(
+    try sqlite.exec(handle,
         \\CREATE VIRTUAL TABLE docs USING fts5(markdown, id, parts, tokenize='porter', content='', contentless_delete=1);
         \\CREATE VIRTUAL TABLE spelling USING fts5(words, tokenize='ascii', content='', contentless_delete=1, detail='none');
         \\CREATE VIRTUAL TABLE vocabulary USING fts5vocab(spelling, 'row');
@@ -819,9 +824,17 @@ pub fn open(path: [:0]const u8, mode: sqlite.Mode) !struct { db: *sql.sqlite3, c
         \\CREATE INDEX records_slug ON records(slug) WHERE slug IS NOT NULL;
         \\CREATE INDEX records_kind_status ON records(kind, status);
         \\CREATE INDEX tags_tag ON tags(tag, doc);
+    );
+    try addGeneration(handle);
+    return .{ .db = handle, .created = true };
+}
+
+fn addGeneration(db: *sql.sqlite3) !void {
+    try sqlite.exec(db, std.fmt.comptimePrint(
+        \\CREATE TABLE generation(token BLOB NOT NULL);
+        \\INSERT INTO generation VALUES(randomblob(16));
         \\PRAGMA user_version = {d};
     , .{schema_version}));
-    return .{ .db = handle, .created = true };
 }
 
 pub const Change = union(enum) { put: Record, remove: Str };
@@ -844,6 +857,8 @@ pub fn apply(db: *sql.sqlite3, arena: mem.Allocator, changes: Changes) !void {
         if (changes.put.len != 0 or changes.remove.len != 0) return error.IndexFailed;
         return;
     }
+    if (changes.remove.len != 0 or changes.put.len != 0)
+        try sqlite.exec(db, "UPDATE generation SET token = randomblob(16)");
     if (changes.remove.len != 0) for ([_][:0]const u8{
         "DELETE FROM docs WHERE rowid = ?",
         "DELETE FROM spelling WHERE rowid = ?",

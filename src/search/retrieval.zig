@@ -122,7 +122,13 @@ pub const Match = struct {
     }
 };
 pub const default_recall_bytes = 2400;
-pub const RecallBudget = struct { limit: usize, max_bytes: usize = default_recall_bytes, connected: bool = false, expand: bool = false };
+pub const RecallBudget = struct {
+    limit: usize,
+    max_bytes: usize = default_recall_bytes,
+    connected: bool = false,
+    expand: bool = false,
+    reuse_ranking: bool = false,
+};
 pub const Budget = union(enum) { passage_bytes: usize, titles: usize, recall: RecallBudget };
 pub const Correction = @import("spelling.zig").Correction;
 pub const Result = struct { matches: []Match, omitted: usize, correction: ?Correction = null };

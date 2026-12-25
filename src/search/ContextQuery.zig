@@ -332,6 +332,7 @@ pub const Scorer = struct {
     text: Str = "",
     collecting: ?*Term = null,
     matching: ?*TermMask = null,
+    explain: bool = true,
     initials: std.StaticBitSet(256) = .empty,
     edges: std.StaticBitSet(256) = .empty,
     runs: std.ArrayList(Str) = .empty,
@@ -499,6 +500,7 @@ pub const Scorer = struct {
         while (started + 1 < count) : (started += 1) {
             const end = records.len * (started + 1) / count;
             workers[started] = try initWorker(s.query, api);
+            workers[started].explain = s.explain;
             tasks[started] = io.async(scoreRange, .{ &workers[started], records[start..end], hits[start..end] });
             start = end;
         }
@@ -553,12 +555,13 @@ pub const Scorer = struct {
             try s.fieldText(section.text, if (weight == Weight.key) section.heading else "body", weight);
         }
         var hit = try s.finish(record.summary.id, .record);
-        if (hit.reasons.items.len == 0) try hit.reasons.append(s.query.arena, "full-text match");
+        if (s.explain and hit.reasons.items.len == 0) try hit.reasons.append(s.query.arena, "full-text match");
         return hit;
     }
 
     fn finish(s: *Scorer, id: Str, mode: enum { record, title, rank }) !Hit {
         const arena = s.query.arena;
+        const explain = s.explain and mode != .rank;
         var hit = Hit{ .id = id };
         const terms = s.query.terms.items;
         var complete = false;
@@ -578,12 +581,12 @@ pub const Scorer = struct {
             if (best.weight == 0 and !own_id) continue;
             if (term.reference) {
                 if (hit.priority != .id) hit.priority = if (own_id) .id else .reference;
-                if (mode != .rank) try hit.reasons.append(arena, try arena.print("reference {s}", .{term.raw}));
+                if (explain) try hit.reasons.append(arena, try arena.print("reference {s}", .{term.raw}));
                 continue;
             }
             if (!term.part and best.exact and hit.priority == .text) hit.priority = .exact;
             hit.score += if (term.part) best.weight / 2 else best.weight;
-            if (mode == .rank) continue;
+            if (!explain) continue;
             const reason = if (term.part and best.exact)
                 try arena.print("identifier part {s} ({s})", .{ term.raw, best.field })
             else if (best.exact)

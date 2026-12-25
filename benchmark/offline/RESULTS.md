@@ -1,6 +1,6 @@
 # Offline benchmark results
 
-Except for Trace, Typed links and Weak matches, these results use the packaged macOS arm64 build of Lorebin 0.19.0 from commit `56d3ffe`. The benchmark ran on an Apple M6 with Node.js v26.15.1 on 2026-12-25.
+Except for Trace, Typed links, Weak matches and Cost, these results use the packaged macOS arm64 build of Lorebin 0.19.0 from commit `56d3ffe`. The benchmark ran on an Apple M6 with Node.js v26.15.1 on 2026-12-25.
 
 ## Find
 
@@ -200,8 +200,32 @@ Answers that include a needed record, not marked weak:
 
 ## Cost
 
+Previous Lorebin is commit `b107932`. Lorebin is the development build that reuses rankings and reads the next batch of records while indexing the current batch. Both used Zig 0.17.1 in `ReleaseSafe` mode on the machine and date above. The full offline comparison found no changes in grades.
+
+The table gives the median of six runs of `--only cost`. Each build ran first three times. Each run rebuilt the index and asked 36 project questions three times each.
+
 | Records | Build | Index (ms) | Median recall (ms) | p95 recall (ms) | Mean printed bytes | Complete evidence |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 182 | Lorebin | 17 | 7.4 | 8.7 | 3808 | 25/36 |
-| 1000 | Lorebin | 27 | 8.1 | 11.0 | 3686 | 25/36 |
-| 10000 | Lorebin | 173 | 11.2 | 41.7 | 3576 | 24/36 |
+| 182 | Lorebin | 17 | 7.5 | 9.0 | 3810 | 25/36 |
+| 182 | Previous Lorebin | 17 | 7.4 | 8.9 | 3810 | 25/36 |
+| 1000 | Lorebin | 27 | 8.2 | 11.0 | 3688 | 25/36 |
+| 1000 | Previous Lorebin | 27 | 8.2 | 11.2 | 3688 | 25/36 |
+| 10000 | Lorebin | 112 | 9.3 | 40.3 | 3579 | 24/36 |
+| 10000 | Previous Lorebin | 171 | 11.4 | 42.1 | 3579 | 24/36 |
+
+### First and repeated searches
+
+Repeating a long question with `--expand` took 2.43 ms, down from 301.33 ms. Without a saved ranking, the same search took 276.16 ms, down from 301.51 ms. Listing and filtering by a rare type or tag also got faster without a saved ranking.
+
+The [latency benchmark](latency.cjs) used 50,000 generated facts and 12 notes. Each time is the median of nine CLI calls including startup and JSON output. The runner alternated the builds and checked that every reply matched byte for byte. The first series used `--read-only` to prevent saving rankings. The repeat series followed one untimed call with writes enabled. The operating system could keep files in memory in both series.
+
+| Command | No ranking before (ms) | No ranking after (ms) | Repeat before (ms) | Repeat after (ms) | Repeat speedup |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| List notes | 9.02 | 1.80 | 8.92 | 1.68 | 5.32x |
+| List by tag | 13.53 | 1.69 | 13.37 | 1.74 | 7.66x |
+| Search notes | 75.97 | 6.86 | 75.85 | 6.69 | 11.34x |
+| Short question | 30.65 | 30.76 | 30.57 | 2.07 | 14.77x |
+| Long question | 178.82 | 152.30 | 178.93 | 2.35 | 76.25x |
+| Long question with `--expand` | 301.51 | 276.16 | 301.33 | 2.43 | 124.22x |
+
+The large gains on repeat searches depend on matching thousands of records in an unchanged project. This generated project has no Git evidence to verify. Lorebin still checks evidence on every call when records have it.

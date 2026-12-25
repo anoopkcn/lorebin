@@ -87,6 +87,8 @@ For example, the first match might mention a shared clock fixture. Lorebin can t
 
 Use `lorebin recall --broad "date test"` to include weaker matches. Add `--type fact` to narrow the results or `--titles` to see only IDs and titles. Before saving another fact, try `lorebin recall --similar "The date test passes alone"` to check for duplicates.
 
+For large local searches, `recall` can reuse the order of the top matches. It reads the records again and checks the evidence each time. Lorebin keeps the ranking in `.lorebin/cache/` without saving the question or passages. A change to the indexed records invalidates the ranking. Run `lorebin sync` to enable reuse on an older index or to pick up edits made outside Lorebin. Use `--read-only` to prevent cache writes.
+
 Run `lorebin list --records` to see the fact. This view includes saved notes, facts, rules and closed tasks. The terminal header shows all four counts, including zeros.
 
 To edit the fact, pass its ID or a unique prefix to `lorebin edit`. For the example above, that would be `lorebin edit 86rv`.

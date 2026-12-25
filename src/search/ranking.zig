@@ -344,16 +344,15 @@ fn allocation(hits: []const Hit) ?EvidencePath {
     return match;
 }
 
-fn rankSupport(db: *sql.sqlite3, project: Project, ranked: *retrieval.Ranked, request: index.Query) !void {
+fn rankSupport(db: *sql.sqlite3, project: Project, order: []*retrieval.Candidate, request: index.Query) !?EvidencePath {
     const query = request.text.?;
     const arena = project.arena;
-    const order = ranked.order;
     var n: usize = 0;
     for (order[0..@min(order.len, support_limit)]) |candidate| {
         if (candidate.priority != .exact or !candidate.matched_text or candidate.superseded_by.len != 0) break;
         n += 1;
     }
-    if (n < 2) return;
+    if (n < 2) return null;
     var hits: [support_limit]Hit = undefined;
     var postings: SupportWords = .empty;
     const historical = containsWord(query, past);
@@ -373,16 +372,16 @@ fn rankSupport(db: *sql.sqlite3, project: Project, ranked: *retrieval.Ranked, re
         if (!historical and Record.isEvidence(candidate.kind())) hit.change = reportedChange(title, passage.text);
         if (i != 0) hit.boostPhraseOrChange(hits[0]);
     }
-    if (hits[0].words == 0) return;
+    if (hits[0].words == 0) return null;
     if (Record.isEvidence(leader.kind())) {
-        if (try findEvidencePath(db, project, hits[0..n], postings, request)) |path| return promote(arena, ranked, path);
+        if (try findEvidencePath(db, project, hits[0..n], postings, request)) |path| return path;
     }
     const measurements = !historical and containsWord(query, &.{ "many", "much", "long" }) and for (hits[0..n]) |hit| {
         const c = hit.candidate;
         if (hit.change != .none or !Record.isEvidence(c.kind()) or c.links.len != 0 or c.referenced or c.conflicts_with != null) break false;
     } else true;
     if (measurements and containsWord(query, &.{ "each", "per" }))
-        if (allocation(hits[0..n])) |path| return promote(arena, ranked, path);
+        if (allocation(hits[0..n])) |path| return path;
     var pair: ?EvidencePath = null;
     var ambiguous = false;
     var shared = mem.zeroes([support_limit][support_limit]u8);
@@ -411,12 +410,12 @@ fn rankSupport(db: *sql.sqlite3, project: Project, ranked: *retrieval.Ranked, re
             }
         }
     }
-    if (!ambiguous) if (pair) |path| return promote(arena, ranked, path);
+    if (!ambiguous and pair != null) return pair;
     mem.sort(Hit, hits[0..n], {}, Hit.before);
     for (hits[0..n], order[0..n]) |hit, *candidate| candidate.* = hit.candidate;
 
     const first = hits[0];
-    if (@popCount(first.passage.mask) < 2) return;
+    if (@popCount(first.passage.mask) < 2) return null;
     var best: usize = 0;
     for (hits[1..n], 1..) |hit, i| {
         if (hit.score != first.score) break;
@@ -425,14 +424,18 @@ fn rankSupport(db: *sql.sqlite3, project: Project, ranked: *retrieval.Ranked, re
         if (hit.passage.spread < hits[best].passage.spread) best = i;
     }
     if (best != 0) mem.rotate(*retrieval.Candidate, order[0 .. best + 1], best);
+    return null;
 }
 
 fn expanded(db: *sql.sqlite3, project: Project, request: index.Query) !retrieval.Ranked {
     var query = request;
     query.text = try recall_query.normalize(project.arena, request.text.?);
+    const cache = @import("RankingCache.zig").init(db, project, query) catch null;
+    if (cache) |c| if (c.load() catch null) |result| return result;
     query.budget.recall.limit = @max(query.budget.recall.limit, support_limit);
     var ranked = try index.matches(db, project, query, false);
-    if (mem.findAny(u8, query.text.?, " \t") != null) try rankSupport(db, project, &ranked, query);
+    const path = if (mem.findAny(u8, query.text.?, " \t") != null) try rankSupport(db, project, ranked.order, query) else null;
+    if (path) |evidence| try promote(project.arena, &ranked, evidence);
     recall_query.refine(&ranked);
     const budget = request.budget.recall;
     if (request.kind == null and request.tag == null and request.status == null and !budget.connected) {
@@ -440,6 +443,7 @@ fn expanded(db: *sql.sqlite3, project: Project, request: index.Query) !retrieval
         if (budget.expand and budget.max_bytes != 0 and ranked.hasOverlap(budget.limit))
             ranked.leads = try @import("leads.zig").find(db, project.arena, ranked, budget);
     }
+    if (cache) |c| if (path == null) c.save(ranked) catch {};
     return ranked;
 }
 
