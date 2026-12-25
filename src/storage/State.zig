@@ -18,11 +18,12 @@ lock: ?Io.File,
 
 const schema =
     \\CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
-    \\CREATE TABLE IF NOT EXISTS attempts(id TEXT PRIMARY KEY,task TEXT NOT NULL,actor TEXT NOT NULL,number INTEGER NOT NULL,expiry INTEGER NOT NULL,status TEXT NOT NULL,revision TEXT NOT NULL,UNIQUE(task,number));
-    \\CREATE UNIQUE INDEX IF NOT EXISTS running ON attempts(task) WHERE status='active';
+    \\CREATE TABLE IF NOT EXISTS claims(id TEXT PRIMARY KEY,task TEXT NOT NULL,actor TEXT NOT NULL,number INTEGER NOT NULL,expiry INTEGER NOT NULL,status TEXT NOT NULL,revision TEXT NOT NULL,UNIQUE(task,number));
+    \\CREATE UNIQUE INDEX IF NOT EXISTS running ON claims(task) WHERE status='active';
+    \\CREATE VIEW IF NOT EXISTS attempts AS SELECT * FROM claims;
     \\CREATE TABLE IF NOT EXISTS releases(id TEXT PRIMARY KEY,reason TEXT);
     \\CREATE TABLE IF NOT EXISTS retired(actor TEXT,key TEXT,PRIMARY KEY(actor,key));
-    \\CREATE TABLE IF NOT EXISTS reports(id TEXT PRIMARY KEY,attempt TEXT NOT NULL,revision TEXT NOT NULL,passed INTEGER NOT NULL);
+    \\CREATE TABLE IF NOT EXISTS reports(id TEXT PRIMARY KEY,claim TEXT NOT NULL,revision TEXT NOT NULL,passed INTEGER NOT NULL);
     \\CREATE TABLE IF NOT EXISTS receipts(actor TEXT,key TEXT,request TEXT,response TEXT,PRIMARY KEY(actor,key));
     \\CREATE TABLE IF NOT EXISTS intent(slot INTEGER PRIMARY KEY,body TEXT NOT NULL);
     \\CREATE TABLE IF NOT EXISTS versions(seq INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT NOT NULL,revision TEXT NOT NULL,body TEXT NOT NULL);
@@ -35,6 +36,24 @@ const schema =
     \\CREATE INDEX IF NOT EXISTS proposal_events ON events(proposal);
     \\CREATE TABLE IF NOT EXISTS proposals(id TEXT PRIMARY KEY,actor TEXT,body TEXT,status TEXT,record TEXT,reason TEXT);
 ;
+
+fn useClaimSchema(s: State) !void {
+    if (try s.get("SELECT name FROM sqlite_schema WHERE type='table' AND name='attempts'", .{}) == null) return;
+    if (s.project.readOnly()) return s.exec(
+        \\CREATE TEMP VIEW claims AS SELECT * FROM main.attempts;
+        \\CREATE TEMP VIEW reports AS SELECT rowid,id,attempt AS claim,revision,passed FROM main.reports;
+    );
+    errdefer s.rollback();
+    try s.exec(
+        \\BEGIN IMMEDIATE;
+        \\ALTER TABLE attempts RENAME TO claims;
+        \\ALTER TABLE reports RENAME COLUMN attempt TO claim;
+        \\UPDATE receipts SET response=json_remove(json_set(response,
+        \\  '$.claim',response->'$.attempt','$.claims',response->'$.attempts'),
+        \\  '$.attempt','$.attempts') WHERE json_type(response,'$.attempt') IS NOT NULL;
+        \\COMMIT;
+    );
+}
 
 fn observe(p: Project) !State {
     const dir = p.meta.openDir(p.io, "state", .{ .follow_symlinks = false }) catch |err| switch (err) {
@@ -58,7 +77,9 @@ fn observe(p: Project) !State {
         try sqlite.exec(db.?, schema);
         try sqlite.exec(db.?, "PRAGMA query_only=ON");
     }
-    return .{ .project = p, .db = db.?, .dir = dir, .lock = lock };
+    const state = State{ .project = p, .db = db.?, .dir = dir, .lock = lock };
+    try state.useClaimSchema();
+    return state;
 }
 
 pub fn open(p: Project) !State {
@@ -73,6 +94,7 @@ pub fn open(p: Project) !State {
     errdefer _ = sql.sqlite3_close(db);
     if (!try sqlite.open(&db, path, .create)) return error.IndexFailed;
     const state = State{ .project = p, .db = db.?, .dir = dir, .lock = lock };
+    try state.useClaimSchema();
     try state.exec(schema);
     return state;
 }
@@ -224,7 +246,7 @@ pub fn history(s: State, record_id: Str, compact: bool) !History {
 }
 
 pub fn active(s: State, task: Str) !?Str {
-    return s.get("SELECT id FROM attempts WHERE task=? AND status='active' AND expiry>?", .{ task, s.now() });
+    return s.get("SELECT id FROM claims WHERE task=? AND status='active' AND expiry>?", .{ task, s.now() });
 }
 
 pub fn validate(s: State, token: Str) !void {
@@ -233,12 +255,12 @@ pub fn validate(s: State, token: Str) !void {
 
 pub fn workOwner(s: State, task: Str) !?Str {
     const id_value = try s.active(task) orelse return null;
-    return s.get("SELECT actor FROM attempts WHERE id=?", .{id_value});
+    return s.get("SELECT actor FROM claims WHERE id=?", .{id_value});
 }
 
 pub fn fork(s: State) !void {
     if (try s.setting("url") != null or try s.setting("hosted") != null) return error.AccessDenied;
     try s.exec("BEGIN IMMEDIATE");
     errdefer s.rollback();
-    try s.exec("DELETE FROM settings; DELETE FROM releases; DELETE FROM retired; DELETE FROM grants; DELETE FROM attempts; DELETE FROM receipts; DELETE FROM reports; DELETE FROM proposals; DELETE FROM events; DELETE FROM versions; DELETE FROM intent; COMMIT");
+    try s.exec("DELETE FROM settings; DELETE FROM releases; DELETE FROM retired; DELETE FROM grants; DELETE FROM claims; DELETE FROM receipts; DELETE FROM reports; DELETE FROM proposals; DELETE FROM events; DELETE FROM versions; DELETE FROM intent; COMMIT");
 }

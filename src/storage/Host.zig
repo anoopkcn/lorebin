@@ -141,6 +141,6 @@ pub fn start(init: std.process.Init, p: Project, restore: bool) !void {
         try s.exec("BEGIN IMMEDIATE");
         errdefer s.rollback();
         try s.set("generation", try s.id("g-"));
-        try s.exec("UPDATE attempts SET status='expired' WHERE status='active'; INSERT OR IGNORE INTO retired SELECT actor,key FROM receipts; DELETE FROM receipts; COMMIT");
+        try s.exec("UPDATE claims SET status='expired' WHERE status='active'; INSERT OR IGNORE INTO retired SELECT actor,key FROM receipts; DELETE FROM receipts; COMMIT");
     }
 }

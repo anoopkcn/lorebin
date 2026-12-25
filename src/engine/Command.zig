@@ -201,7 +201,7 @@ pub const Action = union(enum) {
 test "operation validation uses only the requested payload" {
     const testing = @import("std").testing;
     try testing.expectError(error.InvalidInput, (Action{ .mutation = .{ .claim = .{ .lease = 0 } } }).validate(.worker));
-    try testing.expectError(error.InvalidInput, (Action{ .mutation = .{ .renew = .{ .id = "attempt", .lease = 86401 } } }).validate(.worker));
+    try testing.expectError(error.InvalidInput, (Action{ .mutation = .{ .renew = .{ .id = "claim", .lease = 86401 } } }).validate(.worker));
     try testing.expectError(error.InvalidInput, (Action{ .query = .{ .list = .{ .limit = 0 } } }).validate(.reader));
     try testing.expectError(error.AccessDenied, (Action{ .query = .{ .suggestions = .{} } }).validate(.reader));
     try testing.expectError(error.InvalidInput, (Action{ .query = .{ .history = .{ .id = "not-an-id" } } }).validate(.reader));

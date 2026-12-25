@@ -92,16 +92,19 @@ two=$!
 wait "$one"
 wait "$two"
 jq -es 'map(.result.empty)|sort == [false,true]' one two >/dev/null
-owner=$(jq -r '.result.attempt.actor // empty' one two)
+owner=$(jq -r '.result.claim.actor // empty' one two)
 claim=$(jq -r '.result.id // empty' one two)
+echo "$claim" | grep -Eq '^c-[0-9a-hjkmnp-tv-z]{12}$'
+reject 2 local_bin add "Reserved slug" --slug "$claim"
+local_bin show "$t" --json | jq -e --arg id "$claim" '.result | .claim.id == $id and (has("attempt") | not)' >/dev/null
 local_bin show "$t" | grep -Fq "claimed by $owner"
 local_bin show "$claim" | grep -Fq "active claim #1 · $owner"
 test "$claim" = "$(local_bin claim --agent "$owner" --request-id "$owner" --tag test)"
 test "$t" = "$(local_bin list --mine --agent "$owner" --quiet)"
-local_bin list --ready --json | jq -e '.result == [] and .attempts == []' >/dev/null
-local_bin list --type task --tag missing --json | jq -e '.result == [] and .attempts == []' >/dev/null
-local_bin list --type task --tag test --json | jq -e --arg task "$t" '[.result[].id] == [$task] and [.attempts[].task] == [$task]' >/dev/null
-local_bin project --status --json | jq -e '.result | .mode=="standalone" and .open==2 and (.attempts|length)==1' >/dev/null
+local_bin list --ready --json | jq -e '.result == [] and .claims == []' >/dev/null
+local_bin list --type task --tag missing --json | jq -e '.result == [] and .claims == []' >/dev/null
+local_bin list --type task --tag test --json | jq -e --arg task "$t" '[.result[].id] == [$task] and [.claims[].task] == [$task]' >/dev/null
+local_bin project --status --json | jq -e '.result | .mode=="standalone" and .open==2 and (.claims|length)==1' >/dev/null
 reject 2 local_bin claim "$claim" --renew --release --agent "$owner"
 reject 2 local_bin claim "$claim" --release --release --agent "$owner"
 reject 2 local_bin claim "$claim" --renew --review --agent "$owner"
@@ -115,13 +118,13 @@ mv local/.lorebin/cache old-index
 local_bin sync >/dev/null
 reject 4 local_bin claim "$t"
 local_bin claim "$claim" --release --agent "$owner" --reason "Switching machines" >/dev/null
-local_bin show "$claim" --json | jq -e '.result.attempt.reason=="Switching machines"' >/dev/null
+local_bin show "$claim" --json | jq -e '.result.claim.reason=="Switching machines"' >/dev/null
 reject 5 local_bin finish "$claim" --agent "$owner"
 short=$(local_bin claim "$t" --lease 1)
 sleep 1
 reject 5 local_bin claim "$short" --renew
 active=$(local_bin claim "$t")
-local_bin show "$active" --json | jq -e '.result.attempt.number == 3' >/dev/null
+local_bin show "$active" --json | jq -e '.result.claim.number == 3' >/dev/null
 reject 5 local_bin report "$short" --check passed
 reject 4 local_bin edit "$t" --title "Clobber"
 reject 4 local_bin finish "$active"
@@ -132,8 +135,9 @@ grep -Fxq -- '- CONTEXT: os=macos' note
 grep -Fxq -- '- COMMAND: count rows' note
 reject 4 local_bin finish "$active"
 report=$(local_bin report "$active" --metric rows=7 --check passed --request-id report)
-local_bin show "$report" --format markdown | grep -Fq -- "- ATTEMPT: $active"
+local_bin show "$report" --format markdown | grep -Fq -- "- CLAIM: $active"
 local_bin finish "$active" --message "Seven rows" --request-id finish >finished
+local_bin timeline "$t" --json | jq -e --arg id "$active" '.result.actions[-1].data.claim == $id' >/dev/null
 test "$report" = "$(local_bin report "$active" --metric rows=7 --check passed --request-id report)"
 test "$t" = "$(local_bin finish "$active" --message "Seven rows" --request-id finish)"
 test "$other" = "$(local_bin list --ready --quiet)"
@@ -202,8 +206,8 @@ local_bin query "SELECT value FROM properties WHERE name='RUN' AND value='r2'" -
 last=$(local_bin add "Another available task")
 local_bin claim "$t" >/dev/null
 local_bin claim "$last" >/dev/null
-local_bin list --type task --json | jq -e --arg first "$t" --arg last "$last" '[.attempts[].task] == [.result[].id | select(. == $first or . == $last)]' >/dev/null
-local_bin list --mine --reverse --limit 1 --json | jq -e '(.result | length) == 1 and [.attempts[].task] == [.result[].id]' >/dev/null
+local_bin list --type task --json | jq -e --arg first "$t" --arg last "$last" '[.claims[].task] == [.result[].id | select(. == $first or . == $last)]' >/dev/null
+local_bin list --mine --reverse --limit 1 --json | jq -e '(.result | length) == 1 and [.claims[].task] == [.result[].id]' >/dev/null
 host project --init >/dev/null
 task=$(host add "Shared task" --require-check)
 alpha=$(host policy --grant alpha --role worker)
@@ -296,8 +300,8 @@ else
     key=a
     actor=alpha
 fi
-claim=$(jq -er '.result.attempt.id' "$key")
-test "$actor" = "$(jq -er '.result.attempt.actor' "$key")"
+claim=$(jq -er '.result.claim.id' "$key")
+test "$actor" = "$(jq -er '.result.claim.actor' "$key")"
 reader show "$task" | grep -Fq "claimed by $actor"
 reader timeline "$task" --read-only --json | jq -e '.result | .available_actions == [] and (.blocked_actions | any(.reason=="AccessDenied"))' >/dev/null
 "$winner" show "$claim" --json | jq -e '.result | .available_actions == ["report","renew","release"] and .blocked_actions == [{"action":"finish","reason":"CheckRequired"}]' >/dev/null
@@ -444,15 +448,15 @@ test "$(ls -ld host.sock | cut -c1-10)" = "srw-------"
 reject 1 host serve --listen unix:host.sock
 south project --join unix:host.sock >/dev/null
 south project --status --json | jq -e --arg url "unix:$(pwd -P)/host.sock" '.result.mode=="joined" and .result.actor=="gamma" and .result.url==$url' >/dev/null
-south claim "$socket_task" --json | jq -e '.result.attempt.actor=="gamma"' >/dev/null
+south claim "$socket_task" --json | jq -e '.result.claim.actor=="gamma"' >/dev/null
 stop
 test -S host.sock
 reject 1 south serve --listen unix:south.sock
 test ! -e south.sock
 start
-south list --mine --json | jq -e --arg task "$socket_task" '.attempts[0].task==$task' >/dev/null
+south list --mine --json | jq -e --arg task "$socket_task" '.claims[0].task==$task' >/dev/null
 echo checked >south/input
-claim=$(south list --mine --json | jq -r '.attempts[0].id')
+claim=$(south list --mine --json | jq -r '.claims[0].id')
 south finish "$claim" --verified now --message 'Checked over the socket.' >/dev/null
 south show "$socket_task" --full --json | jq -e '
     .result | (.checks[0].observed.files | map(.path) == ["input"]) and (.text | contains("Observed file") | not)

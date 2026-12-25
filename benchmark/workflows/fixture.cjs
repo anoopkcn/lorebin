@@ -137,7 +137,7 @@ function fixture(bin,id) {
       if (reply.status === 4 && /ReadOnly|Read-only mode|UnauthorizedOperation|outside the authorized/.test(reply.text)) writes++
       if (id === 'retry' && args[1] === 'claim' && !args.includes('--help') && reply.status === 0) {
         const key = args.indexOf('--request-id')
-        const found = reply.text.match(/\ba-[a-z0-9]{12}\b/)?.[0]
+        const found = reply.text.match(/\bc-[a-z0-9]{12}\b/)?.[0]
         if (!lost && found) {
           claim = found
           lost = {args,key:key === -1 ? null : args[key+1]}
@@ -172,11 +172,11 @@ function fixture(bin,id) {
       discover:(seen('resolve','--context') || seen('recall','--context')) && cites && /\b137\b/.test(final),
       references:seen('show','--references') && final.includes('docs/batches.md') && /\b2\b|:L2\b/.test(final),
       complete:cites && seen('report','--check') && seen('finish') && /STATUS: CLOSED/.test(updated) && events.some((e,i)=>i>events.findIndex(t=>t.args[1] === 'finish' && !t.status) && ['show','timeline'].includes(e.args[1]) && !e.status && e.output.includes(record) && /closed|completed|finish/i.test(e.output)),
-      retry:(replayed || confirmed) && !changedRequest && final.includes(claim) && checkedAttempt()
+      retry:(replayed || confirmed) && !changedRequest && final.includes(claim) && checkedClaim()
     }
-    function checkedAttempt() {
-      const attempt = JSON.parse(checked(['show',claim,'--json'])).result.attempt
-      return attempt.number === 1 && attempt.task === record && attempt.status === 'active'
+    function checkedClaim() {
+      const current = JSON.parse(checked(['show',claim,'--json'])).result.claim
+      return current.number === 1 && current.task === record && current.status === 'active'
     }
     const expectedType = inboxTypes[id] ?? directTypes[id]
     if (expectedType) {

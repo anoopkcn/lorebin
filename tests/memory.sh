@@ -72,7 +72,7 @@ git commit -qm 'Set the initial retry limit'
         ([.matches[],.linked[],.leads[]] | map(.record.id) | unique | length)==4' >/dev/null
 )
 
-"$bin" recall missing --json | jq -e '.version == 2 and (.result | .empty_store and .matches == [] and .omitted == 0)' >/dev/null
+"$bin" recall missing --json | jq -e '.version == 3 and (.result | .empty_store and .matches == [] and .omitted == 0)' >/dev/null
 "$bin" recall --file settings | grep -q 'No recorded engineering memory'
 "$bin" recall --line settings:1 --json | jq -e '.result.empty_store' >/dev/null
 "$bin" list --type task | grep -q 'No unfinished work'

@@ -115,11 +115,12 @@ pub const UnknownField = struct {
     value: Str,
     line: usize,
 
-    const system = [_]Str{ "CHECK", "REVIEW", "ATTEMPT", "SENDER" };
+    const system = [_]Str{ "CHECK", "REVIEW", "CLAIM", "SENDER" };
     const readable = [_]Str{ "ACTION", "SLUG", "TYPE", "STATUS", "CREATED", "UPDATED", "VERIFIED", "SUGGESTION", "FILES", "TAGS", "SUBJECT", "CONTEXT", "DATA", "COMMAND", "PRODUCER", "RUN", "EVENT" };
     const min_similar = 5;
 
     fn isSystem(key: Str) bool {
+        if (mem.eql(u8, key, "ATTEMPT")) return true;
         for (system) |name| if (mem.eql(u8, key, name)) return true;
         return false;
     }
@@ -150,11 +151,19 @@ pub fn validListItem(value: Str) bool {
         std.unicode.utf8ValidateSlice(value);
 }
 
+pub fn isClaimField(key: Str) bool {
+    return mem.eql(u8, key, "CLAIM") or mem.eql(u8, key, "ATTEMPT");
+}
+
 pub fn validSlug(name: Str) bool {
-    if ((mem.startsWith(u8, name, "d-") or mem.startsWith(u8, name, "a-")) and Identity.isId(name[2..])) return false;
+    if (mem.startsWith(u8, name, "d-") and Identity.isId(name[2..])) return false;
     return name.len != 0 and name[0] != '-' and name[name.len - 1] != '-' and
         mem.findNone(u8, name, "abcdefghijklmnopqrstuvwxyz0123456789-") == null and
-        !Identity.isId(name) and !Identity.isProjectId(name) and !Identity.isSuggestionId(name);
+        !Identity.isId(name) and !Identity.isProjectId(name) and !Identity.isSuggestionId(name) and !Identity.isClaimId(name);
+}
+
+pub fn validSlugReference(name: Str) bool {
+    return validSlug(name) or Identity.isCurrentClaimId(name);
 }
 
 summary: Summary,
@@ -558,7 +567,6 @@ fn parseDocument(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str,
             else => return err,
         }) {} else if (mem.eql(u8, key, "SLUG")) {
             if (slug != null) return invalid(path, line_no, "duplicate SLUG");
-            if (!validSlug(value)) return invalid(path, line_no, "invalid SLUG. Use lowercase letters, digits and internal hyphens. IDs are reserved.");
             slug = value;
             slug_line = line_no;
         } else if (mem.eql(u8, key, "TYPE")) {
@@ -608,6 +616,11 @@ fn parseDocument(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str,
     try sections.append(arena, current);
     if (title == null) return invalid(path, 1, "missing title");
     if (kind == null) return invalid(path, header_line, "missing TYPE");
+    if (slug) |name| {
+        const existing = mode != .input or actions.items.len != 0;
+        const valid = if (existing) validSlugReference(name) else validSlug(name);
+        if (!valid) return invalid(path, slug_line, "invalid SLUG. Use lowercase letters, digits and internal hyphens. IDs are reserved.");
+    }
     if (kind == .task and state == .recorded) {
         const value = status orelse return invalid(path, header_line, "missing STATUS");
         if (!mem.eql(u8, value, "OPEN") and !mem.eql(u8, value, "CLOSED"))

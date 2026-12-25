@@ -234,9 +234,9 @@ grep -q 'Carriage return in name' closed
 grep -q 'Recheck the config reader' closed
 host show "$task" --history --json | jq -e '
     .workflows[0].workflow.state.completed.reviewed.actor != null and
-    .attempts[2].status == "released" and
-    .attempts[2].reason == "Recheck the config reader" and
-    .reports[2].attempt == .attempts[2].id and
+    .claims[2].status == "released" and
+    .claims[2].reason == "Recheck the config reader" and
+    .reports[2].claim == .claims[2].id and
     [.reports[].check] == ["passed","passed","failed","passed"]' >/dev/null
 suggestion=$(author add "Repeat checks" --inbox)
 prefix=$(host list --needs-me --json | jq -er '.result.suggestions[0].short_id')

@@ -18,6 +18,8 @@ pub const isId = Identity.isId;
 pub const isIdPrefix = Identity.isIdPrefix;
 pub const isProjectId = Identity.isProjectId;
 pub const isSuggestionId = Identity.isSuggestionId;
+pub const claim_prefix = Identity.claim_prefix;
+pub const isClaimId = Identity.isClaimId;
 pub const qualified = Identity.qualified;
 const alphabet = Identity.alphabet;
 
@@ -392,7 +394,7 @@ pub fn splitReference(value: Str) !Reference {
 pub fn resolve(p: Project, ref: Str) !Str {
     if (isId(ref)) return if (try p.hasRecord(ref)) ref else error.MissingRecord;
     if (isSuggestionId(ref)) return error.MissingRecord;
-    if (!Record.validSlug(ref)) return error.InvalidInput;
+    if (!Record.validSlugReference(ref)) return error.InvalidInput;
     const matches = try p.byReference(ref);
     if (matches.len == 0) return error.MissingRecord;
     if (matches.len == 1) return matches[0].id;

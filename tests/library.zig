@@ -19,13 +19,13 @@ test "a library edit publishes a statement and a tag preserves it" {
     try testing.expect(!lorebin.RecordRevision.init(edited.revision).eql(.init(tagged.revision)));
 }
 
-test "a library client can retry a claim across sessions and finish the same attempt" {
+test "a library client can retry and finish a claim across sessions" {
     var checkout: lorebin.testing.TestProject = undefined;
     const p = try checkout.open();
     defer checkout.close();
     const actor: lorebin.Principal = .{ .name = "alice" };
     const create: lorebin.Command = .{ .create = .{ .text = try lorebin.Record.render(p.arena, p.io, "Check the queue", .task, "") } };
-    const task, const attempt = blk: {
+    const task, const claim_id = blk: {
         const queue = try lorebin.Queue.open(p, null, actor);
         defer queue.close();
         const saved = try queue.submit(create, "create");
@@ -33,7 +33,7 @@ test "a library client can retry a claim across sessions and finish the same att
         const tasks = (try queue.query(ready)).items;
         try testing.expectEqual(1, tasks.len);
         try testing.expectEqualStrings(saved.id.?, tasks[0].id);
-        const claim = try queue.submit(.{ .claim = .{ .id = saved.id } }, "claim");
+        const receipt = try queue.submit(.{ .claim = .{ .id = saved.id } }, "claim");
         try testing.expectEqual(0, (try queue.query(ready)).items.len);
         const current = try p.read(saved.id.?);
         try testing.expectError(error.AlreadyClaimed, queue.submit(.{ .update = .{
@@ -41,14 +41,14 @@ test "a library client can retry a claim across sessions and finish the same att
             .revision = current.recordRevision(),
             .text = current.text,
         } }, null));
-        break :blk .{ saved.id.?, claim.attempt.?.id };
+        break :blk .{ saved.id.?, receipt.claim.?.id };
     };
     const queue = try lorebin.Queue.open(p, null, actor);
     defer queue.close();
     const replay = try queue.submit(.{ .claim = .{ .id = task } }, "claim");
-    try testing.expectEqualStrings(attempt, replay.attempt.?.id);
+    try testing.expectEqualStrings(claim_id, replay.claim.?.id);
     try testing.expectError(error.KeyReused, queue.submit(create, "claim"));
-    _ = try queue.submit(.{ .finish = .{ .id = attempt } }, "finish");
+    _ = try queue.submit(.{ .finish = .{ .id = claim_id } }, "finish");
     try testing.expect((try p.read(task)).taskHasStatus("CLOSED"));
 }
 

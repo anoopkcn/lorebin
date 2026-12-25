@@ -158,7 +158,7 @@ pub const overview =
     \\Work:
     \\  claim       Take a task or manage a claim
     \\  report      Record progress or evidence
-    \\  finish      Complete an attempt
+    \\  finish      Finish work on a claim
     \\  reopen      Reopen a completed task
     \\
     \\Examples:
@@ -339,7 +339,7 @@ const note = [_]Option{
 };
 const task = [_]Option{
     .{ "--review " ++ commands.choicesExcept(lorebin.Workflow.Review, "|", .none), "Require review before closing a task" },
-    .{ "--require-check", "Require a passing check on this attempt" },
+    .{ "--require-check", "Require a passing check on this claim" },
     .{ "--next TEXT", "Leave a concrete next step" },
 };
 const creation = body ++ local ++ applicability ++ [_]Option{
@@ -562,8 +562,8 @@ fn taskAction(action: commands.Task) Page {
             \\  lorebin claim import-tail --request-id work-1 --json
             \\  lorebin claim --tag import --json
             \\  lorebin claim --review --json
-            \\  lorebin claim a-0123456789ab --renew --lease 600
-            \\  lorebin claim a-0123456789ab --release --reason "Waiting for logs"
+            \\  lorebin claim c-0123456789ab --renew --lease 600
+            \\  lorebin claim c-0123456789ab --release --reason "Waiting for logs"
         ),
         .report => page("Write a progress note or check result for an active claim.", "report CLAIM", &(body ++ [_]Option{
             .{ "--title TITLE", "Name the note" },
@@ -572,21 +572,21 @@ fn taskAction(action: commands.Task) Page {
         } ++ measurements ++ [_]Option{
             .{ "--unit NAME", "Set the unit for all supplied metrics" },
             .{ "--revision HASH", "Require this task revision" },
-            .{ "--check passed|failed", "Report a check you ran for this attempt" },
-        }), "Example:\n  lorebin report a-0123456789ab --metric rows=128 --check passed"),
-        .finish => sharedPage(&.{.verification}, "End an attempt and record the result of the work.", "finish CLAIM", &(body ++ [_]Option{
+            .{ "--check passed|failed", "Report a check you ran for this claim" },
+        }), "Example:\n  lorebin report c-0123456789ab --metric rows=128 --check passed"),
+        .finish => sharedPage(&.{.verification}, "Finish a claim and record the result of the work.", "finish CLAIM", &(body ++ [_]Option{
             .{ "--result completed|cancelled", "Record completion (default) or cancellation" },
             .{ "--commit HASH", "Identify the implementation commit" },
             .{ "--revision HASH", "Require this task revision" },
         }),
-            \\Required checks must pass on this attempt before completion.
+            \\Required checks must pass on this claim before completion.
             \\Without review, the task closes. Otherwise it stays open until
             \\it receives the required approvals. An independent reviewer must
             \\report a passing check on their own claim before finishing.
             \\An editor or owner can cancel their implementation claim without
             \\checks. A cancelled task closes and leaves dependents blocked.
             \\
-            \\  lorebin finish a-0123456789ab --message "The import tests passed."
+            \\  lorebin finish c-0123456789ab --message "The import tests passed."
         ),
         .reopen => page("Reopen a closed task.", "reopen TASK [--revision HASH]", &.{.{ "--revision HASH", "Require this task revision" }}, ""),
     };
@@ -659,7 +659,7 @@ pub fn command(cmd: Command) Page {
             \\Each row shows the ID, [type], title and optional slug. IDs start
             \\with s- for suggestions and d- for drafts. The terminal shows short
             \\IDs. Pipes and --quiet keep full IDs.
-            \\Use 'show ID' for details. To see claim IDs, use --mine --json.
+            \\Use 'show ID' for details. Use --mine --json for claim IDs (c-).
             \\For planned checks and their action IDs, use --needs-me --json.
             \\
             \\Other text output shows the first 15 rows in total. Use --limit to
@@ -668,7 +668,7 @@ pub fn command(cmd: Command) Page {
             \\applies separately to each group.
             \\
             \\Use --type task to inspect the queue. With --json, match each
-            \\top-level .attempts entry to a task by its ID in .result.
+            \\top-level .claims entry to a task by its ID in .result.
             \\Use 'show ID --handoff' to read the next step on an open task.
             \\
             \\Local suggestions appear in the inbox. In shared projects, your
@@ -919,7 +919,7 @@ pub fn command(cmd: Command) Page {
             .{ "--brief | --full | --handoff", "Select a level of detail or a task handoff" },
             .{ "--revision HASH", "Read an exact record revision" },
             .{ "--format markdown", "Print the stored Markdown" },
-            .{ "--history", "List revisions, work attempts or suggestion events" },
+            .{ "--history", "List revisions, claims or suggestion events" },
             .{ "--references", "Find mentions in records and source files" },
             .{ "--evidence", "Compare the conditions of the last recorded check" },
             .{ "--trace", "Follow typed links both ways (default 2 steps)" },

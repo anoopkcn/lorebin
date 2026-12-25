@@ -176,7 +176,7 @@ function triggers(binary, dir, home) {
   const task = read('add', 'Ship the importer').id
   const after = plan('Importer claim', [], '--closed', task)
   check('open-task', after, [], false)
-  const claim = read('claim', task).attempt.id
+  const claim = read('claim', task).claim.id
   read('finish', claim, '--message', 'Done')
   check('closed-task', after, [], true)
   const late = plan('Overdue but unchanged', ['--context', 'tool.git=2.50'], '--changed', 'tool.git', '--due', day(-2))

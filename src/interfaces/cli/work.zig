@@ -59,7 +59,7 @@ fn runTimeline(client: Session, args: *Args, out: Output) !void {
     }
     const rec = try Record.parseStored(arena, reply.id.?, reply.body.?, null);
     var timeline = Timeline.fromRecord(rec);
-    if (reply.attempt) |lease| timeline.claim = .{ .id = lease.id, .actor = lease.actor, .expires = lease.expires };
+    if (reply.claim) |lease| timeline.claim = .{ .id = lease.id, .actor = lease.actor, .expires = lease.expires };
     if (out.json) {
         const actions = try @import("access.zig").actions(client.init, reply.actions);
         return out.result(.{
@@ -265,9 +265,9 @@ fn taskMutation(c: Session, args: *Args) !lorebin.Command {
             const capture = try record_input.captureVerification(c.init, args, p);
             const id = try args.one();
             const checked = if (capture.conditions == null) capture else blk: {
-                const claim = try c.query(.{ .inspect = .{ .id = id } });
-                const attempt = claim.attempt orelse return error.InvalidResponse;
-                const task = try p.readIfPresent(attempt.task);
+                const inspected = try c.query(.{ .inspect = .{ .id = id } });
+                const claim = inspected.claim orelse return error.InvalidResponse;
+                const task = try p.readIfPresent(claim.task);
                 break :blk try capture.withFiles(p, if (task) |record| record.files else &.{});
             };
             return .{ .finish = .{
@@ -296,7 +296,7 @@ fn runTaskMutation(c: Session, args: *Args, out: Output) !void {
     const command = try taskMutation(c, args);
     const reply = try c.mutate(command);
     if (out.json and command == .report) {
-        if (reply.attempt) |claim| return out.writeJson(.{
+        if (reply.claim) |claim| return out.writeJson(.{
             .version = Output.json_version,
             .result = reply.record orelse return error.InvalidResponse,
             .task_at_report = .{
@@ -322,7 +322,7 @@ fn runTaskMutation(c: Session, args: *Args, out: Output) !void {
         .authority = reply.authority,
         .id = reply.id,
         .empty = reply.empty,
-        .attempt = reply.attempt,
+        .claim = reply.claim,
         .record = reply.record,
         .body = reply.body,
         .request_id = reply.request_id,
@@ -377,17 +377,17 @@ fn runTaskQuery(c: Session, args: *Args, out: Output) !void {
         const url = try c.state.setting("url");
         const mode: Str = if (url != null) "joined" else if (reply.authority != null) "host" else "standalone";
         const open = if (reply.overview) |view| view.items.counts.tasks else reply.items.len;
-        if (out.json) return out.result(.{ .mode = mode, .url = url, .project = reply.project, .generation = reply.generation, .actor = reply.actor, .open = open, .attempts = reply.attempts });
+        if (out.json) return out.result(.{ .mode = mode, .url = url, .project = reply.project, .generation = reply.generation, .actor = reply.actor, .open = open, .claims = reply.claims });
         try w.print("Mode      {s}\n", .{mode});
         if (url) |address| try w.print("Service   {s}\n", .{address});
-        try w.print("Project   {s}\nAgent     {s}\nOpen      {d}\nClaimed   {d}\n", .{ reply.project orelse return error.InvalidResponse, reply.actor orelse return error.InvalidResponse, open, reply.attempts.len });
-        for (reply.attempts) |a| try w.print("{s}  {s}  {s}\n", .{ a.task, a.id, a.actor });
+        try w.print("Project   {s}\nAgent     {s}\nOpen      {d}\nClaimed   {d}\n", .{ reply.project orelse return error.InvalidResponse, reply.actor orelse return error.InvalidResponse, open, reply.claims.len });
+        for (reply.claims) |a| try w.print("{s}  {s}  {s}\n", .{ a.task, a.id, a.actor });
         return;
     }
     if (out.json) return out.writeJson(.{
         .version = Output.json_version,
         .result = reply.items,
-        .attempts = reply.attempts,
+        .claims = reply.claims,
         .workflows = reply.workflows,
         .reports = reply.reports,
         .archived = reply.archived,
@@ -413,11 +413,11 @@ fn runTaskQuery(c: Session, args: *Args, out: Output) !void {
         if (out.quiet) try out.printId(rev) else try w.print("{s}  archived (use --revision with --format markdown)\n", .{rev});
     }
     if (!out.quiet) {
-        for (reply.attempts) |attempt| {
-            try w.print("{s}  {s}  {s}  {s}\n", .{ attempt.id, attempt.actor, attempt.status, attempt.reason orelse "" });
+        for (reply.claims) |claim| {
+            try w.print("{s}  {s}  {s}  {s}\n", .{ claim.id, claim.actor, claim.status, claim.reason orelse "" });
         }
         for (reply.reports) |report| {
-            try w.print("{s}  {s}  {t}  {s}\n", .{ report.id, report.attempt, report.check, report.revision });
+            try w.print("{s}  {s}  {t}  {s}\n", .{ report.id, report.claim, report.check, report.revision });
         }
     }
 }

@@ -53,13 +53,13 @@ fn read(s: State, registry: ?Registry, actor: Principal, selection: Command.Quer
         .timeline => |r| {
             const id = try Records.resolveRecord(s, registry, r.id);
             const rec = try p.read(id);
-            const active = if (try s.active(id)) |lease| try Tasks.attempt(s, lease) else null;
+            const active = if (try s.active(id)) |lease| try Tasks.getClaim(s, lease) else null;
             return .{
                 .id = id,
                 .body = rec.text,
                 .assessments = try @import("storage/Decisions.zig").assessments(p, rec, r.context),
                 .record = rec.summary,
-                .attempt = active,
+                .claim = active,
                 .actions = try Tasks.actions(s, actor, rec, active),
             };
         },
@@ -80,9 +80,9 @@ fn read(s: State, registry: ?Registry, actor: Principal, selection: Command.Quer
             return reply;
         },
         .inspect => |r| {
-            const a = try Tasks.attempt(s, r.id);
+            const a = try Tasks.getClaim(s, r.id);
             const task = try p.read(a.task);
-            return .{ .id = a.id, .attempt = a, .record = task.summary, .actions = try Tasks.actions(s, actor, task, a) };
+            return .{ .id = a.id, .claim = a, .record = task.summary, .actions = try Tasks.actions(s, actor, task, a) };
         },
         .history => |r| {
             const id = r.id;
@@ -200,11 +200,11 @@ test "limits follow eligibility and compact status includes every open task" {
     try testing.expectEqual(1, ready.items.len);
     try testing.expectEqualStrings(tasks[2].id, ready.items[0].id);
     const mine = try queue.query(.{ .list = .{ .mine = true, .descending = true, .limit = 1 } });
-    try testing.expectEqualStrings(first.id.?, mine.attempts[0].id);
+    try testing.expectEqualStrings(first.id.?, mine.claims[0].id);
     const full = try queue.query(.{ .status = .{} });
     const compact = try queue.query(.{ .status = .{ .compact = true } });
     try testing.expectEqual(3, compact.overview.?.items.counts.tasks);
-    try testing.expectEqualDeep(full.attempts, compact.attempts);
+    try testing.expectEqualDeep(full.claims, compact.claims);
     try testing.expectEqual(0, compact.items.len);
     const overview = (try queue.query(.{ .overview = .{ .limit = 1 } })).overview.?;
     try testing.expectEqual(1, overview.items.tasks.len);
@@ -306,8 +306,8 @@ test "review leases and rework stay bound to the submitted task revision" {
     const poll: Command.Mutation = .{ .claim = .{ .review = true } };
     try testing.expect((try alice.submit(poll, null)).empty);
     const review = (try bob.submit(poll, null)).id.?;
-    try s.write("UPDATE attempts SET expiry=0 WHERE id=?", .{review});
-    try testing.expectError(error.StaleAttempt, bob.submit(.{ .finish = .{ .id = review } }, null));
+    try s.write("UPDATE claims SET expiry=0 WHERE id=?", .{review});
+    try testing.expectError(error.StaleClaim, bob.submit(.{ .finish = .{ .id = review } }, null));
     try testing.expectError(error.AccessDenied, bob.submit(.{ .request_changes = .{ .id = id, .message = "Change" } }, null));
     const next = (try bob.submit(poll, null)).id.?;
     const failed = try bob.submit(.{ .report = .{ .id = next, .passed = false, .text = try Record.render(p.arena, p.io, "Check failed", .note, "") } }, null);
@@ -317,7 +317,7 @@ test "review leases and rework stay bound to the submitted task revision" {
     _ = try alice.submit(.{ .finish = .{ .id = fix, .commit = "abcdef1" } }, null);
     _ = try bob.submit(change, "reject");
     try testing.expectError(error.StaleRevision, editor.submit(approval, null));
-    try testing.expectError(error.StaleAttempt, bob.submit(.{ .renew = .{ .id = next } }, null));
+    try testing.expectError(error.StaleClaim, bob.submit(.{ .renew = .{ .id = next } }, null));
     const versions = try editor.query(.{ .history = .{ .id = id } });
     try testing.expectEqual(Workflow.Phase.submitted, versions.workflows[0].workflow.phase());
     try testing.expectEqual(Workflow.Phase.changes_requested, versions.workflows[1].workflow.phase());
@@ -325,17 +325,17 @@ test "review leases and rework stay bound to the submitted task revision" {
     try testing.expectEqualStrings("abcdef1", versions.workflows[0].workflow.commit().?);
     try testing.expectEqualStrings("abcdef0", versions.workflows[2].workflow.commit().?);
     try testing.expectEqualStrings("config", versions.items[2].slug.?);
-    try testing.expectEqual(4, versions.attempts.len);
-    try testing.expectEqualStrings("released", versions.attempts[1].status);
-    try testing.expectEqualStrings("Change", versions.attempts[1].reason.?);
-    try testing.expectEqualStrings("expired", versions.attempts[2].status);
+    try testing.expectEqual(4, versions.claims.len);
+    try testing.expectEqualStrings("released", versions.claims[1].status);
+    try testing.expectEqualStrings("Change", versions.claims[1].reason.?);
+    try testing.expectEqualStrings("expired", versions.claims[2].status);
     try testing.expectEqual(1, versions.reports.len);
-    try testing.expectEqualStrings(next, versions.reports[0].attempt);
+    try testing.expectEqualStrings(next, versions.reports[0].claim);
     try testing.expectEqualStrings(failed.id.?, versions.reports[0].id);
     try testing.expectEqualStrings(failed.record.?.revision, versions.reports[0].revision);
     try testing.expect(versions.reports[0].check == .failed);
     const compact = try editor.query(.{ .history = .{ .id = id, .compact = true } });
-    try testing.expect(compact.items.len == 0 and compact.workflows.len == 0 and compact.attempts.len == 0 and compact.reports.len == 0);
+    try testing.expect(compact.items.len == 0 and compact.workflows.len == 0 and compact.claims.len == 0 and compact.reports.len == 0);
     var lines = std.mem.splitScalar(u8, compact.body.?, '\n');
     for (versions.items) |item| try testing.expectEqualStrings(item.revision, lines.next().?);
     try testing.expect(lines.next() == null);
@@ -393,8 +393,8 @@ test "a receipt failure rolls back the claim and retrying an empty poll cannot a
     try testing.expectError(error.IndexFailed, first.submit(.{ .claim = .{} }, "claim"));
     try s.exec("DROP TRIGGER broken");
     const result = try second.submit(.{ .claim = .{} }, "claim");
-    try testing.expectEqual(1, result.attempt.?.number);
-    try testing.expectEqualStrings(second.actor.name, result.attempt.?.actor);
+    try testing.expectEqual(1, result.claim.?.number);
+    try testing.expectEqualStrings(second.actor.name, result.claim.?.actor);
 }
 
 test "revisions, pending file updates and retry receipts share one commit" {
@@ -458,6 +458,58 @@ test "a committed write intent survives restart, preserves a conflicting edit an
     try recover(s, null);
     try testing.expectEqual(2, (try s.history(id, false)).items.len);
     try testing.expect(try s.get("SELECT body FROM intent", .{}) == null);
+}
+
+test "older claims remain readable before migration and keep their receipts and reports" {
+    const testing = std.testing;
+    var checkout: @import("testing/TestProject.zig") = undefined;
+    const p = try checkout.open();
+    defer checkout.close();
+    const task = try p.createRecord(null, "Continue working", .task, "");
+    const actor: Principal = .{ .name = "owner" };
+    const request: Command.Mutation = .{ .claim = .{ .id = task.id } };
+    const id = "a-0123456789ab";
+    {
+        const q = try Queue.open(p, null, actor);
+        defer q.close();
+        const receipt = try q.submit(request, "take");
+        try testing.expect(std.mem.startsWith(u8, receipt.claim.?.id, "c-"));
+        try q.state.write("UPDATE claims SET id=?", .{id});
+        try q.state.write("INSERT INTO reports VALUES('report',?,'rev',-1)", .{id});
+        try q.state.exec(
+            \\DROP VIEW attempts;
+            \\ALTER TABLE claims RENAME TO attempts;
+            \\ALTER TABLE reports RENAME COLUMN claim TO attempt;
+            \\UPDATE receipts SET response=json_remove(json_set(response,
+            \\  '$.id','a-0123456789ab','$.attempt',json_set(response->'$.claim','$.id','a-0123456789ab'),
+            \\  '$.attempts',json_array()),'$.claim','$.claims');
+        );
+    }
+    var observing = p;
+    observing.observing = true;
+    for ([_]Project{ observing, p, p }) |project| {
+        const q = try Queue.open(project, null, actor);
+        defer q.close();
+        const history = try q.query(.{ .history = .{ .id = task.id } });
+        try testing.expectEqualStrings(id, history.claims[0].id);
+        try testing.expectEqualStrings(id, history.reports[0].claim);
+        const legacy = try q.state.get("SELECT type FROM sqlite_schema WHERE name='attempts'", .{});
+        if (project.readOnly()) {
+            try testing.expectEqualStrings("table", legacy.?);
+            continue;
+        }
+        try testing.expectEqualStrings("view", legacy.?);
+        try q.state.exec("CREATE TABLE IF NOT EXISTS attempts(id TEXT PRIMARY KEY)");
+        try testing.expectEqualStrings(id, (try q.state.get("SELECT id FROM attempts WHERE status='active'", .{})).?);
+        try testing.expectEqualStrings(id, (try q.submit(request, "take")).claim.?.id);
+        try testing.expectError(error.NotReady, q.submit(request, null));
+    }
+    const q = try Queue.open(p, null, actor);
+    defer q.close();
+    _ = try q.submit(.{ .release = .{ .id = id } }, null);
+    const next = (try q.submit(request, null)).claim.?;
+    try testing.expectEqual(2, next.number);
+    try testing.expect(std.mem.startsWith(u8, next.id, "c-"));
 }
 
 test "observing the queue cannot create a receipt, recover a write or change a lease" {

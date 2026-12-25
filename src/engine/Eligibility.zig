@@ -5,7 +5,7 @@ const Str = []const u8;
 
 pub const Role = enum { reader, worker, editor, owner };
 pub const Principal = struct { name: Str, role: Role = .owner };
-pub const Attempt = struct {
+pub const Claim = struct {
     id: Str,
     task: Str,
     actor: Str,
@@ -112,13 +112,13 @@ pub fn requireApproval(flow: Workflow, actor: Principal, blocked: bool) !void {
 }
 
 pub const Active = struct {
-    const Lease = struct { expires: i64, attempt: ?Attempt = null };
+    const Lease = struct { expires: i64, claim: ?Claim = null };
     now: i64,
     leases: std.StringArrayHashMapUnmanaged(Lease) = .empty,
 
-    pub fn attempt(active: *const Active, id: Str) ?Attempt {
+    pub fn claim(active: *const Active, id: Str) ?Claim {
         const lease = active.leases.get(id) orelse return null;
-        return lease.attempt;
+        return lease.claim;
     }
 
     pub fn decision(active: *const Active, id: Str, flow: Workflow, blocked: bool, actor: Principal, operation: Operation) Decision {
@@ -143,7 +143,7 @@ pub const Filter = struct {
         if (filter.id) |expected| if (!std.mem.eql(u8, expected, id)) return false;
         if (filter.blocked_only and !blocked) return false;
         if (filter.mine) {
-            const lease = filter.active.attempt(id) orelse return false;
+            const lease = filter.active.claim(id) orelse return false;
             if (!std.mem.eql(u8, lease.actor, filter.actor.name)) return false;
         }
         const operation = filter.operation orelse return true;

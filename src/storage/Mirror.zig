@@ -160,7 +160,7 @@ pub fn join(s: State, local: Str, url: Str, token: Str, packet: Snapshot) !void 
     const same = eq(local, packet.project);
     const ids = try p.ids();
     if (!same and (ids.len != 0 or try s.get("SELECT id FROM versions LIMIT 1", .{}) != null)) return error.NonemptyProject;
-    if (try s.get("SELECT id FROM attempts WHERE status='active' AND expiry>? LIMIT 1", .{s.now()}) != null) return error.AlreadyClaimed;
+    if (try s.get("SELECT id FROM claims WHERE status='active' AND expiry>? LIMIT 1", .{s.now()}) != null) return error.AlreadyClaimed;
     if (try s.get("SELECT body FROM intent", .{}) != null) return error.PendingConflict;
     var remote: std.StringHashMapUnmanaged(Str) = .empty;
     for (packet.documents) |doc| try remote.put(p.arena, doc.id, doc.revision);

@@ -16,7 +16,7 @@ failure() {
     "$bin" --json "$@" >"$tmp/output" 2>"$tmp/error" || status=$?
     test "$status" = "$code"
     jq -es --arg name "$name" --argjson code "$code" '
-        length == 1 and (.[0] | .version == 2 and (.error |
+        length == 1 and (.[0] | .version == 3 and (.error |
         .code == $name and .exit_code == $code and (.message | length > 0) and
         (.recovery | length > 0) and (.retryable | type == "boolean")))
     ' "$tmp/error" >/dev/null
@@ -105,7 +105,7 @@ claim=$(jq -er .result.id "$tmp/claim")
 jq -e '.result | .available_actions == ["report"] and (.blocked_actions | any(.action=="finish" and .reason=="CheckRequired"))' "$tmp/claim" >/dev/null
 "$bin" claim "$task" --request-id once --json | cmp - "$tmp/claim"
 failure 5 KeyReused claim "$other" --request-id once
-failure 3 UnknownAttempt report "$task" --check passed --request-id wrong-target
+failure 3 UnknownClaim report "$task" --check passed --request-id wrong-target
 jq -e '.error.recovery | contains("report CLAIM") and contains("--request-id")' "$tmp/error" >/dev/null
 failure 2 RevisionRequired finish "$claim" --request-id finish
 failure 4 CheckRequired finish "$claim" --request-id finish --revision "$rev"
@@ -122,4 +122,4 @@ LOREBIN_ALLOW_WRITES=report "$bin" show "$task" --handoff --json | jq -e --arg c
 unset LOREBIN_ALLOW_WRITES
 "$bin" timeline "$task" --json | jq -e '.result.available_actions == ["reopen"]' >/dev/null
 "$bin" timeline "$other" --json | jq -e '.result.available_actions == ["claim"]' >/dev/null
-"$bin" show "$claim" --json | jq -e '.result | .available_actions == [] and (.blocked_actions | all(.reason=="StaleAttempt"))' >/dev/null
+"$bin" show "$claim" --json | jq -e '.result | .available_actions == [] and (.blocked_actions | all(.reason=="StaleClaim"))' >/dev/null

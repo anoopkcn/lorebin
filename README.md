@@ -23,7 +23,11 @@ On Windows, follow the [PowerShell instructions](https://lorebin.io/docs/#powers
 
 Each stored record starts its timeline with a `create` action. Every action names its `statement`. A task's `STATUS` must match its timeline, and each closure records a result. If your standalone project needs conversion, preview the changes with `lorebin sync --upgrade --dry-run`. Stop writers and back up the entire `.lorebin/` directory before running `lorebin sync --upgrade`. Check the result with `lorebin doctor`.
 
-Upgrade shared hosts and clients together. The host now uses `/v2/project`. CLI JSON has `version` 2 and reports task progress under `workflow.state`. Every checkout needs `.lorebin/id`. Restore a missing ID from the same project before opening an existing checkout. `lorebin project --init` creates a new identity when the file is absent. Lorebin requires registry schema 9 and leaves older registries untouched.
+Upgrade shared hosts and clients together. The host uses `/v3/project`. CLI JSON version 3 uses `claim` and `claims` for queue entries and reports task progress under `workflow.state`. Update scripts that read `attempt` or `attempts` from queue replies.
+
+Lorebin migrates queue state on the first writable open. Use the upgraded CLI for all writers in that checkout. Older versions can report `IndexFailed` after migration. Existing `a-` claim IDs remain valid. New claims use `c-`.
+
+Every checkout needs `.lorebin/id`. Restore a missing ID from the same project before opening an existing checkout. `lorebin project --init` creates a new identity when the file is absent. Lorebin requires registry schema 9 and leaves older registries untouched.
 
 ## Quick start
 
@@ -426,7 +430,7 @@ LOREBIN_ALLOW_WRITES=claim,report lorebin claim import-tail --request-id import-
 
 A restricted queue write needs a unique `--request-id`. Retry an uncertain write with the original ID, actor and arguments. Restricted record changes, including finish and reopen, require the current `--revision`. Use the task revision for a task approval or change request and include a request ID for either operation. The runner must control the environment and executable. These settings cannot constrain a shell that can unset them or edit files directly.
 
-For a current task, `show`, `timeline` and `claim` expose `.result.available_actions` and `.result.blocked_actions` in JSON. Use the claim ID starting with `a-` for reports and completion. A retry returns the original receipt. Read the task again for live actions. On failure, `--json` writes a diagnostic to standard error with `error.code`, `error.exit_code`, `error.message`, `error.retryable` and `error.recovery`. Previews and duplicate matches remain on standard output.
+For a current task, `show`, `timeline` and `claim` expose `.result.available_actions` and `.result.blocked_actions` in JSON. Use the claim ID starting with `c-` for reports and completion. To recover it, find the task in the `.claims` array from `lorebin list --mine --json`. A retry returns the original receipt. Read the task again for live actions. On failure, `--json` writes a diagnostic to standard error with `error.code`, `error.exit_code`, `error.message`, `error.retryable` and `error.recovery`. Previews and duplicate matches remain on standard output.
 
 ### Use prepared commands
 
@@ -434,7 +438,7 @@ For an open task in the current project, `lorebin show TASK --handoff --json` re
 
 | Entry | When to use it |
 | --- | --- |
-| `claim` | Take the named task when authorized. Read the claim ID from `.result.attempt.id` in the reply. |
+| `claim` | Take the named task when authorized. Read the claim ID from `.result.claim.id` in the reply. |
 | `report` | Record an observed check on the active claim. Replace the single argument `passed\|failed` with `passed` or `failed`. |
 | `finish` | Finish the active claim when authorized. Read a fresh handoff after reporting a required check, then verify the task state with `show`. |
 

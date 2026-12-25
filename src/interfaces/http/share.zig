@@ -173,7 +173,7 @@ fn fetch(s: State, url: Str, token: Str, r: protocol.Request) !protocol.Response
     const envelope = s.decode(protocol.Response, response.written()) catch return error.InvalidResponse;
     if (envelope == .failure) {
         const message = envelope.failure;
-        inline for (.{ error.AccessDenied, error.GenerationChanged, error.StaleRevision, error.StaleAttempt, error.UnknownAttempt, error.AlreadyClaimed, error.CheckRequired, error.KeyReused, error.NotReady, error.MissingRecord, error.NotPending, error.NoSuggestion, error.AcceptanceDisabled, error.RuleApproval, error.RuleOwner, error.PendingConflict, error.RestrictedEvidence, error.InvalidInput, error.Ambiguous, error.SuggestionType }) |err| {
+        inline for (.{ error.AccessDenied, error.GenerationChanged, error.StaleRevision, error.StaleClaim, error.UnknownClaim, error.AlreadyClaimed, error.CheckRequired, error.KeyReused, error.NotReady, error.MissingRecord, error.NotPending, error.NoSuggestion, error.AcceptanceDisabled, error.RuleApproval, error.RuleOwner, error.PendingConflict, error.RestrictedEvidence, error.InvalidInput, error.Ambiguous, error.SuggestionType }) |err| {
             if (eq(message, @errorName(err))) {
                 if (!s.project.readOnly() and (err == error.AccessDenied or err == error.GenerationChanged)) try s.set("expires", "0");
                 return err;

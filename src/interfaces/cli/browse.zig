@@ -78,10 +78,9 @@ fn showItem(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void 
     if (args.values.items.len == 1) {
         const ref = args.values.items[0];
         const draft = mem.startsWith(u8, ref, "d-");
-        const attempt = mem.startsWith(u8, ref, "a-");
         const suggestion = mem.startsWith(u8, ref, "s-");
         const partial = (draft or suggestion) and Project.isIdPrefix(ref[2..]);
-        if (partial or ((draft or attempt or suggestion) and Project.isId(ref[2..]))) {
+        if (partial or Project.isClaimId(ref) or ((draft or suggestion) and Project.isId(ref[2..]))) {
             const project = if (partial)
                 try arguments.openCheckout(init, root, true)
             else
@@ -110,18 +109,22 @@ fn showItem(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void 
 fn showSessionItem(c: Session, out: Output, ref: Str, partial: bool, rev: ?Str, format: ?Str, mode: ?help.ShowView) !bool {
     const arena = c.state.project.arena;
     const show = Show.init(arena, out, mode == .brief);
-    if (mem.startsWith(u8, ref, "a-")) {
+    if (Project.isClaimId(ref)) {
+        const result = c.query(.{ .inspect = .{ .id = ref } }) catch |err| {
+            if (err != error.UnknownClaim or !Record.validSlugReference(ref)) return err;
+            _ = c.state.project.resolve(ref) catch |resolve_err| return if (resolve_err == error.MissingRecord) err else resolve_err;
+            return false;
+        };
         if (rev != null or format != null) return error.InvalidInput;
-        const result = try c.query(.{ .inspect = .{ .id = ref } });
         if (out.json) {
             const actions = try @import("access.zig").actions(c.init, result.actions);
-            try out.result(.{ .id = result.id, .attempt = result.attempt, .record = result.record, .available_actions = actions.available_actions, .blocked_actions = actions.blocked_actions });
+            try out.result(.{ .id = result.id, .claim = result.claim, .record = result.record, .available_actions = actions.available_actions, .blocked_actions = actions.blocked_actions });
         } else if (out.quiet) {
             try out.printId(ref);
         } else if (mode == .full) {
-            const a = result.attempt.?;
+            const a = result.claim.?;
             try out.term.writer.print("{s}  {s}  {s}  {s}  #{d}\n", .{ a.id, a.task, a.actor, a.status, a.number });
-        } else try show.claim(result.record.?.title, result.attempt.?);
+        } else try show.showClaim(result.record.?.title, result.claim.?);
         return true;
     }
     const id = try references.sessionItemId(c, ref, partial) orelse return false;
@@ -272,7 +275,7 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
             .query = query,
         }, out);
     }
-    var attempt: ?lorebin.Attempt = null;
+    var claim: ?lorebin.Claim = null;
     const actions: lorebin.Eligibility.Actions = if (out.json and record.summary.type == .task and options.revision == null) blk: {
         var observing = project;
         observing.observing = true;
@@ -283,7 +286,7 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
             else => return err,
         };
         if (!eq(live.record.?.revision, record.summary.revision)) break :blk .{};
-        attempt = live.attempt;
+        claim = live.claim;
         break :blk try @import("access.zig").actions(init, live.actions);
     } else .{};
     const replacements: ?[]const Str = if (options.revision != null or record.summary.type == .task) null else blk: {
@@ -301,7 +304,7 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
             return out.result(.{
                 .record = record.summary,
                 .memory = try record.memory(arena),
-                .attempt = attempt,
+                .claim = claim,
                 .available_actions = actions.available_actions,
                 .blocked_actions = actions.blocked_actions,
                 .timeline = timeline,
@@ -355,10 +358,10 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
         return Show.init(arena, out, view == .brief).render(record, details);
     }
     const commands = if (local and view == .inspect and out.json)
-        try HandoffCommands.prepare(project, record.summary, actions, attempt)
+        try HandoffCommands.prepare(project, record.summary, actions, claim)
     else
         HandoffCommands{};
-    try printWorkSummary(arena, record, live_work, view, out, actions, attempt, commands);
+    try printWorkSummary(arena, record, live_work, view, out, actions, claim, commands);
 }
 
 const WorkContext = struct {
@@ -438,13 +441,13 @@ const HandoffCommands = struct {
     report: ?[10]Str = null,
     finish: ?[8]Str = null,
 
-    fn prepare(project: Project, task: Record.Summary, actions: lorebin.Eligibility.Actions, attempt: ?lorebin.Attempt) !HandoffCommands {
+    fn prepare(project: Project, task: Record.Summary, actions: lorebin.Eligibility.Actions, claim: ?lorebin.Claim) !HandoffCommands {
         var result: HandoffCommands = .{};
         for (actions.available_actions) |action| {
             switch (action) {
                 .claim => result.claim = .{ "lorebin", "claim", task.id, "--request-id", try key(project, "claim"), "--json" },
                 .report, .finish => {
-                    const active = attempt orelse return error.InvalidResponse;
+                    const active = claim orelse return error.InvalidResponse;
                     if (!eq(active.task, task.id) or !eq(active.status, "active")) return error.InvalidResponse;
                     const request = try key(project, @tagName(action));
                     if (action == .report) {
@@ -464,7 +467,7 @@ const HandoffCommands = struct {
     }
 };
 
-fn printWorkSummary(arena: mem.Allocator, record: Record, current: ?WorkContext, view: ItemView, out: Output, actions: lorebin.Eligibility.Actions, attempt: ?lorebin.Attempt, commands: HandoffCommands) !void {
+fn printWorkSummary(arena: mem.Allocator, record: Record, current: ?WorkContext, view: ItemView, out: Output, actions: lorebin.Eligibility.Actions, claim: ?lorebin.Claim, commands: HandoffCommands) !void {
     const unresolved = if (current) |context| context.unresolved else null;
     const changed = if (current) |context| context.changed else null;
     const work = record.taskSummary();
@@ -473,7 +476,7 @@ fn printWorkSummary(arena: mem.Allocator, record: Record, current: ?WorkContext,
         return out.result(.{
             .record = briefRecord(record.summary),
             .workflow = flow,
-            .attempt = attempt,
+            .claim = claim,
             .available_actions = actions.available_actions,
             .blocked_actions = actions.blocked_actions,
             .objective = if (work.objective) |text| try excerpt(arena, text, 240, .start) else null,
@@ -500,7 +503,7 @@ fn printWorkSummary(arena: mem.Allocator, record: Record, current: ?WorkContext,
                 .tags = if (mode == .handoff) {} else record.tags,
                 .links = record.links,
                 .workflow = flow,
-                .attempt = attempt,
+                .claim = claim,
                 .available_actions = actions.available_actions,
                 .blocked_actions = actions.blocked_actions,
                 .commands = if (mode == .handoff) commands else {},

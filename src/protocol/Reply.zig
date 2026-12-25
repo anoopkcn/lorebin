@@ -1,11 +1,11 @@
 const Record = @import("../model/Record.zig");
 const Overview = @import("../Overview.zig");
-const Attempt = @import("../engine/Eligibility.zig").Attempt;
+const Claim = @import("../engine/Eligibility.zig").Claim;
 const TaskState = @import("../model/Workflow.zig").TaskState;
 const Policy = @import("../storage/Policy.zig");
 const Str = []const u8;
 
-pub const Report = struct { id: Str, attempt: Str, revision: Str, check: enum { recorded, passed, failed } };
+pub const Report = struct { id: Str, claim: Str, revision: Str, check: enum { recorded, passed, failed } };
 pub const Suggestion = struct { id: Str, actor: Str, status: Str, title: Str, kind: Record.Kind, record: ?Str, body: ?Str = null };
 pub const Event = struct { actor: Str, event: Str, message: ?Str, section: ?Str, created: i64 };
 overview: ?Overview = null,
@@ -13,14 +13,14 @@ history: []const Event = &.{},
 policy: ?Policy = null,
 id: ?Str = null,
 empty: bool = false,
-attempt: ?Attempt = null,
+claim: ?Claim = null,
 actions: @import("../engine/Eligibility.zig").Actions = .{},
 record: ?Record.Summary = null,
 body: ?Str = null,
 assessments: []const Record.Standing.Assessment = &.{},
 items: []const Record.Summary = &.{},
 suggestions: []const Suggestion = &.{},
-attempts: []const Attempt = &.{},
+claims: []const Claim = &.{},
 reports: []const Report = &.{},
 workflows: []const TaskState = &.{},
 archived: []const Str = &.{},

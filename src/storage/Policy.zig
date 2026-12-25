@@ -107,7 +107,7 @@ pub fn revoke(s: State, name: Str) !void {
 fn changeGrant(s: State, actor: Str, credential: ?Credential) !void {
     try s.exec("BEGIN IMMEDIATE");
     errdefer s.rollback();
-    try s.write("UPDATE attempts SET status='revoked' WHERE actor=? AND status='active'", .{actor});
+    try s.write("UPDATE claims SET status='revoked' WHERE actor=? AND status='active'", .{actor});
     if (credential) |access| {
         try s.write("INSERT OR REPLACE INTO grants VALUES(?,?,?)", .{ actor, @tagName(access.role), try Record.revision(s.project.arena, access.token) });
     } else try s.write("DELETE FROM grants WHERE actor=?", .{actor});
@@ -132,7 +132,7 @@ test "replacing access revokes the previous lease and joined checkouts cannot gr
     const s = try State.open(p);
     defer s.close();
     _ = try grant(s, "worker", "worker");
-    try s.write("INSERT INTO attempts VALUES('a-1','a','worker',1,?,'active','rev')", .{s.now() + 60});
+    try s.write("INSERT INTO claims VALUES('c-1','a','worker',1,?,'active','rev')", .{s.now() + 60});
     try testing.expect(try s.active("a") != null);
     _ = try grant(s, "worker", "reader");
     try testing.expect(try s.active("a") == null);

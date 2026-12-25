@@ -227,11 +227,11 @@ fn references(s: Show, rec: Record, info: Context) !void {
     }
 }
 
-pub fn claim(s: Show, title: Str, attempt: lorebin.Attempt) !void {
-    const label = try s.arena.print("{s} claim #{d} · {s}", .{ attempt.status, attempt.number, attempt.actor });
-    try s.header(title, attempt.id, label, null, "", "");
-    try s.section("Reason", attempt.reason);
-    try s.reference("Work", attempt.task);
+pub fn showClaim(s: Show, title: Str, claim: lorebin.Claim) !void {
+    const label = try s.arena.print("{s} claim #{d} · {s}", .{ claim.status, claim.number, claim.actor });
+    try s.header(title, claim.id, label, null, "", "");
+    try s.section("Reason", claim.reason);
+    try s.reference("Work", claim.task);
 }
 
 pub fn render(s: Show, rec: Record, info: Context) !void {

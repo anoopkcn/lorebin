@@ -3,7 +3,7 @@ const Command = @import("../engine/Command.zig");
 const Reply = @import("Reply.zig");
 const Str = []const u8;
 
-pub const endpoint = "/v2/project";
+pub const endpoint = "/v3/project";
 
 pub const Cursor = struct { generation: Str, sequence: i64 };
 pub const Sync = struct { project: ?Str = null, since: ?Cursor = null };

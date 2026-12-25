@@ -90,7 +90,7 @@ test('each workflow can pass against a real checkout and rejects a guessed answe
         f.step(claim)
         assert.equal(f.events.at(-1).status,1)
         f.step(claim)
-        return JSON.parse(f.events.at(-1).output).result.attempt.id
+        return JSON.parse(f.events.at(-1).output).result.claim.id
       }
       if (id === 'review') cli('review','--diff')
       else cli('recall','--brief','import skips final row')

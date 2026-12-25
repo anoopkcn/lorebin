@@ -125,7 +125,7 @@ pub fn workOwner(start: std.process.Init, project: Project, id: Str) !?Str {
     defer c.close();
     if (try c.state.setting("url") == null) return c.state.workOwner(id);
     const reply = try c.query(.{ .list = .{ .id = id } });
-    for (reply.attempts) |a| if (eq(a.task, id)) return a.actor;
+    for (reply.claims) |a| if (eq(a.task, id)) return a.actor;
     return null;
 }
 

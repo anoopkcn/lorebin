@@ -8,7 +8,7 @@ const sqlite = @import("sqlite.zig");
 const Registry = @import("Registry.zig");
 const Eligibility = @import("../engine/Eligibility.zig");
 const Principal = Eligibility.Principal;
-const Attempt = Eligibility.Attempt;
+const Claim = Eligibility.Claim;
 const Workflow = @import("../model/Workflow.zig");
 const TaskState = Workflow.TaskState;
 const Command = @import("../engine/Command.zig");
@@ -23,7 +23,7 @@ fn eq(a: Str, b: Str) bool {
     return std.mem.eql(u8, a, b);
 }
 
-fn readAttempt(s: State, q: *sql.sqlite3_stmt, now: i64) !Attempt {
+fn readClaim(s: State, q: *sql.sqlite3_stmt, now: i64) !Claim {
     const arena = s.project.arena;
     var status = try sqlite.copyColumn(arena, q, 5);
     const expiry = sql.sqlite3_column_int64(q, 4);
@@ -31,35 +31,35 @@ fn readAttempt(s: State, q: *sql.sqlite3_stmt, now: i64) !Attempt {
     return .{ .id = try sqlite.copyColumn(arena, q, 0), .task = try sqlite.copyColumn(arena, q, 1), .actor = try sqlite.copyColumn(arena, q, 2), .number = sql.sqlite3_column_int64(q, 3), .expires = expiry, .status = status, .revision = try sqlite.copyColumn(arena, q, 6) };
 }
 
-pub fn attempt(s: State, id: Str) !Attempt {
-    const q = try s.prepare("SELECT id,task,actor,number,expiry,status,revision FROM attempts WHERE id=?", .{id});
+pub fn getClaim(s: State, id: Str) !Claim {
+    const q = try s.prepare("SELECT id,task,actor,number,expiry,status,revision FROM claims WHERE id=?", .{id});
     defer _ = sql.sqlite3_finalize(q);
-    if (!try sqlite.step(q)) return error.UnknownAttempt;
-    var a = try readAttempt(s, q, s.now());
+    if (!try sqlite.step(q)) return error.UnknownClaim;
+    var a = try readClaim(s, q, s.now());
     if (eq(a.status, "released")) a.reason = try s.get("SELECT reason FROM releases WHERE id=?", .{id});
     return a;
 }
 
 pub fn taskHistory(s: State, id: Str, reply: *Reply) !void {
     const arena = s.project.arena;
-    var attempts: std.ArrayList(Attempt) = .empty;
-    const leases = try s.prepare("SELECT a.id,a.task,a.actor,a.number,a.expiry,a.status,a.revision,r.reason FROM attempts a LEFT JOIN releases r ON r.id=a.id WHERE a.task=? ORDER BY a.number DESC", .{id});
+    var claims: std.ArrayList(Claim) = .empty;
+    const leases = try s.prepare("SELECT a.id,a.task,a.actor,a.number,a.expiry,a.status,a.revision,r.reason FROM claims a LEFT JOIN releases r ON r.id=a.id WHERE a.task=? ORDER BY a.number DESC", .{id});
     defer _ = sql.sqlite3_finalize(leases);
     const now = s.now();
     while (try sqlite.step(leases)) {
-        var a = try readAttempt(s, leases, now);
+        var a = try readClaim(s, leases, now);
         a.reason = try sqlite.copyOptionalColumn(arena, leases, 7);
-        try attempts.append(arena, a);
+        try claims.append(arena, a);
     }
-    reply.attempts = attempts.items;
-    if (attempts.items.len == 0) return;
+    reply.claims = claims.items;
+    if (claims.items.len == 0) return;
     var reports: std.ArrayList(Report) = .empty;
-    const rows = try s.prepare("SELECT r.id,r.attempt,r.revision,r.passed FROM reports r JOIN attempts a ON a.id=r.attempt WHERE a.task=? ORDER BY r.rowid DESC", .{id});
+    const rows = try s.prepare("SELECT r.id,r.claim,r.revision,r.passed FROM reports r JOIN claims a ON a.id=r.claim WHERE a.task=? ORDER BY r.rowid DESC", .{id});
     defer _ = sql.sqlite3_finalize(rows);
     while (try sqlite.step(rows)) {
         try reports.append(arena, .{
             .id = try sqlite.copyColumn(arena, rows, 0),
-            .attempt = try sqlite.copyColumn(arena, rows, 1),
+            .claim = try sqlite.copyColumn(arena, rows, 1),
             .revision = try sqlite.copyColumn(arena, rows, 2),
             .check = switch (sql.sqlite3_column_int(rows, 3)) {
                 1 => .passed,
@@ -71,17 +71,17 @@ pub fn taskHistory(s: State, id: Str, reply: *Reply) !void {
     reply.reports = reports.items;
 }
 
-pub fn activeAttempts(s: State, details: enum { expiry, full }) !Eligibility.Active {
+pub fn activeClaims(s: State, details: enum { expiry, full }) !Eligibility.Active {
     const p = s.project;
     var active: Eligibility.Active = .{ .now = s.now() };
-    const q = try s.prepare("SELECT id,task,actor,number,expiry,status,revision FROM attempts WHERE status='active' AND expiry>?", .{active.now});
+    const q = try s.prepare("SELECT id,task,actor,number,expiry,status,revision FROM claims WHERE status='active' AND expiry>?", .{active.now});
     defer _ = sql.sqlite3_finalize(q);
     while (try sqlite.step(q)) {
         if (details == .expiry) {
             try active.leases.put(p.arena, try sqlite.copyColumn(p.arena, q, 1), .{ .expires = sql.sqlite3_column_int64(q, 4) });
         } else {
-            const a = try readAttempt(s, q, active.now);
-            try active.leases.put(p.arena, a.task, .{ .expires = a.expires, .attempt = a });
+            const a = try readClaim(s, q, active.now);
+            try active.leases.put(p.arena, a.task, .{ .expires = a.expires, .claim = a });
         }
     }
     return active;
@@ -94,7 +94,7 @@ pub fn listTasks(s: State, actor: Principal, view: TaskView, r: Command.Tasks) !
     if (r.ready and r.needs_me) return .{};
     var states: index.ListStates = .empty;
     var flows: index.Workflows = .empty;
-    const active = try activeAttempts(s, if (r.ready) .expiry else .full);
+    const active = try activeClaims(s, if (r.ready) .expiry else .full);
     const filter: Eligibility.Filter = .{
         .actor = actor,
         .active = &active,
@@ -122,19 +122,19 @@ pub fn listTasks(s: State, actor: Principal, view: TaskView, r: Command.Tasks) !
         .tasks = if (compact_status) null else filter,
         .limit = r.limit,
     });
-    var attempts: std.ArrayList(Attempt) = .empty;
+    var claims: std.ArrayList(Claim) = .empty;
     for (rows) |row| {
-        if (active.attempt(row.id)) |a| try attempts.append(p.arena, a);
+        if (active.claim(row.id)) |a| try claims.append(p.arena, a);
     }
     if (compact_status) return .{
         .overview = .{ .items = .{ .counts = .{ .tasks = counts.get(.task) } } },
-        .attempts = attempts.items,
+        .claims = claims.items,
     };
     const workflows = try p.arena.alloc(TaskState, rows.len);
     for (rows, workflows) |row, *task| {
         task.* = .{ .id = row.id, .workflow = flows.get(row.id).?, .blocked = states.get(row.id) == .blocked };
     }
-    return .{ .items = rows, .attempts = attempts.items, .workflows = workflows };
+    return .{ .items = rows, .claims = claims.items, .workflows = workflows };
 }
 
 pub fn claim(s: State, registry: ?Registry, actor: Principal, r: Command.Claim) !Reply {
@@ -158,17 +158,17 @@ pub fn claim(s: State, registry: ?Registry, actor: Principal, r: Command.Claim) 
     };
     const now = s.now();
     try facts.decide(actor, operation, now).require();
-    const id = try s.id("a-");
-    try s.write("UPDATE attempts SET status='expired' WHERE status='active' AND expiry<=?", .{now});
-    try s.write("INSERT INTO attempts SELECT ?,?,?,coalesce(max(number),0)+1,?,'active',? FROM attempts WHERE task=?", .{ id, task, actor.name, now + r.lease, item.summary.revision, task });
+    const id = try s.id(Project.claim_prefix);
+    try s.write("UPDATE claims SET status='expired' WHERE status='active' AND expiry<=?", .{now});
+    try s.write("INSERT INTO claims SELECT ?,?,?,coalesce(max(number),0)+1,?,'active',? FROM claims WHERE task=?", .{ id, task, actor.name, now + r.lease, item.summary.revision, task });
     const states = try p.arena.alloc(TaskState, 1);
     states[0] = .{ .id = task, .workflow = facts.workflow };
-    const a = try attempt(s, id);
-    return .{ .id = id, .attempt = a, .actions = try actions(s, actor, item, a), .record = item.summary, .body = item.text, .workflows = states };
+    const a = try getClaim(s, id);
+    return .{ .id = id, .claim = a, .actions = try actions(s, actor, item, a), .record = item.summary, .body = item.text, .workflows = states };
 }
 
 fn leaseExpiry(s: State, task: Str) !?i64 {
-    const q = try s.prepare("SELECT expiry FROM attempts WHERE task=? AND status='active'", .{task});
+    const q = try s.prepare("SELECT expiry FROM claims WHERE task=? AND status='active'", .{task});
     defer _ = sql.sqlite3_finalize(q);
     return if (try sqlite.step(q)) sql.sqlite3_column_int64(q, 0) else null;
 }
@@ -184,13 +184,13 @@ fn blockedByPrerequisites(p: Project, record: Record) !bool {
 const Check = struct { id: Str, revision: Str, passed: bool };
 
 fn latestCheck(s: State, id: Str) !?Check {
-    const q = try s.prepare("SELECT id,revision,passed FROM reports WHERE attempt=? AND passed>=0 ORDER BY rowid DESC LIMIT 1", .{id});
+    const q = try s.prepare("SELECT id,revision,passed FROM reports WHERE claim=? AND passed>=0 ORDER BY rowid DESC LIMIT 1", .{id});
     defer _ = sql.sqlite3_finalize(q);
     if (!try sqlite.step(q)) return null;
     return .{ .id = try sqlite.copyColumn(s.project.arena, q, 0), .revision = try sqlite.copyColumn(s.project.arena, q, 1), .passed = sql.sqlite3_column_int(q, 2) == 1 };
 }
 
-fn finishCheck(s: State, flow: Workflow, previous: Record, a: Attempt) !?Str {
+fn finishCheck(s: State, flow: Workflow, previous: Record, a: Claim) !?Str {
     const p = s.project;
     try Eligibility.requireFinish(flow, a.actor, try blockedByPrerequisites(p, previous));
     var required = flow.phase() == .review or eq(try s.setting("checks") orelse "optional", "required");
@@ -211,13 +211,13 @@ fn finishCheck(s: State, flow: Workflow, previous: Record, a: Attempt) !?Str {
 
 fn blockReason(result: anyerror!void) !?Str {
     result catch |err| switch (err) {
-        error.NotReady, error.AccessDenied, error.StaleRevision, error.CheckRequired, error.StaleAttempt, error.AlreadyClaimed => return @errorName(err),
+        error.NotReady, error.AccessDenied, error.StaleRevision, error.CheckRequired, error.StaleClaim, error.AlreadyClaimed => return @errorName(err),
         else => return err,
     };
     return null;
 }
 
-fn canFinish(s: State, flow: Workflow, task: Record, a: Attempt) !void {
+fn canFinish(s: State, flow: Workflow, task: Record, a: Claim) !void {
     _ = try finishCheck(s, flow, task, a);
 }
 
@@ -226,7 +226,7 @@ fn canApprove(s: State, flow: Workflow, task: Record, actor: Principal) !void {
     try Transitions.checkEvidence(flow.submission().?, s.project, task);
 }
 
-pub fn actions(s: State, actor: Principal, task: Record, lease: ?Attempt) !Eligibility.Actions {
+pub fn actions(s: State, actor: Principal, task: Record, lease: ?Claim) !Eligibility.Actions {
     var result: Eligibility.Actions = .{};
     if (task.summary.type != .task) return result;
     const p = s.project;
@@ -272,24 +272,24 @@ pub fn finish(w: Writer, actor: Principal, r: Command.Finish) !Reply {
     } else try finishCheck(s, flow, previous, a);
     const updated = try Transitions.finish(flow, p, previous, .{
         .actor = a.actor,
-        .attempt = a.id,
+        .claim = a.id,
         .result = r.result,
         .message = r.message,
         .commit = r.commit,
         .check = check_ref,
         .capture = .{ .date = r.verified, .conditions = r.conditions },
     });
-    const reply = try w.stage(previous, updated, .{ .attempt = a.id });
-    try s.write("UPDATE attempts SET status='finished' WHERE id=?", .{a.id});
+    const reply = try w.stage(previous, updated, .{ .claim = a.id });
+    try s.write("UPDATE claims SET status='finished' WHERE id=?", .{a.id});
     return reply;
 }
 
 fn releaseLease(s: State, id: Str, reason: ?Str) !void {
-    try s.write("UPDATE attempts SET status='released' WHERE id=?", .{id});
+    try s.write("UPDATE claims SET status='released' WHERE id=?", .{id});
     if (reason) |text| try s.write("INSERT INTO releases VALUES(?,?)", .{ id, text });
 }
 
-fn returnFailedReview(w: Writer, a: Attempt, message: ?Str) !void {
+fn returnFailedReview(w: Writer, a: Claim, message: ?Str) !void {
     const s = w.state;
     const check = try latestCheck(s, a.id) orelse return;
     if (check.passed) return;
@@ -305,7 +305,7 @@ fn returnFailedReview(w: Writer, a: Attempt, message: ?Str) !void {
     } else "";
     const reason = try p.arena.print("Review failed in {s}. {s} {s}", .{ check.id, body, message orelse "" });
     const updated = try Transitions.requestChanges(p, task, a.actor, std.mem.trimEnd(u8, reason, " "), try p.arena.print("{s}@{s}", .{ check.id, check.revision }));
-    _ = try w.stage(task, updated, .{ .attempt = a.id });
+    _ = try w.stage(task, updated, .{ .claim = a.id });
 }
 
 pub fn reviewTask(w: Writer, actor: Principal, target: Command.Target, changes: ?Str) !Reply {
@@ -316,13 +316,13 @@ pub fn reviewTask(w: Writer, actor: Principal, target: Command.Target, changes: 
     if (flow.phase() != .submitted and flow.phase() != .review) return error.NotReady;
     const lease = try s.active(task.summary.id);
     if (lease) |claim_id| {
-        const a = try attempt(s, claim_id);
+        const a = try getClaim(s, claim_id);
         if (changes == null or !eq(a.actor, actor.name)) return error.AlreadyClaimed;
         if (!eq(task.summary.revision, a.revision)) return error.StaleRevision;
     } else if (actor.role == .worker) return error.AccessDenied;
     if (changes) |reason| {
         const updated = try Transitions.requestChanges(p, task, actor.name, reason, null);
-        const result = try w.stage(task, updated, if (lease) |id| .{ .attempt = id } else .unclaimed);
+        const result = try w.stage(task, updated, if (lease) |id| .{ .claim = id } else .unclaimed);
         if (lease) |id| try releaseLease(s, id, reason);
         return result;
     }
@@ -330,18 +330,18 @@ pub fn reviewTask(w: Writer, actor: Principal, target: Command.Target, changes: 
     return w.stage(task, try Transitions.approve(flow, p, task, actor.name), .unclaimed);
 }
 
-fn owned(s: State, actor: Principal, id: Str) !Attempt {
-    const a = try attempt(s, id);
+fn owned(s: State, actor: Principal, id: Str) !Claim {
+    const a = try getClaim(s, id);
     try requireOwner(actor, a);
     return a;
 }
 
-fn requireOwner(actor: Principal, a: Attempt) !void {
+fn requireOwner(actor: Principal, a: Claim) !void {
     if (actor.role == .reader or !eq(a.actor, actor.name)) return error.AccessDenied;
-    if (!eq(a.status, "active")) return error.StaleAttempt;
+    if (!eq(a.status, "active")) return error.StaleClaim;
 }
 
-fn work(s: State, actor: Principal, id: Str, revision: ?Record.RecordRevision) !struct { Attempt, Record } {
+fn work(s: State, actor: Principal, id: Str, revision: ?Record.RecordRevision) !struct { Claim, Record } {
     const a = try owned(s, actor, id);
     const task = try s.project.read(a.task);
     try Records.authoritative(s, task);
@@ -349,7 +349,7 @@ fn work(s: State, actor: Principal, id: Str, revision: ?Record.RecordRevision) !
     return .{ a, task };
 }
 
-fn current(task: Record, a: Attempt, revision: ?Record.RecordRevision) !void {
+fn current(task: Record, a: Claim, revision: ?Record.RecordRevision) !void {
     if (!task.taskHasStatus("OPEN") or !eq(task.summary.revision, a.revision)) return error.StaleRevision;
     if (revision) |rev| if (!rev.eql(task.recordRevision())) return error.StaleRevision;
 }
@@ -361,22 +361,22 @@ pub fn report(w: Writer, actor: Principal, r: Command.Report) !Reply {
     const id = try Project.newId(p.arena, p.io);
     var rec = try Record.parse(p.arena, id, r.text, null);
     if (rec.actions.len != 0 or rec.summary.type != .note or rec.content.execution.run != null or rec.suggestion != null) return error.InvalidInput;
-    for (rec.properties) |prop| if (eq(prop.key, "ATTEMPT") or eq(prop.key, "CHECK")) return error.InvalidInput;
-    const meta = try p.arena.print("- ATTEMPT: {s}\n- PRODUCER: {s}\n- RUN: {s}\n- EVENT: {s}\n- SOURCE: {s}@{s}\n- CHECK: {s}\n", .{ a.id, a.actor, a.id, id, a.task, a.revision, if (r.passed) |ok| if (ok) "passed" else "failed" else "recorded" });
+    for (rec.properties) |prop| if (Record.isClaimField(prop.key) or eq(prop.key, "CHECK")) return error.InvalidInput;
+    const meta = try p.arena.print("- CLAIM: {s}\n- PRODUCER: {s}\n- RUN: {s}\n- EVENT: {s}\n- SOURCE: {s}@{s}\n- CHECK: {s}\n", .{ a.id, a.actor, a.id, id, a.task, a.revision, if (r.passed) |ok| if (ok) "passed" else "failed" else "recorded" });
     const body = @intFromPtr(rec.sections[0].text.ptr) - @intFromPtr(rec.text.ptr);
     const text = try std.mem.concat(p.arena, u8, &.{ rec.text[0..body], meta, rec.text[body..] });
     rec = try Record.parse(p.arena, id, text, null);
     rec = try rec.withAction(p.arena, try Record.Timeline.creation(p.arena, rec, a.actor));
     try s.write("INSERT INTO reports VALUES(?,?,?,?)", .{ id, a.id, rec.summary.revision, @as(i64, if (r.passed) |ok| @intFromBool(ok) else -1) });
     var reply = try w.stage(null, rec, .unclaimed);
-    reply.attempt = a;
+    reply.claim = a;
     return reply;
 }
 
 pub fn renew(s: State, actor: Principal, r: Command.Renew) !Reply {
     const a, const task = try work(s, actor, r.id, r.revision);
-    try s.write("UPDATE attempts SET expiry=? WHERE id=?", .{ s.now() + r.lease, a.id });
-    return .{ .id = a.id, .attempt = try attempt(s, a.id), .actions = try actions(s, actor, task, a) };
+    try s.write("UPDATE claims SET expiry=? WHERE id=?", .{ s.now() + r.lease, a.id });
+    return .{ .id = a.id, .claim = try getClaim(s, a.id), .actions = try actions(s, actor, task, a) };
 }
 
 pub fn release(w: Writer, actor: Principal, r: Command.Reason) !Reply {
@@ -384,5 +384,5 @@ pub fn release(w: Writer, actor: Principal, r: Command.Reason) !Reply {
     const a = try owned(s, actor, r.id);
     try returnFailedReview(w, a, r.message);
     try releaseLease(s, a.id, r.message);
-    return .{ .id = a.id, .attempt = try attempt(s, a.id) };
+    return .{ .id = a.id, .claim = try getClaim(s, a.id) };
 }

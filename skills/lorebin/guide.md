@@ -88,7 +88,7 @@ Use `--draft` only when authorized to save privately in this checkout, such as w
 
 ## Queue
 
-Resume with `list --mine` or find work with `list --ready`. Read `.result.content.next` in the handoff. Get `CLAIM` from `.result.attempt.id` (`a-`). Refresh `.result.commands` after reporting. Use a new `KEY` per write. After a lost reply, replay the identical queue command once with the same actor and `--request-id` to recover the receipt.
+Resume with `list --mine` or find work with `list --ready`. Read `.result.content.next` in the handoff. Get `CLAIM` from `.result.claim.id` (`c-`). Refresh `.result.commands` after reporting. Use a new `KEY` per write. After a lost reply, replay the identical queue command once with the same actor and `--request-id` to recover the receipt.
 
 `finish` defaults to completion. Use `--result cancelled` only for an authorized cancellation. Check `.result.workflow.result` with `show`. A task awaiting review still has a `null` result. Only `completed` satisfies a `requires` link. A closed task with `cancelled` or `unknown` leaves dependents blocked. Use `--closed TASK` on a plan when any closure should trigger it.
 

@@ -342,7 +342,7 @@ pub const Node = struct {
             if (end.outcome != .cancelled and action.get("note") != null) break true;
         } else false;
         const report = for (record.properties) |prop| {
-            if (mem.eql(u8, prop.key, "ATTEMPT")) break true;
+            if (Record.isClaimField(prop.key)) break true;
         } else false;
         const compliance = record.content.data.value.object.get("compliance");
         const files = try arena.alloc(Str, if (checking) record.files.len else 0);
@@ -403,6 +403,9 @@ fn graph(project: Project, problems: ?*std.ArrayList(Issue)) !Graph {
 
 pub fn validateEdit(project: Project, previous: Record, current: Record) !void {
     const id = current.summary.id;
+    if (current.summary.slug) |slug| {
+        if (!mem.eql(u8, previous.summary.slug orelse "", slug) and !Record.validSlug(slug)) return error.InvalidSlug;
+    }
     const domain_changed = previous.summary.type != current.summary.type or !previous.domain().same(current.domain());
     if (domain_changed) {
         const records = try graph(project, null);

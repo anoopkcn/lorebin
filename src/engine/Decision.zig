@@ -4,12 +4,12 @@ const Str = []const u8;
 
 pub const Authority = union(enum) {
     unclaimed,
-    attempt: Str,
+    claim: Str,
 
     pub fn require(authority: Authority, active: ?Str) !void {
         switch (authority) {
             .unclaimed => if (active != null) return error.AlreadyClaimed,
-            .attempt => |id| if (!std.mem.eql(u8, active orelse return error.StaleAttempt, id)) return error.StaleAttempt,
+            .claim => |id| if (!std.mem.eql(u8, active orelse return error.StaleClaim, id)) return error.StaleClaim,
         }
     }
 };
@@ -27,12 +27,12 @@ pub fn recover(base: ?Record.RecordRevision, current: ?Record.RecordRevision, ta
     return .create;
 }
 
-test "a claimed record requires its live attempt" {
+test "a claimed record requires its active claim" {
     const testing = std.testing;
-    const owner: Authority = .{ .attempt = "a" };
+    const owner: Authority = .{ .claim = "a" };
     try owner.require("a");
-    try testing.expectError(error.StaleAttempt, owner.require("b"));
-    try testing.expectError(error.StaleAttempt, owner.require(null));
+    try testing.expectError(error.StaleClaim, owner.require("b"));
+    try testing.expectError(error.StaleClaim, owner.require(null));
     try testing.expectError(error.AlreadyClaimed, Authority.require(.unclaimed, "a"));
     try Authority.require(.unclaimed, null);
 }

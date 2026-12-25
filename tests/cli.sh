@@ -159,7 +159,7 @@ mkdir -p location/src
     "$bin" recall --line src/cache.zig:1 --json | cmp - first
     "$bin" recall --line ./src/cache.zig:1 --json | cmp - first
     jq -e --arg note "$note" '
-        .version == 2 and (.result | .path == "src/cache.zig" and .line == 1 and
+        .version == 3 and (.result | .path == "src/cache.zig" and .line == 1 and
         .history.status == "unavailable" and .omitted == 0 and (.matches | length == 1) and
         (.matches[0] | .record.id == $note and .identifier.name == "flushCache" and
         .identifier.terms == ["flushCache"] and .git == null and .passages[0].text == "Call flushCache on exit."))
@@ -306,7 +306,7 @@ mkdir browse
     test "$("$bin" list --inbox | awk 'NR == 1 {print $1}')" = "$suggestion"
     claim=$("$bin" claim "$first")
     test "$("$bin" list --mine)" = "$first  [task]  First task"
-    "$bin" list --mine --json | jq -e --arg claim "$claim" '.attempts | any(.id == $claim)' >/dev/null
+    "$bin" list --mine --json | jq -e --arg claim "$claim" '.claims | any(.id == $claim)' >/dev/null
     "$bin" claim "$claim" --release >/dev/null
     test "$("$bin" list --drafts --quiet)" = "$draft"
     test "$("$bin" list --blocked --quiet)" = "$second"
@@ -474,6 +474,17 @@ mkdir commands
     expect_error 4 show repair
     "$bin" edit "$child" --slug restored >/dev/null
     "$bin" doctor
+
+    expect_error 2 edit "$child" --slug c-0123456789ab
+    expect_error 2 edit "$child" --slug a-0123456789ab
+    legacy=$("$bin" add "Existing name" --slug older-name)
+    legacy_file=".lorebin/records/$legacy/RECORD.md"
+    sed 's/^- SLUG: older-name$/- SLUG: c-0123456789ab/' "$legacy_file" >changed
+    cat changed >"$legacy_file"
+    "$bin" sync >/dev/null
+    test "$legacy" = "$("$bin" show c-0123456789ab --quiet)"
+    "$bin" edit c-0123456789ab --slug clear-name >/dev/null
+    test "$legacy" = "$("$bin" show clear-name --quiet)"
 
     unset VISUAL
     printf '%s\n' 'printf "\n## Findings\n\nEditor text.\n" >>"$1"' >editor.sh
@@ -889,7 +900,7 @@ mkdir batched
     GIT_TRACE2_EVENT="$tmp/search-calls" "$bin" recall --broad shared --titles --limit 1 >/dev/null
     test ! -s ../search-calls
     work=$("$bin" add "Finish with a check" --file shared)
-    claim=$("$bin" claim "$work" --json | jq -r '.result.attempt.id')
+    claim=$("$bin" claim "$work" --json | jq -r '.result.claim.id')
     "$bin" finish "$claim" --verified now --message 'Checked.' >/dev/null
     "$bin" show "$work" --full --json | jq -e '
         .result | (.checks[0].observed.files | length == 1 and .[0].path == "shared") and
@@ -2179,7 +2190,7 @@ test "$project" = "$(cat .lorebin/id)"
 test "$(cd sub && "$bin" list --type task)" = "$id  [task]  Check versions"
 test "$(cd sub && "$bin" list --records)" = "$note  [fact]  Evidence"
 expect_error 3 --root sub list --records
-"$bin" show "$(printf '%.6s' "$note")" --json | jq -e --arg id "$note" '.version == 2 and .result.record.id == $id' >/dev/null
+"$bin" show "$(printf '%.6s' "$note")" --json | jq -e --arg id "$note" '.version == 3 and .result.record.id == $id' >/dev/null
 
 file=.lorebin/records/$id/RECORD.md
 write_fixture "$file" <<'MARKDOWN'
@@ -2431,7 +2442,7 @@ mkdir snapshots
     "$bin" recall --broad beryllium --json | jq -e --arg id "$saved" '
         .result.matches[0].record | .id == $id and .status == "CLOSED"' >/dev/null
     test -z "$("$bin" recall --broad --file external.zig)"
-    "$bin" sync --json | jq -e '.version == 2 and .result == {"added":0,"updated":1,"removed":0}' >/dev/null
+    "$bin" sync --json | jq -e '.version == 3 and .result == {"added":0,"updated":1,"removed":0}' >/dev/null
     "$bin" recall --broad --file external.zig | grep -q "$original"
     test -z "$("$bin" recall --broad original)"
     printf '# Broken\n\n- TYPE: task\n- CREATED: 2026-12-01T00:00:00.000Z\n' >"$record"
@@ -2555,7 +2566,7 @@ mkdir reports
 WITH hits AS (SELECT rowid AS doc FROM docs WHERE docs MATCH 'copper')
 SELECT id, tag FROM hits JOIN records USING(doc) JOIN tags USING(doc);
 EOF
-    jq -e --arg id "$id" '.version == 2 and .result == {columns:["id","tag"],rows:[[$id,"tools"]]}' out >/dev/null
+    jq -e --arg id "$id" '.version == 3 and .result == {columns:["id","tag"],rows:[[$id,"tools"]]}' out >/dev/null
     "$bin" query --json "SELECT 1 AS n, 2.5 AS n, NULL AS missing, 'a;b' AS s, X'00FF' AS bytes;" |
         jq -e --arg bytes "X'00FF'" '.result == {columns:["n","n","missing","s","bytes"],rows:[[1,2.5,null,"a;b",$bytes]]}' >/dev/null
     "$bin" query "SELECT id FROM records WHERE 0" --json |

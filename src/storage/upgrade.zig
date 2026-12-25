@@ -20,7 +20,7 @@ pub fn run(s: State, preview: bool) !Summary {
     if (!preview and p.readOnly()) return error.ReadOnly;
     if (try s.setting("url") != null or try s.setting("hosted") != null) return error.SharedUpgrade;
     if (try s.get("SELECT body FROM intent LIMIT 1", .{}) != null) return error.PendingConflict;
-    if (try s.get("SELECT task FROM attempts WHERE status='active' AND expiry>? LIMIT 1", .{s.now()})) |task| {
+    if (try s.get("SELECT task FROM claims WHERE status='active' AND expiry>? LIMIT 1", .{s.now()})) |task| {
         diagnostic(.red, "Release the active claim on {s} before upgrading.", .{task});
         return error.AlreadyClaimed;
     }

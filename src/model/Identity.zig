@@ -4,6 +4,7 @@ const Str = []const u8;
 pub const id_len = 12;
 pub const project_id_len = "p-".len + 16;
 pub const suggestion_id_len = "s-".len + id_len;
+pub const claim_prefix = "c-";
 pub const qualified_len = project_id_len + 1 + id_len;
 pub const alphabet = "0123456789abcdefghjkmnpqrstvwxyz";
 
@@ -13,6 +14,14 @@ pub fn isProjectId(id: Str) bool {
 
 pub fn isSuggestionId(id: Str) bool {
     return mem.startsWith(u8, id, "s-") and isId(id[2..]);
+}
+
+pub fn isClaimId(id: Str) bool {
+    return isCurrentClaimId(id) or (mem.startsWith(u8, id, "a-") and isId(id[2..]));
+}
+
+pub fn isCurrentClaimId(id: Str) bool {
+    return mem.startsWith(u8, id, claim_prefix) and isId(id[claim_prefix.len..]);
 }
 
 pub fn qualified(value: Str) ?struct { project: Str, id: Str } {

@@ -191,12 +191,12 @@ example ready | jq -e --arg task "$task" '.result | any(.id == $task)' >/dev/nul
 export LOREBIN_ALLOW_WRITES=claim,report,finish
 example handoff | jq -e .result.commands >before
 run_array before claim >receipt
-claim=$(jq -er .result.attempt.id receipt)
+claim=$(jq -er .result.claim.id receipt)
 run_array before claim | cmp - receipt
 example 'my tasks' | jq -e --arg task "$task" '.result | any(.id == $task)' >/dev/null
 example handoff | jq -e --arg task "$task" --arg claim "$claim" '
     .result | .record.id == $task and .content.next == "Check the last row." and
-    .attempt.id == $claim and (.attempt.id | startswith("a-")) and .attempt.status == "active"
+    .claim.id == $claim and (.claim.id | startswith("c-")) and .claim.status == "active"
 ' >/dev/null
 "$bin" show "$id" --trace >/dev/null
 "$bin" show "$id" --history >/dev/null
@@ -232,8 +232,8 @@ example ready | jq -e --arg dependent "$dependent" '.result | all(.id != $depend
 "$bin" reopen "$task" >/dev/null
 example outcome | jq -e '.result | .record.status == "OPEN" and .workflow.result == null' >/dev/null
 hash=$(example handoff | jq -er .result.record.revision)
-claim=$(example claim | jq -er .result.attempt.id)
-example claim | jq -e --arg id "$claim" '.result.attempt.id == $id' >/dev/null
+claim=$(example claim | jq -er .result.claim.id)
+example claim | jq -e --arg id "$claim" '.result.claim.id == $id' >/dev/null
 example check >/dev/null
 example finish >/dev/null
 example outcome | jq -e '.result | .record.status == "CLOSED" and .workflow.result == "completed"' >/dev/null

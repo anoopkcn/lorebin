@@ -347,10 +347,10 @@ csv.rows  [resolved]        {"rows":500}</code></pre>
 <b>lorebin</b> list <span class="option">--blocked</span></code></pre>
       <p>You can claim <code>split-csv</code> now. Completing it clears the prerequisite for <code>ship-importer</code>.</p>
       <h3 id="finish">Claim and finish the work</h3>
-      <p>Claim the task before you start. The command prints a claim ID starting with <code>a-</code>. Use it in place of <code>CLAIM</code> for this attempt. To recover it later, run <code>lorebin list --mine --json</code>.</p>
+      <p>Claim the task before you start. The command prints a claim ID starting with <code>c-</code>. Use it in place of <code>CLAIM</code>. To recover it later, find the task in the <code>.claims</code> array from <code>lorebin list --mine --json</code>.</p>
       <pre class="commands"><code><b>lorebin</b> claim <var>split-csv</var></code></pre>
       <p>A claim lasts 15 minutes by default. Extend it with <code>lorebin claim CLAIM --renew</code> or return the task with <code>lorebin claim CLAIM --release --reason "Waiting for a test file."</code></p>
-      <p>Run the test yourself. For this example, suppose the fix preserved all 1,001 rows. Save a report and finish the attempt.</p>
+      <p>Run the test yourself. For this example, suppose the fix preserved all 1,001 rows. Save a report and finish the claim.</p>
       <pre class="commands"><code><b>lorebin</b> report <var>CLAIM</var> <span class="option">--check</span> passed <span class="option">--metric</span> rows=1001 \
   <span class="option">--message</span> <span class="string">"The second batch started at row 1,001."</span>
 <b>lorebin</b> finish <var>CLAIM</var> <span class="option">--message</span> <span class="string">"The importer kept every row across two batches."</span>
@@ -367,7 +367,7 @@ csv.rows  [resolved]        {"rows":500}</code></pre>
       <table>
         <thead><tr><th>Option on <code>add</code></th><th>What must happen before the task closes</th></tr></thead>
         <tbody>
-          <tr><td><code>--require-check</code></td><td>The latest check on this attempt must pass and the report must remain unchanged. You can combine this with any review mode.</td></tr>
+          <tr><td><code>--require-check</code></td><td>The latest check on this claim must pass and the report must remain unchanged. You can combine this with any review mode.</td></tr>
           <tr><td><code>--review human</code></td><td>After the worker submits the result with <code>finish</code>, someone approves it with <code>accept TASK</code>.</td></tr>
           <tr><td><code>--review independent</code></td><td>A different worker claims the review, checks the submitted version, reports a pass and finishes the review.</td></tr>
           <tr><td><code>--review both</code></td><td>A human approves the result first. An independent reviewer then checks it.</td></tr>
@@ -546,7 +546,7 @@ csv.rows  [resolved]        {"rows":500}</code></pre>
           <tr><th scope="row"><a href="#start">Set up</a></th><td><code>project</code> initializes, connects or joins a project. <code>skill</code> prints the guide and manages agent installations. <code>completion</code> prints a shell completion script.</td></tr>
           <tr><th scope="row"><a href="#find">Find records</a></th><td><code>list</code> browses items. <code>recall</code> finds evidence, matching records and related suggestions. <code>show</code> opens an item or traces its links. <code>resolve</code> selects an approved setting.</td></tr>
           <tr><th scope="row"><a href="#save">Write records</a></th><td><code>add</code> creates a record or suggestion. <code>edit</code> changes an item. <code>link</code> and <code>unlink</code> update relations. Use <code>remove ID --dry-run</code> to check references before removing a record.</td></tr>
-          <tr><th scope="row"><a href="#tasks">Track work</a></th><td><code>claim</code> takes, renews or releases work. <code>report</code> saves results. <code>finish</code> ends an attempt and <code>reopen</code> returns a closed task to the queue.</td></tr>
+          <tr><th scope="row"><a href="#tasks">Track work</a></th><td><code>claim</code> takes, renews or releases work. <code>report</code> saves results. <code>finish</code> ends a claim and <code>reopen</code> returns a closed task to the queue.</td></tr>
           <tr><th scope="row"><a href="#suggestions">Review work</a></th><td><code>review</code> handles feedback and Git diffs. <code>accept</code> approves a suggestion or submission. <code>dismiss</code> declines or withdraws a suggestion. <code>draft</code> submits or discards private work.</td></tr>
           <tr><th scope="row"><a href="#timeline">Check records</a></th><td><code>timeline</code> manages checks. <code>doctor</code> inspects records for problems. <code>sync</code> refreshes the index or a joined snapshot. <code>query</code> runs read-only SQL.</td></tr>
           <tr><th scope="row"><a href="#shared">Host a project</a></th><td><code>serve</code> starts the service. <code>policy</code> controls access and suggestion acceptance.</td></tr>
@@ -611,7 +611,7 @@ The first patch dropped row 1,001.</code></pre>
       <p>You can edit the body in a text editor. Preserve the original <code>CREATED</code> value, use <code>timeline</code> for actions and run <code>lorebin sync</code> after manual edits. Place attachments beside <code>RECORD.md</code> and link to them by file name.</p>
       <h3 id="names">IDs and slugs</h3>
       <p>A record's permanent ID has 12 characters. In a terminal, Lorebin can display a shorter unique prefix. Piping a list preserves full IDs. A slug uses lowercase letters, digits and hyphens. You can rename it with <code>edit ID --slug NAME</code> without breaking links.</p>
-      <p>Suggestions start with <code>s-</code>, claims with <code>a-</code>, drafts with <code>d-</code> and projects with <code>p-</code>.</p>
+      <p>Suggestions start with <code>s-</code>, claims with <code>c-</code>, drafts with <code>d-</code> and projects with <code>p-</code>.</p>
     </article>
   </main>
   <footer>

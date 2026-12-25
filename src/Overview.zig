@@ -100,7 +100,7 @@ pub fn load(s: State, registry: ?Registry, actor: Principal, r: Options) !Overvi
     const result = &overview.items;
     var states: index.ListStates = .empty;
     var workflows: index.Workflows = .empty;
-    const attempts = try @import("storage/Tasks.zig").activeAttempts(s, .full);
+    const claims = try @import("storage/Tasks.zig").activeClaims(s, .full);
     var counts: Record.Counts = undefined;
     const count_tasks = r.limit != null and !r.all and !r.needs_me and (r.kind == null or r.kind == .task) and r.tag == null and r.file == null;
     const items: []const Record.Summary = if (r.needs_me and r.kind != null and r.kind != .task) &.{} else try index.list(p, .{
@@ -115,7 +115,7 @@ pub fn load(s: State, registry: ?Registry, actor: Principal, r: Options) !Overvi
         .sort_by = if (r.updated) .updated else .created,
         .states = &states,
         .workflows = &workflows,
-        .tasks = if (r.needs_me) .{ .actor = actor, .active = &attempts, .operation = .attention } else null,
+        .tasks = if (r.needs_me) .{ .actor = actor, .active = &claims, .operation = .attention } else null,
     });
     var tasks: Rows = .empty;
     var records: Rows = .empty;
@@ -136,9 +136,9 @@ pub fn load(s: State, registry: ?Registry, actor: Principal, r: Options) !Overvi
         };
         if (states.get(rec.id)) |state| row.status = @tagName(state);
         if (is_open_task) {
-            if (attempts.attempt(rec.id)) |attempt| {
+            if (claims.claim(rec.id)) |claim| {
                 row.status = if (flow.?.phase() == .review) "reviewing" else "claimed";
-                row.actor = attempt.actor;
+                row.actor = claim.actor;
             } else if (row.status == null) row.status = switch (flow.?.phase()) {
                 .submitted => "submitted",
                 .review => "review",
@@ -159,7 +159,7 @@ pub fn load(s: State, registry: ?Registry, actor: Principal, r: Options) !Overvi
         const plans = try @import("search/attention.zig").select(p, r.context);
         for (plans) |plan| {
             const rec = plan.record;
-            if (attempts.leases.contains(rec.summary.id)) continue;
+            if (claims.leases.contains(rec.summary.id)) continue;
             if (r.kind) |kind| if (kind != rec.summary.type) continue;
             if (r.tag) |tag| if (!index.contains(rec.tags, tag)) continue;
             if (r.file) |file| if (!index.contains(rec.files, file)) continue;
@@ -417,7 +417,7 @@ test "review selection agrees across overview, ready list and claims with and wi
         try testing.expectEqual(0, (try bob.query(ready)).items.len);
         try testing.expectEqual(0, (try bob.query(attention)).overview.?.items.tasks.len);
         try testing.expect((try bob.submit(poll, null)).empty);
-        try s.write("UPDATE attempts SET expiry=? WHERE id=?", .{ s.now(), held.id.? });
+        try s.write("UPDATE claims SET expiry=? WHERE id=?", .{ s.now(), held.id.? });
         try testing.expectEqual(1, (try bob.query(attention)).overview.?.items.tasks.len);
         const next = try bob.submit(poll, null);
         try testing.expectEqualStrings(task.id, next.record.?.id);

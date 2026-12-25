@@ -74,7 +74,7 @@ pub fn approve(flow: Workflow, p: Project, rec: Record, actor: Str) !Record {
 pub const Result = struct {
     result: Workflow.FinishResult,
     actor: Str,
-    attempt: Str,
+    claim: Str,
     message: ?Str,
     commit: ?Str,
     check: ?Str,
@@ -97,7 +97,7 @@ pub fn finish(flow: Workflow, p: Project, rec: Record, result: Result) !Record {
     const updated = try reviseTask(p, rec, result.actor, edits.items);
     const name = @tagName(decision);
     var a = try event(p, if (reviewing) rec else updated, result.actor, name);
-    try a.put(p.arena, "attempt", result.attempt);
+    try a.put(p.arena, "claim", result.claim);
     if (!submit) try a.put(p.arena, "result", @tagName(result.result));
     try a.put(p.arena, "commit", result.commit orelse flow.commit());
     try a.put(p.arena, "check", result.check);
