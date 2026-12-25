@@ -118,8 +118,8 @@ test "title view styles full local and qualified IDs without wrapping the titles
     const title = "Investigate how to connect several projects across multiple checkouts";
     try out.titleMatch("p-h905zp1km64f8d3w", "k7mx4p9q2v8d", title);
     try std.testing.expectEqualStrings(
-        "\x1b[36mgtkhc87kpdgg\x1b[0m  \x1b[1mCollect versions\x1b[0m\n" ++
-            "\x1b[36mp-h905zp1km64f8d3w/k7mx4p9q2v8d\x1b[0m  \x1b[1m" ++ title ++ "\x1b[0m\n",
+        "\x1b[36mgtkhc87kpdgg\x1b[0m  Collect versions\n" ++
+            "\x1b[36mp-h905zp1km64f8d3w/k7mx4p9q2v8d\x1b[0m  " ++ title ++ "\n",
         w.buffered(),
     );
 }

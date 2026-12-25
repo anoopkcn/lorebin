@@ -6,7 +6,7 @@ const Color = Io.Terminal.Color;
 const Str = []const u8;
 
 pub const id_color: Color = .cyan;
-pub const title_color: Color = .bold;
+pub const title_color: ?Color = null;
 pub threadlocal var capture: ?*Io.Writer = null;
 pub var color_allowed = false;
 
@@ -21,7 +21,7 @@ pub fn write(t: Io.Terminal, color: ?Color, text: Str) !void {
     try print(t, color, "{s}", .{text});
 }
 
-pub fn line(t: Io.Terminal, color: Color, comptime fmt: Str, args: anytype) !void {
+pub fn line(t: Io.Terminal, color: ?Color, comptime fmt: Str, args: anytype) !void {
     try print(t, color, fmt, args);
     try t.writer.writeByte('\n');
 }

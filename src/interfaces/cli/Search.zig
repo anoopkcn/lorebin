@@ -290,7 +290,7 @@ test "highlights cover the original spelling, including overlapping hits and wra
     try locations.add(a, &.{text[0..10]}, false, 0);
     try locations.add(a, &.{text[2..9]}, true, 1);
     try search.title(text, locations);
-    try std.testing.expectEqualStrings("\x1b[33mReinstal\x1b[0m\n\x1b[33mls\x1b[0m\x1b[1m café\x1b[0m\n", w.buffered());
+    try std.testing.expectEqualStrings("\x1b[33mReinstal\x1b[0m\n\x1b[33mls\x1b[0m café\n", w.buffered());
 }
 
 test "a passage matching both words wins over a title or a single repeated word" {

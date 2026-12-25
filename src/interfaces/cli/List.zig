@@ -491,7 +491,7 @@ test "show puts values below the labels when the terminal is very narrow" {
     , w.buffered());
 }
 
-test "narrow terminals stack colored titles and keep passages plain" {
+test "narrow terminals stack plain titles and keep status colors" {
     var buf: [256]u8 = undefined;
     var w = Io.Writer.fixed(&buf);
     var list: List = .{ .term = .{ .writer = &w, .mode = .escape_codes }, .columns = 40, .layout = .compact };
@@ -499,8 +499,8 @@ test "narrow terminals stack colored titles and keep passages plain" {
     try list.passage("Reason", "Stale");
     try std.testing.expectEqualStrings(
         "\x1b[36mgtkhc87kpdgg\x1b[0m  [\x1b[33mopen task\x1b[0m]\n" ++
-            "  \x1b[1mMove the JUPITER environment's\x1b[0m\n" ++
-            "  \x1b[1mbytecode cache off scratch\x1b[0m\n" ++
+            "  Move the JUPITER environment's\n" ++
+            "  bytecode cache off scratch\n" ++
             "  \x1b[1mReason\x1b[0m: Stale\n",
         w.buffered(),
     );
