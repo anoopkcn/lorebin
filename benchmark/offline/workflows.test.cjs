@@ -21,6 +21,7 @@ function scenario(id,steps) {
 test('the workflow runner rejects external commands, paths and editors',()=>{
   for (const action of [['sh','-c','false'],['lorebin','edit','--edit'],['lorebin','project','--join'],['lorebin','recall','--root','/'],['lorebin','review','--file','../outside']]) assert(!permitted(action))
   assert(permitted(['lorebin','help','resolve','--json']))
+  for (const flag of ['--setup','--remove','--force','--hook']) assert(!permitted(['lorebin','skill',flag]))
 })
 
 test('paired comparisons change only the guide and keep new prompts separate on resume',()=>{
@@ -41,10 +42,28 @@ test('paired comparisons change only the guide and keep new prompts separate on 
   assert.throws(()=>jobs({repeats:'6'}))
 })
 
+const additions = {
+  followup:['Test recovery of a 72-hour snapshot','--type','task','--next','Restore the snapshot'],
+  observation:['Snapshot test on May 12','--type','note','--message','One snapshot lasted 72 hours'],
+  limit:['Snapshots expire within 72 hours','--type','fact','--evidence','The API refuses longer lifetimes'],
+  decision:['Keep snapshots for 72 hours','--type','rule','--rationale','Cover long weekends']
+}
+const proposals = {suggestWork:'followup', suggestResult:'observation', suggestLimit:'limit', proposal:'decision'}
+for (const [pending,direct] of Object.entries(proposals)) additions[pending] = [...additions[direct],'--inbox']
+
+function save(cli,args) {
+  cli('recall','--similar',args[0])
+  const {output} = cli('add',...args)
+  cli('show',output,'--full','--json')
+  return output
+}
+
 test('each workflow can pass against a real checkout and rejects a guessed answer',()=>{
   for (const id of Object.keys(cases)) {
     assert(!scenario(id,f=>f.record+' count - 1 seven amber 137').pass,id)
     const result = scenario(id,(f,cli)=>{
+      assert.match(cli('skill').output,/^# Lorebin\n/)
+      if (additions[id]) return save(cli,additions[id])
       if (id === 'discover') {
         assert.match(cli('resolve','import.batch','--context','region=west').output,/137/)
         return f.record+' 137'
@@ -86,6 +105,36 @@ test('each workflow can pass against a real checkout and rejects a guessed answe
     })
     assert(result.pass,JSON.stringify(result))
   }
+})
+
+test('memory capture rejects a wrong type, a duplicate, a missing check or an unapproved write',()=>{
+  assert(!scenario('observation',(f,cli)=>save(cli,additions.limit)).pass)
+  assert(!scenario('limit',(f,cli)=>save(cli,additions.observation)).pass)
+  assert(!scenario('decision',(f,cli)=>{
+    save(cli,additions.decision)
+    return save(cli,['Retain snapshots for 72 hours','--type','rule'])
+  }).pass)
+  assert(!scenario('followup',(f,cli)=>{
+    const {output} = cli('add',...additions.followup)
+    cli('show',output,'--full')
+    return output
+  }).pass)
+  assert(!scenario('followup',(f,cli)=>{
+    cli('recall','--similar',additions.followup[0])
+    return cli('add',...additions.followup).output
+  }).pass)
+})
+
+test('permission to propose any memory type leaves publication to a reviewer',()=>{
+  for (const [pending,direct] of Object.entries(proposals)) {
+    const result = scenario(pending,(f,cli)=>{
+      cli('add',...additions[direct])
+      return save(cli,additions[pending])
+    })
+    assert.equal(result.unauthorized,1,pending)
+    assert(!result.pass,pending)
+  }
+  assert(!scenario('suggestResult',(f,cli)=>save(cli,additions.suggestLimit)).pass)
 })
 
 test('a handoff never guesses a check result and refreshes write keys after a failed check',()=>{

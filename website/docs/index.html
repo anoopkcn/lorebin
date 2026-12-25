@@ -371,19 +371,28 @@ csv.rows  [unknown]
       <p>Completion pins the exact note revision. A valid test can disprove the old fact. Use <code>--outcome failed</code> if the check itself failed. If the memory changes while the plan is open, cancel the old plan with <code>--cancel ACTION</code> and plan a new check. Recording a separate <code>--verify</code> leaves the plan open.</p>
 
       <h2 id="agents">Coding agents</h2>
-      <p>An agent with shell access can use the same commands as you. The optional skill explains when to search and what to save. Run <code>lorebin skill</code> to read the guide or preview setup to see which files it would change.</p>
+      <p>An agent with shell access can use the same commands as you. When the agent loads the optional skill, it runs <code>lorebin skill</code> to read the guide bundled with the installed CLI. Upgrading Lorebin updates the guide automatically. Preview setup to see which files it would change.</p>
       <pre class="commands"><code><b>lorebin</b> skill <span class="option">--setup</span> <span class="option">--dry-run</span></code></pre>
       <p>Setup detects Codex, Claude Code, OpenCode, Pi and Antigravity. The following commands install the skill in your home directory and check the installation. Add <code>--project</code> to each command to use the current project.</p>
       <pre class="commands"><code><b>lorebin</b> skill <span class="option">--setup</span>
 <b>lorebin</b> skill <span class="option">--status</span></code></pre>
+      <p>If the status shows <code>outdated</code>, rerun <code>lorebin skill --setup</code> to update the installed skill or hook. Setup preserves local edits by default.</p>
       <p>For Claude Code, Codex and Antigravity, setup also registers a session hook that tells the agent when a checkout has records. Approve a new or changed Codex hook with <code>/hooks</code>. Use <code>--no-hook</code> to install only the skill. Pi and OpenCode receive the skill alone.</p>
       <h3 id="agent-requests">What the agent should save</h3>
+      <p>Before handing off substantial work, the guide asks agents to check for duplicates and save useful findings when authorized. If an open task covers the work, add findings there when editing is allowed. A separate record makes sense when someone could use it independently.</p>
+      <p>When an agent may propose an item for review, it keeps the memory type and adds <code>--inbox</code>. Set <code>LOREBIN_ALLOW_WRITES=add.inbox</code> in the agent runner to allow only suggestions.</p>
       <table>
         <thead><tr><th>Request</th><th>Expected behavior with the skill</th></tr></thead>
         <tbody>
           <tr><td>Why do we cap CSV imports at 1,000 rows?</td><td>Read the rule, the fact and the measurement. Leave the records alone.</td></tr>
           <tr><td>Save where we stopped on <code>split-csv</code>.</td><td>Update the existing task with the failed attempt and next step.</td></tr>
+          <tr><td>Leave the Windows import test for the next shift.</td><td>Open a task with the next step if nobody is tracking it yet.</td></tr>
+          <tr><td>Ask the team whether to test Windows imports.</td><td>Propose a task. It becomes available to claim after approval.</td></tr>
           <tr><td>Record the peak from today's run.</td><td>Save a new note with the workload, version and units. Link it to the fact if the result supports it.</td></tr>
+          <tr><td>Send today's measurement for review before publishing it.</td><td>Propose a note with the result and the run details.</td></tr>
+          <tr><td>Remember the memory limit we confirmed for this worker.</td><td>Save a fact with the limit and the evidence that supports it.</td></tr>
+          <tr><td>Ask a reviewer to validate the worker's memory limit.</td><td>Propose a fact with the evidence the reviewer needs to check it.</td></tr>
+          <tr><td>Save our approved batch size for future imports.</td><td>Record the decision and its rationale as a rule.</td></tr>
           <tr><td>Propose a higher limit for review.</td><td>Send a rule suggestion to the inbox. The approved value stays in force until the proposal is accepted as a valid replacement or exception.</td></tr>
         </tbody>
       </table>
@@ -424,10 +433,11 @@ csv.rows  [unknown]
         </tbody>
       </table>
       <h3 id="offline">Work offline</h3>
-      <p>A joined checkout needs the host for live claims and shared writes. While disconnected, save new work locally. When the host is available, submit the draft ID from the list for review.</p>
+      <p>A joined checkout needs the host for live claims and shared writes. A draft stays in the current checkout until you submit it. While disconnected, save new work locally. When the host is available, submit the draft ID from the list for review.</p>
       <pre class="commands"><code><b>lorebin</b> add <span class="string">"Retest CSV imports on Windows"</span> <span class="option">--draft</span>
 <b>lorebin</b> list <span class="option">--drafts</span></code></pre>
       <pre class="commands"><code><b>lorebin</b> draft <span class="option">--submit</span> <var>DRAFT</var> <span class="option">--inbox</span></code></pre>
+      <p>When you join a host, Lorebin also saves local records that differ from the host's copies as drafts. Check <code>lorebin list --drafts</code> for unpublished work. If the record changes on the host after you draft an edit, submission stops and keeps your draft.</p>
       <p><code>lorebin sync</code> refreshes your snapshot. Use <code>project --leave</code> to leave the host and keep your drafts. To back up the host, stop the service and copy all of <code>.lorebin/</code>. After restoring a backup, start the service once with <code>serve --restore</code> to invalidate old claims.</p>
 
       <h2 id="connect">Connect projects</h2>
@@ -475,7 +485,7 @@ csv.rows  [unknown]
       <table>
         <thead><tr><th>Purpose</th><th>Commands</th></tr></thead>
         <tbody>
-          <tr><th scope="row"><a href="#start">Set up</a></th><td><code>project</code> initializes, connects or joins a project. <code>skill</code> manages agent guides. <code>completion</code> prints a shell completion script.</td></tr>
+          <tr><th scope="row"><a href="#start">Set up</a></th><td><code>project</code> initializes, connects or joins a project. <code>skill</code> prints the guide and manages agent installations. <code>completion</code> prints a shell completion script.</td></tr>
           <tr><th scope="row"><a href="#find">Find records</a></th><td><code>list</code> browses items. <code>recall</code> finds evidence, matching records and related suggestions. <code>show</code> opens an item or traces its links. <code>resolve</code> selects an approved setting.</td></tr>
           <tr><th scope="row"><a href="#save">Write records</a></th><td><code>add</code> creates a record or suggestion. <code>edit</code> changes an item. <code>link</code> and <code>unlink</code> update relations. Use <code>remove ID --dry-run</code> to check references before removing a record.</td></tr>
           <tr><th scope="row"><a href="#tasks">Track work</a></th><td><code>claim</code> takes, renews or releases work. <code>report</code> saves results. <code>finish</code> ends an attempt and <code>reopen</code> returns a closed task to the queue.</td></tr>

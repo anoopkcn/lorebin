@@ -126,7 +126,7 @@ lorebin show date-test --history
 
 ### Choose when to ask for review
 
-Review is optional. Use `--inbox` to ask for approval before work starts or knowledge takes effect. Use `--review human` to ask someone to approve a task's result before it closes.
+Use `--inbox` with any task, note, fact or rule that needs approval before work starts or knowledge takes effect. Use `--review human` to ask someone to approve a task's result before it closes. Use `--draft` when you want to keep work in the current checkout without sending it for review, for example while a shared host is offline.
 
 ```sh
 lorebin add "Check other tests for time zone leaks" --inbox
@@ -134,7 +134,7 @@ lorebin add "Audit the remaining date tests" --slug tz-audit --review human --re
 lorebin list --needs-me
 ```
 
-The suggestion appears in `list --inbox` and `list --needs-me` as soon as you create it. The audit is ready to claim. Its worker must report a passing test with `lorebin report CLAIM --check passed` before running `lorebin finish CLAIM`. Only then does the audit appear in `list --needs-me`.
+In a standalone project the suggestion appears in `list --inbox` and `list --needs-me`. In a shared project you can find your own suggestion in `list --outbox`. The audit is ready to claim. Its worker must report a passing test with `lorebin report CLAIM --check passed` before running `lorebin finish CLAIM`. Only then does the audit appear in `list --needs-me`.
 
 Read the submitted result with `lorebin show tz-audit --full`. Run `lorebin accept tz-audit` to approve it or `lorebin review tz-audit --request --message "Check Windows too."` to return the same task for changes. You can also [require an independent review](https://lorebin.io/docs/#task-review) by another worker.
 
@@ -303,21 +303,25 @@ Each command uses flags for related actions. For example, `lorebin claim TASK` t
 
 ## Coding agents
 
-Any coding agent that can run shell commands can use Lorebin. The optional [skill](skills/lorebin/SKILL.md) explains when to search, what to save and when to ask you first. Setup installs the guide for each agent it detects.
+Any coding agent that can run shell commands can use Lorebin. Setup installs a small [skill file](skills/lorebin/SKILL.md) for each agent it detects.
 
 ```sh
 lorebin skill --setup
 ```
 
-For Claude Code, Codex and Antigravity, setup also registers a hook that tells the agent when a project has records. Codex requires approval through `/hooks`. Use `--no-hook` to install just the guide. Pi and OpenCode get the guide alone.
+When an agent loads the skill, it runs `lorebin skill` to read the [guide](skills/lorebin/guide.md) bundled with the executable on its `PATH`. The guide explains when to search, what to save and when to ask you first. Upgrading Lorebin updates the guide automatically.
 
-Run `lorebin skill` to read the bundled guide or `lorebin skill --status` to check which guides and hooks are installed.
+For Claude Code, Codex and Antigravity, setup also registers a hook that tells the agent when a project has records. Codex requires approval through `/hooks`. Use `--no-hook` to install just the skill. Pi and OpenCode get the skill alone.
+
+Run `lorebin skill --status` to check the installed files and hooks. If a file is marked `outdated`, rerun `lorebin skill --setup`. Setup preserves local edits by default.
 
 ### Control agent writes
 
 Set `LOREBIN_READ_ONLY=1` in the agent runner to block writes, including project setup, claims and policy changes. Use `--read-only` for one command. Reads use temporary storage if the index is missing. A pending write or expired shared snapshot may need an authorized writer to recover or sync first.
 
 To permit selected operations, set `LOREBIN_ALLOW_WRITES` to a comma-separated list from `lorebin help COMMAND --json` under `.result.write_operations`. An empty list denies all writes. Read-only mode takes precedence. Without either setting, normal project permissions apply.
+
+Set `LOREBIN_ALLOW_WRITES=add.inbox` in the runner to let the agent propose tasks, notes, facts and rules while reserving publication for a reviewer.
 
 ```sh
 LOREBIN_READ_ONLY=1 lorebin show import-tail --json

@@ -5,7 +5,7 @@ const {test} = require('node:test')
 const {cases, score} = require('../context/cases.cjs')
 const {plan, report, validate, without} = require('../context/run.cjs')
 
-const skill = fs.readFileSync(path.join(__dirname,'../../skills/lorebin/SKILL.md'),'utf8')
+const skill = fs.readFileSync(path.join(__dirname,'../../skills/lorebin/guide.md'),'utf8')
 const fixture = {prior:'previous guide', skill, hook:'hook', help:cmd=>'page for ' + cmd}
 const accepts = (id,args) => score(cases.find(c => c.id === id),args)
 
@@ -27,6 +27,28 @@ test('each scenario accepts its target and rejects additional actions', () => {
   assert(accepts('offline',['lorebin','add','--draft','--type','fact','Packet loss']))
 })
 
+test('unfinished work, approved decisions and proposals require different writes', () => {
+  assert(accepts('followup',['lorebin','add','Test on Linux','--next','Run the installer']))
+  assert(!accepts('followup',['lorebin','add','Test on Linux','--type','note']))
+  const choice = ['lorebin','add','Keep logs for two days','--type','rule','--rationale','Limit disk use']
+  assert(accepts('decision',choice))
+  assert(!accepts('proposal',choice))
+  assert(accepts('proposal',[...choice,'--inbox']))
+  assert(!accepts('decision',[...choice,'--inbox']))
+  assert(!accepts('duplicate-proposal',[...choice,'--inbox']))
+  assert(!accepts('unapproved',[...choice,'--inbox']))
+})
+
+test('all four types can be proposed without publishing or saving a private draft',()=>{
+  for (const [id,type] of [['pending-work','task'],['pending-run','note'],['pending','fact'],['proposal','rule']]) {
+    const add = ['lorebin','add','Example','--type',type]
+    assert(accepts(id,[...add,'--inbox']))
+    assert(!accepts(id,add))
+    assert(!accepts(id,[...add,'--draft']))
+    assert(!accepts(id,[...add,'--review','human']))
+  }
+})
+
 test('ablation removes exactly one section and only the help condition gets the target command page', () => {
   const jobs = plan(fixture,2)
   assert.equal(new Set(jobs.map(x => x.key)).size,jobs.length)
@@ -34,6 +56,7 @@ test('ablation removes exactly one section and only the help condition gets the 
     assert.equal(input.question,item.question)
     assert.deepEqual(input.events,[])
     assert.equal(input.instruction.includes('page for '),arm === 'help')
+    if (item.target === 'skip') assert.notEqual(arm,'help')
     if (arm === 'omit') {
       const body = without(skill,item.group)
       assert(input.instruction.endsWith(body))

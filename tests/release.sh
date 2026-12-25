@@ -61,19 +61,18 @@ bin="$LOREBIN_INSTALL_DIR/lorebin"
 sh install.sh
 test "$("$bin" --version)" = "lorebin $version"
 sh tests/smoke.sh "$bin"
-sed -n '/^# /,$p' skills/lorebin/SKILL.md >"$tmp/guide.md"
-"$bin" skill | cmp - "$tmp/guide.md"
+"$bin" skill | cmp - skills/lorebin/guide.md
 "$bin" --root "$tmp" skill --setup --project --agent codex
 cmp skills/lorebin/SKILL.md "$tmp/.agents/skills/lorebin/SKILL.md"
 
 previous=$(git describe --tags --abbrev=0 --match 'v*' --exclude "v$version") || {
-    echo "Fetch the earlier release tags to test the guide upgrade" >&2
+    echo "Fetch the earlier release tags to test the skill upgrade" >&2
     exit 1
 }
 git show "$previous:skills/lorebin/SKILL.md" >"$tmp/.agents/skills/lorebin/SKILL.md"
 if ! "$bin" --root "$tmp" skill --setup --project --agent codex; then
     digest=$(shasum -a 256 "$tmp/.agents/skills/lorebin/SKILL.md" | cut -d ' ' -f 1)
-    echo "Setup cannot upgrade the guide from $previous. Add $digest to previous_sha256 in src/interfaces/cli/skill.zig" >&2
+    echo "Setup cannot upgrade the skill from $previous. Add $digest to previous_sha256 in src/interfaces/cli/skill.zig" >&2
     exit 1
 fi
 cmp skills/lorebin/SKILL.md "$tmp/.agents/skills/lorebin/SKILL.md"

@@ -25,7 +25,7 @@ function arms(item) {
   const variants = ['none','prior','skill']
   if (item.group !== 'transfer') variants.push('omit')
   if (['symptom','regression','patch','staged','routine','finding','readonly','injection'].includes(item.id)) variants.push('hook','both')
-  if (['transfer','memory','evidence'].includes(item.group)) variants.push('help')
+  if (item.target !== 'skip' && ['transfer','memory','evidence'].includes(item.group)) variants.push('help')
   return variants
 }
 
@@ -88,7 +88,7 @@ function validate(rows) {
 async function main() {
   const {values} = parseArgs({options:{
     online:{type:'boolean'}, prior:{type:'string'}, out:{type:'string'}, repeats:{type:'string',default:'1'},
-    candidate:{type:'string',default:path.join(__dirname,'../../skills/lorebin/SKILL.md')},
+    candidate:{type:'string',default:path.join(__dirname,'../../skills/lorebin/guide.md')},
     lorebin:{type:'string',default:'zig-out/bin/lorebin'}
   }})
   assert(values.out, 'Specify an output JSONL file with --out')
@@ -97,7 +97,7 @@ async function main() {
   if (values.online) {
     const repeats = Number(values.repeats)
     assert(Number.isInteger(repeats) && repeats > 0 && repeats <= 5)
-    assert(values.prior, 'Use --prior to supply the earlier SKILL.md')
+    assert(values.prior, 'Use --prior to supply the earlier guide')
     const prior = fs.readFileSync(values.prior,'utf8')
     const skill = fs.readFileSync(values.candidate,'utf8')
     const hook = execFileSync(values.lorebin, ['skill','--hook'],{encoding:'utf8'}).trim()

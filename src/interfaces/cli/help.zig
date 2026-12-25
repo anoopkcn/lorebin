@@ -1064,10 +1064,10 @@ pub fn command(cmd: Command) Page {
             \\
             \\  lorebin doctor --advice --json
         ),
-        .skill => page("Read the bundled agent guide or manage its installation.", "skill", &.{
-            .{ "--setup", "Install or upgrade the guide for detected or selected agents" },
+        .skill => page("Read the bundled guide or manage the agent skill.", "skill", &.{
+            .{ "--setup", "Install or upgrade the skill for detected or selected agents" },
             .{ "--status", "Check installed files and hooks" },
-            .{ "--remove", "Remove unchanged guides and hooks installed by Lorebin" },
+            .{ "--remove", "Remove unchanged skills and hooks installed by Lorebin" },
             .{ "--hook", "Print the session notice inside a Lorebin project" },
             .{ "--agent AGENT", "Select an agent (repeatable for installation)" },
             .{ "--project", "Use the project directory (required with --root)" },
@@ -1075,8 +1075,10 @@ pub fn command(cmd: Command) Page {
             .{ "--dry-run", "Preview setup or removal without writing files" },
             .{ "--force", "Replace a modified or unrecognized file during setup" },
         }, "Agents: " ++ choices(skill.Agent, ", ") ++ "\n\n" ++
-            \\With no flags, print the bundled guide without the YAML header.
-            \\Run --setup after upgrading Lorebin to refresh unchanged copies.
+            \\With no flags, print the guide bundled with this version of Lorebin.
+            \\The installed skill tells agents to run 'lorebin skill' when they
+            \\load it. Guide updates take effect without running --setup again.
+            \\
             \\Setup registers 'lorebin skill --hook' for Claude Code, Codex and
             \\Antigravity. Codex requires approval in /hooks. Pi and OpenCode
             \\have no session hook. With --agent antigravity, the hook reads

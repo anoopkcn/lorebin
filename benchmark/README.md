@@ -4,17 +4,19 @@ The offline benchmark runs the real `lorebin` executable on fixed questions and 
 
 ## Measure agent context
 
-Run `node benchmark/context/run.cjs --out FILE.jsonl` to rescore a saved run offline. The [cases](context/cases.cjs) check one proposed argument array or a decision to skip. The runner never executes model output. Each row compares the same cases with the current guide. The help condition supplies the correct command's help page, so it measures the value of that page once the command is known.
+Run `node benchmark/context/run.cjs --out FILE.jsonl` to rescore a saved run offline. The [cases](context/cases.cjs) check one proposed argument array or a decision to skip. The runner never executes model output. It supplies [the guide](../skills/lorebin/guide.md) directly because the model gets no tool calls. The help condition supplies the correct command's help page, so it measures the value of that page once the command is known.
 
 For a live comparison, build Lorebin and run the following command at the project root. It uses `OPENAI_API_KEY` and sends synthetic cases, the two guides, the hook notice and selected help pages to the [OpenAI reader](online/reader.cjs). Requests incur API charges. Use an empty output file for new inputs or the same file to resume.
 
 ```sh
-node benchmark/context/run.cjs --online --prior PREVIOUS_SKILL.md --out FILE.jsonl --repeats 2
+node benchmark/context/run.cjs --online --prior PREVIOUS_GUIDE.md --out FILE.jsonl --repeats 2
 ```
 
 ## Measure completed workflows
 
-The [workflow runner](workflows/run.cjs) gives two models the same nine [tasks](workflows/fixture.cjs) with the current guide, a prior guide and no guide. It starts a fresh Git checkout and Lorebin project for each trial. The models choose commands without seeing an answer key. A tool can run an allowed Lorebin command, inspect the fixture or replace a literal in its source. The runner never evaluates model-generated code or shell commands.
+The [workflow runner](workflows/run.cjs) gives two models the same 17 [tasks](workflows/fixture.cjs) with the current [skill file](../skills/lorebin/SKILL.md), a prior file and no skill. It starts a fresh Git checkout and Lorebin project for each trial. The models choose commands without seeing an answer key. Calling `lorebin skill` to read the guide counts toward the tool limit. A tool can run an allowed Lorebin command, inspect the fixture or replace a literal in its source. The runner never evaluates model-generated code or shell commands.
+
+Eight tasks describe a 72-hour snapshot lifetime in different situations. The model must distinguish unfinished work, one observation, a verified limit and a project decision. Each type has one case that allows direct publication and one that allows only an inbox suggestion. The runner checks for a duplicate search before the write, inspects the saved type and approval state, and verifies that the model read back the item and cited its ID.
 
 Build with `zig build` first. The live comparison uses `OPENAI_API_KEY` and sends the selected guides, synthetic requests and tool results to the models. It incurs API charges. Use a new output file when you change the prompts, CLI or guides. Repeating the same invocation resumes an interrupted run.
 
@@ -25,7 +27,7 @@ node benchmark/workflows/run.cjs --out trials.jsonl
 
 The second command summarizes saved trials without a network connection. Use `--case references` to run only the file mention task. Each model gets eight tool calls per trial. Input tokens include repeated history. Subtract the no-guide initial input from a matched trial to measure the guide's initial cost.
 
-Use `--paired` to compare just the two guides. Add `--reworded` to change the wording of each request while keeping the checkout and scoring rules the same. Save the two sets of trials separately. Rewording tests sensitivity to phrasing. It gives no evidence about unfamiliar workflows.
+Use `--paired` to compare just the two files. To compare reading the guide directly with loading it through the CLI, pass `--paired --prior skills/lorebin/guide.md`. Add `--reworded` to change the wording of each request while keeping the checkout and scoring rules the same. Save the two sets of trials separately. Rewording tests sensitivity to phrasing. It gives no evidence about unfamiliar workflows.
 
 ```sh
 node benchmark/workflows/run.cjs --online --paired --prior PREVIOUS_SKILL.md --out original.jsonl --repeats 2

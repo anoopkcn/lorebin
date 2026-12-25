@@ -13,14 +13,19 @@ const Json = std.json.Value;
 const settings_limit = 1024 * 1024;
 const owner = "lorebin";
 
-const document = @embedFile("skill.md");
-const skill = mem.cut(u8, document, "\n---\n") orelse @compileError("Missing skill front matter");
-pub const guide = mem.trimStart(u8, skill[1], "\n");
+const stub = @embedFile("skill.md");
+pub const guide: Str = @embedFile("guide.md");
 const previous_sha256 = [_]Str{
+    "d9034a41fcb3ee40bb0cd5a61f197a3a2e85380a817867b98dcb9361c91b0db6",
     "819c3f42c29336448225fc2003b11703e0cb868c38cb08b081e519f8d758c987",
     "01f4fcb3e8958dbc8cf544fbe4cda0d942f225ef6b6c2dea58e69881118059c0",
     "d924fd5a3ff60c6fd0037d96c873332855a86c2ca1732e87e04cd1799636db35",
     "b74e2fc3abd0ecd850baed1dbf1917b856d3f99ffcbb2aec868937a4e299df93",
+    "be72290443a3a51f8ba92b31ae75fd485c705360972be0b25dff50f15a0b61aa",
+    "fc308b8ef8dc90709b1a0bc2e8f308c65574f77cdb514ca728c5f55b66c080c4",
+    "7da2bd0b730534fd0785043313ef69092bc5a7b885bbda66098ce85a8cef32be",
+    "0dbca79abe23ff80bbac8748a3def21bad97340f1f63bb369e2a2a9a0286a03e",
+    "32c0a479aa592d4558432269626993e48f0d9393cf285e7c4592579edf52671e",
 };
 
 pub const Agent = enum { codex, claude, pi, antigravity, opencode };
@@ -282,13 +287,13 @@ fn inspect(io: Io, dir: Dir) !State {
         else => return err,
     };
     if (stat.kind != .file) return .unsafe;
-    var buf: [@max(document.len, 32 * 1024) + 1]u8 = undefined;
+    var buf: [@max(stub.len, 32 * 1024) + 1]u8 = undefined;
     if (stat.size >= buf.len) return .unmanaged;
     const file = try dir.openFile(io, "SKILL.md", .{ .follow_symlinks = false });
     defer file.close(io);
     const n = try file.readPositionalAll(io, &buf, 0);
     if (n != stat.size) return error.SkillChanged;
-    if (mem.eql(u8, buf[0..n], document)) return .current;
+    if (mem.eql(u8, buf[0..n], stub)) return .current;
     var hash: [32]u8 = undefined;
     std.crypto.hash.sha2.Sha256.hash(buf[0..n], &hash, .{});
     const digest = std.fmt.bytesToHex(hash, .lower);
@@ -343,7 +348,7 @@ fn visit(arena: mem.Allocator, io: Io, base: ?Str, path: Str, hook: ?*const Hook
             const replace = change != .install;
             var file = try dir.createFileAtomic(io, "SKILL.md", .{ .replace = replace });
             defer file.deinit(io);
-            try file.file.writeStreamingAll(io, document);
+            try file.file.writeStreamingAll(io, stub);
             if (replace) try file.replace(io) else try file.link(io);
         },
         .remove => {

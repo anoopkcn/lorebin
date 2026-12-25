@@ -1,2 +1,2 @@
-skills/lorebin/SKILL.md text eol=lf
+skills/lorebin/*.md text eol=lf
 tests/*.sh text eol=lf

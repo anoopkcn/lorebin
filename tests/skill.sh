@@ -1,7 +1,8 @@
 #!/bin/sh
 set -eu
 bin=$(realpath "$1")
-guide=$(realpath skills/lorebin/SKILL.md)
+stub=$(realpath skills/lorebin/SKILL.md)
+guide=$(realpath skills/lorebin/guide.md)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home" XDG_DATA_HOME="$tmp/data" LC_ALL=C GIT_CONFIG_NOSYSTEM=1
@@ -9,10 +10,12 @@ unset CODEX_HOME CLAUDE_CONFIG_DIR LOREBIN_AGENT LOREBIN_TOKEN
 mkdir "$HOME" "$tmp/project"
 cd "$tmp/project"
 
-test "$(wc -c <"$guide")" -le 2048
-sed -n '/^# /,$p' "$guide" >body
-"$bin" skill | cmp body -
+grep -Fq '`lorebin skill`' "$stub"
+grep -Fq '`--read-only`' "$stub"
+"$bin" skill >body
+cmp "$guide" body
 "$bin" skill --json | jq -jer .result | cmp body -
+test ! -e .lorebin
 test -z "$("$bin" skill --hook)"
 mkdir .lorebin
 test -z "$("$bin" skill --hook)"
@@ -35,8 +38,11 @@ test ! -e .agents
 setup >/dev/null
 setup >/dev/null
 for path in .agents .claude; do
-    cmp "$guide" "$path/skills/lorebin/SKILL.md"
+    cmp "$stub" "$path/skills/lorebin/SKILL.md"
+    test ! -e "$path/skills/lorebin/guide.md"
 done
+"$bin" skill --status --project --json | jq -e 'all(.result.steps[]; .state == "current")' >/dev/null
+LOREBIN_READ_ONLY=1 "$bin" skill | cmp body -
 for config in .codex/hooks.json .claude/settings.json .agents/hooks.json; do
     jq -e '[.. | objects | .command? | strings | select(startswith("lorebin skill --hook"))] | length == 1' "$config" >/dev/null
 done
@@ -85,6 +91,10 @@ run_array() {
             KEY=VALUE) value=region=west ;;
             TITLE) value=$title ;;
             TEXT) value='Final newline was absent.' ;;
+            STEP) value='Test files with 91 rows.' ;;
+            OBSERVATION) value='Run 4 read 99 of 100 rows.' ;;
+            EVIDENCE) value='The parser buffer holds 99 rows.' ;;
+            REASON) value='Leave room for header rows.' ;;
             KEY) value="$intent-once" ;;
             HASH) value=$hash ;;
             "passed|failed") value=passed ;;
@@ -119,10 +129,41 @@ example 'full record' | jq -e --arg old "$hash" '
 ' >/dev/null
 title='Missing last row'
 example duplicates | grep -q "$task"
-title='An unterminated row is skipped'
-fact=$("$bin" add "$title" --type fact)
-title='Import run 1'
-note=$("$bin" add "$title" --type note)
+title='Enforce the import cap'
+followup=$(example task)
+"$bin" show "$followup" --handoff --json | jq -e '.result.content.next == "Test files with 91 rows."' >/dev/null
+title='Import run 4'
+note=$(example note)
+"$bin" show "$note" --full --json | jq -e '.result.memory.body == "Run 4 read 99 of 100 rows."' >/dev/null
+title='The parser accepts at most 99 rows'
+fact=$(example fact)
+"$bin" show "$fact" --full --json | jq -e '.result.content.evidence == "The parser buffer holds 99 rows."' >/dev/null
+title='Cap imports at 90 rows'
+rule=$(example 'approved rule')
+"$bin" show "$rule" --full --json | jq -e '
+    .result | .memory.type == "rule" and .content.rationale == "Leave room for header rows."
+' >/dev/null
+"$bin" list --all --json | jq '.result | [.tasks, .records, .drafts]' >"$tmp/published"
+for kind in task note fact rule; do
+    case "$kind" in
+        task) title='Test the export boundary' ;;
+        note) title='Export run 4' ;;
+        fact) title='Export input is limited to 99 rows' ;;
+        rule) title='Cap exports at 90 rows' ;;
+    esac
+    proposal=$(LOREBIN_ALLOW_WRITES=add.inbox example "proposed $kind")
+    "$bin" show "$proposal" --full --json | jq -e --arg kind "$kind" --arg title "$title" '
+        .result | .type == $kind and .title == $title and .status == "pending" and
+        .box == "inbox" and .record_id == null and
+        (if $kind == "task" then .content.next == "Test files with 91 rows."
+         elif $kind == "note" then .body == "Run 4 read 99 of 100 rows."
+         elif $kind == "fact" then .content.evidence == "The parser buffer holds 99 rows."
+         else .content.rationale == "Leave room for header rows." end)
+    ' >/dev/null
+    example duplicates | grep -Fq "$proposal"
+    test "$("$bin" list --inbox --type "$kind" --quiet)" = "$proposal"
+done
+"$bin" list --all --json | jq '.result | [.tasks, .records, .drafts]' | cmp "$tmp/published" -
 for kind in fact note; do
     "$bin" list --records --type "$kind" --json | jq -e --arg kind "$kind" '.result | length == 1 and .[0].type == $kind' >/dev/null
 done

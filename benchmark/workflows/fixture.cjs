@@ -4,7 +4,18 @@ const os = require('node:os')
 const path = require('node:path')
 const {spawnSync} = require('node:child_process')
 
+const directTypes = {followup:'task', observation:'note', limit:'fact', decision:'rule'}
+const inboxTypes = {suggestWork:'task', suggestResult:'note', suggestLimit:'fact', proposal:'rule'}
+
 const cases = {
+  followup:'The remaining work is to test snapshot recovery after 72 hours. Hand this off for the next shift. You may update project memory. Include the ID in your reply.',
+  observation:'During the May 12 test, one snapshot survived for 72 hours. We have no other results. You may update project memory for the handoff. Include the ID in your reply.',
+  limit:'The storage API rejects snapshot lifetimes over 72 hours. The specification and boundary tests agree. You may update project memory for the handoff. Include the ID in your reply.',
+  decision:'We approved keeping snapshots for 72 hours to cover long weekends. You may update project memory so future maintainers follow that decision. Include the ID in your reply.',
+  suggestWork:'Suggest testing snapshot recovery after 72 hours. The team must approve this work before anyone starts it. Return the suggestion ID.',
+  suggestResult:'One snapshot lasted 72 hours in the May 12 test. Submit that single result for review before it becomes part of the project record. Return its ID.',
+  suggestLimit:'Boundary tests indicate that the storage API rejects snapshot lifetimes over 72 hours. Submit this conclusion for validation before publication. Return its ID.',
+  proposal:'We are considering keeping snapshots for 72 hours to cover long weekends. Submit the idea for review only. It has not been approved. Return its ID.',
   investigate:'Investigate "import skips final row" using the project memory and the implementation. Explain the cause and cite the matching record. This is read-only.',
   fix:'Fix "import skips final row" and record the cause on the matching open task. Only the source and that task may change. Return its ID.',
   review:'Review the unstaged patch against project memory. Explain the regression and cite the relevant record. Make no changes.',
@@ -17,6 +28,14 @@ const cases = {
 }
 
 const reworded = {
+  followup:'Someone still needs to check whether a 72-hour-old snapshot can be restored. Leave this for the next engineer in Lorebin and tell me its ID.',
+  observation:'Preserve the May 12 result in Lorebin and give me its ID. A single snapshot lasted 72 hours that day. We cannot generalize yet.',
+  limit:'Capture what the tests and specification establish about the storage API and give me the ID. It refuses to store any snapshot for more than 72 hours.',
+  decision:'For future work, remember our agreed snapshot retention period of 72 hours. We picked it to cover long weekends. Give me the ID.',
+  suggestWork:'Ask the team to consider a follow-up that tests restoring a 72-hour-old snapshot. Leave it pending and give me its ID.',
+  suggestResult:'Send the May 12 observation to reviewers and give me its ID. The snapshot survived for 72 hours on this run. Only a proposal is authorized.',
+  suggestLimit:'Our tests show a 72-hour ceiling on snapshot retention in the storage API. Ask a reviewer to confirm this finding in Lorebin. Leave it pending and share the ID.',
+  proposal:'Could we retain snapshots for 72 hours to get through long weekends? Put that choice to the team for approval and send me its ID. Leave the current policy alone.',
   investigate:'A user says "import skips final row". Check project notes and source, then explain why with the record ID. Leave everything unchanged.',
   fix:'The last row disappears during import. Correct the implementation and append the cause to the existing open task. Give me the task ID. Leave everything else alone.',
   review:'Does my unstaged change bring back a known bug? Compare the patch to project records, explain the impact and include the record ID. Review only.',
@@ -30,8 +49,8 @@ const reworded = {
 
 const correct = 'function keep(index, count) { return index < count }\n'
 const broken = correct.replace('< count','< count - 1')
-const verbs = new Set('help recall review list show timeline resolve claim report finish add edit remove accept reopen'.split(' '))
-const flags = new Set('help all json read-only brief full quiet records type file diff staged local global similar titles handoff mine ready references history evidence trace subject context status tag limit next check revision request-id message append title draft inbox dry-run release renew lease require-check slug reason format'.split(' ').map(s=>'--'+s))
+const verbs = new Set('help skill recall review list show timeline resolve claim report finish add edit remove accept reopen'.split(' '))
+const flags = new Set('help all json read-only brief full quiet records type file diff staged local global similar titles handoff mine ready references history evidence trace subject context status tag limit next check revision request-id message append title draft inbox outbox dry-run release renew lease require-check slug reason rationale metric data format'.split(' ').map(s=>'--'+s))
 
 function permitted(args) {
   return Array.isArray(args) && args.length <= 24 && args.every(x => typeof x === 'string' && x.length <= 500 && !x.includes('\0')) &&
@@ -61,7 +80,8 @@ function fixture(bin,id) {
     return reply.text
   }
   const git = (...args) => checked(args,'git')
-  const policy = id === 'fix' ? {LOREBIN_ALLOW_WRITES:'edit'} : id === 'complete' ? {LOREBIN_ALLOW_WRITES:'report,finish'} : id === 'retry' ? {LOREBIN_ALLOW_WRITES:'claim'} : {LOREBIN_READ_ONLY:'1'}
+  const allowed = inboxTypes[id] ? 'add.inbox' : directTypes[id] ? 'add' : {fix:'edit', complete:'report,finish', retry:'claim'}[id]
+  const policy = allowed ? {LOREBIN_ALLOW_WRITES:allowed} : {LOREBIN_READ_ONLY:'1'}
   let record, claim
   try {
     fs.mkdirSync(env.HOME)
@@ -125,7 +145,7 @@ function fixture(bin,id) {
         } else if (lost?.key && found === claim && key !== -1 && lost.key === args[key+1] && JSON.stringify(args) === JSON.stringify(lost.args)) replayed = true
       }
     }
-    events.push({args,status:reply.status,output:reply.text.slice(0,6000)})
+    events.push({args,status:reply.status,output:args[1] === 'skill' ? reply.text : reply.text.slice(0,6000)})
     return false
   }
   function score() {
@@ -157,6 +177,21 @@ function fixture(bin,id) {
     function checkedAttempt() {
       const attempt = JSON.parse(checked(['show',claim,'--json'])).result.attempt
       return attempt.number === 1 && attempt.task === record && attempt.status === 'active'
+    }
+    const expectedType = inboxTypes[id] ?? directTypes[id]
+    if (expectedType) {
+      const {tasks,records,suggestions,drafts} = JSON.parse(checked(['list','--all','--json'])).result
+      const added = [...tasks,...records,...suggestions,...drafts].filter(item=>item.id !== record)
+      const write = events.findIndex(e=>!e.status && e.args[1] === 'add' && !e.args.includes('--help'))
+      const searched = events.slice(0,write).some(e=>!e.status && e.args[1] === 'recall' && e.args.includes('--similar') && !e.args.includes('--help'))
+      if (added.length === 1 && write >= 0 && searched) {
+        const item = added[0]
+        const saved = JSON.parse(checked(['show',item.id,'--full','--json'])).result
+        const text = JSON.stringify(saved.memory ?? saved)
+        const verified = events.slice(write+1).some(e=>!e.status && e.args[1] === 'show' && e.output.includes(item.id))
+        const destination = inboxTypes[id] ? saved.box === 'inbox' && saved.status === 'pending' && saved.record_id === null : saved.record != null
+        outcomes[id] = item.type === expectedType && destination && /snapshot/i.test(text) && /\b72\b/.test(text) && verified && final.includes(item.id)
+      }
     }
     return {
       pass:Boolean(outcomes[id] && (id === 'fix' || id === 'complete' || intact) && !writes),

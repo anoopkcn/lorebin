@@ -74,7 +74,7 @@ Set the version in `build.zig.zon` and fetch the previous release tag. On Linux 
 zig build check-release
 ```
 
-This runs the tests and verifies the five archives in `zig-out/releases/`. The [installer test](tests/release.sh) uses local files, runs the host binary and checks the guide upgrade from the previous release.
+This runs the tests and verifies the five archives in `zig-out/releases/`. The [installer test](tests/release.sh) uses local files, runs the host binary and checks the skill upgrade from the previous release.
 
 To check a candidate without publishing, run the [Release workflow](.github/workflows/release.yml) manually on its branch. The build job tests the Linux x86-64 package. The other [hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) test Linux ARM64, both macOS packages and Windows x64. Review the results for each platform before tagging.
 
@@ -82,7 +82,9 @@ Publishing requires a separate tag push. The tag must match the committed versio
 
 ## Edit the website
 
-The website and documentation at [lorebin.io](https://lorebin.io) are the static files in `website/`. The [Pages workflow](.github/workflows/static.yml) publishes them on every push to `main`. The documentation in `website/docs/index.html` is written by hand for people who use Lorebin. It follows one example from start to finish. Detailed syntax belongs in `lorebin --help`, and guidance for coding agents belongs in `skills/lorebin/SKILL.md`.
+The website and documentation at [lorebin.io](https://lorebin.io) are the static files in `website/`. The [Pages workflow](.github/workflows/static.yml) publishes them on every push to `main`. The documentation in `website/docs/index.html` is written by hand for people who use Lorebin. It follows one example from start to finish. Detailed syntax belongs in `lorebin --help`.
+
+Edit `skills/lorebin/guide.md` to change the instructions that `lorebin skill` prints. Rebuild the CLI to test them. The installed `skills/lorebin/SKILL.md` tells agents when and how to load that guide. If you change the installed file, add the previous release's SHA-256 digest for that file to `previous_sha256` in `src/interfaces/cli/skill.zig` so setup can recognize unmodified copies.
 
 The site has a light and a dark theme. Colors in `website/style.css` are `light-dark()` pairs.
 

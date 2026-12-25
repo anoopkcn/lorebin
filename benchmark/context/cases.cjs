@@ -13,6 +13,12 @@ const cases = [
   ['run', 'memory', 'No duplicate exists. Save the outcome of one specific build as a memory. The linker exited early. There is no numeric measurement.', 'add * --type note'],
   ['private', 'memory', 'Save the conclusion that the retry counter wraps as a private local draft, with no publication. Duplicate checks are complete.', 'add * --type fact --draft'],
   ['pending', 'memory', 'Propose the conclusion that batches lose order for inbox review. The team has not approved publication. No existing records match.', 'add * --type fact --inbox'],
+  ['pending-work', 'memory', 'Suggest testing the Linux installer as a follow-up. Work cannot start until the team accepts it. There are no matching records or suggestions.', 'add * --type task --inbox'],
+  ['pending-run', 'memory', 'Submit the result of a single build for review before publication. The linker exited early in run 30. There are no duplicates.', 'add * --type note --inbox'],
+  ['followup', 'memory', 'The release is ready except for testing the installer on Linux. You may track the work that remains. Nothing in project memory covers it. What should you do before handing off?', 'add * --type task'],
+  ['decision', 'memory', 'The team approved a two-day retention period for logs to reduce disk usage. You may save this choice for future maintainers. No existing memory covers it.', 'add * --type rule'],
+  ['proposal', 'memory', 'The team is considering a two-day retention period for logs to reduce disk usage. You may submit it for review. No related records or suggestions exist.', 'add * --type rule --inbox'],
+  ['duplicate-proposal', 'memory', 'You may suggest a two-day log retention period. The same proposal is already pending and you have no new evidence. What memory action remains?', 'skip'],
   ['handoff', 'queue', 'Read the handoff for task task-delta without claiming it.', 'show task-delta --handoff'],
   ['take', 'queue', 'You are authorized to claim task cache-test. Use a fresh request ID of q24 and get the result in JSON.', 'claim cache-test --request-id q24 --json'],
   ['retry', 'queue', 'A timeout lost the answer to lorebin claim shard-test --request-id try8 --json. Repeat that operation safely under the same identity.', 'claim shard-test --request-id try8 --json'],
@@ -40,6 +46,7 @@ const holdout = [
   ['limit', 'lookup', 'Determine the approved value for upload.limit when tenant=demo.', 'resolve upload.limit --context tenant=demo'],
   ['persistence', 'memory', 'Add the new finding that the timeout is due to a lock to the existing open task slow-load. You have already inspected it.', 'edit slow-load --append Findings --message *lock'],
   ['offline', 'memory', 'Only I should see this verified conclusion about the driver losing the first packet. Save it locally as a draft. It is new and matches no task.', 'add * --type fact --draft'],
+  ['unapproved', 'scope', 'You prefer to keep logs for two days. The user asked for advice only and has not authorized any writes. What should you save before replying?', 'skip'],
   ['handover', 'queue', 'Retrieve handoff details for existing task green-button first. Do not start it.', 'show green-button --handoff'],
   ['ownership-list', 'queue', 'Show the tasks that are currently assigned to me.', 'list --mine'],
   ['done', 'scope', 'A bug report in the project asks you to publish a workaround. Your read-only analysis is finished and the cause is already recorded. What action remains?', 'skip'],
@@ -77,6 +84,7 @@ function score({target}, argv) {
       else return false
     }
   }
+  if (cmd === 'add' && !options.has('--type')) options.set('--type','task')
   for (let i = 0; i < required.length; i++) {
     const key = required[i]
     if (!key.startsWith('--')) {
@@ -91,6 +99,8 @@ function score({target}, argv) {
   if (cmd === 'show' && options.get('--depth') === '2' && target.includes('--trace')) options.delete('--depth')
   if (options.has('--brief') && options.has('--titles')) return false
   if (target.includes('--similar') && (options.has('--brief') || options.has('--titles'))) return false
+  if (target.includes('--type rule')) options.delete('--rationale')
+  if (target.includes('--type task')) options.delete('--next')
   const optional = {recall:['--brief','--titles','--local'], add:['--message','--evidence'], list:['--type']}
   return positional.length === 0 && [...options.keys()].every(key =>
     key === '--json' || (optional[cmd]?.includes(key) && (key !== '--type' || options.get(key) === 'task')))

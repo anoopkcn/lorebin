@@ -95,6 +95,7 @@ fn addLorebin(b: *std.Build, library: *std.Build.Module, target: std.Build.Resol
     options.addOption([]const u8, "version", @import("build.zig.zon").version);
     mod.addOptions("options", options);
     mod.addAnonymousImport("skill.md", .{ .root_source_file = b.path("skills/lorebin/SKILL.md") });
+    mod.addAnonymousImport("guide.md", .{ .root_source_file = b.path("skills/lorebin/guide.md") });
     mod.addImport("lorebin", library);
     return b.addExecutable(.{ .name = "lorebin", .root_module = mod });
 }
