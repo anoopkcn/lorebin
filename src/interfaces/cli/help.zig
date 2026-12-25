@@ -271,6 +271,7 @@ const versions = [_]Option{
 };
 const trace_options = [_]Option{
     .{ "--follow reasons|effects", "With --trace, find reasons or effects" },
+    .{ "--leads QUESTION", "With --follow, suggest related text separately" },
     .{ "--relation VERB", "List direct links or filter a trace by verb" },
     .{ "--depth N", "Follow at most N links from the starting memory" },
     .{ "--limit N", "Show at most N memories (default 30)" },
@@ -485,6 +486,12 @@ const trace = page("Follow links from one memory.", "show ID --trace", &([_]Opti
     \\--limit. Among equally specific paths, the first shortest one wins.
     \\Use --brief to hide titles, link details and warnings.
     \\Use --quiet for IDs only.
+    \\
+    \\With --follow, use --leads QUESTION to find up to 3 extra text
+    \\matches within the limit. They share words with your question and
+    \\a memory in the trace. Check their relevance and revision. They
+    \\appear separately in JSON as leads. Omit --quiet with --leads.
+    \\
     \\With --brief --json, each match keeps its record, depth, via,
     \\applicability and superseded_by fields.
     \\

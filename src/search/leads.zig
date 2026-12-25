@@ -6,6 +6,7 @@ const Record = @import("../model/Record.zig");
 const Project = @import("../storage/Project.zig");
 const Query = @import("ContextQuery.zig");
 const index = @import("Index.zig");
+const graph = @import("graph.zig");
 const linked = @import("linked.zig");
 const metadata = @import("metadata.zig");
 const ranking = @import("ranking.zig");
@@ -39,9 +40,13 @@ const Order = struct {
 const pool: usize = 10;
 
 fn seedQuery(arena: mem.Allocator, seed: *const retrieval.Candidate, bytes: usize) !Query {
+    const passage = try ranking.selectPassage(arena, seed, bytes, null) orelse return .{ .arena = arena };
+    return textQuery(arena, &.{ seed.source.loaded.summary.title, passage.text });
+}
+
+fn textQuery(arena: mem.Allocator, texts: []const Str) !Query {
     var query: Query = .{ .arena = arena };
-    const passage = try ranking.selectPassage(arena, seed, bytes, null) orelse return query;
-    for ([_]Str{ seed.source.loaded.summary.title, passage.text }) |text| {
+    for (texts) |text| {
         var words = mem.tokenizeAny(u8, text, " \t\r\n.,;:!?(){}[]'\"\x60/\\-_+=@#$%&*<>|~^");
         next: while (words.next()) |word| {
             if (word.len < 3 or word.len > 64 or Project.isId(word) or Query.common(word) or recall_query.isFiller(word)) continue;
@@ -85,10 +90,77 @@ pub fn restore(db: *sql.sqlite3, arena: mem.Allocator, seed: *const retrieval.Ca
     return try match(arena, &scorer, seed.id, record) orelse error.CorruptIndex;
 }
 
+const Seed = struct { id: Str, query: Query };
+
+const TraceFilter = struct {
+    question: *Query.Scorer,
+    follow: graph.Follow,
+
+    fn relevance(filter: TraceFilter, record: Record, lead: Lead) !f64 {
+        const words = (try filter.question.score(record)).locations;
+        const title = words.wordsIn(record.summary.title).mask;
+        const needs_strong_title = switch (filter.follow) {
+            .reasons => record.summary.type == .task,
+            .effects => record.summary.type == .note,
+        };
+        if (needs_strong_title and @popCount(title) < 3) return 0;
+        const body = if (lead.passage) |p| words.wordsIn(p.text).mask else 0;
+        const overlap = @popCount(title | body);
+        if (title == 0 and overlap < 2) return 0;
+        return @floatFromInt(overlap);
+    }
+};
+
+const Search = struct {
+    seeds: std.ArrayList(Seed) = .empty,
+    exclude: std.StringHashMapUnmanaged(void) = .empty,
+    order: []const *retrieval.Candidate = &.{},
+    trace: ?TraceFilter = null,
+    slots: usize,
+};
+
+pub fn forTrace(project: Project, result: graph.Result, question: Str, follow: graph.Follow, limit: usize, brief: bool) ![]const Lead {
+    if (result.matches.len == 0 or result.matches.len >= limit or result.omitted != 0) return &.{};
+    const query = try textQuery(project.arena, &.{question});
+    if (query.terms.items.len == 0) return &.{};
+    const slots = @min(linked.max_matches, limit - result.matches.len);
+    return @import("sync.zig").query([]const Lead, project, traceIndexed, .{ query, result.matches, follow, slots, brief });
+}
+
+fn traceIndexed(db: *sql.sqlite3, question: Query, nodes: []const graph.Node, follow: graph.Follow, slots: usize, brief: bool) ![]const Lead {
+    const arena = question.arena;
+    var scorer = try Query.Scorer.init(question, try index.ftsApi(db));
+    defer scorer.deinit();
+    var search: Search = .{ .slots = slots, .trace = .{ .question = &scorer, .follow = follow } };
+    for (nodes) |node| {
+        try search.exclude.put(arena, node.record.id, {});
+        if (search.seeds.items.len == linked.max_seeds or node.record.disposition != null) continue;
+        const query = try textQuery(arena, &.{ node.record.title, node.summary orelse "", node.content.evidence orelse "" });
+        if (query.terms.items.len >= 2) try search.seeds.append(arena, .{ .id = node.record.id, .query = query });
+    }
+    const leads = try collect(db, arena, search);
+    for (leads) |*lead| {
+        if (brief or (lead.passage != null and lead.passage.?.text.len > 640)) lead.passage = null;
+    }
+    return leads;
+}
+
 pub fn find(db: *sql.sqlite3, arena: mem.Allocator, ranked: retrieval.Ranked, budget: retrieval.RecallBudget) ![]const Lead {
     const slots = linked.max_matches - ranked.linked.len;
     const shown = ranked.order[0..@min(ranked.order.len, budget.limit)];
     if (slots == 0 or shown.len == 0) return &.{};
+    var input: Search = .{ .slots = slots, .order = ranked.order };
+    for (shown) |item| try input.exclude.put(arena, item.id, {});
+    for (ranked.linked) |item| try input.exclude.put(arena, item.record.id, {});
+    for (shown[0..@min(shown.len, linked.max_seeds)]) |seed| {
+        if (seed.source.loaded.summary.disposition != null) continue;
+        const query = try seedQuery(arena, seed, budget.max_bytes);
+        if (query.terms.items.len >= 2) try input.seeds.append(arena, .{ .id = seed.id, .query = query });
+    }
+    return collect(db, arena, input);
+}
+
+fn collect(db: *sql.sqlite3, arena: mem.Allocator, input: Search) ![]Lead {
     const search = try sqlite.prepare(db,
         \\SELECT r.doc, r.id, r.status FROM docs CROSS JOIN records r ON r.doc = docs.rowid
         \\WHERE docs MATCH ? AND r.disposition IS NULL ORDER BY bm25(docs), r.id LIMIT ?
@@ -98,33 +170,33 @@ pub fn find(db: *sql.sqlite3, arena: mem.Allocator, ranked: retrieval.Ranked, bu
     const rows = try metadata.Rows.init(db, metadata.selects);
     defer rows.deinit();
     var hits: std.StringArrayHashMapUnmanaged(Hit) = .empty;
-    for (shown[0..@min(shown.len, linked.max_seeds)]) |seed| {
-        if (!history.isLatest(seed.id) or seed.source.loaded.summary.disposition != null) continue;
-        const query = try seedQuery(arena, seed, budget.max_bytes);
-        if (query.terms.items.len < 2) continue;
+    for (input.seeds.items) |seed| {
+        if (!history.isLatest(seed.id)) continue;
+        const query = seed.query;
         try sqlite.check(sql.sqlite3_reset(search));
         try sqlite.bindAll(search, .{ try query.expression(), pool });
         var scorer = try Query.Scorer.init(query, try index.ftsApi(db));
         defer scorer.deinit();
         var position: usize = 0;
-        next: while (try sqlite.step(search)) : (position += 1) {
+        while (try sqlite.step(search)) : (position += 1) {
             const id = try sqlite.column(search, 1);
-            for (shown) |item| if (mem.eql(u8, item.id, id)) continue :next;
-            for (ranked.linked) |item| if (mem.eql(u8, item.record.id, id)) continue :next;
+            if (input.exclude.contains(id)) continue;
             if (!history.isLatest(id) or Record.isUnapproved(try sqlite.optionalColumn(search, 2))) continue;
             const record = try rows.readSearchable(arena, sql.sqlite3_column_int64(search, 0), false);
             var lead = try match(arena, &scorer, seed.id, &record) orelse continue;
+            const relevance = if (input.trace) |trace| try trace.relevance(record, lead) else 1;
+            if (relevance == 0) continue;
             lead.record = history.annotate(lead.record);
             const entry = try hits.getOrPutValue(arena, lead.record.id, .{ .lead = lead, .score = 0 });
             if (lead.terms.len > entry.value_ptr.lead.terms.len) entry.value_ptr.lead = lead;
-            entry.value_ptr.score += weight(position);
+            entry.value_ptr.score += weight(position) * relevance;
         }
     }
-    for (ranked.order[0..@min(ranked.order.len, pool)], 0..) |item, i| {
+    for (input.order[0..@min(input.order.len, pool)], 0..) |item, i| {
         if (hits.getPtr(item.id)) |hit| hit.score += weight(i);
     }
     hits.sort(Order{ .items = hits.values() });
-    const leads = try arena.alloc(Lead, @min(slots, hits.count()));
+    const leads = try arena.alloc(Lead, @min(input.slots, hits.count()));
     for (leads, hits.values()[0..leads.len]) |*lead, hit| lead.* = hit.lead;
     return leads;
 }

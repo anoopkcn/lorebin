@@ -40,14 +40,20 @@ pub fn recall(result: lorebin.search.recall.Result, arena: mem.Allocator, list: 
         if (!list.shared_paths) try list.field("Path", try arena.print("{s}:{d}", .{ record.path, match.passages[0].line }));
     }
     for (result.linked) |match| try linked(match, arena, list);
-    for (result.leads) |lead| {
-        try list.record(lead.record);
-        try list.field("Text lead", try arena.print("Words from {s} ({s})", .{ lead.seed, try mem.join(arena, ", ", lead.terms) }));
-        if (lead.passage) |p| try list.passages(lead.record, &.{p}, false);
-    }
+    try textLeads(result.leads, arena, list, false);
     if (list.shared_paths) try list.pathTemplate();
     if (shared_verification) try list.field("Verification", "All results unverified");
     try list.omitted(result.omitted, .record, true);
+}
+
+pub fn textLeads(leads: []const lorebin.search.recall.Lead, arena: mem.Allocator, list: *List, brief: bool) !void {
+    for (leads) |lead| {
+        if (brief) {
+            try list.item(lead.record.id, @tagName(lead.record.type), null, null);
+        } else try list.record(lead.record);
+        try list.field("Text lead", try arena.print("Words from {s} ({s})", .{ lead.seed, try mem.join(arena, ", ", lead.terms) }));
+        if (lead.passage) |p| try list.passages(lead.record, &.{p}, false);
+    }
 }
 
 fn linked(match: lorebin.search.linked.Match, arena: mem.Allocator, list: *List) !void {

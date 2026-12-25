@@ -14,6 +14,53 @@ reject() {
     test ! -s out
 }
 
+mkdir "$tmp/leads"
+(
+    cd "$tmp/leads"
+    "$bin" project --init >/dev/null
+    start=$("$bin" add 'Amber turbine inspection' --type fact)
+    note=$("$bin" add 'Turbine incident' --type note --message 'Amber turbine valves stuck.')
+    task=$("$bin" add 'Turbine repairs' --type task --message 'Order amber turbine valves.')
+    old=$("$bin" add 'Amber turbine data' --type note)
+    "$bin" add 'Correction' --type note --supersedes "$old" >/dev/null
+    question='Which turbine valves failed?'
+    reject show "$start" --leads "$question"
+    reject show "$start" --trace --leads "$question"
+    reject show "$start" --trace --follow reasons --leads "$question" --quiet
+    reject show "$start" --trace --follow reasons --leads ' '
+    reasons() {
+        "$bin" show "$start" --trace --follow reasons --leads "$question" "$@"
+    }
+    "$bin" show "$start" --trace --follow reasons --json >plain
+    reasons --json >expanded
+    jq -e --slurpfile plain plain --arg seed "$start" --arg note "$note" '
+        del(.result.leads)==$plain[0] and (.result.leads | length==1 and
+        .[0].record.id==$note and .[0].seed==$seed and .[0].terms==["Amber","turbine"] and
+        .[0].passage.text=="Amber turbine valves stuck." and (.[0]|has("via")|not))' expanded >/dev/null
+    reasons >text
+    grep -Fq "Words from $start (Amber, turbine)" text
+    reasons --brief >brief
+    grep -Fq 'Text lead' brief
+    if grep -Fq 'Turbine incident' brief; then exit 1; fi
+    reasons --brief --json | jq -e '.result.leads[0].passage==null' >/dev/null
+    reasons --limit 1 --json | jq -e '.result | (.matches|length)==1 and .leads==[]' >/dev/null
+    "$bin" show "$start" --trace --follow effects --leads "$question" --json | jq -e --arg task "$task" '
+        .result.leads | map(.record.id)==[$task]' >/dev/null
+    "$bin" show "$start" --trace --follow reasons --leads unrelated --json | jq -e '.result.leads==[]' >/dev/null
+    mv .lorebin/cache "$tmp/leads-cache"
+    reasons --read-only --json | cmp - expanded
+    test ! -e .lorebin/cache
+    "$bin" sync >/dev/null
+    wrong=$("$bin" add 'Amber turbine delivery' --type note)
+    "$bin" link "$start" source "$wrong" >/dev/null
+    reasons --json | jq -e --arg wrong "$wrong" --arg note "$note" '
+        .result | .matches[1].record.id==$wrong and (.leads | map(.record.id)==[$note])' >/dev/null
+    "$bin" link "$note" "$start" >/dev/null
+    reasons --limit 2 --json | jq -e --arg note "$note" '
+        .result | .matches[1].record.id==$note and .leads==[]' >/dev/null
+    reasons --json | jq -e --arg note "$note" '.result.leads | all(.record.id!=$note)' >/dev/null
+)
+
 mkdir "$tmp/grammar"
 (
     cd "$tmp/grammar"

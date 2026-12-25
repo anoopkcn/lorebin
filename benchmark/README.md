@@ -151,6 +151,8 @@ Each set has eight questions about the records at `6049d422` and eight about an 
 
 The runner supplies the direction and traces up to five steps. It starts at the given record or the first local search result. A search hit can itself supply evidence. The scorer counts each record once per question, excluding the given record and optional records. A complete answer contains all required records. An exact answer also has no unrelated records.
 
+Add `--leads` to compare the focused trace with two ways of filling up to three extra slots. The raw search takes the highest-ranked BM25 hits for the question after excluding the trace. The other method runs `show ID --trace --follow reasons|effects --leads QUESTION`. The runner checks that the saved trace stays the same and each text lead cites a memory in the trace and at least two shared words. The JSON rows keep saved links in `trace` and extra IDs in `extra`.
+
 Compare each condition with the [0.20.2 baseline](offline/RESULTS.md#fresh-evidence-questions).
 
 ### Typed links

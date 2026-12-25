@@ -60,6 +60,29 @@ test('the first search hit can supply evidence even with no neighbors', () => {
   assert.equal(empty.grade.complete, false)
 })
 
+test('text comparisons give both methods the same space beyond the saved links', () => {
+  const item = {kind: 'why', variant: 'missing', start: 'rule', question: 'Why?', needs: ['fact', 'trial']}
+  const matches = ['rule', 'fact'].map(id => ({record: {id}}))
+  const read = (command, ...args) => {
+    if (command === 'recall') return {matches: []}
+    if (!args.includes('--leads')) return {matches, omitted: 0}
+    assert.equal(args[args.indexOf('--limit') + 1], '5')
+    return {matches, leads: [{record: {id: 'trial'}, seed: 'fact', terms: ['amber', 'valves']}]}
+  }
+  const search = {ids(question, limit) {
+    assert.equal(limit, 5)
+    return ['unused', 'rule', 'fact', 'trial', 'other']
+  }}
+  const [trace, raw, leads, ...empty] = answer(read, item, search)
+  assert.deepEqual(raw.extra, ['unused', 'trial', 'other'])
+  assert.deepEqual(leads.extra, ['trial'])
+  assert.deepEqual([trace, raw, leads].map(row => [row.method, row.grade.complete, row.unrelated]), [
+    ['trace', false, 0], ['raw', true, 2], ['leads', true, 0]
+  ])
+  assert.equal(empty.length, 3)
+  assert(empty.every(row => row.selected === null && row.returned === 0))
+})
+
 test('missing evidence and unrelated results have different costs', () => {
   const item = {kind: 'affects', variant: 'clean', start: 'rule', needs: ['a', 'b'], optional: ['o']}
   const score = ids => answer(() => ({matches: ids.map(id => ({record: {id}})), omitted: 0}), item)[0]
