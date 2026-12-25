@@ -1,3 +1,5 @@
+const assert = require('node:assert/strict')
+const {execFileSync} = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
 const {writeProject, extractProject, projectCases} = require('./cases.cjs')
@@ -8,7 +10,23 @@ const {grade} = require('./trace.cjs')
 const folder = path.join(__dirname, '../cases/typed')
 const most = 6
 const projects = fs.readdirSync(folder).sort().map(file => ({name: path.basename(file, '.json'), ...JSON.parse(fs.readFileSync(path.join(folder, file), 'utf8'))}))
+
+function expandedIds({matches, linked = [], leads = []}) {
+  assert.equal(linked.length, 0)
+  assert(matches.length <= limit && leads.length <= most - limit)
+  const ids = matches.map(match => match.record.id)
+  for (const lead of leads) {
+    assert(ids.includes(lead.seed))
+    assert(!lead.via && lead.terms.length >= 2)
+  }
+  const records = [...ids, ...leads.map(lead => lead.record.id)]
+  assert.equal(new Set(records).size, records.length)
+  return records
+}
+
 function typed(binaries, withTemp) {
+  const supportsExpand = new Set(binaries.filter(([, binary]) =>
+    execFileSync(binary, ['recall', '--help'], {encoding: 'utf8'}).includes('--expand')).map(([name]) => name))
   return projects.flatMap(({name, split, records, questions}) => withTemp(home => {
     const dir = path.join(home, 'project')
     const bare = path.join(home, 'bare')
@@ -23,10 +41,18 @@ function typed(binaries, withTemp) {
         const {matches, linked = []} = read('recall', '--local', '--limit', String(limit), question)
         return [...matches, ...linked].map(match => match.record.id)
       }])
-      if (method !== 'lorebin') continue
-      const plain = session(binary, bare, path.join(home, 'unlinked')).read
+      if (method !== 'lorebin' && !supportsExpand.has(method)) continue
+      const plain = session(binary, bare, path.join(home, 'unlinked-' + method)).read
       plain('sync')
-      answers.push(['unlinked-six', question => plain('recall', '--local', '--limit', String(most), question).matches.map(match => match.record.id)])
+      if (method === 'lorebin') {
+        for (const [label, count] of [['unlinked-three', limit], ['unlinked-six', most]]) {
+          answers.push([label, question => plain('recall', '--local', '--limit', String(count), question).matches.map(match => match.record.id)])
+        }
+      }
+      if (supportsExpand.has(method)) {
+        answers.push([method === 'lorebin' ? 'expanded' : 'previous-expanded',
+          question => expandedIds(plain('recall', '--local', '--expand', '--limit', String(limit), question))])
+      }
     }
     return questions.filter(item => item.needs.length).flatMap((item, i) => answers.map(([method, ask]) => {
       const answer = ask(item.question)
@@ -64,4 +90,4 @@ function weak(binaries, withTemp) {
   })
 }
 
-module.exports = {projects, typed, weak}
+module.exports = {projects, typed, weak, expandedIds}

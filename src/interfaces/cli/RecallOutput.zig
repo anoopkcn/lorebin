@@ -22,7 +22,7 @@ pub fn recall(result: lorebin.search.recall.Result, arena: mem.Allocator, list: 
         if (match.record.conflicts_with != null or match.superseded_by.len != 0) list.shared_paths = false;
         if (match.check.status != .unverified) all_unverified = false;
     }
-    const shared_verification = list.shared_paths and all_unverified;
+    const shared_verification = list.shared_paths and all_unverified and result.leads.len == 0;
     for (result.matches) |match| {
         const record = match.record;
         try list.details(arena, record, match);
@@ -37,6 +37,11 @@ pub fn recall(result: lorebin.search.recall.Result, arena: mem.Allocator, list: 
         if (!list.shared_paths) try list.field("Path", try arena.print("{s}:{d}", .{ record.path, match.passages[0].line }));
     }
     for (result.linked) |match| try linked(match, arena, list);
+    for (result.leads) |lead| {
+        try list.record(lead.record);
+        try list.field("Text lead", try arena.print("Words from {s} ({s})", .{ lead.seed, try mem.join(arena, ", ", lead.terms) }));
+        if (lead.passage) |p| try list.passages(lead.record, &.{p}, false);
+    }
     if (list.shared_paths) try list.pathTemplate();
     if (shared_verification) try list.field("Verification", "All results unverified");
     try list.omitted(result.omitted, .record, true);

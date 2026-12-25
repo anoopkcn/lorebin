@@ -10,6 +10,7 @@ const evidence = @import("../storage/evidence.zig");
 const linked = @import("linked.zig");
 const Str = []const u8;
 const Passage = retrieval.Passage;
+pub const Lead = @import("leads.zig").Lead;
 pub const selectPassage = ranking.selectPassage;
 
 const Kind = Record.Kind;
@@ -72,6 +73,7 @@ pub const Result = struct {
     attention: []const @import("attention.zig").Notice = &.{},
     matches: []const Match,
     linked: []const linked.Match = &.{},
+    leads: []const Lead = &.{},
     weak: bool = false,
     omitted: usize,
     correction: ?retrieval.Correction = null,
@@ -80,7 +82,13 @@ pub const Result = struct {
     pub fn jsonStringify(result: Result, writer: *std.json.Stringify) !void {
         try writer.beginObject();
         inline for (@typeInfo(Result).@"struct".field_names) |key| {
-            if ((!mem.eql(u8, key, "attention") or result.attention.len > 0) and (!mem.eql(u8, key, "linked") or result.linked.len > 0) and (!mem.eql(u8, key, "coverage") or result.coverage != null)) {
+            const include = if (comptime mem.eql(u8, key, "attention") or mem.eql(u8, key, "linked") or mem.eql(u8, key, "leads"))
+                @field(result, key).len != 0
+            else if (comptime mem.eql(u8, key, "coverage"))
+                result.coverage != null
+            else
+                true;
+            if (include) {
                 try writer.objectField(key);
                 try writer.write(@field(result, key));
             }
@@ -240,6 +248,17 @@ pub fn recall(init: std.process.Init, project: ?Project, results: connected.Resu
         match.summary = if (brief or kept.len > remaining) null else kept;
         if (match.summary != null) remaining -= kept.len;
     }
+    var leads: std.ArrayList(Lead) = .empty;
+    for (ranked.leads) |lead| {
+        for (matches) |match| {
+            if (mem.eql(u8, match.record.id, lead.seed)) break;
+        } else continue;
+        var item = lead;
+        if (item.passage) |p| {
+            if (brief or p.size() > remaining) item.passage = null else remaining -= p.size();
+        }
+        try leads.append(arena, item);
+    }
     if (coverage) |*c| {
         if (matches.len == options.limit and c.deferred != 0) c.record_limit_reached = true;
         for (matches) |match| if (match.omitted_context) {
@@ -250,6 +269,7 @@ pub fn recall(init: std.process.Init, project: ?Project, results: connected.Resu
         .empty_store = results.empty_store,
         .matches = matches,
         .linked = related,
+        .leads = leads.items,
         .weak = ranked.weak(options.limit),
         .omitted = ranked.omitted + ranked.order.len - matches.len,
         .correction = ranked.correction,

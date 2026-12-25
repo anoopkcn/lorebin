@@ -140,7 +140,8 @@ function main() {
     binaries: Object.fromEntries(binaries.map(([name, file]) => [name, {version: execFileSync(file, ['--version'], {encoding: 'utf8'}).trim(), sha256: hash(fs.readFileSync(file))}])),
     lost: values.baseline ? [
       ...lostCases(of('previous'), of('lorebin')),
-      ...lostCases(of('previous-focused'), of('focused')).map(item => '--follow ' + item)
+      ...lostCases(of('previous-focused'), of('focused')).map(item => '--follow ' + item),
+      ...lostCases(of('previous-expanded'), of('expanded')).map(item => '--expand ' + item)
     ] : undefined,
     cost: chosen.includes('cost') ? cost(binaries, sizes) : [], rows
   }

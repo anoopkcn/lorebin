@@ -16,8 +16,8 @@ pub const Match = struct {
     summary: ?Str,
 };
 
-const max_matches = 3;
-const max_seeds = 3;
+pub const max_matches = 3;
+pub const max_seeds = 3;
 const max_steps = 4;
 const decay = 0.5;
 

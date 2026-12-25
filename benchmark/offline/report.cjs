@@ -3,7 +3,8 @@ const {tally} = require('./score.cjs')
 const names = {
   lorebin: 'Lorebin', focused: 'Lorebin with `--follow`', previous: 'Previous Lorebin', 'previous-focused': 'Previous with `--follow`',
   bm25: 'BM25', 'bm25-ten': 'BM25, ten records', overlap: 'Word overlap', 'git-log': 'Git log', 'file-path': 'File path',
-  links: 'Links without verbs', 'unlinked-six': 'Lorebin without links, six records', 'bm25-six': 'BM25, six records'
+  links: 'Links without verbs', 'unlinked-three': 'No links, three', 'unlinked-six': 'No links, six',
+  expanded: 'No links, `--expand`', 'previous-expanded': 'Previous without links, `--expand`', 'bm25-six': 'BM25, six records'
 }
 const mistakes = {
   'link-command': 'Wrong link verb in a command',
@@ -104,11 +105,17 @@ function markdown(run) {
   add('typed', 'Typed links', rows => {
     const all = split => row => row.split === split
     const kind = name => row => row.split === 'held' && row.kind === name
-    return ['Questions answered with every needed record:', comparison(rows, [
+    const methods = Object.keys(names).filter(name => rows.some(row => row.method === name))
+    const totals = methods.flatMap(method => ['open', 'held'].map(split => {
+      const selected = rows.filter(row => row.method === method && row.split === split)
+      const sum = field => selected.reduce((n, row) => n + row[field], 0)
+      return [names[method], split, sum('hits') + '/' + sum('needed'), sum('returned') - sum('hits')]
+    }))
+    return ['### Questions with every needed record', comparison(rows, [
       ['Open projects', 'complete', all('open')], ['Held-out projects', 'complete', all('held')],
       ['Held-out, why', 'complete', kind('why')], ['Held-out, what is affected', 'complete', kind('affects')],
       ['Held-out, what came of it', 'complete', kind('result')], ['Held-out, one record', 'complete', kind('single')]
-    ])]
+    ]), '### Records returned across questions', table(['Method', 'Split', 'Needed records found', 'Unrelated records'], totals)]
   })
   add('weak', 'Weak matches', rows => {
     const of = (kind, split) => row => row.kind === kind && (!split || row.split === split)

@@ -253,7 +253,7 @@ pub fn weigh(query: Query, candidates: []retrieval.Candidate) bool {
 
 const filler = "about after all also any anyone as at because before being but by didn't doesn't doing don't each else ever every get gets give given go goes going got he her here him his if into isn't just know let like long make many me might more most much must need no not now off often once one only or other our out over own people per put same say she so some someone something still such take than their them then there they thing things too under until up us use used want way we well what's who's whose will without won't you your";
 
-fn isFiller(word: Str) bool {
+pub fn isFiller(word: Str) bool {
     var words = mem.tokenizeScalar(u8, filler, ' ');
     while (words.next()) |other| if (std.ascii.eqlIgnoreCase(word, other)) return true;
     return false;

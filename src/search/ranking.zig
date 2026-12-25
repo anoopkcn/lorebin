@@ -435,8 +435,11 @@ fn expanded(db: *sql.sqlite3, project: Project, request: index.Query) !retrieval
     if (mem.findAny(u8, query.text.?, " \t") != null) try rankSupport(db, project, &ranked, query);
     recall_query.refine(&ranked);
     const budget = request.budget.recall;
-    if (request.kind == null and request.tag == null and request.status == null and !budget.connected)
+    if (request.kind == null and request.tag == null and request.status == null and !budget.connected) {
         ranked.linked = try @import("linked.zig").find(db, project.arena, ranked, budget.limit);
+        if (budget.expand and budget.max_bytes != 0 and !ranked.weak(budget.limit))
+            ranked.leads = try @import("leads.zig").find(db, project.arena, ranked, budget);
+    }
     return ranked;
 }
 

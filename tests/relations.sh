@@ -573,6 +573,7 @@ kept=$("$bin" add 'Collision recordings stay for 400 days' --type rule --message
 unrelated='Which plaster primer suits damp kitchen painting'
 known='How many days do robot collision recordings stay archived'
 "$bin" recall "$unrelated" --json | jq -e '.result | .weak and (.matches | length) > 0' >/dev/null
+"$bin" recall "$unrelated" --expand --json | jq -e '.result | .weak and (has("leads")|not)' >/dev/null
 "$bin" recall "$unrelated" >output
 grep -q '^Weak matches: ' output
 "$bin" recall "$unrelated" --titles --json | jq -e '.result.weak' >/dev/null

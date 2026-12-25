@@ -265,6 +265,11 @@ Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.</code></pre>
 
 3 records omitted. Use --limit or --max-bytes to show more.</code></pre>
       <p><code>Unverified</code> means there is no recorded check. Read the note and confirm that the workload and software versions match yours. See <a href="#retest">Check the evidence</a> for how to record a check.</p>
+      <h3 id="expand">Find evidence without a saved link</h3>
+      <p>If the test mentions peak memory, another note might report peak memory without mentioning CSV. Add <code>--expand</code> to search again using words from the first three matches.</p>
+      <pre class="commands"><code><b>lorebin</b> recall <span class="option">--local --expand</span> <span class="string">"CSV batch test"</span></code></pre>
+      <p>Look for <strong>Text lead</strong> and the shared words. Open the record to check whether it answers your question. Saved links take priority. Linked memories and text leads together add up to three records.</p>
+      <p>Use this option with an unfiltered local text search. Lorebin skips the second search when it marks the results weak. JSON lists text leads under <code>.result.leads</code> and saved links under <code>.result.linked</code>.</p>
       <h3 id="search">Choose where to look</h3>
       <table>
         <thead><tr><th>What you know</th><th>Command</th></tr></thead>

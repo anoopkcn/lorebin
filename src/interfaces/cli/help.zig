@@ -768,6 +768,7 @@ pub fn command(cmd: Command) Page {
             \\  lorebin resolve sender.batch_size --context driver=2 --context lane=priority
         ),
         .recall => page("Find memories, evidence and related suggestions.", "recall [QUERY]", &([_]Option{
+            .{ "--expand", "Search again using the top local matches" },
             .{ "--broad", "Preview records including weaker matches" },
             .{ "--similar", "Find related memories and suggestions" },
             .{ "--file PATH | --line PATH:LINE | --subject SUBJECT", "" },
@@ -803,6 +804,13 @@ pub fn command(cmd: Command) Page {
             \\Lorebin does not check this in projects under 32 records, or with
             \\filters or --broad.
             \\
+            \\With --expand, Lorebin searches again using words from the first
+            \\three matches. Text leads fill any of the three slots left after
+            \\linked memories. Check the shared words and read each lead before
+            \\relying on it. A text match alone does not establish a link.
+            \\Use --expand for unfiltered local text searches. Weak matches
+            \\do not trigger a second search. JSON lists leads in .result.leads.
+            \\
             \\With --broad, matches lead to current replacements. The preview shows
             \\up to five records. JSON has no default record limit. Both share 8000
             \\bytes of passages. Use --full for all broad matches and passages, or
@@ -828,6 +836,7 @@ pub fn command(cmd: Command) Page {
             \\  lorebin recall --brief "Why did sendPacket fail in src/net.zig:24?"
             \\  lorebin recall "broken links" --type task --status open --tag docs
             \\  lorebin recall --broad "broken links" --titles
+            \\  lorebin recall --local --expand "Why did sendPacket time out?"
             \\  lorebin recall --similar --id retry-fix
             \\  lorebin recall --connected "relay m6 parallel requests"
             \\  lorebin recall --file src/index.zig --dependency sqlite=3

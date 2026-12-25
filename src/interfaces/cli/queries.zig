@@ -95,6 +95,7 @@ pub fn runRecall(init: std.process.Init, args: *Args, root: ?Str, out: Output) !
 
     const view = try args.action(Search.View, .normal);
     const broad = args.remove("--broad") != null or view == .full;
+    const expand = args.remove("--expand") != null;
     const bytes = try args.count("--max-bytes", 0);
     if (view == .titles and bytes != null) return invalid("Use --limit to cap titles and omit --max-bytes.", .{});
     const comparison = if (broad or view == .titles) evidence.Options{} else try context_query.comparisonOptions(arena, args);
@@ -104,12 +105,15 @@ pub fn runRecall(init: std.process.Init, args: *Args, root: ?Str, out: Output) !
         .status = try args.statusFilter(kind),
         .tag = try args.once("--tag"),
     };
-    const filtered = query.kind != null or query.status != null or query.tag != null;
-    const local_context = if (!broad and !filtered and view != .titles and (selection.mode == null or selection.mode == .local))
+    const file = try args.once("--file");
+    const unfiltered = !broad and view != .titles and query.kind == null and query.status == null and query.tag == null;
+    if (expand and (!unfiltered or file != null))
+        return invalid("Use --expand with an unfiltered local text search.", .{});
+    const local_context = if (unfiltered and (selection.mode == null or selection.mode == .local))
         try context_query.versionContext(.{ .project = current.?, .env = init.environ_map, .conditions = &.{}, .comparison = comparison })
     else
         null;
-    if (try args.once("--file")) |value| {
+    if (file) |value| {
         query.file = verification_history.relativePath(try arguments.recordPath(arena, value)) orelse return error.InvalidInput;
         if (args.values.items.len != 0) query.text = try args.one();
     } else {
@@ -119,6 +123,7 @@ pub fn runRecall(init: std.process.Init, args: *Args, root: ?Str, out: Output) !
         if (local_context != null and model.validName(text) and mem.findScalar(u8, text, '.') != null) {
             const catalog = try graph.select(local_context.?.project, text, true);
             if (catalog.records.count() != 0) {
+                if (expand) return invalid("Use --expand with a text search.", .{});
                 if (view == .brief or bytes != null) return invalid("Use --brief and --max-bytes with text or file lookups.", .{});
                 return GraphOutput.print(out, arena, try graph.recall(catalog, text, local_context.?, limit orelse 10));
             }
@@ -134,9 +139,10 @@ pub fn runRecall(init: std.process.Init, args: *Args, root: ?Str, out: Output) !
         selection.mode = if (registry != null and (registry.?.searchScope(current.?, null) catch .local) == .connected) .connected else .local;
     if (selection.mode == .projects) try selection.resolve(registry.?);
 
+    if (expand and selection.mode != .local) return invalid("Use --local with --expand.", .{});
     const options = lookupOptions(comparison, limit, bytes);
     if (!broad) {
-        query.budget = .{ .recall = .{ .limit = options.limit, .max_bytes = options.max_bytes, .connected = selection.mode != .local } };
+        query.budget = .{ .recall = .{ .limit = options.limit, .max_bytes = options.max_bytes, .connected = selection.mode != .local, .expand = expand } };
     } else if (view == .titles) {
         query.budget = .{ .titles = limit orelse Search.default_limit };
     } else if (bytes) |n| {

@@ -143,7 +143,11 @@ This area uses [five invented projects](cases/typed) with 60 memories each. They
 
 Language models wrote the projects and questions. One wrote the memories and links from a short description of the domain. Another saw only the texts, without the links, and wrote the questions and the answer key. Neither knew how Lorebin searches.
 
-Every method can return up to six records. Lorebin runs `recall` once, which gives three matches and up to three memories linked to them. The comparison without links runs the same search on the same texts with every link removed.
+Lorebin runs `recall` once, which gives three matches and up to three memories linked to them. We then remove every link while keeping the texts and questions unchanged. We compare three matches, six matches and three matches with `--expand`, which can add up to three text leads. BM25 returns up to six records.
+
+For each of the first three matches, `--expand` searches the local index using the title and a matching passage. It considers the first ten BM25 results from each search. A lead must share at least two distinct word stems with a match. Lorebin adds the reciprocal ranks of qualifying results across these searches and the first ten results of the original search. It skips expansion on weak matches. The benchmark checks that each lead names an original match and that the results contain no duplicates or saved links.
+
+We tested the method on the open projects before scoring the two held-out projects. The record counts add up results across questions. The same record can count on several questions. Optional records count toward neither needed nor unrelated records.
 
 ### Weak matches
 

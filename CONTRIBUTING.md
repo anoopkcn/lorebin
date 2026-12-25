@@ -45,6 +45,8 @@ Pass `.trace` to `search.graph.traverse` for typed links in both directions. Set
 
 Without a relation filter, `.reasons` and `.effects` append direct `source` citations where a branch has no more specific link in that direction. These records come last, so use each result's `depth` to determine its distance. Pass `.SOURCE` as the relation to follow citation chains.
 
+Set `expand = true` in `search.retrieval.RecallBudget` for unfiltered local text searches. Weak matches skip expansion. Saved links get priority and share a limit of three records with text leads. Each `search.recall.Lead` in `result.leads` identifies the original match in `seed` and lists the shared words in `terms`. Its `passage` can be absent when only the title matches, in brief output or when the byte budget runs out. JSON omits `leads` when there are none.
+
 Use `storage.upgrade018(state, true)` to preview a standalone project upgrade. Open the state on an observing project for a read-only preview. After a backup, pass a writable state and `false` to archive the original Markdown, replace each converted file and refresh the index. The result counts records checked, upgrades and unknown task outcomes. Shared projects, active claims and pending writes block the upgrade. A validation failure leaves all records unchanged. If a write fails, rerun the upgrade to finish the remaining records.
 
 Lorebin uses `StatementId` to identify what a record says. Compare `record.statement` with `action.statement` to check whether the action still concerns the current statement. Use `record.recordRevision()` for write guards. Even a tag edit changes this revision. `Timeline.fromRecord(record)` borrows the record's actions and no longer takes an allocator.

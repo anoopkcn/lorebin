@@ -73,6 +73,16 @@ Below the matches, `recall` lists up to three memories connected to them by link
 
 In a project with 32 or more records, `recall` warns about weak matches when the results share few words with your question. They may be unrelated, so read them before you rely on them.
 
+If useful evidence might be in a record nobody linked, try a second search using words from the top matches.
+
+```sh
+lorebin recall --local --expand "date test"
+```
+
+For example, the first match might mention a shared clock fixture. Lorebin can then find a note about that fixture even if the note never mentions the date test. Look for **Text lead** and the words that led to it. Read the record with `show ID --full` before drawing a conclusion.
+
+`--expand` keeps the original matches and gives saved links priority. Linked memories and text leads together add up to three records. Only unfiltered local text searches support expansion. Lorebin skips the second search when it marks the matches weak. In JSON, each entry in `.result.leads` identifies the original match in `seed` and lists search words in `terms`. Use `--brief` to omit the extra passages.
+
 Use `lorebin recall --broad "date test"` to include weaker matches. Add `--type fact` to narrow the results or `--titles` to see only IDs and titles. Before saving another fact, try `lorebin recall --similar "The date test passes alone"` to check for duplicates.
 
 Run `lorebin list --records` to see the fact. This view includes saved notes, facts, rules and closed tasks. The terminal header shows all four counts, including zeros.

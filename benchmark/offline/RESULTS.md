@@ -1,6 +1,6 @@
 # Offline benchmark results
 
-Except for Trace, these results use the packaged macOS arm64 build of Lorebin 0.19.0 from commit `56d3ffe`. The benchmark ran on an Apple M6 with Node.js v26.15.1 on 2026-12-25.
+Except for Trace and Typed links, these results use the packaged macOS arm64 build of Lorebin 0.19.0 from commit `56d3ffe`. The benchmark ran on an Apple M6 with Node.js v26.15.1 on 2026-12-25.
 
 ## Find
 
@@ -141,16 +141,35 @@ The following tables use the second build. The benchmark scores the retrieved re
 
 ## Typed links
 
-Questions answered with every needed record:
+With every link removed, `recall --expand` found all the needed records for 30 of 44 held-out questions. Ordinary recall with six matches did so for 21. Expansion gained ten complete answers and lost one. It returned 145 unrelated records across those questions, down from 176 with six matches. With the original links, ordinary recall found complete evidence for 34 questions.
 
-| Measure | Lorebin | Lorebin without links, six records | BM25, six records |
+The development build on top of `a78322f` ran on the machine and date above. Its default recall returned the same IDs in the same order as the packaged 0.19.1 build on all 110 questions with links. The projects and questions are invented. The scores measure retrieval, and an agent still needs to check each lead.
+
+### Questions with every needed record
+
+| Measure | Lorebin | No links, three | No links, six | No links, `--expand` | BM25, six records |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Open projects | 52/66 | 26/66 | 38/66 | 44/66 | 39/66 |
+| Held-out projects | 34/44 | 18/44 | 21/44 | 30/44 | 22/44 |
+| Held-out, why | 7/12 | 1/12 | 2/12 | 6/12 | 2/12 |
+| Held-out, what is affected | 11/12 | 2/12 | 3/12 | 9/12 | 4/12 |
+| Held-out, what came of it | 4/8 | 4/8 | 4/8 | 4/8 | 4/8 |
+| Held-out, one record | 12/12 | 11/12 | 12/12 | 11/12 | 12/12 |
+
+### Records returned across questions
+
+| Method | Split | Needed records found | Unrelated records |
 | --- | ---: | ---: | ---: |
-| Open projects | 52/66 | 38/66 | 39/66 |
-| Held-out projects | 34/44 | 21/44 | 22/44 |
-| Held-out, why | 7/12 | 2/12 | 2/12 |
-| Held-out, what is affected | 11/12 | 3/12 | 4/12 |
-| Held-out, what came of it | 4/8 | 4/8 | 4/8 |
-| Held-out, one record | 12/12 | 12/12 | 12/12 |
+| Lorebin | open | 107/128 | 211 |
+| Lorebin | held | 73/84 | 133 |
+| No links, three | open | 66/128 | 100 |
+| No links, three | held | 46/84 | 66 |
+| No links, six | open | 90/128 | 258 |
+| No links, six | held | 57/84 | 176 |
+| No links, `--expand` | open | 97/128 | 221 |
+| No links, `--expand` | held | 69/84 | 145 |
+| BM25, six records | open | 92/128 | 258 |
+| BM25, six records | held | 57/84 | 177 |
 
 ## Weak matches
 

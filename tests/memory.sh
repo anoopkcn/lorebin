@@ -27,6 +27,51 @@ printf '3\n' >limit
 git add settings limit .lorebin
 git commit -qm 'Set the initial retry limit'
 
+(
+    mkdir "$tmp/expand"
+    cd "$tmp/expand"
+    "$bin" project --init >/dev/null
+    "$bin" recall --expand violet --json | jq -e '.result | .empty_store and (has("leads") | not)' >/dev/null
+    for flag in --expand --broad --full --titles --connected; do
+        reject 2 recall --expand violet "$flag"
+    done
+    reject 2 recall --expand violet --type note
+    reject 2 recall --expand violet --tag report
+    reject 2 recall --expand --file settings
+    reject 2 recall --expand --subject settings
+    reject 2 recall --expand --similar violet
+    seed=$("$bin" add 'Violet incident' --type fact --message 'Amber turbine valves stuck.')
+    lead=$("$bin" add 'Inspection log' --type note --message 'Amber turbine readings were high.')
+    "$bin" add 'Unrelated' --type fact --message 'Turbine blades arrived.' >/dev/null
+    old=$("$bin" add 'Amber turbine valves' --type note)
+    "$bin" add 'Correction' --type note --supersedes "$old" >/dev/null
+    "$bin" recall violet --json >plain
+    jq -e '.result | (has("leads") | not) and (has("linked") | not)' plain >/dev/null
+    "$bin" recall violet --expand --json >expanded
+    jq -e --slurpfile plain plain --arg seed "$seed" --arg lead "$lead" '
+        del(.result.leads)==$plain[0] and (.result.leads | length==1 and
+        .[0].record.id==$lead and .[0].seed==$seed and .[0].terms==["Amber","turbine"] and
+        .[0].passage.text=="Amber turbine readings were high." and (.[0]|has("via")|not))' expanded >/dev/null
+    "$bin" recall --local --expand violet >text
+    grep -Fq "Words from $seed (Amber, turbine)" text
+    "$bin" recall --expand --brief violet --json | jq -e '.result.leads[0] | .record.id and .passage==null' >/dev/null
+    "$bin" recall --expand --max-bytes 27 violet --json | jq -e '.result.leads[0] | .record.id and .passage==null' >/dev/null
+    "$bin" recall --expand --max-bytes 1 violet --json | jq -e '.result | .matches==[] and (has("leads")|not)' >/dev/null
+    mv .lorebin/cache "$tmp/expand-cache"
+    "$bin" --read-only recall --expand violet --json | cmp - expanded
+    test ! -e .lorebin/cache
+    "$bin" sync >/dev/null
+    "$bin" link "$lead" "$seed" >/dev/null
+    "$bin" recall --expand violet --limit 1 --json | jq -e --arg id "$lead" '
+        .result | .linked[0].record.id==$id and (has("leads")|not)' >/dev/null
+    for name in north east south west; do
+        "$bin" add "$name" --type note --message 'Amber turbine warning.' >/dev/null
+    done
+    "$bin" recall --expand violet --limit 1 --json | jq -e '
+        .result | (.matches|length)==1 and (.linked|length)==1 and (.leads|length)==2 and
+        ([.matches[],.linked[],.leads[]] | map(.record.id) | unique | length)==4' >/dev/null
+)
+
 "$bin" recall missing --json | jq -e '.version == 2 and (.result | .empty_store and .matches == [] and .omitted == 0)' >/dev/null
 "$bin" recall --file settings | grep -q 'No recorded engineering memory'
 "$bin" recall --line settings:1 --json | jq -e '.result.empty_store' >/dev/null

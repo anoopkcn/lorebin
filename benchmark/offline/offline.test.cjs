@@ -152,6 +152,18 @@ test('a trace is exact only without missing or extra memories', () => {
   assert.deepEqual(followLinks(links, 'a', 'affects'), ['a', 'b', 'c'])
 })
 
+test('expanded recall can add three distinct text leads without saved links', () => {
+  const {expandedIds} = require('./typed.cjs')
+  const matches = [{record: {id: 'first'}}]
+  const lead = id => ({record: {id}, seed: 'first', terms: ['printer', 'queue']})
+  const leads = ['a', 'b', 'c'].map(lead)
+  assert.deepEqual(expandedIds({matches, leads}), ['first', 'a', 'b', 'c'])
+  assert.throws(() => expandedIds({matches, linked: [lead('a')]}))
+  assert.throws(() => expandedIds({matches, leads: [lead('first')]}))
+  assert.throws(() => expandedIds({matches, leads: [...leads, lead('d')]}))
+  assert.throws(() => expandedIds({matches, leads: [{...lead('a'), seed: 'other'}]}))
+})
+
 test('typed projects have valid links and questions', () => withTemp(home => {
   const {projects} = require('./typed.cjs')
   for (const {name, split, records, questions} of projects) {
