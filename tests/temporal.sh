@@ -79,11 +79,17 @@ test 3 = "$(run list --records --all --json | jq '.result | length')"
 claim1=$(run add 'Initial duration' --type fact --subject study.time)
 reading=$(run add 'Duration from the log' --type note)
 comparison=$(run timeline "$claim1" --assess consistent --note "$reading")
+assessed=$(run timeline "$claim1" --json | jq -er .result.record_revision)
 claim2=$(run add 'Revised duration' --type fact --subject study.time --supersedes "$claim1")
 run timeline "$claim2" --withdraw >/dev/null
 run timeline "$claim1" --json | jq -e '.result.assessments[0] | .standing=="historical" and .reasons==["fact_replaced"]' >/dev/null
 run timeline "$claim1" --withdraw --assessment "$comparison" >/dev/null
 run show "$claim1" --json | jq -e --arg next "$claim2" '.result.superseded_by==[$next]' >/dev/null
+run show "$claim1" --revision "$assessed" --full --json | jq -e --arg id "$comparison" '
+    .result | .superseded_by==null and .timeline.assessments==null and
+    (.timeline.actions | last | .id==$id and .action=="assess")
+' >/dev/null
+run show "$claim1" --revision "$assessed" --brief --json | jq -e '.result.superseded_by==null' >/dev/null
 run timeline "$claim2" --json | jq -e '.result | .disposition=="withdrawn" and .assessments==[]' >/dev/null
 reject timeline "$claim1" --assess contrary --note "$reading"
 
@@ -150,6 +156,7 @@ test -z "$(run list --needs-me --type task --quiet)"
 reject timeline "$task" --start "$due"
 run timeline "$task" --cancel "$due" >/dev/null
 dependent=$(run add 'Clean up exports' --requires "$task")
+dependent_revision=$(run show "$dependent" --json | jq -er .result.record.revision)
 file=".lorebin/records/$dependent/RECORD.md"
 cp "$file" linked
 sed 's/^- REQUIRES:/- DEPENDS-ON:/' linked >"$file"
@@ -167,6 +174,9 @@ run timeline "$watch" --complete "$plan" >/dev/null
 run sync >/dev/null
 test "$dependent" = "$(run list --blocked --quiet)"
 run show "$dependent" --handoff --json | jq -e --arg task "$task" '.result.unresolved==[$task]' >/dev/null
+run show "$dependent" --revision "$dependent_revision" --json | jq -e --arg task "$task" '
+    .result | .unresolved==null and (.links | any(.target==$task))
+' >/dev/null
 reject claim "$dependent"
 run reopen "$task" >/dev/null
 reject claim "$dependent"
@@ -174,6 +184,10 @@ claim=$(run claim "$task")
 run report "$claim" --check passed >/dev/null
 run finish "$claim" --result completed >/dev/null
 test "$dependent" = "$(run list --ready --quiet)"
+run show "$dependent" --json | jq -e '.result.unresolved==[]' >/dev/null
+run show "$dependent" --revision "$dependent_revision" --brief --json | jq -e '
+    .result | .unresolved==null and .changed_files==null
+' >/dev/null
 run timeline "$task" --json | jq -e '.result.actions | map(select(.action=="close") | .data.result)==["cancelled","completed"]' >/dev/null
 file=".lorebin/records/$task/RECORD.md"
 cp "$file" completed

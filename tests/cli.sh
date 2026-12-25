@@ -1747,6 +1747,8 @@ Check the expiry."
     "$bin" accept "$first" --into zircon --preview --json >plan
     rev=$(jq -er .result.revision plan)
     record=".lorebin/records/$accepted/RECORD.md"
+    before_merge=$("$bin" show "$accepted" --json | jq -er .result.record.revision)
+    cp "$record" before-merge
     cat "$record" >expected
     jq -jr .result.text plan >>expected
     "$bin" accept "$first" --into zircon --revision "$rev" >one &
@@ -1754,6 +1756,8 @@ Check the expiry."
     "$bin" accept "$first" --into "$accepted" --revision "$rev" >two
     wait "$pid"
     cmp one two
+    "$bin" show "$accepted" --revision "$before_merge" --format markdown | cmp - before-merge
+    "$bin" show "$accepted" --history --quiet | sed -n '2p' | grep -Fxq "$before_merge"
     updated=$("$bin" show "$accepted" --json | jq -er '.result.record | select(.updated > .created) | .updated')
     "$bin" timeline "$accepted" --json | jq -e --arg id "$first" '
         .result.actions | map(select(.data.suggestion==$id)) | length==1 and .[0].action=="edit"' >/dev/null

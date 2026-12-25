@@ -285,7 +285,7 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
         attempt = live.attempt;
         break :blk try @import("access.zig").actions(init, live.actions);
     } else .{};
-    const replacements: ?[]const Str = if (record.summary.type == .task) null else blk: {
+    const replacements: ?[]const Str = if (options.revision != null or record.summary.type == .task) null else blk: {
         const history = index.replacementHistory(project) catch |err| {
             diagnostic(.yellow, "Could not check for replacements ({t}).", .{err});
             break :blk null;
@@ -337,6 +337,36 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
         }
         return out.result(.{ .record = record.summary, .subject = record.subject, .conditions = record.conditions, .content = record.content, .summary = summary, .tags = record.tags, .files = record.files, .links = record.links, .superseded_by = replacements });
     }
+    const live_work = if (options.revision == null) try workContext(project, record, init.environ_map) else null;
+    if (!out.json and view != .inspect) {
+        const owner = if (options.revision == null and record.taskHasStatus("OPEN"))
+            Session.workOwner(init, project, record.summary.id) catch |err| blk: {
+                diagnostic(.yellow, "Could not check the current claim ({t}).", .{err});
+                break :blk null;
+            }
+        else
+            null;
+        const details: Show.Context = if (live_work) |context| .{
+            .owner = owner,
+            .unresolved = context.unresolved,
+            .changed = context.changed,
+        } else .{};
+        return Show.init(arena, out, view == .brief).render(record, details);
+    }
+    const commands = if (local and view == .inspect and out.json)
+        try HandoffCommands.prepare(project, record.summary, actions, attempt)
+    else
+        HandoffCommands{};
+    try printWorkSummary(arena, record, live_work, view, out, actions, attempt, commands);
+}
+
+const WorkContext = struct {
+    unresolved: []const Str,
+    changed: []const verification_history.Change,
+};
+
+fn workContext(project: Project, record: Record, env: *const std.process.Environ.Map) !WorkContext {
+    const arena = project.arena;
     var unresolved: std.ArrayList(Str) = .empty;
     for (record.links) |link| {
         if (link.kind != .REQUIRES) continue;
@@ -350,22 +380,7 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
             if (mem.eql(u8, seen, link.target)) break;
         } else try unresolved.append(arena, link.target);
     }
-    const changed = try changedInputs(project, record, init.environ_map);
-    if (!out.json and view != .inspect) {
-        const owner = if (options.revision == null and record.taskHasStatus("OPEN"))
-            Session.workOwner(init, project, record.summary.id) catch |err| blk: {
-                diagnostic(.yellow, "Could not check the current claim ({t}).", .{err});
-                break :blk null;
-            }
-        else
-            null;
-        return Show.init(arena, out, view == .brief).render(record, .{ .owner = owner, .unresolved = unresolved.items, .changed = changed });
-    }
-    const commands = if (local and view == .inspect and out.json)
-        try HandoffCommands.prepare(project, record.summary, actions, attempt)
-    else
-        HandoffCommands{};
-    try printWorkSummary(arena, record, unresolved.items, changed, view, out, actions, attempt, commands);
+    return .{ .unresolved = unresolved.items, .changed = try changedInputs(project, record, env) };
 }
 
 fn changedInputs(project: Project, record: Record, env: *const std.process.Environ.Map) ![]const verification_history.Change {
@@ -448,7 +463,9 @@ const HandoffCommands = struct {
     }
 };
 
-fn printWorkSummary(arena: mem.Allocator, record: Record, unresolved: []const Str, changed: []const verification_history.Change, view: ItemView, out: Output, actions: lorebin.Eligibility.Actions, attempt: ?lorebin.Attempt, commands: HandoffCommands) !void {
+fn printWorkSummary(arena: mem.Allocator, record: Record, current: ?WorkContext, view: ItemView, out: Output, actions: lorebin.Eligibility.Actions, attempt: ?lorebin.Attempt, commands: HandoffCommands) !void {
+    const unresolved = if (current) |context| context.unresolved else null;
+    const changed = if (current) |context| context.changed else null;
     const work = record.taskSummary();
     const flow = record.workflow.?;
     if (view == .brief) {
@@ -471,7 +488,7 @@ fn printWorkSummary(arena: mem.Allocator, record: Record, unresolved: []const St
     var progress = work.progress;
     if (handoff and work.attempts != null and progress != null and mem.eql(u8, work.attempts.?, progress.?)) progress = null;
     if (out.json) {
-        const format: enum { summary, changed, handoff } = if (handoff) .handoff else if (changed.len > 0) .changed else .summary;
+        const format: enum { summary, changed, handoff } = if (handoff) .handoff else if (changed != null and changed.?.len > 0) .changed else .summary;
         switch (format) {
             inline else => |mode| return out.result(.{
                 .record = record.summary,
@@ -513,11 +530,11 @@ fn printWorkSummary(arena: mem.Allocator, record: Record, unresolved: []const St
     if (progress) |text| try list.field("Progress", text);
     if (work.verification) |text| try list.field("Verification", text);
     if (record.verified) |date| try list.field("Verified", date);
-    for (changed) |change| {
+    for (changed orelse &.{}) |change| {
         try list.warningField("Since check", try change.describe(arena), null);
     }
-    if (unresolved.len != 0) {
-        try list.warningField("Unresolved", try mem.join(arena, ", ", unresolved), terminal.id_color);
+    if (unresolved) |ids| {
+        if (ids.len != 0) try list.warningField("Unresolved", try mem.join(arena, ", ", ids), terminal.id_color);
     }
     if (work.next) |text| try list.field("Next step", text);
 }

@@ -44,7 +44,7 @@ If you cloned a project that already has a `.lorebin/` directory, run `lorebin s
 
 Use a **task** for something to do, a **note** for a single event or measurement, a **fact** for a conclusion or limit, and a **rule** for an approved choice. You can start with any type and link it to any other. All four can carry a message, structured data, context, evidence, links and a timeline.
 
-Lorebin implements the [Temporal Memory Protocol (TMP)](https://github.com/anoopkcn/temporal-memory-protocol/blob/db25a227a9e7b9f4b3aab51ae83c436012cbeabe/SPECIFICATION.md) for the current project view. You can [review assessments, withdrawals, rule holds and task results](#review-evidence-and-decisions) on individual timelines. Lorebin cannot reconstruct the entire project at an earlier point in time.
+Lorebin implements the [Temporal Memory Protocol (TMP)](https://github.com/anoopkcn/temporal-memory-protocol/blob/db25a227a9e7b9f4b3aab51ae83c436012cbeabe/SPECIFICATION.md) for the current project view. You can [review assessments, withdrawals, rule holds and task results](#review-evidence-and-decisions) on individual timelines.
 
 ### Save a fact
 
@@ -214,7 +214,15 @@ An owner can permanently withdraw the rule with `timeline RULE --withdraw`. A wi
 
 To check both sides of an assessment, pass `--revision HASH` for the fact and `--note NOTE@HASH` for the observation. Each hash is the corresponding `record_revision`. A stale hash rejects the write. For a rule, `--fallback BASE@STATEMENT` names the base approval bound to the exception. If that approval is obsolete, the hold still takes effect and resolution returns `review`.
 
-Historical `show --revision` reads retain the raw actions and return `null` for derived fact assessments because one record version cannot establish the project state at that time. Saved revisions that cannot be interpreted appear under `archived` in `show ID --history --json`. Read their original Markdown with `show ID --revision HASH --format markdown`.
+### Read a saved revision
+
+Use `lorebin timeline ID` to see the actions on one memory. Use `lorebin show ID --history` to list its saved revisions and `lorebin show ID --revision HASH --full` to inspect one of them.
+
+An exact revision preserves the record's own links and actions. For example, a saved task can show that it required another task. It cannot tell you whether the other task was complete at that moment. With `--revision`, JSON reports `null` for unmet prerequisites, replacements and derived fact assessments where those fields appear. Omit `--revision` to evaluate them against the current project.
+
+Standalone worktrees can have different sets of saved revisions. A shared project's host keeps the revisions it publishes. Lorebin does not reconstruct a past view of the entire project. Back up `.lorebin/state/` with the records to keep local revisions, including those of removed memories.
+
+Saved revisions that cannot be interpreted appear under `archived` in `show ID --history --json`. Read their original Markdown with `show ID --revision HASH --format markdown`.
 
 ## Link memories and trace the impact of a change
 

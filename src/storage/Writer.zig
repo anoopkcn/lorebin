@@ -45,15 +45,18 @@ pub const Reservation = union(enum) {
     }
 };
 
-pub fn publishReserved(w: Writer, effect: Reservation) !Revision {
-    try effect.check(w);
+pub fn stageReserved(w: Writer, effect: Reservation) !Reply {
     const p = w.state.project;
-    const saved = switch (effect) {
-        .acknowledge => |revision| return revision,
-        .create => |rec| try p.publish(w.registry, rec.summary.id, rec.text),
-        .append => |change| try p.mergeLocked(w.registry, change.record, change.base),
+    return switch (effect) {
+        .acknowledge => unreachable,
+        .create => |rec| w.stage(null, rec, .unclaimed),
+        .append => |change| blk: {
+            const prior = try p.read(change.record.summary.id);
+            if (!prior.recordRevision().eql(change.base)) return error.StaleRevision;
+            const updated = try p.prepareUpdate(prior, &.{.{ .rewrite = change.record.text }});
+            break :blk w.stage(prior, updated, .unclaimed);
+        },
     };
-    return Revision.init(saved.revision);
 }
 
 pub fn recover(s: State, registry: ?Registry) !void {

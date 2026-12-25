@@ -485,13 +485,6 @@ pub fn update(p: Project, registry: ?Registry, id: Str, revision: ?Str, edits: [
     return p.saveExisting(registry, record);
 }
 
-pub fn mergeLocked(p: Project, registry: ?Registry, record: Record, base: Record.RecordRevision) !Record.Summary {
-    const prior = try p.read(record.summary.id);
-    if (!prior.recordRevision().eql(base)) return error.StaleRevision;
-    const changed = try p.revised(prior, &.{.{ .rewrite = record.text }});
-    return p.saveExisting(registry, changed);
-}
-
 pub fn replaceRecord(p: Project, registry: ?Registry, record: Record, base: Str) !void {
     const id = record.summary.id;
     const lock = try p.lockWrite(id);

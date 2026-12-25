@@ -397,6 +397,36 @@ test "a receipt failure rolls back the claim and retrying an empty poll cannot a
     try testing.expectEqualStrings(second.actor.name, result.attempt.?.actor);
 }
 
+test "revisions, pending file updates and retry receipts share one commit" {
+    const testing = std.testing;
+    var checkout: @import("testing/TestProject.zig") = undefined;
+    const p = try checkout.open();
+    defer checkout.close();
+    const command = Command.Mutation{ .create = .{ .text = try Record.render(p.arena, p.io, "Release", .task, "") } };
+    const accepted = blk: {
+        const q = try Queue.open(p, null, .{ .name = "owner" });
+        defer q.close();
+        const s = q.state;
+        try s.exec("CREATE TRIGGER broken BEFORE INSERT ON receipts BEGIN SELECT RAISE(ABORT,'abort'); END");
+        try testing.expectError(error.IndexFailed, q.submit(command, "write"));
+        try s.exec("DROP TRIGGER broken");
+        try testing.expect(try s.get("SELECT seq FROM versions", .{}) == null);
+        try testing.expect(try s.get("SELECT slot FROM intent", .{}) == null);
+        try s.exec("CREATE TRIGGER broken BEFORE DELETE ON intent BEGIN SELECT RAISE(ABORT,'abort'); END");
+        try testing.expectError(error.IndexFailed, q.submit(command, "write"));
+        try testing.expect(try s.get("SELECT slot FROM intent", .{}) != null);
+        try s.exec("DROP TRIGGER broken");
+        break :blk (try s.get("SELECT id FROM versions", .{})).?;
+    };
+    const q = try Queue.open(p, null, .{ .name = "owner" });
+    defer q.close();
+    const reply = try q.submit(command, "write");
+    try testing.expectEqualStrings(accepted, reply.id.?);
+    try testing.expectEqualStrings(reply.record.?.revision, (try p.read(accepted)).summary.revision);
+    try testing.expect(try q.state.get("SELECT slot FROM intent", .{}) == null);
+    try testing.expectEqualStrings("1", (try q.state.get("SELECT count(*) FROM versions", .{})).?);
+}
+
 test "a committed write intent survives restart, preserves a conflicting edit and replays once" {
     const testing = std.testing;
     var checkout: @import("testing/TestProject.zig") = undefined;

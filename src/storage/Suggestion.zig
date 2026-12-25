@@ -740,10 +740,20 @@ pub fn accept(r: Registry, state: State, id: Str, options: Acceptance) !Suggesti
         break :blk .{ row, submission, effect };
     };
     const record_id = s.state.record_id.?;
-    const revision = published: {
-        errdefer if (effect == .append and s.state.status == .pending) r.write("UPDATE suggestions SET status = 'pending', record_id = NULL, checkout = NULL, merge_revision = NULL WHERE id = ?", .{id}) catch {};
-        if (effect != .acknowledge) try publication.checkAcceptance(state, project);
-        break :published try writer.publishReserved(effect);
+    const revision = if (effect == .acknowledge) effect.acknowledge else published: {
+        try local.exec("BEGIN IMMEDIATE");
+        errdefer local.rollback();
+        var reply = staged: {
+            errdefer if (effect == .append and s.state.status == .pending) r.write("UPDATE suggestions SET status = 'pending', record_id = NULL, checkout = NULL, merge_revision = NULL WHERE id = ?", .{id}) catch {};
+            try publication.checkAcceptance(state, project);
+            break :staged try writer.stageReserved(effect);
+        };
+        if (guard) |file| {
+            file.close(p.io);
+            guard = null;
+        }
+        try writer.commit(&reply, null);
+        break :published Record.RecordRevision.init(reply.record.?.revision);
     };
     if (s.state.status != .accepted) {
         errdefer diagnostic(.yellow, "Record {s} exists. Retry 'lorebin accept {s}' in this checkout to finish the registry update.", .{ record_id, id });

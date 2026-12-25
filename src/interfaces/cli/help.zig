@@ -923,7 +923,8 @@ pub fn command(cmd: Command) Page {
             \\priority over projects. Use PROJECT/ID or PROJECT/SLUG for a registered
             \\project's records. A project ID alone shows the checkout.
             \\For a superseded record, .result.superseded_by lists replacements in
-            \\JSON. An empty list means no replacements and null means the check failed.
+            \\JSON. An empty list means no replacements. A null value means the
+            \\check failed or you requested an exact revision.
             \\Use 'recall --similar --id ID' for related work.
             \\
             \\History lists record revisions newest first and suggestion events
@@ -931,6 +932,9 @@ pub fn command(cmd: Command) Page {
             \\Private reviews stay with the receiving project. For work, history
             \\includes the stage of each revision, claims and check reports.
             \\After removal use the full ID for history and saved revisions.
+            \\Use --revision to read one saved record. It preserves the recorded
+            \\links and actions. Omit --revision to check current assessments,
+            \\replacements, file changes and unmet prerequisites.
             \\
             \\With --references, use PROJECT/ID to find qualified mentions in
             \\this checkout. Use --tool and --dependency to compare versions.
