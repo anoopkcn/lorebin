@@ -87,11 +87,15 @@ function writeProject(dir, records) {
   return ids
 }
 
-function extractProject(dir, part = '.lorebin') {
+function archiveProject(dir, revision, part = '.lorebin') {
   fs.mkdirSync(dir, {recursive: true})
-  const importedAt = new Date(execFileSync('git', ['-C', root, 'show', '-s', '--format=%cI', project.revision], {encoding: 'utf8'}).trim()).toISOString()
-  const archive = execFileSync('git', ['-C', root, 'archive', project.revision, part], {maxBuffer: 1 << 28})
+  const archive = execFileSync('git', ['-C', root, 'archive', revision, part], {maxBuffer: 1 << 28})
   execFileSync('tar', ['-xf', '-', '-C', dir], {input: archive})
+}
+
+function extractProject(dir, part = '.lorebin') {
+  archiveProject(dir, project.revision, part)
+  const importedAt = new Date(execFileSync('git', ['-C', root, 'show', '-s', '--format=%cI', project.revision], {encoding: 'utf8'}).trim()).toISOString()
   const base = path.join(dir, '.lorebin/records')
   for (const id of fs.readdirSync(base)) {
     const file = path.join(base, id, 'RECORD.md')
@@ -125,4 +129,4 @@ function checkCases(cases) {
   }
 }
 
-module.exports = {project, flat, mistype, projectCases, engineeringCases, initProject, writeRecord, writeProject, extractProject, filler, checkCases}
+module.exports = {project, flat, mistype, projectCases, engineeringCases, initProject, writeRecord, writeProject, archiveProject, extractProject, filler, checkCases}

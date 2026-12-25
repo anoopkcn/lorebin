@@ -139,6 +139,25 @@ The following tables use the second build. The benchmark scores the retrieved re
 | Question only, open half | 8/29 | 13/22 | 3/20 | 7/96 | 13/70 |
 | Question only, held-out half | 19/87 | 19/25 | 11/28 | 16/129 | 19/44 |
 
+### Fresh evidence questions
+
+The [new open set](../README.md#fresh-evidence-questions-for-0210) uses Lorebin 0.20.2 from `6049d422`, built with Zig 0.17.1 in `ReleaseSafe` mode. With the starting record given, the trace found all the required records for eight of eight invented questions with intact links. Removing one needed link from each case left no complete answers. Each row counts answers and unrelated records across eight questions.
+
+| Variant | Start | Complete | Exact | Unrelated records |
+| --- | --- | ---: | ---: | ---: |
+| Intact links | Given | 8 | 8 | 0 |
+| Intact links | Search | 7 | 7 | 0 |
+| Missing link | Given | 0 | 0 | 0 |
+| Missing link | Search | 0 | 0 | 0 |
+| Added citation | Given | 8 | 8 | 0 |
+| Added citation | Search | 7 | 7 | 0 |
+| Missing link and added citation | Given | 0 | 0 | 7 |
+| Missing link and added citation | Search | 0 | 0 | 6 |
+| Project snapshot | Given | 6 | 6 | 12 |
+| Project snapshot | Search | 6 | 6 | 12 |
+
+Both project misses concern the rule for silent record mistakes. Its citation points to an earlier revision of the evidence. The later assessment of the rule appears under reasons, while the follow-up question asks for effects. All 12 unrelated records came from the question about the original decision.
+
 ## Typed links
 
 With every link removed, `recall --expand` found all the needed records for 30 of 44 held-out questions. Ordinary recall with six matches did so for 21. Expansion gained ten complete answers and lost one. It returned 145 unrelated records across those questions, down from 176 with six matches. With the original links, ordinary recall found complete evidence for 34 questions.

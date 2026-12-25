@@ -137,6 +137,22 @@ The answer key follows what the [trace cases](cases/trace.json) say, not how the
 
 In the "question only" rows the starting memory is unknown. Both Lorebin methods use the same first search result, and the link method takes the first BM25 result. The benchmark supplies the question type even in these rows. It does not measure whether an agent chooses the right direction. With `--baseline`, the regression check compares the default traces of the two builds. It also compares `--follow` results when both builds support the option.
 
+#### Fresh evidence questions for 0.21.0
+
+Use the [open questions](cases/evidence/open.json) to investigate missing evidence. The [runner](offline/evidence.cjs) defaults to this set. From the repository root, build the CLI and run the following command.
+
+```sh
+node benchmark/offline/evidence.cjs --out zig-out/evidence.json
+```
+
+Pass `--lorebin PATH` to test another build. The JSON includes the binary and case hashes, the expected and selected starting IDs and the trace for each question. Leave `--held` for the final comparison in `v021-compare`. The usual benchmark and tests never score the reserved questions.
+
+Each set has eight questions about the records at `6049d422` and eight about an invented project. The project snapshot keeps the committed Markdown intact. The invented records keep the same text across four variants. We remove one needed link, add a `source` citation to an unrelated record on the same topic, do both or do neither.
+
+The runner supplies the direction and traces up to five steps. It starts at the given record or the first local search result. A search hit can itself supply evidence. The scorer counts each record once per question, excluding the given record and optional records. A complete answer contains all required records. An exact answer also has no unrelated records.
+
+Compare each condition with the [0.20.2 baseline](offline/RESULTS.md#fresh-evidence-questions).
+
 ### Typed links
 
 This area uses [five invented projects](cases/typed) with 60 memories each. They use the four memory types and the links between them, such as a rule that `assumes` a fact or a note that `supports` it. Each project has 22 answerable questions and 2 that no memory answers. We tuned Lorebin on three projects. The other two are marked `held` and were scored once, after the design was final.

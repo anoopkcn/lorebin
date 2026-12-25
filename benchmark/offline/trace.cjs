@@ -13,8 +13,8 @@ function variants(question) {
   return question.kind === 'current' ? common : [...common, 'cited', 'misleading']
 }
 
-function linksFor({drop, wrong}, variant) {
-  const links = cases.records.flatMap(record => record.links.map(link => [record.key, ...link]))
+function linksFor({drop, wrong}, variant, records = cases.records) {
+  const links = records.flatMap(record => record.links.map(link => [record.key, ...link]))
   if (variant === 'wrong') return [...links, wrong]
   if (variant === 'clean') return links
   const missing = links.filter(([source, , target]) => source !== drop[0] || target !== drop[1])
@@ -94,6 +94,16 @@ function answer(item, binaries, dir, home) {
   }))
 }
 
+function writeVariant(dir, records, question, variant) {
+  const links = linksFor(question, variant, records)
+  const ids = writeProject(dir, records.map(record => ({...record, links: links.filter(([source]) => source === record.key).map(([, ...link]) => link)})))
+  const key = name => {
+    assert(ids.has(name), 'Unknown memory: ' + name)
+    return ids.get(name)
+  }
+  return {...question, variant, set: 'invented', start: key(question.start), needs: question.needs.map(key), optional: question.optional?.map(key)}
+}
+
 function trace(builds, withTemp) {
   const binaries = builds.map(([name, binary]) => {
     const supported = execFileSync(binary, ['show', '--trace', '--help'], {encoding: 'utf8'}).includes('--follow')
@@ -101,10 +111,7 @@ function trace(builds, withTemp) {
   })
   const rows = cases.questions.flatMap(question => variants(question).flatMap(variant => withTemp(home => {
     const dir = path.join(home, 'project')
-    const links = linksFor(question, variant)
-    const ids = writeProject(dir, cases.records.map(record => ({...record, links: links.filter(([source]) => source === record.key).map(([, ...link]) => link)})))
-    const [start, ...needs] = [question.start, ...question.needs].map(key => ids.get(key))
-    const item = {...question, variant, set: 'invented', start, needs}
+    const item = writeVariant(dir, cases.records, question, variant)
     return answer(item, binaries, dir, home)
   })))
   return [...rows, ...withTemp(home => {
@@ -114,4 +121,4 @@ function trace(builds, withTemp) {
   })]
 }
 
-module.exports = {cases, linksFor, followLinks, lorebinTrace, grade, trace}
+module.exports = {cases, linksFor, followLinks, lorebinTrace, grade, writeVariant, trace}

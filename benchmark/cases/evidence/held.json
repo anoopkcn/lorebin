@@ -1,0 +1,44 @@
+{
+  "project": [
+    {"id": "protocol-origin", "kind": "why", "start": "pke6q2bn4tbt", "question": "Which earlier reader experiment defined the assessment scopes later checked against the Lorebin CLI?", "needs": ["apzr7dwghhm3"], "optional": ["6z8y1cv025gn"]},
+    {"id": "protocol-followup", "kind": "affects", "start": "6z8y1cv025gn", "question": "After we named the standard Temporal Memory Protocol, where did we test its draft reader and the CLI separately?", "needs": ["apzr7dwghhm3", "pke6q2bn4tbt"]},
+    {"id": "notice-origin", "kind": "why", "start": "y20kcjcfptxn", "question": "What earlier sessions showed the hook could load the skill yet still miss the task before we added the symptom search notice?", "needs": ["a6pzwsssbe54", "w16tszde0ebn"], "optional": ["86bvg9jrrbz1", "ydpykmmmjkf6"]},
+    {"id": "notice-followup", "kind": "affects", "start": "w16tszde0ebn", "question": "After Sonnet loaded the skill before editing with the hook, what two later trials measured finding the task when saving findings and then searching by symptom?", "needs": ["a6pzwsssbe54", "y20kcjcfptxn"], "optional": ["86bvg9jrrbz1"]},
+    {"id": "commands-origin", "kind": "why", "start": "nyybrdqtt1b3", "question": "Which earlier workflow comparisons measured the shorter guide and then the revised guide before we tested explicit queue examples with prepared commands?", "needs": ["7cw2cjfcs0mc", "n4hqcqgj381x"], "optional": ["thzb7rmhm3jm"]},
+    {"id": "commands-followup", "kind": "affects", "start": "n4hqcqgj381x", "question": "Which comparisons followed the 26 of 36 workflow result and tested reworded requests and the value of command examples?", "needs": ["7cw2cjfcs0mc", "nyybrdqtt1b3"]},
+    {"id": "verification-origin", "kind": "why", "start": "jsved8g6t5ec", "question": "Where did we measure how much time recall spent waiting for Git before saving file hashes?", "needs": ["t8pve57j358b"], "optional": ["8z90c28yemj8"]},
+    {"id": "verification-followup", "kind": "affects", "start": "t8pve57j358b", "question": "Which two later measurements addressed recall time by speeding up file verification and reusing rankings?", "needs": ["jsved8g6t5ec", "xjp8m8nhgr65"]}
+  ],
+  "records": [
+    {"key": "seed-weigh", "type": "note", "title": "The field scale rounded 18 seed weights to zero", "text": "Each packet held one tenth of a gram. The scale displayed whole grams.", "links": []},
+    {"key": "seed-floor", "type": "fact", "title": "Individual seed packets fall below field scale resolution", "text": "The zero readings on the seed trial came from rounding.", "links": [["based-on", "seed-weigh"]]},
+    {"key": "seed-rule", "type": "rule", "title": "Weigh groups of fifty seed packets", "text": "Combine packets to exceed the resolution limit, then divide the result by fifty.", "links": [["assumes", "seed-floor"]]},
+    {"key": "seed-form", "type": "task", "title": "Change the field form to accept group weights", "text": "Use the approved group size to calculate each seed packet weight.", "links": [["implements", "seed-rule"]]},
+    {"key": "seed-empty", "type": "note", "title": "Lab scale reported zero for 18 blank packets", "text": "The lab calibration run used empty packets after subtracting their weight.", "links": []},
+    {"key": "bays-audit", "type": "note", "title": "Two vans shared bay nine at dusk", "text": "The last afternoon booking overlapped the first evening slot by five minutes.", "links": [["supports", "bays-touch"]]},
+    {"key": "bays-touch", "type": "fact", "title": "Bay bookings include both end times", "text": "At shift changes two bookings for one bay can overlap. The dusk collision was the first report.", "links": [["guides", "bays-cut"]]},
+    {"key": "bays-cut", "type": "task", "title": "Make bay booking end times exclusive", "text": "Allow the next shift to begin exactly when the last van leaves.", "links": []},
+    {"key": "bays-kiosk", "type": "task", "title": "Enable the evening shift on the booking kiosk", "text": "The bay boundary fix has to ship before drivers book at the kiosk.", "links": [["requires", "bays-cut"]]},
+    {"key": "bays-sign", "type": "task", "title": "Update evening shift times on the bay sign", "text": "Replace a faded sign in the parking area. The parking sign does not control bookings.", "links": []},
+    {"key": "linen-load", "type": "note", "title": "The archive scanner tore two folded linen charts", "text": "Both folds snagged on the feed roller in the trial.", "links": []},
+    {"key": "linen-budget", "type": "fact", "title": "The flatbed supports the full size of each linen chart", "text": "Every folded chart fits when unfolded on the glass.", "links": []},
+    {"key": "linen-rule", "type": "rule", "title": "Use the flatbed for folded linen charts", "text": "The charts fit and this avoids putting folds through the rollers.", "links": [["based-on", "linen-load"], ["assumes", "linen-budget"]]},
+    {"key": "linen-route", "type": "task", "title": "Route folded charts to the flatbed queue", "text": "Implement the decision for the archive scanning team.", "links": [["implements", "linen-rule"]]},
+    {"key": "linen-book", "type": "note", "title": "The archive scanner tore a linen book cover", "text": "An adhesive stain stuck the cover to a cleaning pad before the feed roller moved.", "links": []},
+    {"key": "choir-run", "type": "note", "title": "The choir rehearsal stream drifted by 90 milliseconds", "text": "Only the remote monitor lagged after a minute of playback.", "links": [["supports", "choir-clock"]]},
+    {"key": "choir-clock", "type": "fact", "title": "The remote monitor ignores the choir master clock", "text": "The rehearsal measurements show the monitor drifting out of time.", "links": []},
+    {"key": "choir-rule", "type": "rule", "title": "Resync the remote monitor between choir pieces", "text": "The local monitor obeys the master clock and needs no correction.", "links": [["assumes", "choir-clock"]]},
+    {"key": "choir-marker", "type": "task", "title": "Add a choir resync marker at each break", "text": "Send the correction to the remote monitor between pieces as agreed.", "links": [["implements", "choir-rule"]]},
+    {"key": "choir-volume", "type": "task", "title": "Reduce the remote choir monitor volume", "text": "Several singers asked for quieter playback. Timing is unaffected.", "links": []}
+  ],
+  "questions": [
+    {"id": "seed-why", "kind": "why", "start": "seed-rule", "question": "Which limitation and trial led us to weigh groups of fifty seed packets?", "needs": ["seed-floor", "seed-weigh"], "drop": ["seed-floor", "seed-weigh"], "wrong": ["seed-floor", "source", "seed-empty"]},
+    {"id": "seed-effects", "kind": "affects", "start": "seed-floor", "question": "What grouping decision and field form work change if we replace the low resolution scale?", "needs": ["seed-rule", "seed-form"], "drop": ["seed-form", "seed-rule"], "wrong": ["seed-empty", "source", "seed-rule"]},
+    {"id": "bays-why", "kind": "why", "start": "bays-kiosk", "question": "What blocks evening bookings at the kiosk and which collision exposed the scheduling problem?", "needs": ["bays-cut", "bays-touch", "bays-audit"], "drop": ["bays-kiosk", "bays-cut"], "wrong": ["bays-kiosk", "source", "bays-sign"]},
+    {"id": "bays-effects", "kind": "affects", "start": "bays-touch", "question": "Which fix and kiosk feature depend on whether bay bookings include the end time?", "needs": ["bays-cut", "bays-kiosk"], "drop": ["bays-touch", "bays-cut"], "wrong": ["bays-sign", "source", "bays-touch"]},
+    {"id": "linen-why", "kind": "why", "start": "linen-rule", "question": "Which damage report and size constraint explain our choice of a flatbed for folded charts?", "needs": ["linen-load", "linen-budget"], "drop": ["linen-rule", "linen-budget"], "wrong": ["linen-rule", "source", "linen-book"]},
+    {"id": "linen-effects", "kind": "affects", "start": "linen-load", "question": "If the archive scanner never tore those folded charts, what policy and routing assignment need reconsideration?", "needs": ["linen-rule", "linen-route"], "drop": ["linen-rule", "linen-load"], "wrong": ["linen-book", "source", "linen-load"]},
+    {"id": "choir-why", "kind": "why", "start": "choir-marker", "question": "What decision, timing issue and rehearsal result led us to add resync markers?", "needs": ["choir-rule", "choir-clock", "choir-run"], "drop": ["choir-run", "choir-clock"], "wrong": ["choir-clock", "source", "choir-volume"]},
+    {"id": "choir-effects", "kind": "affects", "start": "choir-run", "question": "If the choir rehearsal drift measurement was wrong, what finding, decision and implementation task depend on it?", "needs": ["choir-clock", "choir-rule", "choir-marker"], "drop": ["choir-run", "choir-clock"], "wrong": ["choir-volume", "source", "choir-run"]}
+  ]
+}

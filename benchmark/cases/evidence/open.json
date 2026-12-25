@@ -1,0 +1,44 @@
+{
+  "project": [
+    {"id": "checks-why", "kind": "why", "start": "dgjskmsb1600", "question": "Which silent record errors and earlier link policy led us to check mistakes without adding more verbs?", "needs": ["j8vm9y4v7dsm", "7yrhfm961h9w"], "optional": ["b8j81jbhndbk", "b9hbs47fz8t1"]},
+    {"id": "checks-followup", "kind": "affects", "start": "dgjskmsb1600", "question": "Where did we measure which misspellings and exceptions still slip through the checks for silent record mistakes?", "needs": ["xx0x6g4xkdh2"]},
+    {"id": "trace-reasons", "kind": "why", "start": "w23psa0v429x", "question": "Why did focused traces start returning direct source citations? Find the earlier measurements for typed links and tracing in one direction.", "needs": ["ktp7gd47ssay", "rqe15vm049cn"], "optional": ["7yrhfm961h9w"]},
+    {"id": "trace-followup", "kind": "affects", "start": "51kb7y7796hn", "question": "What did we try after traces found all ten project answers with too many extras? Include both pruning and the attempt to suggest missing links.", "needs": ["ehwzsqcpjdee", "aj5cyjg1hv2n"]},
+    {"id": "expand-origin", "kind": "why", "start": "3whd9jq6crfx", "question": "Which earlier experiment established the benefit of linked memories before the local expansion test stripped out every link?", "needs": ["rpjk6xrw1gm3"]},
+    {"id": "expand-followup", "kind": "affects", "start": "rpjk6xrw1gm3", "question": "We found that showing linked memories improved complete answers. Which follow-up measured what happens when those links are gone?", "needs": ["3whd9jq6crfx"]},
+    {"id": "warnings-origin", "kind": "why", "start": "qhq5e57h4tax", "question": "Which previous weak match tests of individual words and word pairs left room for the missing name and phrase check?", "needs": ["59kq1by7pz1c", "cmg1ybby4tyd"], "optional": ["1g7yyg9brr7p", "f5h1pxfa406x"]},
+    {"id": "warnings-followup", "kind": "affects", "start": "1g7yyg9brr7p", "question": "After the coverage cutoff silenced thirteen real questions, which warning experiments tested word overlap, pairs and missing names?", "needs": ["59kq1by7pz1c", "cmg1ybby4tyd", "qhq5e57h4tax"]}
+  ],
+  "records": [
+    {"key": "tide-sample", "type": "note", "title": "Pier 3 gauge recorded seven duplicate readings", "text": "During the spring tide every retry repeated the depth sample in the raw log.", "links": [["supports", "tide-retry"]]},
+    {"key": "tide-retry", "type": "fact", "title": "Gauge retries reuse the original sample number", "text": "Pier 3 repeats the same number even when the gateway time changes.", "links": []},
+    {"key": "tide-rule", "type": "rule", "title": "Deduplicate tide readings by gauge and sample number", "text": "The pair survives a retry. The arrival time does not.", "links": [["assumes", "tide-retry"]]},
+    {"key": "tide-loader", "type": "task", "title": "Change the pier loader to discard duplicate tide readings", "text": "Use the approved gauge and sample number pair when inserting depth readings.", "links": [["implements", "tide-rule"]]},
+    {"key": "tide-clock", "type": "note", "title": "Pier 3 gateway had seven duplicate clock events", "text": "These clock resets affected the maintenance log only. No gauge samples were sent.", "links": []},
+    {"key": "label-sample", "type": "note", "title": "Three bins went to the wrong aisle on Tuesday", "text": "The thermal printer omitted the first zero on each aisle label.", "links": []},
+    {"key": "label-width", "type": "fact", "title": "The thermal printer strips leading zeros from numeric aisle codes", "text": "The Tuesday bin audit traced each routing error to numeric mode.", "links": [["based-on", "label-sample"], ["guides", "label-text"]]},
+    {"key": "label-text", "type": "task", "title": "Print aisle codes in text mode", "text": "Preserve leading zeros on the bin labels before resuming the sorter.", "links": []},
+    {"key": "label-start", "type": "task", "title": "Restart the bin sorter", "text": "Wait for the thermal printer change so the bins reach the right aisle.", "links": [["requires", "label-text"]]},
+    {"key": "label-laser", "type": "task", "title": "Replace the aisle label printer at reception", "text": "The laser printer at reception needs a new feed roller. It prints visitor passes.", "links": []},
+    {"key": "font-sample", "type": "note", "title": "Proof sheets with a remote font lost seventeen glyphs", "text": "The offline print job could not fetch the map legend typeface.", "links": []},
+    {"key": "font-limit", "type": "fact", "title": "Map proof sheets must render offline", "text": "The plotter has no connection to the font server.", "links": []},
+    {"key": "font-rule", "type": "rule", "title": "Embed the legend font in map proof sheets", "text": "Preserve every glyph on the isolated plotter even if this enlarges the sheet.", "links": [["assumes", "font-limit"], ["based-on", "font-sample"]]},
+    {"key": "font-build", "type": "task", "title": "Package the legend typeface with the proof generator", "text": "The map export job must include the embedded font.", "links": [["implements", "font-rule"]]},
+    {"key": "font-site", "type": "note", "title": "Map legend font loaded slowly on the public site", "text": "Only the interactive web map requests a remote font on page load.", "links": []},
+    {"key": "relay-run", "type": "note", "title": "North relay dropped alarms after midnight", "text": "The overnight test lost 12 alerts during the daily channel switch.", "links": [["supports", "relay-loss"]]},
+    {"key": "relay-loss", "type": "fact", "title": "North relay clears its buffer at the channel switch", "text": "Pending alerts disappear at midnight unless the sender holds a copy.", "links": []},
+    {"key": "relay-rule", "type": "rule", "title": "Keep alarm copies through the midnight switch", "text": "Retain alerts at the sender until the north relay confirms receipt.", "links": [["assumes", "relay-loss"]]},
+    {"key": "relay-copy", "type": "task", "title": "Queue north alarms at the sender", "text": "Keep a local copy across the switch as agreed.", "links": [["implements", "relay-rule"]]},
+    {"key": "relay-light", "type": "task", "title": "Restore the midnight alarm light on the north relay", "text": "Only the indicator bulb is faulty. It has no connection to alarm delivery.", "links": []}
+  ],
+  "questions": [
+    {"id": "tide-why", "kind": "why", "start": "tide-rule", "question": "Which gauge behavior and pier observation explain the tide deduplication key?", "needs": ["tide-retry", "tide-sample"], "drop": ["tide-sample", "tide-retry"], "wrong": ["tide-retry", "source", "tide-clock"]},
+    {"id": "tide-effects", "kind": "affects", "start": "tide-retry", "question": "What rule and loader change rely on gauge retries keeping the same sample number?", "needs": ["tide-rule", "tide-loader"], "drop": ["tide-rule", "tide-retry"], "wrong": ["tide-clock", "source", "tide-retry"]},
+    {"id": "sorter-why", "kind": "why", "start": "label-start", "question": "What blocks restarting the bin sorter and what incident showed the need for the printer change?", "needs": ["label-text", "label-width", "label-sample"], "drop": ["label-width", "label-text"], "wrong": ["label-text", "source", "label-laser"]},
+    {"id": "sorter-effects", "kind": "affects", "start": "label-width", "question": "If the thermal printer now retains leading zeros, which print task and restart depend on that behavior?", "needs": ["label-text", "label-start"], "drop": ["label-start", "label-text"], "wrong": ["label-laser", "source", "label-text"]},
+    {"id": "font-why", "kind": "why", "start": "font-rule", "question": "Which operating constraint and failed proof led us to embed the map legend font?", "needs": ["font-limit", "font-sample"], "drop": ["font-rule", "font-sample"], "wrong": ["font-rule", "source", "font-site"]},
+    {"id": "font-effects", "kind": "affects", "start": "font-sample", "question": "If the missing glyphs on the proof sheets were a counting error, what decision and work should we revisit?", "needs": ["font-rule", "font-build"], "drop": ["font-rule", "font-sample"], "wrong": ["font-site", "source", "font-sample"]},
+    {"id": "alarms-why", "kind": "why", "start": "relay-copy", "question": "What policy and evidence prompted queueing north alarms at the sender?", "needs": ["relay-rule", "relay-loss", "relay-run"], "drop": ["relay-copy", "relay-rule"], "wrong": ["relay-copy", "source", "relay-light"]},
+    {"id": "alarms-effects", "kind": "affects", "start": "relay-run", "question": "If the north relay overnight test used bad data, which conclusion, policy and sender task need another look?", "needs": ["relay-loss", "relay-rule", "relay-copy"], "drop": ["relay-rule", "relay-loss"], "wrong": ["relay-light", "source", "relay-loss"]}
+  ]
+}
