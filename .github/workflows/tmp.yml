@@ -1,0 +1,37 @@
+name: TMP conformance
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  conformance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check out the TMP 0.1.0 draft
+        uses: actions/checkout@v7
+        with:
+          repository: anoopkcn/temporal-memory-protocol
+          ref: db25a227a9e7b9f4b3aab51ae83c436012cbeabe
+          path: temporal-memory-protocol
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+      - run: zig build
+      - name: Check the built CLI against TMP
+        env:
+          LOREBIN_BIN: ${{ github.workspace }}/zig-out/bin/lorebin
+        run: node --test temporal-memory-protocol/implementations/check-lorebin.cjs

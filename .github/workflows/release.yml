@@ -9,6 +9,9 @@ permissions:
   contents: read
 
 jobs:
+  conformance:
+    uses: ./.github/workflows/tmp.yml
+
   build:
     runs-on: ubuntu-latest
     outputs:
@@ -93,7 +96,7 @@ jobs:
 
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [unix, windows]
+    needs: [conformance, unix, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write

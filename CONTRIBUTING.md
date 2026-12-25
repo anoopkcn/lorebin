@@ -83,6 +83,8 @@ zig build
 LOREBIN_BIN="$PWD/zig-out/bin/lorebin" node --test ../temporal-memory-protocol/implementations/check-lorebin.cjs
 ```
 
+The [TMP workflow](.github/workflows/tmp.yml) runs the same checks on pull requests, pushes to `main` and release candidates. When adopting a new draft, pin its full commit ID in the workflow and update the links in this guide, the [README](README.md) and the [website](website/docs/index.html).
+
 ## Package a release
 
 Set the version in `build.zig.zon` and fetch the previous release tag. On Linux or macOS, run the following command with `tar`, `zip`, `unzip` and `shasum` on your `PATH`.
@@ -95,7 +97,7 @@ This runs the tests and verifies the five archives in `zig-out/releases/`. The [
 
 To check a candidate without publishing, run the [Release workflow](.github/workflows/release.yml) manually on its branch. The build job tests the Linux x86-64 package. The other [hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) test Linux ARM64, both macOS packages and Windows x64. Review the results for each platform before tagging.
 
-Publishing requires a separate tag push. The tag must match the committed version prefixed with `v`. After the package checks pass, the tag workflow verifies the checksums again and publishes the five archives and `SHA256SUMS` on GitHub Releases.
+Publishing requires a separate tag push. The tag must match the committed version prefixed with `v`. After the package and TMP checks pass, the tag workflow verifies the checksums again and publishes the five archives and `SHA256SUMS` on GitHub Releases.
 
 ## Edit the website
 
