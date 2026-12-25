@@ -178,6 +178,7 @@ unknown: []const UnknownField = &.{},
 
 pub const Memory = struct {
     id: Str,
+    statement: Str,
     revision: ContentRevision,
     type: Kind,
     slug: ?Str,
@@ -194,6 +195,7 @@ pub const Memory = struct {
 
 pub fn memory(rec: Record, arena: mem.Allocator) !Memory {
     return .{
+        .statement = try rec.statementRevision(arena),
         .id = rec.summary.id,
         .revision = try rec.contentRevision(arena),
         .type = rec.summary.type,
@@ -231,10 +233,33 @@ pub fn recordRevision(rec: Record) RecordRevision {
 }
 
 pub fn contentRevision(rec: Record, arena: mem.Allocator) !ContentRevision {
+    return ContentRevision.init(try rec.digest(arena, false));
+}
+
+fn publication(rec: Record) ?Timeline.Action {
+    var it = mem.reverseIterator(rec.actions);
+    while (it.next()) |a| {
+        if (mem.eql(u8, a.action, "create") or (mem.eql(u8, a.action, "edit") and a.get("metadata") == null)) return a;
+    }
+    return null;
+}
+
+pub fn statementRevision(rec: Record, arena: mem.Allocator) !Str {
+    return rec.digest(arena, true);
+}
+
+fn digest(rec: Record, arena: mem.Allocator, statement: bool) !Str {
     var hash = std.crypto.hash.Blake3.init(.{});
+    if (statement) {
+        hash.update(rec.summary.id);
+        hash.update(if (rec.publication()) |a| a.id else "create");
+        hash.update("\x00");
+    }
     var offset: usize = 0;
     for (rec.properties) |prop| {
-        if (!mem.eql(u8, prop.key, "ACTION") and !mem.eql(u8, prop.key, "UPDATED") and !mem.eql(u8, prop.key, "STATUS") and !mem.eql(u8, prop.key, "VERIFIED")) continue;
+        const label = mem.eql(u8, prop.key, "TAGS") or mem.eql(u8, prop.key, "SLUG");
+        const activity = mem.eql(u8, prop.key, "ACTION") or mem.eql(u8, prop.key, "UPDATED") or mem.eql(u8, prop.key, "STATUS") or mem.eql(u8, prop.key, "VERIFIED");
+        if (!activity and !(statement and label)) continue;
         const pos = rec.positionOf(prop.span);
         hash.update(rec.text[offset..pos]);
         offset = pos + prop.span.len;
@@ -243,7 +268,7 @@ pub fn contentRevision(rec: Record, arena: mem.Allocator) !ContentRevision {
     hash.update(try rec.memoryBody(arena));
     var bytes: [32]u8 = undefined;
     hash.final(&bytes);
-    return ContentRevision.init(try arena.dupe(u8, &std.fmt.bytesToHex(bytes, .lower)));
+    return arena.dupe(u8, &std.fmt.bytesToHex(bytes, .lower));
 }
 
 pub fn ensureCreation(rec: Record, arena: mem.Allocator) !Record {

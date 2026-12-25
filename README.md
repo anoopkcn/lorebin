@@ -177,6 +177,8 @@ lorebin doctor --stale --tool zig=0.18.0
 
 Recording a check leaves planned actions open. Use `timeline ID --complete ACTION` to finish a plan you started.
 
+The JSON response from `timeline ID` distinguishes three revisions. Use `.result.record_revision` with `--revision` to reject a write after any intervening change. The `revision` field tracks the content a plan was created for. The `statement` field identifies the published meaning. Tags, slugs and later checks preserve that identity. Changing a claim and then changing it back creates a fresh statement.
+
 Commit the Markdown records and `.lorebin/id` with your code. After a pull, run `lorebin sync` to refresh the search index. Git does not share claims between worktrees. To coordinate multiple workers, use the same `--root DIR` for their queue commands or [join one host](https://lorebin.io/docs/#shared).
 
 ## Link memories and trace the impact of a change

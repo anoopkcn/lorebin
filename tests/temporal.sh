@@ -17,6 +17,12 @@ reject() {
 }
 run project --init >/dev/null
 task=$(run add 'Approve deletion' --require-check)
+statement=$(run timeline "$task" --json | jq -r '.result.statement')
+run edit "$task" --add-tag authorization >/dev/null
+test "$statement" = "$(run timeline "$task" --json | jq -r '.result.statement')"
+run edit "$task" --title 'Approve cleanup' >/dev/null
+run edit "$task" --title 'Approve deletion' >/dev/null
+test "$statement" != "$(run timeline "$task" --json | jq -r '.result.statement')"
 dependent=$(run add 'Clean up exports' --requires "$task")
 watch=$(run add 'Monitor the decision' --type note)
 plan=$(run timeline "$watch" --plan notify --closed "$task")

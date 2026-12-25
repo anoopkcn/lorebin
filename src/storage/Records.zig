@@ -97,6 +97,9 @@ fn edit(w: Writer, actor: Principal, old: ?Record, text: Str, verified: ?Str) !R
     const name: Str = if (verified != null) "verified" else "edit";
     var action = Record.Timeline.Action.event(try Project.newId(p.arena, p.io), name, revision, .{ .at = rec.summary.updated, .actor = actor.name });
     try action.put(p.arena, "date", verified);
+    if (verified == null and eq(try prior.statementRevision(p.arena), try rec.statementRevision(p.arena))) {
+        try action.put(p.arena, "metadata", "true");
+    }
     const saved = try verification.moveFiles(base, p.arena, &action);
     return w.stage(prior, try saved.withAction(p.arena, action), .unclaimed);
 }

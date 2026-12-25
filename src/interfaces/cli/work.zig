@@ -51,7 +51,7 @@ fn runTimeline(client: Session, args: *Args, out: Output) !void {
     if (reply.attempt) |lease| timeline.claim = .{ .id = lease.id, .actor = lease.actor, .expires = lease.expires };
     if (out.json) {
         const actions = try @import("access.zig").actions(client.init, reply.actions);
-        return out.result(.{ .memory_id = timeline.memory_id, .revision = timeline.revision, .actions = timeline.actions, .claim = timeline.claim, .available_actions = actions.available_actions, .blocked_actions = actions.blocked_actions });
+        return out.result(.{ .memory_id = timeline.memory_id, .revision = timeline.revision, .statement = timeline.statement, .record_revision = rec.summary.revision, .disposition = rec.summary.disposition, .actions = timeline.actions, .claim = timeline.claim, .available_actions = actions.available_actions, .blocked_actions = actions.blocked_actions });
     }
     const w = out.term.writer;
     if (timeline.claim) |lease| {

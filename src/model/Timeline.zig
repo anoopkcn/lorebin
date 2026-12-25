@@ -8,6 +8,7 @@ const mem = std.mem;
 const Str = []const u8;
 
 memory_id: Str,
+statement: Str,
 revision: Str,
 actions: []const Action,
 claim: ?Lease = null,
@@ -284,12 +285,13 @@ pub fn managed(name: Str) bool {
 
 pub fn fromRecord(arena: mem.Allocator, rec: Record) !Timeline {
     const rev = try rec.contentRevision(arena);
-    const timeline = Timeline{ .memory_id = rec.summary.id, .revision = rev.bytes, .actions = rec.actions };
+    var timeline = Timeline{ .memory_id = rec.summary.id, .statement = try rec.statementRevision(arena), .revision = rev.bytes, .actions = rec.actions };
     if (rec.actions.len > 0 and mem.eql(u8, rec.actions[0].action, "create")) return timeline;
     const actions = try arena.alloc(Action, rec.actions.len + 1);
     actions[0] = try creation(arena, rec, null);
     @memcpy(actions[1..], rec.actions);
-    return .{ .memory_id = rec.summary.id, .revision = rev.bytes, .actions = actions };
+    timeline.actions = actions;
+    return timeline;
 }
 
 pub fn creation(arena: mem.Allocator, rec: Record, actor: ?Str) !Action {
