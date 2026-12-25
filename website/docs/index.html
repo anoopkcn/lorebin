@@ -11,7 +11,6 @@
   <script src="../theme.js?v=1"></script>
   <link rel="stylesheet" href="../style.css?v=64">
   <script defer src="navigation.js?v=5"></script>
-  <script defer src="relations.js?v=2"></script>
   <script defer src="../copy.js?v=2"></script>
 </head>
 <body>
@@ -101,16 +100,6 @@
 
       <h2 id="relations">Relations</h2>
       <p>A relation is a link you can read as a sentence. In <code>lorebin link SOURCE TARGET</code>, the first memory is the subject of that sentence. Lorebin chooses the verb from the two types.</p>
-      <fieldset class="relation-picker" hidden>
-        <legend class="hidden">Try two memory types</legend>
-        <div>
-          <select aria-label="Source type"></select>
-          <strong aria-live="polite"></strong>
-          <select aria-label="Target type"></select>
-          <button type="button">Reverse</button>
-        </div>
-        <output></output>
-      </fieldset>
       <p>Read across the source row to the target column to find the default verb for any pair of types.</p>
       <div class="matrix" role="region" aria-label="Default relation verbs by source and target type" tabindex="0">
         <table>
@@ -118,31 +107,31 @@
           <tbody>
             <tr>
               <th scope="row">Rule</th>
-              <td data-example="The rule to log every skipped row adds to the rule that imports must never lose data silently. Both apply.">extends</td>
-              <td data-example="A release rule requires the team to run a CSV memory test before shipping.">mandates</td>
-              <td data-example="The team caps batches at 1,000 because it expects a batch of 2,000 to exceed the worker's memory budget.">assumes</td>
-              <td data-example="The 1,000-row limit applies to the import recorded in the run log.">governs</td>
+              <td>extends</td>
+              <td>mandates</td>
+              <td>assumes</td>
+              <td>governs</td>
             </tr>
             <tr>
               <th scope="row">Task</th>
-              <td data-example="The task to split large imports puts the 1,000-row limit into effect.">implements</td>
-              <td data-example="The release task must wait until the team closes the task to fix lost rows.">requires</td>
-              <td data-example="The task is to check whether a batch of 2,000 rows still exceeds 256 MiB.">tests</td>
-              <td data-example="The task to benchmark the importer produced a note with the peak memory readings.">produces</td>
+              <td>implements</td>
+              <td>requires</td>
+              <td>tests</td>
+              <td>produces</td>
             </tr>
             <tr>
               <th scope="row">Fact</th>
-              <td data-example="The team considered the worker's memory budget when it chose the batch size.">informs</td>
-              <td data-example="Knowing that the importer holds a whole batch in memory tells the developer where to start reducing memory use.">guides</td>
-              <td data-example="The importer holds every row until the batch ends. A second fact adds that this applies only when validation is on.">qualifies</td>
-              <td data-example="The importer keeps every row until the batch ends. That accounts for the higher peak in the larger test.">explains</td>
+              <td>informs</td>
+              <td>guides</td>
+              <td>qualifies</td>
+              <td>explains</td>
             </tr>
             <tr>
               <th scope="row">Note</th>
-              <td data-example="A run report compares the largest batch it saw with the approved 1,000-row limit.">assesses</td>
-              <td data-example="The report of a missing row led someone to open a task to fix the importer.">prompts</td>
-              <td data-example="The measured peak of 352 MiB backs up the conclusion that 2,000 rows exceed the 256 MiB budget.">supports</td>
-              <td data-example="A second run measured peak memory again. The note is linked to the first run whether or not the readings agree.">revisits</td>
+              <td>assesses</td>
+              <td>prompts</td>
+              <td>supports</td>
+              <td>revisits</td>
             </tr>
           </tbody>
         </table>
