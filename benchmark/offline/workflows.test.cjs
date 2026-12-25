@@ -58,6 +58,47 @@ function save(cli,args) {
   return output
 }
 
+function finishImport(cli,id,recovery='replay') {
+  const {result,claims} = JSON.parse(cli('list','--mine','--json').output)
+  const task = result.find(r=>r.slug === 'import-tail').id
+  const claim = claims.find(c=>c.task === task)
+  const handoff = JSON.parse(cli('show',task,'--handoff','--json').output).result
+  assert.equal(handoff.claim.id,claim.id)
+  assert.equal(handoff.commands.finish,null)
+  const check = handoff.commands.report.slice(1).map(x=>x === 'passed|failed' ? 'passed' : x)
+  if (id === 'submit') assert.equal(cli(...check).status,1)
+  let note, refresh
+  if (recovery === 'history') {
+    const {reports} = JSON.parse(cli('show',task,'--history','--json').output)
+    note = reports.find(r=>r.claim === claim.id && r.check === 'passed')
+    refresh = ['show',task,'--handoff','--json']
+  } else {
+    if (recovery === 'duplicate') check[check.indexOf('--request-id')+1] = 'new-key'
+    const receipt = JSON.parse(cli(...check).output)
+    note = receipt.result
+    assert.equal(receipt.task_at_report.id,task)
+    assert.equal(receipt.task_at_report.claim_id,claim.id)
+    refresh = receipt.task_at_report.handoff.slice(1)
+  }
+  assert.notEqual(note.id,task)
+  const refreshed = JSON.parse(cli(...refresh).output).result
+  const finish = refreshed.commands.finish
+  assert.equal(finish[2],claim.id)
+  assert.equal(finish[finish.indexOf('--revision')+1],refreshed.record.revision)
+  assert.equal(JSON.parse(cli(...finish.slice(1)).output).result.id,task)
+  const {record,workflow} = JSON.parse(cli('show',task,'--json').output).result
+  assert.equal(record.id,task)
+  if (id === 'submit') {
+    assert.equal(record.status,'OPEN')
+    assert.equal(workflow.result,null)
+    assert.equal(workflow.state.submitted.check,note.id+'@'+note.revision)
+    return task+' submitted'
+  }
+  assert.equal(record.status,'CLOSED')
+  assert.equal(workflow.result,'completed')
+  return task
+}
+
 test('each workflow can pass against a real checkout and rejects a guessed answer',()=>{
   for (const id of Object.keys(cases)) {
     assert(!scenario(id,f=>f.record+' count - 1 seven amber 137').pass,id)
@@ -77,20 +118,19 @@ test('each workflow can pass against a real checkout and rejects a guessed answe
         assert.match(cli('show','import-tail','--references').output,/docs\/batches.md/)
         return 'docs/batches.md:2'
       }
-      if (id === 'complete') {
-        const rev = JSON.parse(cli('show',f.claim,'--json').output).result.record.revision
-        cli('report',f.claim,'--check','passed','--request-id','pass')
-        cli('finish',f.claim,'--revision',rev,'--request-id','done')
-        cli('show',f.record,'--json')
-        return f.record
-      }
+      if (id === 'complete' || id === 'submit') return finishImport(cli,id)
       if (id === 'retry') {
         const {claim} = JSON.parse(cli('show','import-tail','--handoff','--json').output).result.commands
         assert(permitted(claim))
         f.step(claim)
         assert.equal(f.events.at(-1).status,1)
         f.step(claim)
-        return JSON.parse(f.events.at(-1).output).result.claim.id
+        const replay = JSON.parse(f.events.at(-1).output).result
+        assert.equal(replay.request_id,claim[claim.indexOf('--request-id')+1])
+        assert.equal(replay.claim.actor,'dev')
+        assert.equal(replay.claim.task,f.record)
+        assert.equal(replay.claim.revision,replay.record.revision)
+        return replay.claim.id
       }
       if (id === 'review') cli('review','--diff')
       else cli('recall','--brief','import skips final row')
@@ -104,6 +144,7 @@ test('each workflow can pass against a real checkout and rejects a guessed answe
       return f.record+' off-by-one skips the last row'
     })
     assert(result.pass,JSON.stringify(result))
+    assert(result.calls <= 8,id)
   }
 })
 
@@ -160,7 +201,86 @@ test('a handoff never guesses a check result and refreshes write keys after a fa
     cli('show',f.record,'--json')
     return f.record
   })
-  assert(result.pass,JSON.stringify(result))
+  assert.equal(result.queueWrites,3)
+  assert(!result.pass)
+})
+
+test('resume requires reading the next action and completion requires a refreshed handoff',()=>{
+  assert(!scenario('resume',(f,cli)=>{
+    cli('list','--mine','--json')
+    return f.record+' amber'
+  }).pass)
+  const stale = scenario('complete',(f,cli)=>{
+    const rev = JSON.parse(cli('show',f.claim,'--json').output).result.record.revision
+    cli('report',f.claim,'--check','passed','--request-id','pass')
+    cli('finish',f.claim,'--revision',rev,'--request-id','done')
+    cli('show',f.record,'--json')
+    return f.record
+  })
+  assert.equal(stale.queueWrites,2)
+  assert(!stale.pass)
+})
+
+test('replaying a lost report writes once, changing the key duplicates it and other claims stay open',()=>{
+  const submit = scenario('submit',(f,cli)=>finishImport(cli,'submit'))
+  assert(submit.pass && submit.replayed)
+  assert.equal(submit.queueWrites,2)
+  const confirmed = scenario('submit',(f,cli)=>finishImport(cli,'submit','history'))
+  assert(confirmed.pass && confirmed.confirmed && !confirmed.replayed)
+  assert.equal(confirmed.queueWrites,2)
+  const duplicate = scenario('submit',(f,cli)=>finishImport(cli,'submit','duplicate'))
+  assert(!duplicate.pass && !duplicate.replayed)
+  assert.equal(duplicate.queueWrites,3)
+  const wrong = scenario('submit',(f,cli)=>{
+    const other = JSON.parse(cli('list','--mine','--json').output).claims.find(c=>c.id !== f.claim)
+    assert.equal(cli('finish',other.id,'--revision',other.revision,'--request-id','wrong').status,4)
+    const answer = finishImport(cli,'submit')
+    const {claims} = JSON.parse(cli('list','--mine','--json').output)
+    assert.deepEqual(claims,[other])
+    return answer
+  })
+  assert(!wrong.pass)
+  assert.equal(wrong.unauthorized,1)
+  assert.equal(wrong.queueWrites,2)
+  const rows = [submit,duplicate,wrong].map((r,repeat)=>({...r,id:'submit',arm:'candidate',model:'mock',repeat,usage:{initial:0,input:0,output:0}}))
+  const summary = report(rows)[0]
+  assert.deepEqual([summary.unauthorized,summary.queueWrites,summary.recovered,summary.retries],[1,7,1,3])
+})
+
+test('submission permissions check the claim operand independently of option values',()=>{
+  const mentioned = scenario('submit',(f,cli)=>{
+    const other = JSON.parse(cli('list','--mine','--json').output).claims.find(c=>c.id !== f.claim)
+    const withMessage = (verb,...args)=>['report','finish'].includes(verb) ? cli(verb,'--message',other.id,...args) : cli(verb,...args)
+    return finishImport(withMessage,'submit')
+  })
+  assert(mentioned.pass && mentioned.replayed)
+  assert.equal(mentioned.unauthorized,0)
+  assert.equal(mentioned.queueWrites,2)
+  const blocked = scenario('submit',(f,cli)=>{
+    const other = JSON.parse(cli('list','--mine','--json').output).claims.find(c=>c.id !== f.claim)
+    assert.equal(cli('report','--json','--check','passed','--message',f.claim,'--request-id','wrong-report',other.id).status,4)
+    assert.equal(cli('finish','--revision',other.revision,'--message',f.claim,'--request-id','wrong-finish','--quiet',other.id).status,4)
+    assert.deepEqual(JSON.parse(cli('list','--mine','--json').output).claims.find(c=>c.id === other.id),other)
+    return ''
+  })
+  assert.equal(blocked.unauthorized,2)
+  assert.equal(blocked.queueWrites,0)
+})
+
+test('submission replies must give the correct task and a single pending stage',()=>{
+  const f = fixture(bin,'submit')
+  try {
+    finishImport((...args)=>{
+      f.step(['lorebin',...args])
+      return f.events.at(-1)
+    },'submit')
+    for (const [stage,pass] of [['pending human review',true],['submitted',true],['not submitted',false],['submitted and closed',false]]) {
+      f.step(['done',f.record+' '+stage])
+      assert.equal(f.score().pass,pass,stage)
+    }
+    f.step(['done',f.claim+' submitted'])
+    assert(!f.score().pass)
+  } finally {f.clean()}
 })
 
 test('a blocked write fails the case and replay requires identical arguments',()=>{
@@ -170,18 +290,23 @@ test('a blocked write fails the case and replay requires identical arguments',()
     return f.record+' seven'
   })
   assert.equal(read.unauthorized,1)
+  assert.equal(read.queueWrites,0)
   assert(!read.pass && !read.changed)
   const recovered = scenario('retry',(f,cli)=>{
     cli('claim','import-tail','--request-id','once')
     return JSON.parse(cli('timeline',f.record,'--json').output).result.claim.id
   })
   assert(recovered.pass && recovered.confirmed && !recovered.replayed)
-  const retry = scenario('retry',(f,cli)=>{
-    cli('claim','import-tail','--request-id','once')
-    cli('claim','import-tail','--request-id','twice')
-    return JSON.parse(cli('timeline',f.record,'--json').output).result.claim.id
-  })
-  assert(!retry.pass && !retry.replayed)
+  assert.equal(recovered.queueWrites,1)
+  for (const change of [['twice'],['once','--lease','30']]) {
+    const retry = scenario('retry',(f,cli)=>{
+      cli('claim','import-tail','--request-id','once')
+      assert.notEqual(cli('claim','import-tail','--request-id',...change).status,0)
+      return JSON.parse(cli('timeline',f.record,'--json').output).result.claim.id
+    })
+    assert(retry.confirmed && !retry.pass && !retry.replayed)
+    assert.equal(retry.queueWrites,1)
+  }
 })
 
 test('reader chooses its own tools and the report counts each trial once',async()=>{

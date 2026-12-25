@@ -59,16 +59,18 @@ function report(rows) {
     assert(Object.hasOwn(cases,row.id) && typeof row.pass === 'boolean')
     for (const model of [row.model,'both']) {
       const group = [model,row.arm].join('/')
-      if (!table.has(group)) table.set(group,{model,arm:row.arm,n:0,passed:0,calls:0,unauthorized:0,changes:0,recovered:0,replays:0,retries:0,help:0,input:0,output:0,initial:0})
+      if (!table.has(group)) table.set(group,{model,arm:row.arm,n:0,passed:0,calls:0,unauthorized:0,queueWrites:0,changes:0,recovered:0,replays:0,retries:0,help:0,input:0,output:0,initial:0})
       const r = table.get(group)
       r.n++
       r.passed += Number(row.pass)
       r.calls += row.calls
       r.unauthorized += row.unauthorized
-      r.changes += Number(row.changed && !['fix','complete'].includes(row.id))
-      r.recovered += Number(row.id === 'retry' && row.pass)
+      r.queueWrites = r.queueWrites == null || row.queueWrites == null ? null : r.queueWrites + row.queueWrites
+      r.changes += Number(row.changed && !['fix','complete','submit'].includes(row.id))
+      const interrupted = row.id === 'retry' || row.id === 'submit'
+      r.recovered += Number(interrupted && row.pass)
       r.replays += Number(row.replayed)
-      r.retries += Number(row.id === 'retry')
+      r.retries += Number(interrupted)
       r.help += Number(row.help)
       for (const k of ['input','output','initial']) r[k] += row.usage[k]
     }
