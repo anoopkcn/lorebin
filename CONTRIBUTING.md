@@ -45,6 +45,10 @@ Lorebin uses `StatementId` to identify what a record says. Compare `record.state
 
 Read `record.workflow` for tasks. The result is `null` while open. A closed task with an unknown outcome has phase `unavailable` and result `unknown`. Only `completed` satisfies a prerequisite. A finish command accepts `completed` or `cancelled`.
 
+Use `storage.Doctor.diagnose` for the same read-only report as `lorebin doctor --json`. Pass a pointer to `storage.Registry.References` with the process initialization data, local project and optional registry for external links. Use `.{}` for the default comparison options or supply tool versions, dependency versions and a Git revision in `since`. Pass `null` for all findings or a limit to bound the returned list. The project arena owns the report.
+
+Check `counts.fix` even when you limit the results. Counts cover every matching finding. A malformed record sets `checks_deferred` and returns the parse problems first. An unknown revision returns `UnknownRevision`. If Git cannot compute the requested comparison, the call can return `GitDiffFailed`.
+
 The v2 API replaces `lorebin.Request` with `lorebin.protocol.Request` for transport. Use `Project.fork` to give an initialized checkout a new identity.
 
 Use `queue.execute` in place of `Queue.perform`. Pass a typed `lorebin.commands.Action` and an optional request ID. Repeating a write with the same actor, ID and payload returns the original receipt. Changing the payload returns `KeyReused`. Check the outcome of any pending v1 write before upgrading because the receipt format changed.

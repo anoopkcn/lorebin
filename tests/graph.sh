@@ -193,7 +193,7 @@ peer=$("$bin" add 'Another policy' --type rule --subject "$subject" --context dr
     .result | (.resolution | .status=="conflict" and .data==null and .ids==[]) and
     (.matches[0].record | [.id,.conflicts_with] | sort == ([$a,$b] | sort))' >/dev/null
 if "$bin" doctor --json >issues; then exit 1; fi
-jq -e '.result | length==1 and .[0].reason=="competing current rule"' issues >/dev/null
+jq -e '.result.findings | map(select(.level=="fix")) | length==1 and .[0].reason=="competing current rule"' issues >/dev/null
 merged=$("$bin" add 'Approved reconciliation' --type rule --subject "$subject" --context driver=2 --context lane=priority --data '{"limit":6}' --extends normal --supersedes "$peer" --supersedes priority)
 "$bin" show "$merged" --brief --json | jq -e '.result.record.conflicts_with == null' >/dev/null
 reject link priority "$merged" --supersedes

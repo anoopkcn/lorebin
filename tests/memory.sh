@@ -36,7 +36,7 @@ reject 2 recall --file ../settings
 reject 2 recall --line settings:1 --subject sender
 reject 2 recall --line settings:1 --context version=2
 reject 2 recall --line settings:1 --file settings
-reject 2 doctor --stale --now
+reject 2 doctor --now
 reject 2 add --type fact elsewhere --file ../settings
 reject 2 add --type finding broken --next later
 reject 2 add broken --type decision --evidence report

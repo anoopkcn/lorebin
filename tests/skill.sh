@@ -201,7 +201,7 @@ example handoff | jq -e --arg task "$task" --arg claim "$claim" '
 "$bin" show "$id" --trace >/dev/null
 "$bin" show "$id" --history >/dev/null
 "$bin" timeline "$id" | grep -q "$claim"
-"$bin" doctor --stale --tool zig=0.17.1 >/dev/null
+"$bin" doctor --tool zig=0.17.1 >/dev/null
 example handoff | jq -e .result.commands >active
 jq -e --arg claim "$claim" '.claim == null and .report[2] == $claim and .finish == null' active >/dev/null
 run_array active report >receipt

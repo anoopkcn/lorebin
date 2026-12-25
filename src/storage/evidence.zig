@@ -1,12 +1,6 @@
 const std = @import("std");
 const mem = std.mem;
-const sql = @import("sqlite");
-const sqlite = @import("sqlite.zig");
-const metadata = @import("../search/metadata.zig");
-const sync = @import("../search/sync.zig");
 const Project = @import("Project.zig");
-const Record = @import("../model/Record.zig");
-const ReplacementRows = @import("../search/ReplacementRows.zig");
 const verification = @import("verification.zig");
 
 const Str = []const u8;
@@ -217,7 +211,13 @@ pub fn assess(project: Project, env: Env, bases: []const Baseline, options: Opti
     return results;
 }
 
+pub const Changes = struct { since: ?Str, reports: []const Report };
+
 pub fn changed(project: Project, env: Env, bases: []const Baseline, options: Options) ![]const Report {
+    return (try changedWithRevision(project, env, bases, options)).reports;
+}
+
+pub fn changedWithRevision(project: Project, env: Env, bases: []const Baseline, options: Options) !Changes {
     const batch = try Batch.load(project, env, bases, options);
     var result: std.ArrayList(Report) = .empty;
     for (bases) |base| {
@@ -229,30 +229,7 @@ pub fn changed(project: Project, env: Env, bases: []const Baseline, options: Opt
         }
         try result.append(project.arena, report);
     }
-    return result.items;
-}
-
-fn verifiedRows(db: *sql.sqlite3, arena: mem.Allocator) ![]const Baseline {
-    const replacements = try ReplacementRows.readLinks(db, arena);
-    const stmt = try sqlite.prepare(db, "SELECT doc, id, status FROM records WHERE verified IS NOT NULL AND disposition IS NULL ORDER BY verified DESC, id");
-    defer _ = sql.sqlite3_finalize(stmt);
-    const rows = try metadata.Rows.init(db, metadata.selects);
-    defer rows.deinit();
-    var scratch = std.heap.ArenaAllocator.init(std.heap.page_allocator);
-    defer scratch.deinit();
-    var bases: std.ArrayList(Baseline) = .empty;
-    while (try sqlite.step(stmt)) {
-        if (Record.isUnapproved(try sqlite.optionalColumn(stmt, 2)) or replacements.forId(try sqlite.column(stmt, 1)).len > 0) continue;
-        _ = scratch.reset(.retain_capacity);
-        const record = try rows.read(scratch.allocator(), sql.sqlite3_column_int64(stmt, 0), false);
-        try bases.append(arena, try Baseline.fromRecord(arena, record));
-    }
-    return bases.items;
-}
-
-pub fn stale(project: Project, env: Env, options: Options) ![]const Report {
-    const bases = try sync.query([]const Baseline, project, verifiedRows, .{project.arena});
-    return changed(project, env, bases, options);
+    return .{ .since = batch.since, .reports = result.items };
 }
 
 test {

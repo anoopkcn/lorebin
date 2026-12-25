@@ -62,7 +62,8 @@ reject 2 local_bin add "Repeated flag" --inbox --inbox
 reject 2 local_bin list --inbox --inbox
 reject 2 local_bin list --outbox --outbox
 reject 2 local_bin project --status --list
-reject 2 local_bin doctor --stale --advice
+reject 2 local_bin doctor --advice
+reject 2 local_bin doctor --stale
 reject 2 local_bin timeline nowhere --verify --plan verify
 reject 2 local_bin show nowhere --evidence --now
 local_bin --help --all >help

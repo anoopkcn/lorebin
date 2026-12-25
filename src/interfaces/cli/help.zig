@@ -208,7 +208,6 @@ pub fn extras(cmd: Command) []const Extra {
             .{ .flag = "--evidence", .page = evidence },
             .{ .flag = "--trace", .page = trace },
         },
-        .doctor => &.{.{ .flag = "--stale", .page = stale }},
         else => &.{},
     };
 }
@@ -479,22 +478,10 @@ const trace = page("Follow links in both directions from one memory.", "show ID 
 const evidence = page("Compare a record's saved verification conditions.", "show ID --evidence", &versions,
     \\Read the saved check without changing the record. Files are compared
     \\with the content that was checked. Missing versions are unknown. Use
-    \\'doctor --stale' to find changed conditions across this checkout. After
+    \\'doctor' to find changed conditions across this checkout. After
     \\rerunning a check, use 'timeline ID --verify'.
     \\
     \\  lorebin show parser --evidence --tool zig=0.18.0
-);
-
-const stale = page("List local records with changed verification conditions.", "doctor --stale", &(versions ++ [_]Option{
-    .{ "--since REV", "Require an input that differs from REV" },
-    .{ "--limit N", "Return at most N records (default all)" },
-}),
-    \\Each record keeps its own baseline. The revision filter includes local
-    \\edits and excludes version-only changes. Omit the record ID.
-    \\Missing versions are unknown. Dates and file times are approximate.
-    \\Run 'lorebin sync' after editing Markdown outside Lorebin.
-    \\
-    \\  lorebin doctor --stale --since HEAD
 );
 
 fn suggestionAction(action: commands.Suggestion) Page {
@@ -1064,32 +1051,25 @@ pub fn command(cmd: Command) Page {
             \\  lorebin query "SELECT kind, count(*) FROM records GROUP BY kind"
             \\  lorebin query "SELECT name, sql FROM sqlite_schema WHERE type = 'table'"
         ),
-        .doctor => page("Check memory types, links, rule conflicts and task handoffs.", "doctor", &.{
-            .{ "--advice", "Include optional checks for evidence and review" },
-            .{ "--stale", "List records with changed verification conditions" },
-        },
-            \\Check each link verb and its properties against both memory types.
-            \\Use +contradicts on QUALIFIES and +constraint on ASSUMES. Use
-            \\+supersedes on EXTENDS, QUALIFIES or REVISITS when the subject
-            \\and conditions match. Run 'lorebin link --help' for the verb table.
-            \\Report duplicate slugs, missing targets, invalid prerequisites, cycles
-            \\and closed tasks with a nonempty Next step section. Flag unapproved
-            \\replacements and the old standalone property fields.
-            \\Flag current rules that replace the same earlier rule, even
-            \\through a chain of replacements. Also flag different values for
-            \\the same subject and conditions. Review the choices before resolving them.
-            \\Flag an exception whose data has different fields or types from the
-            \\rule it extends. Flag an unknown field that looks misspelled or
-            \\points to a record. Other unknown fields appear with --advice.
+        .doctor => page("Find problems, investigations and ways to improve project memory.", "doctor", &(versions ++ [_]Option{
+            .{ "--all", "Expand every finding with evidence and next steps" },
+            .{ "--since REV", "Include changes since REV and local edits" },
+            .{ "--limit N", "Limit findings and keep the full counts" },
+        }),
+            \\Fix covers broken links, cycles, invalid fields and competing approvals.
+            \\Review covers contradictions, changes to verification inputs, possible
+            \\duplicates and overlapping rules. Improve covers gaps in the evidence,
+            \\rationale or results. Only Fix findings cause exit code 2.
             \\
-            \\For qualified source and origin links, distinguish unavailable projects
-            \\from missing records in the selected checkout. Exit with code 2 on problems.
-            \\With --advice, JSON separates issues from advice. Advice alone
-            \\leaves the exit status at zero and never changes a memory.
-            \\Use 'doctor --stale' separately to compare saved checks.
-            \\Run 'lorebin doctor --stale --help' for filters and examples.
+            \\Inspect open tasks before starting another investigation. Doctor never
+            \\changes memories or creates tasks.
+            \\Missing versions are unknown. With --since, a verification warning
+            \\requires a changed input file. Dates and file times are approximate.
+            \\Use --json for all findings, their records and suggested actions.
             \\
-            \\  lorebin doctor --advice --json
+            \\  lorebin doctor --all
+            \\  lorebin doctor --tool zig=0.18.0 --json
+            \\  lorebin doctor --since HEAD
         ),
         .skill => page("Read the bundled guide or manage the agent skill.", "skill", &.{
             .{ "--setup", "Install or upgrade the skill for detected or selected agents" },

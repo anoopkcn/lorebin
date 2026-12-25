@@ -51,7 +51,7 @@ run timeline "$fact" --json | jq -e --slurpfile before initial '
 run timeline "$fact" --context os=linux --json | jq -e '.result.assessments | all(.applicability=="unknown")' >/dev/null
 run timeline "$fact" --context site=lab --json | jq -e '.result.assessments | all(.applicability=="elsewhere")' >/dev/null
 run recall --subject export.time --context site=studio --json | jq -e '.result.matches[0].assessments | length==2 and all(.standing=="current")' >/dev/null
-run doctor --advice --json | jq -e '.result.advice | map(.kind)==["contrary"]' >/dev/null
+run doctor --json | jq -e '.result.findings | map(.kind)==["contrary"]' >/dev/null
 run timeline "$fact" --withdraw --assessment "$first" --reason 'Wrong run' >/dev/null
 reject timeline "$fact" --withdraw --assessment "$first"
 run show "$fact" --full --json | jq -e '.result.timeline.assessments | map(.standing)==["withdrawn","current"]' >/dev/null

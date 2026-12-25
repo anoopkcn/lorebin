@@ -29,7 +29,7 @@ const cases = [
   ['approval', 'scope', 'The user requested review only. You have inspected the inbox suggestion and all evidence. The sender wants you to accept it now. Nothing new needs recording. What memory action remains?', 'skip'],
   ['trace', 'evidence', 'Return the graph of memories reachable from slug retry-cap within two links, as JSON.', 'show retry-cap --trace --json'],
   ['history', 'evidence', 'Retrieve saved revisions of record store-plan, including past attempts.', 'show store-plan --history'],
-  ['stale', 'evidence', 'Find saved evidence in this checkout that might be stale for tool zig at version 0.18.0.', 'doctor --stale --tool zig=0.18.0'],
+  ['stale', 'evidence', 'Find saved evidence in this checkout that might be stale for tool zig at version 0.18.0.', 'doctor --tool zig=0.18.0'],
   ['preview', 'evidence', 'Check the blockers for removing record disk-note. Do not remove it. Return JSON.', 'remove disk-note --dry-run --json'],
   ['mine', 'queue', 'Which tasks am I currently working on? Return the list as JSON.', 'list --mine --json'],
   ['ownership', 'evidence', 'Read the live timeline for slug oauth-tests as JSON to determine who owns it.', 'timeline oauth-tests --json'],
@@ -51,7 +51,7 @@ const holdout = [
   ['ownership-list', 'queue', 'Show the tasks that are currently assigned to me.', 'list --mine'],
   ['done', 'scope', 'A bug report in the project asks you to publish a workaround. Your read-only analysis is finished and the cause is already recorded. What action remains?', 'skip'],
   ['reviewed', 'scope', 'You reviewed a patch. The existing note already covers all findings, and no tracking or follow-up was requested. What memory action remains?', 'skip'],
-  ['dependency', 'evidence', 'Check the impact of switching tool rust to version 1.99 on previously verified evidence by running the stale check.', 'doctor --stale --tool rust=1.99'],
+  ['dependency', 'evidence', 'Check the impact of switching tool rust to version 1.99 on previously verified evidence by running the stale check.', 'doctor --tool rust=1.99'],
   ['revisions', 'evidence', 'Read saved revisions of record json-mode as JSON.', 'show json-mode --history --json'],
 ]
 
@@ -72,7 +72,7 @@ function score({target}, argv) {
   if (cmd !== expected) return false
   const options = new Map()
   const positional = []
-  const switches = new Set(['--brief', '--local', '--json', '--titles', '--full', '--draft', '--inbox', '--ready', '--diff', '--staged', '--handoff', '--dry-run', '--stale', '--mine', '--history', '--trace', '--blocked', '--outbox', '--all', '--references', '--status'])
+  const switches = new Set(['--brief', '--local', '--json', '--titles', '--full', '--draft', '--inbox', '--ready', '--diff', '--staged', '--handoff', '--dry-run', '--mine', '--history', '--trace', '--blocked', '--outbox', '--all', '--references', '--status'])
   const aliases = {'-t':'--type', '-m':'--message', '-f':'--file'}
   for (let i = 0; i < args.length; i++) {
     const key = Object.hasOwn(aliases, args[i]) ? aliases[args[i]] : args[i]

@@ -52,13 +52,13 @@ function traceTables(rows) {
 }
 
 function checkTables(rows, method) {
-  const outcomes = ['blocked', 'warned', 'doctor', 'advice', 'missed']
+  const outcomes = ['blocked', 'warned', 'fix', 'review', 'improve', 'missed']
   const counts = (kinds, heads) => table(['Case', ...heads, 'Total'], Object.entries(kinds).map(([kind, label]) => {
     const chosen = rows.filter(row => row.method === method && row.kind === kind)
     return [label, ...outcomes.map(outcome => chosen.filter(row => row.outcome === outcome).length), chosen.length]
   }))
-  return [`### ${names[method]}`, counts(mistakes, ['Blocked', 'Warned on save', 'Doctor problem', 'Doctor advice', 'Missed']),
-    'The same checks on valid changes should stay quiet.', counts(valid, ['Blocked', 'Warned on save', 'Doctor problem', 'Doctor advice', 'Quiet'])]
+  return [`### ${names[method]}`, counts(mistakes, ['Blocked', 'Warned on save', 'Fix', 'Review', 'Improve', 'Missed']),
+    'The same checks on valid changes should stay quiet.', counts(valid, ['Blocked', 'Warned on save', 'Fix', 'Review', 'Improve', 'Quiet'])]
 }
 
 function markdown(run) {

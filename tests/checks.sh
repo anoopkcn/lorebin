@@ -25,8 +25,8 @@ silent() {
     "$bin" "$@" 2>err >/dev/null
     test ! -s err
 }
-advice() {
-    "$bin" doctor --advice --json | jq -e "$@" >/dev/null
+check_findings() {
+    "$bin" doctor --json | jq -e "$@" >/dev/null
 }
 
 base=$("$bin" add 'Default limit' --type rule --slug default-limit --subject csv.rows --context env=prod --data '{"rows":1000}' --rationale Tested)
@@ -45,7 +45,7 @@ silent add 'Prose exception' --type rule --subject csv.format --context os=mac -
 
 "$bin" edit default-limit --data '{"limit":1000}' >/dev/null
 if "$bin" doctor --json >issues; then exit 1; fi
-jq -e --arg base "$base" '.result | length==1 and .[0].target==$base and (.[0].reason | contains("needs '"'limit'"'"))' issues >/dev/null
+jq -e --arg base "$base" '.result.findings | map(select(.level=="fix")) | length==1 and .[0].target==$base and (.[0].reason | contains("needs '"'limit'"'"))' issues >/dev/null
 silent edit mac-limit --title 'Smaller Mac limit'
 "$bin" timeline mac-limit --plan verify --due 2099-01-01 >/dev/null
 reject edit mac-limit --data '{"rows":400}'
@@ -53,7 +53,7 @@ reject edit mac-limit --data '{"rows":400}'
 "$bin" doctor
 
 "$bin" add 'Linux limit' --type rule --subject csv.rows --context env=test --data '{"max":"many"}' --rationale Tested >/dev/null
-advice '.result | .issues==[] and ([.advice[] | select(.kind=="different_data")] | length)==1'
+check_findings '.result | .counts.fix == 0 and ([.findings[] | select(.kind=="different_data")] | length)==1'
 "$bin" doctor
 
 reject link default-limit mac-limit
@@ -68,19 +68,19 @@ for key in CONTRADICTS SUPERSEDES CONSTRAINED-BY; do
     sed "s/^- TYPE: rule$/- TYPE: rule\\
 - $key: $peak/" saved-rule >"$file"
     if "$bin" doctor --json >issues; then exit 1; fi
-    jq -e --arg key "$key" '.result | length==1 and .[0].line==4 and (.[0].reason | contains($key))' issues >/dev/null
+    jq -e --arg key "$key" '.result.findings | map(select(.level=="fix")) | length==1 and .[0].line==4 and (.[0].reason | contains($key))' issues >/dev/null
     reject edit default-limit --title Changed
     grep -Fq "$key" err
 done
 cp saved-rule "$file"
 silent add 'Rows exceed the budget' --type fact --slug overflow --evidence Run
 "$bin" link rows-fit overflow --contradicts >/dev/null
-advice '[.result.advice[] | select(.kind=="contradiction")] | length==1'
+check_findings '[.result.findings[] | select(.kind=="contradiction")] | length==1'
 "$bin" link overflow rows-fit --contradicts >/dev/null
-advice '[.result.advice[] | select(.kind=="contradiction")] | length==1'
+check_findings '[.result.findings[] | select(.kind=="contradiction")] | length==1'
 "$bin" unlink rows-fit overflow >/dev/null
 "$bin" unlink overflow rows-fit >/dev/null
-advice 'all(.result.advice[]; .kind!="contradiction")'
+check_findings 'all(.result.findings[]; .kind!="contradiction")'
 
 warns "Subject 'csv.row' is new. Did you mean 'csv.rows'?" add 'Near subject' --type note --slug near-note --subject csv.row
 silent edit near-note --subject csv.rows
@@ -103,7 +103,7 @@ field() {
 }
 field '- PRIORITY: high'
 "$bin" doctor
-advice '.result | .issues==[] and any(.advice[]; .kind=="unknown_field" and (.reason | contains("PRIORITY")))'
+check_findings '.result | .counts.fix == 0 and any(.findings[]; .kind=="unknown_field" and (.reason | contains("PRIORITY")))'
 for line in "- OVERRIDES: $base" "- PARENT: $base@abc" '- ASUMES: nothing' '- assumes: nothing' '- SUBJCT: csv'; do
     field "$line"
     if "$bin" doctor >out; then exit 1; fi
@@ -112,7 +112,7 @@ done
 grep -Fq "unknown field 'SUBJCT', did you mean 'SUBJECT'?" out
 field "- OVERRIDES: $base"
 if "$bin" doctor --json >issues; then exit 1; fi
-jq -e --arg base "$base" '.result | length==1 and .[0].target==$base and .[0].line==4' issues >/dev/null
+jq -e --arg base "$base" '.result.findings | map(select(.level=="fix")) | length==1 and .[0].target==$base and .[0].line==4' issues >/dev/null
 cp saved "$file"
 "$bin" doctor
 

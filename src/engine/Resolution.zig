@@ -131,7 +131,10 @@ const Selection = struct {
 
 pub fn evaluate(arena: mem.Allocator, query: Query, input: Replacements.Records) !Resolution {
     const records = try ordered(arena, input);
-    const history = try Replacements.fromRecords(arena, records);
+    return evaluateOrdered(arena, query, records, try Replacements.fromRecords(arena, records));
+}
+
+pub fn evaluateOrdered(arena: mem.Allocator, query: Query, records: Replacements.Records, history: Replacements) !Resolution {
     var candidates: std.StringArrayHashMapUnmanaged(Candidate) = .empty;
     var selection: Selection = .{};
     for (records.values()) |record| {

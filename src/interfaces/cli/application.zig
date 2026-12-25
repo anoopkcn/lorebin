@@ -15,7 +15,6 @@ const Show = @import("Show.zig");
 const Search = @import("Search.zig");
 const Output = @import("Output.zig");
 const OverviewOutput = @import("OverviewOutput.zig");
-const Catalog = lorebin.storage.Catalog;
 const sql_query = lorebin.search.query;
 const sync = lorebin.search.sync;
 const help = @import("help.zig");
@@ -243,6 +242,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         else => {},
     }
     const cmd = args.topic;
+    if (cmd == .doctor) try init.environ_map.put("LOREBIN_READ_ONLY", "1");
     try @import("access.zig").check(init.environ_map, args.*);
     switch (cmd) {
         .skill => return projects.runSkill(init, args, root, out),
@@ -286,7 +286,6 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         },
         .resolve => return context_query.runGraph(init, args, project, out),
         .timeline => return records.recordVerification(init, args, project, out),
-        .doctor => if (args.remove("--stale") != null) return context_query.showStale(init, args, project, out),
         .review => return queries.runReview(init, args, project, out),
         .add => return records.createEntry(init, args, project, out),
         .list => return listing.runList(init, args, project, out),
@@ -316,24 +315,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
                 return terminal.line(out.term, .green, "Already up to date.", .{});
             try terminal.line(out.term, .green, "{d} added, {d} updated, {d} removed.", .{ counts.added, counts.updated, counts.removed });
         },
-        .doctor => {
-            const advice = args.remove("--advice") != null;
-            try args.done();
-            const report = try Catalog.diagnose(&refs, advice);
-            if (out.json) {
-                if (advice) try out.result(report) else try out.result(report.issues);
-            } else {
-                for (report.issues) |issue| {
-                    const reason = if (issue.target) |target| try arena.print("{s} {s}", .{ issue.reason, target }) else issue.reason;
-                    try out.location(try arguments.displayPath(arena, issue.path), issue.line, .red, reason);
-                }
-                for (report.advice) |item| {
-                    const reason = if (item.target) |target| try arena.print("{s} {s}", .{ item.reason, target }) else item.reason;
-                    try terminal.line(out.term, .yellow, "{s}  {s}", .{ item.id, reason });
-                }
-            }
-            if (report.issues.len != 0) return error.DoctorProblems;
-        },
+        .doctor => return @import("doctor.zig").run(args, &refs, out),
     }
 }
 

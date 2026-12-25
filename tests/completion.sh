@@ -106,7 +106,7 @@ for shell in bash zsh fish; do
     expect 'passed failed' report CLAIM --check
     expect 'codex claude pi antigravity opencode' skill --agent
     expect "$common --tool --dependency" show ID --evidence
-    expect "$common --tool --dependency --since --limit" doctor --stale
+    expect "$common --tool --dependency --since --limit --all" doctor
     expect "$common --file --type --id --limit --local --worktrees --connected --project --global" recall --similar
     filters="$verbs source based-on derived-from"
     expect "$filters" show ID --relation

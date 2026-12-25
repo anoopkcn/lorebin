@@ -25,24 +25,6 @@ pub fn comparisonOptions(arena: mem.Allocator, args: *Args) !evidence.Options {
     return options;
 }
 
-pub fn showStale(init: std.process.Init, args: *Args, project: Project, out: Output) !void {
-    var options = try comparisonOptions(project.arena, args);
-    options.since = try args.once("--since");
-    const limit = try args.limit();
-    if (args.values.items.len != 0) return invalid("Remove {s} from 'doctor --stale'. Use 'show ID --evidence' for a single record.", .{args.values.items[0]});
-    const reports = try evidence.stale(project, init.environ_map, options);
-    const shown = reports[0..@min(limit orelse reports.len, reports.len)];
-    if (out.json) return out.result(shown);
-    if (shown.len == 0) return out.term.writer.writeAll("No changed verification conditions found.\n");
-    var list = out.list();
-    for (shown) |report| {
-        try list.header(report.id, "stale", .yellow, report.title, null);
-        try list.field("Last check", report.at orelse report.verified orelse "Not recorded");
-        try list.warningField("Recheck", try report.warning(project.arena), null);
-    }
-    try list.omitted(reports.len - shown.len, .record, false);
-}
-
 pub fn showEvidence(init: std.process.Init, project: Project, record: Record, options: evidence.Options, out: Output) !void {
     const arena = project.arena;
     const report = try evidence.inspect(project, init.environ_map, try .fromRecord(arena, record), options);

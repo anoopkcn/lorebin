@@ -28,6 +28,7 @@ pub const storage = struct {
     pub const State = @import("storage/State.zig");
     pub const Registry = @import("storage/Registry.zig");
     pub const Catalog = @import("storage/Catalog.zig");
+    pub const Doctor = @import("storage/Doctor.zig");
     pub const Policy = @import("storage/Policy.zig");
     pub const Drafts = @import("storage/Drafts.zig");
     pub const Suggestion = @import("storage/Suggestion.zig");

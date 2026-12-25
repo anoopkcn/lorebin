@@ -93,10 +93,10 @@ fn showItem(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void 
             }
         }
     }
-    if (args.flagIndex("--stale") != null or args.flagIndex("--since") != null or args.flagIndex("--limit") != null)
-        return invalid("Use 'doctor --stale' to list records with changed conditions.", .{});
+    if (args.flagIndex("--since") != null or args.flagIndex("--limit") != null)
+        return invalid("Use 'doctor' to list records with changed conditions.", .{});
     if (args.flagIndex("--tool") != null or args.flagIndex("--dependency") != null)
-        return invalid("Use 'show ID --evidence' or 'doctor --stale' to compare versions.", .{});
+        return invalid("Use 'show ID --evidence' or 'doctor' to compare versions.", .{});
     const view: ItemView = if (mode) |selected| switch (selected) {
         .brief => .brief,
         .full => .full,

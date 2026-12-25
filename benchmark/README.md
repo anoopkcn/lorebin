@@ -108,9 +108,9 @@ The [18 code changes](cases/diffs.json) edit Lorebin's source at the pinned comm
 
 ### Check
 
-The link checks try every verb for every ordered pair of memory types. They also try each of the three properties on all 16 pairs. A valid contradiction between facts can still prompt a review in `doctor --advice`.
+The link checks try every verb for every ordered pair of memory types. They also try each of the three properties on all 16 pairs. A valid contradiction between facts can still prompt a review in `lorebin doctor`.
 
-The benchmark makes one mistake at a time in a small project. It then notes whether Lorebin blocked it, warned on save, reported it in `doctor` as a problem or as advice, or missed it. Some mistakes go beyond what Lorebin promises to catch. For example, Lorebin suggests only names that are one edit away, and it lets an exception set a value to null.
+The benchmark makes one mistake at a time in a small project. It records whether Lorebin blocked the change, warned on save, reported a required fix or an optional finding in `doctor`, or missed the mistake. Some mistakes go beyond what Lorebin promises to catch. For example, Lorebin suggests only names that are one edit away, and it lets an exception set a value to null.
 
 ### Trace
 

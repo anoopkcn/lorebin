@@ -174,7 +174,7 @@ After checking a memory yourself, record the conditions under which it held. Lor
 ```sh
 lorebin timeline socket-client --verify --tool zig=0.17.1
 lorebin show socket-client --evidence --tool zig=0.18.0
-lorebin doctor --stale --tool zig=0.18.0
+lorebin doctor --tool zig=0.18.0
 ```
 
 Recording a check leaves planned actions open. Use `timeline ID --complete ACTION` to finish a plan you started.
@@ -309,13 +309,23 @@ Use `lorebin link FACT based-on NOTE@HASH` to cite an exact revision. When the n
 
 When you save a subject, context key or planned action that differs by one letter from a known name, Lorebin saves it and prints a suggestion. For example, it asks whether `csv.row` should be `csv.rows`.
 
-### Review links and evidence
+### Check project memory
 
-`lorebin doctor` reports invalid links, cycles and exceptions whose data does not match the rule they extend. It also reports a field it does not recognize if the name looks misspelled or the value points to a record. This catches mistakes in files edited by hand. Add `--advice` to find facts without evidence, rules without rationales and closed test tasks without results. A fact counts as tested when it has a recorded verification or a closed task linked to it with `tests`.
+Run `lorebin doctor` after merging branches, editing records by hand or changing a dependency. It checks the current checkout without changing records or opening tasks. Use `lorebin doctor --all` for the evidence and suggested next steps.
 
-Advice also flags rules that assume superseded facts, contradictions between current memories, reported violations, other unrecognized fields and rules on one subject whose data has different fields or types. To report a violation, link a note to the rule with `assesses` and set `--data '{"compliance":"violation"}'` on the note.
+| Level | What to do |
+| --- | --- |
+| Fix | Repair invalid records, broken links, cycles or competing approvals in the same scope. These findings cause exit code 2. |
+| Review | Investigate contradictions, possible duplicates, changed verification inputs or rules that conflict in a particular context. |
+| Improve | Fill gaps such as facts without evidence, rules without a rationale or completed tests without results. |
 
-`lorebin doctor --advice --json` returns structural problems in `.result.issues` and suggestions in `.result.advice`. Only structural problems cause exit code 2. Reviewing advice leaves records unchanged.
+For example, one fact might say that restarting clears the cache while another says that entries survive. If a link marks the contradiction, `doctor` shows both claims and any open task investigating both. Check that task before starting another. To investigate a new discrepancy, use `lorebin add "Test cache persistence across restarts" --link FIRST --link SECOND` with the two fact IDs. Record the observation and assess it against each claim. Completing the task alone leaves the contradiction open.
+
+Lorebin groups current facts and open tasks with matching titles in the same scope. It groups notes by producer, run and event in the same scope. Review the evidence before deciding whether the records describe the same thing. To report a rule violation, link a note to the rule with `assesses` and set `--data '{"compliance":"violation"}'` on the note.
+
+Use `--since REV` to focus on changed records, their direct connections and changed files, including local edits. With this filter a verification warning requires a changed input file. Omit the filter to check the whole project before accepting a merge.
+
+`lorebin doctor --json` returns `.result.counts` and `.result.findings`. Each finding includes its level, kind, record IDs, reason, suggested action, evidence and linked investigations. For changed verification inputs, read the details in `.check`. The `--limit N` option caps the findings and keeps the full counts. If a record cannot be parsed, `.result.checks_deferred` is true. Fix the reported files and run the check again.
 
 ## Where to go next
 

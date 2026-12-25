@@ -82,17 +82,17 @@ function check(binary, home) {
   }
   const {call, read} = session(binary, dir, path.join(home, 'home'))
   const inspect = () => {
-    const child = call('doctor', '--advice', '--json')
-    const {issues, advice} = JSON.parse(child.stdout).result
-    if (issues.length) return 'doctor'
-    return advice.some(item => ['unknown_field', 'contradiction', 'different_data'].includes(item.kind)) ? 'advice' : null
+    const child = call('doctor', '--json')
+    const {counts, findings} = JSON.parse(child.stdout).result
+    if (counts.fix) return 'fix'
+    return findings.find(item => ['unknown_field', 'contradiction', 'different_data'].includes(item.kind))?.level ?? null
   }
   reset()
   assert.equal(inspect(), null, 'The starting project must be clean')
 
   const rows = []
   const add = (kind, id, valid, outcome) => rows.push({area: 'check', kind, id: `check-${kind}-${id}`, valid, outcome,
-    grade: valid ? {quiet: outcome === 'missed' || outcome === 'advice'} : {caught: outcome !== 'missed'}})
+    grade: valid ? {quiet: ['missed', 'review', 'improve'].includes(outcome)} : {caught: outcome !== 'missed'}})
   const attempt = (kind, id, valid, args, indexed = true) => {
     reset()
     if (!indexed) fs.rmSync(path.join(dir, '.lorebin/cache'), {recursive: true, force: true})

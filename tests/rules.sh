@@ -23,26 +23,26 @@ left=$("$bin" add "Keep backups for 7 days" --type rule --supersedes "$old")
 right=$("$bin" add "Keep backups for 30 days" --type rule --supersedes "$old")
 problems
 jq -e --arg left "$left" --arg right "$right" '
-    .result | length == 1 and (.[0] | (.reason | contains("competing current rule")) and
+    .result.findings | map(select(.level=="fix")) | length == 1 and (.[0] | (.reason | contains("competing current rule")) and
     ((.target == $left and (.path | contains($right))) or (.target == $right and (.path | contains($left)))))
 ' issues >/dev/null
 file=".lorebin/records/$right/RECORD.md"
 cp "$file" approved
 printf -- '- STATUS: Draft\n' >>"$file"
 problems
-jq -e '[.result[].reason] == ["unapproved record cannot supersede"]' issues >/dev/null
+jq -e '[.result.findings[] | select(.level=="fix") | .reason] == ["unapproved record cannot supersede"]' issues >/dev/null
 "$bin" sync >/dev/null
 "$bin" show "$old" --json | jq -e --arg left "$left" '.result.superseded_by == [$left]' >/dev/null
 "$bin" show "$left" --json | jq -e '.result.record | has("conflicts_with") | not' >/dev/null
 cp approved "$file"
 printf '\nThe backupRetention rule covers every snapshot.\n' >>"$file"
 problems
-jq -e '.result | length == 1 and (.[0].reason | contains("competing current rule"))' issues >/dev/null
+jq -e '.result.findings | map(select(.level=="fix")) | length == 1 and (.[0].reason | contains("competing current rule"))' issues >/dev/null
 "$bin" sync >/dev/null
 next=$("$bin" add "Keep backups for 10 days" --type rule --supersedes "$left")
 problems
 jq -e --arg next "$next" --arg right "$right" '
-    .result | length == 1 and (.[0] | (.target == $next and (.path | contains($right))) or
+    .result.findings | map(select(.level=="fix")) | length == 1 and (.[0] | (.target == $next and (.path | contains($right))) or
         (.target == $right and (.path | contains($next))))
 ' issues >/dev/null
 "$bin" show "$old" --json | jq -e --arg next "$next" --arg right "$right" '

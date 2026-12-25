@@ -405,13 +405,22 @@ pub fn actionMap(record: Record, arena: mem.Allocator) !ActionMap {
     return map;
 }
 
-const ParseMode = union(enum) { input: State, stored, history: ActionMap };
+pub const ParseProblem = struct { line: usize, reason: Str, conflict: bool = false };
+const Location = struct { file: ?Str, problem: ?*ParseProblem };
+const ParseMode = union(enum) { input: State, stored, history: ActionMap, inspect: *ParseProblem };
+
+pub fn inspect(arena: mem.Allocator, id: Str, text: Str, known_revision: Str, problem: *ParseProblem) !Record {
+    return parseDocument(arena, id, text, known_revision, .{ .inspect = problem });
+}
 
 fn parseDocument(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str, mode: ParseMode) !Record {
     const state = if (mode == .input) mode.input else .recorded;
     const known: ActionMap = if (mode == .history) mode.history else .empty;
     const location = if (id.len == 0) "the new record" else if (state == .suggested) id else try mem.concat(arena, u8, &.{ ".lorebin/records/", id, "/RECORD.md" });
-    const path: ?Str = if (mode == .history) null else location;
+    const path: Location = .{
+        .file = if (mode == .history or mode == .inspect) null else location,
+        .problem = if (mode == .inspect) mode.inspect else null,
+    };
     if (mem.findScalar(u8, text, 0) != null) return invalid(path, 1, "NUL byte in record");
     var title: ?Str = null;
     var kind: ?Kind = null;
@@ -476,7 +485,8 @@ fn parseDocument(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str,
             continue;
         }
         if (mem.startsWith(u8, raw, "<<<<<<< ")) {
-            if (path) |file| diagnostic("{s}:{d}: unresolved merge, possible duplicate ID {s}", .{ file, line_no, id });
+            if (path.problem) |problem| problem.* = .{ .line = line_no, .reason = "Unresolved merge markers in the record", .conflict = true };
+            if (path.file) |file| diagnostic("{s}:{d}: unresolved merge, possible duplicate ID {s}", .{ file, line_no, id });
             return error.Ambiguous;
         }
         if (title == null) {
@@ -868,8 +878,9 @@ fn diagnostic(comptime fmt: Str, args: anytype) void {
     @import("diagnostics.zig").diagnostic(.red, fmt, args);
 }
 
-fn invalid(path: ?Str, line: usize, reason: Str) error{InvalidRecord} {
-    if (path) |file| diagnostic("{s}:{d}: {s}", .{ file, line, reason });
+fn invalid(path: Location, line: usize, reason: Str) error{InvalidRecord} {
+    if (path.problem) |problem| problem.* = .{ .line = line, .reason = reason };
+    if (path.file) |file| diagnostic("{s}:{d}: {s}", .{ file, line, reason });
     return error.InvalidRecord;
 }
 

@@ -71,7 +71,7 @@ grep -Fq '  show ID --trace [--brief]' reference
 "$bin" show --trace --help >trace-help
 grep -Fq "One step crosses one link" trace-help
 "$bin" show --brief --trace -h | cmp - trace-help
-grep -Fq '  doctor --stale ' reference
+"$bin" doctor --help | grep -Fq '  lorebin doctor --since HEAD'
 grep -Fq '  skill ' reference
 grep -Fq '  link SOURCE [VERB] TARGET' reference
 grep -Fq '  unlink SOURCE [VERB] TARGET' reference
@@ -111,8 +111,8 @@ done
 "$bin" show --evidence --help >help
 grep -q -- '--tool' help
 test "$(grep -Ec -- '--since|--limit' help)" = 0
-"$bin" --root missing doctor --stale --help >help
-"$bin" doctor --stale --help | cmp - help
+"$bin" --root missing doctor --help >help
+"$bin" doctor --help | cmp - help
 "$bin" recall --similar --help >similar-help
 "$bin" --root missing recall --similar --help --json | jq -j .result | cmp - similar-help
 grep -q -- '--since' help
@@ -753,8 +753,8 @@ mkdir -p evidence/repo/project/src
     a=$("$bin" add "Cache" --slug cache --type fact --file src/b --verified now --input 'src/a b' --dependency sqlite=3.55 --tool zig=0.17.1 --message 'Call flushCache to clear pending entries.')
     b=$("$bin" add "Dates" --file src/b --verified now --dependency tzdata=1 --message 'Use parseDates for local times.')
     cp ".lorebin/records/$a/RECORD.md" ../../original
-    "$bin" doctor --stale --json | jq -e '.result == []' >/dev/null
-    "$bin" doctor --stale | grep -q 'No changed'
+    "$bin" doctor --json | jq -e '.result.counts.review == 0' >/dev/null
+    "$bin" doctor | grep -q 'Review 0'
     "$bin" show cache --evidence --json | jq -e --arg base "$base" '
         .result | .commit == $base and .local_edits == false and .changed == [] and
         (.unchanged | any(.name == "src/a b")) and (.unknown | map(.name) | sort == ["sqlite","zig"])
@@ -764,17 +764,17 @@ mkdir -p evidence/repo/project/src
         (.changed | length == 1 and .[0].kind == "dependency" and .[0].recorded == "3.55" and .[0].current == "3.56") and
         (.unchanged | any(.name == "zig")) and .unknown == []
     ' >/dev/null
-    "$bin" doctor --stale --dependency sqlite=3.56 --json | jq -e --arg a "$a" '.result | map(.id) == [$a]' >/dev/null
-    "$bin" doctor --stale --dependency sqlite=3.56 --since HEAD --json | jq -e '.result == []' >/dev/null
-    "$bin" doctor --stale --dependency sqlite=3.56 --dependency tzdata=2 --limit 1 --json | jq -e '.result | length == 1' >/dev/null
-    "$bin" doctor --stale --dependency sqlite=3.56 >../../upgrade
+    "$bin" doctor --dependency sqlite=3.56 --json | jq -e --arg a "$a" '.result.findings | map(select(.kind=="stale") | .check) | map(.id) == [$a]' >/dev/null
+    "$bin" doctor --dependency sqlite=3.56 --since HEAD --json | jq -e '.result.counts.review == 0' >/dev/null
+    "$bin" doctor --dependency sqlite=3.56 --dependency tzdata=2 --limit 1 --json | jq -e '.result.findings | map(select(.kind=="stale") | .check) | length == 1' >/dev/null
+    "$bin" doctor --dependency sqlite=3.56 >../../upgrade
     grep -A1 -Fx "$a  [stale]" ../../upgrade | grep -Fxq '  Title:            Cache'
     grep -Fxq '  Recheck:          sqlite 3.55 -> 3.56' ../../upgrade
     ! grep -Fq "$b" ../../upgrade
     echo unrelated >other
     git add other
     git commit -qm 'Unrelated change'
-    "$bin" doctor --stale --json | jq -e '.result == []' >/dev/null
+    "$bin" doctor --json | jq -e '.result.counts.review == 0' >/dev/null
     echo 'releaseCache();' >'src/a b'
     "$bin" show "$a" --evidence | grep -F 'Changed:' | grep -Fq 'src/a b'
     "$bin" review --diff --dependency tzdata=2 --json | jq -e --arg a "$a" '
@@ -789,14 +789,14 @@ mkdir -p evidence/repo/project/src
     git add src
     cp ../.git/index ../../index
     echo 'flushCache();' >'src/a b'
-    "$bin" doctor --stale --since HEAD --json | jq -e --arg a "$a" '.result | map(.id) == [$a]' >/dev/null
+    "$bin" doctor --since HEAD --json | jq -e --arg a "$a" '.result.findings | map(select(.kind=="stale") | .check) | map(.id) == [$a]' >/dev/null
     "$bin" review --staged --json | jq -e --arg a "$a" '.result.warnings | map(.id) == [$a]' >/dev/null
     "$bin" review --staged --max-bytes 1 --json | jq -e '.result.warnings == []' >/dev/null
     cmp ../.git/index ../../index
     echo 'releaseCache();' >'src/a b'
     git commit -qm 'Change one verified input'
-    "$bin" doctor --stale --since "$base" --json | jq -e --arg a "$a" '.result | map(.id) == [$a]' >/dev/null
-    "$bin" doctor --stale --since HEAD --json | jq -e '.result == []' >/dev/null
+    "$bin" doctor --since "$base" --json | jq -e --arg a "$a" '.result.findings | map(select(.kind=="stale") | .check) | map(.id) == [$a]' >/dev/null
+    "$bin" doctor --since HEAD --json | jq -e '.result.counts.review == 0' >/dev/null
     "$bin" show "$a" --evidence --json | jq -e '.result.changed | map(.name) == ["src/a b"]' >/dev/null
     "$bin" show "$b" --evidence --json | jq -e '.result.unchanged | any(.name == "src/b")' >/dev/null
     cmp ".lorebin/records/$a/RECORD.md" ../../original
@@ -813,7 +813,7 @@ mkdir -p evidence/repo/project/src
     cmp ../.git/index ../../before
     "$bin" edit "$a" --verified now --dependency sqlite=3.56 --input 'src/a b' >/dev/null
     "$bin" show "$a" --evidence --dependency sqlite=3.56 --json | jq -e '.result | .local_edits == false and .changed == [] and .unknown == []' >/dev/null
-    "$bin" doctor --stale --dependency sqlite=3.56 --since "$base" --json | jq -e '.result == []' >/dev/null
+    "$bin" doctor --dependency sqlite=3.56 --since "$base" --json | jq -e '.result.counts.review == 0' >/dev/null
     echo 'flushCache();' >other
     git add other
     echo 'flushCache();' >'src/a b'
@@ -832,7 +832,7 @@ mkdir -p evidence/repo/project/src
     git commit -qm 'Commit the checked edit'
     "$bin" show "$b" --evidence --json | jq -e '.result.changed == []' >/dev/null
     echo 'parseUtcDates();' >src/b
-    "$bin" doctor --stale --json | jq -e --arg b "$b" '.result | any(.id == $b)' >/dev/null
+    "$bin" doctor --json | jq -e --arg b "$b" '.result.findings | map(select(.kind=="stale") | .check) | any(.id == $b)' >/dev/null
     "$bin" show "$b" --brief --json | jq -e '.result.changed_files | length == 1 and .[0].source == "content"' >/dev/null
     git checkout -q -- src/b
     "$bin" edit "$b" --verified 2020-01-01 >/dev/null
@@ -847,8 +847,8 @@ mkdir -p evidence/repo/project/src
     "$bin" show "$a" --evidence --json | jq -e '
         .result | .changed == [] and (.unknown | any(.name == "src/a b" and (.reason | contains("unavailable"))))
     ' >/dev/null
-    expect_error 3 doctor --stale --since nonexistent
-    expect_error 2 doctor --stale --dependency sqlite=
+    expect_error 3 doctor --since nonexistent
+    expect_error 2 doctor --dependency sqlite=
     expect_error 2 show "$a" --evidence --tool zig=1 --tool zig=2
     expect_error 2 show "$a" --evidence --since HEAD
 )
@@ -872,16 +872,19 @@ mkdir batched
     "$bin" sync >/dev/null
     "$bin" add "Replacement" --type fact --supersedes "$initial" >/dev/null
     echo two >shared
-    GIT_TRACE2_EVENT="$tmp/hash-calls" "$bin" doctor --stale --json >../hashed-report
+    GIT_TRACE2_EVENT="$tmp/hash-calls" "$bin" doctor --json >../hashed-report
+    "$bin" doctor --limit 11 >../limited
+    grep -Fxq 'Review' ../limited
+    if grep -Fxq 'Improve' ../limited; then exit 1; fi
     test ! -s ../hash-calls
     for record in .lorebin/records/*/RECORD.md; do
         sed 's/,"files":{[^}]*}//' "$record" >../unhashed
         cp ../unhashed "$record"
     done
     "$bin" sync >/dev/null
-    GIT_TRACE2_EVENT="$tmp/calls" "$bin" doctor --stale --json >../batched-report
+    GIT_TRACE2_EVENT="$tmp/calls" "$bin" doctor --json >../batched-report
     cmp ../hashed-report ../batched-report
-    jq -e --arg initial "$initial" '.result | length == 99 and all(.id != $initial and .changed[0].name == "shared")' ../batched-report >/dev/null
+    jq -e --arg initial "$initial" '.result.findings | map(select(.kind=="stale") | .check) | length == 99 and all(.id != $initial and .changed[0].name == "shared")' ../batched-report >/dev/null
     jq -se '[.[] | select(.event == "start")] | length > 0 and length <= 4' ../calls >/dev/null
     GIT_TRACE2_EVENT="$tmp/search-calls" "$bin" recall --broad shared --titles --limit 1 >/dev/null
     test ! -s ../search-calls
@@ -1239,14 +1242,14 @@ mkdir combined
     expect_error 2 show -- stale --json
     "$bin" --json show -- stale | jq -e '.result.record.slug == "stale"' >/dev/null
     expect_error 2 show stale --limit 1
-    grep -q -- 'doctor --stale' err
+    grep -q -- 'doctor' err
     expect_error 2 show stale --tool zig=1
     grep -q -- 'show ID --evidence' err
-    expect_error 2 doctor --stale --local
+    expect_error 2 doctor --local
     grep -q -- 'Remove --local' err
-    expect_error 2 doctor --stale --since HEAD --since HEAD
+    expect_error 2 doctor --since HEAD --since HEAD
     grep -q 'only once' err
-    expect_error 2 doctor --stale --limit 1 --limit 2
+    expect_error 2 doctor --limit 1 --limit 2
     grep -q 'only once' err
     expect_error 2 recall --similar cache --limit
     grep -q 'Expected a value' err
@@ -1867,7 +1870,7 @@ mkdir references
     check_links() {
         expect_problems --root local --json 2>err
         jq -e --arg why "$1" --arg target "$target" '
-            .result | length == 2 and all(.target == $target and .reason == $why)' issues >/dev/null
+            .result.findings | map(select(.level=="fix")) | length == 2 and all(.target == $target and .reason == $why)' issues >/dev/null
         test "$("$bin" --root local list --ready)" = "$task  [task]  Review quartz"
         "$bin" --root local recall --broad quartz --json | jq -e --arg task "$task" '.result.matches | map(.record.id) == [$task]' >/dev/null
     }
@@ -1899,7 +1902,7 @@ mkdir references
 
     printf '%s\n' "- SOURCE: p-bad/$id" "- REQUIRES: $target" "- EXTENDS: $target+supersedes" >>"local/$record"
     expect_problems --root local --json
-    jq -r '.result[].reason' issues | LC_ALL=C sort >reasons
+    jq -r '.result.findings[] | select(.level=="fix") | .reason' issues | LC_ALL=C sort >reasons
     printf '%s\n' "The 'extends' link must be local" "The 'requires' link must be local" "invalid qualified reference" | cmp - reasons
 )
 
@@ -2222,9 +2225,9 @@ Check CUDA.
 sed -e '/^- UPDATED: /d' -e '/^- ACTION: /d' "$file" | cmp - appended
 expect_problems
 next_line=$(grep -n '^## Next step$' "$file" | tail -1 | cut -d: -f1)
-test "$(cat issues)" = "$file:$next_line: closed task has a nonempty Next step"
+grep -Fxq "$file:$next_line: closed task has a nonempty Next step" issues
 expect_problems --json
-jq -e --arg file "$file" --argjson line "$next_line" '.result == [{path: $file, line: $line, reason: "closed task has a nonempty Next step", target: null}]' issues >/dev/null
+jq -e --arg file "$file" --argjson line "$next_line" '.result.findings | map(select(.level=="fix")) | map({path,line,reason,target}) == [{path: $file, line: $line, reason: "closed task has a nonempty Next step", target: null}]' issues >/dev/null
 
 printf '# Broken\n\n- TYPE: task\n- CREATED: 2026-12-01T00:00:00.000Z\n- STATUS: OPEN\n- STATUS: CLOSED\n' >"$file"
 cp "$file" expected
@@ -2263,7 +2266,7 @@ test "$("$bin" list --ready)" = "$second  [task]  Try it"
 "$bin" doctor
 printf '%s\n' "- REQUIRES: $second" "- SOURCE: 999999999999" >>".lorebin/records/$first/RECORD.md"
 expect_problems --json
-jq -e '[.result[].reason] | sort == ["cycle in requires links", "missing target"]' issues >/dev/null
+jq -e '[.result.findings[] | select(.level=="fix") | .reason] | sort == ["cycle in requires links", "missing target"]' issues >/dev/null
 
 mkdir replacements
 "$bin" --root replacements project --init >/dev/null
@@ -2304,9 +2307,9 @@ mkdir replacements
 .lorebin/records/$draft/RECORD.md:6: unapproved record cannot supersede $update
 EOF
     expect_problems
-    sort issues | cmp - expected
+    grep -F ".lorebin/records/" issues | sort | cmp - expected
     expect_problems --json
-    jq -r '.result[] | "\(.path):\(.line): \(.reason) \(.target)"' issues | sort | cmp - expected
+    jq -r '.result.findings[] | select(.level=="fix") | "\(.path):\(.line): \(.reason) \(.target)"' issues | sort | cmp - expected
 )
 
 mkdir -p multiple-replacements
@@ -3011,7 +3014,7 @@ printf -- '- EXTENDS: %s+supersedes\n' "$new" >>".lorebin/records/$old/RECORD.md
 "$bin" sync "$old" >/dev/null
 "$bin" list --records --type rule --json | jq -e '.result | length == 3' >/dev/null
 expect_problems --json
-jq -e '[.result[].reason] == ["cycle in extends links"]' issues >/dev/null
+jq -e '[.result.findings[] | select(.level=="fix") | .reason] == ["cycle in extends links"]' issues >/dev/null
 rm -rf ".lorebin/records/$old" ".lorebin/records/$mid" ".lorebin/records/$new"
 "$bin" sync "$old" "$mid" "$new" >/dev/null
 

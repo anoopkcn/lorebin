@@ -44,6 +44,7 @@ pub fn build(b: *std.Build) void {
         "tests/graph.sh",
         "tests/relations.sh",
         "tests/checks.sh",
+        "tests/doctor.sh",
         "tests/skill.sh",
         "tests/agents.sh",
     }) |script| {

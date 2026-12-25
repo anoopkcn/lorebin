@@ -378,9 +378,10 @@ csv.rows  [resolved]        {"rows":500}</code></pre>
       <p>Suppose you reproduced the memory limit with version 2.0 of the CSV library. Record the version you checked. After an upgrade, supply the new version to compare conditions for one fact or across the project.</p>
       <pre class="commands"><code><b>lorebin</b> timeline <var>memory-budget</var> <span class="option">--verify</span> <span class="option">--dependency</span> csv=2.0
 <b>lorebin</b> show <var>memory-budget</var> <span class="option">--evidence</span> <span class="option">--dependency</span> csv=2.1
-<b>lorebin</b> doctor <span class="option">--stale</span> <span class="option">--dependency</span> csv=2.1</code></pre>
+<b>lorebin</b> doctor <span class="option">--dependency</span> csv=2.1</code></pre>
       <p>Use <code>--input PATH</code> for a file and <code>--tool NAME=VERSION</code> for a program. Lorebin also records the platform, a hash of each file and the available Git state. It never runs the test. A changed input is a reason to check again. It cannot tell you whether the result changed.</p>
-      <p>To inspect the links themselves, run <code>lorebin doctor --advice</code>. It reports broken links, cycles, misspelled fields and exceptions whose data does not match the default. It then points out gaps such as facts without evidence, contradictions, rules that assume superseded facts and closed test tasks without results. Advice alone leaves the exit code at zero.</p>
+      <p>Run <code>lorebin doctor</code> for a read-only check of project memory. <strong>Fix</strong> lists invalid records, broken links, cycles and competing approvals. These findings cause exit code 2. <strong>Review</strong> points out possible duplicates, contradictions, overlapping rules and changed inputs. <strong>Improve</strong> groups gaps such as missing evidence, rationales and test results.</p>
+      <p>Use <code>lorebin doctor --all</code> to see the records and suggested next steps. When two facts contradict each other, look for an open task testing both. Reproduce the behavior under the same conditions and assess the observation against each claim. Closing the task alone leaves the contradiction open. Scripts can read <code>.result.findings</code> from <code>lorebin doctor --json</code>.</p>
 
       <h2 id="timeline">Plan a check</h2>
       <p>Any of the four types can have a planned check. Put it on the memory whose assumptions could change. Here the plan waits for the CSV library version to move away from 2.0.</p>
@@ -556,7 +557,7 @@ csv.rows  [resolved]        {"rows":500}</code></pre>
         <tbody>
           <tr><td>0</td><td>Success.</td></tr>
           <tr><td>1</td><td>A file, index or other runtime error.</td></tr>
-          <tr><td>2</td><td>Invalid input, an action the project does not allow, or problems found by <code>doctor</code>.</td></tr>
+          <tr><td>2</td><td>Invalid input, an action the project does not allow, or a required fix reported by <code>doctor</code>.</td></tr>
           <tr><td>3</td><td>The project, path, record or suggestion was not found.</td></tr>
           <tr><td>4</td><td>The request is ambiguous or conflicts with something, such as a short ID that matches two records or a likely duplicate.</td></tr>
           <tr><td>5</td><td>What you read is out of date, such as a changed record or an expired claim.</td></tr>

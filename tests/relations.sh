@@ -46,7 +46,7 @@ mkdir "$tmp/grammar"
     for link in other-rule/from-rule from-fact/to-fact from-note/to-note; do
         "$bin" show "${link%/*}" --trace --json | jq -e --arg slug "${link#*/}" '.result.matches | any(.record.slug==$slug and .depth==1)' >/dev/null
     done
-    "$bin" doctor --advice --json | jq -e '.result | .issues==[] and all(.advice[]; .kind!="contradiction")' >/dev/null
+    "$bin" doctor --json | jq -e '.result | .counts.fix == 0 and all(.findings[]; .kind!="contradiction")' >/dev/null
     reject link from-note to-note --contradicts
     reject link from-rule to-fact --contradicts
     reject link from-task to-task --supersedes
@@ -68,7 +68,7 @@ mkdir "$tmp/grammar"
         "$bin" show "$id" --trace --json | jq -e '
             .result.matches | length==2 and .[1].via.relation=="qualifies" and .[1].via.properties.contradicts' >/dev/null
     done
-    "$bin" doctor --advice --json | jq -e '[.result.advice[]|select(.kind=="contradiction")]|length==1' >/dev/null
+    "$bin" doctor --json | jq -e '[.result.findings[]|select(.kind=="contradiction")]|length==1' >/dev/null
     "$bin" link from-fact to-fact --supersedes >/dev/null
     "$bin" show from-fact --full --json | jq -e '
         .result.links | length==1 and .[0].kind=="QUALIFIES" and .[0].properties=={contradicts:true,supersedes:true}' >/dev/null
@@ -197,9 +197,8 @@ reject link peak requires trace
 reject link peak revisits peak
 reject link peak contradicts peak
 "$bin" show peak --full --json | cmp - before
-"$bin" doctor --json | jq -e '.result == []' >/dev/null
-"$bin" doctor --advice --json | jq -e '
-    .result | .issues == [] and (.advice | map(.kind) | sort) == ["missing_evidence","missing_rationale","untested_fact"]' >/dev/null
+"$bin" doctor --json | jq -e '
+    .result | .counts.fix == 0 and (.findings | map(.kind) | sort) == ["missing_evidence","missing_rationale","untested_fact"]' >/dev/null
 
 rev=$(jq -r .result.record.revision before)
 test "$("$bin" link peak trace --revision "$rev")" = "$note prompts $task"
@@ -261,7 +260,7 @@ reported=$("$bin" add 'Trace allocations again' --link retained)
 claim=$("$bin" claim "$reported")
 "$bin" report "$claim" --check passed >/dev/null
 "$bin" finish "$claim" >/dev/null
-"$bin" doctor --advice --json | jq -e '.result.advice | map(.kind) | sort == ["missing_rationale","missing_result"]' >/dev/null
+"$bin" doctor --json | jq -e '.result.findings | map(.kind) | sort == ["missing_rationale","missing_result"]' >/dev/null
 second=$("$bin" add 'Repeat measurement' --type note --slug repeat --link peak --link batches --data '{"compliance":"violation"}')
 "$bin" link trace repeat >/dev/null
 "$bin" link retained batches >/dev/null
@@ -271,12 +270,12 @@ second=$("$bin" add 'Repeat measurement' --type note --slug repeat --link peak -
 "$bin" link batches repeat >/dev/null
 "$bin" edit batches --replace Rationale --message 'Bound memory' >/dev/null
 "$bin" add 'Rows are released immediately' --type fact --contradicts retained --slug streams >/dev/null
-"$bin" doctor --advice --json | jq -e --arg r "$rule" --arg n "$second" '
-    .result.issues == [] and (.result.advice | any(.kind=="contradiction") and
-    any(.kind=="violation" and .id==$n and .target==$r) and all(.kind!="missing_result" and .kind!="missing_rationale"))' >/dev/null
+"$bin" doctor --json | jq -e --arg r "$rule" --arg n "$second" '
+    .result.counts.fix == 0 and (.result.findings | any(.kind=="contradiction") and
+    any(.kind=="violation" and .records[0]==$n and .target==$r) and all(.kind!="missing_result" and .kind!="missing_rationale"))' >/dev/null
 "$bin" link streams retained --supersedes >/dev/null
-"$bin" doctor --advice --json | jq -e --arg r "$rule" --arg f "$fact" '
-    .result.advice | any(.kind=="superseded_assumption" and .id==$r and .target==$f) and all(.kind!="contradiction")' >/dev/null
+"$bin" doctor --json | jq -e --arg r "$rule" --arg f "$fact" '
+    .result.findings | any(.kind=="superseded_assumption" and .records[0]==$r and .target==$f) and all(.kind!="contradiction")' >/dev/null
 "$bin" resolve csv --json | jq -e --slurpfile b resolved '.result | .status=="resolved" and .data==$b[0].result.data' >/dev/null
 
 "$bin" add 'Limit small machines to 100 rows' --type rule --slug small --subject csv --context ram=low --data '{"limit":100}' >/dev/null
@@ -334,13 +333,13 @@ status_file=".lorebin/records/$note/RECORD.md"
 cp "$status_file" original
 printf -- '- STATUS: CLOSED\n' >>"$status_file"
 if "$bin" doctor --json >issues; then exit 1; fi
-jq -e --argjson line "$(wc -l <"$status_file")" '.result | length==1 and .[0].line==$line and (.[0].reason|contains("CLOSED"))' issues >/dev/null
+jq -e --argjson line "$(wc -l <"$status_file")" '.result.findings | map(select(.level=="fix")) | length==1 and .[0].line==$line and (.[0].reason|contains("CLOSED"))' issues >/dev/null
 mv original "$status_file"
 file=".lorebin/records/$next/RECORD.md"
 printf -- '- REQUIRES: %s\n' "$note" >>"$file"
 printf -- '- ASSUMES: %s\n' "$fact" >>".lorebin/records/$work/RECORD.md"
-if "$bin" doctor --advice --json >issues; then exit 1; fi
-jq -e '.result.issues | length==2 and all(.line>1) and any(.reason|contains("assumes")) and any(.reason|contains("requires"))' issues >/dev/null
+if "$bin" doctor --json >issues; then exit 1; fi
+jq -e '.result.findings | map(select(.level=="fix")) | length==2 and all(.line>1) and any(.reason|contains("assumes")) and any(.reason|contains("requires"))' issues >/dev/null
 "$bin" unlink split assumes retained >/dev/null
 "$bin" unlink ship requires peak >/dev/null
 "$bin" doctor
@@ -361,7 +360,7 @@ mkdir "$tmp/invalid-replacements"
     "$bin" sync >/dev/null
     reject edit "$other" --title Changed
     if "$bin" doctor --json >issues; then exit 1; fi
-    jq -e '.result | length==3 and any(.reason|contains("subject and conditions")) and any(.reason|contains("rule -> rule"))' issues >/dev/null
+    jq -e '.result.findings | map(select(.level=="fix")) | length==3 and any(.reason|contains("subject and conditions")) and any(.reason|contains("rule -> rule"))' issues >/dev/null
     check_replacements() {
         "$bin" show "$old" --json | jq -e '.result.superseded_by==[]' >/dev/null
         "$bin" recall --subject csv --producer reader --run r1 --event end --metric rows --json |
