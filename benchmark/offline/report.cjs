@@ -118,10 +118,12 @@ function markdown(run) {
     ]), '### Records returned across questions', table(['Method', 'Split', 'Needed records found', 'Unrelated records'], totals)]
   })
   add('weak', 'Weak matches', rows => {
-    const of = (kind, split) => row => row.kind === kind && (!split || row.split === split)
+    const of = (kind, split) => row => row.kind === kind && row.split === split
     return ['Questions the project cannot answer, marked weak or returned empty:', comparison(rows, [
       ['From another project, open', 'warned', of('other', 'open')], ['From another project, held-out', 'warned', of('other', 'held')],
-      ['Unrelated to software', 'warned', of('unrelated')], ['On the project\'s own topic', 'warned', of('near')]
+      ['Unrelated to Lorebin, open', 'warned', of('unrelated', 'open')], ['Unrelated to Lorebin, held-out', 'warned', of('unrelated', 'held')],
+      ['On the invented project\'s own topic, open', 'warned', of('near', 'open')], ['On the invented project\'s own topic, held-out', 'warned', of('near', 'held')],
+      ['About Lorebin, open', 'warned', of('unanswered', 'open')]
     ]), 'Answers that include a needed record, not marked weak:', comparison(rows, [
       ['Open', 'trusted', of('own', 'open')], ['Held-out', 'trusted', of('own', 'held')]
     ])]

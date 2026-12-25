@@ -185,7 +185,7 @@ pub fn correction(list: List, fix: lorebin.search.retrieval.Correction) !void {
     try terminal.line(list.term, .yellow, "Spelling: {s} -> {s}", .{ fix.from, fix.to });
 }
 
-pub const weak_notice = "Weak matches: these share few words with the question and may be unrelated.";
+pub const weak_notice = "Weak matches: these records may cover the topic without answering the question.";
 
 pub fn weak(list: *List) !void {
     try terminal.line(list.term, .yellow, weak_notice, .{});

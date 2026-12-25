@@ -16,6 +16,7 @@ test('every case has valid evidence', () => {
   const held = set => cases.projectCases().filter(item => item.set === set && item.split === 'held').length
   assert.equal(held('project'), 18)
   assert.equal(held('unrelated'), 12)
+  assert.equal(new Set(cases.project.unanswered).size, 10)
 })
 
 test('project evidence appears word for word in the pinned records', () => {
@@ -189,7 +190,11 @@ test('the report covers every area', () => {
       row('notice', {kind: 'due', grade: {correct: false}}),
       row('check', {kind: 'exception', outcome: 'blocked', grade: {caught: true}}),
       row('trace', {wording: 'given', variant: 'clean', hits: 2, needed: 3, returned: 5, grade: {complete: false, exact: false}}),
-      row('trace', {method: 'focused', wording: 'given', variant: 'clean', hits: 3, needed: 3, returned: 4, grade: {complete: true, exact: false}})
+      row('trace', {method: 'focused', wording: 'given', variant: 'clean', hits: 3, needed: 3, returned: 4, grade: {complete: true, exact: false}}),
+      row('weak', {kind: 'near', split: 'open', grade: {warned: true}}),
+      row('weak', {kind: 'near', split: 'held', grade: {warned: false}}),
+      row('weak', {kind: 'unanswered', split: 'open', grade: {warned: false}}),
+      row('weak', {kind: 'own', split: 'held', grade: {trusted: true}})
     ]})
   assert.match(report, /held-out half \| 0\/1/)
   assert.match(report, /Settled value returned \| 1\/1/)
@@ -198,5 +203,9 @@ test('the report covers every area', () => {
   assert.match(report, /Exception with different fields or types \| 1 \| 0 \| 0 \| 0 \| 0 \| 0 \| 1/)
   assert.match(report, /Complete links \| 2\/3 \| 3\/3/)
   assert.match(report, /Complete links \| 2\/5 \| 3\/4/)
+  assert.match(report, /own topic, open \| 1\/1/)
+  assert.match(report, /own topic, held-out \| 0\/1/)
+  assert.match(report, /About Lorebin, open \| 0\/1/)
+  assert.match(report, /Held-out \| 1\/1/)
   assert.match(report, /- a: first/)
 })

@@ -2,7 +2,7 @@ const assert = require('node:assert/strict')
 const {execFileSync} = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
-const {writeProject, extractProject, projectCases} = require('./cases.cjs')
+const {writeProject, extractProject, project, projectCases} = require('./cases.cjs')
 const {limit, bm25} = require('./methods.cjs')
 const {session} = require('./structured.cjs')
 const {grade} = require('./trace.cjs')
@@ -64,6 +64,9 @@ function typed(binaries, withTemp) {
 
 function weak(binaries, withTemp) {
   const own = projectCases().map(({id, set, split, question, needs}) => ({id, split, question, needs: needs.flat().map(need => need.id), kind: set === 'unrelated' ? 'unrelated' : 'own'}))
+  for (const [i, question] of project.unanswered.entries()) {
+    own.push({id: `unanswered-${i + 1}`, split: 'open', question, needs: [], kind: 'unanswered'})
+  }
   return withTemp(home => {
     const stores = projects.map(({name, split, records, questions}) => {
       const dir = path.join(home, name)

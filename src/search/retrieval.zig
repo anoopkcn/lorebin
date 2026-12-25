@@ -30,6 +30,7 @@ pub const Candidate = struct {
     locations: ContextQuery.Locations = .{},
     direct: bool = false,
     matched_text: bool = false,
+    missing_pair: bool = false,
     referenced: bool = false,
     conflicts_with: ?Str = null,
     superseded_by: []const Str = &.{},
@@ -150,7 +151,9 @@ pub const Ranked = struct {
 
     pub fn weak(ranked: Ranked, limit: usize) bool {
         const min_overlap = 0.18;
-        for (ranked.order[0..@min(ranked.order.len, limit)]) |candidate| if (candidate.overlap >= min_overlap) return false;
+        for (ranked.order[0..@min(ranked.order.len, limit)]) |candidate| {
+            if (candidate.overlap >= min_overlap and !candidate.missing_pair) return false;
+        }
         return ranked.order.len != 0;
     }
 };

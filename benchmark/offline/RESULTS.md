@@ -1,6 +1,6 @@
 # Offline benchmark results
 
-Except for Trace and Typed links, these results use the packaged macOS arm64 build of Lorebin 0.19.0 from commit `56d3ffe`. The benchmark ran on an Apple M6 with Node.js v26.15.1 on 2026-12-25.
+Except for Trace, Typed links and Weak matches, these results use the packaged macOS arm64 build of Lorebin 0.19.0 from commit `56d3ffe`. The benchmark ran on an Apple M6 with Node.js v26.15.1 on 2026-12-25.
 
 ## Find
 
@@ -173,21 +173,30 @@ The development build on top of `a78322f` ran on the machine and date above. Its
 
 ## Weak matches
 
+Checking whether distinctive words occur together caught four more unanswered questions on the open projects' own topics. Both builds missed all four such questions on the held-out projects. The new check caught three more held-out questions in the other categories. It added no warnings to answers that included a needed record.
+
+After choosing the check, we wrote ten more questions about Lorebin that the pinned records leave unanswered. Each build returned nothing twice and warned once. The other seven searches returned records without a warning. For example, a question about syncing tasks with Trello found records about syncing the search index.
+
+Both builds use the development tree on top of `a78322f`. Previous Lorebin uses the original word overlap check alone. The comparison ran on the machine and date above. Both builds returned the same record IDs in the same order on all 110 Typed links questions, both with links and with `--expand` after removing the links.
+
 Questions the project cannot answer, marked weak or returned empty:
 
-| Measure | Lorebin |
-| --- | ---: |
-| From another project, open | 130/198 |
-| From another project, held-out | 260/352 |
-| Unrelated to software | 15/24 |
-| On the project's own topic | 2/10 |
+| Measure | Lorebin | Previous Lorebin |
+| --- | ---: | ---: |
+| From another project, open | 132/198 | 130/198 |
+| From another project, held-out | 261/352 | 260/352 |
+| Unrelated to Lorebin, open | 12/12 | 10/12 |
+| Unrelated to Lorebin, held-out | 7/12 | 5/12 |
+| On the invented project's own topic, open | 6/6 | 2/6 |
+| On the invented project's own topic, held-out | 0/4 | 0/4 |
+| About Lorebin, open | 3/10 | 3/10 |
 
 Answers that include a needed record, not marked weak:
 
-| Measure | Lorebin |
-| --- | ---: |
-| Open | 66/71 |
-| Held-out | 47/49 |
+| Measure | Lorebin | Previous Lorebin |
+| --- | ---: | ---: |
+| Open | 66/71 | 66/71 |
+| Held-out | 47/49 | 47/49 |
 
 ## Cost
 

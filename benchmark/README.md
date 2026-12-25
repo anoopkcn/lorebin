@@ -151,9 +151,13 @@ We tested the method on the open projects before scoring the two held-out projec
 
 ### Weak matches
 
-`recall` marks its results as weak when they share few distinctive words with the question. To test this, we ask each project the questions written for the other invented projects, which its records cannot answer. We also use the unrelated questions and the ones that a project's own records leave open. A good answer is one that includes at least one record the question needs. It should not be marked weak.
+We ask each project the questions written for the other invented projects. We also ask each invented project two questions on its own topic that its records leave unanswered. For Lorebin, we use the 24 unrelated questions from Find and ten open questions about features the pinned records do not describe. For example, the records discuss closing tasks but say nothing about sending a Slack message when a task closes.
 
-We chose the threshold on the open questions and scored the held-out ones once. The mark measures shared words, not meaning, so it misses many questions on the project's own topic that no record answers.
+We count a warning or an empty result as a success on these questions. Among answers that include at least one needed record, we count how many came without a warning.
+
+`recall` gives more weight to words that appear in fewer records. A match needs at least 18 percent of the question's total word weight. It also checks whether distinctive words occur together. A word is distinctive if it appears in fewer than a quarter of the records. If the question has at least three distinctive word stems and the project contains fewer than three of them, a match must contain two together. A matching name such as a file path or a command flag still counts on its own.
+
+We chose both checks on the open questions. The report separates these from the held-out questions. Shared words can still give a false impression that a record answers the question, and a useful answer in different words can trigger a warning.
 
 ### Cost
 

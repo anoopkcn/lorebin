@@ -39,6 +39,18 @@
     {"source": "vh41wf5wky2j", "split": "open", "question": "What exit status should a bad combination of flags give?", "evidence": "Invalid combinations should exit 2 with a specific correction on standard error."},
     {"source": "qd8vf2qjdf66", "split": "held", "question": "Does a suggested rule change which setting applies before anyone accepts it?", "evidence": "A pending rule has no effect on resolution."}
   ],
+  "unanswered": [
+    "How does Lorebin send a Slack message when a task closes?",
+    "How do I subscribe to email notifications for changes to a rule?",
+    "Where can I see all open tasks on a Kanban board?",
+    "How can I set a calendar reminder to verify a fact?",
+    "Can I share a note with someone through a public URL?",
+    "How do I set up nightly backups of my project records?",
+    "How do I sync tasks between Lorebin and Trello?",
+    "Which Android app do we use to search the project notes?",
+    "How do I publish a webhook when an agent claims a task?",
+    "How do I export the search results as a Markdown table?"
+  ],
   "unrelated": [
     {"split": "open", "question": "How long should sourdough proof in a cold kitchen?"},
     {"split": "open", "question": "Which Kubernetes ingress controller terminates TLS for the staging cluster?"},

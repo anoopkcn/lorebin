@@ -579,3 +579,17 @@ grep -q '^Weak matches: ' output
 "$bin" recall "$unrelated" --titles --json | jq -e '.result.weak' >/dev/null
 "$bin" recall "$known" --json | jq -e --arg id "$kept" '.result | (.weak | not) and .matches[0].record.id==$id' >/dev/null
 "$bin" recall "$unrelated" --type note --json | jq -e '.result.weak | not' >/dev/null
+
+hinge=$("$bin" add 'Kitchen shelf hinge repair' --type note --message 'Keep spare parts in parts.md.')
+varnish=$("$bin" add 'Kitchen shelf varnish drying time' --type note --message 'Allow three days.')
+scattered='kitchen shelf hinge varnish warranty'
+"$bin" recall "$scattered" --expand --limit 3 --json | jq -e --arg hinge "$hinge" --arg varnish "$varnish" '
+    .result | .weak and (has("leads") | not) and (.matches | map(.record.id) | contains([$hinge, $varnish]))' >/dev/null
+"$bin" recall "$scattered" --titles --json | jq -e '.result.weak' >/dev/null
+"$bin" recall "$scattered" --type note --json | jq -e '.result.weak | not' >/dev/null
+"$bin" recall 'kitchen shelf hinge hinges varnish warranty' --json | jq -e '.result.weak' >/dev/null
+"$bin" recall 'kitchen shelf hinges repair warranty' --json | jq -e --arg hinge "$hinge" '
+    .result | (.weak | not) and .matches[0].record.id==$hinge' >/dev/null
+"$bin" recall 'kitchen shelf parts.md varnish warranty' --json | jq -e '.result.weak | not' >/dev/null
+"$bin" recall 'kitchen shelf hinge varnish robot warranty' --json | jq -e '.result.weak | not' >/dev/null
+"$bin" recall 'kitchen shelf hinges varnish' --json | jq -e '.result.weak | not' >/dev/null

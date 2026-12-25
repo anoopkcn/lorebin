@@ -71,7 +71,7 @@ lorebin recall "date test"
 
 Below the matches, `recall` lists up to three memories connected to them by links such as `assumes`, `implements` or `supports`. For example, a question that finds a rule can also show the fact it assumes and the note behind that fact. The Via line shows the link. Memories connected only by `source` are left out.
 
-In a project with 32 or more records, `recall` warns about weak matches when the results share few words with your question. They may be unrelated, so read them before you rely on them.
+In a project with 32 or more records, `recall` warns about weak matches when no result brings together enough distinctive words from your question. For example, records about a booking site may say nothing about resetting a password. The warning leaves the matches in place. Check them before relying on them.
 
 If useful evidence might be in a record nobody linked, try a second search using words from the top matches.
 

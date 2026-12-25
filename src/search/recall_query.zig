@@ -264,24 +264,38 @@ pub fn measureOverlap(query: Query, candidates: []retrieval.Candidate, records: 
     const terms = query.terms.items;
     if (records < min_records or terms.len > 64) return;
     var counts: [64]usize = @splat(0);
+    var seen: u64 = 0;
     for (candidates) |*candidate| {
         var bits = mask(candidate);
+        seen |= bits;
         while (bits != 0) : (bits &= bits - 1) counts[@ctz(bits)] += 1;
     }
     var weights: [64]f64 = @splat(0);
     var total: f64 = 0;
     var named: u64 = 0;
-    for (terms, 0..) |term, i| {
+    var distinctive: u64 = 0;
+    next_term: for (terms, 0..) |term, i| {
         if (term.reference) return;
         if (term.part or isFiller(term.raw)) continue;
-        if (mem.findAny(u8, term.raw, "._/") != null or mem.startsWith(u8, term.raw, "--")) named |= @as(u64, 1) << @intCast(i);
+        const bit = @as(u64, 1) << @intCast(i);
+        if (mem.findAny(u8, term.raw, "._/") != null or mem.startsWith(u8, term.raw, "--")) named |= bit;
         weights[i] = @log((@as(f64, @floatFromInt(records)) + 1) / (@as(f64, @floatFromInt(counts[i])) + 0.5));
         total += weights[i];
+        if (counts[i] * 4 >= records) continue;
+        if (term.stem) |stem| {
+            var prior = distinctive;
+            while (prior != 0) : (prior &= prior - 1) {
+                if (mem.eql(u8, terms[@ctz(prior)].stem orelse continue, stem)) continue :next_term;
+            }
+        }
+        distinctive |= bit;
     }
     if (total == 0) return;
+    const require_pair = @popCount(distinctive) >= 3 and @popCount(distinctive & seen) < 3;
     for (candidates) |*candidate| {
         var bits = mask(candidate);
         if (bits & named != 0) continue;
+        candidate.missing_pair = require_pair and @popCount(bits & distinctive) < 2;
         var covered: f64 = 0;
         while (bits != 0) : (bits &= bits - 1) covered += weights[@ctz(bits)];
         candidate.overlap = covered / total;

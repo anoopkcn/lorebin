@@ -135,7 +135,7 @@ function main() {
   const rows = Object.keys(work).filter(area => chosen.includes(area)).flatMap(area => work[area]())
   const of = name => rows.filter(row => row.method === name)
   const run = {
-    created: new Date().toISOString(), limit, maxBytes, records: project.revision, cases: hash(JSON.stringify([projectCases(), engineeringCases(), diffs, traceCases, typedProjects])),
+    created: new Date().toISOString(), limit, maxBytes, records: project.revision, cases: hash(JSON.stringify([projectCases(), project.unanswered, engineeringCases(), diffs, traceCases, typedProjects])),
     machine: {cpu: os.cpus()[0].model, platform: process.platform + '-' + process.arch, node: process.version},
     binaries: Object.fromEntries(binaries.map(([name, file]) => [name, {version: execFileSync(file, ['--version'], {encoding: 'utf8'}).trim(), sha256: hash(fs.readFileSync(file))}])),
     lost: values.baseline ? [
