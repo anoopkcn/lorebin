@@ -52,7 +52,7 @@ pub fn init(db: *sql.sqlite3, project: Project, request: index.Query) !?Cache {
     try sqlite.check(sql.sqlite3_bind_int64(generation, 1, min_omitted));
     if (!try sqlite.step(generation)) return null;
     var hash = Hash.init(.{});
-    hash.update("recall-3");
+    hash.update("recall-4");
     hash.update(try sqlite.column(generation, 0));
     hash.update(mem.asBytes(&budget.limit));
     hash.update(mem.asBytes(&budget.max_bytes));
