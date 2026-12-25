@@ -41,7 +41,7 @@ exe.root_module.addImport("lorebin", dep.module("lorebin"));
 
 Use `project.read(id)` for a published record. If you already have the Markdown, use `Record.parseStored` and pass `null` for the revision to compute it from the bytes. A missing creation action or a task status that disagrees with the timeline returns `InvalidRecord`. Use `Record.parse` for input that may still be awaiting publication.
 
-The TMP format replaces `ContentRevision` with `StatementId`. Compare `record.statement` with `action.statement` to check whether the action still concerns the current statement. Use `record.recordRevision()` for write guards. Even a tag edit changes this revision. `Timeline.fromRecord(record)` borrows the record's actions and no longer takes an allocator.
+Lorebin uses `StatementId` to identify what a record says. Compare `record.statement` with `action.statement` to check whether the action still concerns the current statement. Use `record.recordRevision()` for write guards. Even a tag edit changes this revision. `Timeline.fromRecord(record)` borrows the record's actions and no longer takes an allocator.
 
 Read `record.workflow` for tasks. The result is `null` while open. A closed task with an unknown outcome has phase `unavailable` and result `unknown`. Only `completed` satisfies a prerequisite. A finish command accepts `completed` or `cancelled`.
 
@@ -70,6 +70,17 @@ On Windows x64, run the CI smoke test from Git Bash. It checks record updates, s
 ```sh
 zig build -Dtarget=x86_64-windows-gnu -Doptimize=ReleaseSafe
 bash tests/smoke.sh zig-out/bin/lorebin.exe
+```
+
+### Check the Temporal Memory Protocol
+
+Lorebin's [timeline tests](tests/temporal.sh) and [relationship tests](tests/relations.sh) run as part of `zig build test`. The [Temporal Memory Protocol (TMP) project](https://github.com/anoopkcn/temporal-memory-protocol) maintains the specification, portable examples and [Lorebin integration checks](https://github.com/anoopkcn/temporal-memory-protocol/blob/db25a227a9e7b9f4b3aab51ae83c436012cbeabe/implementations/lorebin.md).
+
+To check the CLI against the TMP 0.1.0 draft, use a checkout of [`db25a22`](https://github.com/anoopkcn/temporal-memory-protocol/tree/db25a227a9e7b9f4b3aab51ae83c436012cbeabe) at `../temporal-memory-protocol`. On Linux or macOS with Node.js installed, run these commands from the Lorebin repository. Setting `LOREBIN_BIN` selects the executable you just built.
+
+```sh
+zig build
+LOREBIN_BIN="$PWD/zig-out/bin/lorebin" node --test ../temporal-memory-protocol/implementations/check-lorebin.cjs
 ```
 
 ## Package a release

@@ -21,7 +21,7 @@ On Windows, follow the [PowerShell instructions](https://lorebin.io/docs/#powers
 
 ### Existing projects
 
-This build requires [TMP timelines](spec/README.md). Each stored record starts its timeline with a `create` action. Every action names its `statement`. A task's `STATUS` must match its timeline, and each closure records a result. Lorebin rejects stored records that omit this information. When converting old records, preserve unknown task outcomes as `unknown`.
+Each stored record starts its timeline with a `create` action. Every action names its `statement`. A task's `STATUS` must match its timeline, and each closure records a result. Lorebin rejects stored records that omit this information. When converting old records, preserve unknown task outcomes as `unknown`.
 
 Upgrade shared hosts and clients together. The host now uses `/v2/project`. CLI JSON has `version` 2 and reports task progress under `workflow.state`. Every checkout needs `.lorebin/id`. Restore a missing ID from the same project before opening an existing checkout. `lorebin project --init` creates a new identity when the file is absent. Lorebin requires registry schema 9 and leaves older registries untouched.
 
@@ -44,7 +44,7 @@ If you cloned a project that already has a `.lorebin/` directory, run `lorebin s
 
 Use a **task** for something to do, a **note** for a single event or measurement, a **fact** for a conclusion or limit, and a **rule** for an approved choice. You can start with any type and link it to any other. All four can carry a message, structured data, context, evidence, links and a timeline.
 
-The [Temporal Memory Protocol v0.1 draft](spec/README.md) defines how tools interpret these memories over time. Lorebin implements [assessments, withdrawals, rule holds and task results](#review-evidence-and-decisions) for the current project view.
+Lorebin implements the [Temporal Memory Protocol (TMP)](https://github.com/anoopkcn/temporal-memory-protocol/blob/db25a227a9e7b9f4b3aab51ae83c436012cbeabe/SPECIFICATION.md) for the current project view. You can [review assessments, withdrawals, rule holds and task results](#review-evidence-and-decisions) on individual timelines. Lorebin cannot reconstruct the entire project at an earlier point in time.
 
 ### Save a fact
 
