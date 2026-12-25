@@ -32,7 +32,7 @@ const retrieval = @import("retrieval.zig");
 const Result = retrieval.Result;
 const schema_version: c_int = 25;
 const min_staged_hits = 128;
-const max_tag_rows: usize = 2048;
+const max_filter_rows: usize = 2048;
 
 pub const Cached = struct { stamp: ?Str, revision: Str, text: Str };
 
@@ -193,12 +193,12 @@ fn listRows(db: *sql.sqlite3, arena: mem.Allocator, filter: Filter) ![]const Rec
         \\     AND (task.kind IS NOT 'task' OR json_extract(task.workflow, '$.result') IS NOT 'completed')
         \\ )
     ;
-    const tag: Str = if (filter.tag != null and filter.limit == null)
-        "r.doc IN (SELECT doc FROM tags WHERE tag = ?3)"
+    const tag: Str = if (try Selection.useIndex(db, Selection.by_tag, filter.tag, filter.limit))
+        "r.doc IN (" ++ Selection.by_tag ++ "?3)"
     else
         "(?3 IS NULL OR EXISTS (SELECT 1 FROM tags WHERE doc = r.doc AND tag = ?3))";
-    const file: Str = if (filter.file != null and filter.limit == null)
-        "r.doc IN (SELECT doc FROM files WHERE path = ?4)"
+    const file: Str = if (try Selection.useIndex(db, Selection.by_file, filter.file, filter.limit))
+        "r.doc IN (" ++ Selection.by_file ++ "?4)"
     else
         "(?4 IS NULL OR EXISTS (SELECT 1 FROM files WHERE doc = r.doc AND path = ?4))";
     const reference: Str = if (filter.ref != null)
@@ -206,17 +206,20 @@ fn listRows(db: *sql.sqlite3, arena: mem.Allocator, filter: Filter) ![]const Rec
     else
         "?5 IS NULL";
     const direction: Str = if (filter.descending) "DESC" else "ASC";
+    const kind: ?Str = if (filter.kind) |k| @tagName(k) else null;
+    const by_kind = kind != null and try Selection.probe(db, Selection.by_kind, kind.?) != null;
     const operation = if (filter.tasks) |tasks| tasks.operation else null;
     const show_blocked = filter.needsBlocked() and operation == null;
     const workflow_column = if (filter.needsWorkflow()) ", workflow" else "";
     const query = try arena.printSentinel(
         \\SELECT id, revision, title, kind, status, slug, created, updated, disposition{s}{s} FROM records r
-        \\WHERE (?1 IS NULL OR kind = ?1) AND (?2 IS NULL OR kind != 'task' OR status = ?2){s}
+        \\WHERE {s} AND (?2 IS NULL OR kind != 'task' OR status = ?2){s}
         \\AND {s} AND {s} AND {s}{s}{s}
         \\ORDER BY {s} {s}, id {s}
     , .{
         if (show_blocked) ", kind = 'task' AND " ++ blocked else "",
         workflow_column,
+        if (by_kind) "kind = ?1" else "(?1 IS NULL OR kind = ?1)",
         if (operation != null) " AND NOT " ++ blocked else "",
         tag,
         file,
@@ -229,7 +232,6 @@ fn listRows(db: *sql.sqlite3, arena: mem.Allocator, filter: Filter) ![]const Rec
     }, 0);
     const stmt = try prepare(db, query);
     defer _ = sql.sqlite3_finalize(stmt);
-    const kind: ?Str = if (filter.kind) |k| @tagName(k) else null;
     try sqlite.bindAll(stmt, .{ kind, filter.task_status, filter.tag, filter.file, filter.ref });
     if (filter.ids) |ids| try bind(stmt, 6, try std.json.Stringify.valueAlloc(arena, ids, .{}));
     var results: std.ArrayList(Record.Summary) = .empty;
@@ -509,19 +511,56 @@ fn copyRows(db: *sql.sqlite3, arena: mem.Allocator, ids: []const Str) ![]const S
     return records.items;
 }
 
-fn selectiveTag(db: *sql.sqlite3, tag: ?Str) !?Str {
-    const value = tag orelse return null;
-    const probe = try prepare(db, "SELECT 1 FROM tags WHERE tag = ? LIMIT 1 OFFSET ?");
-    defer _ = sql.sqlite3_finalize(probe);
-    try sqlite.bindAll(probe, .{ value, max_tag_rows });
-    return if (try step(probe)) null else value;
-}
+const Selection = struct {
+    const by_tag = "SELECT doc FROM tags WHERE tag = ";
+    const by_file = "SELECT doc FROM files WHERE path = ";
+    const by_kind = "SELECT doc FROM records WHERE kind = ";
+    const by_task_status = "SELECT doc FROM records WHERE kind = 'task' AND status = ";
+    const by_status = "SELECT doc FROM records WHERE kind IN ('task','note','fact','rule') AND status = ";
+
+    query: Str,
+    value: Str,
+    first: i64,
+    last: i64,
+
+    fn useIndex(db: *sql.sqlite3, comptime query: Str, value: ?Str, limit: ?usize) !bool {
+        const key = value orelse return false;
+        return limit == null or try probe(db, query, key) != null;
+    }
+
+    fn probe(db: *sql.sqlite3, comptime query: Str, value: Str) !?Selection {
+        const stmt = try prepare(db, std.fmt.comptimePrint(
+            "SELECT count(*), min(doc), max(doc) FROM ({s}? LIMIT {d})",
+            .{ query, max_filter_rows + 1 },
+        ));
+        defer _ = sql.sqlite3_finalize(stmt);
+        try bind(stmt, 1, value);
+        if (!try step(stmt)) return error.CorruptIndex;
+        if (sql.sqlite3_column_int(stmt, 0) > max_filter_rows) return null;
+        return .{ .query = query, .value = value, .first = sql.sqlite3_column_int64(stmt, 1), .last = sql.sqlite3_column_int64(stmt, 2) };
+    }
+
+    fn find(db: *sql.sqlite3, request: Query) !?Selection {
+        if (request.tag) |tag| {
+            if (try probe(db, by_tag, tag)) |filter| return filter;
+        }
+        const status = request.status orelse "";
+        if (status.len != 0) {
+            if (request.kind == .task) return probe(db, by_task_status, status);
+            return probe(db, by_status, status);
+        }
+        if (request.kind) |kind| return probe(db, by_kind, @tagName(kind));
+        return null;
+    }
+};
 
 pub fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !retrieval.Ranked {
     const arena = project.arena;
     const query = try arena.create(ContextQuery);
     query.* = try ContextQuery.parse(arena, request.text orelse "");
     const correction = try spelling.correct(db, query, request);
+    const selection = try Selection.find(db, request);
+    if (selection) |filter| if (filter.last == 0) return .{ .order = &.{}, .omitted = 0, .correction = correction };
     for (query.terms.items) |*term| {
         if (!Project.isId(term.raw)) continue;
         const lookup = try prepare(db, "SELECT 1 FROM records WHERE id = ?");
@@ -532,6 +571,9 @@ pub fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool)
     const fts = try ftsApi(db);
     var scorer = try ContextQuery.Scorer.init(query.*, fts);
     defer scorer.deinit();
+    const text_recall = request.budget == .recall and request.file == null;
+    const weighted = text_recall and request.max_hits == null;
+    const long_query = weighted and query.wordCount() > 3;
 
     const has_links = blk: {
         const links = try prepare(db, "SELECT 1 FROM links LIMIT 1");
@@ -540,18 +582,21 @@ pub fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool)
     };
     const expression = try query.expression();
     var entries: retrieval.Candidates = .empty;
+    const unfiltered = request.kind == null and request.tag == null and request.status == null;
+    var total_hits: usize = 0;
     const staged = blk: {
-        if (request.max_hits == null and !preview.supports(query.*)) break :blk false;
-        if (request.max_hits == null and request.kind == null and request.tag == null and request.status == null) {
+        const supported = preview.supports(query.*);
+        if (request.max_hits == null and unfiltered and (supported or long_query)) {
             const count = try prepare(db, "SELECT count(*) FROM docs WHERE docs MATCH ?");
             defer _ = sql.sqlite3_finalize(count);
             try bind(count, 1, expression);
             if (!try step(count)) return error.CorruptIndex;
-            const total: usize = @intCast(sql.sqlite3_column_int64(count, 0));
-            if (total < min_staged_hits) break :blk false;
-            try entries.ensureTotalCapacity(arena, total);
-            break :blk true;
+            total_hits = @intCast(sql.sqlite3_column_int64(count, 0));
+            if (total_hits < min_staged_hits) break :blk false;
+            try entries.ensureTotalCapacity(arena, total_hits);
+            break :blk supported;
         }
+        if (request.max_hits == null and !supported) break :blk false;
         const probe = try prepare(db, "SELECT 1 FROM docs WHERE docs MATCH ? LIMIT 1 OFFSET ?");
         defer _ = sql.sqlite3_finalize(probe);
         try bind(probe, 1, expression);
@@ -562,7 +607,8 @@ pub fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool)
     };
     if (staged) try check(fts.xCreateFunction.?(fts, "preview", query, preview.rank, null));
     const expand = has_links or request.file != null;
-    const tag = if (staged and !expand) try selectiveTag(db, request.tag) else null;
+    const inline_relevance = long_query and total_hits >= min_staged_hits and (staged or !expand);
+    const relevance = if (inline_relevance) ", -bm25(docs)" else "";
     const direct =
         \\WITH RECURSIVE hits(doc) AS MATERIALIZED (SELECT rowid FROM docs WHERE docs MATCH ?1),
         \\direct(doc) AS (
@@ -579,31 +625,41 @@ pub fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool)
         \\)
     ;
     const text_hits = if (staged)
-        try arena.print("SELECT docs.rowid, 1, s.id, preview(docs, r.spans, r.markdown{s}), s.kind, s.status, s.created, s.revision, s.statement " ++
-            "FROM docs CROSS JOIN records s ON docs.rowid = s.doc LEFT JOIN content r ON s.doc = r.doc WHERE docs MATCH ?1", .{if (request.budget == .recall and request.budget.recall.connected) ", s.kind" else ""})
+        try arena.print("SELECT docs.rowid, 1, s.id, preview(docs, r.spans, r.markdown{s}), s.kind, s.status, s.created, s.revision, s.statement{s} " ++
+            "FROM docs CROSS JOIN records s ON docs.rowid = s.doc LEFT JOIN content r ON s.doc = r.doc WHERE docs MATCH ?1", .{ if (request.budget == .recall and request.budget.recall.connected) ", s.kind" else "", relevance })
     else if (expand)
         "SELECT h.doc, 1, s.id, NULL, NULL, NULL, NULL, NULL, NULL FROM hits h CROSS JOIN records s ON s.doc = h.doc"
     else
-        "SELECT rowid, 1, NULL, NULL, NULL, NULL, NULL, NULL, NULL FROM docs WHERE docs MATCH ?1";
+        try arena.print("SELECT rowid, 1, NULL, NULL, NULL, NULL, NULL, NULL, NULL{s} FROM docs WHERE docs MATCH ?1", .{relevance});
     const related =
         \\ UNION ALL SELECT w.doc, 0, s.id, NULL, s.kind, s.status, s.created, s.revision, s.statement
-        \\ FROM wanted w CROSS JOIN records s ON s.doc = w.doc WHERE w.doc NOT IN hits
+        \\{s} FROM wanted w CROSS JOIN records s ON s.doc = w.doc WHERE w.doc NOT IN hits
     ;
     const statement = try arena.printSentinel("{s} {s}{s}{s}{s}", .{
         if (expand) direct else "",
         text_hits,
-        if (tag != null) " AND +docs.rowid IN (SELECT doc FROM tags WHERE tag = ?3)" else "",
-        if (expand) related else "",
+        if (selection) |filter| try arena.print(" {s} IN ({s}?3)", .{
+            if (staged or !expand) "AND docs.rowid BETWEEN ?4 AND ?5 AND +docs.rowid" else "WHERE h.doc", filter.query,
+        }) else "",
+        if (expand) try arena.print(related, .{if (inline_relevance) ", NULL" else ""}) else "",
         if (has_links and request.budget == .passage_bytes) " ORDER BY 3" else "",
     }, 0);
     const stmt = try prepare(db, statement);
     defer _ = sql.sqlite3_finalize(stmt);
     try bind(stmt, 1, expression);
     if (request.file) |file| try bind(stmt, 2, file);
-    if (tag) |value| try bind(stmt, 3, value);
+    if (selection) |filter| {
+        try bind(stmt, 3, filter.value);
+        if (staged or !expand) {
+            try check(sql.sqlite3_bind_int64(stmt, 4, filter.first));
+            try check(sql.sqlite3_bind_int64(stmt, 5, filter.last));
+        }
+    }
     const reader = try metadata.Rows.init(db, metadata.selects);
     defer reader.deinit();
     var to_score: std.ArrayList(*const Record) = .empty;
+    if (!staged) try to_score.ensureTotalCapacity(arena, total_hits);
+    var bonuses: std.ArrayList(usize) = try .initCapacity(arena, if (inline_relevance) total_hits else 0);
     var preview_terms: u8 = 0;
     while (try step(stmt)) {
         const doc = sql.sqlite3_column_int64(stmt, 0);
@@ -637,9 +693,9 @@ pub fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool)
             candidate.without_content = .{ .doc = doc, .record = record };
             try entries.putNoClobber(arena, record.summary.id, candidate);
         }
+        if (inline_relevance and text_hit) bonuses.appendAssumeCapacity(relevanceBonus(stmt, 9));
     }
     const hits = try scorer.scoreAll(project.io, fts, to_score.items);
-    const text_recall = request.budget == .recall and request.file == null;
     if (text_recall and !query.supportsRecall(hits, preview_terms))
         return .{ .order = &.{}, .omitted = 0 };
     for (hits) |hit| {
@@ -649,15 +705,13 @@ pub fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool)
         candidate.locations = hit.locations;
         candidate.reasons = hit.reasons;
     }
-    const weighted = text_recall and request.max_hits == null;
     if (weighted and !recall_query.weigh(query.*, entries.values())) return .{ .order = &.{}, .omitted = 0 };
-    const long_query = weighted and query.wordCount() > 3;
-    if (long_query) try addRelevance(db, expression, &entries);
+    if (long_query) try addRelevance(db, expression, &entries, bonuses.items);
     const replacements: Replacements = for (entries.values()) |*entry| {
         if (entry.kind() == .rule) break try ReplacementRows.read(db, arena);
     } else if (has_links) try ReplacementRows.readLinks(db, arena) else .{};
     var ranked = try retrieval.rank(arena, entries, replacements, request.file, request.budget, .{ .rows = reader, .scorer = &scorer }, single);
-    if (long_query and request.kind == null and request.tag == null and request.status == null and ranked.order.len != 0)
+    if (long_query and unfiltered and ranked.order.len != 0)
         ranked.unmatched = try recall_query.measureOverlap(query.*, entries.values(), ranked.order, try recordCount(db));
     ranked.correction = correction;
     return ranked;
@@ -670,18 +724,25 @@ fn recordCount(db: *sql.sqlite3) !usize {
     return @intCast(sql.sqlite3_column_int64(stmt, 0));
 }
 
-fn addRelevance(db: *sql.sqlite3, expression: Str, entries: *retrieval.Candidates) !void {
+fn relevanceBonus(stmt: *sql.sqlite3_stmt, col: c_int) usize {
+    return @trunc(20 * @max(0, sql.sqlite3_column_double(stmt, col)));
+}
+
+fn addRelevance(db: *sql.sqlite3, expression: Str, entries: *retrieval.Candidates, bonuses: []const usize) !void {
     const min_hits = 16;
-    const relevance_weight = 20;
     var hits: usize = 0;
     for (entries.values()) |candidate| hits += @intFromBool(candidate.priority == .exact or candidate.priority == .text);
     if (hits < min_hits) return;
+    if (bonuses.len != 0) {
+        for (entries.values()[0..bonuses.len], bonuses) |*candidate, bonus| candidate.score += bonus;
+        return;
+    }
     const rows = try prepare(db, "SELECT s.id, -bm25(docs) FROM docs CROSS JOIN records s ON s.doc = docs.rowid WHERE docs MATCH ?");
     defer _ = sql.sqlite3_finalize(rows);
     try bind(rows, 1, expression);
     while (try step(rows)) {
         const candidate = entries.getPtr(try column(rows, 0)) orelse continue;
-        candidate.score += @trunc(relevance_weight * @max(0, sql.sqlite3_column_double(rows, 1)));
+        candidate.score += relevanceBonus(rows, 1);
     }
 }
 
@@ -925,6 +986,39 @@ test "limited similar search preserves score, ID tie breaks and file explanation
     try testing.expectEqual(1, by_file.len);
     try testing.expectEqualStrings(file.id, by_file[0].id);
     try testing.expectEqualStrings("file src/main.zig", by_file[0].reasons[0]);
+}
+
+test "selective filters preserve matches and counts on common search terms" {
+    const testing = std.testing;
+    var tmp: TestProject = undefined;
+    const project = try tmp.open();
+    defer tmp.close();
+    for (0..min_staged_hits) |_| _ = try project.createRecord(null, "Pilot rollout", .task, "");
+    const note = try project.createRecord(null, "Pilot report", .note, "- TAGS: deploy\n- FILES: src/main.zig\n");
+    _ = try sync.refresh(project, &.{});
+
+    for ([_]Filter{
+        .{ .kind = .note, .limit = 10 },
+        .{ .tag = "deploy", .limit = 10 },
+        .{ .file = "src/main.zig", .limit = 10 },
+    }) |filter| {
+        const records = try list(project, filter);
+        try testing.expectEqual(1, records.len);
+        try testing.expectEqualStrings(note.id, records[0].id);
+    }
+    const budget: retrieval.Budget = .{ .recall = .{ .limit = 1 } };
+    for ([_]Query{
+        .{ .text = "pilot", .kind = .note, .budget = budget },
+        .{ .text = "pilot", .tag = "deploy", .budget = budget },
+        .{ .text = "pilot", .status = "", .budget = budget },
+    }) |query| {
+        const ranked = try collect(project, query);
+        try testing.expectEqual(1, ranked.order.len);
+        try testing.expectEqualStrings(note.id, ranked.order[0].id);
+        try testing.expectEqual(0, ranked.omitted);
+    }
+    const empty = try collect(project, .{ .text = "pilot", .kind = .task, .tag = "deploy" });
+    try testing.expectEqual(0, empty.order.len);
 }
 
 test "recall combines distinct terms from previews and fully scored records before limiting results" {
