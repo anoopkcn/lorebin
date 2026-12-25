@@ -97,6 +97,8 @@ This runs the tests and verifies the five archives in `zig-out/releases/`. The [
 
 To check a candidate without publishing, run the [Release workflow](.github/workflows/release.yml) manually on its branch. The build job tests the Linux x86-64 package. The other [hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) test Linux ARM64, both macOS packages and Windows x64. Review the results for each platform before tagging.
 
+The release workflow looks for a Markdown file named after the tag, such as [`releases/v0.19.0.md`](releases/v0.19.0.md). If the file is absent, GitHub generates the release notes.
+
 Publishing requires a separate tag push. The tag must match the committed version prefixed with `v`. After the package and TMP checks pass, the tag workflow verifies the checksums again and publishes the five archives and `SHA256SUMS` on GitHub Releases.
 
 ## Edit the website

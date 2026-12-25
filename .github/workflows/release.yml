@@ -36,6 +36,14 @@ jobs:
           version: 0.17.1
       - name: Test the build and verify the release archives
         run: zig build check-release
+      - name: Include release notes when available
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          notes="releases/v$VERSION.md"
+          if test -f "$notes"; then
+            cp "$notes" zig-out/releases/NOTES.md
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: release-archives
@@ -105,9 +113,14 @@ jobs:
         with:
           name: release-archives
       - name: Publish the release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum --strict -c SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
+          notes=(--generate-notes)
+          if test -f NOTES.md; then
+            notes=(--notes-file NOTES.md)
+          fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag "${notes[@]}" \
             *.tar.gz *.zip SHA256SUMS
