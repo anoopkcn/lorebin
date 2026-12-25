@@ -198,6 +198,24 @@ Answers that include a needed record, not marked weak:
 | Open | 66/71 | 66/71 |
 | Held-out | 45/49 | 47/49 |
 
+### Missing options and named destinations
+
+The development build on top of `6049d42` warned on all six unsupported [development questions](../cases/warnings.json). The 0.20.2 baseline warned on none. Both found the designated record for all six supported questions without warning. The pairs ask about the same topic with a different option or destination, such as JSON output and HTML output. We used these questions to design the check.
+
+On the existing unanswered Lorebin questions, warnings or empty results rose from 7 of 10 to 9 of 10. The invented projects stayed at 6 of 6 on the open set and 1 of 4 on the held-out set. False warnings on useful answers stayed at 5 of 71 open and 4 of 49 held-out. All 110 linked and 110 expanded searches returned the same record IDs in the same order.
+
+The paired comparison also checks the ten existing unanswered Lorebin questions. Across all 22 questions, with and without `--expand`, all 44 text and JSON comparisons matched after excluding the warning itself. This includes the linked records and text leads.
+
+To repeat the comparison, set `BASELINE` to the absolute path of a 0.20.2 binary built from `6049d42`. Both builds used Zig 0.17.1 with `ReleaseSafe` on macOS arm64.
+
+```sh
+zig build -Doptimize=ReleaseSafe
+node benchmark/offline/warnings.cjs --baseline "$BASELINE"
+node benchmark/offline/run.cjs --only weak,typed --baseline "$BASELINE"
+```
+
+Reserve `--held` on `warnings.cjs` for the combined comparison after the candidate is fixed. It scores the six new reserved pairs separately.
+
 ## Cost
 
 Previous Lorebin is commit `b107932`. Lorebin is the development build that reuses rankings and reads the next batch of records while indexing the current batch. Both used Zig 0.17.1 in `ReleaseSafe` mode on the machine and date above. The full offline comparison found no changes in grades.

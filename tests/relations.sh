@@ -617,3 +617,17 @@ service=$("$bin" add 'Service schedule' --type note --message 'Inspect the kitch
 "$bin" recall 'kitchen shelf hinge repair warranty warranties' --json | jq -e '
     .result | (.weak | not) and .unmatched==["warranty"]' >/dev/null
 "$bin" recall 'kitchen shelf hinge repair double-sided' --json | jq -e '.result.unmatched==["double-sided"]' >/dev/null
+
+exporter=$("$bin" add 'Inventory export' --type note --message 'Use --inventory for a shelf inventory export. The output is in JSON by default. HTML files are input only.')
+"$bin" recall 'Can I export the shelf inventory using JSON output?' --json | jq -e --arg id "$exporter" '
+    .result | (.weak | not) and .matches[0].record.id==$id' >/dev/null
+"$bin" recall 'Can I export the shelf inventory using HTML output?' --json | jq -e --arg id "$exporter" '
+    .result | .weak and .matches[0].record.id==$id' >/dev/null
+"$bin" recall 'How do I conveniently export shelf inventory with --inventory?' --json | jq -e --arg id "$exporter" '
+    .result | (.weak | not) and .unmatched==["conveniently"] and .matches[0].record.id==$id' >/dev/null
+"$bin" recall 'How do I export shelf inventory with --inventory and --email?' --expand --json | jq -e --arg id "$exporter" '
+    .result | .weak and .unmatched==["--email"] and .matches[0].record.id==$id' >/dev/null
+"$bin" recall 'Can I export the shelf inventory with --inventory using HTML output?' --json | jq -e --arg id "$exporter" '
+    .result | .weak and .matches[0].record.id==$id' >/dev/null
+"$bin" recall 'Can I export the shelf inventory using JSON only?' --json | jq -e --arg id "$exporter" '
+    .result | (.weak | not) and .matches[0].record.id==$id' >/dev/null

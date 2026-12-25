@@ -1,0 +1,66 @@
+{
+  "open": [
+    {
+      "source": "8134qvebzdgr",
+      "supported": "Which open tasks can I list with --ready?",
+      "unsupported": "Which open tasks can I list with --overdue?"
+    },
+    {
+      "source": "5q9xdm994nrp",
+      "supported": "Does --verified now capture local edits when it records a Git commit?",
+      "unsupported": "Does --sign capture local edits when it records a Git commit?"
+    },
+    {
+      "source": "mbr15fxfm40f",
+      "supported": "How do I review tracked changes since staging with --diff?",
+      "unsupported": "How do I review tracked changes since staging with --patch?"
+    },
+    {
+      "source": "00fgax058hem",
+      "supported": "How can workers conveniently coordinate tasks through a shared host?",
+      "unsupported": "How can workers conveniently coordinate tasks through a Git branch?"
+    },
+    {
+      "source": "8134qvebzdgr",
+      "supported": "Can I list open tasks and current notes as a JSON consumer?",
+      "unsupported": "Can I list open tasks and current notes as a JSON dashboard?"
+    },
+    {
+      "source": "mbr15fxfm40f",
+      "supported": "Can I inspect both sides of the comparison using JSON output?",
+      "unsupported": "Can I inspect both sides of the comparison using HTML output?"
+    }
+  ],
+  "held": [
+    {
+      "source": "qd8vf2qjdf66",
+      "supported": "Can I list incoming suggestions from other projects with --inbox?",
+      "unsupported": "Can I list incoming suggestions from other projects with --mentions?"
+    },
+    {
+      "source": "veb50bvwr86k",
+      "supported": "How do I find my current claims with --mine?",
+      "unsupported": "How do I find my current claims with --assignee?"
+    },
+    {
+      "source": "00fgax058hem",
+      "supported": "What happens to the existing record IDs when I make the project independent using --fork?",
+      "unsupported": "What happens to the existing record IDs when I make the project independent using --detach?"
+    },
+    {
+      "source": "f6gdg66tzqje",
+      "supported": "Can I update the installed skill using the rebuilt CLI?",
+      "unsupported": "Can I update the installed skill using a Git hook?"
+    },
+    {
+      "source": "5q9xdm994nrp",
+      "supported": "Does the verification store the time of a check as a UTC time?",
+      "unsupported": "Does the verification store the time of a check as a Unix timestamp?"
+    },
+    {
+      "source": "veb50bvwr86k",
+      "supported": "How do we require human approval before a different worker reviews a task?",
+      "unsupported": "How do we require human approval through email before a different worker reviews a task?"
+    }
+  ]
+}
