@@ -20,6 +20,8 @@
 - FILES: website/docs/index.html
 - FILES: .gitattributes
 - VERIFIED: 2026-12-15
+- ACTION: {"id":"5pqrb985p65x","action":"create","statement":"d5be4f3e50db588fae98105f62a6013b6092eac3861b1a3a238a67de392c2cd4","created":{"at":"2026-12-15T02:03:46.100Z"},"data":{}}
+- ACTION: {"id":"import-5pqrb985p65x","action":"close","statement":"d5be4f3e50db588fae98105f62a6013b6092eac3861b1a3a238a67de392c2cd4","created":{"at":"2026-12-25T09:12:04.185Z","actor":"import"},"data":{"result":"unknown","reason":"The task was closed before import. The original closure time and outcome are unknown."}}
 
 
 The current lorebin skill show produces 2,734 words (17 KB). I'd make the initial guide much shorter and let agents retrieve detailed instructions on demand. That would reduce the context cost of using Lorebin today.

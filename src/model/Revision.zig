@@ -1,10 +1,10 @@
 const std = @import("std");
 const Str = []const u8;
 
-pub const ContentRevision = Revision(.content);
+pub const StatementId = Revision(.statement);
 pub const RecordRevision = Revision(.record);
 
-fn Revision(comptime kind: enum { content, record }) type {
+fn Revision(comptime kind: enum { statement, record }) type {
     return struct {
         const Self = @This();
         pub const scope = kind;
@@ -29,10 +29,10 @@ fn Revision(comptime kind: enum { content, record }) type {
     };
 }
 
-test "content and record revisions are distinct types on the same wire format" {
+test "statement IDs and record revisions are distinct types on the same wire format" {
     const testing = std.testing;
-    try testing.expect(ContentRevision != RecordRevision);
-    inline for (.{ ContentRevision, RecordRevision }) |T| {
+    try testing.expect(StatementId != RecordRevision);
+    inline for (.{ StatementId, RecordRevision }) |T| {
         const wire = try std.json.Stringify.valueAlloc(testing.allocator, T.init("abc"), .{});
         defer testing.allocator.free(wire);
         try testing.expectEqualStrings("\"abc\"", wire);

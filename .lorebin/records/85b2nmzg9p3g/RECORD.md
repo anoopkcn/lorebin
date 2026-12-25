@@ -7,10 +7,10 @@
 - SLUG: stable-formats
 - TAGS: roadmap
 - FILES: DESIGN.md, src/Record.zig, src/index.zig, src/main.zig, tests/cli.sh
-- DEPENDS-ON: r52xeppwtnv4
+- REQUIRES: r52xeppwtnv4
 - SOURCE: w0tp5m2hnc4a, bcnkcfdnqtwd, cvssjqnyn8v9
 - TAGS: v0.12
-- DEPENDS-ON: qrb0hy9qacp7
+- REQUIRES: qrb0hy9qacp7
 - FILES: src/Project.zig
 - FILES: src/Registry.zig
 - FILES: src/sqlite.zig
@@ -23,6 +23,8 @@
 - SOURCE: d56ry9n1tp2d
 - VERIFIED: 2026-12-16
 - FILES: src/help.zig
+- ACTION: {"id":"85b2nmzg9p3g","action":"create","statement":"063bce90ae25fda08d9e7f9d11e1f0c17b52f763f525deb4d1f021f7aa6bf9de","created":{"at":"2026-12-15T22:04:53.578Z"},"data":{}}
+- ACTION: {"id":"import-85b2nmzg9p3g","action":"close","statement":"063bce90ae25fda08d9e7f9d11e1f0c17b52f763f525deb4d1f021f7aa6bf9de","created":{"at":"2026-12-25T09:12:04.185Z","actor":"import"},"data":{"result":"unknown","reason":"The task was closed before import. The original closure time and outcome are unknown."}}
 
 ## Objective
 

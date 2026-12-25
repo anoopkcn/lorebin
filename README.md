@@ -19,7 +19,9 @@ lorebin --version
 
 On Windows, follow the [PowerShell instructions](https://lorebin.io/docs/#powershell). You can also [build Lorebin from source](CONTRIBUTING.md#build-lorebin-from-source).
 
-### Upgrading to 0.18
+### Existing projects
+
+This build requires [TMP timelines](spec/README.md). Each stored record starts its timeline with a `create` action. Every action names its `statement`. A task's `STATUS` must match its timeline, and each closure records a result. Lorebin rejects stored records that omit this information. When converting old records, preserve unknown task outcomes as `unknown`.
 
 Upgrade shared hosts and clients together. The host now uses `/v2/project`. CLI JSON has `version` 2 and reports task progress under `workflow.state`. Every checkout needs `.lorebin/id`. Restore a missing ID from the same project before opening an existing checkout. `lorebin project --init` creates a new identity when the file is absent. Lorebin requires registry schema 9 and leaves older registries untouched.
 
@@ -123,7 +125,7 @@ By default, `finish` closes the task. It leaves the overview and appears in reco
 
 An editor or owner can cancel work on their implementation claim with `lorebin finish CLAIM --result cancelled`. Cancellation closes the task without requiring checks and wakes plans waiting for `--closed TASK`. A dependent task stays blocked until its prerequisite is completed or the dependency is removed. You cannot cancel a review claim or attach a commit or verification to a cancellation.
 
-Read `.result.workflow.result` in `show TASK --json` for the outcome. A completed task reports `completed` and a cancelled task reports `cancelled`. Reopening a task clears that result. Older closed tasks without a recorded result appear as `unconfirmed`, return `null` for the result and cannot satisfy prerequisites.
+Read `.result.workflow.result` in `show TASK --json` for the outcome. A completed task reports `completed` and a cancelled task reports `cancelled`. Reopening a task clears that result. An imported closure with no known outcome reports `unknown`. It can trigger a plan waiting for closure. Only `completed` satisfies a prerequisite.
 
 ```sh
 lorebin list --records --type task
@@ -177,7 +179,7 @@ lorebin doctor --stale --tool zig=0.18.0
 
 Recording a check leaves planned actions open. Use `timeline ID --complete ACTION` to finish a plan you started.
 
-The JSON response from `timeline ID` distinguishes three revisions. Use `.result.record_revision` with `--revision` to reject a write after any intervening change. The `revision` field tracks the content a plan was created for. The `statement` field identifies the published meaning. Tags, slugs and later checks preserve that identity. Changing a claim and then changing it back creates a fresh statement.
+Use `.result.statement` from `timeline ID --json` to identify the published meaning a plan, assessment or review refers to. Tags, slugs and verification checks preserve it. Changing a claim and then changing it back creates a fresh statement, so an old plan stays stale. Pass `.result.record_revision` to `--revision` to reject a write after any intervening change, including timeline activity.
 
 Commit the Markdown records and `.lorebin/id` with your code. After a pull, run `lorebin sync` to refresh the search index. Git does not share claims between worktrees. To coordinate multiple workers, use the same `--root DIR` for their queue commands or [join one host](https://lorebin.io/docs/#shared).
 
@@ -212,9 +214,7 @@ An owner can permanently withdraw the rule with `timeline RULE --withdraw`. A wi
 
 To check both sides of an assessment, pass `--revision HASH` for the fact and `--note NOTE@HASH` for the observation. Each hash is the corresponding `record_revision`. A stale hash rejects the write. For a rule, `--fallback BASE@STATEMENT` names the base approval bound to the exception. If that approval is obsolete, the hold still takes effect and resolution returns `review`.
 
-Historical `show --revision` reads retain the raw actions and return `null` for derived fact assessments because one record version cannot establish the project state at that time.
-
-Zig callers that switch on `Workflow.Phase` should handle `cancelled` and `unconfirmed`. Rule resolution can now return `paused`, `withdrawn`, `review`, `blocked` or `unavailable`. Callers that construct `Memory` or `Timeline` directly must supply the statement identity. Use `Record.memory` and `Timeline.fromRecord` to derive it from a record.
+Historical `show --revision` reads retain the raw actions and return `null` for derived fact assessments because one record version cannot establish the project state at that time. Saved revisions that cannot be interpreted appear under `archived` in `show ID --history --json`. Read their original Markdown with `show ID --revision HASH --format markdown`.
 
 ## Link memories and trace the impact of a change
 
@@ -274,7 +274,7 @@ Run `lorebin link --help` for the defaults. Read from the source row to the targ
 | Fact | informs | guides | qualifies | explains |
 | Note | assesses | prompts | supports | revisits |
 
-A task linked to another task must wait for the target to close. Lorebin rejects cycles in task prerequisites, rule extensions and chains of replacements.
+A task that requires another task must wait for it to complete. Lorebin stores the prerequisite in the `REQUIRES` field and rejects cycles in task prerequisites, rule extensions and chains of replacements.
 
 A rule that extends a broader rule on the same subject takes precedence when its narrower conditions match. Otherwise both rules apply. Such an exception needs the same data fields and value types as the rule it extends, so a script can read either answer from `resolve` the same way. Lorebin also compares the types inside nested objects and lists.
 

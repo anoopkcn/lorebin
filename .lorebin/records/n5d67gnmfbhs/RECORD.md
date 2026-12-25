@@ -5,6 +5,7 @@
 - UPDATED: 2026-12-19T01:50:17.251Z
 - TAGS: serve, zig
 - FILES: src/share.zig
+- ACTION: {"id":"n5d67gnmfbhs","action":"create","statement":"eb616708fcb6b05aa344326132e4787e7b736a4298793f4c75b5ee8d215eeddd","created":{"at":"2026-12-19T01:50:17.251Z"},"data":{}}
 
 The Unix socket transport for serve and project join (unix:PATH) therefore does two things itself in src/share.zig. The client writes its single POST by hand over UnixAddress.connect and parses the reply with std.http.Reader and std.http.Client.Response.Head.parse. Both sides reject a path longer than sun_path minus one with SocketPathTooLong before it reaches the standard library.
 

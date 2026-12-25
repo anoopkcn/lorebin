@@ -5,7 +5,7 @@ const mem = std.mem;
 const terminal = @import("terminal.zig");
 const Output = @import("Output.zig");
 const Record = lorebin.Record;
-const Workflow = lorebin.Workflow;
+const List = @import("List.zig");
 const Suggestion = lorebin.storage.Suggestion;
 const verification = lorebin.storage.verification;
 const excerpt = lorebin.search.recall.excerpt;
@@ -216,7 +216,7 @@ fn references(s: Show, rec: Record, info: Context) !void {
         var started = false;
         for (rec.links) |link| {
             if (link.kind != kind) continue;
-            if (kind == .@"DEPENDS-ON" and lorebin.search.Index.contains(info.unresolved, link.target)) continue;
+            if (kind == .REQUIRES and lorebin.search.Index.contains(info.unresolved, link.target)) continue;
             if (!started) {
                 try s.heading(kind.name(.label));
                 started = true;
@@ -237,10 +237,11 @@ pub fn claim(s: Show, title: Str, attempt: lorebin.Attempt) !void {
 pub fn render(s: Show, rec: Record, info: Context) !void {
     const r = rec.summary;
     const kind = @tagName(r.type);
+    var disposition: [48]u8 = undefined;
     const label = if (info.origin) |origin|
         try s.arena.print("{s} · {s}", .{ origin, kind })
     else if (r.disposition) |d|
-        try s.arena.print("{t} {s}", .{ d, kind })
+        try List.dispositionLabel(&disposition, r.type, d)
     else if (r.type == .task)
         if (rec.taskHasStatus("CLOSED")) "closed task" else if (info.owner) |actor| try s.arena.print("task · claimed by {s}", .{actor}) else "open task"
     else if (r.status) |status|
@@ -259,7 +260,7 @@ pub fn render(s: Show, rec: Record, info: Context) !void {
         if (item.state.record_id) |id| try s.reference("Record", id);
     }
     if (rec.summary.type == .task) {
-        const flow = try Workflow.parse(rec);
+        const flow = rec.workflow.?;
         if (flow.review != .none) {
             try s.section("Review", @tagName(flow.review));
             try s.section("Stage", @tagName(flow.phase()));

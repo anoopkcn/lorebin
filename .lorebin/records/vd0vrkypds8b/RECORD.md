@@ -7,14 +7,16 @@
 - SLUG: first-session
 - TAGS: roadmap
 - FILES: README.md, website/docs/index.html, skills/lorebin/SKILL.md, tests/smoke.sh, tests/skill.sh
-- DEPENDS-ON: xg71yhdmd2t6
+- REQUIRES: xg71yhdmd2t6
 - SOURCE: s48vf2rq9zk0, c52v4ctw6b79, k35zp617errb
 - TAGS: v0.12
-- DEPENDS-ON: qrb0hy9qacp7
+- REQUIRES: qrb0hy9qacp7
 - FILES: build.zig
 - FILES: tests/first-session.sh
 - FILES: CONTRIBUTING.md
 - VERIFIED: 2026-12-16
+- ACTION: {"id":"vd0vrkypds8b","action":"create","statement":"95ea227a50245f254421875d6ce8d5de6e6ab8e175e62797a79e60a9bef43694","created":{"at":"2026-12-15T22:04:53.608Z"},"data":{}}
+- ACTION: {"id":"import-vd0vrkypds8b","action":"close","statement":"95ea227a50245f254421875d6ce8d5de6e6ab8e175e62797a79e60a9bef43694","created":{"at":"2026-12-25T09:12:04.185Z","actor":"import"},"data":{"result":"unknown","reason":"The task was closed before import. The original closure time and outcome are unknown."}}
 
 ## Objective
 

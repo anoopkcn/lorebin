@@ -5,7 +5,7 @@
 - UPDATED: 2026-12-22T06:13:13.637Z
 - EXTENDS: b8j81jbhndbk
 - FILES: src/Overview.zig, src/main.zig
-- ACTION: {"id":"create","action":"create","revision":"035c61c7c8f34072c3515b4c2e69ffe760ee0c7b12a2abc50d8963162dc1da9a","created":{"at":"2026-12-22T06:13:13.637Z","actor":"akc"},"data":{}}
+- ACTION: {"id":"8h8wbxvkp0r9","action":"create","statement":"276ec3bf59ff9645c42a7599c5996550764df4738750957b4b651dc2b62c1adc","created":{"at":"2026-12-22T06:13:13.637Z","actor":"akc"},"data":{}}
 
 In a terminal, lorebin list shows Inbox with open tasks and incoming suggestions, sorted together, and Records with current notes, facts and rules. Each heading carries its type counts on the same line. Each group shows its 10 newest items and --limit applies to each group. Closed tasks stay in list --records. Pipes, --quiet and --json return only open tasks and suggestions.
 

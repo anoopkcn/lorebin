@@ -7,11 +7,13 @@
 - SLUG: evidence-drift
 - TAGS: roadmap, v0.10
 - FILES: src/verification.zig, src/Project.zig, tests/cli.sh
-- DEPENDS-ON: 5q9xdm994nrp
+- REQUIRES: 5q9xdm994nrp
 - SOURCE: s9mgd93vz9et, 941zdc1kdvaz
 - FILES: src/evidence.zig
 - FILES: src/main.zig
 - VERIFIED: 2026-12-16
+- ACTION: {"id":"8p3yvv7ee5nm","action":"create","statement":"4e7f10891253bfdd7251193c22f73f8f475607e6b0b2e5c540b6bfcae87f25e7","created":{"at":"2026-12-15T22:04:02.089Z"},"data":{}}
+- ACTION: {"id":"import-8p3yvv7ee5nm","action":"close","statement":"4e7f10891253bfdd7251193c22f73f8f475607e6b0b2e5c540b6bfcae87f25e7","created":{"at":"2026-12-25T09:12:04.185Z","actor":"import"},"data":{"result":"unknown","reason":"The task was closed before import. The original closure time and outcome are unknown."}}
 
 ## Objective
 

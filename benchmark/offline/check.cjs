@@ -120,7 +120,7 @@ function check(binary, home) {
         if (from === 'rule' && to === 'rule' && valid) continue
         const id = `${from}-${verb}-${to}`
         attempt(valid ? 'valid-link' : 'link-command', id, valid, ['link', source, verb, target])
-        if (!valid) handEdit('link-in-file', id, false, source, field(verb === 'requires' ? 'DEPENDS-ON' : verb.toUpperCase(), target))
+        if (!valid) handEdit('link-in-file', id, false, source, field(verb.toUpperCase(), target))
       }
       for (const [property, valid] of [
         ['contradicts', from === 'fact' && to === 'fact'],

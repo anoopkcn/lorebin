@@ -7,7 +7,7 @@
 - SLUG: release-0-12
 - TAGS: roadmap
 - FILES: CONTRIBUTING.md, build.zig.zon, tests/release.sh, .github/workflows/release.yml
-- DEPENDS-ON: 85b2nmzg9p3g, vd0vrkypds8b
+- REQUIRES: 85b2nmzg9p3g, vd0vrkypds8b
 - SOURCE: rrbdk9rxgwj7, 9m4kyt0tt19j, axxqhx2dp070
 - SOURCE: 21sxdh72g88y
 - TAGS: v0.12
@@ -17,6 +17,8 @@
 - FILES: tests/smoke.sh
 - FILES: UPGRADING.md
 - VERIFIED: 2026-12-16
+- ACTION: {"id":"8pegt7ydrwwc","action":"create","statement":"1e635aaebd9ba072e97e845de2c0cab6ca31723b5e8bd4b99f874e60f2d44549","created":{"at":"2026-12-15T22:04:53.637Z"},"data":{}}
+- ACTION: {"id":"import-8pegt7ydrwwc","action":"close","statement":"1e635aaebd9ba072e97e845de2c0cab6ca31723b5e8bd4b99f874e60f2d44549","created":{"at":"2026-12-25T09:12:04.185Z","actor":"import"},"data":{"result":"unknown","reason":"The task was closed before import. The original closure time and outcome are unknown."}}
 
 ## Objective
 

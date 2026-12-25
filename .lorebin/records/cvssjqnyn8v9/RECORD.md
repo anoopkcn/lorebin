@@ -7,8 +7,9 @@
 - FILES: src/index.zig, src/main.zig, tests/cli.sh
 - IMPLEMENTS: w0tp5m2hnc4a
 - UPDATED: 2026-12-22T00:46:02.469Z
-- ACTION: {"id":"create","action":"create","revision":"7d14d54ccf2e5507b645f67557d0f0204a66583131a3e69dfadbce42f5ab9485","created":{"at":"2026-12-13T03:04:29.899Z"},"data":{}}
-- ACTION: {"id":"f52y4y35yb5c","action":"edit","revision":"6a201b025c9425ec12957050f08d2f6ae08a1fd7ed2a952e869e725a48c06321","created":{"at":"2026-12-22T00:46:02.469Z","actor":"akc"},"data":{}}
+- ACTION: {"id":"cvssjqnyn8v9","action":"create","statement":"7d14d54ccf2e5507b645f67557d0f0204a66583131a3e69dfadbce42f5ab9485","created":{"at":"2026-12-13T03:04:29.899Z"},"data":{}}
+- ACTION: {"id":"f52y4y35yb5c","action":"edit","statement":"2d0304ebec244ab6e37dc6c1adc8831d50517176c832be7873d1753699be4663","created":{"at":"2026-12-22T00:46:02.469Z","actor":"akc"},"data":{}}
+- ACTION: {"id":"import-cvssjqnyn8v9","action":"close","statement":"2d0304ebec244ab6e37dc6c1adc8831d50517176c832be7873d1753699be4663","created":{"at":"2026-12-25T09:12:04.185Z","actor":"import"},"data":{"result":"unknown","reason":"The task was closed before import. The original closure time and outcome are unknown."}}
 
 ## Resolution
 

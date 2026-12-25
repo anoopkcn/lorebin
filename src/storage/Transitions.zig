@@ -22,24 +22,27 @@ pub fn change(p: Project, rec: Record, actor: Str, request: Timeline.Change, con
     return pending.resolve(p.arena, rec, linked, conditions);
 }
 
-fn field(key: Str, value: ?Str) Record.Edit {
-    return .{ .field = .{ .key = key, .value = value } };
+fn reviseTask(p: Project, rec: Record, actor: Str, edits: []const Record.Edit) !Record {
+    const updated = try p.revised(rec, edits);
+    if (updated.statement.eql(rec.statement)) return updated;
+    const stamp: Timeline.Stamp = .{ .at = updated.summary.updated, .actor = actor };
+    const publication = try Timeline.edit(p.arena, updated, try Project.newId(p.arena, p.io), stamp);
+    return updated.withAction(p.arena, publication);
 }
 
 fn event(p: Project, rec: Record, actor: Str, name: Str) !Action {
     const stamp = Record.Timeline.Stamp{ .at = try Record.timestamp(p.arena, p.io), .actor = actor };
-    return Action.event(try Project.newId(p.arena, p.io), name, try rec.contentRevision(p.arena), stamp);
+    return Action.event(try Project.newId(p.arena, p.io), name, rec.statement, stamp);
 }
 
 pub fn reopen(p: Project, rec: Record, actor: Str) !Record {
     if (!rec.taskHasStatus("CLOSED")) return error.InvalidInput;
-    const updated = try p.revised(rec, &.{field("STATUS", "OPEN")});
-    return updated.withAction(p.arena, try event(p, updated, actor, "reopen"));
+    return p.revised(rec, &.{.{ .action = try event(p, rec, actor, "reopen") }});
 }
 
 pub fn requestChanges(p: Project, rec: Record, actor: Str, reason: Str, check: ?Str) !Record {
     if (std.mem.trim(u8, reason, " \t\r\n").len == 0) return error.InvalidInput;
-    const flow = try Workflow.parse(rec);
+    const flow = rec.workflow.?;
     var a = try event(p, rec, actor, "request_changes");
     const sub = flow.submission() orelse return error.NotReady;
     try a.put(p.arena, "submission", sub.id);
@@ -47,12 +50,14 @@ pub fn requestChanges(p: Project, rec: Record, actor: Str, reason: Str, check: ?
     try a.put(p.arena, "check", check);
     if (check != null) a.completed.?.outcome = .failed;
     const message = try std.mem.replaceOwned(u8, p.arena, reason, "\n", "\n> ");
-    const updated = try p.revised(rec, &.{.{ .replace = .{ .section = "Next step", .text = message } }});
-    return updated.withAction(p.arena, a);
+    return reviseTask(p, rec, actor, &.{
+        .{ .action = a },
+        .{ .replace = .{ .section = "Next step", .text = message } },
+    });
 }
 
 pub fn checkEvidence(sub: Workflow.Submission, p: Project, rec: Record) !void {
-    const evidence = try sub.evidence(try rec.contentRevision(p.arena)) orelse return;
+    const evidence = try sub.evidence(rec.statement) orelse return;
     const report = try p.readIfPresent(evidence.id) orelse return error.StaleRevision;
     if (!report.recordRevision().eql(evidence.revision)) return error.StaleRevision;
 }
@@ -63,12 +68,11 @@ pub fn approve(flow: Workflow, p: Project, rec: Record, actor: Str) !Record {
     var a = try event(p, rec, actor, "approve");
     if (flow.review == .human) try a.put(p.arena, "result", "completed");
     try a.put(p.arena, "submission", sub.id);
-    const updated = if (flow.review == .human) try p.revised(rec, &.{field("STATUS", "CLOSED")}) else rec;
-    return updated.withAction(p.arena, a);
+    return p.revised(rec, &.{.{ .action = a }});
 }
 
 pub const Result = struct {
-    result: Record.Standing.WorkResult,
+    result: Workflow.FinishResult,
     actor: Str,
     attempt: Str,
     message: ?Str,
@@ -89,9 +93,8 @@ pub fn finish(flow: Workflow, p: Project, rec: Record, result: Result) !Record {
         }
         if (result.message) |message| try edits.append(p.arena, .{ .append = .{ .section = if (submit) "Progress" else "Resolution", .text = message } });
     }
-    if (!submit) try edits.append(p.arena, field("STATUS", "CLOSED"));
     try result.capture.appendEdits(p.arena, &edits);
-    const updated = try p.revised(rec, edits.items);
+    const updated = try reviseTask(p, rec, result.actor, edits.items);
     const name = @tagName(decision);
     var a = try event(p, if (reviewing) rec else updated, result.actor, name);
     try a.put(p.arena, "attempt", result.attempt);
@@ -103,5 +106,5 @@ pub fn finish(flow: Workflow, p: Project, rec: Record, result: Result) !Record {
         try a.put(p.arena, "message", result.message);
     }
     const saved = try verification.moveFiles(updated, p.arena, &a);
-    return saved.withAction(p.arena, a);
+    return p.revised(saved, &.{.{ .action = a }});
 }

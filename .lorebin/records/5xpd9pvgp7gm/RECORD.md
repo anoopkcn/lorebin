@@ -5,6 +5,8 @@
 - CREATED: 2026-12-13T15:21:39.446Z
 - FILES: src/Registry.zig, src/help.zig, tests/cli.sh, skills/lorebin/SKILL.md, README.md, website/docs/index.html, website/index.html
 - VERIFIED: 2026-12-13
+- ACTION: {"id":"5xpd9pvgp7gm","action":"create","statement":"f51de96c9467fb5b9831a074f74924230f038b2ec2bfded81b938228cd140f61","created":{"at":"2026-12-13T15:21:39.446Z"},"data":{}}
+- ACTION: {"id":"import-5xpd9pvgp7gm","action":"close","statement":"f51de96c9467fb5b9831a074f74924230f038b2ec2bfded81b938228cd140f61","created":{"at":"2026-12-25T09:12:04.185Z","actor":"import"},"data":{"result":"unknown","reason":"The task was closed before import. The original closure time and outcome are unknown."}}
 
 - make the project acceptance option agent mode by default
 - search should search all connected by default (right now it is --local I think)

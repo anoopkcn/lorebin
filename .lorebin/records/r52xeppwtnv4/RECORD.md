@@ -7,7 +7,7 @@
 - SLUG: evidence-report
 - TAGS: roadmap, v0.10
 - FILES: src/main.zig, src/help.zig, src/verification.zig, tests/cli.sh, website/docs/index.html
-- DEPENDS-ON: 8p3yvv7ee5nm, mbr15fxfm40f
+- REQUIRES: 8p3yvv7ee5nm, mbr15fxfm40f
 - SOURCE: s9mgd93vz9et, w0tp5m2hnc4a
 - SOURCE: 21sxdh72g88y
 - FILES: src/evidence.zig
@@ -16,6 +16,8 @@
 - FILES: skills/lorebin/references/handoff.md
 - VERIFIED: 2026-12-16
 - SOURCE: k6xk2cqqz6bz
+- ACTION: {"id":"r52xeppwtnv4","action":"create","statement":"0289740b308a4e9a720f617651abb1b9310d76fead1746b10178e2e7aa4e80b1","created":{"at":"2026-12-15T22:04:02.125Z"},"data":{}}
+- ACTION: {"id":"import-r52xeppwtnv4","action":"close","statement":"0289740b308a4e9a720f617651abb1b9310d76fead1746b10178e2e7aa4e80b1","created":{"at":"2026-12-25T09:12:04.185Z","actor":"import"},"data":{"result":"unknown","reason":"The task was closed before import. The original closure time and outcome are unknown."}}
 
 ## Objective
 

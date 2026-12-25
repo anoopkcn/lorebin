@@ -4,6 +4,8 @@
 - STATUS: CLOSED
 - CREATED: 2026-12-12T13:25:39.434Z
 - VERIFIED: 2026-12-13
+- ACTION: {"id":"xaxm33vpq51m","action":"create","statement":"1cd6237c194b7c8d38910fa84da347cb5e05fa41a4fc85de786c1ab4b92fc507","created":{"at":"2026-12-12T13:25:39.434Z"},"data":{}}
+- ACTION: {"id":"import-xaxm33vpq51m","action":"close","statement":"1cd6237c194b7c8d38910fa84da347cb5e05fa41a4fc85de786c1ab4b92fc507","created":{"at":"2026-12-25T09:12:04.185Z","actor":"import"},"data":{"result":"unknown","reason":"The task was closed before import. The original closure time and outcome are unknown."}}
 
 ## Constraints
 

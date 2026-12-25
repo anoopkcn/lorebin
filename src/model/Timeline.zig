@@ -8,9 +8,8 @@ const mem = std.mem;
 const Str = []const u8;
 
 memory_id: Str,
-statement: Str,
+statement: Record.StatementId,
 assessments: ?[]const Record.Standing.Assessment = null,
-revision: Str,
 actions: []const Action,
 claim: ?Lease = null,
 
@@ -19,6 +18,10 @@ pub const Lease = struct { id: Str, actor: Str, expires: i64 };
 pub const Stamp = struct {
     at: Str,
     actor: ?Str = null,
+
+    fn matches(stamp: Stamp, other: anytype) bool {
+        return mem.eql(u8, stamp.at, other.at) and mem.eql(u8, stamp.actor orelse "", other.actor orelse "");
+    }
 };
 
 pub const Outcome = enum { succeeded, failed, cancelled };
@@ -44,7 +47,7 @@ pub const Source = struct {
 pub const Action = struct {
     id: Str,
     action: Str,
-    revision: Str,
+    statement: Record.StatementId,
     created: Stamp,
     started: ?Stamp = null,
     completed: ?Completion = null,
@@ -69,15 +72,15 @@ pub const Action = struct {
         return if (v == .string) v.string else null;
     }
 
-    pub fn matches(a: Action, revision: Record.ContentRevision) bool {
-        return Record.ContentRevision.init(a.revision).eql(revision);
+    pub fn publishes(a: Action) bool {
+        return mem.eql(u8, a.action, "create") or mem.eql(u8, a.action, "edit");
     }
 
-    pub fn event(id: Str, name: Str, revision: Record.ContentRevision, stamp: Stamp) Action {
+    pub fn event(id: Str, name: Str, statement: Record.StatementId, stamp: Stamp) Action {
         return .{
             .id = id,
             .action = name,
-            .revision = revision.bytes,
+            .statement = statement,
             .created = stamp,
             .started = stamp,
             .completed = .{ .at = stamp.at, .actor = stamp.actor, .outcome = .succeeded },
@@ -95,11 +98,18 @@ pub const Action = struct {
 
     pub fn parse(arena: mem.Allocator, text: Str) !Action {
         var a = std.json.parseFromSliceLeaky(Action, arena, text, .{}) catch return error.InvalidInput;
-        if (!model.validName(a.action) or !model.validName(a.id) or !Record.validRevision(a.revision) or !Record.validTimestamp(a.created.at)) return error.InvalidInput;
-        if (managed(a.action) and a.completed == null) {
-            if (a.started != null or a.due != null or a.trigger != null) return error.InvalidInput;
-            a.started = a.created;
-            a.completed = .{ .at = a.created.at, .actor = a.created.actor, .outcome = .succeeded };
+        if (!model.validName(a.action) or !model.validName(a.id) or !Record.validRevision(a.statement.bytes) or !Record.validTimestamp(a.created.at)) return error.InvalidInput;
+        if (managed(a.action)) {
+            if (a.due != null or a.trigger != null) return error.InvalidInput;
+            if (a.completed) |end| {
+                const start = a.started orelse return error.InvalidInput;
+                if (!a.created.matches(start) or !a.created.matches(end)) return error.InvalidInput;
+                if (end.outcome != .succeeded and !(end.outcome == .failed and mem.eql(u8, a.action, "request_changes"))) return error.InvalidInput;
+            } else {
+                if (a.started != null) return error.InvalidInput;
+                a.started = a.created;
+                a.completed = .{ .at = a.created.at, .actor = a.created.actor, .outcome = .succeeded };
+            }
         }
         if (a.started) |stamp| if (!Record.validTimestamp(stamp.at) or mem.lessThan(u8, stamp.at, a.created.at)) return error.InvalidInput;
         if (a.completed) |stamp| {
@@ -241,14 +251,14 @@ pub fn prepare(arena: mem.Allocator, rec: Record, stamp: Stamp, id: Str, request
     if (!planning and (request.due != null or request.changed != null or request.closed != null)) return error.InvalidInput;
     if (!completing and (request.outcome != null or request.note != null)) return error.InvalidInput;
     if (!planning and !completing and request.data != null) return error.InvalidInput;
-    const revision = try rec.contentRevision(arena);
+    const statement = rec.statement;
     if (planning) {
         if (!model.validName(request.target) or managed(request.target)) return error.InvalidInput;
         if (request.due) |due| if (!validDue(due)) return error.InvalidInput;
         var a = Action{
             .id = id,
             .action = request.target,
-            .revision = revision.bytes,
+            .statement = statement,
             .created = stamp,
             .due = request.due,
         };
@@ -267,7 +277,7 @@ pub fn prepare(arena: mem.Allocator, rec: Record, stamp: Stamp, id: Str, request
             a.completed = .{ .actor = actor, .at = stamp.at, .outcome = .cancelled };
             return .{ .cancel = a };
         }
-        if (!a.matches(revision)) return error.StaleRevision;
+        if (!a.statement.eql(statement)) return error.StaleRevision;
         if (a.started) |start| if (!mem.eql(u8, start.actor orelse "", actor)) return error.AlreadyClaimed;
         a.data.object = try a.data.object.clone(arena);
         if (request.operation == .start) {
@@ -283,25 +293,28 @@ pub fn prepare(arena: mem.Allocator, rec: Record, stamp: Stamp, id: Str, request
     return error.MissingRecord;
 }
 
+pub const TaskAction = enum { submit, approve, review_passed, request_changes, close, reopen };
+
+pub fn taskAction(name: Str) ?TaskAction {
+    return std.meta.stringToEnum(TaskAction, name);
+}
+
 pub fn managed(name: Str) bool {
-    if (Record.Standing.protected(name)) return true;
-    for ([_]Str{ "create", "edit", "submit", "approve", "review_passed", "request_changes", "close", "reopen", "verified" }) |key| if (mem.eql(u8, name, key)) return true;
+    if (Record.Standing.protected(name) or taskAction(name) != null) return true;
+    for ([_]Str{ "create", "edit", "metadata", "verified" }) |key| if (mem.eql(u8, name, key)) return true;
     return false;
 }
 
-pub fn fromRecord(arena: mem.Allocator, rec: Record) !Timeline {
-    const rev = try rec.contentRevision(arena);
-    var timeline = Timeline{ .memory_id = rec.summary.id, .statement = try rec.statementRevision(arena), .revision = rev.bytes, .actions = rec.actions };
-    if (rec.actions.len > 0 and mem.eql(u8, rec.actions[0].action, "create")) return timeline;
-    const actions = try arena.alloc(Action, rec.actions.len + 1);
-    actions[0] = try creation(arena, rec, null);
-    @memcpy(actions[1..], rec.actions);
-    timeline.actions = actions;
-    return timeline;
+pub fn fromRecord(rec: Record) Timeline {
+    return .{ .memory_id = rec.summary.id, .statement = rec.statement, .actions = rec.actions };
+}
+
+pub fn edit(arena: mem.Allocator, rec: Record, id: Str, stamp: Stamp) !Action {
+    return .event(id, "edit", try rec.statementAt(arena, id), stamp);
 }
 
 pub fn creation(arena: mem.Allocator, rec: Record, actor: ?Str) !Action {
-    var a = Action.event("create", "create", try rec.contentRevision(arena), .{ .at = rec.summary.created, .actor = actor });
+    var a = Action.event(rec.summary.id, "create", rec.statement, .{ .at = rec.summary.created, .actor = actor });
     const execution = rec.content.execution;
     inline for (@typeInfo(model.Execution).@"struct".field_names) |key| {
         if (@field(execution, key)) |v| try a.data.object.put(arena, key, .{ .string = v });
@@ -325,30 +338,31 @@ test "a plan survives timeline activity and preserves CRLF, unknown fields and a
     const arena = scratch.allocator();
     const header = "# Memory\r\n\r\n- TYPE: fact\r\n- CREATED: 2026-01-01T00:00:00.000Z\r\n- CUSTOM: untouched\r\n";
     const body = "\r\nKeep this.\r\n\r\n\x60\x60\x60md\r\n- ACTION: example\r\n## Example\r\n\x60\x60\x60\r\n";
-    const original = try Record.parse(arena, "aaaaaaaaaaaa", header ++ body, null);
-    const content = try original.contentRevision(arena);
+    const draft = try Record.parse(arena, "aaaaaaaaaaaa", header ++ body, null);
+    const original = try draft.withAction(arena, try creation(arena, draft, "alice"));
+    const content = original.statement;
     const stamp = Stamp{ .at = "2026-01-02T00:00:00.000Z", .actor = "alice" };
     const plan = try prepare(arena, original, stamp, "check", .{ .operation = .plan, .target = "verify", .changed = "tool.zig=1" });
     const planned = (try plan.resolve(arena, original, null, &.{})).record;
     try testing.expect(!planned.recordRevision().eql(original.recordRevision()));
-    try testing.expect(content.eql(try planned.contentRevision(arena)));
+    try testing.expect(content.eql(planned.statement));
     try testing.expect(mem.startsWith(u8, planned.text, header ++ "- ACTION: "));
     try testing.expect(mem.endsWith(u8, planned.text, "\r\n" ++ body));
     try testing.expectEqual(1, planned.unknown.len);
-    try testing.expectEqual(1, planned.actions.len);
+    try testing.expectEqual(2, planned.actions.len);
     const start = try prepare(arena, planned, stamp, "check", .{ .operation = .start, .target = "check" });
     try testing.expectError(error.PlanWaiting, start.resolve(arena, planned, null, &.{}));
     const started = (try start.resolve(arena, planned, null, &.{.{ .name = "tool.zig", .value = "2" }})).record;
-    try testing.expect(content.eql(try started.contentRevision(arena)));
+    try testing.expect(content.eql(started.statement));
     try testing.expect(!started.recordRevision().eql(planned.recordRevision()));
-    try testing.expectEqualStrings("2", started.actions[0].get("observed").?);
-    try testing.expectEqual(null, planned.actions[0].get("observed"));
+    try testing.expectEqualStrings("2", started.actions[1].get("observed").?);
+    try testing.expectEqual(null, planned.actions[1].get("observed"));
     const changed = try Record.parse(arena, started.summary.id, try started.edited(arena, .{ .title = "Changed" }), null);
-    try testing.expect(!content.eql(try changed.contentRevision(arena)));
+    try testing.expect(!content.eql(changed.statement));
     try testing.expectError(error.StaleRevision, prepare(arena, changed, stamp, "check", .{ .operation = .complete, .target = "check" }));
     const cancel = try prepare(arena, changed, stamp, "check", .{ .operation = .cancel, .target = "check" });
     const cancelled = (try cancel.resolve(arena, changed, null, &.{})).record;
-    try testing.expectEqual(Outcome.cancelled, cancelled.actions[0].completed.?.outcome);
+    try testing.expectEqual(Outcome.cancelled, cancelled.actions[1].completed.?.outcome);
 }
 
 test "a closed trigger accepts only the task named when the action was planned" {
@@ -357,9 +371,13 @@ test "a closed trigger accepts only the task named when the action was planned" 
     defer scratch.deinit();
     const arena = scratch.allocator();
     const header = "# Memory\n\n- TYPE: task\n- CREATED: 2026-01-01T00:00:00.000Z\n";
-    const original = try Record.parse(arena, "aaaaaaaaaaaa", header ++ "- STATUS: OPEN\n", null);
-    const task = try Record.parse(arena, "bbbbbbbbbbbb", header ++ "- STATUS: OPEN\n", null);
-    const closed = try Record.parse(arena, task.summary.id, header ++ "- STATUS: CLOSED\n", null);
+    const draft = try Record.parse(arena, "aaaaaaaaaaaa", header ++ "- STATUS: OPEN\n", null);
+    const original = try draft.withAction(arena, try creation(arena, draft, "alice"));
+    const work = try Record.parse(arena, "bbbbbbbbbbbb", header ++ "- STATUS: OPEN\n", null);
+    const task = try work.withAction(arena, try creation(arena, work, "alice"));
+    var finish = Action.event("done", "close", task.statement, .{ .at = task.summary.created, .actor = "alice" });
+    try finish.put(arena, "result", "completed");
+    const closed = try task.withAction(arena, finish);
     const other = try Record.parse(arena, "cccccccccccc", closed.text, null);
     const stamp = Stamp{ .at = "2026-01-02T00:00:00.000Z", .actor = "alice" };
     const plan = try prepare(arena, original, stamp, "check", .{ .operation = .plan, .target = "verify", .closed = task.summary.id });
@@ -369,5 +387,5 @@ test "a closed trigger accepts only the task named when the action was planned" 
     try testing.expectError(error.InvalidInput, start.resolve(arena, planned, other, &.{}));
     try testing.expectError(error.PlanWaiting, start.resolve(arena, planned, task, &.{}));
     const started = (try start.resolve(arena, planned, closed, &.{})).record;
-    try testing.expectEqual(Action.Period.present, started.actions[0].period());
+    try testing.expectEqual(Action.Period.present, started.actions[1].period());
 }

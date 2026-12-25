@@ -13,6 +13,8 @@
 - FILES: tests/graph.sh
 - SUBJECT: lorebin.memory
 - VERIFIED: 2026-12-17
+- ACTION: {"id":"0xr628527ad8","action":"create","statement":"829dd53df9fed1faeede19c5e495f21579361386319058c78e4c342b726bc8c4","created":{"at":"2026-12-17T11:03:48.811Z"},"data":{}}
+- ACTION: {"id":"import-0xr628527ad8","action":"close","statement":"829dd53df9fed1faeede19c5e495f21579361386319058c78e4c342b726bc8c4","created":{"at":"2026-12-25T09:12:04.185Z","actor":"import"},"data":{"result":"unknown","reason":"The task was closed before import. The original closure time and outcome are unknown."}}
 
 Represent five native record kinds with a tagged union. Resolve scoped decisions through explicit overrides, traverse typed relationships, and remove redundant CLI entry points.
 

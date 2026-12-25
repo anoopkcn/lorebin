@@ -16,8 +16,8 @@
 - SOURCE: ydpykmmmjkf6
 - VERIFIED: 2026-12-20
 - REVISITS: ydpykmmmjkf6
-- ACTION: {"id":"create","action":"create","revision":"f25ad12b731e4350a91b1d6ca46b27901ec7560158d02256dccdd9177762048f","created":{"at":"2026-12-20T16:00:59.436Z"},"data":{"producer":"akc","run":"a-1ff9zc7hmd2g","event":"w16tszde0ebn"}}
-- ACTION: {"id":"w45smfhf7ebm","action":"edit","revision":"b7433dd452693d175d8a43590f5fc7b9d4dc17eed666dbe7653307588ec0049e","created":{"at":"2026-12-22T00:46:02.899Z","actor":"akc"},"data":{}}
+- ACTION: {"id":"w16tszde0ebn","action":"create","statement":"f25ad12b731e4350a91b1d6ca46b27901ec7560158d02256dccdd9177762048f","created":{"at":"2026-12-20T16:00:59.436Z"},"data":{"producer":"akc","run":"a-1ff9zc7hmd2g","event":"w16tszde0ebn"}}
+- ACTION: {"id":"w45smfhf7ebm","action":"edit","statement":"955a1ab34115a71d5f23e68274f4c6a76b7ff8c3b0580dfe2c56ce373e869790","created":{"at":"2026-12-22T00:46:02.899Z","actor":"akc"},"data":{}}
 
 In all three sessions with the hook, Claude Code loaded the Lorebin skill as its first tool call and found the open task before reading the shipment code. One of the three sessions without the hook loaded the skill. That session read the code and listed the project directory first, then found the task before editing.
 

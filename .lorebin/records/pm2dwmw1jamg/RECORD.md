@@ -6,6 +6,8 @@
 - TAGS: bug, context
 - FILES: src/retrieval.zig, tests/cli.sh
 - SOURCE: t7pj24e3kmbp
+- ACTION: {"id":"pm2dwmw1jamg","action":"create","statement":"861136c9b339cb21bd98d1e85e0fa39fdbc982301928ab0a1ad577a3e141e2b3","created":{"at":"2026-12-11T23:47:53.714Z"},"data":{}}
+- ACTION: {"id":"import-pm2dwmw1jamg","action":"close","statement":"861136c9b339cb21bd98d1e85e0fa39fdbc982301928ab0a1ad577a3e141e2b3","created":{"at":"2026-12-25T09:12:04.185Z","actor":"import"},"data":{"result":"unknown","reason":"The task was closed before import. The original closure time and outcome are unknown."}}
 
 ## Findings
 

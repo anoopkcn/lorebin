@@ -8,8 +8,8 @@
 - SUBJECT: suggestions.state
 - DATA: {"policy":"Keep the proposed content type and derive inbox or outbox from the receiving and sending projects."}
 - EXTENDS: vgs5gyq5bxs3+supersedes
-- ACTION: {"id":"create","action":"create","revision":"2cc72eeebe915952d4dac0f9ddd6919d9c5bfd063ad7dd9b71fb4fd5e7b5b93a","created":{"at":"2026-12-20T04:06:07.196Z"},"data":{}}
-- ACTION: {"id":"c295g1txr5r1","action":"edit","revision":"ec2b3644f918f18bcaa2c7c18920a285adf1ab0bcd4052e09b0a74c84573d58d","created":{"at":"2026-12-24T03:19:42.086Z","actor":"akc"},"data":{}}
+- ACTION: {"id":"tvd9mm3y3waj","action":"create","statement":"2cc72eeebe915952d4dac0f9ddd6919d9c5bfd063ad7dd9b71fb4fd5e7b5b93a","created":{"at":"2026-12-20T04:06:07.196Z"},"data":{}}
+- ACTION: {"id":"c295g1txr5r1","action":"edit","statement":"b4968faa173526ddf3b206ece82c3de85c904a2a7ecfa6981bc10c4d5c71ec63","created":{"at":"2026-12-24T03:19:42.086Z","actor":"akc"},"data":{}}
 
 Use `add TITLE --propose` for approval before work can start or knowledge takes effect. Use `--type` to specify the proposed knowledge and `--to PROJECT` to send a proposal to another project. Review of a task's finished result is a separate choice made with `--review`.
 

@@ -4,6 +4,8 @@
 - STATUS: CLOSED
 - CREATED: 2026-12-14T17:30:08.833Z
 - VERIFIED: 2026-12-14
+- ACTION: {"id":"k6xk2cqqz6bz","action":"create","statement":"6a574c2bc468b7649060d7fb25ec2514eceaafdd26a3d2d0b7759ba1b8dc9472","created":{"at":"2026-12-14T17:30:08.833Z"},"data":{}}
+- ACTION: {"id":"import-k6xk2cqqz6bz","action":"close","statement":"6a574c2bc468b7649060d7fb25ec2514eceaafdd26a3d2d0b7759ba1b8dc9472","created":{"at":"2026-12-25T09:12:04.185Z","actor":"import"},"data":{"result":"unknown","reason":"The task was closed before import. The original closure time and outcome are unknown."}}
 
 ## Resolution
 

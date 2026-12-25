@@ -1,6 +1,7 @@
 const TestProject = @This();
 const std = @import("std");
 const Project = @import("../storage/Project.zig");
+const Record = @import("../model/Record.zig");
 
 tmp: std.testing.TmpDir,
 arena: std.heap.ArenaAllocator,
@@ -21,4 +22,18 @@ pub fn close(test_project: *TestProject) void {
     test_project.project.close();
     test_project.arena.deinit();
     test_project.tmp.cleanup();
+}
+
+pub fn published(allocator: std.mem.Allocator, id: []const u8, text: []const u8) ![]const u8 {
+    const record = try Record.parse(allocator, id, text, null);
+    return (try record.withAction(allocator, try Record.Timeline.creation(allocator, record, "tester"))).text;
+}
+
+pub fn completeTask(project: Project, task: Record.Summary) !Record.Summary {
+    const record = try project.read(task.id);
+    var action = Record.Timeline.Action.event("done", "close", record.statement, .{ .at = task.created, .actor = "tester" });
+    try action.put(project.arena, "result", "completed");
+    const updated = try record.withAction(project.arena, action);
+    try project.replaceRecord(null, updated, task.revision);
+    return updated.summary;
 }

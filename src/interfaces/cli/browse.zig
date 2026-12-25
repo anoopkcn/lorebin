@@ -228,7 +228,7 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
         .record => |id| if (options.revision) |rev| blk: {
             const body = try readRevision(init, project, id, rev);
             if (options.markdown) return if (out.json) out.result(body) else out.term.writer.writeAll(body);
-            break :blk try Record.parse(arena, id, body, rev);
+            break :blk try Record.parseStored(arena, id, body, rev);
         } else try project.read(id),
         .suggestion => |item| if (options.revision == null) try item.asRecord(project) else return error.InvalidInput,
     };
@@ -295,7 +295,7 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
     };
     if (view == .full) {
         if (out.json) {
-            var timeline = try Record.Timeline.fromRecord(arena, record);
+            var timeline = Record.Timeline.fromRecord(record);
             if (options.revision == null or record.summary.type != .fact) timeline.assessments = try lorebin.storage.assessments(project, record, &.{});
             return out.result(.{
                 .record = record.summary,
@@ -309,7 +309,7 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
                 .content = record.content,
                 .links = record.links,
                 .text = record.text,
-                .workflow = if (record.summary.type == .task) try lorebin.Workflow.parse(record) else null,
+                .workflow = record.workflow,
                 .superseded_by = replacements,
                 .checks = try verification_history.checks(arena, record),
             });
@@ -339,7 +339,7 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
     }
     var unresolved: std.ArrayList(Str) = .empty;
     for (record.links) |link| {
-        if (link.kind != .@"DEPENDS-ON") continue;
+        if (link.kind != .REQUIRES) continue;
         if (project.read(link.target)) |dependency| {
             if (dependency.taskCompleted()) continue;
         } else |err| switch (err) {
@@ -450,7 +450,7 @@ const HandoffCommands = struct {
 
 fn printWorkSummary(arena: mem.Allocator, record: Record, unresolved: []const Str, changed: []const verification_history.Change, view: ItemView, out: Output, actions: lorebin.Eligibility.Actions, attempt: ?lorebin.Attempt, commands: HandoffCommands) !void {
     const work = record.taskSummary();
-    const flow = try lorebin.Workflow.parse(record);
+    const flow = record.workflow.?;
     if (view == .brief) {
         return out.result(.{
             .record = briefRecord(record.summary),

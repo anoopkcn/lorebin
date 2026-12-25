@@ -16,8 +16,9 @@
 - FILES: website/index.html
 - VERIFIED: 2026-12-15
 - IMPLEMENTS: 8134qvebzdgr
-- ACTION: {"id":"create","action":"create","revision":"f1f7017961d834fafe1a77ab177791734e673c6d7584a9cd049c0046812adc36","created":{"at":"2026-12-15T17:22:53.001Z"},"data":{}}
-- ACTION: {"id":"c5mzkyfqdzbr","action":"edit","revision":"61025ea718114f6c5776dbc6f2177fdea1f9a266cbb347972ff4b0e69ad8746f","created":{"at":"2026-12-22T00:46:02.442Z","actor":"akc"},"data":{}}
+- ACTION: {"id":"dfcgsbdvvp56","action":"create","statement":"f1f7017961d834fafe1a77ab177791734e673c6d7584a9cd049c0046812adc36","created":{"at":"2026-12-15T17:22:53.001Z"},"data":{}}
+- ACTION: {"id":"c5mzkyfqdzbr","action":"edit","statement":"77446491f374b4fd2e8e776fba6116e22bee5b42632b9f83b2cdb45dea35afaa","created":{"at":"2026-12-22T00:46:02.442Z","actor":"akc"},"data":{}}
+- ACTION: {"id":"import-dfcgsbdvvp56","action":"close","statement":"77446491f374b4fd2e8e776fba6116e22bee5b42632b9f83b2cdb45dea35afaa","created":{"at":"2026-12-25T09:12:04.185Z","actor":"import"},"data":{"result":"unknown","reason":"The task was closed before import. The original closure time and outcome are unknown."}}
 
 Keep the open task list easy to scan as agents record more findings. Preserve the mixed view with `list --current` and show counts in a terminal without changing piped or JSON output formats.
 

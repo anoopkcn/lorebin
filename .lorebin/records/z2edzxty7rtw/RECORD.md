@@ -3,10 +3,12 @@
 - TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-12T18:17:55.533Z
-- DEPENDS-ON: gjw8p9vkbqhm
+- REQUIRES: gjw8p9vkbqhm
 - SOURCE: xaxm33vpq51m
 - FILES: skills/lorebin/SKILL.md
 - VERIFIED: 2026-12-13
+- ACTION: {"id":"z2edzxty7rtw","action":"create","statement":"3cf4c99c7b5cae36b00b6825137e2eb201f024d07284925016e33c66b5029997","created":{"at":"2026-12-12T18:17:55.533Z"},"data":{}}
+- ACTION: {"id":"import-z2edzxty7rtw","action":"close","statement":"3cf4c99c7b5cae36b00b6825137e2eb201f024d07284925016e33c66b5029997","created":{"at":"2026-12-25T09:12:04.185Z","actor":"import"},"data":{"result":"unknown","reason":"The task was closed before import. The original closure time and outcome are unknown."}}
 
 ## Objective
 

@@ -7,12 +7,14 @@
 - SLUG: diff-evidence
 - TAGS: roadmap, v0.9
 - FILES: src/retrieval.zig, src/ContextQuery.zig
-- DEPENDS-ON: d58kg6qc2vzr, xg71yhdmd2t6
+- REQUIRES: d58kg6qc2vzr, xg71yhdmd2t6
 - SOURCE: 8cmhyh4gzs2d
 - FILES: src/identifiers.zig
 - FILES: src/why.zig
 - FILES: tests/changes.sh
 - VERIFIED: 2026-12-16
+- ACTION: {"id":"07q2aea6359z","action":"create","statement":"74815584d33740613b0b877814f53ddd5394fed76889b5906f9180add65eaae6","created":{"at":"2026-12-15T22:03:36.766Z"},"data":{}}
+- ACTION: {"id":"import-07q2aea6359z","action":"close","statement":"74815584d33740613b0b877814f53ddd5394fed76889b5906f9180add65eaae6","created":{"at":"2026-12-25T09:12:04.185Z","actor":"import"},"data":{"result":"unknown","reason":"The task was closed before import. The original closure time and outcome are unknown."}}
 
 ## Objective
 

@@ -18,6 +18,8 @@
 - FILES: src/remove.zig
 - FILES: tests/cli.sh
 - VERIFIED: 2026-12-15
+- ACTION: {"id":"8z90c28yemj8","action":"create","statement":"3fae8def2ad5093949a29718ab863e5d135e478b5e6188ea26c704216452eb17","created":{"at":"2026-12-15T21:16:24.834Z"},"data":{}}
+- ACTION: {"id":"import-8z90c28yemj8","action":"close","statement":"3fae8def2ad5093949a29718ab863e5d135e478b5e6188ea26c704216452eb17","created":{"at":"2026-12-25T09:12:04.185Z","actor":"import"},"data":{"result":"unknown","reason":"The task was closed before import. The original closure time and outcome are unknown."}}
 
 Keep search ranking, record resolution and terminal output stable while reducing repeated work. Measure the combined changes against 895c03f and check memory use during indexing and catalog scans.
 

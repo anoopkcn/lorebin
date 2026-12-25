@@ -3,6 +3,7 @@
 - TYPE: fact
 - CREATED: 2026-12-14T23:28:48.036Z
 - FILES: website/demo.js, website/index.html
+- ACTION: {"id":"kvkkg9jc05wd","action":"create","statement":"8a8e8817f0c28ef8ab727c17d83d45c3b3b454a33629f9f3d3c598c035198183","created":{"at":"2026-12-14T23:28:48.036Z"},"data":{}}
 
 After changing the Quick tour, open the home page in WebKit with reduced motion off. Seek to the start of "Find a past fix" in the Agent view. Only the PyTorch prompt should appear. Check that the command appears as playback advances and that Replay returns to the prompt.
 

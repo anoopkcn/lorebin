@@ -511,7 +511,7 @@ test "rank exact names, spelling variants and pairs of whole words in a single p
     try testing.expectEqualDeep(@as([]const Str, &.{ "cache", "rows" }), split[0].identifier.?.terms);
     try testing.expectEqualStrings("Findings", split[0].passage.heading);
     try testing.expectEqualStrings("The cache holds too many rows.", split[0].passage.text);
-    try testing.expectEqual(12, split[0].passage.line);
+    try testing.expectEqual(13, split[0].passage.line);
     try testing.expectEqual(0, (try search(project, "code.zig", 3, 8000)).len);
 }
 
@@ -546,7 +546,7 @@ test "line evidence follows current replacements, orders ties and shares one byt
     const current = try project.createRecord(null, "Latest", .fact, try alloc.print("- QUALIFIES: {s}+supersedes\n\nWait until shutdown.\n", .{middle.id}));
     const body = "Call flushCache on exit.";
     const record = "# Stable\n\n- TYPE: fact\n- CREATED: 2026-12-01T00:00:00.000Z\n\n## Findings\n\n" ++ body ++ "\n";
-    for ([_]Str{ "bbbbbbbbbbbb", "aaaaaaaaaaaa" }) |id| _ = try project.publish(null, id, record);
+    for ([_]Str{ "bbbbbbbbbbbb", "aaaaaaaaaaaa" }) |id| _ = try project.publish(null, id, try TestProject.published(project.arena, id, record));
     const hits = try search(project, "code", 1, 8000);
     try testing.expectEqual(3, hits.len);
     try testing.expectEqualStrings("aaaaaaaaaaaa", hits[0].record.id);

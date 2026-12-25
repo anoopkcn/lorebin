@@ -6,10 +6,10 @@
 - FILES: src/Record.zig, src/graph.zig, src/measurements.zig, tests/relations.sh
 - ASSESSES: 7yrhfm961h9w
 - COMMAND: zig build test --summary all
-- ACTION: {"id":"create","action":"create","revision":"92f17e21cea5432565fec6f4aa1a948fe770d2e55b44347c21c84dd7435e2524","created":{"at":"2026-12-24T02:40:18.891Z","actor":"akc"},"data":{"command":"zig build test --summary all"}}
-- ACTION: {"id":"9zqe81x2e91b","action":"edit","revision":"5ad9a3df305ba96e10ccecf6ba99c9144ad689efa747deb2f2cb32c8b87e6de2","created":{"at":"2026-12-24T03:13:42.569Z","actor":"akc"},"data":{}}
-- ACTION: {"id":"wq9msvftp6ny","action":"edit","revision":"9884581f166c619c583af83a5c63cb9e73afc01397ff92ceb306de1c051b97db","created":{"at":"2026-12-24T03:28:21.854Z","actor":"akc"},"data":{}}
-- ACTION: {"id":"7h6mtew4aywb","action":"edit","revision":"abeed49a97a40ff99e6567fed34f092a4abc4dfcc50a54c3756e47c69d03c0bc","created":{"at":"2026-12-24T03:38:31.281Z","actor":"akc"},"data":{}}
+- ACTION: {"id":"rqe15vm049cn","action":"create","statement":"14a48e095a479ec7f409ec54044f5e39bd465a9861043b9110d5e0a6cf258452","created":{"at":"2026-12-24T02:40:18.891Z","actor":"akc"},"data":{"command":"zig build test --summary all"}}
+- ACTION: {"id":"9zqe81x2e91b","action":"edit","statement":"0cb31ed149b75e59e701533964b54b5bc0d94941c151172f37c73f322a92c3ec","created":{"at":"2026-12-24T03:13:42.569Z","actor":"akc"},"data":{}}
+- ACTION: {"id":"wq9msvftp6ny","action":"edit","statement":"3d9b0fba1b42c1b2402b1149ce66b8859e4d5470e69201f39e5501755ab0b28f","created":{"at":"2026-12-24T03:28:21.854Z","actor":"akc"},"data":{}}
+- ACTION: {"id":"7h6mtew4aywb","action":"edit","statement":"46d7fd51d3c926d02dfd62ce32c6af9c243c605e843d66f8b21d8db2efdb57c3","created":{"at":"2026-12-24T03:38:31.281Z","actor":"akc"},"data":{}}
 
 All 88 Zig tests and 14 shell suites passed. A single qualifies link can record both contradiction and replacement. Only facts can contradict each other. The checker rejects the old standalone fields. A trace of b8j81jbhndbk showed the two old rule replacements as extends links with the supersedes property. The typed trace excludes general citations by default. In the 197 records inspected before this change, 84 source references ran between tasks. Converting these to requires would impose prerequisites without evidence.
 

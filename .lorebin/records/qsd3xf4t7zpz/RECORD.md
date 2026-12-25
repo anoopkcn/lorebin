@@ -5,7 +5,7 @@
 - UPDATED: 2026-12-22T01:18:34.587Z
 - FILES: build.zig, src, tests
 - SUBJECT: repo.verify
-- ACTION: {"id":"create","action":"create","revision":"d77162ba77939273413bb93af01f8059c9d9610fc09f49511dd8f7b451d56954","created":{"at":"2026-12-22T01:18:34.587Z","actor":"akc"},"data":{}}
+- ACTION: {"id":"qsd3xf4t7zpz","action":"create","statement":"3b4a22d05771de58c40ea6536c29e22a546aa38ce6e49254047091670f205608","created":{"at":"2026-12-22T01:18:34.587Z","actor":"akc"},"data":{}}
 
 Run `zig build test` from the repository root to verify changes.
 

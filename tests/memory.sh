@@ -1,4 +1,5 @@
 set -eu
+. "$(dirname "$0")/fixture.sh"
 bin=$(realpath "$1")
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -431,7 +432,7 @@ i=0
 while [ "$i" -lt 128 ]; do
     id=$(printf '%012d' "$i")
     mkdir ".lorebin/records/$id"
-    printf '# Server start %s\n\n- TYPE: fact\n- CREATED: 2026-01-01T00:00:00.000Z\n\nCheck the server start time.\n' "$i" >".lorebin/records/$id/RECORD.md"
+    printf '# Server start %s\n\n- TYPE: fact\n- CREATED: 2026-01-01T00:00:00.000Z\n\nCheck the server start time.\n' "$i" | write_fixture ".lorebin/records/$id/RECORD.md"
     i=$((i + 1))
 done
 "$bin" sync >/dev/null
@@ -473,7 +474,7 @@ i=0
 while [ "$i" -lt 64 ]; do
     id=$(printf '%012d' "$i")
     mkdir "foundry/.lorebin/records/$id"
-    printf '# Quartz relay\n\n- TYPE: fact\n- CREATED: 2026-01-01T00:00:00.000Z\n\nQuartz relay ran on one replica.\n' >"foundry/.lorebin/records/$id/RECORD.md"
+    printf '# Quartz relay\n\n- TYPE: fact\n- CREATED: 2026-01-01T00:00:00.000Z\n\nQuartz relay ran on one replica.\n' | write_fixture "foundry/.lorebin/records/$id/RECORD.md"
     i=$((i + 1))
 done
 i=1
@@ -484,7 +485,7 @@ while [ "$i" -le 128 ]; do
     note=standard
     if [ "$i" = 2 ]; then accepted=7; fi
     if [ "$i" = 3 ]; then note=exception; fi
-    printf '# Zircon import\n\n- TYPE: note\n- CREATED: 2026-01-01T00:00:00.%03dZ\n- DATA: {"accepted":%s}\n\n- CREATED: %s\n' "$i" "$accepted" "$note" >"foundry/.lorebin/records/$id/RECORD.md"
+    printf '# Zircon import\n\n- TYPE: note\n- CREATED: 2026-01-01T00:00:00.%03dZ\n- DATA: {"accepted":%s}\n\n- CREATED: %s\n' "$i" "$accepted" "$note" | write_fixture "foundry/.lorebin/records/$id/RECORD.md"
     i=$((i + 1))
 done
 "$bin" --root foundry sync >/dev/null

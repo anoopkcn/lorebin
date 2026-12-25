@@ -11,6 +11,8 @@
 - FILES: tests/smoke.sh
 - FILES: website/docs/index.html
 - VERIFIED: 2026-12-16
+- ACTION: {"id":"vwkpbh9d7tpn","action":"create","statement":"6da4dec888d9b7386f4f48683ddd0ad6f2bd62fe5e6e3df188d09c3a7b187273","created":{"at":"2026-12-16T10:59:40.285Z"},"data":{}}
+- ACTION: {"id":"import-vwkpbh9d7tpn","action":"close","statement":"6da4dec888d9b7386f4f48683ddd0ad6f2bd62fe5e6e3df188d09c3a7b187273","created":{"at":"2026-12-25T09:12:04.185Z","actor":"import"},"data":{"result":"unknown","reason":"The task was closed before import. The original closure time and outcome are unknown."}}
 
 A filename containing a newline cannot fit on a single Markdown property line. I confirmed this on the current checkout using a temporary Git repository on macOS. Put an existing TODO input from the CLI tests in a file named `two` followed by a newline and `lines.zig`. The project-wide JSON preview shows the full path. After `todo --apply`, the task has `- FILES: two` and the rest of the name is on a separate line. A lookup with `list --file two` finds that task.
 

@@ -4,8 +4,9 @@
 - STATUS: CLOSED
 - CREATED: 2026-12-20T23:49:54.382Z
 - UPDATED: 2026-12-21T01:24:20.488Z
-- ACTION: {"id":"create","action":"create","revision":"e845c19e85b3caba76fbe9a8b69a4164aa7e0f283e0679626a5b4c2f9e87dc63","created":{"at":"2026-12-20T23:49:54.382Z","actor":"akc"},"data":{}}
-- ACTION: {"id":"2nna2cpmqe5d","action":"close","revision":"041ad58ee0ca5bed82f4468b0223bd8e399b3a36667f24354dc72b61563401e1","created":{"at":"2026-12-21T01:24:20.488Z","actor":"akc"},"data":{"attempt":"a-bx8m4944dm54"}}
+- ACTION: {"id":"jr3jsgbytdpn","action":"create","statement":"b30e8944dd771cfa4811dc738951df648472a5269ce3616f0a57a99cb4b43483","created":{"at":"2026-12-20T23:49:54.382Z","actor":"akc"},"data":{}}
+- ACTION: {"id":"resolution-2nna2cpmqe5d","action":"edit","statement":"9a416c2755dfd455c6b525c2f84593edba0d650f73856c243d7e5a2c484fb334","created":{"at":"2026-12-21T01:24:20.488Z","actor":"akc"}}
+- ACTION: {"id":"2nna2cpmqe5d","action":"close","statement":"9a416c2755dfd455c6b525c2f84593edba0d650f73856c243d7e5a2c484fb334","created":{"at":"2026-12-21T01:24:20.488Z","actor":"akc"},"data":{"attempt":"a-bx8m4944dm54","result":"unknown"}}
 
 ## Resolution
 

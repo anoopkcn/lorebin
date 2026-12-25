@@ -10,7 +10,6 @@ const Eligibility = @import("../engine/Eligibility.zig");
 const Principal = Eligibility.Principal;
 const Attempt = Eligibility.Attempt;
 const Workflow = @import("../model/Workflow.zig");
-const workflow = Workflow.parse;
 const TaskState = Workflow.TaskState;
 const Command = @import("../engine/Command.zig");
 const Transitions = @import("Transitions.zig");
@@ -153,7 +152,7 @@ pub fn claim(s: State, registry: ?Registry, actor: Principal, r: Command.Claim) 
     if (r.tag) |tag| if (!index.contains(item.tags, tag)) return error.NotReady;
     const task = item.summary.id;
     const facts: Eligibility = .{
-        .workflow = try workflow(item),
+        .workflow = item.workflow.?,
         .blocked = try blockedByPrerequisites(p, item),
         .lease_expires = try leaseExpiry(s, task),
     };
@@ -175,7 +174,7 @@ fn leaseExpiry(s: State, task: Str) !?i64 {
 }
 
 fn blockedByPrerequisites(p: Project, record: Record) !bool {
-    for (record.links) |link| if (link.kind == .@"DEPENDS-ON") {
+    for (record.links) |link| if (link.kind == .REQUIRES) {
         const prerequisite = try p.readIfPresent(link.target) orelse return true;
         if (!prerequisite.taskCompleted()) return true;
     };
@@ -231,7 +230,7 @@ pub fn actions(s: State, actor: Principal, task: Record, lease: ?Attempt) !Eligi
     var result: Eligibility.Actions = .{};
     if (task.summary.type != .task) return result;
     const p = s.project;
-    const flow = try workflow(task);
+    const flow = task.workflow.?;
     const arena = p.arena;
     if (lease) |a| {
         const denied = try blockReason(requireOwner(actor, a));
@@ -245,7 +244,7 @@ pub fn actions(s: State, actor: Principal, task: Record, lease: ?Attempt) !Eligi
     }
     const editor = @backingInt(actor.role) >= @backingInt(Command.Action.mutationRole(.accept_work));
     switch (flow.phase()) {
-        .completed, .cancelled, .unconfirmed => try result.add(arena, .reopen, if (editor) null else "AccessDenied"),
+        .completed, .cancelled, .unavailable => try result.add(arena, .reopen, if (editor) null else "AccessDenied"),
         .submitted => {
             try result.add(arena, .accept, try blockReason(canApprove(s, flow, task, actor)));
             try result.add(arena, .request_changes, if (editor) null else "AccessDenied");
@@ -264,14 +263,14 @@ pub fn finish(w: Writer, actor: Principal, r: Command.Finish) !Reply {
     const s = w.state;
     const a, const previous = try work(s, actor, r.id, r.revision);
     const p = s.project;
-    const flow = try workflow(previous);
+    const flow = previous.workflow.?;
     const check_ref = if (r.result == .cancelled) blk: {
         if (flow.phase() != .implementation and flow.phase() != .changes_requested) return error.NotReady;
         if (r.commit != null or r.verified != null or r.conditions != null) return error.InvalidInput;
         if (actor.role == .worker) return error.AccessDenied;
         break :blk null;
     } else try finishCheck(s, flow, previous, a);
-    const updated = try Transitions.finish(flow, p, try previous.ensureCreation(p.arena), .{
+    const updated = try Transitions.finish(flow, p, previous, .{
         .actor = a.actor,
         .attempt = a.id,
         .result = r.result,
@@ -296,7 +295,7 @@ fn returnFailedReview(w: Writer, a: Attempt, message: ?Str) !void {
     if (check.passed) return;
     const p = s.project;
     const task = try p.readIfPresent(a.task) orelse return;
-    if (!eq(task.summary.revision, a.revision) or (try workflow(task)).phase() != .review) return;
+    if (!eq(task.summary.revision, a.revision) or task.workflow.?.phase() != .review) return;
     try Records.authoritative(s, task);
     const evidence = try p.readIfPresent(check.id);
     const body = if (evidence) |rec| blk: {
@@ -313,7 +312,7 @@ pub fn reviewTask(w: Writer, actor: Principal, target: Command.Target, changes: 
     const s = w.state;
     const p = s.project;
     const task = try Records.loadTarget(w, target.id, target.revision);
-    const flow = try workflow(task);
+    const flow = task.workflow orelse return error.InvalidInput;
     if (flow.phase() != .submitted and flow.phase() != .review) return error.NotReady;
     const lease = try s.active(task.summary.id);
     if (lease) |claim_id| {

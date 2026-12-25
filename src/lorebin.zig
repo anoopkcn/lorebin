@@ -5,7 +5,7 @@ pub const Timeline = Record.Timeline;
 pub const Workflow = @import("model/Workflow.zig");
 pub const Check = @import("model/Check.zig");
 pub const RecordRevision = Record.RecordRevision;
-pub const ContentRevision = Record.ContentRevision;
+pub const StatementId = Record.StatementId;
 
 pub const Queue = @import("Queue.zig");
 pub const Principal = Eligibility.Principal;

@@ -6,10 +6,12 @@
 - UPDATED: 2026-12-16T02:09:40.661Z
 - SLUG: experiment-example
 - FILES: website/docs/index.html, skills/lorebin/references/records.md, tests/cli.sh
-- DEPENDS-ON: v3gb2ph8kpv4
+- REQUIRES: v3gb2ph8kpv4
 - SOURCE: c8jpvx35wx5f
 - SOURCE: 21sxdh72g88y
 - TAGS: dropped
+- ACTION: {"id":"hgtn82t02jst","action":"create","statement":"0f5514528db967e5b8945a1e33d55c00d9cf74379c2489bf5af3ca52546e9189","created":{"at":"2026-12-15T22:04:22.236Z"},"data":{}}
+- ACTION: {"id":"import-hgtn82t02jst","action":"close","statement":"0f5514528db967e5b8945a1e33d55c00d9cf74379c2489bf5af3ca52546e9189","created":{"at":"2026-12-25T09:12:04.185Z","actor":"import"},"data":{"result":"unknown","reason":"The task was closed before import. The original closure time and outcome are unknown."}}
 
 ## Objective
 

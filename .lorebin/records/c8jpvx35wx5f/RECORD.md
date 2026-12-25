@@ -6,6 +6,7 @@
 - TAGS: performance
 - FILES: src/index.zig, src/preview.zig
 - SOURCE: 8z90c28yemj8
+- ACTION: {"id":"c8jpvx35wx5f","action":"create","statement":"67692affef381d7bbbfa202eda6280b2b0a51d6affb67d20bffb3ab9e975b291","created":{"at":"2026-12-15T21:32:51.860Z"},"data":{}}
 
 Check how many text hits and tag rows a search has before building a set of tagged documents. A common tag can cost more to enumerate than a rare word costs to search.
 

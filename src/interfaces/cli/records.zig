@@ -242,7 +242,7 @@ pub fn createEntry(init: std.process.Init, args: *Args, project: Project, out: O
         for (link_options) |option| {
             const flag, const field = option;
             if (queued and field == .SOURCE) continue;
-            if (field == .@"DEPENDS-ON" and kind != .task and args.flagIndex(flag) != null)
+            if (field == .REQUIRES and kind != .task and args.flagIndex(flag) != null)
                 return invalid("The {s} flag expects task -> task.", .{flag});
             while (try args.option(flag)) |value| {
                 try appendLink(arena, &links, try newLink(&refs, kind, field, value, .{}));

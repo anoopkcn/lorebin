@@ -7,13 +7,15 @@
 - SLUG: diff-command
 - TAGS: roadmap, v0.9
 - FILES: src/main.zig, src/help.zig, tests/cli.sh, skills/lorebin/references/records.md, website/docs/index.html
-- DEPENDS-ON: 07q2aea6359z
+- REQUIRES: 07q2aea6359z
 - SOURCE: gjw8p9vkbqhm, vc2qh3gtfpzg, k35zp617errb
 - FILES: src/diff.zig
 - FILES: src/why.zig
 - FILES: tests/changes.sh
 - FILES: README.md
 - VERIFIED: 2026-12-16
+- ACTION: {"id":"mbr15fxfm40f","action":"create","statement":"bb0ea4c8a63c6aa10460f9cffadcbf7171b2a8f16404d7654b8608eaff99ef6f","created":{"at":"2026-12-15T22:03:36.796Z"},"data":{}}
+- ACTION: {"id":"import-mbr15fxfm40f","action":"close","statement":"bb0ea4c8a63c6aa10460f9cffadcbf7171b2a8f16404d7654b8608eaff99ef6f","created":{"at":"2026-12-25T09:12:04.185Z","actor":"import"},"data":{"result":"unknown","reason":"The task was closed before import. The original closure time and outcome are unknown."}}
 
 ## Objective
 

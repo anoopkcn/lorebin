@@ -6,12 +6,13 @@
 - UPDATED: 2026-12-22T01:05:11.821Z
 - FILES: src/recall_rank.zig, src/review.zig, skills/lorebin/SKILL.md, tests/benchmark
 - PRODUCES: j3rc8f99hk8g
-- ACTION: {"id":"create","action":"create","revision":"ed0e159a546c0a0337db176c7d2b64e20a9f56de2622dc89d58b66ace3bd49ff","created":{"at":"2026-12-18T03:41:18.614Z"},"data":{}}
-- ACTION: {"id":"epmzxb1bj9pg","action":"edit","revision":"6137822933b08bab1833817859056b173a1a0e97b0dcb898092b6902d7b9dd6b","created":{"at":"2026-12-22T00:46:02.766Z","actor":"akc"},"data":{}}
-- ACTION: {"id":"2vfzktdmv8vw","action":"edit","revision":"ce87ceb77705b62586521aa46ca7a13237f7ef53a8c3050ea9154809a91b6abf","created":{"at":"2026-12-22T00:46:02.779Z","actor":"akc"},"data":{}}
-- ACTION: {"id":"3j0rbx3wvxzw","action":"edit","revision":"6137822933b08bab1833817859056b173a1a0e97b0dcb898092b6902d7b9dd6b","created":{"at":"2026-12-22T01:04:59.940Z","actor":"akc"},"data":{}}
-- ACTION: {"id":"1v4b1pzkt0wy","action":"edit","revision":"fd75475e54b42eff61e91a28aee4401829f95ea71618d333cb8c1d966e391efb","created":{"at":"2026-12-22T01:04:59.953Z","actor":"akc"},"data":{}}
-- ACTION: {"id":"ae7r6znnxe2x","action":"edit","revision":"01f687d9564089a3df179cecd4aa13fbf669fe3717413dc7790048d4e6bc4163","created":{"at":"2026-12-22T01:05:11.821Z","actor":"akc"},"data":{}}
+- ACTION: {"id":"6r4dra50he69","action":"create","statement":"ed0e159a546c0a0337db176c7d2b64e20a9f56de2622dc89d58b66ace3bd49ff","created":{"at":"2026-12-18T03:41:18.614Z"},"data":{}}
+- ACTION: {"id":"epmzxb1bj9pg","action":"edit","statement":"5bf51b802e9a2b85b7fe1df6d8500056f92b82aeb6eb05737dba149d173bbdf4","created":{"at":"2026-12-22T00:46:02.766Z","actor":"akc"},"data":{}}
+- ACTION: {"id":"2vfzktdmv8vw","action":"edit","statement":"e294b228ef331eeecad1276707097152b208113b49c3f41d01393fd393bc37bd","created":{"at":"2026-12-22T00:46:02.779Z","actor":"akc"},"data":{}}
+- ACTION: {"id":"3j0rbx3wvxzw","action":"edit","statement":"7992b8180f4b4b06adcec76bc88fe593f35ddcb415438bff3045d35c5bb42bf9","created":{"at":"2026-12-22T01:04:59.940Z","actor":"akc"},"data":{}}
+- ACTION: {"id":"1v4b1pzkt0wy","action":"edit","statement":"578c46bf100fd85a3b6a62e342d35ff30b1061cfdaa7286941eca8b3e843a3cf","created":{"at":"2026-12-22T01:04:59.953Z","actor":"akc"},"data":{}}
+- ACTION: {"id":"ae7r6znnxe2x","action":"edit","statement":"68c35c687a7ab92fbd3e4ea0de07cce73af29b39e4ec58b670a0f1523bf9de8f","created":{"at":"2026-12-22T01:05:11.821Z","actor":"akc"},"data":{}}
+- ACTION: {"id":"import-6r4dra50he69","action":"close","statement":"68c35c687a7ab92fbd3e4ea0de07cce73af29b39e4ec58b670a0f1523bf9de8f","created":{"at":"2026-12-25T09:12:04.185Z","actor":"import"},"data":{"result":"unknown","reason":"The task was closed before import. The original closure time and outcome are unknown."}}
 
 ## Findings
 

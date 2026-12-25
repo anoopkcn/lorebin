@@ -8,6 +8,7 @@
 - BASED-ON: 3j3h5cdszcn7
 - COMMAND: zig build benchmark -- --pack engineering --baseline tests/benchmark/runs/2026-12-18
 - DATA: {"supported":39,"firstBefore":17,"firstAfter":31,"completeBefore":23,"completeAfter":33,"singleComplete":15,"multipleComplete":18,"lostPasses":0,"largeComplete":33,"extraNotes":1000,"standardFirst":52,"typoFirst":52}
+- ACTION: {"id":"t0chf31dzbfx","action":"create","statement":"b7d46f918907f5bbc7da996bf94a5820271c600d59cc46a9d4625363ae3cb401","created":{"at":"2026-12-18T00:39:07.407Z"},"data":{"command":"zig build benchmark -- --pack engineering --baseline tests/benchmark/runs/2026-12-18"}}
 
 All 15 single-note cases and 18 of 24 multi-note cases had complete evidence. The six remaining misses require elapsed recovery time or a per-node allocation. All nine gaps returned related notes. The standard pack and its typo variants returned useful evidence first in all 52 supported cases. The benchmark imports plain findings. Separate CLI tests cover approved decisions, missing conditions, conflicts and explicit evidence links.
 

@@ -6,10 +6,12 @@
 - UPDATED: 2026-12-16T02:09:40.484Z
 - SLUG: experiment-format
 - FILES: DESIGN.md, src/Record.zig
-- DEPENDS-ON: 5q9xdm994nrp
+- REQUIRES: 5q9xdm994nrp
 - SOURCE: c8jpvx35wx5f, 8z90c28yemj8
 - SOURCE: 21sxdh72g88y
 - TAGS: dropped
+- ACTION: {"id":"8twas93qbzs4","action":"create","statement":"95d33ce98f83151eb85a2cb38ab620889e780cba740114819a0021d5c22521d0","created":{"at":"2026-12-15T22:04:22.141Z"},"data":{}}
+- ACTION: {"id":"import-8twas93qbzs4","action":"close","statement":"95d33ce98f83151eb85a2cb38ab620889e780cba740114819a0021d5c22521d0","created":{"at":"2026-12-25T09:12:04.185Z","actor":"import"},"data":{"result":"unknown","reason":"The task was closed before import. The original closure time and outcome are unknown."}}
 
 ## Objective
 

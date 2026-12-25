@@ -8,7 +8,7 @@
 - EXTENDS: q8ppk9v23250+supersedes
 - SUBJECT: memory.protocol.name
 - DATA: {"name":"Temporal Memory Protocol"}
-- ACTION: {"id":"create","action":"create","revision":"3f621ce93274586dfbd4039bb116c6f397ccc2ab455d361ce839346a69f4aec8","created":{"at":"2026-12-25T08:11:58.489Z","actor":"akc"},"source":{"project_id":"p-v7kbfb0561rgjj0a","name":"lorebin"},"data":{"suggestion":"s-vg1s0a7h4629"}}
+- ACTION: {"id":"6z8y1cv025gn","action":"create","statement":"7e487ae95a54cb9237ef86d4c834e4053be8ef0bb37d10f592dd7fb4976b37a9","created":{"at":"2026-12-25T08:11:58.489Z","actor":"akc"},"source":{"project_id":"p-v7kbfb0561rgjj0a","name":"lorebin"},"data":{"suggestion":"s-vg1s0a7h4629"}}
 
 Use Temporal Memory Protocol (TMP) for the proposed standard. Lorebin remains the name of the implementation.
 

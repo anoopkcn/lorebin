@@ -48,12 +48,22 @@ function engineeringCases() {
   }))
 }
 
+function snapshot(id, text, importedAt) {
+  const at = text.match(/^- CREATED: (.+)$/m)[1]
+  const statement = createHash('sha256').update(id).update(text).digest('hex')
+  const actions = [{id, action: 'create', statement, created: {at, actor: 'fixture'}}]
+  if (/^- STATUS: CLOSED$/m.test(text)) {
+    actions.push({id: 'import-' + id, action: 'close', statement, created: {at: importedAt, actor: 'fixture'}, data: {result: 'unknown'}})
+  }
+  return text.replace(/^- CREATED: .+$/m, line => [line, ...actions.map(action => '- ACTION: ' + JSON.stringify(action))].join('\n'))
+}
+
 function writeRecord(dir, {id, title = 'Project note', text, type = 'fact', fields = []}, minute) {
   const target = path.join(dir, '.lorebin/records', id)
   const time = new Date(Date.UTC(2020, 0, 1) + minute * 60000).toISOString()
   fs.mkdirSync(target, {recursive: true})
   fs.writeFileSync(path.join(target, 'RECORD.md'),
-    `# ${title}\n\n- TYPE: ${type}\n- CREATED: ${time}\n- UPDATED: ${time}\n${fields.map(field => `- ${field}\n`).join('')}\n${text}\n`, {flag: 'wx'})
+    snapshot(id, `# ${title}\n\n- TYPE: ${type}\n- CREATED: ${time}\n- UPDATED: ${time}\n${fields.map(field => `- ${field}\n`).join('')}\n${text}\n`, time), {flag: 'wx'})
 }
 
 function initProject(dir) {
@@ -68,7 +78,7 @@ function writeProject(dir, records) {
   records.forEach(({key, type, title, text, links}, i) => {
     const fields = links.map(([verb, target, property]) => {
       assert(ids.has(target), 'Unknown memory: ' + target)
-      const field = verb === 'requires' ? 'DEPENDS-ON' : verb.toUpperCase()
+      const field = verb.toUpperCase()
       return `${field}: ${ids.get(target)}${property ? '+' + property : ''}`
     })
     if (type === 'task') fields.unshift('STATUS: OPEN')
@@ -79,17 +89,18 @@ function writeProject(dir, records) {
 
 function extractProject(dir, part = '.lorebin') {
   fs.mkdirSync(dir, {recursive: true})
+  const importedAt = new Date(execFileSync('git', ['-C', root, 'show', '-s', '--format=%cI', project.revision], {encoding: 'utf8'}).trim()).toISOString()
   const archive = execFileSync('git', ['-C', root, 'archive', project.revision, part], {maxBuffer: 1 << 28})
   execFileSync('tar', ['-xf', '-', '-C', dir], {input: archive})
   const base = path.join(dir, '.lorebin/records')
   for (const id of fs.readdirSync(base)) {
     const file = path.join(base, id, 'RECORD.md')
     const text = fs.readFileSync(file, 'utf8')
-    const updated = text.replace(/^- SUPERSEDES: (.+)$/gm, (_, targets) => {
+    const updated = text.replace(/^- ACTION: .*\n/gm, '').replace(/^- DEPENDS-ON:/gm, '- REQUIRES:').replace(/^- SUPERSEDES: (.+)$/gm, (_, targets) => {
       assert(text.includes('- TYPE: rule'))
       return '- EXTENDS: ' + targets.split(', ').map(target => target + '+supersedes').join(', ')
     }).replace(/^- CONTRADICTS: k35zp617errb$/m, '- SOURCE: k35zp617errb')
-    if (text !== updated) fs.writeFileSync(file, updated)
+    fs.writeFileSync(file, snapshot(id, updated, importedAt))
   }
 }
 

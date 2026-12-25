@@ -19,6 +19,14 @@ run project --init >/dev/null
 fact=$(run add 'Exports take one week' --type fact --subject export.time --context site=studio)
 note=$(run add 'Export 24 took four days' --type note --subject export.log --context site=studio)
 run timeline "$fact" --json >initial
+jq -e '.result | .actions[0].action=="create" and .actions[0].statement==.statement and (.actions[0] | has("revision") | not)' initial >/dev/null
+file=".lorebin/records/$fact/RECORD.md"
+cp "$file" published
+sed '/^- ACTION:/d' published >"$file"
+reject show "$fact"
+sed 's/"statement":/"revision":/' published >"$file"
+reject show "$fact"
+cp published "$file"
 generation=$(jq -r '.result.record_revision' initial)
 version=$(run timeline "$note" --json | jq -r '.result.record_revision')
 for name in assess withdraw hold release; do
@@ -126,13 +134,27 @@ run timeline "$successor" --withdraw >/dev/null
 run resolve export.days --context site=lab --json | jq -e '.result | .status=="withdrawn" and .data==null' >/dev/null
 
 task=$(run add 'Approve deletion' --require-check)
+due=$(run timeline "$task" --plan revisit --due 2020-01-01)
 statement=$(run timeline "$task" --json | jq -r '.result.statement')
 run edit "$task" --add-tag authorization >/dev/null
+run edit "$task" --slug approval >/dev/null
+run timeline "$task" --verify >/dev/null
+run sync >/dev/null
+test "$task" = "$(run list --needs-me --type task --quiet)"
 test "$statement" = "$(run timeline "$task" --json | jq -r '.result.statement')"
 run edit "$task" --title 'Approve cleanup' >/dev/null
 run edit "$task" --title 'Approve deletion' >/dev/null
 test "$statement" != "$(run timeline "$task" --json | jq -r '.result.statement')"
+run sync >/dev/null
+test -z "$(run list --needs-me --type task --quiet)"
+reject timeline "$task" --start "$due"
+run timeline "$task" --cancel "$due" >/dev/null
 dependent=$(run add 'Clean up exports' --requires "$task")
+file=".lorebin/records/$dependent/RECORD.md"
+cp "$file" linked
+sed 's/^- REQUIRES:/- DEPENDS-ON:/' linked >"$file"
+reject show "$dependent"
+cp linked "$file"
 watch=$(run add 'Monitor the decision' --type note)
 plan=$(run timeline "$watch" --plan notify --closed "$task")
 claim=$(run claim "$task")
@@ -153,7 +175,21 @@ run report "$claim" --check passed >/dev/null
 run finish "$claim" --result completed >/dev/null
 test "$dependent" = "$(run list --ready --quiet)"
 run timeline "$task" --json | jq -e '.result.actions | map(select(.action=="close") | .data.result)==["cancelled","completed"]' >/dev/null
+file=".lorebin/records/$task/RECORD.md"
+cp "$file" completed
+sed '/"result":"completed"/d' completed >"$file"
+reject show "$task"
+sed 's/"result":"completed"/"other":"completed"/' completed >"$file"
+reject show "$task"
+sed 's/"result":"completed"/"result":"unknown"/' completed >"$file"
+run sync >/dev/null
+run show "$task" --json | jq -e '.result | .record.status=="CLOSED" and .workflow.result=="unknown" and .record.disposition=="unavailable"' >/dev/null
+test "$dependent" = "$(run list --blocked --quiet)"
+reject claim "$dependent"
+plan=$(run timeline "$watch" --plan notify --closed "$task")
+run timeline "$watch" --start "$plan" >/dev/null
 run reopen "$task" >/dev/null
+run show "$task" --json | jq -e '.result | .record.status=="OPEN" and .workflow.result==null' >/dev/null
 reject claim "$dependent"
 run doctor
 

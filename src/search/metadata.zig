@@ -23,7 +23,7 @@ pub const selects = Queries.init(.{
     .conditions = "SELECT name, value FROM conditions WHERE doc = ? ORDER BY position",
     .metrics = "SELECT name, value FROM metrics WHERE doc = ? ORDER BY position",
     .properties = "SELECT name, value FROM properties WHERE doc = ?",
-    .records = "SELECT id, revision, title, kind, status, slug, created, updated, verified, markdown, updated_key, subject, checked_files, disposition FROM records JOIN content USING(doc) WHERE doc = ?",
+    .records = "SELECT id, revision, title, kind, status, slug, created, updated, verified, markdown, updated_key, subject, checked_files, disposition, statement FROM records JOIN content USING(doc) WHERE doc = ?",
     .sections = "SELECT heading, level, start, body, end FROM sections WHERE doc = ? ORDER BY position",
     .files = "SELECT path FROM files WHERE doc = ? ORDER BY position",
     .tags = "SELECT tag FROM tags WHERE doc = ? ORDER BY position",
@@ -121,7 +121,7 @@ pub const Rows = struct {
     pub fn readGraph(rows: Rows, arena: std.mem.Allocator, doc: i64) !Record {
         const row = try rows.select(.records, doc);
         if (!try sqlite.step(row)) return error.CorruptIndex;
-        return Record.parse(arena, try text(arena, row, 0), try text(arena, row, 9), try text(arena, row, 1));
+        return Record.parseStored(arena, try text(arena, row, 0), try text(arena, row, 9), try text(arena, row, 1));
     }
 
     pub fn read(rows: Rows, arena: std.mem.Allocator, doc: i64, has_links: bool) !Record {
@@ -167,6 +167,7 @@ pub const Rows = struct {
         const info = try summary(arena, row, 13);
         return .{
             .summary = info,
+            .statement = .init(try text(arena, row, 14)),
             .content = .{},
             .subject = try optionalText(arena, row, 11),
             .text = markdown,

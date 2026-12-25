@@ -57,14 +57,13 @@ fn runTimeline(client: Session, args: *Args, out: Output) !void {
         if (out.json) return out.result(.{ .id = reply.id, .record = reply.record });
         return out.printId(reply.id.?);
     }
-    const rec = try Record.parse(arena, reply.id.?, reply.body.?, null);
-    var timeline = try Timeline.fromRecord(arena, rec);
+    const rec = try Record.parseStored(arena, reply.id.?, reply.body.?, null);
+    var timeline = Timeline.fromRecord(rec);
     if (reply.attempt) |lease| timeline.claim = .{ .id = lease.id, .actor = lease.actor, .expires = lease.expires };
     if (out.json) {
         const actions = try @import("access.zig").actions(client.init, reply.actions);
         return out.result(.{
             .memory_id = timeline.memory_id,
-            .revision = timeline.revision,
             .statement = timeline.statement,
             .record_revision = rec.summary.revision,
             .disposition = rec.summary.disposition,
@@ -108,7 +107,7 @@ fn runTimeline(client: Session, args: *Args, out: Output) !void {
                 if (a.get(key)) |v| try w.print(" · {s} {s}", .{ key, v });
             }
         }
-        if (a.completed == null and !eq(a.revision, timeline.revision)) try w.writeAll(" · content changed");
+        if (a.completed == null and !a.statement.eql(timeline.statement)) try w.writeAll(" · statement changed");
         try w.writeByte('\n');
     }
 }
@@ -259,7 +258,7 @@ fn taskMutation(c: Session, args: *Args) !lorebin.Command {
             return .{ .report = .{ .id = id, .revision = revision, .passed = passed, .text = text } };
         },
         .finish => {
-            const result = std.meta.stringToEnum(Record.Standing.WorkResult, try args.once("--result") orelse "completed") orelse return error.InvalidInput;
+            const result = std.meta.stringToEnum(lorebin.Workflow.FinishResult, try args.once("--result") orelse "completed") orelse return error.InvalidInput;
             const commit = try args.once("--commit");
             const revision = lorebin.commands.revision(try args.once("--revision"));
             const input = try Input.withEditor(args);

@@ -240,7 +240,7 @@ test "a task retains its timeline and custom metadata through completion and reo
     try testing.expectEqual(4, reopened.actions.len);
     try testing.expectEqualStrings("reopen", reopened.actions[3].action);
     try testing.expectEqualStrings("close", reopened.actions[2].action);
-    try testing.expectEqualStrings(reopened.actions[1].revision, reopened.actions[3].revision);
+    try testing.expect(reopened.actions[1].statement.eql(reopened.actions[3].statement));
     try testing.expectError(error.InvalidInput, queue.submit(.{ .update = .{ .id = id, .revision = reopened.recordRevision(), .text = text } }, null));
 }
 
@@ -403,7 +403,7 @@ test "a committed write intent survives restart, preserves a conflicting edit an
     const p = try checkout.open();
     defer checkout.close();
     const id = try Project.newId(p.arena, p.io);
-    const original = try Record.render(p.arena, p.io, "Original", .task, "");
+    const original = try @import("testing/TestProject.zig").published(p.arena, id, try Record.render(p.arena, p.io, "Original", .task, ""));
     _ = try p.publish(null, id, original);
     const old = try p.read(id);
     const updated = try p.revised(old, &.{.{ .title = "Reviewed" }});

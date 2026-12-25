@@ -43,20 +43,13 @@ pub const Operation = enum {
         if (review) return .review_claim;
         return if (named) .named_claim else .implementation_poll;
     }
-
-    pub fn needsReview(operation: Operation) bool {
-        return switch (operation) {
-            .attention, .approval, .review_claim => true,
-            .ready, .named_claim, .implementation_poll => false,
-        };
-    }
 };
 
 pub const Decision = enum {
     eligible,
     active_claim,
     blocked,
-    completed,
+    closed,
     awaiting_approval,
     no_submission,
     wrong_queue,
@@ -99,7 +92,7 @@ fn work(flow: Workflow, actor: Str) Decision {
         .implementation, .changes_requested => .eligible,
         .review => if (flow.canReview(actor)) .eligible else .self_review,
         .submitted => .awaiting_approval,
-        .completed, .cancelled, .unconfirmed => .completed,
+        .completed, .cancelled, .unavailable => .closed,
     };
 }
 
@@ -163,7 +156,7 @@ test "a review is available to a different worker at the exact lease boundary" {
     const author: Principal = .{ .name = "alice", .role = .worker };
     const reviewer: Principal = .{ .name = "bob", .role = .worker };
     const reader: Principal = .{ .name = "reader", .role = .reader };
-    const submission: Workflow.Submission = .{ .id = "submit", .revision = .init("rev"), .implementer = author.name };
+    const submission: Workflow.Submission = .{ .id = "submit", .statement = .init("rev"), .implementer = author.name };
     const flow: Workflow = .{ .review = .independent, .state = .{ .review = .{ .submission = submission } } };
     var task: Eligibility = .{ .workflow = flow, .blocked = false, .lease_expires = 50 };
     for ([_]Operation{ .ready, .named_claim, .review_claim, .attention }) |operation| {
@@ -186,7 +179,7 @@ test "approval, implementation and reopening keep separate eligibility" {
     const expect = std.testing.expectEqual;
     const editor: Principal = .{ .name = "editor", .role = .editor };
     const worker: Principal = .{ .name = "worker", .role = .worker };
-    const submission: Workflow.Submission = .{ .id = "submit", .revision = .init("rev"), .implementer = worker.name };
+    const submission: Workflow.Submission = .{ .id = "submit", .statement = .init("rev"), .implementer = worker.name };
     var task: Eligibility = .{ .workflow = .{ .review = .human, .state = .{ .submitted = submission } }, .blocked = false };
     try expect(Decision.awaiting_approval, task.decide(editor, .named_claim, 10));
     try expect(Decision.eligible, task.decide(editor, .attention, 10));
@@ -194,8 +187,8 @@ test "approval, implementation and reopening keep separate eligibility" {
     try std.testing.expectError(error.NotReady, requireApproval(task.workflow, editor, true));
     try std.testing.expectError(error.AccessDenied, requireApproval(task.workflow, worker, false));
     try requireApproval(task.workflow, editor, false);
-    task.workflow = .fromStatus(true);
-    try expect(Decision.completed, task.decide(worker, .ready, 10));
+    task.workflow = .{ .state = .cancelled, .result = .cancelled };
+    try expect(Decision.closed, task.decide(worker, .ready, 10));
     for ([_]Workflow.State{ .implementation, .changes_requested }) |state| {
         task.workflow.state = state;
         try expect(Decision.eligible, task.decide(worker, .implementation_poll, 10));

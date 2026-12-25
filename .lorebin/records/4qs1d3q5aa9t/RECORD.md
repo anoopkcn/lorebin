@@ -5,6 +5,8 @@
 - CREATED: 2026-12-12T00:22:05.793Z
 - TAGS: bug, performance
 - FILES: src/source.zig, tests/cli.sh
+- ACTION: {"id":"4qs1d3q5aa9t","action":"create","statement":"eba71b72eac7874db0d2fc410ff798cf771269e365975313666efc004b0a4f29","created":{"at":"2026-12-12T00:22:05.793Z"},"data":{}}
+- ACTION: {"id":"import-4qs1d3q5aa9t","action":"close","statement":"eba71b72eac7874db0d2fc410ff798cf771269e365975313666efc004b0a4f29","created":{"at":"2026-12-25T09:12:04.185Z","actor":"import"},"data":{"result":"unknown","reason":"The task was closed before import. The original closure time and outcome are unknown."}}
 
 ## Findings
 

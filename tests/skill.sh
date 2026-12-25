@@ -115,7 +115,7 @@ grep -Fq "'git diff'" diff
 grep -Fq "'git diff --staged'" staged
 grep -Fq "$task" diff
 grep -Fq "$task" staged
-example 'full record' | jq -e '.result.record.id and .result.memory.revision and .result.timeline.actions' >/dev/null
+example 'full record' | jq -e '.result.record.id and .result.memory.statement and .result.timeline.actions' >/dev/null
 LOREBIN_READ_ONLY=1 example 'approved value' | jq -e --arg west "$west" '
     .result | .status == "resolved" and .data.size == 8 and .ids == [$west]
 ' >/dev/null

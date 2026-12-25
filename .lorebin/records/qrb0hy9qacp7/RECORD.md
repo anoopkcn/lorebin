@@ -7,12 +7,14 @@
 - SLUG: cli-consistency
 - TAGS: roadmap, v0.11
 - FILES: README.md, website/docs/index.html, src/help.zig, skills/lorebin/SKILL.md, tests/cli.sh, tests/skill.sh, tests/smoke.sh
-- DEPENDS-ON: cfg49f6d71kr
+- REQUIRES: cfg49f6d71kr
 - SOURCE: d56ry9n1tp2d, 21sxdh72g88y, tbk0v4q5hy50
 - FILES: website/index.html
 - FILES: skills/lorebin/references/connections.md
 - FILES: skills/lorebin/references/suggestions.md
 - VERIFIED: 2026-12-16
+- ACTION: {"id":"qrb0hy9qacp7","action":"create","statement":"06c73cfed1465fa530ddc8b9b3eb70cc4cf622d652c90efe3ff98290df49ffe6","created":{"at":"2026-12-16T02:08:23.080Z"},"data":{}}
+- ACTION: {"id":"import-qrb0hy9qacp7","action":"close","statement":"06c73cfed1465fa530ddc8b9b3eb70cc4cf622d652c90efe3ff98290df49ffe6","created":{"at":"2026-12-25T09:12:04.185Z","actor":"import"},"data":{"result":"unknown","reason":"The task was closed before import. The original closure time and outcome are unknown."}}
 
 ## Objective
 

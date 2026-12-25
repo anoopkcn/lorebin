@@ -12,8 +12,8 @@
 - CHECK: failed
 - SOURCE: ydpykmmmjkf6
 - REVISITS: ydpykmmmjkf6
-- ACTION: {"id":"create","action":"create","revision":"33b000039f7026c9399ddf4e2254c2188e588a53509ca137d2606f181a469c96","created":{"at":"2026-12-20T15:57:14.973Z"},"data":{"producer":"akc","run":"a-5c5gaejtrknr","event":"7bnhe8ptj9h1"}}
-- ACTION: {"id":"ejvk1a3qd52k","action":"edit","revision":"19c3f04b57fea1b6f208fbba37595d75ccbd1d77d4287fa71c0dde9eb2929ac8","created":{"at":"2026-12-22T00:46:02.886Z","actor":"akc"},"data":{}}
+- ACTION: {"id":"7bnhe8ptj9h1","action":"create","statement":"33b000039f7026c9399ddf4e2254c2188e588a53509ca137d2606f181a469c96","created":{"at":"2026-12-20T15:57:14.973Z"},"data":{"producer":"akc","run":"a-5c5gaejtrknr","event":"7bnhe8ptj9h1"}}
+- ACTION: {"id":"ejvk1a3qd52k","action":"edit","statement":"801cc855b1339c11667e68f569345f804ef015f3f94c6c3c357567a3b9906752","created":{"at":"2026-12-22T00:46:02.886Z","actor":"akc"},"data":{}}
 
 Claude Code could not create its session environment directory under the local sandbox. In the pilot transcript, the `SessionStart` response reported `EPERM` with exit code 1. The session continued without the notice. Exclude it from both groups. The effect of the hook on skill use remains unmeasured.
 

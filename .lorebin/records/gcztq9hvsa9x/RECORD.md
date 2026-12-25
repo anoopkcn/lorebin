@@ -6,9 +6,9 @@
 - FILES: tests/benchmark/corroboration/README.md, tests/benchmark/corroboration/results.json, tests/benchmark/corroboration/pressure.json, src/connected_recall.zig
 - COMMAND: node tests/benchmark/corroboration/report.cjs && node tests/benchmark/corroboration/pressure.cjs
 - DATA: {"cases":13,"executions":22,"reports":38,"uniqueRunValues":23,"lostByOrigin":3,"lostByContent":5,"lostAfter":0,"repeatsAfter":15,"queriesReplayed":68,"rankingsChanged":0}
-- ACTION: {"id":"create","action":"create","revision":"adbcc804d6afdc94e43be1f093a8f5547d9c1dd1e49fff2224cb75f058411d15","created":{"at":"2026-12-18T17:19:48.919Z"},"data":{"command":"node tests/benchmark/corroboration/report.cjs && node tests/benchmark/corroboration/pressure.cjs"}}
-- ACTION: {"id":"rqrn1k8ap1cj","action":"edit","revision":"4daa5305f14118224b51977b33a711cf58c9c4e4128789d556ae6185c14a01d3","created":{"at":"2026-12-22T01:04:59.981Z","actor":"akc"},"data":{}}
-- ACTION: {"id":"0p2mxpmd7gje","action":"edit","revision":"f41ac83363b5411ab075c9d5bd69f07d40ecfdb79afbe09d2372a9a6fbe03ede","created":{"at":"2026-12-22T01:04:59.995Z","actor":"akc"},"data":{}}
+- ACTION: {"id":"gcztq9hvsa9x","action":"create","statement":"adbcc804d6afdc94e43be1f093a8f5547d9c1dd1e49fff2224cb75f058411d15","created":{"at":"2026-12-18T17:19:48.919Z"},"data":{"command":"node tests/benchmark/corroboration/report.cjs && node tests/benchmark/corroboration/pressure.cjs"}}
+- ACTION: {"id":"rqrn1k8ap1cj","action":"edit","statement":"357bd0b6a6473669176ce6b256e2f1c32d3de8a43cb75c844406e06d9badfee2","created":{"at":"2026-12-22T01:04:59.981Z","actor":"akc"},"data":{}}
+- ACTION: {"id":"0p2mxpmd7gje","action":"edit","statement":"ee101a9267c175eeba415adcc16d686cee23bd7e9a2e0db5a313ce14d1c03e48","created":{"at":"2026-12-22T01:04:59.995Z","actor":"akc"},"data":{}}
 
 Two reports of one import and reports of two separate imports produced identical stored records. Grouping by origin hid measurements from a shared task and a conflicting account of one run. Connected recall now orders repeated observations after distinct ones with the same priority and matching terms. It keeps all reports available. Only the experimental producer IDs let the grader group copies and flag conflicting values for one execution.
 

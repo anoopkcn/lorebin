@@ -1,4 +1,5 @@
 set -eu
+. "$(dirname "$0")/fixture.sh"
 bin=$(realpath "$1")
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -232,7 +233,7 @@ reject link split depends-on trace
 "$bin" link split trace >/dev/null
 reject edit split --remove-dependency trace
 reject edit split --remove-requires trace
-"$bin" show split --format markdown | grep -Fxq -- "- DEPENDS-ON: $task"
+"$bin" show split --format markdown | grep -Fxq -- "- REQUIRES: $task"
 "$bin" list --blocked --json | jq -e --arg w "$work" '.result | any(.id==$w)' >/dev/null
 next=$("$bin" add 'Ship' --requires split --slug ship)
 reject link trace ship --dry-run
@@ -464,7 +465,7 @@ while [ $i -lt 40 ]; do
     mkdir ".lorebin/records/$record"
     state=dry
     [ $i -gt 4 ] || state=damp
-    printf '# Shelf report %d\n\n- TYPE: note\n- CREATED: 2026-01-01T00:00:00.000Z\n- UPDATED: 2026-01-01T00:00:00.000Z\n\nThe kitchen shelf was %s.\n' $i $state >".lorebin/records/$record/RECORD.md"
+    printf '# Shelf report %d\n\n- TYPE: note\n- CREATED: 2026-01-01T00:00:00.000Z\n- UPDATED: 2026-01-01T00:00:00.000Z\n\nThe kitchen shelf was %s.\n' $i $state | write_fixture ".lorebin/records/$record/RECORD.md"
 done
 kept=$("$bin" add 'Collision recordings stay for 400 days' --type rule --message 'Lidar and camera data from any robot contact is archived.')
 "$bin" sync >/dev/null

@@ -24,7 +24,7 @@ pub const Feedback = struct { id: Str, revision: ?Revision = null, message: Str 
 pub const Renew = struct { id: Str, revision: ?Revision = null, lease: u32 = default_lease };
 pub const Report = struct { id: Str, revision: ?Revision = null, text: Str, passed: ?bool = null };
 pub const Finish = struct {
-    result: Record.Standing.WorkResult = .completed,
+    result: @import("../model/Workflow.zig").FinishResult = .completed,
     id: Str,
     revision: ?Revision = null,
     message: ?Str = null,

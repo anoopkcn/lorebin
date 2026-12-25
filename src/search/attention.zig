@@ -53,7 +53,7 @@ const Query = struct {
             if (history.?.forId(id).len != 0) continue;
             if (last == null or !std.mem.eql(u8, last.?.summary.id, id)) {
                 const rec = try q.arena.create(Record);
-                rec.* = try Record.parse(q.arena, try q.arena.dupe(u8, id), try sqlite.copyColumn(q.arena, stmt, 2), try sqlite.copyColumn(q.arena, stmt, 1));
+                rec.* = try Record.parseStored(q.arena, try q.arena.dupe(u8, id), try sqlite.copyColumn(q.arena, stmt, 2), try sqlite.copyColumn(q.arena, stmt, 1));
                 last = rec;
             }
             const i = std.math.cast(usize, sql.sqlite3_column_int64(stmt, 3)) orelse return error.CorruptIndex;
@@ -77,7 +77,7 @@ fn load(p: Project, conditions: []const Condition, changes_only: bool) ![]const 
         for (catalog.records.values()) |rec| {
             if (history.forId(rec.summary.id).len != 0) continue;
             for (rec.actions) |a| {
-                if (a.period() != .future or !a.matches(try rec.contentRevision(p.arena))) continue;
+                if (a.period() != .future or !a.statement.eql(rec.statement)) continue;
                 var closed = false;
                 if (a.trigger) |trigger| if (trigger == .closed) {
                     if (catalog.records.get(trigger.closed)) |task| closed = task.taskHasStatus("CLOSED");

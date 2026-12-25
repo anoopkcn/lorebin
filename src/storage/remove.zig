@@ -118,7 +118,8 @@ test "removal rechecks the target, alias, references and attachments after previ
     const git = try std.process.run(project.arena, io, .{ .argv = &.{ "git", "init", "-q" }, .cwd = .{ .dir = project.root } });
     try testing.expect(git.term.success());
     const id = "000000000001";
-    const record = try project.publish(null, id, "# First\n\n- TYPE: fact\n- CREATED: 2026-12-01T00:00:00.000Z\n- SLUG: first\n\n" ++ id ++ "\n");
+    const TestProject = @import("../testing/TestProject.zig");
+    const record = try project.publish(null, id, try TestProject.published(project.arena, id, "# First\n\n- TYPE: fact\n- CREATED: 2026-12-01T00:00:00.000Z\n- SLUG: first\n\n" ++ id ++ "\n"));
     const preview = try run(project, "first", id, record.revision, true);
     try testing.expect(!preview.blocked());
     const other = "zzzzzzzzzzzz";
@@ -127,9 +128,9 @@ test "removal rechecks the target, alias, references and attachments after previ
     try records.createDir(io, other, .default_dir);
     try records.writeFile(io, .{ .sub_path = path, .data = "# Broken\n" });
     try testing.expectError(error.InvalidRecord, run(project, "first", id, preview.revision, false));
-    try records.writeFile(io, .{ .sub_path = path, .data = header ++ "- SLUG: first\n" });
+    try records.writeFile(io, .{ .sub_path = path, .data = try TestProject.published(project.arena, other, header ++ "- SLUG: first\n") });
     try testing.expectError(error.Ambiguous, run(project, "first", id, preview.revision, false));
-    try records.writeFile(io, .{ .sub_path = path, .data = header ++ "\nSee " ++ id ++ "\n" });
+    try records.writeFile(io, .{ .sub_path = path, .data = try TestProject.published(project.arena, other, header ++ "\nSee " ++ id ++ "\n") });
     try records.writeFile(io, .{ .sub_path = id ++ "/attachment", .data = "keep" });
     const padding: [8188]u8 = @splat(' ');
     try project.root.writeFile(io, .{ .sub_path = "new file", .data = &padding ++ id });

@@ -6,6 +6,8 @@
 - TAGS: bug
 - FILES: src/source.zig, tests/cli.sh, README.md
 - SOURCE: deyzn03h8nda
+- ACTION: {"id":"mp9v6r8afrs8","action":"create","statement":"2182f800096ff5ff69efc34c784e678926c89a7335d73cff21200c523e291e7a","created":{"at":"2026-12-12T03:22:33.393Z"},"data":{}}
+- ACTION: {"id":"import-mp9v6r8afrs8","action":"close","statement":"2182f800096ff5ff69efc34c784e678926c89a7335d73cff21200c523e291e7a","created":{"at":"2026-12-25T09:12:04.185Z","actor":"import"},"data":{"result":"unknown","reason":"The task was closed before import. The original closure time and outcome are unknown."}}
 
 ## Findings
 

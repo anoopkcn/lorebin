@@ -39,6 +39,12 @@ exe.root_module.addImport("lorebin", dep.module("lorebin"));
 
 [The library examples](tests/library.zig) show how to open a standalone queue and retry a claim across sessions. A principal defaults to the local owner. Set the role explicitly when acting for another user. Use `queue.query` for reads and `queue.submit` for changes. A joined checkout needs its host to authorize commands. Close the queue promptly to release its state lock. The project arena owns the reply data.
 
+Use `project.read(id)` for a published record. If you already have the Markdown, use `Record.parseStored` and pass `null` for the revision to compute it from the bytes. A missing creation action or a task status that disagrees with the timeline returns `InvalidRecord`. Use `Record.parse` for input that may still be awaiting publication.
+
+The TMP format replaces `ContentRevision` with `StatementId`. Compare `record.statement` with `action.statement` to check whether the action still concerns the current statement. Use `record.recordRevision()` for write guards. Even a tag edit changes this revision. `Timeline.fromRecord(record)` borrows the record's actions and no longer takes an allocator.
+
+Read `record.workflow` for tasks. The result is `null` while open. A closed task with an unknown outcome has phase `unavailable` and result `unknown`. Only `completed` satisfies a prerequisite. A finish command accepts `completed` or `cancelled`.
+
 The v2 API replaces `lorebin.Request` with `lorebin.protocol.Request` for transport. Use `Project.fork` to give an initialized checkout a new identity.
 
 Use `queue.execute` in place of `Queue.perform`. Pass a typed `lorebin.commands.Action` and an optional request ID. Repeating a write with the same actor, ID and payload returns the original receipt. Changing the payload returns `KeyReused`. Check the outcome of any pending v1 write before upgrading because the receipt format changed.

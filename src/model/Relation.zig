@@ -6,7 +6,7 @@ const Edit = Record.Edit;
 const Str = []const u8;
 
 pub const Relation = enum {
-    @"DEPENDS-ON",
+    REQUIRES,
     EXTENDS,
     SUPPORTS,
     INFORMS,
@@ -35,7 +35,7 @@ pub const Relation = enum {
             .ASSUMES => .{ .source = .rule, .target = .fact },
             .GOVERNS => .{ .source = .rule, .target = .note },
             .IMPLEMENTS => .{ .source = .task, .target = .rule },
-            .@"DEPENDS-ON" => .{ .source = .task, .target = .task },
+            .REQUIRES => .{ .source = .task, .target = .task },
             .TESTS => .{ .source = .task, .target = .fact },
             .PRODUCES => .{ .source = .task, .target = .note },
             .INFORMS => .{ .source = .fact, .target = .rule },
@@ -94,7 +94,7 @@ pub const Relation = enum {
 };
 
 pub const LinkField = enum {
-    @"DEPENDS-ON",
+    REQUIRES,
     SOURCE,
     ORIGIN,
     EXTENDS,
@@ -141,7 +141,7 @@ pub const LinkField = enum {
                 const sig = comptime rel.signature();
                 if (source != sig.source or target != sig.target) {
                     const expected = comptime "The '" ++ kind.verb() ++ "' link expects " ++ @tagName(sig.source) ++ " -> " ++ @tagName(sig.target);
-                    if (kind == .@"DEPENDS-ON" and target != .task) return expected ++ ". Use 'based-on' to cite evidence";
+                    if (kind == .REQUIRES and target != .task) return expected ++ ". Use 'based-on' to cite evidence";
                     return expected;
                 }
             },
@@ -158,7 +158,6 @@ pub const LinkField = enum {
     }
 
     pub fn name(comptime relation: LinkField, comptime format: enum { option, label }) Str {
-        if (relation == .@"DEPENDS-ON") return if (format == .label) "Requires" else "requires";
         return comptime blk: {
             const key = @tagName(relation);
             var buf: [key.len]u8 = undefined;

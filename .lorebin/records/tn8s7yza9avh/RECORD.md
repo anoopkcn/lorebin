@@ -5,8 +5,10 @@
 - CREATED: 2026-12-12T05:23:00.121Z
 - TAGS: retrieval
 - FILES: src/ContextQuery.zig, src/index.zig, src/Project.zig, src/Record.zig, src/retrieval.zig, tests/cli.sh, README.md, skills/lorebin/SKILL.md
-- DEPENDS-ON: weqyvgqnnzv9
+- REQUIRES: weqyvgqnnzv9
 - VERIFIED: 2026-12-12
+- ACTION: {"id":"tn8s7yza9avh","action":"create","statement":"bf42896c56afed2cb207cb11e6789f6cb1a38aa2b1c79bc5b68cc9e7e82ee107","created":{"at":"2026-12-12T05:23:00.121Z"},"data":{}}
+- ACTION: {"id":"import-tn8s7yza9avh","action":"close","statement":"bf42896c56afed2cb207cb11e6789f6cb1a38aa2b1c79bc5b68cc9e7e82ee107","created":{"at":"2026-12-25T09:12:04.185Z","actor":"import"},"data":{"result":"unknown","reason":"The task was closed before import. The original closure time and outcome are unknown."}}
 
 ## Objective
 

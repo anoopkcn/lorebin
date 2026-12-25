@@ -7,12 +7,13 @@
 - SLUG: cli-help
 - TAGS: roadmap, v0.11
 - FILES: src/main.zig, src/help.zig, tests/cli.sh
-- DEPENDS-ON: r52xeppwtnv4
+- REQUIRES: r52xeppwtnv4
 - SOURCE: d56ry9n1tp2d, 2rz9bqw3je9z, r52xeppwtnv4
 - VERIFIED: 2026-12-16
 - IMPLEMENTS: d56ry9n1tp2d
-- ACTION: {"id":"create","action":"create","revision":"230089599fd9999d6593ca1e2f4abcf9b392490cddaaaa228427940e2ecd68fc","created":{"at":"2026-12-16T02:08:22.986Z"},"data":{}}
-- ACTION: {"id":"h5e9denywaep","action":"edit","revision":"e4ca998535968887eb7ae255fb2c9ac43282e6f9df56ce115ed53ac9d0dfec6c","created":{"at":"2026-12-22T00:46:02.551Z","actor":"akc"},"data":{}}
+- ACTION: {"id":"vh41wf5wky2j","action":"create","statement":"230089599fd9999d6593ca1e2f4abcf9b392490cddaaaa228427940e2ecd68fc","created":{"at":"2026-12-16T02:08:22.986Z"},"data":{}}
+- ACTION: {"id":"h5e9denywaep","action":"edit","statement":"a43b252f992daa9e49a8d8575c1113cd41a7a8aa2abf7d92f98aac69598018ad","created":{"at":"2026-12-22T00:46:02.551Z","actor":"akc"},"data":{}}
+- ACTION: {"id":"import-vh41wf5wky2j","action":"close","statement":"a43b252f992daa9e49a8d8575c1113cd41a7a8aa2abf7d92f98aac69598018ad","created":{"at":"2026-12-25T09:12:04.185Z","actor":"import"},"data":{"result":"unknown","reason":"The task was closed before import. The original closure time and outcome are unknown."}}
 
 ## Objective
 

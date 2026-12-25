@@ -2,6 +2,23 @@ const std = @import("std");
 const lorebin = @import("lorebin");
 const testing = std.testing;
 
+test "a library edit publishes a statement and a tag preserves it" {
+    var checkout: lorebin.testing.TestProject = undefined;
+    const project = try checkout.open();
+    defer checkout.close();
+    const first = try project.createRecord(null, "Allow eight", .fact, "");
+    const edited = try project.update(null, first.id, first.revision, &.{.{ .title = "Allow six" }});
+    const tagged = try project.update(null, first.id, edited.revision, &.{.{ .field = .{ .key = "TAGS", .value = "limit" } }});
+    const record = try project.read(first.id);
+    const timeline = lorebin.Timeline.fromRecord(record);
+    const current: lorebin.StatementId = record.statement;
+    try testing.expectEqual(3, timeline.actions.len);
+    try testing.expect(!current.eql(timeline.actions[0].statement));
+    try testing.expect(current.eql(timeline.actions[1].statement));
+    try testing.expect(current.eql(timeline.actions[2].statement));
+    try testing.expect(!lorebin.RecordRevision.init(edited.revision).eql(.init(tagged.revision)));
+}
+
 test "a library client can retry a claim across sessions and finish the same attempt" {
     var checkout: lorebin.testing.TestProject = undefined;
     const p = try checkout.open();

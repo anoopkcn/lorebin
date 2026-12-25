@@ -51,7 +51,7 @@ pub fn publishReserved(w: Writer, effect: Reservation) !Revision {
     const saved = switch (effect) {
         .acknowledge => |revision| return revision,
         .create => |rec| try p.publish(w.registry, rec.summary.id, rec.text),
-        .append => |change| try p.updateLocked(w.registry, change.record.summary.id, change.base.bytes, &.{.{ .rewrite = change.record.text }}),
+        .append => |change| try p.mergeLocked(w.registry, change.record, change.base),
     };
     return Revision.init(saved.revision);
 }
@@ -70,7 +70,7 @@ pub fn recover(s: State, registry: ?Registry) !void {
 fn materialize(p: Project, registry: ?Registry, pending: Intent) !void {
     const id = pending.id;
     if (!Project.isId(id)) return error.PendingConflict;
-    const target = if (pending.body) |text| try Record.parse(p.arena, id, text, null) else null;
+    const target = if (pending.body) |text| try Record.parseStored(p.arena, id, text, null) else null;
     const old = try p.readIfPresent(id);
     const effect = try Decision.recover(pending.base, if (old) |r| r.recordRevision() else null, if (target) |r| r.recordRevision() else null);
     switch (effect) {
@@ -212,7 +212,7 @@ pub const Inputs = struct {
         defer _ = inputs.path.remove(id);
         for (rec.links) |link| {
             switch (link.kind) {
-                .@"BASED-ON", .@"DERIVED-FROM", .@"DEPENDS-ON", .ASSUMES => {},
+                .@"BASED-ON", .@"DERIVED-FROM", .REQUIRES, .ASSUMES => {},
                 .SOURCE => if (rec.summary.type == .note) continue,
                 else => continue,
             }
@@ -224,7 +224,7 @@ pub const Inputs = struct {
             var input = try p.read(target);
             if (link.properties.revision) |rev| if (!eq(input.summary.revision, rev)) {
                 const body = try s.get("SELECT body FROM versions WHERE id=? AND revision=?", .{ target, rev }) orelse return error.RestrictedEvidence;
-                input = try Record.parse(p.arena, target, body, null);
+                input = try Record.parseStored(p.arena, target, body, null);
                 if (!eq(input.summary.revision, rev)) return error.RestrictedEvidence;
             };
             try inputs.validate(s, input);

@@ -115,5 +115,5 @@ pub const TaskStatus = enum { open, closed };
 const LinkField = lorebin.Record.LinkField;
 
 pub const creation_links = [_]LinkField{
-    .SOURCE, .@"BASED-ON", .@"DERIVED-FROM", .EXTENDS, .@"DEPENDS-ON",
+    .SOURCE, .@"BASED-ON", .@"DERIVED-FROM", .EXTENDS, .REQUIRES,
 };

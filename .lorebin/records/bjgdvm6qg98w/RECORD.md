@@ -5,6 +5,8 @@
 - CREATED: 2026-12-12T00:17:48.354Z
 - TAGS: bug
 - FILES: src/retrieval.zig, src/Catalog.zig, tests/cli.sh
+- ACTION: {"id":"bjgdvm6qg98w","action":"create","statement":"aac0f008b374ee616bdce646dd896a73beba5af87294a90ff5ca8bc11acb2d5c","created":{"at":"2026-12-12T00:17:48.354Z"},"data":{}}
+- ACTION: {"id":"import-bjgdvm6qg98w","action":"close","statement":"aac0f008b374ee616bdce646dd896a73beba5af87294a90ff5ca8bc11acb2d5c","created":{"at":"2026-12-25T09:12:04.185Z","actor":"import"},"data":{"result":"unknown","reason":"The task was closed before import. The original closure time and outcome are unknown."}}
 
 ## Findings
 

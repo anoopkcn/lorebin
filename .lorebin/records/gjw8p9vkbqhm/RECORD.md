@@ -3,14 +3,15 @@
 - TYPE: task
 - STATUS: CLOSED
 - CREATED: 2026-12-12T18:17:55.511Z
-- DEPENDS-ON: kcd7wfje4mt6, xxjjxdf98mmt
+- REQUIRES: kcd7wfje4mt6, xxjjxdf98mmt
 - SOURCE: xaxm33vpq51m
 - FILES: src/Suggestion.zig, src/Registry.zig, src/Project.zig, src/Record.zig, src/main.zig, src/help.zig, src/sqlite.zig, src/metadata.zig, tests/cli.sh, skills/lorebin/SKILL.md, README.md
 - VERIFIED: 2026-12-13
 - IMPLEMENTS: 0fht20a6nxm8
 - UPDATED: 2026-12-22T00:46:02.428Z
-- ACTION: {"id":"create","action":"create","revision":"7dafb43fd1bd2cc7ea7c3a47936f99161a488f3294dd623a12283e6a50ca7e39","created":{"at":"2026-12-12T18:17:55.511Z"},"data":{}}
-- ACTION: {"id":"vqx6x8b7yyb9","action":"edit","revision":"8cc7756062d77a3e488b06af706f1110aac982c17231692cc33af98167ed74bf","created":{"at":"2026-12-22T00:46:02.428Z","actor":"akc"},"data":{}}
+- ACTION: {"id":"gjw8p9vkbqhm","action":"create","statement":"7dafb43fd1bd2cc7ea7c3a47936f99161a488f3294dd623a12283e6a50ca7e39","created":{"at":"2026-12-12T18:17:55.511Z"},"data":{}}
+- ACTION: {"id":"vqx6x8b7yyb9","action":"edit","statement":"6217f87d7e2fcc3f5352d65979c6298af3486de538468fc21c666858d1adb8ce","created":{"at":"2026-12-22T00:46:02.428Z","actor":"akc"},"data":{}}
+- ACTION: {"id":"import-gjw8p9vkbqhm","action":"close","statement":"6217f87d7e2fcc3f5352d65979c6298af3486de538468fc21c666858d1adb8ce","created":{"at":"2026-12-25T09:12:04.185Z","actor":"import"},"data":{"result":"unknown","reason":"The task was closed before import. The original closure time and outcome are unknown."}}
 
 ## Objective
 

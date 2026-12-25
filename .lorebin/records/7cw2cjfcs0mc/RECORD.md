@@ -7,7 +7,7 @@
 - SOURCE: n4hqcqgj381x
 - DATA: {"original_sha256":"75790981971c3faa360fb9e228bdab7147393512d6dbe3b72554114b3c497ece","pairs":54,"prior":32,"revised":44,"reworded_sha256":"176cd27012b90830b92c0e0ed6e90d2e43fa42f820c05ecdcff28a9f1b7d2ac8"}
 - COMMAND: node benchmark/runs/skill-gaps-2026-12-24/report.cjs
-- ACTION: {"id":"create","action":"create","revision":"fb44c625bdfd829bc4956c6f5f6f2038c903c25d01ad1be1cda5ae018450aa74","created":{"at":"2026-12-24T08:52:07.307Z","actor":"akc"},"data":{"command":"node benchmark/runs/skill-gaps-2026-12-24/report.cjs"}}
+- ACTION: {"id":"7cw2cjfcs0mc","action":"create","statement":"df5936856942c9c45476397801541422c907eeaf39c77c6d1f3dec7cda8406a6","created":{"at":"2026-12-24T08:52:07.307Z","actor":"akc"},"data":{"command":"node benchmark/runs/skill-gaps-2026-12-24/report.cjs"}}
 
 The revised guide passed 31 of 36 trials with the original wording and 13 of 18 with reworded requests. The prior guide passed 22 and 10 respectively in this run. It scored 26 of 36 on the original wording in the earlier run. The two guides triggered three blocked write attempts each. Keep the runner restrictions. On reworded requests both revised-guide fixes failed, despite passing all four original fix trials. In three reviews the agent inferred the regression from related memories without opening the actual diff.
 

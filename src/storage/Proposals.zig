@@ -3,7 +3,6 @@ const Records = @import("Records.zig");
 const State = @import("State.zig");
 const Project = @import("Project.zig");
 const Record = @import("../model/Record.zig");
-const Workflow = @import("../model/Workflow.zig");
 const index = @import("../search/Index.zig");
 const sql = @import("sqlite");
 const sqlite = @import("sqlite.zig");
@@ -58,9 +57,7 @@ fn logEvent(s: State, actor: Principal, id: Str, name: Str, message: ?Str, secti
 pub fn submit(s: State, actor: Principal, body: Str) !Reply {
     const p = s.project;
     const rec = try Record.parse(p.arena, "", body, null);
-    if (rec.summary.type == .task and !rec.taskHasStatus("OPEN")) return error.InvalidInput;
     if (rec.actions.len != 0) return error.InvalidInput;
-    try Workflow.validateWrite(null, rec);
     try p.validateLinks(rec);
     const id = try s.id("s-");
     try logEvent(s, actor, id, "suggest", null, null);

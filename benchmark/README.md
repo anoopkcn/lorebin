@@ -84,6 +84,8 @@ The areas have separate scores because an average would hide what each one shows
 
 We sampled the project records with a fixed seed and wrote the questions before running any search on them. The [project cases](cases/project.json) give the record and the exact sentence that answers each question. Half of the project and unrelated questions are marked `held`. Do not use them to tune ranking for either kind.
 
+The project fixture uses the record bodies from the pinned commit. The benchmark writes the links in the current format and gives each record a creation action. It imports closed tasks with an unknown outcome at the snapshot time. These fixtures test retrieval from a snapshot. They do not reconstruct the original timelines.
+
 Nine of the 48 engineering histories lack an answer, so the scores leave them out. Earlier Lorebin versions were tuned on the [engineering cases](cases/engineering.json), so treat that score as a regression check.
 
 | Method | How it searches |

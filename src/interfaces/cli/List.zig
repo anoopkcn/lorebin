@@ -55,6 +55,11 @@ pub fn recordLabel(kind: Record.Kind, status: ?Str) Str {
     return if (mem.eql(u8, status.?, "CLOSED")) "closed task" else "open task";
 }
 
+pub fn dispositionLabel(buf: []u8, kind: Record.Kind, disposition: Record.Standing.Disposition) !Str {
+    if (kind == .task and disposition == .unavailable) return "closed task, outcome unknown";
+    return std.fmt.bufPrint(buf, "{t} {t}", .{ disposition, kind });
+}
+
 pub fn recordTitle(list: *List, id: Str, kind: Record.Kind, status: ?Str, title: Str, slug: ?Str) !void {
     try list.header(id, recordLabel(kind, status), if (kind == .task) statusColor(status.?) else null, title, slug);
 }
@@ -80,7 +85,7 @@ fn statusColor(status: Str) ?Color {
 pub fn record(list: *List, s: Record.Summary) !void {
     if (s.disposition) |d| {
         var label: [48]u8 = undefined;
-        return list.header(s.id, try std.fmt.bufPrint(&label, "{t} {t}", .{ d, s.type }), .yellow, s.title, s.slug);
+        return list.header(s.id, try dispositionLabel(&label, s.type, d), .yellow, s.title, s.slug);
     }
     try list.recordTitle(s.id, s.type, s.status, s.title, s.slug);
     if (s.conflicts_with) |id| try list.warningField("Conflicts with", id, terminal.id_color);
@@ -276,7 +281,7 @@ pub fn typedRow(list: *List, id: Str, kind: Record.Kind, title: Str, slug: ?Str)
 pub fn recordRow(list: *List, s: Record.Summary) !void {
     const state = s.disposition orelse return list.typedRow(s.id, s.type, s.title, s.slug);
     var label: [48]u8 = undefined;
-    try list.row(.listed, list.displayKey(s.id), try std.fmt.bufPrint(&label, "{t} {t}", .{ state, s.type }), .yellow, s.title, s.slug);
+    try list.row(.listed, list.displayKey(s.id), try dispositionLabel(&label, s.type, state), .yellow, s.title, s.slug);
 }
 
 fn stackTitle(list: List, column: usize) bool {

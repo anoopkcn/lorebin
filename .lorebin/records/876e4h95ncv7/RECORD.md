@@ -8,6 +8,7 @@
 - BASED-ON: gcztq9hvsa9x
 - COMMAND: node tests/benchmark/design/report.cjs
 - DATA: {"maxReports":10000,"deferredAt1000":984,"beforeP95Ms":3.114,"afterP95Ms":3.299,"concurrentP95Ms":4.145,"rebuildP95Ms":14.93,"historicalQuestions":28,"foundInThree":27,"foundInEight":27,"pastQueries":68,"changed":0}
+- ACTION: {"id":"876e4h95ncv7","action":"create","statement":"086bdda27b167575cbc527b39e1da8be636ce6bd746f6ef282e23aa11748727f","created":{"at":"2026-12-18T18:12:49.451Z"},"data":{"command":"node tests/benchmark/design/report.cjs"}}
 
 At the ranking cutoff, the selector replaces repeats with distinguishable observations that have the same priority and query terms. The control changed only the measurement besides timestamps and IDs, then put the different result on an older release. Selection preserved the distinct count in the first case and both exact release matches in the second. Ordering content cannot prove the identity of a run.
 

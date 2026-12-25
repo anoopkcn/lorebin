@@ -5,6 +5,8 @@
 - CREATED: 2026-12-12T02:42:42.462Z
 - TAGS: bug
 - FILES: src/Project.zig, src/retrieval.zig, src/Record.zig, src/source.zig, src/main.zig, tests/cli.sh
+- ACTION: {"id":"mpkgzr77hszp","action":"create","statement":"b7d9f55ba9f6acc758cd054f8c6c382a77ab598c16725fe4bf20cb2b0a9b1986","created":{"at":"2026-12-12T02:42:42.462Z"},"data":{}}
+- ACTION: {"id":"import-mpkgzr77hszp","action":"close","statement":"b7d9f55ba9f6acc758cd054f8c6c382a77ab598c16725fe4bf20cb2b0a9b1986","created":{"at":"2026-12-25T09:12:04.185Z","actor":"import"},"data":{"result":"unknown","reason":"The task was closed before import. The original closure time and outcome are unknown."}}
 
 ## Findings
 

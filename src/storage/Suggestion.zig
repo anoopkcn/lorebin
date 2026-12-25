@@ -7,7 +7,6 @@ const sqlite = @import("sqlite.zig");
 const Project = @import("Project.zig");
 const State = @import("State.zig");
 const Writer = @import("Writer.zig");
-const Workflow = @import("../model/Workflow.zig");
 const Record = @import("../model/Record.zig");
 const Registry = @import("Registry.zig");
 const Str = []const u8;
@@ -486,7 +485,7 @@ fn previewIfMissing(s: Suggestion, r: Registry, p: Project, record: Record) !?Pr
     }
     if (s.state.status == .accepted) return error.SuggestionConflict;
     if (record.summary.type != .fact and record.summary.type != .task) return error.RuleTarget;
-    if (record.summary.type == .task) try (try Workflow.parse(record)).checkEditable();
+    if (record.summary.type == .task) try record.workflow.?.checkEditable();
     try record.checkNewSection();
     var report = std.Io.Writer.Allocating.init(arena);
     try s.writeSubmission(&report.writer, .quote);
@@ -625,8 +624,7 @@ fn prepareMerge(s: Suggestion, r: Registry, p: Project, expected: Str, actor: ?S
         return error.StaleReservation;
     }
     const text = try mem.concat(p.arena, u8, &.{ record.text, plan.text });
-    var rec = try Record.parse(p.arena, record.summary.id, text, null);
-    if (rec.actions.len == 0) rec = try rec.withAction(p.arena, try Record.Timeline.creation(p.arena, record, null));
+    const rec = try Record.parse(p.arena, record.summary.id, text, null);
     return .{ .append = .{ .record = try s.recordAcceptance(p, rec, actor, true), .base = record.recordRevision() } };
 }
 
@@ -661,7 +659,7 @@ pub const Acceptance = struct {
 
 fn recordAcceptance(s: Suggestion, p: Project, rec: Record, actor: ?Str, merge: bool) !Record {
     var event = if (merge)
-        Record.Timeline.Action.event(try Project.newId(p.arena, p.io), "edit", try rec.contentRevision(p.arena), .{ .at = try Record.timestamp(p.arena, p.io), .actor = actor })
+        try Record.Timeline.edit(p.arena, rec, try Project.newId(p.arena, p.io), .{ .at = try Record.timestamp(p.arena, p.io), .actor = actor })
     else
         try Record.Timeline.creation(p.arena, rec, actor);
     event.source = if (Project.qualified(s.source orelse "")) |ref|

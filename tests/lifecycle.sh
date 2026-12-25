@@ -195,7 +195,10 @@ reviewer report "$review" --check failed --message "Carriage return in name" >/d
 reject 4 reviewer finish "$review"
 reviewer claim "$review" --release --reason "Recheck the config reader" >/dev/null
 host show config --format markdown >rework
-host timeline "$task" --json | jq -e '.result.actions[-1] | .action=="request_changes" and .completed.outcome=="failed" and .data.check!=null' >/dev/null
+host timeline "$task" --json | jq -e '
+    .result | .actions[-1].action=="edit" and .actions[-1].statement==.statement and
+    (.actions[-2] | .action=="request_changes" and .completed.outcome=="failed" and .data.check!=null)
+' >/dev/null
 grep -q 'Recheck the config reader' rework
 test "$(grep -Ec '^- (APPROVED-BY|COMMIT|IMPLEMENTER):' rework)" = 0
 test "$task" = "$(host list --ready --quiet)"
@@ -225,7 +228,7 @@ host timeline "$task" --json | jq -e --arg fixed "$fixed" '
     map(.action)==["submit","approve","request_changes","submit","approve","review_passed"] and
     .[0].id!=.[3].id and .[3].data.commit==$fixed and .[5].data.commit==$fixed and
     .[3].id==.[4].data.submission and .[3].id==.[5].data.submission and
-    .[3].revision==.[4].revision and .[4].revision==.[5].revision and
+    (.[3].statement | length)==64 and .[3].statement==.[4].statement and .[4].statement==.[5].statement and
     .[5].completed.actor=="bob" and .[5].data.message=="Both inputs passed" and .[5].data.check!=null' >/dev/null
 grep -q 'Carriage return in name' closed
 grep -q 'Recheck the config reader' closed

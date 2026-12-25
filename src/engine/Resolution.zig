@@ -42,7 +42,7 @@ pub const Candidate = struct {
                 .paused => .paused,
                 .withdrawn => .withdrawn,
                 .cancelled => .cancelled,
-                .unconfirmed => .closed,
+                .unavailable => .closed,
             }
         else if (record.taskHasStatus("CLOSED"))
             .closed
@@ -112,7 +112,7 @@ const Selection = struct {
             const narrower = record.domain().overrides(target.domain());
             if (!narrower and binding == null) continue;
             exception = true;
-            const approval = try target.statementRevision(arena);
+            const approval = target.statement.bytes;
             if (!narrower or target.summary.disposition != null or Record.isUnapproved(target.summary.status) or
                 !history.isLatest(link.target) or !mem.eql(u8, binding orelse "", approval))
             {
@@ -208,7 +208,7 @@ test "canonical rule decisions survive reversed input, replacements, drafts and 
     };
     for ([_]usize{ 2, 4 }) |i| {
         var approval = try Record.Timeline.creation(arena, records[i], "owner");
-        try approval.put(arena, "base.000000000002", try records[1].statementRevision(arena));
+        try approval.put(arena, "base.000000000002", records[1].statement.bytes);
         records[i] = try records[i].withAction(arena, approval);
     }
     for ([_]bool{ false, true }) |reverse| {

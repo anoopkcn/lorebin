@@ -7,12 +7,13 @@
 - SLUG: cli-flags
 - TAGS: roadmap, v0.11
 - FILES: src/main.zig, src/help.zig, src/index.zig, tests/cli.sh, tests/changes.sh
-- DEPENDS-ON: vh41wf5wky2j
+- REQUIRES: vh41wf5wky2j
 - SOURCE: d56ry9n1tp2d, 8134qvebzdgr, 941zdc1kdvaz
 - VERIFIED: 2026-12-16
 - IMPLEMENTS: 8134qvebzdgr
-- ACTION: {"id":"create","action":"create","revision":"86e16c61777e45b8a485aaacc5c377d1bfbf95bdfa024b40b11e1b35537fac15","created":{"at":"2026-12-16T02:08:23.019Z"},"data":{}}
-- ACTION: {"id":"2efyrpcgemn7","action":"edit","revision":"81062904c361261a5ced4e2b28ab0eaa4247307cd0c938336e9c416f24e42d3f","created":{"at":"2026-12-22T00:46:02.455Z","actor":"akc"},"data":{}}
+- ACTION: {"id":"eg5tapk01wtb","action":"create","statement":"86e16c61777e45b8a485aaacc5c377d1bfbf95bdfa024b40b11e1b35537fac15","created":{"at":"2026-12-16T02:08:23.019Z"},"data":{}}
+- ACTION: {"id":"2efyrpcgemn7","action":"edit","statement":"182cff32ac58b7973afb5d3566648e6623e9da5f0807e6a34de29a4f48bdd43a","created":{"at":"2026-12-22T00:46:02.455Z","actor":"akc"},"data":{}}
+- ACTION: {"id":"import-eg5tapk01wtb","action":"close","statement":"182cff32ac58b7973afb5d3566648e6623e9da5f0807e6a34de29a4f48bdd43a","created":{"at":"2026-12-25T09:12:04.185Z","actor":"import"},"data":{"result":"unknown","reason":"The task was closed before import. The original closure time and outcome are unknown."}}
 
 ## Objective
 

@@ -144,7 +144,7 @@ pub fn load(s: State, registry: ?Registry, actor: Principal, r: Options) !Overvi
                 .review => "review",
                 .changes_requested => "changes requested",
                 .implementation => "ready",
-                .completed, .cancelled, .unconfirmed => unreachable,
+                .completed, .cancelled, .unavailable => unreachable,
             };
             try tasks.append(p.arena, row);
         } else {
@@ -389,7 +389,7 @@ test "review selection agrees across overview, ready list and claims with and wi
     const bob = Queue.init(s, null, .{ .name = "bob", .role = .worker });
     const reader = Queue.init(s, null, .{ .name = "reader", .role = .reader });
     const dep = try p.createRecord(null, "Install", .task, "");
-    const task = try p.createRecord(null, "Check", .task, try p.arena.print("- TAGS: demo\n- REVIEW: independent\n- DEPENDS-ON: {s}\n", .{dep.id}));
+    const task = try p.createRecord(null, "Check", .task, try p.arena.print("- TAGS: demo\n- REVIEW: independent\n- REQUIRES: {s}\n", .{dep.id}));
     const first = try alice.submit(.{ .claim = .{ .id = dep.id } }, null);
     _ = try alice.submit(.{ .finish = .{ .id = first.id.? } }, null);
     const named: Command.Mutation = .{ .claim = .{ .id = task.id } };

@@ -5,7 +5,7 @@
 - UPDATED: 2026-12-22T01:18:34.571Z
 - FILES: build.zig
 - SUBJECT: repo.binary
-- ACTION: {"id":"create","action":"create","revision":"2b4f8a6de5404450e82693cce96732d62a970e7945a7a2f203a09b294dffa38d","created":{"at":"2026-12-22T01:18:34.571Z","actor":"akc"},"data":{}}
+- ACTION: {"id":"naw86g22a59h","action":"create","statement":"f6c4836475d2c1a464c0dfa382074b6e45149ea7638480c8d460c9acf028d252","created":{"at":"2026-12-22T01:18:34.571Z","actor":"akc"},"data":{}}
 
 From the repository root, run `zig build` and use `zig-out/bin/lorebin` to read and write this project's records.
 

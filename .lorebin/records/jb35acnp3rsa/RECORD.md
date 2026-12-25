@@ -6,6 +6,8 @@
 - TAGS: bug, todo
 - FILES: src/source.zig, tests/cli.sh
 - SOURCE: t7pj24e3kmbp
+- ACTION: {"id":"jb35acnp3rsa","action":"create","statement":"392ca0dae2a7d1d8642c579dfafb9a9c9ad5980fe9cd7c9a59fe7d97b059f300","created":{"at":"2026-12-11T23:47:53.732Z"},"data":{}}
+- ACTION: {"id":"import-jb35acnp3rsa","action":"close","statement":"392ca0dae2a7d1d8642c579dfafb9a9c9ad5980fe9cd7c9a59fe7d97b059f300","created":{"at":"2026-12-25T09:12:04.185Z","actor":"import"},"data":{"result":"unknown","reason":"The task was closed before import. The original closure time and outcome are unknown."}}
 
 ## Findings
 

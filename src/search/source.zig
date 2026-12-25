@@ -83,6 +83,10 @@ pub const Scan = struct {
         while (iter.next()) |line| {
             number += 1;
             if (!ref.matches(line)) continue;
+            if (item) |rec| {
+                if (mem.eql(u8, rec.summary.id, ref.id) and @intFromPtr(line.ptr) < @intFromPtr(rec.sections[0].text.ptr) and
+                    mem.startsWith(u8, mem.trimStart(u8, line, " \t"), "- ACTION:")) continue;
+            }
             if (saved == null) {
                 const normalized = try arena.dupe(u8, path);
                 if (Io.Dir.path.sep != '/') mem.replaceScalar(u8, normalized, Io.Dir.path.sep, '/');

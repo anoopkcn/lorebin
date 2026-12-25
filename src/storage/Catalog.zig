@@ -130,7 +130,7 @@ const Loaded = struct {
 
     pub fn parse(item: *Loaded, arena: mem.Allocator, id: Str) !void {
         const record = try arena.create(Record);
-        record.* = try Record.parse(arena, id, item.text, item.revision);
+        record.* = try Record.parseStored(arena, id, item.text, item.revision);
         item.record = record;
     }
 
@@ -417,13 +417,13 @@ fn cachedAcyclic(project: Project, source: Str, target: Str, kind: Cycle) !bool 
 }
 
 const Cycle = enum {
-    @"DEPENDS-ON",
+    REQUIRES,
     EXTENDS,
     SUPERSEDES,
 
     fn matches(cycle: Cycle, link: Record.Link) bool {
         return switch (cycle) {
-            .@"DEPENDS-ON" => link.kind == .@"DEPENDS-ON",
+            .REQUIRES => link.kind == .REQUIRES,
             .EXTENDS => link.kind == .EXTENDS,
             .SUPERSEDES => link.properties.supersedes and link.kind != .EXTENDS,
         };
@@ -431,7 +431,7 @@ const Cycle = enum {
 
     fn verb(cycle: Cycle) Str {
         return switch (cycle) {
-            .@"DEPENDS-ON" => "requires",
+            .REQUIRES => "requires",
             .EXTENDS => "extends",
             .SUPERSEDES => "supersedes",
         };
@@ -591,7 +591,7 @@ pub fn diagnose(refs: *Registry.References, include_advice: bool) !Report {
             if (link.kind == .ORIGIN and record.from_suggestion) continue;
             const target = records.getPtr(link.target);
             if (target) |other| {
-                if (link.kind.typed() != null and mem.eql(u8, id, link.target) and !link.properties.supersedes and link.kind != .@"DEPENDS-ON") {
+                if (link.kind.typed() != null and mem.eql(u8, id, link.target) and !link.properties.supersedes and link.kind != .REQUIRES) {
                     try issues.append(arena, .at(record, link, "A link requires two different memories"));
                 } else if (record.domain.issue(link, other.domain)) |reason| {
                     try issues.append(arena, .at(record, link, reason));
@@ -668,7 +668,7 @@ fn visit(arena: mem.Allocator, records: Graph, i: usize, kind: Cycle, marks: []V
     for (record.links) |link| {
         if (!kind.matches(link)) continue;
         const j = records.getIndex(link.target) orelse continue;
-        if (kind == .@"DEPENDS-ON" and records.values()[j].domain.kind != .task) continue;
+        if (kind == .REQUIRES and records.values()[j].domain.kind != .task) continue;
         switch (marks[j]) {
             .visiting => try issues.append(arena, .at(record, link, try arena.print("cycle in {s} links", .{kind.verb()}))),
             .unseen => try visit(arena, records, j, kind, marks, issues),
@@ -696,7 +696,7 @@ test "a failed last batch rolls back the index and cross-batch references surviv
         try records.createDir(io, id, .default_dir);
         try records.writeFile(io, .{
             .sub_path = try arena.print("{s}/RECORD.md", .{id}),
-            .data = if (i == 0) header ++ "- DEPENDS-ON: " ++ last ++ "\n- SLUG: check\n" else header,
+            .data = try TestProject.published(arena, id, if (i == 0) header ++ "- REQUIRES: " ++ last ++ "\n- SLUG: check\n" else header),
         });
     }
     try records.createDir(io, last, .default_dir);
@@ -705,7 +705,7 @@ test "a failed last batch rolls back the index and cross-batch references surviv
     try testing.expect(index.cached(project, &.{first}) == null);
     try records.writeFile(io, .{
         .sub_path = last ++ "/RECORD.md",
-        .data = header ++ "- DEPENDS-ON: " ++ first ++ "\n- SLUG: check\n",
+        .data = try TestProject.published(arena, last, header ++ "- REQUIRES: " ++ first ++ "\n- SLUG: check\n"),
     });
     try testing.expectEqual(Batches.size + 1, (try sync.refresh(project, &.{last})).added);
     var refs: Registry.References = .{ .init = undefined, .local = project, .registry = null };
@@ -717,7 +717,7 @@ test "a failed last batch rolls back the index and cross-batch references surviv
     const hits = try source.scan(project, .{ .id = last });
     try testing.expectEqual(1, hits.len);
     try testing.expectEqualStrings(first, hits[0].id.?);
-    try testing.expectEqualStrings("- DEPENDS-ON: " ++ last, hits[0].text);
+    try testing.expectEqualStrings("- REQUIRES: " ++ last, hits[0].text);
     try testing.expectEqualStrings((try project.read(first)).summary.revision, hits[0].revision);
 }
 
@@ -729,10 +729,10 @@ test "cached dependency paths reject cycles and recheck every file before accept
     const arena = project.arena;
     const records = project.records.?;
     const leaf = try project.createRecord(null, "Leaf", .task, "");
-    const target = try project.createRecord(null, "Target", .task, try arena.print("- DEPENDS-ON: {s}\n", .{leaf.id}));
+    const target = try project.createRecord(null, "Target", .task, try arena.print("- REQUIRES: {s}\n", .{leaf.id}));
     const source = try project.createRecord(null, "Source", .task, "");
     const current = try project.read(source.id);
-    const proposed = try project.prepareUpdate(current, &.{.{ .field = .{ .key = "DEPENDS-ON", .value = target.id } }});
+    const proposed = try project.prepareUpdate(current, &.{.{ .field = .{ .key = "REQUIRES", .value = target.id } }});
 
     var later = project;
     var table = project.io.vtable.*;
@@ -744,7 +744,7 @@ test "cached dependency paths reject cycles and recheck every file before accept
     }.now;
     later.io.vtable = &table;
     _ = try @import("../search/sync.zig").refresh(later, &.{});
-    const kind = Cycle.@"DEPENDS-ON";
+    const kind = Cycle.REQUIRES;
     try testing.expect(try cachedAcyclic(later, source.id, target.id, kind));
     try testing.expect(!try cachedAcyclic(later, leaf.id, target.id, kind));
     try validateEdit(later, current, proposed);
@@ -758,7 +758,7 @@ test "cached dependency paths reject cycles and recheck every file before accept
 
     try records.writeFile(project.io, .{
         .sub_path = try arena.print("{s}/RECORD.md", .{leaf.id}),
-        .data = try arena.print("{s}- DEPENDS-ON: {s}\n", .{ (try project.read(leaf.id)).text, source.id }),
+        .data = try arena.print("{s}- REQUIRES: {s}\n", .{ (try project.read(leaf.id)).text, source.id }),
     });
     try testing.expect(!try cachedAcyclic(later, source.id, target.id, kind));
     try testing.expectError(error.InvalidInput, validateEdit(later, current, proposed));
@@ -778,13 +778,13 @@ test "a record comes from the cache only while its file keeps the cached stamp" 
     const initial = (try project.statListed(id)).?;
     const first = (try loadRecord(project, id, initial, later, null, true, &buffer)).?;
     try testing.expect(first.stamp != null);
-    const row: index.Cached = .{ .stamp = first.stamp, .revision = "old", .text = "# From the cache\n\n- TYPE: fact\n- CREATED: 2026-12-01T00:00:00.000Z\n" };
+    const row: index.Cached = .{ .stamp = first.stamp, .revision = "old", .text = try TestProject.published(arena, id, "# From the cache\n\n- TYPE: fact\n- CREATED: 2026-12-01T00:00:00.000Z\n") };
     const cached = (try loadRecord(project, id, initial, later, row, true, &buffer)).?;
     try testing.expectEqualStrings("From the cache", cached.record.?.summary.title);
     try testing.expectEqualStrings("old", cached.record.?.summary.revision);
 
     const path = try arena.print("{s}/RECORD.md", .{id});
-    try project.records.?.writeFile(io, .{ .sub_path = path, .data = "# Edited on disk\n\n- TYPE: fact\n- CREATED: 2026-12-01T00:00:00.000Z\n" });
+    try project.records.?.writeFile(io, .{ .sub_path = path, .data = try TestProject.published(arena, id, "# Edited on disk\n\n- TYPE: fact\n- CREATED: 2026-12-01T00:00:00.000Z\n") });
     const updated = (try project.statListed(id)).?;
     const edited = (try loadRecord(project, id, updated, later, row, true, &buffer)).?;
     try testing.expectEqualStrings("Edited on disk", edited.record.?.summary.title);

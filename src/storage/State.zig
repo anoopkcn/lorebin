@@ -156,16 +156,6 @@ pub fn version(s: State, record: Record) !void {
     try s.write("INSERT INTO versions(id,revision,body) VALUES(?,?,?)", .{ r.id, r.revision, record.text });
 }
 
-fn supportedType(body: Str) bool {
-    var lines = std.mem.splitScalar(u8, body, '\n');
-    while (lines.next()) |line| {
-        if (!std.mem.startsWith(u8, line, "- TYPE: ")) continue;
-        var tokens = std.mem.tokenizeAny(u8, line["- TYPE: ".len..], " \r\t");
-        return std.meta.stringToEnum(Record.Kind, tokens.next() orelse "") != null;
-    }
-    return true;
-}
-
 const History = struct {
     items: []const Record.Summary,
     workflows: []const Workflow.TaskState,
@@ -193,7 +183,7 @@ fn copyStrings(arena: std.mem.Allocator, value: anytype) std.mem.Allocator.Error
 pub fn history(s: State, record_id: Str, compact: bool) !History {
     const p = s.project;
     const current = try p.readIfPresent(record_id);
-    const known: Record.ActionMap = if (!compact and current != null) try current.?.actionMap(p.arena) else .empty;
+    const known: Record.ActionMap = if (current != null) try current.?.actionMap(p.arena) else .empty;
     var scratch = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer scratch.deinit();
     var list: std.ArrayList(Record.Summary) = .empty;
@@ -205,18 +195,20 @@ pub fn history(s: State, record_id: Str, compact: bool) !History {
     while (try sqlite.step(q)) {
         const revision = try sqlite.column(q, 0);
         const body = try sqlite.column(q, 1);
-        if (!supportedType(body)) {
-            try archived.append(p.arena, try p.arena.dupe(u8, revision));
-            continue;
-        }
+        defer _ = scratch.reset(.retain_capacity);
+        const record = Record.parseHistory(scratch.allocator(), record_id, body, revision, known) catch |err| switch (err) {
+            error.InvalidRecord, error.Ambiguous => {
+                try archived.append(p.arena, try p.arena.dupe(u8, revision));
+                continue;
+            },
+            else => return err,
+        };
         if (compact) {
             try revisions.append(p.arena, try p.arena.dupe(u8, revision));
             continue;
         }
-        defer _ = scratch.reset(.retain_capacity);
-        const record = try Record.parseWithActions(scratch.allocator(), record_id, body, revision, .recorded, known);
         try list.append(p.arena, try copyStrings(p.arena, record.summary));
-        if (record.summary.type == .task) try workflows.append(p.arena, .{ .id = record_id, .workflow = try copyStrings(p.arena, try Workflow.parse(record)) });
+        if (record.summary.type == .task) try workflows.append(p.arena, .{ .id = record_id, .workflow = try copyStrings(p.arena, record.workflow.?) });
     }
     const latest: ?Str = if (revisions.items.len != 0) revisions.items[0] else if (list.items.len != 0) list.items[0].revision else null;
     if (current) |r| if (latest == null or !eq(latest.?, r.summary.revision)) {
@@ -224,7 +216,7 @@ pub fn history(s: State, record_id: Str, compact: bool) !History {
             try revisions.insert(p.arena, 0, r.summary.revision);
         } else {
             try list.insert(p.arena, 0, r.summary);
-            if (r.summary.type == .task) try workflows.insert(p.arena, 0, .{ .id = record_id, .workflow = try Workflow.parse(r) });
+            if (r.summary.type == .task) try workflows.insert(p.arena, 0, .{ .id = record_id, .workflow = r.workflow.? });
         }
     };
     if (current == null and latest == null and archived.items.len == 0) return error.MissingRecord;

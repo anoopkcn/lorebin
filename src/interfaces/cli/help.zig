@@ -322,7 +322,7 @@ const links = blk: {
             .@"BASED-ON" => .{ flag ++ " ID[@HASH]", "Cite a reason for this memory" },
             .@"DERIVED-FROM" => .{ flag ++ " ID[@HASH]", "Cite the original memory" },
             .EXTENDS => .{ flag ++ " RULE", "Add to a rule or make an exception to it" },
-            .@"DEPENDS-ON" => .{ flag ++ " TASK", "Require another task to close first" },
+            .REQUIRES => .{ flag ++ " TASK", "Require another task to complete first" },
             else => unreachable,
         };
     }
@@ -725,7 +725,7 @@ pub fn command(cmd: Command) Page {
             \\
             \\A changed value must differ from the saved baseline. A missing
             \\value leaves the action waiting. A due date never bypasses a trigger.
-            \\Plans stay on their original content revision. Cancel an obsolete
+            \\Plans stay on their original statement. Cancel an obsolete
             \\plan and create a new one after editing the memory.
             \\
             \\  lorebin timeline parser --verify --tool zig=0.17.1 --input build.zig
@@ -1005,7 +1005,7 @@ pub fn command(cmd: Command) Page {
             \\Use --dry-run to check the verb before saving.
             \\
         ++ "\n" ++ link_verbs ++ "\n\n" ++
-            \\When a task requires another task, the target must close first.
+            \\A prerequisite must be completed. Cancellation leaves it unmet.
             \\A rule that extends a broader rule on the same subject takes
             \\precedence when its conditions match. Otherwise both rules apply.
             \\Use --contradicts between facts and --constraint from a rule to

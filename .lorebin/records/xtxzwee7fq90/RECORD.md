@@ -6,6 +6,7 @@
 - SLUG: zenv-deactivate-path
 - TAGS: agents
 - BASED-ON: 86bvg9jrrbz1
+- ACTION: {"id":"xtxzwee7fq90","action":"create","statement":"f0f9593463d65c3096cf9689a2ba5ef8d5c20a2eea98eb023ad8febc380131da","created":{"at":"2026-12-20T00:35:31.963Z"},"data":{}}
 
 The `lorebin` command disappeared from a zsh session with `command not found`, although `~/.zshrc` added its directory to `PATH`. The cause was the order of two lines in `~/.zshrc`, combined with the way zenv 0.36.0 deactivates an environment.
 

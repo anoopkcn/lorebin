@@ -5,7 +5,7 @@
 - UPDATED: 2026-12-25T07:58:52.088Z
 - SUBJECT: memory.protocol.name
 - DATA: {"name":"Lore Memory Protocol"}
-- ACTION: {"id":"create","action":"create","revision":"72af994c6269c4cf56895615e2b635aaadd5902c00343f2451f8febed6d32dda","created":{"at":"2026-12-25T07:58:52.088Z","actor":"akc"},"data":{}}
+- ACTION: {"id":"q8ppk9v23250","action":"create","statement":"9420e2ca05b005dea926220dc6c5ea81ab618c94d843b69171aefc5dd7160a22","created":{"at":"2026-12-25T07:58:52.088Z","actor":"akc"},"data":{}}
 
 Use Lore Memory Protocol for the proposed standard covering tasks, notes, facts, rules, their relationships and their timelines. Lorebin remains the name of the implementation.
 

@@ -18,7 +18,7 @@ function linksFor({drop, wrong}, variant) {
 function readLinks(dir) {
   const base = path.join(dir, '.lorebin/records')
   const known = new Set(fs.readdirSync(base))
-  const names = /^- (?:DEPENDS-ON|SOURCE|EXTENDS|BASED-ON|SUPPORTS|INFORMS|PRODUCES|DERIVED-FROM|MANDATES|ASSUMES|GOVERNS|IMPLEMENTS|TESTS|GUIDES|EXPLAINS|ASSESSES|PROMPTS|QUALIFIES|REVISITS): (.*)$/
+  const names = /^- (?:REQUIRES|SOURCE|EXTENDS|BASED-ON|SUPPORTS|INFORMS|PRODUCES|DERIVED-FROM|MANDATES|ASSUMES|GOVERNS|IMPLEMENTS|TESTS|GUIDES|EXPLAINS|ASSESSES|PROMPTS|QUALIFIES|REVISITS): (.*)$/
   return [...known].flatMap(source => {
     const header = fs.readFileSync(path.join(base, source, 'RECORD.md'), 'utf8').split('\n').slice(1)
     const end = header.findIndex(line => line && !/^- [A-Z-]+: /.test(line))

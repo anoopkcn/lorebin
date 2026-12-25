@@ -201,7 +201,7 @@ test "correction works across the former two MiB limit and rejects an ambiguous 
     try testing.expectEqualStrings(first.id, search.matches[0].record.id);
 
     const path = try project.arena.print("{s}/RECORD.md", .{first.id});
-    try project.records.?.writeFile(project.io, .{ .sub_path = path, .data = text });
+    try project.records.?.writeFile(project.io, .{ .sub_path = path, .data = try @import("../testing/TestProject.zig").published(project.arena, first.id, text) });
     _ = try @import("sync.zig").refresh(project, &.{first.id});
     const request: Request = .{ .text = "silverfn", .budget = .{ .recall = .{ .limit = 3 } } };
     try testing.expectEqualStrings("silverfin", (try index.collect(project, request)).correction.?.to);

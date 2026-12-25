@@ -5,6 +5,7 @@
 - UPDATED: 2026-12-15T17:17:29.466Z
 - FILES: src/index.zig, src/ContextQuery.zig, src/preview.zig, src/metadata.zig, tests/cli.sh
 - SOURCE: w73r9vy801x4
+- ACTION: {"id":"9y4ehm7ay125","action":"create","statement":"f917842c357d37dc4323a6047086e4fcba9908405d7cfeff050acc148fcbefb5","created":{"at":"2026-12-15T17:17:29.466Z"},"data":{}}
 
 An automatically added field can change search results even if the body stays the same. Adding `UPDATED` made `search update` match every newly written record through the Porter tokenizer. The removal test first exposed this when a query still matched after deleting the only relevant title.
 

@@ -248,7 +248,9 @@ pub fn publish(p: Project, registry: ?Registry, reserved: ?Str, text: Str) !Reco
     current.records = records;
     const lock = try current.lockWrite(id);
     defer lock.close(p.io);
-    return current.save(registry, dir, try Record.parse(p.arena, id, text, null), null);
+    if (reserved != null) return current.save(registry, dir, try Record.parseStored(p.arena, id, text, null), null);
+    const rec = try Record.parse(p.arena, id, text, null);
+    return current.save(registry, dir, try @import("Records.zig").prepare(current, "local", null, rec, null), null);
 }
 
 pub fn lockSlug(p: Project, registry: ?Registry, id: Str, slug: Str) !Io.File {
@@ -413,7 +415,7 @@ pub fn read(p: Project, id: Str) !Record {
     const file = try dir.openFile(p.io, "RECORD.md", .{ .follow_symlinks = false });
     defer file.close(p.io);
     var buffer: [read_buffer_len]u8 = undefined;
-    return Record.parse(p.arena, id, try readAll(p.arena, p.io, file, &buffer), null);
+    return Record.parseStored(p.arena, id, try readAll(p.arena, p.io, file, &buffer), null);
 }
 
 pub const read_buffer_len = 64 * 1024;
@@ -475,23 +477,19 @@ pub fn lockFile(io: Io, cache: Dir, name: Str) !Io.File {
 pub fn update(p: Project, registry: ?Registry, id: Str, revision: ?Str, edits: []const Record.Edit) !Record.Summary {
     const lock = try p.lockWrite(id);
     defer lock.close(p.io);
-    return p.updateLocked(registry, id, revision, edits);
+    const prior = try p.read(id);
+    if (revision) |expected| if (!mem.eql(u8, prior.summary.revision, expected)) return error.StaleRevision;
+    const changed = try p.revised(prior, edits);
+    if (mem.eql(u8, changed.text, prior.text)) return prior.summary;
+    const record = try @import("Records.zig").prepare(p, "local", prior, changed, null);
+    return p.saveExisting(registry, record);
 }
 
-pub fn updateLocked(p: Project, registry: ?Registry, id: Str, revision: ?Str, edits: []const Record.Edit) !Record.Summary {
-    const dir = try p.records.?.openDir(p.io, id, .{ .follow_symlinks = false });
-    defer dir.close(p.io);
-    const file = try dir.openFile(p.io, "RECORD.md", .{ .follow_symlinks = false });
-    defer file.close(p.io);
-    const stat = try file.stat(p.io);
-    var buffer: [read_buffer_len]u8 = undefined;
-    const record = try Record.parse(p.arena, id, try readAll(p.arena, p.io, file, &buffer), null);
-    if (revision) |expected| {
-        if (!mem.eql(u8, record.summary.revision, expected)) return error.StaleRevision;
-    }
-    const changed = try p.revised(record, edits);
-    if (mem.eql(u8, changed.text, record.text)) return record.summary;
-    return p.save(registry, dir, changed, stat.permissions);
+pub fn mergeLocked(p: Project, registry: ?Registry, record: Record, base: Record.RecordRevision) !Record.Summary {
+    const prior = try p.read(record.summary.id);
+    if (!prior.recordRevision().eql(base)) return error.StaleRevision;
+    const changed = try p.revised(prior, &.{.{ .rewrite = record.text }});
+    return p.saveExisting(registry, changed);
 }
 
 pub fn replaceRecord(p: Project, registry: ?Registry, record: Record, base: Str) !void {
@@ -500,10 +498,15 @@ pub fn replaceRecord(p: Project, registry: ?Registry, record: Record, base: Str)
     defer lock.close(p.io);
     const prior = try p.read(id);
     if (!mem.eql(u8, prior.summary.revision, base)) return error.StaleRevision;
+    _ = try p.saveExisting(registry, record);
+}
+
+fn saveExisting(p: Project, registry: ?Registry, record: Record) !Record.Summary {
+    const id = record.summary.id;
     const dir = try p.records.?.openDir(p.io, id, .{ .follow_symlinks = false });
     defer dir.close(p.io);
     const stat = try dir.statFile(p.io, "RECORD.md", .{ .follow_symlinks = false });
-    _ = try p.save(registry, dir, record, stat.permissions);
+    return p.save(registry, dir, record, stat.permissions);
 }
 
 pub fn revised(p: Project, record: Record, edits: []const Record.Edit) !Record {

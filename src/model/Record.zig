@@ -1,13 +1,14 @@
 const Record = @This();
 const std = @import("std");
 
+const Workflow = @import("Workflow.zig");
 const Identity = @import("Identity.zig");
 const mem = std.mem;
 const Str = []const u8;
 
 pub const Timeline = @import("Timeline.zig");
 pub const Standing = @import("Standing.zig");
-pub const ContentRevision = @import("Revision.zig").ContentRevision;
+pub const StatementId = @import("Revision.zig").StatementId;
 pub const RecordRevision = @import("Revision.zig").RecordRevision;
 pub const model = @import("Memory.zig");
 pub const Kind = model.Kind;
@@ -115,7 +116,7 @@ pub const UnknownField = struct {
     line: usize,
 
     const system = [_]Str{ "CHECK", "REVIEW", "ATTEMPT", "SENDER" };
-    const readable = [_]Str{ "ACTION", "SLUG", "TYPE", "STATUS", "CREATED", "UPDATED", "VERIFIED", "SUGGESTION", "FILES", "TAGS", "SUBJECT", "CONTEXT", "DATA", "COMMAND", "PRODUCER", "RUN", "EVENT", "REQUIRES" };
+    const readable = [_]Str{ "ACTION", "SLUG", "TYPE", "STATUS", "CREATED", "UPDATED", "VERIFIED", "SUGGESTION", "FILES", "TAGS", "SUBJECT", "CONTEXT", "DATA", "COMMAND", "PRODUCER", "RUN", "EVENT" };
     const min_similar = 5;
 
     fn isSystem(key: Str) bool {
@@ -157,6 +158,8 @@ pub fn validSlug(name: Str) bool {
 }
 
 summary: Summary,
+statement: StatementId,
+workflow: ?Workflow = null,
 subject: ?Str = null,
 conditions: []const model.Condition = &.{},
 content: Content,
@@ -178,8 +181,7 @@ unknown: []const UnknownField = &.{},
 
 pub const Memory = struct {
     id: Str,
-    statement: Str,
-    revision: ContentRevision,
+    statement: StatementId,
     type: Kind,
     slug: ?Str,
     title: Str,
@@ -195,9 +197,8 @@ pub const Memory = struct {
 
 pub fn memory(rec: Record, arena: mem.Allocator) !Memory {
     return .{
-        .statement = try rec.statementRevision(arena),
+        .statement = rec.statement,
         .id = rec.summary.id,
-        .revision = try rec.contentRevision(arena),
         .type = rec.summary.type,
         .slug = rec.summary.slug,
         .title = rec.summary.title,
@@ -232,20 +233,12 @@ pub fn recordRevision(rec: Record) RecordRevision {
     return RecordRevision.init(rec.summary.revision);
 }
 
-pub fn contentRevision(rec: Record, arena: mem.Allocator) !ContentRevision {
-    return ContentRevision.init(try rec.digest(arena, false));
-}
-
 fn publication(rec: Record) ?Timeline.Action {
     var it = mem.reverseIterator(rec.actions);
     while (it.next()) |a| {
-        if (mem.eql(u8, a.action, "create") or (mem.eql(u8, a.action, "edit") and a.get("metadata") == null)) return a;
+        if (a.publishes()) return a;
     }
     return null;
-}
-
-pub fn statementRevision(rec: Record, arena: mem.Allocator) !Str {
-    return rec.digest(arena, true);
 }
 
 pub fn boundBase(rec: Record, arena: mem.Allocator, id: Str) !?Str {
@@ -259,18 +252,16 @@ pub fn hasAssessments(rec: Record) bool {
     return false;
 }
 
-fn digest(rec: Record, arena: mem.Allocator, statement: bool) !Str {
+pub fn statementAt(rec: Record, arena: mem.Allocator, publication_id: Str) !StatementId {
     var hash = std.crypto.hash.Blake3.init(.{});
-    if (statement) {
-        hash.update(rec.summary.id);
-        hash.update(if (rec.publication()) |a| a.id else "create");
-        hash.update("\x00");
-    }
+    hash.update(rec.summary.id);
+    hash.update(publication_id);
+    hash.update("\x00");
     var offset: usize = 0;
     for (rec.properties) |prop| {
         const label = mem.eql(u8, prop.key, "TAGS") or mem.eql(u8, prop.key, "SLUG");
         const activity = mem.eql(u8, prop.key, "ACTION") or mem.eql(u8, prop.key, "UPDATED") or mem.eql(u8, prop.key, "STATUS") or mem.eql(u8, prop.key, "VERIFIED");
-        if (!activity and !(statement and label)) continue;
+        if (!activity and !label) continue;
         const pos = rec.positionOf(prop.span);
         hash.update(rec.text[offset..pos]);
         offset = pos + prop.span.len;
@@ -279,30 +270,31 @@ fn digest(rec: Record, arena: mem.Allocator, statement: bool) !Str {
     hash.update(try rec.memoryBody(arena));
     var bytes: [32]u8 = undefined;
     hash.final(&bytes);
-    return arena.dupe(u8, &std.fmt.bytesToHex(bytes, .lower));
-}
-
-pub fn ensureCreation(rec: Record, arena: mem.Allocator) !Record {
-    if (rec.actions.len > 0) return rec;
-    return rec.withAction(arena, try Timeline.creation(arena, rec, null));
+    return .init(try arena.dupe(u8, &std.fmt.bytesToHex(bytes, .lower)));
 }
 
 pub fn withAction(rec: Record, arena: mem.Allocator, action: Timeline.Action) !Record {
+    return parse(arena, rec.summary.id, try rec.actionText(arena, action), null);
+}
+
+fn actionText(rec: Record, arena: mem.Allocator, action: Timeline.Action) !Str {
     const json = try action.encode(arena);
     var i: usize = 0;
     for (rec.properties) |prop| {
         if (!mem.eql(u8, prop.key, "ACTION")) continue;
         if (mem.eql(u8, rec.actions[i].id, action.id)) {
-            const text = try rec.splice(arena, prop.value, json);
-            return parse(arena, rec.summary.id, text, null);
+            if (rec.actions[i].completed != null) return error.ActionEnded;
+            return rec.splice(arena, prop.value, json);
         }
         i += 1;
     }
-    const at = rec.positionOf(rec.sections[0].text);
+    const status = if (rec.workflow) |flow| try flow.statusChange(action) else null;
+    const source = if (status) |value| try rec.changeField(arena, .{ .key = "STATUS", .value = value }) else rec.text;
+    const body = rec.text[rec.positionOf(rec.sections[0].text)..];
+    const at = source.len - body.len;
     const nl: Str = if (mem.find(u8, rec.text, "\r\n") != null) "\r\n" else "\n";
-    const line = try arena.print("{s}- ACTION: {s}{s}", .{ if (at > 0 and rec.text[at - 1] != '\n') nl else "", json, nl });
-    const text = try mem.concat(arena, u8, &.{ rec.text[0..at], line, rec.text[at..] });
-    return parse(arena, rec.summary.id, text, null);
+    const line = try arena.print("{s}- ACTION: {s}{s}", .{ if (at > 0 and source[at - 1] != '\n') nl else "", json, nl });
+    return mem.concat(arena, u8, &.{ source[0..at], line, body });
 }
 
 pub fn sameActions(rec: Record, other: Record) bool {
@@ -391,7 +383,15 @@ pub fn parse(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Re
 }
 
 pub fn parseInState(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str, state: State) !Record {
-    return parseWithActions(arena, id, text, known_revision, state, .empty);
+    return parseDocument(arena, id, text, known_revision, .{ .input = state });
+}
+
+pub fn parseStored(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str) !Record {
+    return parseDocument(arena, id, text, known_revision, .stored);
+}
+
+pub fn parseHistory(arena: mem.Allocator, id: Str, text: Str, known_revision: Str, known: ActionMap) !Record {
+    return parseDocument(arena, id, text, known_revision, .{ .history = known });
 }
 
 pub const ActionMap = std.StringHashMapUnmanaged(*const Timeline.Action);
@@ -405,8 +405,13 @@ pub fn actionMap(record: Record, arena: mem.Allocator) !ActionMap {
     return map;
 }
 
-pub fn parseWithActions(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str, state: State, known: ActionMap) !Record {
-    const path = if (id.len == 0) "the new record" else if (state == .suggested) id else try mem.concat(arena, u8, &.{ ".lorebin/records/", id, "/RECORD.md" });
+const ParseMode = union(enum) { input: State, stored, history: ActionMap };
+
+fn parseDocument(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str, mode: ParseMode) !Record {
+    const state = if (mode == .input) mode.input else .recorded;
+    const known: ActionMap = if (mode == .history) mode.history else .empty;
+    const location = if (id.len == 0) "the new record" else if (state == .suggested) id else try mem.concat(arena, u8, &.{ ".lorebin/records/", id, "/RECORD.md" });
+    const path: ?Str = if (mode == .history) null else location;
     if (mem.findScalar(u8, text, 0) != null) return invalid(path, 1, "NUL byte in record");
     var title: ?Str = null;
     var kind: ?Kind = null;
@@ -471,7 +476,7 @@ pub fn parseWithActions(arena: mem.Allocator, id: Str, text: Str, known_revision
             continue;
         }
         if (mem.startsWith(u8, raw, "<<<<<<< ")) {
-            diagnostic("{s}:{d}: unresolved merge, possible duplicate ID {s}", .{ path, line_no, id });
+            if (path) |file| diagnostic("{s}:{d}: unresolved merge, possible duplicate ID {s}", .{ file, line_no, id });
             return error.Ambiguous;
         }
         if (title == null) {
@@ -497,8 +502,7 @@ pub fn parseWithActions(arena: mem.Allocator, id: Str, text: Str, known_revision
             content_start = lines.index orelse text.len;
             continue;
         }
-        const name = mem.trim(u8, line[2..colon.?], " \t");
-        const key = if (mem.eql(u8, name, "REQUIRES")) "DEPENDS-ON" else name;
+        const key = mem.trim(u8, line[2..colon.?], " \t");
         const end = if (mem.eql(u8, key, "DATA") or mem.eql(u8, key, "ACTION")) line.len else mem.findPos(u8, line, colon.? + 1, "<!--") orelse line.len;
         if (end < line.len and mem.findPos(u8, line, end + 4, "-->") == null) comment = true;
         const value = mem.trim(u8, line[colon.? + 1 .. end], " \t");
@@ -507,10 +511,12 @@ pub fn parseWithActions(arena: mem.Allocator, id: Str, text: Str, known_revision
         else
             mem.trimEnd(u8, line[0..end], " \t");
         try properties.append(arena, .{ .key = key, .value = value, .span = span });
+        if (mem.eql(u8, key, "DEPENDS-ON")) return invalid(path, line_no, "use REQUIRES for task prerequisites");
         if (mem.eql(u8, key, "WHEN") or mem.eql(u8, key, "VALUE") or mem.eql(u8, key, "METRIC") or mem.eql(u8, key, "UNIT"))
             return invalid(path, line_no, "use CONTEXT for conditions and DATA for structured values");
         if (mem.eql(u8, key, "ACTION")) {
             const action = if (known.get(value)) |saved| saved.* else Timeline.Action.parse(arena, value) catch return invalid(path, line_no, "invalid timeline action");
+            if (mem.eql(u8, action.action, "create") != (actions.items.len == 0)) return invalid(path, line_no, "the first action must be the only create action");
             if ((try action_ids.getOrPut(arena, action.id)).found_existing) return invalid(path, line_no, "duplicate action ID");
             try actions.append(arena, action);
         } else if (fields.property(arena, key, value) catch |err| switch (err) {
@@ -579,17 +585,20 @@ pub fn parseWithActions(arena: mem.Allocator, id: Str, text: Str, known_revision
 
     const content = fields.content(sections.items) catch return invalid(path, type_line, "A run requires a producer and run ID. An event requires a run.");
     const creation = created orelse if (state == .suggested) "" else return invalid(path, header_line, "missing CREATED");
+    if (mode != .input and actions.items.len == 0) return invalid(path, header_line, "missing create action");
+    if (actions.items.len != 0 and !mem.eql(u8, creation, actions.items[0].created.at)) return invalid(path, header_line, "CREATED must match the create action");
     const last_change = updated orelse creation;
     if (mem.lessThan(u8, last_change, creation))
         return invalid(path, mem.countScalar(u8, text[0..updated_key], '\n') + 1, "UPDATED cannot precede CREATED");
-    return .{
+    var rec: Record = .{
+        .statement = undefined,
         .content = content,
         .actions = actions.items,
         .subject = fields.subject,
         .conditions = fields.conditions.items,
         .summary = .{
             .id = id,
-            .path = path,
+            .path = location,
             .revision = known_revision orelse try revision(arena, text),
             .created = creation,
             .updated = last_change,
@@ -598,7 +607,6 @@ pub fn parseWithActions(arena: mem.Allocator, id: Str, text: Str, known_revision
             .state = state,
             .status = status,
             .slug = slug,
-            .disposition = Standing.validate(kind.?, status, actions.items) catch return invalid(path, header_line, "invalid timeline transition"),
         },
         .text = text,
         .updated_key = updated_key,
@@ -614,6 +622,17 @@ pub fn parseWithActions(arena: mem.Allocator, id: Str, text: Str, known_revision
         .links = links.items,
         .unknown = unknown.items,
     };
+    rec.statement = try rec.statementAt(arena, if (rec.publication()) |a| a.id else rec.summary.id);
+    if (rec.summary.type == .task) {
+        const flow = Workflow.parse(rec) catch return invalid(path, header_line, "invalid task timeline or inconsistent STATUS");
+        rec.workflow = flow;
+        rec.summary.disposition = switch (flow.state) {
+            .cancelled => .cancelled,
+            .unavailable => .unavailable,
+            else => null,
+        };
+    } else rec.summary.disposition = Standing.validate(kind.?, rec.actions) catch return invalid(path, header_line, "invalid timeline transition");
+    return rec;
 }
 
 fn fenceLine(fence: *Str, line: Str) bool {
@@ -680,7 +699,8 @@ pub fn taskHasStatus(record: Record, status: Str) bool {
 }
 
 pub fn taskCompleted(record: Record) bool {
-    return record.taskHasStatus("CLOSED") and record.summary.disposition == null;
+    const flow = record.workflow orelse return false;
+    return record.summary.state == .recorded and flow.result == .completed;
 }
 
 pub fn invalidTaskStatus(record: Record) bool {
@@ -713,6 +733,7 @@ pub fn revision(arena: mem.Allocator, text: Str) !Str {
 pub const SectionText = struct { section: Str, text: Str };
 
 pub const Edit = union(enum) {
+    action: Timeline.Action,
     rewrite: Str,
     title: Str,
     field: struct { key: Str, value: ?Str, action: Action = .set },
@@ -833,6 +854,7 @@ fn changeSection(record: Record, arena: mem.Allocator, heading: Str, body: ?Str,
 
 pub fn edited(record: Record, arena: mem.Allocator, edit: Edit) !Str {
     return switch (edit) {
+        .action => |a| record.actionText(arena, a),
         .rewrite => |updated| updated,
         .title => |value| record.splice(arena, record.summary.title, value),
         .field => |field| record.changeField(arena, field),
@@ -846,8 +868,8 @@ fn diagnostic(comptime fmt: Str, args: anytype) void {
     @import("diagnostics.zig").diagnostic(.red, fmt, args);
 }
 
-fn invalid(path: Str, line: usize, reason: Str) error{InvalidRecord} {
-    diagnostic("{s}:{d}: {s}", .{ path, line, reason });
+fn invalid(path: ?Str, line: usize, reason: Str) error{InvalidRecord} {
+    if (path) |file| diagnostic("{s}:{d}: {s}", .{ file, line, reason });
     return error.InvalidRecord;
 }
 

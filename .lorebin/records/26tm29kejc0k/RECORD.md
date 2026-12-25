@@ -9,10 +9,11 @@
 - FILES: src/spelling.zig
 - FILES: src/List.zig
 - PRODUCES: 8f7nw2bfyc40
-- ACTION: {"id":"create","action":"create","revision":"09b76eb18b16e3d2a947edf3795a9ad7cc2cbd3af78e91f5ed164bd687f36368","created":{"at":"2026-12-17T22:13:13.593Z"},"data":{}}
-- ACTION: {"id":"cwym1g0kynb8","action":"edit","revision":"4cc6d5a1318aecd360cbc1946dcbc708661faebfff67236add2cbe72180e4b02","created":{"at":"2026-12-22T00:46:02.621Z","actor":"akc"},"data":{}}
+- ACTION: {"id":"26tm29kejc0k","action":"create","statement":"09b76eb18b16e3d2a947edf3795a9ad7cc2cbd3af78e91f5ed164bd687f36368","created":{"at":"2026-12-17T22:13:13.593Z"},"data":{}}
+- ACTION: {"id":"cwym1g0kynb8","action":"edit","statement":"ca3fb1871644342d10221a81bf97910474d13180669c85027e417e94ec74337a","created":{"at":"2026-12-22T00:46:02.621Z","actor":"akc"},"data":{}}
 - PRODUCES: dnqbr3hhngt6
-- ACTION: {"id":"n6kfewq8gmz6","action":"edit","revision":"f9fe3dd632e89fbb11e746a311fd09a5c2b341ac5215b7d639e12cd7df1afbd6","created":{"at":"2026-12-22T00:46:02.632Z","actor":"akc"},"data":{}}
+- ACTION: {"id":"n6kfewq8gmz6","action":"edit","statement":"a0153f8e5b67976ea8119a81cded1e6ebd13662157609c8bc287ce08cc6d7729","created":{"at":"2026-12-22T00:46:02.632Z","actor":"akc"},"data":{}}
+- ACTION: {"id":"import-26tm29kejc0k","action":"close","statement":"a0153f8e5b67976ea8119a81cded1e6ebd13662157609c8bc287ce08cc6d7729","created":{"at":"2026-12-25T09:12:04.185Z","actor":"import"},"data":{"result":"unknown","reason":"The task was closed before import. The original closure time and outcome are unknown."}}
 
 ## Resolution
 

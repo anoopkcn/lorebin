@@ -120,7 +120,7 @@
       <p>A rule that <strong>assumes</strong> a fact depends on it. Reversing the order says the fact <strong>informs</strong> the rule, which means the team considered it when deciding. You can <a href="#trace">follow one link in both directions</a>.</p>
       <h3 id="same-type">Linking two memories of the same type</h3>
       <ul>
-        <li>A task <strong>requires</strong> another task when it must wait for that task to close. Lorebin rejects cycles.</li>
+        <li>A task <strong>requires</strong> another task when it must wait for that task to complete. A cancelled task or an imported closure with an unknown result leaves the prerequisite unsatisfied. Lorebin rejects cycles.</li>
         <li>A rule <strong>extends</strong> another rule by adding to it. If it covers the same subject under narrower conditions, it <a href="#resolve">takes precedence</a> when those conditions match. Otherwise both rules apply. Two rules cannot extend each other.</li>
         <li>A fact <strong>qualifies</strong> another fact by adding a condition or limit. Both can be true.</li>
         <li>A note <strong>revisits</strong> another note by observing the same thing again, whether or not the results agree.</li>
@@ -313,7 +313,7 @@ csv.rows  [unknown]
       <pre class="commands"><code><b>lorebin</b> add <span class="string">"Release the importer"</span> <span class="option">--slug</span> <var>ship-importer</var> <span class="option">--link</span> <var>split-csv</var>
 <b>lorebin</b> list <span class="option">--ready</span>
 <b>lorebin</b> list <span class="option">--blocked</span></code></pre>
-      <p>You can claim <code>split-csv</code> now. Closing it clears the prerequisite for <code>ship-importer</code>.</p>
+      <p>You can claim <code>split-csv</code> now. Completing it clears the prerequisite for <code>ship-importer</code>.</p>
       <h3 id="finish">Claim and finish the work</h3>
       <p>Claim the task before you start. The command prints a claim ID starting with <code>a-</code>. Use it in place of <code>CLAIM</code> for this attempt. To recover it later, run <code>lorebin list --mine --json</code>.</p>
       <pre class="commands"><code><b>lorebin</b> claim <var>split-csv</var></code></pre>
@@ -368,7 +368,7 @@ csv.rows  [unknown]
   <span class="option">--context</span> dependency.csv=2.1 <span class="option">--metric</span> peak=320 <span class="option">--unit</span> MiB</code></pre>
       <pre class="commands"><code><b>lorebin</b> timeline <var>memory-budget</var> <span class="option">--complete</span> <var>ACTION</var> <span class="option">--note</span> <var>NOTE</var>
 <b>lorebin</b> timeline <var>memory-budget</var></code></pre>
-      <p>Completion pins the exact note revision. A valid test can disprove the old fact. Use <code>--outcome failed</code> if the check itself failed. If the memory changes while the plan is open, cancel the old plan with <code>--cancel ACTION</code> and plan a new check. Recording a separate <code>--verify</code> leaves the plan open.</p>
+      <p>Completion pins the exact note revision. A valid test can disprove the old fact. Use <code>--outcome failed</code> if the check itself failed. If the statement changes while the plan is open, cancel the old plan with <code>--cancel ACTION</code> and plan a new check. Recording a separate <code>--verify</code> leaves the plan open.</p>
 
       <h2 id="agents">Coding agents</h2>
       <p>An agent with shell access can use the same commands as you. When the agent loads the optional skill, it runs <code>lorebin skill</code> to read the guide bundled with the installed CLI. Upgrading Lorebin updates the guide automatically. Preview setup to see which files it would change.</p>
@@ -505,7 +505,7 @@ csv.rows  [unknown]
       <p>For counts across types, query the local search index.</p>
       <pre class="commands"><code><b>lorebin</b> query <span class="string">"SELECT kind, count(*) FROM records GROUP BY kind"</span></code></pre>
       <h3 id="revisions">Which revision should a script use?</h3>
-      <p>Read both hashes with <code>show ID --full --json</code>. A timeline action's revision refers to <code>.result.memory.revision</code>, the content it concerns. Pass <code>.result.record.revision</code> to <code>--revision</code> to guard a write or pin a citation. This second hash covers the entire Markdown file, including timeline changes.</p>
+      <p>Read both hashes with <code>show ID --full --json</code>. Each action names the statement it concerns. Read the current statement from <code>.result.memory.statement</code>. Pass <code>.result.record.revision</code> to <code>--revision</code> to guard a write or pin a citation. This second hash covers the entire Markdown file, including timeline changes.</p>
       <h3 id="exit-codes">Exit codes</h3>
       <table>
         <thead><tr><th>Code</th><th>Meaning</th></tr></thead>

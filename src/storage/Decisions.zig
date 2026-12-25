@@ -20,7 +20,7 @@ pub fn bindBases(p: Project, rec: Record, action: *Timeline.Action) !void {
         if (link.kind != .EXTENDS or link.properties.supersedes) continue;
         const base = try p.read(link.target);
         if (!rec.domain().overrides(base.domain())) continue;
-        try action.put(p.arena, try p.arena.print("base.{s}", .{link.target}), try base.statementRevision(p.arena));
+        try action.put(p.arena, try p.arena.print("base.{s}", .{link.target}), base.statement.bytes);
     }
 }
 
@@ -44,7 +44,7 @@ fn fallback(s: State, replacements: Replacements, rec: Record, value: Str) !Str 
         const target = base orelse return "block";
         if (!eq(link.target, target.summary.id)) continue;
         if (target.summary.disposition != null or !replacements.isLatest(link.target)) return error.NotReady;
-        const rev = if (name.len == value.len) try target.statementRevision(p.arena) else value[name.len + 1 ..];
+        const rev = if (name.len == value.len) target.statement.bytes else value[name.len + 1 ..];
         if (!eq(binding, rev)) return error.StaleRevision;
         return p.arena.print("{s}@{s}", .{ link.target, rev });
     }
@@ -66,11 +66,10 @@ pub fn change(s: State, actor: Principal, rec: Record, request: Timeline.Change)
 
     const replacements = try index.replacementHistory(p);
     if (request.assessment == null and (rec.summary.disposition == .withdrawn or !replacements.isLatest(rec.summary.id))) return error.ActionEnded;
-    var action = Timeline.Action.event(try Project.newId(p.arena, p.io), @tagName(op), try rec.contentRevision(p.arena), .{
+    var action = Timeline.Action.event(try Project.newId(p.arena, p.io), @tagName(op), rec.statement, .{
         .actor = actor.name,
         .at = try Record.timestamp(p.arena, p.io),
     });
-    try action.put(p.arena, "statement", try rec.statementRevision(p.arena));
     try action.put(p.arena, "reason", request.reason);
     if (request.fallback) |value| try action.put(p.arena, "fallback", try fallback(s, replacements, rec, value));
     switch (op) {
@@ -80,7 +79,7 @@ pub fn change(s: State, actor: Principal, rec: Record, request: Timeline.Change)
             if (note.summary.type != .note) return error.InvalidInput;
             if (note.summary.disposition != null or !replacements.isLatest(note.summary.id)) return error.ActionEnded;
             try action.put(p.arena, "note", try p.arena.print("{s}@{s}", .{ note.summary.id, note.summary.revision }));
-            try action.put(p.arena, "note_statement", try note.statementRevision(p.arena));
+            try action.put(p.arena, "note_statement", note.statement.bytes);
             try action.put(p.arena, "judgment", request.target);
         },
         .withdraw => {
@@ -88,14 +87,14 @@ pub fn change(s: State, actor: Principal, rec: Record, request: Timeline.Change)
                 const prior = Standing.assessment(rec.actions, id) orelse return error.MissingRecord;
                 if (actor.role != .owner and !eq(prior.created.actor orelse "", actor.name)) return error.AccessDenied;
                 if (Standing.withdrawn(rec.actions, id)) return error.ActionEnded;
-                try action.put(p.arena, "statement", prior.get("statement"));
+                action.statement = prior.statement;
                 try action.put(p.arena, "assessment", id);
             } else if (actor.role == .worker) return error.AccessDenied;
         },
         .hold => if (rec.summary.disposition != null) return error.NotReady,
         .release => {
             const hold = Standing.decision(rec.actions) orelse return error.NotReady;
-            if (!eq(hold.id, request.target) or !eq(hold.get("statement").?, action.get("statement").?)) return error.StaleRevision;
+            if (!eq(hold.id, request.target) or !hold.statement.eql(action.statement)) return error.StaleRevision;
             try action.put(p.arena, "hold", hold.id);
         },
         else => return error.InvalidInput,
@@ -120,7 +119,7 @@ pub const Reader = struct {
             entry.value_ptr.* = null;
             const note = try p.readIfPresent(id) orelse return null;
             if (note.summary.type != .note or Record.isUnapproved(note.summary.status)) return null;
-            entry.value_ptr.* = try .fromRecord(p.arena, note, reader.history.?.forId(id).len != 0);
+            entry.value_ptr.* = .fromRecord(note, reader.history.?.forId(id).len != 0);
         }
         return entry.value_ptr.*;
     }
@@ -130,7 +129,7 @@ pub const Reader = struct {
         const p = reader.project;
         if (reader.history == null) reader.history = try index.replacementHistory(p);
         const history = reader.history.?;
-        const fact = try Standing.Endpoint.fromRecord(p.arena, rec, history.forId(rec.summary.id).len != 0);
+        const fact = Standing.Endpoint.fromRecord(rec, history.forId(rec.summary.id).len != 0);
         var rows: std.ArrayList(Standing.Assessment) = .empty;
         for (rec.actions) |action| {
             if (!eq(action.action, "assess")) continue;

@@ -7,7 +7,7 @@
 - SLUG: why-command
 - TAGS: roadmap, v0.8
 - FILES: src/main.zig, src/help.zig, tests/cli.sh, website/docs/index.html
-- DEPENDS-ON: 1akenpw9qhmw, q7xxtm3sgk18
+- REQUIRES: 1akenpw9qhmw, q7xxtm3sgk18
 - SOURCE: bcnkcfdnqtwd, c8jpvx35wx5f
 - FILES: src/why.zig
 - FILES: src/identifiers.zig
@@ -20,6 +20,8 @@
 - FILES: README.md
 - FILES: CONTRIBUTING.md
 - VERIFIED: 2026-12-15
+- ACTION: {"id":"xg71yhdmd2t6","action":"create","statement":"ce7c5459237bf8b3c635c3a7cec40fdb7a528070f64576f09abb1e0bf0c4da9e","created":{"at":"2026-12-15T22:03:11.751Z"},"data":{}}
+- ACTION: {"id":"import-xg71yhdmd2t6","action":"close","statement":"ce7c5459237bf8b3c635c3a7cec40fdb7a528070f64576f09abb1e0bf0c4da9e","created":{"at":"2026-12-25T09:12:04.185Z","actor":"import"},"data":{"result":"unknown","reason":"The task was closed before import. The original closure time and outcome are unknown."}}
 
 ## Objective
 

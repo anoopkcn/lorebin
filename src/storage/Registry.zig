@@ -674,7 +674,7 @@ test "a pending suggestion survives a registry reopen and interrupted acceptance
     try testing.expectEqualStrings(id, matches[0].id);
     try testing.expectEqual(.accepting, matches[0].suggestion.?.state.status);
     try testing.expectError(error.NotPending, Suggestion.finish(r, p, id, .inbox, null));
-    _ = try p.publish(r, record, "# Unrelated\n\n- TYPE: fact\n- CREATED: 2026-12-01T00:00:00.000Z\n");
+    _ = try p.publish(r, record, try TestProject.published(p.arena, record, "# Unrelated\n\n- TYPE: fact\n- CREATED: 2026-12-01T00:00:00.000Z\n"));
     try testing.expectError(error.SuggestionConflict, acceptForTest(r, p, id, .{}));
     try testing.expectEqualStrings("Unrelated", (try p.read(record)).summary.title);
     try p.records.?.deleteTree(io, record);
@@ -763,7 +763,7 @@ test "a retry needs local links only while the reserved record is missing" {
     const source = try p.createRecord(r, "Evidence", .fact, "");
     const dependency = try p.createRecord(r, "Restore the cache", .task, "");
     const citation = try arena.print("{s}/{s}", .{ p.id, source.id });
-    const properties = try arena.print("- DEPENDS-ON: {s}\n", .{dependency.id});
+    const properties = try arena.print("- REQUIRES: {s}\n", .{dependency.id});
     const item = try r.sendTestSuggestion(p, citation, properties);
     try r.interruptBeforeWrite(p, item.id, null);
     const reserved = (try Suggestion.get(r, p.id, .inbox, item.id)).state.record_id.?;
@@ -827,8 +827,8 @@ test "a reserved merge still requires the reviewed target and local source" {
     const event = merged.actions[1];
     try testing.expectEqualStrings(item.id, event.get("suggestion").?);
     try testing.expectEqualStrings(source.id, event.source.?.record_id.?);
-    try testing.expect(event.matches(try merged.contentRevision(arena)));
-    const with_creation = try (try Record.parse(arena, target.id, stamped, null)).ensureCreation(arena);
+    try testing.expect(event.statement.eql(merged.statement));
+    const with_creation = try Record.parse(arena, target.id, stamped, null);
     const expected = try with_creation.withAction(arena, event);
     try testing.expectEqualStrings(try mem.concat(arena, u8, &.{ expected.text, plan.text }), merged.text);
     const events = try accepted.history(r, p.id);
@@ -904,9 +904,10 @@ test "short IDs distinguish all records and suggestions including hidden items a
     const arena = p.arena;
     const r = try openTestInbox(p);
     defer r.close();
-    _ = try p.publish(r, "abcd01234567", try Record.render(arena, p.io, "Visible", .fact, ""));
-    _ = try p.publish(r, "abcd01234568", "# Hidden\n\n- TYPE: task\n- STATUS: CLOSED\n- CREATED: 2026-12-01T00:00:00.000Z\n");
-    _ = try p.publish(r, "abcdn1234567", try Record.render(arena, p.io, "Third", .fact, "- SLUG: abcdn\n"));
+    _ = try p.publish(r, "abcd01234567", try TestProject.published(arena, "abcd01234567", try Record.render(arena, p.io, "Visible", .fact, "")));
+    const hidden = try p.publish(r, "abcd01234568", try TestProject.published(arena, "abcd01234568", try Record.render(arena, p.io, "Hidden", .task, "")));
+    _ = try TestProject.completeTask(p, hidden);
+    _ = try p.publish(r, "abcdn1234567", try TestProject.published(arena, "abcdn1234567", try Record.render(arena, p.io, "Third", .fact, "- SLUG: abcdn\n")));
     const suggestion: Suggestion = .{
         .id = "s-1234abcdefgh",
         .source = null,

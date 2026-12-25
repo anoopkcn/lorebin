@@ -80,7 +80,7 @@ fn apply(s: State, documents: []const Snapshot.Document, removed: []const Str, f
     try next.ensureTotalCapacity(p.arena, documents.len + removed.len);
     for (documents) |doc| {
         if (!Project.isId(doc.id) or !eq(doc.revision, try Record.revision(p.arena, doc.body))) return error.InvalidResponse;
-        _ = try Record.parse(p.arena, doc.id, doc.body, doc.revision);
+        _ = try Record.parseStored(p.arena, doc.id, doc.body, doc.revision);
         try next.put(p.arena, doc.id, .{ .revision = doc.revision });
     }
     for (removed) |id| {

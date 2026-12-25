@@ -5,7 +5,7 @@
 - UPDATED: 2026-12-22T01:20:16.724Z
 - FILES: website/docs/index.html, README.md
 - SUBJECT: docs.scope
-- ACTION: {"id":"create","action":"create","revision":"f9174b707e4eb69328079e443eda141801f95a7fea4be1a1858bf5d89ac0aad5","created":{"at":"2026-12-22T01:20:16.724Z","actor":"akc"},"data":{}}
+- ACTION: {"id":"nccdgsvhm2pc","action":"create","statement":"e938ece2d42199039e05a6bca86c5c4793201a383b1cfbd673767642bf31d43a","created":{"at":"2026-12-22T01:20:16.724Z","actor":"akc"},"data":{}}
 
 Leave out release numbers, changes from past releases and backward compatibility notes.
 
