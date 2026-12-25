@@ -154,7 +154,7 @@ pub fn withSavedFiles(check: Check, arena: mem.Allocator, record: Record) !Check
     if (check.observed.files.len != 0) return check;
     var result = check;
     if (record.checked_files) |text| {
-        const data = try Record.model.Data.parse(arena, try arena.dupe(u8, text));
+        const data = try Record.model.Data.parse(arena, text);
         result.observed.files = try savedFiles(arena, data.value.object, check.at) orelse &.{};
     } else for (record.actions) |action| {
         result.observed.files = try savedFiles(arena, action.data.object, check.at) orelse continue;
@@ -168,12 +168,30 @@ fn savedFiles(arena: mem.Allocator, data: std.json.ObjectMap, at: Str) !?[]const
     const saved = data.get("files") orelse return null;
     if (checked_at != .string or saved != .object or !mem.eql(u8, checked_at.string, at)) return null;
     var files: std.ArrayList(CheckedFile) = .empty;
-    for (saved.object.keys(), saved.object.values()) |path, value| switch (value) {
-        .null => try files.append(arena, .{ .path = path, .hash = null }),
-        .string => |hash| if (validContentHash(hash)) try files.append(arena, .{ .path = path, .hash = hash }),
-        else => {},
-    };
+    for (saved.object.keys(), saved.object.values()) |path, value| {
+        const hash = switch (value) {
+            .null => null,
+            .string => |s| if (validContentHash(s)) try arena.dupe(u8, s) else continue,
+            else => continue,
+        };
+        try files.append(arena, .{ .path = try arena.dupe(u8, path), .hash = hash });
+    }
     return files.items;
+}
+
+test "saved file paths and hashes survive reuse of the record buffer" {
+    var scratch = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer scratch.deinit();
+    const arena = scratch.allocator();
+    var buffer: [4096]u8 = undefined;
+    var record = std.heap.FixedBufferAllocator.init(&buffer);
+    const data = try Record.model.Data.parse(record.allocator(), "{\"checked_at\":\"now\",\"files\":{\"a\":\"0123456789abcdef\",\"b\":null}}");
+    const files = (try savedFiles(arena, data.value.object, "now")).?;
+    @memset(&buffer, 0);
+    try std.testing.expectEqualStrings("a", files[0].path);
+    try std.testing.expectEqualStrings("0123456789abcdef", files[0].hash.?);
+    try std.testing.expectEqualStrings("b", files[1].path);
+    try std.testing.expect(files[1].hash == null);
 }
 
 pub fn checks(arena: mem.Allocator, record: Record) ![]const Check {
