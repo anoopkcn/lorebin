@@ -6,42 +6,24 @@
   <meta name="color-scheme" content="light dark">
   <title>Lorebin documentation | Memory types, relations and the command line</title>
   <meta name="description" content="Learn how to connect notes, facts, rules and tasks in Lorebin. Trace a batch limit back to a test and find what needs attention when the evidence changes.">
-  <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
-  <link rel="icon" href="../assets/favicon-dark.svg" type="image/svg+xml" media="(prefers-color-scheme: dark)">
-  <script src="../theme.js?v=1"></script>
-  <link rel="stylesheet" href="../style.css?v=64">
-  <script defer src="navigation.js?v=5"></script>
-  <script defer src="../copy.js?v=2"></script>
+  <link rel="icon" href="../assets/lorebin.svg" type="image/svg+xml">
+  <script src="../site.js"></script>
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="navigation.js"></script>
 </head>
 <body>
   <header>
-    <a class="brand" href="../"><img src="../assets/lorebin.svg?v=2" width="38" height="38" alt=""><span class="wordmark">lore<span>bin</span></span></a>
+    <a class="brand" href="../" aria-label="Lorebin home"><img src="../assets/lorebin.svg" width="34" height="34" alt="">lorebin</a>
     <nav aria-label="Main">
-      <a href="../#examples">Quick demo</a>
+      <a href="../#demo">Demo</a>
       <a href="./" aria-current="page">Docs</a>
-      <a href="#install">Install</a>
       <a href="https://github.com/anoopkcn/lorebin">GitHub</a>
+      <button class="theme" type="button" hidden></button>
     </nav>
-    <fieldset class="theme">
-      <legend class="hidden">Theme</legend>
-      <label title="Match system">
-        <input class="hidden" type="radio" name="theme" value="system" checked>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4.5h18v11.5H3zM8 20h8m-4-4v4"/></svg>
-        <span class="hidden">Match system</span>
-      </label>
-      <label title="Light">
-        <input class="hidden" type="radio" name="theme" value="light">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 1.5v3m0 15v3M1.5 12h3m15 0h3M4.6 4.6l2.1 2.1m10.6 10.6 2.1 2.1m-14.8 0 2.1-2.1m10.6-10.6 2.1-2.1"/></svg>
-        <span class="hidden">Light</span>
-      </label>
-      <label title="Dark">
-        <input class="hidden" type="radio" name="theme" value="dark">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14A8.5 8.5 0 1 1 10 3.5a9 9 0 0 0 10.5 10.5Z"/></svg>
-        <span class="hidden">Dark</span>
-      </label>
-    </fieldset>
   </header>
-  <main class="guide">
+
+  <main>
     <details class="contents" open>
       <summary>Contents<span></span></summary>
       <nav aria-label="Documentation">
@@ -78,8 +60,7 @@
       </nav>
     </details>
     <article id="getting-started">
-      <h1 class="hidden">Lorebin documentation</h1>
-      <h2 id="overview">How Lorebin works</h2>
+      <h1 id="overview">How <em>Lorebin</em> works</h1>
       <p>Lorebin keeps a searchable record of what your team learned, what it decided and what still needs doing. You and your coding agents use the same command-line tool. Each record is a Markdown file in <code>.lorebin/</code>, so you can work offline and share the files with Git.</p>
       <p>Suppose you find a limit of 1,000 rows in a CSV importer. Before raising it, you want to know why the team chose that number, what they measured and which work depends on it. This guide shows how to save enough information to answer those questions in a later session.</p>
       <p><a href="#install">Install Lorebin</a> and <a href="#start">start a project</a> in an empty folder to try the example. If your project already has records, start with <a href="#find">recall records and evidence</a>.</p>
@@ -179,7 +160,7 @@
 
       <h2 id="save">Link four memories</h2>
       <p>First, <a href="#start">initialize an empty project</a> if you have not already done so.</p>
-      <p>These are the sample measurements from the <a href="../#examples">Quick demo</a>. Run the blocks in order. Each <code>add</code> prints a permanent ID. Yours will differ, so the commands use short names called <strong>slugs</strong>. You can use a slug, a full ID or a unique ID prefix to select a local record.</p>
+      <p>These are the sample measurements from the <a href="../#demo">Quick demo</a>. Run the blocks in order. Each <code>add</code> prints a permanent ID. Yours will differ, so the commands use short names called <strong>slugs</strong>. You can use a slug, a full ID or a unique ID prefix to select a local record.</p>
       <h3 id="note">Save the test as a note</h3>
       <p>Start with the two peaks you observed. Include the input sizes and units so someone else can compare the results.</p>
       <pre class="commands"><code><b>lorebin</b> add <span class="string">"CSV batch test"</span> <span class="option">--type</span> note <span class="option">--slug</span> <var>batch-test</var> \
@@ -566,10 +547,10 @@ The first patch dropped row 1,001.</code></pre>
     </article>
   </main>
   <footer>
-    <a class="brand" href="../"><img src="../assets/lorebin.svg?v=2" width="26" height="26" alt=""><span class="wordmark">lore<span>bin</span></span></a>
+    <a class="brand" href="../"><img src="../assets/lorebin.svg" width="25" height="25" alt="">lorebin</a>
     <a href="./">Docs</a>
-    <a href="https://github.com/anoopkcn/lorebin/blob/HEAD/LICENSE">MIT License</a>
     <a href="https://github.com/anoopkcn/lorebin">GitHub</a>
+    <a href="https://github.com/anoopkcn/lorebin/blob/HEAD/LICENSE">MIT License</a>
   </footer>
 </body>
 </html>
