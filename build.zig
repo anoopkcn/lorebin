@@ -30,6 +30,7 @@ pub fn build(b: *std.Build) void {
     tests.dependOn(&architecture.step);
     for ([_][]const u8{
         "tests/timeline.sh",
+        "tests/temporal.sh",
         "tests/completion.sh",
         "tests/coordination.sh",
         "tests/lifecycle.sh",

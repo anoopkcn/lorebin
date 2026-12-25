@@ -239,6 +239,8 @@ pub fn render(s: Show, rec: Record, info: Context) !void {
     const kind = @tagName(r.type);
     const label = if (info.origin) |origin|
         try s.arena.print("{s} · {s}", .{ origin, kind })
+    else if (r.disposition) |d|
+        try s.arena.print("{t} {s}", .{ d, kind })
     else if (r.type == .task)
         if (rec.taskHasStatus("CLOSED")) "closed task" else if (info.owner) |actor| try s.arena.print("task · claimed by {s}", .{actor}) else "open task"
     else if (r.status) |status|

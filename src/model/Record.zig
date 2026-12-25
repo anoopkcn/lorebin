@@ -6,6 +6,7 @@ const mem = std.mem;
 const Str = []const u8;
 
 pub const Timeline = @import("Timeline.zig");
+pub const Standing = @import("Standing.zig");
 pub const ContentRevision = @import("Revision.zig").ContentRevision;
 pub const RecordRevision = @import("Revision.zig").RecordRevision;
 pub const model = @import("Memory.zig");
@@ -40,6 +41,7 @@ pub const Summary = struct {
     status: ?Str,
     slug: ?Str = null,
     conflicts_with: ?Str = null,
+    disposition: ?Standing.Disposition = null,
 
     pub fn withConflict(s: Summary, other: ?Str) Summary {
         var result = s;
@@ -560,6 +562,7 @@ pub fn parseWithActions(arena: mem.Allocator, id: Str, text: Str, known_revision
             .state = state,
             .status = status,
             .slug = slug,
+            .disposition = Standing.validate(kind.?, status, actions.items) catch return invalid(path, header_line, "invalid timeline transition"),
         },
         .text = text,
         .updated_key = updated_key,
@@ -638,6 +641,10 @@ pub fn domain(record: *const Record) Domain {
 
 pub fn taskHasStatus(record: Record, status: Str) bool {
     return record.summary.state == .recorded and record.summary.type == .task and mem.eql(u8, record.summary.status.?, status);
+}
+
+pub fn taskCompleted(record: Record) bool {
+    return record.taskHasStatus("CLOSED") and record.summary.disposition == null;
 }
 
 pub fn invalidTaskStatus(record: Record) bool {

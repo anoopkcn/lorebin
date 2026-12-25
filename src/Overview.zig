@@ -144,11 +144,12 @@ pub fn load(s: State, registry: ?Registry, actor: Principal, r: Options) !Overvi
                 .review => "review",
                 .changes_requested => "changes requested",
                 .implementation => "ready",
-                .completed => unreachable,
+                .completed, .cancelled, .unconfirmed => unreachable,
             };
             try tasks.append(p.arena, row);
         } else {
             if (rec.type == .task) row.status = "closed";
+            if (rec.disposition) |state| row.status = @tagName(state);
             if (rec.conflicts_with != null) row.status = "conflict";
             try records.append(p.arena, row);
         }

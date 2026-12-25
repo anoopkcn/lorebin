@@ -2231,7 +2231,8 @@ second=$("$bin" add "Try it" --requires "$(printf '%.6s' "$first")" --source "$i
 "$bin" list --type task --json | jq -e --arg a "$first" --arg b "$second" '.result | map(.id) | sort == ([$a,$b] | sort)' >/dev/null
 "$bin" list --records --json | jq -e '.result | map(.status // .type) | sort == ["CLOSED","fact"]' >/dev/null
 "$bin" list --type task --json | jq -e '.result | map(.status) == ["OPEN","OPEN"]' >/dev/null
-test "$("$bin" list --records --type task)" = "$id  [task]  Check versions"
+test "$("$bin" list --records --type task)" = "$id  [unconfirmed task]  Check versions"
+"$bin" show "$id" --json | jq -e '.result | .workflow.result==null and .record.disposition=="unconfirmed"' >/dev/null
 "$bin" list --all --json | jq -e '.result | .counts.tasks == 2 and .counts.records == 2' >/dev/null
 test "$("$bin" list --records --type fact)" = "$note  [fact]  Evidence"
 "$bin" list --all --type task --json | jq -e '.result | map(.status) | sort == ["CLOSED","OPEN","OPEN"]' >/dev/null
@@ -2977,7 +2978,7 @@ printf '# Old deployment rules\n\n- TYPE: rule\n- CREATED: 2026-12-01T01:00:00.0
 printf '# Interim policy\n\n- TYPE: rule\n- CREATED: 2026-12-12T00:00:00.000Z\n- EXTENDS: %s+supersedes\n' "$old" >".lorebin/records/$mid/RECORD.md"
 printf '# Current policy\n\n- TYPE: rule\n- CREATED: 2026-12-12T00:00:00.000Z\n- EXTENDS: %s+supersedes\n\n## Policy\n\nUse containers.\n' "$mid" >".lorebin/records/$new/RECORD.md"
 "$bin" sync >/dev/null
-printf '%s\n' rule rule fact rule task >labels
+printf '%s\n' rule rule fact rule 'unconfirmed task' >labels
 "$bin" list --records --all | cut -d '[' -f2 | cut -d ']' -f1 | cmp - labels
 test "$("$bin" list --records --type task --quiet)" = "$task"
 "$bin" list --records --limit 2 --json | jq -e --arg new "$new" '.result | map(.id) == [$new,"k7mx4p9q2v8d"]' >/dev/null

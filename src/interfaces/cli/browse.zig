@@ -339,7 +339,7 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
     for (record.links) |link| {
         if (link.kind != .@"DEPENDS-ON") continue;
         if (project.read(link.target)) |dependency| {
-            if (dependency.taskHasStatus("CLOSED")) continue;
+            if (dependency.taskCompleted()) continue;
         } else |err| switch (err) {
             error.FileNotFound, error.NotDir, error.SymLinkLoop, error.IsDir, error.MissingRecord => {},
             else => return err,
@@ -391,6 +391,7 @@ const BriefRecord = struct {
     type: Record.Kind,
     state: Record.State,
     status: ?Str,
+    disposition: ?Record.Standing.Disposition,
     conflicts_with: ?Str,
 
     pub fn jsonStringify(s: BriefRecord, writer: *std.json.Stringify) !void {
@@ -399,7 +400,7 @@ const BriefRecord = struct {
 };
 
 fn briefRecord(s: Record.Summary) BriefRecord {
-    return .{ .id = s.id, .title = s.title, .type = s.type, .state = s.state, .status = s.status, .conflicts_with = s.conflicts_with };
+    return .{ .id = s.id, .title = s.title, .type = s.type, .state = s.state, .status = s.status, .disposition = s.disposition, .conflicts_with = s.conflicts_with };
 }
 
 const excerpt = memory.excerpt;

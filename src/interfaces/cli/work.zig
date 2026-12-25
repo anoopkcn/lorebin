@@ -74,6 +74,9 @@ fn runTimeline(client: Session, args: *Args, out: Output) !void {
             .closed => |id| try w.print(" · after {s} closes", .{id}),
         };
         if (a.due) |due| try w.print(" · due {s}", .{due});
+        if (eq(a.action, "close")) {
+            if (a.get("result")) |result| try w.print(" · result {s}", .{result});
+        }
         if (a.completed == null and !eq(a.revision, timeline.revision)) try w.writeAll(" · content changed");
         try w.writeByte('\n');
     }
@@ -225,6 +228,7 @@ fn taskMutation(c: Session, args: *Args) !lorebin.Command {
             return .{ .report = .{ .id = id, .revision = revision, .passed = passed, .text = text } };
         },
         .finish => {
+            const result = std.meta.stringToEnum(Record.Standing.WorkResult, try args.once("--result") orelse "completed") orelse return error.InvalidInput;
             const commit = try args.once("--commit");
             const revision = lorebin.commands.revision(try args.once("--revision"));
             const input = try Input.withEditor(args);
@@ -237,6 +241,7 @@ fn taskMutation(c: Session, args: *Args) !lorebin.Command {
                 break :blk try capture.withFiles(p, if (task) |record| record.files else &.{});
             };
             return .{ .finish = .{
+                .result = result,
                 .id = id,
                 .commit = commit,
                 .revision = revision,

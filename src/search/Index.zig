@@ -30,7 +30,7 @@ const preview = @import("preview.zig");
 const recall_query = @import("recall_query.zig");
 const retrieval = @import("retrieval.zig");
 const Result = retrieval.Result;
-const schema_version: c_int = 23;
+const schema_version: c_int = 24;
 const min_staged_hits = 128;
 const max_tag_rows: usize = 2048;
 
@@ -130,7 +130,7 @@ pub fn list(project: Project, filter: Filter) ![]const Record.Summary {
             var blocked = false;
             if (filter.needsBlocked()) for (record.links) |link| {
                 if (link.kind != .@"DEPENDS-ON") continue;
-                if (catalog.records.get(link.target)) |target| if (target.taskHasStatus("CLOSED")) continue;
+                if (catalog.records.get(link.target)) |target| if (target.taskCompleted()) continue;
                 blocked = true;
                 break;
             };
@@ -150,7 +150,7 @@ pub fn list(project: Project, filter: Filter) ![]const Record.Summary {
 fn workflowColumn(arena: mem.Allocator, record: Record) !?Str {
     if (record.summary.type != .task) return null;
     const flow = try Workflow.parse(record);
-    if (flow.review == .none and flow.commit() == null) return null;
+    if (flow.review == .none and flow.commit() == null and flow.result == null) return null;
     return try std.json.Stringify.valueAlloc(arena, flow, .{ .emit_null_optional_fields = false });
 }
 
@@ -181,7 +181,7 @@ fn listRows(db: *sql.sqlite3, arena: mem.Allocator, filter: Filter) ![]const Rec
         \\   SELECT 1 FROM links l
         \\   LEFT JOIN records task ON task.id = l.target
         \\   WHERE l.doc = r.doc AND l.kind = 'DEPENDS-ON'
-        \\     AND (task.kind IS NOT 'task' OR task.status IS NOT 'CLOSED')
+        \\     AND (task.kind IS NOT 'task' OR task.status IS NOT 'CLOSED' OR task.disposition IS NOT NULL)
         \\ )
     ;
     const tag: Str = if (filter.tag != null and filter.limit == null)
@@ -201,7 +201,7 @@ fn listRows(db: *sql.sqlite3, arena: mem.Allocator, filter: Filter) ![]const Rec
     const show_blocked = filter.needsBlocked() and operation == null;
     const workflow_column = if (filter.needsWorkflow()) ", workflow" else "";
     const query = try arena.printSentinel(
-        \\SELECT id, revision, title, kind, status, slug, created, updated{s}{s} FROM records r
+        \\SELECT id, revision, title, kind, status, slug, created, updated, disposition{s}{s} FROM records r
         \\WHERE (?1 IS NULL OR kind = ?1) AND (?2 IS NULL OR kind != 'task' OR status = ?2){s}
         \\AND {s} AND {s} AND {s}{s}{s}{s}
         \\ORDER BY {s} {s}, id {s}
@@ -229,17 +229,17 @@ fn listRows(db: *sql.sqlite3, arena: mem.Allocator, filter: Filter) ![]const Rec
     while (results.items.len < limit and try step(stmt)) {
         const id = try column(stmt, 0);
         if (filter.current_only and replacements.by_predecessor.contains(id)) continue;
-        const is_blocked = show_blocked and sql.sqlite3_column_int(stmt, 8) != 0;
+        const is_blocked = show_blocked and sql.sqlite3_column_int(stmt, 9) != 0;
         var workflow: ?Workflow = null;
         if (filter.needsWorkflow() and mem.eql(u8, try column(stmt, 3), "task")) {
-            const data = try sqlite.optionalColumn(stmt, if (show_blocked) 9 else 8);
+            const data = try sqlite.optionalColumn(stmt, if (show_blocked) 10 else 9);
             workflow = if (data) |json|
                 std.json.parseFromSliceLeaky(Workflow, arena, json, .{ .allocate = .alloc_always }) catch return error.CorruptIndex
             else
                 Workflow.fromStatus(mem.eql(u8, try column(stmt, 4), "CLOSED"));
             if (filter.tasks) |tasks| if (!tasks.includes(id, is_blocked, workflow.?)) continue;
         }
-        const row = try metadata.summary(arena, stmt);
+        const row = try metadata.summary(arena, stmt, 8);
         try filter.noteState(arena, row.id, replacements, is_blocked);
         if (workflow) |flow| {
             if (filter.workflows) |flows| try flows.put(arena, row.id, flow);
@@ -409,7 +409,7 @@ fn similarRows(db: *sql.sqlite3, project: Project, registry: ?Registry, request:
     const stmt = try prepare(db, if (request.files.len == 0)
         \\SELECT r.id, r.title, r.kind, r.status, r.revision, NULL
         \\FROM docs CROSS JOIN records r ON r.doc = docs.rowid
-        \\WHERE docs MATCH ?1 AND r.id IS NOT ?3 AND (?4 IS NULL OR r.kind = ?4)
+        \\WHERE docs MATCH ?1 AND r.disposition IS NULL AND r.id IS NOT ?3 AND (?4 IS NULL OR r.kind = ?4)
     else
         \\WITH hits(doc, path) AS (
         \\  SELECT rowid, NULL FROM docs WHERE docs MATCH ?1
@@ -418,7 +418,7 @@ fn similarRows(db: *sql.sqlite3, project: Project, registry: ?Registry, request:
         \\)
         \\SELECT r.id, r.title, r.kind, r.status, r.revision, group_concat(h.path, char(10) ORDER BY h.path)
         \\FROM hits h JOIN records r ON r.doc = h.doc
-        \\WHERE r.id IS NOT ?3 AND (?4 IS NULL OR r.kind = ?4)
+        \\WHERE r.disposition IS NULL AND r.id IS NOT ?3 AND (?4 IS NULL OR r.kind = ?4)
         \\GROUP BY r.doc
     );
     defer _ = sql.sqlite3_finalize(stmt);
@@ -729,7 +729,7 @@ pub fn open(path: [:0]const u8, mode: sqlite.Mode) !struct { db: *sql.sqlite3, c
         \\CREATE VIRTUAL TABLE docs USING fts5(markdown, id, parts, tokenize='porter', content='', contentless_delete=1);
         \\CREATE VIRTUAL TABLE spelling USING fts5(words, tokenize='ascii', content='', contentless_delete=1, detail='none');
         \\CREATE VIRTUAL TABLE vocabulary USING fts5vocab(spelling, 'row');
-        \\CREATE TABLE records(doc INTEGER PRIMARY KEY, id TEXT UNIQUE, revision TEXT, stamp TEXT, title TEXT, kind TEXT, status TEXT, slug TEXT, verified TEXT, created TEXT NOT NULL, updated TEXT NOT NULL, subject TEXT, workflow TEXT, checked_files TEXT);
+        \\CREATE TABLE records(doc INTEGER PRIMARY KEY, id TEXT UNIQUE, revision TEXT, stamp TEXT, title TEXT, kind TEXT, status TEXT, slug TEXT, verified TEXT, created TEXT NOT NULL, updated TEXT NOT NULL, subject TEXT, workflow TEXT, checked_files TEXT, disposition TEXT);
         \\CREATE TABLE conditions(doc INTEGER, position INTEGER, name TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(doc, position)) WITHOUT ROWID;
         \\CREATE TABLE metrics(doc INTEGER, position INTEGER, name TEXT NOT NULL, value REAL NOT NULL, unit TEXT, PRIMARY KEY(doc, position)) WITHOUT ROWID;
         \\CREATE TABLE plans(doc INTEGER NOT NULL, position INTEGER NOT NULL, watch TEXT, prerequisite TEXT, due TEXT, PRIMARY KEY(doc,position)) WITHOUT ROWID;
@@ -804,7 +804,7 @@ pub fn apply(db: *sql.sqlite3, arena: mem.Allocator, changes: Changes) !void {
     if (changes.put.len != 0) {
         const fields = try metadata.Rows.init(db, metadata.inserts);
         defer fields.deinit();
-        const insert_record = try prepare(db, "INSERT INTO records(id, revision, stamp, title, kind, status, slug, verified, created, updated, subject, workflow, checked_files) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        const insert_record = try prepare(db, "INSERT INTO records(id, revision, stamp, title, kind, status, slug, verified, created, updated, subject, workflow, checked_files, disposition) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
         defer _ = sql.sqlite3_finalize(insert_record);
         const insert_plan = try prepare(db, "INSERT INTO plans VALUES(?,?,?,?,?)");
         defer _ = sql.sqlite3_finalize(insert_plan);
@@ -818,7 +818,7 @@ pub fn apply(db: *sql.sqlite3, arena: mem.Allocator, changes: Changes) !void {
             const record = item.record.*;
             const s = record.summary;
             try spelling.collect(arena, &buffer, record);
-            try sqlite.run(insert_record, .{ s.id, s.revision, item.stamp, s.title, @tagName(s.type), s.status, s.slug, record.verified, s.created, s.updated, record.subject, try workflowColumn(arena, record), try checkedFilesColumn(arena, record) });
+            try sqlite.run(insert_record, .{ s.id, s.revision, item.stamp, s.title, @tagName(s.type), s.status, s.slug, record.verified, s.created, s.updated, record.subject, try workflowColumn(arena, record), try checkedFilesColumn(arena, record), if (s.disposition) |v| @tagName(v) else null });
             const doc = sql.sqlite3_last_insert_rowid(db);
             try sqlite.run(insert_spelling, .{ doc, buffer.items });
             try check(sql.sqlite3_clear_bindings(insert_spelling));

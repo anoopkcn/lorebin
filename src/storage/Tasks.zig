@@ -177,7 +177,7 @@ fn leaseExpiry(s: State, task: Str) !?i64 {
 fn blockedByPrerequisites(p: Project, record: Record) !bool {
     for (record.links) |link| if (link.kind == .@"DEPENDS-ON") {
         const prerequisite = try p.readIfPresent(link.target) orelse return true;
-        if (!prerequisite.taskHasStatus("CLOSED")) return true;
+        if (!prerequisite.taskCompleted()) return true;
     };
     return false;
 }
@@ -245,7 +245,7 @@ pub fn actions(s: State, actor: Principal, task: Record, lease: ?Attempt) !Eligi
     }
     const editor = @backingInt(actor.role) >= @backingInt(Command.Action.mutationRole(.accept_work));
     switch (flow.phase()) {
-        .completed => try result.add(arena, .reopen, if (editor) null else "AccessDenied"),
+        .completed, .cancelled, .unconfirmed => try result.add(arena, .reopen, if (editor) null else "AccessDenied"),
         .submitted => {
             try result.add(arena, .accept, try blockReason(canApprove(s, flow, task, actor)));
             try result.add(arena, .request_changes, if (editor) null else "AccessDenied");
@@ -265,10 +265,16 @@ pub fn finish(w: Writer, actor: Principal, r: Command.Finish) !Reply {
     const a, const previous = try work(s, actor, r.id, r.revision);
     const p = s.project;
     const flow = try workflow(previous);
-    const check_ref = try finishCheck(s, flow, previous, a);
+    const check_ref = if (r.result == .cancelled) blk: {
+        if (flow.phase() != .implementation and flow.phase() != .changes_requested) return error.NotReady;
+        if (r.commit != null or r.verified != null or r.conditions != null) return error.InvalidInput;
+        if (actor.role == .worker) return error.AccessDenied;
+        break :blk null;
+    } else try finishCheck(s, flow, previous, a);
     const updated = try Transitions.finish(flow, p, try previous.ensureCreation(p.arena), .{
         .actor = a.actor,
         .attempt = a.id,
+        .result = r.result,
         .message = r.message,
         .commit = r.commit,
         .check = check_ref,

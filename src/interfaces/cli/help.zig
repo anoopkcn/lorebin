@@ -571,18 +571,21 @@ fn taskAction(action: commands.Task) Page {
             .{ "--revision HASH", "Require this task revision" },
             .{ "--check passed|failed", "Report a check you ran for this attempt" },
         }), "Example:\n  lorebin report a-0123456789ab --metric rows=128 --check passed"),
-        .finish => sharedPage(&.{.verification}, "Complete an attempt and apply the task's review policy.", "finish CLAIM", &(body ++ [_]Option{
+        .finish => sharedPage(&.{.verification}, "End an attempt and record the result of the work.", "finish CLAIM", &(body ++ [_]Option{
+            .{ "--result completed|cancelled", "Record completion (default) or cancellation" },
             .{ "--commit HASH", "Identify the implementation commit" },
             .{ "--revision HASH", "Require this task revision" },
         }),
-            \\Required checks must pass on this attempt before finishing.
+            \\Required checks must pass on this attempt before completion.
             \\Without review, the task closes. Otherwise it stays open until
             \\it receives the required approvals. An independent reviewer must
             \\report a passing check on their own claim before finishing.
+            \\An editor or owner can cancel their implementation claim without
+            \\checks. A cancelled task closes and leaves dependents blocked.
             \\
             \\  lorebin finish a-0123456789ab --message "The import tests passed."
         ),
-        .reopen => page("Reopen a completed task.", "reopen TASK [--revision HASH]", &.{.{ "--revision HASH", "Require this task revision" }}, ""),
+        .reopen => page("Reopen a closed task.", "reopen TASK [--revision HASH]", &.{.{ "--revision HASH", "Require this task revision" }}, ""),
     };
 }
 
@@ -680,7 +683,7 @@ pub fn command(cmd: Command) Page {
             .{ "--input PATH", "Record an input file with --verify (repeatable)" },
             .{ "--plan NAME", "Plan an action, such as verify" },
             .{ "--changed KEY[=VALUE]", "Watch a context key or give its baseline" },
-            .{ "--closed TASK", "Wait for a prerequisite task to close" },
+            .{ "--closed TASK", "Wait for closure, including cancellation" },
             .{ "--due DATE", "Set YYYY-MM-DD or a UTC timestamp" },
             .{ "--start ACTION", "Start a planned action by its ID" },
             .{ "--context KEY=VALUE", "Supply current conditions for a start" },

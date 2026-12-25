@@ -102,7 +102,7 @@ pub fn printRecordRows(init: std.process.Init, project: Project, out: Output, re
         defer if (registry) |r| r.close();
         list.abbreviate(project, registry, records);
     }
-    for (records) |item| try list.typedRow(item.id, item.type, item.title, item.slug);
+    for (records) |item| try list.recordRow(item);
 }
 
 pub fn printSimilar(init: std.process.Init, current: ?Project, registry: ?Registry, request: similarity.Request, out: Output) !void {

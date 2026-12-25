@@ -6,10 +6,11 @@ const Action = Record.Timeline.Action;
 const Str = []const u8;
 
 pub const Review = enum { none, human, independent, both };
-pub const Phase = enum { implementation, submitted, review, changes_requested, completed };
+pub const Phase = enum { implementation, submitted, review, changes_requested, completed, cancelled, unconfirmed };
 pub const TaskState = struct { id: Str, workflow: Workflow, blocked: bool = false };
 
 review: Review = .none,
+result: ?Record.Standing.WorkResult = null,
 state: State = .implementation,
 
 pub const State = union(Phase) {
@@ -18,6 +19,8 @@ pub const State = union(Phase) {
     review: ReviewRequest,
     changes_requested,
     completed: Completion,
+    cancelled,
+    unconfirmed,
 };
 
 pub const ReviewRequest = struct {
@@ -61,7 +64,7 @@ fn eq(a: Str, b: Str) bool {
 }
 
 pub fn fromStatus(closed: bool) Workflow {
-    return .{ .state = if (closed) .{ .completed = .{ .direct = null } } else .implementation };
+    return .{ .state = if (closed) .unconfirmed else .implementation };
 }
 
 pub fn phase(flow: Workflow) Phase {
@@ -70,7 +73,7 @@ pub fn phase(flow: Workflow) Phase {
 
 pub fn submission(flow: Workflow) ?Submission {
     return switch (flow.state) {
-        .implementation, .changes_requested => null,
+        .implementation, .changes_requested, .cancelled, .unconfirmed => null,
         .submitted => |sub| sub,
         .review => |request| request.submission,
         .completed => |end| switch (end) {
@@ -128,10 +131,15 @@ pub fn parse(rec: Record) !Workflow {
     if (rec.taskHasStatus("CLOSED")) {
         switch (flow.state) {
             .submitted, .review => return error.InvalidInput,
-            .implementation, .changes_requested => flow.state = .{ .completed = .{ .direct = null } },
-            .completed => {},
+            .completed => if (rec.taskCompleted()) {
+                flow.result = .completed;
+            } else {
+                flow.state = .unconfirmed;
+            },
+            .cancelled => flow.result = .cancelled,
+            .implementation, .changes_requested, .unconfirmed => flow.state = .unconfirmed,
         }
-    } else if (flow.state == .completed) return error.InvalidInput;
+    } else if (flow.state == .completed or flow.state == .cancelled) return error.InvalidInput;
     return flow;
 }
 
@@ -167,7 +175,10 @@ fn advance(flow: Workflow, a: Action) !State {
         return .{ .completed = .{ .reviewed = .{ .request = request, .actor = actor } } };
     }
     if (eq(a.action, "close")) {
-        if (flow.review != .none) return error.InvalidInput;
+        if (eq(a.get("result") orelse "", "cancelled")) {
+            if (flow.state != .implementation and flow.state != .changes_requested) return error.InvalidInput;
+            return .cancelled;
+        } else if (flow.review != .none) return error.InvalidInput;
         return .{ .completed = .{ .direct = a.get("commit") } };
     }
     return flow.state;
@@ -195,7 +206,7 @@ pub fn finish(flow: Workflow, actor: Str, hash: ?Str) !Finish {
     }
     return switch (flow.state) {
         .implementation, .changes_requested => if (flow.review == .none) .close else .submit,
-        .submitted, .completed => error.NotReady,
+        .submitted, .completed, .cancelled, .unconfirmed => error.NotReady,
         .review => |request| blk: {
             if (!flow.canReview(actor)) return error.NotReady;
             if (hash) |value| if (!eq(value, request.submission.commit orelse "")) return error.StaleRevision;

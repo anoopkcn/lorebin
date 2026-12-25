@@ -61,12 +61,14 @@ pub fn approve(flow: Workflow, p: Project, rec: Record, actor: Str) !Record {
     if (flow.state != .submitted) return error.NotReady;
     const sub = flow.state.submitted;
     var a = try event(p, rec, actor, "approve");
+    if (flow.review == .human) try a.put(p.arena, "result", "completed");
     try a.put(p.arena, "submission", sub.id);
     const updated = if (flow.review == .human) try p.revised(rec, &.{field("STATUS", "CLOSED")}) else rec;
     return updated.withAction(p.arena, a);
 }
 
 pub const Result = struct {
+    result: Record.Standing.WorkResult,
     actor: Str,
     attempt: Str,
     message: ?Str,
@@ -76,7 +78,7 @@ pub const Result = struct {
 };
 
 pub fn finish(flow: Workflow, p: Project, rec: Record, result: Result) !Record {
-    const decision = try flow.finish(result.actor, result.commit);
+    const decision: Workflow.Finish = if (result.result == .cancelled) .close else try flow.finish(result.actor, result.commit);
     const reviewing = decision == .review_passed;
     const submit = decision == .submit;
     var edits: Edits = .empty;
@@ -93,6 +95,7 @@ pub fn finish(flow: Workflow, p: Project, rec: Record, result: Result) !Record {
     const name = @tagName(decision);
     var a = try event(p, if (reviewing) rec else updated, result.actor, name);
     try a.put(p.arena, "attempt", result.attempt);
+    if (!submit) try a.put(p.arena, "result", @tagName(result.result));
     try a.put(p.arena, "commit", result.commit orelse flow.commit());
     try a.put(p.arena, "check", result.check);
     if (reviewing) {

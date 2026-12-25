@@ -89,6 +89,7 @@ const TraceTree = struct {
     const Path = []const []const usize;
 
     fn label(tree: TraceTree, record: Record.Summary) Str {
+        if (record.disposition) |state| return @tagName(state);
         return if (tree.brief) @tagName(record.type) else List.recordLabel(record.type, record.status);
     }
 

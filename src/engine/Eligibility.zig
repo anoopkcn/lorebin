@@ -99,7 +99,7 @@ fn work(flow: Workflow, actor: Str) Decision {
         .implementation, .changes_requested => .eligible,
         .review => if (flow.canReview(actor)) .eligible else .self_review,
         .submitted => .awaiting_approval,
-        .completed => .completed,
+        .completed, .cancelled, .unconfirmed => .completed,
     };
 }
 

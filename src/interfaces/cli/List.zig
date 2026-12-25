@@ -78,6 +78,10 @@ fn statusColor(status: Str) ?Color {
 }
 
 pub fn record(list: *List, s: Record.Summary) !void {
+    if (s.disposition) |d| {
+        var label: [48]u8 = undefined;
+        return list.header(s.id, try std.fmt.bufPrint(&label, "{t} {t}", .{ d, s.type }), .yellow, s.title, s.slug);
+    }
     try list.recordTitle(s.id, s.type, s.status, s.title, s.slug);
     if (s.conflicts_with) |id| try list.warningField("Conflicts with", id, terminal.id_color);
     if (s.type != .task) {
@@ -267,6 +271,12 @@ pub fn item(list: *List, id: Str, label: Str, color: ?Color, title: ?Str) !void 
 
 pub fn typedRow(list: *List, id: Str, kind: Record.Kind, title: Str, slug: ?Str) !void {
     try list.row(.listed, list.displayKey(id), @tagName(kind), null, title, slug);
+}
+
+pub fn recordRow(list: *List, s: Record.Summary) !void {
+    const state = s.disposition orelse return list.typedRow(s.id, s.type, s.title, s.slug);
+    var label: [48]u8 = undefined;
+    try list.row(.listed, list.displayKey(s.id), try std.fmt.bufPrint(&label, "{t} {t}", .{ state, s.type }), .yellow, s.title, s.slug);
 }
 
 fn stackTitle(list: List, column: usize) bool {

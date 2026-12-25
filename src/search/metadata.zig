@@ -23,7 +23,7 @@ pub const selects = Queries.init(.{
     .conditions = "SELECT name, value FROM conditions WHERE doc = ? ORDER BY position",
     .metrics = "SELECT name, value FROM metrics WHERE doc = ? ORDER BY position",
     .properties = "SELECT name, value FROM properties WHERE doc = ?",
-    .records = "SELECT id, revision, title, kind, status, slug, created, updated, verified, markdown, updated_key, subject, checked_files FROM records JOIN content USING(doc) WHERE doc = ?",
+    .records = "SELECT id, revision, title, kind, status, slug, created, updated, verified, markdown, updated_key, subject, checked_files, disposition FROM records JOIN content USING(doc) WHERE doc = ?",
     .sections = "SELECT heading, level, start, body, end FROM sections WHERE doc = ? ORDER BY position",
     .files = "SELECT path FROM files WHERE doc = ? ORDER BY position",
     .tags = "SELECT tag FROM tags WHERE doc = ? ORDER BY position",
@@ -158,7 +158,7 @@ pub const Rows = struct {
         const header = markdown[0 .. @intFromPtr(sections.items[0].text.ptr) - @intFromPtr(markdown.ptr)];
         if (key != 0 and (key >= header.len or !std.mem.startsWith(u8, header[key..], "UPDATED"))) return error.CorruptIndex;
 
-        const info = try summary(arena, row);
+        const info = try summary(arena, row, 13);
         return .{
             .summary = info,
             .content = .{},
@@ -181,7 +181,7 @@ pub fn readConditions(arena: std.mem.Allocator, stmt: Statement) !std.ArrayList(
     return conditions;
 }
 
-pub fn summary(arena: std.mem.Allocator, row: Statement) !Record.Summary {
+pub fn summary(arena: std.mem.Allocator, row: Statement, disposition_column: c_int) !Record.Summary {
     const id = try text(arena, row, 0);
     const kind = std.meta.stringToEnum(Record.Kind, try sqlite.column(row, 3)) orelse return error.CorruptIndex;
     const status = try optionalText(arena, row, 4);
@@ -193,6 +193,7 @@ pub fn summary(arena: std.mem.Allocator, row: Statement) !Record.Summary {
         .title = try text(arena, row, 2),
         .type = kind,
         .status = status,
+        .disposition = if (try sqlite.optionalColumn(row, disposition_column)) |v| std.meta.stringToEnum(Record.Standing.Disposition, v) orelse return error.CorruptIndex else null,
         .slug = try optionalText(arena, row, 5),
         .created = try text(arena, row, 6),
         .updated = try text(arena, row, 7),

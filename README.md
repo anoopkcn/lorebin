@@ -121,6 +121,10 @@ lorebin finish CLAIM --message "The date test now restores the time zone."
 
 By default, `finish` closes the task. It leaves the overview and appears in records. Its ID and short name stay the same. Use `lorebin list --all` to see tasks, records, private drafts and all suggestions, including archived ones.
 
+An editor or owner can cancel work on their implementation claim with `lorebin finish CLAIM --result cancelled`. Cancellation closes the task without requiring checks and wakes plans waiting for `--closed TASK`. A dependent task stays blocked until its prerequisite is completed or the dependency is removed. You cannot cancel a review claim or attach a commit or verification to a cancellation.
+
+Read `.result.workflow.result` in `show TASK --json` for the outcome. A completed task reports `completed` and a cancelled task reports `cancelled`. Reopening a task clears that result. Older closed tasks without a recorded result appear as `unconfirmed`, return `null` for the result and cannot satisfy prerequisites.
+
 ```sh
 lorebin list --records --type task
 lorebin show date-test --history

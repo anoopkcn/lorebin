@@ -17,7 +17,7 @@ pub const Outcome = union(enum) {
     conflict: []const Str,
 };
 
-pub const Lifecycle = enum { current, superseded, unapproved, overridden, closed };
+pub const Lifecycle = enum { current, superseded, unapproved, overridden, closed, cancelled };
 
 pub const Candidate = struct {
     record: *const Record,
@@ -29,6 +29,11 @@ pub const Candidate = struct {
             .superseded
         else if (Record.isUnapproved(record.summary.status))
             .unapproved
+        else if (record.summary.disposition) |state|
+            switch (state) {
+                .cancelled => .cancelled,
+                .unconfirmed => .closed,
+            }
         else if (record.taskHasStatus("CLOSED"))
             .closed
         else

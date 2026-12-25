@@ -251,7 +251,7 @@ const Node = struct {
     stale_lines: []const usize,
     links: []const Record.Link,
     invalid_status_line: ?usize,
-    closed: bool,
+    completed: bool,
     evidence: bool,
     rationale: bool,
     verified: bool,
@@ -301,7 +301,7 @@ const Node = struct {
         const compliance = record.content.data.value.object.get("compliance");
         return .{
             .invalid_status_line = if (record.invalidTaskStatus()) record.status_line else null,
-            .closed = closed,
+            .completed = record.taskCompleted(),
             .evidence = if (record.content.evidence) |s| s.len != 0 else false,
             .rationale = if (record.content.rationale) |s| s.len != 0 else false,
             .verified = record.verified != null,
@@ -458,7 +458,7 @@ fn review(arena: mem.Allocator, records: Graph, history: Replacements) ![]const 
     var advice: std.ArrayList(Advice) = .empty;
     const Flags = struct {
         supported: bool = false,
-        has_closed_test: bool = false,
+        has_completed_test: bool = false,
         is_test_task: bool = false,
         has_result_note: bool = false,
     };
@@ -488,7 +488,7 @@ fn review(arena: mem.Allocator, records: Graph, history: Replacements) ![]const 
             switch (link.kind) {
                 .SUPPORTS => flags[j].supported = true,
                 .TESTS => {
-                    if (record.closed) flags[j].has_closed_test = true;
+                    if (record.completed) flags[j].has_completed_test = true;
                 },
                 .PRODUCES => flags[i].has_result_note = true,
                 .SOURCE => if (record.report and record.domain.kind == .note and other.domain.kind == .task) {
@@ -506,10 +506,10 @@ fn review(arena: mem.Allocator, records: Graph, history: Replacements) ![]const 
         switch (record.domain.kind) {
             .fact => {
                 if (!record.evidence and !flag.supported) try advice.append(arena, .{ .id = id, .kind = .missing_evidence, .reason = "Fact has no evidence section or supporting link" });
-                if (!record.verified and !flag.has_closed_test) try advice.append(arena, .{ .id = id, .kind = .untested_fact, .reason = "Fact has no recorded verification or closed test task" });
+                if (!record.verified and !flag.has_completed_test) try advice.append(arena, .{ .id = id, .kind = .untested_fact, .reason = "Fact has no recorded verification or completed test task" });
             },
             .rule => if (!record.rationale) try advice.append(arena, .{ .id = id, .kind = .missing_rationale, .reason = "Rule has no rationale section" }),
-            .task => if (record.closed and flag.is_test_task and !record.has_result and !flag.has_result_note) try advice.append(arena, .{ .id = id, .kind = .missing_result, .reason = "Closed test task has no linked result note" }),
+            .task => if (record.completed and flag.is_test_task and !record.has_result and !flag.has_result_note) try advice.append(arena, .{ .id = id, .kind = .missing_result, .reason = "Completed test task has no linked result note" }),
             .note => {},
         }
     }

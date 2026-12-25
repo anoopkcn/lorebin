@@ -159,6 +159,7 @@ host timeline "$socket_fact" --json | jq -e '.result.actions[-1] | .completed.ac
 task=$(host add "Load config" --slug config --tag cfg --review both --require-check)
 dependent=$(host add "Start CLI" --requires config)
 implementation=$(author claim --tag cfg)
+reject 1 author finish "$implementation" --result cancelled
 reject 4 author finish "$implementation"
 printf 'name=demo\r\n' >author/config
 git -C author add config
