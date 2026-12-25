@@ -12,6 +12,7 @@ const model = Record.model;
 const Str = []const u8;
 const evidence = @import("../storage/evidence.zig");
 
+pub const traceLeads = @import("leads.zig").forTrace;
 pub const View = Trace.View;
 pub const Follow = Trace.Follow;
 pub const Edge = Trace.Edge;

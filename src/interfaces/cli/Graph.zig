@@ -27,8 +27,12 @@ fn printNode(node: Node, arena: mem.Allocator, list: *List) !void {
     try list.links(arena, node.links);
 }
 
-pub fn printTrace(out: Output, arena: mem.Allocator, result: graph.Result, brief: bool) !void {
+pub fn printTrace(out: Output, arena: mem.Allocator, result: graph.Result, brief: bool, leads: ?[]const lorebin.search.recall.Lead) !void {
     if (out.json) {
+        if (leads) |items| {
+            if (brief) return out.result(.{ .matches = try result.briefMatches(arena), .omitted = result.omitted, .leads = items });
+            return out.result(.{ .attention = result.attention, .resolution = result.resolution, .matches = result.matches, .omitted = result.omitted, .leads = items });
+        }
         if (brief) return out.result(.{ .matches = try result.briefMatches(arena), .omitted = result.omitted });
         return out.result(result);
     }
@@ -71,6 +75,10 @@ pub fn printTrace(out: Output, arena: mem.Allocator, result: graph.Result, brief
     }
     list.started = true;
     try list.omitted(result.omitted, .record, false);
+    if (leads) |items| {
+        list.spaced = true;
+        try @import("RecallOutput.zig").textLeads(items, arena, &list, brief);
+    }
 }
 
 pub fn print(out: Output, arena: mem.Allocator, result: graph.Result) !void {

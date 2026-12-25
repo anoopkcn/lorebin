@@ -80,11 +80,20 @@ pub fn runGraph(init: std.process.Init, args: *Args, project: Project, out: Outp
     if (try args.once("--follow")) |value| {
         context.follow = std.meta.stringToEnum(graph.Follow, value) orelse return invalid("Use --follow reasons or --follow effects with --trace.", .{});
     }
+    const question = try args.once("--leads");
+    if (question) |value| {
+        if (view != .trace or context.follow == null) return invalid("Use --leads with --trace and --follow reasons or effects.", .{});
+        if (mem.trim(u8, value, " \t\n\r").len == 0) return invalid("Supply a question for --leads.", .{});
+        if (out.quiet) return invalid("Omit --quiet to keep text leads separate from saved links.", .{});
+    }
     const brief = view == .trace and args.remove("--brief") != null;
     const depth = if (view == .direct) 1 else try args.count("--depth", 0) orelse 2;
     const limit = try args.limit() orelse 30;
     const id = try project.resolve(try args.one());
     const result = try graph.traverse(id, context, view, relation, depth, limit);
-    if (view == .trace) return GraphOutput.printTrace(out, arena, result, brief);
+    if (view == .trace) {
+        const leads = if (question) |text| try graph.traceLeads(project, result, text, context.follow.?, limit, brief) else null;
+        return GraphOutput.printTrace(out, arena, result, brief, leads);
+    }
     return GraphOutput.print(out, arena, result);
 }

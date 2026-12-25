@@ -139,6 +139,26 @@ The following tables use the second build. The benchmark scores the retrieved re
 | Question only, open half | 8/29 | 13/22 | 3/20 | 7/96 | 13/70 |
 | Question only, held-out half | 19/87 | 19/25 | 11/28 | 16/129 | 19/44 |
 
+### Text leads on the open questions
+
+With one link removed from each chain, the focused trace missed evidence on all eight open questions. Adding text leads recovered every required ID across these questions and introduced five unrelated records. When the links were intact, text leads added five unrelated records and no new evidence.
+
+We chose the filter using these open questions. It requires two words shared with a memory in the trace and a question word in the title or two in a matching passage. A task suggested as a reason or a note suggested as an effect needs three question words in the title.
+
+We measured this change separately from changes to the saved links that a trace follows. Each method starts at the given memory and keeps the full focused trace. BM25 and `--leads` can each add up to three distinct records per question. A complete answer includes every required ID. Each row covers eight questions.
+
+| Variant | Trace complete | With BM25 | With leads | Trace unrelated | With BM25 | With leads |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Intact links | 8 | 8 | 8 | 0 | 24 | 5 |
+| Missing link | 0 | 5 | 8 | 0 | 13 | 5 |
+| Added citation | 8 | 8 | 8 | 0 | 24 | 5 |
+| Missing link and added citation | 0 | 7 | 8 | 7 | 18 | 9 |
+| Project snapshot | 6 | 7 | 8 | 12 | 35 | 29 |
+
+On the project snapshot, text leads supplied the missing IDs for two questions at the cost of 17 additional unrelated records. One lead points to the current text of a record cited at an older revision. The scorer counts that ID, but the current text cannot substitute for the unverified pinned revision. Similar wording alone establishes no approval, dependency or replacement.
+
+Run `node benchmark/offline/evidence.cjs --leads` to compare the methods with both starting conditions. When search supplied the starting memory in the missing-link cases, the trace alone produced no complete answers. Adding BM25 hits gave four complete answers with 13 unrelated records. Adding text leads gave eight complete answers with five unrelated records.
+
 ### Fresh evidence questions
 
 The [new open set](../README.md#fresh-evidence-questions-for-0210) uses Lorebin 0.20.2 from `6049d422`, built with Zig 0.17.1 in `ReleaseSafe` mode. With the starting record given, the trace found all the required records for eight of eight invented questions with intact links. Removing one needed link from each case left no complete answers. Each row counts answers and unrelated records across eight questions.
