@@ -11,13 +11,21 @@ pub const Query = struct {
     conditions: []const model.Condition = &.{},
 };
 
-pub const Outcome = union(enum) {
-    resolved: struct { data: model.Data, ids: []const Str },
+pub const Status = enum { resolved, unknown, conflict, paused, withdrawn, review, unavailable, blocked };
+pub const Fallback = struct { rule: Str, action: Str, base: Str, approval: Str };
+
+pub const Outcome = union(Status) {
+    resolved: struct { data: model.Data, ids: []const Str, fallbacks: []const Fallback },
     unknown: []const Str,
     conflict: []const Str,
+    paused,
+    withdrawn,
+    review,
+    unavailable,
+    blocked,
 };
 
-pub const Lifecycle = enum { current, superseded, unapproved, overridden, closed, cancelled };
+pub const Lifecycle = enum { current, superseded, unapproved, overridden, closed, paused, withdrawn, cancelled };
 
 pub const Candidate = struct {
     record: *const Record,
@@ -31,6 +39,8 @@ pub const Candidate = struct {
             .unapproved
         else if (record.summary.disposition) |state|
             switch (state) {
+                .paused => .paused,
+                .withdrawn => .withdrawn,
                 .cancelled => .cancelled,
                 .unconfirmed => .closed,
             }
@@ -41,11 +51,19 @@ pub const Candidate = struct {
         return .{ .record = record, .applicability = model.compare(record.conditions, conditions), .lifecycle = lifecycle };
     }
 
+    fn participates(candidate: Candidate) bool {
+        return candidate.record.summary.type == .rule and switch (candidate.lifecycle) {
+            .current, .paused, .withdrawn => true,
+            else => false,
+        };
+    }
+
     pub fn relevant(candidate: Candidate, outcome: Outcome) bool {
-        if (candidate.record.summary.type != .rule or candidate.lifecycle != .current) return false;
+        if (!candidate.participates()) return false;
         return switch (outcome) {
             .unknown => candidate.applicability == .unknown,
-            .resolved, .conflict => candidate.applicability == .matches,
+            .resolved => candidate.lifecycle == .current and candidate.applicability == .matches,
+            else => candidate.applicability == .matches,
         };
     }
 };
@@ -69,42 +87,79 @@ fn ordered(arena: mem.Allocator, records: Replacements.Records) !Replacements.Re
     return result;
 }
 
+const Selection = struct {
+    overridden: std.StringHashMapUnmanaged(void) = .empty,
+    fallbacks: std.ArrayList(Fallback) = .empty,
+    issues: std.EnumSet(Status) = .empty,
+
+    fn consider(s: *Selection, arena: mem.Allocator, candidate: Candidate, records: Replacements.Records, history: Replacements) !void {
+        const record = candidate.record;
+        if (record.summary.type != .rule or candidate.applicability != .matches) return;
+        const id = record.summary.id;
+        if (history.forId(id).len > 1 or history.unresolved.contains(id)) s.issues.insert(.conflict);
+        if (!candidate.participates()) return;
+        const decision = if (candidate.lifecycle == .current) null else Record.Standing.decision(record.actions);
+        const instruction = if (decision) |a| a.get("fallback") else null;
+        if (mem.eql(u8, instruction orelse "", "block")) return s.issues.insert(.blocked);
+        var exception = false;
+        for (record.links) |link| {
+            if (link.kind != .EXTENDS or link.properties.supersedes) continue;
+            const binding = try record.boundBase(arena, link.target);
+            const target = records.get(link.target) orelse {
+                if (binding != null) s.issues.insert(.unavailable);
+                continue;
+            };
+            const narrower = record.domain().overrides(target.domain());
+            if (!narrower and binding == null) continue;
+            exception = true;
+            const approval = try target.statementRevision(arena);
+            if (!narrower or target.summary.disposition != null or Record.isUnapproved(target.summary.status) or
+                !history.isLatest(link.target) or !mem.eql(u8, binding orelse "", approval))
+            {
+                s.issues.insert(.review);
+                continue;
+            }
+            if (decision) |a| {
+                const ref = Record.Standing.pin(instruction orelse "") orelse return s.issues.insert(.review);
+                if (!mem.eql(u8, ref.id, link.target) or !mem.eql(u8, ref.revision, approval)) return s.issues.insert(.review);
+                try s.fallbacks.append(arena, .{ .rule = id, .action = a.id, .base = link.target, .approval = approval });
+            } else try s.overridden.put(arena, link.target, {});
+        }
+        if (!exception and decision != null) s.issues.insert(if (candidate.lifecycle == .paused) .paused else .withdrawn);
+    }
+};
+
 pub fn evaluate(arena: mem.Allocator, query: Query, input: Replacements.Records) !Resolution {
     const records = try ordered(arena, input);
     const history = try Replacements.fromRecords(arena, records);
     var candidates: std.StringArrayHashMapUnmanaged(Candidate) = .empty;
-    var overridden: std.StringHashMapUnmanaged(void) = .empty;
+    var selection: Selection = .{};
     for (records.values()) |record| {
         if (record.summary.type != .rule and record.summary.type != .fact) continue;
         if (!mem.eql(u8, record.subject orelse "", query.subject)) continue;
         const candidate = Candidate.assess(record, history, query.conditions);
         try candidates.put(arena, record.summary.id, candidate);
-        if (record.summary.type != .rule or candidate.lifecycle != .current or candidate.applicability != .matches) continue;
-        for (record.links) |link| {
-            if (link.kind != .EXTENDS) continue;
-            const target = records.get(link.target) orelse continue;
-            if (record.domain().overrides(target.domain())) try overridden.put(arena, link.target, {});
-        }
+        try selection.consider(arena, candidate, records, history);
     }
     for (candidates.values()) |*candidate| {
-        if (candidate.lifecycle == .current and overridden.contains(candidate.record.summary.id)) candidate.lifecycle = .overridden;
+        if (candidate.lifecycle == .current and selection.overridden.contains(candidate.record.summary.id)) candidate.lifecycle = .overridden;
     }
     return .{
         .subject = query.subject,
-        .outcome = try decide(arena, candidates.values(), query.conditions),
+        .outcome = try decide(arena, candidates.values(), query.conditions, selection),
         .history = history,
         .candidates = candidates,
     };
 }
 
-fn decide(arena: mem.Allocator, candidates: []const Candidate, conditions: []const model.Condition) !Outcome {
+fn decide(arena: mem.Allocator, candidates: []const Candidate, conditions: []const model.Condition, selection: Selection) !Outcome {
     var ids: std.ArrayList(Str) = .empty;
     var missing: std.StringArrayHashMapUnmanaged(void) = .empty;
     var data: ?model.Data = null;
     var conflict = false;
     for (candidates) |candidate| {
         const record = candidate.record;
-        if (candidate.lifecycle != .current or record.summary.type != .rule) continue;
+        if (!candidate.participates()) continue;
         switch (candidate.applicability) {
             .changed => {},
             .unknown => for (record.conditions) |condition| {
@@ -112,6 +167,7 @@ fn decide(arena: mem.Allocator, candidates: []const Candidate, conditions: []con
                     try missing.put(arena, condition.name, {});
             },
             .matches => {
+                if (candidate.lifecycle != .current) continue;
                 const value = record.content.data;
                 if (data) |prior| {
                     if (!mem.eql(u8, prior.bytes, value.bytes)) conflict = true;
@@ -120,9 +176,20 @@ fn decide(arena: mem.Allocator, candidates: []const Candidate, conditions: []con
             },
         }
     }
+    if (selection.issues.contains(.conflict)) return .{ .conflict = missing.keys() };
+    const blocked = selection.issues.contains(.blocked);
+    for (selection.fallbacks.items) |fallback| {
+        if (selection.overridden.contains(fallback.base) or blocked) conflict = true;
+    }
+    if (blocked) return if (conflict) .{ .conflict = missing.keys() } else .blocked;
+    if (missing.count() != 0 and !conflict) return .{ .unknown = missing.keys() };
+    if (selection.issues.contains(.unavailable)) return .unavailable;
+    if (selection.issues.contains(.review)) return .review;
+    if (selection.issues.contains(.withdrawn)) return .withdrawn;
+    if (selection.issues.contains(.paused)) return .paused;
     if (conflict) return .{ .conflict = missing.keys() };
-    if (data == null or missing.count() != 0) return .{ .unknown = missing.keys() };
-    return .{ .resolved = .{ .data = data.?, .ids = ids.items } };
+    if (data == null) return .{ .unknown = missing.keys() };
+    return .{ .resolved = .{ .data = data.?, .ids = ids.items, .fallbacks = selection.fallbacks.items } };
 }
 
 test "canonical rule decisions survive reversed input, replacements, drafts and incomplete context" {
@@ -131,7 +198,7 @@ test "canonical rule decisions survive reversed input, replacements, drafts and 
     defer scratch.deinit();
     const arena = scratch.allocator();
     const header = "# Limit\n\n- TYPE: rule\n- CREATED: 2026-12-01T00:00:00.000Z\n- SUBJECT: send.limit\n";
-    const records = [_]Record{
+    var records = [_]Record{
         try .parse(arena, "000000000001", header ++ "- DATA: {\"max\":1}\n", null),
         try .parse(arena, "000000000002", header ++ "- DATA: {\"max\":8}\n- EXTENDS: 000000000001+supersedes\n", null),
         try .parse(arena, "000000000003", header ++ "- DATA: {\"max\":4}\n- CONTEXT: queue=fast\n- EXTENDS: 000000000002\n", null),
@@ -139,6 +206,11 @@ test "canonical rule decisions survive reversed input, replacements, drafts and 
         try .parse(arena, "000000000005", header ++ "- DATA: {\"max\": 4}\n- CONTEXT: queue=fast\n- EXTENDS: 000000000002\n", null),
         try .parse(arena, "000000000006", header ++ "- DATA: {\"max\":2}\n- CONTEXT: queue=fast\n- CONTEXT: driver=old\n", null),
     };
+    for ([_]usize{ 2, 4 }) |i| {
+        var approval = try Record.Timeline.creation(arena, records[i], "owner");
+        try approval.put(arena, "base.000000000002", try records[1].statementRevision(arena));
+        records[i] = try records[i].withAction(arena, approval);
+    }
     for ([_]bool{ false, true }) |reverse| {
         var input: Replacements.Records = .empty;
         for (0..records.len) |i| {

@@ -25,7 +25,12 @@ fn runTimeline(client: Session, args: *Args, out: Output) !void {
     const Timeline = Record.Timeline;
     var change: ?Timeline.Change = null;
     inline for (std.enums.values(@FieldType(Timeline.Change, "operation"))) |op| {
-        if (try args.once("--" ++ @tagName(op))) |target| {
+        const flag = "--" ++ @tagName(op);
+        const value: ?Str = if (op == .hold or op == .withdraw)
+            (if (args.remove(flag) != null) "" else null)
+        else
+            try args.once(flag);
+        if (value) |target| {
             if (change != null) return error.InvalidInput;
             change = .{ .operation = op, .target = target };
         }
@@ -34,6 +39,9 @@ fn runTimeline(client: Session, args: *Args, out: Output) !void {
         const revision = lorebin.commands.revision(try args.once("--revision"));
         edit.data = try args.once("--data");
         edit.note = try args.once("--note");
+        edit.assessment = try args.once("--assessment");
+        edit.fallback = try args.once("--fallback");
+        edit.reason = try args.once("--reason");
         edit.changed = try args.once("--changed");
         if (edit.operation == .plan) spelling.checkPlan(client.state.project, edit.target, edit.changed) catch {};
         edit.closed = try args.once("--closed");
@@ -41,7 +49,10 @@ fn runTimeline(client: Session, args: *Args, out: Output) !void {
         if (try args.once("--outcome")) |name| edit.outcome = std.meta.stringToEnum(Timeline.Outcome, name) orelse return error.InvalidInput;
         const context = if (edit.operation == .start) try arguments.currentConditions(args, arena) else &.{};
         break :blk try client.mutate(.{ .change_action = .{ .id = try args.one(), .revision = revision, .context = context, .change = edit.* } });
-    } else try client.query(.{ .timeline = .{ .id = try args.one() } });
+    } else blk: {
+        const context = try arguments.currentConditions(args, arena);
+        break :blk try client.query(.{ .timeline = .{ .id = try args.one(), .context = context } });
+    };
     if (change != null) {
         if (out.json) return out.result(.{ .id = reply.id, .record = reply.record });
         return out.printId(reply.id.?);
@@ -51,12 +62,24 @@ fn runTimeline(client: Session, args: *Args, out: Output) !void {
     if (reply.attempt) |lease| timeline.claim = .{ .id = lease.id, .actor = lease.actor, .expires = lease.expires };
     if (out.json) {
         const actions = try @import("access.zig").actions(client.init, reply.actions);
-        return out.result(.{ .memory_id = timeline.memory_id, .revision = timeline.revision, .statement = timeline.statement, .record_revision = rec.summary.revision, .disposition = rec.summary.disposition, .actions = timeline.actions, .claim = timeline.claim, .available_actions = actions.available_actions, .blocked_actions = actions.blocked_actions });
+        return out.result(.{
+            .memory_id = timeline.memory_id,
+            .revision = timeline.revision,
+            .statement = timeline.statement,
+            .record_revision = rec.summary.revision,
+            .disposition = rec.summary.disposition,
+            .assessments = reply.assessments,
+            .actions = timeline.actions,
+            .claim = timeline.claim,
+            .available_actions = actions.available_actions,
+            .blocked_actions = actions.blocked_actions,
+        });
     }
     const w = out.term.writer;
     if (timeline.claim) |lease| {
         if (out.quiet) try out.printId(lease.id) else try w.print("{s}  [present]  claim · {s}\n", .{ lease.id, lease.actor });
     }
+    var assessments = reply.assessments;
     for (timeline.actions) |a| {
         if (out.quiet) {
             try out.printId(a.id);
@@ -74,8 +97,16 @@ fn runTimeline(client: Session, args: *Args, out: Output) !void {
             .closed => |id| try w.print(" · after {s} closes", .{id}),
         };
         if (a.due) |due| try w.print(" · due {s}", .{due});
-        if (eq(a.action, "close")) {
-            if (a.get("result")) |result| try w.print(" · result {s}", .{result});
+        if (assessments.len > 0 and eq(assessments[0].id, a.id)) {
+            const row = assessments[0];
+            assessments = assessments[1..];
+            try w.print(" · {t} · {s} · {t}", .{ row.judgment, std.mem.sliceTo(row.note, '@'), row.standing });
+            if (row.applicability) |scope| try w.print(" · {t}", .{scope});
+        }
+        if (Record.Standing.protected(a.action) or eq(a.action, "close")) {
+            for ([_]Str{ "assessment", "hold", "fallback", "result", "reason" }) |key| {
+                if (a.get(key)) |v| try w.print(" · {s} {s}", .{ key, v });
+            }
         }
         if (a.completed == null and !eq(a.revision, timeline.revision)) try w.writeAll(" · content changed");
         try w.writeByte('\n');

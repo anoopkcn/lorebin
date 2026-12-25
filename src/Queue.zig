@@ -57,6 +57,7 @@ fn read(s: State, registry: ?Registry, actor: Principal, selection: Command.Quer
             return .{
                 .id = id,
                 .body = rec.text,
+                .assessments = try @import("storage/Decisions.zig").assessments(p, rec, r.context),
                 .record = rec.summary,
                 .attempt = active,
                 .actions = try Tasks.actions(s, actor, rec, active),

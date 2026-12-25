@@ -278,8 +278,10 @@ second=$("$bin" add 'Repeat measurement' --type note --slug repeat --link peak -
 "$bin" link small batches >/dev/null
 "$bin" resolve csv --context ram=low --json | jq -e '.result | .status=="resolved" and .data.limit==100' >/dev/null
 "$bin" edit batches --context ram=low >/dev/null
-"$bin" resolve csv --context ram=low --json | jq -e '.result.status=="conflict"' >/dev/null
+"$bin" resolve csv --context ram=low --json | jq -e '.result.status=="review"' >/dev/null
 "$bin" edit batches --remove-context ram >/dev/null
+"$bin" resolve csv --context ram=low --json | jq -e '.result.status=="review"' >/dev/null
+"$bin" edit small --title 'Approve the 100 row limit again' >/dev/null
 "$bin" resolve csv --context ram=low --json | jq -e '.result | .status=="resolved" and .data.limit==100' >/dev/null
 "$bin" show batches --trace --relation extends --json | jq -e '.result.matches | length==2 and .[1].record.slug=="small"' >/dev/null
 

@@ -295,13 +295,15 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
     };
     if (view == .full) {
         if (out.json) {
+            var timeline = try Record.Timeline.fromRecord(arena, record);
+            if (options.revision == null or record.summary.type != .fact) timeline.assessments = try lorebin.storage.assessments(project, record, &.{});
             return out.result(.{
                 .record = record.summary,
                 .memory = try record.memory(arena),
                 .attempt = attempt,
                 .available_actions = actions.available_actions,
                 .blocked_actions = actions.blocked_actions,
-                .timeline = try Record.Timeline.fromRecord(arena, record),
+                .timeline = timeline,
                 .subject = record.subject,
                 .conditions = record.conditions,
                 .content = record.content,

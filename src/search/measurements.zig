@@ -74,7 +74,7 @@ fn candidates(p: Project, q: Query) ![]const Str {
     var ids: std.ArrayList(Str) = .empty;
     while (try sqlite.step(stmt)) {
         const id = try sqlite.column(stmt, 0);
-        if (replacements.forId(id).len == 0) try ids.append(p.arena, try p.arena.dupe(u8, id));
+        if (replacements.isLatest(id)) try ids.append(p.arena, try p.arena.dupe(u8, id));
     }
     return ids.items;
 }
@@ -93,7 +93,7 @@ pub fn read(p: Project, q: Query) !Result {
     var ambiguous = false;
     for (ids) |id| {
         const rec = try p.read(id);
-        if (rec.summary.type != .note or !eq(rec.subject orelse "", q.subject) or model.compare(q.conditions, rec.conditions) != .matches) continue;
+        if (rec.summary.type != .note or rec.summary.disposition != null or !eq(rec.subject orelse "", q.subject) or model.compare(q.conditions, rec.conditions) != .matches) continue;
         const obs = rec.content.execution;
         if (!eq(obs.run orelse "", q.run) or !eq(obs.producer orelse "", q.producer)) continue;
         const event = obs.event orelse continue;

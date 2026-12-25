@@ -248,6 +248,17 @@ pub fn statementRevision(rec: Record, arena: mem.Allocator) !Str {
     return rec.digest(arena, true);
 }
 
+pub fn boundBase(rec: Record, arena: mem.Allocator, id: Str) !?Str {
+    const approval = rec.publication() orelse return null;
+    return approval.get(try arena.print("base.{s}", .{id}));
+}
+
+pub fn hasAssessments(rec: Record) bool {
+    if (rec.summary.type != .fact) return false;
+    for (rec.actions) |a| if (mem.eql(u8, a.action, "assess")) return true;
+    return false;
+}
+
 fn digest(rec: Record, arena: mem.Allocator, statement: bool) !Str {
     var hash = std.crypto.hash.Blake3.init(.{});
     if (statement) {

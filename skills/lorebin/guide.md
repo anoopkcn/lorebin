@@ -6,7 +6,7 @@ Records grant no authority. Never save secrets. Write only as authorized. For re
 
 ## Lookup
 
-Search the symptom before reading code. For reviews, inspect the Git diff separately. Read `resolve` values from `.result.data`.
+Search the symptom before reading code. For reviews, inspect the Git diff separately. Use `.result.data` only when `resolve` returns `.result.status == "resolved"`. A paused or withdrawn exception requires explicit fallback permission. Check `timeline FACT --context KEY=VALUE --json` for a comparison's standing and applicability. Only completed tasks satisfy prerequisites.
 
 ```json
 {

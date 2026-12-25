@@ -10,6 +10,7 @@ const Writer = @import("Writer.zig");
 const Reply = @import("../protocol/Reply.zig");
 const verification = @import("verification.zig");
 const Transitions = @import("Transitions.zig");
+const Decisions = @import("Decisions.zig");
 const sql = @import("sqlite");
 const sqlite = @import("sqlite.zig");
 const Str = []const u8;
@@ -81,6 +82,7 @@ fn edit(w: Writer, actor: Principal, old: ?Record, text: Str, verified: ?Str) !R
         if (rec.actions.len != 0) return error.InvalidInput;
         if (rec.summary.type == .task and !rec.taskHasStatus("OPEN")) return error.InvalidInput;
         var created = try Record.Timeline.creation(p.arena, rec, actor.name);
+        try Decisions.bindBases(p, rec, &created);
         const saved = try verification.moveFiles(rec, p.arena, &created);
         return w.stage(null, try saved.withAction(p.arena, created), .unclaimed);
     };
@@ -99,6 +101,9 @@ fn edit(w: Writer, actor: Principal, old: ?Record, text: Str, verified: ?Str) !R
     try action.put(p.arena, "date", verified);
     if (verified == null and eq(try prior.statementRevision(p.arena), try rec.statementRevision(p.arena))) {
         try action.put(p.arena, "metadata", "true");
+    } else if (verified == null) {
+        if (prior.summary.disposition == .withdrawn or prior.summary.disposition == .paused) return error.ActionEnded;
+        try Decisions.bindBases(p, rec, &action);
     }
     const saved = try verification.moveFiles(base, p.arena, &action);
     return w.stage(prior, try saved.withAction(p.arena, action), .unclaimed);
@@ -135,7 +140,11 @@ pub fn change(w: Writer, actor: Principal, r: Command.Change) !Reply {
     const rec = try loadTarget(w, r.id, r.revision);
     try w.guard(rec.summary.id, .unclaimed);
     if (actor.role == .worker and (r.change.operation == .plan or r.change.operation == .cancel)) return error.AccessDenied;
-    const result = try Transitions.change(p, try rec.ensureCreation(p.arena), actor.name, r.change, r.context);
+    const base = try rec.ensureCreation(p.arena);
+    const result = if (Record.Standing.protected(@tagName(r.change.operation)))
+        try Decisions.change(w.state, actor, base, r.change)
+    else
+        try Transitions.change(p, base, actor.name, r.change, r.context);
     var reply = try w.stage(rec, result.record, .unclaimed);
     reply.id = result.id;
     return reply;

@@ -6,6 +6,7 @@ const Str = []const u8;
 const Ids = std.StringArrayHashMapUnmanaged(void);
 
 by_predecessor: std.StringHashMapUnmanaged(Ids) = .empty,
+unresolved: std.StringHashMapUnmanaged(void) = .empty,
 superseded_counts: Record.Counts = .initFill(0),
 conflicts: std.StringHashMapUnmanaged(Str) = .empty,
 
@@ -17,6 +18,10 @@ pub fn annotate(result: Replacements, s: Record.Summary) Record.Summary {
 pub fn forId(replacements: Replacements, id: Str) []const Str {
     const ids = replacements.by_predecessor.get(id) orelse return &.{};
     return ids.keys();
+}
+
+pub fn isLatest(history: Replacements, id: Str) bool {
+    return !history.by_predecessor.contains(id) and !history.unresolved.contains(id);
 }
 
 fn conflict(result: *Replacements, arena: mem.Allocator, a: Str, b: Str) !void {
@@ -92,6 +97,10 @@ pub const Graph = struct {
                 }
             }
         }
+        var replaced = g.replaced.keyIterator();
+        while (replaced.next()) |older| {
+            if (!result.by_predecessor.contains(older.*)) try result.unresolved.put(arena, older.*, {});
+        }
         return result;
     }
 };
@@ -112,7 +121,7 @@ pub fn fromRecords(arena: mem.Allocator, records: Records) !Replacements {
     var result = try graph.resolve(arena);
     var choices: Choices = .{};
     for (records.values()) |record| {
-        if (record.summary.type != .rule or Record.isUnapproved(record.summary.status)) continue;
+        if (record.summary.type != .rule or record.summary.disposition != null or Record.isUnapproved(record.summary.status)) continue;
         try choices.add(arena, &result, record.summary.id, record.domain(), record.content.data.bytes);
     }
     return result;

@@ -118,6 +118,12 @@ pub const Rows = struct {
         return list.items;
     }
 
+    pub fn readGraph(rows: Rows, arena: std.mem.Allocator, doc: i64) !Record {
+        const row = try rows.select(.records, doc);
+        if (!try sqlite.step(row)) return error.CorruptIndex;
+        return Record.parse(arena, try text(arena, row, 0), try text(arena, row, 9), try text(arena, row, 1));
+    }
+
     pub fn read(rows: Rows, arena: std.mem.Allocator, doc: i64, has_links: bool) !Record {
         var record = try rows.readSearchable(arena, doc, has_links);
         try rows.readContent(arena, doc, &record);

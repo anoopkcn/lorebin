@@ -124,6 +124,7 @@ pub fn accept(w: Writer, actor: Principal, ref: Str, kind: ?Record.Kind) !Reply 
     try s.write("UPDATE proposals SET status='accepted',record=? WHERE id=?", .{ id, item.id });
     const accepted = try Record.parse(p.arena, id, text, null);
     var created = try Record.Timeline.creation(p.arena, accepted, actor.name);
+    try @import("Decisions.zig").bindBases(p, accepted, &created);
     try created.put(p.arena, "suggestion", item.id);
     try created.put(p.arena, "sender", item.actor);
     const saved = try accepted.withAction(p.arena, created);

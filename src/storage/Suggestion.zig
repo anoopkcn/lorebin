@@ -614,6 +614,7 @@ fn withOrigin(s: Suggestion, p: Project) !Suggestion {
 
 fn prepareMerge(s: Suggestion, r: Registry, p: Project, expected: Str, actor: ?Str) !Writer.Reservation {
     const record = try p.read(s.state.record_id.?);
+    if (record.summary.disposition == .paused or record.summary.disposition == .withdrawn) return error.ActionEnded;
     const plan = if (s.state.status == .pending)
         try s.preview(r, p, record)
     else
@@ -668,6 +669,7 @@ fn recordAcceptance(s: Suggestion, p: Project, rec: Record, actor: ?Str, merge: 
     else
         .{ .project_id = s.state.sender, .name = s.sender_name, .record_id = s.source };
     try event.put(p.arena, "suggestion", s.id);
+    try @import("Decisions.zig").bindBases(p, rec, &event);
     return rec.withAction(p.arena, event);
 }
 

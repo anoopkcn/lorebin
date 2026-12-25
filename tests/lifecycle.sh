@@ -156,6 +156,15 @@ author timeline "$socket_fact" --start "$plan" --tool zig=0.18.0 >/dev/null
 reject 1 reviewer timeline "$socket_fact" --cancel "$plan"
 author timeline "$socket_fact" --complete "$plan" --outcome failed >/dev/null
 host timeline "$socket_fact" --json | jq -e '.result.actions[-1] | .completed.actor=="alice" and .completed.outcome=="failed"' >/dev/null
+sample=$(host add "Socket smoke test" --type note --context tool.zig=0.17.1)
+policy=$(host add "Use sockets" --type rule --subject client.socket --data '{"enabled":true}')
+judgment=$(author timeline "$socket_fact" --assess consistent --note "$sample")
+reviewer timeline "$socket_fact" --json | jq -e --arg j "$judgment" '.result.assessments[0] | .id==$j and .standing=="current" and .applicability=="here"' >/dev/null
+reject 1 reviewer timeline "$socket_fact" --withdraw --assessment "$judgment"
+reject 1 author timeline "$sample" --withdraw
+reject 1 author timeline "$policy" --hold
+author timeline "$socket_fact" --withdraw --assessment "$judgment" >/dev/null
+host timeline "$socket_fact" --json | jq -e '.result.assessments[0].standing=="withdrawn"' >/dev/null
 task=$(host add "Load config" --slug config --tag cfg --review both --require-check)
 dependent=$(host add "Start CLI" --requires config)
 implementation=$(author claim --tag cfg)

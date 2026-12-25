@@ -102,7 +102,7 @@ pub const Suggestions = struct {
 };
 pub const History = struct { id: Str, revision: ?Revision = null, compact: bool = false };
 pub const Query = union(enum) {
-    timeline: struct { id: Str },
+    timeline: struct { id: Str, context: []const Record.model.Condition = &.{} },
     inspect: struct { id: Str },
     history: History,
     overview: Overview,

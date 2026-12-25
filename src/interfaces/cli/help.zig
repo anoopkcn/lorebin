@@ -678,7 +678,15 @@ pub fn command(cmd: Command) Page {
             \\  lorebin list --inbox
             \\  lorebin list --outbox --all
         ),
-        .timeline => page("Read a memory's timeline or manage a planned action.", "timeline ID", &.{
+        .timeline => page("Read a timeline, record a decision or manage a plan.", "timeline ID", &.{
+            .{ "--assess JUDGMENT", "Record consistent, contrary or inconclusive" },
+            .{ "--note NOTE", "Cite a note with --assess or --complete" },
+            .{ "--withdraw", "Withdraw a note, fact, rule or assessment" },
+            .{ "--assessment ACTION", "Withdraw only this assessment on the fact" },
+            .{ "--hold", "Pause an active rule" },
+            .{ "--fallback block|BASE", "Block selection or allow a base approval" },
+            .{ "--release HOLD", "Release the rule's exact open hold" },
+            .{ "--reason TEXT", "Explain the decision" },
             .{ "--verify", "Record a check you just ran for this revision" },
             .{ "--input PATH", "Record an input file with --verify (repeatable)" },
             .{ "--plan NAME", "Plan an action, such as verify" },
@@ -686,12 +694,11 @@ pub fn command(cmd: Command) Page {
             .{ "--closed TASK", "Wait for closure, including cancellation" },
             .{ "--due DATE", "Set YYYY-MM-DD or a UTC timestamp" },
             .{ "--start ACTION", "Start a planned action by its ID" },
-            .{ "--context KEY=VALUE", "Supply current conditions for a start" },
+            .{ "--context KEY=VALUE", "Set conditions for a query or start" },
             .{ "--tool NAME=VERSION", "Supply a tool version" },
             .{ "--dependency NAME=VERSION", "Supply a dependency version" },
             .{ "--complete ACTION", "Finish an action you started" },
             .{ "--outcome " ++ commands.choicesExcept(Record.Timeline.Outcome, "|", .cancelled), "Set the outcome with --complete (default succeeded)" },
-            .{ "--note NOTE", "Cite a note at its current revision with --complete" },
             .{ "--cancel ACTION", "Cancel an unfinished action" },
             .{ "--data JSON", "Add a JSON object when planning or completing" },
             .{ "--revision HASH", "Require this record revision" },
@@ -699,6 +706,17 @@ pub fn command(cmd: Command) Page {
             \\The timeline shows past, present and future actions. Use --plan
             \\with an action name. Use the returned action ID with --start,
             \\--complete or --cancel. Cancellation sets the outcome to cancelled.
+            \\
+            \\An assessment identifies both statements. With --assess, use
+            \\--note NOTE@HASH to require the note's record revision.
+            \\Use --withdraw --assessment ACTION to retract one judgment.
+            \\Only an owner can hold, release or withdraw a rule. On a held
+            \\or withdrawn exception, omitting --fallback requires review.
+            \\
+            \\  lorebin timeline FACT --assess contrary --note NOTE
+            \\  lorebin timeline FACT --context site=studio
+            \\  lorebin timeline RULE --hold --fallback block
+            \\  lorebin timeline RULE --release HOLD
             \\
             \\Use --verify after running a check yourself. Supply the inputs,
             \\tools and dependency versions again. Lorebin records the current
@@ -740,6 +758,8 @@ pub fn command(cmd: Command) Page {
             \\Missing context can make the answer unknown.
             \\Check Missing context (.result.missing in JSON) for condition names.
             \\Resolve each context separately. Conflicts and unknowns supply no value.
+            \\Paused or withdrawn exceptions need explicit fallback permission.
+            \\A changed base approval requires review. Only resolved returns data.
             \\Matching rules must agree on the whole object. Key order is ignored.
             \\Use --tool NAME=VERSION or --dependency NAME=VERSION to compare checks.
             \\  lorebin resolve sender.batch_size --context driver=2 --context lane=priority

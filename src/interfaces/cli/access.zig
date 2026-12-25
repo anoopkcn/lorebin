@@ -31,6 +31,10 @@ pub const Write = enum {
     @"timeline.start",
     @"timeline.complete",
     @"timeline.cancel",
+    @"timeline.assess",
+    @"timeline.hold",
+    @"timeline.release",
+    @"timeline.withdraw",
     @"timeline.verify",
     @"project.init",
     @"project.join",
@@ -53,8 +57,9 @@ pub const Write = enum {
     sync,
 
     pub fn revision(op: Write) bool {
+        if (std.mem.startsWith(u8, @tagName(op), "timeline.")) return true;
         return switch (op) {
-            .edit, .@"edit.draft", .link, .unlink, .remove, .reopen, .finish, .@"timeline.verify", .@"timeline.plan", .@"timeline.start", .@"timeline.complete", .@"timeline.cancel" => true,
+            .edit, .@"edit.draft", .link, .unlink, .remove, .reopen, .finish => true,
             else => false,
         };
     }

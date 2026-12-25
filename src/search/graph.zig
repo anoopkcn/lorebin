@@ -27,7 +27,11 @@ pub const Context = struct {
         for (bases, candidates) |*base, candidate| base.* = try .fromRecord(arena, candidate.record.*);
         const checks = try evidence.assess(context.project, context.env, bases, context.comparison);
         const nodes = try arena.alloc(Node, candidates.len);
-        for (nodes, candidates, checks) |*node, candidate, check| node.* = Node.init(candidate, history, check);
+        var reader: @import("../storage/Decisions.zig").Reader = .{ .project = context.project };
+        for (nodes, candidates, checks) |*node, candidate, check| {
+            node.* = Node.init(candidate, history, check);
+            node.assessments = try reader.read(candidate.record.*, context.conditions);
+        }
         return nodes;
     }
 };
@@ -45,6 +49,7 @@ pub const Node = struct {
     links: []const Record.Link,
     applicability: model.Applicability,
     check: evidence.Assessment,
+    assessments: []const Record.Standing.Assessment = &.{},
     summary: ?Str,
     superseded_by: []const Str,
     lifecycle: Rules.Lifecycle,
@@ -101,16 +106,18 @@ pub const Result = struct {
 
 pub const Choice = struct {
     subject: Str,
-    status: enum { resolved, unknown, conflict } = .unknown,
+    status: Rules.Status = .unknown,
+    fallbacks: []const Rules.Fallback = &.{},
     data: ?model.Data = null,
     ids: []const Str = &.{},
     missing: []const Str = &.{},
 
     fn fromRules(rules: Rules) Choice {
         return switch (rules.outcome) {
-            .resolved => |decision| .{ .subject = rules.subject, .status = .resolved, .data = decision.data, .ids = decision.ids },
+            .resolved => |decision| .{ .subject = rules.subject, .status = .resolved, .data = decision.data, .ids = decision.ids, .fallbacks = decision.fallbacks },
             .unknown => |missing| .{ .subject = rules.subject, .status = .unknown, .missing = missing },
             .conflict => |missing| .{ .subject = rules.subject, .status = .conflict, .missing = missing },
+            else => .{ .subject = rules.subject, .status = std.meta.activeTag(rules.outcome) },
         };
     }
 };

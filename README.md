@@ -42,7 +42,7 @@ If you cloned a project that already has a `.lorebin/` directory, run `lorebin s
 
 Use a **task** for something to do, a **note** for a single event or measurement, a **fact** for a conclusion or limit, and a **rule** for an approved choice. You can start with any type and link it to any other. All four can carry a message, structured data, context, evidence, links and a timeline.
 
-The [Temporal Memory Protocol v0.1 draft](spec/README.md) proposes how other tools can interpret the same memories over time. Its examples include behavior still under development in Lorebin.
+The [Temporal Memory Protocol v0.1 draft](spec/README.md) defines how tools interpret these memories over time. Lorebin implements [assessments, withdrawals, rule holds and task results](#review-evidence-and-decisions) for the current project view.
 
 ### Save a fact
 
@@ -180,6 +180,41 @@ Recording a check leaves planned actions open. Use `timeline ID --complete ACTIO
 The JSON response from `timeline ID` distinguishes three revisions. Use `.result.record_revision` with `--revision` to reject a write after any intervening change. The `revision` field tracks the content a plan was created for. The `statement` field identifies the published meaning. Tags, slugs and later checks preserve that identity. Changing a claim and then changing it back creates a fresh statement.
 
 Commit the Markdown records and `.lorebin/id` with your code. After a pull, run `lorebin sync` to refresh the search index. Git does not share claims between worktrees. To coordinate multiple workers, use the same `--root DIR` for their queue commands or [join one host](https://lorebin.io/docs/#shared).
+
+## Review evidence and decisions
+
+Record a measurement as a note. Put the judgment about it on the fact's timeline. For example, an export that took nine days contradicts a one-week limit.
+
+```sh
+fact=$(lorebin add "Exports take at most a week" --type fact --subject export.time --context site=studio)
+note=$(lorebin add "Export 24 took nine days" --type note --context site=studio)
+review=$(lorebin timeline "$fact" --assess contrary --note "$note")
+lorebin timeline "$fact" --context site=studio --json
+```
+
+Read `.result.assessments`. Each entry identifies both statements, the reviewer and a judgment of `consistent`, `contrary` or `inconclusive`. A current comparison reports whether it applies `here`, `elsewhere` or in an `unknown` scope. Revising, replacing or withdrawing either statement makes the comparison historical. If a reader lacks the observation, the standing can be `unavailable`. Check `reasons` to see what changed.
+
+Reviewers can retract their own comparison with `lorebin timeline "$fact" --withdraw --assessment "$review"`. Owners can retract any comparison. An editor or owner can withdraw a note or fact with `timeline ID --withdraw`. Use `--reason TEXT` to explain the decision.
+
+Evidence alone leaves the approved rule in force. A project owner can pause a rule and decide whether an exception may fall back to its base.
+
+```sh
+base=$(lorebin add "Keep originals for two weeks" --type rule --subject export.days --data '{"days":14}')
+rule=$(lorebin add "Keep studio originals for a week" --type rule --subject export.days --context site=studio --extends "$base" --data '{"days":7}')
+hold=$(lorebin timeline "$rule" --hold --fallback "$base" --reason "Review export 24")
+lorebin resolve export.days --context site=studio --json
+lorebin timeline "$rule" --release "$hold"
+```
+
+During the hold, `resolve` returns 14 days and identifies the authorizing action in `.result.fallbacks`. Releasing that exact hold restores seven days if the base approval is unchanged. Omitting `--fallback` requires review. Use `--fallback block` to prevent automatic selection even after the base changes. A substantive change to the base requires a fresh approval of the exception, even if the original value later returns. Only `.result.status == "resolved"` supplies a value.
+
+An owner can permanently withdraw the rule with `timeline RULE --withdraw`. A withdrawal during a hold supplies its own fallback instructions. Publish a successor with `--supersedes` to replace a withdrawn memory. Use `list --records --all` to include withdrawn, paused and superseded records.
+
+To check both sides of an assessment, pass `--revision HASH` for the fact and `--note NOTE@HASH` for the observation. Each hash is the corresponding `record_revision`. A stale hash rejects the write. For a rule, `--fallback BASE@STATEMENT` names the base approval bound to the exception. If that approval is obsolete, the hold still takes effect and resolution returns `review`.
+
+Historical `show --revision` reads retain the raw actions and return `null` for derived fact assessments because one record version cannot establish the project state at that time.
+
+Zig callers that switch on `Workflow.Phase` should handle `cancelled` and `unconfirmed`. Rule resolution can now return `paused`, `withdrawn`, `review`, `blocked` or `unavailable`. Callers that construct `Memory` or `Timeline` directly must supply the statement identity. Use `Record.memory` and `Timeline.fromRecord` to derive it from a record.
 
 ## Link memories and trace the impact of a change
 

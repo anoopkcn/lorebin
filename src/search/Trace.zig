@@ -92,7 +92,7 @@ const Indexed = struct {
         try sqlite.bind(store.lookup, 1, id);
         if (!try sqlite.step(store.lookup)) return error.MissingRecord;
         const record = try arena.create(Record);
-        record.* = try store.rows.read(arena, sql.sqlite3_column_int64(store.lookup, 0), true);
+        record.* = try store.rows.readGraph(arena, sql.sqlite3_column_int64(store.lookup, 0));
         return record;
     }
 };

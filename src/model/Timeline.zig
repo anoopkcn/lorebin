@@ -9,6 +9,7 @@ const Str = []const u8;
 
 memory_id: Str,
 statement: Str,
+assessments: ?[]const Record.Standing.Assessment = null,
 revision: Str,
 actions: []const Action,
 claim: ?Lease = null,
@@ -150,8 +151,11 @@ pub fn validDue(value: Str) bool {
 }
 
 pub const Change = struct {
-    operation: enum { plan, start, complete, cancel },
-    target: Str,
+    operation: enum { plan, start, complete, cancel, assess, withdraw, hold, release },
+    target: Str = "",
+    assessment: ?Str = null,
+    fallback: ?Str = null,
+    reason: ?Str = null,
     due: ?Str = null,
     changed: ?Str = null,
     closed: ?Str = null,
@@ -230,6 +234,7 @@ fn addData(a: *Action, arena: mem.Allocator, text: Str) !void {
 }
 
 pub fn prepare(arena: mem.Allocator, rec: Record, stamp: Stamp, id: Str, request: Change) !Pending {
+    if (Record.Standing.protected(@tagName(request.operation)) or request.fallback != null or request.reason != null or request.assessment != null) return error.InvalidInput;
     const actor = stamp.actor orelse return error.InvalidInput;
     const planning = request.operation == .plan;
     const completing = request.operation == .complete;
@@ -279,6 +284,7 @@ pub fn prepare(arena: mem.Allocator, rec: Record, stamp: Stamp, id: Str, request
 }
 
 pub fn managed(name: Str) bool {
+    if (Record.Standing.protected(name)) return true;
     for ([_]Str{ "create", "edit", "submit", "approve", "review_passed", "request_changes", "close", "reopen", "verified" }) |key| if (mem.eql(u8, name, key)) return true;
     return false;
 }

@@ -116,7 +116,8 @@ pub fn list(project: Project, filter: Filter) ![]const Record.Summary {
         var results: std.ArrayList(Record.Summary) = .empty;
         if (filter.counts_by_kind) |counts| counts.* = .initFill(0);
         for (catalog.records.values()) |record| {
-            if (filter.current_only and replacements.by_predecessor.contains(record.summary.id)) continue;
+            if (filter.current_only and (replacements.by_predecessor.contains(record.summary.id) or
+                (record.summary.type != .task and record.summary.disposition != null))) continue;
             if (filter.task_status) |status| {
                 if (record.summary.type == .task and !mem.eql(u8, record.summary.status.?, status)) continue;
             }
@@ -175,6 +176,15 @@ fn listRows(db: *sql.sqlite3, arena: mem.Allocator, filter: Filter) ![]const Rec
             const excluded = if (filter.current_only) replacements.superseded_counts.get(kind) else 0;
             counts.set(kind, total - excluded);
         }
+        if (filter.current_only) {
+            const inactive = try prepare(db, "SELECT id, kind FROM records WHERE kind != 'task' AND disposition IS NOT NULL");
+            defer _ = sql.sqlite3_finalize(inactive);
+            while (try step(inactive)) {
+                if (replacements.by_predecessor.contains(try column(inactive, 0))) continue;
+                const kind = std.meta.stringToEnum(Record.Kind, try column(inactive, 1)) orelse return error.CorruptIndex;
+                counts.getPtr(kind).* -= 1;
+            }
+        }
     }
     const blocked =
         \\EXISTS (
@@ -229,6 +239,7 @@ fn listRows(db: *sql.sqlite3, arena: mem.Allocator, filter: Filter) ![]const Rec
     while (results.items.len < limit and try step(stmt)) {
         const id = try column(stmt, 0);
         if (filter.current_only and replacements.by_predecessor.contains(id)) continue;
+        if (filter.current_only and try sqlite.optionalColumn(stmt, 8) != null and !mem.eql(u8, try column(stmt, 3), "task")) continue;
         const is_blocked = show_blocked and sql.sqlite3_column_int(stmt, 9) != 0;
         var workflow: ?Workflow = null;
         if (filter.needsWorkflow() and mem.eql(u8, try column(stmt, 3), "task")) {

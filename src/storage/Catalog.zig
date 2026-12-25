@@ -245,6 +245,8 @@ const Node = struct {
     domain: Record.Domain,
     choice: ?Str,
     unapproved: bool,
+    inactive: bool,
+    assessed: bool,
     from_suggestion: bool,
     slug: ?Str,
     slug_line: usize,
@@ -313,6 +315,8 @@ const Node = struct {
             .domain = try record.domain().copy(arena),
             .choice = if (record.summary.type == .rule and record.subject != null) try arena.dupe(u8, record.content.data.bytes) else null,
             .unapproved = Record.isUnapproved(record.summary.status),
+            .inactive = record.summary.disposition == .withdrawn or record.summary.disposition == .paused,
+            .assessed = record.hasAssessments(),
             .from_suggestion = record.suggestion != null,
             .slug = if (record.summary.slug) |slug| try arena.dupe(u8, slug) else null,
             .slug_line = record.slug_line,
@@ -449,28 +453,38 @@ const Visit = enum { unseen, visiting, finished };
 
 const Advice = struct {
     id: Str,
-    kind: enum { missing_evidence, untested_fact, missing_rationale, superseded_assumption, missing_result, contradiction, violation, unknown_field, different_data },
+    kind: enum { missing_evidence, untested_fact, contrary, unavailable, missing_rationale, superseded_assumption, missing_result, contradiction, violation, unknown_field, different_data },
     reason: Str,
     target: ?Str = null,
 };
 
-fn review(arena: mem.Allocator, records: Graph, history: Replacements) ![]const Advice {
+fn review(project: Project, records: Graph, history: Replacements) ![]const Advice {
+    const arena = project.arena;
+    var reader: @import("Decisions.zig").Reader = .{ .project = project, .history = history };
     var advice: std.ArrayList(Advice) = .empty;
     const Flags = struct {
-        supported: bool = false,
-        has_completed_test: bool = false,
+        has_evidence: bool = false,
+        tested: bool = false,
         is_test_task: bool = false,
         has_result_note: bool = false,
     };
     const flags = try arena.alloc(Flags, records.count());
     @memset(flags, .{});
     for (records.keys(), records.values(), 0..) |id, record, i| {
-        if (record.unapproved or history.forId(id).len != 0) continue;
+        if (record.unapproved or record.inactive or history.forId(id).len != 0) continue;
+        if (record.assessed) for (try reader.read(try project.read(id), &.{})) |row| {
+            const note = mem.sliceTo(row.note, '@');
+            if (row.standing == .unavailable) try advice.append(arena, .{ .id = id, .kind = .unavailable, .target = note, .reason = "Cannot establish whether the assessment is current" });
+            if (row.standing != .current or row.judgment == .inconclusive or row.applicability == .elsewhere) continue;
+            if (row.applicability == .here or record.domain.conditions.len == 0) flags[i].tested = true;
+            flags[i].has_evidence = true;
+            if (row.judgment == .contrary) try advice.append(arena, .{ .id = id, .kind = .contrary, .target = note, .reason = "A reviewer recorded a contrary observation. Check its scope." });
+        };
         for (record.links) |link| {
-            if (link.kind.isSource()) flags[i].supported = true;
+            if (link.kind.isSource()) flags[i].has_evidence = true;
             const j = records.getIndex(link.target) orelse continue;
             const other = &records.values()[j];
-            if (other.unapproved or i == j or record.domain.issue(link, other.domain) != null) continue;
+            if (other.unapproved or other.inactive or i == j or record.domain.issue(link, other.domain) != null) continue;
             if (link.kind == .SUPPORTS) {
                 if (link.properties.revision) |rev| if (!mem.eql(u8, rev, other.revision)) continue;
             }
@@ -486,9 +500,9 @@ fn review(arena: mem.Allocator, records: Graph, history: Replacements) ![]const 
                 if (!listed) try advice.append(arena, .{ .id = id, .kind = .contradiction, .reason = "Contradicts another current memory", .target = link.target });
             }
             switch (link.kind) {
-                .SUPPORTS => flags[j].supported = true,
+                .SUPPORTS => flags[j].has_evidence = true,
                 .TESTS => {
-                    if (record.completed) flags[j].has_completed_test = true;
+                    if (record.completed) flags[j].tested = true;
                 },
                 .PRODUCES => flags[i].has_result_note = true,
                 .SOURCE => if (record.report and record.domain.kind == .note and other.domain.kind == .task) {
@@ -502,11 +516,11 @@ fn review(arena: mem.Allocator, records: Graph, history: Replacements) ![]const 
         }
     }
     for (records.keys(), records.values(), flags) |id, record, flag| {
-        if (record.unapproved or history.forId(id).len != 0) continue;
+        if (record.unapproved or record.inactive or history.forId(id).len != 0) continue;
         switch (record.domain.kind) {
             .fact => {
-                if (!record.evidence and !flag.supported) try advice.append(arena, .{ .id = id, .kind = .missing_evidence, .reason = "Fact has no evidence section or supporting link" });
-                if (!record.verified and !flag.has_completed_test) try advice.append(arena, .{ .id = id, .kind = .untested_fact, .reason = "Fact has no recorded verification or completed test task" });
+                if (!record.evidence and !flag.has_evidence) try advice.append(arena, .{ .id = id, .kind = .missing_evidence, .reason = "Fact has no evidence section, supporting link or current comparison" });
+                if (!record.verified and !flag.tested) try advice.append(arena, .{ .id = id, .kind = .untested_fact, .reason = "Fact has no recorded verification, completed test task or comparison in scope" });
             },
             .rule => if (!record.rationale) try advice.append(arena, .{ .id = id, .kind = .missing_rationale, .reason = "Rule has no rationale section" }),
             .task => if (record.completed and flag.is_test_task and !record.has_result and !flag.has_result_note) try advice.append(arena, .{ .id = id, .kind = .missing_result, .reason = "Completed test task has no linked result note" }),
@@ -521,12 +535,12 @@ fn review(arena: mem.Allocator, records: Graph, history: Replacements) ![]const 
     }
     var defaults: std.StringHashMapUnmanaged(Str) = .empty;
     for (records.keys(), records.values()) |id, record| {
-        if (record.unapproved or history.forId(id).len != 0 or record.choice == null) continue;
+        if (record.unapproved or record.inactive or history.forId(id).len != 0 or record.choice == null) continue;
         const entry = try defaults.getOrPutValue(arena, record.domain.subject.?, id);
         if (record.precedes(records.get(entry.value_ptr.*).?)) entry.value_ptr.* = id;
     }
     for (records.keys(), records.values()) |id, record| {
-        if (record.unapproved or history.forId(id).len != 0 or record.choice == null) continue;
+        if (record.unapproved or record.inactive or history.forId(id).len != 0 or record.choice == null) continue;
         const target = defaults.get(record.domain.subject.?).?;
         const default = records.get(target).?;
         if (record.domain.same(default.domain) or record.extends(target) and record.domain.overrides(default.domain)) continue;
@@ -615,7 +629,7 @@ pub fn diagnose(refs: *Registry.References, include_advice: bool) !Report {
             const reason = try record.domain.exceptionIssue(try model.Data.parse(arena, record.choice.?), base.domain, try model.Data.parse(arena, base.choice.?), arena) orelse continue;
             try issues.append(arena, .at(record, link, reason));
         };
-        try choices.add(arena, &replacements, id, record.domain, record.choice orelse continue);
+        if (!record.inactive) try choices.add(arena, &replacements, id, record.domain, record.choice orelse continue);
     }
     for (records.keys()) |id| {
         const other = replacements.conflicts.get(id) orelse continue;
@@ -645,7 +659,7 @@ pub fn diagnose(refs: *Registry.References, include_advice: bool) !Report {
             if (mark == .unseen) try visit(arena, records, i, kind, marks, &issues);
         }
     }
-    return .{ .issues = issues.items, .advice = if (include_advice) try review(arena, records, replacements) else &.{} };
+    return .{ .issues = issues.items, .advice = if (include_advice) try review(refs.local, records, replacements) else &.{} };
 }
 
 fn visit(arena: mem.Allocator, records: Graph, i: usize, kind: Cycle, marks: []Visit, issues: *std.ArrayList(Problem)) !void {

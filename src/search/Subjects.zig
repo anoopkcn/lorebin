@@ -33,7 +33,7 @@ fn indexed(db: *sql.sqlite3, arena: mem.Allocator, query: Subjects) !Catalog {
     var found = Catalog{ .arena = arena };
     while (try sqlite.step(statement)) {
         const record = try arena.create(Record);
-        record.* = try rows.read(arena, sql.sqlite3_column_int64(statement, 0), true);
+        record.* = try rows.readGraph(arena, sql.sqlite3_column_int64(statement, 0));
         try found.records.put(arena, record.summary.id, record);
     }
     return found;

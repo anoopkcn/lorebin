@@ -48,7 +48,7 @@ pub fn read(db: *sql.sqlite3, arena: mem.Allocator) !Replacements {
     const stmt = try sqlite.prepare(db,
         \\SELECT r.doc, r.id, r.status, r.subject, p.value FROM records r
         \\JOIN properties p ON p.doc = r.doc AND p.name = 'DATA'
-        \\WHERE +r.kind = 'rule' AND r.subject IN (
+        \\WHERE +r.kind = 'rule' AND r.disposition IS NULL AND r.subject IN (
         \\  SELECT subject FROM records WHERE +kind = 'rule' AND subject IS NOT NULL
         \\  GROUP BY subject HAVING count(*) > 1
         \\) ORDER BY r.id

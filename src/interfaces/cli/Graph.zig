@@ -19,6 +19,10 @@ fn printNode(node: Node, arena: mem.Allocator, list: *List) !void {
     }
     try list.field("State", try arena.print("{t}, {t}", .{ node.lifecycle, node.applicability }));
     try list.assessment(arena, node.check);
+    for (node.assessments) |row| {
+        const scope = if (row.applicability) |value| try arena.print(", {t}", .{value}) else "";
+        try list.field("Assessment", try arena.print("{t} ({t}{s}) by {s} on {s}", .{ row.judgment, row.standing, scope, row.reviewer, mem.sliceTo(row.note, '@') }));
+    }
     try list.replacements(node.superseded_by);
     try list.links(arena, node.links);
 }
@@ -173,13 +177,18 @@ fn printChoice(result: graph.Choice, arena: mem.Allocator, list: *List) !void {
     try heading.item(result.subject, @tagName(result.status), switch (result.status) {
         .resolved => .green,
         .unknown => .dim,
-        .conflict => .yellow,
+        else => .yellow,
     }, if (result.data) |d| d.bytes else null);
     if (result.missing.len != 0) try list.warningField("Missing context", try mem.join(arena, ", ", result.missing), null);
     switch (result.status) {
-        .resolved => {},
+        .resolved => for (result.fallbacks) |f| try list.field("Fallback", try arena.print("{s} authorized by {s} on {s}", .{ f.base, f.action, f.rule })),
         .unknown => if (result.missing.len == 0) try list.field("Reason", "No approved rule applies."),
         .conflict => try list.warningField("Reason", "Applicable rules disagree. No value selected.", null),
+        .paused => try list.warningField("Reason", "The applicable rule is on hold.", null),
+        .withdrawn => try list.warningField("Reason", "The applicable approval was withdrawn.", null),
+        .review => try list.warningField("Reason", "Review the exception and its base approval.", null),
+        .blocked => try list.warningField("Reason", "A rule explicitly blocks automatic selection.", null),
+        .unavailable => try list.warningField("Reason", "The base approval is unavailable.", null),
     }
     list.started = true;
     list.spaced = true;
