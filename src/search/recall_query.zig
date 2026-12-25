@@ -282,15 +282,29 @@ fn namedTarget(terms: []const Query.Term) u64 {
     return @as(u64, 3) << @intCast(terms.len - 2);
 }
 
+fn startsListItem(line: Str) bool {
+    const marker = line[0 .. mem.findAny(u8, line, " \t") orelse line.len];
+    if (marker.len == 1) return mem.findScalar(u8, "-*+", marker[0]) != null;
+    return marker.len > 1 and marker[marker.len - 1] == ')' and
+        mem.findNone(u8, marker[0 .. marker.len - 1], "0123456789") == null;
+}
+
 fn mentionsTarget(candidate: *const Candidate, target: u64) bool {
     const record = candidate.source.loaded;
     const loc = candidate.locations;
     if (loc.wordsIn(record.summary.title).mask & target == target) return true;
     for (record.sections) |section| {
         if (loc.wordsIn(section.heading).mask & target == target) return true;
-        var sentences = mem.tokenizeAny(u8, section.text, ".!?\n");
-        while (sentences.next()) |text| {
-            if (loc.wordsIn(text).mask & target == target) return true;
+        var sentences = mem.tokenizeAny(u8, section.text, ".!?");
+        while (sentences.next()) |sentence| {
+            var words: u64 = 0;
+            var lines = mem.splitScalar(u8, sentence, '\n');
+            while (lines.next()) |line| {
+                const text = mem.trimStart(u8, line, " \t\r");
+                if (text.len == 0 or startsListItem(text)) words = 0;
+                words |= loc.wordsIn(text).mask;
+                if (words & target == target) return true;
+            }
         }
     }
     return false;

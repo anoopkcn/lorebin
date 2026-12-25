@@ -631,3 +631,20 @@ exporter=$("$bin" add 'Inventory export' --type note --message 'Use --inventory 
     .result | .weak and .matches[0].record.id==$id' >/dev/null
 "$bin" recall 'Can I export the shelf inventory using JSON only?' --json | jq -e --arg id "$exporter" '
     .result | (.weak | not) and .matches[0].record.id==$id' >/dev/null
+
+catalog=$("$bin" add 'Catalog snapshot' --type fact --message '## Export options
+
+Use the nightly export command to save the catalog snapshot as JSON
+Lines.')
+question='Can I export the catalog snapshot as JSON Lines?'
+for mode in '' --expand; do
+    "$bin" recall --local $mode "$question" --json | jq -e --arg id "$catalog" '
+        .result | (.weak | not) and (.unmatched | length)==0 and .matches[0].record.id==$id' >/dev/null
+    "$bin" recall --local $mode "$question" >output
+    if grep -q '^Weak matches: ' output; then exit 1; fi
+done
+for examples in 'JSON.\nLines are numbered.' 'JSON\n\nLines are numbered.' '- JSON\n- Lines are numbered' '1) JSON\n2) Lines are numbered'; do
+    "$bin" edit "$catalog" --replace 'Export options' --message "$(printf '%b' "$examples")" >/dev/null
+    "$bin" recall --local "$question" --json | jq -e --arg id "$catalog" '
+        .result | .weak and (.unmatched | length)==0 and .matches[0].record.id==$id' >/dev/null
+done
