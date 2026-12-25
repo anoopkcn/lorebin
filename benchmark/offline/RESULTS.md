@@ -1,6 +1,6 @@
 # Offline benchmark results
 
-These results use the ReleaseSafe build of Lorebin 0.18.2 from the working tree on 2026-12-25. The benchmark ran on an Apple M6 (darwin-arm64) with Node.js v26.15.1. We measured cost separately after the test suite finished.
+These results use the packaged macOS arm64 build of Lorebin 0.19.0 from commit `56d3ffe`. The benchmark ran on an Apple M6 with Node.js v26.15.1 on 2026-12-25.
 
 ## Find
 
@@ -150,6 +150,6 @@ Answers that include a needed record, not marked weak:
 
 | Records | Build | Index (ms) | Median recall (ms) | p95 recall (ms) | Mean printed bytes | Complete evidence |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 182 | Lorebin | 18 | 7.8 | 9.4 | 3808 | 25/36 |
-| 1000 | Lorebin | 28 | 8.4 | 11.6 | 3686 | 25/36 |
-| 10000 | Lorebin | 176 | 11.6 | 42.5 | 3576 | 24/36 |
+| 182 | Lorebin | 17 | 7.4 | 8.7 | 3808 | 25/36 |
+| 1000 | Lorebin | 27 | 8.1 | 11.0 | 3686 | 25/36 |
+| 10000 | Lorebin | 173 | 11.2 | 41.7 | 3576 | 24/36 |
