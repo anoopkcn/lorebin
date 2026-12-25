@@ -269,47 +269,6 @@ fn looksLikeName(word: Str, first: bool) bool {
     return capitalized;
 }
 
-fn namedTarget(terms: []const Query.Term) u64 {
-    if (terms.len < 3) return 0;
-    const tail = terms[terms.len - 3 ..];
-    if (!oneOf(tail[0].raw, "as via through using into")) return 0;
-    const left = tail[1];
-    const right = tail[2];
-    if (left.part or right.part or left.stem == null or right.stem == null) return 0;
-    if (@intFromPtr(left.raw.ptr) + left.raw.len + 1 != @intFromPtr(right.raw.ptr)) return 0;
-    if (!looksLikeName(left.raw, false) and !looksLikeName(right.raw, false)) return 0;
-    if (isFiller(left.raw) or isFiller(right.raw)) return 0;
-    return @as(u64, 3) << @intCast(terms.len - 2);
-}
-
-fn startsListItem(line: Str) bool {
-    const marker = line[0 .. mem.findAny(u8, line, " \t") orelse line.len];
-    if (marker.len == 1) return mem.findScalar(u8, "-*+", marker[0]) != null;
-    return marker.len > 1 and marker[marker.len - 1] == ')' and
-        mem.findNone(u8, marker[0 .. marker.len - 1], "0123456789") == null;
-}
-
-fn mentionsTarget(candidate: *const Candidate, target: u64) bool {
-    const record = candidate.source.loaded;
-    const loc = candidate.locations;
-    if (loc.wordsIn(record.summary.title).mask & target == target) return true;
-    for (record.sections) |section| {
-        if (loc.wordsIn(section.heading).mask & target == target) return true;
-        var sentences = mem.tokenizeAny(u8, section.text, ".!?");
-        while (sentences.next()) |sentence| {
-            var words: u64 = 0;
-            var lines = mem.splitScalar(u8, sentence, '\n');
-            while (lines.next()) |line| {
-                const text = mem.trimStart(u8, line, " \t\r");
-                if (text.len == 0 or startsListItem(text)) words = 0;
-                words |= loc.wordsIn(text).mask;
-                if (words & target == target) return true;
-            }
-        }
-    }
-    return false;
-}
-
 pub fn measureOverlap(query: Query, candidates: []const Candidate, ranked: []const *Candidate, records: usize) ![]const Str {
     const min_records = 32;
     const terms = query.terms.items;
@@ -325,7 +284,6 @@ pub fn measureOverlap(query: Query, candidates: []const Candidate, ranked: []con
     var total: f64 = 0;
     var named: u64 = 0;
     var missing_name = false;
-    var missing_option = false;
     var missing_stems: u64 = 0;
     var unmatched: std.ArrayList(Str) = .empty;
     var distinctive: u64 = 0;
@@ -345,8 +303,6 @@ pub fn measureOverlap(query: Query, candidates: []const Candidate, ranked: []con
         }
         distinctive |= bit;
         if (counts[i] != 0) continue;
-        if (term.raw.len > 2 and mem.startsWith(u8, term.raw, "--") and ascii.isAlphabetic(term.raw[2]) and
-            mem.findScalar(u8, term.raw, '=') == null) missing_option = true;
         if (term.stem != null) {
             missing_stems |= bit;
             if (looksLikeName(term.raw, i == 0)) missing_name = true;
@@ -359,17 +315,14 @@ pub fn measureOverlap(query: Query, candidates: []const Candidate, ranked: []con
     const absent = @popCount(distinctive & ~seen);
     const incomplete = @popCount(distinctive) >= 3 and absent > 0;
     const missing_phrase = incomplete and missing_stems & (missing_stems >> 1) != 0;
-    const target = namedTarget(terms);
     const sparse = incomplete and (known <= 3 or absent >= known);
     for (ranked) |candidate| {
         var bits = mask(candidate);
-        candidate.missing_focus = missing_option or (target != 0 and (bits & target != target or !mentionsTarget(candidate, target)));
         if (bits & named != 0) continue;
         const shared = @popCount(bits & distinctive);
         candidate.missing_pair = incomplete and known < 3 and shared < 2;
         const check_phrase = missing_phrase or (sparse and candidate.locations.wordsIn(candidate.source.loaded.summary.title).mask & distinctive == 0);
-        if (missing_name or (check_phrase and shared < 3 and phrases(query, candidate.locations, distinctive) == 0))
-            candidate.missing_focus = true;
+        candidate.missing_focus = missing_name or (check_phrase and shared < 3 and phrases(query, candidate.locations, distinctive) == 0);
         var covered: f64 = 0;
         while (bits != 0) : (bits &= bits - 1) covered += weights[@ctz(bits)];
         candidate.overlap = covered / total;

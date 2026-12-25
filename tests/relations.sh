@@ -689,34 +689,3 @@ service=$("$bin" add 'Service schedule' --type note --message 'Inspect the kitch
 "$bin" recall 'kitchen shelf hinge repair warranty warranties' --json | jq -e '
     .result | (.weak | not) and .unmatched==["warranty"]' >/dev/null
 "$bin" recall 'kitchen shelf hinge repair double-sided' --json | jq -e '.result.unmatched==["double-sided"]' >/dev/null
-
-exporter=$("$bin" add 'Inventory export' --type note --message 'Use --inventory for a shelf inventory export. The output is in JSON by default. HTML files are input only.')
-"$bin" recall 'Can I export the shelf inventory using JSON output?' --json | jq -e --arg id "$exporter" '
-    .result | (.weak | not) and .matches[0].record.id==$id' >/dev/null
-"$bin" recall 'Can I export the shelf inventory using HTML output?' --json | jq -e --arg id "$exporter" '
-    .result | .weak and .matches[0].record.id==$id' >/dev/null
-"$bin" recall 'How do I conveniently export shelf inventory with --inventory?' --json | jq -e --arg id "$exporter" '
-    .result | (.weak | not) and .unmatched==["conveniently"] and .matches[0].record.id==$id' >/dev/null
-"$bin" recall 'How do I export shelf inventory with --inventory and --email?' --expand --json | jq -e --arg id "$exporter" '
-    .result | .weak and .unmatched==["--email"] and .matches[0].record.id==$id' >/dev/null
-"$bin" recall 'Can I export the shelf inventory with --inventory using HTML output?' --json | jq -e --arg id "$exporter" '
-    .result | .weak and .matches[0].record.id==$id' >/dev/null
-"$bin" recall 'Can I export the shelf inventory using JSON only?' --json | jq -e --arg id "$exporter" '
-    .result | (.weak | not) and .matches[0].record.id==$id' >/dev/null
-
-catalog=$("$bin" add 'Catalog snapshot' --type fact --message '## Export options
-
-Use the nightly export command to save the catalog snapshot as JSON
-Lines.')
-question='Can I export the catalog snapshot as JSON Lines?'
-for mode in '' --expand; do
-    "$bin" recall --local $mode "$question" --json | jq -e --arg id "$catalog" '
-        .result | (.weak | not) and (.unmatched | length)==0 and .matches[0].record.id==$id' >/dev/null
-    "$bin" recall --local $mode "$question" >output
-    if grep -q '^Weak matches: ' output; then exit 1; fi
-done
-for examples in 'JSON.\nLines are numbered.' 'JSON\n\nLines are numbered.' '- JSON\n- Lines are numbered' '1) JSON\n2) Lines are numbered'; do
-    "$bin" edit "$catalog" --replace 'Export options' --message "$(printf '%b' "$examples")" >/dev/null
-    "$bin" recall --local "$question" --json | jq -e --arg id "$catalog" '
-        .result | .weak and (.unmatched | length)==0 and .matches[0].record.id==$id' >/dev/null
-done
