@@ -234,7 +234,12 @@ example outcome | jq -e '.result | .record.status == "OPEN" and .workflow.result
 hash=$(example handoff | jq -er .result.record.revision)
 claim=$(example claim | jq -er .result.claim.id)
 example claim | jq -e --arg id "$claim" '.result.claim.id == $id' >/dev/null
-example check >/dev/null
+example check >receipt
+jq -e --arg task "$task" --arg claim "$claim" '
+    .result.type == "note" and .task_at_report.id == $task and .task_at_report.claim_id == $claim
+' receipt >/dev/null
+jq -e .task_at_report receipt >snapshot
+hash=$(run_array snapshot handoff | jq -er '.result.record.revision')
 example finish >/dev/null
 example outcome | jq -e '.result | .record.status == "CLOSED" and .workflow.result == "completed"' >/dev/null
 example ready | jq -e --arg dependent "$dependent" '.result | any(.id == $dependent)' >/dev/null

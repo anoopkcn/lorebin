@@ -88,7 +88,11 @@ Use `--draft` only when authorized to save privately in this checkout, such as w
 
 ## Queue
 
-Resume with `list --mine` or find work with `list --ready`. Read `.result.content.next` in the handoff. Get `CLAIM` from `.result.claim.id` (`c-`). Refresh `.result.commands` after reporting. Use a new `KEY` per write. After a lost reply, replay the identical queue command once with the same actor and `--request-id` to recover the receipt.
+Resume with `list --mine --json` or find work with `list --ready`. Match `.claims[].task` to the requested task ID. Read its handoff for `.result.content.next` and `.result.claim.id` (`CLAIM`). Use only that claim for `report` and `finish`.
+
+Save each command and its fresh `KEY` before sending it. After a lost reply, replay the identical command once with the same actor and `--request-id`. A new key can save a second report. If the result is still uncertain, inspect `show TASK --history --json` before writing again.
+
+The report receipt identifies a note in `.result.id`. Run `.task_at_report.handoff` to refresh `.result.commands` for the original task. Use its prepared `finish` command when available. After finishing, verify the task ID and workflow state with `show TASK --json`.
 
 `finish` defaults to completion. Use `--result cancelled` only for an authorized cancellation. Check `.result.workflow.result` with `show`. A task awaiting review still has a `null` result. Only `completed` satisfies a `requires` link. A closed task with `cancelled` or `unknown` leaves dependents blocked. Use `--closed TASK` on a plan when any closure should trigger it.
 
@@ -98,7 +102,7 @@ Resume with `list --mine` or find work with `list --ready`. Read `.result.conten
   "ready":["lorebin","list","--ready","--json"],
   "handoff":["lorebin","show","TASK","--handoff","--json"],
   "claim":["lorebin","claim","TASK","--request-id","KEY","--json"],
-  "check":["lorebin","report","CLAIM","--check","passed|failed","--request-id","KEY"],
+  "check":["lorebin","report","CLAIM","--check","passed|failed","--request-id","KEY","--json"],
   "finish":["lorebin","finish","CLAIM","--revision","HASH","--request-id","KEY"],
   "outcome":["lorebin","show","TASK","--json"]
 }

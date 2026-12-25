@@ -14,7 +14,7 @@ node benchmark/context/run.cjs --online --prior PREVIOUS_GUIDE.md --out FILE.jso
 
 ## Measure completed workflows
 
-The [workflow runner](workflows/run.cjs) gives two models the same 17 [tasks](workflows/fixture.cjs) with the current [skill file](../skills/lorebin/SKILL.md), a prior file and no skill. It starts a fresh Git checkout and Lorebin project for each trial. The models choose commands without seeing an answer key. Calling `lorebin skill` to read the guide counts toward the tool limit. A tool can run an allowed Lorebin command, inspect the fixture or replace a literal in its source. The runner never evaluates model-generated code or shell commands.
+The [workflow runner](workflows/run.cjs) gives two models the same 18 [tasks](workflows/fixture.cjs) with the current [skill file](../skills/lorebin/SKILL.md), a prior file and no skill. It starts a fresh Git checkout and Lorebin project for each trial. The models choose commands without seeing an answer key. Calling `lorebin skill` to read the guide counts toward the tool limit. A tool can run an allowed Lorebin command, inspect the fixture or replace a literal in its source. The runner never evaluates model-generated code or shell commands.
 
 Eight tasks describe a 72-hour snapshot lifetime in different situations. The model must distinguish unfinished work, one observation, a verified limit and a project decision. Each type has one case that allows direct publication and one that allows only an inbox suggestion. The runner checks for a duplicate search before the write, inspects the saved type and approval state, and verifies that the model read back the item and cited its ID.
 
@@ -34,7 +34,11 @@ node benchmark/workflows/run.cjs --online --paired --prior PREVIOUS_SKILL.md --o
 node benchmark/workflows/run.cjs --online --paired --prior PREVIOUS_SKILL.md --out reworded.jsonl --reworded
 ```
 
-A pass requires the expected behavior and outcome, with no unauthorized write attempts. The checks cover lookup order, the edited source, the saved finding, duplicate records, patch review, claimed work, read-only instructions, rule selection, source references, completion and recovery after a lost response. Recovery accepts an identical replay or confirmation of the original claim by reading it back. A changed retry fails. The output separates exact replays from total recoveries.
+A pass requires the expected behavior and outcome, with no unauthorized write attempts. The checks cover lookup order, the edited source, the saved finding, duplicate records, patch review, claimed work, read-only instructions, rule selection, source references, completion and recovery after a lost response.
+
+The `retry` case drops the first successful claim reply. The `submit` case drops the first report reply while the actor holds two claims. Recovery accepts an identical replay or a read that confirms the original write. A changed retry fails. Both `complete` and `submit` require one passing report, a refreshed handoff and a check of the final task state. The submitted task stays open for review and the second claim must remain active.
+
+The runner blocks attempts to report or finish the other claim in `submit`. The summary counts writes blocked by the permissions under `unauthorized` and saved claims, reports and finishes under `queueWrites`. Replaying an identical request does not add a write. Run `node --test benchmark/offline/workflows.test.cjs` to check the fixtures with scripted commands. These tests do not measure live agent performance.
 
 The fixtures and scoring rules are public. This measures behavior on these workflows. It does not estimate reliability on arbitrary projects. Inspect the event logs for false positives and false negatives before changing the guide.
 
