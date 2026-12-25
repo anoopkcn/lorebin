@@ -253,13 +253,19 @@ pub fn hasAssessments(rec: Record) bool {
 }
 
 pub fn statementAt(rec: Record, arena: mem.Allocator, publication_id: Str) !StatementId {
+    return .init(try rec.contentHash(arena, publication_id));
+}
+
+fn contentHash(rec: Record, arena: mem.Allocator, publication_id: ?Str) !Str {
     var hash = std.crypto.hash.Blake3.init(.{});
-    hash.update(rec.summary.id);
-    hash.update(publication_id);
-    hash.update("\x00");
+    if (publication_id) |id| {
+        hash.update(rec.summary.id);
+        hash.update(id);
+        hash.update("\x00");
+    }
     var offset: usize = 0;
     for (rec.properties) |prop| {
-        const label = mem.eql(u8, prop.key, "TAGS") or mem.eql(u8, prop.key, "SLUG");
+        const label = publication_id != null and (mem.eql(u8, prop.key, "TAGS") or mem.eql(u8, prop.key, "SLUG"));
         const activity = mem.eql(u8, prop.key, "ACTION") or mem.eql(u8, prop.key, "UPDATED") or mem.eql(u8, prop.key, "STATUS") or mem.eql(u8, prop.key, "VERIFIED");
         if (!activity and !label) continue;
         const pos = rec.positionOf(prop.span);
@@ -270,7 +276,7 @@ pub fn statementAt(rec: Record, arena: mem.Allocator, publication_id: Str) !Stat
     hash.update(try rec.memoryBody(arena));
     var bytes: [32]u8 = undefined;
     hash.final(&bytes);
-    return .init(try arena.dupe(u8, &std.fmt.bytesToHex(bytes, .lower)));
+    return arena.dupe(u8, &std.fmt.bytesToHex(bytes, .lower));
 }
 
 pub fn withAction(rec: Record, arena: mem.Allocator, action: Timeline.Action) !Record {
@@ -407,7 +413,16 @@ pub fn actionMap(record: Record, arena: mem.Allocator) !ActionMap {
 
 pub const ParseProblem = struct { line: usize, reason: Str, conflict: bool = false };
 const Location = struct { file: ?Str, problem: ?*ParseProblem };
-const ParseMode = union(enum) { input: State, stored, history: ActionMap, inspect: *ParseProblem };
+const ParseMode = union(enum) { input: State, stored, history: ActionMap, inspect: *ParseProblem, legacy };
+
+pub fn upgrade018(arena: mem.Allocator, id: Str, text: Str, now: Str) !Record {
+    const revision_id = try revision(arena, text);
+    if (parseHistory(arena, id, text, revision_id, .empty)) |current| return current else |err| {
+        if (err != error.InvalidRecord) return err;
+    }
+    const old = try parseDocument(arena, id, text, revision_id, .legacy);
+    return @import("upgrade.zig").convert(arena, old, try old.contentHash(arena, null), now);
+}
 
 pub fn inspect(arena: mem.Allocator, id: Str, text: Str, known_revision: Str, problem: *ParseProblem) !Record {
     return parseDocument(arena, id, text, known_revision, .{ .inspect = problem });
@@ -521,12 +536,21 @@ fn parseDocument(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str,
         else
             mem.trimEnd(u8, line[0..end], " \t");
         try properties.append(arena, .{ .key = key, .value = value, .span = span });
-        if (mem.eql(u8, key, "DEPENDS-ON")) return invalid(path, line_no, "use REQUIRES for task prerequisites");
+        saw_property = true;
+        header_line = line_no;
+        content_start = lines.index orelse text.len;
+        if (mem.eql(u8, key, "DEPENDS-ON")) {
+            if (mode == .legacy) continue;
+            return invalid(path, line_no, "use REQUIRES for task prerequisites");
+        }
         if (mem.eql(u8, key, "WHEN") or mem.eql(u8, key, "VALUE") or mem.eql(u8, key, "METRIC") or mem.eql(u8, key, "UNIT"))
             return invalid(path, line_no, "use CONTEXT for conditions and DATA for structured values");
         if (mem.eql(u8, key, "ACTION")) {
-            const action = if (known.get(value)) |saved| saved.* else Timeline.Action.parse(arena, value) catch return invalid(path, line_no, "invalid timeline action");
-            if (mem.eql(u8, action.action, "create") != (actions.items.len == 0)) return invalid(path, line_no, "the first action must be the only create action");
+            const action = if (known.get(value)) |saved| saved.* else if (mode == .legacy)
+                @import("upgrade.zig").legacyAction(arena, value) catch return invalid(path, line_no, "invalid or unsupported 0.18 action")
+            else
+                Timeline.Action.parse(arena, value) catch return invalid(path, line_no, "invalid timeline action");
+            if (mode != .legacy and mem.eql(u8, action.action, "create") != (actions.items.len == 0)) return invalid(path, line_no, "the first action must be the only create action");
             if ((try action_ids.getOrPut(arena, action.id)).found_existing) return invalid(path, line_no, "duplicate action ID");
             try actions.append(arena, action);
         } else if (fields.property(arena, key, value) catch |err| switch (err) {
@@ -579,9 +603,6 @@ fn parseDocument(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str,
                 try links.append(arena, link);
             }
         } else if (!UnknownField.isSystem(key)) try unknown.append(arena, .{ .key = key, .value = value, .line = line_no });
-        saw_property = true;
-        header_line = line_no;
-        content_start = lines.index orelse text.len;
     }
     current.text = text[content_start..];
     try sections.append(arena, current);
@@ -595,8 +616,8 @@ fn parseDocument(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str,
 
     const content = fields.content(sections.items) catch return invalid(path, type_line, "A run requires a producer and run ID. An event requires a run.");
     const creation = created orelse if (state == .suggested) "" else return invalid(path, header_line, "missing CREATED");
-    if (mode != .input and actions.items.len == 0) return invalid(path, header_line, "missing create action");
-    if (actions.items.len != 0 and !mem.eql(u8, creation, actions.items[0].created.at)) return invalid(path, header_line, "CREATED must match the create action");
+    if (mode != .input and mode != .legacy and actions.items.len == 0) return invalid(path, header_line, "missing create action");
+    if (mode != .legacy and actions.items.len != 0 and !mem.eql(u8, creation, actions.items[0].created.at)) return invalid(path, header_line, "CREATED must match the create action");
     const last_change = updated orelse creation;
     if (mem.lessThan(u8, last_change, creation))
         return invalid(path, mem.countScalar(u8, text[0..updated_key], '\n') + 1, "UPDATED cannot precede CREATED");
@@ -633,6 +654,7 @@ fn parseDocument(arena: mem.Allocator, id: Str, text: Str, known_revision: ?Str,
         .unknown = unknown.items,
     };
     rec.statement = try rec.statementAt(arena, if (rec.publication()) |a| a.id else rec.summary.id);
+    if (mode == .legacy) return rec;
     if (rec.summary.type == .task) {
         const flow = Workflow.parse(rec) catch return invalid(path, header_line, "invalid task timeline or inconsistent STATUS");
         rec.workflow = flow;

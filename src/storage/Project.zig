@@ -409,13 +409,17 @@ pub fn readIfPresent(p: Project, id: Str) !?Record {
 }
 
 pub fn read(p: Project, id: Str) !Record {
+    return Record.parseStored(p.arena, id, try p.readText(id), null);
+}
+
+pub fn readText(p: Project, id: Str) !Str {
     if (!isId(id) or p.records == null) return error.MissingRecord;
     const dir = try p.records.?.openDir(p.io, id, .{ .follow_symlinks = false });
     defer dir.close(p.io);
     const file = try dir.openFile(p.io, "RECORD.md", .{ .follow_symlinks = false });
     defer file.close(p.io);
     var buffer: [read_buffer_len]u8 = undefined;
-    return Record.parseStored(p.arena, id, try readAll(p.arena, p.io, file, &buffer), null);
+    return readAll(p.arena, p.io, file, &buffer);
 }
 
 pub const read_buffer_len = 64 * 1024;

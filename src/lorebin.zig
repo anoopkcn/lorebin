@@ -23,6 +23,7 @@ pub const Evidence = @import("engine/Evidence.zig");
 
 pub const Project = storage.Project;
 pub const storage = struct {
+    pub const upgrade018 = @import("storage/upgrade.zig").run;
     pub const assessments = @import("storage/Decisions.zig").assessments;
     pub const Project = @import("storage/Project.zig");
     pub const State = @import("storage/State.zig");

@@ -21,7 +21,7 @@ On Windows, follow the [PowerShell instructions](https://lorebin.io/docs/#powers
 
 ### Existing projects
 
-Each stored record starts its timeline with a `create` action. Every action names its `statement`. A task's `STATUS` must match its timeline, and each closure records a result. Lorebin rejects stored records that omit this information. When converting old records, preserve unknown task outcomes as `unknown`.
+Each stored record starts its timeline with a `create` action. Every action names its `statement`. A task's `STATUS` must match its timeline, and each closure records a result. If your standalone project needs conversion, preview the changes with `lorebin sync --upgrade --dry-run`. Stop writers and back up the entire `.lorebin/` directory before running `lorebin sync --upgrade`. Check the result with `lorebin doctor`.
 
 Upgrade shared hosts and clients together. The host now uses `/v2/project`. CLI JSON has `version` 2 and reports task progress under `workflow.state`. Every checkout needs `.lorebin/id`. Restore a missing ID from the same project before opening an existing checkout. `lorebin project --init` creates a new identity when the file is absent. Lorebin requires registry schema 9 and leaves older registries untouched.
 

@@ -102,6 +102,7 @@ fn explain(args: *Args, err: anyerror) u8 {
         error.GenerationChanged => return fail(5, "The project history changed. Sync and check the current revision."),
         error.KeyReused => return fail(5, "Request ID already used for a different operation."),
         error.PendingConflict => return fail(5, "A pending write conflicts with the file on disk. Preserve both revisions for review."),
+        error.SharedUpgrade => return fail(4, "Upgrade a standalone checkout. Shared hosts and joined checkouts cannot use --upgrade."),
         error.NoGitWorkTree => return fail(1, "This operation requires Git and a local working tree. Use 'recall --line PATH:LINE' without Git."),
         error.UnknownCommit => return fail(3, "Commit not found or ambiguous. Use a unique local commit ID or HEAD."),
         error.UnknownRevision => return fail(3, "Cannot resolve --since to a local Git commit. Check the revision and checkout."),
@@ -274,6 +275,19 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     const private_edit = cmd == .edit and args.values.items.len > 0 and mem.startsWith(u8, args.values.items[0], "d-") and Project.isId(args.values.items[0][2..]);
     const project = if (cmd == .sync or draft or private_edit) try checkout.openUnchecked(init, root, false) else try checkout.open(init, root, false);
     defer project.close();
+    if (cmd == .sync and args.remove("--upgrade") != null) {
+        const preview = args.remove("--dry-run") != null;
+        try args.done();
+        var local = project;
+        if (preview) local.observing = true;
+        const client = try args.session(init, local);
+        defer client.close();
+        const result = try lorebin.storage.upgrade018(client.state, preview);
+        if (out.json) return out.result(result);
+        try writer.print("{d} checked, {d} {s}, {d} with unknown outcomes.\n", .{ result.checked, result.upgrades, if (preview) "would be upgraded" else "upgraded", result.unknown_outcomes });
+        if (preview) return writer.writeAll("No changes saved. Back up .lorebin/ before running 'lorebin sync --upgrade'.\n");
+        return writer.writeAll("Run 'lorebin doctor' to check the project.\n");
+    }
     switch (cmd) {
         .query => {
             const statement = if (args.remove("--stdin") != null) blk: {

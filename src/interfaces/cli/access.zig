@@ -55,6 +55,7 @@ pub const Write = enum {
     @"skill.remove",
     serve,
     sync,
+    @"sync.upgrade",
 
     pub fn revision(op: Write) bool {
         if (std.mem.startsWith(u8, @tagName(op), "timeline.")) return true;
@@ -132,7 +133,8 @@ fn operation(args: Args) ?Write {
             }
             break :blk null;
         },
-        inline .sync, .serve => |_, tag| @field(Write, @tagName(tag)),
+        .sync => if (args.flagIndex("--upgrade") == null) .sync else if (dry) null else .@"sync.upgrade",
+        .serve => .serve,
     };
 }
 

@@ -1022,7 +1022,10 @@ pub fn command(cmd: Command) Page {
             \\  lorebin unlink batch-limit memory-budget
             \\  lorebin unlink memory-budget based-on batch-test --dry-run
         ),
-        .sync => page("Refresh a shared snapshot or rebuild the local search index.", "sync [ID ...]", &.{},
+        .sync => page("Refresh a shared snapshot or rebuild the local search index.", "sync [ID ... | --upgrade [--dry-run]]", &.{
+            .{ "--upgrade", "Convert standalone 0.18 records and rebuild the index" },
+            .{ "--dry-run", "Preview --upgrade without writing files" },
+        },
             \\On a joined checkout, run 'sync' without IDs to fetch the latest snapshot.
             \\In standalone mode, supply full IDs to check just those records.
             \\Without IDs, check all records. Use this after a merge, branch switch
@@ -1031,6 +1034,12 @@ pub fn command(cmd: Command) Page {
             \\Lorebin saves update the existing index automatically. Initial builds
             \\and recovery check the entire checkout, even when you supply IDs.
             \\Standalone sync reports additions, updates and removals.
+            \\
+            \\Before --upgrade, stop writers and back up the entire .lorebin/ directory.
+            \\Preview with 'lorebin sync --upgrade --dry-run'. The upgrade checks all
+            \\records first, archives the original Markdown and replaces each old record
+            \\atomically. Rerun after interruption. Unknown outcomes stay unknown.
+            \\Run 'lorebin doctor' afterwards to review links and evidence.
             \\
             \\Examples:
             \\  lorebin sync k7mx4p9q2v8d r3nw8v2bk5ft

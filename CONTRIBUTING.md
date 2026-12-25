@@ -41,6 +41,8 @@ exe.root_module.addImport("lorebin", dep.module("lorebin"));
 
 Use `project.read(id)` for a published record. If you already have the Markdown, use `Record.parseStored` and pass `null` for the revision to compute it from the bytes. A missing creation action or a task status that disagrees with the timeline returns `InvalidRecord`. Use `Record.parse` for input that may still be awaiting publication.
 
+Use `storage.upgrade018(state, true)` to preview a standalone project upgrade. Open the state on an observing project for a read-only preview. After a backup, pass a writable state and `false` to archive the original Markdown, replace each converted file and refresh the index. The result counts records checked, upgrades and unknown task outcomes. Shared projects, active claims and pending writes block the upgrade. A validation failure leaves all records unchanged. If a write fails, rerun the upgrade to finish the remaining records.
+
 Lorebin uses `StatementId` to identify what a record says. Compare `record.statement` with `action.statement` to check whether the action still concerns the current statement. Use `record.recordRevision()` for write guards. Even a tag edit changes this revision. `Timeline.fromRecord(record)` borrows the record's actions and no longer takes an allocator.
 
 Read `record.workflow` for tasks. The result is `null` while open. A closed task with an unknown outcome has phase `unavailable` and result `unknown`. Only `completed` satisfies a prerequisite. A finish command accepts `completed` or `cancelled`.
@@ -97,7 +99,7 @@ Set the version in `build.zig.zon` and fetch the previous release tag. On Linux 
 zig build check-release
 ```
 
-This runs the tests and verifies the five archives in `zig-out/releases/`. The [installer test](tests/release.sh) uses local files, runs the host binary and checks the skill upgrade from the previous release.
+This runs the tests and verifies the five archives in `zig-out/releases/`. The [installer test](tests/release.sh) uses local files, runs the host binary and checks the skill upgrade from the previous release. When upgrading from `v0.18.1`, it also converts a temporary copy of that tag's records, runs `doctor` and checks that a second preview finds no remaining work.
 
 To check a candidate without publishing, run the [Release workflow](.github/workflows/release.yml) manually on its branch. The build job tests the Linux x86-64 package. The other [hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) test Linux ARM64, both macOS packages and Windows x64. Review the results for each platform before tagging.
 

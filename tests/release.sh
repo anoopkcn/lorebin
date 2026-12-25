@@ -69,6 +69,20 @@ previous=$(git describe --tags --abbrev=0 --match 'v*' --exclude "v$version") ||
     echo "Fetch the earlier release tags to test the skill upgrade" >&2
     exit 1
 }
+if test "$previous" = v0.18.1; then
+    mkdir "$tmp/upgrade"
+    git archive "$previous" .lorebin >"$tmp/records.tar"
+    tar -xf "$tmp/records.tar" -C "$tmp/upgrade"
+    (
+        export XDG_DATA_HOME="$tmp/data"
+        cd "$tmp/upgrade"
+        "$bin" sync --upgrade --dry-run --json | jq -e '.result.upgrades == 205 and .result.unknown_outcomes == 122'
+        test ! -e .lorebin/state
+        "$bin" sync --upgrade --json | jq -e '.result.upgrades == 205'
+        "$bin" doctor --json | jq -e '.result.counts.fix == 0 and .result.checked == 205'
+        "$bin" sync --upgrade --dry-run --json | jq -e '.result.upgrades == 0'
+    )
+fi
 git show "$previous:skills/lorebin/SKILL.md" >"$tmp/.agents/skills/lorebin/SKILL.md"
 if ! "$bin" --root "$tmp" skill --setup --project --agent codex; then
     digest=$(shasum -a 256 "$tmp/.agents/skills/lorebin/SKILL.md" | cut -d ' ' -f 1)
