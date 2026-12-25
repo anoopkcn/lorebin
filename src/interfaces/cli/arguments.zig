@@ -98,9 +98,9 @@ pub const Args = struct {
         return args.count("--limit", 1);
     }
 
-    pub fn listLimit(args: *Args, out: Output) !?usize {
+    pub fn listLimit(args: *Args, out: Output, unlimited: bool) !?usize {
         if (try args.limit()) |n| return n;
-        return if (out.json or out.quiet) null else 15;
+        return if (unlimited or out.json or out.quiet) null else 15;
     }
 
     pub fn showView(args: *Args) !?help.ShowView {

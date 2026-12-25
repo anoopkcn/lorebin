@@ -39,6 +39,8 @@ exe.root_module.addImport("lorebin", dep.module("lorebin"));
 
 [The library examples](tests/library.zig) show how to open a standalone queue and retry a claim across sessions. A principal defaults to the local owner. Set the role explicitly when acting for another user. Use `queue.query` for reads and `queue.submit` for changes. A joined checkout needs its host to authorize commands. Close the queue promptly to release its state lock. The project arena owns the reply data.
 
+To read the Inbox, pass `.{ .overview = options }` to `queue.query` and use the same options with `reply.overview.?.inbox(arena, options)`. Set `descending` to `true` for newest first. The returned group combines open tasks and incoming suggestions before applying `limit` to `rows`. Its `total` includes hidden matches. Set `archived_inbox` to include archived incoming suggestions. Leave `all` off to exclude sent suggestions.
+
 Use `project.read(id)` for a published record. If you already have the Markdown, use `Record.parseStored` and pass `null` for the revision to compute it from the bytes. A missing creation action or a task status that disagrees with the timeline returns `InvalidRecord`. Use `Record.parse` for input that may still be awaiting publication.
 
 Pass `.trace` to `search.graph.traverse` for typed links in both directions. Set `search.graph.Context.follow` to `.reasons` for evidence and prerequisites or `.effects` for memories that depend on the starting record. Both directions also follow `based-on` and `derived-from` citations. Each result keeps the original link direction in `via`. The `.direct` view ignores `follow`.

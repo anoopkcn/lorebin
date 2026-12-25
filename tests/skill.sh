@@ -181,7 +181,7 @@ for kind in task note fact rule; do
          else .content.rationale == "Leave room for header rows." end)
     ' >/dev/null
     example duplicates | grep -Fq "$proposal"
-    test "$("$bin" list --inbox --type "$kind" --quiet)" = "$proposal"
+    test "$("$bin" list --inbox --status pending --type "$kind" --quiet)" = "$proposal"
 done
 "$bin" list --all --json | jq '.result | [.tasks, .records, .drafts]' | cmp "$tmp/published" -
 for kind in fact note; do

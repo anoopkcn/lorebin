@@ -233,7 +233,7 @@ printf '2\n' >limit
 ' >/dev/null
 git diff --exit-code -- .lorebin
 git diff --cached --exit-code -- .lorebin
-test -z "$("$bin" list --inbox)"
+test -z "$("$bin" list --inbox --status pending)"
 test -z "$("$bin" list --outbox)"
 
 reject 2 add

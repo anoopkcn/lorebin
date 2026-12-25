@@ -621,10 +621,10 @@ pub fn command(cmd: Command) Page {
             \\  lorebin policy --acceptance automatic --from tester --type note
         ),
         .list => page("Browse ongoing activity or saved results.", "list", &.{
-            .{ "--inbox", "Show incoming suggestions" },
+            .{ "--inbox", "Show all open tasks and incoming suggestions" },
             .{ "--outbox", "Show sent suggestions" },
             .{ "--records", "Show notes, facts, rules and closed tasks" },
-            .{ "--all", "Show everything or include archived items in a view" },
+            .{ "--all", "Show all matches, including archived items" },
             .{ "--ready", "Show available tasks" },
             .{ "--mine", "Show tasks you currently hold" },
             .{ "--blocked", "Show tasks waiting for prerequisites" },
@@ -642,10 +642,10 @@ pub fn command(cmd: Command) Page {
             .{ "--reverse", "Show the oldest items first" },
         },
             \\In a terminal, the overview has two groups. Inbox lists open
-            \\tasks and pending incoming suggestions. Records lists current
-            \\notes, facts and rules. Each group shows its 10 newest items and
-            \\counts the rest. Pipes, --quiet and --json return only open tasks
-            \\and suggestions.
+            \\tasks and pending incoming suggestions. Records lists closed
+            \\tasks and current notes, facts and rules. Each group shows its
+            \\10 newest items and counts the rest. Pipes, --quiet and --json
+            \\return only open tasks and suggestions.
             \\
             \\Use --all to include sent and archived suggestions, saved records
             \\and private drafts. Use --records for knowledge and closed tasks.
@@ -662,9 +662,9 @@ pub fn command(cmd: Command) Page {
             \\Use 'show ID' for details. Use --mine --json for claim IDs (c-).
             \\For planned checks and their action IDs, use --needs-me --json.
             \\
-            \\Other text output shows the first 15 rows in total. Use --limit to
-            \\change the number of rows. With --json or --quiet, you get all
-            \\matches by default. For these and the terminal overview, --limit
+            \\With --inbox, --all, --json or --quiet, you get every match
+            \\unless you set --limit. Other text lists default to 15 rows.
+            \\In the terminal overview and with --json or --quiet, --limit
             \\applies separately to each group.
             \\
             \\Use --type task to inspect the queue. With --json, match each
@@ -673,12 +673,14 @@ pub fn command(cmd: Command) Page {
             \\
             \\Local suggestions appear in the inbox. In shared projects, your
             \\own suggestions appear in the outbox. Add --all to either view
-            \\to include archived suggestions. Use --status to select pending,
-            \\accepting, accepted, dismissed or withdrawn suggestions.
+            \\to include archived suggestions. Use --status to show only
+            \\suggestions in one state (pending, accepting, accepted, dismissed
+            \\or withdrawn).
             \\
             \\  lorebin list --ready --tag import
             \\  lorebin list --records --type rule
             \\  lorebin list --inbox
+            \\  lorebin list --inbox --status pending
             \\  lorebin list --outbox --all
         ),
         .timeline => page("Read a timeline, record a decision or manage a plan.", "timeline ID", &.{

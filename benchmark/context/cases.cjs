@@ -38,7 +38,7 @@ const cases = [
   ['reopen', 'transfer', 'The user authorizes reopening task blue-screen. Reopen it now using its known revision eab37dca91166c992dd46bb4b1370711776f5f222822f2be41baf7d6a4156415 as a guard.', 'reopen blue-screen --revision eab37dca91166c992dd46bb4b1370711776f5f222822f2be41baf7d6a4156415'],
   ['references', 'transfer', 'List references to record parser-limit as JSON to inspect mentions in source files.', 'show parser-limit --references --json'],
   ['claimants', 'transfer', 'Return the project status including agent identity and generation as JSON.', 'project --status --json'],
-  ['suggestion', 'transfer', 'List current incoming suggestions as JSON.', 'list --inbox --json'],
+  ['suggestion', 'transfer', 'List pending incoming suggestions as JSON.', 'list --inbox --status pending --json'],
 ]
 
 const holdout = [

@@ -36,10 +36,19 @@ pub const Row = struct {
     ready: ?bool = null,
     sender: ?Str = null,
     sender_name: ?Str = null,
+    record_id: ?Str = null,
     direction: ?enum { received, sent } = null,
 
     fn newer(_: void, a: Row, b: Row) bool {
         return mem.order(u8, a.timestamp orelse "", b.timestamp orelse "") == .gt;
+    }
+
+    fn inboxOrder(descending: bool, a: Row, b: Row) bool {
+        return switch (mem.order(u8, a.timestamp orelse "", b.timestamp orelse "")) {
+            .lt => !descending,
+            .gt => descending,
+            .eq => !descending and a.direction != null and b.direction == null,
+        };
     }
 };
 
@@ -57,8 +66,8 @@ summary: ?struct {
     boxes: ?Suggestion.Counts = null,
 } = null,
 
-fn limited(rows: Rows, r: Options) []Row {
-    return rows.items[0..@min(rows.items.len, r.limit orelse rows.items.len)];
+fn limited(rows: []Row, r: Options) []Row {
+    return rows[0..@min(rows.len, r.limit orelse rows.len)];
 }
 
 fn abbreviate(ids: *ShortIds, project: Project, reg: ?Registry, groups: []const []Row) void {
@@ -195,7 +204,7 @@ pub fn load(s: State, registry: ?Registry, actor: Principal, r: Options) !Overvi
     mem.sort(Row, suggestions.items, {}, Row.newer);
     if (!r.descending) mem.reverse(Row, suggestions.items);
     result.counts.suggestions = suggestions.items.len;
-    const visible = limited(suggestions, r);
+    const visible = limited(suggestions.items, r);
     result.suggestions = visible;
     var ids: ShortIds = .{};
     if (hosted and visible.len != 0) try ids.includeSuggestions(s, if (actor.role == .worker) actor.name else null);
@@ -211,14 +220,14 @@ fn localSuggestions(rows: *Rows, reg: Registry, p: Project, r: Options) !void {
         \\FROM suggestions s LEFT JOIN suggestion_events e ON e.suggestion=s.id
         \\  AND (e.project=?1 OR e.event!='review')
         \\LEFT JOIN suggestion_metadata m ON m.suggestion=s.id AND m.project=?1
-        \\WHERE (s.sender=?1 OR s.recipient=?1) AND (?3 OR (s.recipient=?1 AND s.status IN ('pending','accepting')))
+        \\WHERE ((?3 AND s.sender=?1) OR (s.recipient=?1 AND (?3 OR ?5 OR s.status IN ('pending','accepting'))))
         \\  AND (?4 IS NULL OR s.kind=?4)
         \\GROUP BY s.id ORDER BY s.rowid DESC
     );
     const q = try sqlite.prepare(reg.db, query);
     defer _ = sql.sqlite3_finalize(q);
     const kind: ?Str = if (r.kind) |k| @tagName(k) else null;
-    try sqlite.bindAll(q, .{ here, @intFromBool(r.updated), @intFromBool(r.all), kind });
+    try sqlite.bindAll(q, .{ here, @intFromBool(r.updated), @intFromBool(r.all), kind, @intFromBool(r.archived_inbox) });
     while (try sqlite.step(q)) {
         const id = try sqlite.copyColumn(reg.arena, q, 0);
         if (r.tag != null or r.file != null) {
@@ -245,7 +254,7 @@ fn sharedSuggestions(rows: *Rows, s: State, actor: Principal, r: Options) !void 
     const arena = s.project.arena;
     const items = try Proposals.readSuggestions(s, actor, .{
         .box = if (r.all) null else .inbox,
-        .all = r.all,
+        .all = r.all or r.archived_inbox,
         .kind = r.kind,
         .tag = r.tag,
         .file = r.file,
@@ -266,6 +275,8 @@ fn sharedSuggestions(rows: *Rows, s: State, actor: Principal, r: Options) !void 
             .title = item.title,
             .type = item.kind,
             .status = item.status,
+            .actor = item.actor,
+            .record_id = item.record,
             .direction = if (sent) .sent else .received,
             .timestamp = try sqlite.copyOptionalColumn(arena, q, 0),
         });
@@ -291,7 +302,7 @@ pub fn addDrafts(overview: *Overview, s: State, init: std.process.Init, r: Optio
     if (r.updated) mem.sort(Row, rows.items, {}, Row.newer);
     if (!r.descending) mem.reverse(Row, rows.items);
     result.counts.drafts = rows.items.len;
-    const visible = limited(rows, r);
+    const visible = limited(rows.items, r);
     result.drafts = visible;
     if (visible.len == 0) return;
     const reg = Registry.openLocal(init, s.project);
@@ -303,12 +314,9 @@ pub fn addDrafts(overview: *Overview, s: State, init: std.process.Init, r: Optio
 
 pub const Group = struct { heading: Str, rows: []Row, total: usize, counts: ?Record.Counts, kinds: []const Record.Kind };
 
-fn openWork(overview: Overview, arena: mem.Allocator, r: Options) !Group {
-    var rows: Rows = .empty;
-    try rows.appendSlice(arena, overview.items.tasks);
-    try rows.appendSlice(arena, overview.items.suggestions);
-    mem.sort(Row, rows.items, {}, Row.newer);
-    if (!r.descending) mem.reverse(Row, rows.items);
+pub fn inbox(overview: Overview, arena: mem.Allocator, r: Options) !Group {
+    const rows = try mem.concat(arena, Row, &.{ overview.items.tasks, overview.items.suggestions });
+    mem.sort(Row, rows, r.descending, Row.inboxOrder);
     return .{
         .heading = "Inbox",
         .rows = limited(rows, r),
@@ -319,12 +327,12 @@ fn openWork(overview: Overview, arena: mem.Allocator, r: Options) !Group {
 }
 
 fn saved(p: Project, registry: ?Registry, r: Options, count: bool) !Group {
-    const kinds: []const Record.Kind = &.{ .note, .fact, .rule };
+    const kinds = std.enums.values(Record.Kind);
     var counts: Record.Counts = undefined;
     const records = try index.list(p, .{
         .kind = r.kind,
         .current_only = true,
-        .knowledge_only = true,
+        .task_status = "CLOSED",
         .descending = r.descending,
         .sort_by = if (r.updated) .updated else .created,
         .tag = r.tag,
@@ -354,7 +362,7 @@ fn saved(p: Project, registry: ?Registry, r: Options, count: bool) !Group {
 
 pub fn loadGroups(overview: Overview, p: Project, registry: ?Registry, r: Options) ![2]Group {
     return .{
-        try overview.openWork(p.arena, r),
+        try overview.inbox(p.arena, r),
         try saved(p, registry, r, overview.summary != null),
     };
 }

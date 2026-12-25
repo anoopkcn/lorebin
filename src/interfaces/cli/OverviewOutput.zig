@@ -19,12 +19,7 @@ fn key(row: Overview.Row, tty: bool) Str {
 
 pub fn print(overview: Overview, out: Output, request: Options) !void {
     if (out.json) return out.result(overview.items);
-    if (out.quiet) {
-        inline for (sections) |field| {
-            for (@field(overview.items, field)) |row| try out.printId(row.id);
-        }
-        return;
-    }
+    if (out.quiet) return printRows(overview, out);
     var visible = overview;
     var shown: usize = 0;
     inline for (sections) |field| {
@@ -61,13 +56,25 @@ pub fn printGroups(overview: Overview, out: Output, p: Project, registry: ?Regis
 }
 
 pub fn printRows(overview: Overview, out: Output) !void {
+    var groups: [sections.len][]const Overview.Row = undefined;
+    inline for (sections, 0..) |field, i| groups[i] = @field(overview.items, field);
+    return printSections(&groups, out);
+}
+
+pub fn printSections(groups: []const []const Overview.Row, out: Output) !void {
+    if (out.quiet) {
+        for (groups) |rows| {
+            for (rows) |row| try out.printId(row.id);
+        }
+        return;
+    }
     var list = out.list();
     list.key_width = 0;
-    inline for (sections) |field| {
-        for (@field(overview.items, field)) |row| list.measure(key(row, out.tty));
+    for (groups) |rows| {
+        for (rows) |row| list.measure(key(row, out.tty));
     }
-    inline for (sections) |field| {
-        for (@field(overview.items, field)) |row| try list.typedRow(key(row, out.tty), row.type, row.title, row.slug);
+    for (groups) |rows| {
+        for (rows) |row| try list.typedRow(key(row, out.tty), row.type, row.title, row.slug);
     }
 }
 
@@ -92,7 +99,7 @@ test "the terminal view groups open work and saved knowledge with separate limit
     try printGroups(try Overview.load(s, null, editor, request), out, p, null, request);
     const text = w.buffered();
     try testing.expect(mem.startsWith(u8, text, "Inbox  3 tasks · 1 note · 0 facts · 0 rules\ns-"));
-    try testing.expect(mem.indexOf(u8, text, "[note]  Suggested result\n3 more\n\nRecords  0 notes · 4 facts · 0 rules\n") != null);
+    try testing.expect(mem.indexOf(u8, text, "[note]  Suggested result\n3 more\n\nRecords  0 tasks · 0 notes · 4 facts · 0 rules\n") != null);
     try testing.expect(mem.endsWith(u8, text, "[fact]  Result\n3 more\n"));
     w.end = 0;
     request.tag = "kept";
@@ -104,6 +111,28 @@ test "the terminal view groups open work and saved knowledge with separate limit
     request.tag = "missing";
     try printGroups(try Overview.load(s, null, editor, request), out, p, null, request);
     try testing.expectEqualStrings("No matching tasks, suggestions or records.\n", w.buffered());
+}
+
+test "finishing a task moves it from Inbox to Records in the terminal" {
+    const testing = std.testing;
+    var tmp: lorebin.testing.TestProject = undefined;
+    const p = try tmp.open();
+    defer tmp.close();
+    const task = try p.createRecord(null, "Run checks", .task, "");
+    const queue = try lorebin.Queue.open(p, null, .{ .name = "owner" });
+    defer queue.close();
+    const held = try queue.submit(.{ .claim = .{ .id = task.id } }, null);
+    const request: Options = .{ .limit = 10, .descending = true };
+    const before = (try queue.query(.{ .overview = request })).overview.?;
+    const open = try before.loadGroups(p, null, request);
+    try testing.expectEqualStrings(task.id, open[0].rows[0].id);
+    try testing.expectEqual(0, open[1].total);
+    _ = try queue.submit(.{ .finish = .{ .id = held.id.? } }, null);
+    const after = (try queue.query(.{ .overview = request })).overview.?;
+    const closed = try after.loadGroups(p, null, request);
+    try testing.expectEqual(0, closed[0].total);
+    try testing.expectEqual(1, closed[1].counts.?.get(.task));
+    try testing.expectEqualStrings(task.id, closed[1].rows[0].id);
 }
 
 test "shared lists use distinct short IDs even when the limit hides a matching prefix" {

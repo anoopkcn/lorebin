@@ -139,7 +139,7 @@ pub fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) 
             .file = if (try args.once("--file")) |file| try arguments.recordPath(p.arena, file) else null,
             .all = all,
             .updated = args.remove("--updated") != null,
-            .limit = if (grouped) try args.limit() orelse 10 else try args.listLimit(out),
+            .limit = if (grouped) try args.limit() orelse 10 else try args.listLimit(out, all),
         };
         try args.done();
         if (request.needs_me and request.all) return error.InvalidInput;
@@ -196,7 +196,7 @@ pub fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) 
     if (cmd == .draft) {
         const sub = cmd.draft;
         if (sub == .list) {
-            const limit = try args.listLimit(out);
+            const limit = try args.listLimit(out, false);
             try args.done();
             return c.listDrafts(out, limit);
         }
@@ -340,16 +340,17 @@ fn runTaskMutation(c: Session, args: *Args, out: Output) !void {
 
 fn taskListOptions(args: *Args, p: Project, out: Output) !lorebin.commands.Tasks {
     if (try args.recordType()) |kind| if (kind != .task) return error.InvalidInput;
+    const all = args.remove("--all") != null;
     const r: lorebin.commands.Tasks = .{
         .blocked = args.remove("--blocked") != null,
         .ready = args.remove("--ready") != null,
-        .all = args.remove("--all") != null,
+        .all = all,
         .mine = args.remove("--mine") != null,
         .file = if (try args.once("--file")) |file| try arguments.recordPath(p.arena, file) else null,
         .updated = args.remove("--updated") != null,
         .descending = args.remove("--reverse") == null,
         .tag = try args.once("--tag"),
-        .limit = try args.listLimit(out),
+        .limit = try args.listLimit(out, all),
     };
     if ((r.ready and (r.mine or r.all or r.blocked)) or (r.mine and (r.blocked or r.all)) or (r.blocked and r.all))
         return invalid("Choose one of --ready, --mine, --blocked or --all.", .{});

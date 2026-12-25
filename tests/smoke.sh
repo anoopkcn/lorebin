@@ -76,7 +76,7 @@ trap 'rm -rf "$tmp"' EXIT
     "$bin" review "$suggestion" --message "Reproduce locally."
     "$bin" show "$suggestion" --history | grep -Fq 'Reproduce locally.'
     "$bin" dismiss "$suggestion"
-    test -z "$("$bin" list --inbox)"
+    test "$("$bin" list --inbox --quiet)" = "$task"
     "$bin" doctor
 
     case "$bin" in

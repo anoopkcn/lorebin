@@ -78,6 +78,7 @@ pub const Tasks = struct {
 
 pub const Overview = struct {
     all: bool = false,
+    archived_inbox: bool = false,
     needs_me: bool = false,
     kind: ?Record.Kind = null,
     tag: ?Str = null,

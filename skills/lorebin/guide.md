@@ -82,7 +82,7 @@ For review, keep the same type and add `--inbox`. On a task, `--inbox` asks whet
 
 For a setting that `resolve` should return, include `--subject NAME` and `--data JSON`. Add `--context KEY=VALUE` for each condition. A pending rule has no effect on `resolve`.
 
-Verify each write with `show` and cite its ID. Identify pending suggestions by their `s-` IDs. Use `list --inbox` for incoming suggestions. In a shared project, use `list --outbox` for suggestions you sent.
+Verify each write with `show` and cite its ID. Identify pending suggestions by their `s-` IDs. Use `list --inbox` for open tasks and incoming suggestions or `list --inbox --status pending` for pending suggestions alone. In a shared project, use `list --outbox` for suggestions you sent.
 
 Use `--draft` only when authorized to save privately in this checkout, such as while the shared host is offline. A draft stays local until submitted. Submit it only when authorized to share it.
 

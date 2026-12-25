@@ -199,7 +199,7 @@
       <pre class="commands"><code><b>lorebin</b> add <span class="string">"Split large CSV imports"</span> <span class="option">--slug</span> <var>split-csv</var> \
   <span class="option">--link</span> <var>batch-limit</var> <span class="option">--next</span> <span class="string">"Test a file with 1,001 rows."</span></code></pre>
       <pre class="output"><code><span>cy0en8z25kyn</span></code></pre>
-      <p>Run <code>lorebin list</code> in a terminal to see the open task under Inbox and the note, fact and rule under Records. Once the task closes, it appears in <code>lorebin list --records</code> with the same ID and links.</p>
+      <p>Run <code>lorebin list</code> in a terminal to see the open task under Inbox and the note, fact and rule under Records. Once the task closes, it moves to Records with the same ID and links.</p>
 
       <h2 id="trace">Trace a decision</h2>
       <p>Why 1,000 rows? Start at the rule and follow the links to the test. By default, a trace follows the 16 typed relations in both directions.</p>
@@ -283,7 +283,7 @@ Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.</code></pre>
         </tbody>
       </table>
       <p>Use <code>--brief</code> for one main passage per record or <code>--titles</code> for IDs and titles only. Narrow the matches with <code>--type</code>, <code>--tag</code> or a task status such as <code>--status open</code>. Use <code>--full</code> to see broad matches with their passages, paths and reasons.</p>
-      <p>In a terminal, <code>list</code> shows open tasks and incoming suggestions under Inbox, and the latest notes, facts and rules under Records. Piped output contains only the first group. <code>list --records</code> shows notes, facts, rules and closed tasks. Use <code>list --all</code> to include private drafts and archived suggestions too. Narrow the results with <code>--type</code>, <code>--file</code> or <code>--tag</code>.</p>
+      <p>In a terminal, <code>list</code> shows open tasks and incoming suggestions under Inbox, and closed tasks, notes, facts and rules under Records. Piped output contains only the first group. <code>list --records</code> shows notes, facts, rules and closed tasks. Use <code>list --all</code> to include private drafts and archived suggestions too. Narrow the results with <code>--type</code>, <code>--file</code> or <code>--tag</code>.</p>
       <h3 id="no-results">When a search misses a record</h3>
       <p>Check <strong>Unmatched words</strong> to see which terms matched no local record. If you ask about CSV imports on Windows and Windows appears in this list, check the platform before relying on the result. A record can also use a synonym.</p>
       <p><strong>Weak matches</strong> warns when the results share too few words with the question or appear to miss a name or phrase. JSON reports the warning in <code>.result.weak</code> and lists unmatched words in <code>.result.unmatched</code> when there are any.</p>
@@ -519,7 +519,7 @@ csv.rows  [resolved]        {"rows":500}</code></pre>
       <p>Use <code>--inbox</code> to propose a local task, note, fact or rule. Use <code>--to</code> for another project. A pending task cannot be claimed, and a pending rule has no effect on <code>resolve</code>.</p>
       <pre class="commands"><code><b>lorebin</b> add <span class="string">"Test CSV imports with quoted newlines"</span> <span class="option">--inbox</span>
 <b>lorebin</b> list <span class="option">--inbox</span></code></pre>
-      <p>Use the ID beginning with <code>s-</code> in place of <code>SUGGESTION</code>. Read the proposal, look for duplicates and check the project's policy.</p>
+      <p>The inbox lists all open tasks and incoming suggestions. Use <code>list --inbox --status pending</code> for pending suggestions alone. Use the ID beginning with <code>s-</code> in place of <code>SUGGESTION</code>. Read the proposal, look for duplicates and check the project's policy.</p>
       <pre class="commands"><code><b>lorebin</b> show <var>SUGGESTION</var> <span class="option">--full</span>
 <b>lorebin</b> recall <span class="option">--similar</span> <span class="option">--id</span> <var>SUGGESTION</var>
 <b>lorebin</b> policy</code></pre>
@@ -558,7 +558,7 @@ csv.rows  [resolved]        {"rows":500}</code></pre>
       <pre class="commands"><code><b>lorebin</b> resolve csv.rows <span class="option">--context</span> worker=standard <span class="option">--json</span> \
   | <b>jq</b> <span class="option">-e</span> <span class="string">'.result | select(.status == "resolved") | .data.rows'</span></code></pre>
       <pre class="output"><code>1000</code></pre>
-      <p>For an overview, <code>list --json</code> returns <code>.result.tasks</code> and <code>.result.suggestions</code>. Use <code>list --quiet</code> for one full ID per line. Piped text lists default to 15 rows. In a terminal, the overview also shows recent notes, facts and rules, with up to 10 rows in each group. JSON and quiet lists return all matches unless you supply <code>--limit</code>.</p>
+      <p>For an overview, <code>list --json</code> returns <code>.result.tasks</code> and <code>.result.suggestions</code>. Use <code>list --quiet</code> for one full ID per line. Piped text lists default to 15 rows. In a terminal, the overview also shows closed tasks, notes, facts and rules, with up to 10 rows in each group. With <code>--inbox</code>, <code>--all</code>, <code>--json</code> or <code>--quiet</code>, you get every match unless you supply <code>--limit</code>.</p>
       <p>All four types accept a JSON object with <code>--data</code>. Editing it replaces the whole object. On a note, <code>--metric peak=320 --unit MiB</code> stores the same data as <code>--data '{"peak":{"value":320,"unit":"MiB"}}'</code>. Choose one form per command. Use <code>--command</code> to record how you obtained the measurement.</p>
       <p>For counts across types, query the local search index.</p>
       <pre class="commands"><code><b>lorebin</b> query <span class="string">"SELECT kind, count(*) FROM records GROUP BY kind"</span></code></pre>

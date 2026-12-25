@@ -170,17 +170,17 @@ local_bin policy --acceptance disabled >/dev/null
 "$bin" project --forget local >/dev/null
 local_bin policy --json | jq -e '.result.acceptance=="disabled"' >/dev/null
 reject 2 local_bin accept "$suggestion"
-test "$suggestion" = "$(local_bin list --inbox --quiet)"
+test "$suggestion" = "$(local_bin list --inbox --status pending --quiet)"
 local_bin policy --acceptance automatic >/dev/null
 reject 2 local_bin review "$suggestion" --request --reply --message "Conflicting actions"
 reject 2 local_bin dismiss "$suggestion" --withdraw --withdraw
 reject 2 local_bin accept "$suggestion" --automatic
 test "$suggestion" = "$(local_bin accept --automatic --dry-run --quiet)"
 local_bin accept --automatic >/dev/null
-test -z "$(local_bin list --inbox --quiet)"
+test -z "$(local_bin list --inbox --status pending --quiet)"
 draft=$(local_bin add "Review locally" --draft --metric count=1)
 suggestion=$(local_bin draft --submit "$draft" --inbox)
-test "$suggestion" = "$(local_bin list --inbox --quiet)"
+test "$suggestion" = "$(local_bin list --inbox --status pending --quiet)"
 local_bin dismiss "$suggestion" >/dev/null
 measurement() {
     local_bin add "$1" --subject relay.queue --producer importer --run "$2" --event "$3" --unit "$4" --metric "time=$5"
@@ -358,6 +358,13 @@ test -z "$(east list --inbox --quiet)"
 test "$suggested" = "$(east list --outbox --type task --quiet)"
 test -z "$(west list --outbox --quiet)"
 west list --type task --json | jq -e '.result | all(.title != "Review the workflow")' >/dev/null
+ongoing=$(west add "Check the shared inbox")
+west list --inbox --json | jq -e --arg task "$ongoing" --arg suggestion "$suggested" '
+    (.result | map(.id) | sort) == ([$task, $suggestion] | sort)' >/dev/null
+test "$ongoing" = "$(east list --inbox --quiet)"
+test "$ongoing" = "$(reader list --inbox --quiet)"
+test "$suggested" = "$(west list --inbox --status pending --quiet)"
+west remove "$ongoing" >/dev/null
 east dismiss "$suggested" --withdraw >/dev/null
 test -z "$(east list --outbox --quiet)"
 test "$suggested" = "$(east list --outbox --all --quiet)"

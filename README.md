@@ -2,7 +2,7 @@
 
 Lorebin helps you, your teammates and coding agents pick up unfinished work and find what the project has learned. It keeps both next to your code.
 
-- **The overview shows ongoing work and new knowledge.** Run `lorebin list` in a terminal to see open tasks and incoming suggestions under Inbox, and the latest notes, facts and rules under Records. Use `lorebin list --inbox` for incoming suggestions alone and `lorebin list --outbox` for those you sent.
+- **The overview shows ongoing work and new knowledge.** Run `lorebin list` in a terminal to preview Inbox and Records. Use `lorebin list --inbox` for all open tasks and incoming suggestions. Use `--inbox --status pending` for pending suggestions alone and `--outbox` for suggestions you sent.
 - **Records hold project knowledge and completed work.** Run `lorebin list --records` to find past results, measurements and the reasons behind decisions.
 
 Records are Markdown files in a `.lorebin/` directory. Lorebin works offline and needs neither Git nor a server. The [documentation](https://lorebin.io/docs/) walks through every step.
@@ -107,16 +107,18 @@ lorebin add "Fix the date test" --slug date-test \
 lorebin edit date-test --append Attempts --message "Clearing the test cache did not help."
 ```
 
-Run `lorebin list` in a terminal to see the task in the overview. Inbox holds open tasks and incoming suggestions. Records holds current notes, facts and rules, including those saved without a review. Each group shows its 10 newest items by default. Use `--limit 30` to see up to 30 in each. The headings count every item by type before applying the limit. For example, an open task and a task suggestion together show as `2 tasks`. The suggestion becomes an open task when you accept it.
+Run `lorebin list` in a terminal to see the task in the overview. Inbox holds open tasks and incoming suggestions. Records holds closed tasks and current notes, facts and rules. Each group shows its 10 newest items by default. Use `--limit 30` to see up to 30 in each. The headings count every item by type before applying the limit. For example, an open task and a task suggestion together show as `2 tasks`. The suggestion becomes an open task when you accept it.
 
-Each row shows a short ID, the type in brackets, the title and the slug if you set one. Suggestion IDs start with `s-` and draft IDs start with `d-`. Piped output contains only open tasks and suggestions, keeps full IDs and stops after 15 rows. `--quiet` and `--json` return all matches unless you set `--limit`.
+Each row shows a short ID, the type in brackets, the title and the slug if you set one. Suggestion IDs start with `s-` and draft IDs start with `d-`. By default, piping `lorebin list` shows up to 15 open tasks and incoming suggestions with full IDs. With `--inbox`, `--all`, `--quiet` or `--json`, you get every match unless you set `--limit`.
 
 ```text
 Inbox  1 task · 0 notes · 0 facts · 0 rules
 aqx8  [task]  Fix the date test · date-test
 
-Records  0 notes · 0 facts · 0 rules
+Records  0 tasks · 0 notes · 0 facts · 0 rules
 ```
+
+For scripts, `lorebin list --inbox --json` returns one array in `.result` with open tasks and incoming suggestions sorted together. Use `lorebin list --json` for separate `.result.tasks` and `.result.suggestions` arrays.
 
 Anyone working in this project can use the task's short name, `date-test`, to read the handoff.
 
@@ -139,7 +141,7 @@ lorebin claim date-test
 lorebin finish CLAIM --message "The date test now restores the time zone."
 ```
 
-By default, `finish` closes the task. It leaves the overview and appears in records. Its ID and short name stay the same. Use `lorebin list --all` to see tasks, records, private drafts and all suggestions, including archived ones.
+By default, `finish` closes the task. It moves from Inbox to Records. Its ID and short name stay the same. Use `lorebin list --all` to see tasks, records, private drafts and all suggestions, including archived ones.
 
 An editor or owner can cancel work on their implementation claim with `lorebin finish CLAIM --result cancelled`. Cancellation closes the task without requiring checks and wakes plans waiting for `--closed TASK`. A dependent task stays blocked until its prerequisite is completed or the dependency is removed. You cannot cancel a review claim or attach a commit or verification to a cancellation.
 

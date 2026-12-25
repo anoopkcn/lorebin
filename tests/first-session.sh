@@ -13,7 +13,7 @@ use_home() {
 check_unchanged() {
     git status --porcelain >"$tmp/status"
     test ! -s "$tmp/status"
-    "$bin" list --inbox >"$tmp/suggestions"
+    "$bin" list --inbox --status pending >"$tmp/suggestions"
     "$bin" list --outbox >>"$tmp/suggestions"
     test ! -s "$tmp/suggestions"
 }
