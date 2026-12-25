@@ -88,7 +88,7 @@ code var { color: light-dark(#8f3a5b, #ffbad7); font-style: normal; }
 pre { margin-block: 1.15rem; }
 .commands { color: var(--ink); }
 .commands b { color: var(--blue); }
-.commands .option { color: light-dark(#954519, #ffc087); }
+.commands .option { color: light-dark(#954519, #ffc087); display: inline-block; max-width: 100%; }
 .commands .string { color: light-dark(#1a694a, #a8dfb3); }
 .output {
   container-type: inline-size;

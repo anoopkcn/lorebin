@@ -116,7 +116,7 @@ h1 { font-size: clamp(54px, 6.26vw, 84px); line-height: .99; letter-spacing: -.0
 .questions label:hover { background: var(--hover); }
 .questions label:has(:checked) { background: var(--tint); color: var(--blue); font-weight: 650; }
 .guide-link { color: var(--blue); font: 600 .97rem/1.5 Space, sans-serif; letter-spacing: -.02em; width: fit-content; margin-top: 22px; }
-.guide-link:hover, #install p a:hover { text-decoration: underline; text-underline-offset: .2em; }
+.guide-link:hover, .intro p a:hover, #install p a:hover { text-decoration: underline; text-underline-offset: .2em; }
 
 .console {
   --line: #363c49;
@@ -182,7 +182,7 @@ article { grid-area: 1/1; grid-template-columns: minmax(0,1fr); grid-template-ro
 .change svg { color: var(--accent); }
 .change b { color: var(--amber); margin-left: 10px; }
 .shell { padding: 20px 0 24px; color: #d6dbe6; font-size: clamp(.78rem, 1vw, .89rem); line-height: 1.5; }
-#install p a { display: inline; color: var(--blue); }
+.intro p a, #install p a { display: inline; color: var(--blue); }
 .setup .commands { line-height: 1.5; }
 .setup p { margin: 20px 0 10px; }
 

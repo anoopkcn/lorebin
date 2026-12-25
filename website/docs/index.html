@@ -30,6 +30,7 @@
         <p>How Lorebin works</p>
         <a href="#overview">Overview</a>
         <a href="#record-types">Memory types</a>
+        <a href="#protocol">Temporal Memory Protocol</a>
         <a href="#relations">Relations</a>
 
         <p>Try it</p>
@@ -45,6 +46,7 @@
         <a href="#before-change">Review code changes</a>
         <a href="#retest">Check the evidence</a>
         <a href="#timeline">Plan a check</a>
+        <a href="#assess">Assess a fact</a>
 
         <p>Collaborate</p>
         <a href="#agents">Coding agents</a>
@@ -71,13 +73,18 @@
         <thead><tr><th scope="col">Type</th><th scope="col">What to save</th><th scope="col">CSV import example</th></tr></thead>
         <tbody>
           <tr><th scope="row"><code>note</code></th><td>One observation, run or measurement</td><td>Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.</td></tr>
-          <tr><th scope="row"><code>fact</code></th><td>A conclusion or limit supported by evidence</td><td>A batch of 2,000 rows exceeds the worker's 256 MiB budget.</td></tr>
+          <tr><th scope="row"><code>fact</code></th><td>A claim or limit you can test</td><td>A batch of 2,000 rows exceeds the worker's 256 MiB budget.</td></tr>
           <tr><th scope="row"><code>rule</code></th><td>A choice the project approved and the reason for it</td><td>Limit batches to 1,000 rows, the largest tested size that fit.</td></tr>
           <tr><th scope="row"><code>task</code></th><td>Work someone can claim and finish</td><td>Split large imports and test the first row of the next batch.</td></tr>
         </tbody>
       </table>
       <p>Keep the measurement separate from the decision. If the worker gets more memory, the old test still tells you what happened. You can revisit the conclusion and change the rule without rewriting the test result.</p>
       <p>Choose the type with <code>add --type</code>. If you omit it, a metric, command or producer implies a note. Otherwise Lorebin opens a task. Only tasks have an open or closed status.</p>
+
+      <h2 id="protocol">Temporal Memory Protocol</h2>
+      <p>Lorebin implements the <a href="https://github.com/anoopkcn/temporal-memory-protocol/blob/db25a227a9e7b9f4b3aab51ae83c436012cbeabe/SPECIFICATION.md">Temporal Memory Protocol (TMP)</a>. The protocol defines how tools interpret changes to project memories. A corrected test result can change which evidence supports the batch limit. The limit stays in force until someone with authority changes the rule.</p>
+      <p>Each record has a permanent ID. Its <strong>revision</strong> changes with every saved edit. Its <strong>statement</strong> identifies what it says. Adding a tag preserves the statement. Changing the budget from 256 to 512 MiB creates a new statement. Plans and <a href="#assess">assessments</a> stay with the statement they concern.</p>
+      <p>Lorebin evaluates evidence, <a href="#decisions">rules</a> and <a href="#task-result">task outcomes</a> for the current project. You can inspect a record's timeline or <a href="#citations">read an earlier revision</a>. A saved revision shows which tasks a record required. It cannot tell you whether those tasks were complete at the time.</p>
 
       <h2 id="relations">Relations</h2>
       <p>A relation is a link you can read as a sentence. In <code>lorebin link SOURCE TARGET</code>, the first memory is the subject of that sentence. Lorebin chooses the verb from the two types.</p>
@@ -291,7 +298,20 @@ csv.rows  [resolved]        {"rows":1000}
 csv.rows  [unknown]
 <b>  Missing context:</b>  worker</code></pre>
       <p>Without the worker type, Lorebin cannot tell whether the exception applies. Supply the missing condition. If applicable rules disagree and neither takes precedence, you get <code>conflict</code>. Review the competing rules before choosing a value.</p>
+      <h3 id="hold">Pause an exception</h3>
+      <p>Suppose the second process stops for maintenance. The owner can pause the exception and explicitly allow the default limit while the worker has its full budget. Save the hold ID printed by the first command.</p>
+      <pre class="commands"><code><b>lorebin</b> timeline <var>small-worker</var> <span class="option">--hold --fallback</span> <var>batch-limit</var>
+<b>lorebin</b> resolve csv.rows <span class="option">--context</span> worker=small</code></pre>
+      <pre class="output"><code><span>gansrcrb29y2</span>
+csv.rows  [resolved]        {"rows":1000}</code></pre>
+      <p>The lookup also names the hold that authorized the fallback. Without <code>--fallback</code>, the lookup returns <code>review</code>. Use <code>--fallback block</code> to prevent automatic selection. Only a <code>resolved</code> lookup supplies a value.</p>
+      <p>When the second process restarts, replace <code>HOLD</code> with your hold ID. Releasing that exact hold restores the exception if the default approval is unchanged.</p>
+      <pre class="commands"><code><b>lorebin</b> timeline <var>small-worker</var> <span class="option">--release</span> <var>HOLD</var>
+<b>lorebin</b> resolve csv.rows <span class="option">--context</span> worker=small</code></pre>
+      <pre class="output"><code><span>12cp5t24remb</span>
+csv.rows  [resolved]        {"rows":500}</code></pre>
       <h3 id="decision-history">Replace a decision</h3>
+      <p>To end an approval permanently, the owner can use <code>timeline RULE --withdraw</code>. Withdrawing a paused exception replaces its hold instructions. Specify the fallback again if the default should apply.</p>
       <p>When the team changes its mind, create a rule with <code>--supersedes batch-limit</code> and the same subject and conditions as the old rule. You can also use <code>link NEW OLD --supersedes</code> between existing records. This works for two notes, two facts or two rules. The old record remains available for history.</p>
       <p>Use <code>list --records --type rule</code> for current rules and add <code>--all</code> to include replacements and their predecessors. Check any exceptions with <code>resolve</code> after changing a default.</p>
 
@@ -324,6 +344,11 @@ csv.rows  [unknown]
 <b>lorebin</b> finish <var>CLAIM</var> <span class="option">--message</span> <span class="string">"The importer kept every row across two batches."</span>
 <b>lorebin</b> show <var>split-csv</var> <span class="option">--history</span></code></pre>
       <p>This task closes immediately. It needs no review. If the bug returns, <code>lorebin reopen split-csv</code> preserves its history.</p>
+      <h3 id="task-result">Check the task outcome</h3>
+      <p>To see whether the fix unblocked the release, read the task result with <code>jq</code>.</p>
+      <pre class="commands"><code><b>lorebin</b> show <var>split-csv</var> <span class="option">--json</span> | <b>jq</b> <span class="string">'.result.workflow.result'</span></code></pre>
+      <pre class="output"><code>"completed"</code></pre>
+      <p>Only <code>completed</code> satisfies the release task's <code>requires</code> link. Cancelling the work with <code>finish CLAIM --result cancelled</code> leaves the release blocked. So does an imported closure with an <code>unknown</code> outcome. All three closures can trigger a <a href="#timeline">plan waiting for closure</a>. An open task, including one awaiting review, has a <code>null</code> result.</p>
       <h3 id="task-review">Require a check or review</h3>
       <p>Set requirements when you open the task. Use <a href="#suggestions">a suggestion</a> if someone must approve the work before it starts.</p>
       <pre class="commands"><code><b>lorebin</b> add <span class="string">"Check imports with empty rows"</span> <span class="option">--require-check</span> <span class="option">--review</span> human</code></pre>
@@ -369,6 +394,25 @@ csv.rows  [unknown]
       <pre class="commands"><code><b>lorebin</b> timeline <var>memory-budget</var> <span class="option">--complete</span> <var>ACTION</var> <span class="option">--note</span> <var>NOTE</var>
 <b>lorebin</b> timeline <var>memory-budget</var></code></pre>
       <p>Completion pins the exact note revision. A valid test can disprove the old fact. Use <code>--outcome failed</code> if the check itself failed. If the statement changes while the plan is open, cancel the old plan with <code>--cancel ACTION</code> and plan a new check. Recording a separate <code>--verify</code> leaves the plan open.</p>
+
+      <h2 id="assess">Assess a fact</h2>
+      <p>The <a href="#timeline">new run</a> peaked at 320 MiB. That still exceeds the 256 MiB budget. Record the comparison on the fact's timeline using the same <code>NOTE</code> ID. A <code>supports</code> link or a completed check alone leaves the judgment open.</p>
+      <pre class="commands"><code><b>lorebin</b> timeline <var>memory-budget</var> <span class="option">--assess</span> consistent <span class="option">--note</span> <var>NOTE</var></code></pre>
+      <pre class="output"><code><span>ah52dsx84vsk</span></code></pre>
+      <p>Use <code>jq</code> to see what the assessment tells you about CSV 2.1.</p>
+      <pre class="commands"><code><b>lorebin</b> timeline <var>memory-budget</var> <span class="option">--context</span> dependency.csv=2.1 <span class="option">--json</span> \
+  | <b>jq</b> <span class="string">'.result.assessments[] | {judgment, standing, applicability}'</span></code></pre>
+      <pre class="output"><code>{
+  "judgment": "consistent",
+  "standing": "current",
+  "applicability": "here"
+}</code></pre>
+      <ul>
+        <li><strong>Judgment</strong> describes how the observation compares with the claim. A peak of 320 MiB is <code>consistent</code> with it. A peak of 240 MiB would be <code>contrary</code>. A run without a usable reading would be <code>inconclusive</code>.</li>
+        <li><strong>Standing</strong> tells you whether the comparison is still <code>current</code>. Revising, replacing or withdrawing either statement makes the comparison <code>historical</code>. A retracted judgment is <code>withdrawn</code>. A missing record can leave the comparison <code>unavailable</code>. Read <code>reasons</code> to see what changed.</li>
+        <li><strong>Applicability</strong> depends on the conditions you ask about. The note records CSV 2.1, so the comparison applies <code>here</code>. Query CSV 2.0 and it applies <code>elsewhere</code>. Ask about a worker the note does not identify and applicability is <code>unknown</code>.</li>
+      </ul>
+      <p>Use the comparison for this question only when it is <code>current</code> and applies <code>here</code>. To retract your judgment, pass its action ID to <code>timeline memory-budget --withdraw --assessment ID</code>. This leaves the note, the fact and other reviewers' judgments intact.</p>
 
       <h2 id="agents">Coding agents</h2>
       <p>An agent with shell access can use the same commands as you. When the agent loads the optional skill, it runs <code>lorebin skill</code> to read the guide bundled with the installed CLI. Upgrading Lorebin updates the guide automatically. Preview setup to see which files it would change.</p>
