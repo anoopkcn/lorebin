@@ -42,6 +42,8 @@ If you cloned a project that already has a `.lorebin/` directory, run `lorebin s
 
 Use a **task** for something to do, a **note** for a single event or measurement, a **fact** for a conclusion or limit, and a **rule** for an approved choice. You can start with any type and link it to any other. All four can carry a message, structured data, context, evidence, links and a timeline.
 
+The [Temporal Memory Protocol v0.1 draft](spec/README.md) proposes how other tools can interpret the same memories over time. Its examples include behavior still under development in Lorebin.
+
 ### Save a fact
 
 Suppose a date test fails when you run the full suite, and passes when you run it alone. Save that before you move on. Lorebin prints the ID of the new record.

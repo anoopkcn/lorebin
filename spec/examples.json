@@ -1,0 +1,100 @@
+{
+  "histories": [
+    {
+      "name": "Correcting an export log leaves policy authority intact",
+      "initial": {"N": "note", "F": "fact", "R": "rule", "T": "task"},
+      "steps": [
+        {"op": "assess", "target": "F", "note": "N", "id": "J", "judgment": "consistent", "expect": {"J": "current"}},
+        {"op": "supersede", "target": "N", "id": "N2", "expect": {"N": "replaced", "N2": "current", "J": "historical"}},
+        {"op": "assess", "target": "F", "note": "N2", "id": "K", "judgment": "contrary", "expect": {"F": "current", "K": "current", "R": "active"}},
+        {"op": "hold", "target": "R", "id": "H", "expect": {"R": "paused", "K": "current"}},
+        {"op": "close", "target": "T", "result": "cancelled", "expect": {"T": "cancelled", "R": "paused"}}
+      ]
+    },
+    {
+      "name": "Reassessment binds both statement versions",
+      "initial": {"N": "note", "F": "fact"},
+      "steps": [
+        {"op": "assess", "target": "F", "note": "N", "id": "A", "judgment": "consistent", "expect": {"A": "current"}},
+        {"op": "tag", "target": "N", "expect": {"A": "current"}},
+        {"op": "revise", "target": "N", "id": "N-v2", "expect": {"A": "historical", "N": "current"}},
+        {"op": "assess", "target": "F", "note": "N", "id": "B", "judgment": "contrary", "expect": {"A": "historical", "B": "current"}},
+        {"op": "revise", "target": "F", "id": "F-v2", "expect": {"A": "historical", "B": "historical"}},
+        {"op": "assess", "target": "F", "note": "N", "id": "C", "judgment": "consistent", "expect": {"B": "historical", "C": "current"}}
+      ]
+    },
+    {
+      "name": "Withdrawing one review preserves another review of the same observation",
+      "initial": {"N": "note", "F": "fact"},
+      "steps": [
+        {"op": "assess", "target": "F", "note": "N", "id": "A", "judgment": "contrary", "expect": {"A": "current"}},
+        {"op": "assess", "target": "F", "note": "N", "id": "B", "judgment": "consistent", "expect": {"A": "current", "B": "current"}},
+        {"op": "withdraw", "target": "A", "expect": {"A": "withdrawn", "B": "current", "N": "current", "F": "current"}},
+        {"op": "withdraw", "target": "N", "expect": {"A": "withdrawn", "B": "historical", "N": "withdrawn", "F": "current"}},
+        {"op": "withdraw", "target": "B", "expect": {"B": "withdrawn"}}
+      ]
+    },
+    {
+      "name": "A successor does not inherit evidence or revive its predecessor",
+      "initial": {"N": "note", "F": "fact", "R": "rule"},
+      "steps": [
+        {"op": "assess", "target": "F", "note": "N", "id": "J", "judgment": "inconclusive", "expect": {"J": "current"}},
+        {"op": "supersede", "target": "F", "id": "F2", "expect": {"J": "historical", "F": "replaced", "F2": "current"}},
+        {"op": "withdraw", "target": "F2", "expect": {"F2": "withdrawn", "F": "replaced", "R": "active"}},
+        {"op": "supersede", "target": "R", "id": "R2", "expect": {"R": "replaced", "R2": "active"}},
+        {"op": "hold", "target": "R2", "id": "H", "expect": {"R": "replaced", "R2": "paused"}},
+        {"op": "withdraw", "target": "R2", "expect": {"R": "replaced", "R2": "withdrawn"}}
+      ]
+    }
+  ],
+  "applicability": [
+    {"fact": {"site": "studio"}, "note": {"site": "studio", "run": "24"}, "query": {}, "expect": "here"},
+    {"fact": {"site": "studio"}, "note": {}, "query": {}, "expect": "unknown"},
+    {"fact": {"site": "studio"}, "note": {"site": "lab"}, "query": {"os": "linux"}, "expect": "elsewhere"},
+    {"fact": {"site": "studio"}, "note": {"site": "studio"}, "query": {"site": "lab"}, "expect": "elsewhere"},
+    {"fact": {}, "note": {"site": "studio"}, "query": {}, "expect": "unknown"},
+    {"fact": {}, "note": {"site": "studio"}, "query": {"site": "studio"}, "expect": "here"}
+  ],
+  "rules": [
+    {
+      "name": "Permission to use the base expires with the hold",
+      "base": "B1",
+      "local": {"id": "R", "owner": "Mira", "extends": "B1"},
+      "steps": [
+        {"op": "hold", "id": "H1", "target": "R", "expected": 0, "actor": "Mira", "fallback": "B1", "expect": ["applied", "paused", 1, "base"]},
+        {"op": "release", "id": "A1", "target": "R", "expected": 1, "actor": "Mira", "hold": "H1", "expect": ["applied", "active", 2, "exception"]},
+        {"op": "hold", "id": "H2", "target": "R", "expected": 2, "actor": "Mira", "expect": ["applied", "paused", 3, "review"]},
+        {"op": "release", "id": "A2", "target": "R", "expected": 3, "actor": "Mira", "hold": "H1", "expect": ["rejected", "paused", 3, "review"]},
+        {"op": "withdraw", "id": "W", "target": "R", "expected": 3, "actor": "Mira", "fallback": "block", "expect": ["applied", "withdrawn", 4, "blocked"]},
+        {"op": "release", "id": "A3", "target": "R", "expected": 4, "actor": "Mira", "hold": "H2", "expect": ["rejected", "withdrawn", 4, "blocked"]}
+      ]
+    },
+    {
+      "name": "A changed approval does not inherit permission even if the value is identical",
+      "base": "B2",
+      "local": {"id": "R", "owner": "Mira", "extends": "B1"},
+      "steps": [
+        {"op": "hold", "id": "H", "target": "R", "expected": 0, "actor": "Mira", "fallback": "B1", "expect": ["applied", "paused", 1, "review"]},
+        {"op": "withdraw", "id": "W", "target": "R", "expected": 1, "actor": "Mira", "fallback": "block", "expect": ["applied", "withdrawn", 2, "blocked"]}
+      ]
+    },
+    {
+      "name": "Only the owner can change the exception at its current generation",
+      "base": "B",
+      "local": {"id": "R", "owner": "Mira", "extends": "B"},
+      "steps": [
+        {"op": "hold", "id": "H", "target": "R", "expected": 0, "actor": "Lin", "expect": ["rejected", "active", 0, "exception"]},
+        {"op": "hold", "id": "H", "target": "R", "expected": 0, "actor": "Mira", "fallback": "B", "expect": ["applied", "paused", 1, "base"]},
+        {"op": "withdraw", "id": "W", "target": "R", "expected": 0, "actor": "Mira", "expect": ["rejected", "paused", 1, "base"]},
+        {"op": "withdraw", "id": "W", "target": "R", "expected": 1, "actor": "Mira", "expect": ["applied", "withdrawn", 2, "review"]}
+      ]
+    }
+  ],
+  "tasks": [
+    {"history": [], "closed": false, "satisfied": false},
+    {"history": ["completed"], "closed": true, "satisfied": true},
+    {"history": ["cancelled"], "closed": true, "satisfied": false},
+    {"history": ["completed", "reopen"], "closed": false, "satisfied": false},
+    {"history": ["cancelled", "reopen", "completed"], "closed": true, "satisfied": true}
+  ]
+}
