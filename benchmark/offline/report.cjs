@@ -1,6 +1,10 @@
 const {tally} = require('./score.cjs')
 
-const names = {lorebin: 'Lorebin', previous: 'Previous Lorebin', bm25: 'BM25', 'bm25-ten': 'BM25, ten records', overlap: 'Word overlap', 'git-log': 'Git log', 'file-path': 'File path', links: 'Links without verbs', 'unlinked-six': 'Lorebin without links, six records', 'bm25-six': 'BM25, six records'}
+const names = {
+  lorebin: 'Lorebin', focused: 'Lorebin with `--follow`', previous: 'Previous Lorebin', 'previous-focused': 'Previous with `--follow`',
+  bm25: 'BM25', 'bm25-ten': 'BM25, ten records', overlap: 'Word overlap', 'git-log': 'Git log', 'file-path': 'File path',
+  links: 'Links without verbs', 'unlinked-six': 'Lorebin without links, six records', 'bm25-six': 'BM25, six records'
+}
 const mistakes = {
   'link-command': 'Wrong link verb in a command',
   'link-in-file': 'Wrong link verb in a hand-edited file',
@@ -35,6 +39,7 @@ function traceTables(rows) {
   const own = split => row => row.set === 'project' && row.split === split
   const question = row => row.wording === 'question'
   const groups = [['Complete links', authored('clean')], ['One needed link missing', authored('missing')], ['One wrong link added', authored('wrong')],
+    ['Needed link replaced by a citation', authored('cited')], ['Missing link and a wrong citation', authored('misleading')],
     ['Project records, open half', row => row.wording === 'given' && own('open')(row)], ['Project records, held-out half', row => row.wording === 'given' && own('held')(row)],
     ['Question only, complete links', row => question(row) && row.variant === 'clean'],
     ['Question only, open half', row => question(row) && own('open')(row)], ['Question only, held-out half', row => question(row) && own('held')(row)]]
@@ -45,10 +50,10 @@ function traceTables(rows) {
     return `${sum(part)}/${sum(whole)}`
   }
   const counts = (part, whole) => table(['Set', ...methods.map(name => names[name])], groups.map(([label, test]) => [label, ...methods.map(name => share(name, test, part, whole))]))
-  return ['Questions answered with every needed record and no others:', comparison(rows, groups.map(([label, test]) => [label, 'exact', test])),
-    'Questions answered with every needed record:', comparison(rows, groups.map(([label, test]) => [label, 'complete', test])),
-    'Needed records found, out of all needed records:', counts('hits', 'needed'),
-    'Returned records that belong in the answer, out of all returned records:', counts('hits', 'returned')]
+  return ['### Questions with every needed record and no extras', comparison(rows, groups.map(([label, test]) => [label, 'exact', test])),
+    '### Questions with every needed record', comparison(rows, groups.map(([label, test]) => [label, 'complete', test])),
+    '### Needed records found out of all needed records', counts('hits', 'needed'),
+    '### Needed records found out of all returned records', counts('hits', 'returned')]
 }
 
 function checkTables(rows, method) {

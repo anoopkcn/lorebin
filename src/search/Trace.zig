@@ -12,6 +12,7 @@ const ReplacementRows = @import("ReplacementRows.zig");
 const Str = []const u8;
 
 pub const View = enum { direct, trace };
+pub const Follow = enum { reasons, effects };
 
 pub const Edge = struct {
     source: Str,
@@ -36,19 +37,32 @@ const Step = struct {
     via: ?Edge = null,
 };
 
-fn follows(link: Record.Link, relation: ?Record.LinkField) bool {
-    return if (relation) |only| link.kind == only else link.kind.typed() != null;
-}
-
 const Queue = struct {
+    const Citation = struct { id: Str, step: Step };
+
     arena: mem.Allocator,
+    query: Query,
     found: std.StringArrayHashMapUnmanaged(Step) = .empty,
+    citations: std.ArrayList(Citation) = .empty,
+    has_specific: bool = false,
+
+    fn expand(queue: *Queue, store: anytype, id: Str, depth: usize) !void {
+        const first = queue.citations.items.len;
+        queue.has_specific = false;
+        try store.expand(queue, id, depth);
+        if (queue.has_specific) queue.citations.shrinkRetainingCapacity(first);
+    }
 
     fn add(queue: *Queue, id: Str, next: Str, link: Record.Link, outgoing: bool, depth: usize) !void {
+        const citation = link.kind == .SOURCE and queue.query.relation == null;
+        if (!citation) queue.has_specific = true;
+        if (citation and queue.has_specific) return;
         if (queue.found.contains(next)) return;
         const neighbor = try queue.arena.dupe(u8, next);
         const via = Edge{ .source = if (outgoing) id else neighbor, .relation = link.kind.verb(), .target = if (outgoing) neighbor else id, .properties = link.properties };
-        try queue.found.put(queue.arena, neighbor, .{ .depth = depth, .via = via });
+        const step = Step{ .depth = depth, .via = via };
+        if (citation) return queue.citations.append(queue.arena, .{ .id = neighbor, .step = step });
+        try queue.found.put(queue.arena, neighbor, step);
     }
 };
 
@@ -73,7 +87,6 @@ const Indexed = struct {
     edges: *sql.sqlite3_stmt,
     lookup: *sql.sqlite3_stmt,
     rows: metadata.Rows,
-    relation: ?Record.LinkField,
 
     fn expand(store: Indexed, queue: *Queue, id: Str, level: usize) !void {
         try sqlite.check(sql.sqlite3_reset(store.edges));
@@ -81,7 +94,7 @@ const Indexed = struct {
         while (try sqlite.step(store.edges)) {
             const outgoing = sql.sqlite3_column_int(store.edges, 4) != 0;
             const link = try readEdge(queue.arena, store.edges);
-            if (!follows(link, store.relation)) continue;
+            if (!queue.query.follows(link, outgoing)) continue;
             const next = if (outgoing) link.target else try sqlite.column(store.edges, 0);
             try queue.add(id, next, link, outgoing, level);
         }
@@ -127,20 +140,35 @@ pub const Match = struct {
 pub const Query = struct {
     id: Str,
     view: View,
+    follow: ?Follow,
     relation: ?Record.LinkField,
     depth: usize,
     limit: usize,
 
+    fn follows(trace: Query, link: Record.Link, outgoing: bool) bool {
+        if (trace.relation) |only| if (link.kind != only) return false;
+        const direction = trace.follow orelse return trace.relation != null or link.kind.typed() != null;
+        if (trace.relation == null and link.kind == .ORIGIN) return false;
+        if (link.properties.contradicts) return true;
+        const forward: Follow = if (link.properties.supersedes) .reasons else switch (link.kind) {
+            .REQUIRES, .EXTENDS, .ASSUMES, .IMPLEMENTS, .TESTS, .REVISITS => .reasons,
+            .SOURCE, .ORIGIN, .@"BASED-ON", .@"DERIVED-FROM" => .reasons,
+            .SUPPORTS, .INFORMS, .PRODUCES, .MANDATES, .GOVERNS, .GUIDES, .EXPLAINS, .ASSESSES, .PROMPTS, .QUALIFIES => .effects,
+        };
+        return if (outgoing) direction == forward else direction != forward;
+    }
+
     fn walk(trace: Query, arena: mem.Allocator, store: anytype, history: Replacements) !Result {
-        var queue: Queue = .{ .arena = arena };
+        var queue: Queue = .{ .arena = arena, .query = trace };
         const found = &queue.found;
         try found.put(arena, trace.id, .{ .depth = 0 });
         var i: usize = 0;
         while (i < found.count()) : (i += 1) {
             const depth = found.values()[i].depth;
             if (depth >= trace.depth) break;
-            try store.expand(&queue, found.keys()[i], depth + 1);
+            try queue.expand(store, found.keys()[i], depth + 1);
         }
+        for (queue.citations.items) |citation| _ = try found.getOrPutValue(arena, citation.id, citation.step);
         const skip = @intFromBool(trace.view == .direct);
         const matches = try arena.alloc(Match, @min(trace.limit, found.count() - skip));
         for (matches, skip..) |*match, j| {
@@ -161,7 +189,7 @@ pub const Query = struct {
         defer _ = sql.sqlite3_finalize(lookup);
         const rows = try metadata.Rows.init(db, metadata.selects);
         defer rows.deinit();
-        const store = Indexed{ .edges = edges, .lookup = lookup, .rows = rows, .relation = trace.relation };
+        const store = Indexed{ .edges = edges, .lookup = lookup, .rows = rows };
         return trace.walk(arena, store, try ReplacementRows.read(db, arena));
     }
 
@@ -175,8 +203,8 @@ pub const Query = struct {
                 for (record.links) |link| {
                     const linked = catalog.records.get(link.target) orelse continue;
                     if (!link.matchesVersion(linked.summary.revision, linked.statement.bytes)) continue;
-                    if (!follows(link, trace.relation)) continue;
                     for ([_]bool{ true, false }) |outgoing| {
+                        if (!trace.follows(link, outgoing)) continue;
                         const start, const end = if (outgoing) .{ record.summary.id, link.target } else .{ link.target, record.summary.id };
                         const list = try store.edges.getOrPutValue(arena, start, .empty);
                         try list.value_ptr.append(arena, .{ .id = end, .link = link, .outgoing = outgoing });

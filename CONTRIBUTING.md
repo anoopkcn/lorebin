@@ -41,6 +41,10 @@ exe.root_module.addImport("lorebin", dep.module("lorebin"));
 
 Use `project.read(id)` for a published record. If you already have the Markdown, use `Record.parseStored` and pass `null` for the revision to compute it from the bytes. A missing creation action or a task status that disagrees with the timeline returns `InvalidRecord`. Use `Record.parse` for input that may still be awaiting publication.
 
+Pass `.trace` to `search.graph.traverse` for typed links in both directions. Set `search.graph.Context.follow` to `.reasons` for evidence and prerequisites or `.effects` for memories that depend on the starting record. Both directions also follow `based-on` and `derived-from` citations. Each result keeps the original link direction in `via`. The `.direct` view ignores `follow`.
+
+Without a relation filter, `.reasons` and `.effects` append direct `source` citations where a branch has no more specific link in that direction. These records come last, so use each result's `depth` to determine its distance. Pass `.SOURCE` as the relation to follow citation chains.
+
 Use `storage.upgrade018(state, true)` to preview a standalone project upgrade. Open the state on an observing project for a read-only preview. After a backup, pass a writable state and `false` to archive the original Markdown, replace each converted file and refresh the index. The result counts records checked, upgrades and unknown task outcomes. Shared projects, active claims and pending writes block the upgrade. A validation failure leaves all records unchanged. If a write fails, rerun the upgrade to finish the remaining records.
 
 Lorebin uses `StatementId` to identify what a record says. Compare `record.statement` with `action.statement` to check whether the action still concerns the current statement. Use `record.recordRevision()` for write guards. Even a tag edit changes this revision. `Timeline.fromRecord(record)` borrows the record's actions and no longer takes an allocator.

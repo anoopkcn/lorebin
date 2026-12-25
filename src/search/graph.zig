@@ -13,6 +13,7 @@ const Str = []const u8;
 const evidence = @import("../storage/evidence.zig");
 
 pub const View = Trace.View;
+pub const Follow = Trace.Follow;
 pub const Edge = Trace.Edge;
 
 pub const Context = struct {
@@ -20,6 +21,7 @@ pub const Context = struct {
     env: *const std.process.Environ.Map,
     conditions: []const model.Condition,
     comparison: evidence.Options,
+    follow: ?Follow = null,
 
     fn present(context: Context, candidates: []const Rules.Candidate, history: Replacements) ![]Node {
         const arena = context.project.arena;
@@ -163,7 +165,14 @@ pub fn resolve(subject: Str, context: Context) !Resolution {
 }
 
 pub fn traverse(id: Str, context: Context, view: View, relation: ?Record.LinkField, depth: usize, limit: usize) !Result {
-    const query: Trace.Query = .{ .id = id, .view = view, .relation = relation, .depth = depth, .limit = limit };
+    const query: Trace.Query = .{
+        .id = id,
+        .view = view,
+        .follow = if (view == .trace) context.follow else null,
+        .relation = relation,
+        .depth = depth,
+        .limit = limit,
+    };
     const trace = try query.load(context.project);
     const candidates = try context.project.arena.alloc(Rules.Candidate, trace.matches.len);
     for (trace.matches, candidates) |match, *candidate| candidate.* = .assess(match.record, trace.history, context.conditions);

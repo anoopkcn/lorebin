@@ -250,7 +250,22 @@ lorebin show retained --trace
 
 **One step crosses one link.** The trace starts at the fact, at depth 0. The rule is one step away because it assumes the fact. The task is two steps away because it implements the rule. If you start at the rule instead, the fact and the task are both one step away.
 
-`--trace` follows the 16 typed relations in both directions. The tree shows each memory once, on the first shortest path to it. The arrow shows the saved direction. Read `→` from parent to child and `←` from child to parent. For example, `← implements` beside the task means the task implements its parent rule.
+By default, `--trace` follows the 16 typed relations in both directions. The tree shows each memory once, on the first shortest path to it. The arrow shows the saved direction. Read `→` from parent to child and `←` from child to parent. For example, `← implements` beside the task means the task implements its parent rule.
+
+Start at the rule and choose which question to answer. The first command finds the fact behind the rule. The second finds the task that implements it.
+
+```sh
+lorebin show batch-limit --trace --follow reasons
+lorebin show batch-limit --trace --follow effects
+```
+
+Lorebin uses the meaning of each link to decide which way to follow it. For example, `--follow reasons` goes from a rule to the fact it assumes, then to any notes that support the fact. `--follow effects` takes the reverse path. When one memory replaces another, reasons lead to the earlier memory and effects lead to the replacement.
+
+Both modes follow `based-on` and `derived-from` citations. They show contradictions from either side.
+
+When a memory has no typed link or specific citation in the chosen direction, Lorebin checks for general `source` citations. For reasons, it shows the memories cited. For effects, it shows the memories that cite this one. The branch stops there. Read those records before inferring a dependency. A general citation can just provide background.
+
+If two paths reach the same memory, Lorebin prefers a path without a general citation, even when it takes more steps. These paths also get priority under `--limit`.
 
 Add `--brief` for just the IDs, types and step counts.
 
@@ -267,7 +282,7 @@ lorebin show retained --trace --brief
 
 By default Lorebin follows up to two steps and shows up to 30 memories, including the starting memory. Use `--depth 1` for direct neighbors or `--depth 0` for the starting memory alone. Use `--limit N` to change how many memories appear.
 
-Use `lorebin show retained --relation assumes` to find rules that assume the fact. Combine `--relation` with `--trace` to filter every step. To follow citations, specify the reference, for example `--trace --relation based-on`.
+Use `lorebin show retained --relation assumes` to find rules that assume the fact. With `--trace`, `--relation` filters every step and keeps any direction you chose. If evidence seems incomplete, try `--trace` alone to see typed links on both sides. Use `--trace --relation source` to follow chains of general citations.
 
 Use `--quiet` for IDs only. With `--json`, each entry in `.result.matches` gives the memory's `depth` and the link that led to it in `via`. The starting memory has no incoming step. Read `via.source`, `via.relation`, `via.target` and any `via.properties` in the saved direction. Check `.result.omitted` to see how many memories fell outside the limit.
 
@@ -281,6 +296,8 @@ Run `lorebin link --help` for the defaults. Read from the source row to the targ
 | Task | implements | requires | tests | produces |
 | Fact | informs | guides | qualifies | explains |
 | Note | assesses | prompts | supports | revisits |
+
+For `extends`, `assumes`, `implements`, `requires`, `tests` and `revisits`, `--follow reasons` goes from the source to the target. For the other verbs it goes from the target to the source. Use `--follow effects` to reverse those directions. Replacement and contradiction flags take precedence over the verb.
 
 A task that requires another task must wait for it to complete. Lorebin stores the prerequisite in the `REQUIRES` field and rejects cycles in task prerequisites, rule extensions and chains of replacements.
 

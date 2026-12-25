@@ -1,6 +1,6 @@
 # Offline benchmark results
 
-These results use the packaged macOS arm64 build of Lorebin 0.19.0 from commit `56d3ffe`. The benchmark ran on an Apple M6 with Node.js v26.15.1 on 2026-12-25.
+Except for Trace, these results use the packaged macOS arm64 build of Lorebin 0.19.0 from commit `56d3ffe`. The benchmark ran on an Apple M6 with Node.js v26.15.1 on 2026-12-25.
 
 ## Find
 
@@ -63,57 +63,81 @@ The same checks on valid changes should stay quiet.
 
 ## Trace
 
-Questions answered with every needed record and no others:
+The development build on top of `a78322f` adds `--follow`. Its default trace returned the same record IDs in the same order as the packaged 0.19.1 build in all 216 comparisons. Both builds ran on the machine and date above.
 
-| Measure | Lorebin | BM25 | BM25, ten records | Links without verbs |
+The benchmark supplies the question type and allows five steps. With the starting memory given, `--follow` raised exact answers from 6 to 15 out of 18 invented questions with complete links. With one needed link missing, both modes found every needed record for only 2 of 18 questions.
+
+We also compared two builds of `--follow`. The first skipped general citations. The second checked direct `source` citations when a branch ran out of more specific links. On the 14 held-out project questions, the second build found four more needed records and two more unrelated ones. The table counts results from the given starting memory. Counts exclude the starting memory and optional records.
+
+| Method | Complete answers | Exact answers | Needed records found | Unrelated records |
 | --- | ---: | ---: | ---: | ---: |
-| Complete links | 6/18 | 5/18 | 0/18 | 6/18 |
-| One needed link missing | 0/18 | 5/18 | 0/18 | 0/18 |
-| One wrong link added | 6/18 | 5/18 | 0/18 | 0/18 |
-| Project records, open half | 3/10 | 1/10 | 0/10 | 1/10 |
-| Project records, held-out half | 3/14 | 1/14 | 0/14 | 3/14 |
-| Question only, complete links | 6/18 | 5/18 | 0/18 | 4/18 |
-| Question only, open half | 3/10 | 1/10 | 0/10 | 1/10 |
-| Question only, held-out half | 3/14 | 2/14 | 0/14 | 3/14 |
+| Default trace | 7/14 | 3/14 | 19/36 | 64 |
+| `--follow` without general citations | 4/14 | 2/14 | 15/36 | 4 |
+| `--follow` with direct citations | 6/14 | 4/14 | 19/36 | 6 |
 
-Questions answered with every needed record:
+When a general citation replaced a needed link, the second build found all the evidence on 7 of 15 invented questions, up from 2. When the link was missing and the added citation was wrong, it returned three more unrelated records. A citation alone does not establish a dependency.
 
-| Measure | Lorebin | BM25 | BM25, ten records | Links without verbs |
-| --- | ---: | ---: | ---: | ---: |
-| Complete links | 14/18 | 5/18 | 10/18 | 13/18 |
-| One needed link missing | 2/18 | 5/18 | 10/18 | 1/18 |
-| One wrong link added | 14/18 | 5/18 | 10/18 | 13/18 |
-| Project records, open half | 7/10 | 1/10 | 3/10 | 10/10 |
-| Project records, held-out half | 7/14 | 1/14 | 6/14 | 11/14 |
-| Question only, complete links | 14/18 | 5/18 | 8/18 | 12/18 |
-| Question only, open half | 5/10 | 1/10 | 2/10 | 5/10 |
-| Question only, held-out half | 7/14 | 2/14 | 5/14 | 10/14 |
+The following tables use the second build. The benchmark scores the retrieved records. An agent still has to choose the direction and interpret the evidence.
 
-Needed records found, out of all needed records:
+### Questions with every needed record and no extras
 
-| Set | Lorebin | BM25 | BM25, ten records | Links without verbs |
-| --- | ---: | ---: | ---: | ---: |
-| Complete links | 34/40 | 18/40 | 29/40 | 28/40 |
-| One needed link missing | 13/40 | 18/40 | 29/40 | 12/40 |
-| One wrong link added | 34/40 | 18/40 | 29/40 | 31/40 |
-| Project records, open half | 15/22 | 5/22 | 10/22 | 22/22 |
-| Project records, held-out half | 19/36 | 12/36 | 20/36 | 26/36 |
-| Question only, complete links | 34/40 | 18/40 | 24/40 | 27/40 |
-| Question only, open half | 8/22 | 3/22 | 7/22 | 13/22 |
-| Question only, held-out half | 19/36 | 11/36 | 16/36 | 19/36 |
+| Measure | Lorebin | Lorebin with `--follow` | BM25 | BM25, ten records | Links without verbs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Complete links | 6/18 | 15/18 | 5/18 | 0/18 | 6/18 |
+| One needed link missing | 0/18 | 0/18 | 5/18 | 0/18 | 0/18 |
+| One wrong link added | 6/18 | 15/18 | 5/18 | 0/18 | 0/18 |
+| Needed link replaced by a citation | 0/15 | 5/15 | 3/15 | 0/15 | 7/15 |
+| Missing link and a wrong citation | 0/15 | 0/15 | 3/15 | 0/15 | 0/15 |
+| Project records, open half | 3/10 | 6/10 | 1/10 | 0/10 | 1/10 |
+| Project records, held-out half | 3/14 | 4/14 | 1/14 | 0/14 | 3/14 |
+| Question only, complete links | 6/18 | 13/18 | 5/18 | 0/18 | 4/18 |
+| Question only, open half | 3/10 | 6/10 | 1/10 | 0/10 | 1/10 |
+| Question only, held-out half | 3/14 | 4/14 | 2/14 | 0/14 | 3/14 |
 
-Returned records that belong in the answer, out of all returned records:
+### Questions with every needed record
 
-| Set | Lorebin | BM25 | BM25, ten records | Links without verbs |
-| --- | ---: | ---: | ---: | ---: |
-| Complete links | 34/59 | 18/40 | 29/173 | 28/44 |
-| One needed link missing | 13/35 | 18/40 | 29/173 | 12/23 |
-| One wrong link added | 34/59 | 18/40 | 29/173 | 31/66 |
-| Project records, open half | 15/59 | 5/20 | 10/95 | 22/104 |
-| Project records, held-out half | 19/83 | 12/28 | 20/129 | 26/78 |
-| Question only, complete links | 34/59 | 18/40 | 24/173 | 27/47 |
-| Question only, open half | 8/29 | 3/20 | 7/96 | 13/70 |
-| Question only, held-out half | 19/87 | 11/28 | 16/129 | 19/44 |
+| Measure | Lorebin | Lorebin with `--follow` | BM25 | BM25, ten records | Links without verbs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Complete links | 14/18 | 18/18 | 5/18 | 10/18 | 13/18 |
+| One needed link missing | 2/18 | 2/18 | 5/18 | 10/18 | 1/18 |
+| One wrong link added | 14/18 | 18/18 | 5/18 | 10/18 | 13/18 |
+| Needed link replaced by a citation | 2/15 | 7/15 | 3/15 | 7/15 | 11/15 |
+| Missing link and a wrong citation | 2/15 | 2/15 | 3/15 | 7/15 | 0/15 |
+| Project records, open half | 7/10 | 10/10 | 1/10 | 3/10 | 10/10 |
+| Project records, held-out half | 7/14 | 6/14 | 1/14 | 6/14 | 11/14 |
+| Question only, complete links | 14/18 | 16/18 | 5/18 | 8/18 | 12/18 |
+| Question only, open half | 5/10 | 7/10 | 1/10 | 2/10 | 5/10 |
+| Question only, held-out half | 7/14 | 6/14 | 2/14 | 5/14 | 10/14 |
+
+### Needed records found out of all needed records
+
+| Set | Lorebin | Lorebin with `--follow` | BM25 | BM25, ten records | Links without verbs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Complete links | 34/40 | 40/40 | 18/40 | 29/40 | 28/40 |
+| One needed link missing | 13/40 | 15/40 | 18/40 | 29/40 | 12/40 |
+| One wrong link added | 34/40 | 40/40 | 18/40 | 29/40 | 31/40 |
+| Needed link replaced by a citation | 13/37 | 26/37 | 16/37 | 26/37 | 27/37 |
+| Missing link and a wrong citation | 13/37 | 15/37 | 16/37 | 26/37 | 14/37 |
+| Project records, open half | 15/22 | 22/22 | 5/22 | 10/22 | 22/22 |
+| Project records, held-out half | 19/36 | 19/36 | 12/36 | 20/36 | 26/36 |
+| Question only, complete links | 34/40 | 38/40 | 18/40 | 24/40 | 27/40 |
+| Question only, open half | 8/22 | 13/22 | 3/22 | 7/22 | 13/22 |
+| Question only, held-out half | 19/36 | 19/36 | 11/36 | 16/36 | 19/36 |
+
+### Needed records found out of all returned records
+
+| Set | Lorebin | Lorebin with `--follow` | BM25 | BM25, ten records | Links without verbs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Complete links | 34/59 | 40/47 | 18/40 | 29/173 | 28/44 |
+| One needed link missing | 13/35 | 15/23 | 18/40 | 29/173 | 12/23 |
+| One wrong link added | 34/59 | 40/47 | 18/40 | 29/173 | 31/66 |
+| Needed link replaced by a citation | 13/34 | 26/33 | 16/37 | 26/143 | 27/35 |
+| Missing link and a wrong citation | 13/34 | 15/25 | 16/37 | 26/143 | 14/38 |
+| Project records, open half | 15/59 | 22/37 | 5/20 | 10/95 | 22/104 |
+| Project records, held-out half | 19/83 | 19/25 | 12/28 | 20/129 | 26/78 |
+| Question only, complete links | 34/59 | 38/46 | 18/40 | 24/173 | 27/47 |
+| Question only, open half | 8/29 | 13/22 | 3/20 | 7/96 | 13/70 |
+| Question only, held-out half | 19/87 | 19/25 | 11/28 | 16/129 | 19/44 |
 
 ## Typed links
 

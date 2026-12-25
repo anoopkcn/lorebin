@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict')
+const {execFileSync} = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
 const {extractProject, writeProject} = require('./cases.cjs')
@@ -7,12 +8,23 @@ const {session} = require('./structured.cjs')
 const cases = require('../cases/trace.json')
 
 const depth = 5
-const variants = ['clean', 'missing', 'wrong']
+function variants(question) {
+  const common = ['clean', 'missing', 'wrong']
+  return question.kind === 'current' ? common : [...common, 'cited', 'misleading']
+}
+
 function linksFor({drop, wrong}, variant) {
   const links = cases.records.flatMap(record => record.links.map(link => [record.key, ...link]))
   if (variant === 'wrong') return [...links, wrong]
   if (variant === 'clean') return links
-  return links.filter(([source, , target]) => source !== drop[0] || target !== drop[1])
+  const missing = links.filter(([source, , target]) => source !== drop[0] || target !== drop[1])
+  if (variant === 'missing') return missing
+  if (variant === 'misleading') return [...missing, wrong]
+  assert.equal(variant, 'cited')
+  const [source, verb, target] = links.find(([from, , to]) => from === drop[0] && to === drop[1])
+  assert(['assumes', 'based-on', 'implements', 'requires', 'supports', 'guides'].includes(verb), verb)
+  const citation = ['supports', 'guides'].includes(verb) ? [target, 'source', source] : [source, 'source', target]
+  return [...missing, citation]
 }
 
 function readLinks(dir) {
@@ -39,12 +51,13 @@ function followLinks(links, start, kind) {
   return [...seen.keys()]
 }
 
-function lorebinTrace(read, start, kind) {
+function lorebinTrace(read, start, kind, focused) {
   if (kind === 'current') {
     const replacements = read('show', start).superseded_by
     return replacements?.length ? replacements : [start]
   }
-  const {matches, omitted} = read('show', start, '--trace', '--depth', String(depth), '--limit', '200')
+  const follow = focused ? ['--follow', kind === 'why' ? 'reasons' : 'effects'] : []
+  const {matches, omitted} = read('show', start, '--trace', ...follow, '--depth', String(depth), '--limit', '200')
   assert.equal(omitted, 0)
   return matches.map(match => match.record.id)
 }
@@ -68,18 +81,25 @@ function answer(item, binaries, dir, home) {
       [[name, 'given', words(question + ' ' + title, count, start)], [name, 'question', words(question, count, start)]]),
     ['links', 'given', followLinks(links, start, kind)], ['links', 'question', followLinks(links, first, kind)]
   ]
-  for (const [name, binary] of binaries) {
+  for (const [name, binary, focused] of binaries) {
     const {read} = session(binary, dir, path.join(home, name))
     const [match] = read('recall', '--local', '--limit', '1', question).matches
-    answers.push([name, 'given', lorebinTrace(read, start, kind)], [name, 'question', match ? lorebinTrace(read, match.record.id, kind) : []])
+    for (const method of focused ? [name, focused] : [name]) {
+      const run = id => lorebinTrace(read, id, kind, method === focused)
+      answers.push([method, 'given', run(start)], [method, 'question', match ? run(match.record.id) : []])
+    }
   }
   return answers.map(([method, wording, records]) => ({
     area: 'trace', id: `trace-${item.id}-${item.variant}`, set: item.set, split: item.split, variant: item.variant, kind, method, wording, records, ...grade(item, records)
   }))
 }
 
-function trace(binaries, withTemp) {
-  const rows = cases.questions.flatMap(question => variants.flatMap(variant => withTemp(home => {
+function trace(builds, withTemp) {
+  const binaries = builds.map(([name, binary]) => {
+    const supported = execFileSync(binary, ['show', '--trace', '--help'], {encoding: 'utf8'}).includes('--follow')
+    return [name, binary, supported && (name === 'lorebin' ? 'focused' : 'previous-focused')]
+  })
+  const rows = cases.questions.flatMap(question => variants(question).flatMap(variant => withTemp(home => {
     const dir = path.join(home, 'project')
     const links = linksFor(question, variant)
     const ids = writeProject(dir, cases.records.map(record => ({...record, links: links.filter(([source]) => source === record.key).map(([, ...link]) => link)})))
@@ -94,4 +114,4 @@ function trace(binaries, withTemp) {
   })]
 }
 
-module.exports = {cases, linksFor, followLinks, grade, trace}
+module.exports = {cases, linksFor, followLinks, lorebinTrace, grade, trace}

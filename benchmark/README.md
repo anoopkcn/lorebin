@@ -120,19 +120,22 @@ Each question needs one to four memories that are connected to a known starting 
 
 | Set | Questions | Records |
 | --- | --- | --- |
-| Invented | 18 questions, each asked with complete links, with one needed link missing and with one wrong link added | 42 invented memories with near-duplicates on the same topics |
+| Invented | 18 questions with complete links, one needed link missing or one wrong link added. The 15 questions about reasons and effects also test general citations. | 42 invented memories with near-duplicates on the same topics |
 | Project | 24 questions about Lorebin's own development, 14 of them held out | Every record at the pinned commit |
+
+The two citation tests start with one needed link missing. The first restores the connection as a general `source` citation. For example, when a note supports a fact, the fact cites the note. The second leaves the link missing and adds the same unrelated citation as the wrong-link test. We exclude the three questions about replacements because a citation cannot establish which decision is current.
 
 The answer key follows what the [trace cases](cases/trace.json) say, not how they are linked. We checked it by giving the texts without any links to a separate reader, a language model that did not see our answers. The same kind of reader set the key for the project questions. Memories that the reader called optional count neither for nor against a method. A fixed seed chose the starting memories of 18 held-out questions, and we wrote the questions before changing how traces work. Four had no clear answer in the texts, so we left them out. Do not use the remaining 14 to tune traces.
 
 | Method | How it answers |
 | --- | --- |
 | Lorebin | It runs `show ID --trace --depth 5` for reasons and effects. For questions about the current memory, it reads `superseded_by` from `show ID`. |
+| Lorebin with `--follow` | When the build supports it, the benchmark also runs the trace with `--follow reasons` for why questions and `--follow effects` for questions about what a change affects. It uses the same lookup for the current memory. |
 | BM25 | It searches for the question and the title of the starting memory. It returns exactly as many records as the answer needs, which a real search would not know. |
 | BM25, ten records | It runs the same search but returns ten records, so it finds more and includes more unrelated ones. |
 | Links without verbs | It follows every link out of the starting memory for reasons and every link into it for effects, up to five links. This baseline uses link direction alone. Lorebin follows typed links in both directions and skips citations by default. |
 
-In the "question only" rows the starting memory is unknown. Lorebin takes its own first search result, and the link method takes the first BM25 result.
+In the "question only" rows the starting memory is unknown. Both Lorebin methods use the same first search result, and the link method takes the first BM25 result. The benchmark supplies the question type even in these rows. It does not measure whether an agent chooses the right direction. With `--baseline`, the regression check compares the default traces of the two builds. It also compares `--follow` results when both builds support the option.
 
 ### Typed links
 

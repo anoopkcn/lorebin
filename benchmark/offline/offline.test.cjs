@@ -92,7 +92,7 @@ test('every code change applies once to the pinned source and cites pinned recor
   }
 })
 
-test('every trace case names known memories and changes one link on each variant', () => {
+test('trace variants use known memories and keep the intended citation direction', () => {
   const trace = require('./trace.cjs')
   const {records, questions, project} = trace.cases
   const known = new Set(records.map(record => record.key))
@@ -105,12 +105,40 @@ test('every trace case names known memories and changes one link on each variant
     const other = item.wrong[0] === item.start ? item.wrong[2] : item.wrong[0]
     assert(!item.needs.includes(other), item.id + ': the wrong link leads to a needed memory')
     assert(reached('wrong', item.kind).includes(other), item.id)
+    if (item.kind === 'current') continue
+    const missing = trace.linksFor(item, 'missing')
+    assert.deepEqual(trace.linksFor(item, 'misleading'), [...missing, item.wrong])
+    const cited = trace.linksFor(item, 'cited')
+    assert.deepEqual(cited.slice(0, -1), missing)
+    const [from, to] = item.drop
+    const reverse = ['lock-why', 'order-why'].includes(item.id)
+    assert.deepEqual(cited.at(-1), reverse ? [to, 'source', from] : [from, 'source', to], item.id)
   }
   const root = path.resolve(__dirname, '../..')
   for (const {start, needs, optional = []} of project) {
     assert(needs.length > 0, start)
     for (const id of [start, ...needs, ...optional]) execFileSync('git', ['-C', root, 'cat-file', '-e', `${cases.project.revision}:.lorebin/records/${id}/RECORD.md`])
   }
+})
+
+test('only the focused trace uses the given question type to choose a direction', () => {
+  const {lorebinTrace} = require('./trace.cjs')
+  const commands = []
+  const read = (...args) => {
+    commands.push(args)
+    return {matches: [], omitted: 0, superseded_by: ['new']}
+  }
+  lorebinTrace(read, 'rule', 'why', false)
+  lorebinTrace(read, 'rule', 'why', true)
+  lorebinTrace(read, 'rule', 'affects', true)
+  assert.deepEqual(lorebinTrace(read, 'rule', 'current', true), ['new'])
+  const limits = ['--depth', '5', '--limit', '200']
+  assert.deepEqual(commands, [
+    ['show', 'rule', '--trace', ...limits],
+    ['show', 'rule', '--trace', '--follow', 'reasons', ...limits],
+    ['show', 'rule', '--trace', '--follow', 'effects', ...limits],
+    ['show', 'rule']
+  ])
 })
 
 test('a trace is exact only without missing or extra memories', () => {
@@ -148,14 +176,15 @@ test('the report covers every area', () => {
       row('decide', {kind: 'value', grade: {correct: true}}),
       row('notice', {kind: 'due', grade: {correct: false}}),
       row('check', {kind: 'exception', outcome: 'blocked', grade: {caught: true}}),
-      row('trace', {wording: 'given', variant: 'clean', hits: 2, needed: 3, returned: 5, grade: {complete: false, exact: false}})
+      row('trace', {wording: 'given', variant: 'clean', hits: 2, needed: 3, returned: 5, grade: {complete: false, exact: false}}),
+      row('trace', {method: 'focused', wording: 'given', variant: 'clean', hits: 3, needed: 3, returned: 4, grade: {complete: true, exact: false}})
     ]})
   assert.match(report, /held-out half \| 0\/1/)
   assert.match(report, /Settled value returned \| 1\/1/)
   assert.match(report, /Check due, reported \| 0\/1/)
   assert.match(report, /Warned on save \| Fix \| Review \| Improve \| Missed/)
   assert.match(report, /Exception with different fields or types \| 1 \| 0 \| 0 \| 0 \| 0 \| 0 \| 1/)
-  assert.match(report, /Complete links \| 2\/3/)
-  assert.match(report, /Complete links \| 2\/5/)
+  assert.match(report, /Complete links \| 2\/3 \| 3\/3/)
+  assert.match(report, /Complete links \| 2\/5 \| 3\/4/)
   assert.match(report, /- a: first/)
 })

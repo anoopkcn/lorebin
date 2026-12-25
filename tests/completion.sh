@@ -110,7 +110,8 @@ for shell in bash zsh fish; do
     expect "$common --file --type --id --limit --local --worktrees --connected --project --global" recall --similar
     filters="$verbs source based-on derived-from"
     expect "$filters" show ID --relation
-    expect "$common --brief --depth --limit --relation --context --tool --dependency" show ID --trace
+    expect "$common --brief --depth --limit --follow --relation --context --tool --dependency" show ID --trace
+    expect 'reasons effects' show ID --trace --follow
     expect "$filters" show --trace ID --brief --depth 1 --relation
     for cmd in link unlink; do
         expect "$verbs $(cat "$cmd.expected")" "$cmd" --revision HASH SOURCE

@@ -70,13 +70,16 @@ pub fn versionContext(context: graph.Context) !graph.Context {
 
 pub fn runGraph(init: std.process.Init, args: *Args, project: Project, out: Output) !void {
     const arena = project.arena;
-    const context = try versionContext(try readContext(init, project, args));
+    var context = try versionContext(try readContext(init, project, args));
     if (args.topic == .resolve) {
         const result = try graph.resolve(try args.one(), context);
         return GraphOutput.printResolution(out, arena, result);
     }
     const relation = if (try args.once("--relation")) |name| try arguments.parseLinkField(name) else null;
     const view: graph.View = if (args.topic.show == .trace) .trace else .direct;
+    if (try args.once("--follow")) |value| {
+        context.follow = std.meta.stringToEnum(graph.Follow, value) orelse return invalid("Use --follow reasons or --follow effects with --trace.", .{});
+    }
     const brief = view == .trace and args.remove("--brief") != null;
     const depth = if (view == .direct) 1 else try args.count("--depth", 0) orelse 2;
     const limit = try args.limit() orelse 30;

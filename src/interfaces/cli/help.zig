@@ -270,6 +270,7 @@ const versions = [_]Option{
     .{ "--dependency NAME=VERSION ...", "Compare dependency versions" },
 };
 const trace_options = [_]Option{
+    .{ "--follow reasons|effects", "With --trace, find reasons or effects" },
     .{ "--relation VERB", "List direct links or filter a trace by verb" },
     .{ "--depth N", "Follow at most N links from the starting memory" },
     .{ "--limit N", "Show at most N memories (default 30)" },
@@ -449,29 +450,43 @@ pub const ShowView = enum {
     }
 };
 
-const trace = page("Follow links in both directions from one memory.", "show ID --trace", &([_]Option{
+const trace = page("Follow links from one memory.", "show ID --trace", &([_]Option{
     .{ "--brief", "Show a tree of memory IDs, types and step counts" },
 } ++ trace_options),
     \\One step crosses one link. The starting memory is at depth 0.
     \\Direct neighbors are 1 step away. Memories reached through one
-    \\other memory are 2 steps away. Each memory appears once, at its
-    \\shortest distance. The arrow shows the saved direction of the link.
+    \\other memory are 2 steps away. Each memory appears once.
+    \\The arrow shows the saved direction of the link.
     \\Read → as parent to child and ← as child to parent. For example,
     \\← implements under a rule means the child task implements the rule.
     \\
-    \\By default Lorebin follows the 16 typed relations for up to 2 steps.
-    \\Use --depth 0 for the starting memory alone. The limit includes it.
-    \\Use --relation VERB to filter every step. To follow citations, use
-    \\--relation source, based-on or derived-from. Traces skip
-    \\links pinned to older revisions.
+    \\By default Lorebin follows typed links both ways for up to 2 steps.
+    \\Use --follow reasons to find evidence and prerequisites or
+    \\--follow effects to find what depends on the starting memory.
+    \\For a rule, reasons include facts it assumes and effects include
+    \\tasks that implement it. Both modes also follow based-on and
+    \\derived-from citations. Contradictions count in both directions.
     \\
-    \\The tree shows the first shortest path to each memory. Step counts
-    \\always start at the root. Use --brief to hide titles, link details
-    \\and warnings. Use --quiet for IDs only.
+    \\When a branch has no more links of these kinds, --follow checks
+    \\for source citations in the same direction. It shows the cited
+    \\memory for reasons or the citing memory for effects and stops
+    \\there. Check these leads before drawing conclusions.
+    \\
+    \\Use --relation VERB to filter every step or select a citation
+    \\such as source. Use --relation source to follow a chain of
+    \\citations. Traces skip links pinned to older revisions.
+    \\Use --depth 0 for the starting memory alone. The limit includes it.
+    \\
+    \\Specific links take priority over source citations, even with
+    \\--limit. Among equally specific paths, the first shortest one wins.
+    \\Use --brief to hide titles, link details and warnings.
+    \\Use --quiet for IDs only.
     \\With --brief --json, each match keeps its record, depth, via,
     \\applicability and superseded_by fields.
     \\
     \\  lorebin show memory-budget --trace
+    \\  lorebin show memory-budget --trace --follow reasons
+    \\  lorebin show batch-limit --trace --follow effects
     \\  lorebin show memory-budget --trace --brief --depth 1
     \\  lorebin show batch-limit --trace --relation extends --depth 3
 );
@@ -927,11 +942,11 @@ pub fn command(cmd: Command) Page {
             \\With --references, use PROJECT/ID to find qualified mentions in
             \\this checkout. Use --tool and --dependency to compare versions.
             \\
-            \\Each step in --trace crosses one link in either direction. The
-            \\starting memory is at depth 0. Use --depth 1 for direct neighbors.
-            \\Each memory appears once, at its shortest distance. Read → as parent
-            \\to child and ← as child to parent. Use --brief for just IDs, types
-            \\and step counts.
+            \\Each step in --trace crosses one link. Use --follow reasons for
+            \\evidence and prerequisites or --follow effects for dependents.
+            \\The starting memory is at depth 0. Use --depth 1 for direct neighbors.
+            \\Each memory appears once. Read → as parent to child and ← as child
+            \\to parent. Use --brief for just IDs, types and step counts.
             \\Use --relation VERB alone for direct links or with --trace to filter
             \\every step. See 'show --trace --help' and 'link --help' for details.
             \\

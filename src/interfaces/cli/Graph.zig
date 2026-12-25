@@ -40,7 +40,9 @@ pub fn printTrace(out: Output, arena: mem.Allocator, result: graph.Result, brief
     if (result.matches.len == 0) return;
     var children: std.StringHashMapUnmanaged(std.ArrayList(usize)) = .empty;
     var tree = TraceTree{ .arena = arena, .term = list.term, .columns = list.columns, .brief = brief };
+    var max_depth: usize = 0;
     for (result.matches, 0..) |node, i| {
+        max_depth = @max(max_depth, node.depth);
         tree.id_width = @max(tree.id_width, node.depth * 4 + node.record.id.len);
         tree.label_width = @max(tree.label_width, tree.label(node.record).len);
         const edge = node.via orelse continue;
@@ -49,7 +51,7 @@ pub fn printTrace(out: Output, arena: mem.Allocator, result: graph.Result, brief
         try group.value_ptr.append(arena, i);
     }
 
-    const remaining = try arena.alloc([]const usize, result.matches[result.matches.len - 1].depth + 1);
+    const remaining = try arena.alloc([]const usize, max_depth + 1);
     remaining[0] = &.{0};
     var depth: usize = 0;
     while (true) {

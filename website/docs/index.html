@@ -202,7 +202,7 @@
       <p>Run <code>lorebin list</code> in a terminal to see the open task under Inbox and the note, fact and rule under Records. Once the task closes, it appears in <code>lorebin list --records</code> with the same ID and links.</p>
 
       <h2 id="trace">Trace a decision</h2>
-      <p>Why 1,000 rows? Start at the rule and follow the links to the test. A trace follows the 16 typed relations in both directions.</p>
+      <p>Why 1,000 rows? Start at the rule and follow the links to the test. By default, a trace follows the 16 typed relations in both directions.</p>
       <pre class="commands"><code><b>lorebin</b> show <var>batch-limit</var> <span class="option">--trace</span></code></pre>
       <pre class="output tree detailed"><code><span>bjfv7aw3enar</span>          [rule]       <b>Starting memory</b>
 Limit CSV batches to 1,000 rows · <span>batch-limit</span>
@@ -216,6 +216,9 @@ Limit CSV batches to 1,000 rows · <span>batch-limit</span>
 └── <span>cy0en8z25kyn</span>      [open task]  1 step    <b>← implements</b>
     Split large CSV imports · <span>split-csv</span></code></pre>
       <p><strong>One step crosses one link.</strong> The rule is the starting memory at depth 0. The fact and the task are each one step away. The test note is two steps away because you reach it through the fact. Each memory appears once at its shortest distance.</p>
+      <p>Use <code class="nowrap">--follow reasons</code> to see the fact behind the rule and the test note that supports it. Use <code class="nowrap">--follow effects</code> to see the task that implements the rule.</p>
+      <pre class="commands"><code><b>lorebin</b> show <var>batch-limit</var> <span class="option">--trace --follow</span> reasons
+<b>lorebin</b> show <var>batch-limit</var> <span class="option">--trace --follow</span> effects</code></pre>
       <p>The arrows show the saved direction. Read <code>→</code> from parent to child and <code>←</code> from child to parent. The rule <strong>assumes</strong> the fact. The note <strong>supports</strong> that same fact. Open the note to see the measurements.</p>
       <pre class="commands"><code><b>lorebin</b> show <var>batch-test</var> <span class="option">--brief</span></code></pre>
       <pre class="output"><code>CSV batch test
@@ -239,6 +242,8 @@ Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.</code></pre>
       <pre class="commands"><code><b>lorebin</b> show <var>memory-budget</var> <span class="option">--relation</span> assumes
 <b>lorebin</b> show <var>batch-limit</var> <span class="option">--trace --relation</span> extends <span class="option">--depth</span> 3</code></pre>
       <h3 id="citations">Cite an exact revision</h3>
+      <p>Both <code>--follow</code> modes include <code>based-on</code> and <code>derived-from</code> citations. If a branch runs out of typed links and specific citations, Lorebin checks for <code>source</code> citations in the same direction and stops after one more step. A general citation may only give background. Check the record before relying on it.</p>
+      <p>More specific paths take priority, even when a general citation would reach the same memory sooner. Add <code class="nowrap">--relation source</code> to <code>--trace</code> to follow a chain of general citations.</p>
       <p>Use <code>based-on</code> when you need to preserve the precise measurement behind a conclusion. Read <code>.result.record.revision</code> from the note, then use that value in place of <code>HASH</code>. The example previews the citation.</p>
       <pre class="commands"><code><b>lorebin</b> show <var>batch-test</var> <span class="option">--json</span></code></pre>
       <pre class="commands"><code><b>lorebin</b> link <var>memory-budget</var> based-on <var>batch-test</var>@<var>HASH</var> <span class="option">--dry-run</span>

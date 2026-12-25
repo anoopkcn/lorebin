@@ -37,6 +37,7 @@ const ItemView = union(enum) {
 
 pub fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
     const arena = init.arena.allocator();
+    if (args.topic.show != .trace and args.flagIndex("--follow") != null) return invalid("Use --follow with --trace.", .{});
     switch (args.topic.show) {
         .item => if (args.flagIndex("--relation") == null) return showItem(init, args, root, out),
         .history => return suggestions.runHistory(init, args, root, out),

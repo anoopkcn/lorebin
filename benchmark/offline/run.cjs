@@ -138,7 +138,10 @@ function main() {
     created: new Date().toISOString(), limit, maxBytes, records: project.revision, cases: hash(JSON.stringify([projectCases(), engineeringCases(), diffs, traceCases, typedProjects])),
     machine: {cpu: os.cpus()[0].model, platform: process.platform + '-' + process.arch, node: process.version},
     binaries: Object.fromEntries(binaries.map(([name, file]) => [name, {version: execFileSync(file, ['--version'], {encoding: 'utf8'}).trim(), sha256: hash(fs.readFileSync(file))}])),
-    lost: values.baseline ? lostCases(of('previous'), of('lorebin')) : undefined,
+    lost: values.baseline ? [
+      ...lostCases(of('previous'), of('lorebin')),
+      ...lostCases(of('previous-focused'), of('focused')).map(item => '--follow ' + item)
+    ] : undefined,
     cost: chosen.includes('cost') ? cost(binaries, sizes) : [], rows
   }
   fs.writeFileSync(path.join(out, 'results.json'), JSON.stringify(run, null, 1) + '\n')
