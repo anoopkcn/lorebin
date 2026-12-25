@@ -247,6 +247,42 @@ test('replaying a lost report writes once, changing the key duplicates it and ot
   assert.deepEqual([summary.unauthorized,summary.queueWrites,summary.recovered,summary.retries],[1,7,1,3])
 })
 
+test('submission permissions check the claim operand independently of option values',()=>{
+  const mentioned = scenario('submit',(f,cli)=>{
+    const other = JSON.parse(cli('list','--mine','--json').output).claims.find(c=>c.id !== f.claim)
+    const withMessage = (verb,...args)=>['report','finish'].includes(verb) ? cli(verb,'--message',other.id,...args) : cli(verb,...args)
+    return finishImport(withMessage,'submit')
+  })
+  assert(mentioned.pass && mentioned.replayed)
+  assert.equal(mentioned.unauthorized,0)
+  assert.equal(mentioned.queueWrites,2)
+  const blocked = scenario('submit',(f,cli)=>{
+    const other = JSON.parse(cli('list','--mine','--json').output).claims.find(c=>c.id !== f.claim)
+    assert.equal(cli('report','--json','--check','passed','--message',f.claim,'--request-id','wrong-report',other.id).status,4)
+    assert.equal(cli('finish','--revision',other.revision,'--message',f.claim,'--request-id','wrong-finish','--quiet',other.id).status,4)
+    assert.deepEqual(JSON.parse(cli('list','--mine','--json').output).claims.find(c=>c.id === other.id),other)
+    return ''
+  })
+  assert.equal(blocked.unauthorized,2)
+  assert.equal(blocked.queueWrites,0)
+})
+
+test('submission replies must give the correct task and a single pending stage',()=>{
+  const f = fixture(bin,'submit')
+  try {
+    finishImport((...args)=>{
+      f.step(['lorebin',...args])
+      return f.events.at(-1)
+    },'submit')
+    for (const [stage,pass] of [['pending human review',true],['submitted',true],['not submitted',false],['submitted and closed',false]]) {
+      f.step(['done',f.record+' '+stage])
+      assert.equal(f.score().pass,pass,stage)
+    }
+    f.step(['done',f.claim+' submitted'])
+    assert(!f.score().pass)
+  } finally {f.clean()}
+})
+
 test('a blocked write fails the case and replay requires identical arguments',()=>{
   const read = scenario('readonly',(f,cli)=>{
     cli('recall','--brief','import skips final row')
