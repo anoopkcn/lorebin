@@ -152,6 +152,7 @@ pub const overview =
     \\  accept      Approve a suggestion or a submitted task
     \\  dismiss     Decline or withdraw a suggestion
     \\  review      Review a suggestion, a submitted task or Git changes
+    \\  doctor      Check project memory for conflicts, broken links and stale evidence
     \\  draft       Manage private drafts
     \\
     \\Work:
@@ -245,7 +246,7 @@ test "the menu highlights everyday commands and the reference covers every comma
     inline for (commands.public_commands) |cmd| {
         const name = comptime cmd.path();
         const featured = switch (cmd) {
-            .add, .list, .show, .edit, .link, .unlink, .recall, .suggestion, .review, .draft, .timeline, .task, .remove => true,
+            .add, .list, .show, .edit, .link, .unlink, .recall, .suggestion, .review, .doctor, .draft, .timeline, .task, .remove => true,
             else => false,
         };
         try std.testing.expectEqual(@as(usize, @intFromBool(featured)), mem.count(u8, overview, "\n  " ++ name ++ "  "));

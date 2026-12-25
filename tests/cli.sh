@@ -59,7 +59,7 @@ grep -Fq 'default type is task' help
 printf '%s\n' "$menu" | grep -Eq '^  edit +Update a memory'
 grep -Fq '  edit ID' reference
 printf '%s\n' "$menu" | grep -Eq '^  list +Show open tasks and incoming suggestions'
-test "$(printf '%s\n' "$menu" | grep -Ec '^  [a-z]+  +')" = 17
+printf '%s\n' "$menu" | grep -Eq '^  doctor +Check project memory'
 grep -Fq '  project [--init]' reference
 grep -Fq '  doctor' reference
 "$bin" edit --help >help
