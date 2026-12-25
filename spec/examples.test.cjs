@@ -83,7 +83,7 @@ function history(initial) {
       assert.equal(item.type, 'task')
       if (op === 'close') {
         assert.equal(item.state, 'open')
-        assert.ok(['completed', 'cancelled'].includes(result))
+        assert.ok(['completed', 'cancelled', 'unknown'].includes(result))
         item.state = result
       } else {
         assert.notEqual(item.state, 'open')

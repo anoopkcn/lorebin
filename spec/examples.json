@@ -94,6 +94,8 @@
     {"history": [], "closed": false, "satisfied": false},
     {"history": ["completed"], "closed": true, "satisfied": true},
     {"history": ["cancelled"], "closed": true, "satisfied": false},
+    {"history": ["unknown"], "closed": true, "satisfied": false},
+    {"history": ["unknown", "reopen", "completed"], "closed": true, "satisfied": true},
     {"history": ["completed", "reopen"], "closed": false, "satisfied": false},
     {"history": ["cancelled", "reopen", "completed"], "closed": true, "satisfied": true}
   ]

@@ -3,7 +3,7 @@ const test = require('node:test')
 const { execFileSync, spawn } = require('node:child_process')
 const { once } = require('node:events')
 const { createInterface } = require('node:readline')
-const { mkdirSync, mkdtempSync, rmSync } = require('node:fs')
+const { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
 const { applicability } = require('./examples.test.cjs')
@@ -41,7 +41,7 @@ function project(t, owner = 'owner') {
     assert.fail('The shared host stopped before accepting connections')
   }
   run('project', '--init')
-  return { run, read, worker }
+  return { cwd, run, read, worker }
 }
 
 function conditions(context) {
@@ -169,7 +169,7 @@ for (const { name, base, local, steps } of examples.rules) {
 }
 
 test('Lorebin distinguishes closure triggers from task prerequisites', t => {
-  const { run, read } = project(t)
+  const { cwd, run, read } = project(t)
   for (const row of examples.tasks) {
     const work = run('add', 'Obtain authorization')
     const child = run('add', 'Clean up exports', '--requires', work)
@@ -177,7 +177,18 @@ test('Lorebin distinguishes closure triggers from task prerequisites', t => {
     const plan = run('timeline', watch, '--plan', 'notify', '--closed', work)
     for (const result of row.history) {
       if (result === 'reopen') run('reopen', work)
-      else run('finish', run('claim', work), '--result', result)
+      else if (result === 'unknown') {
+        const file = join(cwd, '.lorebin', 'records', work, 'RECORD.md')
+        const action = {
+          id: 'import-' + work, action: 'close', statement: read('timeline', work).statement,
+          created: { at: new Date().toISOString(), actor: 'import' },
+          data: { result, reason: 'The original closure time and outcome are unknown.' }
+        }
+        const text = readFileSync(file, 'utf8').replace('- STATUS: OPEN', '- STATUS: CLOSED')
+        writeFileSync(file, text.replace(/^- ACTION: .+$/m, line => line + '\n- ACTION: ' + JSON.stringify(action)))
+        run('sync')
+        assert.equal(read('show', work).workflow.result, result)
+      } else run('finish', run('claim', work), '--result', result)
     }
     const notices = read('list', '--needs-me').records
     assert.equal(notices.some(item => item.action_id === plan && item.ready), row.closed)

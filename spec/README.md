@@ -166,8 +166,9 @@ A closure records both a successful operation and the result of the work. Reopen
 | Open or reopened | No | No |
 | Closed with work completed | Yes | Yes |
 | Closed with work cancelled | Yes | No |
+| Imported as closed with an unknown outcome | Yes | No |
 
-An unknown result does not establish completion. A coordinator can explicitly revise a dependency. Cancellation alone cannot waive one. Completing a task that tests a fact does not create an observation or assessment.
+When importing a closed task whose outcome is missing, record `unknown` and preserve any known closure time. If the time is missing too, identify the import time separately and leave the original closure time unknown. A coordinator can explicitly revise a dependency. Cancellation alone cannot waive one. Completing a task that tests a fact does not create an observation or assessment.
 
 ## 9. Implementation and conformance
 
