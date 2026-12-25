@@ -4,7 +4,7 @@
 
 The Temporal Memory Protocol (TMP) defines how tools interpret project memories as they change. Given the same accepted history, the same point in that history and the same conditions, two readers should agree on which statements are current, which evidence applies, which decisions are in force and which prerequisites have been met.
 
-This draft specifies the memory model. A tool can store it in files, tables or an event log. Transport, storage layout, authentication, search ranking and the syntax of a public exchange format are outside this draft. The [executable examples](examples.json) use a small test notation. They describe proposed behavior, including operations that Lorebin does not yet implement.
+This draft specifies the memory model. A tool can store it in files, tables or an event log. Transport, storage layout, authentication, search ranking and the syntax of a public exchange format are outside this draft. The [executable examples](examples.json) use a small test notation. [Lorebin's implementation](../README.md#review-evidence-and-decisions) evaluates the current project view. Reconstructing arbitrary historical project views remains future work.
 
 ## 1. A history in five steps
 
@@ -186,4 +186,13 @@ The [examples](examples.json) give portable inputs and expected answers for sele
 
 ```sh
 node --test spec/examples.test.cjs
+```
+
+### Checking Lorebin
+
+Run the same histories, rule decisions and task cases against a local build. The [CLI checks](check-lorebin.cjs) use temporary projects and a local Unix socket for the permission test. They also compare Lorebin with the draft reader for all 729 combinations of two condition keys, each absent or set to one of two values on the fact, note and query.
+
+```sh
+zig build
+node --test spec/check-lorebin.cjs
 ```
