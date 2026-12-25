@@ -61,8 +61,9 @@ git add src/import.zig
 printf 'unstaged\n' >src/import.zig
 task=$("$bin" add 'Missing last row' --file src/import.zig --next 'Check the last row.' --require-check)
 printf 'Related task\nSee %s\n' "$task" >src/notes.md
-"$bin" add 'Eastern pool' --type rule --subject mesh.pool --context region=east --data '{"size":4}' >/dev/null
-west=$("$bin" add 'Western pool' --type rule --subject mesh.pool --context region=west --data '{"size":8}')
+base=$("$bin" add 'Default pool' --type rule --subject mesh.pool --data '{"size":2}')
+"$bin" add 'Eastern pool' --type rule --subject mesh.pool --context region=east --data '{"size":4}' --extends "$base" >/dev/null
+west=$("$bin" add 'Western pool' --type rule --subject mesh.pool --context region=west --data '{"size":8}' --extends "$base")
 
 awk '/^```json$/ { active=1; next } /^```$/ { active=0 } active' body >blocks
 jq -se '
@@ -86,9 +87,16 @@ run_array() {
         case "$value" in
             ID) value=$id ;;
             TASK) value=$task ;;
+            NOTE) value=$note ;;
+            FACT) value=$fact ;;
+            FACT@STATEMENT) value="$fact@$statement" ;;
+            NOTE@NOTE_HASH) value="$note@$note_hash" ;;
+            NOTE_HASH) value=$note_hash ;;
+            FACT_HASH) value=$fact_hash ;;
+            JUDGMENT) value=$judgment ;;
             SYMPTOM) value='missing last row' ;;
             SUBJECT) value=mesh.pool ;;
-            KEY=VALUE) value=region=west ;;
+            KEY=VALUE) value=$context ;;
             TITLE) value=$title ;;
             TEXT) value='Final newline was absent.' ;;
             STEP) value='Test files with 91 rows.' ;;
@@ -106,6 +114,11 @@ run_array() {
     "$bin" "$@"
 }
 
+record_revision() {
+    id=$1 example 'full record' | jq -er .result.record.revision
+}
+
+context=region=west
 id=$task
 example symptom | grep -q "$task"
 "$bin" recall --file src/import.zig | grep -q "$task"
@@ -119,10 +132,17 @@ example 'full record' | jq -e '.result.record.id and .result.memory.statement an
 LOREBIN_READ_ONLY=1 example 'approved value' | jq -e --arg west "$west" '
     .result | .status == "resolved" and .data.size == 8 and .ids == [$west]
 ' >/dev/null
+hold=$("$bin" timeline "$west" --hold)
+example 'approved value' | jq -e '.result | .status == "review" and .data == null' >/dev/null
+"$bin" timeline "$west" --release "$hold" >/dev/null
+withdrawal=$("$bin" timeline "$west" --withdraw --fallback "$base")
+example 'approved value' | jq -e --arg base "$base" --arg action "$withdrawal" '
+    .result | .status == "resolved" and .ids == [$base] and .data.size == 2 and .fallbacks[0].action == $action
+' >/dev/null
 LOREBIN_READ_ONLY=1 example 'checkout mentions' | jq -e '
     .result | any(.path == "src/notes.md" and .line == 2)
 ' >/dev/null
-hash=$(example 'full record' | jq -er .result.record.revision)
+hash=$(record_revision "$task")
 example 'open task' >/dev/null
 example 'full record' | jq -e --arg old "$hash" '
     .result | .record.revision != $old and (.memory.body | contains("## Findings\n\nFinal newline was absent."))
@@ -167,7 +187,7 @@ done
 for kind in fact note; do
     "$bin" list --records --type "$kind" --json | jq -e --arg kind "$kind" '.result | length == 1 and .[0].type == $kind' >/dev/null
 done
-"$bin" list --ready | grep -q "$task"
+example ready | jq -e --arg task "$task" '.result | any(.id == $task)' >/dev/null
 export LOREBIN_ALLOW_WRITES=claim,report,finish
 example handoff | jq -e .result.commands >before
 run_array before claim >receipt
@@ -202,14 +222,22 @@ test "$status" = 2
 test ! -s after
 grep -Fq '"code":"UsageError"' error
 unset LOREBIN_ALLOW_WRITES
-"$bin" show "$task" --json | jq -e '.result.record.status=="CLOSED"' >/dev/null
+example outcome | jq -e '.result | .record.status == "CLOSED" and .workflow.result == "completed"' >/dev/null
 task=$("$bin" add 'Check blank lines' --require-check)
+dependent=$("$bin" add 'Document the blank line behavior' --requires "$task")
+claim=$("$bin" claim "$task")
+"$bin" finish "$claim" --result cancelled >/dev/null
+example outcome | jq -e '.result | .record.status == "CLOSED" and .workflow.result == "cancelled"' >/dev/null
+example ready | jq -e --arg dependent "$dependent" '.result | all(.id != $dependent)' >/dev/null
+"$bin" reopen "$task" >/dev/null
+example outcome | jq -e '.result | .record.status == "OPEN" and .workflow.result == null' >/dev/null
 hash=$(example handoff | jq -er .result.record.revision)
 claim=$(example claim | jq -er .result.attempt.id)
 example claim | jq -e --arg id "$claim" '.result.attempt.id == $id' >/dev/null
 example check >/dev/null
 example finish >/dev/null
-"$bin" show "$task" --json | jq -e '.result.record.status=="CLOSED"' >/dev/null
+example outcome | jq -e '.result | .record.status == "CLOSED" and .workflow.result == "completed"' >/dev/null
+example ready | jq -e --arg dependent "$dependent" '.result | any(.id == $dependent)' >/dev/null
 id=$note
 "$bin" remove "$id" --dry-run --json >/dev/null
 "$bin" show "$note" --full --json | jq -e '.result.memory.type=="note"' >/dev/null
@@ -222,6 +250,40 @@ title='Pending change'
 "$bin" list --drafts | grep -q 'Private observation'
 "$bin" list --inbox | grep -q 'Pending change'
 test "$("$bin" list --records --type fact --quiet)" = "$fact"
+
+fact_hash=$(record_revision "$fact")
+note_hash=$(record_revision "$note")
+example 'cite note' | jq -e --arg hash "$note_hash" '
+    .result | .changed and .relation == "based-on" and .target_revision == $hash
+' >/dev/null
+id=$fact example 'full record' >cited
+statement=$(jq -er .result.memory.statement cited)
+fact_hash=$(jq -er .result.record.revision cited)
+note=$("$bin" add 'Run 5 read 99 of 100 rows' --type note --context region=west)
+note_hash=$(record_revision "$note")
+example 'pin support' | jq -e --arg statement "$statement" '
+    .result | .changed and .relation == "supports" and .properties.revision == $statement
+' >/dev/null
+note_hash=$(record_revision "$note")
+assessment=$(judgment=consistent example assess)
+context=region=east example assessments | jq -e '.result.assessments[0].applicability == "elsewhere"' >/dev/null
+context=os=linux example assessments | jq -e '.result.assessments[0].applicability == "unknown"' >/dev/null
+fact_hash=$(record_revision "$fact")
+"$bin" edit "$fact" --add-tag parser >/dev/null
+example assessments | jq -e --arg id "$assessment" --arg statement "$statement" --arg hash "$fact_hash" --arg note "$note@$note_hash" '
+    .result | .statement == $statement and .record_revision != $hash and
+    (.assessments[0] | .id == $id and .statement == $statement and .note == $note and
+    .judgment == "consistent" and .standing == "current" and .applicability == "here")
+' >/dev/null
+"$bin" edit "$note" --title 'Run 5 read 99 of 101 rows' >/dev/null
+example assessments | jq -e '.result.assessments[0].standing == "historical"' >/dev/null
+note=$("$bin" add 'Run 6 read all 100 rows' --type note --context region=west)
+fact_hash=$(record_revision "$fact")
+note_hash=$(record_revision "$note")
+judgment=contrary example assess >/dev/null
+example assessments | jq -e '
+    .result.assessments | length == 2 and (.[1] | .judgment == "contrary" and .standing == "current" and .applicability == "here")
+' >/dev/null
 
 jq -r 'keys[]' commands >documented
 sort -u examples | cmp documented -
