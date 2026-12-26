@@ -11,8 +11,8 @@ h1 { font-size: min(5.55vw, 74px); line-height: .99; letter-spacing: -.047em; }
 .commands { padding-block: 9px; line-height: 1.5; }
 .commands code::before { content: "$ "; color: var(--blue); }
 .guide-link { color: var(--blue); font: 600 .97rem/1.5 Space, sans-serif; letter-spacing: -.02em; width: fit-content; margin-top: 22px; }
-p a, .guide-link:hover { color: var(--blue); text-decoration: underline; text-underline-offset: .2em; }
-p a:hover { text-decoration-thickness: 2px; }
+p a { color: var(--blue); }
+p a:hover, .guide-link:hover { color: var(--ink); }
 
 #demo, #examples { scroll-margin-top: 32px; }
 .console {
