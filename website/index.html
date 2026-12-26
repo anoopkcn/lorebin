@@ -31,9 +31,12 @@
 
       <section id="demo" class="console" aria-labelledby="examples">
         <div class="toolbar">
-          <h2 id="examples">
+          <h2 id="examples" aria-live="polite" aria-atomic="true">
             <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m3 5 7 7-7 7m9 0h9"/></svg>
-            Demo: csv-importer
+            <span class="recall">Demo: Why limit CSV batches to 1,000 rows?</span>
+            <span class="trace">Demo: What depends on the CSV batch test?</span>
+            <span class="recheck">Demo: Does the limit still hold after an upgrade?</span>
+            <span class="handoff">Demo: Where did the last developer stop?</span>
           </h2>
           <fieldset>
             <legend class="hidden">Choose a view</legend>
@@ -66,7 +69,6 @@
         </fieldset>
         <div class="output" aria-live="polite" aria-atomic="true">
           <article class="recall">
-            <h3>Why limit CSV batches to 1,000 rows?</h3>
             <div class="agent">
               <p>I found the team’s original test. A batch of <strong>1,000 rows</strong> fit in memory. Doubling it put the worker 96 MiB over budget.</p>
               <figure class="chart" aria-label="Peak memory by batch size">
@@ -84,7 +86,6 @@
   <em>Verification:</em> Unverified</code></pre>
           </article>
           <article class="trace">
-            <h3>What depends on the CSV batch test?</h3>
             <div class="agent">
               <p>The test explains the batch limit. One open task implements that rule.</p>
               <ol class="memories">
@@ -116,7 +117,6 @@
 └── <i>[task]</i>  <em>← implements</em>  split-csv</code></pre>
           </article>
           <article class="recheck">
-            <h3>Does the limit still hold after an upgrade?</h3>
             <div class="agent">
               <p>The team scheduled a retest when the CSV library changes. With version <strong>2.1</strong>, it’s time to try 2,000 rows again.</p>
               <div class="checks">
@@ -136,7 +136,6 @@
 A 2,000-row batch exceeds the worker's 256 MiB budget · memory-budget</code></pre>
           </article>
           <article class="handoff">
-            <h3>Where did the last developer stop?</h3>
             <div class="agent">
               <p>The first patch dropped <strong>row 1,001</strong> at the start of the second batch. I’ll test that each row appears exactly once.</p>
               <div class="batches">

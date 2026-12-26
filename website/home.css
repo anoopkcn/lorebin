@@ -1,4 +1,4 @@
-.guide-link, .toolbar, .toolbar h2, .console fieldset, .console label { display: flex; align-items: center; }
+.guide-link, .toolbar, .console fieldset, .console label { display: flex; align-items: center; }
 
 .hero { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5%; align-items: center; padding-block: clamp(42px, 5.3vw, 76px); }
 h1 { font-size: min(5.55vw, 74px); line-height: .99; letter-spacing: -.047em; }
@@ -41,7 +41,8 @@ p a:hover, .guide-link:hover { color: var(--ink); }
   border-bottom: 1px solid #111622;
   box-shadow: inset 0 1px #ffffff12, inset 0 -1px #ffffff08;
 }
-.toolbar h2 { gap: 10px; color: #edf1f9; font: .9rem/1.45 var(--mono); letter-spacing: -.02em; }
+.toolbar h2 { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; color: #f1f3f9; font: 500 .86rem/1.35 Space, sans-serif; letter-spacing: -.02em; }
+.toolbar h2 span { grid-area: 1 / 2; text-wrap: balance; }
 .toolbar h2 svg { color: #aac7ff; width: 20px; height: 20px; stroke-width: 2.1; }
 .toolbar fieldset { flex: none; border-radius: 7px; background: #1b2230; padding: 3px; box-shadow: inset 0 1px 2px #0f14204d, 0 1px #ffffff0f; }
 .toolbar label { padding: 0 14px; min-height: 29px; border-radius: 5px; font: 550 .855rem/1 Space, sans-serif; }
@@ -53,21 +54,20 @@ p a:hover, .guide-link:hover { color: var(--ink); }
 
 .output, article { display: grid; grid-template-columns: minmax(0, 1fr); }
 .output { padding: 22px var(--padding) 20px; }
-article { grid-area: 1 / 1; grid-template-rows: auto 1fr; visibility: hidden; }
+article, .agent, .shell { grid-area: 1 / 1; min-width: 0; }
+article, .toolbar h2 span { visibility: hidden; }
 .console:has([value="recall"]:checked) .recall,
 .console:has([value="trace"]:checked) .trace,
 .console:has([value="recheck"]:checked) .recheck,
 .console:has([value="handoff"]:checked) .handoff { visibility: visible; }
-article h3 { margin: 0; font: 600 1.37rem/1.25 Space, sans-serif; color: white; letter-spacing: -.038em; text-wrap: pretty; }
-.agent, .shell { grid-area: 2 / 1; min-width: 0; }
 .console:has([value="agent"]:checked) .shell,
 .console:has([value="shell"]:checked) .agent { visibility: hidden; }
-.shell { padding-top: 17px; color: #d2d9e7; font: .86rem/1.52 var(--mono); }
+.shell { color: #d2d9e7; font: .86rem/1.52 var(--mono); }
 .shell :is(b, i, em) { font-style: normal; font-weight: 400; }
 .shell b { color: var(--accent); }
 .shell i { color: var(--green); }
 .shell em { color: var(--amber); }
-.agent { display: grid; grid-template-rows: auto 1fr; gap: 18px; padding-top: 10px; align-items: center; }
+.agent { display: grid; grid-template-rows: auto 1fr; gap: 18px; align-items: center; }
 .agent p { color: #d2d9e7; font-size: 1.03rem; line-height: 1.49; text-wrap: pretty; letter-spacing: -.008em; }
 .agent p strong { color: #f8faff; font-weight: 550; }
 
@@ -111,7 +111,6 @@ article h3 { margin: 0; font: 600 1.37rem/1.25 Space, sans-serif; color: white; 
   .toolbar label { padding-inline: 9px; }
   .capabilities label { font-size: .9rem; gap: 5px; }
   .output { padding-block: 19px; }
-  article h3 { font-size: 1.25rem; }
   .agent p { font-size: .98rem; }
   .shell { font-size: .8rem; }
   .chart { --space: 12px; }
@@ -139,9 +138,9 @@ article h3 { margin: 0; font: 600 1.37rem/1.25 Space, sans-serif; color: white; 
   .batches div div { gap: 2px; }
 }
 @container (width < 354px) {
+  .toolbar h2 { gap: 0; }
   .toolbar h2 svg { display: none; }
   .capabilities label { font-size: .8rem; }
-  article h3 { font-size: 1.18rem; }
   .agent { gap: 12px; }
 }
 @container (width < 330px) {
