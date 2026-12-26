@@ -1,6 +1,8 @@
 # Offline benchmark results
 
-Except for Trace, Typed links, Weak matches and Cost, these results use the packaged macOS arm64 build of Lorebin 0.19.0 from commit `56d3ffe`. The benchmark ran on an Apple M6 with Node.js v26.15.1 on 2026-12-25.
+See [Search changes for 0.21.0](#search-changes-for-0210) for the comparison with 0.20.2 and the release recommendations.
+
+Find, Decide, Notice and Check use the packaged macOS arm64 build of Lorebin 0.19.0 from commit `56d3ffe`. The benchmark ran on an Apple M6 with Node.js v26.15.1 on 2026-12-25.
 
 ## Find
 
@@ -257,7 +259,7 @@ node benchmark/offline/warnings.cjs --baseline "$BASELINE"
 node benchmark/offline/run.cjs --only weak,typed --baseline "$BASELINE"
 ```
 
-Reserve `--held` on `warnings.cjs` for the combined comparison after the candidate is fixed. It scores the six new reserved pairs separately.
+The [combined comparison](#why-the-warning-stays-out) uses `--held` on `warnings.cjs` to score the six reserved pairs separately.
 
 ## Cost
 
@@ -290,3 +292,99 @@ The [latency benchmark](latency.cjs) used 50,000 generated facts and 12 notes. E
 | Long question with `--expand` | 301.51 | 276.16 | 301.33 | 2.43 | 124.22x |
 
 The large gains on repeat searches depend on matching thousands of records in an unchanged project. This generated project has no Git evidence to verify. Lorebin still checks evidence on every call when records have it.
+
+## Search changes for 0.21.0
+
+Show rule assessments when an effects trace ends at a rule and offer text leads only on request. Keep the 0.20.2 warnings. The proposed warning caught four more unsupported requests on six held-out pairs, but it also flagged an answer that gave the right commands.
+
+We froze the combined build at `65a3728`, including the scoring rules, before opening the reserved questions. It contains the assessment change from `b476b55`, text leads from `9a349cf` and warnings from `05aa0f2`. We compared it with 0.20.2 at `6049d422`. The selected build at `2ffb05d` drops the new warning logic and retains the benchmark. All three builds report version 0.20.2 because the comparisons preceded the version change.
+
+### Where the trace helps
+
+The assessment added one exact answer on the open project questions. It made no difference on the held-out project questions. All three builds chose the same starting IDs from search. The selected build reproduced every trace and lead from the combined build.
+
+The [evidence questions](../README.md#fresh-evidence-questions-for-0210) use project history at `6049d422` and invented histories with controlled link changes. Each row covers eight questions. Each cell gives **complete answers, exact answers, unrelated records**. A complete answer includes all required IDs. An exact answer also has no unrelated IDs. The last two columns add at most three records per question to the combined trace. Search starts at the first local recall result. The runner supplies the direction in both modes.
+
+| Set | Start | 0.20.2 trace | Combined trace | Plus BM25 | Plus `--leads` |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Project, open | Given | 6, 6, 12 | 7, 7, 12 | 7, 0, 36 | 8, 1, 29 |
+| Project, open | Search | 6, 6, 12 | 7, 7, 12 | 7, 0, 35 | 8, 1, 28 |
+| Project, held out | Given | 4, 2, 2 | 4, 2, 2 | 8, 0, 20 | 5, 0, 17 |
+| Project, held out | Search | 5, 3, 8 | 5, 3, 8 | 7, 0, 24 | 6, 0, 21 |
+| Intact, open | Given | 8, 8, 0 | 8, 8, 0 | 8, 0, 24 | 8, 3, 5 |
+| Intact, open | Search | 7, 7, 0 | 7, 7, 0 | 7, 0, 22 | 8, 3, 5 |
+| Intact, held out | Given | 8, 8, 0 | 8, 8, 0 | 8, 0, 24 | 8, 3, 6 |
+| Intact, held out | Search | 7, 7, 0 | 7, 7, 0 | 8, 0, 22 | 8, 3, 6 |
+| Missing link, open | Given | 0, 0, 0 | 0, 0, 0 | 5, 0, 13 | 8, 3, 5 |
+| Missing link, open | Search | 0, 0, 0 | 0, 0, 0 | 4, 0, 13 | 8, 3, 5 |
+| Missing link, held out | Given | 0, 0, 0 | 0, 0, 0 | 5, 0, 13 | 6, 2, 5 |
+| Missing link, held out | Search | 0, 0, 0 | 0, 0, 0 | 5, 0, 12 | 6, 2, 5 |
+| Missing link and added citation, open | Given | 0, 0, 7 | 0, 0, 7 | 7, 0, 18 | 8, 0, 9 |
+| Missing link and added citation, open | Search | 0, 0, 6 | 0, 0, 6 | 6, 0, 17 | 8, 0, 9 |
+| Missing link and added citation, held out | Given | 0, 0, 7 | 0, 0, 7 | 5, 0, 20 | 7, 0, 9 |
+| Missing link and added citation, held out | Search | 0, 0, 6 | 0, 0, 6 | 5, 0, 18 | 7, 1, 8 |
+
+Adding a misleading citation to an intact chain gave the same scores as the intact rows. With one link missing and a known start, leads completed six held-out answers with five unrelated records. Raw BM25 completed five with 13 unrelated records.
+
+On held-out project history, BM25 completed all eight from a known start. Leads completed only five and missed evidence about the protocol, command examples and verification. On the open project set, one lead found the current record by ID even though the saved citation refers to an earlier revision. Check the revision before relying on it.
+
+No lead displaced a saved record. With a known start, extra suggestions cost five exact answers on the intact held-out chains. They also cost both exact answers on the held-out project questions about the origins of the protocol and verification changes. Use `--leads` when the saved links appear incomplete.
+
+### Why the warning stays out
+
+A missed warning means that an unsupported question returned matches without a warning. A false warning means the results included a needed record and still warned. All three builds found every designated source on the new pairs. The table counts errors, so smaller numbers are better.
+
+| Check | 0.20.2 | Combined | Selected |
+| --- | ---: | ---: | ---: |
+| Missed, new open pairs | 6/6 | 0/6 | 6/6 |
+| Missed, new held-out pairs | 5/6 | 1/6 | 5/6 |
+| False, new open pairs | 0/6 | 0/6 | 0/6 |
+| False, new held-out pairs | 0/6 | 1/6 | 0/6 |
+| Missed, earlier Lorebin questions | 3/10 | 1/10 | 3/10 |
+| Missed, invented project's own topic, open | 0/6 | 0/6 | 0/6 |
+| Missed, invented project's own topic, held out | 3/4 | 3/4 | 3/4 |
+| False, earlier useful answers, open | 5/71 | 5/71 | 5/71 |
+| False, earlier useful answers, held out | 4/49 | 4/49 | 4/49 |
+
+On the earlier questions from other projects, all builds missed 42/198 open and 57/352 held out. They missed 0/12 open and 3/12 held-out questions unrelated to Lorebin.
+
+The question about updating the installed skill using the rebuilt CLI returned `f6gdg66tzqje` first. It says to run `zig build` and then `zig-out/bin/lorebin skill --setup`. The proposed detector treated "rebuilt CLI" as a name and warned because the answer describes the steps in other words. It also missed the unsupported request for approval through email. Across 44 open and 24 held-out comparisons, the IDs, text and JSON agreed after removing the warning itself. Reserve fresh questions before tuning again.
+
+### Ordinary recall and cost
+
+The standard recall comparison uses a project snapshot at `3394ea69`. Recall found complete evidence on 16/18 open and 9/18 held-out project questions, and on 39/39 invented engineering histories.
+
+Both 0.20.2 and the combined build returned the same IDs in order across 183 searches, 216 default traces, 216 focused traces, 110 searches with typed links and 110 expanded searches. Of 2,320 paired results, only the two additional warnings on earlier Lorebin questions changed a score. The selected build matched 0.20.2 on all 2,320 scores and every recorded list of IDs.
+
+We measured ordinary recall six times for each comparison, alternating which build ran first. Each run asked 36 questions three times per size. The first run at 10,000 records took 13.2 ms at the median for the combined build against 11.7 ms for 0.20.2. The difference did not persist. The selected build's median was 0.07 to 0.14 ms higher across the three sizes. The table reports the median of each measure across runs. Mean printed bytes were the same for all builds.
+
+| Build compared with 0.20.2 | Records | 0.20.2 median (ms) | Build median (ms) | 0.20.2 p95 (ms) | Build p95 (ms) | Mean bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Combined | 182 | 9.50 | 9.53 | 11.31 | 11.22 | 3,810 |
+| Combined | 1,000 | 10.13 | 10.15 | 13.17 | 13.17 | 3,688 |
+| Combined | 10,000 | 12.31 | 11.57 | 43.80 | 43.44 | 3,579 |
+| Selected | 182 | 9.75 | 9.82 | 11.56 | 11.60 | 3,810 |
+| Selected | 1,000 | 10.28 | 10.42 | 13.40 | 13.63 | 3,688 |
+| Selected | 10,000 | 11.60 | 11.69 | 43.20 | 43.51 | 3,579 |
+
+On eight open project questions with given starts, the median focused trace took 1.96 ms on 0.20.2 and 1.88 ms on the selected build. Adding leads took 4.68 ms and increased mean text output from 875 to 2,303 bytes. We rotated the three methods over nine rounds after warming the index. Each method ran 72 times with `--depth 5 --limit 200`, including CLI startup. These local timings depend on the machine and its load.
+
+### Reproduce the comparison
+
+Build each revision in a separate checkout with Zig 0.17.1 and `zig build -Doptimize=ReleaseSafe`. Set `BASELINE` to the absolute path of the binary from `6049d422`. Run these commands from each candidate checkout. We used Node.js 26.15.1 on an Apple M6 running macOS.
+
+```sh
+node --test benchmark/offline/*.test.cjs
+node benchmark/offline/run.cjs --baseline "$BASELINE" --out zig-out/comparison
+compare_evidence() {
+    split=$1
+    shift
+    node benchmark/offline/evidence.cjs "$@" --lorebin "$BASELINE" --out "zig-out/$split-baseline.json"
+    node benchmark/offline/evidence.cjs "$@" --leads --out "zig-out/$split-candidate.json"
+    node benchmark/offline/warnings.cjs "$@" --baseline "$BASELINE"
+}
+compare_evidence open
+compare_evidence held --held
+```
+
+For the five extra timing runs, use `node benchmark/offline/run.cjs --only cost` with both binary paths. Alternate which build you pass as `--lorebin` and which you pass as `--baseline`.
