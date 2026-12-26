@@ -23,7 +23,6 @@ main {
 .contents summary { display: none; }
 .contents nav {
   padding: .3rem .9rem .3rem 0;
-  border-right: 1px solid var(--edge);
   max-height: calc(100dvh - var(--offset) - 1.25rem);
   overflow: auto;
   overflow-anchor: none;
@@ -58,13 +57,12 @@ article :is(h1, h2, h3, h4, strong, th) { color: var(--ink); }
 h1 { font-size: clamp(2.7rem, 4.65vw, 4rem); line-height: 1.06; letter-spacing: -.049em; }
 h1 + p { font-size: 1.15em; line-height: 1.55; color: var(--ink); letter-spacing: -.012em; }
 h2 {
-  margin-top: 2.6rem;
+  margin-top: calc(2.6rem + 10px);
   padding-top: 2.45rem;
-  border-top: 1px solid var(--edge);
   font-size: clamp(2.1rem, 3.2vw, 2.8rem);
   line-height: 1.12;
   letter-spacing: -.042em;
-  scroll-margin-top: calc(var(--header-height) - var(--offset) - 1px);
+  scroll-margin-top: calc(var(--header-height) - var(--offset));
 }
 h3 { margin: 2rem 0 .8rem; font: 650 1.45rem/1.3 Space, sans-serif; letter-spacing: -.035em; }
 h4 { margin: 1.65rem 0 .65rem; font: 650 1.15rem/1.4 Space, sans-serif; letter-spacing: -.02em; }
@@ -149,15 +147,15 @@ tbody th { min-width: 7.5rem; }
 @media (max-width: 920px) {
   :root { --offset: calc(var(--header-height) + 4.5rem); }
   main { grid-template-columns: 100%; gap: 1.5rem; padding-block: 0 2rem; }
-  h2 { scroll-margin-top: calc(-1.5rem - 1px); }
+  h2 { scroll-margin-top: -1.5rem; }
   .contents { top: var(--header-height); z-index: 2; }
   .contents summary {
+    position: relative;
     display: flex;
     align-items: center;
     gap: .68rem;
     height: 3rem;
     padding-inline: .5rem;
-    border-bottom: 1px solid var(--edge);
     background: var(--paper);
     font-weight: 650;
   }
@@ -177,7 +175,6 @@ tbody th { min-width: 7.5rem; }
     padding: .9rem .5rem;
     scroll-padding-block: .9rem;
     border: 1px solid var(--edge);
-    border-top: 0;
     background: var(--paper);
     border-radius: 0 0 8px 8px;
     box-shadow: 0 14px 22px -12px #080f2652;
@@ -187,7 +184,7 @@ tbody th { min-width: 7.5rem; }
 @media (max-width: 600px) {
   h1 { font-size: min(10vw, 3rem); }
   h1 + p { font-size: 1.08rem; }
-  h2 { margin-top: 2rem; padding-top: 1.8rem; }
+  h2 { margin-top: calc(2rem + 10px); padding-top: 1.8rem; }
   article { font-size: 1rem; }
   table { font-size: .92rem; line-height: 1.5; }
   th, td { padding: .65rem .4rem; }
