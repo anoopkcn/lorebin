@@ -85,6 +85,7 @@ fn explain(args: *Args, err: anyerror) u8 {
         error.NonemptyProject => return fail(4, "Use an empty checkout or a copy of the same project. Existing records were left intact."),
         error.Offline => return fail(1, "Service unavailable. Save private changes with --draft. Retry uncertain writes with the same --request-id."),
         error.InvalidResponse => return fail(1, "The service returned an invalid response."),
+        error.HostVersion => return fail(1, "The host does not support this version of Lorebin. Install the same version on the host and every joined checkout."),
         error.AddressInUse => return fail(1, "The address is in use. Another server may be running, or the socket path names an existing file."),
         error.SocketPathTooLong => return fail(2, "The socket path is too long for this system. Choose a shorter one with unix:PATH."),
         error.UnknownClaim => return fail(3, "Claim not found. Get the active claim ID from 'lorebin list --mine --json'."),

@@ -1,4 +1,4 @@
-pub const json_version = 3;
+pub const json_version = 4;
 const lorebin = @import("lorebin");
 const Output = @This();
 const std = @import("std");

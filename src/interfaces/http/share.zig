@@ -472,6 +472,7 @@ fn fetch(s: State, url: Str, token: Str, r: protocol.Request) !protocol.Response
         const result = client.fetch(.{ .method = .POST, .location = .{ .url = try a.print("{s}" ++ endpoint, .{url}) }, .redirect_behavior = .not_allowed, .headers = .{ .authorization = .{ .override = bearer } }, .payload = payload, .response_writer = &response.writer }) catch return error.Offline;
         break :blk result.status;
     };
+    if (status == .not_found) return error.HostVersion;
     const envelope = s.decode(protocol.Response, response.written()) catch return error.InvalidResponse;
     if (envelope == .failure) {
         const message = envelope.failure;

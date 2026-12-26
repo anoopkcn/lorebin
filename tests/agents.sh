@@ -16,7 +16,7 @@ failure() {
     "$bin" --json "$@" >"$tmp/output" 2>"$tmp/error" || status=$?
     test "$status" = "$code"
     jq -es --arg name "$name" --argjson code "$code" '
-        length == 1 and (.[0] | .version == 3 and (.error |
+        length == 1 and (.[0] | .version == 4 and (.error |
         .code == $name and .exit_code == $code and (.message | length > 0) and
         (.recovery | length > 0) and (.retryable | type == "boolean")))
     ' "$tmp/error" >/dev/null

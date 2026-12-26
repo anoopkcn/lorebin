@@ -7,7 +7,7 @@ const Overview = @import("Overview.zig");
 const Policy = @import("storage/State.zig").Policy;
 const Str = []const u8;
 
-pub const endpoint = "/v3/project";
+pub const endpoint = "/v4/project";
 
 pub const Cursor = struct { generation: Str, sequence: i64 };
 pub const Sync = struct { project: ?Str = null, since: ?Cursor = null };
