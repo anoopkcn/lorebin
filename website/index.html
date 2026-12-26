@@ -15,7 +15,7 @@
   <header>
     <a class="brand" href="#top" aria-label="Lorebin home"><img src="assets/lorebin.svg" width="34" height="34" alt="">lorebin</a>
     <nav aria-label="Main">
-      <a href="#demo">Demo</a>
+      <a href="#install">Install</a>
       <a href="docs/">Docs</a>
       <a href="https://github.com/anoopkcn/lorebin">GitHub</a>
       <button class="theme" type="button" hidden></button>
@@ -23,141 +23,145 @@
   </header>
 
   <main>
-    <section class="intro">
-      <div>
+    <section class="hero">
+      <div class="intro">
         <h1>Give your codebase<br><em>a typed memory.</em></h1>
         <p>See why a rule exists and which tasks depend on it. Lorebin uses the <a href="docs/#protocol">Temporal Memory Protocol</a> to track each memory's timeline in Markdown alongside your code. You and your coding agents can search it offline.</p>
-        <div class="actions">
-          <a class="button" href="#install">Install Lorebin</a>
-          <a href="docs/">Read the docs</a>
-        </div>
-      </div>
-      <figure class="memory-map">
-        <figcaption>CSV importer example</figcaption>
-        <a href="docs/#note">
-          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8ZM14 2v6h6M8 12h8m-8 4h6"/></svg>
-          <span><small>Note</small>2,000 rows used 352 MiB</span>
-        </a>
-        <span class="supports">supports</span>
-        <a href="docs/#fact">
-          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 3h6m-5 0v7l-6 9a1.4 1.4 0 0 0 1.3 2h13.4a1.4 1.4 0 0 0 1.3-2l-6-9V3M7 15c3-2 7 2 10 0"/></svg>
-          <span><small>Fact</small>2,000 rows exceed 256 MiB</span>
-        </a>
-        <span class="assumes"><span aria-hidden="true">assumes</span><span class="hidden">is assumed by</span></span>
-        <a href="docs/#rule">
-          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m10.5 3-7.5 7.5a2 2 0 0 0 0 3l7.5 7.5a2 2 0 0 0 3 0l7.5-7.5a2 2 0 0 0 0-3L13.5 3a2 2 0 0 0-3 0ZM8.5 12l2.5 2.5 4.5-5"/></svg>
-          <span><small>Rule</small>Limit batches to 1,000 rows</span>
-        </a>
-        <span class="implements"><span aria-hidden="true">implements</span><span class="hidden">is implemented by</span></span>
-        <a href="docs/#task">
-          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3M8 14l2.5 2.5L16 11"/><rect x="9" y="2" width="6" height="5" rx="1.5"/></svg>
-          <span><small>Task</small>Split large CSV imports</span>
-        </a>
-      </figure>
-    </section>
-
-    <section id="demo" aria-labelledby="examples">
-      <div class="picker">
-        <h2 id="examples">Quick demo</h2>
-        <p>Explore the CSV importer example.</p>
-        <fieldset class="questions">
-          <legend class="hidden">Choose a question</legend>
-          <label><input type="radio" name="question" value="limit" checked>Why 1,000 rows?</label>
-          <label><input type="radio" name="question" value="impact">What if memory doubles?</label>
-          <label><input type="radio" name="question" value="due">Is this still true?</label>
-          <label><input type="radio" name="question" value="resume">Where did we stop?</label>
-        </fieldset>
       </div>
 
-      <div class="console">
+      <section id="demo" class="console" aria-labelledby="examples">
         <div class="toolbar">
-          <span>csv-importer</span>
+          <h2 id="examples">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m3 5 7 7-7 7m9 0h9"/></svg>
+            Demo: csv-importer
+          </h2>
           <fieldset>
             <legend class="hidden">Choose a view</legend>
-            <label><input type="radio" name="view" value="agent" checked>Agent</label>
-            <label><input type="radio" name="view" value="shell">Shell</label>
+            <label><input type="radio" name="view" value="agent">Agent</label>
+            <label><input type="radio" name="view" value="shell" checked>Shell</label>
           </fieldset>
         </div>
+        <fieldset class="capabilities">
+          <legend class="hidden">Choose a capability</legend>
+          <label>
+            <input type="radio" name="example" value="recall">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5"/></svg>
+            Recall
+          </label>
+          <label>
+            <input type="radio" name="example" value="trace" checked>
+            <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.6"/><circle cx="6" cy="19" r="2.6"/><circle cx="18" cy="12" r="2.6"/><path d="M6 8v8m0-7c.5 2 2.5 3 6 3h3"/></svg>
+            Trace
+          </label>
+          <label>
+            <input type="radio" name="example" value="recheck">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3.3 10a9 9 0 0 1 15-4.5L21 8m0-5v5h-5m4.7 6a9 9 0 0 1-15 4.5L3 16m0 5v-5h5"/></svg>
+            Recheck
+          </label>
+          <label>
+            <input type="radio" name="example" value="handoff">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M13 4h5a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-5m-10-8h12m-5-5 5 5-5 5"/></svg>
+            Handoff
+          </label>
+        </fieldset>
         <div class="output" aria-live="polite" aria-atomic="true">
-          <article class="limit" aria-label="Why 1,000 rows?">
-            <div class="command"><code>lorebin recall <i>"CSV batch"</i></code></div>
+          <article class="recall">
+            <h3>Why limit CSV batches to 1,000 rows?</h3>
             <div class="agent">
-              <figure class="chart" aria-label="Peak memory compared with a 256 MiB budget">
+              <p>I found the team’s original test. A batch of <strong>1,000 rows</strong> fit in memory. Doubling it put the worker 96 MiB over budget.</p>
+              <figure class="chart" aria-label="Peak memory by batch size">
                 <div class="scale"><span>256 MiB budget</span></div>
                 <div class="bar"><span>1,000 rows</span><div><i style="width:48%"></i></div><b>192 MiB</b></div>
                 <div class="bar"><span>2,000 rows</span><div><i style="width:88%"></i></div><b>352 MiB</b></div>
               </figure>
-              <p>The <strong>1,000-row batch</strong> left 64 MiB to spare. The larger batch exceeded the budget by 96 MiB.</p>
             </div>
-            <pre class="shell" aria-label="CLI excerpt"><code><b>mpf56zb21yh3</b>  <i>[note]</i>
-  <em>Title:</em>      CSV batch test
-  <em>Line 11:</em>    Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.
+            <pre class="shell" aria-label="Command and output excerpt"><code><b>$</b> lorebin recall <i>"CSV batch test"</i> <em>--limit</em> 1
 
-<b>bjfv7aw3enar</b>  <i>[rule]</i>
-  <em>Title:</em>      Limit CSV batches to 1,000 rows
-  <em>Rationale:</em>  Use the largest batch we tested that fit in 256 MiB.</code></pre>
+<b>mpf56zb21yh3</b>  <i>[note]</i>
+  <em>Title:</em>        CSV batch test
+  <em>Slug:</em>         batch-test
+  <em>Passage:</em>      Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.
+  <em>Verification:</em> Unverified</code></pre>
           </article>
-          <article class="impact" aria-label="What if memory doubles?">
-            <div class="command"><code>lorebin show <b>memory-budget</b> <em>--trace</em></code></div>
+          <article class="trace">
+            <h3>What depends on the CSV batch test?</h3>
             <div class="agent">
-              <ol class="trace">
-                <li><b>Fact</b>2,000 rows exceed the 256 MiB budget.</li>
-                <li><b>Rule</b>Limit CSV batches to 1,000 rows.</li>
-                <li><b>Task</b>Split large CSV imports.</li>
+              <p>The test explains the batch limit. One open task implements that rule.</p>
+              <ol class="memories">
+                <li class="note">
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8Zm0 0v5h5M9 12h6m-6 4h4"/></svg>
+                  <b>Note</b> The team tested two batch sizes.
+                </li>
+                <li class="fact">
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 3h6m-5 0v6L4.1 18.4A1.7 1.7 0 0 0 5.6 21h12.8a1.7 1.7 0 0 0 1.5-2.6L14 9V3M7 14h10"/></svg>
+                  <b>Fact</b> 2,000 rows exceeded 256 MiB.
+                </li>
+                <li class="rule">
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 2 9 4v5c0 5-4 9-9 11-5-2-9-6-9-11V6Z"/><path d="m8 12 3 3 5-6"/></svg>
+                  <b>Rule</b> Limit each batch to 1,000 rows.
+                </li>
+                <li class="task">
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="m7 12 3 3 7-7"/></svg>
+                  <b>Task</b> Split large CSV imports.
+                </li>
               </ol>
-              <p>The <strong>1,000-row rule</strong> still applies. Retest 2,000 rows on the 512 MiB worker before changing the limit.</p>
             </div>
-            <pre class="shell" aria-label="CLI excerpt"><code><b>796ykrtnz09m</b>  <i>[fact]</i>       Starting memory
-A 2,000-row batch exceeds the worker's 256 MiB budget
+            <pre class="shell" aria-label="Command and condensed trace"><code><b>$</b> lorebin show <b>batch-limit</b> <em>--trace</em>
 
-<b>bjfv7aw3enar</b>  <i>[rule]</i>       1 step    <em>← assumes</em>
-Limit CSV batches to 1,000 rows · batch-limit
+<b>bjfv7aw3enar</b>  <i>[rule]</i>  Limit CSV batches to 1,000 rows
+│
+├── <i>[fact]</i>  <em>→ assumes</em>  memory-budget
+│   └── <i>[note]</i>  <em>← supports</em>  batch-test
+│
+└── <i>[task]</i>  <em>← implements</em>  split-csv</code></pre>
+          </article>
+          <article class="recheck">
+            <h3>Does the limit still hold after an upgrade?</h3>
+            <div class="agent">
+              <p>The team scheduled a retest when the CSV library changes. With version <strong>2.1</strong>, it’s time to try 2,000 rows again.</p>
+              <div class="checks">
+                <div>
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></svg>
+                  <b>CSV 2.0</b> <span>Verified</span> <strong>352 MiB</strong>
+                </div>
+                <div>
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg>
+                  <b>CSV 2.1</b> <span>Retest due</span> <strong>Unknown</strong>
+                </div>
+              </div>
+            </div>
+            <pre class="shell" aria-label="Command and output excerpt"><code><b>$</b> lorebin list <em>--needs-me --dependency</em> <b>csv=2.1</b>
 
-<b>cy0en8z25kyn</b>  <i>[open task]</i>  2 steps   <em>← implements</em>
-Split large CSV imports · split-csv</code></pre>
+<b>796ykrtnz09m</b>  <i>[fact]</i>
+A 2,000-row batch exceeds the worker's 256 MiB budget · memory-budget</code></pre>
           </article>
-          <article class="due" aria-label="Is this still true?">
-            <div class="command"><code>lorebin list <em>--needs-me --context</em> <b>worker.memory=512MiB</b></code></div>
+          <article class="handoff">
+            <h3>Where did the last developer stop?</h3>
             <div class="agent">
-              <div class="change">
-                <span>Worker memory</span>
-                <div>256 MiB <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></svg> <strong>512 MiB</strong></div>
-                <span>Planned check <b>Due now</b></span>
+              <p>The first patch dropped <strong>row 1,001</strong> at the start of the second batch. I’ll test that each row appears exactly once.</p>
+              <div class="batches">
+                <div>Batch 1<div><span>998</span><span>999</span><span>1,000</span></div></div>
+                <div>Batch 2<div><s>1,001</s><span>1,002</span><span>1,003</span></div></div>
               </div>
-              <p>The <strong>2,000-row batch</strong> exceeded the old budget. Run the test again to see if it fits now.</p>
             </div>
-            <pre class="shell" aria-label="CLI excerpt"><code><b>796ykrtnz09m</b>  <i>[fact]</i>  A 2,000-row batch exceeds the worker's 256 MiB budget · memory-budget</code></pre>
-          </article>
-          <article class="resume" aria-label="Where did we stop?">
-            <div class="command"><code>lorebin show <b>split-csv</b> <em>--handoff</em></code></div>
-            <div class="agent">
-              <div class="handoff">
-                <div><b>Task</b>Split large CSV imports</div>
-                <div><b>Last attempt</b>The patch dropped row 1,001.</div>
-                <div><b>Next step</b>Test a file with 1,001 rows.</div>
-              </div>
-              <p>We lost the first row of the second batch. I’ll check that <strong>row 1,001</strong> appears exactly once.</p>
-            </div>
-            <pre class="shell" aria-label="CLI excerpt"><code><b>cy0en8z25kyn</b>  <i>[open task]</i>
+            <pre class="shell" aria-label="Command and output excerpt"><code><b>$</b> lorebin show <b>split-csv</b> <em>--handoff</em>
+
+<b>cy0en8z25kyn</b>  <i>[open task]</i>
   <em>Title:</em>      Split large CSV imports
   <em>Attempts:</em>   The first patch dropped row 1,001.
   <em>Next step:</em>  Test a file with 1,001 rows.</code></pre>
           </article>
         </div>
-      </div>
+      </section>
     </section>
 
     <section id="install" aria-labelledby="start-title">
-      <div>
-        <h2 id="start-title">Install Lorebin</h2>
-        <p>For macOS and Linux, run the installer in your terminal. On Windows, use <a href="docs/#powershell">PowerShell</a>.</p>
-        <a class="guide-link" href="docs/#agents">Set up your coding agent</a>
-      </div>
-      <div class="setup">
-        <div class="commands"><code>curl -fsSL https://raw.githubusercontent.com/<wbr>anoopkcn/<wbr>lorebin/<wbr>HEAD/install.sh | sh</code></div>
-        <p>Then run this in the root of a new project.</p>
-        <div class="commands"><code>lorebin project --init</code></div>
-      </div>
+      <h2 id="start-title">Install Lorebin</h2>
+      <p>For macOS and Linux, run the installer in your terminal. On Windows, use <a href="docs/#powershell">PowerShell</a>.</p>
+      <div class="commands"><code>curl -fsSL https://<wbr>raw.githubusercontent.com/<wbr>anoopkcn/<wbr>lorebin/<wbr>HEAD/install.sh | sh</code></div>
+      <p>Then run this in the root of a new project.</p>
+      <div class="commands"><code>lorebin project --init</code></div>
+      <a class="guide-link" href="docs/#agents">Set up your coding agent</a>
     </section>
   </main>
   <footer>

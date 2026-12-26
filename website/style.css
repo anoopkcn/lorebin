@@ -106,13 +106,14 @@ footer .brand { font-size: 1.44rem; }
   footer { column-gap: 1.2rem; }
 }
 @media (max-width: 500px) {
-  header nav a:first-child { display: none; }
   header nav { gap: 17px; }
   .commands { padding: 10px 8px 10px 12px; font-size: .82rem; gap: .3em; }
   footer { font-size: .875rem; column-gap: 1rem; }
   footer .brand { font-size: 1.28rem; }
 }
 @media (max-width: 364px) {
+  header .brand { font-size: 1.4rem; }
+  header nav { gap: 12px; font-size: .85rem; }
   footer { justify-content: center; column-gap: 1.45rem; padding-top: 12px; }
   footer .brand { flex-basis: 100%; justify-content: center; }
 }
