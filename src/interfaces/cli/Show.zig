@@ -216,7 +216,7 @@ fn references(s: Show, rec: Record, info: Context) !void {
         var started = false;
         for (rec.links) |link| {
             if (link.kind != kind) continue;
-            if (kind == .REQUIRES and lorebin.search.Index.contains(info.unresolved, link.target)) continue;
+            if (kind == .REQUIRES and lorebin.Record.contains(info.unresolved, link.target)) continue;
             if (!started) {
                 try s.heading(kind.name(.label));
                 started = true;

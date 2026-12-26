@@ -92,7 +92,7 @@ pub fn runGraph(init: std.process.Init, args: *Args, project: Project, out: Outp
     const id = try project.resolve(try args.one());
     const result = try graph.traverse(id, context, view, relation, depth, limit);
     if (view == .trace) {
-        const leads = if (question) |text| try graph.traceLeads(project, result, text, context.follow.?, limit, brief) else null;
+        const leads = if (question) |text| try lorebin.search.ranking.leads.forTrace(project, result, text, context.follow.?, limit, brief) else null;
         return GraphOutput.printTrace(out, arena, result, brief, leads);
     }
     return GraphOutput.print(out, arena, result);

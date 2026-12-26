@@ -266,7 +266,7 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
             try selection.projects.put(arena, target.?, 0);
         }
         if (current == null and !selection.allowsNoProject()) return error.NoProject;
-        var query: index.SimilarQuery = .{ .title = record.summary.title, .files = record.files };
+        var query: lorebin.search.similar.SimilarQuery = .{ .title = record.summary.title, .files = record.files };
         if (record.summary.state == .recorded) query.exclude = record.summary.id else query.exclude_suggestion = record.summary.id;
         return listing.printSimilar(init, current, registry, .{
             .selection = selection,

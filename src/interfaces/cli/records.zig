@@ -176,7 +176,7 @@ const link_options = blk: {
 };
 
 fn checkDuplicates(project: Project, registry: ?Registry, title: Str, kind: Record.Kind, files: []const Str, out: Output) !void {
-    const matches = try index.duplicates(project, registry, title, kind, files);
+    const matches = try lorebin.search.similar.duplicates(project, registry, title, kind, files);
     if (matches.len == 0) return;
     if (out.json) {
         try out.result(.{ .duplicates = matches });

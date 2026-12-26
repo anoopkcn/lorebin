@@ -4,9 +4,6 @@ const Io = std.Io;
 const mem = std.mem;
 const Record = @import("../model/Record.zig");
 const Project = @import("Project.zig");
-const TestProject = @import("../testing/TestProject.zig");
-const Registry = @import("Registry.zig");
-const Issue = @import("Doctor.zig").Issue;
 const index = @import("../search/Index.zig");
 const sql = @import("sqlite");
 const sqlite = @import("sqlite.zig");
@@ -31,6 +28,7 @@ pub fn load(project: Project) !Catalog {
 const Mode = enum { catalog, search, links };
 
 pub const Entry = struct { record: *const Record, stamp: ?Str = null };
+pub const ParseIssue = struct { id: Str, conflict: bool, reason: Str, line: usize };
 
 pub const Batches = struct {
     pub const size = 1024;
@@ -39,7 +37,7 @@ pub const Batches = struct {
     ids: []const Str,
     batch_size: usize = size,
     scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator),
-    problems: ?*std.ArrayList(Issue) = null,
+    problems: ?*std.ArrayList(ParseIssue) = null,
 
     pub fn init(project: Project) !Batches {
         return .{ .project = project, .ids = try project.ids() };
@@ -66,7 +64,7 @@ pub const Batches = struct {
                 const arena = batches.project.arena;
                 try batches.problems.?.append(arena, .{
                     .id = ids[i],
-                    .kind = if (problem.conflict) .unresolved_merge else .invalid_record,
+                    .conflict = problem.conflict,
                     .reason = problem.reason,
                     .line = problem.line,
                 });
@@ -273,133 +271,27 @@ pub const Loader = struct {
     }
 };
 
-pub const Run = struct { producer: Str, run: Str, event: ?Str };
+pub const Cycle = enum {
+    REQUIRES,
+    EXTENDS,
+    SUPERSEDES,
 
-pub const Node = struct {
-    title: Str,
-    open: bool,
-    baseline: ?@import("evidence.zig").Baseline,
-    run: ?Run,
-    files: []const Str,
-    statement: Str,
-    domain: Record.Domain,
-    data: Str,
-    unapproved: bool,
-    inactive: bool,
-    assessed: bool,
-    from_suggestion: bool,
-    slug: ?Str,
-    slug_line: usize,
-    stale_lines: []const usize,
-    links: []const Record.Link,
-    invalid_status_line: ?usize,
-    completed: bool,
-    evidence: bool,
-    rationale: bool,
-    verified: bool,
-    has_result: bool,
-    report: bool,
-    violation: bool,
-    unknown: []const Record.UnknownField,
-    created: Str,
-
-    pub fn choice(node: Node) ?Str {
-        return if (node.domain.kind == .rule and node.domain.subject != null) node.data else null;
+    pub fn matches(cycle: Cycle, link: Record.Link) bool {
+        return switch (cycle) {
+            .REQUIRES => link.kind == .REQUIRES,
+            .EXTENDS => link.kind == .EXTENDS,
+            .SUPERSEDES => link.properties.supersedes and link.kind != .EXTENDS,
+        };
     }
 
-    pub fn precedes(node: Node, other: Node) bool {
-        const a = node.domain.conditions.len;
-        const b = other.domain.conditions.len;
-        return a < b or a == b and mem.lessThan(u8, node.created, other.created);
-    }
-
-    pub fn extends(node: Node, target: Str) bool {
-        for (node.links) |link| if (link.kind == .EXTENDS and mem.eql(u8, link.target, target)) return true;
-        return false;
-    }
-
-    fn fromRecord(arena: mem.Allocator, record: *const Record, checking: bool) !Node {
-        var stale_lines: std.ArrayList(usize) = .empty;
-        const closed = record.taskHasStatus("CLOSED");
-        if (closed) {
-            for (record.sections, 0..) |section, i| {
-                if (!std.ascii.eqlIgnoreCase(section.baseHeading(), "Next step") or record.sectionBody(i).len == 0) continue;
-                try stale_lines.append(arena, mem.countScalar(u8, record.text[0..section.start], '\n') + 1);
-            }
-        }
-        const links = try arena.dupe(Record.Link, record.links);
-        for (links) |*link| {
-            link.target = try arena.dupe(u8, link.target);
-            if (link.properties.revision) |rev| link.properties.revision = try arena.dupe(u8, rev);
-        }
-        const unknown = try arena.dupe(Record.UnknownField, record.unknown);
-        for (unknown) |*field| {
-            field.key = try arena.dupe(u8, field.key);
-            field.value = try arena.dupe(u8, field.value);
-        }
-        const has_result = for (record.actions) |action| {
-            const end = action.completed orelse continue;
-            if (end.outcome != .cancelled and action.get("note") != null) break true;
-        } else false;
-        const report = for (record.properties) |prop| {
-            if (Record.isClaimField(prop.key)) break true;
-        } else false;
-        const compliance = record.content.data.value.object.get("compliance");
-        const files = try arena.alloc(Str, if (checking) record.files.len else 0);
-        for (files, 0..) |*file, i| file.* = try arena.dupe(u8, record.files[i]);
-        const execution = record.content.execution;
-        return .{
-            .title = if (checking) try arena.dupe(u8, record.summary.title) else "",
-            .open = record.taskHasStatus("OPEN"),
-            .baseline = if (checking and record.verified != null and record.summary.disposition == null) try .fromRecord(arena, record.*) else null,
-            .files = files,
-            .run = if (checking and record.summary.type == .note and execution.producer != null) .{
-                .producer = try arena.dupe(u8, execution.producer.?),
-                .run = try arena.dupe(u8, execution.run.?),
-                .event = if (execution.event) |event| try arena.dupe(u8, event) else null,
-            } else null,
-            .invalid_status_line = if (record.invalidTaskStatus()) record.status_line else null,
-            .completed = record.taskCompleted(),
-            .evidence = if (record.content.evidence) |s| s.len != 0 else false,
-            .rationale = if (record.content.rationale) |s| s.len != 0 else false,
-            .verified = record.verified != null,
-            .has_result = has_result,
-            .report = report,
-            .violation = if (compliance) |v| v == .string and mem.eql(u8, v.string, "violation") else false,
-            .statement = try arena.dupe(u8, record.statement.bytes),
-            .domain = try record.domain().copy(arena),
-            .data = if (checking and !record.content.data.empty()) try arena.dupe(u8, record.content.data.bytes) else "{}",
-            .unapproved = Record.isUnapproved(record.summary.status),
-            .inactive = record.summary.disposition == .withdrawn or record.summary.disposition == .paused,
-            .assessed = record.hasAssessments(),
-            .from_suggestion = record.suggestion != null,
-            .slug = if (record.summary.slug) |slug| try arena.dupe(u8, slug) else null,
-            .slug_line = record.slug_line,
-            .stale_lines = stale_lines.items,
-            .links = links,
-            .unknown = unknown,
-            .created = try arena.dupe(u8, record.summary.created),
+    pub fn verb(cycle: Cycle) Str {
+        return switch (cycle) {
+            .REQUIRES => "requires",
+            .EXTENDS => "extends",
+            .SUPERSEDES => "supersedes",
         };
     }
 };
-
-const model = Record.model;
-pub const Graph = std.StringArrayHashMapUnmanaged(Node);
-const Replacements = @import("../engine/Replacements.zig");
-
-fn graph(project: Project, problems: ?*std.ArrayList(Issue)) !Graph {
-    var batches = try Batches.init(project);
-    defer batches.deinit();
-    batches.problems = problems;
-    var records: Graph = .empty;
-    try records.ensureTotalCapacity(project.arena, batches.ids.len);
-    while (try batches.next(.catalog)) |batch| {
-        for (batch) |item| {
-            records.putAssumeCapacityNoClobber(item.record.summary.id, try .fromRecord(project.arena, item.record, problems != null));
-        }
-    }
-    return records;
-}
 
 pub fn validateEdit(project: Project, previous: Record, current: Record) !void {
     const id = current.summary.id;
@@ -408,13 +300,17 @@ pub fn validateEdit(project: Project, previous: Record, current: Record) !void {
     }
     const domain_changed = previous.summary.type != current.summary.type or !previous.domain().same(current.domain());
     if (domain_changed) {
-        const records = try graph(project, null);
-        for (records.keys(), records.values()) |other, record| {
-            for (record.links) |link| {
-                if (!mem.eql(u8, link.target, id)) continue;
-                if (record.domain.issue(link, current.domain())) |reason| {
-                    @import("../model/diagnostics.zig").diagnostic(.red, "Change would invalidate {s} ({s}).", .{ other, reason });
-                    return error.InvalidInput;
+        var batches = try Batches.init(project);
+        defer batches.deinit();
+        while (try batches.next(.catalog)) |batch| {
+            for (batch) |item| {
+                const record = item.record;
+                for (record.links) |link| {
+                    if (!mem.eql(u8, link.target, id)) continue;
+                    if (record.domain().issue(link, current.domain())) |reason| {
+                        @import("../model/diagnostics.zig").diagnostic(.red, "Change would invalidate {s} ({s}).", .{ record.summary.id, reason });
+                        return error.InvalidInput;
+                    }
                 }
             }
         }
@@ -475,214 +371,9 @@ fn cachedAcyclic(project: Project, source: Str, target: Str, kind: Cycle) !bool 
     return true;
 }
 
-const Cycle = enum {
-    REQUIRES,
-    EXTENDS,
-    SUPERSEDES,
-
-    fn matches(cycle: Cycle, link: Record.Link) bool {
-        return switch (cycle) {
-            .REQUIRES => link.kind == .REQUIRES,
-            .EXTENDS => link.kind == .EXTENDS,
-            .SUPERSEDES => link.properties.supersedes and link.kind != .EXTENDS,
-        };
-    }
-
-    fn verb(cycle: Cycle) Str {
-        return switch (cycle) {
-            .REQUIRES => "requires",
-            .EXTENDS => "extends",
-            .SUPERSEDES => "supersedes",
-        };
-    }
-};
-
-const Visit = enum { unseen, visiting, finished };
-
-fn checkField(arena: mem.Allocator, records: Graph, id: Str, field: Record.UnknownField) !Issue {
-    if (field.retiredLink()) |reason| return .{ .kind = .invalid_field, .id = id, .line = field.line, .reason = reason };
-    if (field.correction()) |name|
-        return .{ .kind = .invalid_field, .id = id, .line = field.line, .reason = try arena.print("unknown field '{s}', did you mean '{s}'?", .{ field.key, name }) };
-    var values = mem.tokenizeAny(u8, field.value, ", \t");
-    while (values.next()) |value| {
-        const target = mem.sliceTo(value, '@');
-        if (records.contains(target))
-            return .{ .kind = .invalid_field, .id = id, .line = field.line, .reason = try arena.print("unknown link '{s}' to", .{field.key}), .target = target };
-    }
-    return .{ .id = id, .kind = .unknown_field, .line = field.line, .reason = try arena.print("Lorebin does not use the field '{s}'", .{field.key}) };
-}
-
-pub const Inspection = struct { records: Graph, issues: std.ArrayList(Issue), history: Replacements, incomplete: bool = false };
-
-pub fn inspect(refs: *Registry.References) !Inspection {
-    const arena = refs.local.arena;
-    var issues: std.ArrayList(Issue) = .empty;
-    const records = try graph(refs.local, &issues);
-    if (issues.items.len != 0) return .{ .records = records, .issues = issues, .history = .{}, .incomplete = true };
-    const Check = struct { source: Str, link: Record.Link, id: Str };
-    var projects: std.StringArrayHashMapUnmanaged(std.ArrayList(Check)) = .empty;
-    var slugs: std.StringHashMapUnmanaged(Str) = .empty;
-    var history: Replacements.Graph = .{};
-    for (records.keys(), records.values()) |id, *record| {
-        if (record.invalid_status_line) |line| try issues.append(arena, .{ .id = id, .line = line, .kind = .invalid_status, .reason = "only a task can be OPEN or CLOSED" });
-        if (record.slug) |slug| {
-            const entry = try slugs.getOrPut(arena, slug);
-            if (!entry.found_existing) {
-                entry.value_ptr.* = id;
-            } else {
-                try issues.append(arena, .{
-                    .id = id,
-                    .line = record.slug_line,
-                    .kind = .duplicate_slug,
-                    .reason = "duplicate slug",
-                    .target = slug,
-                    .related = try arena.dupe(Str, &.{entry.value_ptr.*}),
-                });
-            }
-        }
-        for (record.unknown) |field| {
-            try issues.append(arena, try checkField(arena, records, id, field));
-        }
-        for (record.stale_lines) |line| {
-            try issues.append(arena, .{ .id = id, .line = line, .kind = .invalid_handoff, .reason = "closed task has a nonempty Next step" });
-        }
-        for (record.links) |link| {
-            if (link.kind == .ORIGIN and record.from_suggestion) continue;
-            const target = records.getPtr(link.target);
-            if (target) |other| {
-                if (link.kind.typed() != null and mem.eql(u8, id, link.target) and !link.properties.supersedes and link.kind != .REQUIRES) {
-                    try issues.append(arena, .at(id, link, .invalid_link, "A link requires two different memories"));
-                } else if (record.domain.issue(link, other.domain)) |reason| {
-                    try issues.append(arena, .at(id, link, .invalid_link, reason));
-                } else if (link.properties.supersedes and !record.unapproved)
-                    try history.add(arena, id, link.target, record.domain.kind);
-            }
-            if (link.properties.supersedes and record.unapproved)
-                try issues.append(arena, .at(id, link, .invalid_link, "unapproved record cannot supersede"));
-            if (target != null) continue;
-            const ref = Project.qualified(link.target) orelse {
-                const malformed = mem.findScalar(u8, link.target, '/') != null or mem.startsWith(u8, link.target, "p-");
-                try issues.append(arena, .at(id, link, if (malformed) .invalid_link else .missing_target, if (malformed) "invalid qualified reference" else "missing target"));
-                continue;
-            };
-            if (link.kind != .SOURCE and link.kind != .ORIGIN) {
-                const reason = try arena.print("The '{s}' link must be local", .{link.kind.verb()});
-                try issues.append(arena, .at(id, link, .invalid_link, reason));
-            } else if (mem.eql(u8, refs.local.id, ref.project)) {
-                if (!records.contains(ref.id)) try issues.append(arena, .at(id, link, .missing_target, "missing target"));
-            } else {
-                const group = try projects.getOrPut(arena, ref.project);
-                if (!group.found_existing) group.value_ptr.* = .empty;
-                try group.value_ptr.append(arena, .{ .source = id, .link = link, .id = ref.id });
-            }
-        }
-    }
-    var replacements = try history.resolve(arena);
-    var choices: Replacements.Choices = .{};
-    for (records.keys(), records.values()) |id, *record| {
-        if (record.unapproved) continue;
-        if (replacements.forId(id).len == 0) for (record.links) |link| {
-            if (link.kind != .EXTENDS or replacements.forId(link.target).len != 0) continue;
-            const base = records.get(link.target) orelse continue;
-            if (base.unapproved or record.choice() == null or base.choice() == null) continue;
-            const reason = try record.domain.exceptionIssue(try model.Data.parse(arena, record.data), base.domain, try model.Data.parse(arena, base.data), arena) orelse continue;
-            try issues.append(arena, .at(id, link, .invalid_link, reason));
-        };
-        if (!record.inactive) try choices.add(arena, &replacements, id, record.domain, record.choice() orelse continue);
-    }
-    for (records.keys()) |id| {
-        const other = replacements.conflicts.get(id) orelse continue;
-        if (mem.lessThan(u8, id, other) and mem.eql(u8, replacements.conflicts.get(other).?, id)) continue;
-        try issues.append(arena, .{ .id = id, .kind = .rule_conflict, .reason = "competing current rule", .target = other });
-    }
-    for (projects.keys(), projects.values()) |id, checks| {
-        const project = refs.external(id) catch |err| {
-            const reason: Str = switch (err) {
-                error.Ambiguous => "ambiguous project",
-                error.ProjectUnavailable => "project unavailable",
-                else => return err,
-            };
-            for (checks.items) |check| try issues.append(arena, .at(check.source, check.link, .project_unavailable, reason));
-            continue;
-        };
-        defer project.close();
-        for (checks.items) |check| {
-            if (!try project.hasRecord(check.id)) try issues.append(arena, .at(check.source, check.link, .missing_target, "missing target"));
-        }
-    }
-    const marks = try arena.alloc(Visit, records.count());
-    for (std.enums.values(Cycle)) |kind| {
-        @memset(marks, .unseen);
-        for (marks, 0..) |mark, i| {
-            if (mark == .unseen) try visit(arena, records, i, kind, marks, &issues);
-        }
-    }
-    return .{ .records = records, .issues = issues, .history = replacements };
-}
-
-fn visit(arena: mem.Allocator, records: Graph, i: usize, kind: Cycle, marks: []Visit, issues: *std.ArrayList(Issue)) !void {
-    marks[i] = .visiting;
-    const record = &records.values()[i];
-    for (record.links) |link| {
-        if (!kind.matches(link)) continue;
-        const j = records.getIndex(link.target) orelse continue;
-        if (kind == .REQUIRES and records.values()[j].domain.kind != .task) continue;
-        switch (marks[j]) {
-            .visiting => try issues.append(arena, .{ .kind = .cycle, .id = records.keys()[i], .line = link.line, .target = link.target, .reason = try arena.print("cycle in {s} links", .{kind.verb()}) }),
-            .unseen => try visit(arena, records, j, kind, marks, issues),
-            .finished => {},
-        }
-    }
-    marks[i] = .finished;
-}
-
-test "a failed last batch rolls back the index and cross-batch references survive a retry" {
-    const testing = std.testing;
-    const sync = @import("../search/sync.zig");
-    const source = @import("../search/source.zig");
-    var tmp: TestProject = undefined;
-    const project = try tmp.open();
-    defer tmp.close();
-    const io = project.io;
-    const arena = project.arena;
-    const records = project.records.?;
-    const first = "000000000000";
-    const last = "zzzzzzzzzzzz";
-    const header = "# Check\n\n- TYPE: task\n- CREATED: 2026-12-01T00:00:00.000Z\n- STATUS: OPEN\n";
-    for (0..Batches.size) |i| {
-        const id = try arena.print("{d:0>12}", .{i});
-        try records.createDir(io, id, .default_dir);
-        try records.writeFile(io, .{
-            .sub_path = try arena.print("{s}/RECORD.md", .{id}),
-            .data = try TestProject.published(arena, id, if (i == 0) header ++ "- REQUIRES: " ++ last ++ "\n- SLUG: check\n" else header),
-        });
-    }
-    try records.createDir(io, last, .default_dir);
-    try records.writeFile(io, .{ .sub_path = last ++ "/RECORD.md", .data = "# Broken\n" });
-    try testing.expectError(error.InvalidRecord, sync.refresh(project, &.{}));
-    try testing.expect(index.cached(project, &.{first}) == null);
-    try records.writeFile(io, .{
-        .sub_path = last ++ "/RECORD.md",
-        .data = try TestProject.published(arena, last, header ++ "- REQUIRES: " ++ first ++ "\n- SLUG: check\n"),
-    });
-    try testing.expectEqual(Batches.size + 1, (try sync.refresh(project, &.{last})).added);
-    var refs: Registry.References = .{ .init = undefined, .local = project, .registry = null };
-    const issues = (try inspect(&refs)).issues.items;
-    try testing.expectEqual(2, issues.len);
-    try testing.expectEqualStrings("duplicate slug", issues[0].reason);
-    try testing.expectEqualStrings(first, issues[0].related[0]);
-    try testing.expectEqualStrings("cycle in requires links", issues[1].reason);
-    try testing.expectEqualStrings(first, issues[1].target.?);
-    const hits = try source.scan(project, .{ .id = last });
-    try testing.expectEqual(1, hits.len);
-    try testing.expectEqualStrings(first, hits[0].id.?);
-    try testing.expectEqualStrings("- REQUIRES: " ++ last, hits[0].text);
-    try testing.expectEqualStrings((try project.read(first)).summary.revision, hits[0].revision);
-}
-
 test "cached dependency paths reject cycles and recheck every file before accepting an edit" {
     const testing = std.testing;
-    var tmp: TestProject = undefined;
+    var tmp: @import("../TestProject.zig") = undefined;
     const project = try tmp.open();
     defer tmp.close();
     const arena = project.arena;
@@ -725,6 +416,7 @@ test "cached dependency paths reject cycles and recheck every file before accept
 
 test "a record comes from the cache only while its file keeps the cached stamp" {
     const testing = std.testing;
+    const TestProject = @import("../TestProject.zig");
     var tmp: TestProject = undefined;
     const project = try tmp.open();
     defer tmp.close();

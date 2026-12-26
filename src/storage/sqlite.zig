@@ -2,6 +2,19 @@ const sql = @import("sqlite");
 const std = @import("std");
 const Str = []const u8;
 
+pub fn eq(a: Str, b: Str) bool {
+    return std.mem.eql(u8, a, b);
+}
+
+pub fn openMemory(schema_sql: [:0]const u8) !*sql.sqlite3 {
+    var db: ?*sql.sqlite3 = null;
+    errdefer _ = sql.sqlite3_close(db);
+    _ = try open(&db, ":memory:", .create);
+    try exec(db.?, schema_sql);
+    try exec(db.?, "PRAGMA query_only=ON");
+    return db.?;
+}
+
 pub const Mode = enum { read_only, existing, create };
 
 pub fn open(db: *?*sql.sqlite3, path: [:0]const u8, mode: Mode) !bool {
@@ -65,13 +78,6 @@ pub fn userVersion(db: *sql.sqlite3) !c_int {
 pub fn hasSchema(db: *sql.sqlite3) !bool {
     const stmt = try prepare(db, "SELECT 1 FROM sqlite_schema LIMIT 1");
     defer _ = sql.sqlite3_finalize(stmt);
-    return step(stmt);
-}
-
-pub fn hasIndex(db: *sql.sqlite3, name: Str) !bool {
-    const stmt = try prepare(db, "SELECT 1 FROM sqlite_schema WHERE type = 'index' AND name = ?");
-    defer _ = sql.sqlite3_finalize(stmt);
-    try bind(stmt, 1, name);
     return step(stmt);
 }
 

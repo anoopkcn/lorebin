@@ -1,6 +1,10 @@
 const std = @import("std");
-const Command = @import("../engine/Command.zig");
-const Reply = @import("Reply.zig");
+const Command = @import("engine/Command.zig");
+const Eligibility = @import("engine/Eligibility.zig");
+const Record = @import("model/Record.zig");
+const TaskState = @import("model/Workflow.zig").TaskState;
+const Overview = @import("Overview.zig");
+const Policy = @import("storage/State.zig").Policy;
 const Str = []const u8;
 
 pub const endpoint = "/v3/project";
@@ -30,6 +34,35 @@ pub const Snapshot = struct {
     expires: i64,
     documents: []const Document,
     removed: []const Str,
+};
+
+pub const Reply = struct {
+    pub const Report = struct { id: Str, claim: Str, revision: Str, check: enum { recorded, passed, failed } };
+    pub const Suggestion = struct { id: Str, actor: Str, status: Str, title: Str, kind: Record.Kind, record: ?Str, body: ?Str = null };
+    pub const Event = struct { actor: Str, event: Str, message: ?Str, section: ?Str, created: i64 };
+
+    overview: ?Overview = null,
+    history: []const Event = &.{},
+    policy: ?Policy = null,
+    id: ?Str = null,
+    empty: bool = false,
+    claim: ?Eligibility.Claim = null,
+    actions: Eligibility.Actions = .{},
+    record: ?Record.Summary = null,
+    body: ?Str = null,
+    assessments: []const Record.Standing.Assessment = &.{},
+    items: []const Record.Summary = &.{},
+    suggestions: []const Suggestion = &.{},
+    claims: []const Eligibility.Claim = &.{},
+    reports: []const Report = &.{},
+    workflows: []const TaskState = &.{},
+    archived: []const Str = &.{},
+    generation: ?Str = null,
+    project: ?Str = null,
+    actor: ?Str = null,
+    request_id: ?Str = null,
+    authority: ?Str = null,
+    removal: ?@import("storage/Writer.zig").Removal.Report = null,
 };
 
 pub const Response = union(enum) {

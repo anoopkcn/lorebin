@@ -20,7 +20,7 @@ pub const Change = struct {
 };
 pub const Update = struct { id: Str, revision: Revision, text: Str, verified: ?Str = null };
 pub const Removal = struct { id: Str, revision: Revision, ref: ?Str = null, dry_run: bool = false };
-pub const Feedback = struct { id: Str, revision: ?Revision = null, message: Str };
+const Feedback = struct { id: Str, revision: ?Revision = null, message: Str };
 pub const Renew = struct { id: Str, revision: ?Revision = null, lease: u32 = default_lease };
 pub const Report = struct { id: Str, revision: ?Revision = null, text: Str, passed: ?bool = null };
 pub const Finish = struct {
@@ -37,26 +37,12 @@ pub const Claim = struct {
     lease: u32 = default_lease,
     review: bool = false,
     tag: ?Str = null,
-    file: ?Str = null,
-    descending: bool = false,
-    updated: bool = false,
-    all: bool = false,
-    mine: bool = false,
-    blocked: bool = false,
-    needs_me: bool = false,
 
     pub fn pollFilters(c: Claim) Tasks {
         return .{
             .ready = true,
             .limit = 1,
             .tag = c.tag,
-            .file = c.file,
-            .descending = c.descending,
-            .updated = c.updated,
-            .all = c.all,
-            .mine = c.mine,
-            .blocked = c.blocked,
-            .needs_me = c.needs_me,
         };
     }
 };
@@ -114,7 +100,7 @@ pub const Query = union(enum) {
     policy,
 };
 
-pub const Comment = struct { id: Str, message: Str, section: ?Str = null };
+const Comment = struct { id: Str, message: Str, section: ?Str = null };
 pub const Reason = struct { id: Str, message: ?Str = null };
 pub const Mutation = union(enum) {
     create: struct { text: Str },

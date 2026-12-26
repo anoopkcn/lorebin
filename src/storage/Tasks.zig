@@ -12,15 +12,94 @@ const Claim = Eligibility.Claim;
 const Workflow = @import("../model/Workflow.zig");
 const TaskState = Workflow.TaskState;
 const Command = @import("../engine/Command.zig");
-const Transitions = @import("Transitions.zig");
+const verification = @import("evidence.zig");
 const Records = @import("Records.zig");
-const Reply = @import("../protocol/Reply.zig");
+const Reply = @import("../protocol.zig").Reply;
 const Report = Reply.Report;
 const Writer = @import("Writer.zig");
 const Str = []const u8;
+const eq = sqlite.eq;
 
-fn eq(a: Str, b: Str) bool {
-    return std.mem.eql(u8, a, b);
+fn reviseTask(p: Project, rec: Record, actor: Str, edits: []const Record.Edit) !Record {
+    const updated = try p.revised(rec, edits);
+    if (updated.statement.eql(rec.statement)) return updated;
+    const stamp: Record.Timeline.Stamp = .{ .at = updated.summary.updated, .actor = actor };
+    const publication = try Record.Timeline.edit(p.arena, updated, try Project.newId(p.arena, p.io), stamp);
+    return updated.withAction(p.arena, publication);
+}
+
+fn taskEvent(p: Project, rec: Record, actor: Str, name: Str) !Record.Timeline.Action {
+    const stamp: Record.Timeline.Stamp = .{ .at = try Record.timestamp(p.arena, p.io), .actor = actor };
+    return Record.Timeline.Action.event(try Project.newId(p.arena, p.io), name, rec.statement, stamp);
+}
+
+fn requestChanges(p: Project, rec: Record, actor: Str, reason: Str, check: ?Str) !Record {
+    if (std.mem.trim(u8, reason, " \t\r\n").len == 0) return error.InvalidInput;
+    const flow = rec.workflow.?;
+    var a = try taskEvent(p, rec, actor, "request_changes");
+    const sub = flow.submission() orelse return error.NotReady;
+    try a.put(p.arena, "submission", sub.id);
+    try a.put(p.arena, "reason", reason);
+    try a.put(p.arena, "check", check);
+    if (check != null) a.completed.?.outcome = .failed;
+    const message = try std.mem.replaceOwned(u8, p.arena, reason, "\n", "\n> ");
+    return reviseTask(p, rec, actor, &.{
+        .{ .action = a },
+        .{ .replace = .{ .section = "Next step", .text = message } },
+    });
+}
+
+fn checkEvidence(sub: Workflow.Submission, p: Project, rec: Record) !void {
+    const item = try sub.evidence(rec.statement) orelse return;
+    const saved = try p.readIfPresent(item.id) orelse return error.StaleRevision;
+    if (!saved.recordRevision().eql(item.revision)) return error.StaleRevision;
+}
+
+fn approveTask(flow: Workflow, p: Project, rec: Record, actor: Str) !Record {
+    if (flow.state != .submitted) return error.NotReady;
+    const sub = flow.state.submitted;
+    var a = try taskEvent(p, rec, actor, "approve");
+    if (flow.review == .human) try a.put(p.arena, "result", "completed");
+    try a.put(p.arena, "submission", sub.id);
+    return p.revised(rec, &.{.{ .action = a }});
+}
+
+const FinishInput = struct {
+    result: Workflow.FinishResult,
+    actor: Str,
+    claim: Str,
+    message: ?Str,
+    commit: ?Str,
+    check: ?Str,
+    capture: verification.Capture,
+};
+
+fn applyFinish(flow: Workflow, p: Project, rec: Record, result: FinishInput) !Record {
+    const decision: Workflow.Finish = if (result.result == .cancelled) .close else try flow.finish(result.actor, result.commit);
+    const reviewing = decision == .review_passed;
+    const submit = decision == .submit;
+    var edits: std.ArrayList(Record.Edit) = .empty;
+    if (!reviewing) {
+        for (rec.sections) |section| {
+            if (std.ascii.eqlIgnoreCase(section.baseHeading(), "Next step"))
+                try edits.append(p.arena, .{ .replace = .{ .section = section.heading, .text = null } });
+        }
+        if (result.message) |message| try edits.append(p.arena, .{ .append = .{ .section = if (submit) "Progress" else "Resolution", .text = message } });
+    }
+    try result.capture.appendEdits(p.arena, &edits);
+    const updated = try reviseTask(p, rec, result.actor, edits.items);
+    const name = @tagName(decision);
+    var a = try taskEvent(p, if (reviewing) rec else updated, result.actor, name);
+    try a.put(p.arena, "claim", result.claim);
+    if (!submit) try a.put(p.arena, "result", @tagName(result.result));
+    try a.put(p.arena, "commit", result.commit orelse flow.commit());
+    try a.put(p.arena, "check", result.check);
+    if (reviewing) {
+        try a.put(p.arena, "submission", decision.review_passed.id);
+        try a.put(p.arena, "message", result.message);
+    }
+    const saved = try verification.moveFiles(updated, p.arena, &a);
+    return p.revised(saved, &.{.{ .action = a }});
 }
 
 fn readClaim(s: State, q: *sql.sqlite3_stmt, now: i64) !Claim {
@@ -149,7 +228,7 @@ pub fn claim(s: State, registry: ?Registry, actor: Principal, r: Command.Claim) 
     };
     try Records.authoritative(s, item);
     if (!item.taskHasStatus("OPEN")) return error.NotReady;
-    if (r.tag) |tag| if (!index.contains(item.tags, tag)) return error.NotReady;
+    if (r.tag) |tag| if (!Record.contains(item.tags, tag)) return error.NotReady;
     const task = item.summary.id;
     const facts: Eligibility = .{
         .workflow = item.workflow.?,
@@ -205,7 +284,7 @@ fn finishCheck(s: State, flow: Workflow, previous: Record, a: Claim) !?Str {
         if (!eq(evidence.summary.revision, check.revision)) return error.CheckRequired;
         check_ref = try p.arena.print("{s}@{s}", .{ check.id, check.revision });
     }
-    if (flow.phase() == .review) try Transitions.checkEvidence(flow.submission().?, p, previous);
+    if (flow.phase() == .review) try checkEvidence(flow.submission().?, p, previous);
     return check_ref;
 }
 
@@ -223,7 +302,7 @@ fn canFinish(s: State, flow: Workflow, task: Record, a: Claim) !void {
 
 fn canApprove(s: State, flow: Workflow, task: Record, actor: Principal) !void {
     try Eligibility.requireApproval(flow, actor, try blockedByPrerequisites(s.project, task));
-    try Transitions.checkEvidence(flow.submission().?, s.project, task);
+    try checkEvidence(flow.submission().?, s.project, task);
 }
 
 pub fn actions(s: State, actor: Principal, task: Record, lease: ?Claim) !Eligibility.Actions {
@@ -270,7 +349,7 @@ pub fn finish(w: Writer, actor: Principal, r: Command.Finish) !Reply {
         if (actor.role == .worker) return error.AccessDenied;
         break :blk null;
     } else try finishCheck(s, flow, previous, a);
-    const updated = try Transitions.finish(flow, p, previous, .{
+    const updated = try applyFinish(flow, p, previous, .{
         .actor = a.actor,
         .claim = a.id,
         .result = r.result,
@@ -300,11 +379,11 @@ fn returnFailedReview(w: Writer, a: Claim, message: ?Str) !void {
     const evidence = try p.readIfPresent(check.id);
     const body = if (evidence) |rec| blk: {
         if (!eq(rec.summary.revision, check.revision)) break :blk "";
-        const start = @intFromPtr(rec.sections[0].text.ptr) - @intFromPtr(rec.text.ptr);
+        const start = rec.bodyOffset();
         break :blk std.mem.trim(u8, rec.text[start..], " \t\n\r");
     } else "";
     const reason = try p.arena.print("Review failed in {s}. {s} {s}", .{ check.id, body, message orelse "" });
-    const updated = try Transitions.requestChanges(p, task, a.actor, std.mem.trimEnd(u8, reason, " "), try p.arena.print("{s}@{s}", .{ check.id, check.revision }));
+    const updated = try requestChanges(p, task, a.actor, std.mem.trimEnd(u8, reason, " "), try p.arena.print("{s}@{s}", .{ check.id, check.revision }));
     _ = try w.stage(task, updated, .{ .claim = a.id });
 }
 
@@ -321,13 +400,13 @@ pub fn reviewTask(w: Writer, actor: Principal, target: Command.Target, changes: 
         if (!eq(task.summary.revision, a.revision)) return error.StaleRevision;
     } else if (actor.role == .worker) return error.AccessDenied;
     if (changes) |reason| {
-        const updated = try Transitions.requestChanges(p, task, actor.name, reason, null);
+        const updated = try requestChanges(p, task, actor.name, reason, null);
         const result = try w.stage(task, updated, if (lease) |id| .{ .claim = id } else .unclaimed);
         if (lease) |id| try releaseLease(s, id, reason);
         return result;
     }
     try canApprove(s, flow, task, actor);
-    return w.stage(task, try Transitions.approve(flow, p, task, actor.name), .unclaimed);
+    return w.stage(task, try approveTask(flow, p, task, actor.name), .unclaimed);
 }
 
 fn owned(s: State, actor: Principal, id: Str) !Claim {
@@ -363,7 +442,7 @@ pub fn report(w: Writer, actor: Principal, r: Command.Report) !Reply {
     if (rec.actions.len != 0 or rec.summary.type != .note or rec.content.execution.run != null or rec.suggestion != null) return error.InvalidInput;
     for (rec.properties) |prop| if (Record.isClaimField(prop.key) or eq(prop.key, "CHECK")) return error.InvalidInput;
     const meta = try p.arena.print("- CLAIM: {s}\n- PRODUCER: {s}\n- RUN: {s}\n- EVENT: {s}\n- SOURCE: {s}@{s}\n- CHECK: {s}\n", .{ a.id, a.actor, a.id, id, a.task, a.revision, if (r.passed) |ok| if (ok) "passed" else "failed" else "recorded" });
-    const body = @intFromPtr(rec.sections[0].text.ptr) - @intFromPtr(rec.text.ptr);
+    const body = rec.bodyOffset();
     const text = try std.mem.concat(p.arena, u8, &.{ rec.text[0..body], meta, rec.text[body..] });
     rec = try Record.parse(p.arena, id, text, null);
     rec = try rec.withAction(p.arena, try Record.Timeline.creation(p.arena, rec, a.actor));

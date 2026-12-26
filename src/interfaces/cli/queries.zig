@@ -44,7 +44,7 @@ fn runSimilar(init: std.process.Init, args: *Args, root: ?Str, out: Output, sele
     }
     var files: std.ArrayList(Str) = .empty;
     while (try args.option("--file")) |path| try files.append(arena, try arguments.recordPath(arena, path));
-    const query: index.SimilarQuery = .{ .kind = try args.recordType(), .files = files.items, .title = try args.one() };
+    const query: lorebin.search.similar.SimilarQuery = .{ .kind = try args.recordType(), .files = files.items, .title = try args.one() };
     const current = try arguments.openCheckout(init, root, selection.allowsNoProject());
     defer if (current) |p| p.close();
     const registry = if (selection.allowsNoProject()) try checkout.registry(init, current, false) else Registry.openLocal(init, current.?);

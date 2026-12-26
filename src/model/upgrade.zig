@@ -37,9 +37,9 @@ fn render(arena: Allocator, record: Record, actions: []const Action) !Str {
         try text.appendSlice(arena, new);
         start = pos + old.len;
     }
-    const body = @intFromPtr(record.sections[0].text.ptr) - @intFromPtr(record.text.ptr);
+    const body = record.bodyOffset();
     try text.appendSlice(arena, record.text[start..body]);
-    const nl: Str = if (std.mem.find(u8, record.text, "\r\n") != null) "\r\n" else "\n";
+    const nl = Record.newline(record.text);
     for (actions[index..]) |action| {
         if (text.getLast() != '\n') try text.appendSlice(arena, nl);
         try text.appendSlice(arena, "- ACTION: ");

@@ -64,8 +64,8 @@ pub fn runList(init: std.process.Init, args: *Args, project: Project, out: Outpu
             const item = &items[if (reverse) items.len - 1 - i else i];
             if (tag != null or path != null) {
                 const header = try item.asRecord(project);
-                if (tag) |v| if (!index.contains(header.tags, v) and !index.contains(item.local_tags, v)) continue;
-                if (path) |v| if (!index.contains(header.files, v)) continue;
+                if (tag) |v| if (!lorebin.Record.contains(header.tags, v) and !lorebin.Record.contains(item.local_tags, v)) continue;
+                if (path) |v| if (!lorebin.Record.contains(header.files, v)) continue;
             }
             try filtered.append(arena, item.view(here));
             if (limit == filtered.items.len) break;

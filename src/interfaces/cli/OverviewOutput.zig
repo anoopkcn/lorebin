@@ -197,7 +197,6 @@ test "overview counts open tasks and visible incoming suggestions by type before
     try testing.expect(mem.startsWith(u8, w.buffered(), overview.items.tasks[0].id));
     try testing.expectEqual(1, mem.count(u8, w.buffered(), "\n"));
     const own = try Overview.load(s, null, worker, request);
-    try testing.expectEqual(Suggestion.Counts{ .inbox = 0, .outbox = 0 }, own.summary.?.boxes.?);
     try testing.expectEqual(Record.Counts.initDefault(0, .{ .task = 1 }), own.summary.?.records);
     const reader = try Overview.load(s, null, .{ .name = "reader", .role = .reader }, request);
     w.end = 0;

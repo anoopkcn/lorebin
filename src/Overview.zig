@@ -3,11 +3,10 @@ const std = @import("std");
 const mem = std.mem;
 const sql = @import("sqlite");
 const sqlite = @import("storage/sqlite.zig");
-const Queue = @import("Queue.zig");
 const Command = @import("engine/Command.zig");
-const Proposals = @import("storage/Proposals.zig");
+const Proposals = @import("storage/Drafts.zig").Proposals;
 const Workflow = @import("model/Workflow.zig");
-const Reply = @import("protocol/Reply.zig");
+const Reply = @import("protocol.zig").Reply;
 const Principal = @import("engine/Eligibility.zig").Principal;
 pub const Options = @import("engine/Command.zig").Overview;
 const index = @import("search/Index.zig");
@@ -16,7 +15,7 @@ const Record = @import("model/Record.zig");
 const Suggestion = @import("storage/Suggestion.zig");
 const Registry = @import("storage/Registry.zig");
 const State = @import("storage/State.zig");
-const ShortIds = @import("storage/ShortIds.zig");
+const ShortIds = Registry.ShortIds;
 const Str = []const u8;
 
 pub const Row = struct {
@@ -63,7 +62,6 @@ items: struct {
 } = .{},
 summary: ?struct {
     records: Record.Counts = .initFill(0),
-    boxes: ?Suggestion.Counts = null,
 } = null,
 
 fn limited(rows: []Row, r: Options) []Row {
@@ -165,13 +163,13 @@ pub fn load(s: State, registry: ?Registry, actor: Principal, r: Options) !Overvi
     }
     if (count_tasks) result.counts.tasks = counts.get(.task);
     if (r.needs_me and actor.role != .reader) {
-        const plans = try @import("search/attention.zig").select(p, r.context);
+        const plans = try @import("search/queries.zig").attention.select(p, r.context);
         for (plans) |plan| {
             const rec = plan.record;
             if (claims.leases.contains(rec.summary.id)) continue;
             if (r.kind) |kind| if (kind != rec.summary.type) continue;
-            if (r.tag) |tag| if (!index.contains(rec.tags, tag)) continue;
-            if (r.file) |file| if (!index.contains(rec.files, file)) continue;
+            if (r.tag) |tag| if (!Record.contains(rec.tags, tag)) continue;
+            if (r.file) |file| if (!Record.contains(rec.files, file)) continue;
             result.counts.records += 1;
             if (r.limit) |limit| if (result.counts.records > limit) continue;
             try records.append(p.arena, .{
@@ -199,7 +197,6 @@ pub fn load(s: State, registry: ?Registry, actor: Principal, r: Options) !Overvi
     if (overview.summary) |*summary| {
         summary.records.set(.task, result.counts.tasks);
         for (suggestions.items) |row| summary.records.getPtr(row.type).* += 1;
-        if (can_list_suggestions) summary.boxes = .{ .inbox = suggestions.items.len, .outbox = 0 };
     }
     mem.sort(Row, suggestions.items, {}, Row.newer);
     if (!r.descending) mem.reverse(Row, suggestions.items);
@@ -233,8 +230,8 @@ fn localSuggestions(rows: *Rows, reg: Registry, p: Project, r: Options) !void {
         if (r.tag != null or r.file != null) {
             const item = try Suggestion.get(reg, here, null, id);
             const rec = try item.asRecord(p);
-            if (r.tag) |tag| if (!index.contains(rec.tags, tag) and !index.contains(item.local_tags, tag)) continue;
-            if (r.file) |file| if (!index.contains(rec.files, file)) continue;
+            if (r.tag) |tag| if (!Record.contains(rec.tags, tag) and !Record.contains(item.local_tags, tag)) continue;
+            if (r.file) |file| if (!Record.contains(rec.files, file)) continue;
         }
         try rows.append(reg.arena, .{
             .id = id,
@@ -294,8 +291,8 @@ pub fn addDrafts(overview: *Overview, s: State, init: std.process.Init, r: Optio
         const id = try sqlite.copyColumn(arena, q, 0);
         const draft = try Record.parse(arena, id, try sqlite.copyColumn(arena, q, 1), null);
         const rec = draft.summary;
-        if (r.tag) |tag| if (!index.contains(draft.tags, tag)) continue;
-        if (r.file) |file| if (!index.contains(draft.files, file)) continue;
+        if (r.tag) |tag| if (!Record.contains(draft.tags, tag)) continue;
+        if (r.file) |file| if (!Record.contains(draft.files, file)) continue;
         if (r.kind) |kind| if (kind != rec.type) continue;
         try rows.append(arena, .{ .id = id, .title = rec.title, .type = rec.type, .slug = rec.slug, .timestamp = rec.updated });
     }
@@ -369,7 +366,7 @@ pub fn loadGroups(overview: Overview, p: Project, registry: ?Registry, r: Option
 
 test "the overview shows active work and only the combined view includes saved knowledge" {
     const testing = std.testing;
-    var tmp: @import("testing/TestProject.zig") = undefined;
+    var tmp: @import("TestProject.zig") = undefined;
     const p = try tmp.open();
     defer tmp.close();
     for (0..6) |_| _ = try p.createRecord(null, "Result", .fact, "");
@@ -387,8 +384,9 @@ test "the overview shows active work and only the combined view includes saved k
 }
 
 test "review selection agrees across overview, ready list and claims with and without the index" {
+    const Queue = @import("Queue.zig");
     const testing = std.testing;
-    var tmp: @import("testing/TestProject.zig") = undefined;
+    var tmp: @import("TestProject.zig") = undefined;
     const p = try tmp.open();
     defer tmp.close();
     const s = try State.open(p);

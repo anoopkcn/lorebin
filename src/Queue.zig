@@ -5,18 +5,18 @@ const Record = @import("model/Record.zig");
 const Overview = @import("Overview.zig");
 const Registry = @import("storage/Registry.zig");
 const Str = []const u8;
-const Policy = @import("storage/Policy.zig");
+const Policy = State.Policy;
 const Eligibility = @import("engine/Eligibility.zig");
 const Workflow = @import("model/Workflow.zig");
 const Command = @import("engine/Command.zig");
 const Records = @import("storage/Records.zig");
 const Tasks = @import("storage/Tasks.zig");
-const Proposals = @import("storage/Proposals.zig");
+const Proposals = @import("storage/Drafts.zig").Proposals;
 const Writer = @import("storage/Writer.zig");
 
 pub const Role = Eligibility.Role;
 pub const Principal = Eligibility.Principal;
-pub const Reply = @import("protocol/Reply.zig");
+pub const Reply = @import("protocol.zig").Reply;
 pub const recover = Writer.recover;
 
 const Queue = @This();
@@ -57,7 +57,7 @@ fn read(s: State, registry: ?Registry, actor: Principal, selection: Command.Quer
             return .{
                 .id = id,
                 .body = rec.text,
-                .assessments = try @import("storage/Decisions.zig").assessments(p, rec, r.context),
+                .assessments = try Records.assessments(p, rec, r.context),
                 .record = rec.summary,
                 .claim = active,
                 .actions = try Tasks.actions(s, actor, rec, active),
@@ -184,7 +184,7 @@ fn commit(queue: Queue, command: Command.Mutation, key: ?Str) !Reply {
 
 test "limits follow eligibility and compact status includes every open task" {
     const testing = std.testing;
-    var checkout: @import("testing/TestProject.zig") = undefined;
+    var checkout: @import("TestProject.zig") = undefined;
     const p = try checkout.open();
     defer checkout.close();
     const s = try State.open(p);
@@ -218,7 +218,7 @@ test "limits follow eligibility and compact status includes every open task" {
 
 test "a task retains its timeline and custom metadata through completion and reopening" {
     const testing = std.testing;
-    var checkout: @import("testing/TestProject.zig") = undefined;
+    var checkout: @import("TestProject.zig") = undefined;
     const p = try checkout.open();
     defer checkout.close();
     const s = try State.open(p);
@@ -246,7 +246,7 @@ test "a task retains its timeline and custom metadata through completion and reo
 
 test "workers and editors can add every type but only the owner changes a rule" {
     const testing = std.testing;
-    var checkout: @import("testing/TestProject.zig") = undefined;
+    var checkout: @import("TestProject.zig") = undefined;
     const p = try checkout.open();
     defer checkout.close();
     const s = try State.open(p);
@@ -288,7 +288,7 @@ test "workers and editors can add every type but only the owner changes a rule" 
 
 test "review leases and rework stay bound to the submitted task revision" {
     const testing = std.testing;
-    var checkout: @import("testing/TestProject.zig") = undefined;
+    var checkout: @import("TestProject.zig") = undefined;
     const p = try checkout.open();
     defer checkout.close();
     const s = try State.open(p);
@@ -343,7 +343,7 @@ test "review leases and rework stay bound to the submitted task revision" {
 
 test "history preserves archived revisions and shows unpublished file edits first" {
     const testing = std.testing;
-    var checkout: @import("testing/TestProject.zig") = undefined;
+    var checkout: @import("TestProject.zig") = undefined;
     const p = try checkout.open();
     defer checkout.close();
     const s = try State.open(p);
@@ -378,7 +378,7 @@ test "history preserves archived revisions and shows unpublished file edits firs
 
 test "a receipt failure rolls back the claim and retrying an empty poll cannot acquire work" {
     const testing = std.testing;
-    var checkout: @import("testing/TestProject.zig") = undefined;
+    var checkout: @import("TestProject.zig") = undefined;
     const project = try checkout.open();
     defer checkout.close();
     const s = try State.open(project);
@@ -399,7 +399,7 @@ test "a receipt failure rolls back the claim and retrying an empty poll cannot a
 
 test "revisions, pending file updates and retry receipts share one commit" {
     const testing = std.testing;
-    var checkout: @import("testing/TestProject.zig") = undefined;
+    var checkout: @import("TestProject.zig") = undefined;
     const p = try checkout.open();
     defer checkout.close();
     const command = Command.Mutation{ .create = .{ .text = try Record.render(p.arena, p.io, "Release", .task, "") } };
@@ -429,11 +429,11 @@ test "revisions, pending file updates and retry receipts share one commit" {
 
 test "a committed write intent survives restart, preserves a conflicting edit and replays once" {
     const testing = std.testing;
-    var checkout: @import("testing/TestProject.zig") = undefined;
+    var checkout: @import("TestProject.zig") = undefined;
     const p = try checkout.open();
     defer checkout.close();
     const id = try Project.newId(p.arena, p.io);
-    const original = try @import("testing/TestProject.zig").published(p.arena, id, try Record.render(p.arena, p.io, "Original", .task, ""));
+    const original = try @import("TestProject.zig").published(p.arena, id, try Record.render(p.arena, p.io, "Original", .task, ""));
     _ = try p.publish(null, id, original);
     const old = try p.read(id);
     const updated = try p.revised(old, &.{.{ .title = "Reviewed" }});
@@ -462,7 +462,7 @@ test "a committed write intent survives restart, preserves a conflicting edit an
 
 test "older claims remain readable before migration and keep their receipts and reports" {
     const testing = std.testing;
-    var checkout: @import("testing/TestProject.zig") = undefined;
+    var checkout: @import("TestProject.zig") = undefined;
     const p = try checkout.open();
     defer checkout.close();
     const task = try p.createRecord(null, "Continue working", .task, "");
@@ -514,7 +514,7 @@ test "older claims remain readable before migration and keep their receipts and 
 
 test "observing the queue cannot create a receipt, recover a write or change a lease" {
     const testing = std.testing;
-    var checkout: @import("testing/TestProject.zig") = undefined;
+    var checkout: @import("TestProject.zig") = undefined;
     var project = try checkout.open();
     defer checkout.close();
     const rec = try project.createRecord(null, "Investigate", .task, "");
