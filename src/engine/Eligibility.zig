@@ -43,7 +43,22 @@ pub const Claim = struct {
 };
 
 pub const Actions = struct {
-    pub const Name = enum { claim, renew, report, release, finish, accept, request_changes, reopen };
+    pub const Name = enum {
+        claim,
+        renew,
+        add,
+        release,
+        finish,
+        accept,
+        request_changes,
+        reopen,
+
+        pub fn jsonParse(arena: std.mem.Allocator, source: anytype, options: std.json.ParseOptions) !Name {
+            const text = try std.json.innerParse(Str, arena, source, options);
+            if (std.mem.eql(u8, text, "report")) return .add;
+            return std.meta.stringToEnum(Name, text) orelse error.InvalidEnumTag;
+        }
+    };
     pub const Block = struct { action: Name, reason: Str };
     available_actions: []const Name = &.{},
     blocked_actions: []const Block = &.{},

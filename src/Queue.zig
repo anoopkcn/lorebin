@@ -28,7 +28,7 @@ actor: Principal,
 fn mutate(w: Writer, actor: Principal, command: Command.Mutation) !Reply {
     const s = w.state;
     switch (command) {
-        .create => |r| return Records.create(w, actor, r.text),
+        .create => |r| return Tasks.create(w, actor, r),
         .update => |r| return Records.update(w, actor, r),
         .reopen => |r| return Records.reopen(w, actor, r),
         .remove => |r| return Records.remove(w, actor, r),
@@ -36,7 +36,6 @@ fn mutate(w: Writer, actor: Principal, command: Command.Mutation) !Reply {
         .claim => |r| return Tasks.claim(s, w.registry, actor, r),
         .renew => |r| return Tasks.renew(s, actor, r),
         .release => |r| return Tasks.release(w, actor, r),
-        .report => |r| return Tasks.report(w, actor, r),
         .finish => |r| return Tasks.finish(w, actor, r),
         .accept_work => |r| return Tasks.reviewTask(w, actor, r, null),
         .request_changes => |r| return Tasks.reviewTask(w, actor, .{ .id = r.id, .revision = r.revision }, r.message),
@@ -310,7 +309,7 @@ test "review leases and rework stay bound to the submitted task revision" {
     try testing.expectError(error.StaleClaim, bob.submit(.{ .finish = .{ .id = review } }, null));
     try testing.expectError(error.AccessDenied, bob.submit(.{ .request_changes = .{ .id = id, .message = "Change" } }, null));
     const next = (try bob.submit(poll, null)).id.?;
-    const failed = try bob.submit(.{ .report = .{ .id = next, .passed = false, .text = try Record.render(p.arena, p.io, "Check failed", .note, "") } }, null);
+    const failed = try bob.submit(.{ .create = .{ .text = try Record.render(p.arena, p.io, "Check failed", .note, ""), .claim = .{ .id = next, .passed = false } } }, null);
     const change: Command.Mutation = .{ .request_changes = .{ .id = id, .message = "Change" } };
     _ = try bob.submit(change, "reject");
     const fix = (try alice.submit(.{ .claim = .{} }, null)).id.?;

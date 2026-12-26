@@ -22,7 +22,23 @@ pub const Update = struct { id: Str, revision: Revision, text: Str, verified: ?S
 pub const Removal = struct { id: Str, revision: Revision, ref: ?Str = null, dry_run: bool = false };
 const Feedback = struct { id: Str, revision: ?Revision = null, message: Str };
 pub const Renew = struct { id: Str, revision: ?Revision = null, lease: u32 = default_lease };
-pub const Report = struct { id: Str, revision: ?Revision = null, text: Str, passed: ?bool = null };
+pub const Create = struct {
+    text: Str,
+    claim: ?Source = null,
+
+    pub const Source = struct { id: Str, revision: ?Revision = null, passed: ?bool = null };
+
+    pub fn jsonStringify(c: Create, writer: *std.json.Stringify) !void {
+        try writer.beginObject();
+        try writer.objectField("text");
+        try writer.write(c.text);
+        if (c.claim) |source| {
+            try writer.objectField("claim");
+            try writer.write(source);
+        }
+        try writer.endObject();
+    }
+};
 pub const Finish = struct {
     result: @import("../model/Workflow.zig").FinishResult = .completed,
     id: Str,
@@ -103,7 +119,7 @@ pub const Query = union(enum) {
 const Comment = struct { id: Str, message: Str, section: ?Str = null };
 pub const Reason = struct { id: Str, message: ?Str = null };
 pub const Mutation = union(enum) {
-    create: struct { text: Str },
+    create: Create,
     update: Update,
     reopen: Target,
     remove: Removal,
@@ -111,7 +127,6 @@ pub const Mutation = union(enum) {
     claim: Claim,
     renew: Renew,
     release: Reason,
-    report: Report,
     finish: Finish,
     accept_work: Target,
     request_changes: Feedback,
@@ -142,7 +157,7 @@ pub const Action = union(enum) {
 
     pub fn mutationRole(tag: std.meta.Tag(Mutation)) Role {
         return switch (tag) {
-            .create, .change_action, .claim, .renew, .report, .finish, .release, .request_changes, .suggest, .withdraw, .reply => .worker,
+            .create, .change_action, .claim, .renew, .finish, .release, .request_changes, .suggest, .withdraw, .reply => .worker,
             .update, .remove, .reopen, .accept_work, .accept, .dismiss, .review, .request => .editor,
         };
     }
@@ -179,7 +194,7 @@ pub const Action = union(enum) {
             .mutation => |m| switch (m) {
                 .claim, .renew, .suggest, .withdraw, .dismiss, .review, .request, .reply => false,
                 .remove => |r| !r.dry_run,
-                .change_action, .create, .report, .finish, .reopen, .update, .accept, .accept_work, .request_changes, .release => true,
+                .change_action, .create, .finish, .reopen, .update, .accept, .accept_work, .request_changes, .release => true,
             },
         };
     }

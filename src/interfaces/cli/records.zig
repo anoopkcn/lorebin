@@ -181,7 +181,7 @@ fn checkDuplicates(project: Project, registry: ?Registry, title: Str, kind: Reco
     if (out.json) {
         try out.result(.{ .duplicates = matches });
     } else {
-        diagnostic(.yellow, "Possible duplicates. Nothing saved. Review with 'show ID' or omit --check for distinct work.", .{});
+        diagnostic(.yellow, "Possible duplicates. Nothing saved. Review with 'show ID' or omit --unique for distinct work.", .{});
         for (matches) |hit| terminal.diagnosticCandidate(hit.id, hit.title);
     }
     return error.PossibleDuplicate;
@@ -207,10 +207,19 @@ pub fn createEntry(init: std.process.Init, args: *Args, project: Project, out: O
     const run_id = try args.once("--run");
     const event = try args.once("--event");
     if ((producer == null) != (run_id == null) or event != null and producer == null) return error.InvalidInput;
-    const check = target == null and args.remove("--check") != null;
+    const claim = try args.once("--claim");
+    const revision = try args.once("--revision");
+    if (claim == null and revision != null) return invalid("Use --revision with --claim to require a task revision.", .{});
+    if (claim != null and (queued or private)) return invalid("Use --claim when saving directly. For a suggestion or draft, cite the task with --source.", .{});
+    if (claim != null and producer != null) return invalid("Omit --producer, --run and --event with --claim. The claim identifies the run.", .{});
+    const passed: ?bool = if (args.flagIndex("--check") == null) null else if (args.hasValue("--check", "passed")) true else if (args.hasValue("--check", "failed")) false else return invalid("Use --check passed or --check failed with --claim. To stop on a likely duplicate, use --unique.", .{});
+    _ = try args.once("--check");
+    if (passed != null and claim == null) return invalid("Use --claim CLAIM with --check to say which work you checked.", .{});
+    const unique = target == null and args.remove("--unique") != null;
     var files: std.ArrayList(Str) = .empty;
-    const measurement = producer != null or args.flagIndex("--metric") != null or args.flagIndex("--command") != null;
+    const measurement = claim != null or producer != null or args.flagIndex("--metric") != null or args.flagIndex("--command") != null;
     const kind = try args.recordType() orelse if (measurement) Record.Kind.note else Record.Kind.task;
+    if (passed != null and kind != .note) return invalid("Record a check result as a note.", .{});
     const required = kind == .task and args.remove("--require-check") != null;
     const review_mode = if (kind == .task) try args.once("--review") else null;
     if (review_mode) |mode| {
@@ -262,7 +271,7 @@ pub fn createEntry(init: std.process.Init, args: *Args, project: Project, out: O
                 var resolved = try record_input.checkedItem(value);
                 if (comptime eq(flag, "--file")) {
                     resolved = evidence.relativePath(try arguments.recordPath(arena, resolved)) orelse return error.InvalidInput;
-                    if (check) try files.append(arena, resolved);
+                    if (unique) try files.append(arena, resolved);
                 }
                 try properties.writer.writeAll(resolved);
                 first = false;
@@ -303,7 +312,7 @@ pub fn createEntry(init: std.process.Init, args: *Args, project: Project, out: O
         refs.registry = try checkout.registry(init, project, true);
         break :blk try refs.resolveTarget(value);
     } else null;
-    if (check) {
+    if (unique) {
         if (queued and refs.registry == null) refs.registry = try checkout.registry(init, project, true);
         try checkDuplicates(project, refs.registry, title, kind, files.items, out);
     }
@@ -330,6 +339,23 @@ pub fn createEntry(init: std.process.Init, args: *Args, project: Project, out: O
     if (target == null) spelling.checkNames(project, null, try Record.parse(arena, "", text, "")) catch {};
     const client = try Session.from(init, project, args.*);
     defer client.close();
+    if (claim) |id| {
+        const reply = try client.mutate(.{ .create = .{ .text = text, .claim = .{ .id = id, .revision = lorebin.commands.revision(revision), .passed = passed } } });
+        const saved = reply.record orelse return error.InvalidResponse;
+        if (!out.json) return out.saved(saved);
+        const held = reply.claim orelse return error.InvalidResponse;
+        return out.writeJson(.{
+            .version = Output.json_version,
+            .result = saved,
+            .task_at_save = .{
+                .id = held.task,
+                .status = "OPEN",
+                .revision = held.revision,
+                .claim_id = held.id,
+                .handoff = [_]Str{ "lorebin", "show", held.task, "--handoff", "--json" },
+            },
+        });
+    }
     if (!queued) return client.publish(out, .{ .create = text }, private);
     if (target == null and try client.shared()) {
         if (citation) |source_id| {

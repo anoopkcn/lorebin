@@ -52,6 +52,10 @@ reject 2 local_bin add "Retired flag" --propose
 reject 2 local_bin list --proposals
 reject 2 local_bin draft --submit id --propose
 reject 2 local_bin add "Retired flag" --suggest
+reject 2 local_bin report c-0123456789ab --check passed
+grep -Fq 'lorebin add TITLE --claim CLAIM' err
+reject 2 local_bin add "Retired flag" --check
+grep -Fq -- '--unique' err
 reject 2 local_bin add "Wrong destination" --outbox
 reject 2 local_bin draft --submit id --suggest
 reject 2 local_bin draft --submit id --outbox
@@ -125,20 +129,51 @@ sleep 1
 reject 5 local_bin claim "$short" --renew
 active=$(local_bin claim "$t")
 local_bin show "$active" --json | jq -e '.result.claim.number == 3' >/dev/null
-reject 5 local_bin report "$short" --check passed
+reject 5 local_bin add "Check result" --claim "$short" --check passed
 reject 4 local_bin edit "$t" --title "Clobber"
 reject 4 local_bin finish "$active"
-failed=$(local_bin report "$active" --check failed --message "Import stopped" --subject csv.rows --context os=macos --command "count rows")
+failed=$(local_bin add "Check result" --claim "$active" --check failed --message "Import stopped" --subject csv.rows --context os=macos --command "count rows")
 local_bin show "$failed" --format markdown >note
 grep -Fxq -- '- SUBJECT: csv.rows' note
 grep -Fxq -- '- CONTEXT: os=macos' note
 grep -Fxq -- '- COMMAND: count rows' note
 reject 4 local_bin finish "$active"
-report=$(local_bin report "$active" --metric rows=7 --check passed --request-id report)
+finding=$(local_bin add "Seven rows fit" --type fact --claim "$active" --link "$failed" --evidence "Counted rows")
+followup=$(local_bin add "Count eight rows" --type task --claim "$active" --require-check)
+limit=$(local_bin add "Stop at seven rows" --type rule --claim "$active" --link "$finding")
+revision=$(local_bin show "$t" --json | jq -er .result.record.revision)
+for saved in "$finding" "$followup" "$limit"; do
+    local_bin show "$saved" --format markdown >record
+    grep -Fxq -- "- CLAIM: $active" record
+    grep -Fxq -- "- SOURCE: $t@$revision" record
+    test "$(grep -Ec '^- (PRODUCER|RUN|EVENT):|^- CHECK: (recorded|passed|failed)$' record)" = 0
+done
+local_bin remove "$followup" >/dev/null
+local_bin show "$finding" --relation explains --json | jq -e --arg note "$failed" '.result.matches | map(.record.id) == [$note]' >/dev/null
+local_bin show "$limit" --relation assumes --json | jq -e --arg fact "$finding" '.result.matches | map(.record.id) == [$fact]' >/dev/null
+reject 4 local_bin finish "$active"
+progress=$(local_bin add "Tried again" --claim "$active" --link "$failed")
+local_bin show "$progress" --format markdown >record
+grep -Fxq -- '- TYPE: note' record
+grep -Fxq -- '- CHECK: recorded' record
+grep -Fxq -- "- REVISITS: $failed" record
+reject 2 local_bin add "No claim" --check passed
+reject 2 local_bin add "No claim" --revision "$revision"
+reject 2 local_bin add "Unknown outcome" --claim "$active" --check maybe
+reject 2 local_bin add "Wrong type" --type fact --claim "$active" --check passed
+reject 2 local_bin add "Two runs" --claim "$active" --producer importer --run r1
+reject 2 local_bin add "Suggestion" --claim "$active" --inbox
+reject 2 local_bin add "Draft" --claim "$active" --draft
+reject 1 local_bin add "Another worker" --claim "$active" --agent mallory
+reject 5 local_bin add "Old task" --claim "$active" --revision "$(printf '%064d' 0)"
+reject 4 local_bin add "Seven rows fit" --type fact --claim "$active" --unique
+report=$(local_bin add "Check result" --claim "$active" --metric rows=7 --check passed --request-id report)
 local_bin show "$report" --format markdown | grep -Fq -- "- CLAIM: $active"
+local_bin show "$t" --history --json | jq -e --arg report "$report" --arg fact "$finding" '
+    (.reports[0] | .id == $report and .check == "passed") and (.reports | any(.id == $fact and .check == "recorded"))' >/dev/null
 local_bin finish "$active" --message "Seven rows" --request-id finish >finished
 local_bin timeline "$t" --json | jq -e --arg id "$active" '.result.actions[-1].data.claim == $id' >/dev/null
-test "$report" = "$(local_bin report "$active" --metric rows=7 --check passed --request-id report)"
+test "$report" = "$(local_bin add "Check result" --claim "$active" --metric rows=7 --check passed --request-id report)"
 test "$t" = "$(local_bin finish "$active" --message "Seven rows" --request-id finish)"
 test "$other" = "$(local_bin list --ready --quiet)"
 rev=$(local_bin show "$t" --history --json | jq -er '.result[1].revision')
@@ -304,13 +339,20 @@ claim=$(jq -er '.result.claim.id' "$key")
 test "$actor" = "$(jq -er '.result.claim.actor' "$key")"
 reader show "$task" | grep -Fq "claimed by $actor"
 reader timeline "$task" --read-only --json | jq -e '.result | .available_actions == [] and (.blocked_actions | any(.reason=="AccessDenied"))' >/dev/null
-"$winner" show "$claim" --json | jq -e '.result | .available_actions == ["report","renew","release"] and .blocked_actions == [{"action":"finish","reason":"CheckRequired"}]' >/dev/null
+"$winner" show "$claim" --json | jq -e '.result | .available_actions == ["add","renew","release"] and .blocked_actions == [{"action":"finish","reason":"CheckRequired"}]' >/dev/null
 reader list --json | jq -e --arg task "$task" --arg actor "$actor" '
     .result | .tasks == [.tasks[0]] and .tasks[0].id == $task and .tasks[0].status == "claimed" and .tasks[0].actor == $actor
 ' >/dev/null
 reject 1 "$loser" finish "$claim"
 reject 4 "$winner" finish "$claim"
-report=$("$winner" report "$claim" --check passed --metric rows=10 --request-id verified)
+limit=$("$winner" add "Rule out the shared limit" --type rule --claim "$claim")
+found=$("$winner" add "Ten rows fit" --type fact --claim "$claim" --request-id found)
+test "$found" = "$("$winner" add "Ten rows fit" --type fact --claim "$claim" --request-id found)"
+if test "$actor" = alpha; then
+    reject 1 "$winner" add "Replace the limit" --type rule --claim "$claim" --supersedes "$limit"
+fi
+followup=$("$winner" add "Count shared rows" --type task --claim "$claim")
+report=$("$winner" add "Check result" --claim "$claim" --check passed --metric rows=10 --request-id verified)
 stop
 host_task="host/.lorebin/records/$task/RECORD.md"
 cp -p "$host_task" original-task
@@ -327,6 +369,19 @@ test "$task" = "$("$winner" finish "$claim" --request-id closed)"
 test "$task" = "$("$winner" finish "$claim" --request-id closed)"
 reader show "$task" --format markdown | grep -q 'STATUS: CLOSED'
 reader show "$report" --format markdown | grep -Fq -- "- PRODUCER: $actor"
+west edit "$found" --append Findings --message "Eleven rows fail." >/dev/null
+west reopen "$task" >/dev/null
+west link "$task" "$followup" >/dev/null
+test "$task" = "$(reader list --blocked --quiet)"
+reject 2 west link "$followup" "$task"
+grep -Fq cycle err
+west unlink "$task" "$followup" >/dev/null
+again=$(west claim "$task")
+west add "Check result" --claim "$again" --check passed >/dev/null
+west finish "$again" >/dev/null
+for extra in "$followup" "$found" "$limit"; do
+    host remove "$extra" >/dev/null
+done
 archived=$(west add --type fact "Shared revision")
 revision=$(reader show "$archived" --history --quiet)
 west remove "$archived" --revision "$revision" >/dev/null

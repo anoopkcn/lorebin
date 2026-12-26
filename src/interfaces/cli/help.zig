@@ -140,7 +140,6 @@ pub const overview =
     \\
     \\Work:
     \\  claim       Take a task or manage a claim
-    \\  report      Record progress or evidence
     \\  finish      Finish work on a claim
     \\  reopen      Reopen a completed task
     \\
@@ -225,7 +224,7 @@ fn checkWidth(text: Str) !void {
 
 test "the menu highlights everyday commands and the reference covers every command" {
     @setEvalBranchQuota(500000);
-    try std.testing.expectEqual(27, commands.public_commands.len);
+    try std.testing.expectEqual(26, commands.public_commands.len);
     inline for (commands.public_commands) |cmd| {
         const name = comptime cmd.path();
         const featured = switch (cmd) {
@@ -295,7 +294,7 @@ const knowledge = measurements ++ [_]Option{
 const local = [_]Option{
     .{ "--tag TAG", "Add a label (repeatable)" },
     .{ "--file PATH", "Associate a project-relative file (repeatable)" },
-    .{ "--check", "Exit 4 without saving on a likely duplicate" },
+    .{ "--unique", "Exit 4 without saving on a likely duplicate" },
 };
 const links = blk: {
     @setEvalBranchQuota(5000);
@@ -325,6 +324,11 @@ const task = [_]Option{
     .{ "--review " ++ commands.choicesExcept(lorebin.Workflow.Review, "|", .none), "Require review before closing a task" },
     .{ "--require-check", "Require a passing check on this claim" },
     .{ "--next TEXT", "Leave a concrete next step" },
+};
+const work = [_]Option{
+    .{ "--claim CLAIM", "Cite the task you hold and its current revision" },
+    .{ "--check passed|failed", "With --claim, record a check you ran in a note" },
+    .{ "--revision HASH", "With --claim, require this task revision" },
 };
 const creation = body ++ local ++ applicability ++ [_]Option{
     .{ "--draft", "Save privately until submission" },
@@ -540,9 +544,10 @@ fn taskAction(action: commands.Task) Page {
             \\poll for review work submitted by another worker. An empty poll
             \\succeeds. Use a fresh request ID for the next poll.
             \\
-            \\Use the returned claim ID with --renew or --release and for report
-            \\and finish. Report a failed review with 'report CLAIM --check failed'
-            \\before releasing the claim to send the same task back for changes.
+            \\Use the returned claim ID with --renew, --release, 'add --claim'
+            \\and finish. After a failed review, save the result with
+            \\'add TITLE --claim CLAIM --check failed' before releasing the claim
+            \\to send the same task back for changes.
             \\
             \\  lorebin claim import-tail --request-id work-1 --json
             \\  lorebin claim --tag import --json
@@ -550,15 +555,6 @@ fn taskAction(action: commands.Task) Page {
             \\  lorebin claim c-0123456789ab --renew --lease 600
             \\  lorebin claim c-0123456789ab --release --reason "Waiting for logs"
         ),
-        .report => page("Write a progress note or check result for an active claim.", "report CLAIM", &(body ++ [_]Option{
-            .{ "--title TITLE", "Name the note" },
-            .{ "--subject SUBJECT", "Group the note with memories on this subject" },
-            .{ "--context KEY=VALUE ...", "Record the conditions for the note" },
-        } ++ measurements ++ [_]Option{
-            .{ "--unit NAME", "Set the unit for all supplied metrics" },
-            .{ "--revision HASH", "Require this task revision" },
-            .{ "--check passed|failed", "Report a check you ran for this claim" },
-        }), "Example:\n  lorebin report c-0123456789ab --metric rows=128 --check passed"),
         .finish => sharedPage(&.{.verification}, "Finish a claim and record the result of the work.", "finish CLAIM", &(body ++ [_]Option{
             .{ "--result completed|cancelled", "Record completion (default) or cancellation" },
             .{ "--commit HASH", "Identify the implementation commit" },
@@ -567,7 +563,7 @@ fn taskAction(action: commands.Task) Page {
             \\Required checks must pass on this claim before completion.
             \\Without review, the task closes. Otherwise it stays open until
             \\it receives the required approvals. An independent reviewer must
-            \\report a passing check on their own claim before finishing.
+            \\save a passing check on their own claim before finishing.
             \\An editor or owner can cancel their implementation claim without
             \\checks. A cancelled task closes and leaves dependents blocked.
             \\
@@ -835,9 +831,13 @@ pub fn command(cmd: Command) Page {
         ),
         .add => sharedPage(&.{ .creation, .verification }, "Create a memory. The default type is task.", "add TITLE", &([_]Option{
             .{ "--type TYPE", choices(Record.Kind, ", ") },
-        } ++ task ++ note ++ knowledge),
-            \\By default, add opens a task. A metric, command or producer
+        } ++ work ++ task ++ note ++ knowledge),
+            \\By default, add opens a task. A claim, metric, command or producer
             \\implies a note unless you specify --type.
+            \\
+            \\While working on a task, pass your claim ID with --claim for each
+            \\memory you save, and use --link for others it relates to. Lorebin
+            \\cites the task as a source. Only a note can record a --check.
             \\
             \\Use --inbox for approval before work can start or knowledge takes
             \\effect. Use --review for approval before a task can finish. With
@@ -865,6 +865,8 @@ pub fn command(cmd: Command) Page {
             \\  lorebin add "Fix the retry logic" --slug retry-fix --review both
             \\  lorebin add "Update documentation" --requires retry-fix
             \\  lorebin add "Investigate timeouts" --inbox
+            \\  lorebin add "Import tests pass" --claim c-0123456789ab --check passed
+            \\  lorebin add "Imports drop row 1,001" --type fact --claim c-0123456789ab
             \\  lorebin add "Retries cause delays" --type fact --evidence "Replay took 8s."
             \\  lorebin add "Limit retries" --type rule --subject upload --data '{"retries":3}'
             \\
@@ -916,9 +918,9 @@ pub fn command(cmd: Command) Page {
             \\and the recorded command. Use --brief for a short summary, --full for
             \\the full record or --json for scripts. For an open task, use
             \\--handoff for attempts, progress, blockers and next steps.
-            \\For a local task, --handoff --json prepares eligible claim, report
-            \\and finish commands in .result.commands. Replace passed|failed
-            \\with the observed check outcome. For retries, reuse the saved
+            \\For a local task, --handoff --json prepares eligible claim, add
+            \\and finish commands in .result.commands. Replace TITLE and
+            \\passed|failed with your result. For retries, reuse the saved
             \\arguments. Reading a new handoff generates new request IDs.
             \\
             \\Use an ID, unique prefix or slug. Local records and suggestions take
@@ -1158,11 +1160,11 @@ pub const discovery = struct {
     fn related(cmd: Command) []const Str {
         return switch (cmd) {
             .task => |op| switch (op) {
-                .claim => &.{ "list", "timeline", "report", "finish" },
-                .finish => &.{ "report", "timeline", "accept" },
+                .claim => &.{ "list", "timeline", "add", "finish" },
+                .finish => &.{ "add", "timeline", "accept" },
                 else => &.{ "claim", "timeline", "finish" },
             },
-            .timeline => &.{ "show", "claim", "report" },
+            .timeline => &.{ "show", "claim", "add" },
             .review, .suggestion, .draft => &.{ "list", "show", "add" },
             .project => &.{ "policy", "doctor" },
             .policy, .serve, .sync => &.{ "project", "doctor" },

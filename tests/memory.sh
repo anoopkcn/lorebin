@@ -94,7 +94,7 @@ finding=$("$bin" add --type fact 'Third attempt recovered uploads' --slug yield 
     --message 'The max_attempts setting allowed 89 of 141 uploads to recover.' \
     --scope 'During the December incident.' --evidence 'Counted replies in the export.' \
     --recheck 'Measure again after retry changes.' --verified now --input settings --dependency sender=1)
-reject 4 add --type fact 'Third attempt recovered uploads' --check
+reject 4 add --type fact 'Third attempt recovered uploads' --unique
 reject 2 show --handoff yield
 "$bin" show yield --full | grep -q '^- TYPE: fact$'
 "$bin" recall --file settings --dependency sender=1 --json | jq -e --arg id "$finding" '

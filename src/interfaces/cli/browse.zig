@@ -945,7 +945,7 @@ fn briefRecord(s: Record.Summary) BriefRecord {
 
 const HandoffCommands = struct {
     claim: ?[6]Str = null,
-    report: ?[10]Str = null,
+    add: ?[12]Str = null,
     finish: ?[8]Str = null,
 
     fn prepare(project: Project, task: Record.Summary, actions: lorebin.Eligibility.Actions, claim: ?lorebin.Claim) !HandoffCommands {
@@ -953,12 +953,12 @@ const HandoffCommands = struct {
         for (actions.available_actions) |action| {
             switch (action) {
                 .claim => result.claim = .{ "lorebin", "claim", task.id, "--request-id", try key(project, "claim"), "--json" },
-                .report, .finish => {
+                .add, .finish => {
                     const active = claim orelse return error.InvalidResponse;
                     if (!eq(active.task, task.id) or !eq(active.status, "active")) return error.InvalidResponse;
                     const request = try key(project, @tagName(action));
-                    if (action == .report) {
-                        result.report = .{ "lorebin", "report", active.id, "--check", "passed|failed", "--revision", task.revision, "--request-id", request, "--json" };
+                    if (action == .add) {
+                        result.add = .{ "lorebin", "add", "TITLE", "--claim", active.id, "--check", "passed|failed", "--revision", task.revision, "--request-id", request, "--json" };
                     } else {
                         result.finish = .{ "lorebin", "finish", active.id, "--revision", task.revision, "--request-id", request, "--json" };
                     }

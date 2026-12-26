@@ -229,7 +229,7 @@ test "request identity ignores only timestamps in the record header" {
 fn commandDigest(s: State, command: Command.Mutation) !Str {
     var stable = command;
     switch (stable) {
-        inline .create, .suggest, .report, .update => |*payload| payload.text = try stableText(s.project.arena, payload.text),
+        inline .create, .suggest, .update => |*payload| payload.text = try stableText(s.project.arena, payload.text),
         else => {},
     }
     return Record.revision(s.project.arena, try s.encode(stable));
@@ -316,10 +316,11 @@ pub const Inputs = struct {
         if (inputs.checked.contains(rec.summary.revision)) return;
         if (inputs.path.count() >= 128 or (try inputs.path.getOrPut(p.arena, id)).found_existing) return error.RestrictedEvidence;
         defer _ = inputs.path.remove(id);
+        const claimed = try claimedTask(s, rec);
         for (rec.links) |link| {
             switch (link.kind) {
                 .@"BASED-ON", .@"DERIVED-FROM", .REQUIRES, .ASSUMES => {},
-                .SOURCE => if (rec.summary.type == .note) continue,
+                .SOURCE => if (rec.summary.type == .note or eq(link.target, claimed orelse "")) continue,
                 else => continue,
             }
             const target = if (Project.qualified(link.target)) |qualified| blk: {
@@ -336,6 +337,13 @@ pub const Inputs = struct {
             try inputs.validate(s, input);
         }
         try inputs.checked.put(p.arena, rec.summary.revision, {});
+    }
+
+    fn claimedTask(s: State, rec: Record) !?Str {
+        for (rec.properties) |prop| {
+            if (Record.isClaimField(prop.key)) return s.get("SELECT task FROM claims WHERE id=?", .{prop.value});
+        }
+        return null;
     }
 };
 

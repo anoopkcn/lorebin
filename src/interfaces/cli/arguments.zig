@@ -13,7 +13,7 @@ const model = Record.model;
 const Str = []const u8;
 
 pub const commands = struct {
-    pub const Task = enum { list, claim, renew, report, release, finish, reopen };
+    pub const Task = enum { list, claim, renew, release, finish, reopen };
     pub const Show = enum { item, handoff, history, references, evidence, trace };
     pub const Suggestion = enum { list, history, review, request, reply, accept, dismiss, withdraw, process };
     pub const Draft = enum { list, edit, submit, discard };
@@ -70,7 +70,6 @@ pub const commands = struct {
         .review,
         .{ .draft = .submit },
         .{ .task = .claim },
-        .{ .task = .report },
         .{ .task = .finish },
         .{ .task = .reopen },
         .resolve,
@@ -162,6 +161,7 @@ pub const access = struct {
 
     pub const Write = enum {
         add,
+        @"add.claim",
         @"add.draft",
         @"add.inbox",
         @"add.to",
@@ -173,7 +173,6 @@ pub const access = struct {
         claim,
         @"claim.renew",
         @"claim.release",
-        report,
         finish,
         reopen,
         accept,
@@ -223,7 +222,7 @@ pub const access = struct {
 
         pub fn requestId(op: Write) bool {
             return switch (op) {
-                .claim, .@"claim.renew", .@"claim.release", .report, .finish, .reopen => true,
+                .claim, .@"claim.renew", .@"claim.release", .@"add.claim", .finish, .reopen => true,
                 else => false,
             };
         }
@@ -250,7 +249,7 @@ pub const access = struct {
         return switch (args.topic) {
             .version, .help, .review, .completion, .recall, .list, .show, .resolve, .doctor, .query => null,
             .skill => if (dry) null else if (args.flagIndex("--setup") != null) .@"skill.setup" else if (args.flagIndex("--remove") != null) .@"skill.remove" else null,
-            .add => if (args.flagIndex("--to") != null) .@"add.to" else if (args.flagIndex("--inbox") != null) .@"add.inbox" else if (args.flagIndex("--draft") != null) .@"add.draft" else .add,
+            .add => if (args.flagIndex("--to") != null) .@"add.to" else if (args.flagIndex("--inbox") != null) .@"add.inbox" else if (args.flagIndex("--draft") != null) .@"add.draft" else if (args.flagIndex("--claim") != null) .@"add.claim" else .add,
             .edit => if (args.flagIndex("--draft") != null) .@"edit.draft" else .edit,
             inline .link, .unlink, .remove => |_, tag| if (dry) null else @field(Write, @tagName(tag)),
             .project => |op| switch (op) {
@@ -312,6 +311,7 @@ pub const access = struct {
         var result: lorebin.Eligibility.Actions = .{ .blocked_actions = original.blocked_actions };
         for (original.available_actions) |action| {
             const op: Write = switch (action) {
+                .add => .@"add.claim",
                 .renew => .@"claim.renew",
                 .release => .@"claim.release",
                 .request_changes => .@"review.request",

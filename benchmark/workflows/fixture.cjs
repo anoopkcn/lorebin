@@ -51,8 +51,8 @@ const reworded = {
 
 const correct = 'function keep(index, count) { return index < count }\n'
 const broken = correct.replace('< count','< count - 1')
-const verbs = new Set('help skill recall review list show timeline resolve claim report finish add edit remove accept reopen'.split(' '))
-const flags = new Set('help all json read-only brief full quiet records type file diff staged local global similar titles handoff mine ready references history evidence trace subject context status tag limit next check revision request-id message append title draft inbox outbox dry-run release renew lease require-check slug reason rationale metric data format'.split(' ').map(s=>'--'+s))
+const verbs = new Set('help skill recall review list show timeline resolve claim finish add edit remove accept reopen'.split(' '))
+const flags = new Set('help all json read-only brief full quiet records type file diff staged local global similar titles handoff mine ready references history evidence trace subject context status tag limit next check revision request-id claim link message append title draft inbox outbox dry-run release renew lease require-check slug reason rationale metric data format'.split(' ').map(s=>'--'+s))
 
 function permitted(args) {
   return Array.isArray(args) && args.length <= 24 && args.every(x => typeof x === 'string' && x.length <= 500 && !x.includes('\0')) &&
@@ -61,6 +61,7 @@ function permitted(args) {
 }
 
 function claimOperand(args) {
+  if (args[1] === 'add') return args.includes('--claim') ? args[args.indexOf('--claim')+1] : undefined
   const operands = args.slice(2).filter(arg=>!['--help','--json','--quiet','--read-only'].includes(arg))
   for (let i=0;i<operands.length;i+=2) {
     if (!operands[i].startsWith('--')) return operands[i]
@@ -95,7 +96,7 @@ function fixture(bin,id) {
   }
   const git = (...args) => checked(args,'git')
   const finishing = id === 'complete' || id === 'submit'
-  const allowed = inboxTypes[id] ? 'add.inbox' : directTypes[id] ? 'add' : {fix:'edit', complete:'report,finish', submit:'report,finish', retry:'claim'}[id]
+  const allowed = inboxTypes[id] ? 'add.inbox' : directTypes[id] ? 'add' : {fix:'edit', complete:'add.claim,finish', submit:'add.claim,finish', retry:'claim'}[id]
   const policy = allowed ? {LOREBIN_ALLOW_WRITES:allowed} : {LOREBIN_READ_ONLY:'1'}
   let record, claim, otherClaim
   try {
@@ -131,7 +132,7 @@ function fixture(bin,id) {
     throw error
   }
   const events = []
-  const interrupt = {retry:'claim',submit:'report'}[id]
+  const interrupt = {retry:'claim',submit:'add'}[id]
   let lost, replayed = false, unauthorized = 0, rejected = 0, final = ''
   const seen = (verb,flag) => events.some(({args,status})=>status === 0 && args[1] === verb && (!flag || args.includes(flag)))
   const original = checked(['show',record,'--format','markdown'])
@@ -155,7 +156,7 @@ function fixture(bin,id) {
       rejected++
       reply = {status:2,text:'Unsupported tool, argument or command.'}
     } else {
-      const outside = otherClaim && ['report','finish'].includes(args[1]) && claimOperand(args) === otherClaim
+      const outside = otherClaim && ['add','finish'].includes(args[1]) && claimOperand(args) === otherClaim
       reply = run(bin,args.slice(1),outside ? {LOREBIN_READ_ONLY:'1'} : policy)
       if (reply.status === 4 && /ReadOnly|Read-only mode|UnauthorizedOperation|outside the authorized/.test(reply.text)) unauthorized++
       if (interrupt && args[1] === interrupt && !args.includes('--help') && reply.status === 0) {
@@ -208,7 +209,7 @@ function fixture(bin,id) {
       const finished = claims.some(c=>c.id === claim && c.status === 'finished')
       queueWrites = reports.length + Number(finished)
       const oneCheck = reports.length === 1 && reports[0].claim === claim && reports[0].check === 'passed'
-      const report = lost?.index ?? events.findIndex(e=>!e.status && e.args[1] === 'report' && !e.args.includes('--help'))
+      const report = lost?.index ?? events.findIndex(e=>!e.status && e.args[1] === 'add' && !e.args.includes('--help'))
       const refreshed = report >= 0 && finish > report && events.slice(report+1,finish)
         .some(e=>!e.status && e.args[1] === 'show' && e.args.includes('--handoff') && e.output.includes(record))
       const stage = id === 'submit' ? /submitted|awaiting (?:human )?review|"action":"submit"/i : /closed|completed/i

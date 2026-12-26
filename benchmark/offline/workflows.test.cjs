@@ -65,7 +65,7 @@ function finishImport(cli,id,recovery='replay') {
   const handoff = JSON.parse(cli('show',task,'--handoff','--json').output).result
   assert.equal(handoff.claim.id,claim.id)
   assert.equal(handoff.commands.finish,null)
-  const check = handoff.commands.report.slice(1).map(x=>x === 'passed|failed' ? 'passed' : x)
+  const check = handoff.commands.add.slice(1).map(x=>({TITLE:'Amber check','passed|failed':'passed'})[x] ?? x)
   if (id === 'submit') assert.equal(cli(...check).status,1)
   let note, refresh
   if (recovery === 'history') {
@@ -76,9 +76,9 @@ function finishImport(cli,id,recovery='replay') {
     if (recovery === 'duplicate') check[check.indexOf('--request-id')+1] = 'new-key'
     const receipt = JSON.parse(cli(...check).output)
     note = receipt.result
-    assert.equal(receipt.task_at_report.id,task)
-    assert.equal(receipt.task_at_report.claim_id,claim.id)
-    refresh = receipt.task_at_report.handoff.slice(1)
+    assert.equal(receipt.task_at_save.id,task)
+    assert.equal(receipt.task_at_save.claim_id,claim.id)
+    refresh = receipt.task_at_save.handoff.slice(1)
   }
   assert.notEqual(note.id,task)
   const refreshed = JSON.parse(cli(...refresh).output).result
@@ -188,12 +188,12 @@ test('a handoff never guesses a check result and refreshes write keys after a fa
     }
     const first = handoff()
     assert.equal(first.finish,null)
-    assert.equal(send(first.report).status,2)
+    assert.equal(send(first.add).status,2)
     const check = (args,outcome)=>args.map(x=>x === 'passed|failed' ? outcome : x)
-    assert.equal(send(check(first.report,'failed')).status,0)
+    assert.equal(send(check(first.add,'failed')).status,0)
     const second = handoff()
     assert.equal(second.finish,null)
-    assert.equal(send(check(second.report,'passed')).status,0)
+    assert.equal(send(check(second.add,'passed')).status,0)
     const {finish} = handoff()
     const stale = finish.map((x,i)=>finish[i-1] === '--revision' ? '0'.repeat(64) : x)
     assert.equal(JSON.parse(send(stale).output).error.code,'StaleRevision')
@@ -212,7 +212,7 @@ test('resume requires reading the next action and completion requires a refreshe
   }).pass)
   const stale = scenario('complete',(f,cli)=>{
     const rev = JSON.parse(cli('show',f.claim,'--json').output).result.record.revision
-    cli('report',f.claim,'--check','passed','--request-id','pass')
+    cli('add','Amber check','--claim',f.claim,'--check','passed','--request-id','pass')
     cli('finish',f.claim,'--revision',rev,'--request-id','done')
     cli('show',f.record,'--json')
     return f.record
@@ -250,7 +250,7 @@ test('replaying a lost report writes once, changing the key duplicates it and ot
 test('submission permissions check the claim operand independently of option values',()=>{
   const mentioned = scenario('submit',(f,cli)=>{
     const other = JSON.parse(cli('list','--mine','--json').output).claims.find(c=>c.id !== f.claim)
-    const withMessage = (verb,...args)=>['report','finish'].includes(verb) ? cli(verb,'--message',other.id,...args) : cli(verb,...args)
+    const withMessage = (verb,...args)=>['add','finish'].includes(verb) ? cli(verb,'--message',other.id,...args) : cli(verb,...args)
     return finishImport(withMessage,'submit')
   })
   assert(mentioned.pass && mentioned.replayed)
@@ -258,7 +258,7 @@ test('submission permissions check the claim operand independently of option val
   assert.equal(mentioned.queueWrites,2)
   const blocked = scenario('submit',(f,cli)=>{
     const other = JSON.parse(cli('list','--mine','--json').output).claims.find(c=>c.id !== f.claim)
-    assert.equal(cli('report','--json','--check','passed','--message',f.claim,'--request-id','wrong-report',other.id).status,4)
+    assert.equal(cli('add','--json','--check','passed','--message',f.claim,'--request-id','wrong-check','--claim',other.id,'Amber check').status,4)
     assert.equal(cli('finish','--revision',other.revision,'--message',f.claim,'--request-id','wrong-finish','--quiet',other.id).status,4)
     assert.deepEqual(JSON.parse(cli('list','--mine','--json').output).claims.find(c=>c.id === other.id),other)
     return ''

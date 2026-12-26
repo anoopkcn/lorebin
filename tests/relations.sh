@@ -326,7 +326,7 @@ claim=$("$bin" claim trace)
 "$bin" add 'Planning context' --type note --source trace >/dev/null
 reported=$("$bin" add 'Trace allocations again' --link retained)
 claim=$("$bin" claim "$reported")
-"$bin" report "$claim" --check passed >/dev/null
+"$bin" add "Check result" --claim "$claim" --check passed >/dev/null
 "$bin" finish "$claim" >/dev/null
 "$bin" doctor --json | jq -e '.result.findings | map(.kind) | sort == ["missing_rationale","missing_result"]' >/dev/null
 second=$("$bin" add 'Repeat measurement' --type note --slug repeat --link peak --link batches --data '{"compliance":"violation"}')

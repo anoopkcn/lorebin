@@ -97,7 +97,7 @@ expect_error 2 --help --all --all
 "$bin" project --help | cmp - help
 test ! -e .lorebin
 expect_error 2 -x
-for command in add list show edit link unlink remove recall accept dismiss review draft timeline claim report finish reopen resolve project policy serve sync doctor query skill completion; do
+for command in add list show edit link unlink remove recall accept dismiss review draft timeline claim finish reopen resolve project policy serve sync doctor query skill completion; do
     "$bin" "$command" --help >help
     "$bin" --root missing "$command" --help --json | jq -j .result | cmp - help
     grep -q "lorebin $command" help
@@ -1498,7 +1498,7 @@ mkdir add-suggestion
         .result | .id == $id and .type == "task" and .status == "pending" and .box == "inbox"' >/dev/null
     "$bin" list --json | jq -e --arg id "$task" '
         .result | .tasks == [] and .records == [] and [.suggestions[].id] == [$id]' >/dev/null
-    expect_error 4 add --inbox "Improve search performance" --check
+    expect_error 4 add --inbox "Improve search performance" --unique
     printf '%s\n' 'echo "Compare warm and cold caches." >"$1"' >editor.sh
     export VISUAL="sh editor.sh"
     note=$("$bin" add --inbox "Measure cache hits" --edit --require-check --tag benchmark --quiet)
@@ -1546,7 +1546,7 @@ mkdir typed-inbox
     "$bin" show "$work" --json | jq -e '.result.content.next == "Check timeout"' >/dev/null
     expect_error 2 show --handoff "$work"
     expect_error 2 add "Broken" --type rule --metric retries=1 --inbox
-    expect_error 4 add "Limit retries" --type rule --check
+    expect_error 4 add "Limit retries" --type rule --unique
     "$bin" recall --similar "Limit retries" --type rule --json | jq -e --arg d "$decision" '.result[0] | .id == $d and .scope == "inbox"' >/dev/null
     test "$("$bin" add --type fact "Retries work" --inbox --evidence "Replay passed")" = "$finding"
     expect_error 4 accept "$observation" --type rule
@@ -2636,35 +2636,35 @@ mkdir duplicates
     cd duplicates
     export XDG_DATA_HOME="$tmp/duplicate-data"
     "$bin" project --init >/dev/null
-    first=$("$bin" add --check "Fix cache corruption" --file src/cache)
+    first=$("$bin" add --unique "Fix cache corruption" --file src/cache)
     test "${#first}" = 12
-    expect_error 4 add --check "FIX CACHE CORRUPTION" --edit
+    expect_error 4 add --unique "FIX CACHE CORRUPTION" --edit
     grep -Fq "$first  Fix cache corruption" err
-    expect_error 4 add --check "Repair cache corruption" --file src/cache
+    expect_error 4 add --unique "Repair cache corruption" --file src/cache
     grep -Fq "$first  Fix cache corruption" err
     test "$("$bin" list --type task --json | jq '.result | length')" = 1
     "$bin" finish "$("$bin" claim "$first")" >/dev/null
     code=0
-    "$bin" add --check "Fix cache corruption" --json >matches 2>err || code=$?
+    "$bin" add --unique "Fix cache corruption" --json >matches 2>err || code=$?
     test "$code" = 4
     jq -e '.error.code == "PossibleDuplicate" and .error.exit_code == 4' err >/dev/null
     jq -e --arg id "$first" '.result.duplicates == [{id:$id,title:"Fix cache corruption"}]' matches >/dev/null
-    "$bin" add --check "Repair cache corruption" --file other >/dev/null
-    "$bin" add --check "Improve cache tests" --file src/cache >/dev/null
-    "$bin" add --check "Fix cache corruption" --type fact >/dev/null
+    "$bin" add --unique "Repair cache corruption" --file other >/dev/null
+    "$bin" add --unique "Improve cache tests" --file src/cache >/dev/null
+    "$bin" add --unique "Fix cache corruption" --type fact >/dev/null
     "$bin" add "Fix cache corruption" >/dev/null
-    pending=$("$bin" add --inbox --check "Compare backup directories")
-    expect_error 4 add --check "Compare backup directories"
+    pending=$("$bin" add --inbox --unique "Compare backup directories")
+    expect_error 4 add --unique "Compare backup directories"
     grep -Fq "$pending" err
-    expect_error 4 add --inbox --check "Fix cache corruption"
-    expect_error 2 add --to "$(cat .lorebin/id)" --check "Bad"
+    expect_error 4 add --inbox --unique "Fix cache corruption"
+    expect_error 2 add --to "$(cat .lorebin/id)" --unique "Bad"
     "$bin" dismiss "$pending" >/dev/null
-    "$bin" add --check "Compare backup directories" >/dev/null
+    "$bin" add --unique "Compare backup directories" >/dev/null
     "$bin" add "Repair cache corruption" --file src/cache >/dev/null
     "$bin" add "Review cache corruption" --file src/cache >/dev/null
     exact=$("$bin" add "Check cache corruption")
     code=0
-    "$bin" add --check "Check cache corruption" --file src/cache --json >matches || code=$?
+    "$bin" add --unique "Check cache corruption" --file src/cache --json >matches || code=$?
     test "$code" = 4
     jq -e --arg id "$exact" '.result.duplicates | length == 3 and .[0].id == $id' matches >/dev/null
 )

@@ -85,7 +85,7 @@ test "$task" = "$(local_bin list --ready --tag config --agent bob --quiet)"
 review=$(local_bin claim --review --agent bob --json | jq -er '
     .result | select(.workflow.state.review.submission | .implementer=="alice" and .commit=="1234567") | .id')
 reject 4 local_bin finish "$review" --agent bob
-local_bin report "$review" --agent bob --check passed >/dev/null
+local_bin add "Check result" --claim "$review" --agent bob --check passed >/dev/null
 reject 5 local_bin finish "$review" --agent bob --commit 1234568
 local_bin finish "$review" --agent bob --commit 1234567 >/dev/null
 local_bin timeline "$task" --json | jq -e '.result.actions[-1] | .action=="review_passed" and .completed.actor=="bob"' >/dev/null
@@ -93,7 +93,7 @@ local_bin timeline "$task" --json | jq -e '.result.actions[-1] | .action=="revie
 checked=$(local_bin add "Check evidence" --review both --require-check)
 submit_checked() {
     lease=$(local_bin claim "$checked" --agent alice)
-    evidence=$(local_bin report "$lease" --agent alice --check passed)
+    evidence=$(local_bin add "Check result" --claim "$lease" --agent alice --check passed)
     local_bin finish "$lease" --agent alice >/dev/null
     local_bin timeline "$checked" --json | jq -e --arg note "$evidence" '.result.actions[-1] | .action=="submit" and (.data.check|startswith($note+"@"))' >/dev/null
 }
@@ -105,7 +105,7 @@ local_bin review "$checked" --request --message "Rerun the check" >/dev/null
 submit_checked
 local_bin accept "$checked" >/dev/null
 review=$(local_bin claim "$checked" --agent bob)
-local_bin report "$review" --agent bob --check passed >/dev/null
+local_bin add "Check result" --claim "$review" --agent bob --check passed >/dev/null
 local_bin edit "$evidence" --title "Edited again" >/dev/null
 local_bin show "$review" --agent bob --json | jq -e '.result.blocked_actions | any(.action=="finish" and .reason=="StaleRevision")' >/dev/null
 reject 5 local_bin finish "$review" --agent bob
@@ -174,7 +174,7 @@ printf 'name=demo\r\n' >author/config
 git -C author add config
 git -C author commit -qm "Add a name to test the config reader"
 first=$(git -C author rev-parse HEAD)
-author report "$implementation" --check passed >/dev/null
+author add "Check result" --claim "$implementation" --check passed >/dev/null
 author finish "$implementation" --commit "$first" --request-id submit >/dev/null
 test "$task" = "$(author finish "$implementation" --commit "$first" --request-id submit)"
 reject 5 author finish "$implementation" --commit 1234568 --request-id submit
@@ -191,7 +191,7 @@ review=$(jq -er .result.id claim.json)
 git -C reviewer checkout -q --detach "$(jq -er .result.workflow.state.review.submission.commit claim.json)"
 test "$(git -C reviewer rev-parse HEAD)" = "$first"
 test "$(cat reviewer/config)" != "name=demo"
-reviewer report "$review" --check failed --message "Carriage return in name" >/dev/null
+reviewer add "Check result" --claim "$review" --check failed --message "Carriage return in name" >/dev/null
 reject 4 reviewer finish "$review"
 reviewer claim "$review" --release --reason "Recheck the config reader" >/dev/null
 host show config --format markdown >rework
@@ -204,7 +204,7 @@ test "$(grep -Ec '^- (APPROVED-BY|COMMIT|IMPLEMENTER):' rework)" = 0
 test "$task" = "$(host list --ready --quiet)"
 implementation=$(author claim config)
 reject 4 author finish "$implementation"
-author report "$implementation" --check passed >/dev/null
+author add "Check result" --claim "$implementation" --check passed >/dev/null
 printf 'name=demo\n' >author/config
 git -C author commit -qam "Use a newline so the config reader gets the exact name"
 fixed=$(git -C author rev-parse HEAD)
@@ -217,7 +217,7 @@ git -C reviewer checkout -q --detach "$(jq -er .result.workflow.state.review.sub
 test "$(git -C reviewer rev-parse HEAD)" = "$fixed"
 test "$(cat reviewer/config)" = "name=demo"
 reject 4 reviewer finish "$review"
-reviewer report "$review" --check passed >/dev/null
+reviewer add "Check result" --claim "$review" --check passed >/dev/null
 reviewer finish "$review" --message "Both inputs passed" >/dev/null
 test "$dependent" = "$(host list --ready --quiet)"
 test "$task" = "$(host list --records --type task --quiet)"

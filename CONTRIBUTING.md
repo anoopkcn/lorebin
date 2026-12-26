@@ -69,6 +69,8 @@ Check `counts.fix` even when you limit the results. Counts cover every matching 
 
 The v3 API uses `lorebin.protocol.Request` for transport. When upgrading from v2, replace `lorebin.Attempt` with `lorebin.Claim`. Read `reply.claim` for a single claim, `reply.claims` for a list and `report.claim` for the ID attached to a report. Handle `UnknownClaim` for an unrecognized ID and `StaleClaim` for a claim that has expired or ended.
 
+To save a record for claimed work, submit `create` with `claim` set to the claim ID. You can also require a task revision or record a check result. Only a note can carry a check result. This replaces the `report` command, and `available_actions` lists it as `add`. In `LOREBIN_ALLOW_WRITES`, replace `report` with `add.claim`. Upgrade a shared host together with its clients because older versions do not recognize the new action.
+
 Opening a writable queue migrates v2 claims, reports and retry receipts. Existing claim IDs stay valid. A read-only session can inspect v2 state without migrating it. Use `Project.fork` to give an initialized checkout a new identity.
 
 Use `queue.execute` in place of `Queue.perform`. Pass a typed `lorebin.commands.Action` and an optional request ID. Repeating a write with the same actor, ID and payload returns the original receipt. Changing the payload returns `KeyReused`. Check the outcome of any pending v1 write before upgrading because the receipt format changed.

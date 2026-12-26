@@ -314,7 +314,7 @@ pub fn actions(s: State, actor: Principal, task: Record, lease: ?Claim) !Eligibi
     if (lease) |a| {
         const denied = try blockReason(requireOwner(actor, a));
         const stale = denied orelse try blockReason(current(task, a, null));
-        try result.add(arena, .report, stale);
+        try result.add(arena, .add, stale);
         try result.add(arena, .renew, stale);
         try result.add(arena, .release, denied);
         try result.add(arena, .finish, stale orelse try blockReason(canFinish(s, flow, task, a)));
@@ -433,21 +433,21 @@ fn current(task: Record, a: Claim, revision: ?Record.RecordRevision) !void {
     if (revision) |rev| if (!rev.eql(task.recordRevision())) return error.StaleRevision;
 }
 
-pub fn report(w: Writer, actor: Principal, r: Command.Report) !Reply {
+pub fn create(w: Writer, actor: Principal, r: Command.Create) !Reply {
     const s = w.state;
-    const a, _ = try work(s, actor, r.id, r.revision);
     const p = s.project;
     const id = try Project.newId(p.arena, p.io);
-    var rec = try Record.parse(p.arena, id, r.text, null);
-    if (rec.actions.len != 0 or rec.summary.type != .note or rec.content.execution.run != null or rec.suggestion != null) return error.InvalidInput;
-    for (rec.properties) |prop| if (Record.isClaimField(prop.key) or eq(prop.key, "CHECK")) return error.InvalidInput;
-    const meta = try p.arena.print("- CLAIM: {s}\n- PRODUCER: {s}\n- RUN: {s}\n- EVENT: {s}\n- SOURCE: {s}@{s}\n- CHECK: {s}\n", .{ a.id, a.actor, a.id, id, a.task, a.revision, if (r.passed) |ok| if (ok) "passed" else "failed" else "recorded" });
+    const source = r.claim orelse return Records.create(w, actor, id, r.text);
+    const a, _ = try work(s, actor, source.id, source.revision);
+    const rec = try Record.parse(p.arena, id, r.text, null);
+    const note = rec.summary.type == .note;
+    if (rec.content.execution.run != null or rec.suggestion != null or (!note and source.passed != null)) return error.InvalidInput;
+    for (rec.properties) |prop| if (Record.isClaimField(prop.key) or (note and eq(prop.key, "CHECK"))) return error.InvalidInput;
+    const run = if (note) try p.arena.print("- PRODUCER: {s}\n- RUN: {s}\n- EVENT: {s}\n- CHECK: {s}\n", .{ a.actor, a.id, id, if (source.passed) |ok| if (ok) "passed" else "failed" else "recorded" }) else "";
+    const meta = try p.arena.print("- CLAIM: {s}\n{s}- SOURCE: {s}@{s}\n", .{ a.id, run, a.task, a.revision });
     const body = rec.bodyOffset();
-    const text = try std.mem.concat(p.arena, u8, &.{ rec.text[0..body], meta, rec.text[body..] });
-    rec = try Record.parse(p.arena, id, text, null);
-    rec = try rec.withAction(p.arena, try Record.Timeline.creation(p.arena, rec, a.actor));
-    try s.write("INSERT INTO reports VALUES(?,?,?,?)", .{ id, a.id, rec.summary.revision, @as(i64, if (r.passed) |ok| @intFromBool(ok) else -1) });
-    var reply = try w.stage(null, rec, .unclaimed);
+    var reply = try Records.create(w, actor, id, try std.mem.concat(p.arena, u8, &.{ rec.text[0..body], meta, rec.text[body..] }));
+    try s.write("INSERT INTO reports VALUES(?,?,?,?)", .{ id, a.id, reply.record.?.revision, @as(i64, if (source.passed) |ok| @intFromBool(ok) else -1) });
     reply.claim = a;
     return reply;
 }

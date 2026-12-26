@@ -481,22 +481,6 @@ fn taskMutation(c: Session, args: *Args) !lorebin.Command {
                 .review = review_only,
             } };
         },
-        .report => {
-            const input = try Input.withEditor(args);
-            const revision = lorebin.commands.revision(try args.once("--revision"));
-            const title = try args.once("--title") orelse "Work report";
-            const passed: ?bool = if (try args.once("--check")) |value|
-                if (eq(value, "passed")) true else if (eq(value, "failed")) false else return invalid("Use --check passed or --check failed. Describe the check with --message.", .{})
-            else
-                null;
-            var properties = Io.Writer.Allocating.init(p.arena);
-            try record_input.writeAttributes(args, p.arena, &properties.writer, .note);
-            if (passed == null and properties.written().len == 0 and input == null) return error.InvalidInput;
-            const id = try args.one();
-            const header = try Record.render(p.arena, p.io, title, .note, properties.written());
-            const text = if (input) |body| try p.arena.print("{s}\n{s}\n", .{ header, try body.read(c.init, p) }) else header;
-            return .{ .report = .{ .id = id, .revision = revision, .passed = passed, .text = text } };
-        },
         .finish => {
             const result = std.meta.stringToEnum(lorebin.Workflow.FinishResult, try args.once("--result") orelse "completed") orelse return error.InvalidInput;
             const commit = try args.once("--commit");
@@ -535,21 +519,8 @@ fn taskMutation(c: Session, args: *Args) !lorebin.Command {
 fn runTaskMutation(c: Session, args: *Args, out: Output) !void {
     const command = try taskMutation(c, args);
     const reply = try c.mutate(command);
-    if (out.json and command == .report) {
-        if (reply.claim) |claim| return out.writeJson(.{
-            .version = Output.json_version,
-            .result = reply.record orelse return error.InvalidResponse,
-            .task_at_report = .{
-                .id = claim.task,
-                .status = "OPEN",
-                .revision = claim.revision,
-                .claim_id = claim.id,
-                .handoff = [_]Str{ "lorebin", "show", claim.task, "--handoff", "--json" },
-            },
-        });
-    }
     switch (command) {
-        .finish, .report, .reopen => return out.saved(reply.record orelse return error.InvalidResponse),
+        .finish, .reopen => return out.saved(reply.record orelse return error.InvalidResponse),
         .claim, .renew, .release => {},
         else => unreachable,
     }

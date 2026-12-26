@@ -375,8 +375,8 @@ The first patch dropped row 1,001.</code></pre>
 <b>lorebin</b> list <span class="option">--blocked</span></code></pre>
       <p>The fix appears in the ready list and the release appears in the blocked list. Claim the fix. Save the claim ID beginning with <code>c-</code> and use it in place of <code>CLAIM</code>.</p>
       <pre class="commands"><code><b>lorebin</b> claim <var>split-csv</var></code></pre>
-      <p>For this walkthrough, assume the fix preserved all 1,001 rows. In your own project, run the test and report the result you observed.</p>
-      <pre class="commands"><code><b>lorebin</b> report <var>CLAIM</var> <span class="option">--check</span> passed <span class="option">--metric</span> rows=1001 \
+      <p>For this walkthrough, assume the fix preserved all 1,001 rows. In your own project, run the test and record the result you observed.</p>
+      <pre class="commands"><code><b>lorebin</b> add <span class="string">"Importer kept all 1,001 rows"</span> <span class="option">--claim</span> <var>CLAIM</var> <span class="option">--check</span> passed <span class="option">--metric</span> rows=1001 \
   <span class="option">--message</span> <span class="string">"The second batch started at row 1,001."</span>
 <b>lorebin</b> finish <var>CLAIM</var> <span class="option">--message</span> <span class="string">"The importer kept every row across two batches."</span>
 <b>lorebin</b> show <var>split-csv</var> <span class="option">--history</span></code></pre>
@@ -483,11 +483,11 @@ The first patch dropped row 1,001.</code></pre>
       <h3 id="dependencies">Put tasks in order</h3>
       <p>Use <code>lorebin link TASK PREREQUISITE</code> to make one task wait for another. When creating the dependent task, use <code>--link PREREQUISITE</code>. Check <code>lorebin list --ready</code> for available work and <code>lorebin list --blocked</code> for tasks that must wait.</p>
       <h3 id="finish">Claim and finish the work</h3>
-      <p>Run <code>lorebin claim TASK</code> before you start. The command prints a claim ID starting with <code>c-</code>. Use this ID in place of <code>CLAIM</code> when you report results or finish work.</p>
+      <p>Run <code>lorebin claim TASK</code> before you start. The command prints a claim ID starting with <code>c-</code>. Use this ID in place of <code>CLAIM</code> when you save results or finish work.</p>
       <p>To resume after an interruption, run <code>lorebin list --mine --json</code>. Find the entry in <code>.claims</code> whose <code>task</code> matches the task ID and use that entry's <code>id</code> as the claim ID.</p>
       <p>A claim lasts 15 minutes by default. Extend it with <code>lorebin claim CLAIM --renew</code> or return the task with <code>lorebin claim CLAIM --release --reason "Waiting for a test file."</code></p>
-      <p>Save your test result with <code>lorebin report CLAIM --check passed</code> or <code>--check failed</code>. Submit the work with <code>lorebin finish CLAIM --message "RESULT"</code>. A task that needs <a href="#task-review">review</a> stays open until the required reviews pass.</p>
-      <p>For scripts, give each write a fresh <code>--request-id</code> and save the command before sending it. If you lose the reply, retry the same command once with the same actor and request ID. In the output of <code>report --json</code>, <code>.result.id</code> identifies the report note. Use <code>.task_at_report.handoff</code> to refresh the original task's handoff and read <code>.result.commands.finish</code>.</p>
+      <p>Save your test result with <code>lorebin add TITLE --claim CLAIM --check passed</code> or <code>--check failed</code>. Use <code>--claim CLAIM</code> for anything else you learn during the task, such as a fact or a follow-up task. Lorebin cites the task as its source. Add <code>--link</code> to connect it to other records. Submit the work with <code>lorebin finish CLAIM --message "RESULT"</code>. A task that needs <a href="#task-review">review</a> stays open until the required reviews pass.</p>
+      <p>For scripts, give each write a fresh <code>--request-id</code> and save the command before sending it. If you lose the reply, retry the same command once with the same actor and request ID. In the output of <code>add TITLE --claim CLAIM --json</code>, <code>.result.id</code> identifies the new record. Use <code>.task_at_save.handoff</code> to refresh the original task's handoff and read <code>.result.commands.finish</code>.</p>
       <h3 id="task-result">Check the task outcome</h3>
       <p>Read <code>.result.workflow.result</code> from <code>lorebin show TASK --json</code>. Only <code>completed</code> satisfies a <code>requires</code> link. Cancelling work with <code>finish CLAIM --result cancelled</code> leaves dependent tasks blocked. So does an imported closure with an <code>unknown</code> outcome.</p>
       <p>All three closures can trigger a <a href="#timeline">plan waiting for closure</a>. An open task, including one awaiting review, has a <code>null</code> result. Use <code>lorebin reopen TASK</code> to resume a closed task with its history intact.</p>
@@ -496,7 +496,7 @@ The first patch dropped row 1,001.</code></pre>
       <table>
         <thead><tr><th>Option on <code>add</code></th><th>What must happen before the task closes</th></tr></thead>
         <tbody>
-          <tr><td><code>--require-check</code></td><td>The latest check on this claim must pass and the report must remain unchanged. You can combine this with any review mode.</td></tr>
+          <tr><td><code>--require-check</code></td><td>The latest check on this claim must pass and its note must remain unchanged. You can combine this with any review mode.</td></tr>
           <tr><td><code>--review human</code></td><td>After the worker submits the result with <code>finish</code>, someone approves it with <code>accept TASK</code>.</td></tr>
           <tr><td><code>--review independent</code></td><td>A different worker claims the review, checks the submitted version, reports a pass and finishes the review.</td></tr>
           <tr><td><code>--review both</code></td><td>A human approves the result first. An independent reviewer then checks it.</td></tr>
@@ -656,7 +656,7 @@ The first patch dropped row 1,001.</code></pre>
           <tr><th scope="row"><a href="#start">Set up</a></th><td><code>project</code> initializes, connects or joins a project. <code>skill</code> prints the guide and manages agent installations. <code>completion</code> prints a shell completion script.</td></tr>
           <tr><th scope="row"><a href="#find">Find records</a></th><td><code>list</code> browses items. <code>recall</code> finds evidence, matching records and related suggestions. <code>show</code> opens an item or traces its links. <code>resolve</code> selects an approved setting.</td></tr>
           <tr><th scope="row"><a href="#record-types">Write records</a></th><td><code>add</code> creates a record or suggestion. <code>edit</code> changes an item. <code>link</code> and <code>unlink</code> update relations. Use <code>remove ID --dry-run</code> to check references before removing a record.</td></tr>
-          <tr><th scope="row"><a href="#tasks">Track work</a></th><td><code>claim</code> takes, renews or releases work. <code>report</code> saves results. <code>finish</code> ends a claim and <code>reopen</code> returns a closed task to the queue.</td></tr>
+          <tr><th scope="row"><a href="#tasks">Track work</a></th><td><code>claim</code> takes, renews or releases work. <code>add --claim</code> saves results. <code>finish</code> ends a claim and <code>reopen</code> returns a closed task to the queue.</td></tr>
           <tr><th scope="row"><a href="#suggestions">Review work</a></th><td><code>review</code> handles feedback and Git diffs. <code>accept</code> approves a suggestion or submission. <code>dismiss</code> declines or withdraws a suggestion. <code>draft</code> submits or discards private work.</td></tr>
           <tr><th scope="row"><a href="#timeline">Check records</a></th><td><code>timeline</code> manages checks. <code>doctor</code> inspects records for problems. <code>sync</code> refreshes the index or a joined snapshot. <code>query</code> runs read-only SQL.</td></tr>
           <tr><th scope="row"><a href="#shared">Host a project</a></th><td><code>serve</code> starts the service. <code>policy</code> controls access and suggestion acceptance.</td></tr>

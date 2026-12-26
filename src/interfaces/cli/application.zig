@@ -91,7 +91,7 @@ fn explain(args: *Args, err: anyerror) u8 {
         error.PlanWaiting => return fail(4, "This action is waiting. Check the trigger, current conditions and start time."),
         error.ActionEnded => return fail(4, "This action has ended. Plan a new action to repeat it."),
         error.NotReady, error.AlreadyClaimed => return fail(4, "Work is unavailable. Check 'lorebin list --ready'."),
-        error.CheckRequired => return fail(4, "This claim needs a passing check. Use 'lorebin report CLAIM --check passed' after checking."),
+        error.CheckRequired => return fail(4, "This claim needs a passing check. After checking, use 'lorebin add TITLE --claim CLAIM --check passed'."),
         error.AccessDenied => return fail(1, "Access denied. Check the credential and claim owner."),
         error.StaleClaim => return fail(5, "This claim has expired or ended. Claim the work again."),
         error.GenerationChanged => return fail(5, "The project history changed. Sync and check the current revision."),
@@ -149,10 +149,10 @@ fn recovery(err: anyerror) Str {
     return switch (err) {
         error.ReadOnly, error.UnauthorizedOperation, error.AccessDenied => "Stop. Request authorization before attempting a write.",
         error.RevisionRequired, error.StaleRevision, error.StaleMerge => "Read the current revision, reconcile changes and submit a new request.",
-        error.UnknownClaim => "Pass the matching .claims[].id as CLAIM in 'lorebin report CLAIM' or 'lorebin finish CLAIM'. Use a separate --request-id for each new write.",
+        error.UnknownClaim => "Pass the matching .claims[].id as CLAIM in 'lorebin add TITLE --claim CLAIM' or 'lorebin finish CLAIM'. Use a separate --request-id for each new write.",
         error.DoctorProblems => "Inspect the reported issues on stdout and correct affected records.",
         error.RemovalBlocked => "Review references and attachments in the removal preview before retrying.",
-        error.CheckRequired => "Run the check and report its result on this claim before finishing.",
+        error.CheckRequired => "Run the check and save its result with 'add TITLE --claim CLAIM --check passed' before finishing.",
         error.RequestIdRequired => "Choose a unique --request-id. Preserve it for identical retries.",
         error.KeyReused => "Check the original outcome. Use a new request ID only for new work.",
         error.Offline => "Retry an uncertain coordinated write only with the original actor, request ID and arguments.",
@@ -180,6 +180,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     if (args.values.items.len == 0 or !eq(args.values.items[0], "skill")) args.agent = try args.once("--agent");
     if (args.values.items.len == 0) return out.helpPage(help.overview);
     const first = args.take();
+    if (eq(first, "report")) return invalid("Use 'lorebin add TITLE --claim CLAIM --check passed|failed' to save a result.", .{});
     args.topic = if (eq(first, "--version")) .version else commands.parse(first) orelse
         return invalid("Unknown command '{s}'. Run 'lorebin --help' to see commands.", .{first});
     if (args.topic != .version) args.verb = first;

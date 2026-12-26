@@ -98,3 +98,24 @@ test "only the selected command and its routing data cross the wire" {
         \\{"update":{"id":"record","text":"unguarded"}}
     , .{}));
 }
+
+test "a plain record keeps its wire format and older action names still parse" {
+    const testing = std.testing;
+    var scratch = std.heap.ArenaAllocator.init(testing.allocator);
+    defer scratch.deinit();
+    const arena = scratch.allocator();
+    const plain: Command.Mutation = .{ .create = .{ .text = "body" } };
+    try testing.expectEqualStrings("{\"create\":{\"text\":\"body\"}}", try std.json.Stringify.valueAlloc(arena, plain, .{}));
+    const claimed: Command.Mutation = .{ .create = .{ .text = "body", .claim = .{ .id = "c-0123456789ab", .passed = true } } };
+    for ([_]Command.Mutation{ plain, claimed }) |command| {
+        const bytes = try std.json.Stringify.valueAlloc(arena, command, .{});
+        try testing.expectEqualDeep(command, try std.json.parseFromSliceLeaky(Command.Mutation, arena, bytes, .{}));
+    }
+    const older = try std.json.parseFromSliceLeaky(Eligibility.Actions, arena,
+        \\{"available_actions":["report","finish"]}
+    , .{});
+    try testing.expectEqualSlices(Eligibility.Actions.Name, &.{ .add, .finish }, older.available_actions);
+    try testing.expectError(error.InvalidEnumTag, std.json.parseFromSliceLeaky(Eligibility.Actions, arena,
+        \\{"available_actions":["unknown"]}
+    , .{}));
+}

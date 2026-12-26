@@ -181,7 +181,7 @@ reject claim "$dependent"
 run reopen "$task" >/dev/null
 reject claim "$dependent"
 claim=$(run claim "$task")
-run report "$claim" --check passed >/dev/null
+run add "Check result" --claim "$claim" --check passed >/dev/null
 run finish "$claim" --result completed >/dev/null
 test "$dependent" = "$(run list --ready --quiet)"
 run show "$dependent" --json | jq -e '.result.unresolved==[]' >/dev/null

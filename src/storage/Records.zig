@@ -71,9 +71,8 @@ pub fn changesRule(p: Project, rec: Record) !bool {
     return false;
 }
 
-fn edit(w: Writer, actor: Principal, old: ?Record, text: Str, verified: ?Str) !Reply {
+fn edit(w: Writer, actor: Principal, id: Str, old: ?Record, text: Str, verified: ?Str) !Reply {
     const p = w.state.project;
-    const id = if (old) |prior| prior.summary.id else try Project.newId(p.arena, p.io);
     const rec = try Record.parse(p.arena, id, text, null);
     if (actor.role != .owner and rec.summary.type == .rule and (old != null or try changesRule(p, rec))) return error.RuleOwner;
     const saved = try prepare(p, actor.name, old, rec, verified);
@@ -112,14 +111,14 @@ pub fn prepare(p: Project, actor: Str, old: ?Record, rec: Record, verified: ?Str
     return saved.withAction(p.arena, action);
 }
 
-pub fn create(w: Writer, actor: Principal, text: Str) !Reply {
-    return edit(w, actor, null, text, null);
+pub fn create(w: Writer, actor: Principal, id: Str, text: Str) !Reply {
+    return edit(w, actor, id, null, text, null);
 }
 
 pub fn update(w: Writer, actor: Principal, r: Command.Update) !Reply {
     const prior = try loadTarget(w, r.id, r.revision);
     try w.guard(r.id, .unclaimed);
-    return edit(w, actor, prior, r.text, r.verified);
+    return edit(w, actor, prior.summary.id, prior, r.text, r.verified);
 }
 
 pub fn reopen(w: Writer, actor: Principal, r: Command.Target) !Reply {

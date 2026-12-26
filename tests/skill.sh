@@ -188,7 +188,7 @@ for kind in fact note; do
     "$bin" list --records --type "$kind" --json | jq -e --arg kind "$kind" '.result | length == 1 and .[0].type == $kind' >/dev/null
 done
 example ready | jq -e --arg task "$task" '.result | any(.id == $task)' >/dev/null
-export LOREBIN_ALLOW_WRITES=claim,report,finish
+export LOREBIN_ALLOW_WRITES=claim,add.claim,finish
 example handoff | jq -e .result.commands >before
 run_array before claim >receipt
 claim=$(jq -er .result.claim.id receipt)
@@ -203,19 +203,19 @@ example handoff | jq -e --arg task "$task" --arg claim "$claim" '
 "$bin" timeline "$id" | grep -q "$claim"
 "$bin" doctor --tool zig=0.17.1 >/dev/null
 example handoff | jq -e .result.commands >active
-jq -e --arg claim "$claim" '.claim == null and .report[2] == $claim and .finish == null' active >/dev/null
-run_array active report >receipt
-run_array active report | cmp - receipt
+jq -e --arg claim "$claim" '.claim == null and .add[4] == $claim and .finish == null' active >/dev/null
+run_array active add >receipt
+run_array active add | cmp - receipt
 jq -e --arg task "$task" --arg claim "$claim" '
     .result.type == "note" and .result.id != $task and
-    (.task_at_report | .id == $task and .claim_id == $claim and .status == "OPEN")
+    (.task_at_save | .id == $task and .claim_id == $claim and .status == "OPEN")
 ' receipt >/dev/null
-jq -e .task_at_report receipt >snapshot
+jq -e .task_at_save receipt >snapshot
 run_array snapshot handoff | jq -e .result.commands >checked
 jq -e --arg claim "$claim" '.finish[2] == $claim' checked >/dev/null
 run_array checked finish >closed
 run_array checked finish | cmp - closed
-run_array active report | cmp - receipt
+run_array active add | cmp - receipt
 status=0
 run_array snapshot handoff >after 2>error || status=$?
 test "$status" = 2
@@ -234,11 +234,15 @@ example outcome | jq -e '.result | .record.status == "OPEN" and .workflow.result
 hash=$(example handoff | jq -er .result.record.revision)
 claim=$(example claim | jq -er .result.claim.id)
 example claim | jq -e --arg id "$claim" '.result.claim.id == $id' >/dev/null
+id=$note
+found=$(example finding)
+"$bin" show "$found" --format markdown | grep -Fxq -- "- CLAIM: $claim"
+"$bin" remove "$found" >/dev/null
 example check >receipt
 jq -e --arg task "$task" --arg claim "$claim" '
-    .result.type == "note" and .task_at_report.id == $task and .task_at_report.claim_id == $claim
+    .result.type == "note" and .task_at_save.id == $task and .task_at_save.claim_id == $claim
 ' receipt >/dev/null
-jq -e .task_at_report receipt >snapshot
+jq -e .task_at_save receipt >snapshot
 hash=$(run_array snapshot handoff | jq -er '.result.record.revision')
 example finish >/dev/null
 example outcome | jq -e '.result | .record.status == "CLOSED" and .workflow.result == "completed"' >/dev/null

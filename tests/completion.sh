@@ -103,7 +103,7 @@ for shell in bash zsh fish; do
     expect 'open closed' recall --status
     expect 'pending accepting accepted dismissed withdrawn' list --inbox --status
     expect 'succeeded failed' timeline ID --complete ACTION --outcome
-    expect 'passed failed' report CLAIM --check
+    expect 'passed failed' add TITLE --claim CLAIM --check
     expect 'codex claude pi antigravity opencode' skill --agent
     expect "$common --tool --dependency" show ID --evidence
     expect "$common --tool --dependency --since --limit --all" doctor

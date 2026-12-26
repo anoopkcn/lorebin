@@ -31,7 +31,7 @@ no_commands() {
 }
 
 "$bin" help --json >"$tmp/help"
-jq -e '.result.commands | (length == 27 and (map(.command) | unique | length) == 27)
+jq -e '.result.commands | (length == 26 and (map(.command) | unique | length) == 26)
     and all(.[]; .purpose != "" and (.effect == "read" or .effect == "mixed" or .effect == "write"))' "$tmp/help" >/dev/null
 jq -r '.result.commands[].command' "$tmp/help" | while read -r command; do
     "$bin" help "$command" --json | jq -e --arg command "$command" --slurpfile menu "$tmp/help" '
@@ -68,7 +68,7 @@ no_commands "$other"
 test ! -e .lorebin/cache/index.sqlite
 snapshot >"$tmp/before"
 export LOREBIN_READ_ONLY=1 LOREBIN_ALLOW_WRITES=claim,edit,remove
-for verb in add edit link unlink remove claim report finish reopen accept dismiss sync serve; do
+for verb in add edit link unlink remove claim finish reopen accept dismiss sync serve; do
     failure 4 ReadOnly "$verb" "$task"
 done
 failure 4 ReadOnly claim "$task" --renew
@@ -92,7 +92,7 @@ no_commands "$task"
 test ! -e .lorebin/cache/index.sqlite
 snapshot | cmp - "$tmp/before"
 unset LOREBIN_READ_ONLY
-export LOREBIN_ALLOW_WRITES=claim,report,finish,edit
+export LOREBIN_ALLOW_WRITES=claim,add.claim,finish,edit
 failure 4 UnauthorizedOperation claim "$task" --release
 failure 4 UnauthorizedOperation add 'Other'
 failure 4 UnauthorizedOperation add 'Proposed' --inbox
@@ -102,21 +102,22 @@ failure 5 StaleRevision edit "$task" --revision "$(printf '%064d' 0)" --title 'U
 failure 2 RequestIdRequired claim "$task"
 "$bin" claim "$task" --request-id once --json >"$tmp/claim"
 claim=$(jq -er .result.id "$tmp/claim")
-jq -e '.result | .available_actions == ["report"] and (.blocked_actions | any(.action=="finish" and .reason=="CheckRequired"))' "$tmp/claim" >/dev/null
+jq -e '.result | .available_actions == ["add"] and (.blocked_actions | any(.action=="finish" and .reason=="CheckRequired"))' "$tmp/claim" >/dev/null
 "$bin" claim "$task" --request-id once --json | cmp - "$tmp/claim"
 failure 5 KeyReused claim "$other" --request-id once
-failure 3 UnknownClaim report "$task" --check passed --request-id wrong-target
-jq -e '.error.recovery | contains("report CLAIM") and contains("--request-id")' "$tmp/error" >/dev/null
+failure 3 UnknownClaim add "Check result" --claim "$task" --check passed --request-id wrong-target
+jq -e '.error.recovery | contains("--claim CLAIM") and contains("--request-id")' "$tmp/error" >/dev/null
 failure 2 RevisionRequired finish "$claim" --request-id finish
 failure 4 CheckRequired finish "$claim" --request-id finish --revision "$rev"
-failure 5 StaleRevision report "$claim" --request-id report --revision "$(printf '%064d' 0)" --check passed
-"$bin" report "$claim" --check passed --revision "$rev" --request-id report >/dev/null
-"$bin" show "$claim" --json | jq -e '.result.available_actions == ["report","finish"]' >/dev/null
+failure 2 RequestIdRequired add "Check result" --claim "$claim" --check passed
+failure 5 StaleRevision add "Check result" --claim "$claim" --request-id report --revision "$(printf '%064d' 0)" --check passed
+"$bin" add "Check result" --claim "$claim" --check passed --revision "$rev" --request-id report >/dev/null
+"$bin" show "$claim" --json | jq -e '.result.available_actions == ["add","finish"]' >/dev/null
 "$bin" show "$task" --agent bob --json | jq -e '.result | .available_actions == [] and (.blocked_actions | all(.reason=="AccessDenied"))' >/dev/null
 no_commands "$task" --read-only
 no_commands "$task" --agent bob
-LOREBIN_ALLOW_WRITES=report "$bin" show "$task" --handoff --json | jq -e --arg claim "$claim" '
-    .result.commands | .report[2] == $claim and .claim == null and .finish == null
+LOREBIN_ALLOW_WRITES=add.claim "$bin" show "$task" --handoff --json | jq -e --arg claim "$claim" '
+    .result.commands | .add[4] == $claim and .claim == null and .finish == null
 ' >/dev/null
 "$bin" finish "$claim" --request-id finish --revision "$rev" >/dev/null
 unset LOREBIN_ALLOW_WRITES
