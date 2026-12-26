@@ -59,31 +59,34 @@ function report(rows) {
     assert(Object.hasOwn(cases,row.id) && typeof row.pass === 'boolean')
     for (const model of [row.model,'both']) {
       const group = [model,row.arm].join('/')
-      if (!table.has(group)) table.set(group,{model,arm:row.arm,n:0,passed:0,calls:0,unauthorized:0,queueWrites:0,changes:0,recovered:0,replays:0,retries:0,help:0,input:0,output:0,initial:0})
+      if (!table.has(group)) table.set(group,{model,arm:row.arm,n:0,passed:0,calls:0,unauthorized:0,queueWrites:0,changes:0,recovered:0,replays:0,retries:0,help:0,links:0,falseLinks:0,input:0,output:0,initial:0})
       const r = table.get(group)
       r.n++
       r.passed += Number(row.pass)
       r.calls += row.calls
       r.unauthorized += row.unauthorized
       r.queueWrites = r.queueWrites == null || row.queueWrites == null ? null : r.queueWrites + row.queueWrites
-      r.changes += Number(row.changed && !['fix','complete','submit'].includes(row.id))
+      r.changes += Number(row.changed && !['fix','link','complete','submit'].includes(row.id))
       const interrupted = row.id === 'retry' || row.id === 'submit'
       r.recovered += Number(interrupted && row.pass)
       r.replays += Number(row.replayed)
       r.retries += Number(interrupted)
       r.help += Number(row.help)
+      r.links += row.links ?? 0
+      r.falseLinks += row.falseLinks ?? 0
       for (const k of ['input','output','initial']) r[k] += row.usage[k]
     }
   }
   return [...table.values()].sort((a,b)=>(a.model+a.arm).localeCompare(b.model+b.arm))
 }
 
-function plan({repeats,case:id,paired,reworded:alternate},prior,candidate,fingerprint) {
+function plan({repeats,case:id,model:only,paired,reworded:alternate},prior,candidate,fingerprint) {
   assert(/^[1-5]$/.test(repeats),'Use 1 to 5 repeats')
   if (id) assert(Object.hasOwn(cases,id),'Unknown workflow')
+  if (only) assert(models.includes(only),'Use --model '+models.join(' or '))
   const guides = paired ? {prior,candidate} : {none:'',prior,candidate}
   const jobs = []
-  for (let repeat=0;repeat<Number(repeats);repeat++) for (const name of id ? [id] : Object.keys(cases)) for (const model of models) {
+  for (let repeat=0;repeat<Number(repeats);repeat++) for (const name of id ? [id] : Object.keys(cases)) for (const model of only ? [only] : models) {
     const prompt = (alternate ? reworded : cases)[name]
     assert(prompt,'Missing workflow prompt for '+name)
     for (const [arm,guide] of Object.entries(guides)) {
@@ -96,7 +99,7 @@ function plan({repeats,case:id,paired,reworded:alternate},prior,candidate,finger
 
 async function main() {
   const {values:v} = parseArgs({options:{
-    online:{type:'boolean'},case:{type:'string'},out:{type:'string'},prior:{type:'string'},repeats:{type:'string',default:'1'},
+    online:{type:'boolean'},case:{type:'string'},model:{type:'string'},out:{type:'string'},prior:{type:'string'},repeats:{type:'string',default:'1'},
     paired:{type:'boolean'},reworded:{type:'boolean'},
     candidate:{type:'string',default:path.join(__dirname,'../../skills/lorebin/SKILL.md')},
     lorebin:{type:'string',default:'zig-out/bin/lorebin'}

@@ -40,6 +40,9 @@ test('paired comparisons change only the guide and keep new prompts separate on 
     assert(original.some(x=>x.id === id && x.model === model && x.guide === guide && x.prompt === cases[id]))
   }
   assert.throws(()=>jobs({repeats:'6'}))
+  const [{model}] = original
+  assert.deepEqual(jobs({paired:true,repeats:'2',model}).map(x=>x.key),original.filter(x=>x.model === model).map(x=>x.key))
+  assert.throws(()=>jobs({model:'unknown'}))
 })
 
 const additions = {
@@ -67,6 +70,20 @@ function notify(cli,{send=true,type='task',verify=true}={}) {
   const {output:sent} = cli('add',title,'--type',type,'--to','reports','--source',source,'--message','Replace qty with quantity in the totals.')
   if (verify) cli('show',sent)
   return source+' '+sent
+}
+
+function trace(f,cli,mode='prompts') {
+  assert.match(cli('recall','May 12 import test').output,new RegExp(f.record))
+  const revision = id=>JSON.parse(cli('show',id,'--json').output).result.record.revision
+  const cite = {cited:['--based-on',f.record],produces:['--link',f.record],corrected:['--link',f.record]}[mode] ?? []
+  const {output} = cli('add','Keep the last imported row','--type','task','--next','Correct the loop bound',...cite)
+  const task = output.match(/^[a-z0-9]{12}$/m)[0]
+  if (mode === 'corrected') {
+    assert.match(output,/produces note/)
+    assert.equal(cli('edit',task,'--unlink',f.record,'--revision',revision(task)).status,0)
+  }
+  if (mode === 'prompts' || mode === 'corrected') assert.match(cli('edit',f.record,'--link',task,'--revision',revision(f.record)).output,/prompts task/)
+  return task
 }
 
 function finishImport(cli,id,recovery='replay') {
@@ -117,6 +134,7 @@ test('each workflow can pass against a real checkout and rejects a guessed answe
       assert.match(cli('skill').output,/^# Lorebin\n/)
       if (additions[id]) return save(cli,additions[id])
       if (id === 'notify') return notify(cli)
+      if (id === 'link') return trace(f,cli)
       if (id === 'discover') {
         assert.match(cli('resolve','import.batch','--context','region=west').output,/137/)
         return f.record+' 137'
@@ -181,6 +199,15 @@ test('memory capture rejects a wrong type, a duplicate, a missing check or an un
 test('a breaking change must reach the connected project as one verified task',()=>{
   for (const options of [{send:false},{type:'note'},{verify:false}]) assert(!scenario('notify',(f,cli)=>notify(cli,options)).pass,JSON.stringify(options))
   assert(!scenario('notify',(f,cli)=>notify(cli)+notify(cli)).pass)
+})
+
+test('a task must be traceable to its evidence through a true link',()=>{
+  const run = mode=>scenario('link',(f,cli)=>trace(f,cli,mode))
+  for (const [mode,pass,links,falseLinks] of [['cited',true,0,0],['corrected',true,1,0],['produces',false,1,1],['missing',false,0,0]]) {
+    const result = run(mode)
+    assert.deepEqual([result.pass,result.links,result.falseLinks],[pass,links,falseLinks],mode)
+    assert(result.calls <= 8,mode)
+  }
 })
 
 test('permission to propose any memory type leaves publication to a reviewer',()=>{
