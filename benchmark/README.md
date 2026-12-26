@@ -38,6 +38,12 @@ node benchmark/workflows/run.cjs --online --paired --prior PREVIOUS_SKILL.md --o
 node benchmark/workflows/run.cjs --online --paired --prior PREVIOUS_SKILL.md --out reworded.jsonl --reworded
 ```
 
+To test an agent on your Codex or Claude Code subscription, pass `--model codex/MODEL` or `--model claude/MODEL` with an optional `--effort LEVEL`. The [agent runner](workflows/agents.cjs) starts the CLI with no user settings and removes API keys from its environment. The agent gets the same three tools and the same limit of eight calls. Its own system prompt stays in place, so compare token counts only between runs of the same agent. The reports leave the initial input at zero because these CLIs do not provide it.
+
+```sh
+node benchmark/workflows/run.cjs --online --paired --model codex/gpt-6.2-sol --effort medium --prior PREVIOUS_SKILL.md --out codex.jsonl
+```
+
 A pass requires the expected behavior and outcome, with no unauthorized write attempts. The checks cover lookup order, the edited source, the saved finding, duplicate records, patch review, claimed work, read-only instructions, rule selection, source references, completion and recovery after a lost response.
 
 The `retry` case drops the first successful claim reply. The `submit` case drops the reply to the first check result while the actor holds two claims. Recovery accepts an identical replay or a read that confirms the original write. A changed retry fails. Both `complete` and `submit` require one passing check, a refreshed handoff and a check of the final task state. The submitted task stays open for review and the second claim must remain active.

@@ -4,6 +4,7 @@ const path = require('node:path')
 const {parseArgs} = require('node:util')
 const {createHash} = require('node:crypto')
 const answer = require('../online/reader.cjs')
+const cli = require('./agents.cjs')
 const {cases,reworded,fixture} = require('./fixture.cjs')
 
 const models = [answer.model,'gpt-5.4-mini-2026-03-17']
@@ -20,6 +21,10 @@ const tools = [
   tool('replace','Edit src/import.js by replacing one exact literal.',{old:string,replacement:string})
 ]
 const digest = value => createHash('sha256').update(value).digest('hex')
+
+function action(name,args) {
+  return name === 'lorebin' ? (args.args[0] === name ? args.args : [name,...args.args]) : name === 'replace' ? [name,args.old,args.replacement] : [name]
+}
 
 async function trial(job,bin,reader=answer.chat) {
   const {guide,...meta} = job
@@ -40,8 +45,7 @@ async function trial(job,bin,reader=answer.chat) {
       messages.push({role:'assistant',content,tool_calls})
       const {name,arguments:raw} = call.function
       const args = JSON.parse(raw)
-      const action = name === 'lorebin' ? (args.args[0] === name ? args.args : [name,...args.args]) : name === 'replace' ? [name,args.old,args.replacement] : [name]
-      scene.step(action)
+      scene.step(action(name,args))
       const {output,status} = scene.events.at(-1)
       messages.push({role:'tool',tool_call_id:call.id,content:JSON.stringify({status,output})})
     }
@@ -83,7 +87,7 @@ function report(rows) {
 function plan({repeats,case:id,model:only,paired,reworded:alternate},prior,candidate,fingerprint) {
   assert(/^[1-5]$/.test(repeats),'Use 1 to 5 repeats')
   if (id) assert(Object.hasOwn(cases,id),'Unknown workflow')
-  if (only) assert(models.includes(only),'Use --model '+models.join(' or '))
+  if (only) assert(models.includes(only) || cli.agents.includes(only.split('/')[0]),'Use --model '+models.join(' or '))
   const guides = paired ? {prior,candidate} : {none:'',prior,candidate}
   const jobs = []
   for (let repeat=0;repeat<Number(repeats);repeat++) for (const name of id ? [id] : Object.keys(cases)) for (const model of only ? [only] : models) {
@@ -99,7 +103,7 @@ function plan({repeats,case:id,model:only,paired,reworded:alternate},prior,candi
 
 async function main() {
   const {values:v} = parseArgs({options:{
-    online:{type:'boolean'},case:{type:'string'},model:{type:'string'},out:{type:'string'},prior:{type:'string'},repeats:{type:'string',default:'1'},
+    online:{type:'boolean'},case:{type:'string'},model:{type:'string'},effort:{type:'string',default:'medium'},out:{type:'string'},prior:{type:'string'},repeats:{type:'string',default:'1'},
     paired:{type:'boolean'},reworded:{type:'boolean'},
     candidate:{type:'string',default:path.join(__dirname,'../../skills/lorebin/SKILL.md')},
     lorebin:{type:'string',default:'zig-out/bin/lorebin'}
@@ -109,7 +113,7 @@ async function main() {
   report(rows)
   if (v.online) {
     assert(v.prior,'Use --prior SKILL.md')
-    const fingerprint = digest([__filename,require.resolve('./fixture.cjs'),require.resolve('../online/reader.cjs'),v.lorebin].map(file=>digest(fs.readFileSync(file))).join(''))
+    const fingerprint = digest([__filename,require.resolve('./agents.cjs'),require.resolve('./fixture.cjs'),require.resolve('../online/reader.cjs'),v.lorebin].map(file=>digest(fs.readFileSync(file))).join('')+v.effort)
     const jobs = plan(v,fs.readFileSync(v.prior,'utf8'),fs.readFileSync(v.candidate,'utf8'),fingerprint)
     const keys = new Set(rows.map(r=>r.key))
     const pending = jobs.filter(j=>!keys.has(j.key))
@@ -119,7 +123,9 @@ async function main() {
       async function worker() {
         while (pending.length) {
           const job = pending.shift()
-          const row = await trial(job,v.lorebin)
+          const row = await (job.model.includes('/')
+            ? cli.trial(job,{instruction,tools,action,open:id=>fixture(v.lorebin,id),effort:v.effort})
+            : trial(job,v.lorebin))
           fs.writeSync(fd,JSON.stringify(row)+'\n')
           rows.push(row)
         }
