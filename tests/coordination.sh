@@ -418,6 +418,13 @@ west edit "$guidance" --link "$task" --json | jq -e '.links[0] | .relation=="gui
 host show "$guidance" --relation guides --json | jq -e --arg task "$task" '.result.matches | map(.record.id)==[$task]' >/dev/null
 west edit "$guidance" --unlink "$task" >/dev/null
 host show "$guidance" --full --json | jq -e '.result.links==[]' >/dev/null
+newer=$(west add 'Later observation' --type fact --supersedes "$guidance")
+reject 2 west remove "$newer"
+grep -Fq "replaced $guidance" err
+reject 2 host remove "$newer" --dry-run
+west edit "$newer" --unlink "$guidance" >/dev/null
+west remove "$newer" >/dev/null
+reader sync >/dev/null
 west remove "$guidance" >/dev/null
 removed="reader/.lorebin/records/$guidance/RECORD.md"
 cp "$removed" previous-guidance

@@ -2431,6 +2431,15 @@ mkdir -p removal/project
     test "$(run_in_checkout remove "$citation")" = "$citation"
     replacement=$(run_in_checkout add "Current check" --type fact --supersedes "$note")
     expect_error 2 --root project remove old-check
+    expect_error 2 --root project remove "$replacement"
+    grep -Fq "lorebin edit $replacement --unlink $note" err
+    code=0
+    run_in_checkout --read-only remove "$replacement" --dry-run --json >preview || code=$?
+    test "$code" = 2
+    jq -e --arg note "$note" '.result | (.removed | not) and .replaces == [$note] and .references == [] and .attachments == []' preview >/dev/null
+    test "$(run_in_checkout list --records --type fact --quiet)" = "$replacement"
+    run_in_checkout edit "$replacement" --unlink "$note" >/dev/null
+    test "$(run_in_checkout list --records --type fact --quiet | wc -l | tr -d ' ')" = 2
     test "$(run_in_checkout remove "$(printf '%.10s' "$replacement")")" = "$replacement"
     test "$(run_in_checkout list --records --type fact --json | jq -r '.result[].id')" = "$note"
     sed 's/SLUG: old-check/SLUG: renamed/' "project/.lorebin/records/$note/RECORD.md" >edited

@@ -109,7 +109,7 @@ zig build
 LOREBIN_BIN="$PWD/zig-out/bin/lorebin" node --test ../temporal-memory-protocol/implementations/check-lorebin.cjs
 ```
 
-These checks compare selected answers about the current project. They do not establish full conformance. Lorebin does not support TMP queries about the whole project at an earlier point. It also differs from TMP when you remove a rule or fact that replaced another. The older one becomes current again, but TMP requires it to stay replaced.
+These checks compare selected answers about the current project. They do not establish full conformance. Lorebin does not support TMP queries about the whole project at an earlier point. `lorebin remove` refuses a record that replaced another one, because TMP requires the older one to stay replaced. Running `edit NEW --unlink OLD` undoes the replacement and makes the older record current again.
 
 The [TMP workflow](.github/workflows/tmp.yml) runs the same checks on pull requests, pushes to `main` and release candidates. When adopting a new TMP version, pin its full commit ID in the workflow and update the links in this guide, the [README](README.md) and the [website](website/docs/index.html).
 

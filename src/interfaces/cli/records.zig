@@ -465,12 +465,19 @@ pub fn runRemove(args: *Args, refs: *Registry.References, out: Output) !void {
     }
     const item = try Session.resolveItem(refs.local, refs.registry, .{ .ref = ref });
     if (item != .record) return error.RecordOnly;
-    const result = try client.mutate(.{ .remove = .{ .ref = ref, .id = item.record, .revision = lorebin.commands.revision(revision) orelse (try refs.local.read(item.record)).recordRevision(), .dry_run = dry_run } });
+    const record = try refs.local.read(item.record);
+    const result = try client.mutate(.{ .remove = .{ .ref = ref, .id = item.record, .revision = lorebin.commands.revision(revision) orelse record.recordRevision(), .dry_run = dry_run } });
     const report = result.removal.?;
     if (out.json) {
         try out.result(report);
     } else if (report.blocked()) {
-        diagnostic(.red, "Cannot remove {s}. Resolve the following references or attachments first.", .{report.id});
+        for (report.replaces) |id| {
+            diagnostic(.red, "Cannot remove {s} because it replaced {s}, which could become current again.", .{ report.id, id });
+            if (record.summary.disposition == .withdrawn) {
+                diagnostic(.yellow, "It is already withdrawn. Keep it so that {s} stays replaced.", .{id});
+            } else diagnostic(.yellow, "To retire it, run 'lorebin timeline {s} --withdraw'. To restore {s}, run 'lorebin edit {s} --unlink {s}' and then remove it.", .{ report.id, id, report.id, id });
+        }
+        if (report.references.len + report.attachments.len != 0) diagnostic(.red, "Cannot remove {s}. Resolve the following references or attachments first.", .{report.id});
         for (report.references) |hit| diagnostic(.yellow, "{s}:{d}", .{ hit.path, hit.line });
         for (report.attachments) |name| diagnostic(.yellow, "Attachment: {s}", .{name});
     } else if (dry_run) {

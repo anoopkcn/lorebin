@@ -30,9 +30,10 @@ pub const Removal = struct {
         removed: bool = false,
         references: []const Reference,
         attachments: []const Str = &.{},
+        replaces: []const Str = &.{},
 
         pub fn blocked(report: Report) bool {
-            return report.references.len != 0 or report.attachments.len != 0;
+            return report.references.len != 0 or report.attachments.len != 0 or report.replaces.len != 0;
         }
     };
 
@@ -269,6 +270,11 @@ pub fn remove(w: Writer, old: Record, r: Command.Removal) !Removal.Report {
     const id = old.summary.id;
     try w.guard(id, .unclaimed);
     var result = try Removal.run(s.project, r.ref orelse id, id, r.revision.bytes, true);
+    var replaces: std.ArrayList(Str) = .empty;
+    for (old.links) |link| {
+        if (link.properties.supersedes and try s.project.hasRecord(link.target)) try replaces.append(s.project.arena, link.target);
+    }
+    result.replaces = replaces.items;
     result.dry_run = r.dry_run;
     if (result.blocked() or r.dry_run) return result;
     result.removed = true;

@@ -1035,8 +1035,13 @@ pub fn command(cmd: Command) Page {
             \\
             \\Removal stops if the directory contains attachments or if another local
             \\record or source file mentions the full record ID.
-            \\Use 'show ID --references' to find those mentions. A blocked dry run
-            \\or removal exits with code 2 and lists the blockers.
+            \\Use 'show ID --references' to find those mentions.
+            \\
+            \\Removal also stops if the record replaced another one, because the
+            \\older one could become current again. Use 'timeline ID --withdraw' to
+            \\retire the replacement, or 'edit ID --unlink OLD' to undo it.
+            \\
+            \\A blocked dry run or removal exits with code 2 and lists the blockers.
             \\Check other projects and checkouts separately. Removal preserves
             \\suggestion history. Saved revisions can remain in the project history.
             \\

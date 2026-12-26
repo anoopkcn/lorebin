@@ -151,7 +151,7 @@ fn recovery(err: anyerror) Str {
         error.RevisionRequired, error.StaleRevision, error.StaleMerge => "Read the current revision, reconcile changes and submit a new request.",
         error.UnknownClaim => "Pass the matching .claims[].id as CLAIM in 'lorebin add TITLE --claim CLAIM' or 'lorebin finish CLAIM'. Use a separate --request-id for each new write.",
         error.DoctorProblems => "Inspect the reported issues on stdout and correct affected records.",
-        error.RemovalBlocked => "Review references and attachments in the removal preview before retrying.",
+        error.RemovalBlocked => "Review the blockers in the removal preview before retrying.",
         error.CheckRequired => "Run the check and save its result with 'add TITLE --claim CLAIM --check passed' before finishing.",
         error.RequestIdRequired => "Choose a unique --request-id. Preserve it for identical retries.",
         error.KeyReused => "Check the original outcome. Use a new request ID only for new work.",

@@ -478,7 +478,7 @@ The first patch dropped row 1,001.</code></pre>
       <h3 id="decision-history">Replace a decision</h3>
       <p>To end an approval permanently, the owner can use <code>timeline RULE --withdraw</code>. Withdrawing a paused exception replaces its hold instructions. Specify the fallback again if the default should apply.</p>
       <p>When the team changes its mind, create a rule with <code>--supersedes OLD</code> and the same subject and conditions as the old rule. You can also use <code>edit NEW --supersedes OLD</code> between existing records. This works for two notes, two facts or two rules. The old record remains available for history.</p>
-      <p>To retire the new rule, run <code>lorebin timeline NEW --withdraw</code>. The old rule stays replaced. If you remove the new record instead, the old rule applies again.</p>
+      <p>To retire the new rule, run <code>lorebin timeline NEW --withdraw</code>. The old rule stays replaced. Lorebin will not remove a record that replaced another one, because the old one could apply again. To restore the old rule, run <code>lorebin edit NEW --unlink OLD</code>.</p>
       <p>Use <code>list --records --type rule</code> for current rules and add <code>--all</code> to include replacements and their predecessors. Check any exceptions with <code>resolve</code> after changing a default.</p>
 
       <h2 id="tasks">Track a task</h2>

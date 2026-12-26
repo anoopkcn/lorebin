@@ -137,6 +137,8 @@ successor=$(run add 'New retention' --type rule --subject export.days --data '{"
 run timeline "$successor" --hold >/dev/null
 run resolve export.days --context site=lab --json | jq -e '.result | .status=="paused" and .data==null' >/dev/null
 run timeline "$successor" --withdraw >/dev/null
+reject remove "$successor"
+grep -Fq "already withdrawn" err
 run resolve export.days --context site=lab --json | jq -e '.result | .status=="withdrawn" and .data==null' >/dev/null
 
 task=$(run add 'Approve deletion' --require-check)
