@@ -122,12 +122,13 @@ pub const overview =
     \\
     \\Everyday commands:
     \\  add         Create a task, note, fact or rule
-    \\  list        Show open tasks and incoming suggestions
-    \\  show        Read a memory or find file mentions with --references
-    \\  timeline    View a memory's timeline or manage planned actions
     \\  edit        Update a memory, suggestion or draft, or change links
     \\  remove      Remove an unreferenced record or discard a draft
+    \\
+    \\  list        Show open tasks and incoming suggestions
+    \\  show        Read a memory or find file mentions with --references
     \\  recall      Find memories, evidence and related suggestions
+    \\  timeline    View a memory's timeline or manage planned actions
     \\
     \\Review:
     \\  accept      Approve a suggestion or a submitted task
@@ -139,6 +140,9 @@ pub const overview =
     \\  claim       Take a task or manage a claim
     \\  finish      Finish work on a claim
     \\  reopen      Reopen a completed task
+    \\
+    \\Share:
+    \\  serve       Share a project with other machines
     \\
     \\Examples:
     \\  lorebin list
@@ -223,13 +227,19 @@ fn checkWidth(text: Str) !void {
 test "the menu highlights everyday commands and the reference covers every command" {
     @setEvalBranchQuota(500000);
     try std.testing.expectEqual(23, commands.public_commands.len);
+    var last: usize = 0;
     inline for (commands.public_commands) |cmd| {
         const name = comptime cmd.path();
         const featured = switch (cmd) {
-            .add, .list, .show, .edit, .recall, .suggestion, .review, .doctor, .timeline, .task, .remove => true,
+            .add, .list, .show, .edit, .recall, .suggestion, .review, .doctor, .timeline, .task, .remove, .serve => true,
             else => false,
         };
         try std.testing.expectEqual(@as(usize, @intFromBool(featured)), mem.count(u8, overview, "\n  " ++ name ++ "  "));
+        if (featured) {
+            const position = mem.find(u8, overview, "\n  " ++ name ++ "  ").?;
+            try std.testing.expect(position > last);
+            last = position;
+        }
         try std.testing.expectEqualDeep(cmd, commands.parse(name).?);
         const description = command(cmd);
         try std.testing.expectEqual(1, mem.count(u8, all, description.compact));
