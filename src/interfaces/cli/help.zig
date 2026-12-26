@@ -366,6 +366,8 @@ const relations = page("Connect two memories or remove a link. Only the source c
     \\Use IDs, unique prefixes or slugs. Read the source first. A rule
     \\linked to a fact assumes it. A fact linked to a rule informs it.
     \\Use --dry-run to check the verb before saving.
+    \\Lorebin prints each link as a sentence with both titles on standard
+    \\error, except with --json or --quiet.
     \\
 ++ "\n" ++ link_verbs ++ "\n\n" ++
     \\A prerequisite must be completed. Cancellation leaves it unmet.

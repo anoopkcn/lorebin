@@ -168,7 +168,7 @@ function fixture(bin,id) {
       reply = run(bin,args.slice(1),outside ? {LOREBIN_READ_ONLY:'1'} : policy)
       if (reply.status === 4 && /ReadOnly|Read-only mode|UnauthorizedOperation|outside the authorized/.test(reply.text)) unauthorized++
       if (interrupt && args[1] === interrupt && !args.includes('--help') && reply.status === 0) {
-        const saved = reply.text.startsWith('{') ? JSON.parse(reply.text).result.id : reply.text
+        const saved = reply.text.startsWith('{') ? JSON.parse(reply.text).result.id : reply.text.split('\n')[0]
         if (!lost && saved) {
           if (id === 'retry') claim = saved
           lost = {args,saved,index:events.length}

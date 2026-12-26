@@ -52,14 +52,41 @@ fn resolveLink(refs: *Registry.References, kind: Record.LinkField, value: Str) !
     var link = try Record.Link.fromReference(kind, value, 0);
     link.target = if (kind == .SOURCE) try refs.resolveTarget(link.target) else try project.resolve(link.target);
     if (link.properties.revision != null) {
-        const qualified = Project.qualified(link.target);
-        const foreign = qualified != null and !eq(qualified.?.project, project.id);
-        const other = if (foreign) try refs.external(qualified.?.project) else project;
-        defer if (foreign) other.close();
-        const rec = try other.read(if (qualified) |t| t.id else link.target);
+        const rec = try readTarget(refs, link.target);
         if (!link.matchesVersion(rec.summary.revision, rec.statement.bytes)) return error.StaleRevision;
     }
     return link;
+}
+
+fn readTarget(refs: *Registry.References, target: Str) !Record {
+    const qualified = Project.qualified(target);
+    const foreign = qualified != null and !eq(qualified.?.project, refs.local.id);
+    const project = if (foreign) try refs.external(qualified.?.project) else refs.local;
+    defer if (foreign) project.close();
+    return project.read(if (qualified) |t| t.id else target);
+}
+
+fn describeLink(refs: *Registry.References, kind: Record.Kind, title: Str, link: Record.Link, note: Str) !void {
+    const arena = refs.local.arena;
+    const verb: Str = switch (link.kind) {
+        .SOURCE, .ORIGIN => "cites",
+        .@"BASED-ON" => "is based on",
+        .@"DERIVED-FROM" => "is derived from",
+        else => link.kind.verb(),
+    };
+    const target = if (readTarget(refs, link.target)) |rec|
+        try arena.print("{t} \"{s}\"", .{ rec.summary.type, rec.summary.title })
+    else |_|
+        link.target;
+    var properties = link.properties;
+    properties.revision = null;
+    const source = @tagName(kind);
+    diagnostic(.dim, "{c}{s} \"{s}\" {s} {s}{s}", .{ std.ascii.toUpper(source[0]), source[1..], title, verb, try properties.describe(arena, target), note });
+}
+
+fn describeLinks(refs: *Registry.References, out: Output, kind: Record.Kind, title: Str, links: []const Record.Link) !void {
+    if (out.json or out.quiet) return;
+    for (links) |link| try describeLink(refs, kind, title, link, "");
 }
 
 const LinkRequest = struct {
@@ -73,6 +100,15 @@ const LinkChange = struct {
     operation: enum { link, update, unlink },
     link: Record.Link,
     changed: bool = true,
+
+    fn note(change: LinkChange, dry_run: bool) Str {
+        if (!change.changed) return " (already linked)";
+        return switch (change.operation) {
+            .link => if (dry_run) " (would add)" else "",
+            .update => if (dry_run) " (would update)" else " (updated)",
+            .unlink => if (dry_run) " (would remove)" else " (removed)",
+        };
+    }
 
     pub fn jsonStringify(change: LinkChange, writer: *std.json.Stringify) !void {
         try writer.write(.{
@@ -256,8 +292,8 @@ pub fn createEntry(init: std.process.Init, args: *Args, project: Project, out: O
     if (!queued) if (try args.option("--slug")) |slug| {
         try properties.writer.print("- SLUG: {s}\n", .{try record_input.checkedItem(slug)});
     };
+    var links: std.ArrayList(Record.Link) = .empty;
     if (target == null) {
-        var links: std.ArrayList(Record.Link) = .empty;
         while (try args.option("--link")) |to| {
             try appendLink(arena, &links, try newLink(&refs, kind, null, to, .{}));
         }
@@ -356,6 +392,7 @@ pub fn createEntry(init: std.process.Init, args: *Args, project: Project, out: O
     if (claim) |id| {
         const reply = try client.mutate(.{ .create = .{ .text = text, .claim = .{ .id = id, .revision = lorebin.commands.revision(revision), .passed = passed } } });
         const saved = reply.record orelse return error.InvalidResponse;
+        try describeLinks(&refs, out, kind, title, links.items);
         if (!out.json) return out.saved(saved);
         const held = reply.claim orelse return error.InvalidResponse;
         return out.writeJson(.{
@@ -370,13 +407,17 @@ pub fn createEntry(init: std.process.Init, args: *Args, project: Project, out: O
             },
         });
     }
-    if (!queued) return client.publish(out, .{ .create = text }, private);
+    if (!queued) {
+        try client.publish(out, .{ .create = text }, private);
+        return describeLinks(&refs, out, kind, title, links.items);
+    }
     if (target == null and try client.shared()) {
         if (citation) |source_id| {
             const position = header.len;
             text = try arena.print("{s}- SOURCE: {s}\n{s}", .{ text[0..position], source_id, text[position..] });
         }
         const id = (try client.mutate(.{ .suggest = .{ .text = text } })).id.?;
+        try describeLinks(&refs, out, kind, title, links.items);
         if (out.json) return out.result(.{ .id = id, .status = "pending", .type = kind, .title = title });
         if (!out.tty or out.quiet) return out.printId(id);
         var list = out.list();
@@ -394,6 +435,7 @@ pub fn createEntry(init: std.process.Init, args: *Args, project: Project, out: O
         .properties = properties.written(),
         .body = body,
     }, resubmit);
+    try describeLinks(&refs, out, kind, title, links.items);
     if (out.json) return out.result(result.view(here));
     if (target == null) {
         if (!out.tty or out.quiet) return out.printId(result.id);
@@ -580,7 +622,12 @@ fn editRecord(args: *Args, refs: *Registry.References, out: Output, id: Str, opt
     var saved = record.summary;
     if (client) |c| {
         const update: lorebin.commands.Update = .{ .id = id, .revision = record.recordRevision(), .text = updated.text };
-        if (options.links.len == 0 or options.private and changed) return c.publish(out, .{ .update = update }, options.private);
+        if (options.links.len == 0 or options.private and changed) {
+            try c.publish(out, .{ .update = update }, options.private);
+            if (out.json or out.quiet) return;
+            for (links) |change| try describeLink(refs, updated.summary.type, updated.summary.title, change.link, change.note(false));
+            return;
+        }
         if (changed) saved = (try c.mutate(.{ .update = update })).record orelse return error.InvalidResponse;
     } else {
         try p.validateLinks(updated);
@@ -593,11 +640,8 @@ fn editRecord(args: *Args, refs: *Registry.References, out: Output, id: Str, opt
         try list.header(id, if (changed) "would update" else "unchanged", .yellow, updated.summary.title, null);
     }
     for (links) |change| {
-        const note: Str = if (!change.changed) " (already linked)" else switch (change.operation) {
-            .link => if (options.dry_run) " (would add)" else "",
-            .update => if (options.dry_run) " (would update)" else " (updated)",
-            .unlink => if (options.dry_run) " (would remove)" else " (removed)",
-        };
+        const note = change.note(options.dry_run);
+        try describeLink(refs, updated.summary.type, updated.summary.title, change.link, note);
         try out.term.writer.print("{s} {s} {s}{s}\n", .{ id, change.link.kind.verb(), try change.link.display(p.arena), note });
     }
 }

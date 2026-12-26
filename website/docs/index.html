@@ -114,7 +114,7 @@
       <p>Set the type with <code>lorebin add --type</code>. If you omit it, a metric, command or producer implies a note. Otherwise Lorebin opens a task. Only tasks have an open or closed status.</p>
 
       <h3 id="relations">Relations</h3>
-      <p>Read a relation as a sentence. In <code>lorebin edit SOURCE --link TARGET</code>, the source is the subject and the target is the object. Lorebin picks the verb where the source row meets the target column.</p>
+      <p>Read a relation as a sentence. In <code>lorebin edit SOURCE --link TARGET</code>, the source is the subject and the target is the object. Lorebin picks the verb where the source row meets the target column. When you save or preview a link with <code>add</code> or <code>edit</code>, it prints that sentence with both titles on standard error. If the sentence is false, the link may point the wrong way. The <code>--json</code> and <code>--quiet</code> options leave the sentence out.</p>
       <div class="matrix" role="region" aria-label="Default relation verbs by source and target type" tabindex="0">
         <table>
           <thead><tr><th scope="col">From / To</th><th scope="col">Rule</th><th scope="col">Task</th><th scope="col">Fact</th><th scope="col">Note</th></tr></thead>
@@ -210,6 +210,7 @@
   <span class="option">--type</span> fact <span class="option">--slug</span> <var>memory-budget</var> <span class="option">--file</span> src/import.zig
 <b>lorebin</b> edit <var>batch-test</var> <span class="option">--link</span> <var>memory-budget</var></code></pre>
       <pre class="output"><code><span>796ykrtnz09m</span>
+Note "CSV batch test" supports fact "A 2,000-row batch exceeds the worker's 256 MiB budget"
 <span>mpf56zb21yh3</span> supports <span>796ykrtnz09m</span></code></pre>
       <h4 id="rule">Record the team's choice as a rule</h4>
       <p>The team chooses the largest tested size that fit. Give the setting a name with <code>--subject</code> and store the approved value in <code>--data</code> so a script can <a href="#batch-size">look it up</a>.</p>
@@ -220,16 +221,20 @@
       <p>Preview both directions before saving. Neither preview changes the files.</p>
       <pre class="commands"><code><b>lorebin</b> edit <var>batch-limit</var> <span class="option">--link</span> <var>memory-budget</var> <span class="option">--dry-run</span>
 <b>lorebin</b> edit <var>memory-budget</var> <span class="option">--link</span> <var>batch-limit</var> <span class="option">--dry-run</span></code></pre>
-      <pre class="output"><code><span>bjfv7aw3enar</span> assumes <span>796ykrtnz09m</span> (would add)
+      <pre class="output"><code>Rule "Limit CSV batches to 1,000 rows" assumes fact "A 2,000-row batch exceeds the worker's 256 MiB budget" (would add)
+<span>bjfv7aw3enar</span> assumes <span>796ykrtnz09m</span> (would add)
+Fact "A 2,000-row batch exceeds the worker's 256 MiB budget" informs rule "Limit CSV batches to 1,000 rows" (would add)
 <span>796ykrtnz09m</span> informs <span>bjfv7aw3enar</span> (would add)</code></pre>
       <p>The decision depends on the budget, so save the first link. Only the source record changes.</p>
       <pre class="commands"><code><b>lorebin</b> edit <var>batch-limit</var> <span class="option">--link</span> <var>memory-budget</var></code></pre>
-      <pre class="output"><code><span>bjfv7aw3enar</span> assumes <span>796ykrtnz09m</span></code></pre>
+      <pre class="output"><code>Rule "Limit CSV batches to 1,000 rows" assumes fact "A 2,000-row batch exceeds the worker's 256 MiB budget"
+<span>bjfv7aw3enar</span> assumes <span>796ykrtnz09m</span></code></pre>
       <h4 id="task">Open a task to implement the rule</h4>
       <p>Use <code>--link</code> to connect a new memory as you save it. A task linked to a rule <strong>implements</strong> that rule. A file with one extra row tests whether the importer starts a second batch.</p>
       <pre class="commands"><code><b>lorebin</b> add <span class="string">"Split large CSV imports"</span> <span class="option">--slug</span> <var>split-csv</var> \
   <span class="option">--link</span> <var>batch-limit</var> <span class="option">--next</span> <span class="string">"Test a file with 1,001 rows."</span></code></pre>
-      <pre class="output"><code><span>cy0en8z25kyn</span></code></pre>
+      <pre class="output"><code>Task "Split large CSV imports" implements rule "Limit CSV batches to 1,000 rows"
+<span>cy0en8z25kyn</span></code></pre>
       <p>Run <code>lorebin list</code> in a terminal to see the open task under Inbox and the other three records under Records.</p>
 
       <h3 id="trace">Trace a decision</h3>

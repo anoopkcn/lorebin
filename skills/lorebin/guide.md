@@ -66,7 +66,7 @@ When your work breaks or informs another project, check `project --connections`.
 
 Create a separate record only when it adds something useful on its own.
 
-Save the links you know in the same command. Use `--link ID` for each related record, such as the note behind a fact or the fact behind a rule. While you hold a claim, also pass `--claim CLAIM` so the record cites the task. With `--claim`, `add` saves a note unless you set `--type`. For a suggestion or draft, cite the task with `--source TASK` instead.
+Save the links you know in the same command. Use `--link ID` for each related record, such as the note behind a fact or the fact behind a rule. Unless you pass `--json` or `--quiet`, Lorebin prints each link as a sentence with both titles. Read it before moving on. If it says something false, remove the link and add one from the other record or cite the reason with `--based-on ID`. While you hold a claim, also pass `--claim CLAIM` so the record cites the task. With `--claim`, `add` saves a note unless you set `--type`. For a suggestion or draft, cite the task with `--source TASK` instead.
 
 - Use a `task` for unfinished work. Give the next person a concrete step, such as testing imports on Windows.
 - Use a `note` for one event or measurement. Identify the run and its result. Record observed conditions with `--context KEY=VALUE` and measurements with `--metric NAME=NUMBER`. A check saved with `--claim` already has a note.

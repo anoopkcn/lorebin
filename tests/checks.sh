@@ -22,7 +22,7 @@ warns() {
     grep -Fq "$want" err
 }
 silent() {
-    "$bin" "$@" 2>err >/dev/null
+    "$bin" --quiet "$@" 2>err >/dev/null
     test ! -s err
 }
 check_findings() {

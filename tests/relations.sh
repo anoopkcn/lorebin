@@ -247,6 +247,31 @@ mkdir "$tmp/grammar"
     code=0
     LOREBIN_ALLOW_WRITES=edit "$bin" edit from-task --source to-note >out 2>err || code=$?
     test "$code" = 2
+    says() {
+        expected=$1
+        shift
+        "$bin" "$@" >out 2>err
+        printf '%s\n' "$expected" | cmp - err
+    }
+    "$bin" add 'Slow import' --type note --slug slow >/dev/null
+    "$bin" add 'Two rows fit' --type fact --slug two >/dev/null
+    says 'Task "Speed up imports" produces note "Slow import"' add 'Speed up imports' --slug speed --link slow
+    test "$(cat out)" = "$("$bin" show speed --json | jq -r .result.record.id)"
+    says 'Task "Speed up imports" produces note "Slow import" (would remove)' edit speed --unlink slow --dry-run
+    says 'Task "Speed up imports" produces note "Slow import" (removed)' edit speed --unlink slow
+    says 'Note "Slow import" prompts task "Speed up imports"' edit slow --link speed
+    says 'Note "Slow import" prompts task "Speed up imports" (already linked)' edit slow --link speed
+    says 'Task "Retry imports" is based on note "Slow import"' add 'Retry imports' --based-on slow
+    says 'Note "Slow import" cites task "Speed up imports"' edit slow --source speed --draft
+    says 'Rule "Cap rows" assumes fact "Two rows fit" (constraint)' add 'Cap rows' --type rule --constraint two --inbox
+    claim=$("$bin" claim speed)
+    says 'Note "Import run" supports fact "Two rows fit"' add 'Import run' --claim "$claim" --link two
+    "$bin" add 'Quiet link' --link slow --quiet >out 2>err
+    "$bin" edit two --link slow --quiet >>out 2>>err
+    "$bin" add 'Structured link' --link slow --json 2>>err | jq -e '.result.title=="Structured link"' >/dev/null
+    test ! -s err
+    LOREBIN_ALLOW_WRITES=edit "$bin" add 'Blocked link' --link slow >out 2>err && exit 1
+    test "$(grep -c 'produces' err)" = 0
     for old in link unlink; do
         code=0
         "$bin" "$old" from-task to-note >out 2>err || code=$?
