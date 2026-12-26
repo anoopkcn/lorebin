@@ -67,6 +67,7 @@ header::after, footer::before, .contents:not([open]) summary::after {
 }
 footer::before { inset: -2px 0 auto; }
 .brand { font: 700 1.95rem/1 Space, sans-serif; letter-spacing: -.075em; gap: .28em; margin-right: auto; }
+.brand svg { width: 34px; height: 34px; fill: light-dark(#000, #fff); color: light-dark(#707070, #909090); stroke: none; }
 header nav { gap: clamp(24px, 3vw, 42px); }
 header nav a, footer a { min-height: 44px; }
 .theme { width: 44px; height: 44px; justify-content: center; margin-inline: -12px; font-size: 18px; border-radius: 50%; }
@@ -80,6 +81,7 @@ footer {
 }
 footer a { white-space: nowrap; }
 footer .brand { font-size: 1.44rem; }
+footer .brand svg { width: 25px; height: 25px; }
 
 main > #install, article > h2 { position: relative; }
 main > #install::before, article > h2::before {
@@ -123,7 +125,7 @@ main > #install::before, article > h2::before {
 @media (max-width: 760px) {
   :root { --header-height: 67px; }
   .brand { font-size: 1.62rem; }
-  header .brand img { width: 28px; height: auto; }
+  header .brand svg { width: 28px; height: 28px; }
   header nav { gap: 20px; font-size: .92rem; }
   footer { column-gap: 1.2rem; }
 }
