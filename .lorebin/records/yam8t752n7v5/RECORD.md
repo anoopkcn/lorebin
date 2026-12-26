@@ -2,10 +2,12 @@
 
 - TYPE: note
 - CREATED: 2026-12-26T10:18:45.230Z
-- UPDATED: 2026-12-26T10:18:45.230Z
+- UPDATED: 2026-12-26T10:29:03.931Z
 - FILES: skills/lorebin/guide.md
 - CONTEXT: model=claude-opus-5-6
 - ACTION: {"id":"yam8t752n7v5","action":"create","statement":"2cc11632b8ef9f804b1d4343a165e811ee7588a00ebe5b1d5ee952261bc8e192","created":{"at":"2026-12-26T10:18:45.230Z","actor":"akc"},"data":{}}
+- PROMPTS: rcvvdh4q8c0k
+- ACTION: {"id":"ze30vdrhemq3","action":"edit","statement":"c6c172e932f64a70a29d47bd9f7cec654318cda3800c5fb6d15570bf3306f150","created":{"at":"2026-12-26T10:29:03.931Z","actor":"akc"},"data":{}}
 
 During the 2026-12-26 work that removed `report`, `draft`, `link` and `unlink`, the agent printed the guide before it started building. The guide says to save new, useful information without waiting for a reminder when authorized. The agent claimed no task and saved no findings. It listed the follow-ups in its replies and asked for permission instead.
 
