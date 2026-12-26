@@ -170,5 +170,5 @@ jobs:
           if test -f NOTES.md; then
             notes=(--notes-file NOTES.md)
           fi
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag "${notes[@]}" \
-            *.tar.gz *.zip SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "$GITHUB_REF_NAME" "${notes[@]}" *.tar.gz *.zip SHA256SUMS
