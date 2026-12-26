@@ -17,11 +17,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Check out the TMP 0.1.0 draft
+      - name: Check out TMP 0.2.0
         uses: actions/checkout@v7
         with:
           repository: anoopkcn/temporal-memory-protocol
-          ref: db25a227a9e7b9f4b3aab51ae83c436012cbeabe
+          ref: f6207767f1bac95f89ac08abc801955f183d7e16
           path: temporal-memory-protocol
           persist-credentials: false
       - uses: actions/setup-node@v6

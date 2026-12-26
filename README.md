@@ -60,6 +60,6 @@ lorebin show batch-limit --trace
 
 ## Temporal Memory Protocol
 
-Lorebin uses the [Temporal Memory Protocol (TMP)](https://github.com/anoopkcn/temporal-memory-protocol/blob/db25a227a9e7b9f4b3aab51ae83c436012cbeabe/SPECIFICATION.md) to track how each record changes over time. If a later test shows that 2,000 rows now fit in memory, you can record that result and revisit the decision. The 1,000-row rule stays in effect until your team changes it.
+Lorebin uses the [Temporal Memory Protocol (TMP)](https://github.com/anoopkcn/temporal-memory-protocol/blob/f6207767f1bac95f89ac08abc801955f183d7e16/SPECIFICATION.md) to track how each record changes over time. If a later test shows that 2,000 rows now fit in memory, you can record that result and revisit the decision. The 1,000-row rule stays in effect until your team changes it.
 
 The [documentation](https://lorebin.io/docs/#save) walks through the full example.

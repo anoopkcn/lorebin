@@ -93,10 +93,10 @@
       <p><a href="#install">Install Lorebin</a> and try the <a href="#walkthrough">CSV importer example</a>, or <a href="#find">search an existing project</a>.</p>
 
       <h2 id="protocol">Temporal Memory Protocol</h2>
-      <p>The <a href="https://github.com/anoopkcn/temporal-memory-protocol/blob/db25a227a9e7b9f4b3aab51ae83c436012cbeabe/SPECIFICATION.md">Temporal Memory Protocol (TMP)</a> defines how tools interpret project memories as they change over time. Each memory has a type and a timeline. Relations connect decisions to the evidence behind them and the work that depends on them.</p>
+      <p>The <a href="https://github.com/anoopkcn/temporal-memory-protocol/blob/f6207767f1bac95f89ac08abc801955f183d7e16/SPECIFICATION.md">Temporal Memory Protocol (TMP)</a> defines how tools interpret project memories as they change over time. Each memory has a type and a timeline. Relations connect decisions to the evidence behind them and the work that depends on them.</p>
 
       <h3 id="overview">How Lorebin works</h3>
-      <p>Lorebin is a command-line tool that implements TMP. It stores each memory and its timeline in a Markdown file under <code>.lorebin/</code> in your project. The timeline records edits, checks and decisions about the memory.</p>
+      <p>Lorebin is a command-line tool based on TMP 0.2.0. It answers questions about the current state of a project. You can also read one memory's timeline or an exact revision, but Lorebin does not reconstruct the whole project at an earlier point. It stores each memory and its timeline in a Markdown file under <code>.lorebin/</code> in your project. The timeline records edits, checks and decisions about the memory.</p>
       <p>A record keeps its ID across edits. Each saved edit creates a new <strong>revision</strong>. The <strong>statement</strong> tracks what the record says. Adding a tag preserves the statement. Changing a claim creates a new statement, so plans and <a href="#assess">assessments</a> stay with the claim they concern.</p>
       <p>Lorebin evaluates evidence, <a href="#decisions">rules</a> and <a href="#task-result">task outcomes</a> against the current project. An <a href="#citations">earlier revision</a> shows which prerequisites a task listed at the time. To check when each prerequisite was completed, read its own timeline.</p>
 
@@ -478,6 +478,7 @@ The first patch dropped row 1,001.</code></pre>
       <h3 id="decision-history">Replace a decision</h3>
       <p>To end an approval permanently, the owner can use <code>timeline RULE --withdraw</code>. Withdrawing a paused exception replaces its hold instructions. Specify the fallback again if the default should apply.</p>
       <p>When the team changes its mind, create a rule with <code>--supersedes OLD</code> and the same subject and conditions as the old rule. You can also use <code>edit NEW --supersedes OLD</code> between existing records. This works for two notes, two facts or two rules. The old record remains available for history.</p>
+      <p>To retire the new rule, run <code>lorebin timeline NEW --withdraw</code>. The old rule stays replaced. If you remove the new record instead, the old rule applies again.</p>
       <p>Use <code>list --records --type rule</code> for current rules and add <code>--all</code> to include replacements and their predecessors. Check any exceptions with <code>resolve</code> after changing a default.</p>
 
       <h2 id="tasks">Track a task</h2>

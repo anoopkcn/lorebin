@@ -100,16 +100,18 @@ bash tests/smoke.sh zig-out/bin/lorebin.exe
 
 ### Check the Temporal Memory Protocol
 
-Lorebin's [timeline tests](tests/temporal.sh) and [relationship tests](tests/relations.sh) run as part of `zig build test`. The [Temporal Memory Protocol (TMP) project](https://github.com/anoopkcn/temporal-memory-protocol) maintains the specification, portable examples and [Lorebin integration checks](https://github.com/anoopkcn/temporal-memory-protocol/blob/db25a227a9e7b9f4b3aab51ae83c436012cbeabe/implementations/lorebin.md).
+Lorebin's [timeline tests](tests/temporal.sh) and [relationship tests](tests/relations.sh) run as part of `zig build test`. The [Temporal Memory Protocol (TMP) project](https://github.com/anoopkcn/temporal-memory-protocol) maintains the specification, portable examples and [Lorebin integration checks](https://github.com/anoopkcn/temporal-memory-protocol/blob/f6207767f1bac95f89ac08abc801955f183d7e16/implementations/lorebin.md).
 
-To check the CLI against the TMP 0.1.0 draft, use a checkout of [`db25a22`](https://github.com/anoopkcn/temporal-memory-protocol/tree/db25a227a9e7b9f4b3aab51ae83c436012cbeabe) at `../temporal-memory-protocol`. On Linux or macOS with Node.js installed, run these commands from the Lorebin repository. Setting `LOREBIN_BIN` selects the executable you just built.
+To check the CLI against TMP 0.2.0, use a checkout of [`f620776`](https://github.com/anoopkcn/temporal-memory-protocol/tree/f6207767f1bac95f89ac08abc801955f183d7e16) at `../temporal-memory-protocol`. On Linux or macOS with Node.js installed, run these commands from the Lorebin repository. Setting `LOREBIN_BIN` selects the executable you just built.
 
 ```sh
 zig build
 LOREBIN_BIN="$PWD/zig-out/bin/lorebin" node --test ../temporal-memory-protocol/implementations/check-lorebin.cjs
 ```
 
-The [TMP workflow](.github/workflows/tmp.yml) runs the same checks on pull requests, pushes to `main` and release candidates. When adopting a new draft, pin its full commit ID in the workflow and update the links in this guide, the [README](README.md) and the [website](website/docs/index.html).
+These checks compare selected answers about the current project. They do not establish full conformance. Lorebin does not support TMP queries about the whole project at an earlier point. It also differs from TMP when you remove a rule or fact that replaced another. The older one becomes current again, but TMP requires it to stay replaced.
+
+The [TMP workflow](.github/workflows/tmp.yml) runs the same checks on pull requests, pushes to `main` and release candidates. When adopting a new TMP version, pin its full commit ID in the workflow and update the links in this guide, the [README](README.md) and the [website](website/docs/index.html).
 
 ## Package a release
 
