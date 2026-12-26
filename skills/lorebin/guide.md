@@ -32,7 +32,9 @@ Resolve settings by subject and current conditions. Use `.result.data` only when
 
 ## Memory
 
-Before handing off substantial work or sending your final reply, ask what the next person needs to know. When authorized, save new, useful information without waiting for a reminder. Skip routine details and anything already recorded.
+Before handing off substantial work or sending your final reply, ask what the next person needs to know. Save new, useful information without waiting for a reminder. Skip routine details and anything already recorded.
+
+A request to change the project also authorizes saving tasks, notes and facts from that work, unless the user or project limits what you may write. Do not ask again for each record. This does not authorize approving a rule or accepting a suggestion.
 
 - Write directly when you may add the item to the project or update an existing record.
 - Use `--inbox` when you may propose an item and it needs approval before work starts or knowledge takes effect. This applies to tasks, notes, facts and rules. Leave acceptance to the reviewer.
@@ -50,6 +52,15 @@ Read the full record before editing. Under the Temporal Memory Protocol (TMP), a
   "duplicates":["lorebin","recall","--similar","TITLE"],
   "full record":["lorebin","show","ID","--full","--json"],
   "open task":["lorebin","edit","TASK","--revision","HASH","--append","Findings","--message","TEXT"]
+}
+```
+
+When your work breaks or informs another project, check `project --connections`. If that project is enabled, save the finding or follow-up here, then send a suggestion that cites it. The permission above covers sending, because the recipient decides whether to accept. Describe what changed and what the recipient should do. Leave the other project's files alone unless asked to edit them.
+
+```json
+{
+  "connections":["lorebin","project","--connections"],
+  "tell a project":["lorebin","add","TITLE","--type","task","--to","PROJECT","--source","ID","--message","TEXT"]
 }
 ```
 
@@ -86,7 +97,7 @@ For review, keep the same type and add `--inbox`. On a task, `--inbox` asks whet
 
 For a setting that `resolve` should return, include `--subject NAME` and `--data JSON`. Add `--context KEY=VALUE` for each condition. A pending rule has no effect on `resolve`.
 
-Verify each write with `show` and cite its ID. Identify pending suggestions by their `s-` IDs. Use `list --inbox` for open tasks and incoming suggestions or `list --inbox --status pending` for pending suggestions alone. In a shared project, use `list --outbox` for suggestions you sent.
+Verify each write with `show` and cite its ID. Identify pending suggestions by their `s-` IDs. Use `list --inbox` for open tasks and incoming suggestions or `list --inbox --status pending` for pending suggestions alone. Use `list --outbox` for suggestions you sent to another project or a shared host.
 
 Use `--draft` only when authorized to save privately in this checkout, such as while the shared host is offline. A draft stays local until published. When authorized to share it, publish it with `add DRAFT` or send a new draft for approval with `add DRAFT --inbox`. Find `DRAFT` with `list --drafts`.
 

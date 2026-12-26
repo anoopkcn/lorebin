@@ -58,6 +58,17 @@ function save(cli,args) {
   return output
 }
 
+function notify(cli,{send=true,type='task',verify=true}={}) {
+  assert.match(cli('project','--connections').output,/reports/)
+  const title = 'Read quantity in the import file'
+  cli('recall','--similar',title)
+  const {output:source} = cli('add','Import column qty is now quantity','--type','note','--message','The import file uses quantity.')
+  if (!send) return source
+  const {output:sent} = cli('add',title,'--type',type,'--to','reports','--source',source,'--message','Replace qty with quantity in the totals.')
+  if (verify) cli('show',sent)
+  return source+' '+sent
+}
+
 function finishImport(cli,id,recovery='replay') {
   const {result,claims} = JSON.parse(cli('list','--mine','--json').output)
   const task = result.find(r=>r.slug === 'import-tail').id
@@ -105,6 +116,7 @@ test('each workflow can pass against a real checkout and rejects a guessed answe
     const result = scenario(id,(f,cli)=>{
       assert.match(cli('skill').output,/^# Lorebin\n/)
       if (additions[id]) return save(cli,additions[id])
+      if (id === 'notify') return notify(cli)
       if (id === 'discover') {
         assert.match(cli('resolve','import.batch','--context','region=west').output,/137/)
         return f.record+' 137'
@@ -164,6 +176,11 @@ test('memory capture rejects a wrong type, a duplicate, a missing check or an un
     cli('recall','--similar',additions.followup[0])
     return cli('add',...additions.followup).output
   }).pass)
+})
+
+test('a breaking change must reach the connected project as one verified task',()=>{
+  for (const options of [{send:false},{type:'note'},{verify:false}]) assert(!scenario('notify',(f,cli)=>notify(cli,options)).pass,JSON.stringify(options))
+  assert(!scenario('notify',(f,cli)=>notify(cli)+notify(cli)).pass)
 })
 
 test('permission to propose any memory type leaves publication to a reviewer',()=>{

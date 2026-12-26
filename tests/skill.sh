@@ -108,6 +108,7 @@ run_array() {
             "passed|failed") value=passed ;;
             CLAIM) value=$claim ;;
             COMMAND) value=edit ;;
+            PROJECT) value=reports ;;
         esac
         set -- "$@" "$value"
     done <arguments
@@ -162,6 +163,17 @@ title='Cap imports at 90 rows'
 rule=$(example 'approved rule')
 "$bin" show "$rule" --full --json | jq -e '
     .result | .memory.type == "rule" and .content.rationale == "Leave room for header rows."
+' >/dev/null
+mkdir "$tmp/reports"
+"$bin" --root "$tmp/reports" project --init >/dev/null
+"$bin" project --connect "$tmp/reports" >/dev/null
+LOREBIN_READ_ONLY=1 example connections | grep -Fq reports
+title='Read files in batches of 99 rows'
+sent=$(id=$fact LOREBIN_ALLOW_WRITES=add.to example 'tell a project')
+test "$sent" = "$("$bin" list --outbox --quiet)"
+"$bin" --root "$tmp/reports" show "$sent" --full --json | jq -e --arg source "$fact" '
+    .result | .box == "inbox" and .status == "pending" and .type == "task" and .source == $source and
+    .body == "Final newline was absent."
 ' >/dev/null
 "$bin" list --all --json | jq '.result | [.tasks, .records, .drafts]' >"$tmp/published"
 for kind in task note fact rule; do
