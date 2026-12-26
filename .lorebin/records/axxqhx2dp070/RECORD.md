@@ -7,6 +7,9 @@
 - FILES: src/Project.zig, src/source.zig, src/skill.zig, src/main.zig, build.zig, .github/workflows/ci.yml, .github/workflows/release.yml, tests/cli.sh, tests/skill.sh, tests/release.sh, tests/smoke.sh, install.sh, .gitattributes, README.md
 - ACTION: {"id":"axxqhx2dp070","action":"create","statement":"050260aaa357a3f74ecbe7fc51406483a40b56b996c9c0d7e15df120439b164b","created":{"at":"2026-12-12T06:05:58.554Z"},"data":{}}
 - ACTION: {"id":"import-axxqhx2dp070","action":"close","statement":"050260aaa357a3f74ecbe7fc51406483a40b56b996c9c0d7e15df120439b164b","created":{"at":"2026-12-25T09:12:04.185Z","actor":"import"},"data":{"result":"unknown","reason":"The task was closed before import. The original closure time and outcome are unknown."}}
+- SLUG: windows-locking
+- UPDATED: 2026-12-26T07:37:07.810Z
+- ACTION: {"id":"er93mj5r2b15","action":"metadata","statement":"050260aaa357a3f74ecbe7fc51406483a40b56b996c9c0d7e15df120439b164b","created":{"at":"2026-12-26T07:37:07.810Z","actor":"akc"},"data":{}}
 
 ## Findings
 
