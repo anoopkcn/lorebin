@@ -97,7 +97,7 @@ expect_error 2 --help --all --all
 "$bin" project --help | cmp - help
 test ! -e .lorebin
 expect_error 2 -x
-for command in add list show edit link unlink remove recall accept dismiss review draft timeline claim finish reopen resolve project policy serve sync doctor query skill completion; do
+for command in add list show edit link unlink remove recall accept dismiss review timeline claim finish reopen resolve project policy serve sync doctor query skill completion; do
     "$bin" "$command" --help >help
     "$bin" --root missing "$command" --help --json | jq -j .result | cmp - help
     grep -q "lorebin $command" help
@@ -917,7 +917,7 @@ mkdir batched
         (.timeline.actions[-1].data.files.shared | test("^[0-9a-f]{16}$")) and (.text | contains("Observed file") | not)
     ' >/dev/null
     draft=$("$bin" add "Checked draft" --type fact --file shared --file absent --verified now --draft)
-    submitted=$("$bin" draft --submit "$draft")
+    submitted=$("$bin" add "$draft")
     "$bin" show "$submitted" --full --json | jq -e '
         .result | (.checks[0].observed.files | map({(.path): .hash}) | add | has("absent") and .absent == null and (.shared | length == 16)) and
         (.timeline.actions[0].data.files | has("absent")) and (.text | contains("Observed file") | not)

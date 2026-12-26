@@ -181,6 +181,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     if (args.values.items.len == 0) return out.helpPage(help.overview);
     const first = args.take();
     if (eq(first, "report")) return invalid("Use 'lorebin add TITLE --claim CLAIM --check passed|failed' to save a result.", .{});
+    if (eq(first, "draft")) return invalid("Use 'lorebin add DRAFT' to publish a draft or 'lorebin remove DRAFT' to discard it.", .{});
     args.topic = if (eq(first, "--version")) .version else commands.parse(first) orelse
         return invalid("Unknown command '{s}'. Run 'lorebin --help' to see commands.", .{first});
     if (args.topic != .version) args.verb = first;
@@ -209,10 +210,12 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             .show
         else
             .set },
-        .draft => args.topic = .{ .draft = switch (try args.action(enum { submit, discard }, null)) {
-            .submit => .submit,
-            .discard => .discard,
-        } },
+        .add => if (args.draftRef("--inbox") != null) {
+            args.topic = .{ .draft = .submit };
+        },
+        .remove => if (args.draftRef(null)) |ref| {
+            if (Project.isId(ref[2..])) args.topic = .{ .draft = .discard };
+        },
         .list => args.topic = args.listCommand(),
         .show => args.topic = .{ .show = try args.action(commands.Show, .item) },
         .task => |action| if (action == .claim) {

@@ -136,7 +136,7 @@ pub fn publish(c: Session, out: Output, publication: Drafts.Publication, draft: 
     try out.printId(result.id.?);
 }
 
-fn draftId(c: Session, prefix: Str) !?Str {
+pub fn draftId(c: Session, prefix: Str) !?Str {
     return Drafts.resolve(c.state, prefix) catch |err| {
         if (err == error.Ambiguous) diagnostic(.red, "Multiple drafts match '{s}'. Use the full ID.", .{prefix});
         return err;

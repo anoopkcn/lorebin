@@ -68,7 +68,6 @@ pub const commands = struct {
         .{ .suggestion = .accept },
         .{ .suggestion = .dismiss },
         .review,
-        .{ .draft = .submit },
         .{ .task = .claim },
         .{ .task = .finish },
         .{ .task = .reopen },
@@ -164,12 +163,14 @@ pub const access = struct {
         @"add.claim",
         @"add.draft",
         @"add.inbox",
+        @"add.submit",
         @"add.to",
         edit,
         @"edit.draft",
         link,
         unlink,
         remove,
+        @"remove.draft",
         claim,
         @"claim.renew",
         @"claim.release",
@@ -204,8 +205,6 @@ pub const access = struct {
         @"policy.set",
         @"policy.grant",
         @"policy.revoke",
-        @"draft.submit",
-        @"draft.discard",
         @"skill.setup",
         @"skill.remove",
         serve,
@@ -275,7 +274,8 @@ pub const access = struct {
             .draft => |op| switch (op) {
                 .list => null,
                 .edit => unreachable,
-                inline else => |v| @field(Write, "draft." ++ @tagName(v)),
+                .submit => .@"add.submit",
+                .discard => .@"remove.draft",
             },
             .policy => |op| switch (op) {
                 .show => null,
@@ -326,6 +326,10 @@ pub const access = struct {
 pub fn invalid(comptime fmt: Str, values: anytype) error{UsageError} {
     diagnostic(.red, fmt, values);
     return error.UsageError;
+}
+
+pub fn isDraftRef(ref: Str) bool {
+    return mem.startsWith(u8, ref, "d-") and (Project.isId(ref[2..]) or Project.isIdPrefix(ref[2..]));
 }
 
 pub const Args = struct {
@@ -439,6 +443,18 @@ pub const Args = struct {
     pub fn hasValue(args: Args, flag: Str, value: Str) bool {
         const i = args.flagIndex(flag) orelse return false;
         return i + 1 < args.flag_end and eq(args.values.items[i + 1], value);
+    }
+
+    pub fn draftRef(args: Args, optional: ?Str) ?Str {
+        var found: ?Str = null;
+        for (args.values.items, 0..) |arg, i| {
+            if (i >= args.flag_end) return null;
+            if (optional) |flag| if (eq(arg, flag)) continue;
+            if (found != null) return null;
+            found = arg;
+        }
+        const ref = found orelse return null;
+        return if (isDraftRef(ref)) ref else null;
     }
 
     pub fn listCommand(args: *Args) Command {

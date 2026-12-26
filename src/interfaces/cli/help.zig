@@ -128,7 +128,7 @@ pub const overview =
     \\  edit        Update a memory, suggestion or draft
     \\  link        Connect two memories in the order you give them
     \\  unlink      Remove a link between memories
-    \\  remove      Remove an unreferenced record
+    \\  remove      Remove an unreferenced record or discard a draft
     \\  recall      Find memories, evidence and related suggestions
     \\
     \\Review:
@@ -136,7 +136,6 @@ pub const overview =
     \\  dismiss     Decline or withdraw a suggestion
     \\  review      Review a suggestion, a submitted task or Git changes
     \\  doctor      Check project memory for conflicts, broken links and stale evidence
-    \\  draft       Manage private drafts
     \\
     \\Work:
     \\  claim       Take a task or manage a claim
@@ -224,11 +223,11 @@ fn checkWidth(text: Str) !void {
 
 test "the menu highlights everyday commands and the reference covers every command" {
     @setEvalBranchQuota(500000);
-    try std.testing.expectEqual(26, commands.public_commands.len);
+    try std.testing.expectEqual(25, commands.public_commands.len);
     inline for (commands.public_commands) |cmd| {
         const name = comptime cmd.path();
         const featured = switch (cmd) {
-            .add, .list, .show, .edit, .link, .unlink, .recall, .suggestion, .review, .doctor, .draft, .timeline, .task, .remove => true,
+            .add, .list, .show, .edit, .link, .unlink, .recall, .suggestion, .review, .doctor, .timeline, .task, .remove => true,
             else => false,
         };
         try std.testing.expectEqual(@as(usize, @intFromBool(featured)), mem.count(u8, overview, "\n  " ++ name ++ "  "));
@@ -578,11 +577,6 @@ pub fn command(cmd: Command) Page {
         .task => |a| taskAction(a),
         .suggestion => |a| suggestionAction(a),
         .project => project,
-        .draft => page("Submit or discard a private draft.", "draft", &.{
-            .{ "--submit ID", "Publish a draft against its original revision" },
-            .{ "--inbox", "Submit a new draft as a suggestion" },
-            .{ "--discard ID", "Delete a private draft" },
-        }, "Use 'list --drafts' to see drafts and 'edit ID' to update a title or body."),
         .policy => page("Show automation rules and access grants or change one setting.", "policy", &.{
             .{ "--acceptance " ++ choices(lorebin.storage.State.Acceptance, "|"), "Set how suggestions are accepted" },
             .{ "--from NAME", "Accept automatically only from this sender" },
@@ -728,7 +722,7 @@ pub fn command(cmd: Command) Page {
             \\  source <(lorebin completion zsh)
             \\  lorebin completion fish | source
         ),
-        .version => unreachable,
+        .draft, .version => unreachable,
         .help => page("Discover commands or inspect one command.", "help [COMMAND]", &.{},
             \\Use --json for command effects, options and examples.
             \\Set LOREBIN_READ_ONLY=1 to reject writes for the whole session.
@@ -829,7 +823,7 @@ pub fn command(cmd: Command) Page {
             \\  lorebin recall --line src/net.zig:24
             \\  lorebin recall sender.batch_size --context driver=2
         ),
-        .add => sharedPage(&.{ .creation, .verification }, "Create a memory. The default type is task.", "add TITLE", &([_]Option{
+        .add => sharedPage(&.{ .creation, .verification }, "Create a memory. The default type is task.", "add TITLE | DRAFT", &([_]Option{
             .{ "--type TYPE", choices(Record.Kind, ", ") },
         } ++ work ++ task ++ note ++ knowledge),
             \\By default, add opens a task. A claim, metric, command or producer
@@ -838,6 +832,11 @@ pub fn command(cmd: Command) Page {
             \\While working on a task, pass your claim ID with --claim for each
             \\memory you save, and use --link for others it relates to. Lorebin
             \\cites the task as a source. Only a note can record a --check.
+            \\
+            \\With --draft, a memory stays in this checkout. Find its ID with
+            \\'list --drafts' and publish it with 'add DRAFT'. Add --inbox to send
+            \\a new draft as a suggestion. Publishing a drafted edit updates the
+            \\original record and stops if that record has changed.
             \\
             \\Use --inbox for approval before work can start or knowledge takes
             \\effect. Use --review for approval before a task can finish. With
@@ -865,6 +864,7 @@ pub fn command(cmd: Command) Page {
             \\  lorebin add "Fix the retry logic" --slug retry-fix --review both
             \\  lorebin add "Update documentation" --requires retry-fix
             \\  lorebin add "Investigate timeouts" --inbox
+            \\  lorebin add d-0123456789ab --inbox
             \\  lorebin add "Import tests pass" --claim c-0123456789ab --check passed
             \\  lorebin add "Imports drop row 1,001" --type fact --claim c-0123456789ab
             \\  lorebin add "Retries cause delays" --type fact --evidence "Replay took 8s."
@@ -991,11 +991,12 @@ pub fn command(cmd: Command) Page {
             \\  lorebin edit fix-cache --append Findings --message "The cache was stale."
             \\  lorebin edit fix-cache --verified now --tool zig=0.17.1 --input build.zig
         ),
-        .remove => page("Remove an unreferenced record from the current view.", "remove ID", &.{
+        .remove => page("Remove an unreferenced record or discard a private draft.", "remove ID", &.{
             .{ "--dry-run", "Show what would be removed and any blockers" },
             .{ "--revision HASH", "Require the revision from the preview or show --json" },
         },
             \\Use a full ID, a unique prefix or a slug. Use --root DIR to select a checkout.
+            \\To discard a draft, use its full ID with no other options.
             \\
             \\Removal stops if the directory contains attachments or if another local
             \\record or source file mentions the full record ID.
@@ -1165,7 +1166,7 @@ pub const discovery = struct {
                 else => &.{ "claim", "timeline", "finish" },
             },
             .timeline => &.{ "show", "claim", "add" },
-            .review, .suggestion, .draft => &.{ "list", "show", "add" },
+            .review, .suggestion => &.{ "list", "show", "add" },
             .project => &.{ "policy", "doctor" },
             .policy, .serve, .sync => &.{ "project", "doctor" },
             .help, .version, .completion, .skill => &.{ "list", "recall" },

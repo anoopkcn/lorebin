@@ -300,6 +300,7 @@ pub fn createEntry(init: std.process.Init, args: *Args, project: Project, out: O
             return invalid("Use 'add TITLE --to PROJECT' with one --source and a message.", .{});
     }
     const title = try args.one();
+    if (args.flag_end > 0 and arguments.isDraftRef(title)) return invalid("'{s}' looks like a draft ID. Publish a draft with 'add DRAFT' and no option except --inbox. To use it as a title, put -- before it.", .{title});
     const here = project.id;
     const recipient = if (target) |name| blk: {
         if (Project.isProjectId(name)) break :blk name;
@@ -401,10 +402,14 @@ pub fn runRemove(args: *Args, refs: *Registry.References, out: Output) !void {
     const revision = try args.once("--revision");
     const ref = try args.one();
     if (Project.isProjectId(ref) or Project.isSuggestionId(ref) or mem.findScalar(u8, ref, '/') != null) return error.RecordOnly;
-    const item = try Session.resolveItem(refs.local, refs.registry, .{ .ref = ref });
-    if (item != .record) return error.RecordOnly;
     const client = try Session.from(refs.init, refs.local, args.*);
     defer client.close();
+    if (arguments.isDraftRef(ref)) {
+        if (Project.isId(ref[2..])) return invalid("Use 'show {s}' to read this draft or 'remove {s}' with no other options to discard it.", .{ ref, ref });
+        if (try client.sessionItemId(ref, true)) |id| return invalid("Use the full ID to discard this draft: lorebin remove {s}", .{id});
+    }
+    const item = try Session.resolveItem(refs.local, refs.registry, .{ .ref = ref });
+    if (item != .record) return error.RecordOnly;
     const result = try client.mutate(.{ .remove = .{ .ref = ref, .id = item.record, .revision = lorebin.commands.revision(revision) orelse (try refs.local.read(item.record)).recordRevision(), .dry_run = dry_run } });
     const report = result.removal.?;
     if (out.json) {

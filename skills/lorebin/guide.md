@@ -88,7 +88,7 @@ For a setting that `resolve` should return, include `--subject NAME` and `--data
 
 Verify each write with `show` and cite its ID. Identify pending suggestions by their `s-` IDs. Use `list --inbox` for open tasks and incoming suggestions or `list --inbox --status pending` for pending suggestions alone. In a shared project, use `list --outbox` for suggestions you sent.
 
-Use `--draft` only when authorized to save privately in this checkout, such as while the shared host is offline. A draft stays local until submitted. Submit it only when authorized to share it.
+Use `--draft` only when authorized to save privately in this checkout, such as while the shared host is offline. A draft stays local until published. When authorized to share it, publish it with `add DRAFT` or send a new draft for approval with `add DRAFT --inbox`. Find `DRAFT` with `list --drafts`.
 
 ## Queue
 

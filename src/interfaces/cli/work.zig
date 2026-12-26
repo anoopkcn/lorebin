@@ -441,7 +441,12 @@ pub fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) 
             return listing.listDrafts(c, out, limit);
         }
         const inbox = sub == .submit and args.remove("--inbox") != null;
-        return c.drafts(out, sub, try args.one(), null, null, inbox);
+        const ref = try args.one();
+        const id = try c.draftId(ref) orelse {
+            if (Project.isId(ref[2..])) return error.MissingRecord;
+            return invalid("No draft matches '{s}'. Check 'lorebin list --drafts'. To use it as a title, put -- before it.", .{ref});
+        };
+        return c.drafts(out, sub, id, null, null, inbox);
     }
     if (cmd == .suggestion) {
         const dry = args.remove("--dry-run") != null;

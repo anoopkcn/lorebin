@@ -50,15 +50,20 @@ reject 2 local_bin list --records --ready
 reject 2 local_bin project acceptance
 reject 2 local_bin add "Retired flag" --propose
 reject 2 local_bin list --proposals
-reject 2 local_bin draft --submit id --propose
 reject 2 local_bin add "Retired flag" --suggest
 reject 2 local_bin report c-0123456789ab --check passed
 grep -Fq 'lorebin add TITLE --claim CLAIM' err
 reject 2 local_bin add "Retired flag" --check
 grep -Fq -- '--unique' err
 reject 2 local_bin add "Wrong destination" --outbox
-reject 2 local_bin draft --submit id --suggest
-reject 2 local_bin draft --submit id --outbox
+reject 2 local_bin draft --submit d-0123456789ab
+grep -Fq 'lorebin add DRAFT' err
+reject 3 local_bin add d-0123456789ab
+reject 3 local_bin remove d-0123456789ab
+reject 2 local_bin add d-cafe
+grep -Fq -- '--drafts' err
+reject 2 local_bin add d-cafe --type fact
+test -z "$(local_bin list --all --quiet)"
 for flag in --suggestions --sent --both; do
     reject 2 local_bin list "$flag"
 done
@@ -83,7 +88,6 @@ reject 2 local_bin project --join host --leave
 reject 2 local_bin project --init --fork
 reject 2 local_bin project --list --connections
 reject 2 local_bin skill --setup --remove
-reject 2 local_bin draft --submit id --discard id
 t=$(local_bin add "First task" --require-check --tag test --request-id create)
 test "$t" = "$(local_bin add "First task" --require-check --tag test --request-id create)"
 reject 5 local_bin add "Different" --request-id create
@@ -189,9 +193,28 @@ test "$t" = "$(local_bin reopen "$t" --request-id reopen)"
 reject 4 local_bin claim "$other"
 private=$(local_bin edit "$other" --title "Private" --draft)
 local_bin edit "$other" --title "Newer" >/dev/null
-reject 5 local_bin draft --submit "$private"
+reject 5 local_bin add "$private"
 local_bin show "$private" --json | jq -e '.result.title == "Private"' >/dev/null
-local_bin draft --discard "$private" >/dev/null
+reject 2 local_bin remove "$private" --dry-run
+reject 2 local_bin remove "${private%????}"
+grep -Fq "lorebin remove $private" err
+test "$private" = "$(local_bin list --drafts --quiet)"
+reject 4 env LOREBIN_ALLOW_WRITES=remove "$bin" --root local remove "$private"
+test "$private" = "$(LOREBIN_ALLOW_WRITES=remove.draft local_bin remove "$private")"
+test -z "$(local_bin list --drafts --quiet)"
+titled=$(local_bin add --type fact -- d-cafe)
+private=$(local_bin edit "$titled" --title "Revised title" --draft)
+for form in "$private" "--inbox $private" "$private --inbox"; do
+    reject 4 env LOREBIN_ALLOW_WRITES=add,add.draft,add.inbox,edit "$bin" --root local add $form
+done
+reject 2 local_bin add "$private" --tag extra
+reject 2 local_bin add "$private" --inbox
+local_bin show "$titled" --json | jq -e '.result.record.title == "d-cafe"' >/dev/null
+test "$titled" = "$(LOREBIN_ALLOW_WRITES=add.submit local_bin add "${private%????}")"
+local_bin show "$titled" --json | jq -e '.result.record.title == "Revised title"' >/dev/null
+test -z "$(local_bin list --drafts --quiet)"
+reject 3 local_bin add "$private"
+local_bin remove "$titled" >/dev/null
 retired=$(local_bin add --type fact "Saved revision")
 saved=$(local_bin show "$retired" --history --quiet)
 local_bin show "$retired" --format markdown >before
@@ -214,7 +237,7 @@ test "$suggestion" = "$(local_bin accept --automatic --dry-run --quiet)"
 local_bin accept --automatic >/dev/null
 test -z "$(local_bin list --inbox --status pending --quiet)"
 draft=$(local_bin add "Review locally" --draft --metric count=1)
-suggestion=$(local_bin draft --submit "$draft" --inbox)
+suggestion=$(local_bin add "$draft" --inbox)
 test "$suggestion" = "$(local_bin list --inbox --status pending --quiet)"
 local_bin dismiss "$suggestion" >/dev/null
 measurement() {
@@ -444,7 +467,7 @@ reject 2 west edit "$prefix"
 grep -q 'standalone' err
 reject 2 east edit "$suggestion"
 reader list --all --json | jq -e '.result | .drafts == [] and .suggestions == [] and .records != []' >/dev/null
-east draft --discard "$private" >/dev/null
+east remove "$private" >/dev/null
 test "$later" = "$(west list --inbox --limit 1 --quiet)"
 test "$suggestion" = "$(west list --inbox --reverse --limit 1 --quiet)"
 east dismiss "$later" --withdraw >/dev/null
@@ -482,13 +505,13 @@ reject 1 reader show "$task"
 reject 1 east claim
 draft=$(east add "Offline draft" --metric offline=1 --draft)
 east edit "$draft" --title "Offline observation" >/dev/null
-reject 1 east draft --submit "$draft" --inbox
+reject 1 east add "$draft" --inbox
 test "$draft" = "$(east list --drafts --quiet)"
 start --restore
 reject 5 east claim --request-id a
 east sync >/dev/null
 reject 5 east claim --request-id a
-east draft --submit "$draft" --inbox >/dev/null
+east add "$draft" --inbox >/dev/null
 test -z "$(east list --drafts --quiet)"
 host policy --revoke alpha >/dev/null
 reject 1 east sync

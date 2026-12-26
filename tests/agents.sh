@@ -31,7 +31,7 @@ no_commands() {
 }
 
 "$bin" help --json >"$tmp/help"
-jq -e '.result.commands | (length == 26 and (map(.command) | unique | length) == 26)
+jq -e '.result.commands | (length == 25 and (map(.command) | unique | length) == 25)
     and all(.[]; .purpose != "" and (.effect == "read" or .effect == "mixed" or .effect == "write"))' "$tmp/help" >/dev/null
 jq -r '.result.commands[].command' "$tmp/help" | while read -r command; do
     "$bin" help "$command" --json | jq -e --arg command "$command" --slurpfile menu "$tmp/help" '
@@ -45,7 +45,8 @@ jq -r '.result.commands[].command' "$tmp/help" | while read -r command; do
 done
 "$bin" help claim --json | jq -e '.result | .requires.role == "worker" and .retryable and .effect == "write" and (.examples | length > 0)' >/dev/null
 "$bin" help show --json | jq -e '.result.views | any(.flag == "--trace" and (.options | any(.syntax == "--depth N")))' >/dev/null
-"$bin" help draft --json | jq -e '.result.write_operations == ["draft.submit","draft.discard"]' >/dev/null
+"$bin" help add --json | jq -e '.result.write_operations | contains(["add.claim","add.draft","add.submit"])' >/dev/null
+"$bin" help remove --json | jq -e '.result.write_operations == ["remove","remove.draft"]' >/dev/null
 failure 2 InvalidInput help nonexistent
 failure 4 ReadOnly project --init --read-only
 test ! -e .lorebin
@@ -74,7 +75,8 @@ done
 failure 4 ReadOnly claim "$task" --renew
 failure 4 ReadOnly claim "$task" --release
 failure 4 ReadOnly add 'Private' --draft
-failure 4 ReadOnly draft --discard d-0123456789ab
+failure 4 ReadOnly remove d-0123456789ab
+failure 4 ReadOnly add d-0123456789ab
 failure 4 ReadOnly project --join invalid
 failure 4 ReadOnly project --scope global
 failure 4 ReadOnly project --discover .

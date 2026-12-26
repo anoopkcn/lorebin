@@ -600,11 +600,11 @@ The first patch dropped row 1,001.</code></pre>
         </tbody>
       </table>
       <h3 id="offline">Work offline</h3>
-      <p>A joined checkout needs the host for live claims and shared writes. A draft stays in the current checkout until you submit it. While disconnected, save new work locally. When the host is available, submit the draft ID from the list for review.</p>
+      <p>A joined checkout needs the host for live claims and shared writes. A draft stays in the current checkout until you publish it. While disconnected, save new work locally. When the host is available, use the draft ID from the list to send it for review. Omit <code>--inbox</code> to publish it directly, or use <code>lorebin remove DRAFT</code> to discard it.</p>
       <pre class="commands"><code><b>lorebin</b> add <span class="string">"Retest on Windows"</span> <span class="option">--draft</span>
 <b>lorebin</b> list <span class="option">--drafts</span></code></pre>
-      <pre class="commands"><code><b>lorebin</b> draft <span class="option">--submit</span> <var>DRAFT</var> <span class="option">--inbox</span></code></pre>
-      <p>When you join a host, Lorebin also saves local records that differ from the host's copies as drafts. Check <code>lorebin list --drafts</code> for unpublished work. If the record changes on the host after you draft an edit, submission stops and keeps your draft.</p>
+      <pre class="commands"><code><b>lorebin</b> add <var>DRAFT</var> <span class="option">--inbox</span></code></pre>
+      <p>When you join a host, Lorebin also saves local records that differ from the host's copies as drafts. Check <code>lorebin list --drafts</code> for unpublished work. If the record changes on the host after you draft an edit, publishing stops and keeps your draft.</p>
       <p><code>lorebin sync</code> refreshes your snapshot. Use <code>project --leave</code> to leave the host and keep your drafts. To back up the host, stop the service and copy all of <code>.lorebin/</code>. After restoring a backup, start the service once with <code>serve --restore</code> to invalidate old claims.</p>
 
       <h2 id="connect">Connect projects</h2>
@@ -655,9 +655,9 @@ The first patch dropped row 1,001.</code></pre>
         <tbody>
           <tr><th scope="row"><a href="#start">Set up</a></th><td><code>project</code> initializes, connects or joins a project. <code>skill</code> prints the guide and manages agent installations. <code>completion</code> prints a shell completion script.</td></tr>
           <tr><th scope="row"><a href="#find">Find records</a></th><td><code>list</code> browses items. <code>recall</code> finds evidence, matching records and related suggestions. <code>show</code> opens an item or traces its links. <code>resolve</code> selects an approved setting.</td></tr>
-          <tr><th scope="row"><a href="#record-types">Write records</a></th><td><code>add</code> creates a record or suggestion. <code>edit</code> changes an item. <code>link</code> and <code>unlink</code> update relations. Use <code>remove ID --dry-run</code> to check references before removing a record.</td></tr>
+          <tr><th scope="row"><a href="#record-types">Write records</a></th><td><code>add</code> creates a record, suggestion or draft and publishes drafts. <code>edit</code> changes an item. <code>link</code> and <code>unlink</code> update relations. Use <code>remove ID --dry-run</code> to check references before removing a record.</td></tr>
           <tr><th scope="row"><a href="#tasks">Track work</a></th><td><code>claim</code> takes, renews or releases work. <code>add --claim</code> saves results. <code>finish</code> ends a claim and <code>reopen</code> returns a closed task to the queue.</td></tr>
-          <tr><th scope="row"><a href="#suggestions">Review work</a></th><td><code>review</code> handles feedback and Git diffs. <code>accept</code> approves a suggestion or submission. <code>dismiss</code> declines or withdraws a suggestion. <code>draft</code> submits or discards private work.</td></tr>
+          <tr><th scope="row"><a href="#suggestions">Review work</a></th><td><code>review</code> handles feedback and Git diffs. <code>accept</code> approves a suggestion or submission. <code>dismiss</code> declines or withdraws a suggestion.</td></tr>
           <tr><th scope="row"><a href="#timeline">Check records</a></th><td><code>timeline</code> manages checks. <code>doctor</code> inspects records for problems. <code>sync</code> refreshes the index or a joined snapshot. <code>query</code> runs read-only SQL.</td></tr>
           <tr><th scope="row"><a href="#shared">Host a project</a></th><td><code>serve</code> starts the service. <code>policy</code> controls access and suggestion acceptance.</td></tr>
         </tbody>
