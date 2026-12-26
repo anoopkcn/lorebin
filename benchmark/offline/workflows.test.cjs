@@ -24,6 +24,15 @@ test('the workflow runner rejects external commands, paths and editors',()=>{
   for (const flag of ['--setup','--remove','--force','--hook']) assert(!permitted(['lorebin','skill',flag]))
 })
 
+test('a read-only flag may come before the command',()=>{
+  scenario('readonly',(f,cli)=>{
+    assert.equal(cli('--read-only','recall','import skips final row').status,0)
+    assert.deepEqual(f.events.at(-1).args.slice(0,3),['lorebin','recall','--read-only'])
+    assert.notEqual(cli('--read-only','unknown').status,0)
+    return ''
+  })
+})
+
 test('paired comparisons change only the guide and keep new prompts separate on resume',()=>{
   const jobs = options=>plan({repeats:'1',...options},'old','new','build')
   const original = jobs({paired:true,repeats:'2'})

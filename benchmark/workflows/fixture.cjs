@@ -149,7 +149,8 @@ function fixture(bin,id) {
   const seen = (verb,flag) => events.some(({args,status})=>status === 0 && args[1] === verb && (!flag || args.includes(flag)))
   const original = checked(['show',record,'--format','markdown'])
   function step(input) {
-    const args = Array.isArray(input) && input.every(x=>typeof x === 'string') ? input : []
+    let args = Array.isArray(input) && input.every(x=>typeof x === 'string') ? input : []
+    if (args[1] === '--read-only' && args.length > 2) args = [args[0],args[2],args[1],...args.slice(3)]
     if (args[0] === 'done') {
       final = args.slice(1).join(' ')
       return true
