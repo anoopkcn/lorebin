@@ -17,8 +17,9 @@ function showActiveLink() {
   if (bottom > box.bottom - padding) {
     menu.scrollTop += bottom - box.bottom + padding;
   } else if (top < box.top + padding) {
-    const group = active.previousElementSibling;
-    const start = group?.matches("p") ? group.getBoundingClientRect().top : top;
+    const item = active.parentElement;
+    const group = item.parentElement.previousElementSibling;
+    const start = group && !item.previousElementSibling ? group.getBoundingClientRect().top : top;
     menu.scrollTop += start - box.top - padding;
   }
 }

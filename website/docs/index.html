@@ -27,68 +27,94 @@
     <details class="contents" open>
       <summary>Contents<span></span></summary>
       <nav aria-label="Documentation">
-        <p>How Lorebin works</p>
-        <a href="#overview">Overview</a>
-        <a href="#record-types">Memory types</a>
-        <a href="#protocol">Temporal Memory Protocol</a>
-        <a href="#relations">Relations</a>
-
-        <p>Try it</p>
-        <a href="#install">Install</a>
-        <a href="#start">Start a project</a>
-        <a href="#save">Link four memories</a>
-        <a href="#trace">Trace a decision</a>
-
-        <p>Work with records</p>
-        <a href="#find">Recall records and evidence</a>
-        <a href="#decisions">Apply a rule</a>
-        <a href="#tasks">Track a task</a>
-        <a href="#before-change">Review code changes</a>
-        <a href="#retest">Check the evidence</a>
-        <a href="#timeline">Plan a check</a>
-        <a href="#assess">Assess a fact</a>
-
-        <p>Collaborate</p>
-        <a href="#agents">Coding agents</a>
-        <a href="#git">Share records with Git</a>
-        <a href="#shared">Share a task queue</a>
-        <a href="#connect">Connect projects</a>
-        <a href="#suggestions">Review suggestions</a>
-
-        <p>Reference</p>
-        <a href="#commands">Commands</a>
-        <a href="#scripts">Scripts</a>
-        <a href="#files">Files and names</a>
+        <ul>
+          <li>
+            <a href="#protocol">Temporal Memory Protocol</a>
+            <ul>
+              <li><a href="#overview">How Lorebin works</a></li>
+              <li><a href="#record-types">Memory types</a></li>
+              <li><a href="#relations">Relations</a></li>
+            </ul>
+          </li>
+          <li>
+            <p>Get started</p>
+            <ul>
+              <li><a href="#install">Install</a></li>
+              <li><a href="#start">Start a project</a></li>
+            </ul>
+          </li>
+          <li>
+            <a href="#walkthrough">Example: CSV importer</a>
+            <ul>
+              <li><a href="#save">Link four memories</a></li>
+              <li><a href="#trace">Trace a decision</a></li>
+              <li><a href="#batch-size">Set a smaller batch size</a></li>
+              <li><a href="#import-fix">Fix the importer</a></li>
+              <li><a href="#upgrade">Retest after an upgrade</a></li>
+            </ul>
+          </li>
+          <li>
+            <p>Work with records</p>
+            <ul>
+              <li><a href="#find">Recall records and evidence</a></li>
+              <li><a href="#links">Follow and edit links</a></li>
+              <li><a href="#decisions">Apply a rule</a></li>
+              <li><a href="#tasks">Track a task</a></li>
+              <li><a href="#before-change">Review code changes</a></li>
+              <li><a href="#retest">Check the evidence</a></li>
+              <li><a href="#timeline">Plan a check</a></li>
+              <li><a href="#assess">Assess a fact</a></li>
+            </ul>
+          </li>
+          <li>
+            <p>Collaborate</p>
+            <ul>
+              <li><a href="#agents">Coding agents</a></li>
+              <li><a href="#git">Share records with Git</a></li>
+              <li><a href="#shared">Share a task queue</a></li>
+              <li><a href="#connect">Connect projects</a></li>
+              <li><a href="#suggestions">Review suggestions</a></li>
+            </ul>
+          </li>
+          <li>
+            <p>Reference</p>
+            <ul>
+              <li><a href="#commands">Commands</a></li>
+              <li><a href="#scripts">Scripts</a></li>
+              <li><a href="#files">Files and names</a></li>
+            </ul>
+          </li>
+        </ul>
       </nav>
     </details>
     <article id="getting-started">
-      <h1 id="overview">How <em>Lorebin</em> works</h1>
-      <p>Lorebin keeps a searchable record of what your team learned, what it decided and what still needs doing. You and your coding agents use the same command-line tool. Each record is a Markdown file in <code>.lorebin/</code>, so you can work offline and share the files with Git.</p>
-      <p>Suppose you find a limit of 1,000 rows in a CSV importer. Before raising it, you want to know why the team chose that number, what they measured and which work depends on it. This guide shows how to save enough information to answer those questions in a later session.</p>
-      <p><a href="#install">Install Lorebin</a> and <a href="#start">start a project</a> in an empty folder to try the example. If your project already has records, start with <a href="#find">recall records and evidence</a>.</p>
-
-      <h2 id="record-types">Memory types</h2>
-      <p>Each record holds one <strong>memory</strong> and its <strong>timeline</strong>. The type tells readers how to interpret the memory. The timeline shows when someone created, edited or checked it and which checks are still due.</p>
-      <table class="types">
-        <thead><tr><th scope="col">Type</th><th scope="col">What to save</th><th scope="col">CSV import example</th></tr></thead>
-        <tbody>
-          <tr><th scope="row"><code>note</code></th><td>One observation, run or measurement</td><td>Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.</td></tr>
-          <tr><th scope="row"><code>fact</code></th><td>A claim or limit you can test</td><td>A batch of 2,000 rows exceeds the worker's 256 MiB budget.</td></tr>
-          <tr><th scope="row"><code>rule</code></th><td>A choice the project approved and the reason for it</td><td>Limit batches to 1,000 rows, the largest tested size that fit.</td></tr>
-          <tr><th scope="row"><code>task</code></th><td>Work someone can claim and finish</td><td>Split large imports and test the first row of the next batch.</td></tr>
-        </tbody>
-      </table>
-      <p>Keep the measurement separate from the decision. If the worker gets more memory, the old test still tells you what happened. You can revisit the conclusion and change the rule without rewriting the test result.</p>
-      <p>Choose the type with <code>add --type</code>. If you omit it, a metric, command or producer implies a note. Otherwise Lorebin opens a task. Only tasks have an open or closed status.</p>
+      <h1>Lorebin <em>documentation</em></h1>
+      <p>Lorebin keeps a record of what your team learned, what it decided and what still needs doing. You and your coding agents can search those records offline and share them with Git.</p>
+      <p><a href="#install">Install Lorebin</a> and try the <a href="#walkthrough">CSV importer example</a>, or <a href="#find">search an existing project</a>.</p>
 
       <h2 id="protocol">Temporal Memory Protocol</h2>
-      <p>Lorebin implements the <a href="https://github.com/anoopkcn/temporal-memory-protocol/blob/db25a227a9e7b9f4b3aab51ae83c436012cbeabe/SPECIFICATION.md">Temporal Memory Protocol (TMP)</a>. The protocol defines how tools interpret changes to project memories. A corrected test result can change which evidence supports the batch limit. The limit stays in force until someone with authority changes the rule.</p>
-      <p>Each record has a permanent ID. Its <strong>revision</strong> changes with every saved edit. Its <strong>statement</strong> identifies what it says. Adding a tag preserves the statement. Changing the budget from 256 to 512 MiB creates a new statement. Plans and <a href="#assess">assessments</a> stay with the statement they concern.</p>
-      <p>Lorebin evaluates evidence, <a href="#decisions">rules</a> and <a href="#task-result">task outcomes</a> for the current project. You can inspect a record's timeline or <a href="#citations">read an earlier revision</a>. A saved revision shows which tasks a record required. It cannot tell you whether those tasks were complete at the time.</p>
+      <p>The <a href="https://github.com/anoopkcn/temporal-memory-protocol/blob/db25a227a9e7b9f4b3aab51ae83c436012cbeabe/SPECIFICATION.md">Temporal Memory Protocol (TMP)</a> defines how tools interpret project memories as they change over time. Each memory has a type and a timeline. Relations connect decisions to the evidence behind them and the work that depends on them.</p>
 
-      <h2 id="relations">Relations</h2>
-      <p>A relation is a link you can read as a sentence. In <code>lorebin link SOURCE TARGET</code>, the first memory is the subject of that sentence. Lorebin chooses the verb from the two types.</p>
-      <p>Read across the source row to the target column to find the default verb for any pair of types.</p>
+      <h3 id="overview">How Lorebin works</h3>
+      <p>Lorebin is a command-line tool that implements TMP. It stores each memory and its timeline in a Markdown file under <code>.lorebin/</code> in your project. The timeline records edits, checks and decisions about the memory.</p>
+      <p>A record keeps its ID across edits. Each saved edit creates a new <strong>revision</strong>. The <strong>statement</strong> tracks what the record says. Adding a tag preserves the statement. Changing a claim creates a new statement, so plans and <a href="#assess">assessments</a> stay with the claim they concern.</p>
+      <p>Lorebin evaluates evidence, <a href="#decisions">rules</a> and <a href="#task-result">task outcomes</a> against the current project. An <a href="#citations">earlier revision</a> shows which prerequisites a task listed at the time. To check when each prerequisite was completed, read its own timeline.</p>
+
+      <h3 id="record-types">Memory types</h3>
+      <p>Choose a type based on what you want to save. Keeping observations and conclusions separate lets you revise a claim without rewriting the original measurement. An approved rule stays in force until someone with authority changes it.</p>
+      <table class="types">
+        <thead><tr><th scope="col">Type</th><th scope="col">What to save</th></tr></thead>
+        <tbody>
+          <tr><th scope="row"><code>note</code></th><td>One observation, run or measurement and the conditions at the time.</td></tr>
+          <tr><th scope="row"><code>fact</code></th><td>A claim or limit you can test, the evidence for it and where it applies.</td></tr>
+          <tr><th scope="row"><code>rule</code></th><td>A decision the project has approved and the reason for it.</td></tr>
+          <tr><th scope="row"><code>task</code></th><td>Work someone can claim and finish, with a concrete next step.</td></tr>
+        </tbody>
+      </table>
+      <p>Set the type with <code>lorebin add --type</code>. If you omit it, a metric, command or producer implies a note. Otherwise Lorebin opens a task. Only tasks have an open or closed status.</p>
+
+      <h3 id="relations">Relations</h3>
+      <p>Read a relation as a sentence. In <code>lorebin link SOURCE TARGET</code>, the source is the subject and the target is the object. Lorebin picks the verb where the source row meets the target column.</p>
       <div class="matrix" role="region" aria-label="Default relation verbs by source and target type" tabindex="0">
         <table>
           <thead><tr><th scope="col">From / To</th><th scope="col">Rule</th><th scope="col">Task</th><th scope="col">Fact</th><th scope="col">Note</th></tr></thead>
@@ -124,8 +150,8 @@
           </tbody>
         </table>
       </div>
-      <p>A rule that <strong>assumes</strong> a fact depends on it. Reversing the order says the fact <strong>informs</strong> the rule, which means the team considered it when deciding. You can <a href="#trace">follow one link in both directions</a>.</p>
-      <h3 id="same-type">Linking two memories of the same type</h3>
+      <p>Direction matters. A rule <strong>assumes</strong> a fact when it depends on that fact. A fact <strong>informs</strong> a rule when the team considered it in making the decision. You can <a href="#links">trace a link in either direction</a> without adding a second link.</p>
+      <h4 id="same-type">Linking two memories of the same type</h4>
       <ul>
         <li>A task <strong>requires</strong> another task when it must wait for that task to complete. A cancelled task or an imported closure with an unknown result leaves the prerequisite unsatisfied. Lorebin rejects cycles.</li>
         <li>A rule <strong>extends</strong> another rule by adding to it. If it covers the same subject under narrower conditions, it <a href="#resolve">takes precedence</a> when those conditions match. Otherwise both rules apply. Two rules cannot extend each other.</li>
@@ -133,8 +159,8 @@
         <li>A note <strong>revisits</strong> another note by observing the same thing again, whether or not the results agree.</li>
       </ul>
       <p>If two memories only share a topic, give them a common <code>--subject</code> or tag.</p>
-      <h3 id="explicit-relations">Refine a link</h3>
-      <p>Properties belong to a typed link. For example, <code>link batch-limit memory-budget --constraint</code> marks the fact as a limit the rule must respect. When creating the rule with <code>add</code>, use <code>--constraint memory-budget</code>.</p>
+      <h4 id="explicit-relations">Refine a link</h4>
+      <p>Properties add detail to a relation. Use <code>link RULE FACT --constraint</code> to mark a limit the rule must respect. When creating the rule with <code>add</code>, use <code>--constraint FACT</code>.</p>
       <p>Use <code>link FACT OTHER_FACT --contradicts</code> for a conflict visible from either fact. Use <code>--supersedes</code> for a <a href="#decision-history">replacement</a>. If one fact both contradicts and replaces another fact, use both flags on the same <code>qualifies</code> link. Use the same flags with <code>unlink</code> to clear those properties and keep the link.</p>
       <p>Use <code>link NOTE FACT@STATEMENT</code> when a note supports a specific statement of the fact. Tags, slugs and verification checks preserve the statement. You can also name a source with <code>source</code>, cite evidence with <a href="#citations"><code>based-on</code></a> or identify the original record you adapted with <code>derived-from</code>. These references are separate from typed relations.</p>
 
@@ -161,27 +187,32 @@
       </details>
 
       <h2 id="start">Start a project</h2>
-      <p>Run this once at the project root. For the walkthrough, use an empty folder so the sample data stays separate from your work.</p>
+      <p>Run this once in the root of a new project.</p>
       <pre class="commands"><code><b>lorebin</b> project <span class="option">--init</span></code></pre>
       <p>If you cloned a project that already contains <code>.lorebin/</code>, run <code>lorebin sync</code> to build its search index. Run <code>lorebin list</code> to see open tasks and incoming suggestions.</p>
 
-      <h2 id="save">Link four memories</h2>
-      <p>First, <a href="#start">initialize an empty project</a> if you have not already done so.</p>
-      <p>These are the sample measurements from the <a href="../#demo">Quick demo</a>. Run the blocks in order. Each <code>add</code> prints a permanent ID. Yours will differ, so the commands use short names called <strong>slugs</strong>. You can use a slug, a full ID or a unique ID prefix to select a local record.</p>
-      <h3 id="note">Save the test as a note</h3>
-      <p>Start with the two peaks you observed. Include the input sizes and units so someone else can compare the results.</p>
+      <h2 id="walkthrough">Example: CSV importer</h2>
+      <p>We'll use a simple CSV importer to see how Lorebin preserves the reasoning behind a coding decision.</p>
+      <p>Imagine you've just taken over the importer. As you read the code, you notice that it splits each file into batches of 1,000 rows. Why did the developer or coding agent who wrote it choose that number? What would happen if you doubled it?</p>
+      <p>First, you'll use Lorebin to record the original team's test results and the decision they made. Then, as the new maintainer, you'll trace the limit back to those results and check whether it still makes sense after a library upgrade.</p>
+      <p>This walkthrough uses the sample measurements from the <a href="../#demo">homepage demo</a>. A few steps use <code>jq</code> to inspect JSON output.</p>
+
+      <h3 id="save">Link four memories</h3>
+      <p><a href="#start">Start a project in an empty folder</a> to keep the sample records separate from your work. Run the commands in order. Each <code>add</code> prints a permanent ID. Yours will differ, so the commands use short names called <a href="#names">slugs</a>.</p>
+      <h4 id="note">Save the test as a note</h4>
+      <p>The worker has a 256 MiB memory budget. Record peak memory for both batch sizes so someone else can compare the results.</p>
       <pre class="commands"><code><b>lorebin</b> add <span class="string">"CSV batch test"</span> <span class="option">--type</span> note <span class="option">--slug</span> <var>batch-test</var> \
   <span class="option">--message</span> <span class="string">"Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000."</span></code></pre>
       <pre class="output"><code><span>mpf56zb21yh3</span></code></pre>
-      <h3 id="fact">State the limit as a fact</h3>
-      <p>The worker has a memory budget of 256 MiB. Record what follows from the test, then link the note to the fact it supports. The file name helps a future reader find the fact while editing the importer. The file need not exist in this example.</p>
+      <h4 id="fact">State the limit as a fact</h4>
+      <p>The larger batch exceeded the budget by 96 MiB. Save that conclusion and link the test to it. The file name helps a future reader find the fact while editing the importer. The file need not exist in this example.</p>
       <pre class="commands"><code><b>lorebin</b> add <span class="string">"A 2,000-row batch exceeds the worker's 256 MiB budget"</span> \
   <span class="option">--type</span> fact <span class="option">--slug</span> <var>memory-budget</var> <span class="option">--file</span> src/import.zig
 <b>lorebin</b> link <var>batch-test</var> <var>memory-budget</var></code></pre>
       <pre class="output"><code><span>796ykrtnz09m</span>
 <span>mpf56zb21yh3</span> supports <span>796ykrtnz09m</span></code></pre>
-      <h3 id="rule">Record the team's choice as a rule</h3>
-      <p>The team chooses the largest tested size that fit. Give the setting a name with <code>--subject</code> and store the approved value in <code>--data</code> so a script can <a href="#decisions">look it up</a>.</p>
+      <h4 id="rule">Record the team's choice as a rule</h4>
+      <p>The team chooses the largest tested size that fit. Give the setting a name with <code>--subject</code> and store the approved value in <code>--data</code> so a script can <a href="#batch-size">look it up</a>.</p>
       <pre class="commands"><code><b>lorebin</b> add <span class="string">"Limit CSV batches to 1,000 rows"</span> <span class="option">--type</span> rule \
   <span class="option">--slug</span> <var>batch-limit</var> <span class="option">--subject</span> csv.rows <span class="option">--data</span> <span class="string">'{"rows":1000}'</span> \
   <span class="option">--rationale</span> <span class="string">"Use the largest batch we tested that fit in 256 MiB."</span></code></pre>
@@ -194,15 +225,15 @@
       <p>The decision depends on the budget, so save the first link. Only the source record changes.</p>
       <pre class="commands"><code><b>lorebin</b> link <var>batch-limit</var> <var>memory-budget</var></code></pre>
       <pre class="output"><code><span>bjfv7aw3enar</span> assumes <span>796ykrtnz09m</span></code></pre>
-      <h3 id="task">Open a task to implement the rule</h3>
+      <h4 id="task">Open a task to implement the rule</h4>
       <p>Use <code>--link</code> to connect a new memory as you save it. A task linked to a rule <strong>implements</strong> that rule. A file with one extra row tests whether the importer starts a second batch.</p>
       <pre class="commands"><code><b>lorebin</b> add <span class="string">"Split large CSV imports"</span> <span class="option">--slug</span> <var>split-csv</var> \
   <span class="option">--link</span> <var>batch-limit</var> <span class="option">--next</span> <span class="string">"Test a file with 1,001 rows."</span></code></pre>
       <pre class="output"><code><span>cy0en8z25kyn</span></code></pre>
-      <p>Run <code>lorebin list</code> in a terminal to see the open task under Inbox and the note, fact and rule under Records. Once the task closes, it moves to Records with the same ID and links.</p>
+      <p>Run <code>lorebin list</code> in a terminal to see the open task under Inbox and the other three records under Records.</p>
 
-      <h2 id="trace">Trace a decision</h2>
-      <p>Why 1,000 rows? Start at the rule and follow the links to the test. By default, a trace follows the 16 typed relations in both directions.</p>
+      <h3 id="trace">Trace a decision</h3>
+      <p>Start at the batch limit and follow its links back to the test.</p>
       <pre class="commands"><code><b>lorebin</b> show <var>batch-limit</var> <span class="option">--trace</span></code></pre>
       <pre class="output tree detailed"><code><span>bjfv7aw3enar</span>          [rule]       <b>Starting memory</b>
 Limit CSV batches to 1,000 rows · <span>batch-limit</span>
@@ -219,7 +250,6 @@ Limit CSV batches to 1,000 rows · <span>batch-limit</span>
       <p>Use <code class="nowrap">--follow reasons</code> to see the fact behind the rule and the test note that supports it. Use <code class="nowrap">--follow effects</code> to see the task that implements the rule.</p>
       <pre class="commands"><code><b>lorebin</b> show <var>batch-limit</var> <span class="option">--trace --follow</span> reasons
 <b>lorebin</b> show <var>batch-limit</var> <span class="option">--trace --follow</span> effects</code></pre>
-      <p>When an effects branch ends at a rule, Lorebin also shows notes that <strong>assess</strong> the rule and stops at those notes. They provide context about the decision. An explicit <code>--relation</code> filter skips this extra step.</p>
       <p>The arrows show the saved direction. Read <code>→</code> from parent to child and <code>←</code> from child to parent. The rule <strong>assumes</strong> the fact. The note <strong>supports</strong> that same fact. Open the note to see the measurements.</p>
       <pre class="commands"><code><b>lorebin</b> show <var>batch-test</var> <span class="option">--brief</span></code></pre>
       <pre class="output"><code>CSV batch test
@@ -228,7 +258,19 @@ Limit CSV batches to 1,000 rows · <span>batch-limit</span>
 
 Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.</code></pre>
       <p>The test tells you that 1,000 rows fit and 2,000 did not. It leaves the sizes in between untested.</p>
-      <h3 id="trace-leads">Look beyond the trace</h3>
+      <h4 id="recall-example">Find the test by its title</h4>
+      <p>In a new session you might remember the test but forget its slug. Search by title. This excerpt shows the matching note. Lorebin also lists the linked records below it.</p>
+      <pre class="commands"><code><b>lorebin</b> recall <span class="string">"CSV batch test"</span> <span class="option">--limit</span> 1</code></pre>
+      <pre class="output"><code><span>mpf56zb21yh3</span>  [note]
+<b>  Title:</b>            CSV batch test
+<b>  Slug:</b>             <span>batch-test</span>
+<b>  Passage:</b>          Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.
+<b>  Verification:</b>     Unverified
+<b>  Path:</b>             .lorebin/records/<span>mpf56zb21yh3</span>/RECORD.md:11</code></pre>
+      <p><code>Unverified</code> means there is no recorded check. Read the note and confirm that the workload and software versions match yours. See <a href="#retest">Check the evidence</a> for how to record a check.</p>
+      <p>Another record might mention peak memory without mentioning CSV. Try a <a href="#expand">second search using words from the first matches</a>.</p>
+      <pre class="commands"><code><b>lorebin</b> recall <span class="option">--local --expand</span> <span class="string">"CSV batch test"</span></code></pre>
+      <h4 id="trace-leads">Look beyond the trace</h4>
       <p>Suppose you stop after one step. The trace reaches the budget, but the test is two steps away. Add <code>--leads</code> with a question to look for related text. Use <code>jq</code> to print the slugs in each group.</p>
       <pre class="commands"><code><b>lorebin</b> show <var>batch-limit</var> <span class="option">--trace --follow</span> reasons <span class="option">--depth</span> 1 \
   <span class="option">--leads</span> <span class="string">"Which CSV batch test measured peak memory?"</span> <span class="option">--json</span> \
@@ -236,8 +278,8 @@ Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.</code></pre>
       <pre class="output"><code>{"trace":["batch-limit","memory-budget"],"leads":["batch-test"]}</code></pre>
       <p>Run the same command with <code>--depth 2</code>. Now a saved link reaches the test, so it appears in the trace only.</p>
       <pre class="output"><code>{"trace":["batch-limit","memory-budget","batch-test"],"leads":[]}</code></pre>
-      <p>With either <code>--follow</code> direction, the trace has priority. Up to three suggestions can use the remaining slots within <code>--limit</code>. In text output, <strong>Text lead</strong> identifies the memory and words behind a suggestion. Check the suggested record and its revision before relying on it. Shared words alone cannot establish a dependency.</p>
-      <h3 id="impact">What if the worker gets 512 MiB?</h3>
+      <p>The deeper trace reached the test through a saved link. A text match alone would not establish that connection.</p>
+      <h4 id="impact">What if the worker gets 512 MiB?</h4>
       <p>Start at the fact whose conditions changed. Add <code>--brief</code> for a tree of memory IDs, types and step counts. Each branch shows how you reached a memory from the starting point.</p>
       <pre class="commands"><code><b>lorebin</b> show <var>memory-budget</var> <span class="option">--trace --brief</span></code></pre>
       <pre class="output tree"><code><span>796ykrtnz09m</span>          [fact]     <b>Starting memory</b>
@@ -247,66 +289,22 @@ Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.</code></pre>
 │
 └── <span>mpf56zb21yh3</span>      [note]     1 step</code></pre>
       <p>The rule is now one step away. The task sits under the rule because that is how the trace reached it. If several paths reach the same memory, the tree shows the first shortest path. Omit <code>--brief</code> to see titles, link direction and warnings. Review the rule and repeat the test before raising the limit.</p>
-      <p>By default a trace follows up to two steps and shows up to 30 memories, including the starting memory. Use <code>--depth 1</code> for direct neighbors, <code>--depth 0</code> for the starting memory alone or <code>--limit N</code> to change how many memories appear.</p>
-      <p>Use <code>--relation</code> alone to list direct links with a given verb. Combine it with <code>--trace</code> to filter every step. The first command finds the rule that assumes the fact. The second follows only <code>extends</code> links, up to three steps.</p>
+      <p>Filter the links to find rules that assume the budget. Then check whether any other rules extend the batch limit.</p>
       <pre class="commands"><code><b>lorebin</b> show <var>memory-budget</var> <span class="option">--relation</span> assumes
 <b>lorebin</b> show <var>batch-limit</var> <span class="option">--trace --relation</span> extends <span class="option">--depth</span> 3</code></pre>
-      <h3 id="citations">Cite an exact revision</h3>
-      <p>Both <code>--follow</code> modes include <code>based-on</code> and <code>derived-from</code> citations. If a branch runs out of typed links and specific citations, Lorebin checks for <code>source</code> citations in the same direction and stops after one more step. A general citation may only give background. Check the record before relying on it.</p>
-      <p>More specific paths take priority, even when a general citation would reach the same memory sooner. Add <code class="nowrap">--relation source</code> to <code>--trace</code> to follow a chain of general citations.</p>
-      <p>Use <code>based-on</code> when you need to preserve the precise measurement behind a conclusion. Read <code>.result.record.revision</code> from the note, then use that value in place of <code>HASH</code>. The example previews the citation.</p>
+      <h4 id="pin-example">Keep the original measurement</h4>
+      <p>Preview a <a href="#citations">citation to the exact test revision</a>. Copy <code>.result.record.revision</code> from the first command into both places marked <code>HASH</code>.</p>
       <pre class="commands"><code><b>lorebin</b> show <var>batch-test</var> <span class="option">--json</span></code></pre>
       <pre class="commands"><code><b>lorebin</b> link <var>memory-budget</var> based-on <var>batch-test</var>@<var>HASH</var> <span class="option">--dry-run</span>
 <b>lorebin</b> show <var>batch-test</var> <span class="option">--revision</span> <var>HASH</var> <span class="option">--format</span> markdown</code></pre>
-      <p>Remove <code>--dry-run</code> to save the citation. Use <code>show memory-budget --trace --relation based-on</code> to follow these citations. If the note changes, traces skip the old pin. Read the original with <code>--revision</code> before using its numbers. A separate unpinned link still follows the current note.</p>
-      <h3 id="unlink">Remove a link</h3>
-      <p>Use <code>unlink</code> in the original order. If several links match, specify the verb and, for a pinned citation, the revision. Removing a link keeps both records.</p>
+      <p>Preview removing the original link. Keep <code>--dry-run</code> so the rest of the walkthrough uses the same records.</p>
       <pre class="commands"><code><b>lorebin</b> unlink <var>batch-limit</var> assumes <var>memory-budget</var> <span class="option">--dry-run</span></code></pre>
 
-      <h2 id="find">Recall records and evidence</h2>
-      <p>Use <code>recall</code> when you remember the problem but have forgotten the ID. It returns matching passages with their locations. Below them, it lists up to three memories linked to the matches, such as the fact a rule assumes. Use <code>show</code> to read the whole record before acting on a match.</p>
-      <pre class="commands"><code><b>lorebin</b> recall <span class="string">"CSV batch test"</span> <span class="option">--limit</span> 1</code></pre>
-      <pre class="output"><code><span>mpf56zb21yh3</span>  [note]
-<b>  Title:</b>            CSV batch test
-<b>  Slug:</b>             <span>batch-test</span>
-<b>  Passage:</b>          Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.
-<b>  Verification:</b>     Unverified
-<b>  Path:</b>             .lorebin/records/<span>mpf56zb21yh3</span>/RECORD.md:11
-
-3 records omitted. Use --limit or --max-bytes to show more.</code></pre>
-      <p><code>Unverified</code> means there is no recorded check. Read the note and confirm that the workload and software versions match yours. See <a href="#retest">Check the evidence</a> for how to record a check.</p>
-      <h3 id="expand">Find evidence without a saved link</h3>
-      <p>If the test mentions peak memory, another note might report peak memory without mentioning CSV. Add <code>--expand</code> to search again using words from the first three matches.</p>
-      <pre class="commands"><code><b>lorebin</b> recall <span class="option">--local --expand</span> <span class="string">"CSV batch test"</span></code></pre>
-      <p>Look for <strong>Text lead</strong> and the shared words. Open the record to check whether it answers your question. Saved links take priority. Linked memories and text leads together add up to three records.</p>
-      <p>Use this option with an unfiltered local text search. Lorebin skips the second search if too few words match. A warning about a missing name or phrase can still allow text leads. JSON lists text leads under <code>.result.leads</code> and saved links under <code>.result.linked</code>.</p>
-      <h3 id="search">Choose where to look</h3>
-      <table>
-        <thead><tr><th>What you know</th><th>Command</th></tr></thead>
-        <tbody>
-          <tr><td>A symptom or question</td><td><code>lorebin recall --brief "CSV memory budget"</code></td></tr>
-          <tr><td>Words from the record</td><td><code>lorebin recall --broad "peak memory"</code></td></tr>
-          <tr><td>Words from a note title or body</td><td><code>lorebin recall "CSV" --type note --titles</code></td></tr>
-          <tr><td>A file you plan to change</td><td><code>lorebin recall --file src/import.zig</code></td></tr>
-          <tr><td>A name or ID</td><td><code>lorebin show batch-test</code></td></tr>
-          <tr><td>Only the type</td><td><code>lorebin list --records --type note</code></td></tr>
-        </tbody>
-      </table>
-      <p>Use <code>--brief</code> for one main passage per record or <code>--titles</code> for IDs and titles only. Narrow the matches with <code>--type</code>, <code>--tag</code> or a task status such as <code>--status open</code>. Use <code>--full</code> to see broad matches with their passages, paths and reasons.</p>
-      <p>In a terminal, <code>list</code> shows open tasks and incoming suggestions under Inbox, and closed tasks, notes, facts and rules under Records. Piped output contains only the first group. <code>list --records</code> shows notes, facts, rules and closed tasks. Use <code>list --all</code> to include private drafts and archived suggestions too. Narrow the results with <code>--type</code>, <code>--file</code> or <code>--tag</code>.</p>
-      <h3 id="no-results">When a search misses a record</h3>
-      <p>Check <strong>Unmatched words</strong> to see which terms matched no local record. If you ask about CSV imports on Windows and Windows appears in this list, check the platform before relying on the result. A record can also use a synonym.</p>
-      <p><strong>Weak matches</strong> warns when the results share too few words with the question or appear to miss a name or phrase. JSON reports the warning in <code>.result.weak</code> and lists unmatched words in <code>.result.unmatched</code> when there are any.</p>
-      <p>Try a distinctive term, a file name or a number with its unit. Check for spelling corrections. If <code>recall</code> omits records, raise <code>--limit</code> or <code>--max-bytes</code>. Try <code>recall --broad</code> to see weaker matches. After a pull or a manual edit, refresh the index with <code>lorebin sync</code>.</p>
-      <p>Before saving another record about the same issue, try <code>lorebin recall --similar "CSV batch test"</code>. The <code>add --check</code> command writes a record if it finds no likely duplicate.</p>
-
-      <h2 id="decisions">Apply a rule</h2>
-      <p>Use <code>resolve</code> when you need the approved value for a setting. A search for CSV batches also finds the 2,000-row test. Only the rule sets the value the importer should use.</p>
+      <h3 id="batch-size">Set a smaller batch size</h3>
+      <p>The test mentions two sizes. To find the one the team approved, <a href="#decisions">look up the rule</a> for <code>csv.rows</code>.</p>
       <pre class="commands"><code><b>lorebin</b> resolve csv.rows</code></pre>
       <pre class="output"><code>csv.rows  [resolved]        {"rows":1000}</code></pre>
-      <p>The first line gives the answer. The records below it show which rules Lorebin considered and why they applied.</p>
-      <h3 id="resolve">Set an exception</h3>
-      <p>Suppose the team approves a smaller batch on workers that share memory with another process. Keep the same subject, add a condition with <code>--context</code> and name the default with <code>--extends</code>. An exception needs the same data fields and value types as the rule it extends, so scripts can read either answer the same way.</p>
+      <p>Small workers now share memory with a second process. The team approves a 500-row limit for these workers. Add an exception that extends the default rule.</p>
       <pre class="commands"><code><b>lorebin</b> add <span class="string">"Limit small workers to 500 rows"</span> <span class="option">--type</span> rule \
   <span class="option">--slug</span> <var>small-worker</var> <span class="option">--subject</span> csv.rows <span class="option">--context</span> worker=small \
   <span class="option">--data</span> <span class="string">'{"rows":500}'</span> <span class="option">--extends</span> <var>batch-limit</var> \
@@ -319,62 +317,182 @@ Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.</code></pre>
 csv.rows  [resolved]        {"rows":1000}
 csv.rows  [unknown]
 <b>  Missing context:</b>  worker</code></pre>
-      <p>Without the worker type, Lorebin cannot tell whether the exception applies. Supply the missing condition. If applicable rules disagree and neither takes precedence, you get <code>conflict</code>. Review the competing rules before choosing a value.</p>
-      <h3 id="hold">Pause an exception</h3>
+      <p>The small worker uses 500 rows and the standard worker uses 1,000. Without the worker type, Lorebin cannot tell which limit applies.</p>
+      <p>A script can read the approved size for a standard worker with <code>jq</code>.</p>
+      <pre class="commands"><code><b>lorebin</b> resolve csv.rows <span class="option">--context</span> worker=standard <span class="option">--json</span> \
+  | <b>jq</b> <span class="option">-e</span> <span class="string">'.result | select(.status == "resolved") | .data.rows'</span></code></pre>
+      <pre class="output"><code>1000</code></pre>
+      <h4 id="maintenance">Pause the smaller limit during maintenance</h4>
       <p>Suppose the second process stops for maintenance. The owner can pause the exception and explicitly allow the default limit while the worker has its full budget. Save the hold ID printed by the first command.</p>
       <pre class="commands"><code><b>lorebin</b> timeline <var>small-worker</var> <span class="option">--hold --fallback</span> <var>batch-limit</var>
 <b>lorebin</b> resolve csv.rows <span class="option">--context</span> worker=small</code></pre>
       <pre class="output"><code><span>gansrcrb29y2</span>
 csv.rows  [resolved]        {"rows":1000}</code></pre>
-      <p>The lookup also names the hold that authorized the fallback. Without <code>--fallback</code>, the lookup returns <code>review</code>. Use <code>--fallback block</code> to prevent automatic selection. Only a <code>resolved</code> lookup supplies a value.</p>
+      <p>The lookup also names the hold that authorized the fallback to 1,000 rows.</p>
       <p>When the second process restarts, replace <code>HOLD</code> with your hold ID. Releasing that exact hold restores the exception if the default approval is unchanged.</p>
       <pre class="commands"><code><b>lorebin</b> timeline <var>small-worker</var> <span class="option">--release</span> <var>HOLD</var>
 <b>lorebin</b> resolve csv.rows <span class="option">--context</span> worker=small</code></pre>
       <pre class="output"><code><span>12cp5t24remb</span>
 csv.rows  [resolved]        {"rows":500}</code></pre>
-      <h3 id="decision-history">Replace a decision</h3>
-      <p>To end an approval permanently, the owner can use <code>timeline RULE --withdraw</code>. Withdrawing a paused exception replaces its hold instructions. Specify the fallback again if the default should apply.</p>
-      <p>When the team changes its mind, create a rule with <code>--supersedes batch-limit</code> and the same subject and conditions as the old rule. You can also use <code>link NEW OLD --supersedes</code> between existing records. This works for two notes, two facts or two rules. The old record remains available for history.</p>
-      <p>Use <code>list --records --type rule</code> for current rules and add <code>--all</code> to include replacements and their predecessors. Check any exceptions with <code>resolve</code> after changing a default.</p>
 
-      <h2 id="tasks">Track a task</h2>
+      <h3 id="import-fix">Fix the importer</h3>
+      <p>Look up the records associated with the file you plan to edit. The result includes the <a href="#fact">fact you linked to the file</a> earlier.</p>
+      <pre class="commands"><code><b>lorebin</b> recall <span class="option">--file</span> src/import.zig</code></pre>
       <p>The <a href="#task">import task</a> has a next step. Suppose the first patch loses data at the batch boundary. Append the failed attempt so the next person knows exactly what to reproduce.</p>
       <pre class="commands"><code><b>lorebin</b> edit <var>split-csv</var> <span class="option">--append</span> Attempts \
   <span class="option">--message</span> <span class="string">"The first patch dropped row 1,001."</span></code></pre>
-      <p>Use <code>--replace</code> to update a section such as <code>"Next step"</code>. With no other options, <code>lorebin edit split-csv</code> opens the record in your editor.</p>
-      <h3 id="handoff">Hand off a task</h3>
-      <p>Share the slug or task ID. A teammate or coding agent can read the handoff in a fresh session.</p>
+      <p>Read the <a href="#handoff">handoff</a> to see what the next person will need.</p>
       <pre class="commands"><code><b>lorebin</b> show <var>split-csv</var> <span class="option">--handoff</span></code></pre>
       <pre class="output"><code><span>cy0en8z25kyn</span>  [open task]
 <b>  Title:</b>            Split large CSV imports
 <b>  Slug:</b>             <span>split-csv</span>
 <b>  Attempts:</b>         The first patch dropped row 1,001.
 <b>  Next step:</b>        Test a file with 1,001 rows.</code></pre>
-      <h3 id="dependencies">Put tasks in order</h3>
-      <p>The release must wait for the fix. Put the release first and the prerequisite second. Because both are tasks, <code>--link</code> creates a <code>requires</code> relation.</p>
+      <details id="task-file">
+        <summary>View the task as Markdown</summary>
+        <p>This excerpt shows the open task after the handoff. The <code>IMPLEMENTS</code> field points to the rule's permanent ID. The excerpt omits the timeline's <code>ACTION</code> lines.</p>
+        <pre><code><b># Split large CSV imports</b>
+
+- TYPE: task
+- STATUS: OPEN
+- CREATED: 2026-12-21T01:03:47.651Z
+- UPDATED: 2026-12-21T01:04:28.778Z
+- SLUG: split-csv
+- IMPLEMENTS: bjfv7aw3enar
+
+<b>## Next step</b>
+
+Test a file with 1,001 rows.
+
+<b>## Attempts</b>
+
+The first patch dropped row 1,001.</code></pre>
+      </details>
+      <h4 id="release-example">Make the release wait for the fix</h4>
+      <p>Open a release task and link it to the fix. Because both records are tasks, <code>--link</code> creates a <code>requires</code> relation.</p>
       <pre class="commands"><code><b>lorebin</b> add <span class="string">"Release the importer"</span> <span class="option">--slug</span> <var>ship-importer</var> <span class="option">--link</span> <var>split-csv</var>
 <b>lorebin</b> list <span class="option">--ready</span>
 <b>lorebin</b> list <span class="option">--blocked</span></code></pre>
-      <p>You can claim <code>split-csv</code> now. Completing it clears the prerequisite for <code>ship-importer</code>.</p>
-      <h3 id="finish">Claim and finish the work</h3>
-      <p>Claim the task before you start. The command prints a claim ID starting with <code>c-</code>. Use it in place of <code>CLAIM</code>. To resume after an interruption, run <code>lorebin list --mine --json</code>. Find the entry in <code>.claims</code> whose <code>task</code> matches the task ID and use that entry's <code>id</code> as the claim ID.</p>
+      <p>The fix appears in the ready list and the release appears in the blocked list. Claim the fix. Save the claim ID beginning with <code>c-</code> and use it in place of <code>CLAIM</code>.</p>
       <pre class="commands"><code><b>lorebin</b> claim <var>split-csv</var></code></pre>
-      <p>A claim lasts 15 minutes by default. Extend it with <code>lorebin claim CLAIM --renew</code> or return the task with <code>lorebin claim CLAIM --release --reason "Waiting for a test file."</code></p>
-      <p>Run the test yourself. For this example, suppose the fix preserved all 1,001 rows. Save a report and finish the claim.</p>
+      <p>For this walkthrough, assume the fix preserved all 1,001 rows. In your own project, run the test and report the result you observed.</p>
       <pre class="commands"><code><b>lorebin</b> report <var>CLAIM</var> <span class="option">--check</span> passed <span class="option">--metric</span> rows=1001 \
   <span class="option">--message</span> <span class="string">"The second batch started at row 1,001."</span>
 <b>lorebin</b> finish <var>CLAIM</var> <span class="option">--message</span> <span class="string">"The importer kept every row across two batches."</span>
 <b>lorebin</b> show <var>split-csv</var> <span class="option">--history</span></code></pre>
       <p>This task closes immediately. It needs no review. If the bug returns, <code>lorebin reopen split-csv</code> preserves its history.</p>
-      <p>For scripts, give each write a fresh <code>--request-id</code> and save the command before sending it. If you lose the reply, retry the same command once with the same actor and request ID. In the output of <code>report --json</code>, <code>.result.id</code> identifies the report note. Use <code>.task_at_report.handoff</code> to refresh the original task's handoff and read <code>.result.commands.finish</code>.</p>
-      <h3 id="task-result">Check the task outcome</h3>
       <p>To see whether the fix unblocked the release, read the task result with <code>jq</code>.</p>
       <pre class="commands"><code><b>lorebin</b> show <var>split-csv</var> <span class="option">--json</span> | <b>jq</b> <span class="string">'.result.workflow.result'</span></code></pre>
       <pre class="output"><code>"completed"</code></pre>
-      <p>Only <code>completed</code> satisfies the release task's <code>requires</code> link. Cancelling the work with <code>finish CLAIM --result cancelled</code> leaves the release blocked. So does an imported closure with an <code>unknown</code> outcome. All three closures can trigger a <a href="#timeline">plan waiting for closure</a>. An open task, including one awaiting review, has a <code>null</code> result.</p>
+      <p>The result is <code>completed</code>, so the release can proceed. To require a check and a <a href="#task-review">human review</a> on the next task, set both requirements when you open it.</p>
+      <pre class="commands"><code><b>lorebin</b> add <span class="string">"Check imports with empty rows"</span> <span class="option">--require-check</span> <span class="option">--review</span> human</code></pre>
+
+      <h3 id="upgrade">Retest after an upgrade</h3>
+      <p>Suppose you reproduced the memory limit with version 2.0 of the CSV library. Record the version you checked. After an upgrade, supply the new version to compare conditions for one fact or across the project.</p>
+      <pre class="commands"><code><b>lorebin</b> timeline <var>memory-budget</var> <span class="option">--verify</span> <span class="option">--dependency</span> csv=2.0
+<b>lorebin</b> show <var>memory-budget</var> <span class="option">--evidence</span> <span class="option">--dependency</span> csv=2.1
+<b>lorebin</b> doctor <span class="option">--dependency</span> csv=2.1</code></pre>
+      <p>Plan a check on the fact. The check becomes due when the CSV library version changes from 2.0. With version 2.0 or no version, the plan waits.</p>
+      <pre class="commands"><code><b>lorebin</b> timeline <var>memory-budget</var> <span class="option">--plan</span> verify <span class="option">--changed</span> dependency.csv=2.0
+<b>lorebin</b> list <span class="option">--needs-me</span> <span class="option">--dependency</span> csv=2.1</code></pre>
+      <p>Replace <code>ACTION</code> with the action ID printed by the first command. Start the check with the new version.</p>
+      <pre class="commands"><code><b>lorebin</b> timeline <var>memory-budget</var> <span class="option">--start</span> <var>ACTION</var> <span class="option">--dependency</span> csv=2.1</code></pre>
+      <p>Repeat the test and save the actual result. In this example, the new peak is 320 MiB. Replace <code>NOTE</code> with the ID printed by <code>add</code>. Complete the check as the worker who started it.</p>
+      <pre class="commands"><code><b>lorebin</b> add <span class="string">"2,000 rows peaked at 320 MiB with CSV 2.1"</span> <span class="option">--type</span> note \
+  <span class="option">--context</span> dependency.csv=2.1 <span class="option">--metric</span> peak=320 <span class="option">--unit</span> MiB</code></pre>
+      <pre class="commands"><code><b>lorebin</b> timeline <var>memory-budget</var> <span class="option">--complete</span> <var>ACTION</var> <span class="option">--note</span> <var>NOTE</var>
+<b>lorebin</b> timeline <var>memory-budget</var></code></pre>
+      <p>On a note, <code>--metric peak=320 --unit MiB</code> stores the same data as <code>--data '{"peak":{"value":320,"unit":"MiB"}}'</code>. Choose one form per command.</p>
+      <h4 id="compare-example">Compare the new result with the budget</h4>
+      <p>The new peak of 320 MiB still exceeds the 256 MiB budget. Record the <a href="#assess">assessment</a> on the fact's timeline using the same <code>NOTE</code> ID.</p>
+      <pre class="commands"><code><b>lorebin</b> timeline <var>memory-budget</var> <span class="option">--assess</span> consistent <span class="option">--note</span> <var>NOTE</var></code></pre>
+      <pre class="output"><code><span>ah52dsx84vsk</span></code></pre>
+      <p>Use <code>jq</code> to see what the assessment tells you about CSV 2.1.</p>
+      <pre class="commands"><code><b>lorebin</b> timeline <var>memory-budget</var> <span class="option">--context</span> dependency.csv=2.1 <span class="option">--json</span> \
+  | <b>jq</b> <span class="string">'.result.assessments[] | {judgment, standing, applicability}'</span></code></pre>
+      <pre class="output"><code>{
+  "judgment": "consistent",
+  "standing": "current",
+  "applicability": "here"
+}</code></pre>
+      <p>The result supports the original claim for CSV 2.1. A peak of 240 MiB would have contradicted it. Either way, the team would have to change the rule before the importer could use a larger batch.</p>
+
+      <h2 id="find">Recall records and evidence</h2>
+      <p>Use <code>recall</code> when you remember the problem but have forgotten the ID. It returns matching passages with their locations. Below them, it lists up to three memories linked to the matches, such as the fact a rule assumes. Use <code>show</code> to read the whole record before acting on a match.</p>
+      <p>Substitute your own terms and paths below. For <code>ID</code>, use a full ID, a unique prefix or a local <a href="#names">slug</a>. See how to <a href="#recall-example">check a search result in the walkthrough</a>.</p>
+      <h3 id="search">Choose where to look</h3>
+      <table>
+        <thead><tr><th>What you know</th><th>Command</th></tr></thead>
+        <tbody>
+          <tr><td>A symptom or question</td><td><code>lorebin recall --brief "QUESTION"</code></td></tr>
+          <tr><td>Words from the record</td><td><code>lorebin recall --broad "WORDS"</code></td></tr>
+          <tr><td>Words from a note title or body</td><td><code>lorebin recall "WORDS" --type note --titles</code></td></tr>
+          <tr><td>A file you plan to change</td><td><code>lorebin recall --file PATH</code></td></tr>
+          <tr><td>A name or ID</td><td><code>lorebin show ID</code></td></tr>
+          <tr><td>Only the type</td><td><code>lorebin list --records --type note</code></td></tr>
+        </tbody>
+      </table>
+      <p>Use <code>--brief</code> for one main passage per record or <code>--titles</code> for IDs and titles only. Narrow the matches with <code>--type</code>, <code>--tag</code> or a task status such as <code>--status open</code>. Use <code>--full</code> to see broad matches with their passages, paths and reasons.</p>
+      <p>In a terminal, <code>list</code> shows open tasks and incoming suggestions under Inbox, and closed tasks, notes, facts and rules under Records. Piped output contains only the first group. <code>list --records</code> shows notes, facts, rules and closed tasks. Use <code>list --all</code> to include private drafts and archived suggestions too. Narrow the results with <code>--type</code>, <code>--file</code> or <code>--tag</code>.</p>
+      <h3 id="expand">Find evidence without a saved link</h3>
+      <p>Use <code>lorebin recall --local --expand "QUESTION"</code> to search again using words from the first three matches.</p>
+      <p>Look for <strong>Text lead</strong> and the shared words. Open the record to check whether it answers your question. Saved links take priority. Linked memories and text leads together add up to three records.</p>
+      <p>Use this option with an unfiltered local text search. Lorebin skips the second search if too few words match. A warning about a missing name or phrase can still allow text leads. JSON lists text leads under <code>.result.leads</code> and saved links under <code>.result.linked</code>.</p>
+      <h3 id="no-results">When a search misses a record</h3>
+      <p>Check <strong>Unmatched words</strong> for terms that matched no local record. If a platform or version is missing, verify that the result applies to your environment. A record can also use a synonym.</p>
+      <p><strong>Weak matches</strong> warns when the results share too few words with the question or appear to miss a name or phrase. JSON reports the warning in <code>.result.weak</code> and lists unmatched words in <code>.result.unmatched</code> when there are any.</p>
+      <p>Try a distinctive term, a file name or a number with its unit. Check for spelling corrections. If <code>recall</code> omits records, raise <code>--limit</code> or <code>--max-bytes</code>. Try <code>recall --broad</code> to see weaker matches. After a pull or a manual edit, refresh the index with <code>lorebin sync</code>.</p>
+      <p>Before saving another record about the same issue, try <code>lorebin recall --similar "TITLE"</code>. The <code>add --check</code> command writes a record if it finds no likely duplicate.</p>
+
+      <h2 id="links">Follow and edit links</h2>
+      <p>Run <code>lorebin show ID --trace</code> to follow <a href="#relations">typed relations</a> in both directions. Each record appears once, along the first shortest path to it. Arrows show the direction of the saved link. Use <code>--brief</code> to see just IDs, types and step counts.</p>
+      <p>By default a trace follows up to two steps and shows up to 30 memories, including the starting memory. Use <code>--depth 1</code> for direct neighbors, <code>--depth 0</code> for the starting memory alone or <code>--limit N</code> to change how many memories appear.</p>
+      <p>Use <code>--relation VERB</code> alone to list matching direct links. Combine it with <code>--trace</code> to filter every step.</p>
+      <h3 id="follow">Trace reasons and effects</h3>
+      <p>Add <code class="nowrap">--follow reasons</code> to look for evidence and prerequisites or <code class="nowrap">--follow effects</code> to find work that depends on a memory. See <a href="#trace">both directions in the walkthrough</a>.</p>
+      <p>When an effects branch ends at a rule, Lorebin also shows notes that <strong>assess</strong> the rule and stops at those notes. They provide context about the decision. An explicit <code>--relation</code> filter skips this extra step.</p>
+      <p>Use <code>--leads "QUESTION"</code> with either direction to <a href="#trace-leads">look beyond the saved links</a>.</p>
+      <p>With either <code>--follow</code> direction, the trace has priority. Up to three suggestions can use the remaining slots within <code>--limit</code>. In text output, <strong>Text lead</strong> identifies the memory and words behind a suggestion. Check the suggested record and its revision before relying on it. Shared words alone cannot establish a dependency.</p>
+      <h3 id="citations">Cite an exact revision</h3>
+      <p>To preserve the evidence behind a conclusion, read <code>.result.record.revision</code> from <code>lorebin show NOTE --json</code>. Use this hash in <code>lorebin link FACT based-on NOTE@HASH</code>. You can <a href="#pin-example">preview a citation</a> with <code>--dry-run</code>.</p>
+      <p>Follow citations with <code>lorebin show FACT --trace --relation based-on</code>. If the note changes, traces skip the old revision. Read it with <code>lorebin show NOTE --revision HASH</code>. A separate unpinned link still follows the current note.</p>
+      <p>Both <code>--follow</code> modes include <code>based-on</code> and <code>derived-from</code> citations. If a branch runs out of typed links and specific citations, Lorebin checks for <code>source</code> citations in the same direction and stops after one more step. A general citation may only give background. Check the record before relying on it.</p>
+      <p>More specific paths take priority, even when a general citation would reach the same memory sooner. Add <code class="nowrap">--relation source</code> to <code>--trace</code> to follow a chain of general citations.</p>
+      <h3 id="unlink">Remove a link</h3>
+      <p>Pass the records to <code>lorebin unlink SOURCE TARGET</code> in their original order. If several links match, specify the verb and, for a pinned citation, the revision. Removing a link keeps both records.</p>
+
+      <h2 id="decisions">Apply a rule</h2>
+      <p>Use <code>lorebin resolve SUBJECT</code> to find the approved value for a setting. Supply the conditions that apply with <code>--context KEY=VALUE</code>. Only a <code>resolved</code> lookup supplies a value.</p>
+      <p>The first line gives the answer. The records below it show which rules Lorebin considered and why they applied.</p>
+      <p>If the answer is <code>unknown</code>, check for missing conditions. If applicable rules disagree and neither takes precedence, you get <code>conflict</code>. Review the competing rules before choosing a value.</p>
+      <h3 id="resolve">Set an exception</h3>
+      <p>Create a rule with the same <code>--subject</code> as the default. Add the narrower conditions with <code>--context</code> and name the default with <code>--extends RULE</code>. An exception needs the same data fields and value types as the rule it extends, so scripts can read either answer the same way. See the <a href="#batch-size">batch size example</a>.</p>
+      <h3 id="hold">Pause an exception</h3>
+      <p>The owner can pause an exception with <code>lorebin timeline RULE --hold</code>. Without a fallback, the lookup returns <code>review</code>. Use <code>--fallback DEFAULT</code> to authorize a specific default or <code>--fallback block</code> to prevent automatic selection.</p>
+      <p>Keep the hold ID. Use <code>lorebin timeline RULE --release HOLD</code> to release that hold and restore the exception if the default approval is unchanged.</p>
+      <h3 id="decision-history">Replace a decision</h3>
+      <p>To end an approval permanently, the owner can use <code>timeline RULE --withdraw</code>. Withdrawing a paused exception replaces its hold instructions. Specify the fallback again if the default should apply.</p>
+      <p>When the team changes its mind, create a rule with <code>--supersedes OLD</code> and the same subject and conditions as the old rule. You can also use <code>link NEW OLD --supersedes</code> between existing records. This works for two notes, two facts or two rules. The old record remains available for history.</p>
+      <p>Use <code>list --records --type rule</code> for current rules and add <code>--all</code> to include replacements and their predecessors. Check any exceptions with <code>resolve</code> after changing a default.</p>
+
+      <h2 id="tasks">Track a task</h2>
+      <p>Open a task with <code>lorebin add "TITLE" --type task --next "STEP"</code>. Describe the next action precisely enough for someone else to pick it up.</p>
+      <h3 id="handoff">Hand off a task</h3>
+      <p>Record what you tried with <code>lorebin edit TASK --append Attempts --message "TEXT"</code>. Use <code>--replace</code> to update a section such as <code>"Next step"</code>. With no other options, <code>lorebin edit TASK</code> opens the record in your editor.</p>
+      <p>Share the slug or task ID. A teammate or coding agent can run <code>lorebin show TASK --handoff</code> in a fresh session. See the <a href="#import-fix">importer handoff</a>.</p>
+      <h3 id="dependencies">Put tasks in order</h3>
+      <p>Use <code>lorebin link TASK PREREQUISITE</code> to make one task wait for another. When creating the dependent task, use <code>--link PREREQUISITE</code>. Check <code>lorebin list --ready</code> for available work and <code>lorebin list --blocked</code> for tasks that must wait.</p>
+      <h3 id="finish">Claim and finish the work</h3>
+      <p>Run <code>lorebin claim TASK</code> before you start. The command prints a claim ID starting with <code>c-</code>. Use this ID in place of <code>CLAIM</code> when you report results or finish work.</p>
+      <p>To resume after an interruption, run <code>lorebin list --mine --json</code>. Find the entry in <code>.claims</code> whose <code>task</code> matches the task ID and use that entry's <code>id</code> as the claim ID.</p>
+      <p>A claim lasts 15 minutes by default. Extend it with <code>lorebin claim CLAIM --renew</code> or return the task with <code>lorebin claim CLAIM --release --reason "Waiting for a test file."</code></p>
+      <p>Save your test result with <code>lorebin report CLAIM --check passed</code> or <code>--check failed</code>. Submit the work with <code>lorebin finish CLAIM --message "RESULT"</code>. A task that needs <a href="#task-review">review</a> stays open until the required reviews pass.</p>
+      <p>For scripts, give each write a fresh <code>--request-id</code> and save the command before sending it. If you lose the reply, retry the same command once with the same actor and request ID. In the output of <code>report --json</code>, <code>.result.id</code> identifies the report note. Use <code>.task_at_report.handoff</code> to refresh the original task's handoff and read <code>.result.commands.finish</code>.</p>
+      <h3 id="task-result">Check the task outcome</h3>
+      <p>Read <code>.result.workflow.result</code> from <code>lorebin show TASK --json</code>. Only <code>completed</code> satisfies a <code>requires</code> link. Cancelling work with <code>finish CLAIM --result cancelled</code> leaves dependent tasks blocked. So does an imported closure with an <code>unknown</code> outcome.</p>
+      <p>All three closures can trigger a <a href="#timeline">plan waiting for closure</a>. An open task, including one awaiting review, has a <code>null</code> result. Use <code>lorebin reopen TASK</code> to resume a closed task with its history intact.</p>
       <h3 id="task-review">Require a check or review</h3>
       <p>Set requirements when you open the task. Use <a href="#suggestions">a suggestion</a> if someone must approve the work before it starts.</p>
-      <pre class="commands"><code><b>lorebin</b> add <span class="string">"Check imports with empty rows"</span> <span class="option">--require-check</span> <span class="option">--review</span> human</code></pre>
       <table>
         <thead><tr><th>Option on <code>add</code></th><th>What must happen before the task closes</th></tr></thead>
         <tbody>
@@ -387,9 +505,7 @@ csv.rows  [resolved]        {"rows":500}</code></pre>
       <p>For a code change, include <code>--commit HASH</code> on <code>finish</code>. Use <code>list --needs-me</code> and <code>show TASK --full</code> to inspect submissions. Ask for changes with <code>review TASK --request --message "Check Windows too."</code> A worker can take the next independent review with <code>claim --review</code>. If the check fails, report it with <code>--check failed</code> and release the claim with a reason.</p>
 
       <h2 id="before-change">Review code changes</h2>
-      <p>Start with the file. The fact from the example is associated with <code>src/import.zig</code>, so you can find it without knowing its slug.</p>
-      <pre class="commands"><code><b>lorebin</b> recall <span class="option">--file</span> src/import.zig</code></pre>
-      <p>In a Git checkout where the file exists, <code>lorebin recall --line src/import.zig:42</code> looks up the commit behind that line. Start a commit subject with the full task ID and a colon, as in <code>cy0en8z25kyn: Split CSV imports into batches</code>, so Lorebin can find the task directly.</p>
+      <p>Use <code>lorebin recall --file PATH</code> to find records associated with a file. In a Git checkout, <code>lorebin recall --line PATH:LINE</code> looks up the commit behind a line. Lorebin can find the task directly if the commit subject starts with its full ID followed by a colon.</p>
       <h3 id="review">Compare a diff with past work</h3>
       <p>Choose the changes you want to check. The first command examines unstaged edits to tracked files. The second examines the index. The third reviews an existing commit.</p>
       <pre class="commands"><code><b>lorebin</b> review <span class="option">--diff</span>
@@ -398,45 +514,26 @@ csv.rows  [resolved]        {"rows":500}</code></pre>
       <p>Read the matched passages alongside the changed lines. A file name or identifier can point to an earlier investigation. It takes a test to establish whether the same constraint still holds. Check untracked files separately.</p>
 
       <h2 id="retest">Check the evidence</h2>
-      <p>Suppose you reproduced the memory limit with version 2.0 of the CSV library. Record the version you checked. After an upgrade, supply the new version to compare conditions for one fact or across the project.</p>
-      <pre class="commands"><code><b>lorebin</b> timeline <var>memory-budget</var> <span class="option">--verify</span> <span class="option">--dependency</span> csv=2.0
-<b>lorebin</b> show <var>memory-budget</var> <span class="option">--evidence</span> <span class="option">--dependency</span> csv=2.1
-<b>lorebin</b> doctor <span class="option">--dependency</span> csv=2.1</code></pre>
+      <p>After reproducing a result, record the conditions with <code>lorebin timeline ID --verify</code>. Use <code>--dependency NAME=VERSION</code> to record a library version. Supply the current version to <code>lorebin show ID --evidence</code> or <code>lorebin doctor</code> to check what changed.</p>
       <p>Use <code>--input PATH</code> for a file and <code>--tool NAME=VERSION</code> for a program. Lorebin also records the platform, a hash of each file and the available Git state. It never runs the test. A changed input is a reason to check again. It cannot tell you whether the result changed.</p>
       <p>Run <code>lorebin doctor</code> for a read-only check of project memory. <strong>Fix</strong> lists invalid records, broken links, cycles and competing approvals. These findings cause exit code 2. <strong>Review</strong> points out possible duplicates, contradictions, overlapping rules and changed inputs. <strong>Improve</strong> groups gaps such as missing evidence, rationales and test results.</p>
       <p>Use <code>lorebin doctor --all</code> to see the records and suggested next steps. When two facts contradict each other, look for an open task testing both. Reproduce the behavior under the same conditions and assess the observation against each claim. Closing the task alone leaves the contradiction open. Scripts can read <code>.result.findings</code> from <code>lorebin doctor --json</code>.</p>
 
       <h2 id="timeline">Plan a check</h2>
-      <p>Any of the four types can have a planned check. Put it on the memory whose assumptions could change. Here the plan waits for the CSV library version to move away from 2.0.</p>
-      <pre class="commands"><code><b>lorebin</b> timeline <var>memory-budget</var> <span class="option">--plan</span> verify <span class="option">--changed</span> dependency.csv=2.0
-<b>lorebin</b> list <span class="option">--needs-me</span> <span class="option">--dependency</span> csv=2.1</code></pre>
-      <p>The plan command prints an action ID. Use it for <code>ACTION</code> below. You can also find it under <code>.result.records[].action_id</code> in the second command's JSON output. With 2.0 or no version, this plan waits. To trigger a check after a task closes, use <code>--closed TASK</code> instead. A due date can flag a delay while a trigger is still pending.</p>
-      <pre class="commands"><code><b>lorebin</b> timeline <var>memory-budget</var> <span class="option">--start</span> <var>ACTION</var> <span class="option">--dependency</span> csv=2.1</code></pre>
-      <p>Repeat the test and save the actual result. In this example, the new peak is 320 MiB. Replace <code>NOTE</code> with the ID printed by <code>add</code>. Complete the check as the worker who started it.</p>
-      <pre class="commands"><code><b>lorebin</b> add <span class="string">"2,000 rows peaked at 320 MiB with CSV 2.1"</span> <span class="option">--type</span> note \
-  <span class="option">--context</span> dependency.csv=2.1 <span class="option">--metric</span> peak=320 <span class="option">--unit</span> MiB</code></pre>
-      <pre class="commands"><code><b>lorebin</b> timeline <var>memory-budget</var> <span class="option">--complete</span> <var>ACTION</var> <span class="option">--note</span> <var>NOTE</var>
-<b>lorebin</b> timeline <var>memory-budget</var></code></pre>
+      <p>Plan a check on any memory whose assumptions could change. Use <code>lorebin timeline ID --plan verify --changed dependency.NAME=VERSION</code> to wait for a version change or <code>--closed TASK</code> to wait for a task to close. A due date can flag a delay while a trigger is still pending.</p>
+      <p>The plan command prints an action ID. You can also find it in <code>.result.records[].action_id</code> from <code>lorebin list --needs-me --json</code>. Supply the current conditions when listing and starting checks.</p>
+      <p>Start the check with <code>lorebin timeline ID --start ACTION</code>. Run the test and save the result as a note. As the same worker, run <code>lorebin timeline ID --complete ACTION --note NOTE</code>. See the <a href="#upgrade">library upgrade walkthrough</a>.</p>
       <p>Completion pins the exact note revision. A valid test can disprove the old fact. Use <code>--outcome failed</code> if the check itself failed. If the statement changes while the plan is open, cancel the old plan with <code>--cancel ACTION</code> and plan a new check. Recording a separate <code>--verify</code> leaves the plan open.</p>
 
       <h2 id="assess">Assess a fact</h2>
-      <p>The <a href="#timeline">new run</a> peaked at 320 MiB. That still exceeds the 256 MiB budget. Record the comparison on the fact's timeline using the same <code>NOTE</code> ID. A <code>supports</code> link or a completed check alone leaves the judgment open.</p>
-      <pre class="commands"><code><b>lorebin</b> timeline <var>memory-budget</var> <span class="option">--assess</span> consistent <span class="option">--note</span> <var>NOTE</var></code></pre>
-      <pre class="output"><code><span>ah52dsx84vsk</span></code></pre>
-      <p>Use <code>jq</code> to see what the assessment tells you about CSV 2.1.</p>
-      <pre class="commands"><code><b>lorebin</b> timeline <var>memory-budget</var> <span class="option">--context</span> dependency.csv=2.1 <span class="option">--json</span> \
-  | <b>jq</b> <span class="string">'.result.assessments[] | {judgment, standing, applicability}'</span></code></pre>
-      <pre class="output"><code>{
-  "judgment": "consistent",
-  "standing": "current",
-  "applicability": "here"
-}</code></pre>
+      <p>Record how an observation compares with a claim using <code>lorebin timeline FACT --assess JUDGMENT --note NOTE</code>. A <code>supports</code> link or a completed check alone leaves the judgment open.</p>
+      <p>Run <code>lorebin timeline FACT --context KEY=VALUE --json</code> and read <code>.result.assessments</code>. Check three fields before relying on an <a href="#compare-example">assessment</a>.</p>
       <ul>
-        <li><strong>Judgment</strong> describes how the observation compares with the claim. A peak of 320 MiB is <code>consistent</code> with it. A peak of 240 MiB would be <code>contrary</code>. A run without a usable reading would be <code>inconclusive</code>.</li>
+        <li><strong>Judgment</strong> is <code>consistent</code> if the observation agrees with the claim, <code>contrary</code> if it contradicts the claim or <code>inconclusive</code> if the test yielded no usable comparison.</li>
         <li><strong>Standing</strong> tells you whether the comparison is still <code>current</code>. Revising, replacing or withdrawing either statement makes the comparison <code>historical</code>. A retracted judgment is <code>withdrawn</code>. A missing record can leave the comparison <code>unavailable</code>. Read <code>reasons</code> to see what changed.</li>
-        <li><strong>Applicability</strong> depends on the conditions you ask about. The note records CSV 2.1, so the comparison applies <code>here</code>. Query CSV 2.0 and it applies <code>elsewhere</code>. Ask about a worker the note does not identify and applicability is <code>unknown</code>.</li>
+        <li><strong>Applicability</strong> is <code>here</code> when the conditions match, <code>elsewhere</code> when they differ and <code>unknown</code> when information is missing.</li>
       </ul>
-      <p>Use the comparison for this question only when it is <code>current</code> and applies <code>here</code>. To retract your judgment, pass its action ID to <code>timeline memory-budget --withdraw --assessment ID</code>. This leaves the note, the fact and other reviewers' judgments intact.</p>
+      <p>Use the comparison for this question only when it is <code>current</code> and applies <code>here</code>. To retract your judgment, pass its action ID to <code>timeline FACT --withdraw --assessment ID</code>. This leaves the note, the fact and other reviewers' judgments intact.</p>
 
       <h2 id="agents">Coding agents</h2>
       <p>An agent with shell access can use the same commands as you. When the agent loads the optional skill, it runs <code>lorebin skill</code> to read the guide bundled with the installed CLI. Upgrading Lorebin updates the guide automatically. Preview setup to see which files it would change.</p>
@@ -449,11 +546,12 @@ csv.rows  [resolved]        {"rows":500}</code></pre>
       <h3 id="agent-requests">What the agent should save</h3>
       <p>Before handing off substantial work, the guide asks agents to check for duplicates and save useful findings when authorized. If an open task covers the work, add findings there when editing is allowed. A separate record makes sense when someone could use it independently.</p>
       <p>When an agent may propose an item for review, it keeps the memory type and adds <code>--inbox</code>. Set <code>LOREBIN_ALLOW_WRITES=add.inbox</code> in the agent runner to allow only suggestions.</p>
+      <h3 id="request-examples">Example requests</h3>
       <table>
         <thead><tr><th>Request</th><th>Expected behavior with the skill</th></tr></thead>
         <tbody>
-          <tr><td>Why do we cap CSV imports at 1,000 rows?</td><td>Read the rule, the fact and the measurement. Leave the records alone.</td></tr>
-          <tr><td>Save where we stopped on <code>split-csv</code>.</td><td>Update the existing task with the failed attempt and next step.</td></tr>
+          <tr><td>Why did we choose this limit?</td><td>Read the rule, the fact and the measurement. Leave the records alone.</td></tr>
+          <tr><td>Save where we stopped on this task.</td><td>Update the existing task with the failed attempt and next step.</td></tr>
           <tr><td>Leave the Windows import test for the next shift.</td><td>Open a task with the next step if nobody is tracking it yet.</td></tr>
           <tr><td>Ask the team whether to test Windows imports.</td><td>Propose a task. It becomes available to claim after approval.</td></tr>
           <tr><td>Record the peak from today's run.</td><td>Save a new note with the workload, version and units. Link it to the fact if the result supports it.</td></tr>
@@ -503,32 +601,33 @@ csv.rows  [resolved]        {"rows":500}</code></pre>
       </table>
       <h3 id="offline">Work offline</h3>
       <p>A joined checkout needs the host for live claims and shared writes. A draft stays in the current checkout until you submit it. While disconnected, save new work locally. When the host is available, submit the draft ID from the list for review.</p>
-      <pre class="commands"><code><b>lorebin</b> add <span class="string">"Retest CSV imports on Windows"</span> <span class="option">--draft</span>
+      <pre class="commands"><code><b>lorebin</b> add <span class="string">"Retest on Windows"</span> <span class="option">--draft</span>
 <b>lorebin</b> list <span class="option">--drafts</span></code></pre>
       <pre class="commands"><code><b>lorebin</b> draft <span class="option">--submit</span> <var>DRAFT</var> <span class="option">--inbox</span></code></pre>
       <p>When you join a host, Lorebin also saves local records that differ from the host's copies as drafts. Check <code>lorebin list --drafts</code> for unpublished work. If the record changes on the host after you draft an edit, submission stops and keeps your draft.</p>
       <p><code>lorebin sync</code> refreshes your snapshot. Use <code>project --leave</code> to leave the host and keep your drafts. To back up the host, stop the service and copy all of <code>.lorebin/</code>. After restoring a backup, start the service once with <code>serve --restore</code> to invalidate old claims.</p>
 
       <h2 id="connect">Connect projects</h2>
-      <p>If the app and its CSV library have separate records, connect the app to the library to search both. In the app checkout, find the library's project name with the first command. Substitute that name for <code>csv-lib</code> or connect by path.</p>
+      <p>Connect two projects to search their records together. Replace <code>PROJECT</code> with the other project's name from <code>lorebin project --list</code> and <code>QUESTION</code> with your search terms. The <code>--connect</code> option also accepts a path.</p>
       <pre class="commands"><code><b>lorebin</b> project <span class="option">--list</span>
-<b>lorebin</b> project <span class="option">--connect</span> <var>csv-lib</var>
+<b>lorebin</b> project <span class="option">--connect</span> <var>PROJECT</var>
 <b>lorebin</b> project <span class="option">--connections</span>
-<b>lorebin</b> recall <span class="option">--connected</span> <span class="option">--brief</span> <span class="string">"CSV peak memory"</span></code></pre>
+<b>lorebin</b> recall <span class="option">--connected</span> <span class="option">--brief</span> <span class="string">"QUESTION"</span></code></pre>
       <p>The connection goes one way and belongs to this checkout. Text and file lookups start locally. Use <code>project --scope connected</code> to include direct connections by default or <code>recall --local</code> to check only this checkout. Line, subject and run lookups stay local.</p>
-      <p>Use <code>recall --project csv-lib "peak memory"</code> to limit the search to the library. Use <code>--global</code> to include every registered project. Open a result with <code>lorebin show csv-lib/ID</code>. Check the workload and reproduce important results locally before relying on them.</p>
+      <p>Use <code>recall --project PROJECT "QUESTION"</code> to limit the search to one project. Use <code>--global</code> to include every registered project. Open a result with <code>lorebin show PROJECT/ID</code>. Check the workload and reproduce important results locally before relying on them.</p>
       <p>Project names come from directory names. For duplicates, Lorebin tries including the parent directory. Use the full project ID to resolve any remaining ambiguity. A connected lookup can skip projects. Check <code>.result.coverage</code> in JSON before treating an empty search as conclusive.</p>
       <h3 id="send">Send a suggestion</h3>
-      <p>To ask the library team to act, cite a local record and describe how to reproduce the issue. Both standalone projects must use the same local registry. Only the sender needs a direct connection.</p>
-      <pre class="commands"><code><b>lorebin</b> add <span class="string">"Test the first row of a second batch"</span> <span class="option">--to</span> <var>csv-lib</var> \
-  <span class="option">--source</span> <var>split-csv</var> \
-  <span class="option">--message</span> <span class="string">"Import 1,001 rows in batches of 1,000. Check that the last row survives."</span>
+      <p>To ask another project to act, cite a local record and describe how to reproduce the issue. Both standalone projects must use the same local registry. Only the sender needs a direct connection.</p>
+      <p>Replace <code>PROJECT</code> with the recipient project's name and <code>ID</code> with your source record's ID. Use <code>TITLE</code> and <code>STEPS</code> for your request and instructions.</p>
+      <pre class="commands"><code><b>lorebin</b> add <span class="string">"TITLE"</span> <span class="option">--to</span> <var>PROJECT</var> \
+  <span class="option">--source</span> <var>ID</var> \
+  <span class="option">--message</span> <span class="string">"STEPS"</span>
 <b>lorebin</b> list <span class="option">--outbox</span></code></pre>
-      <p>The recipient gets your message, project identity and source reference. The record and its attachments stay in the app. If the recipient accepts, the new record keeps the origin even if your checkout disappears.</p>
+      <p>The recipient gets your message, project identity and source reference. The record and its attachments stay in your project. If the recipient accepts, the new record keeps the origin even if your checkout disappears.</p>
 
       <h2 id="suggestions">Review suggestions</h2>
       <p>Use <code>--inbox</code> to propose a local task, note, fact or rule. Use <code>--to</code> for another project. A pending task cannot be claimed, and a pending rule has no effect on <code>resolve</code>.</p>
-      <pre class="commands"><code><b>lorebin</b> add <span class="string">"Test CSV imports with quoted newlines"</span> <span class="option">--inbox</span>
+      <pre class="commands"><code><b>lorebin</b> add <span class="string">"Check line endings on Windows"</span> <span class="option">--inbox</span>
 <b>lorebin</b> list <span class="option">--inbox</span></code></pre>
       <p>The inbox lists all open tasks and incoming suggestions. Use <code>list --inbox --status pending</code> for pending suggestions alone. Use the ID beginning with <code>s-</code> in place of <code>SUGGESTION</code>. Read the proposal, look for duplicates and check the project's policy.</p>
       <pre class="commands"><code><b>lorebin</b> show <var>SUGGESTION</var> <span class="option">--full</span>
@@ -556,7 +655,7 @@ csv.rows  [resolved]        {"rows":500}</code></pre>
         <tbody>
           <tr><th scope="row"><a href="#start">Set up</a></th><td><code>project</code> initializes, connects or joins a project. <code>skill</code> prints the guide and manages agent installations. <code>completion</code> prints a shell completion script.</td></tr>
           <tr><th scope="row"><a href="#find">Find records</a></th><td><code>list</code> browses items. <code>recall</code> finds evidence, matching records and related suggestions. <code>show</code> opens an item or traces its links. <code>resolve</code> selects an approved setting.</td></tr>
-          <tr><th scope="row"><a href="#save">Write records</a></th><td><code>add</code> creates a record or suggestion. <code>edit</code> changes an item. <code>link</code> and <code>unlink</code> update relations. Use <code>remove ID --dry-run</code> to check references before removing a record.</td></tr>
+          <tr><th scope="row"><a href="#record-types">Write records</a></th><td><code>add</code> creates a record or suggestion. <code>edit</code> changes an item. <code>link</code> and <code>unlink</code> update relations. Use <code>remove ID --dry-run</code> to check references before removing a record.</td></tr>
           <tr><th scope="row"><a href="#tasks">Track work</a></th><td><code>claim</code> takes, renews or releases work. <code>report</code> saves results. <code>finish</code> ends a claim and <code>reopen</code> returns a closed task to the queue.</td></tr>
           <tr><th scope="row"><a href="#suggestions">Review work</a></th><td><code>review</code> handles feedback and Git diffs. <code>accept</code> approves a suggestion or submission. <code>dismiss</code> declines or withdraws a suggestion. <code>draft</code> submits or discards private work.</td></tr>
           <tr><th scope="row"><a href="#timeline">Check records</a></th><td><code>timeline</code> manages checks. <code>doctor</code> inspects records for problems. <code>sync</code> refreshes the index or a joined snapshot. <code>query</code> runs read-only SQL.</td></tr>
@@ -565,12 +664,9 @@ csv.rows  [resolved]        {"rows":500}</code></pre>
       </table>
 
       <h2 id="scripts">Scripts</h2>
-      <p>With <code>--json</code>, read the format version from <code>version</code> and command data from <code>result</code>. Errors go to standard error. This example uses <code>jq</code> to read the approved value only when the lookup succeeds.</p>
-      <pre class="commands"><code><b>lorebin</b> resolve csv.rows <span class="option">--context</span> worker=standard <span class="option">--json</span> \
-  | <b>jq</b> <span class="option">-e</span> <span class="string">'.result | select(.status == "resolved") | .data.rows'</span></code></pre>
-      <pre class="output"><code>1000</code></pre>
+      <p>With <code>--json</code>, read the format version from <code>version</code> and command data from <code>result</code>. Errors go to standard error. When <a href="#batch-size">reading an approved setting</a>, use <code>.result.data</code> only if <code>.result.status</code> is <code>resolved</code>.</p>
       <p>For an overview, <code>list --json</code> returns <code>.result.tasks</code> and <code>.result.suggestions</code>. Use <code>list --quiet</code> for one full ID per line. Piped text lists default to 15 rows. In a terminal, the overview also shows closed tasks, notes, facts and rules, with up to 10 rows in each group. With <code>--inbox</code>, <code>--all</code>, <code>--json</code> or <code>--quiet</code>, you get every match unless you supply <code>--limit</code>.</p>
-      <p>All four types accept a JSON object with <code>--data</code>. Editing it replaces the whole object. On a note, <code>--metric peak=320 --unit MiB</code> stores the same data as <code>--data '{"peak":{"value":320,"unit":"MiB"}}'</code>. Choose one form per command. Use <code>--command</code> to record how you obtained the measurement.</p>
+      <p>All four types accept a JSON object with <code>--data</code>. Editing it replaces the whole object. To <a href="#upgrade">record a measurement</a> in a note, you can use <code>--metric</code> and <code>--unit</code> in place of <code>--data</code>. Use <code>--command</code> to record how you obtained it.</p>
       <p>For counts across types, query the local search index.</p>
       <pre class="commands"><code><b>lorebin</b> query <span class="string">"SELECT kind, count(*) FROM records GROUP BY kind"</span></code></pre>
       <h3 id="revisions">Which revision should a script use?</h3>
@@ -602,24 +698,9 @@ csv.rows  [resolved]        {"rows":500}</code></pre>
       <p>Lorebin also keeps a small registry of the projects on your machine, which makes connections and suggestions work. It lives in <code>~/.local/share/lorebin/</code> on macOS and Linux and in <code>%LOCALAPPDATA%\lorebin\</code> on Windows.</p>
       <p>To back up a project, copy the whole <code>.lorebin/</code> directory while nothing is writing to it. Only <code>cache/</code> can be thrown away.</p>
       <h3 id="record-format">Read the Markdown</h3>
-      <p>Use <code>lorebin show split-csv --format markdown</code> to see what Lorebin saved. This excerpt shows the task after the handoff, before it closed. The <code>IMPLEMENTS</code> field points to the rule's permanent ID. The example omits the timeline's <code>ACTION</code> lines.</p>
-      <pre><code><b># Split large CSV imports</b>
-
-- TYPE: task
-- STATUS: OPEN
-- CREATED: 2026-12-21T01:03:47.651Z
-- UPDATED: 2026-12-21T01:04:28.778Z
-- SLUG: split-csv
-- IMPLEMENTS: bjfv7aw3enar
-
-<b>## Next step</b>
-
-Test a file with 1,001 rows.
-
-<b>## Attempts</b>
-
-The first patch dropped row 1,001.</code></pre>
+      <p>Use <code>lorebin show ID --format markdown</code> to see the file. The header includes the type and creation time. A task records its status and uses the permanent IDs of related records for links.</p>
       <p>You can edit the body in a text editor. Preserve the original <code>CREATED</code> value, use <code>timeline</code> for actions and run <code>lorebin sync</code> after manual edits. Place attachments beside <code>RECORD.md</code> and link to them by file name.</p>
+      <p>See the <a href="#task-file">Markdown for the task in the walkthrough</a>.</p>
       <h3 id="names">IDs and slugs</h3>
       <p>A record's permanent ID has 12 characters. In a terminal, Lorebin can display a shorter unique prefix. Piping a list preserves full IDs. A slug uses lowercase letters, digits and hyphens. You can rename it with <code>edit ID --slug NAME</code> without breaking links.</p>
       <p>Suggestions start with <code>s-</code>, claims with <code>c-</code>, drafts with <code>d-</code> and projects with <code>p-</code>.</p>
