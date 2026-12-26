@@ -119,7 +119,8 @@ function check(binary, home) {
         const valid = verbs[from][to] === verb
         if (from === 'rule' && to === 'rule' && valid) continue
         const id = `${from}-${verb}-${to}`
-        attempt(valid ? 'valid-link' : 'link-command', id, valid, ['link', source, verb, target])
+        if (valid) attempt('valid-link', id, true, ['edit', source, '--link', target])
+        else if (verb === 'requires' || verb === 'extends') attempt('link-command', id, false, ['edit', source, '--' + verb, target])
         if (!valid) handEdit('link-in-file', id, false, source, field(verb.toUpperCase(), target))
       }
       for (const [property, valid] of [
@@ -127,7 +128,7 @@ function check(binary, home) {
         ['constraint', from === 'rule' && to === 'fact'],
         ['supersedes', from === to && from !== 'task']
       ]) {
-        attempt(valid ? 'valid-property' : 'invalid-property', [from, property, to].join('-'), valid, ['link', source, target, '--' + property])
+        attempt(valid ? 'valid-property' : 'invalid-property', [from, property, to].join('-'), valid, ['edit', source, '--' + property, target])
       }
     }
   }

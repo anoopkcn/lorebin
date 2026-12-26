@@ -181,6 +181,8 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     if (args.values.items.len == 0) return out.helpPage(help.overview);
     const first = args.take();
     if (eq(first, "report")) return invalid("Use 'lorebin add TITLE --claim CLAIM --check passed|failed' to save a result.", .{});
+    if (eq(first, "link")) return invalid("Use 'lorebin edit SOURCE --link TARGET' to connect two memories.", .{});
+    if (eq(first, "unlink")) return invalid("Use 'lorebin edit SOURCE --unlink TARGET' to remove a link.", .{});
     if (eq(first, "draft")) return invalid("Use 'lorebin add DRAFT' to publish a draft or 'lorebin remove DRAFT' to discard it.", .{});
     args.topic = if (eq(first, "--version")) .version else commands.parse(first) orelse
         return invalid("Unknown command '{s}'. Run 'lorebin --help' to see commands.", .{first});
@@ -306,7 +308,6 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     switch (cmd) {
         else => unreachable,
         .edit => return records.runEdit(args, &refs, out),
-        .link, .unlink => return records.runLink(args, &refs, out),
         .remove => return records.runRemove(args, &refs, out),
         .sync => {
             const client = try Session.from(init, project, args.*);

@@ -56,12 +56,12 @@ reject edit mac-limit --data '{"rows":400}'
 check_findings '.result | .counts.fix == 0 and ([.findings[] | select(.kind=="different_data")] | length)==1'
 "$bin" doctor
 
-reject link default-limit mac-limit
+reject edit default-limit --link mac-limit
 grep -Fq "The 'extends' link would create a cycle" err
 
 silent add 'Rows fit' --type fact --slug rows-fit --evidence Run
 peak=$("$bin" add 'Peak' --type note --slug peak-note)
-reject link default-limit peak-note --contradicts
+reject edit default-limit --contradicts peak-note
 file=".lorebin/records/$base/RECORD.md"
 cp "$file" saved-rule
 for key in CONTRADICTS SUPERSEDES CONSTRAINED-BY; do
@@ -74,12 +74,12 @@ for key in CONTRADICTS SUPERSEDES CONSTRAINED-BY; do
 done
 cp saved-rule "$file"
 silent add 'Rows exceed the budget' --type fact --slug overflow --evidence Run
-"$bin" link rows-fit overflow --contradicts >/dev/null
+"$bin" edit rows-fit --contradicts overflow >/dev/null
 check_findings '[.result.findings[] | select(.kind=="contradiction")] | length==1'
-"$bin" link overflow rows-fit --contradicts >/dev/null
+"$bin" edit overflow --contradicts rows-fit >/dev/null
 check_findings '[.result.findings[] | select(.kind=="contradiction")] | length==1'
-"$bin" unlink rows-fit overflow >/dev/null
-"$bin" unlink overflow rows-fit >/dev/null
+"$bin" edit rows-fit --unlink overflow >/dev/null
+"$bin" edit overflow --unlink rows-fit >/dev/null
 check_findings 'all(.result.findings[]; .kind!="contradiction")'
 
 warns "Subject 'csv.row' is new. Did you mean 'csv.rows'?" add 'Near subject' --type note --slug near-note --subject csv.row

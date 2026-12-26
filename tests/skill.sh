@@ -107,7 +107,7 @@ run_array() {
             HASH) value=$hash ;;
             "passed|failed") value=passed ;;
             CLAIM) value=$claim ;;
-            COMMAND) value=link ;;
+            COMMAND) value=edit ;;
         esac
         set -- "$@" "$value"
     done <arguments
@@ -250,8 +250,8 @@ example ready | jq -e --arg dependent "$dependent" '.result | any(.id == $depend
 id=$note
 "$bin" remove "$id" --dry-run --json >/dev/null
 "$bin" show "$note" --full --json | jq -e '.result.memory.type=="note"' >/dev/null
-example commands | jq -e '.result.commands | any(.command=="link")' >/dev/null
-example 'other options' | jq -e '.result.command=="link" and .result.effect=="write"' >/dev/null
+example commands | jq -e '.result.commands | any(.command=="edit")' >/dev/null
+example 'other options' | jq -e '.result.command=="edit" and .result.effect=="write"' >/dev/null
 title='Private observation'
 "$bin" add "$title" --type fact --draft >/dev/null
 title='Pending change'
@@ -263,7 +263,7 @@ test "$("$bin" list --records --type fact --quiet)" = "$fact"
 fact_hash=$(record_revision "$fact")
 note_hash=$(record_revision "$note")
 example 'cite note' | jq -e --arg hash "$note_hash" '
-    .result | .changed and .relation == "based-on" and .target_revision == $hash
+    .changed and (.links[0] | .relation == "based-on" and .properties.revision == $hash)
 ' >/dev/null
 id=$fact example 'full record' >cited
 statement=$(jq -er .result.memory.statement cited)
@@ -271,7 +271,7 @@ fact_hash=$(jq -er .result.record.revision cited)
 note=$("$bin" add 'Run 5 read 99 of 100 rows' --type note --context region=west)
 note_hash=$(record_revision "$note")
 example 'pin support' | jq -e --arg statement "$statement" '
-    .result | .changed and .relation == "supports" and .properties.revision == $statement
+    .changed and (.links[0] | .relation == "supports" and .properties.revision == $statement)
 ' >/dev/null
 note_hash=$(record_revision "$note")
 assessment=$(judgment=consistent example assess)

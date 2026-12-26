@@ -125,9 +125,7 @@ pub const overview =
     \\  list        Show open tasks and incoming suggestions
     \\  show        Read a memory or find file mentions with --references
     \\  timeline    View a memory's timeline or manage planned actions
-    \\  edit        Update a memory, suggestion or draft
-    \\  link        Connect two memories in the order you give them
-    \\  unlink      Remove a link between memories
+    \\  edit        Update a memory, suggestion or draft, or change links
     \\  remove      Remove an unreferenced record or discard a draft
     \\  recall      Find memories, evidence and related suggestions
     \\
@@ -144,7 +142,7 @@ pub const overview =
     \\
     \\Examples:
     \\  lorebin list
-    \\  lorebin link batch-limit memory-use
+    \\  lorebin edit batch-limit --link memory-use
     \\  lorebin list --records
     \\  lorebin list --ready
     \\  lorebin list --needs-me
@@ -186,6 +184,7 @@ const Extra = struct { flag: Str, page: Page };
 pub fn extras(cmd: Command) []const Extra {
     return switch (cmd) {
         .recall => &.{.{ .flag = "--similar", .page = similar }},
+        .edit => &.{.{ .flag = "--link", .page = relations }},
         .show => &.{
             .{ .flag = "--evidence", .page = evidence },
             .{ .flag = "--trace", .page = trace },
@@ -223,11 +222,11 @@ fn checkWidth(text: Str) !void {
 
 test "the menu highlights everyday commands and the reference covers every command" {
     @setEvalBranchQuota(500000);
-    try std.testing.expectEqual(25, commands.public_commands.len);
+    try std.testing.expectEqual(23, commands.public_commands.len);
     inline for (commands.public_commands) |cmd| {
         const name = comptime cmd.path();
         const featured = switch (cmd) {
-            .add, .list, .show, .edit, .link, .unlink, .recall, .suggestion, .review, .doctor, .timeline, .task, .remove => true,
+            .add, .list, .show, .edit, .recall, .suggestion, .review, .doctor, .timeline, .task, .remove => true,
             else => false,
         };
         try std.testing.expectEqual(@as(usize, @intFromBool(featured)), mem.count(u8, overview, "\n  " ++ name ++ "  "));
@@ -343,20 +342,39 @@ const labels = [_]Option{
     .{ "--add-tag TAG", "Add a tag (repeatable)" },
     .{ "--remove-tag TAG", "Remove a tag (repeatable)" },
 };
-const link_changes = [_]Option{
+const relations = page("Connect two memories or remove a link. Only the source changes.", "edit SOURCE --link TARGET", &([_]Option{
+    .{ "--link TARGET", "Infer the link verb from both memory types" },
+} ++ links ++ [_]Option{
+    .{ "--unlink TARGET[@HASH]", "Remove a link and keep both memories" },
+    .{ "--relation VERB", "With --unlink, choose one of several links" },
+    .{ "--remove-constraint FACT", "Clear the constraint and keep the link" },
+    .{ "--remove-contradicts FACT", "Clear the conflict and keep the link" },
+    .{ "--remove-supersedes ID", "Clear the replacement and keep the link" },
     .{ "--dry-run", "Preview the change without saving it" },
     .{ "--revision HASH", "Require this revision of the source" },
-};
-const link_flags = [_]Option{
-    .{ "--contradicts", "Mark a conflict between two facts" },
-    .{ "--supersedes", "Replace a fact, note or rule in the same scope" },
-    .{ "--constraint", "Mark a fact as a constraint on a rule" },
-} ++ link_changes;
-const unlink_flags = [_]Option{
-    .{ "--contradicts", "Clear the conflict between two facts" },
-    .{ "--supersedes", "Clear the replacement of a fact, note or rule" },
-    .{ "--constraint", "Clear the constraint on a rule" },
-} ++ link_changes;
+}),
+    \\Use IDs, unique prefixes or slugs. Read the source first. A rule
+    \\linked to a fact assumes it. A fact linked to a rule informs it.
+    \\Use --dry-run to check the verb before saving.
+    \\
+++ "\n" ++ link_verbs ++ "\n\n" ++
+    \\A prerequisite must be completed. Cancellation leaves it unmet.
+    \\A rule that extends a broader rule on the same subject takes
+    \\precedence when its conditions match. Otherwise both rules apply.
+    \\Use --supersedes between two notes, facts or rules of the same
+    \\type, subject and context. A fact can both contradict and replace
+    \\another fact on the same qualifies link.
+    \\Pin a supports link with --link FACT@STATEMENT. Pin a citation with
+    \\ID@HASH. Use --source for PROJECT/ID.
+    \\
+    \\You can repeat link options. Removals apply before additions. Use
+    \\'show SOURCE --full' to see saved links.
+    \\
+    \\  lorebin edit batch-limit --link memory-budget --dry-run
+    \\  lorebin edit batch-limit --constraint memory-budget
+    \\  lorebin edit batch-limit --remove-constraint memory-budget
+    \\  lorebin edit memory-budget --unlink batch-test --relation based-on
+);
 
 const project = page("Show this checkout or choose a project action.", "project", &.{
     .{ "--init", "Initialize a project here or under --root DIR" },
@@ -857,8 +875,8 @@ pub fn command(cmd: Command) Page {
             \\--extends for a narrower exception. An exception needs the same
             \\data fields and types as the rule it extends.
             \\Use --link TARGET to infer the verb from the two types. Only a
-            \\task requiring another task blocks work. For a different meaning,
-            \\use 'link SOURCE VERB TARGET'. See 'lorebin link --help'.
+            \\task requiring another task blocks work. See the verbs with
+            \\'lorebin edit --link --help'.
             \\
             \\Examples:
             \\  lorebin add "Fix the retry logic" --slug retry-fix --review both
@@ -949,7 +967,7 @@ pub fn command(cmd: Command) Page {
             \\Each memory appears once. Read → as parent to child and ← as child
             \\to parent. Use --brief for just IDs, types and step counts.
             \\Use --relation VERB alone for direct links or with --trace to filter
-            \\every step. See 'show --trace --help' and 'link --help' for details.
+            \\every step. See 'show --trace --help' and 'edit --link --help'.
             \\
             \\  lorebin show config --history
             \\  lorebin show config --references
@@ -958,7 +976,9 @@ pub fn command(cmd: Command) Page {
             \\  lorebin show memory-budget --relation assumes
         ),
         .edit => sharedPage(&.{.verification}, "Edit a memory, suggestion or draft.", "edit ID", &(labels ++ [_]Option{
+            .{ "--link TARGET | --unlink TARGET", "Add or remove a link (repeatable)" },
             .{ "--draft", "Save changes privately" },
+            .{ "--dry-run", "Preview the changes without saving them" },
             .{ "--title TITLE", "Change the title" },
             .{ "--revision HASH", "Reject stale edits" },
             .{ "--append SECTION | --replace SECTION", "Choose a section to write" },
@@ -974,7 +994,9 @@ pub fn command(cmd: Command) Page {
             \\Use a full ID, unique prefix or slug. With no changes specified,
             \\Lorebin opens VISUAL or EDITOR for records and pending local suggestions.
             \\Keep the original CREATED value when editing a record.
-            \\Use 'link SOURCE TARGET' or 'unlink SOURCE TARGET' to change links.
+            \\
+            \\Use --link and --unlink alone or with other changes to a saved record.
+            \\See 'edit --link --help' for verbs, citations and link properties.
             \\
             \\Update context by key. Replace data as a whole. Close any code fence
             \\or HTML comment before adding a new section. A changed record gets a
@@ -988,6 +1010,7 @@ pub fn command(cmd: Command) Page {
             \\Examples:
             \\  lorebin edit ID
             \\  lorebin edit ID --slug fix-cache
+            \\  lorebin edit batch-limit --link memory-budget --dry-run
             \\  lorebin edit fix-cache --append Findings --message "The cache was stale."
             \\  lorebin edit fix-cache --verified now --tool zig=0.17.1 --input build.zig
         ),
@@ -1007,37 +1030,6 @@ pub fn command(cmd: Command) Page {
             \\
             \\Example:
             \\  lorebin remove old-check --dry-run --json
-        ),
-        .link => page("Connect two memories. Only the source changes.", "link SOURCE [VERB] TARGET", &link_flags,
-            \\Use IDs, unique prefixes or slugs. Read the source first. A rule
-            \\linked to a fact assumes it. A fact linked to a rule informs it.
-            \\Use --dry-run to check the verb before saving.
-            \\
-        ++ "\n" ++ link_verbs ++ "\n\n" ++
-            \\A prerequisite must be completed. Cancellation leaves it unmet.
-            \\A rule that extends a broader rule on the same subject takes
-            \\precedence when its conditions match. Otherwise both rules apply.
-            \\Use --contradicts between facts and --constraint from a rule to
-            \\a fact. Use --supersedes between two notes, facts or rules of
-            \\the same type, subject and context. A fact can both contradict
-            \\and replace another fact on the same qualifies link.
-            \\Pin a supports link with FACT@STATEMENT. For citations,
-            \\use source, based-on or derived-from with ID or ID@HASH.
-            \\Use source for PROJECT/ID.
-            \\
-            \\  lorebin link batch-limit memory-budget --dry-run
-            \\  lorebin link batch-limit memory-budget --constraint
-            \\  lorebin show memory-budget --trace
-        ),
-        .unlink => page("Remove a link or clear its properties. Keep both memories.", "unlink SOURCE [VERB] TARGET", &unlink_flags,
-            \\Use a property flag to clear just that property. Without one,
-            \\remove the whole link. If more than one link points
-            \\to the target, specify the verb. Add @HASH to select one of
-            \\several citations. Use 'show SOURCE --full' to see saved links.
-            \\
-            \\  lorebin unlink batch-limit memory-budget --constraint
-            \\  lorebin unlink batch-limit memory-budget
-            \\  lorebin unlink memory-budget based-on batch-test --dry-run
         ),
         .sync => page("Refresh a shared snapshot or rebuild the local search index.", "sync [ID ... | --upgrade [--dry-run]]", &.{
             .{ "--upgrade", "Convert standalone 0.18 records and rebuild the index" },
@@ -1136,14 +1128,14 @@ pub const discovery = struct {
         return .{ .command = cmd.path(), .purpose = command(cmd).purpose, .effect = switch (cmd) {
             .version, .help, .list, .show, .recall, .resolve, .doctor, .query, .completion => .read,
             .review, .timeline, .skill, .policy, .project => .mixed,
-            .task, .add, .edit, .remove, .link, .unlink, .draft, .suggestion, .sync, .serve => .write,
+            .task, .add, .edit, .remove, .draft, .suggestion, .sync, .serve => .write,
         } };
     }
 
     fn primaryMutation(cmd: Command) ?std.meta.Tag(lorebin.Command) {
         return switch (cmd) {
             .add => .create,
-            .link, .unlink, .edit => .update,
+            .edit => .update,
             .remove => .remove,
             .task => |op| switch (op) {
                 .list => null,
@@ -1314,6 +1306,7 @@ pub const completion = struct {
                 var scoped: Flags = .empty;
                 try collectPage(&scoped, arena, other.page);
                 for (scoped.keys(), scoped.values()) |name, value| try flags.put(arena, name, value);
+                if (scoped.get(other.flag) orelse null != null) continue;
                 _ = scoped.orderedRemove(other.flag);
                 if (fish) {
                     try w.print("            case '{s}:{s}'\n                set view $word\n", .{ topic, other.flag });
@@ -1329,7 +1322,6 @@ pub const completion = struct {
             }
             const words = try withGlobals(&flags, arena, p);
             switch (cmd) {
-                .link, .unlink => try branch(&topics.writer, fish, try arena.print("{s}:1", .{topic}), try arena.print("{s} {s}", .{ words, verbs() })),
                 .completion => try branch(&topics.writer, fish, "completion:0", try arena.print("{s} {s}", .{ words, choices(commands.Shell, " ") })),
                 else => {},
             }

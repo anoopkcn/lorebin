@@ -94,7 +94,7 @@ check_fallback no_reference
 jq -e --arg commit "$(git rev-parse HEAD)" '.result.history | .commit == $commit and .reference == null' "$tmp/result" >/dev/null
 
 extra=$("$bin" add "Earlier result" --type fact --message '$(touch from-record)')
-"$bin" link "$task" source "$extra" >/dev/null
+"$bin" edit "$task" --source "$extra" >/dev/null
 "$bin" add "Follow-up task" --source "$task" >/dev/null
 printf '%s\n' 'const max_tag_rows: usize = 1;' >>"$renamed"
 git commit -qam "$task: "'$(touch from-subject)'

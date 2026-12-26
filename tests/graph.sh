@@ -40,14 +40,14 @@ reject resolve sender --context driver=1 --context driver=1
 subject=sender.batch_size
 work=$("$bin" add 'Investigate batching' --slug investigate --subject "$subject" --next 'Measure losses')
 obs=$("$bin" add 'Canary replay' --type note --subject "$subject" --context driver=2 --command 'touch unexpected' --metric ticks=5720 --metric rejected=0 --slug replay --verified now --dependency driver=2)
-"$bin" link investigate replay >/dev/null
+"$bin" edit investigate --link replay >/dev/null
 finding=$("$bin" add --type fact 'Large batches drop rows' --subject "$subject" --based-on replay --evidence 'See the canary.' --slug limit)
 reject edit limit --data false
 constraint=$("$bin" add 'No loss' --type fact --subject "$subject" --data '{"rejected":0}' --slug lossless)
 old=$("$bin" add 'Old driver' --type rule --subject "$subject" --context driver=1 --data '{"limit":32}')
 default=$("$bin" add 'Normal traffic' --type rule --subject "$subject" --context driver=2 --data '{"limit":16}' --based-on limit --constraint lossless --slug normal)
-"$bin" link replay limit >/dev/null
-"$bin" link normal limit >/dev/null
+"$bin" edit replay --link limit >/dev/null
+"$bin" edit normal --link limit >/dev/null
 recheck='Review uniform batching after 11 consecutive clean days and operations approval.'
 special=$("$bin" add 'Priority traffic' --type rule --subject "$subject" --context lane=priority --context driver=2 --data '{"limit":4}' --extends normal --slug priority --rationale "Bound latency." --recheck "$recheck" --file priority.json)
 "$bin" add --type fact 'Other subsystem' --subject sender2.batch_size >/dev/null
@@ -150,9 +150,9 @@ jq -e --arg w "$work" --arg obs "$obs" --arg f "$finding" --arg c "$constraint" 
 "$bin" show investigate --trace --depth 4 --json | jq -e --arg id "$special" '.result.matches | any(.record.id==$id and .depth==4)' >/dev/null
 "$bin" show priority --trace --depth 0 --json | jq -e '.result.matches|length==1' >/dev/null
 "$bin" show priority --trace --depth 4 --limit 2 --json | jq -e '.result.omitted==4' >/dev/null
-"$bin" link replay priority >/dev/null
+"$bin" edit replay --link priority >/dev/null
 "$bin" show priority --trace --depth 4 --json | jq -e '.result.matches|length==6' >/dev/null
-"$bin" unlink replay priority >/dev/null
+"$bin" edit replay --unlink priority >/dev/null
 "$bin" recall "$subject" --json >before
 "$bin" show priority --trace --depth 4 --json >reasons
 mv .lorebin/cache "$tmp/old-index"
@@ -196,7 +196,7 @@ if "$bin" doctor --json >issues; then exit 1; fi
 jq -e '.result.findings | map(select(.level=="fix")) | length==1 and .[0].reason=="competing current rule"' issues >/dev/null
 merged=$("$bin" add 'Approved reconciliation' --type rule --subject "$subject" --context driver=2 --context lane=priority --data '{"limit":6}' --extends normal --supersedes "$peer" --supersedes priority)
 "$bin" show "$merged" --brief --json | jq -e '.result.record.conflicts_with == null' >/dev/null
-reject link priority "$merged" --supersedes
+reject edit priority --supersedes "$merged"
 reject edit "$merged" --context lane=normal
 "$bin" resolve "$subject" --context driver=2 --context lane=priority --json | jq -e --arg rule "$recheck" '.result | .status=="resolved" and .data.limit==6 and all(.candidates[]; .content.recheck != $rule or .lifecycle == "superseded")' >/dev/null
 "$bin" resolve "$subject" --context driver=2 --context lane=normal | grep -q '^sender.batch_size  \[resolved\]        {"limit":16}$'

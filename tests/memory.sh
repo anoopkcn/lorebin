@@ -61,7 +61,7 @@ git commit -qm 'Set the initial retry limit'
     "$bin" --read-only recall --expand violet --json | cmp - expanded
     test ! -e .lorebin/cache
     "$bin" sync >/dev/null
-    "$bin" link "$lead" "$seed" >/dev/null
+    "$bin" edit "$lead" --link "$seed" >/dev/null
     "$bin" recall --expand violet --limit 1 --json | jq -e --arg id "$lead" '
         .result | .linked[0].record.id==$id and (has("leads")|not)' >/dev/null
     for name in north east south west; do

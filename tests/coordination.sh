@@ -394,11 +394,11 @@ reader show "$task" --format markdown | grep -q 'STATUS: CLOSED'
 reader show "$report" --format markdown | grep -Fq -- "- PRODUCER: $actor"
 west edit "$found" --append Findings --message "Eleven rows fail." >/dev/null
 west reopen "$task" >/dev/null
-west link "$task" "$followup" >/dev/null
+west edit "$task" --link "$followup" >/dev/null
 test "$task" = "$(reader list --blocked --quiet)"
-reject 2 west link "$followup" "$task"
+reject 2 west edit "$followup" --link "$task"
 grep -Fq cycle err
-west unlink "$task" "$followup" >/dev/null
+west edit "$task" --unlink "$followup" >/dev/null
 again=$(west claim "$task")
 west add "Check result" --claim "$again" --check passed >/dev/null
 west finish "$again" >/dev/null
@@ -413,10 +413,10 @@ reader show "$archived" --revision "$revision" --format markdown | grep -q 'Shar
 reject 3 reader show "$archived" --revision missing
 guidance=$(west add 'Observation about the shared task' --type fact)
 reader sync >/dev/null
-reject 1 reader link "$guidance" "$task"
-west link "$guidance" "$task" --json | jq -e '.result | .relation=="guides" and .changed' >/dev/null
+reject 1 reader edit "$guidance" --link "$task"
+west edit "$guidance" --link "$task" --json | jq -e '.links[0] | .relation=="guides" and .changed' >/dev/null
 host show "$guidance" --relation guides --json | jq -e --arg task "$task" '.result.matches | map(.record.id)==[$task]' >/dev/null
-west unlink "$guidance" "$task" >/dev/null
+west edit "$guidance" --unlink "$task" >/dev/null
 host show "$guidance" --full --json | jq -e '.result.links==[]' >/dev/null
 west remove "$guidance" >/dev/null
 removed="reader/.lorebin/records/$guidance/RECORD.md"

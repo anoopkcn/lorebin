@@ -52,10 +52,10 @@ mkdir "$tmp/leads"
     test ! -e .lorebin/cache
     "$bin" sync >/dev/null
     wrong=$("$bin" add 'Amber turbine delivery' --type note)
-    "$bin" link "$start" source "$wrong" >/dev/null
+    "$bin" edit "$start" --source "$wrong" >/dev/null
     reasons --json | jq -e --arg wrong "$wrong" --arg note "$note" '
         .result | .matches[1].record.id==$wrong and (.leads | map(.record.id)==[$note])' >/dev/null
-    "$bin" link "$note" "$start" >/dev/null
+    "$bin" edit "$note" --link "$start" >/dev/null
     reasons --limit 2 --json | jq -e --arg note "$note" '
         .result | .matches[1].record.id==$note and .leads==[]' >/dev/null
     reasons --json | jq -e --arg note "$note" '.result.leads | all(.record.id!=$note)' >/dev/null
@@ -73,9 +73,9 @@ mkdir "$tmp/grammar"
     "$bin" add "Specific" --type rule --slug from-rule --subject csv --context ram=low >/dev/null
     for from in rule task fact note; do
         for to in rule task fact note; do
-            verb=$("$bin" link "from-$from" "to-$to" --dry-run --json | jq -er '.result.relation')
+            verb=$("$bin" edit "from-$from" --link "to-$to" --dry-run --json | jq -er '.links[0].relation')
             "$bin" show "from-$from" --full --json | jq -e '.result.links==[]' >/dev/null
-            "$bin" link "from-$from" "to-$to" --json | jq -e --arg v "$verb" '.result | .relation==$v and .changed' >/dev/null
+            "$bin" edit "from-$from" --link "to-$to" --json | jq -e --arg v "$verb" '.links[0] | .relation==$v and .changed' >/dev/null
             "$bin" show "from-$from" --relation "$verb" --json | jq -e --arg slug "to-$to" '.result.matches | map(.record.slug)==[$slug]' >/dev/null
             case "$verb" in
                 requires|extends|assumes|implements|tests|revisits) forward=reasons; reverse=effects ;;
@@ -85,40 +85,39 @@ mkdir "$tmp/grammar"
             "$bin" show "from-$from" --trace --follow "$forward" --json | jq -e --arg slug "to-$to" '.result.matches[1].record.slug==$slug' >/dev/null
             "$bin" show "to-$to" --trace --follow "$reverse" --json | jq -e --arg slug "from-$from" '.result.matches[1].record.slug==$slug' >/dev/null
             "$bin" show "from-$from" --trace --follow "$reverse" --json | jq -e '.result.matches|length==1' >/dev/null
-            "$bin" unlink "from-$from" "to-$to" --json | jq -e --arg v "$verb" '.result | .relation==$v and .changed' >/dev/null
+            "$bin" edit "from-$from" --unlink "to-$to" --json | jq -e --arg v "$verb" '.links[0] | .relation==$v and .changed' >/dev/null
         done
         "$bin" show "from-$from" --full --json | jq -e '.result.links==[]' >/dev/null
     done
     "$bin" add "Unrelated" --type rule --slug other-rule --subject storage >/dev/null
-    reject link from-rule overrides to-rule
-    reject link from-note corroborates to-note
-    reject link from-note qualifies to-fact
-    reject link from-fact extends to-rule
-    reject link from-task revisits to-note
-    "$bin" link from-rule other-rule >/dev/null
-    "$bin" link from-fact to-fact >/dev/null
-    "$bin" link from-note to-note >/dev/null
+    reject edit from-rule --overrides to-rule
+    reject edit from-note --corroborates to-note
+    reject edit from-note --extends to-fact
+    reject edit from-fact --extends to-rule
+    reject edit from-task --requires to-note
+    "$bin" edit from-rule --link other-rule >/dev/null
+    "$bin" edit from-fact --link to-fact >/dev/null
+    "$bin" edit from-note --link to-note >/dev/null
     for link in other-rule/from-rule from-fact/to-fact from-note/to-note; do
         "$bin" show "${link%/*}" --trace --json | jq -e --arg slug "${link#*/}" '.result.matches | any(.record.slug==$slug and .depth==1)' >/dev/null
     done
     "$bin" doctor --json | jq -e '.result | .counts.fix == 0 and all(.findings[]; .kind!="contradiction")' >/dev/null
-    reject link from-note to-note --contradicts
-    reject link from-rule to-fact --contradicts
-    reject link from-task to-task --supersedes
-    reject link from-rule to-rule --supersedes
-    reject link from-task to-fact --constraint
-    reject link from-fact to-rule --constraint
-    reject link from-fact to-fact --contradicts --constraint
-    reject link from-rule to-fact --constraint --constraint
+    reject edit from-note --contradicts to-note
+    reject edit from-rule --contradicts to-fact
+    reject edit from-task --supersedes to-task
+    reject edit from-rule --supersedes to-rule
+    reject edit from-task --constraint to-fact
+    reject edit from-fact --constraint to-rule
+    reject edit from-fact --contradicts to-fact --constraint to-fact
     reject add "Not a fact" --type note --contradicts to-fact
     reject add "Not a rule" --type task --constraint to-fact
     reject add "Old constraint flag" --type rule --constrained-by to-fact
-    "$bin" link from-fact to-fact --contradicts --dry-run --json | jq -e '
-        .result | .relation=="qualifies" and .properties=={contradicts:true} and .dry_run and (.changed|not)' >/dev/null
+    "$bin" edit from-fact --contradicts to-fact --dry-run --json | jq -e '
+        .dry_run and .changed and .links==[{operation:"link",relation:"qualifies",target:.links[0].target,properties:{contradicts:true},changed:true}]' >/dev/null
     "$bin" show from-fact --full --json | jq -e '.result.links[0].properties=={}' >/dev/null
-    "$bin" link from-fact to-fact --contradicts >/dev/null
-    "$bin" link from-fact to-fact --contradicts --json | jq -e '.result.already_linked' >/dev/null
-    "$bin" link from-fact to-fact --json | jq -e '.result | .already_linked and .properties.contradicts' >/dev/null
+    "$bin" edit from-fact --contradicts to-fact >/dev/null
+    "$bin" edit from-fact --contradicts to-fact --json | jq -e '.changed==false and .links[0].changed==false' >/dev/null
+    "$bin" edit from-fact --link to-fact --json | jq -e '.links[0] | .changed==false and .properties.contradicts' >/dev/null
     for id in from-fact to-fact; do
         "$bin" show "$id" --trace --json | jq -e '
             .result.matches | length==2 and .[1].via.relation=="qualifies" and .[1].via.properties.contradicts' >/dev/null
@@ -127,24 +126,24 @@ mkdir "$tmp/grammar"
         done
     done
     "$bin" doctor --json | jq -e '[.result.findings[]|select(.kind=="contradiction")]|length==1' >/dev/null
-    "$bin" link from-fact to-fact --supersedes >/dev/null
+    "$bin" edit from-fact --supersedes to-fact >/dev/null
     "$bin" show from-fact --full --json | jq -e '
         .result.links | length==1 and .[0].kind=="QUALIFIES" and .[0].properties=={contradicts:true,supersedes:true}' >/dev/null
     "$bin" show to-fact --json | jq -e '.result.superseded_by|length==1' >/dev/null
-    reject link to-fact from-fact --supersedes
-    "$bin" unlink from-fact to-fact --supersedes >/dev/null
+    reject edit to-fact --supersedes from-fact
+    "$bin" edit from-fact --remove-supersedes to-fact >/dev/null
     "$bin" show to-fact --json | jq -e '.result.superseded_by==[]' >/dev/null
     "$bin" show from-fact --full --json | jq -e '.result.links[0].properties=={contradicts:true}' >/dev/null
-    "$bin" unlink from-fact to-fact --contradicts >/dev/null
-    reject unlink from-fact to-fact --contradicts
-    "$bin" link from-note to-note --supersedes --json | jq -e '
-        .result | .relation=="revisits" and .properties.supersedes' >/dev/null
-    reject link to-note from-note --supersedes
-    "$bin" link from-rule to-fact --constraint --json | jq -e '
-        .result | .relation=="assumes" and .properties=={constraint:true}' >/dev/null
-    "$bin" link from-task from-rule >/dev/null
-    "$bin" link to-task from-task >/dev/null
-    "$bin" link to-fact source to-note >/dev/null
+    "$bin" edit from-fact --remove-contradicts to-fact >/dev/null
+    reject edit from-fact --remove-contradicts to-fact
+    "$bin" edit from-note --supersedes to-note --json | jq -e '
+        .links[0] | .relation=="revisits" and .properties.supersedes' >/dev/null
+    reject edit to-note --supersedes from-note
+    "$bin" edit from-rule --constraint to-fact --json | jq -e '
+        .links[0] | .relation=="assumes" and .properties=={constraint:true}' >/dev/null
+    "$bin" edit from-task --link from-rule >/dev/null
+    "$bin" edit to-task --link from-task >/dev/null
+    "$bin" edit to-fact --source to-note >/dev/null
     "$bin" show to-fact --trace --json >trace
     jq -e '.result.matches | length==5 and all(.depth<=2) and
         any(.record.slug=="from-fact" and .depth==1) and
@@ -180,20 +179,20 @@ mkdir "$tmp/grammar"
     rev=$("$bin" timeline to-fact --json | jq -r .result.statement)
     generation=$("$bin" timeline to-fact --json | jq -r .result.record_revision)
     code=0
-    "$bin" link from-note "to-fact@$generation" >out 2>err || code=$?
+    "$bin" edit from-note --link "to-fact@$generation" >out 2>err || code=$?
     test "$code" = 5
     test ! -s out
-    "$bin" link from-note supports "to-fact@$rev" --dry-run --json | jq -e --arg rev "$rev" '.result.properties.revision==$rev' >/dev/null
-    "$bin" link from-note "to-fact@$rev" --json | jq -e --arg rev "$rev" '
-        .result | .relation=="supports" and .properties.revision==$rev' >/dev/null
-    "$bin" link from-note "to-fact@$rev" --json | jq -e '.result.already_linked' >/dev/null
+    "$bin" edit from-note --link "to-fact@$rev" --dry-run --json | jq -e --arg rev "$rev" '.links[0].properties.revision==$rev' >/dev/null
+    "$bin" edit from-note --link "to-fact@$rev" --json | jq -e --arg rev "$rev" '
+        .links[0] | .relation=="supports" and .properties.revision==$rev' >/dev/null
+    "$bin" edit from-note --link "to-fact@$rev" --json | jq -e '.links[0].changed==false' >/dev/null
     "$bin" show to-fact --trace --json | jq -e --arg rev "$rev" '.result.matches|any(.via.properties.revision==$rev)' >/dev/null
     "$bin" edit to-fact --add-tag reviewed >/dev/null
     "$bin" timeline to-fact --verify >/dev/null
     "$bin" show to-fact --trace --json | jq -e --arg rev "$rev" '.result.matches|any(.via.properties.revision==$rev)' >/dev/null
     "$bin" edit to-fact --title "Revised fact" >/dev/null
     "$bin" show to-fact --trace --json | jq -e '.result.matches|all(.record.slug!="from-note")' >/dev/null
-    "$bin" unlink from-note "to-fact@$rev" >/dev/null
+    "$bin" edit from-note --unlink "to-fact@$rev" >/dev/null
     old=$("$bin" add "Old" --type fact)
     new=$("$bin" add "New" --type fact)
     printf -- '- QUALIFIES: %s+supersedes\n' "$old" >>".lorebin/records/$new/RECORD.md"
@@ -204,15 +203,56 @@ mkdir "$tmp/grammar"
     "$bin" show "$old" --trace --follow effects --json | jq -e --arg id "$new" '.result.matches[1].record.id==$id' >/dev/null
     "$bin" show "$new" --trace --follow reasons --json | jq -e --arg id "$old" '.result.matches[1].record.id==$id' >/dev/null
     "$bin" show "$new" --trace --follow effects --json | jq -e '.result.matches|length==1' >/dev/null
-    reject link "$old" "$new" --supersedes
-    "$bin" link "$new" "$old" --contradicts >/dev/null
+    reject edit "$old" --supersedes "$new"
+    "$bin" edit "$new" --contradicts "$old" >/dev/null
     "$bin" show "$new" --full --json | jq -e '
         .result.links | length==1 and .[0].kind=="QUALIFIES" and .[0].properties=={contradicts:true,supersedes:true}' >/dev/null
     "$bin" add "Newer" --type fact --link "$new" --supersedes "$new" --contradicts "$new" --slug newer >/dev/null
     "$bin" show newer --full --json | jq -e '
         .result.links | length==1 and .[0].properties=={contradicts:true,supersedes:true}' >/dev/null
-    reject link "$old" newer --supersedes
+    reject edit "$old" --supersedes newer
     "$bin" doctor
+    "$bin" edit from-fact --contradicts to-fact --supersedes to-fact >/dev/null
+    "$bin" edit from-fact --remove-contradicts to-fact --remove-supersedes to-fact >out
+    test "$(grep -c '(updated)' out)" = 2
+    "$bin" show from-fact --full --json | jq -e '.result.links | length==1 and .[0].properties=={}' >/dev/null
+    "$bin" edit from-fact --supersedes to-fact >/dev/null
+    "$bin" edit from-fact --unlink to-fact --link to-fact >/dev/null
+    "$bin" show from-fact --full --json | jq -e '.result.links | length==1 and .[0].properties=={}' >/dev/null
+    before=$("$bin" show from-task --json | jq -r .result.record.revision)
+    "$bin" edit from-task --title "Changed" --unlink from-rule --link to-fact --source to-note --dry-run >out
+    grep -Fq 'would update' out
+    test "$(grep -Ec 'implements .*would remove|tests .*would add|source .*would add' out)" = 3
+    LOREBIN_READ_ONLY=1 "$bin" edit from-task --title "Changed" --dry-run --json | jq -e '.changed and .dry_run and .links==[]' >/dev/null
+    test "$before" = "$("$bin" show from-task --json | jq -r .result.record.revision)"
+    count=$("$bin" timeline from-task --json | jq '.result.actions | length')
+    "$bin" edit from-task --title "Changed" --append Findings --message "Seen" --unlink from-rule --link to-fact --source to-note >/dev/null
+    "$bin" show from-task --full --json | jq -e '.result | .record.title=="Changed" and (.links | map(.kind) | sort)==["SOURCE","TESTS"]' >/dev/null
+    test "$("$bin" timeline from-task --json | jq '.result.actions | length')" = "$((count + 1))"
+    before=$("$bin" show from-task --json | jq -r .result.record.revision)
+    draft=$("$bin" edit from-task --unlink to-note --draft)
+    test "$before" = "$("$bin" show from-task --json | jq -r .result.record.revision)"
+    reject edit "$draft" --link to-note
+    reject edit "$draft" --title "Preview" --dry-run
+    "$bin" add "$draft" >/dev/null
+    "$bin" show from-task --full --json | jq -e '.result.links | map(.kind)==["TESTS"]' >/dev/null
+    pending=$("$bin" add "Pending" --inbox)
+    reject edit "$pending" --link to-note
+    reject edit "$pending" --title "Preview" --dry-run
+    "$bin" show "$pending" --json | jq -e '.result.title=="Pending"' >/dev/null
+    code=0
+    LOREBIN_ALLOW_WRITES=add "$bin" edit from-task --source to-note >out 2>err || code=$?
+    test "$code" = 4
+    LOREBIN_ALLOW_WRITES=add "$bin" edit from-task --source to-note --dry-run | grep -Fq '(would add)'
+    code=0
+    LOREBIN_ALLOW_WRITES=edit "$bin" edit from-task --source to-note >out 2>err || code=$?
+    test "$code" = 2
+    for old in link unlink; do
+        code=0
+        "$bin" "$old" from-task to-note >out 2>err || code=$?
+        test "$code" = 2
+        grep -Fq "lorebin edit SOURCE --$old TARGET" err
+    done
 )
 
 "$bin" project --init >/dev/null
@@ -223,18 +263,21 @@ rule=$("$bin" add 'Limit batch size' --type rule --slug batches --subject csv --
 "$bin" resolve csv --json >resolved
 "$bin" recall csv --limit 2 --json | jq -e --arg r "$rule" --arg f "$fact" '.result.matches | map(.record.id)==[$r,$f]' >/dev/null
 "$bin" show peak --full --json >before
-"$bin" link peak trace --dry-run --json | jq -e --arg n "$note" --arg t "$task" '
-    .result | .source==$n and .relation=="prompts" and .target==$t and .dry_run and (.changed|not)' >/dev/null
-reject link peak
-reject link peak trace --unknown
-reject link peak trace --dry-run --dry-run
-reject link peak typo trace
-reject link peak origin trace
-reject link peak produces trace
-reject link peak produces trace --dry-run
-reject link peak peak
-reject link batches peak --revision x --revision y
-reject unlink peak trace
+"$bin" edit peak --link trace --dry-run --json | jq -e --arg n "$note" --arg t "$task" '
+    .result.id==$n and .dry_run and (.links[0] | .relation=="prompts" and .target==$t)' >/dev/null
+reject edit peak --link
+reject edit peak --link trace --unknown
+reject edit peak --link trace --dry-run --dry-run
+reject edit peak --link trace --relation prompts
+reject edit peak --unlink trace --relation typo
+reject edit peak --origin trace
+reject edit peak --requires trace
+reject edit peak --requires trace --dry-run
+reject edit peak --dry-run
+reject edit peak --link trace --draft --dry-run
+reject edit peak --link peak
+reject edit batches --link peak --revision x --revision y
+reject edit peak --unlink trace
 reject show peak --infer-link trace
 reject show retained --impact
 reject show retained --explain
@@ -257,39 +300,37 @@ grep -Fq "Unknown link verb 'typo'" err
 reject add 'Bad dependency' --requires peak
 grep -Fq "'requires' link expects task -> task" err
 grep -q 'task -> note' err
-reject link batches assumes peak
-grep -Fq "'assumes' link expects rule -> fact" err
+reject edit batches --requires peak
+grep -Fq "'requires' link expects task -> task" err
 reject add 'Bad suggestion' --type rule --requires trace --inbox
-reject link trace produces batches
-reject link peak requires trace
-reject link peak revisits peak
-reject link peak contradicts peak
+reject edit trace --extends batches
+reject edit peak --supersedes peak
+reject edit peak --contradicts peak
 "$bin" show peak --full --json | cmp - before
 "$bin" doctor --json | jq -e '
     .result | .counts.fix == 0 and (.findings | map(.kind) | sort) == ["missing_evidence","missing_rationale","untested_fact"]' >/dev/null
 
 rev=$(jq -r .result.record.revision before)
-test "$("$bin" link peak trace --revision "$rev")" = "$note prompts $task"
+test "$("$bin" edit peak --link trace --revision "$rev")" = "$note prompts $task"
 "$bin" show peak --full --json >linked
-"$bin" link "$note" "$task" --json | jq -e '.result.changed==false' >/dev/null
-"$bin" unlink peak trace --dry-run | grep -Fq "$note prompts $task (would remove)"
+"$bin" edit "$note" --link "$task" --json | jq -e '.changed==false and .links[0].changed==false' >/dev/null
+"$bin" edit peak --unlink trace --dry-run | grep -Fq "$note prompts $task (would remove)"
 code=0
-"$bin" unlink peak trace --revision "$rev" >out 2>err || code=$?
+"$bin" edit peak --unlink trace --revision "$rev" >out 2>err || code=$?
 test "$code" = 5
 "$bin" show peak --full --json | cmp - linked
-reject link peak contradicts trace
-reject link peak trace --contradicts
+reject edit peak --contradicts trace
 for verb in contradicts supersedes constrained-by; do
-    reject link retained "$verb" retained
-    reject unlink peak "$verb" trace
+    reject edit retained "--$verb" retained
+    reject edit peak --unlink trace --relation "$verb"
     reject show retained --relation "$verb"
 done
-"$bin" link peak source trace >/dev/null
-reject unlink peak trace
+"$bin" edit peak --source trace >/dev/null
+reject edit peak --unlink trace
 grep -q 'VERB' err
-"$bin" unlink peak source trace >/dev/null
+"$bin" edit peak --unlink trace --relation source >/dev/null
 "$bin" show peak --relation prompts --json | jq -e '.result.matches | length==1' >/dev/null
-"$bin" link peak retained >/dev/null
+"$bin" edit peak --link retained >/dev/null
 work=$("$bin" add 'Split the import' --link batches --slug split)
 "$bin" show retained --trace --json >impact
 jq -e --arg f "$fact" --arg r "$rule" --arg t "$task" --arg w "$work" '
@@ -305,20 +346,20 @@ jq -e --arg f "$fact" --arg r "$rule" --arg t "$task" --arg w "$work" '
 "$bin" list --ready --json | jq -e --arg id "$task" '.result | any(.id==$id)' >/dev/null
 reject edit split --add-dependency trace
 reject edit split --add-requires trace
-reject link split depends-on trace
-"$bin" link split trace >/dev/null
+reject edit split --depends-on trace
+"$bin" edit split --link trace >/dev/null
 reject edit split --remove-dependency trace
 reject edit split --remove-requires trace
 "$bin" show split --format markdown | grep -Fxq -- "- REQUIRES: $task"
 "$bin" list --blocked --json | jq -e --arg w "$work" '.result | any(.id==$w)' >/dev/null
 next=$("$bin" add 'Ship' --requires split --slug ship)
-reject link trace ship --dry-run
-reject link trace ship
+reject edit trace --link ship --dry-run
+reject edit trace --link ship
 grep -q 'cycle' err
-"$bin" unlink ship split >/dev/null
-"$bin" link ship requires split >/dev/null
+"$bin" edit ship --unlink split >/dev/null
+"$bin" edit ship --requires split >/dev/null
 "$bin" show ship --relation requires --json | jq -e --arg w "$work" '.result.matches | map(.record.id)==[$w]' >/dev/null
-"$bin" link ship trace --dry-run --json | jq -e '.result.relation=="requires"' >/dev/null
+"$bin" edit ship --link trace --dry-run --json | jq -e '.links[0].relation=="requires"' >/dev/null
 "$bin" show ship --trace --depth 1 | grep -Eq "$work +\[open task\] +1 step +→ requires$"
 
 claim=$("$bin" claim trace)
@@ -330,29 +371,29 @@ claim=$("$bin" claim "$reported")
 "$bin" finish "$claim" >/dev/null
 "$bin" doctor --json | jq -e '.result.findings | map(.kind) | sort == ["missing_rationale","missing_result"]' >/dev/null
 second=$("$bin" add 'Repeat measurement' --type note --slug repeat --link peak --link batches --data '{"compliance":"violation"}')
-"$bin" link trace repeat >/dev/null
-"$bin" link retained batches >/dev/null
-"$bin" link retained split >/dev/null
-"$bin" link retained peak >/dev/null
-"$bin" link batches split >/dev/null
-"$bin" link batches repeat >/dev/null
+"$bin" edit trace --link repeat >/dev/null
+"$bin" edit retained --link batches >/dev/null
+"$bin" edit retained --link split >/dev/null
+"$bin" edit retained --link peak >/dev/null
+"$bin" edit batches --link split >/dev/null
+"$bin" edit batches --link repeat >/dev/null
 "$bin" edit batches --replace Rationale --message 'Bound memory' >/dev/null
 "$bin" add 'Rows are released immediately' --type fact --contradicts retained --slug streams >/dev/null
 "$bin" doctor --json | jq -e --arg r "$rule" --arg n "$second" '
     .result.counts.fix == 0 and (.result.findings | any(.kind=="contradiction") and
     any(.kind=="violation" and .records[0]==$n and .target==$r) and all(.kind!="missing_result" and .kind!="missing_rationale"))' >/dev/null
-"$bin" link streams retained --supersedes >/dev/null
+"$bin" edit streams --supersedes retained >/dev/null
 "$bin" doctor --json | jq -e --arg r "$rule" --arg f "$fact" '
     .result.findings | any(.kind=="superseded_assumption" and .records[0]==$r and .target==$f) and all(.kind!="contradiction")' >/dev/null
 "$bin" resolve csv --json | jq -e --slurpfile b resolved '.result | .status=="resolved" and .data==$b[0].result.data' >/dev/null
 
 "$bin" add 'Limit small machines to 100 rows' --type rule --slug small --subject csv --context ram=low --data '{"limit":100}' >/dev/null
-"$bin" link small batches --dry-run --json | jq -e '.result.relation=="extends"' >/dev/null
+"$bin" edit small --link batches --dry-run --json | jq -e '.links[0].relation=="extends"' >/dev/null
 "$bin" resolve csv --context ram=low --json | jq -e '.result.status=="conflict"' >/dev/null
-"$bin" link batches small >/dev/null
+"$bin" edit batches --link small >/dev/null
 "$bin" resolve csv --context ram=low --json | jq -e '.result.status=="conflict"' >/dev/null
-"$bin" unlink batches small >/dev/null
-"$bin" link small batches >/dev/null
+"$bin" edit batches --unlink small >/dev/null
+"$bin" edit small --link batches >/dev/null
 "$bin" resolve csv --context ram=low --json | jq -e '.result | .status=="resolved" and .data.limit==100' >/dev/null
 "$bin" edit batches --context ram=low >/dev/null
 "$bin" resolve csv --context ram=low --json | jq -e '.result.status=="review"' >/dev/null
@@ -364,16 +405,16 @@ second=$("$bin" add 'Repeat measurement' --type note --slug repeat --link peak -
 
 rev=$("$bin" show repeat --json | jq -r .result.record.revision)
 citation=$("$bin" add 'Original measurement' --type fact --file src/csv.zig)
-"$bin" link "$citation" based-on "repeat@$rev" >/dev/null
+"$bin" edit "$citation" --based-on "repeat@$rev" >/dev/null
 "$bin" recall --broad Original --local --json | jq -e --arg n "$second" '.result.matches | any(.record.id==$n)' >/dev/null
 "$bin" show "$citation" --trace --relation based-on --depth 1 --json | jq -e '.result.matches | length==2' >/dev/null
 "$bin" show "$citation" --trace --follow reasons --depth 1 --json | jq -e --arg rev "$rev" '.result.matches[1].via.properties.revision==$rev' >/dev/null
 "$bin" edit repeat --title 'Corrected measurement' >/dev/null
 latest=$("$bin" show repeat --json | jq -r .result.record.revision)
-"$bin" link "$citation" based-on "repeat@$latest" >/dev/null
-reject unlink "$citation" repeat
-"$bin" unlink "$citation" based-on "repeat@$latest" >/dev/null
-"$bin" unlink "$citation" "repeat@$rev" --dry-run | grep -Fq "$second@$rev"
+"$bin" edit "$citation" --based-on "repeat@$latest" >/dev/null
+reject edit "$citation" --unlink repeat
+"$bin" edit "$citation" --unlink "repeat@$latest" --relation based-on >/dev/null
+"$bin" edit "$citation" --unlink "repeat@$rev" --dry-run | grep -Fq "$second@$rev"
 "$bin" show "$citation" --trace --relation based-on --json >pinned
 "$bin" show "$citation" --trace --follow reasons --json | cmp - pinned
 "$bin" show "$citation" --full | grep -Fq "$second@$rev"
@@ -395,9 +436,9 @@ mv .lorebin/cache "$tmp/blocked"
 "$bin" sync >/dev/null
 "$bin" recall --broad Original --local --json | cmp - results
 "$bin" show repeat --trace --relation based-on --json | cmp - impact
-"$bin" link "$citation" based-on repeat --json | jq -e '.result.changed' >/dev/null
-reject unlink "$citation" based-on repeat
-"$bin" unlink "$citation" based-on "repeat@$rev" >/dev/null
+"$bin" edit "$citation" --based-on repeat --json | jq -e '.changed' >/dev/null
+reject edit "$citation" --unlink repeat --relation based-on
+"$bin" edit "$citation" --unlink "repeat@$rev" --relation based-on >/dev/null
 "$bin" show "$citation" --full --json | jq -e --arg id "$second" '.result.links | length==1 and .[0].target==$id and .[0].revision==null' >/dev/null
 
 status_file=".lorebin/records/$note/RECORD.md"
@@ -411,8 +452,8 @@ printf -- '- REQUIRES: %s\n' "$note" >>"$file"
 printf -- '- ASSUMES: %s\n' "$fact" >>".lorebin/records/$work/RECORD.md"
 if "$bin" doctor --json >issues; then exit 1; fi
 jq -e '.result.findings | map(select(.level=="fix")) | length==2 and all(.line>1) and any(.reason|contains("assumes")) and any(.reason|contains("requires"))' issues >/dev/null
-"$bin" unlink split assumes retained >/dev/null
-"$bin" unlink ship requires peak >/dev/null
+"$bin" edit split --unlink retained --relation assumes >/dev/null
+"$bin" edit ship --unlink peak --relation requires >/dev/null
 "$bin" doctor
 
 mkdir "$tmp/invalid-replacements"
@@ -452,11 +493,11 @@ mkdir "$tmp/tree"
     trial=$("$bin" add 'Batch trial' --type note)
     split=$("$bin" add 'Split the input')
     result=$("$bin" add 'Peak memory' --type note)
-    "$bin" link "$root" "$budget" >/dev/null
-    "$bin" link "$root" "$trial" >/dev/null
-    "$bin" link "$budget" "$split" >/dev/null
-    "$bin" link "$trial" "$split" >/dev/null
-    "$bin" link "$split" "$result" >/dev/null
+    "$bin" edit "$root" --link "$budget" >/dev/null
+    "$bin" edit "$root" --link "$trial" >/dev/null
+    "$bin" edit "$budget" --link "$split" >/dev/null
+    "$bin" edit "$trial" --link "$split" >/dev/null
+    "$bin" edit "$split" --link "$result" >/dev/null
     cat >expected <<TREE
 $root          [rule]     Starting memory
 │
@@ -515,8 +556,8 @@ found "$(ids "$far")" "$far" --trace
 found "$(ids "$far" "$near" "$root")" "$far" --trace --relation source
 found "$(ids "$rule" "$near")" "$rule" --trace
 claim=$("$bin" add 'Loss is confirmed' --type fact)
-"$bin" link "$root" supports "$claim" >/dev/null
-"$bin" link "$claim" qualifies "$near" >/dev/null
+"$bin" edit "$root" --link "$claim" >/dev/null
+"$bin" edit "$claim" --link "$near" >/dev/null
 found "$(ids "$root" "$claim")" "$root" --trace --follow effects --depth 1
 found "$(ids "$near" "$claim")" "$near" --trace --follow reasons --depth 1
 found "$(ids "$near" "$rule")" "$near" --trace --follow effects
@@ -591,10 +632,10 @@ fact=$("$bin" add 'Printer drops heavy parcels' --type fact --message 'The scale
 rule=$("$bin" add 'Weigh parcels by hand above nine kilos' --type rule --message 'Staff type the weight for every heavy parcel.')
 task=$("$bin" add 'Buy a bigger scale')
 origin=$("$bin" add 'Meeting minutes' --type note)
-"$bin" link "$rule" "$fact" >/dev/null
-"$bin" link "$note" "$fact" >/dev/null
-"$bin" link "$fact" "$task" >/dev/null
-"$bin" link "$rule" source "$origin" >/dev/null
+"$bin" edit "$rule" --link "$fact" >/dev/null
+"$bin" edit "$note" --link "$fact" >/dev/null
+"$bin" edit "$fact" --link "$task" >/dev/null
+"$bin" edit "$rule" --source "$origin" >/dev/null
 question='Why do staff weigh heavy parcels by hand'
 "$bin" recall "$question" --limit 1 --json >recalled
 jq -e --arg r "$rule" --arg f "$fact" --arg n "$note" --arg t "$task" '
@@ -605,8 +646,8 @@ grep -Fxq "  Via:              $rule assumes $fact" output
 "$bin" recall "$question" --type rule --json | jq -e '.result | has("linked") | not' >/dev/null
 
 log=$("$bin" add 'Printer log' --type note)
-"$bin" link "$note" based-on "$log" >/dev/null
-"$bin" link "$log" derived-from "$origin" >/dev/null
+"$bin" edit "$note" --based-on "$log" >/dev/null
+"$bin" edit "$log" --derived-from "$origin" >/dev/null
 found "$(ids "$rule" "$fact" "$note")" "$rule" --trace --follow reasons
 found "$(ids "$rule")" "$rule" --trace --follow effects
 found "$(ids "$fact" "$rule" "$task")" "$fact" --trace --follow effects

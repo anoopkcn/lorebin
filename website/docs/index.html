@@ -114,7 +114,7 @@
       <p>Set the type with <code>lorebin add --type</code>. If you omit it, a metric, command or producer implies a note. Otherwise Lorebin opens a task. Only tasks have an open or closed status.</p>
 
       <h3 id="relations">Relations</h3>
-      <p>Read a relation as a sentence. In <code>lorebin link SOURCE TARGET</code>, the source is the subject and the target is the object. Lorebin picks the verb where the source row meets the target column.</p>
+      <p>Read a relation as a sentence. In <code>lorebin edit SOURCE --link TARGET</code>, the source is the subject and the target is the object. Lorebin picks the verb where the source row meets the target column.</p>
       <div class="matrix" role="region" aria-label="Default relation verbs by source and target type" tabindex="0">
         <table>
           <thead><tr><th scope="col">From / To</th><th scope="col">Rule</th><th scope="col">Task</th><th scope="col">Fact</th><th scope="col">Note</th></tr></thead>
@@ -160,9 +160,9 @@
       </ul>
       <p>If two memories only share a topic, give them a common <code>--subject</code> or tag.</p>
       <h4 id="explicit-relations">Refine a link</h4>
-      <p>Properties add detail to a relation. Use <code>link RULE FACT --constraint</code> to mark a limit the rule must respect. When creating the rule with <code>add</code>, use <code>--constraint FACT</code>.</p>
-      <p>Use <code>link FACT OTHER_FACT --contradicts</code> for a conflict visible from either fact. Use <code>--supersedes</code> for a <a href="#decision-history">replacement</a>. If one fact both contradicts and replaces another fact, use both flags on the same <code>qualifies</code> link. Use the same flags with <code>unlink</code> to clear those properties and keep the link.</p>
-      <p>Use <code>link NOTE FACT@STATEMENT</code> when a note supports a specific statement of the fact. Tags, slugs and verification checks preserve the statement. You can also name a source with <code>source</code>, cite evidence with <a href="#citations"><code>based-on</code></a> or identify the original record you adapted with <code>derived-from</code>. These references are separate from typed relations.</p>
+      <p>Properties add detail to a relation. Use <code>edit RULE --constraint FACT</code> to mark a limit the rule must respect. The same option works on <code>add</code> when you create the rule.</p>
+      <p>Use <code>edit FACT --contradicts OTHER_FACT</code> for a conflict visible from either fact. Use <code>--supersedes</code> for a <a href="#decision-history">replacement</a>. If one fact both contradicts and replaces another fact, use both options with the same target. Lorebin saves them on one <code>qualifies</code> link. To clear a property and keep the link, use <code>--remove-constraint</code>, <code>--remove-contradicts</code> or <code>--remove-supersedes</code>.</p>
+      <p>Use <code>edit NOTE --link FACT@STATEMENT</code> when a note supports a specific statement of the fact. Tags, slugs and verification checks preserve the statement. You can also name a source with <code>--source</code>, cite evidence with <a href="#citations"><code>--based-on</code></a> or identify the original record you adapted with <code>--derived-from</code>. These references are separate from typed relations.</p>
 
       <h2 id="install">Install</h2>
       <p>The <a href="https://github.com/anoopkcn/lorebin/releases/latest">latest release</a> runs on macOS and Linux (x64 and ARM64) and on Windows (x64). You can also <a href="https://github.com/anoopkcn/lorebin/blob/HEAD/CONTRIBUTING.md#build-lorebin-from-source">build Lorebin from source</a>.</p>
@@ -208,7 +208,7 @@
       <p>The larger batch exceeded the budget by 96 MiB. Save that conclusion and link the test to it. The file name helps a future reader find the fact while editing the importer. The file need not exist in this example.</p>
       <pre class="commands"><code><b>lorebin</b> add <span class="string">"A 2,000-row batch exceeds the worker's 256 MiB budget"</span> \
   <span class="option">--type</span> fact <span class="option">--slug</span> <var>memory-budget</var> <span class="option">--file</span> src/import.zig
-<b>lorebin</b> link <var>batch-test</var> <var>memory-budget</var></code></pre>
+<b>lorebin</b> edit <var>batch-test</var> <span class="option">--link</span> <var>memory-budget</var></code></pre>
       <pre class="output"><code><span>796ykrtnz09m</span>
 <span>mpf56zb21yh3</span> supports <span>796ykrtnz09m</span></code></pre>
       <h4 id="rule">Record the team's choice as a rule</h4>
@@ -218,12 +218,12 @@
   <span class="option">--rationale</span> <span class="string">"Use the largest batch we tested that fit in 256 MiB."</span></code></pre>
       <pre class="output"><code><span>bjfv7aw3enar</span></code></pre>
       <p>Preview both directions before saving. Neither preview changes the files.</p>
-      <pre class="commands"><code><b>lorebin</b> link <var>batch-limit</var> <var>memory-budget</var> <span class="option">--dry-run</span>
-<b>lorebin</b> link <var>memory-budget</var> <var>batch-limit</var> <span class="option">--dry-run</span></code></pre>
+      <pre class="commands"><code><b>lorebin</b> edit <var>batch-limit</var> <span class="option">--link</span> <var>memory-budget</var> <span class="option">--dry-run</span>
+<b>lorebin</b> edit <var>memory-budget</var> <span class="option">--link</span> <var>batch-limit</var> <span class="option">--dry-run</span></code></pre>
       <pre class="output"><code><span>bjfv7aw3enar</span> assumes <span>796ykrtnz09m</span> (would add)
 <span>796ykrtnz09m</span> informs <span>bjfv7aw3enar</span> (would add)</code></pre>
       <p>The decision depends on the budget, so save the first link. Only the source record changes.</p>
-      <pre class="commands"><code><b>lorebin</b> link <var>batch-limit</var> <var>memory-budget</var></code></pre>
+      <pre class="commands"><code><b>lorebin</b> edit <var>batch-limit</var> <span class="option">--link</span> <var>memory-budget</var></code></pre>
       <pre class="output"><code><span>bjfv7aw3enar</span> assumes <span>796ykrtnz09m</span></code></pre>
       <h4 id="task">Open a task to implement the rule</h4>
       <p>Use <code>--link</code> to connect a new memory as you save it. A task linked to a rule <strong>implements</strong> that rule. A file with one extra row tests whether the importer starts a second batch.</p>
@@ -295,10 +295,10 @@ Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.</code></pre>
       <h4 id="pin-example">Keep the original measurement</h4>
       <p>Preview a <a href="#citations">citation to the exact test revision</a>. Copy <code>.result.record.revision</code> from the first command into both places marked <code>HASH</code>.</p>
       <pre class="commands"><code><b>lorebin</b> show <var>batch-test</var> <span class="option">--json</span></code></pre>
-      <pre class="commands"><code><b>lorebin</b> link <var>memory-budget</var> based-on <var>batch-test</var>@<var>HASH</var> <span class="option">--dry-run</span>
+      <pre class="commands"><code><b>lorebin</b> edit <var>memory-budget</var> <span class="option">--based-on</span> <var>batch-test</var>@<var>HASH</var> <span class="option">--dry-run</span>
 <b>lorebin</b> show <var>batch-test</var> <span class="option">--revision</span> <var>HASH</var> <span class="option">--format</span> markdown</code></pre>
       <p>Preview removing the original link. Keep <code>--dry-run</code> so the rest of the walkthrough uses the same records.</p>
-      <pre class="commands"><code><b>lorebin</b> unlink <var>batch-limit</var> assumes <var>memory-budget</var> <span class="option">--dry-run</span></code></pre>
+      <pre class="commands"><code><b>lorebin</b> edit <var>batch-limit</var> <span class="option">--unlink</span> <var>memory-budget</var> <span class="option">--dry-run</span></code></pre>
 
       <h3 id="batch-size">Set a smaller batch size</h3>
       <p>The test mentions two sizes. To find the one the team approved, <a href="#decisions">look up the rule</a> for <code>csv.rows</code>.</p>
@@ -454,12 +454,12 @@ The first patch dropped row 1,001.</code></pre>
       <p>Use <code>--leads "QUESTION"</code> with either direction to <a href="#trace-leads">look beyond the saved links</a>.</p>
       <p>With either <code>--follow</code> direction, the trace has priority. Up to three suggestions can use the remaining slots within <code>--limit</code>. In text output, <strong>Text lead</strong> identifies the memory and words behind a suggestion. Check the suggested record and its revision before relying on it. Shared words alone cannot establish a dependency.</p>
       <h3 id="citations">Cite an exact revision</h3>
-      <p>To preserve the evidence behind a conclusion, read <code>.result.record.revision</code> from <code>lorebin show NOTE --json</code>. Use this hash in <code>lorebin link FACT based-on NOTE@HASH</code>. You can <a href="#pin-example">preview a citation</a> with <code>--dry-run</code>.</p>
+      <p>To preserve the evidence behind a conclusion, read <code>.result.record.revision</code> from <code>lorebin show NOTE --json</code>. Use this hash in <code>lorebin edit FACT --based-on NOTE@HASH</code>. You can <a href="#pin-example">preview a citation</a> with <code>--dry-run</code>.</p>
       <p>Follow citations with <code>lorebin show FACT --trace --relation based-on</code>. If the note changes, traces skip the old revision. Read it with <code>lorebin show NOTE --revision HASH</code>. A separate unpinned link still follows the current note.</p>
       <p>Both <code>--follow</code> modes include <code>based-on</code> and <code>derived-from</code> citations. If a branch runs out of typed links and specific citations, Lorebin checks for <code>source</code> citations in the same direction and stops after one more step. A general citation may only give background. Check the record before relying on it.</p>
       <p>More specific paths take priority, even when a general citation would reach the same memory sooner. Add <code class="nowrap">--relation source</code> to <code>--trace</code> to follow a chain of general citations.</p>
       <h3 id="unlink">Remove a link</h3>
-      <p>Pass the records to <code>lorebin unlink SOURCE TARGET</code> in their original order. If several links match, specify the verb and, for a pinned citation, the revision. Removing a link keeps both records.</p>
+      <p>Run <code>lorebin edit SOURCE --unlink TARGET</code> with the records in their original order. If several links match, choose one with <code>--relation VERB</code> and, for a pinned citation, <code>TARGET@HASH</code>. Removing a link keeps both records.</p>
 
       <h2 id="decisions">Apply a rule</h2>
       <p>Use <code>lorebin resolve SUBJECT</code> to find the approved value for a setting. Supply the conditions that apply with <code>--context KEY=VALUE</code>. Only a <code>resolved</code> lookup supplies a value.</p>
@@ -472,7 +472,7 @@ The first patch dropped row 1,001.</code></pre>
       <p>Keep the hold ID. Use <code>lorebin timeline RULE --release HOLD</code> to release that hold and restore the exception if the default approval is unchanged.</p>
       <h3 id="decision-history">Replace a decision</h3>
       <p>To end an approval permanently, the owner can use <code>timeline RULE --withdraw</code>. Withdrawing a paused exception replaces its hold instructions. Specify the fallback again if the default should apply.</p>
-      <p>When the team changes its mind, create a rule with <code>--supersedes OLD</code> and the same subject and conditions as the old rule. You can also use <code>link NEW OLD --supersedes</code> between existing records. This works for two notes, two facts or two rules. The old record remains available for history.</p>
+      <p>When the team changes its mind, create a rule with <code>--supersedes OLD</code> and the same subject and conditions as the old rule. You can also use <code>edit NEW --supersedes OLD</code> between existing records. This works for two notes, two facts or two rules. The old record remains available for history.</p>
       <p>Use <code>list --records --type rule</code> for current rules and add <code>--all</code> to include replacements and their predecessors. Check any exceptions with <code>resolve</code> after changing a default.</p>
 
       <h2 id="tasks">Track a task</h2>
@@ -481,7 +481,7 @@ The first patch dropped row 1,001.</code></pre>
       <p>Record what you tried with <code>lorebin edit TASK --append Attempts --message "TEXT"</code>. Use <code>--replace</code> to update a section such as <code>"Next step"</code>. With no other options, <code>lorebin edit TASK</code> opens the record in your editor.</p>
       <p>Share the slug or task ID. A teammate or coding agent can run <code>lorebin show TASK --handoff</code> in a fresh session. See the <a href="#import-fix">importer handoff</a>.</p>
       <h3 id="dependencies">Put tasks in order</h3>
-      <p>Use <code>lorebin link TASK PREREQUISITE</code> to make one task wait for another. When creating the dependent task, use <code>--link PREREQUISITE</code>. Check <code>lorebin list --ready</code> for available work and <code>lorebin list --blocked</code> for tasks that must wait.</p>
+      <p>Use <code>lorebin edit TASK --link PREREQUISITE</code> to make one task wait for another. When creating the dependent task, use <code>--link PREREQUISITE</code>. Check <code>lorebin list --ready</code> for available work and <code>lorebin list --blocked</code> for tasks that must wait.</p>
       <h3 id="finish">Claim and finish the work</h3>
       <p>Run <code>lorebin claim TASK</code> before you start. The command prints a claim ID starting with <code>c-</code>. Use this ID in place of <code>CLAIM</code> when you save results or finish work.</p>
       <p>To resume after an interruption, run <code>lorebin list --mine --json</code>. Find the entry in <code>.claims</code> whose <code>task</code> matches the task ID and use that entry's <code>id</code> as the claim ID.</p>
@@ -647,7 +647,7 @@ The first patch dropped row 1,001.</code></pre>
 
       <h2 id="commands">Commands</h2>
       <p>Run <code>lorebin --help</code> for everyday commands or <code>lorebin --help --all</code> for the full menu. Each command has its own examples and option list.</p>
-      <pre class="commands"><code><b>lorebin</b> link <span class="option">--help</span>
+      <pre class="commands"><code><b>lorebin</b> edit <span class="option">--link --help</span>
 <b>lorebin</b> show <span class="option">--help</span></code></pre>
       <p>Global options include <code>--root DIR</code> to select a checkout, <code>--agent NAME</code> to identify a local worker, <code>--json</code> for structured output and <code>--quiet</code> for IDs. Give each coordinated write a unique <code>--request-id KEY</code>. If you lose the reply, retry the same request with that key and identity.</p>
       <table>
@@ -655,7 +655,7 @@ The first patch dropped row 1,001.</code></pre>
         <tbody>
           <tr><th scope="row"><a href="#start">Set up</a></th><td><code>project</code> initializes, connects or joins a project. <code>skill</code> prints the guide and manages agent installations. <code>completion</code> prints a shell completion script.</td></tr>
           <tr><th scope="row"><a href="#find">Find records</a></th><td><code>list</code> browses items. <code>recall</code> finds evidence, matching records and related suggestions. <code>show</code> opens an item or traces its links. <code>resolve</code> selects an approved setting.</td></tr>
-          <tr><th scope="row"><a href="#record-types">Write records</a></th><td><code>add</code> creates a record, suggestion or draft and publishes drafts. <code>edit</code> changes an item. <code>link</code> and <code>unlink</code> update relations. Use <code>remove ID --dry-run</code> to check references before removing a record.</td></tr>
+          <tr><th scope="row"><a href="#record-types">Write records</a></th><td><code>add</code> creates a record, suggestion or draft and publishes drafts. <code>edit</code> changes an item or its links. Use <code>remove ID --dry-run</code> to check references before removing a record.</td></tr>
           <tr><th scope="row"><a href="#tasks">Track work</a></th><td><code>claim</code> takes, renews or releases work. <code>add --claim</code> saves results. <code>finish</code> ends a claim and <code>reopen</code> returns a closed task to the queue.</td></tr>
           <tr><th scope="row"><a href="#suggestions">Review work</a></th><td><code>review</code> handles feedback and Git diffs. <code>accept</code> approves a suggestion or submission. <code>dismiss</code> declines or withdraws a suggestion.</td></tr>
           <tr><th scope="row"><a href="#timeline">Check records</a></th><td><code>timeline</code> manages checks. <code>doctor</code> inspects records for problems. <code>sync</code> refreshes the index or a joined snapshot. <code>query</code> runs read-only SQL.</td></tr>
@@ -665,6 +665,7 @@ The first patch dropped row 1,001.</code></pre>
 
       <h2 id="scripts">Scripts</h2>
       <p>With <code>--json</code>, read the format version from <code>version</code> and command data from <code>result</code>. Errors go to standard error. When <a href="#batch-size">reading an approved setting</a>, use <code>.result.data</code> only if <code>.result.status</code> is <code>resolved</code>.</p>
+      <p>When you change links, <code>edit --json</code> lists them in <code>.links</code>. Each entry gives the <code>operation</code>, <code>relation</code>, <code>target</code> and <code>properties</code>. Its <code>changed</code> field is <code>false</code> if the link already existed. With <code>--dry-run</code>, <code>.dry_run</code> is <code>true</code> and <code>.result</code> still describes the saved record.</p>
       <p>For an overview, <code>list --json</code> returns <code>.result.tasks</code> and <code>.result.suggestions</code>. Use <code>list --quiet</code> for one full ID per line. Piped text lists default to 15 rows. In a terminal, the overview also shows closed tasks, notes, facts and rules, with up to 10 rows in each group. With <code>--inbox</code>, <code>--all</code>, <code>--json</code> or <code>--quiet</code>, you get every match unless you supply <code>--limit</code>.</p>
       <p>All four types accept a JSON object with <code>--data</code>. Editing it replaces the whole object. To <a href="#upgrade">record a measurement</a> in a note, you can use <code>--metric</code> and <code>--unit</code> in place of <code>--data</code>. Use <code>--command</code> to record how you obtained it.</p>
       <p>For counts across types, query the local search index.</p>

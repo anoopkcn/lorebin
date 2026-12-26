@@ -94,7 +94,6 @@ for shell in bash zsh fish; do
     expect 'task note fact rule' add -t
     expect '' add -m
     expect '' list -n
-    expect "$verbs $(cat link.expected)" link -h SOURCE
     expect 'human independent both' add --review
     expect 'task note' policy --type
     expect 'none metric command subject' policy --acceptance automatic --require
@@ -113,8 +112,7 @@ for shell in bash zsh fish; do
     expect "$common --brief --depth --limit --follow --leads --relation --context --tool --dependency" show ID --trace
     expect 'reasons effects' show ID --trace --follow
     expect "$filters" show --trace ID --brief --depth 1 --relation
-    for cmd in link unlink; do
-        expect "$verbs $(cat "$cmd.expected")" "$cmd" --revision HASH SOURCE
-        compare "$cmd.expected" "$cmd" SOURCE TARGET
-    done
+    expect "$filters" edit SOURCE --unlink TARGET --relation
+    expect '' edit SOURCE --link
+    compare edit.expected edit SOURCE --link TARGET
 done

@@ -115,14 +115,14 @@ The receipt from `add --claim` identifies the new record in `.result.id`. Run `.
 
 ## Evidence
 
-Use `link SOURCE TARGET --dry-run` to preview the relationship inferred from the two types. Pin `supports` to `FACT@STATEMENT` when a note supports that specific claim. Use `based-on` with `NOTE@NOTE_HASH` for an exact citation. Get `NOTE_HASH` and `FACT_HASH` from each record's revision. Adding a link changes the source statement, so reread it before assessing.
+Add a link to a saved record with `edit SOURCE --link TARGET` and remove one with `edit SOURCE --unlink TARGET`. Add `--dry-run` to preview the relationship inferred from the two types. Use `--link FACT@STATEMENT` when a note supports that specific claim. Use `--based-on NOTE@NOTE_HASH` for an exact citation. Get `NOTE_HASH` and `FACT_HASH` from each record's revision. Adding a link changes the source statement, so reread it before assessing.
 
 Record a comparison on the fact's timeline. A link or `--verify` alone records no judgment. Set `JUDGMENT` to `consistent` if the observation meets the criterion, `contrary` if it misses, or `inconclusive` if the run yielded no usable comparison. A run that accepted 100 rows is `contrary` to the 99-row limit.
 
 ```json
 {
-  "pin support":["lorebin","link","NOTE","supports","FACT@STATEMENT","--revision","NOTE_HASH","--json"],
-  "cite note":["lorebin","link","FACT","based-on","NOTE@NOTE_HASH","--revision","FACT_HASH","--json"],
+  "pin support":["lorebin","edit","NOTE","--link","FACT@STATEMENT","--revision","NOTE_HASH","--json"],
+  "cite note":["lorebin","edit","FACT","--based-on","NOTE@NOTE_HASH","--revision","FACT_HASH","--json"],
   "assess":["lorebin","timeline","FACT","--assess","JUDGMENT","--note","NOTE@NOTE_HASH","--revision","FACT_HASH"],
   "assessments":["lorebin","timeline","FACT","--context","KEY=VALUE","--json"]
 }

@@ -32,7 +32,7 @@ fn inferLink(project: Project, from: Record.Kind, to: Str) !Record.Link {
     const target = try project.read(try project.resolve(ref.target));
     const relation = Record.Relation.suggest(from, target.summary.type);
     if (ref.properties.revision) |pin| {
-        if (relation != .SUPPORTS) return invalid("For a pinned citation, use 'link SOURCE based-on TARGET@HASH'.", .{});
+        if (relation != .SUPPORTS) return invalid("For a pinned citation, use --based-on TARGET@HASH.", .{});
         if (!eq(target.statement.bytes, pin)) return error.StaleRevision;
     }
     return .{ .kind = relation.field(), .target = target.summary.id, .line = 0, .properties = ref.properties };
@@ -62,94 +62,107 @@ fn resolveLink(refs: *Registry.References, kind: Record.LinkField, value: Str) !
     return link;
 }
 
-fn existingLink(refs: *Registry.References, original: Record, kind: ?Record.LinkField, to: Str, flags: Record.LinkProperties) !Record.Link {
-    const ref = try Record.Link.fromReference(kind orelse .SOURCE, to, 0);
-    const target = if (Project.isId(ref.target) or Project.qualified(ref.target) != null) ref.target else try refs.resolveTarget(ref.target);
-    var found: ?Record.Link = null;
-    for (original.links) |link| {
-        if (link.kind == .ORIGIN or !eq(link.target, target) or !link.properties.includesFlags(flags)) continue;
-        if (kind) |only| if (link.kind != only) continue;
-        if (ref.properties.revision) |rev| if (!eq(link.properties.revision orelse "", rev)) continue;
-        if (found) |other| {
-            if (other.kind != link.kind)
-                return invalid("Both '{s}' and '{s}' link these memories. Use 'unlink SOURCE VERB TARGET'.", .{ other.kind.verb(), link.kind.verb() });
-            if (!eq(link.properties.revision orelse "", other.properties.revision orelse ""))
-                return invalid("Several revisions are linked. Use 'unlink SOURCE {s} TARGET@HASH'.", .{link.kind.verb()});
-        }
-        found = link;
+const LinkRequest = struct {
+    target: Str,
+    remove: bool = false,
+    field: ?Record.LinkField = null,
+    flags: Record.LinkProperties = .{},
+};
+
+const LinkChange = struct {
+    operation: enum { link, update, unlink },
+    link: Record.Link,
+    changed: bool = true,
+
+    pub fn jsonStringify(change: LinkChange, writer: *std.json.Stringify) !void {
+        try writer.write(.{
+            .operation = change.operation,
+            .relation = change.link.kind.verb(),
+            .target = change.link.target,
+            .properties = change.link.properties,
+            .changed = change.changed,
+        });
     }
-    return found orelse invalid("No matching link from {s} to {s}. Check the direction with 'show {s} --full'.", .{ original.summary.id, to, original.summary.id });
+};
+
+fn linkRequests(arena: mem.Allocator, args: *Args) ![]const LinkRequest {
+    var requests: std.ArrayList(LinkRequest) = .empty;
+    const relation = if (try args.once("--relation")) |name| try arguments.parseLinkField(try arguments.singleLine(name)) else null;
+    if (relation != null and args.flagIndex("--unlink") == null) return invalid("Use --relation VERB with --unlink TARGET to choose a link.", .{});
+    while (try args.option("--unlink")) |to| try requests.append(arena, .{ .target = to, .remove = true, .field = relation });
+    inline for (Record.LinkProperties.flag_names) |key| {
+        var flags: Record.LinkProperties = .{};
+        @field(flags, key) = true;
+        while (try args.option("--remove-" ++ key)) |to| try requests.append(arena, .{ .target = to, .remove = true, .flags = flags });
+        while (try args.option("--" ++ key)) |to| try requests.append(arena, .{ .target = to, .flags = flags });
+    }
+    while (try args.option("--link")) |to| try requests.append(arena, .{ .target = to });
+    for (link_options) |option| {
+        const flag, const field = option;
+        while (try args.option(flag)) |to| try requests.append(arena, .{ .target = to, .field = field });
+    }
+    return requests.items;
 }
 
-pub fn runLink(args: *Args, refs: *Registry.References, out: Output) !void {
-    const project = refs.local;
-    const remove = args.topic == .unlink;
-    const preview = args.remove("--dry-run") != null;
-    var flags: Record.LinkProperties = .{};
-    inline for (Record.LinkProperties.flag_names) |key| @field(flags, key) = args.remove("--" ++ key) != null;
-    const revision = try args.once("--revision");
-    const values = args.values.items;
-    if (values.len != 2 and values.len != 3) return invalid("Use 'lorebin {s} SOURCE [VERB] TARGET'.", .{args.verb});
-    for (values[0..args.flag_end]) |arg| if (mem.startsWith(u8, arg, "-")) return error.InvalidInput;
-    const verb = if (values.len == 3) try arguments.parseLinkField(try arguments.singleLine(values[1])) else null;
-    if (verb == .ORIGIN) return invalid("Origin is recorded when the memory is created.", .{});
-    const from = switch (try editTarget(refs, try arguments.singleLine(values[0]))) {
-        .record => |id| id,
-        .suggestion => return invalid("Link a saved memory after accepting the suggestion.", .{}),
-    };
-    const original = try project.read(from);
-    if (revision) |rev| if (!eq(rev, original.summary.revision)) return error.StaleRevision;
-    const to = try arguments.singleLine(values[values.len - 1]);
-    var link = if (remove) try existingLink(refs, original, verb, to, flags) else try newLink(refs, original.summary.type, verb, to, flags);
-    if (!remove and eq(from, link.target)) return invalid("Choose two different memories.", .{});
-    var edits: std.ArrayList(Record.Edit) = .empty;
-    if (remove) {
-        try edits.append(project.arena, try link.edit(project.arena, .remove));
-        link.properties.setFlags(flags, false);
-    } else {
-        for (original.links) |old| {
-            if (link.sameEdge(old)) link.properties.setFlags(old.properties, true);
+fn findLink(refs: *Registry.References, id: Str, links: []const Record.Link, request: LinkRequest) !usize {
+    const to = try arguments.singleLine(request.target);
+    const ref = try Record.Link.fromReference(request.field orelse .SOURCE, to, 0);
+    const target = if (Project.isId(ref.target) or Project.qualified(ref.target) != null) ref.target else try refs.resolveTarget(ref.target);
+    var found: ?usize = null;
+    for (links, 0..) |link, i| {
+        if (link.kind == .ORIGIN or !eq(link.target, target) or !link.properties.includesFlags(request.flags)) continue;
+        if (request.field) |only| if (link.kind != only) continue;
+        if (ref.properties.revision) |rev| if (!eq(link.properties.revision orelse "", rev)) continue;
+        if (found) |index| {
+            const other = links[index];
+            if (other.kind != link.kind)
+                return invalid("Both '{s}' and '{s}' link these memories. Add --relation VERB to choose one.", .{ other.kind.verb(), link.kind.verb() });
+            if (!eq(link.properties.revision orelse "", other.properties.revision orelse ""))
+                return invalid("Several revisions are linked. Use '--unlink TARGET@HASH --relation {s}'.", .{link.kind.verb()});
         }
-        for (original.links) |old| {
-            if (link.sameEdge(old) and !old.properties.includesFlags(link.properties))
-                try edits.append(project.arena, try old.edit(project.arena, .remove));
+        found = i;
+    }
+    return found orelse invalid("No matching link from {s} to {s}. Check the direction with 'show {s} --full'.", .{ id, to, id });
+}
+
+fn hasLink(arena: mem.Allocator, links: []const Record.Link, link: Record.Link) !bool {
+    const reference = try link.reference(arena);
+    for (links) |other| if (other.kind == link.kind and eq(try other.reference(arena), reference)) return true;
+    return false;
+}
+
+fn linkEdits(refs: *Registry.References, original: Record, requests: []const LinkRequest, edits: *std.ArrayList(Record.Edit)) ![]const LinkChange {
+    const arena = refs.local.arena;
+    const id = original.summary.id;
+    var changes: std.ArrayList(LinkChange) = .empty;
+    var links: std.ArrayList(Record.Link) = .empty;
+    try links.appendSlice(arena, original.links);
+    for (requests) |request| {
+        if (!request.remove) continue;
+        const i = try findLink(refs, id, links.items, request);
+        if (request.flags.hasFlags()) {
+            links.items[i].properties.setFlags(request.flags, false);
+            try changes.append(arena, .{ .operation = .update, .link = links.items[i] });
+        } else try changes.append(arena, .{ .operation = .unlink, .link = links.orderedRemove(i) });
+    }
+    var added: std.ArrayList(Record.Link) = .empty;
+    for (requests) |request| {
+        if (request.remove) continue;
+        const link = try newLink(refs, original.summary.type, request.field, try arguments.singleLine(request.target), request.flags);
+        if (eq(id, link.target)) return invalid("Choose two different memories.", .{});
+        try appendLink(arena, &added, link);
+    }
+    for (added.items) |*link| {
+        var i: usize = 0;
+        while (i < links.items.len) {
+            if (link.sameEdge(links.items[i])) link.properties.setFlags(links.orderedRemove(i).properties, true) else i += 1;
         }
+        try changes.append(arena, .{ .operation = .link, .link = link.*, .changed = !try hasLink(arena, original.links, link.*) });
     }
-    if (!remove or flags.hasFlags()) try edits.append(project.arena, try link.edit(project.arena, .add));
-    const target = try link.display(project.arena);
-    const updated = try project.prepareUpdate(original, edits.items);
-    const changed = !eq(updated.summary.revision, original.summary.revision);
-    var result = original.summary;
-    if (preview) {
-        if (changed) try Catalog.validateEdit(project, original, updated);
-        try project.validateLinks(updated);
-        try lorebin.Workflow.validateWrite(original, updated);
-    } else if (changed) {
-        const client = try Session.from(refs.init, project, args.*);
-        defer client.close();
-        if (try client.shared()) try Catalog.validateEdit(project, original, updated);
-        const reply = try client.mutate(.{ .update = .{ .id = from, .revision = original.recordRevision(), .text = updated.text } });
-        result = reply.record orelse return error.InvalidResponse;
-    }
-    if (out.json) return out.result(.{
-        .source = from,
-        .relation = link.kind.verb(),
-        .target = link.target,
-        .target_revision = link.properties.revision,
-        .properties = link.properties,
-        .revision = result.revision,
-        .operation = args.verb,
-        .dry_run = preview,
-        .already_linked = !remove and !changed,
-        .changed = changed and !preview,
-    });
-    if (out.quiet) return out.printId(from);
-    const suffix: Str = if (!changed) " (already linked)" else if (remove and flags.hasFlags())
-        if (preview) " (would update)" else " (updated)"
-    else if (preview)
-        if (remove) " (would remove)" else " (would add)"
-    else if (remove) " (removed)" else "";
-    try out.term.writer.print("{s} {s} {s}{s}\n", .{ from, link.kind.verb(), target, suffix });
+    try links.appendSlice(arena, added.items);
+    for (original.links) |link| if (!try hasLink(arena, links.items, link)) try edits.append(arena, try link.edit(arena, .remove));
+    for (links.items) |link| if (!try hasLink(arena, original.links, link)) try edits.append(arena, try link.edit(arena, .add));
+    return changes.items;
 }
 
 pub fn recordVerification(init: std.process.Init, args: *Args, project: Project, out: Output) !void {
@@ -450,11 +463,15 @@ fn editTarget(refs: *Registry.References, ref: Str) !Item {
     return Session.resolveItem(refs.local, refs.registry, target);
 }
 
+const saved_only = "Use link options and --dry-run with a saved record. Accept a suggestion or publish a draft first.";
+
 pub fn runEdit(args: *Args, refs: *Registry.References, out: Output) !void {
     const p = refs.local;
     const arena = p.arena;
     var edits: std.ArrayList(Record.Edit) = .empty;
     try labelEdits(arena, args, &edits);
+    const links = try linkRequests(arena, args);
+    const dry_run = args.remove("--dry-run") != null;
     const title = try args.once("--title");
     const input = try Input.parse(args);
     if (args.values.items.len == 1) {
@@ -466,6 +483,7 @@ pub fn runEdit(args: *Args, refs: *Registry.References, out: Output) !void {
                 const client = try Session.from(refs.init, p, args.*);
                 defer client.close();
                 if (try client.sessionItemId(ref, partial)) |id| {
+                    if (links.len != 0 or dry_run) return invalid(saved_only, .{});
                     if (!draft) return invalid("Suggestion editing is available only in standalone projects.", .{});
                     if (edits.items.len != 0) return error.InvalidInput;
                     return client.drafts(out, .edit, id, title, if (input) |body| try body.read(refs.init, p) else null, false);
@@ -476,15 +494,16 @@ pub fn runEdit(args: *Args, refs: *Registry.References, out: Output) !void {
             .record => |id| {
                 if (input != null) return error.InvalidInput;
                 if (title) |name| try edits.append(arena, .{ .title = name });
-                return editRecord(args, refs, out, id, .{ .edits = edits.items });
+                return editRecord(args, refs, out, id, .{ .edits = edits.items, .links = links, .dry_run = dry_run });
             },
-            .suggestion => |suggestion| return runSuggestionEdit(refs.init, args, p, out, suggestion, title, input, edits.items),
+            .suggestion => |suggestion| return if (links.len != 0 or dry_run) invalid(saved_only, .{}) else runSuggestionEdit(refs.init, args, p, out, suggestion, title, input, edits.items),
         }
     }
     const revision = try args.once("--revision");
     if (title) |name| try edits.append(arena, .{ .title = name });
     if (args.flagIndex("--status") != null) return invalid("Use 'finish CLAIM' to close work or 'reopen ID' to reopen it.", .{});
     const private = args.remove("--draft") != null;
+    if (private and dry_run) return invalid("Choose --draft to save privately or --dry-run to save nothing.", .{});
     const capture = try record_input.captureVerification(refs.init, args, p);
     inline for (.{ .add, .remove }) |action| {
         while (try args.option("--" ++ @tagName(action) ++ "-file")) |raw| {
@@ -529,32 +548,58 @@ pub fn runEdit(args: *Args, refs: *Registry.References, out: Output) !void {
         break :blk try capture.withFiles(p, planned.files);
     };
     try checked.appendEdits(arena, &edits);
-    return editRecord(args, refs, out, item.record, .{ .revision = revision, .private = private, .edits = edits.items });
+    return editRecord(args, refs, out, item.record, .{ .revision = revision, .private = private, .edits = edits.items, .links = links, .dry_run = dry_run });
 }
 
 fn editRecord(args: *Args, refs: *Registry.References, out: Output, id: Str, options: struct {
     revision: ?Str = null,
     private: bool = false,
+    dry_run: bool = false,
     edits: []const Record.Edit = &.{},
+    links: []const LinkRequest = &.{},
 }) !void {
     const p = refs.local;
-    var edits = options.edits;
+    var edits: std.ArrayList(Record.Edit) = .empty;
+    try edits.appendSlice(p.arena, options.edits);
     var expected = options.revision;
-    var rewrite: [1]Record.Edit = undefined;
-    if (edits.len == 0) {
+    if (edits.items.len == 0 and options.links.len == 0) {
+        if (options.dry_run) return invalid("Name a change to preview with --dry-run.", .{});
         const initial = try p.read(id);
         if (expected) |base| if (!eq(base, initial.summary.revision)) return error.StaleRevision;
         expected = initial.summary.revision;
-        rewrite[0] = .{ .rewrite = try record_input.openEditor(refs.init, p, initial.text) };
-        edits = &rewrite;
+        try edits.append(p.arena, .{ .rewrite = try record_input.openEditor(refs.init, p, initial.text) });
     }
-    const client = try Session.from(refs.init, p, args.*);
-    defer client.close();
+    const client = if (options.dry_run) null else try Session.from(refs.init, p, args.*);
+    defer if (client) |c| c.close();
     const record = try p.read(id);
     if (expected) |base| if (!eq(base, record.summary.revision)) return error.StaleRevision;
-    const updated = try p.revised(record, edits);
+    const links = try linkEdits(refs, record, options.links, &edits);
+    const updated = try p.revised(record, edits.items);
     spelling.checkNames(p, record, updated) catch {};
-    return client.publish(out, .{ .update = .{ .id = id, .revision = record.recordRevision(), .text = updated.text } }, options.private);
+    const changed = !eq(updated.summary.revision, record.summary.revision);
+    var saved = record.summary;
+    if (client) |c| {
+        const update: lorebin.commands.Update = .{ .id = id, .revision = record.recordRevision(), .text = updated.text };
+        if (options.links.len == 0 or options.private and changed) return c.publish(out, .{ .update = update }, options.private);
+        if (changed) saved = (try c.mutate(.{ .update = update })).record orelse return error.InvalidResponse;
+    } else {
+        try p.validateLinks(updated);
+        try lorebin.Workflow.validateWrite(record, updated);
+    }
+    if (out.json) return out.writeJson(.{ .version = Output.json_version, .result = saved, .links = links, .changed = changed, .dry_run = options.dry_run });
+    if (out.quiet) return out.printId(id);
+    if (options.dry_run and options.edits.len != 0) {
+        var list = out.list();
+        try list.header(id, if (changed) "would update" else "unchanged", .yellow, updated.summary.title, null);
+    }
+    for (links) |change| {
+        const note: Str = if (!change.changed) " (already linked)" else switch (change.operation) {
+            .link => if (options.dry_run) " (would add)" else "",
+            .update => if (options.dry_run) " (would update)" else " (updated)",
+            .unlink => if (options.dry_run) " (would remove)" else " (removed)",
+        };
+        try out.term.writer.print("{s} {s} {s}{s}\n", .{ id, change.link.kind.verb(), try change.link.display(p.arena), note });
+    }
 }
 
 fn runSuggestionEdit(init: std.process.Init, args: *Args, project: Project, out: Output, item: Suggestion, title: ?Str, input: ?Input, labels: []const Record.Edit) !void {

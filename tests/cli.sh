@@ -73,8 +73,8 @@ grep -Fq "One step crosses one link" trace-help
 "$bin" show --brief --trace -h | cmp - trace-help
 "$bin" doctor --help | grep -Fq '  lorebin doctor --since HEAD'
 grep -Fq '  skill ' reference
-grep -Fq '  link SOURCE [VERB] TARGET' reference
-grep -Fq '  unlink SOURCE [VERB] TARGET' reference
+grep -Fq '  edit SOURCE --link TARGET' reference
+grep -Fq -- '--unlink TARGET[@HASH]' reference
 grep -Fq -- '--link TARGET' reference
 test "$(grep -Ec -- '--add-assumes|--remove-dependency|--infer-link|--explain|--impact' reference)" = 0
 grep -Fq '  verification: [--verified ' reference
@@ -97,7 +97,7 @@ expect_error 2 --help --all --all
 "$bin" project --help | cmp - help
 test ! -e .lorebin
 expect_error 2 -x
-for command in add list show edit link unlink remove recall accept dismiss review timeline claim finish reopen resolve project policy serve sync doctor query skill completion; do
+for command in add list show edit remove recall accept dismiss review timeline claim finish reopen resolve project policy serve sync doctor query skill completion; do
     "$bin" "$command" --help >help
     "$bin" --root missing "$command" --help --json | jq -j .result | cmp - help
     grep -q "lorebin $command" help
@@ -470,12 +470,12 @@ mkdir commands
     "$bin" recall --broad cache --status open --limit 1 --json | jq -e --arg id "$child" '.result.matches | map(.record.id) == [$id]' >/dev/null
     "$bin" reopen inspect-cache >/dev/null
     "$bin" edit inspect-cache --remove-slug >/dev/null
-    "$bin" unlink repair source "$parent" >/dev/null
-    "$bin" unlink repair requires "$parent" >/dev/null
+    "$bin" edit repair --unlink "$parent" --relation source >/dev/null
+    "$bin" edit repair --unlink "$parent" --relation requires >/dev/null
     "$bin" show repair --json | jq -e '.result.links == []' >/dev/null
-    "$bin" link repair source "$parent" >/dev/null
-    "$bin" link repair "$parent" >/dev/null
-    "$bin" link repair source "$parent" >/dev/null
+    "$bin" edit repair --source "$parent" >/dev/null
+    "$bin" edit repair --link "$parent" >/dev/null
+    "$bin" edit repair --source "$parent" >/dev/null
     test "$(grep -c 'SOURCE' "$child_file")" = 1
     printf '%s\n' '- SLUG: repair' >>".lorebin/records/$("$bin" add "Copied")/RECORD.md"
     expect_problems
@@ -575,7 +575,7 @@ mkdir commands
     "$bin" show "$peer/storage" --json | jq -e --arg id "$remote" '.result | .record.id == $id and .summary == "Use Markdown."' >/dev/null
     "$bin" show "$peer/$remote" --full | grep -Fxq 'Use Markdown.'
     (cd .. && "$bin" show "$peer/storage" --full | grep -Fxq 'Use Markdown.')
-    "$bin" link restored source "$peer/storage" >/dev/null
+    "$bin" edit restored --source "$peer/storage" >/dev/null
     contribution=$("$bin" add "Citation" --origin "$peer/storage")
     grep -Fxq -- "- ORIGIN: $peer/$remote" ".lorebin/records/$contribution/RECORD.md"
     grep -Fxq -- "- SOURCE: $peer/$remote" "$child_file"
@@ -1029,7 +1029,7 @@ mkdir project-slugs
     "$bin" show date-lib --json | jq -e --arg lib "$library" '.result.id == $lib and .result.slug == "date-lib"' >/dev/null
     "$bin" --root app show date-lib --json | jq -e --arg id "$local_id" '.result.record.id == $id' >/dev/null
     "$bin" --root app show date-lib/restore-zone --json | jq -e --arg id "$record" '.result.record.id == $id' >/dev/null
-    "$bin" --root app link app/date-lib source date-lib/restore-zone >/dev/null
+    "$bin" --root app edit app/date-lib --source date-lib/restore-zone >/dev/null
     grep -Fxq -- "- SOURCE: $library/$record" "app/.lorebin/records/$local_id/RECORD.md"
     "$bin" --root app show date-lib/restore-zone --references --json | jq -e --arg id "$local_id" '.result | any(.id == $id)' >/dev/null
     expect_error 2 --root app edit date-lib/restore-zone --title Bad
@@ -2402,7 +2402,7 @@ mkdir -p removal/project
     child=$(run_in_checkout add "Check prerequisites" --requires "$task")
     expect_error 2 --root project remove throwaway
     grep -Fq "$child" err
-    run_in_checkout unlink "$child" "$task" >/dev/null
+    run_in_checkout edit "$child" --unlink "$task" >/dev/null
     printf '\nSee [this task](../%s/RECORD.md).\n' "$task" >>"project/.lorebin/records/$child/RECORD.md"
     printf 'See %s/%s\n' "$project" "$task" >project/notes.md
     printf 'Keep this file.\n' >"project/.lorebin/records/$task/evidence.txt"

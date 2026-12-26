@@ -31,7 +31,7 @@ no_commands() {
 }
 
 "$bin" help --json >"$tmp/help"
-jq -e '.result.commands | (length == 25 and (map(.command) | unique | length) == 25)
+jq -e '.result.commands | (length == 23 and (map(.command) | unique | length) == 23)
     and all(.[]; .purpose != "" and (.effect == "read" or .effect == "mixed" or .effect == "write"))' "$tmp/help" >/dev/null
 jq -r '.result.commands[].command' "$tmp/help" | while read -r command; do
     "$bin" help "$command" --json | jq -e --arg command "$command" --slurpfile menu "$tmp/help" '
@@ -69,7 +69,7 @@ no_commands "$other"
 test ! -e .lorebin/cache/index.sqlite
 snapshot >"$tmp/before"
 export LOREBIN_READ_ONLY=1 LOREBIN_ALLOW_WRITES=claim,edit,remove
-for verb in add edit link unlink remove claim finish reopen accept dismiss sync serve; do
+for verb in add edit remove claim finish reopen accept dismiss sync serve; do
     failure 4 ReadOnly "$verb" "$task"
 done
 failure 4 ReadOnly claim "$task" --renew

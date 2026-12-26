@@ -27,8 +27,6 @@ pub const commands = struct {
         show: Show,
         edit,
         remove,
-        link,
-        unlink,
         resolve,
         timeline,
         task: Task,
@@ -61,8 +59,6 @@ pub const commands = struct {
         .{ .list = .overview },
         .{ .show = .item },
         .edit,
-        .link,
-        .unlink,
         .remove,
         .recall,
         .{ .suggestion = .accept },
@@ -167,8 +163,6 @@ pub const access = struct {
         @"add.to",
         edit,
         @"edit.draft",
-        link,
-        unlink,
         remove,
         @"remove.draft",
         claim,
@@ -214,7 +208,7 @@ pub const access = struct {
         pub fn revision(op: Write) bool {
             if (mem.startsWith(u8, @tagName(op), "timeline.")) return true;
             return switch (op) {
-                .edit, .@"edit.draft", .link, .unlink, .remove, .reopen, .finish => true,
+                .edit, .@"edit.draft", .remove, .reopen, .finish => true,
                 else => false,
             };
         }
@@ -249,8 +243,8 @@ pub const access = struct {
             .version, .help, .review, .completion, .recall, .list, .show, .resolve, .doctor, .query => null,
             .skill => if (dry) null else if (args.flagIndex("--setup") != null) .@"skill.setup" else if (args.flagIndex("--remove") != null) .@"skill.remove" else null,
             .add => if (args.flagIndex("--to") != null) .@"add.to" else if (args.flagIndex("--inbox") != null) .@"add.inbox" else if (args.flagIndex("--draft") != null) .@"add.draft" else if (args.flagIndex("--claim") != null) .@"add.claim" else .add,
-            .edit => if (args.flagIndex("--draft") != null) .@"edit.draft" else .edit,
-            inline .link, .unlink, .remove => |_, tag| if (dry) null else @field(Write, @tagName(tag)),
+            .edit => if (args.flagIndex("--draft") != null) .@"edit.draft" else if (dry) null else .edit,
+            .remove => if (dry) null else .remove,
             .project => |op| switch (op) {
                 .show, .status, .list, .connections => null,
                 .scope => if (args.values.items.len == 0) null else .@"project.scope",
@@ -531,7 +525,7 @@ pub fn singleLine(s: Str) !Str {
 }
 
 pub fn parseLinkField(name: Str) !Record.LinkField {
-    return Record.LinkField.parseVerb(name) orelse invalid("Unknown link verb '{s}'. Run 'lorebin link --help' to see the verbs.", .{name});
+    return Record.LinkField.parseVerb(name) orelse invalid("Unknown link verb '{s}'. Run 'lorebin edit --link --help' to see the verbs.", .{name});
 }
 
 pub fn displayPath(arena: mem.Allocator, path: Str) !Str {

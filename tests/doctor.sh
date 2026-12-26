@@ -32,7 +32,7 @@ save() {
 repository
 a=$(run add 'Cache expires on restart' --type fact)
 b=$(run add 'Cache persists across restarts' --type fact)
-run link "$a" "$b" --contradicts >/dev/null
+run edit "$a" --contradicts "$b" >/dev/null
 run add 'Test only the first claim' --link "$a" >/dev/null
 task=$(run add 'Test a cold start' --link "$a" --link "$b")
 save 'Save conflicting claims to check investigation links'
