@@ -1,32 +1,27 @@
-const checkout = @import("checkout.zig");
 const lorebin = @import("lorebin");
 const share = lorebin.http;
-const commands = @import("commands.zig");
 const std = @import("std");
 const version = @import("options").version;
 const mem = std.mem;
 const Io = std.Io;
-const terminal = @import("terminal.zig");
-const diagnostic = terminal.diagnostic;
+const Output = @import("Output.zig");
+const terminal = Output.terminal;
+const diagnostic = Output.diagnostic;
 const Project = lorebin.storage.Project;
 const Registry = lorebin.storage.Registry;
-const List = @import("List.zig");
-const Show = @import("Show.zig");
-const Search = @import("Search.zig");
-const Output = @import("Output.zig");
-const OverviewOutput = @import("OverviewOutput.zig");
 const sql_query = lorebin.search.query;
 const sync = lorebin.search.sync;
+const Session = @import("Session.zig");
 const help = @import("help.zig");
+const skill = @import("skill.zig");
 const Str = []const u8;
 const arguments = @import("arguments.zig");
+const checkout = arguments.checkout;
+const commands = arguments.commands;
 const browse = @import("browse.zig");
-const context_query = @import("context.zig");
 const listing = @import("listing.zig");
-const projects = @import("projects.zig");
 const queries = @import("queries.zig");
 const records = @import("records.zig");
-const suggestions = @import("suggestions.zig");
 const work = @import("work.zig");
 const invalid = arguments.invalid;
 const Args = arguments.Args;
@@ -194,14 +189,14 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             if (args.remove(other.flag) != null) return out.helpPage(other.page.full);
         }
         if (args.topic == .show) {
-            if (try args.showView()) |view| return out.helpPage(view.help().full);
+            if (try args.showView()) |view| return out.helpPage(help.showViewHelp(view).full);
         }
         return out.helpPage(help.command(args.topic).full);
     }
     switch (args.topic) {
         .help => {
             const target = if (args.values.items.len == 0) null else commands.parse(try args.one()) orelse return error.InvalidInput;
-            if (json) return @import("discovery.zig").write(out, arena, target);
+            if (json) return help.discovery.write(out, arena, target);
             return out.helpPage(if (target) |cmd| help.command(cmd).full else help.overview);
         },
         .project => args.topic = .{ .project = try args.action(commands.Project, .show) },
@@ -244,9 +239,9 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     }
     const cmd = args.topic;
     if (cmd == .doctor) try init.environ_map.put("LOREBIN_READ_ONLY", "1");
-    try @import("access.zig").check(init.environ_map, args.*);
+    try arguments.access.check(init.environ_map, args.*);
     switch (cmd) {
-        .skill => return projects.runSkill(init, args, root, out),
+        .skill => return skill.run(init, args, root, out),
         .version => {
             try args.done();
             if (out.json) return out.result(version);
@@ -255,15 +250,12 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         },
         .completion => {
             const shell = std.meta.stringToEnum(commands.Shell, try args.one()) orelse return error.InvalidInput;
-            const script = try @import("completion.zig").generate(arena, shell);
+            const script = try help.completion.generate(arena, shell);
             return if (out.json) out.result(script) else writer.writeAll(script);
         },
         .recall => return queries.runRecall(init, args, root, out),
         .show => return browse.runShow(init, args, root, out),
-        .project => |action| switch (action) {
-            .join, .leave, .status => return work.runSession(init, args, root, out),
-            else => return projects.runProject(init, args, root, out),
-        },
+        .project => return work.runProject(init, args, root, out),
         .task => return work.runSession(init, args, root, out),
         .list => |view| if (view == .overview) return work.runSession(init, args, root, out),
         .suggestion => |action| if (action == .process) return work.runSession(init, args, root, out),
@@ -280,7 +272,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         try args.done();
         var local = project;
         if (preview) local.observing = true;
-        const client = try args.session(init, local);
+        const client = try Session.from(init, local, args.*);
         defer client.close();
         const result = try lorebin.storage.upgrade018(client.state, preview);
         if (out.json) return out.result(result);
@@ -292,18 +284,17 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         .query => {
             const statement = if (args.remove("--stdin") != null) blk: {
                 try args.done();
-                var reader = Io.File.stdin().readerStreaming(io, &.{});
-                break :blk try reader.interface.allocRemaining(arena, .unlimited);
+                break :blk try arguments.readStdin(arena, io);
             } else try args.raw();
             const result = try sql_query.run(project, statement);
             return if (out.json) out.result(result) else result.print(writer);
         },
-        .resolve => return context_query.runGraph(init, args, project, out),
+        .resolve => return browse.runGraph(init, args, project, out),
         .timeline => return records.recordVerification(init, args, project, out),
         .review => return queries.runReview(init, args, project, out),
         .add => return records.createEntry(init, args, project, out),
         .list => return listing.runList(init, args, project, out),
-        .suggestion => |a| return suggestions.runSuggestions(init, args, project, out, a),
+        .suggestion => |a| return records.runSuggestions(init, args, project, out, a),
         else => {},
     }
     var refs: Registry.References = .{ .init = init, .local = project, .registry = Registry.openLocal(init, project) };
@@ -314,7 +305,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
         .link, .unlink => return records.runLink(args, &refs, out),
         .remove => return records.runRemove(args, &refs, out),
         .sync => {
-            const client = try args.session(init, project);
+            const client = try Session.from(init, project, args.*);
             defer client.close();
             if (try client.state.setting("url") != null) {
                 try args.done();
@@ -329,16 +320,14 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
                 return terminal.line(out.term, .green, "Already up to date.", .{});
             try terminal.line(out.term, .green, "{d} added, {d} updated, {d} removed.", .{ counts.added, counts.updated, counts.removed });
         },
-        .doctor => return @import("doctor.zig").run(args, &refs, out),
+        .doctor => return work.runDoctor(args, &refs, out),
     }
 }
 
 test {
     _ = help;
     _ = Output;
-    _ = OverviewOutput;
-    _ = List;
-    _ = Show;
-    _ = Search;
-    _ = @import("browse.zig");
+    _ = listing;
+    _ = browse;
+    _ = queries;
 }

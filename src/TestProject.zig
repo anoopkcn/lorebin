@@ -1,7 +1,7 @@
 const TestProject = @This();
 const std = @import("std");
-const Project = @import("../storage/Project.zig");
-const Record = @import("../model/Record.zig");
+const Project = @import("storage/Project.zig");
+const Record = @import("model/Record.zig");
 
 tmp: std.testing.TmpDir,
 arena: std.heap.ArenaAllocator,

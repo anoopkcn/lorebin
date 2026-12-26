@@ -1,30 +1,13 @@
 const lorebin = @import("lorebin");
 const std = @import("std");
 const mem = std.mem;
-const terminal = @import("terminal.zig");
+const Output = @import("Output.zig");
+const arguments = @import("arguments.zig");
+const commands = arguments.commands;
+const access = arguments.access;
 const skill = @import("skill.zig");
 const Record = lorebin.Record;
 const Str = []const u8;
-
-pub fn write(t: std.Io.Terminal, text: Str) !void {
-    const w = t.writer;
-    if (t.mode == .no_color) return w.writeAll(text);
-    var lines = mem.splitScalar(u8, text, '\n');
-    while (lines.next()) |line| {
-        const row = mem.trimStart(u8, line, " ");
-        if (row.len == line.len) {
-            try terminal.write(t, if (mem.endsWith(u8, line, ":")) .bold else null, line);
-        } else {
-            const end = mem.find(u8, row, "  ") orelse if (mem.startsWith(u8, row, "-")) row.len else 0;
-            try w.writeAll(line[0 .. line.len - row.len]);
-            if (end != 0) try terminal.write(t, .cyan, row[0..end]);
-            try w.writeAll(row[end..]);
-        }
-        if (lines.index != null) try w.writeByte('\n');
-    }
-}
-
-const commands = @import("commands.zig");
 const Command = commands.Command;
 
 const width_limit = 88;
@@ -433,23 +416,14 @@ const similar = page("Find related memories and inbox suggestions.", "recall --s
     \\  lorebin recall --similar --id retry-fix
 );
 
-pub const ShowView = enum {
-    brief,
-    full,
+pub const ShowView = arguments.ShowView;
 
-    pub fn usage(view: ShowView) Str {
-        return switch (view) {
-            inline else => |v| "show ID --" ++ @tagName(v),
-        };
-    }
-
-    pub fn help(view: ShowView) Page {
-        return switch (view) {
-            .brief => page("Show a short record or suggestion summary.", ShowView.brief.usage(), &.{}, "Include warnings and the next step when available.\nWith --trace, show a tree of memory IDs, types and step counts."),
-            .full => page("Read a complete record or suggestion.", ShowView.full.usage(), &.{}, "Include the record revision or visible suggestion evidence.\nWith --json, .result.checks lists recorded conditions when present."),
-        };
-    }
-};
+pub fn showViewHelp(view: ShowView) Page {
+    return switch (view) {
+        .brief => page("Show a short record or suggestion summary.", ShowView.brief.usage(), &.{}, "Include warnings and the next step when available.\nWith --trace, show a tree of memory IDs, types and step counts."),
+        .full => page("Read a complete record or suggestion.", ShowView.full.usage(), &.{}, "Include the record revision or visible suggestion evidence.\nWith --json, .result.checks lists recorded conditions when present."),
+    };
+}
 
 const trace = page("Follow links from one memory.", "show ID --trace", &([_]Option{
     .{ "--brief", "Show a tree of memory IDs, types and step counts" },
@@ -1147,3 +1121,331 @@ pub fn command(cmd: Command) Page {
         ),
     };
 }
+
+pub const discovery = struct {
+    const Entry = struct {
+        command: Str,
+        purpose: Str,
+        effect: enum { read, write, mixed },
+    };
+
+    fn entry(cmd: Command) Entry {
+        return .{ .command = cmd.path(), .purpose = command(cmd).purpose, .effect = switch (cmd) {
+            .version, .help, .list, .show, .recall, .resolve, .doctor, .query, .completion => .read,
+            .review, .timeline, .skill, .policy, .project => .mixed,
+            .task, .add, .edit, .remove, .link, .unlink, .draft, .suggestion, .sync, .serve => .write,
+        } };
+    }
+
+    fn primaryMutation(cmd: Command) ?std.meta.Tag(lorebin.Command) {
+        return switch (cmd) {
+            .add => .create,
+            .link, .unlink, .edit => .update,
+            .remove => .remove,
+            .task => |op| switch (op) {
+                .list => null,
+                inline else => |v| @field(std.meta.Tag(lorebin.Command), @tagName(v)),
+            },
+            .suggestion => |op| switch (op) {
+                .accept => .accept,
+                .dismiss => .dismiss,
+                else => null,
+            },
+            else => null,
+        };
+    }
+
+    fn related(cmd: Command) []const Str {
+        return switch (cmd) {
+            .task => |op| switch (op) {
+                .claim => &.{ "list", "timeline", "report", "finish" },
+                .finish => &.{ "report", "timeline", "accept" },
+                else => &.{ "claim", "timeline", "finish" },
+            },
+            .timeline => &.{ "show", "claim", "report" },
+            .review, .suggestion, .draft => &.{ "list", "show", "add" },
+            .project => &.{ "policy", "doctor" },
+            .policy, .serve, .sync => &.{ "project", "doctor" },
+            .help, .version, .completion, .skill => &.{ "list", "recall" },
+            .recall => &.{ "show", "list", "resolve" },
+            .show => &.{ "recall", "timeline" },
+            else => &.{ "recall", "show", "timeline" },
+        };
+    }
+
+    const Opt = struct { syntax: Str, purpose: Str };
+    const View = struct { flag: Str, usage: Str, options: []const Opt };
+
+    fn describe(arena: mem.Allocator, options: *std.ArrayList(Opt), entries: anytype) !void {
+        for (entries) |o| try options.append(arena, .{ .syntax = o[0], .purpose = o[1] });
+    }
+
+    pub fn write(out: Output, arena: mem.Allocator, target: ?Command) !void {
+        const cmd = target orelse {
+            var entries: [commands.public_commands.len]Entry = undefined;
+            for (commands.public_commands, &entries) |c, *e| e.* = entry(c);
+            return out.result(.{ .commands = &entries, .detail = "lorebin help COMMAND --json" });
+        };
+        const e = entry(cmd);
+        const p = command(cmd);
+        var examples: std.ArrayList(Str) = .empty;
+        var lines = mem.splitScalar(u8, p.full, '\n');
+        while (lines.next()) |line| {
+            if (mem.startsWith(u8, line, "  lorebin ") and !mem.endsWith(u8, line, "[flags]"))
+                try examples.append(arena, line[2..]);
+        }
+        var options: std.ArrayList(Opt) = .empty;
+        try describe(arena, &options, p.options);
+        try describe(arena, &options, p.globals);
+        const extra_pages = extras(cmd);
+        const views = try arena.alloc(View, extra_pages.len);
+        for (extra_pages, views) |extra, *view| {
+            var flags: std.ArrayList(Opt) = .empty;
+            try describe(arena, &flags, extra.page.options);
+            view.* = .{ .flag = extra.flag, .usage = extra.page.usage, .options = flags.items };
+        }
+        const mutation = primaryMutation(cmd);
+        const modes = try access.modes(arena, e.command);
+        const base = std.meta.stringToEnum(access.Write, e.command);
+        const coordinated = if (base) |op| op.requestId() else false;
+        const retryable = coordinated or cmd == .add;
+        return out.result(.{
+            .command = e.command,
+            .purpose = e.purpose,
+            .effect = e.effect,
+            .usage = p.usage,
+            .requires = .{
+                .role = if (mutation) |tag| lorebin.commands.Action.mutationRole(tag) else null,
+                .restricted_revision = if (base) |op| op.revision() else cmd == .timeline,
+                .restricted_request_id = coordinated,
+            },
+            .write_operations = modes,
+            .retryable = retryable,
+            .retry = if (retryable) @as(?Str, "For coordinated writes, reuse --request-id, actor and identical arguments after an uncertain result.") else null,
+            .examples = examples.items,
+            .related = related(cmd),
+            .options = options.items,
+            .views = views,
+        });
+    }
+};
+
+pub const completion = struct {
+    const Relation = Record.Relation;
+    const Flags = std.StringArrayHashMapUnmanaged(?Str);
+
+    fn collect(flags: *Flags, arena: mem.Allocator, syntax: Str) !void {
+        var words = mem.tokenizeAny(u8, syntax, " []");
+        while (words.next()) |word| {
+            const name = mem.trimEnd(u8, word, ")");
+            if (!mem.startsWith(u8, name, "--")) continue;
+            const value = if (words.peek()) |next| switch (next[0]) {
+                '-', '|', '(' => null,
+                else => mem.trimEnd(u8, next, ")"),
+            } else null;
+            try flags.put(arena, name, value);
+        }
+    }
+
+    fn collectPage(flags: *Flags, arena: mem.Allocator, p: Page) !void {
+        try collect(flags, arena, p.usage);
+        for (p.options) |option| try collect(flags, arena, option[0]);
+    }
+
+    fn withGlobals(flags: *Flags, arena: mem.Allocator, p: Page) !Str {
+        for (p.globals) |option| try collect(flags, arena, option[0]);
+        return mem.join(arena, " ", flags.keys());
+    }
+
+    fn verbs() Str {
+        return comptime blk: {
+            @setEvalBranchQuota(10000);
+            var text: Str = "";
+            for (std.enums.values(Relation)) |kind| text = text ++ " " ++ kind.verb();
+            break :blk text[1..];
+        };
+    }
+
+    fn candidates(arena: mem.Allocator, value: Str) !Str {
+        if (mem.eql(u8, value, "VERB")) return comptime verbs() ++ " source based-on derived-from";
+        for (values) |entry| {
+            if (mem.eql(u8, entry[0], value)) return mem.replaceOwned(u8, arena, entry[1], " | ", " ");
+        }
+        var items: std.ArrayList(Str) = .empty;
+        var parts = mem.splitScalar(u8, value, '|');
+        while (parts.next()) |part| {
+            if (part.len > 0 and mem.findNone(u8, part, "abcdefghijklmnopqrstuvwxyz-") == null)
+                try items.append(arena, part);
+        }
+        return mem.join(arena, " ", items.items);
+    }
+
+    fn branch(w: *std.Io.Writer, fish: bool, pattern: Str, words: Str) !void {
+        if (fish) {
+            try w.print("            case '{s}'\n                set choices '{s}'\n", .{ pattern, words });
+        } else {
+            try w.print("      {s}) choices='{s}' ;;\n", .{ pattern, words });
+        }
+    }
+
+    pub fn generate(arena: mem.Allocator, shell: commands.Shell) !Str {
+        var result = std.Io.Writer.Allocating.init(arena);
+        const w = &result.writer;
+        const fish = shell == .fish;
+        try w.writeAll(switch (shell) {
+            .fish => fish_start,
+            .bash => "_lorebin() {\n  COMPREPLY=()\n  local -a input=(\"${COMP_WORDS[@]:1:COMP_CWORD-1}\")\n" ++ shell_start,
+            .zsh => "_lorebin() {\n  local -a input=(\"${words[@]:1:$((CURRENT-2))}\")\n" ++ shell_start,
+        });
+        var topics = std.Io.Writer.Allocating.init(arena);
+        var root: Flags = .empty;
+        for (root_options) |option| try collect(&root, arena, option[0]);
+        var names: std.ArrayList(Str) = .empty;
+        for (commands.public_commands) |cmd| {
+            const topic = cmd.path();
+            try names.append(arena, topic);
+            var flags: Flags = .empty;
+            const p = command(cmd);
+            try collectPage(&flags, arena, p);
+            for (extras(cmd)) |other| {
+                var scoped: Flags = .empty;
+                try collectPage(&scoped, arena, other.page);
+                for (scoped.keys(), scoped.values()) |name, value| try flags.put(arena, name, value);
+                _ = scoped.orderedRemove(other.flag);
+                if (fish) {
+                    try w.print("            case '{s}:{s}'\n                set view $word\n", .{ topic, other.flag });
+                } else {
+                    try w.print("      {s}:{s}) view=$word ;;\n", .{ topic, other.flag });
+                }
+                try branch(&topics.writer, fish, try arena.print("{s}:{s}*", .{ topic, other.flag }), try withGlobals(&scoped, arena, other.page));
+            }
+            for (flags.keys(), flags.values()) |name, arg| {
+                const value = arg orelse continue;
+                const options = try candidates(arena, value);
+                try branch(w, fish, try arena.print("{s}:{s}", .{ topic, name }), if (options.len == 0) " " else options);
+            }
+            const words = try withGlobals(&flags, arena, p);
+            switch (cmd) {
+                .link, .unlink => try branch(&topics.writer, fish, try arena.print("{s}:1", .{topic}), try arena.print("{s} {s}", .{ words, verbs() })),
+                .completion => try branch(&topics.writer, fish, "completion:0", try arena.print("{s} {s}", .{ words, choices(commands.Shell, " ") })),
+                else => {},
+            }
+            try branch(&topics.writer, fish, try arena.print("{s}:*", .{topic}), words);
+        }
+        for (root.keys(), root.values()) |name, arg| {
+            if (arg != null) try branch(w, fish, try arena.print("*:{s}", .{name}), " ");
+        }
+        try names.appendSlice(arena, root.keys());
+        try w.writeAll(if (fish) fish_topics else shell_topics);
+        try branch(w, fish, ":0", try mem.join(arena, " ", names.items));
+        try w.writeAll(topics.written());
+        try w.writeAll(switch (shell) {
+            .fish => fish_end,
+            .bash => shell_end ++ "  COMPREPLY=( $(compgen -W \"$choices\" -- \"${COMP_WORDS[COMP_CWORD]}\") )\n}\ncomplete -F _lorebin lorebin\n",
+            .zsh => shell_end ++ "  compadd -- ${=choices}\n}\ncompdef _lorebin lorebin\n",
+        });
+        return result.written();
+    }
+
+    fn aliases(comptime fish: bool) Str {
+        comptime var text: Str = "";
+        inline for (commands.short_flags) |flag| {
+            text = text ++ if (fish)
+                "            case " ++ flag[0] ++ "\n                set word " ++ flag[1] ++ "\n"
+            else
+                "      " ++ flag[0] ++ ") word=" ++ flag[1] ++ " ;;\n";
+        }
+        return text;
+    }
+
+    const shell_aliases = aliases(false);
+    const fish_aliases = aliases(true);
+
+    const shell_start =
+        \\  local topic='' word choices='' pos=0 help='' view=''
+        \\  for word in "${input[@]}"; do
+        \\    [[ $word == -- ]] && return 0
+        \\    if [[ -n $choices ]]; then choices=''; continue; fi
+        \\    case $word in
+        \\
+    ++ shell_aliases ++
+        \\    esac
+        \\    case $word in
+        \\      --version) return 0 ;;
+        \\      --help) help=1 ;;
+        \\      --*) ;;
+        \\      *) if [[ -z $topic ]]; then topic=$word; else pos=$((pos+1)); fi ;;
+        \\    esac
+        \\    case "$topic:$word" in
+        \\
+    ;
+
+    const shell_topics =
+        \\    esac
+        \\  done
+        \\  if [[ -z $choices ]]; then
+        \\    case "$topic:$view$pos" in
+        \\
+    ;
+
+    const shell_end =
+        \\    esac
+        \\    if [[ -z $topic && -n $help ]]; then choices='--all'; fi
+        \\  fi
+        \\
+    ;
+
+    const fish_start =
+        \\function __lorebin_complete
+        \\    set -l topic ''
+        \\    set -l choices ''
+        \\    set -l pos 0
+        \\    set -l help ''
+        \\    set -l view ''
+        \\    for word in (commandline -opc)[2..-1]
+        \\        test "$word" = --; and return
+        \\        if test -n "$choices"
+        \\            set choices ''
+        \\            continue
+        \\        end
+        \\        switch "$word"
+        \\
+    ++ fish_aliases ++
+        \\        end
+        \\        switch "$word"
+        \\            case --version
+        \\                return
+        \\            case --help
+        \\                set help 1
+        \\            case '--*'
+        \\            case '*'
+        \\                if test -z "$topic"
+        \\                    set topic "$word"
+        \\                else
+        \\                    set pos (math $pos + 1)
+        \\                end
+        \\        end
+        \\        switch "$topic:$word"
+        \\
+    ;
+
+    const fish_topics =
+        \\        end
+        \\    end
+        \\    if test -z "$choices"
+        \\        switch "$topic:$view$pos"
+        \\
+    ;
+
+    const fish_end =
+        \\        end
+        \\        if test -z "$topic"; and test -n "$help"
+        \\            set choices --all
+        \\        end
+        \\    end
+        \\    string split -n ' ' -- "$choices"
+        \\end
+        \\complete -c lorebin -f -a '(__lorebin_complete)'
+        \\
+    ;
+};

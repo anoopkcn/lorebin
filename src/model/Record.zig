@@ -7,13 +7,22 @@ const mem = std.mem;
 const Str = []const u8;
 
 pub const Timeline = @import("Timeline.zig");
-pub const Standing = @import("Standing.zig");
-pub const StatementId = @import("Revision.zig").StatementId;
-pub const RecordRevision = @import("Revision.zig").RecordRevision;
+pub const Standing = Timeline.Standing;
+pub const StatementId = Identity.StatementId;
+pub const RecordRevision = Identity.RecordRevision;
 pub const model = @import("Memory.zig");
 pub const Kind = model.Kind;
 pub const Content = model.Content;
 pub const State = model.State;
+
+pub fn newline(text: Str) Str {
+    return if (mem.find(u8, text, "\r\n") != null) "\r\n" else "\n";
+}
+
+pub fn contains(list: []const Str, item: Str) bool {
+    for (list) |entry| if (mem.eql(u8, entry, item)) return true;
+    return false;
+}
 
 pub const Counts = std.EnumArray(Kind, usize);
 
@@ -133,7 +142,7 @@ pub const UnknownField = struct {
     }
 
     pub fn correction(field: UnknownField) ?Str {
-        const near = @import("names.zig").near;
+        const near = model.near;
         for (system ++ readable) |name| if (name.len >= min_similar and near(field.key, name)) return name;
         for (std.enums.values(LinkField)) |relation| {
             const name = @tagName(relation);
@@ -238,6 +247,10 @@ fn memoryBody(rec: Record, arena: mem.Allocator) !Str {
     return mem.join(arena, "\n\n", parts.items);
 }
 
+pub fn bodyOffset(rec: Record) usize {
+    return rec.positionOf(rec.sections[0].text);
+}
+
 pub fn recordRevision(rec: Record) RecordRevision {
     return RecordRevision.init(rec.summary.revision);
 }
@@ -305,9 +318,9 @@ fn actionText(rec: Record, arena: mem.Allocator, action: Timeline.Action) !Str {
     }
     const status = if (rec.workflow) |flow| try flow.statusChange(action) else null;
     const source = if (status) |value| try rec.changeField(arena, .{ .key = "STATUS", .value = value }) else rec.text;
-    const body = rec.text[rec.positionOf(rec.sections[0].text)..];
+    const body = rec.text[rec.bodyOffset()..];
     const at = source.len - body.len;
-    const nl: Str = if (mem.find(u8, rec.text, "\r\n") != null) "\r\n" else "\n";
+    const nl = newline(rec.text);
     const line = try arena.print("{s}- ACTION: {s}{s}", .{ if (at > 0 and source[at - 1] != '\n') nl else "", json, nl });
     return mem.concat(arena, u8, &.{ source[0..at], line, body });
 }
@@ -852,9 +865,9 @@ fn changeField(record: Record, arena: mem.Allocator, field: @FieldType(Edit, "fi
     }
     if (cursor == 0) {
         if (field.action == .remove or field.value == null) return record.text;
-        const nl: Str = if (mem.find(u8, record.text, "\r\n") != null) "\r\n" else "\n";
+        const nl = newline(record.text);
         const last = record.properties[record.properties.len - 1].span;
-        const end = record.positionOf(record.sections[0].text);
+        const end = record.bodyOffset();
         const tail = record.text[record.positionOf(last) + last.len .. end];
         const at = if (mem.startsWith(u8, mem.trimStart(u8, tail, " \t"), "<!--")) record.positionOf(last) else end;
         try result.writer.writeAll(record.text[0..at]);
@@ -875,7 +888,7 @@ pub fn checkNewSection(record: Record) !void {
 
 fn changeSection(record: Record, arena: mem.Allocator, heading: Str, body: ?Str, mode: enum { append, replace, create }) !Str {
     const text = record.text;
-    const newline: Str = if (mem.find(u8, text, "\r\n") != null) "\r\n" else "\n";
+    const nl = newline(text);
     var end = text.len;
     var start = end;
     var i = if (mode == .create) 0 else record.sections.len - 1;
@@ -890,11 +903,11 @@ fn changeSection(record: Record, arena: mem.Allocator, heading: Str, body: ?Str,
     var content = mem.trimEnd(u8, body orelse return text, "\r\n");
     if (i == 0) try record.checkNewSection();
     content = try mem.replaceOwned(u8, arena, content, "\r\n", "\n");
-    if (newline.len == 2) content = try mem.replaceOwned(u8, arena, content, "\n", "\r\n");
-    const header = if (i > 0) "" else try mem.concat(arena, u8, &.{ "## ", heading, newline, newline });
+    if (nl.len == 2) content = try mem.replaceOwned(u8, arena, content, "\n", "\r\n");
+    const header = if (i > 0) "" else try mem.concat(arena, u8, &.{ "## ", heading, nl, nl });
     const prefix = mem.trimEnd(u8, text[0..start], "\r\n");
-    const suffix = if (end < text.len) try mem.concat(arena, u8, &.{ newline, newline, text[end..] }) else newline;
-    return mem.concat(arena, u8, &.{ prefix, newline, newline, header, content, suffix });
+    const suffix = if (end < text.len) try mem.concat(arena, u8, &.{ nl, nl, text[end..] }) else nl;
+    return mem.concat(arena, u8, &.{ prefix, nl, nl, header, content, suffix });
 }
 
 pub fn edited(record: Record, arena: mem.Allocator, edit: Edit) !Str {

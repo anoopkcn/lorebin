@@ -53,7 +53,7 @@ The CLI sets `search.retrieval.RecallBudget.reuse_ranking` for text recall. Zig 
 
 An unfiltered local query can save a ranking if it requests at most 16 matches and omits at least 1,024 candidates. Lorebin saves selected IDs, word positions in the query and ranking details in up to 64 files of 8 KiB each. Read-only projects can use existing entries. Searches with spelling corrections, linked results or separate evidence paths skip this shortcut.
 
-Index updates change the generation token in the same transaction as the records. The cache key also includes the normalized question, result limit, byte budget and expansion setting. Change the key version in `src/search/RankingCache.zig` when ranking changes. An unreadable or damaged entry falls back to a full search.
+Index updates change the generation token in the same transaction as the records. The cache key also includes the normalized question, result limit, byte budget and expansion setting. Change the key version in `src/search/ranking.zig` when ranking changes. An unreadable or damaged entry falls back to a full search.
 
 Set `expand = true` in `search.retrieval.RecallBudget` to look for text leads. `Ranked.hasOverlap(limit)` checks whether the matches share enough words to expand. A warning about a missing name or phrase can still allow expansion. Saved links get priority and share a limit of three records with text leads. Each `search.recall.Lead` in `result.leads` identifies the original match in `seed` and lists the shared words in `terms`. Its `passage` can be absent when only the title matches, in brief output or when the byte budget runs out. JSON omits `leads` when there are none.
 

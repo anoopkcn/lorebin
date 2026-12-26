@@ -1,24 +1,21 @@
 const std = @import("std");
 const Io = std.Io;
 const mem = std.mem;
+const ascii = std.ascii;
 const sql = @import("sqlite");
 const Project = @import("../storage/Project.zig");
-const TestProject = @import("../testing/TestProject.zig");
+const TestProject = @import("../TestProject.zig");
 const Catalog = @import("../storage/Catalog.zig");
-const Changes = @import("Changes.zig");
 const sync = @import("sync.zig");
 const Record = @import("../model/Record.zig");
 const Workflow = @import("../model/Workflow.zig");
 const Eligibility = @import("../engine/Eligibility.zig");
 const Replacements = @import("../engine/Replacements.zig");
-const ReplacementRows = @import("ReplacementRows.zig");
-const Registry = @import("../storage/Registry.zig");
-const Suggestion = @import("../storage/Suggestion.zig");
 const ContextQuery = @import("ContextQuery.zig");
-const spelling = @import("spelling.zig");
 const Str = []const u8;
 
-const metadata = @import("metadata.zig");
+const metadata = sync.metadata;
+const ReplacementRows = sync.ReplacementRows;
 const sqlite = @import("../storage/sqlite.zig");
 const prepare = sqlite.prepare;
 const check = sqlite.check;
@@ -26,32 +23,18 @@ const step = sqlite.step;
 const bind = sqlite.bind;
 const column = sqlite.column;
 const optionalColumn = sqlite.optionalColumn;
-const preview = @import("preview.zig");
-const recall_query = @import("recall_query.zig");
+const preview = ContextQuery.preview;
 const retrieval = @import("retrieval.zig");
+const recall_query = retrieval.recall_query;
 const Result = retrieval.Result;
-const schema_version: c_int = 26;
 const min_staged_hits = 128;
 const max_filter_rows: usize = 2048;
 
-pub const Cached = struct { stamp: ?Str, revision: Str, text: Str };
-
-pub const Cache = []const ?Cached;
-
-pub fn cached(project: Project, ids: []const Str) ?Cache {
-    return readCache(project, ids) catch null;
-}
-
-fn cachePath(project: Project) ![:0]const u8 {
-    const cache = try project.meta.openDir(project.io, "cache", .{ .follow_symlinks = false });
-    defer cache.close(project.io);
-    return indexPath(project, cache);
-}
-
-pub fn indexPath(project: Project, cache: Io.Dir) ![:0]const u8 {
-    const dir = try cache.realPathFileAlloc(project.io, ".", project.arena);
-    return try project.arena.printSentinel("{s}/index.sqlite", .{dir}, 0);
-}
+pub const Cached = sync.Cached;
+pub const Cache = sync.Cache;
+pub const cached = sync.cached;
+pub const openSnapshot = sync.openSnapshot;
+pub const ftsApi = ContextQuery.ftsApi;
 
 pub const ListStates = std.StringHashMapUnmanaged(enum { blocked, superseded });
 pub const Workflows = std.StringHashMapUnmanaged(Workflow);
@@ -94,11 +77,6 @@ pub const Filter = struct {
     }
 };
 
-pub fn contains(items: []const Str, value: Str) bool {
-    for (items) |item| if (mem.eql(u8, item, value)) return true;
-    return false;
-}
-
 fn byTime(filter: Filter, a: Record.Summary, b: Record.Summary) bool {
     const date = switch (filter.sort_by) {
         .created => mem.order(u8, a.created, b.created),
@@ -124,9 +102,9 @@ pub fn list(project: Project, filter: Filter) ![]const Record.Summary {
             if (filter.counts_by_kind) |counts| counts.getPtr(record.summary.type).* += 1;
             if (filter.knowledge_only and record.summary.type == .task) continue;
             if (filter.kind) |kind| if (record.summary.type != kind) continue;
-            if (filter.ids) |ids| if (!contains(ids, record.summary.id)) continue;
-            if (filter.tag) |tag| if (!contains(record.tags, tag)) continue;
-            if (filter.file) |file| if (!contains(record.files, file)) continue;
+            if (filter.ids) |ids| if (!Record.contains(ids, record.summary.id)) continue;
+            if (filter.tag) |tag| if (!Record.contains(record.tags, tag)) continue;
+            if (filter.file) |file| if (!Record.contains(record.files, file)) continue;
             if (filter.ref) |ref| if (!mem.eql(u8, record.summary.slug orelse "", ref) and !mem.startsWith(u8, record.summary.id, ref)) continue;
             var blocked = false;
             if (filter.needsBlocked()) for (record.links) |link| {
@@ -146,20 +124,6 @@ pub fn list(project: Project, filter: Filter) ![]const Record.Summary {
         mem.sort(Record.Summary, results.items, filter, byTime);
         return results.items[0..@min(results.items.len, filter.limit orelse results.items.len)];
     };
-}
-
-fn workflowColumn(arena: mem.Allocator, record: Record) !?Str {
-    if (record.summary.type != .task) return null;
-    const flow = record.workflow.?;
-    return try std.json.Stringify.valueAlloc(arena, flow, .{ .emit_null_optional_fields = false });
-}
-
-fn checkedFilesColumn(arena: mem.Allocator, record: Record) !?Str {
-    var actions = mem.reverseIterator(record.actions);
-    while (actions.next()) |action| {
-        if (action.data.object.contains("checked_at")) return try std.json.Stringify.valueAlloc(arena, action.data, .{});
-    }
-    return null;
 }
 
 fn listRows(db: *sql.sqlite3, arena: mem.Allocator, filter: Filter) ![]const Record.Summary {
@@ -279,7 +243,7 @@ pub const Query = struct {
         if (q.budget == .recall and Record.isUnapproved(status)) return false;
         if (q.kind) |expected| if (kind != expected) return false;
         if (q.status) |expected| if (!mem.eql(u8, status orelse "", expected)) return false;
-        if (q.tag) |tag| if (!contains(tags, tag)) return false;
+        if (q.tag) |tag| if (!Record.contains(tags, tag)) return false;
         return true;
     }
 };
@@ -303,212 +267,6 @@ fn collectMode(project: Project, query: Query, single: bool) !retrieval.Ranked {
         }
         return retrieval.rank(project.arena, entries, try Replacements.fromRecords(catalog.arena, catalog.records), query.file, query.budget, null, single);
     };
-}
-
-pub fn ftsApi(db: *sql.sqlite3) !*sql.fts5_api {
-    var api: ?*sql.fts5_api = null;
-    const get_api = try prepare(db, "SELECT fts5(?)");
-    defer _ = sql.sqlite3_finalize(get_api);
-    try check(sql.sqlite3_bind_pointer(get_api, 1, @ptrCast(&api), "fts5_api_ptr", null));
-    _ = try step(get_api);
-    return api orelse error.IndexFailed;
-}
-
-pub const Duplicate = struct { id: Str, title: Str };
-
-pub fn duplicates(project: Project, registry: ?Registry, title: Str, kind: Record.Kind, files: []const Str) ![]const Duplicate {
-    return sync.query([]const Duplicate, project, duplicateRows, .{ project, registry, title, kind, files });
-}
-
-fn duplicateRows(db: *sql.sqlite3, project: Project, registry: ?Registry, title: Str, kind: Record.Kind, files: []const Str) ![]const Duplicate {
-    const arena = project.arena;
-    const query = try ContextQuery.parse(arena, title);
-    const replacements: Replacements = if (kind == .task) .{} else try ReplacementRows.readLinks(db, arena);
-    const stmt = try prepare(db,
-        \\SELECT id, title FROM records WHERE kind = ?1 AND (
-        \\  title = ?2 COLLATE NOCASE OR doc IN (
-        \\    SELECT doc FROM files WHERE path IN (SELECT value FROM json_each(?3))
-        \\  )
-        \\) ORDER BY doc
-    );
-    defer _ = sql.sqlite3_finalize(stmt);
-    try sqlite.bindAll(stmt, .{ @tagName(kind), title, try std.json.Stringify.valueAlloc(arena, files, .{}) });
-    var exact: std.ArrayList(Duplicate) = .empty;
-    var related: std.ArrayList(Duplicate) = .empty;
-    while (try step(stmt)) {
-        if (replacements.by_predecessor.contains(try column(stmt, 0))) continue;
-        const candidate = try column(stmt, 1);
-        const same = std.ascii.eqlIgnoreCase(title, candidate);
-        if (!same and !try query.hasSimilarTitle(candidate)) continue;
-        const results = if (same) &exact else &related;
-        try results.append(arena, .{ .id = try sqlite.copyColumn(arena, stmt, 0), .title = try arena.dupe(u8, candidate) });
-    }
-    if (registry != null) {
-        for (try Suggestion.list(registry.?, project.id, .{ .box = .inbox, .kind = kind })) |item| {
-            const same = std.ascii.eqlIgnoreCase(title, item.title);
-            if (!same) {
-                if (files.len == 0 or !try query.hasSimilarTitle(item.title)) continue;
-                for ((try item.asRecord(project)).files) |path| {
-                    if (contains(files, path)) break;
-                } else continue;
-            }
-            const results = if (same) &exact else &related;
-            try results.append(arena, .{ .id = item.id, .title = item.title });
-        }
-    }
-    try exact.appendSlice(arena, related.items);
-    return exact.items[0..@min(3, exact.items.len)];
-}
-
-pub const SimilarQuery = struct {
-    title: Str,
-    limit: ?usize = null,
-    files: []const Str = &.{},
-    kind: ?Record.Kind = null,
-    exclude: ?Str = null,
-    exclude_suggestion: ?Str = null,
-};
-
-pub const SimilarMatch = struct {
-    type: Record.Kind,
-    status: ?Str,
-    id: Str,
-    title: Str,
-    revision: ?Str = null,
-    reasons: []const Str = &.{},
-    suggestion: ?*const Suggestion = null,
-    priority: ContextQuery.MatchPriority = .none,
-    score: usize = 0,
-
-    fn compare(m: SimilarMatch, priority: ContextQuery.MatchPriority, score: usize) std.math.Order {
-        if (m.priority != priority) return std.math.order(@backingInt(priority), @backingInt(m.priority));
-        return std.math.order(m.score, score);
-    }
-
-    pub fn stronger(a: SimilarMatch, b: SimilarMatch) bool {
-        return a.compare(b.priority, b.score) == .gt;
-    }
-
-    fn weakest(_: void, a: SimilarMatch, b: SimilarMatch) std.math.Order {
-        return a.compare(b.priority, b.score).differ() orelse mem.order(u8, b.id, a.id);
-    }
-
-    fn fromRow(arena: mem.Allocator, stmt: *sql.sqlite3_stmt) !SimilarMatch {
-        return .{
-            .id = try sqlite.copyColumn(arena, stmt, 0),
-            .title = try sqlite.copyColumn(arena, stmt, 1),
-            .type = std.meta.stringToEnum(Record.Kind, try column(stmt, 2)) orelse return error.CorruptIndex,
-            .status = try sqlite.copyOptionalColumn(arena, stmt, 3),
-            .revision = try sqlite.copyColumn(arena, stmt, 4),
-        };
-    }
-};
-
-pub fn similar(project: Project, registry: ?Registry, request: SimilarQuery) ![]const SimilarMatch {
-    return sync.query([]const SimilarMatch, project, similarRows, .{ project, registry, request });
-}
-
-fn similarRows(db: *sql.sqlite3, project: Project, registry: ?Registry, request: SimilarQuery) ![]const SimilarMatch {
-    const arena = project.arena;
-    var ranked: std.PriorityQueue(SimilarMatch, void, SimilarMatch.weakest) = .empty;
-    const query = try ContextQuery.parse(arena, request.title);
-    var scorer = try ContextQuery.Scorer.init(query, try ftsApi(db));
-    defer scorer.deinit();
-    const stmt = try prepare(db, if (request.files.len == 0)
-        \\SELECT r.id, r.title, r.kind, r.status, r.revision, NULL
-        \\FROM docs CROSS JOIN records r ON r.doc = docs.rowid
-        \\WHERE docs MATCH ?1 AND r.disposition IS NULL AND r.id IS NOT ?3 AND (?4 IS NULL OR r.kind = ?4)
-    else
-        \\WITH hits(doc, path) AS (
-        \\  SELECT rowid, NULL FROM docs WHERE docs MATCH ?1
-        \\  UNION
-        \\  SELECT doc, path FROM files WHERE path IN (SELECT value FROM json_each(?2))
-        \\)
-        \\SELECT r.id, r.title, r.kind, r.status, r.revision, group_concat(h.path, char(10) ORDER BY h.path)
-        \\FROM hits h JOIN records r ON r.doc = h.doc
-        \\WHERE r.disposition IS NULL AND r.id IS NOT ?3 AND (?4 IS NULL OR r.kind = ?4)
-        \\GROUP BY r.doc
-    );
-    defer _ = sql.sqlite3_finalize(stmt);
-    const kind: ?Str = if (request.kind) |k| @tagName(k) else null;
-    const files_json = try std.json.Stringify.valueAlloc(arena, request.files, .{});
-    try sqlite.bindAll(stmt, .{ try query.expression(), files_json, request.exclude, kind });
-    const replacements: Replacements = if (request.kind == .task) .{} else try ReplacementRows.readLinks(db, arena);
-    while (try step(stmt)) {
-        const id = try column(stmt, 0);
-        if (replacements.by_predecessor.contains(id)) continue;
-        const paths = try optionalColumn(stmt, 5);
-        const full = ranked.items.len == request.limit;
-        var hit = try scorer.scoreTitle(id, try column(stmt, 1), !full);
-        if (full) {
-            const worst = ranked.peek() orelse continue;
-            const order = worst.compare(if (paths != null) .file else hit.priority, hit.score);
-            if (order == .gt or (order == .eq and !mem.lessThan(u8, id, worst.id))) continue;
-            hit = try scorer.explainTitle(id);
-        }
-        if (paths) |text| {
-            hit.priority = .file;
-            var files = mem.tokenizeScalar(u8, text, '\n');
-            while (files.next()) |path| try hit.reasons.append(arena, try arena.print("file {s}", .{path}));
-        }
-        if (hit.reasons.items.len == 0) continue;
-        var match = try SimilarMatch.fromRow(arena, stmt);
-        match.reasons = hit.reasons.items;
-        match.priority = hit.priority;
-        match.score = hit.score;
-        if (full) _ = ranked.pop();
-        try ranked.push(arena, match);
-    }
-
-    const inbox = registry orelse return ranked.items;
-    const items = try Suggestion.list(inbox, project.id, .{ .box = .inbox, .kind = request.kind });
-    var last_match: std.StringHashMapUnmanaged(usize) = .empty;
-    for (request.files) |path| try last_match.put(arena, path, 0);
-    for (items, 1..) |*item, i| {
-        if (mem.eql(u8, item.id, request.exclude_suggestion orelse "")) continue;
-        var hit = try scorer.scoreTitle(item.id, item.title, true);
-        if (last_match.count() != 0) {
-            for ((try item.asRecord(project)).files) |path| {
-                const seen = last_match.getPtr(path) orelse continue;
-                if (seen.* == i) continue;
-                seen.* = i;
-                hit.priority = .file;
-                try hit.reasons.append(arena, try arena.print("file {s}", .{path}));
-            }
-        }
-        if (hit.reasons.items.len == 0) continue;
-        try ranked.push(arena, .{
-            .id = item.id,
-            .title = item.title,
-            .type = item.type,
-            .status = @tagName(item.state.status),
-            .suggestion = item,
-            .reasons = hit.reasons.items,
-            .priority = hit.priority,
-            .score = hit.score,
-        });
-    }
-    return ranked.items;
-}
-
-pub fn copies(project: Project, ids: []const Str) ![]const SimilarMatch {
-    return sync.query([]const SimilarMatch, project, copyRows, .{ project.arena, ids });
-}
-
-fn copyRows(db: *sql.sqlite3, arena: mem.Allocator, ids: []const Str) ![]const SimilarMatch {
-    const stmt = try prepare(db,
-        \\SELECT id, title, kind, status, revision FROM records
-        \\WHERE id IN (SELECT value FROM json_each(?))
-    );
-    defer _ = sql.sqlite3_finalize(stmt);
-    try bind(stmt, 1, try std.json.Stringify.valueAlloc(arena, ids, .{}));
-    const replacements = try ReplacementRows.readLinks(db, arena);
-    var records: std.ArrayList(SimilarMatch) = .empty;
-    while (try step(stmt)) {
-        if (replacements.by_predecessor.contains(try column(stmt, 0))) continue;
-        try records.append(arena, try SimilarMatch.fromRow(arena, stmt));
-    }
-    return records.items;
 }
 
 const Selection = struct {
@@ -568,7 +326,7 @@ pub fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool)
         try bind(lookup, 1, term.raw);
         term.reference = try step(lookup);
     }
-    const fts = try ftsApi(db);
+    const fts = try ContextQuery.ftsApi(db);
     var scorer = try ContextQuery.Scorer.init(query.*, fts);
     defer scorer.deinit();
     const text_recall = request.budget == .recall and request.file == null;
@@ -656,7 +414,7 @@ pub fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool)
             try check(sql.sqlite3_bind_int64(stmt, 5, filter.last));
         }
     }
-    const reader = try metadata.Rows.init(db, metadata.selects);
+    const reader = try metadata.Reader.init(db);
     defer reader.deinit();
     var to_score: std.ArrayList(*const Record) = .empty;
     if (!staged) try to_score.ensureTotalCapacity(arena, total_hits);
@@ -706,14 +464,15 @@ pub fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool)
         candidate.locations = hit.locations;
         candidate.reasons = hit.reasons;
     }
-    if (weighted and !recall_query.weigh(query.*, entries.values())) return .{ .order = &.{}, .omitted = 0 };
+    var term_stats: recall_query.TermStats = .{};
+    if (weighted and !recall_query.weigh(query.*, entries.values(), &term_stats)) return .{ .order = &.{}, .omitted = 0 };
     if (long_query) try addRelevance(db, expression, &entries, bonuses.items);
     const replacements: Replacements = for (entries.values()) |*entry| {
         if (entry.kind() == .rule) break try ReplacementRows.read(db, arena);
     } else if (has_links) try ReplacementRows.readLinks(db, arena) else .{};
     var ranked = try retrieval.rank(arena, entries, replacements, request.file, request.budget, .{ .rows = reader, .scorer = &scorer }, single);
     if (long_query and unfiltered and ranked.order.len != 0)
-        ranked.unmatched = try recall_query.measureOverlap(query.*, entries.values(), ranked.order, try recordCount(db));
+        ranked.unmatched = try recall_query.measureOverlap(query.*, entries.values(), ranked.order, try recordCount(db), term_stats);
     ranked.correction = correction;
     return ranked;
 }
@@ -747,196 +506,141 @@ fn addRelevance(db: *sql.sqlite3, expression: Str, entries: *retrieval.Candidate
     }
 }
 
-pub fn openSnapshot(project: Project) !*sql.sqlite3 {
-    return begin(try cachePath(project), .read_only);
-}
+pub const spelling = struct {
+    const max_word = ContextQuery.max_spelling_word;
+    const names = @import("../model/Memory.zig");
+    const oneEdit = names.oneEdit;
+    const near = names.near;
+    const subject_names = "SELECT DISTINCT subject FROM records WHERE subject IS NOT NULL AND id != ?1 ORDER BY subject";
+    const condition_names = "SELECT DISTINCT name FROM conditions JOIN records USING(doc) WHERE id != ?1 ORDER BY name";
 
-fn readCache(project: Project, ids: []const Str) !Cache {
-    if (ids.len == 0) return &.{};
-    const db = try openSnapshot(project);
-    defer _ = sql.sqlite3_close(db);
-    const arena = project.arena;
-    const rows = try arena.alloc(?Cached, ids.len);
-    @memset(rows, null);
-    const stmt = try prepare(db, "SELECT id, stamp, revision, markdown FROM records LEFT JOIN content USING(doc) WHERE id BETWEEN ?1 AND ?2");
-    defer _ = sql.sqlite3_finalize(stmt);
-    try sqlite.bindAll(stmt, .{ ids[0], ids[ids.len - 1] });
-    var cursor: usize = 0;
-    while (try step(stmt)) {
-        const id = try column(stmt, 0);
-        const i = Catalog.lookup(ids, id, &cursor) orelse continue;
-        rows[i] = .{
-            .stamp = if (try optionalColumn(stmt, 1)) |s| try arena.dupe(u8, s) else null,
-            .revision = try arena.dupe(u8, try column(stmt, 2)),
-            .text = try arena.dupe(u8, try column(stmt, 3)),
-        };
+    pub const Correction = ContextQuery.Correction;
+
+    fn similar(arena: mem.Allocator, db: *sql.sqlite3, statement: [:0]const u8, id: Str, name: Str) !?Str {
+        if (name.len < 4) return null;
+        const rows = try prepare(db, statement);
+        defer _ = sql.sqlite3_finalize(rows);
+        try sqlite.bindAll(rows, .{id});
+        var found: ?Str = null;
+        while (try step(rows)) {
+            const known = try column(rows, 0);
+            if (mem.eql(u8, known, name)) return null;
+            if (found == null and near(name, known)) found = try arena.dupe(u8, known);
+        }
+        return found;
     }
-    return rows;
-}
 
-pub fn begin(path: [:0]const u8, mode: sqlite.Mode) !*sql.sqlite3 {
-    return (try open(path, mode)).db;
-}
-
-pub fn open(path: [:0]const u8, mode: sqlite.Mode) !struct { db: *sql.sqlite3, created: bool } {
-    var db: ?*sql.sqlite3 = null;
-    errdefer _ = sql.sqlite3_close(db);
-    if (!try sqlite.open(&db, path, mode)) return error.IndexFailed;
-    const handle = db.?;
-    try sqlite.exec(handle, if (sql.sqlite3_db_readonly(handle, "main") == 1)
-        "BEGIN;"
-    else
-        "PRAGMA synchronous = NORMAL; BEGIN IMMEDIATE;");
-
-    const ver = try sqlite.userVersion(handle);
-    if (ver == schema_version) return .{ .db = handle, .created = false };
-    if (ver == 25) {
-        if (sql.sqlite3_db_readonly(handle, "main") == 0) try addGeneration(handle);
-        return .{ .db = handle, .created = false };
+    fn suggest(label: Str, name: Str, known: Str) void {
+        @import("../model/diagnostics.zig").diagnostic(.yellow, "{s} '{s}' is new. Did you mean '{s}'?", .{ label, name, known });
     }
-    if (mode != .create) return error.IndexFailed;
-    if (ver != 0 or try sqlite.hasSchema(handle)) return error.CorruptIndex;
-    try sqlite.exec(handle,
-        \\CREATE VIRTUAL TABLE docs USING fts5(markdown, id, parts, tokenize='porter', content='', contentless_delete=1);
-        \\CREATE VIRTUAL TABLE spelling USING fts5(words, tokenize='ascii', content='', contentless_delete=1, detail='none');
-        \\CREATE VIRTUAL TABLE vocabulary USING fts5vocab(spelling, 'row');
-        \\CREATE TABLE records(doc INTEGER PRIMARY KEY, id TEXT UNIQUE, revision TEXT, stamp TEXT, title TEXT, kind TEXT, status TEXT, slug TEXT, verified TEXT, created TEXT NOT NULL, updated TEXT NOT NULL, subject TEXT, workflow TEXT, checked_files TEXT, disposition TEXT, statement TEXT NOT NULL);
-        \\CREATE TABLE conditions(doc INTEGER, position INTEGER, name TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(doc, position)) WITHOUT ROWID;
-        \\CREATE TABLE metrics(doc INTEGER, position INTEGER, name TEXT NOT NULL, value REAL NOT NULL, unit TEXT, PRIMARY KEY(doc, position)) WITHOUT ROWID;
-        \\CREATE TABLE plans(doc INTEGER NOT NULL, position INTEGER NOT NULL, watch TEXT, prerequisite TEXT, due TEXT, PRIMARY KEY(doc,position)) WITHOUT ROWID;
-        \\CREATE INDEX plans_watch ON plans(watch,doc);
-        \\CREATE INDEX plans_due ON plans(due,doc) WHERE due IS NOT NULL;
-        \\CREATE TABLE properties(doc INTEGER, name TEXT, value TEXT NOT NULL, PRIMARY KEY(doc, name)) WITHOUT ROWID;
-        \\CREATE VIEW subjects AS SELECT DISTINCT subject AS path FROM records WHERE subject IS NOT NULL;
-        \\CREATE TABLE content(doc INTEGER PRIMARY KEY, markdown TEXT, spans BLOB, updated_key INTEGER);
-        \\CREATE TABLE sections(doc INTEGER, position INTEGER, heading TEXT, level INTEGER, start INTEGER, body INTEGER, end INTEGER, PRIMARY KEY(doc, position)) WITHOUT ROWID;
-        \\CREATE TABLE files(doc INTEGER, position INTEGER, path TEXT, PRIMARY KEY(doc, position)) WITHOUT ROWID;
-        \\CREATE TABLE tags(doc INTEGER, position INTEGER, tag TEXT, PRIMARY KEY(doc, position)) WITHOUT ROWID;
-        \\CREATE TABLE links(doc INTEGER, position INTEGER, kind TEXT, target TEXT, line INTEGER, revision TEXT, supersedes INTEGER, contradicts INTEGER, is_constraint INTEGER, PRIMARY KEY(doc, position)) WITHOUT ROWID;
-        \\CREATE INDEX records_subject ON records(subject, doc) WHERE subject IS NOT NULL;
-        \\CREATE INDEX note_identity ON properties(name,value,doc);
-        \\CREATE INDEX conditions_key ON conditions(name, value, doc);
-        \\CREATE INDEX records_created ON records(created, id);
-        \\CREATE INDEX records_updated ON records(updated, id);
-        \\CREATE INDEX files_path ON files(path, doc);
-        \\CREATE INDEX links_target ON links(target, doc);
-        \\CREATE INDEX links_supersedes ON links(target, doc) WHERE supersedes;
-        \\CREATE INDEX records_slug ON records(slug) WHERE slug IS NOT NULL;
-        \\CREATE INDEX records_kind_status ON records(kind, status);
-        \\CREATE INDEX tags_tag ON tags(tag, doc);
-    );
-    try addGeneration(handle);
-    return .{ .db = handle, .created = true };
-}
 
-fn addGeneration(db: *sql.sqlite3) !void {
-    try sqlite.exec(db, std.fmt.comptimePrint(
-        \\CREATE TABLE generation(token BLOB NOT NULL);
-        \\INSERT INTO generation VALUES(randomblob(16));
-        \\PRAGMA user_version = {d};
-    , .{schema_version}));
-}
-
-pub const Change = union(enum) { put: Record, remove: Str };
-
-pub fn updateRecord(db: *sql.sqlite3, arena: mem.Allocator, change: Change) !void {
-    const doc = blk: {
-        const lookup = try prepare(db, "SELECT doc FROM records WHERE id = ?");
-        defer _ = sql.sqlite3_finalize(lookup);
-        try bind(lookup, 1, if (change == .put) change.put.summary.id else change.remove);
-        break :blk if (try step(lookup)) sql.sqlite3_column_int64(lookup, 0) else null;
-    };
-    try apply(db, arena, .{
-        .remove = if (doc) |id| &.{id} else &.{},
-        .put = if (change == .put) &.{.{ .record = &change.put }} else &.{},
-    });
-}
-
-pub fn apply(db: *sql.sqlite3, arena: mem.Allocator, changes: Changes) !void {
-    if (sql.sqlite3_db_readonly(db, "main") == 1) {
-        if (changes.put.len != 0 or changes.remove.len != 0) return error.IndexFailed;
-        return;
+    pub fn checkNames(project: Project, prior: ?Record, record: Record) !void {
+        if (record.subject == null and record.conditions.len == 0) return;
+        return sync.query(void, project, suggestNames, .{ project.arena, prior, record });
     }
-    if (changes.remove.len != 0 or changes.put.len != 0)
-        try sqlite.exec(db, "UPDATE generation SET token = randomblob(16)");
-    if (changes.remove.len != 0) for ([_][:0]const u8{
-        "DELETE FROM docs WHERE rowid = ?",
-        "DELETE FROM spelling WHERE rowid = ?",
-        "DELETE FROM records WHERE doc = ?",
-        "DELETE FROM content WHERE doc = ?",
-        "DELETE FROM sections WHERE doc = ?",
-        "DELETE FROM conditions WHERE doc = ?",
-        "DELETE FROM metrics WHERE doc = ?",
-        "DELETE FROM plans WHERE doc = ?",
-        "DELETE FROM properties WHERE doc = ?",
-        "DELETE FROM files WHERE doc = ?",
-        "DELETE FROM tags WHERE doc = ?",
-        "DELETE FROM links WHERE doc = ?",
-    }) |text| {
-        const remove = try prepare(db, text);
-        defer _ = sql.sqlite3_finalize(remove);
-        for (changes.remove) |doc| try sqlite.run(remove, .{doc});
-    };
-    if (changes.restamp.len != 0) {
-        const update = try prepare(db, "UPDATE records SET stamp = ? WHERE doc = ?");
-        defer _ = sql.sqlite3_finalize(update);
-        for (changes.restamp) |r| try sqlite.run(update, .{ r.stamp, r.doc });
-    }
-    if (changes.put.len != 0) {
-        const fields = try metadata.Rows.init(db, metadata.inserts);
-        defer fields.deinit();
-        const insert_record = try prepare(db, "INSERT INTO records(id, revision, stamp, title, kind, status, slug, verified, created, updated, subject, workflow, checked_files, disposition, statement) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-        defer _ = sql.sqlite3_finalize(insert_record);
-        const insert_plan = try prepare(db, "INSERT INTO plans VALUES(?,?,?,?,?)");
-        defer _ = sql.sqlite3_finalize(insert_plan);
-        var buffer: std.ArrayList(u8) = .empty;
-        defer buffer.deinit(arena);
-        const insert_doc = try prepare(db, "INSERT INTO docs(rowid, markdown, id, parts) VALUES (?, ?, ?, ?)");
-        defer _ = sql.sqlite3_finalize(insert_doc);
-        const insert_spelling = try prepare(db, "INSERT INTO spelling(rowid, words) VALUES (?, ?)");
-        defer _ = sql.sqlite3_finalize(insert_spelling);
-        for (changes.put) |item| {
-            const record = item.record.*;
-            const s = record.summary;
-            try spelling.collect(arena, &buffer, record);
-            try sqlite.run(insert_record, .{ s.id, s.revision, item.stamp, s.title, @tagName(s.type), s.status, s.slug, record.verified, s.created, s.updated, record.subject, try workflowColumn(arena, record), try checkedFilesColumn(arena, record), if (s.disposition) |v| @tagName(v) else null, record.statement.bytes });
-            const doc = sql.sqlite3_last_insert_rowid(db);
-            try sqlite.run(insert_spelling, .{ doc, buffer.items });
-            try check(sql.sqlite3_clear_bindings(insert_spelling));
-            for (record.actions, 0..) |action, i| {
-                if (action.period() != .future) continue;
-                if (!action.statement.eql(record.statement)) continue;
-                var watch: ?Str = null;
-                var prerequisite: ?Str = null;
-                if (action.trigger) |trigger| switch (trigger) {
-                    .changed => |c| watch = c.name,
-                    .closed => |id| prerequisite = id,
-                };
-                try sqlite.run(insert_plan, .{ doc, i, watch, prerequisite, action.due });
-            }
-            const searchable = if (record.updated_key == 0 and record.actions.len == 0) record.text else blk: {
-                try buffer.resize(arena, record.text.len);
-                @memcpy(buffer.items, record.text);
-                if (record.updated_key != 0) @memset(buffer.items[record.updated_key..][0.."UPDATED".len], ' ');
-                if (record.actions.len != 0) for (record.properties) |prop| {
-                    if (!mem.eql(u8, prop.key, "ACTION")) continue;
-                    const start = @intFromPtr(prop.span.ptr) - @intFromPtr(record.text.ptr);
-                    @memset(buffer.items[start..][0..mem.trimEnd(u8, prop.span, "\r\n").len], ' ');
-                };
-                break :blk buffer.items;
-            };
-            const parts = try ContextQuery.identifierParts(arena, searchable);
-            try sqlite.run(insert_doc, .{ doc, searchable, s.id, parts });
-            try check(sql.sqlite3_clear_bindings(insert_doc));
-            try fields.insert(doc, record, try preview.layout(arena, record, searchable));
+
+    fn suggestNames(db: *sql.sqlite3, arena: mem.Allocator, prior: ?Record, record: Record) !void {
+        const id = record.summary.id;
+        if (record.subject) |name| {
+            const known = if (prior) |old| mem.eql(u8, old.subject orelse "", name) else false;
+            if (!known) if (try similar(arena, db, subject_names, id, name)) |other| suggest("Subject", name, other);
+        }
+        for (record.conditions) |condition| {
+            const known = if (prior) |old| for (old.conditions) |c| {
+                if (mem.eql(u8, c.name, condition.name)) break true;
+            } else false else false;
+            if (!known) if (try similar(arena, db, condition_names, id, condition.name)) |other| suggest("Context key", condition.name, other);
         }
     }
-}
 
-fn write(path: [:0]const u8, loader: *Catalog.Loader) !void {
-    const db = try begin(path, .create);
+    pub fn checkPlan(project: Project, action: Str, changed: ?Str) !void {
+        if (near(action, "verify")) suggest("Action", action, "verify");
+        const name = mem.sliceTo(changed orelse return, '=');
+        return sync.query(void, project, suggestCondition, .{ project.arena, name });
+    }
+
+    fn suggestCondition(db: *sql.sqlite3, arena: mem.Allocator, name: Str) !void {
+        if (try similar(arena, db, condition_names, "", name)) |other| suggest("Context key", name, other);
+    }
+
+    fn eligible(stmt: *sql.sqlite3_stmt, key: Str, request: Query) !bool {
+        if (request.budget != .recall and request.kind == null and request.status == null and request.tag == null) return true;
+        const kind: ?Str = if (request.kind) |k| @tagName(k) else null;
+        try sqlite.bindAll(stmt, .{ key, kind, request.status, request.tag });
+        defer _ = sql.sqlite3_clear_bindings(stmt);
+        defer _ = sql.sqlite3_reset(stmt);
+        while (try step(stmt)) {
+            if (request.budget != .recall or !Record.isUnapproved(try optionalColumn(stmt, 0))) return true;
+        }
+        return false;
+    }
+
+    pub fn correct(db: *sql.sqlite3, query: *ContextQuery, request: Query) !?Correction {
+        var missing: [16]*ContextQuery.Term = undefined;
+        const terms = query.terms.items;
+        if (request.file != null or terms.len == 0 or terms.len > missing.len) return null;
+        if (request.multi_project and terms.len != 1) return null;
+        const probe = try prepare(db, "SELECT 1 FROM docs WHERE docs MATCH ? LIMIT 1");
+        defer _ = sql.sqlite3_finalize(probe);
+        var count: usize = 0;
+        for (terms) |*term| {
+            if (term.part or term.raw.len < 5 or !ContextQuery.plainWord(term.raw) or ContextQuery.common(term.raw)) continue;
+            try bind(probe, 1, try query.arena.print("\"{s}\"", .{term.raw}));
+            if (!try step(probe)) {
+                missing[count] = term;
+                count += 1;
+            }
+            try check(sql.sqlite3_reset(probe));
+        }
+        if (count == 0) return null;
+
+        const rows = try prepare(db, "SELECT term FROM vocabulary WHERE term >= ?1 AND term < ?1 || '{'");
+        defer _ = sql.sqlite3_finalize(rows);
+        const filter = try prepare(db,
+            \\SELECT r.status FROM spelling CROSS JOIN records r ON r.doc = spelling.rowid
+            \\WHERE spelling MATCH ?1 AND (?2 IS NULL OR r.kind = ?2) AND (?3 IS NULL OR r.status = ?3)
+            \\AND (?4 IS NULL OR EXISTS (SELECT 1 FROM tags WHERE doc = r.doc AND tag = ?4))
+        );
+        defer _ = sql.sqlite3_finalize(filter);
+        var found: ?*ContextQuery.Term = null;
+        var replacement: Str = "";
+        for (missing[0..count]) |term| {
+            var forward: [max_word]u8 = undefined;
+            const lower = ascii.lowerString(&forward, term.raw);
+            const half = (lower.len - 1) / 2;
+            var reverse: [max_word + 1]u8 = undefined;
+            reverse[0] = '0';
+            _ = ContextQuery.reverseWord(reverse[1..], lower[half + 1 ..]);
+            for ([_]Str{ lower[0..half], reverse[0 .. lower.len - half] }) |prefix| {
+                try bind(rows, 1, prefix);
+                defer _ = sql.sqlite3_clear_bindings(rows);
+                defer _ = sql.sqlite3_reset(rows);
+                while (try step(rows)) {
+                    const key = try column(rows, 0);
+                    if (key.len == 0 or key.len > max_word + 1) return error.CorruptIndex;
+                    var scratch: [max_word]u8 = undefined;
+                    const word = if (key[0] == '0') ContextQuery.reverseWord(&scratch, key[1..]) else key;
+                    if (!oneEdit(lower, word) or ContextQuery.common(word)) continue;
+                    if (found == term and mem.eql(u8, replacement, word)) continue;
+                    if (!try eligible(filter, key, request)) continue;
+                    if (found != null) return null;
+                    found = term;
+                    replacement = try query.arena.dupe(u8, word);
+                }
+            }
+        }
+        const term = found orelse return null;
+        for (terms) |other| if (ascii.eqlIgnoreCase(other.raw, replacement)) return null;
+        const original = term.raw;
+        term.raw = replacement;
+        return .{ .from = original, .to = replacement };
+    }
+};
+
+fn testWriteIndex(path: [:0]const u8, loader: *Catalog.Loader) !void {
+    const db = try sync.begin(path, .create);
     defer _ = sql.sqlite3_close(db);
-    try apply(db, loader.project.arena, try Changes.detect(db, loader));
+    try sync.apply(db, loader.project.arena, try sync.Changes.detect(db, loader));
     try sqlite.exec(db, "COMMIT");
 }
 
@@ -978,29 +682,6 @@ test "list states agree with and without the index" {
             try testing.expectEqual(Record.Counts.initDefault(0, .{ .task = 1, .fact = if (current) 2 else 3 }), counts);
         }
     }
-}
-
-test "limited similar search preserves score, ID tie breaks and file explanations" {
-    const testing = std.testing;
-    var tmp: TestProject = undefined;
-    const project = try tmp.open();
-    defer tmp.close();
-    _ = try project.createRecord(null, "Pilot", .fact, "");
-    const left = try project.createRecord(null, "Pilot rollout", .fact, "");
-    const right = try project.createRecord(null, "Pilot rollout", .fact, "");
-    const file = try project.createRecord(null, "Settings", .fact, "- FILES: src/main.zig\n");
-    _ = try sync.refresh(project, &.{});
-    const query: SimilarQuery = .{ .title = "pilot rollout", .limit = 1 };
-    const best = try similar(project, null, query);
-    try testing.expectEqual(1, best.len);
-    try testing.expectEqualStrings(if (mem.lessThan(u8, left.id, right.id)) left.id else right.id, best[0].id);
-    try testing.expectEqual(2, best[0].reasons.len);
-    var filtered = query;
-    filtered.files = &.{"src/main.zig"};
-    const by_file = try similar(project, null, filtered);
-    try testing.expectEqual(1, by_file.len);
-    try testing.expectEqualStrings(file.id, by_file[0].id);
-    try testing.expectEqualStrings("file src/main.zig", by_file[0].reasons[0]);
 }
 
 test "selective filters preserve matches and counts on common search terms" {
@@ -1061,7 +742,7 @@ test "a question ranks a rare word above common words in a title" {
     for (0..20) |_| _ = try project.createRecord(null, "Import job report", .fact, "\nThe worker finished.\n");
     const wanted = try project.createRecord(null, "Notes", .fact, "\nThe quota is reached every night.\n");
     _ = try sync.refresh(project, &.{});
-    const db = try begin(try cachePath(project), .existing);
+    const db = try sync.begin(try sync.cachePath(project), .existing);
     defer _ = sql.sqlite3_close(db);
     const ranked = try matches(db, project, .{ .text = "Which quota limits the import job report", .budget = .{ .recall = .{ .limit = 3 } } }, false);
     try testing.expectEqualStrings(wanted.id, ranked.order[0].id);
@@ -1078,7 +759,7 @@ test "previews preserve identifier matches, shared fields and linked records" {
     const related = try project.createRecord(null, "Pilot cacheTimeout", .fact, fields);
     for (0..min_staged_hits) |_| _ = try project.createRecord(null, "Pilot cacheTimeout", .fact, "");
     _ = try sync.refresh(project, &.{});
-    const db = try begin(try cachePath(project), .existing);
+    const db = try sync.begin(try sync.cachePath(project), .existing);
     defer _ = sql.sqlite3_close(db);
     const queries = [_]Query{
         .{ .text = "pilot compass", .budget = .{ .recall = .{ .limit = 2 } } },
@@ -1121,7 +802,7 @@ test "file recall ranks links and replacements before loading selected bodies" {
         .{ old.id, note.id },
     ));
     _ = try sync.refresh(project, &.{});
-    const db = try begin(try cachePath(project), .existing);
+    const db = try sync.begin(try sync.cachePath(project), .existing);
     defer _ = sql.sqlite3_close(db);
     try sqlite.exec(db, "DELETE FROM content WHERE doc IN (SELECT doc FROM records WHERE kind = 'note')");
     const ranked = try matches(db, project, .{ .file = "settings", .budget = .{ .recall = .{ .limit = 1 } } }, true);
@@ -1148,7 +829,10 @@ test "new snapshots include lookup indexes" {
     const db = try openSnapshot(project);
     defer _ = sql.sqlite3_close(db);
     for ([_]Str{ "records_slug", "records_kind_status", "tags_tag" }) |name| {
-        try testing.expect(try sqlite.hasIndex(db, name));
+        const stmt = try sqlite.prepare(db, "SELECT 1 FROM sqlite_schema WHERE type = 'index' AND name = ?");
+        defer _ = sql.sqlite3_finalize(stmt);
+        try sqlite.bind(stmt, 1, name);
+        try testing.expect(try sqlite.step(stmt));
     }
 }
 
@@ -1159,9 +843,9 @@ test "a failed index replacement leaves the saved file and the previous snapshot
     defer tmp.close();
     _ = try sync.refresh(project, &.{});
     const task = try project.createRecord(null, "Keep the original", .task, "- FILES: example.zig\n- VERIFIED: 2026-12-10\n");
-    const path = try cachePath(project);
+    const path = try sync.cachePath(project);
     {
-        const db = try begin(path, .existing);
+        const db = try sync.begin(path, .existing);
         defer _ = sql.sqlite3_close(db);
         try sqlite.exec(db, "CREATE TRIGGER reject_content BEFORE INSERT ON content BEGIN SELECT RAISE(ABORT, 'fail'); END; COMMIT");
     }
@@ -1172,14 +856,14 @@ test "a failed index replacement leaves the saved file and the previous snapshot
     try testing.expectError(error.IndexFailed, search(project, .{ .text = "original" }));
     try testing.expectEqualStrings(task.revision, cached(project, &.{task.id}).?[0].?.revision);
     {
-        const db = try begin(path, .existing);
+        const db = try sync.begin(path, .existing);
         defer _ = sql.sqlite3_close(db);
         try sqlite.exec(db, "DROP TRIGGER reject_content; COMMIT");
     }
 
     const current = try search(project, .{ .file = "example.zig" });
     try testing.expectEqualDeep(closed, current.matches[0].record);
-    try testing.expectEqualDeep(Changes.Summary{}, try sync.refresh(project, &.{}));
+    try testing.expectEqualDeep(sync.Changes.Summary{}, try sync.refresh(project, &.{}));
 }
 
 test "search rebuilds incompatible indices" {
@@ -1193,7 +877,7 @@ test "search rebuilds incompatible indices" {
     try testing.expect(cache[0].?.stamp == null);
     try testing.expectEqualStrings((try project.read(summary.id)).text, cache[0].?.text);
 
-    const db_path = try cachePath(project);
+    const db_path = try sync.cachePath(project);
     for ([_][:0]const u8{ "DROP TABLE records; PRAGMA user_version = 8", "DROP TABLE records; PRAGMA user_version = 0" }) |version| {
         var db: ?*sql.sqlite3 = null;
         try check(sql.sqlite3_open_v2(db_path, &db, sql.SQLITE_OPEN_READWRITE, null));
@@ -1206,7 +890,7 @@ test "search rebuilds incompatible indices" {
 
     var loader = try Catalog.scan(project, .search);
     loader.now.nanoseconds += 10 * std.time.ns_per_s;
-    try write(db_path, &loader);
+    try testWriteIndex(db_path, &loader);
     try testing.expect(cached(project, &.{summary.id}).?[0].?.stamp != null);
 }
 
@@ -1223,18 +907,18 @@ test "reconciliation loads only changed files" {
     var initial = try Catalog.scan(project, .search);
     initial.now = later;
     _ = try search(project, .{ .text = "marker" });
-    const db_path = try cachePath(project);
-    try write(db_path, &initial);
+    const db_path = try sync.cachePath(project);
+    try testWriteIndex(db_path, &initial);
     var scan = try Catalog.scan(project, .search);
     scan.now = later;
-    try write(db_path, &scan);
+    try testWriteIndex(db_path, &scan);
     for (scan.slots) |slot| try testing.expect(slot == .checked);
 
     const path = try alloc.print("{s}/RECORD.md", .{one.id});
     try project.records.?.writeFile(io, .{ .sub_path = path, .data = try TestProject.published(alloc, one.id, "# Longer marker\n\n- TYPE: fact\n- CREATED: 2026-12-01T00:00:00.000Z\n") });
     scan = try Catalog.scan(project, .search);
     scan.now = later;
-    try write(db_path, &scan);
+    try testWriteIndex(db_path, &scan);
     for (scan.ids, scan.slots) |id, slot|
         try testing.expect(if (mem.eql(u8, id, one.id)) slot == .loaded else slot == .checked);
     try testing.expectEqualStrings(one.id, (try search(project, .{ .text = "longer" })).matches[0].record.id);
@@ -1242,7 +926,7 @@ test "reconciliation loads only changed files" {
 
 test "indexed verification conditions preserve manual text and distinguish repeated checks" {
     const testing = std.testing;
-    const verification = @import("../storage/verification.zig");
+    const verification = @import("../storage/evidence.zig");
     var tmp: TestProject = undefined;
     const project = try tmp.open();
     defer tmp.close();
@@ -1257,7 +941,7 @@ test "indexed verification conditions preserve manual text and distinguish repea
     _ = try sync.refresh(project, &.{});
     const db = try openSnapshot(project);
     defer _ = sql.sqlite3_close(db);
-    const rows = try metadata.Rows.init(db, metadata.selects);
+    const rows = try metadata.Reader.init(db);
     defer rows.deinit();
     const stmt = try prepare(db, "SELECT doc FROM records");
     defer _ = sql.sqlite3_finalize(stmt);
@@ -1299,10 +983,10 @@ test "search restores indexed fields and follows only relevant links" {
     try testing.expectEqualStrings("Use local wheels.", cold.matches[0].passages[1].text);
     try testing.expectEqualStrings(original.id, cold.matches[1].record.id);
 
-    const db_path = try cachePath(project);
+    const db_path = try sync.cachePath(project);
     var loader = try Catalog.scan(project, .search);
     loader.now.nanoseconds = 0;
-    try write(db_path, &loader);
+    try testWriteIndex(db_path, &loader);
     const warm = try collectMode(project, .{ .file = "build.zig" }, true);
     for (loader.slots) |slot| try testing.expect(slot.loaded.record == null);
     try testing.expectEqualStrings(task.id, warm.order[0].id);
@@ -1312,7 +996,7 @@ test "search restores indexed fields and follows only relevant links" {
     const edited = try alloc.print("# New title\n\n- TYPE: fact\n- CREATED: 2026-12-01T00:00:00.000Z\n- SOURCE: {s}\n- FILES: next.zig\n- TAGS: new\n", .{related.id});
     try project.records.?.writeFile(io, .{ .sub_path = path, .data = try TestProject.published(alloc, task.id, edited) });
     try testing.expectEqual(2, (try search(project, .{ .text = "wheels" })).matches.len);
-    try testing.expectEqualDeep(Changes.Summary{ .updated = 1 }, try sync.refresh(project, &.{task.id}));
+    try testing.expectEqualDeep(sync.Changes.Summary{ .updated = 1 }, try sync.refresh(project, &.{task.id}));
     try testing.expectEqual(0, (try search(project, .{ .text = "wheels", .file = "build.zig" })).matches.len);
     const changed = try search(project, .{ .file = "next.zig" });
     try testing.expectEqual(2, changed.matches.len);
@@ -1325,6 +1009,73 @@ test "search restores indexed fields and follows only relevant links" {
     try testing.expectEqualDeep(changed.matches[0].record, (try search(project, .{ .text = "title" })).matches[0].record);
 
     try project.records.?.deleteTree(io, task.id);
-    try testing.expectEqualDeep(Changes.Summary{ .removed = 1 }, try sync.refresh(project, &.{task.id}));
+    try testing.expectEqualDeep(sync.Changes.Summary{ .removed = 1 }, try sync.refresh(project, &.{task.id}));
     try testing.expectEqual(@as(usize, 1), (try search(project, .{ .text = "background", .file = "next.zig" })).matches.len);
+}
+
+test "one edit includes a dropped letter, an extra letter, a substitution or a transposition" {
+    for ([_]Str{ "etrieval", "retrievall", "retrievel", "retreival" }) |word|
+        try std.testing.expect(spelling.oneEdit(word, "Retrieval"));
+    for ([_]Str{ "retrieval", "Reteival", "retriev", "retrevial" }) |word|
+        try std.testing.expect(!spelling.oneEdit(word, "Retrieval"));
+}
+
+test "near names differ by one letter or by case, never by a digit" {
+    for ([_][2]Str{ .{ "csv.row", "csv.rows" }, .{ "worker.memroy", "worker.memory" }, .{ "CSV.rows", "csv.rows" }, .{ "v2.row", "v2.rows" } }) |pair|
+        try std.testing.expect(spelling.near(pair[0], pair[1]));
+    for ([_][2]Str{ .{ "csv.rows", "csv.rows" }, .{ "node1", "node2" }, .{ "node", "node2" }, .{ "node2", "node" }, .{ "csv.rows", "csv.bytes" } }) |pair|
+        try std.testing.expect(!spelling.near(pair[0], pair[1]));
+}
+
+test "correction works across the former two MiB limit and rejects an ambiguous word" {
+    const testing = std.testing;
+    var tmp: TestProject = undefined;
+    const project = try tmp.open();
+    defer tmp.close();
+    const limit = 2 * 1024 * 1024;
+    const text = try project.arena.alloc(u8, limit + 1);
+    const record = try Record.render(project.arena, project.io, "Report", .fact, "\n(Silverfin.)\n");
+    @memcpy(text[0..record.len], record);
+    @memset(text[record.len..], ' ');
+    const first = try project.publish(null, null, text[0..limit]);
+    const found = try search(project, .{ .text = "silverfn" });
+    try testing.expectEqualStrings("silverfin", found.correction.?.to);
+    try testing.expectEqualStrings(first.id, found.matches[0].record.id);
+
+    const path = try project.arena.print("{s}/RECORD.md", .{first.id});
+    try project.records.?.writeFile(project.io, .{ .sub_path = path, .data = try TestProject.published(project.arena, first.id, text) });
+    _ = try sync.refresh(project, &.{first.id});
+    const request: Query = .{ .text = "silverfn", .budget = .{ .recall = .{ .limit = 3 } } };
+    try testing.expectEqualStrings("silverfin", (try collect(project, request)).correction.?.to);
+    _ = try project.createRecord(null, "Silverfan", .fact, "");
+    try testing.expect((try collect(project, request)).correction == null);
+}
+
+test "correction keeps only eligible words from matching records as they change" {
+    const testing = std.testing;
+    var tmp: TestProject = undefined;
+    const project = try tmp.open();
+    defer tmp.close();
+    const first = try project.createRecord(null, "Silverfin", .fact, "- TAGS: alpha\n\nsilverFin, silverfun.zig\n");
+    const second = try project.createRecord(null, "Silverfan", .note, "- STATUS: DRAFT\n");
+    try testing.expect((try search(project, .{ .text = "silverfn" })).correction == null);
+    for ([_]Query{
+        .{ .text = "silverfn", .kind = .fact },
+        .{ .text = "silverfn", .tag = "alpha" },
+        .{ .text = "silverfn", .budget = .{ .recall = .{ .limit = 3 } } },
+        .{ .text = "tilverfin", .multi_project = true },
+        .{ .text = "silverfix" },
+    }) |request| try testing.expectEqualStrings("silverfin", (try collect(project, request)).correction.?.to);
+    try testing.expectEqualStrings("silverfan", (try search(project, .{ .text = "silverfn", .status = "DRAFT" })).correction.?.to);
+    for ([_]Query{
+        .{ .text = "silverfix", .file = "main.zig" },
+        .{ .text = "silverfix alpha", .multi_project = true },
+        .{ .text = "silverfix silverfin" },
+        .{ .text = "alpah" },
+    }) |request| try testing.expect((try collect(project, request)).correction == null);
+    _ = try project.update(null, first.id, null, &.{.{ .title = "Renamed" }});
+    try testing.expectEqualStrings("silverfan", (try search(project, .{ .text = "silverfn" })).correction.?.to);
+    try project.records.?.deleteTree(project.io, second.id);
+    _ = try sync.refresh(project, &.{second.id});
+    try testing.expect((try search(project, .{ .text = "silverfn" })).correction == null);
 }

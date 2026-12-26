@@ -1,6 +1,9 @@
 const std = @import("std");
-const List = @import("List.zig");
-const terminal = @import("terminal.zig");
+const Output = @import("Output.zig");
+const List = Output.List;
+const terminal = Output.terminal;
+const arguments = @import("arguments.zig");
+const Args = arguments.Args;
 const Io = std.Io;
 const Dir = Io.Dir;
 const mem = std.mem;
@@ -506,4 +509,30 @@ pub fn notice(arena: mem.Allocator, io: Io, agent: ?Agent) !Str {
     if (!structured) return mem.concat(arena, u8, &.{ text, "\n" });
     const steps = [_]struct { systemMessage: struct { systemMessage: Str } }{.{ .systemMessage = .{ .systemMessage = text } }};
     return mem.concat(arena, u8, &.{ try std.json.Stringify.valueAlloc(arena, .{ .injectSteps = &steps }, .{}), "\n" });
+}
+
+pub fn run(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
+    const action = try args.action(enum { show, setup, remove, status, hook }, .show);
+    if (action == .hook or action == .show) {
+        const agent = if (action == .hook) try args.once("--agent") else null;
+        const reader = if (agent) |name| std.meta.stringToEnum(Agent, name) orelse return error.InvalidInput else null;
+        try args.done();
+        const text = if (action == .hook) try notice(init.arena.allocator(), init.io, reader) else guide;
+        return if (out.json) out.result(text) else out.term.writer.writeAll(text);
+    }
+    var options: Options = .{ .root = root };
+    options.project = args.remove("--project") != null;
+    options.dry_run = args.remove("--dry-run") != null;
+    options.force = args.remove("--force") != null;
+    options.hook = args.remove("--no-hook") == null;
+    while (try args.option("--agent")) |name| {
+        options.agents.insert(std.meta.stringToEnum(Agent, name) orelse return error.InvalidInput);
+    }
+    try args.done();
+    if ((root != null and !options.project) or (options.force and action != .setup) or
+        (options.dry_run and action == .status)) return error.InvalidInput;
+
+    const report = try manage(init, std.meta.stringToEnum(Action, @tagName(action)).?, options);
+    try out.render(init.arena.allocator(), report);
+    if (report.conflict) return error.SkillConflict;
 }

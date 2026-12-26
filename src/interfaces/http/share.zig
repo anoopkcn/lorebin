@@ -2,23 +2,26 @@ const std = @import("std");
 const Io = std.Io;
 const mem = std.mem;
 const Str = []const u8;
+const sql = @import("sqlite");
+const sqlite = @import("../../storage/sqlite.zig");
 const State = @import("../../storage/State.zig");
 const Project = @import("../../storage/Project.zig");
 const Record = @import("../../model/Record.zig");
+const Catalog = @import("../../storage/Catalog.zig");
+const Registry = @import("../../storage/Registry.zig");
+const Writer = @import("../../storage/Writer.zig");
+const sync = @import("../../search/sync.zig");
 const api = @import("../../Queue.zig");
-const protocol = @import("../../protocol/Host.zig");
+const protocol = @import("../../protocol.zig");
 const Command = @import("../../engine/Command.zig");
 const endpoint = protocol.endpoint;
 const socket_scheme = "unix:";
 const socket_path_max = if (@import("builtin").os.tag == .windows) Io.net.UnixAddress.max_len else @typeInfo(@FieldType(std.posix.sockaddr.un, "path")).array.len - 1;
 const Env = std.process.Environ.Map;
+const eq = sqlite.eq;
 
 pub fn access(env: *const Env) Project.Access {
     return .{ .environment = env, .check = checkAccess };
-}
-
-fn eq(a: Str, b: Str) bool {
-    return mem.eql(u8, a, b);
 }
 
 fn socketPath(address: Str) ?Str {
@@ -52,19 +55,318 @@ fn bindSocket(p: Project, path: Str) !struct { Io.net.Server, Io.File } {
 fn checkAccess(p: Project, env: *const Env) anyerror!void {
     const s = try State.open(p);
     defer s.close();
-    const expiry = try number(s, "expires");
+    const expiry = try s.settingInt("expires");
     if (expiry > s.now() and try s.setting("pending_snapshot") == null) {
         _ = try credential(s, env);
-        @import("../../model/diagnostics.zig").diagnostic(.dim, "Shared snapshot, age {d}s. Use 'lorebin sync' to refresh.", .{s.now() - try number(s, "fetched")});
+        @import("../../model/diagnostics.zig").diagnostic(.dim, "Shared snapshot, age {d}s. Use 'lorebin sync' to refresh.", .{s.now() - try s.settingInt("fetched")});
         return;
     }
     if (p.readOnly()) return error.RefreshRequired;
     try refresh(s, env, false);
 }
 
-const Host = @import("../../storage/Host.zig");
-const Mirror = @import("../../storage/Mirror.zig");
-const number = Host.number;
+const Host = struct {
+    fn identity(s: State) !Str {
+        if (try s.setting("authority")) |value| return value;
+        const value = try s.id("host-");
+        try s.set("authority", value);
+        return value;
+    }
+
+    fn capture(state: State) !void {
+        var scratch = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+        defer scratch.deinit();
+        var s = state;
+        s.project.arena = scratch.allocator();
+        const p = s.project;
+        const first = try s.setting("hosted") == null;
+        try s.exec("BEGIN IMMEDIATE");
+        errdefer s.rollback();
+        var local = try Catalog.scan(p, .search);
+        try local.loadRemaining(null, local.ids.len);
+        const latest = try s.prepare("SELECT revision FROM versions WHERE id=? ORDER BY seq DESC LIMIT 1", .{});
+        defer _ = sql.sqlite3_finalize(latest);
+        const insert = try s.prepare("INSERT INTO versions(id,revision,body) VALUES(?,?,?)", .{});
+        defer _ = sql.sqlite3_finalize(insert);
+        for (local.ids, 0..) |id, i| {
+            const rec = local.loaded(i) orelse continue;
+            try sqlite.bind(latest, 1, id);
+            const unchanged = try sqlite.step(latest) and eq(try sqlite.column(latest, 0), rec.revision);
+            try sqlite.check(sql.sqlite3_reset(latest));
+            if (unchanged) continue;
+            if (!first) return error.PendingConflict;
+            try sqlite.run(insert, .{ id, rec.revision, rec.text });
+        }
+        var restored: std.ArrayList(Record) = .empty;
+        var cursor: usize = 0;
+        const q = try s.prepare("SELECT id,body FROM versions WHERE seq IN (SELECT max(seq) FROM versions GROUP BY id) AND revision != ''", .{});
+        defer _ = sql.sqlite3_finalize(q);
+        while (try sqlite.step(q)) {
+            const id = try sqlite.column(q, 0);
+            if (!Project.isId(id)) return error.PendingConflict;
+            if (Catalog.lookup(local.ids, id, &cursor)) |i| if (local.loaded(i) != null) continue;
+            const missing = try p.arena.dupe(u8, id);
+            if (first) {
+                try sqlite.run(insert, .{ missing, "", "" });
+            } else {
+                const doc = try sqlite.copyColumn(p.arena, q, 1);
+                _ = try p.publish(null, missing, doc);
+                try restored.append(p.arena, try p.read(missing));
+            }
+        }
+        var inputs: Writer.Inputs = .{};
+        for (0..local.ids.len) |i| if (local.loaded(i)) |rec| try inputs.validate(s, rec.record.?.*);
+        for (restored.items) |rec| try inputs.validate(s, rec);
+        try s.set("hosted", "1");
+        _ = try identity(s);
+        _ = try s.generation();
+        try s.exec("COMMIT");
+    }
+
+    fn snapshot(s: State, actor: api.Principal, grant: Str, request: protocol.Sync) !protocol.Response {
+        const p = s.project;
+        const generation = try s.generation();
+        if (request.project) |id| if (!eq(id, p.id)) return error.GenerationChanged;
+        if (request.since) |since| if (!eq(generation, since.generation)) return error.GenerationChanged;
+        const sequence = std.fmt.parseInt(i64, (try s.get("SELECT coalesce(max(seq),0) FROM versions", .{})).?, 10) catch return error.IndexFailed;
+        const after = if (request.since) |since| since.sequence else 0;
+        if (after < 0 or after > sequence) return error.GenerationChanged;
+        var docs: std.ArrayList(protocol.Snapshot.Document) = .empty;
+        var removed: std.ArrayList(Str) = .empty;
+        const q = try s.prepare("SELECT id,revision,body FROM versions WHERE seq IN (SELECT max(seq) FROM versions WHERE seq>? GROUP BY id) ORDER BY id", .{after});
+        defer _ = sql.sqlite3_finalize(q);
+        while (try sqlite.step(q)) {
+            const id = try sqlite.copyColumn(p.arena, q, 0);
+            const revision = try sqlite.copyColumn(p.arena, q, 1);
+            if (revision.len == 0) {
+                if (request.since != null) try removed.append(p.arena, id);
+            } else try docs.append(p.arena, .{ .id = id, .body = try sqlite.copyColumn(p.arena, q, 2), .revision = revision });
+        }
+        const reply = protocol.Snapshot{ .documents = docs.items, .removed = removed.items, .actor = actor.name, .project = p.id, .generation = generation, .authority = try identity(s), .sequence = sequence, .expires = s.now() + try s.settingInt("offline"), .grant = grant };
+        return .{ .snapshot = .{ .data = reply, .digest = try Record.revision(p.arena, try s.encode(reply)) } };
+    }
+
+    fn execute(init: std.process.Init, project: Project, token: Str, payload: Str) !protocol.Response {
+        var p = project;
+        const request = std.json.parseFromSliceLeaky(protocol.Request, p.arena, payload, .{ .allocate = .alloc_always }) catch return error.InvalidInput;
+        if (request == .execute and request.execute.read_only) p.observing = true;
+        const s = try State.open(p);
+        defer s.close();
+        const hash = try Record.revision(p.arena, token);
+        const q = try s.prepare("SELECT actor,role FROM grants WHERE token=?", .{hash});
+        const actor: api.Principal = blk: {
+            defer _ = sql.sqlite3_finalize(q);
+            if (!try sqlite.step(q)) return error.AccessDenied;
+            break :blk .{ .name = try sqlite.copyColumn(p.arena, q, 0), .role = std.meta.stringToEnum(api.Role, try sqlite.column(q, 1)) orelse return error.AccessDenied };
+        };
+        const reg = Registry.openLocal(init, p);
+        defer if (reg) |g| g.close();
+        switch (request) {
+            .snapshot => |sync_req| {
+                try api.recover(s, reg);
+                return snapshot(s, actor, try Record.revision(p.arena, hash), sync_req);
+            },
+            .execute => |call| {
+                if (!eq(call.project, p.id)) return error.GenerationChanged;
+                try s.validate(call.generation);
+                const queue = api.init(s, reg, actor);
+                return .{ .reply = try queue.execute(call.action, call.key) };
+            },
+        }
+    }
+
+    fn start(init: std.process.Init, p: Project, restore: bool) !void {
+        const s = try State.open(p);
+        defer s.close();
+        if (try s.setting("url") != null) return error.AccessDenied;
+        const reg = Registry.openLocal(init, p);
+        defer if (reg) |g| g.close();
+        try api.recover(s, reg);
+        try capture(s);
+        if (restore) {
+            try s.exec("BEGIN IMMEDIATE");
+            errdefer s.rollback();
+            try s.set("generation", try s.id("g-"));
+            try s.exec("UPDATE claims SET status='expired' WHERE status='active'; INSERT OR IGNORE INTO retired SELECT actor,key FROM receipts; DELETE FROM receipts; COMMIT");
+        }
+    }
+};
+
+const Mirror = struct {
+    const Snapshot = protocol.Snapshot;
+    const Change = struct {
+        revision: Str,
+        observed: ?Str = null,
+
+        fn inspect(change: *Change, p: Project, mirror: *sql.sqlite3_stmt, rec: Record.Summary) !void {
+            if (eq(rec.revision, change.revision)) {
+                change.observed = change.revision;
+                return;
+            }
+            try sqlite.bind(mirror, 1, rec.id);
+            if (!try sqlite.step(mirror) or !eq(rec.revision, try sqlite.column(mirror, 0))) return error.PendingConflict;
+            change.observed = try sqlite.copyColumn(p.arena, mirror, 0);
+            try sqlite.check(sql.sqlite3_reset(mirror));
+        }
+
+        fn needsWrite(change: Change, p: Project, id: Str) !bool {
+            if (change.observed) |old| if (eq(old, change.revision)) return false;
+            if (!try p.hasRecord(id)) return change.revision.len != 0;
+            const actual = (try p.read(id)).summary.revision;
+            if (eq(actual, change.revision)) return false;
+            if (!eq(actual, change.observed orelse "")) return error.PendingConflict;
+            return true;
+        }
+    };
+
+    const Changes = std.StringArrayHashMapUnmanaged(Change);
+
+    fn writeDocuments(p: Project, changes: *const Changes, documents: []const Snapshot.Document) anyerror!void {
+        const records = p.records.?;
+        for (documents) |doc| {
+            if (!try changes.get(doc.id).?.needsWrite(p, doc.id)) continue;
+            records.createDir(p.io, doc.id, .default_dir) catch |err| if (err != error.PathAlreadyExists) return err;
+            const dir = try records.openDir(p.io, doc.id, .{ .follow_symlinks = false });
+            defer dir.close(p.io);
+            try Project.writeAtomic(p.io, dir, "RECORD.md", doc.body, .default_file);
+        }
+    }
+
+    fn writeMirror(p: Project, changes: *const Changes, documents: []const Snapshot.Document) !void {
+        const max_workers = 4;
+        const count = @min(max_workers, @max(1, documents.len / 64));
+        var tasks: [max_workers - 1]Io.Future(anyerror!void) = undefined;
+        var started: usize = 0;
+        errdefer for (tasks[0..started]) |*task| task.cancel(p.io) catch {};
+        var start: usize = 0;
+        while (started + 1 < count) : (started += 1) {
+            const end = documents.len * (started + 1) / count;
+            tasks[started] = p.io.async(writeDocuments, .{ p, changes, documents[start..end] });
+            start = end;
+        }
+        try writeDocuments(p, changes, documents[start..]);
+        for (tasks[0..started]) |*task| try task.await(p.io);
+    }
+
+    fn materialize(s: State, packet: Snapshot, full: bool) !void {
+        try apply(s, packet.documents, packet.removed, full, packet);
+    }
+
+    fn apply(s: State, documents: []const Snapshot.Document, removed: []const Str, full: bool, remote: ?Snapshot) !void {
+        const p = s.project;
+        const records = p.records orelse return error.NoProject;
+        var next: Changes = .empty;
+        try next.ensureTotalCapacity(p.arena, documents.len + removed.len);
+        for (documents) |doc| {
+            if (!Project.isId(doc.id) or !eq(doc.revision, try Record.revision(p.arena, doc.body))) return error.InvalidResponse;
+            _ = try Record.parseStored(p.arena, doc.id, doc.body, doc.revision);
+            try next.put(p.arena, doc.id, .{ .revision = doc.revision });
+        }
+        for (removed) |id| {
+            if (!Project.isId(id)) return error.InvalidResponse;
+            try next.put(p.arena, id, .{ .revision = "" });
+        }
+        if (next.count() != documents.len + removed.len) return error.InvalidResponse;
+        const mirror = try s.prepare("SELECT revision FROM mirror WHERE id=?", .{});
+        defer _ = sql.sqlite3_finalize(mirror);
+        if (full) {
+            var batches = try Catalog.Batches.init(p);
+            defer batches.deinit();
+            while (try batches.next(.search)) |entries| {
+                for (entries) |entry| {
+                    const rec = entry.record.summary;
+                    const change = try next.getOrPutValue(p.arena, rec.id, .{ .revision = "" });
+                    try change.value_ptr.inspect(p, mirror, rec);
+                }
+            }
+        } else {
+            for (next.keys(), next.values()) |id, *change| {
+                if (try p.hasRecord(id)) try change.inspect(p, mirror, (try p.read(id)).summary);
+            }
+        }
+        try s.set("pending_snapshot", "1");
+        try s.exec("BEGIN IMMEDIATE");
+        errdefer s.rollback();
+        if (full) try s.exec("DELETE FROM mirror");
+        var it = next.iterator();
+        while (it.next()) |entry| {
+            if (entry.value_ptr.revision.len != 0) continue;
+            const id = entry.key_ptr.*;
+            if (try entry.value_ptr.needsWrite(p, id)) {
+                const dir = try records.openDir(p.io, id, .{ .follow_symlinks = false });
+                {
+                    defer dir.close(p.io);
+                    try dir.deleteFile(p.io, "RECORD.md");
+                }
+                records.deleteDir(p.io, id) catch |err| if (err != error.DirNotEmpty) return err;
+            }
+            if (!full) try s.write("DELETE FROM mirror WHERE id=?", .{id});
+        }
+        try writeMirror(p, &next, documents);
+        const put = try s.prepare("INSERT OR REPLACE INTO mirror VALUES(?,?)", .{});
+        defer _ = sql.sqlite3_finalize(put);
+        for (documents) |doc| try sqlite.run(put, .{ doc.id, doc.revision });
+        _ = try sync.refresh(p, if (full) &.{} else next.keys());
+        if (remote) |packet| {
+            try s.set("generation", packet.generation);
+            try s.set("authority", packet.authority);
+            try s.set("principal", packet.actor);
+            try s.set("grant", packet.grant);
+            try s.set("sequence", try p.arena.print("{d}", .{packet.sequence}));
+            try s.set("expires", try p.arena.print("{d}", .{packet.expires}));
+            try s.set("fetched", try p.arena.print("{d}", .{s.now()}));
+        }
+        try s.exec("DELETE FROM settings WHERE key='pending_snapshot'; COMMIT");
+    }
+
+    fn leave(s: State) !void {
+        const p = s.project;
+        const original = try s.setting("local_id") orelse return error.InvalidInput;
+        var originals: std.ArrayList(Snapshot.Document) = .empty;
+        {
+            const q = try s.prepare("SELECT id,revision,body FROM before_join", .{});
+            defer _ = sql.sqlite3_finalize(q);
+            while (try sqlite.step(q)) try originals.append(p.arena, .{ .id = try sqlite.copyColumn(p.arena, q, 0), .revision = try sqlite.copyColumn(p.arena, q, 1), .body = try sqlite.copyColumn(p.arena, q, 2) });
+        }
+        try apply(s, originals.items, &.{}, true, null);
+        try Project.writeAtomic(p.io, p.meta, "id", try p.arena.print("{s}\n", .{original}), .default_file);
+        try s.dir.deleteFile(p.io, "joined");
+        try s.exec("DELETE FROM before_join; DELETE FROM mirror; DELETE FROM settings WHERE key IN ('authority','credential','generation','principal','local_id','grant','sequence','expires','url','fetched')");
+    }
+
+    fn join(s: State, local: Str, url: Str, token: Str, packet: Snapshot) !void {
+        const p = s.project;
+        const same = eq(local, packet.project);
+        const ids = try p.ids();
+        if (!same and (ids.len != 0 or try s.get("SELECT id FROM versions LIMIT 1", .{}) != null)) return error.NonemptyProject;
+        if (try s.get("SELECT id FROM claims WHERE status='active' AND expiry>? LIMIT 1", .{s.now()}) != null) return error.AlreadyClaimed;
+        if (try s.get("SELECT body FROM intent", .{}) != null) return error.PendingConflict;
+        var remote: std.StringHashMapUnmanaged(Str) = .empty;
+        for (packet.documents) |doc| try remote.put(p.arena, doc.id, doc.revision);
+        try s.exec("BEGIN IMMEDIATE");
+        errdefer s.rollback();
+        for (ids) |id| {
+            const original = try p.read(id);
+            const revision = original.summary.revision;
+            try s.write("INSERT INTO before_join VALUES(?,?,?)", .{ id, revision, original.text });
+            try s.write("INSERT INTO mirror VALUES(?,?)", .{ id, revision });
+            const base = remote.get(id);
+            if (!eq(revision, base orelse "")) {
+                const target: ?Str = if (base == null) null else id;
+                try s.write("INSERT INTO drafts VALUES(?,?,?,?,?)", .{ try s.id("d-"), original.text, base, target, try s.id("submit-") });
+            }
+        }
+        try s.set("local_id", local);
+        try s.set("credential", try Record.revision(p.arena, token));
+        try s.set("url", url);
+        try s.set("authority", packet.authority);
+        try s.set("pending_snapshot", "1");
+        try s.dir.writeFile(p.io, .{ .sub_path = "joined", .data = "1\n" });
+        try s.exec("COMMIT");
+        if (!same) try Project.writeAtomic(p.io, p.meta, "id", try p.arena.print("{s}\n", .{packet.project}), .default_file);
+        try materialize(s, packet, true);
+    }
+};
 
 fn handle(init: std.process.Init, p: Project, stream: Io.net.Stream) !void {
     var read_buffer: [16384]u8 = undefined;
@@ -220,11 +522,11 @@ pub fn refresh(s: State, env: *const Env, reset: bool) !void {
         .project = s.project.id,
         .since = if (full) null else .{
             .generation = try s.setting("generation") orelse return error.GenerationChanged,
-            .sequence = try number(s, "sequence"),
+            .sequence = try s.settingInt("sequence"),
         },
     });
     if (!eq(packet.project, s.project.id)) return error.GenerationChanged;
-    if (!full and packet.sequence == try number(s, "sequence") and packet.documents.len == 0 and packet.removed.len == 0) {
+    if (!full and packet.sequence == try s.settingInt("sequence") and packet.documents.len == 0 and packet.removed.len == 0) {
         try s.set("expires", try s.project.arena.print("{d}", .{packet.expires}));
         try s.set("fetched", try s.project.arena.print("{d}", .{s.now()}));
         return;
@@ -234,7 +536,7 @@ pub fn refresh(s: State, env: *const Env, reset: bool) !void {
 
 pub const leave = Mirror.leave;
 
-pub fn send(s: State, env: *const Env, url: Str, action: Command.Action, key: ?Str) !api.Reply {
+pub fn send(s: State, env: *const Env, url: Str, action: Command.Action, key: ?Str) !protocol.Reply {
     const request_id = key orelse try s.id("req-");
     const request: protocol.Request = .{ .execute = .{
         .project = s.project.id,

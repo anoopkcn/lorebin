@@ -1,15 +1,17 @@
 const std = @import("std");
 const mem = std.mem;
+const sql = @import("sqlite");
+const sqlite = @import("../storage/sqlite.zig");
 const Record = @import("../model/Record.zig");
 const Project = @import("../storage/Project.zig");
 const index = @import("Index.zig");
-const sql = @import("sqlite");
 const sync = @import("sync.zig");
+const graph = @import("graph.zig");
 const retrieval = @import("retrieval.zig");
-const recall_query = @import("recall_query.zig");
+const recall_query = retrieval.recall_query;
 const Query = @import("ContextQuery.zig");
 const Locations = Query.Locations;
-const verification = @import("../storage/verification.zig");
+const verification = @import("../storage/evidence.zig");
 const Str = []const u8;
 const Passage = retrieval.Passage;
 
@@ -71,6 +73,454 @@ pub fn selectPassage(arena: mem.Allocator, candidate: *const retrieval.Candidate
         return try Passage.fromRecord(arena, record, "", record.summary.title);
     return primary;
 }
+
+pub const linked = struct {
+    pub const Match = retrieval.LinkedMatch;
+    pub const max_matches = 3;
+    pub const max_seeds = 3;
+    const max_steps = 4;
+    const decay = 0.5;
+
+    fn rankWeight(position: usize) f64 {
+        return 1 / @as(f64, @floatFromInt(position + 3));
+    }
+
+    const Found = struct { score: f64, strongest: f64, via: graph.Edge };
+
+    fn spread(arena: mem.Allocator, edges: *sql.sqlite3_stmt, seed: Str, weight: f64, found: *std.StringArrayHashMapUnmanaged(Found)) !void {
+        const Reached = struct { share: f64, via: ?graph.Edge };
+        var reached: std.StringArrayHashMapUnmanaged(Reached) = .empty;
+        try reached.put(arena, seed, .{ .share = weight, .via = null });
+        var i: usize = 0;
+        while (i < reached.count()) : (i += 1) {
+            const share = reached.values()[i].share * decay;
+            if (share < weight * std.math.pow(f64, decay, max_steps)) break;
+            const id = reached.keys()[i];
+            try sqlite.check(sql.sqlite3_reset(edges));
+            try sqlite.bind(edges, 1, id);
+            while (try sqlite.step(edges)) {
+                const link = try graph.readEdge(arena, edges);
+                const kind = link.kind;
+                if (kind == .SOURCE or kind == .ORIGIN or kind == .@"DERIVED-FROM") continue;
+                const outgoing = sql.sqlite3_column_int(edges, 4) != 0;
+                const next = try sqlite.copyColumn(arena, edges, if (outgoing) 2 else 0);
+                if (reached.contains(next)) continue;
+                try reached.put(arena, next, .{ .share = share, .via = .{
+                    .source = if (outgoing) id else next,
+                    .relation = kind.verb(),
+                    .properties = link.properties,
+                    .target = if (outgoing) next else id,
+                } });
+            }
+        }
+        for (reached.keys()[1..], reached.values()[1..]) |id, item| {
+            const entry = try found.getOrPutValue(arena, id, .{ .score = 0, .strongest = 0, .via = item.via.? });
+            entry.value_ptr.score += item.share;
+            if (item.share > entry.value_ptr.strongest) {
+                entry.value_ptr.strongest = item.share;
+                entry.value_ptr.via = item.via.?;
+            }
+        }
+    }
+
+    pub fn find(db: *sql.sqlite3, arena: mem.Allocator, ranked: retrieval.Ranked, limit: usize) ![]const Match {
+        const shown = ranked.order[0..@min(ranked.order.len, limit)];
+        const edges = try sqlite.prepare(db, graph.neighbor_query);
+        defer _ = sql.sqlite3_finalize(edges);
+        var found: std.StringArrayHashMapUnmanaged(Found) = .empty;
+        for (shown[0..@min(shown.len, max_seeds)], 0..) |candidate, i| try spread(arena, edges, candidate.id, rankWeight(i), &found);
+        for (shown) |candidate| _ = found.orderedRemove(candidate.id);
+        for (ranked.order, 0..) |candidate, i| if (found.getPtr(candidate.id)) |item| {
+            item.score += rankWeight(i);
+        };
+        for (ranked.deferred, ranked.order.len..) |candidate, i| if (found.getPtr(candidate.id)) |item| {
+            item.score += rankWeight(i);
+        };
+        if (found.count() == 0) return &.{};
+        const history = try sync.ReplacementRows.read(db, arena);
+        const Order = struct {
+            items: []const Found,
+            pub fn lessThan(order: @This(), a: usize, b: usize) bool {
+                return order.items[a].score > order.items[b].score;
+            }
+        };
+        found.sort(Order{ .items = found.values() });
+        const lookup = try sqlite.prepare(db, "SELECT doc FROM records WHERE id = ?");
+        defer _ = sql.sqlite3_finalize(lookup);
+        const rows = try sync.metadata.Reader.init(db);
+        defer rows.deinit();
+        const matches = try arena.alloc(Match, @min(found.count(), max_matches));
+        for (matches, found.keys()[0..matches.len], found.values()[0..matches.len]) |*match, id, item| {
+            const record = try rows.readSearchable(arena, try sync.metadata.lookupDoc(lookup, id), false);
+            var intro = record.sections[0].paragraphs();
+            match.* = .{ .record = history.annotate(record.summary), .via = item.via, .superseded_by = history.forId(id), .summary = intro.next() };
+        }
+        return matches;
+    }
+};
+
+pub const leads = struct {
+    pub const Lead = retrieval.Lead;
+
+    const LeadHit = struct {
+        lead: Lead,
+        score: f64,
+    };
+
+    const Order = struct {
+        items: []const LeadHit,
+
+        pub fn lessThan(order: Order, left: usize, right: usize) bool {
+            const a = order.items[left];
+            const b = order.items[right];
+            if (a.score != b.score) return a.score > b.score;
+            return mem.lessThan(u8, a.lead.record.id, b.lead.record.id);
+        }
+    };
+
+    const pool: usize = 10;
+
+    fn seedQuery(arena: mem.Allocator, seed: *const retrieval.Candidate, bytes: usize) !Query {
+        const passage = try selectPassage(arena, seed, bytes, null) orelse return .{ .arena = arena };
+        return textQuery(arena, &.{ seed.source.loaded.summary.title, passage.text });
+    }
+
+    fn textQuery(arena: mem.Allocator, texts: []const Str) !Query {
+        var query: Query = .{ .arena = arena };
+        for (texts) |text| {
+            var words = mem.tokenizeAny(u8, text, " \t\r\n.,;:!?(){}[]'\"\x60/\\-_+=@#$%&*<>|~^");
+            next: while (words.next()) |word| {
+                if (word.len < 3 or word.len > 64 or Project.isId(word) or Query.common(word) or recall_query.isFiller(word)) continue;
+                for (query.terms.items) |term| if (std.ascii.eqlIgnoreCase(term.raw, word)) continue :next;
+                try query.terms.append(arena, .{ .raw = word });
+                if (query.terms.items.len == 64) return query;
+            }
+        }
+        return query;
+    }
+
+    fn match(arena: mem.Allocator, scorer: *Query.Scorer, seed: Str, record: *const Record) !?Lead {
+        var candidate = retrieval.Candidate.loaded(record);
+        candidate.locations = (try scorer.score(record.*)).locations;
+        const passage = try selectPassage(arena, &candidate, std.math.maxInt(usize), null);
+        const body = if (passage) |p| candidate.locations.wordsIn(p.text).mask else 0;
+        var mask = candidate.locations.wordsIn(record.summary.title).mask | body;
+        var stems: [5]Str = undefined;
+        var words: [stems.len]Str = undefined;
+        var count: usize = 0;
+        while (mask != 0 and count < stems.len) : (mask &= mask - 1) {
+            const term = scorer.query.terms.items[@ctz(mask)];
+            const stem = term.stem orelse term.raw;
+            if (Record.contains(stems[0..count], stem)) continue;
+            stems[count] = stem;
+            words[count] = term.raw;
+            count += 1;
+        }
+        if (count < 2) return null;
+        return .{ .record = record.summary, .seed = seed, .terms = try arena.dupe(Str, words[0..count]), .passage = if (body != 0) passage else null };
+    }
+
+    fn weight(position: usize) f64 {
+        return 1 / @as(f64, @floatFromInt(position + 1));
+    }
+
+    pub fn restore(db: *sql.sqlite3, arena: mem.Allocator, seed: *const retrieval.Candidate, bytes: usize, record: *const Record) !Lead {
+        const query = try seedQuery(arena, seed, bytes);
+        var scorer = try Query.Scorer.init(query, try Query.ftsApi(db));
+        defer scorer.deinit();
+        return try match(arena, &scorer, seed.id, record) orelse error.CorruptIndex;
+    }
+
+    const Seed = struct { id: Str, query: Query };
+
+    const TraceFilter = struct {
+        question: *Query.Scorer,
+        follow: graph.Follow,
+
+        fn relevance(filter: TraceFilter, record: Record, lead: Lead) !f64 {
+            const words = (try filter.question.score(record)).locations;
+            const title = words.wordsIn(record.summary.title).mask;
+            const needs_strong_title = switch (filter.follow) {
+                .reasons => record.summary.type == .task,
+                .effects => record.summary.type == .note,
+            };
+            if (needs_strong_title and @popCount(title) < 3) return 0;
+            const body = if (lead.passage) |p| words.wordsIn(p.text).mask else 0;
+            const overlap = @popCount(title | body);
+            if (title == 0 and overlap < 2) return 0;
+            return @floatFromInt(overlap);
+        }
+    };
+
+    const Search = struct {
+        seeds: std.ArrayList(Seed) = .empty,
+        exclude: std.StringHashMapUnmanaged(void) = .empty,
+        order: []const *retrieval.Candidate = &.{},
+        trace: ?TraceFilter = null,
+        slots: usize,
+    };
+
+    pub fn forTrace(project: Project, result: graph.Result, question: Str, follow: graph.Follow, limit: usize, brief: bool) ![]const Lead {
+        if (result.matches.len == 0 or result.matches.len >= limit or result.omitted != 0) return &.{};
+        const query = try textQuery(project.arena, &.{question});
+        if (query.terms.items.len == 0) return &.{};
+        const slots = @min(linked.max_matches, limit - result.matches.len);
+        return sync.query([]const Lead, project, traceIndexed, .{ query, result.matches, follow, slots, brief });
+    }
+
+    fn traceIndexed(db: *sql.sqlite3, question: Query, nodes: []const graph.Node, follow: graph.Follow, slots: usize, brief: bool) ![]const Lead {
+        const arena = question.arena;
+        var scorer = try Query.Scorer.init(question, try Query.ftsApi(db));
+        defer scorer.deinit();
+        var search: Search = .{ .slots = slots, .trace = .{ .question = &scorer, .follow = follow } };
+        for (nodes) |node| {
+            try search.exclude.put(arena, node.record.id, {});
+            if (search.seeds.items.len == linked.max_seeds or node.record.disposition != null) continue;
+            const query = try textQuery(arena, &.{ node.record.title, node.summary orelse "", node.content.evidence orelse "" });
+            if (query.terms.items.len >= 2) try search.seeds.append(arena, .{ .id = node.record.id, .query = query });
+        }
+        const items = try collectLeads(db, arena, search);
+        for (items) |*lead| {
+            if (brief or (lead.passage != null and lead.passage.?.text.len > 640)) lead.passage = null;
+        }
+        return items;
+    }
+
+    pub fn find(db: *sql.sqlite3, arena: mem.Allocator, ranked: retrieval.Ranked, budget: retrieval.RecallBudget) ![]const Lead {
+        const slots = linked.max_matches - ranked.linked.len;
+        const shown = ranked.order[0..@min(ranked.order.len, budget.limit)];
+        if (slots == 0 or shown.len == 0) return &.{};
+        var input: Search = .{ .slots = slots, .order = ranked.order };
+        for (shown) |item| try input.exclude.put(arena, item.id, {});
+        for (ranked.linked) |item| try input.exclude.put(arena, item.record.id, {});
+        for (shown[0..@min(shown.len, linked.max_seeds)]) |seed| {
+            if (seed.source.loaded.summary.disposition != null) continue;
+            const query = try seedQuery(arena, seed, budget.max_bytes);
+            if (query.terms.items.len >= 2) try input.seeds.append(arena, .{ .id = seed.id, .query = query });
+        }
+        return collectLeads(db, arena, input);
+    }
+
+    fn collectLeads(db: *sql.sqlite3, arena: mem.Allocator, input: Search) ![]Lead {
+        const search = try sqlite.prepare(db,
+            \\SELECT r.doc, r.id, r.status FROM docs CROSS JOIN records r ON r.doc = docs.rowid
+            \\WHERE docs MATCH ? AND r.disposition IS NULL ORDER BY bm25(docs), r.id LIMIT ?
+        );
+        defer _ = sql.sqlite3_finalize(search);
+        const history = try sync.ReplacementRows.read(db, arena);
+        const rows = try sync.metadata.Reader.init(db);
+        defer rows.deinit();
+        var hits: std.StringArrayHashMapUnmanaged(LeadHit) = .empty;
+        for (input.seeds.items) |seed| {
+            if (!history.isLatest(seed.id)) continue;
+            const query = seed.query;
+            try sqlite.check(sql.sqlite3_reset(search));
+            try sqlite.bindAll(search, .{ try query.expression(), pool });
+            var scorer = try Query.Scorer.init(query, try Query.ftsApi(db));
+            defer scorer.deinit();
+            var position: usize = 0;
+            while (try sqlite.step(search)) : (position += 1) {
+                const id = try sqlite.column(search, 1);
+                if (input.exclude.contains(id)) continue;
+                if (!history.isLatest(id) or Record.isUnapproved(try sqlite.optionalColumn(search, 2))) continue;
+                const record = try rows.readSearchable(arena, sql.sqlite3_column_int64(search, 0), false);
+                var lead = try match(arena, &scorer, seed.id, &record) orelse continue;
+                const relevance = if (input.trace) |trace| try trace.relevance(record, lead) else 1;
+                if (relevance == 0) continue;
+                lead.record = history.annotate(lead.record);
+                const entry = try hits.getOrPutValue(arena, lead.record.id, .{ .lead = lead, .score = 0 });
+                if (lead.terms.len > entry.value_ptr.lead.terms.len) entry.value_ptr.lead = lead;
+                entry.value_ptr.score += weight(position) * relevance;
+            }
+        }
+        for (input.order[0..@min(input.order.len, pool)], 0..) |item, i| {
+            if (hits.getPtr(item.id)) |hit| hit.score += weight(i);
+        }
+        hits.sort(Order{ .items = hits.values() });
+        const result = try arena.alloc(Lead, @min(input.slots, hits.count()));
+        for (result, hits.values()[0..result.len]) |*lead, hit| lead.* = hit.lead;
+        return result;
+    }
+};
+
+const Cache = struct {
+    const Hash = std.crypto.hash.Blake3;
+    const Digest = [32]u8;
+    const max_bytes = 8192;
+    const max_shown = 16;
+    const min_omitted = 1024;
+
+    const Entry = struct {
+        id: Str,
+        focus: u64,
+        overlap: f64,
+        missing_pair: bool,
+        missing_focus: bool,
+    };
+
+    const LeadRef = struct { id: Str, seed: Str };
+
+    const Plan = struct {
+        matches: []const Entry,
+        omitted: usize,
+        unmatched: []const usize,
+        leads: []const LeadRef,
+    };
+
+    project: Project,
+    db: *sql.sqlite3,
+    text: Str,
+    budget: retrieval.RecallBudget,
+    key: Digest,
+    name: Str,
+
+    fn init(db: *sql.sqlite3, project: Project, request: index.Query) !?Cache {
+        const budget = request.budget.recall;
+        if (!budget.reuse_ranking or budget.connected or budget.limit > max_shown or
+            request.multi_project or request.max_hits != null or
+            request.kind != null or request.tag != null or request.status != null) return null;
+        const generation = try sqlite.prepare(db, "SELECT hex(token) FROM generation WHERE EXISTS(SELECT 1 FROM records WHERE doc > ?)");
+        defer _ = sql.sqlite3_finalize(generation);
+        try sqlite.check(sql.sqlite3_bind_int64(generation, 1, min_omitted));
+        if (!try sqlite.step(generation)) return null;
+        var hash = Hash.init(.{});
+        hash.update("recall-3");
+        hash.update(try sqlite.column(generation, 0));
+        hash.update(mem.asBytes(&budget.limit));
+        hash.update(mem.asBytes(&budget.max_bytes));
+        hash.update(mem.asBytes(&budget.expand));
+        hash.update(request.text.?);
+        var key: Digest = undefined;
+        hash.final(&key);
+        return .{
+            .project = project,
+            .db = db,
+            .text = request.text.?,
+            .budget = budget,
+            .key = key,
+            .name = try project.arena.print("recall-{x}", .{key[0] % 64}),
+        };
+    }
+
+    fn checksum(cache: Cache, body: Str) Digest {
+        var hash = Hash.init(.{});
+        hash.update(&cache.key);
+        hash.update(body);
+        var bytes: Digest = undefined;
+        hash.final(&bytes);
+        return bytes;
+    }
+
+    fn save(cache: Cache, ranked: retrieval.Ranked) !void {
+        const p = cache.project;
+        if (p.readOnly() or ranked.omitted < min_omitted or ranked.correction != null or ranked.linked.len != 0) return;
+        const n = @min(ranked.order.len, cache.budget.limit);
+        if (n == 0) return;
+        var entries: [max_shown]Entry = undefined;
+        for (entries[0..n], ranked.order[0..n]) |*entry, candidate| {
+            if (!candidate.matched_text or candidate.conflicts_with != null or candidate.superseded_by.len != 0) return;
+            entry.* = .{
+                .id = candidate.id,
+                .focus = candidate.locations.focus,
+                .overlap = candidate.overlap,
+                .missing_pair = candidate.missing_pair,
+                .missing_focus = candidate.missing_focus,
+            };
+        }
+        const refs = try p.arena.alloc(LeadRef, ranked.leads.len);
+        for (refs, ranked.leads) |*item, lead| {
+            if (lead.record.conflicts_with != null) return;
+            item.* = .{ .id = lead.record.id, .seed = lead.seed };
+        }
+        const unmatched = try p.arena.alloc(usize, ranked.unmatched.len);
+        if (unmatched.len > 0) {
+            const query = try Query.parse(p.arena, cache.text);
+            for (unmatched, ranked.unmatched) |*i, word| {
+                for (query.terms.items, 0..) |term, j| {
+                    if (mem.eql(u8, word, term.raw)) {
+                        i.* = j;
+                        break;
+                    }
+                } else return;
+            }
+        }
+        const plan = Plan{
+            .matches = entries[0..n],
+            .omitted = ranked.omitted + ranked.order.len - n,
+            .unmatched = unmatched,
+            .leads = refs,
+        };
+        const body = try std.json.Stringify.valueAlloc(p.arena, plan, .{});
+        const bytes = try mem.concat(p.arena, u8, &.{ &cache.checksum(body), body });
+        if (bytes.len > max_bytes) return;
+        const dir = try p.meta.openDir(p.io, "cache", .{ .follow_symlinks = false });
+        defer dir.close(p.io);
+        try Project.writeAtomic(p.io, dir, cache.name, bytes, if (@hasDecl(std.Io.File.Permissions, "fromMode")) .fromMode(0o600) else .default_file);
+    }
+
+    fn record(cache: Cache, rows: sync.metadata.Reader, stmt: *sql.sqlite3_stmt, id: Str) !*const Record {
+        const r = try cache.project.arena.create(Record);
+        r.* = try rows.read(cache.project.arena, try sync.metadata.lookupDoc(stmt, id), true);
+        if (Record.isUnapproved(r.summary.status)) return error.CorruptIndex;
+        return r;
+    }
+
+    fn load(cache: Cache) !?retrieval.Ranked {
+        const p = cache.project;
+        const dir = try p.meta.openDir(p.io, "cache", .{ .follow_symlinks = false });
+        defer dir.close(p.io);
+        const stat = try dir.statFile(p.io, cache.name, .{ .follow_symlinks = false });
+        const offset = @sizeOf(Digest);
+        if (stat.kind != .file or stat.size <= offset or stat.size > max_bytes) return null;
+        const file = try dir.openFile(p.io, cache.name, .{ .follow_symlinks = false });
+        defer file.close(p.io);
+        var buf: [max_bytes]u8 = undefined;
+        const len = try file.readPositionalAll(p.io, &buf, 0);
+        if (len != stat.size) return null;
+        const body = buf[offset..len];
+        if (!mem.eql(u8, buf[0..offset], &cache.checksum(body))) return null;
+        const arena = p.arena;
+        const plan = try std.json.parseFromSliceLeaky(Plan, arena, body, .{ .allocate = .alloc_always });
+        if (plan.matches.len == 0 or plan.matches.len > cache.budget.limit or plan.leads.len > linked.max_matches or
+            plan.omitted > std.math.maxInt(usize) - plan.matches.len) return null;
+        const query = try Query.parse(arena, cache.text);
+        var scorer = try Query.Scorer.init(query, try Query.ftsApi(cache.db));
+        defer scorer.deinit();
+        scorer.explain = false;
+        const unmatched = try arena.alloc(Str, plan.unmatched.len);
+        for (unmatched, plan.unmatched) |*word, i| {
+            if (i >= query.terms.items.len) return null;
+            word.* = query.terms.items[i].raw;
+        }
+        const rows = try sync.metadata.Reader.init(cache.db);
+        defer rows.deinit();
+        const stmt = try sqlite.prepare(cache.db, "SELECT doc FROM records WHERE id = ?");
+        defer _ = sql.sqlite3_finalize(stmt);
+        const order = try arena.alloc(*retrieval.Candidate, plan.matches.len);
+        for (order, plan.matches) |*slot, entry| {
+            const rec = try cache.record(rows, stmt, entry.id);
+            const candidate = try arena.create(retrieval.Candidate);
+            candidate.* = .loaded(rec);
+            candidate.matched_text = true;
+            candidate.locations = (try scorer.score(rec.*)).locations;
+            candidate.locations.focus = entry.focus;
+            candidate.overlap = entry.overlap;
+            candidate.missing_pair = entry.missing_pair;
+            candidate.missing_focus = entry.missing_focus;
+            slot.* = candidate;
+        }
+        const restored = try arena.alloc(leads.Lead, plan.leads.len);
+        for (restored, plan.leads) |*lead, item| {
+            for (order) |seed| {
+                if (!mem.eql(u8, seed.id, item.seed)) continue;
+                const rec = try cache.record(rows, stmt, item.id);
+                lead.* = try leads.restore(cache.db, arena, seed, cache.budget.max_bytes, rec);
+                break;
+            } else return null;
+        }
+        return .{ .order = order, .omitted = plan.omitted, .unmatched = unmatched, .leads = restored };
+    }
+};
 
 const SupportMask = u16;
 const support_limit = @bitSizeOf(SupportMask);
@@ -430,7 +880,7 @@ fn rankSupport(db: *sql.sqlite3, project: Project, order: []*retrieval.Candidate
 fn expanded(db: *sql.sqlite3, project: Project, request: index.Query) !retrieval.Ranked {
     var query = request;
     query.text = try recall_query.normalize(project.arena, request.text.?);
-    const cache = @import("RankingCache.zig").init(db, project, query) catch null;
+    const cache = Cache.init(db, project, query) catch null;
     if (cache) |c| if (c.load() catch null) |result| return result;
     query.budget.recall.limit = @max(query.budget.recall.limit, support_limit);
     var ranked = try index.matches(db, project, query, false);
@@ -439,9 +889,9 @@ fn expanded(db: *sql.sqlite3, project: Project, request: index.Query) !retrieval
     recall_query.refine(&ranked);
     const budget = request.budget.recall;
     if (request.kind == null and request.tag == null and request.status == null and !budget.connected) {
-        ranked.linked = try @import("linked.zig").find(db, project.arena, ranked, budget.limit);
+        ranked.linked = try linked.find(db, project.arena, ranked, budget.limit);
         if (budget.expand and budget.max_bytes != 0 and ranked.hasOverlap(budget.limit))
-            ranked.leads = try @import("leads.zig").find(db, project.arena, ranked, budget);
+            ranked.leads = try leads.find(db, project.arena, ranked, budget);
     }
     if (cache) |c| if (path == null) c.save(ranked) catch {};
     return ranked;
@@ -454,7 +904,7 @@ pub fn collect(project: Project, query: index.Query) !retrieval.Ranked {
 }
 
 fn expectEvidence(question: Str, notes: []const Str, required: []const usize) !void {
-    var tmp: @import("../testing/TestProject.zig") = undefined;
+    var tmp: @import("../TestProject.zig") = undefined;
     const project = try tmp.open();
     defer tmp.close();
     const ids = try project.arena.alloc(Str, notes.len);

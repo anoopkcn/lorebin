@@ -1,31 +1,552 @@
-const checkout = @import("checkout.zig");
 const lorebin = @import("lorebin");
 const Session = @import("Session.zig");
 const std = @import("std");
 const mem = std.mem;
-const terminal = @import("terminal.zig");
-const diagnostic = terminal.diagnostic;
+const Output = @import("Output.zig");
+const List = Output.List;
+const terminal = Output.terminal;
+const diagnostic = Output.diagnostic;
 const Project = lorebin.storage.Project;
 const Registry = lorebin.storage.Registry;
+const Suggestion = lorebin.storage.Suggestion;
 const Record = lorebin.Record;
-const Show = @import("Show.zig");
-const Output = @import("Output.zig");
 const index = lorebin.search.Index;
 const source = lorebin.search.source;
-const verification_history = lorebin.storage.verification;
 const evidence = lorebin.storage.evidence;
+const graph = lorebin.search.graph;
 const memory = lorebin.search.recall;
-const help = @import("help.zig");
+const excerpt = memory.excerpt;
 const Str = []const u8;
+const Color = std.Io.Terminal.Color;
 const arguments = @import("arguments.zig");
-const context_query = @import("context.zig");
+const checkout = arguments.checkout;
 const listing = @import("listing.zig");
-const references = @import("references.zig");
-const suggestions = @import("suggestions.zig");
+const records = @import("records.zig");
 const invalid = arguments.invalid;
 const Args = arguments.Args;
-const Item = references.Item;
+const Item = Session.Item;
 const eq = arguments.eq;
+
+const Show = struct {
+    arena: mem.Allocator,
+    term: std.Io.Terminal,
+    columns: usize,
+    brief: bool,
+
+    const Context = struct {
+        replacements: []const Str = &.{},
+        unresolved: []const Str = &.{},
+        changed: []const evidence.Change = &.{},
+        owner: ?Str = null,
+        origin: ?Str = null,
+        suggestion: ?Suggestion.View = null,
+        sender_label: ?Str = null,
+        submitted_by: ?Str = null,
+        target: ?Str = null,
+    };
+
+    fn init(arena: mem.Allocator, out: Output, brief: bool) Show {
+        return .{ .arena = arena, .term = out.term, .columns = out.columns, .brief = brief };
+    }
+
+    fn line(s: Show, indent: usize, text: Str, color: ?Color) !void {
+        try s.term.writer.splatByteAll(' ', indent);
+        try terminal.wrapped(s.term, s.columns, indent, text, color);
+    }
+
+    fn heading(s: Show, name: Str) !void {
+        try s.term.writer.writeByte('\n');
+        try s.line(0, name, .bold);
+    }
+
+    fn section(s: Show, name: Str, value: ?Str) !void {
+        const text = value orelse return;
+        if (text.len == 0) return;
+        try s.heading(name);
+        try s.line(2, text, null);
+    }
+
+    fn reference(s: Show, name: Str, id: Str) !void {
+        try s.heading(name);
+        try s.line(2, id, terminal.id_color);
+    }
+
+    fn timestamp(s: Show, at: Str) !Str {
+        if (!Record.validTimestamp(at)) return at;
+        const months = [_]Str{ "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+        const month = try std.fmt.parseUnsigned(usize, at[5..7], 10);
+        const day = try std.fmt.parseUnsigned(u8, at[8..10], 10);
+        return s.arena.print("{d} {s} {s}, {s} UTC", .{ day, months[month - 1], at[0..4], at[11..16] });
+    }
+
+    fn header(s: Show, title: Str, id: Str, label: Str, slug: ?Str, created: Str, updated: Str) !void {
+        try terminal.wrapped(s.term, terminal.titleWidth(title, s.columns), 0, title, terminal.title_color);
+        try s.term.writer.writeByte('\n');
+        const date = if (created.len != 0 and !s.brief) try s.timestamp(created) else null;
+        try terminal.metadata(s.term, s.columns, .dotted, &.{ id, label, slug, date });
+        if (!s.brief and !eq(created, updated)) {
+            try s.line(0, try s.arena.print("Updated {s}", .{try s.timestamp(updated)}), .dim);
+        }
+    }
+
+    fn metrics(s: Show, values: []const Record.model.Metric) !void {
+        if (values.len == 0) return;
+        try s.heading("Metrics");
+        var name_width: usize = 0;
+        var value_width: usize = 0;
+        const numbers = try s.arena.alloc(Str, values.len);
+        for (values, numbers) |metric, *number| {
+            number.* = try s.arena.print("{d}{s}", .{ metric.value, metric.unit orelse "" });
+            name_width = @max(name_width, metric.name.len);
+            value_width = @max(value_width, number.len);
+        }
+        const width = name_width + 2 + value_width;
+        const paired = values.len > 1 and (s.columns == 0 or s.columns >= @max(60, 2 * width + 7));
+        const w = s.term.writer;
+        for (values, numbers, 0..) |metric, number, i| {
+            if (s.columns != 0 and width + 2 > s.columns) {
+                try s.line(2, try s.arena.print("{s}  {s}", .{ metric.name, number }), null);
+                continue;
+            }
+            try w.splatByteAll(' ', if (paired and i % 2 == 1) 5 else 2);
+            try w.writeAll(metric.name);
+            try w.splatByteAll(' ', width - metric.name.len - number.len);
+            try terminal.write(s.term, .bold, number);
+            if (!paired or i % 2 == 1 or i + 1 == values.len) try w.writeByte('\n');
+        }
+    }
+
+    fn note(s: Show, execution: Record.model.Execution, has_summary: bool, values: []const Record.model.Metric) !void {
+        if (s.brief) {
+            if (has_summary) return;
+            if (values.len == 0) return s.section("Command", try s.preview(execution.command));
+            var buffer = std.Io.Writer.Allocating.init(s.arena);
+            for (values[0..@min(3, values.len)], 0..) |metric, i| {
+                if (i != 0) try buffer.writer.writeAll(" · ");
+                try buffer.writer.print("{s}={d}{s}", .{ metric.name, metric.value, metric.unit orelse "" });
+            }
+            if (values.len > 3) try buffer.writer.writeAll(" ...");
+            try s.term.writer.writeByte('\n');
+            return s.line(0, buffer.written(), null);
+        }
+        try s.metrics(values);
+        if (execution.command) |command| {
+            try s.heading("Command");
+            try s.term.writer.writeAll("  ");
+            try terminal.wrapped(s.term, s.columns, 4, command, null);
+        }
+        try s.section("Producer", execution.producer);
+        try s.section("Run", execution.run);
+        try s.section("Event", execution.event);
+    }
+
+    fn context(s: Show, rec: Record) !void {
+        try s.section("Subject", rec.subject);
+        if (rec.conditions.len > 0) {
+            try s.heading("Context");
+            for (rec.conditions) |condition| {
+                try s.line(2, try s.arena.print("{s}={s}", .{ condition.name, condition.value }), null);
+            }
+        }
+    }
+
+    fn body(s: Show, rec: Record) !void {
+        var lead: ?Str = null;
+        var scope: ?Str = null;
+        var rationale: ?Str = null;
+        var evidence_text: ?Str = null;
+        for (rec.sections) |part| {
+            const name = part.baseHeading();
+            const text = mem.trim(u8, part.text, " \t\r\n");
+            if (text.len == 0) continue;
+            if (std.ascii.eqlIgnoreCase(name, "Applicability")) {
+                scope = text;
+            } else if (std.ascii.eqlIgnoreCase(name, "Evidence")) {
+                evidence_text = text;
+            } else if (std.ascii.eqlIgnoreCase(name, "Rationale")) {
+                rationale = text;
+            } else if (rec.summary.type == .rule and std.ascii.eqlIgnoreCase(name, "Recheck")) {
+                continue;
+            } else if (lead == null or std.ascii.eqlIgnoreCase(name, "Rule") or std.ascii.eqlIgnoreCase(name, "Findings")) {
+                if (try evidence.Check.fromSection(s.arena, part) != null) continue;
+                var paragraphs = part.paragraphs();
+                lead = paragraphs.next();
+            }
+        }
+        const data = rec.content.data;
+        const values = try data.displayMetrics(s.arena, rec.summary.type);
+        if (!data.empty() and values.len == 0) try s.section("Data", try s.preview(data.bytes));
+        if (try s.preview(lead)) |text| {
+            try s.term.writer.writeByte('\n');
+            try s.line(0, text, null);
+        }
+        try s.note(rec.content.execution, lead != null, values);
+        if (!s.brief or lead == null) try s.section("Evidence", try s.preview(evidence_text));
+        try s.context(rec);
+        if (!s.brief) try s.section("Applicability", try s.preview(scope));
+        try s.section("Rationale", try s.preview(rationale));
+        try s.section("Recheck", rec.content.recheck);
+    }
+
+    fn preview(s: Show, value: ?Str) !?Str {
+        const text = value orelse return null;
+        if (!s.brief or text.len <= 240) return text;
+        var end: usize = 240;
+        while (end > 96) : (end -= 1) {
+            if (std.ascii.isWhitespace(text[end]) and mem.findScalar(u8, ".!?", text[end - 1]) != null)
+                return try s.arena.print("{s} ...", .{text[0..end]});
+        }
+        return try excerpt(s.arena, text, 240, .start);
+    }
+
+    fn task(s: Show, rec: Record, info: Context) !void {
+        const details = rec.taskSummary();
+        if (!rec.content.data.empty()) try s.section("Data", try s.preview(rec.content.data.bytes));
+        try s.section("Evidence", try s.preview(rec.content.evidence));
+        try s.section("Next step", details.next);
+        if (details.objective) |text| {
+            if (!eq(text, rec.summary.title)) try s.section("Objective", try s.preview(text));
+        }
+        if (details.progress) |text| try s.section("Progress", if (s.brief) try excerpt(s.arena, text, 480, .end) else text);
+        if (info.unresolved.len != 0) {
+            try s.heading("Blocked by");
+            for (info.unresolved) |id| try s.line(2, id, terminal.id_color);
+        }
+        if (details.verification) |text| try s.section("Verification", if (s.brief) try excerpt(s.arena, text, 320, .end) else text);
+        try s.section("Verified", rec.verified);
+        if (info.changed.len > 0) {
+            try s.heading("Since check");
+            for (info.changed) |change| try s.line(2, try change.describe(s.arena), .yellow);
+        }
+        if (!s.brief) try s.context(rec);
+    }
+
+    fn references(s: Show, rec: Record, info: Context) !void {
+        if (rec.files.len > 0) {
+            try s.heading("Files");
+            for (rec.files) |file| try s.line(2, file, null);
+        }
+        if (rec.tags.len > 0) try s.section("Tags", try mem.join(s.arena, ", ", rec.tags));
+        if (info.target) |id| try s.reference("Target", id);
+        inline for (std.enums.values(Record.LinkField)) |kind| {
+            var started = false;
+            for (rec.links) |link| {
+                if (link.kind != kind) continue;
+                if (kind == .REQUIRES and Record.contains(info.unresolved, link.target)) continue;
+                if (!started) {
+                    try s.heading(kind.name(.label));
+                    started = true;
+                }
+                const id = try link.display(s.arena);
+                try s.line(2, id, terminal.id_color);
+            }
+        }
+    }
+
+    fn showClaim(s: Show, title: Str, claim: lorebin.Claim) !void {
+        const label = try s.arena.print("{s} claim #{d} · {s}", .{ claim.status, claim.number, claim.actor });
+        try s.header(title, claim.id, label, null, "", "");
+        try s.section("Reason", claim.reason);
+        try s.reference("Work", claim.task);
+    }
+
+    fn render(s: Show, rec: Record, info: Context) !void {
+        const r = rec.summary;
+        const kind = @tagName(r.type);
+        var disposition: [48]u8 = undefined;
+        const label = if (info.origin) |origin|
+            try s.arena.print("{s} · {s}", .{ origin, kind })
+        else if (r.disposition) |d|
+            try List.dispositionLabel(&disposition, r.type, d)
+        else if (r.type == .task)
+            if (rec.taskHasStatus("CLOSED")) "closed task" else if (info.owner) |actor| try s.arena.print("task · claimed by {s}", .{actor}) else "open task"
+        else if (r.status) |status|
+            try s.arena.print("{s} · {s}", .{ kind, status })
+        else
+            kind;
+        try s.header(r.title, r.id, label, r.slug, r.created, r.updated);
+        if (r.conflicts_with) |id| try s.line(0, try s.arena.print("Conflicts with {s}", .{id}), .yellow);
+        for (info.replacements) |id| try s.line(0, try s.arena.print("Superseded by {s}", .{id}), .yellow);
+        if (info.suggestion) |suggestion| {
+            const item = suggestion.item;
+            try s.reference("From", info.sender_label orelse item.state.sender);
+            if (suggestion.box == .outbox) try s.reference("To", item.state.recipient);
+            try s.section("Request", item.request);
+            try s.section("Reason", item.reason);
+            if (item.state.record_id) |id| try s.reference("Record", id);
+        }
+        if (rec.summary.type == .task) {
+            const flow = rec.workflow.?;
+            if (flow.review != .none) {
+                try s.section("Review", @tagName(flow.review));
+                try s.section("Stage", @tagName(flow.phase()));
+                try s.section("Implemented by", flow.implementer());
+                try s.section("Check", flow.implementationCheck());
+                try s.section("Approved by", flow.approvedBy());
+                try s.section("Reviewed by", flow.reviewer());
+            }
+            try s.section("Commit", flow.commit());
+            try s.task(rec, info);
+        } else try s.body(rec);
+        if (s.brief) return;
+        if (info.submitted_by) |author| try s.section("Submitted by", author);
+        if (info.suggestion) |suggestion| {
+            const tags = suggestion.item.local_tags;
+            if (tags.len > 0) try s.section("Local tags", try mem.join(s.arena, ", ", tags));
+        }
+        try s.references(rec, info);
+    }
+};
+
+fn printNode(node: graph.Node, arena: mem.Allocator, list: *List) !void {
+    try list.details(arena, node.record, node);
+    if (node.via) |via| try list.field("Via", try via.describe(arena));
+    if (node.summary) |text| try list.field("Summary", text);
+    if (node.content.evidence) |text| try list.field("Evidence", text);
+    if (node.lifecycle != .closed) {
+        if (node.content.next) |text| try list.field("Next step", text);
+    }
+    try list.field("State", try arena.print("{t}, {t}", .{ node.lifecycle, node.applicability }));
+    try list.assessment(arena, node.check);
+    for (node.assessments) |row| {
+        const scope = if (row.applicability) |value| try arena.print(", {t}", .{value}) else "";
+        try list.field("Assessment", try arena.print("{t} ({t}{s}) by {s} on {s}", .{ row.judgment, row.standing, scope, row.reviewer, mem.sliceTo(row.note, '@') }));
+    }
+    try list.replacements(node.superseded_by);
+    try list.links(arena, node.links);
+}
+
+const TraceTree = struct {
+    arena: mem.Allocator,
+    term: std.Io.Terminal,
+    columns: usize,
+    brief: bool,
+    id_width: usize = 0,
+    label_width: usize = 7,
+
+    const Path = []const []const usize;
+
+    fn label(tree: TraceTree, record: Record.Summary) Str {
+        if (record.type == .task and record.disposition == .unavailable) return "outcome unknown";
+        if (record.disposition) |state| return @tagName(state);
+        return if (tree.brief) @tagName(record.type) else List.recordLabel(record.type, record.status);
+    }
+
+    fn indent(tree: TraceTree, path: Path) !void {
+        for (path) |others| try terminal.write(tree.term, .dim, if (others.len == 0) "    " else "│   ");
+    }
+
+    fn line(tree: TraceTree, path: Path, color: ?Color, text: Str) !void {
+        const margin = path.len * 4;
+        const available = tree.columns -| margin;
+        const width = if (color == null) terminal.titleWidth(text, available) else available;
+        var rest = text;
+        while (rest.len > 0) {
+            try tree.indent(path);
+            const end = if (width > 0) terminal.lineEnd(rest, margin, margin + width) else rest.len;
+            try terminal.write(tree.term, color, rest[0..end]);
+            try tree.term.writer.writeByte('\n');
+            rest = mem.trimStart(u8, rest[end..], " \t");
+        }
+    }
+
+    fn heading(tree: TraceTree, node: *const graph.Node, path: Path) !void {
+        const record = node.record;
+        const depth = path.len;
+        if (depth > 0) {
+            const ancestors = path[0 .. depth - 1];
+            if (depth == 1 or !tree.brief) {
+                try tree.indent(ancestors);
+                try terminal.line(tree.term, .dim, "│", .{});
+            }
+            try tree.indent(ancestors);
+            try terminal.write(tree.term, .dim, if (path[depth - 1].len == 0) "└── " else "├── ");
+        }
+        const term = tree.term;
+        const used = depth * 4 + record.id.len;
+        const name = tree.label(record);
+        const narrow = tree.columns != 0 and tree.id_width + tree.label_width + "  []  Starting memory".len > tree.columns;
+        const width = if (narrow) used else tree.id_width;
+        const gap = if (narrow) 2 else tree.label_width - name.len + 2;
+        try terminal.write(term, terminal.id_color, record.id);
+        try term.writer.splatByteAll(' ', width - used + 2);
+        try term.writer.print("[{s}]", .{name});
+        const steps = if (depth == 0) "Starting memory" else try tree.arena.print("{d} step{s}", .{ depth, if (depth == 1) "" else "s" });
+        const end = width + name.len + 4 + gap + steps.len;
+        if (tree.columns != 0 and end > tree.columns) {
+            try term.writer.writeByte('\n');
+            try tree.indent(path);
+        } else try term.writer.splatByteAll(' ', gap);
+        try terminal.write(term, if (depth == 0) .bold else .dim, steps);
+        if (tree.brief) return term.writer.writeByte('\n');
+        const edge = node.via orelse return term.writer.writeByte('\n');
+        const arrow: Str = if (eq(edge.source, record.id)) "←" else "→";
+        const relation = try edge.properties.describe(tree.arena, edge.relation);
+        const link = try tree.arena.print("{s} {s}", .{ arrow, relation });
+        const space: usize = if (depth == 1) 4 else 3;
+        if (tree.columns != 0 and terminal.endColumn(link, end + space) > tree.columns) {
+            try term.writer.writeByte('\n');
+            return tree.line(path, .green, link);
+        }
+        try term.writer.splatByteAll(' ', space);
+        try terminal.line(term, .green, "{s}", .{link});
+    }
+
+    fn row(tree: TraceTree, node: *const graph.Node, path: Path) !void {
+        try tree.heading(node, path);
+        if (tree.brief) return;
+        const record = node.record;
+        const title = if (record.slug) |slug| try tree.arena.print("{s} · {s}", .{ record.title, slug }) else record.title;
+        try tree.line(path, null, title);
+        if (record.type != .task) {
+            if (record.status) |status| try tree.line(path, .yellow, status);
+        }
+        if (record.conflicts_with) |id| try tree.line(path, .yellow, try tree.arena.print("Conflicts with: {s}", .{id}));
+        if (node.applicability != .matches) try tree.line(path, .yellow, try tree.arena.print("Context: {t}", .{node.applicability}));
+        for (node.superseded_by) |id| try tree.line(path, .yellow, try tree.arena.print("Superseded by: {s}", .{id}));
+    }
+};
+
+fn printTrace(out: Output, arena: mem.Allocator, result: graph.Result, brief: bool, leads: ?[]const memory.Lead) !void {
+    if (out.json) {
+        if (leads) |items| {
+            if (brief) return out.result(.{ .matches = try result.briefMatches(arena), .omitted = result.omitted, .leads = items });
+            return out.result(.{ .attention = result.attention, .resolution = result.resolution, .matches = result.matches, .omitted = result.omitted, .leads = items });
+        }
+        if (brief) return out.result(.{ .matches = try result.briefMatches(arena), .omitted = result.omitted });
+        return out.result(result);
+    }
+    if (out.quiet) {
+        for (result.matches) |node| try out.printId(node.record.id);
+        return;
+    }
+    var list = out.list();
+    if (result.matches.len == 0) return;
+    var children: std.StringHashMapUnmanaged(std.ArrayList(usize)) = .empty;
+    var tree = TraceTree{ .arena = arena, .term = list.term, .columns = list.columns, .brief = brief };
+    var max_depth: usize = 0;
+    for (result.matches, 0..) |node, i| {
+        max_depth = @max(max_depth, node.depth);
+        tree.id_width = @max(tree.id_width, node.depth * 4 + node.record.id.len);
+        tree.label_width = @max(tree.label_width, tree.label(node.record).len);
+        const edge = node.via orelse continue;
+        const parent = if (eq(edge.source, node.record.id)) edge.target else edge.source;
+        const group = try children.getOrPutValue(arena, parent, .empty);
+        try group.value_ptr.append(arena, i);
+    }
+
+    const remaining = try arena.alloc([]const usize, max_depth + 1);
+    remaining[0] = &.{0};
+    var depth: usize = 0;
+    while (true) {
+        const siblings = remaining[depth];
+        if (siblings.len == 0) {
+            if (depth == 0) break;
+            depth -= 1;
+            continue;
+        }
+        remaining[depth] = siblings[1..];
+        const node = &result.matches[siblings[0]];
+        try tree.row(node, remaining[1 .. depth + 1]);
+        if (children.get(node.record.id)) |group| {
+            depth += 1;
+            remaining[depth] = group.items;
+        }
+    }
+    list.started = true;
+    try list.omitted(result.omitted, .record, false);
+    if (leads) |items| {
+        list.spaced = true;
+        try list.textLeads(arena, items, brief);
+    }
+}
+
+fn printChoice(result: graph.Choice, arena: mem.Allocator, list: *List) !void {
+    var heading: List = .{ .term = list.term, .columns = list.columns, .key_width = 0 };
+    try heading.item(result.subject, @tagName(result.status), switch (result.status) {
+        .resolved => .green,
+        .unknown => .dim,
+        else => .yellow,
+    }, if (result.data) |d| d.bytes else null);
+    if (result.missing.len != 0) try list.warningField("Missing context", try mem.join(arena, ", ", result.missing), null);
+    switch (result.status) {
+        .resolved => for (result.fallbacks) |f| try list.field("Fallback", try arena.print("{s} authorized by {s} on {s}", .{ f.base, f.action, f.rule })),
+        .unknown => if (result.missing.len == 0) try list.field("Reason", "No approved rule applies."),
+        .conflict => try list.warningField("Reason", "Applicable rules disagree. No value selected.", null),
+        .paused => try list.warningField("Reason", "The applicable rule is on hold.", null),
+        .withdrawn => try list.warningField("Reason", "The applicable approval was withdrawn.", null),
+        .review => try list.warningField("Reason", "Review the exception and its base approval.", null),
+        .blocked => try list.warningField("Reason", "A rule explicitly blocks automatic selection.", null),
+        .unavailable => try list.warningField("Reason", "The base approval is unavailable.", null),
+    }
+    list.started = true;
+    list.spaced = true;
+}
+
+pub fn printGraph(out: Output, arena: mem.Allocator, result: graph.Result) !void {
+    if (out.json) return out.result(result);
+    var list = out.list();
+    for (result.attention) |item| try list.notice(arena, item);
+    if (result.resolution) |choice| try printChoice(choice, arena, &list);
+    list.spaced = true;
+    for (result.matches) |node| try printNode(node, arena, &list);
+    try list.omitted(result.omitted, .record, false);
+    if (result.matches.len == 0) try list.term.writer.writeAll("No matching records.\n");
+}
+
+fn printResolution(out: Output, arena: mem.Allocator, result: graph.Resolution) !void {
+    if (out.json) return out.result(result);
+    var list = out.list();
+    try printChoice(result.choice, arena, &list);
+    for (result.candidates) |node| try printNode(node, arena, &list);
+}
+
+fn showEvidence(init: std.process.Init, project: Project, record: Record, options: evidence.Options, out: Output) !void {
+    const arena = project.arena;
+    const report = try evidence.inspect(project, init.environ_map, try .fromRecord(arena, record), options);
+    if (out.json) return out.result(report);
+    var list = out.list();
+    try list.record(record.summary);
+    try list.field("Last check", report.at orelse report.verified orelse "Not recorded");
+    if (report.at != null) {
+        try list.field("Commit", report.commit orelse "Unavailable");
+        try list.field("Local edits", if (report.local_edits) |dirty| if (dirty) "Yes" else "No" else "Unknown");
+    }
+    for (report.changed) |condition| try list.warningField("Changed", try condition.describe(arena), null);
+    for (report.unknown) |condition| try list.field("Unknown", try condition.describe(arena));
+    for (report.unchanged) |condition| try list.field("Unchanged", try condition.describe(arena));
+    try list.field("Path", report.path);
+}
+
+pub fn runGraph(init: std.process.Init, args: *Args, project: Project, out: Output) !void {
+    const arena = project.arena;
+    var context = try arguments.versionContext(try arguments.readContext(init, project, args));
+    if (args.topic == .resolve) {
+        const result = try graph.resolve(try args.one(), context);
+        return printResolution(out, arena, result);
+    }
+    const relation = if (try args.once("--relation")) |name| try arguments.parseLinkField(name) else null;
+    const view: graph.View = if (args.topic.show == .trace) .trace else .direct;
+    if (try args.once("--follow")) |value| {
+        context.follow = std.meta.stringToEnum(graph.Follow, value) orelse return invalid("Use --follow reasons or --follow effects with --trace.", .{});
+    }
+    const question = try args.once("--leads");
+    if (question) |value| {
+        if (view != .trace or context.follow == null) return invalid("Use --leads with --trace and --follow reasons or effects.", .{});
+        if (mem.trim(u8, value, " \t\n\r").len == 0) return invalid("Supply a question for --leads.", .{});
+        if (out.quiet) return invalid("Omit --quiet to keep text leads separate from saved links.", .{});
+    }
+    const brief = view == .trace and args.remove("--brief") != null;
+    const depth = if (view == .direct) 1 else try args.count("--depth", 0) orelse 2;
+    const limit = try args.limit() orelse 30;
+    const id = try project.resolve(try args.one());
+    const result = try graph.traverse(id, context, view, relation, depth, limit);
+    if (view == .trace) {
+        const leads = if (question) |text| try lorebin.search.ranking.leads.forTrace(project, result, text, context.follow.?, limit, brief) else null;
+        return printTrace(out, arena, result, brief, leads);
+    }
+    return printGraph(out, arena, result);
+}
 
 const ItemView = union(enum) {
     summary,
@@ -40,18 +561,18 @@ pub fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !vo
     if (args.topic.show != .trace and args.flagIndex("--follow") != null) return invalid("Use --follow with --trace.", .{});
     switch (args.topic.show) {
         .item => if (args.flagIndex("--relation") == null) return showItem(init, args, root, out),
-        .history => return suggestions.runHistory(init, args, root, out),
+        .history => return records.runHistory(init, args, root, out),
         .handoff => return runItem(init, root, out, try args.one(), .inspect, .{ .agent = args.agent }),
         else => {},
     }
     const project = try checkout.open(init, root, false);
     defer project.close();
     switch (args.topic.show) {
-        .item, .trace => return context_query.runGraph(init, args, project, out),
+        .item, .trace => return runGraph(init, args, project, out),
         .evidence => {
-            const options = try context_query.comparisonOptions(arena, args);
+            const options = try arguments.comparisonOptions(arena, args);
             const id = try project.resolve(try args.one());
-            return context_query.showEvidence(init, project, try project.read(id), options, out);
+            return showEvidence(init, project, try project.read(id), options, out);
         },
         .references => {
             var refs: Registry.References = .{ .init = init, .local = project, .registry = Registry.openLocal(init, project) };
@@ -87,7 +608,7 @@ fn showItem(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void 
                 try checkout.openUnchecked(init, root, false);
             if (project) |p| {
                 defer p.close();
-                const c = try args.session(init, p);
+                const c = try Session.from(init, p, args.*);
                 defer c.close();
                 if (try showSessionItem(c, out, ref, partial, rev, format, mode)) return;
             }
@@ -106,7 +627,7 @@ fn showItem(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void 
     return runItem(init, root, out, try args.one(), view, .{ .revision = rev, .markdown = format != null, .agent = args.agent });
 }
 
-fn showSessionItem(c: Session, out: Output, ref: Str, partial: bool, rev: ?Str, format: ?Str, mode: ?help.ShowView) !bool {
+fn showSessionItem(c: Session, out: Output, ref: Str, partial: bool, rev: ?Str, format: ?Str, mode: ?arguments.ShowView) !bool {
     const arena = c.state.project.arena;
     const show = Show.init(arena, out, mode == .brief);
     if (Project.isClaimId(ref)) {
@@ -117,7 +638,7 @@ fn showSessionItem(c: Session, out: Output, ref: Str, partial: bool, rev: ?Str, 
         };
         if (rev != null or format != null) return error.InvalidInput;
         if (out.json) {
-            const actions = try @import("access.zig").actions(c.init, result.actions);
+            const actions = try arguments.access.actions(c.init, result.actions);
             try out.result(.{ .id = result.id, .claim = result.claim, .record = result.record, .available_actions = actions.available_actions, .blocked_actions = actions.blocked_actions });
         } else if (out.quiet) {
             try out.printId(ref);
@@ -127,7 +648,7 @@ fn showSessionItem(c: Session, out: Output, ref: Str, partial: bool, rev: ?Str, 
         } else try show.showClaim(result.record.?.title, result.claim.?);
         return true;
     }
-    const id = try references.sessionItemId(c, ref, partial) orelse return false;
+    const id = try c.sessionItemId(ref, partial) orelse return false;
     if (rev != null) return error.InvalidInput;
     if (mem.startsWith(u8, ref, "d-")) {
         const data = try c.draftData(id);
@@ -185,7 +706,7 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
     const name = if (info) value else reference.project;
     const current = try arguments.openCheckout(init, root, name != null or bare_slug);
     defer if (current) |p| p.close();
-    const registry = if (current != null and (name == null or mem.eql(u8, current.?.id, name.?)) and !selection.allowsNoProject())
+    const registry = if (current != null and (name == null or eq(current.?.id, name.?)) and !selection.allowsNoProject())
         Registry.openLocal(init, current.?)
     else
         try checkout.registry(init, current, false);
@@ -194,7 +715,7 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
     var item_here: ?Item = null;
     if (bare_slug) {
         if (current) |p| {
-            item_here = references.resolveItem(p, registry, reference) catch |err| if (err == error.MissingItem) null else return err;
+            item_here = Session.resolveItem(p, registry, reference) catch |err| if (err == error.MissingItem) null else return err;
         }
         if (item_here == null) {
             if (registry) |r| target = try (try r.slugs()).lookup(value);
@@ -204,7 +725,7 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
         if (!Project.isProjectId(key)) reference.project = try registry.?.projectId(key);
         target = reference.project;
     }
-    const local = target == null or (current != null and mem.eql(u8, current.?.id, target.?));
+    const local = target == null or (current != null and eq(current.?.id, target.?));
     const project = if (local) current.? else try registry.?.resolve(target.?);
     defer if (!local) project.close();
     if (info or (bare_slug and target != null)) {
@@ -227,7 +748,7 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
     var target_item: Item = if (options.revision != null and Project.isId(reference.ref))
         .{ .record = reference.ref }
     else
-        item_here orelse try references.resolveItem(project, registry, reference);
+        item_here orelse try Session.resolveItem(project, registry, reference);
     var record = switch (target_item) {
         .record => |id| if (options.revision) |rev| blk: {
             const body = try readRevision(init, project, id, rev);
@@ -266,7 +787,7 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
             try selection.projects.put(arena, target.?, 0);
         }
         if (current == null and !selection.allowsNoProject()) return error.NoProject;
-        var query: index.SimilarQuery = .{ .title = record.summary.title, .files = record.files };
+        var query: lorebin.search.similar.SimilarQuery = .{ .title = record.summary.title, .files = record.files };
         if (record.summary.state == .recorded) query.exclude = record.summary.id else query.exclude_suggestion = record.summary.id;
         return listing.printSimilar(init, current, registry, .{
             .selection = selection,
@@ -287,7 +808,7 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
         };
         if (!eq(live.record.?.revision, record.summary.revision)) break :blk .{};
         claim = live.claim;
-        break :blk try @import("access.zig").actions(init, live.actions);
+        break :blk try arguments.access.actions(init, live.actions);
     } else .{};
     const replacements: ?[]const Str = if (options.revision != null or record.summary.type == .task) null else blk: {
         const history = index.replacementHistory(project) catch |err| {
@@ -315,7 +836,7 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
                 .text = record.text,
                 .workflow = record.workflow,
                 .superseded_by = replacements,
-                .checks = try verification_history.checks(arena, record),
+                .checks = try evidence.checks(arena, record),
             });
         }
         for (replacements orelse &.{}) |id| diagnostic(.yellow, "Superseded by {s}.", .{id});
@@ -327,7 +848,7 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
         if (view == .brief) record.content = record.content.preview(480);
         var summary: Str = "";
         for (record.sections) |section| {
-            if (try verification_history.Check.fromSection(arena, section) != null) continue;
+            if (try evidence.Check.fromSection(arena, section) != null) continue;
             const heading = section.baseHeading();
             if (record.summary.type == .rule and (std.ascii.eqlIgnoreCase(heading, "Recheck") or std.ascii.eqlIgnoreCase(heading, "Rationale"))) continue;
             var paragraphs = section.paragraphs();
@@ -366,7 +887,7 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
 
 const WorkContext = struct {
     unresolved: []const Str,
-    changed: []const verification_history.Change,
+    changed: []const evidence.Change,
 };
 
 fn workContext(project: Project, record: Record, env: *const std.process.Environ.Map) !WorkContext {
@@ -380,19 +901,17 @@ fn workContext(project: Project, record: Record, env: *const std.process.Environ
             error.FileNotFound, error.NotDir, error.SymLinkLoop, error.IsDir, error.MissingRecord => {},
             else => return err,
         }
-        for (unresolved.items) |seen| {
-            if (mem.eql(u8, seen, link.target)) break;
-        } else try unresolved.append(arena, link.target);
+        if (!Record.contains(unresolved.items, link.target)) try unresolved.append(arena, link.target);
     }
     return .{ .unresolved = unresolved.items, .changed = try changedInputs(project, record, env) };
 }
 
-fn changedInputs(project: Project, record: Record, env: *const std.process.Environ.Map) ![]const verification_history.Change {
+fn changedInputs(project: Project, record: Record, env: *const std.process.Environ.Map) ![]const evidence.Change {
     if (record.verified == null) return &.{};
     const base = try evidence.Baseline.fromRecord(project.arena, record);
-    if (base.check == null) return verification_history.changes(project, record, env);
+    if (base.check == null) return evidence.changes(project, record, env);
     const report = try evidence.inspect(project, env, base, .{});
-    var changed: std.ArrayList(verification_history.Change) = .empty;
+    var changed: std.ArrayList(evidence.Change) = .empty;
     for (report.changed) |condition| {
         if (condition.kind != .input) continue;
         try changed.append(project.arena, .{
@@ -422,18 +941,6 @@ const BriefRecord = struct {
 
 fn briefRecord(s: Record.Summary) BriefRecord {
     return .{ .id = s.id, .title = s.title, .type = s.type, .state = s.state, .status = s.status, .disposition = s.disposition, .conflicts_with = s.conflicts_with };
-}
-
-const excerpt = memory.excerpt;
-
-test "brief excerpts prefer whole words and keep UTF-8 intact" {
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    const a = arena.allocator();
-    try std.testing.expectEqualStrings("First ...", try excerpt(a, "First middle last", 8, .start));
-    try std.testing.expectEqualStrings("... last", try excerpt(a, "First middle last", 7, .end));
-    try std.testing.expectEqualStrings("日本 ...", try excerpt(a, "日本語版", 7, .start));
-    try std.testing.expectEqualStrings("... 語版", try excerpt(a, "日本語版", 8, .end));
 }
 
 const HandoffCommands = struct {
@@ -490,7 +997,7 @@ fn printWorkSummary(arena: mem.Allocator, record: Record, current: ?WorkContext,
     }
     const handoff = view == .inspect;
     var progress = work.progress;
-    if (handoff and work.attempts != null and progress != null and mem.eql(u8, work.attempts.?, progress.?)) progress = null;
+    if (handoff and work.attempts != null and progress != null and eq(work.attempts.?, progress.?)) progress = null;
     if (out.json) {
         const format: enum { summary, changed, handoff } = if (handoff) .handoff else if (changed != null and changed.?.len > 0) .changed else .summary;
         switch (format) {
@@ -528,7 +1035,7 @@ fn printWorkSummary(arena: mem.Allocator, record: Record, current: ?WorkContext,
     if (flow.commit()) |commit| try list.field("Commit", commit);
     if (record.files.len != 0) try list.field("Files", try mem.join(arena, ", ", record.files));
     if (work.objective) |text| {
-        if (!mem.eql(u8, text, record.summary.title)) try list.field("Objective", text);
+        if (!eq(text, record.summary.title)) try list.field("Objective", text);
     }
     if (work.attempts) |text| try list.field("Attempts", text);
     if (progress) |text| try list.field("Progress", text);
@@ -541,4 +1048,92 @@ fn printWorkSummary(arena: mem.Allocator, record: Record, current: ?WorkContext,
         if (ids.len != 0) try list.warningField("Unresolved", try mem.join(arena, ", ", ids), terminal.id_color);
     }
     if (work.next) |text| try list.field("Next step", text);
+}
+
+test "brief excerpts prefer whole words and keep UTF-8 intact" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try std.testing.expectEqualStrings("First ...", try excerpt(a, "First middle last", 8, .start));
+    try std.testing.expectEqualStrings("... last", try excerpt(a, "First middle last", 7, .end));
+    try std.testing.expectEqualStrings("日本 ...", try excerpt(a, "日本語版", 7, .start));
+    try std.testing.expectEqualStrings("... 語版", try excerpt(a, "日本語版", 8, .end));
+}
+
+test "notes put the summary first and lay out metrics for the available width" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const rec = try Record.parse(a, "abcdn1234567",
+        \\# Import took less time
+        \\
+        \\- TYPE: note
+        \\- CREATED: 2026-12-18T00:16:04.464Z
+        \\- COMMAND: node benchmark report
+        \\- DATA: {"cases":48,"correct":23,"delta":-1.5}
+        \\- FILES: a.zig, b.zig
+        \\- SOURCE: bbcdf1234567
+        \\
+        \\The second run was faster.
+        \\
+        \\## Applicability
+        \\
+        \\Only with a warm cache.
+    , null);
+    var buf: [1024]u8 = undefined;
+    var w = std.Io.Writer.fixed(&buf);
+    var show: Show = .{ .arena = a, .term = .{ .writer = &w, .mode = .no_color }, .columns = 80, .brief = false };
+    try show.render(rec, .{});
+    try std.testing.expectEqualStrings(
+        \\Import took less time
+        \\
+        \\abcdn1234567 · note · 18 Dec 2026, 00:16 UTC
+        \\
+        \\The second run was faster.
+        \\
+        \\Metrics
+        \\  cases      48     correct    23
+        \\  delta    -1.5
+        \\
+        \\Command
+        \\  node benchmark report
+        \\
+        \\Applicability
+        \\  Only with a warm cache.
+        \\
+        \\Files
+        \\  a.zig
+        \\  b.zig
+        \\
+        \\Source
+        \\  bbcdf1234567
+        \\
+    , w.buffered());
+    w.end = 0;
+    show.columns = 36;
+    try show.render(rec, .{});
+    try std.testing.expect(mem.find(u8, w.buffered(), "  cases      48\n  correct    23\n  delta    -1.5\n") != null);
+    var lines = mem.splitScalar(u8, w.buffered(), '\n');
+    while (lines.next()) |text| try std.testing.expectEqual(text.len, terminal.lineEnd(text, 0, 36));
+    w.end = 0;
+    show.brief = true;
+    try show.render(rec, .{});
+    try std.testing.expectEqualStrings("Import took less time\n\nabcdn1234567 · note\n\nThe second run was faster.\n", w.buffered());
+}
+
+test "a brief description prefers a complete sentence and keeps warnings" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const sentence = "The initial import completed successfully on the first attempt with an empty cache and a single worker.";
+    const title = "A fixed reader answered 23 of 48 engineering cases and met the citation rule on 17";
+    const rest = " We repeated the experiment with different cache sizes and additional workers to check whether the improvement held across all configurations.";
+    const rec = try Record.parse(a, "abcdn1234567", "# " ++ title ++ "\n\n- TYPE: fact\n- CREATED: 2026-12-18T00:16:04.464Z\n\n" ++ sentence ++ rest, null);
+    var buf: [512]u8 = undefined;
+    var w = std.Io.Writer.fixed(&buf);
+    const show: Show = .{ .arena = a, .term = .{ .writer = &w, .mode = .no_color }, .columns = 80, .brief = true };
+    try show.render(rec, .{ .replacements = &.{"bbcdf1234567"} });
+    try std.testing.expect(mem.find(u8, w.buffered(), "citation rule on 17\n") != null);
+    try std.testing.expect(mem.find(u8, w.buffered(), "Superseded by bbcdf1234567") != null);
+    try std.testing.expect(mem.endsWith(u8, w.buffered(), "single worker. ...\n"));
 }

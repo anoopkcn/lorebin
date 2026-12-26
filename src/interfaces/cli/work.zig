@@ -1,24 +1,264 @@
-const checkout = @import("checkout.zig");
 const lorebin = @import("lorebin");
 const share = lorebin.http;
 const Session = @import("Session.zig");
 const std = @import("std");
+const mem = std.mem;
 const Io = std.Io;
 const Project = lorebin.storage.Project;
 const Registry = lorebin.storage.Registry;
+const Doctor = lorebin.storage.Doctor;
 const Record = lorebin.Record;
 const Output = @import("Output.zig");
-const OverviewOutput = @import("OverviewOutput.zig");
+const terminal = Output.terminal;
 const Suggestion = lorebin.storage.Suggestion;
 const spelling = lorebin.search.spelling;
 const Str = []const u8;
 const arguments = @import("arguments.zig");
-const record_input = @import("input.zig");
+const checkout = arguments.checkout;
+const record_input = arguments.input;
 const listing = @import("listing.zig");
 const invalid = arguments.invalid;
 const Args = arguments.Args;
 const Input = record_input.Input;
 const eq = arguments.eq;
+
+pub fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
+    const action = args.topic.project;
+    if (action == .join or action == .leave or action == .status) return runSession(init, args, root, out);
+    if (action == .show or action == .init or action == .fork) {
+        try args.done();
+        var project = try checkout.open(init, root, action == .init);
+        defer project.close();
+        if (action == .fork) {
+            const client = try Session.from(init, project, args.*);
+            defer client.close();
+            if (try client.shared()) return error.AccessDenied;
+            try project.fork();
+            try client.state.fork();
+        }
+        const registry = Registry.openLocal(init, project);
+        defer if (registry) |r| r.close();
+        if (action == .init) {
+            if (out.json) return out.result(.{ .path = ".lorebin/records" });
+            try out.term.writer.writeAll("Initialized ");
+            return terminal.line(out.term, .bold, ".lorebin/records/", .{});
+        }
+        return out.projectInfo(project, registry);
+    }
+
+    if (action == .connections or action == .connect or action == .disconnect or action == .scope) {
+        const project = try checkout.open(init, root, false);
+        defer project.close();
+        const id = project.id;
+        if (action == .scope) {
+            const update = if (args.values.items.len == 0) null else std.meta.stringToEnum(Registry.Scope, args.take()) orelse return error.InvalidInput;
+            try args.done();
+            const registry = try checkout.registry(init, project, update != null);
+            defer registry.close();
+            const scope = try registry.searchScope(project, update);
+            if (out.json) return out.result(.{ .scope = scope });
+            return terminal.line(out.term, .bold, "{t}", .{scope});
+        }
+        if (action == .connections) {
+            try args.done();
+            const registry = try checkout.registry(init, project, false);
+            defer registry.close();
+            const suggested = try project.suggestedConnections();
+            const enabled = try registry.projectIds(project);
+            if (out.json) return out.result(.{ .suggested = suggested, .enabled = enabled });
+            var list = out.list();
+            const names = try registry.slugs();
+            for ([_][]const Str{ suggested, enabled }, 0..) |targets, i| {
+                for (targets) |target| {
+                    const path = try registry.location(target);
+                    try list.item(target, if (i == 0) "suggested" else "enabled", if (i == 0) .yellow else .green, path);
+                    if (names.forCheckout(target, path)) |slug| try list.idField("Slug", slug);
+                }
+            }
+            return;
+        }
+        const name = try args.one();
+        const registry = try checkout.registry(init, project, true);
+        defer registry.close();
+        const target = if (Project.isProjectRef(name)) try registry.projectId(name) else blk: {
+            if (mem.findAny(u8, name, "/\\") == null) return error.InvalidInput;
+            const peer = try checkout.open(init, name, false);
+            defer peer.close();
+            const peer_id = peer.id;
+            const registered = try checkout.registry(init, peer, true);
+            registered.close();
+            break :blk peer_id;
+        };
+        if (eq(id, target)) return error.InvalidInput;
+        const enabled = action == .connect;
+        try registry.setConnection(project, target, enabled);
+        if (out.json) return out.result(.{ .target = target, .enabled = enabled });
+        var list = out.list();
+        return list.item(target, if (enabled) "enabled" else "disabled", if (enabled) .green else .dim, null);
+    }
+
+    if (root != null) return error.InvalidInput;
+    switch (action) {
+        .prefer => {
+            const project = try checkout.open(init, try args.one(), false);
+            defer project.close();
+            const registry = try checkout.registry(init, project, true);
+            defer registry.close();
+            try registry.prefer(project);
+            return out.projectInfo(project, registry);
+        },
+        .forget => {
+            const dir = try args.one();
+            const registry = try checkout.registry(init, null, true);
+            defer registry.close();
+            const path = try registry.forget(dir);
+            if (out.json) return out.result(.{ .path = path });
+            try out.term.writer.writeAll("Forgot ");
+            return terminal.line(out.term, .bold, "{s}", .{path});
+        },
+        .list, .discover => {
+            const dir = if (action == .discover) try args.one() else blk: {
+                try args.done();
+                break :blk null;
+            };
+            const registry = try checkout.registry(init, null, action == .discover);
+            defer registry.close();
+            const entries = if (dir) |path| try registry.discover(path) else try registry.list();
+            const names = try registry.slugs();
+            for (entries) |*e| e.slug = names.forCheckout(e.id, e.path);
+            if (out.json) return out.result(entries);
+            var list = out.list();
+            for (entries) |e| {
+                const preferred = e.preferred orelse false;
+                const label: Str = if (!e.available) "unavailable" else if (preferred) "preferred" else "available";
+                try list.item(e.id, label, if (e.available) .green else .yellow, e.path);
+                if (e.slug) |slug| try list.idField("Slug", slug);
+                if (!e.available and preferred) try list.field("Preferred", "yes");
+            }
+        },
+        else => unreachable,
+    }
+}
+
+pub fn runDoctor(args: *Args, refs: *Registry.References, out: Output) !void {
+    const arena = refs.local.arena;
+    const all = args.remove("--all") != null;
+    var options = try arguments.comparisonOptions(arena, args);
+    options.since = try args.once("--since");
+    const limit = try args.limit();
+    if (args.values.items.len != 0) return invalid("Remove {s} from 'doctor'. Run 'lorebin doctor --help' for available checks.", .{args.values.items[0]});
+    const report = try Doctor.diagnose(refs, options, limit);
+    if (out.json) try out.result(report) else try printDoctor(arena, out, report, all);
+    if (report.counts.fix != 0) return error.DoctorProblems;
+}
+
+fn printDoctor(arena: mem.Allocator, out: Output, report: Doctor.Report, all: bool) !void {
+    const writer = out.term.writer;
+    if (out.quiet) {
+        var seen: std.StringHashMapUnmanaged(void) = .empty;
+        for (report.findings) |finding| for (finding.records) |id| {
+            if (!(try seen.getOrPut(arena, id)).found_existing) try out.printId(id);
+        };
+        return;
+    }
+    const counts = report.counts;
+    try writer.print("{d} {s} checked   Fix {d}   Review {d}   Improve {d}\n", .{ report.checked, if (report.checked == 1) "memory" else "memories", counts.fix, counts.review, counts.improve });
+    if (report.checks_deferred) {
+        try writer.writeAll("Fix the unreadable records and rerun doctor to check links, evidence and merges.\n");
+    } else switch (report.merge) {
+        .current => if (all) try writer.writeAll("Checked the current checkout only.\n"),
+        .pending => try writer.writeAll("Compared the pending merge with both branches.\n"),
+        .committed => try writer.writeAll("Compared the latest merge with both parents.\n"),
+        .unavailable => try terminal.line(out.term, .yellow, "Merge comparison incomplete. Check the original branches.", .{}),
+    }
+    var remaining = report.findings;
+    var omitted = report.omitted;
+    for (std.enums.values(Doctor.Level)) |level| {
+        const n = @min(remaining.len, counts.get(level));
+        if (n == 0) continue;
+        const section = remaining[0..n];
+        remaining = remaining[n..];
+        const color: Io.Terminal.Color = switch (level) {
+            .fix => .red,
+            .review => .yellow,
+            .improve => .cyan,
+        };
+        try writer.writeByte('\n');
+        try terminal.line(out.term, color, "{s}", .{switch (level) {
+            .fix => "Fix",
+            .review => "Review",
+            .improve => "Improve",
+        }});
+        if (all or level != .improve) {
+            const shown = if (!all and level == .review) @min(10, n) else n;
+            for (section[0..shown]) |finding| try displayFinding(arena, out, finding, all);
+            omitted += n - shown;
+            continue;
+        }
+        var groups: std.EnumArray(Doctor.Kind, usize) = .initFill(0);
+        for (section) |finding| groups.getPtr(finding.kind).* += 1;
+        for (std.enums.values(Doctor.Kind)) |kind| {
+            const count = groups.get(kind);
+            if (count == 0) continue;
+            const label: Str = switch (kind) {
+                .missing_evidence => "Missing evidence",
+                .untested_fact => "Facts without recorded tests",
+                .missing_rationale => "Rules without a rationale",
+                .missing_result => "Test tasks without a result note",
+                .unknown_field => "Unrecognized fields",
+                else => unreachable,
+            };
+            try writer.print("  {s}  {d}\n", .{ label, count });
+        }
+    }
+    if (omitted != 0) try writer.print("\n{d} more findings.\n", .{omitted});
+    if (omitted != 0 or (!all and counts.improve != 0)) try writer.writeAll("Run 'lorebin doctor --all' for details.\n");
+}
+
+fn displayFinding(arena: mem.Allocator, out: Output, f: Doctor.Finding, all: bool) !void {
+    const w = out.term.writer;
+    if (f.level == .fix) {
+        const reason = if (f.target) |target| try arena.print("{s} {s}", .{ f.reason, target }) else f.reason;
+        try out.location(try arguments.displayPath(arena, f.path), f.line, .red, reason);
+    } else if (f.check) |check| {
+        var list = out.list();
+        try list.header(check.id, "stale", .yellow, check.title, null);
+        try list.field("Last check", check.at orelse check.verified orelse "Not recorded");
+        if (all) {
+            for (check.changed) |c| try list.warningField("Recheck", try c.describe(arena), null);
+            for (check.unknown) |c| try list.field("Unknown", try c.describe(arena));
+        } else try list.warningField("Recheck", f.reason, null);
+    } else {
+        try w.print("  {s}\n", .{f.reason});
+    }
+    if (f.context.len != 0) {
+        try w.writeAll("  Example context");
+        for (f.context) |c| try w.print("  {s}={s}", .{ c.name, c.value });
+        try w.writeByte('\n');
+    }
+    if (f.check == null and (all or f.level == .review or f.kind == .rule_conflict)) {
+        const n = if (all) f.evidence.len else @min(3, f.evidence.len);
+        for (f.evidence[0..n]) |entry| {
+            try w.print("  {s}  {s}", .{ entry.id, entry.title });
+            if (all) if (entry.subject) |subject| try w.print("  {s}", .{subject});
+            if (all) for (entry.conditions) |condition| try w.print("  {s}={s}", .{ condition.name, condition.value });
+            if (entry.run) |run_info| {
+                try w.print("  {s}  {s}", .{ run_info.producer, run_info.run });
+                if (run_info.event) |event| try w.print("  {s}", .{event});
+            }
+            if (!entry.data.empty()) try w.print("  {s}", .{entry.data.bytes});
+            try w.writeByte('\n');
+            if (all) for (entry.assessments) |row| {
+                try w.print("    {s}  {t}  {t}", .{ row.reviewer, row.judgment, row.standing });
+                if (row.applicability) |scope| try w.print("  {t}", .{scope});
+                try w.print("  {s}\n", .{row.note});
+            };
+        }
+        if (n < f.evidence.len) try w.print("  and {d} more records\n", .{f.evidence.len - n});
+    }
+    for (f.investigations) |task| try w.print("  Open task  {s}  {s}\n", .{ task.id, task.title });
+    if (all or f.level == .review) try w.print("  {s}\n", .{f.action});
+}
 
 fn runTimeline(client: Session, args: *Args, out: Output) !void {
     const arena = client.state.project.arena;
@@ -61,7 +301,7 @@ fn runTimeline(client: Session, args: *Args, out: Output) !void {
     var timeline = Timeline.fromRecord(rec);
     if (reply.claim) |lease| timeline.claim = .{ .id = lease.id, .actor = lease.actor, .expires = lease.expires };
     if (out.json) {
-        const actions = try @import("access.zig").actions(client.init, reply.actions);
+        const actions = try arguments.access.actions(client.init, reply.actions);
         return out.result(.{
             .memory_id = timeline.memory_id,
             .statement = timeline.statement,
@@ -99,7 +339,7 @@ fn runTimeline(client: Session, args: *Args, out: Output) !void {
         if (assessments.len > 0 and eq(assessments[0].id, a.id)) {
             const row = assessments[0];
             assessments = assessments[1..];
-            try w.print(" · {t} · {s} · {t}", .{ row.judgment, std.mem.sliceTo(row.note, '@'), row.standing });
+            try w.print(" · {t} · {s} · {t}", .{ row.judgment, mem.sliceTo(row.note, '@'), row.standing });
             if (row.applicability) |scope| try w.print(" · {t}", .{scope});
         }
         if (Record.Standing.protected(a.action) or eq(a.action, "close")) {
@@ -122,7 +362,7 @@ pub fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) 
         try args.done();
         return share.serve(init, p, listen, restore);
     }
-    const c = try args.session(init, p);
+    const c = try Session.from(init, p, args.*);
     defer c.close();
     const s = c.state;
     if (cmd == .timeline) return runTimeline(c, args, out);
@@ -148,9 +388,9 @@ pub fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) 
         if (grouped) {
             const registry = Registry.openLocal(init, p);
             defer if (registry) |r| r.close();
-            return OverviewOutput.printGroups(overview, out, p, registry, request);
+            return listing.printGroups(overview, out, p, registry, request);
         }
-        return OverviewOutput.print(overview, out, request);
+        return listing.printOverview(overview, out, request);
     }
     if (cmd == .project and cmd.project != .status) {
         if (cmd.project == .join) try share.join(s, init.environ_map, try args.one()) else {
@@ -198,7 +438,7 @@ pub fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) 
         if (sub == .list) {
             const limit = try args.listLimit(out, false);
             try args.done();
-            return c.listDrafts(out, limit);
+            return listing.listDrafts(c, out, limit);
         }
         const inbox = sub == .submit and args.remove("--inbox") != null;
         return c.drafts(out, sub, try args.one(), null, null, inbox);
@@ -313,7 +553,7 @@ fn runTaskMutation(c: Session, args: *Args, out: Output) !void {
         .claim, .renew, .release => {},
         else => unreachable,
     }
-    const actions = try @import("access.zig").actions(c.init, reply.actions);
+    const actions = try arguments.access.actions(c.init, reply.actions);
     if (out.json) return out.result(.{
         .available_actions = actions.available_actions,
         .blocked_actions = actions.blocked_actions,
@@ -397,7 +637,7 @@ fn runTaskQuery(c: Session, args: *Args, out: Output) !void {
         const r = query.list;
         const empty = if (reply.overview) |view| view.items.tasks.len == 0 else reply.items.len == 0;
         if (!out.quiet and empty and !r.ready and !r.mine and !r.all and r.tag == null and r.file == null) return w.writeAll("No unfinished work in this checkout.\n");
-        if (reply.overview) |view| return OverviewOutput.printRows(view, out);
+        if (reply.overview) |view| return listing.printRows(view, out);
         return listing.printRecordRows(c.init, p, out, reply.items);
     }
     if (out.quiet) if (reply.body) |revisions| try out.printId(revisions);

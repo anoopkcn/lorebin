@@ -667,7 +667,7 @@ fn recordAcceptance(s: Suggestion, p: Project, rec: Record, actor: ?Str, merge: 
     else
         .{ .project_id = s.state.sender, .name = s.sender_name, .record_id = s.source };
     try event.put(p.arena, "suggestion", s.id);
-    try @import("Decisions.zig").bindBases(p, rec, &event);
+    try @import("Records.zig").bindBases(p, rec, &event);
     return rec.withAction(p.arena, event);
 }
 
@@ -768,4 +768,357 @@ pub fn accept(r: Registry, state: State, id: Str, options: Acceptance) !Suggesti
         s.request = null;
     }
     return s;
+}
+
+fn acceptForTest(r: Registry, p: Project, id: Str, options: Acceptance) !Suggestion {
+    const state = try State.open(p);
+    defer state.close();
+    return accept(r, state, id, options);
+}
+
+fn setTestAcceptance(p: Project, mode: State.Acceptance) !void {
+    const state = try State.open(p);
+    defer state.close();
+    try state.set("acceptance", @tagName(mode));
+}
+
+fn interruptBeforeWrite(r: Registry, p: Project, id: Str, target: ?Target) !void {
+    const state = try State.open(p);
+    defer state.close();
+    try r.write("ATTACH DATABASE ? AS project_state", .{mem.span(sql.sqlite3_db_filename(state.db, "main"))});
+    try sqlite.exec(r.db,
+        \\CREATE TEMP TRIGGER stop_before_write AFTER UPDATE OF status ON suggestions WHEN new.status = 'accepting'
+        \\BEGIN INSERT OR REPLACE INTO settings VALUES ('acceptance','disabled'); END;
+        \\CREATE TRIGGER stop_cleanup BEFORE UPDATE OF status ON suggestions
+        \\WHEN old.merge_revision IS NOT NULL AND new.status = 'pending'
+        \\BEGIN SELECT RAISE(ABORT, 'interrupted before releasing the reservation'); END;
+    );
+    try std.testing.expectError(error.AcceptanceDisabled, accept(r, state, id, .{ .into = target }));
+    try sqlite.exec(r.db, "DROP TRIGGER stop_before_write; DROP TRIGGER stop_cleanup; DETACH DATABASE project_state");
+    try state.set("acceptance", "manual");
+}
+
+fn interruptAfterWrite(r: Registry, p: Project, id: Str, target: ?Target) !void {
+    try sqlite.exec(r.db,
+        \\CREATE TRIGGER stop_after_write BEFORE INSERT ON suggestion_events WHEN new.event = 'accepted'
+        \\BEGIN SELECT RAISE(ABORT, 'failed acknowledgement'); END;
+    );
+    try std.testing.expectError(error.IndexFailed, acceptForTest(r, p, id, .{ .into = target }));
+    try sqlite.exec(r.db, "DROP TRIGGER stop_after_write");
+}
+
+fn openTestInbox(p: Project) !Registry {
+    const path = try p.arena.printSentinel("{s}/registry.sqlite", .{p.path}, 0);
+    return Registry.openWritable(p.arena, p.io, path, p, try Registry.stamp(p));
+}
+
+fn sendTestSuggestion(r: Registry, p: Project, source: ?Str, properties: Str) !Suggestion {
+    return send(r, p, .{
+        .id = try Project.newSuggestionId(p.arena, p.io),
+        .state = .{ .sender = p.id, .recipient = p.id },
+        .source = source,
+        .type = .task,
+        .title = "Check cache",
+        .properties = properties,
+        .body = "Inspect expiry.",
+    }, false);
+}
+
+test "a pending suggestion survives a registry reopen and interrupted acceptance" {
+    const testing = std.testing;
+    const TestProject = @import("../TestProject.zig");
+    var tmp: TestProject = undefined;
+    const p = try tmp.open();
+    defer tmp.close();
+    const io = p.io;
+    const arena = p.arena;
+    const file = try arena.printSentinel("{s}/registry.sqlite", .{p.path}, 0);
+    const id = "s-000000000001";
+    {
+        const old = try Registry.openWritable(arena, io, file, p, try Registry.stamp(p));
+        defer old.close();
+        try old.write(
+            \\INSERT INTO suggestions(id, sender, recipient, source, kind, title, body, fingerprint)
+            \\VALUES (?, 'p-00000000024f8d3w', ?, '000000000003', 'task', 'Check build', 'Test it.', 'test')
+        , .{ id, p.id });
+        try sqlite.exec(old.db,
+            \\INSERT INTO suggestion_events(suggestion, project, event, timestamp) SELECT id, sender, 'submitted', NULL FROM suggestions;
+            \\INSERT INTO suggestion_events(suggestion, project, event, timestamp, section, body) SELECT id, recipient, 'review', NULL, 'Notes', 'Private' FROM suggestions;
+            \\INSERT INTO suggestion_events(suggestion, project, event, timestamp, section, body) SELECT id, sender, 'follow_up', NULL, 'Evidence', 'Reproduced' FROM suggestions;
+        );
+    }
+    const r = try Registry.openWritable(arena, io, file, p, try Registry.stamp(p));
+    defer r.close();
+    const pending = try get(r, p.id, .inbox, id);
+    try testing.expectEqual(Counts{ .inbox = 1, .outbox = 0 }, try counts(r, p.id));
+    try testing.expectEqual(Counts{ .inbox = 0, .outbox = 1 }, try counts(r, pending.state.sender));
+    try testing.expectEqual(.task, pending.type);
+    try testing.expectEqualStrings("000000000003", pending.source.?);
+    try testing.expectEqualStrings("", pending.properties);
+    try testing.expectEqualStrings("Test it.", pending.body.?);
+    const sent = try pending.history(r, pending.state.sender);
+    try testing.expectEqual(2, sent.len);
+    try testing.expectEqualStrings("Reproduced", sent[1].text.?);
+    try interruptBeforeWrite(r, p, id, null);
+    const reserved = try get(r, p.id, .inbox, id);
+    const record = reserved.state.record_id.?;
+    try testing.expect(reserved.state.status == .accepting and !try p.hasRecord(record));
+    try testing.expectEqual(Counts{ .inbox = 1, .outbox = 0 }, try counts(r, p.id));
+    const matches = try @import("../search/similar.zig").similar(p, r, .{ .title = "Check build" });
+    try testing.expectEqual(1, matches.len);
+    try testing.expectEqualStrings(id, matches[0].id);
+    try testing.expectEqual(.accepting, matches[0].suggestion.?.state.status);
+    try testing.expectError(error.NotPending, finish(r, p, id, .inbox, null));
+    _ = try p.publish(r, record, try TestProject.published(p.arena, record, "# Unrelated\n\n- TYPE: fact\n- CREATED: 2026-12-01T00:00:00.000Z\n"));
+    try testing.expectError(error.SuggestionConflict, acceptForTest(r, p, id, .{}));
+    try testing.expectEqualStrings("Unrelated", (try p.read(record)).summary.title);
+    try p.records.?.deleteTree(io, record);
+
+    try interruptAfterWrite(r, p, id, null);
+    try testing.expectEqual(.accepting, (try get(r, p.id, .inbox, id)).state.status);
+    try testing.expect((try p.read(record)).taskHasStatus("OPEN"));
+    const edited = try p.update(r, record, null, &.{.{ .append = .{ .section = "Progress", .text = "Reviewed." } }});
+    try setTestAcceptance(p, .disabled);
+    const accepted = try acceptForTest(r, p, id, .{});
+    try testing.expectEqual(.accepted, accepted.state.status);
+    try testing.expectEqual(0, (try counts(r, p.id)).inbox);
+    try testing.expectEqualStrings(record, accepted.state.record_id.?);
+    try testing.expectEqualStrings(edited.revision, (try p.read(record)).summary.revision);
+    try testing.expectEqual(1, (try p.ids()).len);
+    var stale = p;
+    stale.records = null;
+    try testing.expectEqualStrings(record, (try acceptForTest(r, stale, id, .{})).state.record_id.?);
+    const events = try accepted.history(r, p.id);
+    try testing.expectEqual(4, events.len);
+    try testing.expectEqualStrings("Private", events[1].text.?);
+    try testing.expect(events[2].timestamp == null and events[3].timestamp != null);
+    try testing.expectEqual(.accepted, events[3].event);
+    try testing.expectEqualStrings(edited.revision, events[3].revision.?);
+}
+
+test "automatic acceptance rejects a suggestion edited after the policy check" {
+    const TestProject = @import("../TestProject.zig");
+    var tmp: TestProject = undefined;
+    const p = try tmp.open();
+    defer tmp.close();
+    const r = try openTestInbox(p);
+    defer r.close();
+    const suggested = try sendTestSuggestion(r, p, null, "");
+    const reviewed = (try list(r, p.id, .{ .box = .inbox, .include_body = true }))[0];
+    _ = try suggested.edit(r, p, .{ .title = suggested.title, .body = "Inspect the new cache." }, &.{});
+    try std.testing.expectError(error.StaleSuggestion, acceptForTest(r, p, suggested.id, .{ .reviewed = reviewed.content() }));
+    try std.testing.expectEqual(.pending, (try get(r, p.id, .inbox, suggested.id)).state.status);
+}
+
+test "interrupted acceptance keeps the original reference when a local source moves" {
+    const testing = std.testing;
+    const TestProject = @import("../TestProject.zig");
+    var tmp: TestProject = undefined;
+    const p = try tmp.open();
+    defer tmp.close();
+    const r = try openTestInbox(p);
+    defer r.close();
+    const source = try p.createRecord(r, "Private source", .fact, "");
+    const item = try sendTestSuggestion(r, p, source.id, "");
+    try p.records.?.rename(source.id, p.meta, "offline", p.io);
+    try interruptBeforeWrite(r, p, item.id, null);
+    try p.meta.rename("offline", p.records.?, source.id, p.io);
+    const accepted = try acceptForTest(r, p, item.id, .{});
+    const record = try p.read(accepted.state.record_id.?);
+    try testing.expectEqual(1, record.links.len);
+    try testing.expectEqual(Record.LinkField.ORIGIN, record.links[0].kind);
+    try testing.expectEqualStrings(try p.arena.print("{s}/{s}", .{ p.id, source.id }), record.links[0].target);
+    try testing.expectEqualStrings(source.id, accepted.source.?);
+}
+
+test "a retry needs local links only while the reserved record is missing" {
+    const testing = std.testing;
+    const TestProject = @import("../TestProject.zig");
+    var tmp: TestProject = undefined;
+    const p = try tmp.open();
+    defer tmp.close();
+    const io = p.io;
+    const arena = p.arena;
+    const r = try openTestInbox(p);
+    defer r.close();
+    const source = try p.createRecord(r, "Evidence", .fact, "");
+    const dependency = try p.createRecord(r, "Restore the cache", .task, "");
+    const citation = try arena.print("{s}/{s}", .{ p.id, source.id });
+    const properties = try arena.print("- REQUIRES: {s}\n", .{dependency.id});
+    const item = try sendTestSuggestion(r, p, citation, properties);
+    try interruptBeforeWrite(r, p, item.id, null);
+    const reserved = (try get(r, p.id, .inbox, item.id)).state.record_id.?;
+    try p.records.?.rename(source.id, p.meta, "offline", io);
+    try testing.expectError(error.MissingRecord, acceptForTest(r, p, item.id, .{}));
+    try testing.expect(!try p.hasRecord(reserved));
+    const waiting = try get(r, p.id, .inbox, item.id);
+    try testing.expectEqual(.accepting, waiting.state.status);
+    try testing.expectEqualStrings(reserved, waiting.state.record_id.?);
+
+    try p.meta.rename("offline", p.records.?, source.id, io);
+    try p.records.?.rename(dependency.id, p.meta, "offline", io);
+    try testing.expectError(error.MissingRecord, acceptForTest(r, p, item.id, .{}));
+    try testing.expect(!try p.hasRecord(reserved));
+    try p.meta.rename("offline", p.records.?, dependency.id, io);
+    try interruptAfterWrite(r, p, item.id, null);
+    const saved = try p.read(reserved);
+    try p.records.?.rename(source.id, p.meta, "offline", io);
+    try setTestAcceptance(p, .disabled);
+    const accepted = try acceptForTest(r, p, item.id, .{});
+    try testing.expectEqualStrings(reserved, accepted.state.record_id.?);
+    try testing.expectEqualStrings(saved.text, (try p.read(reserved)).text);
+    const events = try accepted.history(r, p.id);
+    try testing.expectEqual(2, events.len);
+    try testing.expectEqual(.accepted, events[1].event);
+}
+
+test "a reserved merge still requires the reviewed target and local source" {
+    const testing = std.testing;
+    const TestProject = @import("../TestProject.zig");
+    var tmp: TestProject = undefined;
+    const p = try tmp.open();
+    defer tmp.close();
+    const io = p.io;
+    const arena = p.arena;
+    const r = try openTestInbox(p);
+    defer r.close();
+    const source = try p.createRecord(r, "Evidence", .fact, "");
+    const target = try p.createRecord(r, "Cache", .task, "");
+    const item = try sendTestSuggestion(r, p, source.id, "");
+    const original = try p.read(target.id);
+    const plan = try item.preview(r, p, original);
+    try interruptBeforeWrite(r, p, item.id, .{ .id = target.id, .revision = plan.revision });
+    const edited = try p.update(r, target.id, null, &.{.{ .title = "Later edit" }});
+    try testing.expectError(error.StaleReservation, acceptForTest(r, p, item.id, .{}));
+    try testing.expectEqualStrings(edited.revision, (try p.read(target.id)).summary.revision);
+    const waiting = try get(r, p.id, .inbox, item.id);
+    try testing.expectEqual(.accepting, waiting.state.status);
+    try testing.expectEqualStrings(target.id, waiting.state.record_id.?);
+
+    try p.root.writeFile(io, .{ .sub_path = original.summary.path, .data = original.text });
+    try p.records.?.rename(source.id, p.meta, "offline", io);
+    try testing.expectError(error.MissingRecord, acceptForTest(r, p, item.id, .{}));
+    try testing.expectEqualStrings(original.text, (try p.read(target.id)).text);
+    try p.meta.rename("offline", p.records.?, source.id, io);
+    _ = try acceptForTest(r, p, item.id, .{});
+    const accepted = try acceptForTest(r, p, item.id, .{});
+    try testing.expectEqualStrings(target.id, accepted.state.record_id.?);
+    const merged = try p.read(target.id);
+    const stamped = try original.edited(arena, .{ .field = .{ .key = "UPDATED", .value = merged.summary.updated } });
+    try testing.expectEqual(2, merged.actions.len);
+    const event = merged.actions[1];
+    try testing.expectEqualStrings(item.id, event.get("suggestion").?);
+    try testing.expectEqualStrings(source.id, event.source.?.record_id.?);
+    try testing.expect(event.statement.eql(merged.statement));
+    const with_creation = try Record.parse(arena, target.id, stamped, null);
+    const expected = try with_creation.withAction(arena, event);
+    try testing.expectEqualStrings(try mem.concat(arena, u8, &.{ expected.text, plan.text }), merged.text);
+    const events = try accepted.history(r, p.id);
+    try testing.expectEqual(2, events.len);
+    try testing.expectEqual(.accepted, events[1].event);
+}
+
+test "a claim blocks a reserved merge only while the target still needs a write" {
+    const api = @import("../Queue.zig");
+    const TestProject = @import("../TestProject.zig");
+    const testing = std.testing;
+    var tmp: TestProject = undefined;
+    const p = try tmp.open();
+    defer tmp.close();
+    const r = try openTestInbox(p);
+    defer r.close();
+    const item = try sendTestSuggestion(r, p, null, "");
+    const target = try p.createRecord(r, "Cache", .task, "");
+    const plan = try item.preview(r, p, try p.read(target.id));
+    const worker = api.Principal{ .name = "worker" };
+
+    try interruptBeforeWrite(r, p, item.id, .{ .id = target.id, .revision = plan.revision });
+    {
+        const state = try State.open(p);
+        defer state.close();
+        const claim = try api.init(state, r, worker).submit(.{ .claim = .{ .id = target.id } }, null);
+        try testing.expectError(error.AlreadyClaimed, accept(r, state, item.id, .{}));
+        try testing.expectEqualStrings(target.revision, (try p.read(target.id)).summary.revision);
+        try testing.expectEqual(.accepting, (try get(r, p.id, .inbox, item.id)).state.status);
+        _ = try api.init(state, r, worker).submit(.{ .release = .{ .id = claim.id.? } }, null);
+    }
+
+    try interruptAfterWrite(r, p, item.id, null);
+    const state = try State.open(p);
+    defer state.close();
+    const claim = try api.init(state, r, worker).submit(.{ .claim = .{ .id = target.id } }, null);
+    const accepted = try accept(r, state, item.id, .{});
+    try testing.expectEqual(.accepted, accepted.state.status);
+    try testing.expectEqualStrings(target.id, accepted.state.record_id.?);
+    _ = try api.init(state, r, worker).submit(.{ .finish = .{ .id = claim.id.? } }, null);
+}
+
+test "a merge retry acknowledges the existing addition without replacing later edits" {
+    const testing = std.testing;
+    const TestProject = @import("../TestProject.zig");
+    var tmp: TestProject = undefined;
+    const p = try tmp.open();
+    defer tmp.close();
+    const arena = p.arena;
+    const r = try openTestInbox(p);
+    defer r.close();
+    const item = try sendTestSuggestion(r, p, null, "");
+    const example = try arena.print("\n## Example\n\n```markdown\n## Suggestion {s}\n", .{item.id});
+    const target = try p.createRecord(r, "Cache", .fact, example);
+    try testing.expectError(error.InvalidRecord, item.preview(r, p, try p.read(target.id)));
+    _ = try p.update(r, target.id, null, &.{.{ .append = .{ .section = "Example", .text = "```" } }});
+    const plan = try item.preview(r, p, try p.read(target.id));
+    try interruptAfterWrite(r, p, item.id, .{ .id = target.id, .revision = plan.revision });
+    try testing.expectEqual(.accepting, (try get(r, p.id, .inbox, item.id)).state.status);
+    try testing.expect(mem.endsWith(u8, (try p.read(target.id)).text, plan.text));
+    const edited = try p.update(r, target.id, null, &.{.{ .append = .{ .section = "Findings", .text = "Verified." } }});
+    try setTestAcceptance(p, .disabled);
+    const accepted = try acceptForTest(r, p, item.id, .{});
+    try testing.expectEqualStrings(edited.revision, (try p.read(target.id)).summary.revision);
+    const events = try accepted.history(r, p.id);
+    try testing.expectEqual(2, events.len);
+    try testing.expectEqualStrings(target.id, events[1].record_id.?);
+}
+
+test "short IDs distinguish all records and suggestions including hidden items and slugs" {
+    const testing = std.testing;
+    const TestProject = @import("../TestProject.zig");
+    var tmp: TestProject = undefined;
+    const p = try tmp.open();
+    defer tmp.close();
+    const arena = p.arena;
+    const r = try openTestInbox(p);
+    defer r.close();
+    _ = try p.publish(r, "abcd01234567", try TestProject.published(arena, "abcd01234567", try Record.render(arena, p.io, "Visible", .fact, "")));
+    const hidden = try p.publish(r, "abcd01234568", try TestProject.published(arena, "abcd01234568", try Record.render(arena, p.io, "Hidden", .task, "")));
+    _ = try TestProject.completeTask(p, hidden);
+    _ = try p.publish(r, "abcdn1234567", try TestProject.published(arena, "abcdn1234567", try Record.render(arena, p.io, "Third", .fact, "- SLUG: abcdn\n")));
+    const suggestion: Suggestion = .{
+        .id = "s-1234abcdefgh",
+        .source = null,
+        .state = .{ .sender = p.id, .recipient = p.id },
+        .type = .fact,
+        .title = "First",
+        .body = "",
+    };
+    const first = try send(r, p, suggestion, false);
+    var second = suggestion;
+    second.title = "Second";
+    second.id = "s-1234bcdefghj";
+    _ = try send(r, p, second, false);
+    _ = try finish(r, p, second.id, .inbox, null);
+    try testing.expectEqual(Counts{ .inbox = 1, .outbox = 0 }, try counts(r, p.id));
+    const ids = try Registry.ShortIds.load(p, r, null);
+    try testing.expectEqualStrings("abcd01234567", ids.shorten("abcd01234567"));
+    try testing.expectEqualStrings("k7mx", ids.shorten("k7mx4p9q2v8d"));
+    try testing.expectEqualStrings("abcdn1", ids.shorten("abcdn1234567"));
+    try testing.expectEqualStrings("s-1234a", ids.shorten(first.id));
+    const visible = [_]Str{ "abcd01234567", "k7mx4p9q2v8d", "abcdn1234567", first.id };
+    const selected = try Registry.ShortIds.load(p, r, &visible);
+    for (visible) |id| try testing.expectEqualStrings(ids.shorten(id), selected.shorten(id));
+    try testing.expectEqualStrings(first.id, (try get(r, p.id, null, ids.shorten(first.id))).id);
+    try testing.expectEqualStrings("abcdn1234567", try p.resolve("abcdn1"));
+    second.title = "Retry";
+    const retry = try send(r, p, second, false);
+    try testing.expect(Project.isSuggestionId(retry.id) and !mem.eql(u8, retry.id, second.id));
 }

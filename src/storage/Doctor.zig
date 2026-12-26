@@ -8,12 +8,125 @@ const Record = @import("../model/Record.zig");
 const Replacements = @import("../engine/Replacements.zig");
 const Resolution = @import("../engine/Resolution.zig");
 const evidence = @import("evidence.zig");
-const verification = @import("verification.zig");
-const Merge = @import("Merge.zig");
+const Records = @import("Records.zig");
+const Standing = Record.Standing;
 const model = Record.model;
 const Str = []const u8;
 const Env = *const std.process.Environ.Map;
 const Ids = std.StringHashMapUnmanaged(void);
+
+pub const MergeStatus = enum { current, pending, committed, unavailable };
+const Run = struct { producer: Str, run: Str, event: ?Str };
+
+const Node = struct {
+    title: Str,
+    open: bool,
+    baseline: ?evidence.Baseline,
+    run: ?Run,
+    files: []const Str,
+    statement: Str,
+    domain: Record.Domain,
+    data: Str,
+    unapproved: bool,
+    inactive: bool,
+    assessed: bool,
+    from_suggestion: bool,
+    slug: ?Str,
+    slug_line: usize,
+    stale_lines: []const usize,
+    links: []const Record.Link,
+    invalid_status_line: ?usize,
+    completed: bool,
+    evidence: bool,
+    rationale: bool,
+    verified: bool,
+    has_result: bool,
+    report: bool,
+    violation: bool,
+    unknown: []const Record.UnknownField,
+    created: Str,
+
+    fn choice(node: Node) ?Str {
+        return if (node.domain.kind == .rule and node.domain.subject != null) node.data else null;
+    }
+
+    fn precedes(node: Node, other: Node) bool {
+        const a = node.domain.conditions.len;
+        const b = other.domain.conditions.len;
+        return a < b or a == b and mem.lessThan(u8, node.created, other.created);
+    }
+
+    fn extends(node: Node, target: Str) bool {
+        for (node.links) |link| if (link.kind == .EXTENDS and mem.eql(u8, link.target, target)) return true;
+        return false;
+    }
+
+    fn fromRecord(arena: mem.Allocator, record: *const Record) !Node {
+        var stale_lines: std.ArrayList(usize) = .empty;
+        const closed = record.taskHasStatus("CLOSED");
+        if (closed) {
+            for (record.sections, 0..) |section, i| {
+                if (!std.ascii.eqlIgnoreCase(section.baseHeading(), "Next step") or record.sectionBody(i).len == 0) continue;
+                try stale_lines.append(arena, mem.countScalar(u8, record.text[0..section.start], '\n') + 1);
+            }
+        }
+        const links = try arena.dupe(Record.Link, record.links);
+        for (links) |*link| {
+            link.target = try arena.dupe(u8, link.target);
+            if (link.properties.revision) |rev| link.properties.revision = try arena.dupe(u8, rev);
+        }
+        const unknown = try arena.dupe(Record.UnknownField, record.unknown);
+        for (unknown) |*field| {
+            field.key = try arena.dupe(u8, field.key);
+            field.value = try arena.dupe(u8, field.value);
+        }
+        const has_result = for (record.actions) |action| {
+            const end = action.completed orelse continue;
+            if (end.outcome != .cancelled and action.get("note") != null) break true;
+        } else false;
+        const report = for (record.properties) |prop| {
+            if (Record.isClaimField(prop.key)) break true;
+        } else false;
+        const compliance = record.content.data.value.object.get("compliance");
+        const files = try arena.alloc(Str, record.files.len);
+        for (files, 0..) |*file, i| file.* = try arena.dupe(u8, record.files[i]);
+        const execution = record.content.execution;
+        return .{
+            .title = try arena.dupe(u8, record.summary.title),
+            .open = record.taskHasStatus("OPEN"),
+            .baseline = if (record.verified != null and record.summary.disposition == null) try .fromRecord(arena, record.*) else null,
+            .files = files,
+            .run = if (record.summary.type == .note and execution.producer != null) .{
+                .producer = try arena.dupe(u8, execution.producer.?),
+                .run = try arena.dupe(u8, execution.run.?),
+                .event = if (execution.event) |event| try arena.dupe(u8, event) else null,
+            } else null,
+            .invalid_status_line = if (record.invalidTaskStatus()) record.status_line else null,
+            .completed = record.taskCompleted(),
+            .evidence = if (record.content.evidence) |s| s.len != 0 else false,
+            .rationale = if (record.content.rationale) |s| s.len != 0 else false,
+            .verified = record.verified != null,
+            .has_result = has_result,
+            .report = report,
+            .violation = if (compliance) |v| v == .string and mem.eql(u8, v.string, "violation") else false,
+            .statement = try arena.dupe(u8, record.statement.bytes),
+            .domain = try record.domain().copy(arena),
+            .data = if (!record.content.data.empty()) try arena.dupe(u8, record.content.data.bytes) else "{}",
+            .unapproved = Record.isUnapproved(record.summary.status),
+            .inactive = record.summary.disposition == .withdrawn or record.summary.disposition == .paused,
+            .assessed = record.hasAssessments(),
+            .from_suggestion = record.suggestion != null,
+            .slug = if (record.summary.slug) |slug| try arena.dupe(u8, slug) else null,
+            .slug_line = record.slug_line,
+            .stale_lines = stale_lines.items,
+            .links = links,
+            .unknown = unknown,
+            .created = try arena.dupe(u8, record.summary.created),
+        };
+    }
+};
+
+const Graph = std.StringArrayHashMapUnmanaged(Node);
 
 pub const Level = enum { fix, review, improve };
 pub const Kind = enum {
@@ -117,7 +230,7 @@ const Detail = struct {
     subject: ?Str,
     conditions: []const model.Condition,
     data: model.Data,
-    run: ?Catalog.Run,
+    run: ?Run,
     assessments: []const Record.Standing.Assessment,
 };
 
@@ -140,7 +253,7 @@ pub const Report = struct {
     checked: usize,
     checks_deferred: bool,
     counts: Counts,
-    merge: Merge.Status,
+    merge: MergeStatus,
     findings: []const Finding,
     omitted: usize,
 };
@@ -167,7 +280,7 @@ pub const Issue = struct {
 };
 
 project: Project,
-records: Catalog.Graph,
+records: Graph,
 history: Replacements,
 assessments: std.StringHashMapUnmanaged([]const Record.Standing.Assessment) = .empty,
 work: std.StringHashMapUnmanaged(std.StringArrayHashMapUnmanaged(void)) = .empty,
@@ -177,7 +290,7 @@ pub fn diagnose(refs: *Registry.References, options: evidence.Options, limit: ?u
     const project = refs.local;
     const arena = project.arena;
     const env = refs.init.environ_map;
-    const scan = try Catalog.inspect(refs);
+    const scan = try inspect(refs);
     var d = Doctor{ .project = project, .records = scan.records, .history = scan.history, .issues = scan.issues };
     const checks: Checks = if (scan.incomplete) .{ .merge = .unavailable, .focus = null } else try d.check(env, options);
     var counts: Counts = .{};
@@ -209,7 +322,7 @@ pub fn diagnose(refs: *Registry.References, options: evidence.Options, limit: ?u
     };
 }
 
-const Checks = struct { merge: Merge.Status, focus: ?Ids };
+const Checks = struct { merge: MergeStatus, focus: ?Ids };
 
 fn check(d: *Doctor, env: Env, options: evidence.Options) !Checks {
     const project = d.project;
@@ -226,7 +339,7 @@ fn check(d: *Doctor, env: Env, options: evidence.Options) !Checks {
     }
     try d.review();
     try d.compare();
-    const merge = try Merge.check(d, env);
+    const merge = try checkMerge(d, env);
     const changes = try evidence.changedWithRevision(project, env, bases.items, options);
     for (changes.reports) |changed| {
         try d.add(.{ .id = changed.id, .kind = .stale, .reason = try changed.warning(arena), .check = changed });
@@ -236,8 +349,8 @@ fn check(d: *Doctor, env: Env, options: evidence.Options) !Checks {
 
 fn focusOn(d: Doctor, env: Env, hash: Str) !Ids {
     const p = d.project;
-    const changed = try verification.runGit(p, env, &.{ "git", "-c", "core.fsmonitor=false", "diff", "--relative", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z", hash, "--", "." }, 8 * 1024 * 1024) orelse return error.GitDiffFailed;
-    const added = try verification.runGit(p, env, &.{ "git", "-c", "core.fsmonitor=false", "ls-files", "-z", "--others", "--exclude-standard", "--", "." }, 8 * 1024 * 1024) orelse return error.GitDiffFailed;
+    const changed = try evidence.runGit(p, env, &.{ "git", "-c", "core.fsmonitor=false", "diff", "--relative", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z", hash, "--", "." }, 8 * 1024 * 1024) orelse return error.GitDiffFailed;
+    const added = try evidence.runGit(p, env, &.{ "git", "-c", "core.fsmonitor=false", "ls-files", "-z", "--others", "--exclude-standard", "--", "." }, 8 * 1024 * 1024) orelse return error.GitDiffFailed;
     var ids: Ids = .empty;
     var paths: Ids = .empty;
     for ([_]Str{ changed, added }) |output| {
@@ -324,7 +437,7 @@ fn review(d: *Doctor) !void {
     const records = d.records;
     const history = d.history;
     const arena = project.arena;
-    var reader: @import("Decisions.zig").Reader = .{ .project = project, .history = history };
+    var reader: Records.AssessmentReader = .{ .project = project, .history = history };
     const Flags = struct {
         has_evidence: bool = false,
         tested: bool = false,
@@ -449,7 +562,7 @@ fn compare(d: *Doctor) !void {
     }
 }
 
-pub fn comparisonKey(arena: mem.Allocator, domain: Record.Domain, name: Str) !Str {
+fn comparisonKey(arena: mem.Allocator, domain: Record.Domain, name: Str) !Str {
     const conditions = try arena.dupe(model.Condition, domain.conditions);
     mem.sort(model.Condition, conditions, {}, struct {
         fn less(_: void, a: model.Condition, b: model.Condition) bool {
@@ -534,4 +647,429 @@ fn ruleFinding(d: *Doctor, subject: Str, kind: Kind, ids: []const Str, ctx: []co
     }
     const reason = if (kind == .rule_overlap) "Conflicting rules overlap for" else "Check the base approval for";
     try d.add(.{ .id = ids[0], .related = try arena.dupe(Str, ids[1..]), .kind = kind, .reason = try arena.print("{s} {s}", .{ reason, subject }), .context = conditions });
+}
+
+const Visit = enum { unseen, visiting, finished };
+
+fn checkField(arena: mem.Allocator, records: Graph, id: Str, field: Record.UnknownField) !Issue {
+    if (field.retiredLink()) |reason| return .{ .kind = .invalid_field, .id = id, .line = field.line, .reason = reason };
+    if (field.correction()) |name|
+        return .{ .kind = .invalid_field, .id = id, .line = field.line, .reason = try arena.print("unknown field '{s}', did you mean '{s}'?", .{ field.key, name }) };
+    var values = mem.tokenizeAny(u8, field.value, ", \t");
+    while (values.next()) |value| {
+        const target = mem.sliceTo(value, '@');
+        if (records.contains(target))
+            return .{ .kind = .invalid_field, .id = id, .line = field.line, .reason = try arena.print("unknown link '{s}' to", .{field.key}), .target = target };
+    }
+    return .{ .id = id, .kind = .unknown_field, .line = field.line, .reason = try arena.print("Lorebin does not use the field '{s}'", .{field.key}) };
+}
+
+const Inspection = struct { records: Graph, issues: std.ArrayList(Issue), history: Replacements, incomplete: bool = false };
+
+fn inspect(refs: *Registry.References) !Inspection {
+    const arena = refs.local.arena;
+    var issues: std.ArrayList(Issue) = .empty;
+    var problems: std.ArrayList(Catalog.ParseIssue) = .empty;
+    var batches = try Catalog.Batches.init(refs.local);
+    defer batches.deinit();
+    batches.problems = &problems;
+    var records: Graph = .empty;
+    try records.ensureTotalCapacity(arena, batches.ids.len);
+    while (try batches.next(.catalog)) |batch| {
+        for (batch) |item| {
+            records.putAssumeCapacityNoClobber(item.record.summary.id, try .fromRecord(arena, item.record));
+        }
+    }
+    for (problems.items) |problem| {
+        try issues.append(arena, .{
+            .id = problem.id,
+            .kind = if (problem.conflict) .unresolved_merge else .invalid_record,
+            .reason = problem.reason,
+            .line = problem.line,
+        });
+    }
+    if (issues.items.len != 0) return .{ .records = records, .issues = issues, .history = .{}, .incomplete = true };
+    const Check = struct { source: Str, link: Record.Link, id: Str };
+    var projects: std.StringArrayHashMapUnmanaged(std.ArrayList(Check)) = .empty;
+    var slugs: std.StringHashMapUnmanaged(Str) = .empty;
+    var history: Replacements.Graph = .{};
+    for (records.keys(), records.values()) |id, *record| {
+        if (record.invalid_status_line) |line| try issues.append(arena, .{ .id = id, .line = line, .kind = .invalid_status, .reason = "only a task can be OPEN or CLOSED" });
+        if (record.slug) |slug| {
+            const entry = try slugs.getOrPut(arena, slug);
+            if (!entry.found_existing) {
+                entry.value_ptr.* = id;
+            } else {
+                try issues.append(arena, .{
+                    .id = id,
+                    .line = record.slug_line,
+                    .kind = .duplicate_slug,
+                    .reason = "duplicate slug",
+                    .target = slug,
+                    .related = try arena.dupe(Str, &.{entry.value_ptr.*}),
+                });
+            }
+        }
+        for (record.unknown) |field| {
+            try issues.append(arena, try checkField(arena, records, id, field));
+        }
+        for (record.stale_lines) |line| {
+            try issues.append(arena, .{ .id = id, .line = line, .kind = .invalid_handoff, .reason = "closed task has a nonempty Next step" });
+        }
+        for (record.links) |link| {
+            if (link.kind == .ORIGIN and record.from_suggestion) continue;
+            const target = records.getPtr(link.target);
+            if (target) |other| {
+                if (link.kind.typed() != null and mem.eql(u8, id, link.target) and !link.properties.supersedes and link.kind != .REQUIRES) {
+                    try issues.append(arena, .at(id, link, .invalid_link, "A link requires two different memories"));
+                } else if (record.domain.issue(link, other.domain)) |reason| {
+                    try issues.append(arena, .at(id, link, .invalid_link, reason));
+                } else if (link.properties.supersedes and !record.unapproved)
+                    try history.add(arena, id, link.target, record.domain.kind);
+            }
+            if (link.properties.supersedes and record.unapproved)
+                try issues.append(arena, .at(id, link, .invalid_link, "unapproved record cannot supersede"));
+            if (target != null) continue;
+            const ref = Project.qualified(link.target) orelse {
+                const malformed = mem.findScalar(u8, link.target, '/') != null or mem.startsWith(u8, link.target, "p-");
+                try issues.append(arena, .at(id, link, if (malformed) .invalid_link else .missing_target, if (malformed) "invalid qualified reference" else "missing target"));
+                continue;
+            };
+            if (link.kind != .SOURCE and link.kind != .ORIGIN) {
+                const reason = try arena.print("The '{s}' link must be local", .{link.kind.verb()});
+                try issues.append(arena, .at(id, link, .invalid_link, reason));
+            } else if (mem.eql(u8, refs.local.id, ref.project)) {
+                if (!records.contains(ref.id)) try issues.append(arena, .at(id, link, .missing_target, "missing target"));
+            } else {
+                const group = try projects.getOrPut(arena, ref.project);
+                if (!group.found_existing) group.value_ptr.* = .empty;
+                try group.value_ptr.append(arena, .{ .source = id, .link = link, .id = ref.id });
+            }
+        }
+    }
+    var replacements = try history.resolve(arena);
+    var choices: Replacements.Choices = .{};
+    for (records.keys(), records.values()) |id, *record| {
+        if (record.unapproved) continue;
+        if (replacements.forId(id).len == 0) for (record.links) |link| {
+            if (link.kind != .EXTENDS or replacements.forId(link.target).len != 0) continue;
+            const base = records.get(link.target) orelse continue;
+            if (base.unapproved or record.choice() == null or base.choice() == null) continue;
+            const reason = try record.domain.exceptionIssue(try model.Data.parse(arena, record.data), base.domain, try model.Data.parse(arena, base.data), arena) orelse continue;
+            try issues.append(arena, .at(id, link, .invalid_link, reason));
+        };
+        if (!record.inactive) try choices.add(arena, &replacements, id, record.domain, record.choice() orelse continue);
+    }
+    for (records.keys()) |id| {
+        const other = replacements.conflicts.get(id) orelse continue;
+        if (mem.lessThan(u8, id, other) and mem.eql(u8, replacements.conflicts.get(other).?, id)) continue;
+        try issues.append(arena, .{ .id = id, .kind = .rule_conflict, .reason = "competing current rule", .target = other });
+    }
+    for (projects.keys(), projects.values()) |id, checks| {
+        const project = refs.external(id) catch |err| {
+            const reason: Str = switch (err) {
+                error.Ambiguous => "ambiguous project",
+                error.ProjectUnavailable => "project unavailable",
+                else => return err,
+            };
+            for (checks.items) |item| try issues.append(arena, .at(item.source, item.link, .project_unavailable, reason));
+            continue;
+        };
+        defer project.close();
+        for (checks.items) |item| {
+            if (!try project.hasRecord(item.id)) try issues.append(arena, .at(item.source, item.link, .missing_target, "missing target"));
+        }
+    }
+    const marks = try arena.alloc(Visit, records.count());
+    for (std.enums.values(Catalog.Cycle)) |kind| {
+        @memset(marks, .unseen);
+        for (marks, 0..) |mark, i| {
+            if (mark == .unseen) try visit(arena, records, i, kind, marks, &issues);
+        }
+    }
+    return .{ .records = records, .issues = issues, .history = replacements };
+}
+
+fn visit(arena: mem.Allocator, records: Graph, i: usize, kind: Catalog.Cycle, marks: []Visit, issues: *std.ArrayList(Issue)) !void {
+    marks[i] = .visiting;
+    const record = &records.values()[i];
+    for (record.links) |link| {
+        if (!kind.matches(link)) continue;
+        const j = records.getIndex(link.target) orelse continue;
+        if (kind == .REQUIRES and records.values()[j].domain.kind != .task) continue;
+        switch (marks[j]) {
+            .visiting => try issues.append(arena, .{ .kind = .cycle, .id = records.keys()[i], .line = link.line, .target = link.target, .reason = try arena.print("cycle in {s} links", .{kind.verb()}) }),
+            .unseen => try visit(arena, records, j, kind, marks, issues),
+            .finished => {},
+        }
+    }
+    marks[i] = .finished;
+}
+
+const Files = std.StringArrayHashMapUnmanaged(Str);
+
+fn checkMerge(d: *Doctor, env: Env) !MergeStatus {
+    var scratch = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer scratch.deinit();
+    var p = d.project;
+    p.arena = scratch.allocator();
+    const before = d.issues.items.len;
+    return compareMerge(p, env, d) catch |err| {
+        d.issues.shrinkRetainingCapacity(before);
+        return switch (err) {
+            error.OutOfMemory, error.Canceled => return err,
+            else => .unavailable,
+        };
+    };
+}
+
+fn compareMerge(p: Project, env: Env, d: *Doctor) !MergeStatus {
+    const output = try evidence.runGit(p, env, &.{ "git", "rev-parse", "--git-path", "MERGE_HEAD", "--revs-only", "HEAD", "HEAD^1", "HEAD^2", "HEAD^3" }, 8192) orelse return .current;
+    var lines = mem.tokenizeAny(u8, output, "\r\n");
+    const path = lines.next() orelse return .current;
+    const head = evidence.commitHash(lines.next() orelse return .current) orelse return .unavailable;
+    const pending = p.root.readFileAlloc(p.io, path, p.arena, .limited(512)) catch |err| switch (err) {
+        error.FileNotFound => null,
+        else => return err,
+    };
+    const left = if (pending != null) head else lines.next() orelse return .current;
+    const right = if (pending) |text| evidence.commitHash(mem.trimEnd(u8, text, "\r\n")) orelse return .unavailable else lines.next() orelse return .current;
+    if (pending == null and lines.next() != null) return .unavailable;
+    if (pending == null) {
+        const changes = try evidence.runGit(p, env, &.{ "git", "-c", "core.fsmonitor=false", "status", "--porcelain=v1", "--no-renames", "-z", "--", ".lorebin/id", ".lorebin/records" }, 8192) orelse return .unavailable;
+        if (changes.len != 0) return .current;
+    }
+    const bases = try evidence.runGit(p, env, &.{ "git", "merge-base", "--all", left, right }, 256) orelse return .unavailable;
+    const base = evidence.commitHash(mem.trimEnd(u8, bases, "\r\n")) orelse return .unavailable;
+    var trees: [3]Files = @splat(.empty);
+    var blobs: Files = .empty;
+    for ([_]Str{ base, left, right }, &trees) |commit, *tree| {
+        const listing = try evidence.runGit(p, env, &.{ "git", "ls-tree", "-rz", commit, "--", ".lorebin/id", ".lorebin/records" }, 8 * 1024 * 1024) orelse return .unavailable;
+        var entries = mem.tokenizeScalar(u8, listing, 0);
+        while (entries.next()) |entry| {
+            const meta, const name = mem.cutScalar(u8, entry, '\t') orelse return .unavailable;
+            const key = if (mem.eql(u8, name, ".lorebin/id")) "id" else blk: {
+                const relative = mem.cutPrefix(u8, name, ".lorebin/records/") orelse continue;
+                const id = mem.cutSuffix(u8, relative, "/RECORD.md") orelse continue;
+                if (!Project.isId(id)) return .unavailable;
+                break :blk id;
+            };
+            const hash = evidence.commitHash(mem.cutPrefix(u8, meta, "100644 blob ") orelse return .unavailable) orelse return .unavailable;
+            try tree.put(p.arena, key, hash);
+            try blobs.put(p.arena, hash, "");
+        }
+        if (!tree.contains("id")) return .unavailable;
+    }
+    try readBlobs(p, env, &blobs);
+    var views: [3]MergeView = undefined;
+    var parsed: std.StringHashMapUnmanaged(*const Record) = .empty;
+    for (&views, trees) |*view, tree| {
+        const project_id = blobs.get(tree.get("id").?).?;
+        if (!mem.eql(u8, mem.trimEnd(u8, project_id, "\r\n"), p.id)) return .unavailable;
+        view.* = .{};
+        for (tree.keys(), tree.values()) |id, hash| {
+            if (!Project.isId(id)) continue;
+            const slot = try parsed.getOrPut(p.arena, hash);
+            if (!slot.found_existing or !mem.eql(u8, slot.value_ptr.*.summary.id, id)) {
+                const bytes = blobs.get(hash).?;
+                const rec = try p.arena.create(Record);
+                rec.* = try Record.parseHistory(p.arena, id, bytes, try Record.revision(p.arena, bytes), .empty);
+                slot.value_ptr.* = rec;
+            }
+            try view.records.put(p.arena, id, slot.value_ptr.*);
+        }
+        view.history = try Replacements.fromRecords(p.arena, view.records);
+    }
+    try checkMergeChanges(d, p.arena, views);
+    return if (pending != null) .pending else .committed;
+}
+
+fn readBlobs(p: Project, env: Env, blobs: *Files) !void {
+    const io = p.io;
+    const local = try evidence.gitEnvironment(p, env);
+    var child = try std.process.spawn(io, .{
+        .argv = &.{ "git", "cat-file", "--batch" },
+        .cwd = .{ .dir = p.root },
+        .environ_map = &local,
+        .stdin = .pipe,
+        .stdout = .pipe,
+        .stderr = .ignore,
+    });
+    defer child.kill(io);
+    var buffers: std.Io.File.MultiReader.Buffer(1) = undefined;
+    var stream: std.Io.File.MultiReader = undefined;
+    stream.init(p.arena, io, buffers.toStreams(), &.{child.stdout.?});
+    defer stream.deinit();
+    const reader = stream.reader(0);
+    const timeout: std.Io.Timeout = .{ .duration = .{ .clock = .awake, .raw = .fromSeconds(3) } };
+    var remaining: usize = 16 * 1024 * 1024;
+    for (blobs.keys(), blobs.values()) |hash, *data| {
+        var request: [65]u8 = undefined;
+        try child.stdin.?.writeStreamingAll(io, try std.fmt.bufPrint(&request, "{s}\n", .{hash}));
+        const end = while (true) {
+            if (mem.findScalar(u8, reader.buffered(), '\n')) |end| break end;
+            if (reader.bufferedLen() > 128) return error.InvalidObject;
+            try stream.fill(4096, timeout);
+        };
+        const line = mem.cutPrefix(u8, reader.buffered()[0..end], hash) orelse return error.InvalidObject;
+        const len = try std.fmt.parseUnsigned(usize, mem.cutPrefix(u8, line, " blob ") orelse return error.InvalidObject, 10);
+        if (len > remaining) return error.GitOutputTooLong;
+        remaining -= len;
+        reader.toss(end + 1);
+        while (reader.bufferedLen() <= len) try stream.fill(4096, timeout);
+        if (reader.buffered()[len] != '\n') return error.InvalidObject;
+        data.* = try p.arena.dupe(u8, reader.buffered()[0..len]);
+        reader.toss(len + 1);
+    }
+    child.stdin.?.close(io);
+    child.stdin = null;
+    if (!(try child.wait(io)).success()) return error.InvalidObject;
+}
+
+const MergeView = struct {
+    records: Replacements.Records = .empty,
+    history: Replacements = .{},
+
+    fn current(v: MergeView, id: Str) ?*const Record {
+        const rec = v.records.get(id) orelse return null;
+        if (!v.history.isLatest(id) or rec.summary.disposition != null or Record.isUnapproved(rec.summary.status)) return null;
+        return rec;
+    }
+
+    fn contrary(v: MergeView, arena: mem.Allocator, id: Str) !bool {
+        const fact = v.current(id) orelse return false;
+        if (fact.summary.type != .fact) return false;
+        for (fact.actions) |action| {
+            if (!mem.eql(u8, action.action, "assess") or Standing.withdrawn(fact.actions, action.id)) continue;
+            const note = v.current(Standing.pin(action.get("note").?).?.id) orelse continue;
+            if (note.summary.type != .note) continue;
+            const result = try Standing.inspect(arena, .fromRecord(fact.*, false), action, false, .fromRecord(note.*, false), false, &.{});
+            if (result.judgment == .contrary and result.standing == .current and result.applicability == .here) return true;
+        }
+        return false;
+    }
+};
+
+fn checkMergeChanges(d: *Doctor, arena: mem.Allocator, views: [3]MergeView) !void {
+    const original, const left, const right = views;
+    var groups: std.StringArrayHashMapUnmanaged(std.ArrayList(Str)) = .empty;
+    for (left.records.keys(), left.records.values()) |id, a| {
+        if (original.records.contains(id)) continue;
+        const b = right.records.get(id) orelse continue;
+        if (!mem.eql(u8, a.summary.revision, b.summary.revision)) {
+            try d.add(.{ .id = try d.project.arena.dupe(u8, id), .kind = .divergent_edit, .reason = "Both branches introduced different records under the same ID" });
+        }
+    }
+    for (original.records.keys(), original.records.values()) |id, rec| {
+        if (rec.summary.type == .fact and original.current(id) != null) {
+            const key = try comparisonKey(arena, rec.domain(), rec.summary.title);
+            const group = try groups.getOrPutValue(arena, key, .empty);
+            try group.value_ptr.append(arena, id);
+        }
+        const a = left.records.get(id);
+        const b = right.records.get(id);
+        if (recordChanged(rec, a) and recordChanged(rec, b) and (a != null or b != null)) {
+            var p = d.project;
+            p.arena = arena;
+            const reason: ?Str = if (a == null or b == null)
+                "One branch edited a record that the other branch deleted"
+            else if (!d.records.contains(id))
+                "The merge removed a record that both branches edited"
+            else if (recordChanged(a.?, b))
+                try compareTimelines(arena, rec, a.?, b.?, try p.read(id))
+            else
+                null;
+            if (reason) |text| try d.add(.{ .id = try d.project.arena.dupe(u8, id), .kind = .divergent_edit, .reason = text });
+        }
+        const current = d.records.get(id) orelse continue;
+        if (current.domain.kind != .fact or current.inactive or !d.history.isLatest(id) or !rec.hasAssessments()) continue;
+        for (d.assessments.get(id) orelse &.{}) |row| {
+            if (row.judgment == .contrary and row.standing == .current and row.applicability == .here) break;
+        } else {
+            if (try original.contrary(arena, id) and try left.contrary(arena, id) and try right.contrary(arena, id)) {
+                try d.add(.{ .id = try d.project.arena.dupe(u8, id), .kind = .lost_evidence, .reason = "Both branches retained contrary evidence. No contrary assessment still applies here." });
+            }
+        }
+    }
+    for (groups.values()) |group| {
+        if (group.items.len < 2) continue;
+        var a = false;
+        var b = false;
+        for (group.items) |id| {
+            a = a or left.current(id) != null;
+            b = b or right.current(id) != null;
+            if (d.records.get(id)) |rec| if (!rec.unapproved and !rec.inactive and d.history.isLatest(id)) break;
+        } else {
+            if (!a or !b) continue;
+            const ids = try d.project.arena.alloc(Str, group.items.len);
+            for (ids, group.items) |*dest, id| dest.* = try d.project.arena.dupe(u8, id);
+            try d.add(.{ .id = ids[0], .related = ids[1..], .kind = .lost_claim, .reason = "Each branch kept a matching fact. The merge leaves none of those facts current." });
+        }
+    }
+}
+
+fn recordChanged(original: *const Record, other: ?*const Record) bool {
+    return !mem.eql(u8, original.summary.revision, (other orelse return true).summary.revision);
+}
+
+fn compareTimelines(arena: mem.Allocator, base: *const Record, left: *const Record, right: *const Record, combined: Record) !?Str {
+    var original: std.StringHashMapUnmanaged(Str) = .empty;
+    var merged: std.StringHashMapUnmanaged(Str) = .empty;
+    for (base.actions) |action| try original.put(arena, action.id, try action.encode(arena));
+    for (combined.actions) |action| try merged.put(arena, action.id, try action.encode(arena));
+    for ([_]*const Record{ left, right }) |parent| {
+        for (parent.actions) |action| {
+            const saved = merged.get(action.id) orelse return "A timeline action from one branch is missing after the merge";
+            const proposed = try action.encode(arena);
+            if (mem.eql(u8, saved, proposed) or mem.eql(u8, original.get(action.id) orelse "", proposed)) continue;
+            return "The merged timeline differs from an action changed on one branch";
+        }
+    }
+    return null;
+}
+
+test "a failed last batch rolls back the index and cross-batch references survive a retry" {
+    const testing = std.testing;
+    const TestProject = @import("../TestProject.zig");
+    const index = @import("../search/Index.zig");
+    const sync = @import("../search/sync.zig");
+    const source = @import("../search/source.zig");
+    var tmp: TestProject = undefined;
+    const project = try tmp.open();
+    defer tmp.close();
+    const io = project.io;
+    const arena = project.arena;
+    const records = project.records.?;
+    const first = "000000000000";
+    const last = "zzzzzzzzzzzz";
+    const header = "# Check\n\n- TYPE: task\n- CREATED: 2026-12-01T00:00:00.000Z\n- STATUS: OPEN\n";
+    for (0..Catalog.Batches.size) |i| {
+        const id = try arena.print("{d:0>12}", .{i});
+        try records.createDir(io, id, .default_dir);
+        try records.writeFile(io, .{
+            .sub_path = try arena.print("{s}/RECORD.md", .{id}),
+            .data = try TestProject.published(arena, id, if (i == 0) header ++ "- REQUIRES: " ++ last ++ "\n- SLUG: check\n" else header),
+        });
+    }
+    try records.createDir(io, last, .default_dir);
+    try records.writeFile(io, .{ .sub_path = last ++ "/RECORD.md", .data = "# Broken\n" });
+    try testing.expectError(error.InvalidRecord, sync.refresh(project, &.{}));
+    try testing.expect(index.cached(project, &.{first}) == null);
+    try records.writeFile(io, .{
+        .sub_path = last ++ "/RECORD.md",
+        .data = try TestProject.published(arena, last, header ++ "- REQUIRES: " ++ first ++ "\n- SLUG: check\n"),
+    });
+    try testing.expectEqual(Catalog.Batches.size + 1, (try sync.refresh(project, &.{last})).added);
+    var refs: Registry.References = .{ .init = undefined, .local = project, .registry = null };
+    const issues = (try inspect(&refs)).issues.items;
+    try testing.expectEqual(2, issues.len);
+    try testing.expectEqualStrings("duplicate slug", issues[0].reason);
+    try testing.expectEqualStrings(first, issues[0].related[0]);
+    try testing.expectEqualStrings("cycle in requires links", issues[1].reason);
+    try testing.expectEqualStrings(first, issues[1].target.?);
+    const hits = try source.scan(project, .{ .id = last });
+    try testing.expectEqual(1, hits.len);
+    try testing.expectEqualStrings(first, hits[0].id.?);
+    try testing.expectEqualStrings("- REQUIRES: " ++ last, hits[0].text);
+    try testing.expectEqualStrings((try project.read(first)).summary.revision, hits[0].revision);
 }
