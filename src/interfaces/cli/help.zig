@@ -471,7 +471,7 @@ const trace = page("Follow links from one memory.", "show ID --trace", &([_]Opti
     \\When a branch has no more links of these kinds, --follow checks
     \\for source citations in the same direction. It shows the cited
     \\memory for reasons or the citing memory for effects and stops
-    \\there. Check these leads before drawing conclusions.
+    \\there. Check these citations before drawing conclusions.
     \\
     \\Without a relation filter, an effects branch that ends at a
     \\rule also shows notes that assess it. These notes provide

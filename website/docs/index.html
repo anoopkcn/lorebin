@@ -219,6 +219,7 @@ Limit CSV batches to 1,000 rows · <span>batch-limit</span>
       <p>Use <code class="nowrap">--follow reasons</code> to see the fact behind the rule and the test note that supports it. Use <code class="nowrap">--follow effects</code> to see the task that implements the rule.</p>
       <pre class="commands"><code><b>lorebin</b> show <var>batch-limit</var> <span class="option">--trace --follow</span> reasons
 <b>lorebin</b> show <var>batch-limit</var> <span class="option">--trace --follow</span> effects</code></pre>
+      <p>When an effects branch ends at a rule, Lorebin also shows notes that <strong>assess</strong> the rule and stops at those notes. They provide context about the decision. An explicit <code>--relation</code> filter skips this extra step.</p>
       <p>The arrows show the saved direction. Read <code>→</code> from parent to child and <code>←</code> from child to parent. The rule <strong>assumes</strong> the fact. The note <strong>supports</strong> that same fact. Open the note to see the measurements.</p>
       <pre class="commands"><code><b>lorebin</b> show <var>batch-test</var> <span class="option">--brief</span></code></pre>
       <pre class="output"><code>CSV batch test
@@ -227,6 +228,15 @@ Limit CSV batches to 1,000 rows · <span>batch-limit</span>
 
 Peak memory was 192 MiB for 1,000 rows and 352 MiB for 2,000.</code></pre>
       <p>The test tells you that 1,000 rows fit and 2,000 did not. It leaves the sizes in between untested.</p>
+      <h3 id="trace-leads">Look beyond the trace</h3>
+      <p>Suppose you stop after one step. The trace reaches the budget, but the test is two steps away. Add <code>--leads</code> with a question to look for related text. Use <code>jq</code> to print the slugs in each group.</p>
+      <pre class="commands"><code><b>lorebin</b> show <var>batch-limit</var> <span class="option">--trace --follow</span> reasons <span class="option">--depth</span> 1 \
+  <span class="option">--leads</span> <span class="string">"Which CSV batch test measured peak memory?"</span> <span class="option">--json</span> \
+  | <b>jq</b> <span class="option">-c</span> <span class="string">'.result | {trace: [.matches[].record.slug], leads: [.leads[].record.slug]}'</span></code></pre>
+      <pre class="output"><code>{"trace":["batch-limit","memory-budget"],"leads":["batch-test"]}</code></pre>
+      <p>Run the same command with <code>--depth 2</code>. Now a saved link reaches the test, so it appears in the trace only.</p>
+      <pre class="output"><code>{"trace":["batch-limit","memory-budget","batch-test"],"leads":[]}</code></pre>
+      <p>With either <code>--follow</code> direction, the trace has priority. Up to three suggestions can use the remaining slots within <code>--limit</code>. In text output, <strong>Text lead</strong> identifies the memory and words behind a suggestion. Check the suggested record and its revision before relying on it. Shared words alone cannot establish a dependency.</p>
       <h3 id="impact">What if the worker gets 512 MiB?</h3>
       <p>Start at the fact whose conditions changed. Add <code>--brief</code> for a tree of memory IDs, types and step counts. Each branch shows how you reached a memory from the starting point.</p>
       <pre class="commands"><code><b>lorebin</b> show <var>memory-budget</var> <span class="option">--trace --brief</span></code></pre>
@@ -347,7 +357,7 @@ csv.rows  [resolved]        {"rows":500}</code></pre>
 <b>lorebin</b> list <span class="option">--blocked</span></code></pre>
       <p>You can claim <code>split-csv</code> now. Completing it clears the prerequisite for <code>ship-importer</code>.</p>
       <h3 id="finish">Claim and finish the work</h3>
-      <p>Claim the task before you start. The command prints a claim ID starting with <code>c-</code>. Use it in place of <code>CLAIM</code>. To recover it later, find the task in the <code>.claims</code> array from <code>lorebin list --mine --json</code>.</p>
+      <p>Claim the task before you start. The command prints a claim ID starting with <code>c-</code>. Use it in place of <code>CLAIM</code>. To resume after an interruption, run <code>lorebin list --mine --json</code>. Find the entry in <code>.claims</code> whose <code>task</code> matches the task ID and use that entry's <code>id</code> as the claim ID.</p>
       <pre class="commands"><code><b>lorebin</b> claim <var>split-csv</var></code></pre>
       <p>A claim lasts 15 minutes by default. Extend it with <code>lorebin claim CLAIM --renew</code> or return the task with <code>lorebin claim CLAIM --release --reason "Waiting for a test file."</code></p>
       <p>Run the test yourself. For this example, suppose the fix preserved all 1,001 rows. Save a report and finish the claim.</p>
@@ -356,6 +366,7 @@ csv.rows  [resolved]        {"rows":500}</code></pre>
 <b>lorebin</b> finish <var>CLAIM</var> <span class="option">--message</span> <span class="string">"The importer kept every row across two batches."</span>
 <b>lorebin</b> show <var>split-csv</var> <span class="option">--history</span></code></pre>
       <p>This task closes immediately. It needs no review. If the bug returns, <code>lorebin reopen split-csv</code> preserves its history.</p>
+      <p>For scripts, give each write a fresh <code>--request-id</code> and save the command before sending it. If you lose the reply, retry the same command once with the same actor and request ID. In the output of <code>report --json</code>, <code>.result.id</code> identifies the report note. Use <code>.task_at_report.handoff</code> to refresh the original task's handoff and read <code>.result.commands.finish</code>.</p>
       <h3 id="task-result">Check the task outcome</h3>
       <p>To see whether the fix unblocked the release, read the task result with <code>jq</code>.</p>
       <pre class="commands"><code><b>lorebin</b> show <var>split-csv</var> <span class="option">--json</span> | <b>jq</b> <span class="string">'.result.workflow.result'</span></code></pre>
