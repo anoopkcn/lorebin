@@ -22,6 +22,17 @@ function preferredTheme() {
 
 root.style.colorScheme = preferredTheme();
 
+const favicon = document.querySelector('link[rel="icon"]');
+const lightIcon = favicon.href;
+const darkIcon = new URL("lorebin-dark.svg", lightIcon).href;
+
+function applyFavicon() {
+  favicon.href = systemDark.matches ? darkIcon : lightIcon;
+}
+
+systemDark.addEventListener("change", applyFavicon);
+applyFavicon();
+
 function setupTheme() {
   const button = document.querySelector(".theme");
   function apply(theme) {
