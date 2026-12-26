@@ -2,6 +2,13 @@
 
 [Lorebin](https://lorebin.io/) is a command-line tool that helps developers and coding agents pick up unfinished work and find out why a decision was made. It stores tasks, notes, facts and rules as Markdown files in `.lorebin/` alongside your code. You can search them offline.
 
+- **Share project memory** across sessions with Codex, Claude Code and other AI coding agents.
+- **Debug recurring issues** by looking up past investigations, failed approaches and verified fixes.
+- **Trace technical decisions** back to the reasons your team chose an implementation, dependency or setting.
+- **Hand off unfinished work** to another developer or agent with your findings and a concrete next step.
+- **Review code changes** alongside the decisions and constraints relevant to the diff.
+- **Track experiments** by linking measurements to the conclusions they support or challenge.
+
 ## Install
 
 On macOS or Linux, run these commands. On Windows, follow the [PowerShell instructions](https://lorebin.io/docs/#powershell).
