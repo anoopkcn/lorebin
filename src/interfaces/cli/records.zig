@@ -1,30 +1,30 @@
-const checkout = @import("checkout.zig");
 const lorebin = @import("lorebin");
-const commands = @import("commands.zig");
 const std = @import("std");
 const mem = std.mem;
 const Io = std.Io;
-const terminal = @import("terminal.zig");
-const diagnostic = terminal.diagnostic;
+const Output = @import("Output.zig");
+const terminal = Output.terminal;
+const diagnostic = Output.diagnostic;
 const Project = lorebin.storage.Project;
 const Registry = lorebin.storage.Registry;
 const Record = lorebin.Record;
-const Output = @import("Output.zig");
 const Suggestion = lorebin.storage.Suggestion;
 const Catalog = lorebin.storage.Catalog;
-const index = lorebin.search.Index;
-const verification_history = lorebin.storage.verification;
+const evidence = lorebin.storage.evidence;
 const spelling = lorebin.search.spelling;
 const model = Record.model;
 const Str = []const u8;
+const Session = @import("Session.zig");
 const arguments = @import("arguments.zig");
-const record_input = @import("input.zig");
-const references = @import("references.zig");
-const suggestions = @import("suggestions.zig");
+const checkout = arguments.checkout;
+const commands = arguments.commands;
+const record_input = arguments.input;
+const listing = @import("listing.zig");
+const work = @import("work.zig");
 const invalid = arguments.invalid;
 const Args = arguments.Args;
 const Input = record_input.Input;
-const Item = references.Item;
+const Item = Session.Item;
 const eq = arguments.eq;
 
 fn inferLink(project: Project, from: Record.Kind, to: Str) !Record.Link {
@@ -125,7 +125,7 @@ pub fn runLink(args: *Args, refs: *Registry.References, out: Output) !void {
         try project.validateLinks(updated);
         try lorebin.Workflow.validateWrite(original, updated);
     } else if (changed) {
-        const client = try args.session(refs.init, project);
+        const client = try Session.from(refs.init, project, args.*);
         defer client.close();
         if (try client.shared()) try Catalog.validateEdit(project, original, updated);
         const reply = try client.mutate(.{ .update = .{ .id = from, .revision = original.recordRevision(), .text = updated.text } });
@@ -163,7 +163,7 @@ pub fn recordVerification(init: std.process.Init, args: *Args, project: Project,
         .{ .field = .{ .key = "VERIFIED", .value = capture.date.? } },
         .{ .new_section = capture.conditions.? },
     });
-    const client = try args.session(init, project);
+    const client = try Session.from(init, project, args.*);
     defer client.close();
     return client.publish(out, .{ .update = .{ .id = id, .revision = old.recordRevision(), .text = updated.text, .verified = capture.date } }, false);
 }
@@ -261,7 +261,7 @@ pub fn createEntry(init: std.process.Init, args: *Args, project: Project, out: O
                 if (first) try properties.writer.writeAll("- " ++ key ++ ": ") else try properties.writer.writeAll(", ");
                 var resolved = try record_input.checkedItem(value);
                 if (comptime eq(flag, "--file")) {
-                    resolved = verification_history.relativePath(try arguments.recordPath(arena, resolved)) orelse return error.InvalidInput;
+                    resolved = evidence.relativePath(try arguments.recordPath(arena, resolved)) orelse return error.InvalidInput;
                     if (check) try files.append(arena, resolved);
                 }
                 try properties.writer.writeAll(resolved);
@@ -277,7 +277,7 @@ pub fn createEntry(init: std.process.Init, args: *Args, project: Project, out: O
         const origin = if (Project.qualified(value) != null) value else try refs.resolveTarget(value);
         try properties.writer.print("- ORIGIN: {s}\n", .{origin});
     };
-    const capture: verification_history.Capture = if (queued) .{} else try record_input.captureVerification(init, args, project);
+    const capture: evidence.Capture = if (queued) .{} else try record_input.captureVerification(init, args, project);
     if (capture.date) |date| try properties.writer.print("- VERIFIED: {s}\n", .{date});
     const scope = try args.once("--scope");
     const recheck = try args.once("--recheck");
@@ -297,7 +297,7 @@ pub fn createEntry(init: std.process.Init, args: *Args, project: Project, out: O
         refs.registry = try checkout.registry(init, project, true);
         break :blk try refs.registry.?.projectId(name);
     } else here;
-    if (target != null and mem.eql(u8, here, recipient)) return error.InvalidInput;
+    if (target != null and eq(here, recipient)) return error.InvalidInput;
     const citation = if (source_ref) |value| blk: {
         if (target != null or (try Project.splitReference(value)).project == null) break :blk try project.resolve(value);
         refs.registry = try checkout.registry(init, project, true);
@@ -328,7 +328,7 @@ pub fn createEntry(init: std.process.Init, args: *Args, project: Project, out: O
         text = try draft.edited(arena, .{ .new_section = checked.conditions.? });
     }
     if (target == null) spelling.checkNames(project, null, try Record.parse(arena, "", text, "")) catch {};
-    const client = try args.session(init, project);
+    const client = try Session.from(init, project, args.*);
     defer client.close();
     if (!queued) return client.publish(out, .{ .create = text }, private);
     if (target == null and try client.shared()) {
@@ -372,12 +372,12 @@ pub fn createEntry(init: std.process.Init, args: *Args, project: Project, out: O
 
 pub fn runRemove(args: *Args, refs: *Registry.References, out: Output) !void {
     const dry_run = args.remove("--dry-run") != null;
-    const revision = try args.option("--revision");
+    const revision = try args.once("--revision");
     const ref = try args.one();
     if (Project.isProjectId(ref) or Project.isSuggestionId(ref) or mem.findScalar(u8, ref, '/') != null) return error.RecordOnly;
-    const item = try references.resolveItem(refs.local, refs.registry, .{ .ref = ref });
+    const item = try Session.resolveItem(refs.local, refs.registry, .{ .ref = ref });
     if (item != .record) return error.RecordOnly;
-    const client = try args.session(refs.init, refs.local);
+    const client = try Session.from(refs.init, refs.local, args.*);
     defer client.close();
     const result = try client.mutate(.{ .remove = .{ .ref = ref, .id = item.record, .revision = lorebin.commands.revision(revision) orelse (try refs.local.read(item.record)).recordRevision(), .dry_run = dry_run } });
     const report = result.removal.?;
@@ -416,7 +416,7 @@ fn editTarget(refs: *Registry.References, ref: Str) !Item {
     if (target.project) |name| {
         if (!Project.isProjectId(name)) target.project = try (refs.registry orelse return error.ProjectUnavailable).projectId(name);
     }
-    return references.resolveItem(refs.local, refs.registry, target);
+    return Session.resolveItem(refs.local, refs.registry, target);
 }
 
 pub fn runEdit(args: *Args, refs: *Registry.References, out: Output) !void {
@@ -432,9 +432,9 @@ pub fn runEdit(args: *Args, refs: *Registry.References, out: Output) !void {
         if (draft or mem.startsWith(u8, ref, "s-")) {
             const partial = Project.isIdPrefix(ref[2..]);
             if (partial or Project.isId(ref[2..])) {
-                const client = try args.session(refs.init, p);
+                const client = try Session.from(refs.init, p, args.*);
                 defer client.close();
-                if (try references.sessionItemId(client, ref, partial)) |id| {
+                if (try client.sessionItemId(ref, partial)) |id| {
                     if (!draft) return invalid("Suggestion editing is available only in standalone projects.", .{});
                     if (edits.items.len != 0) return error.InvalidInput;
                     return client.drafts(out, .edit, id, title, if (input) |body| try body.read(refs.init, p) else null, false);
@@ -447,10 +447,10 @@ pub fn runEdit(args: *Args, refs: *Registry.References, out: Output) !void {
                 if (title) |name| try edits.append(arena, .{ .title = name });
                 return editRecord(args, refs, out, id, .{ .edits = edits.items });
             },
-            .suggestion => |suggestion| return suggestions.runSuggestionEdit(refs.init, args, p, out, suggestion, title, input, edits.items),
+            .suggestion => |suggestion| return runSuggestionEdit(refs.init, args, p, out, suggestion, title, input, edits.items),
         }
     }
-    const revision = try args.option("--revision");
+    const revision = try args.once("--revision");
     if (title) |name| try edits.append(arena, .{ .title = name });
     if (args.flagIndex("--status") != null) return invalid("Use 'finish CLAIM' to close work or 'reopen ID' to reopen it.", .{});
     const private = args.remove("--draft") != null;
@@ -463,9 +463,9 @@ pub fn runEdit(args: *Args, refs: *Registry.References, out: Output) !void {
     }
     inline for (record_input.attributes) |attribute| {
         const name, const key = attribute;
-        const multiple = comptime mem.eql(u8, key, "CONTEXT");
+        const multiple = comptime eq(key, "CONTEXT");
         while (try args.option("--" ++ name)) |value| {
-            const text = if (comptime mem.eql(u8, key, "DATA")) (try model.Data.parse(arena, value)).bytes else try record_input.attributeValue(value);
+            const text = if (comptime eq(key, "DATA")) (try model.Data.parse(arena, value)).bytes else try record_input.attributeValue(value);
             try edits.append(arena, .{ .field = .{ .key = key, .value = text } });
         }
         if (multiple) {
@@ -517,11 +517,188 @@ fn editRecord(args: *Args, refs: *Registry.References, out: Output, id: Str, opt
         rewrite[0] = .{ .rewrite = try record_input.openEditor(refs.init, p, initial.text) };
         edits = &rewrite;
     }
-    const client = try args.session(refs.init, p);
+    const client = try Session.from(refs.init, p, args.*);
     defer client.close();
     const record = try p.read(id);
     if (expected) |base| if (!eq(base, record.summary.revision)) return error.StaleRevision;
     const updated = try p.revised(record, edits);
     spelling.checkNames(p, record, updated) catch {};
     return client.publish(out, .{ .update = .{ .id = id, .revision = record.recordRevision(), .text = updated.text } }, options.private);
+}
+
+fn runSuggestionEdit(init: std.process.Init, args: *Args, project: Project, out: Output, item: Suggestion, title: ?Str, input: ?Input, labels: []const Record.Edit) !void {
+    const here = project.id;
+    {
+        const client = try Session.from(init, project, args.*);
+        defer client.close();
+        if (try client.shared()) return invalid("Suggestion editing is available only in standalone projects.", .{});
+    }
+    const registry = try checkout.registry(init, project, true);
+    defer registry.close();
+    var content: ?Suggestion.Content = null;
+    if (title != null or input != null or labels.len == 0) {
+        try item.checkEditable();
+        if (title == null and input == null) {
+            const initial = item.content();
+            const text = try record_input.openEditor(init, project, try initial.markdown(project.arena));
+            content = initial.fromEditor(text) catch return invalid("Start the suggestion with '# Title' on the first line.", .{});
+        } else content = .{
+            .title = title orelse item.title,
+            .body = if (input) |body| try body.read(init, project) else item.body.?,
+        };
+    }
+    const client = try Session.from(init, project, args.*);
+    defer client.close();
+    if (try client.shared() or !eq(here, try project.readProjectId("id") orelse "")) return error.GenerationChanged;
+    const result = try item.edit(registry, project, content, labels);
+    return if (out.json) out.result(result.view(here)) else out.printId(result.id);
+}
+
+fn isSuggestion(init: std.process.Init, project: Project, ref: Str) !bool {
+    if (Project.isId(ref)) return false;
+    if (Project.isSuggestionId(ref)) return true;
+    if (mem.findScalar(u8, ref, '/') != null) return error.InvalidInput;
+    const registry = Registry.openLocal(init, project);
+    defer if (registry) |r| r.close();
+    const item = Session.resolveItem(project, registry, .{ .ref = ref }) catch |err| {
+        if (err == error.MissingItem) return mem.startsWith(u8, ref, "s-") and Project.isIdPrefix(ref[2..]);
+        return err;
+    };
+    return item == .suggestion;
+}
+
+pub fn runHistory(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
+    const ref = try args.one();
+    if (!Project.isId(ref)) {
+        const p = try checkout.openUnchecked(init, root, false);
+        defer p.close();
+        if (try isSuggestion(init, p, ref)) return runSuggestions(init, args, p, out, .history);
+    }
+    return work.runSession(init, args, root, out);
+}
+
+pub fn runSuggestions(init: std.process.Init, args: *Args, project: Project, out: Output, cmd: commands.Suggestion) !void {
+    const here = project.id;
+    if (cmd == .list) return listing.runList(init, args, project, out);
+    const client = try Session.from(init, project, args.*);
+    defer client.close();
+    const shared = try client.shared();
+    const responding = cmd == .review or cmd == .request or cmd == .reply;
+    const reviewer = if (responding and !shared) try args.once("--reviewer") else null;
+    const section = if (cmd == .request) "Changes" else if (responding) try args.once("--section") orelse "Evidence" else null;
+    const input = if (responding) try Input.parse(args) orelse return error.InvalidInput else null;
+    const expected = if (cmd == .accept) try args.recordType() else null;
+    const into = if (cmd == .accept and !shared) try args.once("--into") else null;
+    const preview_only = into != null and args.remove("--preview") != null;
+    const revision = if (cmd == .accept or cmd == .request) try args.once("--revision") else null;
+    if (revision) |rev| if (!Record.validRevision(rev)) return error.InvalidInput;
+    if (into != null and preview_only == (revision != null)) return error.InvalidInput;
+    const reason = if (cmd == .dismiss or cmd == .withdraw) try args.once("--message") else null;
+    const ref = try args.one();
+    if ((cmd == .accept or cmd == .request) and into == null) {
+        if (revision != null or !try isSuggestion(init, project, ref)) {
+            if (reviewer != null or expected != null) return error.InvalidInput;
+            const guard = lorebin.commands.revision(revision);
+            const result = try client.mutate(if (cmd == .accept)
+                .{ .accept_work = .{ .id = ref, .revision = guard } }
+            else
+                .{ .request_changes = .{ .id = ref, .revision = guard, .message = try input.?.read(init, project) } });
+            return out.saved(result.record.?);
+        }
+    }
+    if (shared) {
+        const result = if (cmd == .history)
+            try client.query(.{ .events = .{ .id = ref } })
+        else
+            try client.mutate(switch (cmd) {
+                .accept => .{ .accept = .{ .id = ref, .kind = expected } },
+                .dismiss => .{ .dismiss = .{ .id = ref, .message = reason } },
+                .withdraw => .{ .withdraw = .{ .id = ref, .message = reason } },
+                inline .review, .request, .reply => |event| @unionInit(lorebin.Command, @tagName(event), .{
+                    .id = ref,
+                    .message = try input.?.read(init, project),
+                    .section = section,
+                }),
+                else => return error.InvalidInput,
+            });
+        if (cmd == .history) {
+            if (out.json) return out.result(.{ .id = result.id, .history = result.history, .status = result.suggestions[0].status, .record_id = result.suggestions[0].record });
+            for (result.history) |event| try out.term.writer.print("{s}  {s}  {s}\n", .{ event.event, event.actor, event.message orelse "" });
+            return;
+        }
+        if (result.record) |rec| return out.saved(rec);
+        if (out.json) return out.result(.{ .id = result.id });
+        return out.printId(result.id.?);
+    }
+    switch (cmd) {
+        .history => {
+            const r = try checkout.registry(init, project, false);
+            defer r.close();
+            const item, const entries = try Suggestion.withHistory(r, here, ref);
+            if (out.json) return out.result(.{
+                .id = item.id,
+                .title = item.title,
+                .type = item.type,
+                .state = Record.State{ .suggested = item.state },
+                .box = item.state.boxFor(here),
+                .sender = item.state.sender,
+                .sender_name = item.sender_name,
+                .recipient = item.state.recipient,
+                .source = item.source,
+                .status = item.state.status,
+                .record_id = item.state.record_id,
+                .history = entries,
+            });
+            var list = out.list();
+            try list.suggestionDetails(project, item, try item.asRecord(project), .history);
+            return list.history(entries);
+        },
+        .review, .request, .reply => {
+            const body = try input.?.read(init, project);
+            const r = try checkout.registry(init, project, true);
+            defer r.close();
+            const event: Suggestion.Event = switch (cmd) {
+                .review => .review,
+                .request => .changes_requested,
+                .reply => .follow_up,
+                else => unreachable,
+            };
+            const result = try Suggestion.respond(r, project, ref, event, .{
+                .section = section.?,
+                .reviewer = reviewer,
+                .text = body,
+            });
+            return if (out.json) out.result(result.view(here)) else out.printId(result.id);
+        },
+        .accept, .dismiss, .withdraw => {},
+        .list, .process => unreachable,
+    }
+    const r = try checkout.registry(init, project, !preview_only);
+    defer r.close();
+    if (preview_only) {
+        const item = try Suggestion.get(r, here, .inbox, ref);
+        if (item.state.status != .pending) return error.NotPending;
+        try item.checkType(expected);
+        const record = try project.read(try project.resolve(into.?));
+        const preview = try item.preview(r, project, record);
+        if (out.json) return out.result(preview);
+        var list = out.list();
+        try list.record(preview.record);
+        try list.field("Checkout", preview.root);
+        if (preview.branch) |branch| try list.field("Branch", branch);
+        if (preview.commit) |commit| try list.idField("Commit", commit);
+        try list.idField("Revision", preview.revision);
+        try out.term.writer.writeAll("\nSuggested addition to ");
+        try terminal.line(out.term, .bold, "{s}", .{record.summary.path});
+        return out.term.writer.writeAll(preview.text);
+    }
+    const box: Suggestion.Box = if (cmd == .withdraw) .outbox else .inbox;
+    const id = if (Project.isSuggestionId(ref)) ref else (try Suggestion.get(r, here, box, ref)).id;
+    const target: ?Suggestion.Target = if (into) |name| .{ .id = try project.resolve(name), .revision = revision.? } else null;
+    const result = if (cmd == .accept)
+        try Suggestion.accept(r, client.state, id, .{ .actor = client.actor, .expected = expected, .into = target })
+    else
+        try Suggestion.finish(r, project, id, box, reason);
+    if (out.json) return out.result(result.view(here));
+    try out.printId(if (cmd == .accept) result.state.record_id.? else result.id);
 }

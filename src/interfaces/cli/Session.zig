@@ -1,16 +1,42 @@
-const checkout = @import("checkout.zig");
 const lorebin = @import("lorebin");
 const Session = @This();
 const std = @import("std");
+const mem = std.mem;
 const State = lorebin.storage.State;
-const commands = @import("commands.zig");
 const Project = lorebin.storage.Project;
 const Registry = lorebin.storage.Registry;
+const Suggestion = lorebin.storage.Suggestion;
 const Record = lorebin.Record;
 const Output = @import("Output.zig");
+const diagnostic = Output.diagnostic;
+const arguments = @import("arguments.zig");
+const checkout = arguments.checkout;
+const commands = arguments.commands;
+const eq = arguments.eq;
 const Drafts = lorebin.storage.Drafts;
 const Policy = lorebin.storage.Policy;
 const Str = []const u8;
+
+pub const Item = union(enum) { record: Str, suggestion: Suggestion };
+
+pub fn resolveItem(project: Project, registry: ?Registry, target: Project.Reference) !Item {
+    const ref = target.ref;
+    if (target.project) |id| {
+        if (!eq(project.id, id)) return error.ExternalEdit;
+        return .{ .record = try project.resolve(ref) };
+    }
+    const id = project.resolve(ref) catch |err| if (err == error.MissingRecord) null else return err;
+    const suggestion = if (!Project.isId(ref) and registry != null)
+        Suggestion.get(registry.?, project.id, null, ref) catch |err| if (err == error.NoSuggestion) null else return err
+    else
+        null;
+    if (suggestion) |item| {
+        if (id == null) return .{ .suggestion = item };
+        diagnostic(.red, "Multiple items match '{s}'. Use the full ID or PROJECT/ID for a record.", .{ref});
+        return error.Ambiguous;
+    }
+    return .{ .record = id orelse return error.MissingItem };
+}
 
 init: std.process.Init,
 state: State,
@@ -21,6 +47,10 @@ pub fn open(init: std.process.Init, project: Project, agent: ?Str, key: ?Str) !S
     const actor = agent orelse init.environ_map.get("LOREBIN_AGENT") orelse init.environ_map.get("USER") orelse "local";
     try Policy.validateName(actor);
     return .{ .init = init, .state = try State.open(project), .actor = actor, .key = key };
+}
+
+pub fn from(init: std.process.Init, project: Project, args: arguments.Args) !Session {
+    return open(init, project, args.agent, args.key);
 }
 
 pub fn close(c: Session) void {
@@ -74,9 +104,7 @@ pub fn queryForOutput(c: Session, out: Output, request: lorebin.Query) !lorebin.
     return c.query(selection);
 }
 
-pub const Publication = Drafts.Publication;
-
-pub fn publish(c: Session, out: Output, publication: Publication, draft: bool) !void {
+pub fn publish(c: Session, out: Output, publication: Drafts.Publication, draft: bool) !void {
     if (draft) {
         const saved = try Drafts.save(c.state, publication);
         if (out.json) return out.result(saved);
@@ -92,14 +120,13 @@ pub fn publish(c: Session, out: Output, publication: Publication, draft: bool) !
         for (rec.properties) |prop| {
             if (eq(prop.key, "TYPE") or eq(prop.key, "CREATED") or eq(prop.key, "UPDATED") or eq(prop.key, "STATUS") or eq(prop.key, "SLUG")) continue;
             if (eq(prop.key, "SOURCE")) {
-                if (source != null or std.mem.findScalar(u8, prop.value, ',') != null) return error.InvalidInput;
+                if (source != null or mem.findScalar(u8, prop.value, ',') != null) return error.InvalidInput;
                 source = prop.value;
             } else try properties.writer.print("- {s}: {s}\n", .{ prop.key, prop.value });
         }
-        const start = @intFromPtr(rec.sections[0].text.ptr) - @intFromPtr(rec.text.ptr);
         const registry = try checkout.registry(c.init, p, true);
         defer registry.close();
-        const item = try lorebin.storage.Suggestion.send(registry, p, .{ .id = try s.id("s-"), .state = .{ .sender = here, .recipient = here }, .type = rec.summary.type, .source = source, .title = rec.summary.title, .properties = properties.written(), .body = std.mem.trim(u8, rec.text[start..], "\r\n") }, false);
+        const item = try Suggestion.send(registry, p, .{ .id = try s.id("s-"), .state = .{ .sender = here, .recipient = here }, .type = rec.summary.type, .source = source, .title = rec.summary.title, .properties = properties.written(), .body = mem.trim(u8, rec.text[rec.bodyOffset()..], "\r\n") }, false);
         if (out.json) return out.result(item.view(here));
         return out.printId(item.id);
     }
@@ -109,11 +136,27 @@ pub fn publish(c: Session, out: Output, publication: Publication, draft: bool) !
     try out.printId(result.id.?);
 }
 
-pub fn draftId(c: Session, prefix: Str) !?Str {
+fn draftId(c: Session, prefix: Str) !?Str {
     return Drafts.resolve(c.state, prefix) catch |err| {
-        if (err == error.Ambiguous) @import("terminal.zig").diagnostic(.red, "Multiple drafts match '{s}'. Use the full ID.", .{prefix});
+        if (err == error.Ambiguous) diagnostic(.red, "Multiple drafts match '{s}'. Use the full ID.", .{prefix});
         return err;
     };
+}
+
+pub fn sessionItemId(c: Session, ref: Str, partial: bool) !?Str {
+    const draft = mem.startsWith(u8, ref, "d-");
+    if (!draft and !try c.shared()) return null;
+    if (!partial) return ref;
+    const id = if (draft) try c.draftId(ref) orelse return null else ref;
+    const p = c.state.project;
+    const reg = Registry.openLocal(c.init, p);
+    defer if (reg) |registry| registry.close();
+    if (resolveItem(p, reg, .{ .ref = ref })) |_| {
+        if (!draft) return null;
+        diagnostic(.red, "Multiple items match '{s}'. Use the full ID.", .{ref});
+        return error.Ambiguous;
+    } else |err| if (err != error.MissingItem) return err;
+    return id;
 }
 
 pub fn workOwner(start: std.process.Init, project: Project, id: Str) !?Str {
@@ -133,18 +176,6 @@ pub fn draftData(c: Session, id: Str) !Drafts.Data {
     return Drafts.load(c.state, id);
 }
 
-pub fn listDrafts(c: Session, out: Output, limit: ?usize) !void {
-    const s = c.state;
-    if (!out.json and !out.quiet) {
-        var overview: lorebin.Overview = .{};
-        try overview.addDrafts(s, c.init, .{ .limit = limit });
-        return @import("OverviewOutput.zig").printRows(overview, out);
-    }
-    const items = try Drafts.list(s, limit);
-    if (out.json) return out.result(items);
-    for (items) |item| try out.printId(item.id);
-}
-
 pub fn drafts(c: Session, out: Output, cmd: commands.Draft, id: Str, title: ?Str, message: ?Str, suggest: bool) !void {
     const data = try c.draftData(id);
     switch (cmd) {
@@ -160,10 +191,6 @@ pub fn drafts(c: Session, out: Output, cmd: commands.Draft, id: Str, title: ?Str
     }
     if (out.json) return out.result(.{ .id = id });
     return out.printId(id);
-}
-
-fn eq(a: Str, b: Str) bool {
-    return std.mem.eql(u8, a, b);
 }
 
 pub fn policy(c: Session, out: Output, cmd: commands.Policy, name: ?Str, value: ?Str, rule: Policy.Delegation) !void {

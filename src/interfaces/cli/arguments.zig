@@ -1,21 +1,327 @@
-const checkout = @import("checkout.zig");
 const lorebin = @import("lorebin");
-const Session = @import("Session.zig");
-const commands = @import("commands.zig");
 const std = @import("std");
 const mem = std.mem;
 const Io = std.Io;
-const terminal = @import("terminal.zig");
-const diagnostic = terminal.diagnostic;
+const Output = @import("Output.zig");
+const diagnostic = Output.diagnostic;
 const Project = lorebin.storage.Project;
 const Registry = lorebin.storage.Registry;
 const Record = lorebin.Record;
-const Search = @import("Search.zig");
-const Output = @import("Output.zig");
+const evidence = lorebin.storage.evidence;
+const graph = lorebin.search.graph;
 const model = Record.model;
-const help = @import("help.zig");
-const Command = commands.Command;
 const Str = []const u8;
+
+pub const commands = struct {
+    pub const Task = enum { list, claim, renew, report, release, finish, reopen };
+    pub const Show = enum { item, handoff, history, references, evidence, trace };
+    pub const Suggestion = enum { list, history, review, request, reply, accept, dismiss, withdraw, process };
+    pub const Draft = enum { list, edit, submit, discard };
+    pub const Project = enum { show, init, status, list, join, leave, connections, connect, disconnect, scope, discover, prefer, forget, fork };
+    pub const Policy = enum { show, set, grant, revoke };
+
+    pub const Command = union(enum) {
+        add,
+        recall,
+        list: enum { overview, records },
+        show: Show,
+        edit,
+        remove,
+        link,
+        unlink,
+        resolve,
+        timeline,
+        task: Task,
+        suggestion: Suggestion,
+        draft: Draft,
+        project: commands.Project,
+        policy: Policy,
+        serve,
+        sync,
+        doctor,
+        review,
+        query,
+        skill,
+        completion,
+        help,
+        version,
+
+        pub fn path(cmd: commands.Command) Str {
+            return switch (cmd) {
+                .task => |action| @tagName(action),
+                .suggestion => |action| @tagName(action),
+                .version => "--version",
+                else => @tagName(cmd),
+            };
+        }
+    };
+
+    pub const public_commands: []const commands.Command = &.{
+        .add,
+        .{ .list = .overview },
+        .{ .show = .item },
+        .edit,
+        .link,
+        .unlink,
+        .remove,
+        .recall,
+        .{ .suggestion = .accept },
+        .{ .suggestion = .dismiss },
+        .review,
+        .{ .draft = .submit },
+        .{ .task = .claim },
+        .{ .task = .report },
+        .{ .task = .finish },
+        .{ .task = .reopen },
+        .resolve,
+        .timeline,
+        .{ .project = .show },
+        .{ .policy = .show },
+        .serve,
+        .sync,
+        .doctor,
+        .query,
+        .skill,
+        .completion,
+        .help,
+    };
+
+    pub fn parse(name: Str) ?commands.Command {
+        for (public_commands) |cmd| if (mem.eql(u8, cmd.path(), name)) return cmd;
+        return null;
+    }
+
+    pub fn choices(comptime E: type, comptime separator: Str) Str {
+        return choicesExcept(E, separator, null);
+    }
+
+    pub fn choicesExcept(comptime E: type, comptime separator: Str, comptime excluded: ?E) Str {
+        comptime var result: Str = "";
+        inline for (std.enums.values(E)) |value| {
+            if (value != excluded) result = result ++ (if (result.len == 0) "" else separator) ++ @tagName(value);
+        }
+        return result;
+    }
+
+    pub const short_flags = [_]struct { Str, Str }{
+        .{ "-h", "--help" },
+        .{ "-v", "--version" },
+        .{ "-a", "--append" },
+        .{ "-n", "--limit" },
+        .{ "-m", "--message" },
+        .{ "-r", "--reverse" },
+        .{ "-b", "--brief" },
+        .{ "-f", "--file" },
+        .{ "-t", "--type" },
+    };
+
+    pub fn longFlag(arg: Str) Str {
+        for (short_flags) |flag| if (mem.eql(u8, arg, flag[0])) return flag[1];
+        return arg;
+    }
+
+    pub const Shell = enum { bash, zsh, fish };
+    pub const TaskStatus = enum { open, closed };
+
+    pub const creation_links = [_]Record.LinkField{
+        .SOURCE, .@"BASED-ON", .@"DERIVED-FROM", .EXTENDS, .REQUIRES,
+    };
+};
+
+pub const Command = commands.Command;
+pub const SearchView = enum { normal, brief, titles, full };
+pub const ShowView = enum {
+    brief,
+    full,
+
+    pub fn usage(view: ShowView) Str {
+        return switch (view) {
+            inline else => |v| "show ID --" ++ @tagName(v),
+        };
+    }
+};
+
+pub const checkout = struct {
+    pub fn open(init: std.process.Init, root: ?Str, create: bool) !Project {
+        return Project.openWith(init.arena.allocator(), init.io, root, create, lorebin.http.access(init.environ_map));
+    }
+
+    pub fn openUnchecked(init: std.process.Init, root: ?Str, create: bool) !Project {
+        var project = try Project.openUnchecked(init.arena.allocator(), init.io, root, create);
+        project.access = lorebin.http.access(init.environ_map);
+        return project;
+    }
+
+    pub fn registry(init: std.process.Init, project: ?Project, writable: bool) !Registry {
+        return Registry.open(init, project, writable, lorebin.http.access(init.environ_map));
+    }
+};
+
+pub const access = struct {
+    const Map = std.process.Environ.Map;
+
+    pub const Write = enum {
+        add,
+        @"add.draft",
+        @"add.inbox",
+        @"add.to",
+        edit,
+        @"edit.draft",
+        link,
+        unlink,
+        remove,
+        claim,
+        @"claim.renew",
+        @"claim.release",
+        report,
+        finish,
+        reopen,
+        accept,
+        @"accept.automatic",
+        dismiss,
+        @"dismiss.withdraw",
+        review,
+        @"review.request",
+        @"review.reply",
+        @"timeline.plan",
+        @"timeline.start",
+        @"timeline.complete",
+        @"timeline.cancel",
+        @"timeline.assess",
+        @"timeline.hold",
+        @"timeline.release",
+        @"timeline.withdraw",
+        @"timeline.verify",
+        @"project.init",
+        @"project.join",
+        @"project.leave",
+        @"project.connect",
+        @"project.disconnect",
+        @"project.scope",
+        @"project.discover",
+        @"project.prefer",
+        @"project.forget",
+        @"project.fork",
+        @"policy.set",
+        @"policy.grant",
+        @"policy.revoke",
+        @"draft.submit",
+        @"draft.discard",
+        @"skill.setup",
+        @"skill.remove",
+        serve,
+        sync,
+        @"sync.upgrade",
+
+        pub fn revision(op: Write) bool {
+            if (mem.startsWith(u8, @tagName(op), "timeline.")) return true;
+            return switch (op) {
+                .edit, .@"edit.draft", .link, .unlink, .remove, .reopen, .finish => true,
+                else => false,
+            };
+        }
+
+        pub fn requestId(op: Write) bool {
+            return switch (op) {
+                .claim, .@"claim.renew", .@"claim.release", .report, .finish, .reopen => true,
+                else => false,
+            };
+        }
+    };
+
+    pub fn modes(arena: mem.Allocator, command: Str) ![]const Write {
+        var names: std.ArrayList(Write) = .empty;
+        for (std.enums.values(Write)) |op| {
+            if (mem.eql(u8, mem.sliceTo(@tagName(op), '.'), command)) try names.append(arena, op);
+        }
+        return names.items;
+    }
+
+    fn authorize(env: *const Map, op: Write) !void {
+        if (Project.readOnlyEnv(env)) return error.ReadOnly;
+        const list = env.get("LOREBIN_ALLOW_WRITES") orelse return;
+        var it = mem.splitScalar(u8, list, ',');
+        while (it.next()) |item| if (mem.eql(u8, mem.trim(u8, item, " \t"), @tagName(op))) return;
+        return error.UnauthorizedOperation;
+    }
+
+    fn operation(args: Args) ?Write {
+        const dry = args.flagIndex("--dry-run") != null;
+        return switch (args.topic) {
+            .version, .help, .review, .completion, .recall, .list, .show, .resolve, .doctor, .query => null,
+            .skill => if (dry) null else if (args.flagIndex("--setup") != null) .@"skill.setup" else if (args.flagIndex("--remove") != null) .@"skill.remove" else null,
+            .add => if (args.flagIndex("--to") != null) .@"add.to" else if (args.flagIndex("--inbox") != null) .@"add.inbox" else if (args.flagIndex("--draft") != null) .@"add.draft" else .add,
+            .edit => if (args.flagIndex("--draft") != null) .@"edit.draft" else .edit,
+            inline .link, .unlink, .remove => |_, tag| if (dry) null else @field(Write, @tagName(tag)),
+            .project => |op| switch (op) {
+                .show, .status, .list, .connections => null,
+                .scope => if (args.values.items.len == 0) null else .@"project.scope",
+                inline else => |v| @field(Write, "project." ++ @tagName(v)),
+            },
+            .task => |op| switch (op) {
+                .list => null,
+                .renew => .@"claim.renew",
+                .release => .@"claim.release",
+                inline else => |v| @field(Write, @tagName(v)),
+            },
+            .suggestion => |op| switch (op) {
+                .list, .history => null,
+                .accept => if (args.flagIndex("--into") != null and args.flagIndex("--preview") != null) null else .accept,
+                .process => if (dry) null else .@"accept.automatic",
+                .request => .@"review.request",
+                .reply => .@"review.reply",
+                .withdraw => .@"dismiss.withdraw",
+                inline else => |v| @field(Write, @tagName(v)),
+            },
+            .draft => |op| switch (op) {
+                .list => null,
+                .edit => unreachable,
+                inline else => |v| @field(Write, "draft." ++ @tagName(v)),
+            },
+            .policy => |op| switch (op) {
+                .show => null,
+                inline else => |v| @field(Write, "policy." ++ @tagName(v)),
+            },
+            .timeline => blk: {
+                if (args.flagIndex("--verify") != null) break :blk .@"timeline.verify";
+                inline for (std.enums.values(@FieldType(Record.Timeline.Change, "operation"))) |op| {
+                    if (args.flagIndex("--" ++ @tagName(op)) != null) break :blk @field(Write, "timeline." ++ @tagName(op));
+                }
+                break :blk null;
+            },
+            .sync => if (args.flagIndex("--upgrade") == null) .sync else if (dry) null else .@"sync.upgrade",
+            .serve => .serve,
+        };
+    }
+
+    pub fn check(env: *Map, args: Args) !void {
+        const restricted = env.get("LOREBIN_ALLOW_WRITES") != null;
+        const name = operation(args) orelse {
+            if (restricted) try env.put("LOREBIN_OBSERVE", "1");
+            return;
+        };
+        try authorize(env, name);
+        if (!restricted) return;
+        if (name.requestId() and (args.key == null or args.key.?.len == 0)) return error.RequestIdRequired;
+        if (name.revision() and args.flagIndex("--revision") == null) return error.RevisionRequired;
+    }
+
+    pub fn actions(init: std.process.Init, original: lorebin.Eligibility.Actions) !lorebin.Eligibility.Actions {
+        const env = init.environ_map;
+        if (!Project.readOnlyEnv(env) and env.get("LOREBIN_ALLOW_WRITES") == null) return original;
+        var result: lorebin.Eligibility.Actions = .{ .blocked_actions = original.blocked_actions };
+        for (original.available_actions) |action| {
+            const op: Write = switch (action) {
+                .renew => .@"claim.renew",
+                .release => .@"claim.release",
+                .request_changes => .@"review.request",
+                inline else => |v| @field(Write, @tagName(v)),
+            };
+            try result.add(init.arena.allocator(), action, if (authorize(env, op)) null else |err| @errorName(err));
+        }
+        return result;
+    }
+};
 
 pub fn invalid(comptime fmt: Str, values: anytype) error{UsageError} {
     diagnostic(.red, fmt, values);
@@ -42,10 +348,6 @@ pub const Args = struct {
             values.appendAssumeCapacity(if (flag_end == null) commands.longFlag(arg) else arg);
         }
         return .{ .values = values, .flag_end = flag_end orelse values.items.len };
-    }
-
-    pub fn session(args: Args, start: std.process.Init, p: Project) !Session {
-        return Session.open(start, p, args.agent, args.key);
     }
 
     pub fn take(args: *Args) Str {
@@ -103,9 +405,9 @@ pub const Args = struct {
         return if (unlimited or out.json or out.quiet) null else 15;
     }
 
-    pub fn showView(args: *Args) !?help.ShowView {
-        var view: ?help.ShowView = null;
-        inline for (std.enums.values(help.ShowView)) |mode| {
+    pub fn showView(args: *Args) !?ShowView {
+        var view: ?ShowView = null;
+        inline for (std.enums.values(ShowView)) |mode| {
             const flag = "--" ++ @tagName(mode);
             if (args.remove(flag) != null) {
                 if (view != null or args.flagIndex(flag) != null) return invalid("Choose one view for 'show'.", .{});
@@ -155,7 +457,7 @@ pub const Args = struct {
                 const flag = "--" ++ @tagName(item);
                 if (args.remove(flag) != null) {
                     if (selected != null or args.flagIndex(flag) != null) {
-                        if (T == Search.View) return invalid("Choose one of --brief, --titles or --full.", .{});
+                        if (T == SearchView) return invalid("Choose one of --brief, --titles or --full.", .{});
                         return invalid("Choose one action for '{s}'.", .{args.verb});
                     }
                     selected = item;
@@ -196,6 +498,11 @@ pub const Args = struct {
     }
 };
 
+pub fn readStdin(arena: mem.Allocator, io: Io) !Str {
+    var reader = Io.File.stdin().readerStreaming(io, &.{});
+    return reader.interface.allocRemaining(arena, .unlimited);
+}
+
 pub fn recordPath(arena: mem.Allocator, path: Str) !Str {
     if (Io.Dir.path.sep == '/') return path;
     return mem.replaceOwned(u8, arena, path, Io.Dir.path.sep_str, "/");
@@ -232,3 +539,174 @@ pub fn currentConditions(args: *Args, arena: mem.Allocator) ![]const model.Condi
     }
     return conditions.items;
 }
+
+pub fn comparisonOptions(arena: mem.Allocator, args: *Args) !evidence.Options {
+    var options: evidence.Options = .{};
+    inline for (.{ "tool", "dependency" }) |kind| {
+        const values = if (comptime eq(kind, "tool")) &options.tools else &options.dependencies;
+        while (try args.option("--" ++ kind)) |pair| {
+            const name, const value = evidence.version(pair) catch return invalid("Use --{s} NAME=VERSION.", .{kind});
+            if (try values.fetchPut(arena, name, value) != null) return invalid("Supply only one --{s} version for {s}.", .{ kind, name });
+        }
+    }
+    return options;
+}
+
+pub fn readContext(init: std.process.Init, project: Project, args: *Args) !graph.Context {
+    const arena = project.arena;
+    const comparison = try comparisonOptions(arena, args);
+    var context: std.ArrayList(model.Condition) = .empty;
+    while (try args.option("--context")) |value| try model.Condition.add(&context, arena, value);
+    return .{ .project = project, .env = init.environ_map, .conditions = context.items, .comparison = comparison };
+}
+
+pub fn versionContext(context: graph.Context) !graph.Context {
+    const arena = context.project.arena;
+    var conditions: std.ArrayList(model.Condition) = .empty;
+    try conditions.appendSlice(arena, context.conditions);
+    inline for (.{ "tools", "dependencies" }, .{ "tool.", "dependency." }) |field, prefix| {
+        var it = @field(context.comparison, field).iterator();
+        while (it.next()) |pair| {
+            const name = try mem.concat(arena, u8, &.{ prefix, pair.key_ptr.* });
+            if (!model.validName(name)) continue;
+            for (conditions.items) |c| if (eq(c.name, name)) return error.InvalidInput;
+            try conditions.append(arena, .{ .name = name, .value = pair.value_ptr.* });
+        }
+    }
+    var result = context;
+    result.conditions = conditions.items;
+    return result;
+}
+
+pub const input = struct {
+    pub fn openEditor(init: std.process.Init, p: Project, initial: Str) !Str {
+        const arena = p.arena;
+        const visual = init.environ_map.get("VISUAL") orelse "";
+        const command = if (visual.len != 0) visual else init.environ_map.get("EDITOR") orelse return error.NoEditor;
+        var parts = try std.process.Args.IteratorGeneral(.{ .single_quotes = true }).init(arena, command);
+        defer parts.deinit();
+        var argv: std.ArrayList(Str) = .empty;
+        while (parts.next()) |arg| try argv.append(arena, arg);
+        if (argv.items.len == 0) return error.NoEditor;
+        const cache = try p.meta.createDirPathOpen(p.io, "cache", .{ .open_options = .{ .follow_symlinks = false } });
+        defer cache.close(p.io);
+        const name = try arena.print("edit-{s}.md", .{try Project.newId(arena, p.io)});
+        const file = try cache.createFile(p.io, name, .{
+            .exclusive = true,
+            .permissions = if (@hasDecl(Io.File.Permissions, "fromMode")) .fromMode(0o600) else .default_file,
+        });
+        defer cache.deleteFile(p.io, name) catch {};
+        {
+            defer file.close(p.io);
+            try file.writeStreamingAll(p.io, initial);
+        }
+        try argv.append(arena, try cache.realPathFileAlloc(p.io, name, arena));
+        var child = std.process.spawn(p.io, .{ .argv = argv.items, .stdout = .{ .file = .stderr() } }) catch return error.EditorFailed;
+        if (!(try child.wait(p.io)).success()) return error.EditorFailed;
+        const edited = try cache.openFile(p.io, name, .{ .follow_symlinks = false });
+        defer edited.close(p.io);
+        var reader = edited.readerStreaming(p.io, &.{});
+        return checkedBody(try reader.interface.allocRemaining(arena, .unlimited));
+    }
+
+    fn checkedBody(body: Str) !Str {
+        if (mem.trim(u8, body, " \t\r\n").len == 0 or !std.unicode.utf8ValidateSlice(body)) return error.InvalidInput;
+        return body;
+    }
+
+    pub const Input = union(enum) {
+        message: Str,
+        stdin,
+        editor,
+
+        pub fn withEditor(args: *Args) !?Input {
+            return if (args.remove("--edit") != null) .editor else parse(args);
+        }
+
+        pub fn parse(args: *Args) !?Input {
+            if (args.remove("--stdin") != null) return .stdin;
+            const message = try args.optionValue("--message") orelse return null;
+            return .{ .message = try checkedBody(message) };
+        }
+
+        pub fn read(src: Input, init: std.process.Init, project: Project) !Str {
+            return switch (src) {
+                .editor => openEditor(init, project, ""),
+                .message => |m| m,
+                .stdin => checkedBody(try readStdin(project.arena, project.io)),
+            };
+        }
+    };
+
+    pub fn checkedItem(value: Str) !Str {
+        if (!Record.validListItem(value)) return error.InvalidInput;
+        return value;
+    }
+
+    pub fn captureVerification(init: std.process.Init, args: *Args, project: Project) !evidence.Capture {
+        const when = try args.option("--verified") orelse return .{};
+        if (evidence.validDate(when)) return .{ .date = when };
+        if (!eq(when, "now")) return error.InvalidInput;
+        return captureNow(init, args, project);
+    }
+
+    pub fn captureNow(init: std.process.Init, args: *Args, project: Project) !evidence.Capture {
+        var supplied = Io.Writer.Allocating.init(project.arena);
+        var inputs: std.ArrayList(Str) = .empty;
+        inline for (.{ "tool", "dependency", "input" }) |kind| {
+            while (try args.option("--" ++ kind)) |value| {
+                var item = value;
+                if (comptime eq(kind, "input")) {
+                    if (mem.find(u8, value, "<!--") != null) return error.InvalidInput;
+                    item = evidence.relativePath(try recordPath(project.arena, value)) orelse return error.InvalidInput;
+                    try inputs.append(project.arena, item);
+                } else {
+                    _ = try evidence.version(value);
+                }
+                try supplied.writer.print("\n- Supplied " ++ kind ++ ": {s}", .{item});
+            }
+        }
+        return evidence.Capture.now(project, init.environ_map, supplied.written(), inputs.items);
+    }
+
+    pub const attributes = [_]struct { Str, Str }{
+        .{ "subject", "SUBJECT" }, .{ "context", "CONTEXT" },
+        .{ "data", "DATA" },       .{ "command", "COMMAND" },
+    };
+
+    pub fn writeAttributes(args: *Args, arena: mem.Allocator, writer: *Io.Writer, kind: Record.Kind) !void {
+        const unit = try args.once("--unit");
+        if (args.flagIndex("--metric") != null) {
+            if (kind != .note) return invalid("--metric requires --type note. Use --data for other structured information.", .{});
+            if (args.flagIndex("--data") != null) return invalid("Supply --data or --metric.", .{});
+            var obj: std.json.ObjectMap = .empty;
+            while (try args.option("--metric")) |pair| {
+                const field = try model.Condition.parse(pair);
+                const number = std.fmt.parseFloat(f64, field.value) catch return error.InvalidInput;
+                if (!std.math.isFinite(number)) return invalid("Use --metric NAME=NUMBER with a finite number.", .{});
+                const entry = try obj.getOrPut(arena, field.name);
+                if (entry.found_existing) return invalid("Duplicate metric {s}.", .{field.name});
+                const value: std.json.Value = if (std.fmt.parseInt(i64, field.value, 10)) |i| .{ .integer = i } else |_| .{ .float = number };
+                entry.value_ptr.* = if (unit) |u| blk: {
+                    var quantity: std.json.ObjectMap = .empty;
+                    try quantity.put(arena, "value", value);
+                    try quantity.put(arena, "unit", .{ .string = try checkedItem(u) });
+                    break :blk .{ .object = quantity };
+                } else value;
+            }
+            try writer.print("- DATA: {s}\n", .{try std.json.Stringify.valueAlloc(arena, std.json.Value{ .object = obj }, .{})});
+        } else if (unit != null) return invalid("Supply --unit with --metric.", .{});
+        inline for (attributes) |attribute| {
+            const name, const key = attribute;
+            while (try args.option("--" ++ name)) |value| {
+                const text = if (comptime eq(key, "DATA")) (try model.Data.parse(arena, value)).bytes else try attributeValue(value);
+                try writer.print("- " ++ key ++ ": {s}\n", .{text});
+            }
+        }
+    }
+
+    pub fn attributeValue(text: Str) !Str {
+        if (mem.find(u8, text, "<!--") != null or mem.findAny(u8, text, "\r\n\x00") != null) return error.InvalidInput;
+        return text;
+    }
+};
