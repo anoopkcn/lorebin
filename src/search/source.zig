@@ -105,6 +105,7 @@ pub const Scan = struct {
 
     pub fn finish(ref: *Scan, project: Project) ![]const Hit {
         try scanDirectory(project, ref, try visibleFiles(project), project.root, "");
+        try scanAttachments(project, ref);
         mem.sort(Hit, ref.hits.items, {}, Hit.before);
         return ref.hits.items;
     }
@@ -211,12 +212,28 @@ const DirectoryBatch = struct {
     paths: [256]Str,
 };
 
+const records_prefix = ".lorebin" ++ Io.Dir.path.sep_str ++ "records" ++ Io.Dir.path.sep_str;
+
+fn scanAttachments(project: Project, ref: *Scan) !void {
+    const records = project.records orelse return;
+    for (try project.ids()) |id| {
+        if (mem.eql(u8, id, ref.id)) continue;
+        const dir = records.openDir(project.io, id, .{ .iterate = true, .follow_symlinks = false }) catch |err| switch (err) {
+            error.FileNotFound => continue,
+            else => return err,
+        };
+        defer dir.close(project.io);
+        try scanDirectory(project, ref, null, dir, try project.arena.print(records_prefix ++ "{s}", .{id}));
+    }
+}
+
 fn scanDirectory(project: Project, ref: *Scan, visible: ?Visible, dir: Io.Dir, prefix: Str) !void {
     const io = project.io;
     const batch = try std.heap.page_allocator.create(DirectoryBatch);
     defer std.heap.page_allocator.destroy(batch);
     var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
     defer scratch.deinit();
+    const in_record = prefix.len == records_prefix.len + Project.id_len and mem.startsWith(u8, prefix, records_prefix);
     var reader = Io.Dir.Reader.init(dir, &batch.buffer);
     while (true) {
         const n = try reader.read(io, &batch.entries);
@@ -229,6 +246,7 @@ fn scanDirectory(project: Project, ref: *Scan, visible: ?Visible, dir: Io.Dir, p
             const path = if (prefix.len == 0) entry.name else try Io.Dir.path.join(scratch.allocator(), &.{ prefix, entry.name });
             if (entry.kind == .file) {
                 if (visible) |v| if (!v.files.contains(path)) continue;
+                if (in_record and mem.eql(u8, entry.name, "RECORD.md")) continue;
                 batch.paths[count] = path;
                 count += 1;
             } else {

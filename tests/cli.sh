@@ -2414,6 +2414,18 @@ mkdir -p removal/project
     expect_error 2 --root project remove throwaway
     grep -Fq notes.md err
     printf 'See p-0000000000000000/%s\n' "$task" >project/notes.md
+    mkdir "project/.lorebin/records/$note/scripts"
+    printf '#!/bin/sh\ncat ../../%s/evidence.txt\n' "$task" >"project/.lorebin/records/$note/scripts/plot.sh"
+    printf '%s\n' "$task" >"project/.lorebin/records/$task/own.txt"
+    code=0
+    run_in_checkout remove "$task" --dry-run --json >preview || code=$?
+    test "$code" = 2
+    jq -e --arg path ".lorebin/records/$note/scripts/plot.sh" '.result.references == [{id:null,path:$path,line:2}]' preview >/dev/null
+    run_in_checkout show "$task" --references --json | jq -e --arg path ".lorebin/records/$note/scripts/plot.sh" '
+        [.result[] | select(.path == $path)] | length == 1' >/dev/null
+    expect_error 2 --root project remove "$task"
+    grep -Fq scripts/plot.sh err
+    rm -r "project/.lorebin/records/$note/scripts" "project/.lorebin/records/$task/own.txt"
     expect_error 2 --root project remove throwaway
     grep -Fq evidence.txt err
     mv "project/.lorebin/records/$task/evidence.txt" evidence.txt

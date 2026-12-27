@@ -939,7 +939,7 @@ pub fn command(cmd: Command) Page {
             .{ "--revision HASH", "Read an exact record revision" },
             .{ "--format markdown", "Print the stored Markdown" },
             .{ "--history", "List revisions, claims or suggestion events" },
-            .{ "--references", "Find mentions in records and source files" },
+            .{ "--references", "Find mentions in records, attachments and files" },
             .{ "--evidence", "Compare the conditions of the last recorded check" },
             .{ "--trace", "Follow typed links both ways (default 2 steps)" },
         } ++ trace_options),
@@ -1034,7 +1034,7 @@ pub fn command(cmd: Command) Page {
             \\To discard a draft, use its full ID with no other options.
             \\
             \\Removal stops if the directory contains attachments or if another local
-            \\record or source file mentions the full record ID.
+            \\record, its attachments or a source file mentions the full record ID.
             \\Use 'show ID --references' to find those mentions.
             \\
             \\Removal also stops if the record replaced another one, because the
