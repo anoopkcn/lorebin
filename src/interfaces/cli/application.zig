@@ -13,6 +13,7 @@ const sql_query = lorebin.search.query;
 const sync = lorebin.search.sync;
 const Session = @import("Session.zig");
 const help = @import("help.zig");
+const completion = @import("completion.zig");
 const skill = @import("skill.zig");
 const Str = []const u8;
 const arguments = @import("arguments.zig");
@@ -257,8 +258,10 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             return writer.writeAll(" " ++ version ++ "\n");
         },
         .completion => {
+            const line = try args.optionValue("--line");
             const shell = std.meta.stringToEnum(commands.Shell, try args.one()) orelse return error.InvalidInput;
-            const script = try help.completion.generate(arena, shell);
+            if (line) |text| return completion.run(init, out, shell, text);
+            const script = completion.script(shell);
             return if (out.json) out.result(script) else writer.writeAll(script);
         },
         .recall => return queries.runRecall(init, args, root, out),
@@ -333,6 +336,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
 
 test {
     _ = help;
+    _ = completion;
     _ = Output;
     _ = listing;
     _ = browse;

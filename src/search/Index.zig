@@ -221,6 +221,23 @@ fn listRows(db: *sql.sqlite3, arena: mem.Allocator, filter: Filter) ![]const Rec
     return results.items;
 }
 
+pub const Labels = enum { tags, subjects };
+
+pub fn labels(project: Project, set: Labels) ![]const Str {
+    return sync.query([]const Str, project, labelRows, .{ project.arena, set });
+}
+
+fn labelRows(db: *sql.sqlite3, arena: mem.Allocator, set: Labels) ![]const Str {
+    const stmt = try prepare(db, switch (set) {
+        .tags => "SELECT DISTINCT tag FROM tags ORDER BY tag",
+        .subjects => "SELECT path FROM subjects ORDER BY path",
+    });
+    defer _ = sql.sqlite3_finalize(stmt);
+    var names: std.ArrayList(Str) = .empty;
+    while (try step(stmt)) try names.append(arena, try sqlite.copyColumn(arena, stmt, 0));
+    return names.items;
+}
+
 pub fn replacementHistory(project: Project) !Replacements {
     return sync.query(Replacements, project, ReplacementRows.read, .{project.arena}) catch |err| {
         if (!sync.canFallback(err)) return err;
