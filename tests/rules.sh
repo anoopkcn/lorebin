@@ -93,3 +93,23 @@ printf -- '- STATUS: Draft\n' >>".lorebin/records/$third/RECORD.md"
 "$bin" sync >/dev/null
 "$bin" recall --brief --file settings --json | jq -e '.result.matches[0].record.conflicts_with == null' >/dev/null
 "$bin" doctor
+
+long=$("$bin" add "Rotate archive keys" --type rule --rationale "Leaks happen." --message "Rotate archive keys every week.
+
+Skip the rotation during a release freeze.
+
+## Recovery
+
+Keep the previous key for one day.")
+short=$("$bin" add "Sign archive bundles" --type rule --rationale "Trust." --message "Sign archive bundles with the team key.")
+"$bin" show "$long" >whole
+for text in 'Rotate archive keys every week.' 'Skip the rotation during a release freeze.' '  Keep the previous key for one day.' '  Leaks happen.'; do
+    grep -Fxq "$text" whole
+done
+"$bin" show "$long" --brief | grep -Fq 'Skip the rotation during a release freeze. ...'
+"$bin" show "$short" --brief | grep -Fxq 'Sign archive bundles with the team key.'
+"$bin" recall --brief "rotate archive keys" --type rule --json | jq -e --arg long "$long" --arg short "$short" '
+    .result.matches | map({(.record.id): .omitted_context}) | add | .[$long] == true and .[$short] == false' >/dev/null
+"$bin" recall --brief "sign archive bundles" --type rule --limit 1 >only
+grep -Fq "$short" only
+test "$(grep -c 'More context' only)" = 0

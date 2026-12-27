@@ -261,6 +261,24 @@ pub const Context = struct {
         return null;
     }
 
+    fn hasWholeRule(arena: mem.Allocator, record: *const Record, passages: []const Passage) !bool {
+        for (record.sections) |section| {
+            const heading = section.baseHeading();
+            for ([_]Str{ "Rationale", "Why", "Evidence", "Recheck" }) |name| {
+                if (std.ascii.eqlIgnoreCase(heading, name)) break;
+            } else {
+                if (try evidence.Check.fromSection(arena, section) != null) continue;
+                var paragraphs = section.paragraphs();
+                while (paragraphs.next()) |text| {
+                    for (passages) |passage| {
+                        if (passage.text.ptr == text.ptr) break;
+                    } else return false;
+                }
+            }
+        }
+        return true;
+    }
+
     pub fn collect(arena: mem.Allocator, record: Record, primary: Passage, remaining: *usize, mode: enum { recall, review, edited }) !Context {
         var passages: std.ArrayList(Passage) = .empty;
         try passages.append(arena, primary);
@@ -410,6 +428,10 @@ pub fn recall(init: std.process.Init, project: ?Project, results: connected.Resu
         for (matches) |match| if (match.omitted_context) {
             c.byte_limit_reached = true;
         };
+    }
+    for (matches, selected.items) |*match, item| {
+        const record = item.candidate.source.loaded;
+        if (record.summary.type == .rule and !try Context.hasWholeRule(arena, record, match.passages)) match.omitted_context = true;
     }
     return .{
         .empty_store = results.empty_store,

@@ -155,6 +155,8 @@ const Show = struct {
         var scope: ?Str = null;
         var rationale: ?Str = null;
         var evidence_text: ?Str = null;
+        const rule = rec.summary.type == .rule;
+        var more: std.ArrayList(Record.Section) = .empty;
         for (rec.sections) |part| {
             const name = part.baseHeading();
             const text = mem.trim(u8, part.text, " \t\r\n");
@@ -165,21 +167,23 @@ const Show = struct {
                 evidence_text = text;
             } else if (std.ascii.eqlIgnoreCase(name, "Rationale")) {
                 rationale = text;
-            } else if (rec.summary.type == .rule and std.ascii.eqlIgnoreCase(name, "Recheck")) {
+            } else if (rule and std.ascii.eqlIgnoreCase(name, "Recheck")) {
                 continue;
             } else if (lead == null or std.ascii.eqlIgnoreCase(name, "Rule") or std.ascii.eqlIgnoreCase(name, "Findings")) {
                 if (try evidence.Check.fromSection(s.arena, part) != null) continue;
                 var paragraphs = part.paragraphs();
-                lead = paragraphs.next();
-            }
+                lead = if (rule) text else paragraphs.next();
+            } else if (rule) try more.append(s.arena, part);
         }
         const data = rec.content.data;
         const values = try data.displayMetrics(s.arena, rec.summary.type);
         if (!data.empty() and values.len == 0) try s.section("Data", try s.preview(data.bytes));
         if (try s.preview(lead)) |text| {
             try s.term.writer.writeByte('\n');
-            try s.line(0, text, null);
+            const cut = s.brief and more.items.len != 0 and !mem.endsWith(u8, text, " ...");
+            try s.line(0, if (cut) try mem.concat(s.arena, u8, &.{ text, " ..." }) else text, null);
         }
+        if (!s.brief) for (more.items) |part| try s.section(part.baseHeading(), mem.trim(u8, part.text, " \t\r\n"));
         try s.note(rec.content.execution, lead != null, values);
         if (!s.brief or lead == null) try s.section("Evidence", try s.preview(evidence_text));
         try s.context(rec);

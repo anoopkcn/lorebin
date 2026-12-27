@@ -10,7 +10,7 @@ Run `lorebin recall --brief "QUERY"` before reading code. Use the symptom or the
 
 Before changing behavior, also run `lorebin recall --type rule "AREA"`. Use the part of the project you plan to change as `AREA`. A new feature has no symptom to search for, so the first lookup can miss a decision that limits it. Searches with `--type` skip the weak match warning, so check that each rule applies to your change.
 
-An approved rule in this project is a decision the user or project has already made, so follow it. If you think it should not apply, name the rule, explain why and ask before departing from it. The user's instructions come first, and a rule cannot give you permission they have not given.
+An approved rule in this project is a decision the user or project has already made, so follow it. When `recall` prints **More context** (`.omitted_context`), read the whole rule with `show ID` first. If you think it should not apply, name the rule, explain why and ask before departing from it. The user's instructions come first, and a rule cannot give you permission they have not given.
 
 When `recall` reports **Weak matches** (`.result.weak`), check that the records answer the question before citing them. Even without a warning, look for important names or conditions in **Unmatched words** (`.result.unmatched`). Run `recall` again with other words if the records might use different wording.
 
