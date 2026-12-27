@@ -455,8 +455,8 @@ test "$suggested" = "$(west list --inbox --status pending --quiet)"
 west remove "$ongoing" >/dev/null
 east dismiss "$suggested" --withdraw >/dev/null
 test -z "$(east list --outbox --quiet)"
-test "$suggested" = "$(east list --outbox --all --quiet)"
-test "$(east list --outbox --all)" = "$suggested  [task]  Review the workflow"
+test -z "$(east list --outbox --all --quiet)"
+test "$(east list --status withdrawn)" = "$suggested  [task]  Review the workflow"
 test "$suggested" = "$(west list --inbox --status withdrawn --quiet)"
 suggestion=$(east add "Applied delta" --metric delta=3 --inbox)
 later=$(east add "Second observation" --metric delta=4 --inbox)
@@ -466,7 +466,7 @@ east show "$private" --format markdown | grep -Fxq '# Keep in east'
 west show "$later" | grep -Fq "$later · pending suggestion · note"
 east list --json | jq -e '.result | .suggestions == [] and .drafts == []' >/dev/null
 east list --all --json | jq -e --arg draft "$private" '
-    .result | [.drafts[].id] == [$draft] and [.suggestions[] | select(.status == "pending") | .direction] == ["sent","sent"]
+    .result | [.drafts[].id] == [$draft] and [.suggestions[] | [.status, .direction]] == [["pending","sent"],["pending","sent"]]
 ' >/dev/null
 west list --limit 1 --json | jq -e --arg later "$later" '
     .result | .drafts == [] and .counts.suggestions == 2 and [.suggestions[].id] == [$later] and .suggestions[0].direction == "received"
@@ -497,6 +497,9 @@ own=$(west add "Other sender" --metric samples=9 --inbox)
 east add "Policy suggestion" --type rule --data '{"limit":12}' --inbox >/dev/null
 test "$auto" = "$(west accept --automatic --dry-run --quiet)"
 test "$auto" = "$(west accept --automatic --quiet)"
+west list --status accepted --status withdrawn --limit 3 --json | jq -e --arg a "$auto" --arg b "$later" --arg c "$suggestion" '
+    .result | map([.id, .status]) == [[$a,"accepted"],[$b,"withdrawn"],[$c,"accepted"]]' >/dev/null
+test "$suggested" = "$(west list --status accepted --status withdrawn --reverse --limit 1 --quiet)"
 west list --inbox --json | jq -e '.result | length == 2 and all(.actor == "alpha")' >/dev/null
 test "$own" = "$(west list --outbox --quiet)"
 test -z "$(east list --inbox --all --quiet)"

@@ -34,7 +34,7 @@ const cases = [
   ['mine', 'queue', 'Which tasks am I currently working on? Return the list as JSON.', 'list --mine --json'],
   ['ownership', 'evidence', 'Read the live timeline for slug oauth-tests as JSON to determine who owns it.', 'timeline oauth-tests --json'],
   ['blocked', 'transfer', 'List only tasks waiting on prerequisites in JSON.', 'list --blocked --json'],
-  ['outgoing', 'transfer', 'List suggestions sent by this checkout, including archived ones.', 'list --outbox --all'],
+  ['outgoing', 'transfer', 'List suggestions sent by this checkout that were dismissed.', 'list --outbox --status dismissed'],
   ['reopen', 'transfer', 'The user authorizes reopening task blue-screen. Reopen it now using its known revision eab37dca91166c992dd46bb4b1370711776f5f222822f2be41baf7d6a4156415 as a guard.', 'reopen blue-screen --revision eab37dca91166c992dd46bb4b1370711776f5f222822f2be41baf7d6a4156415'],
   ['references', 'transfer', 'List references to record parser-limit as JSON to inspect mentions in source files.', 'show parser-limit --references --json'],
   ['claimants', 'transfer', 'Return the project status including agent identity and generation as JSON.', 'project --status --json'],

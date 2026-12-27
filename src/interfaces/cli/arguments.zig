@@ -455,6 +455,7 @@ pub const Args = struct {
         if (args.remove("--drafts") != null) return .{ .draft = .list };
         if (args.flagIndex("--inbox") != null or args.flagIndex("--outbox") != null) return .{ .suggestion = .list };
         if (args.remove("--records") != null) return .{ .list = .records };
+        if (args.flagIndex("--status") != null) return .{ .suggestion = .list };
         if (args.flagIndex("--ready") != null or args.flagIndex("--mine") != null or args.flagIndex("--blocked") != null or
             (args.flagIndex("--needs-me") == null and args.hasValue("--type", "task"))) return .{ .task = .list };
         return .{ .list = .overview };

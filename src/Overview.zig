@@ -235,8 +235,8 @@ fn localSuggestions(rows: *Rows, reg: Registry, s: State, r: Options) !void {
         \\FROM suggestions LEFT JOIN suggestion_events e ON e.suggestion=id
         \\  AND (e.project=?1 OR e.event!='review')
         \\LEFT JOIN suggestion_metadata m ON m.suggestion=id AND m.project=?1
-        \\WHERE ((?3 AND sender=?1) OR (?6 AND sender=?1 AND sender!=recipient)
-        \\  OR (recipient=?1 AND (?3 OR ?5 OR status IN ('pending','accepting'))))
+        \\WHERE ((?6 AND sender=?1 AND sender!=recipient) OR (?5 AND recipient=?1)
+        \\  OR (status IN ('pending','accepting') AND (recipient=?1 OR (?3 AND sender=?1))))
         \\  AND (?4 IS NULL OR kind=?4)
         \\GROUP BY id ORDER BY suggestions.rowid DESC
     );
@@ -278,7 +278,7 @@ fn sharedSuggestions(rows: *Rows, s: State, actor: Principal, r: Options) !void 
     const arena = s.project.arena;
     const items = try Proposals.readSuggestions(s, actor, .{
         .box = if (r.all) null else .inbox,
-        .all = r.all or r.archived_inbox,
+        .all = r.archived_inbox,
         .kind = r.kind,
         .tag = r.tag,
         .file = r.file,

@@ -108,20 +108,21 @@ pub fn runList(init: std.process.Init, args: *Args, project: Project, out: Outpu
     const tag = try args.option("--tag");
     const path = if (try args.option("--file")) |v| try arguments.recordPath(arena, v) else null;
     if (args.topic == .suggestion) {
-        const box = try args.action(Suggestion.Box, null);
-        const status = try args.once("--status");
-        if (all and status != null) return invalid("Choose either --all or --status.", .{});
-        const inbox = box == .inbox and status == null;
+        var statuses: Suggestion.Statuses = .empty;
+        while (try args.option("--status")) |name| {
+            statuses.insert(std.meta.stringToEnum(Suggestion.Status, name) orelse return invalid("Use pending, accepting, accepted, dismissed or withdrawn for suggestion status.", .{}));
+        }
+        const has_box = args.flagIndex("--inbox") != null or args.flagIndex("--outbox") != null;
+        const box: ?Suggestion.Box = if (has_box) try args.action(Suggestion.Box, null) else null;
+        const by_status = statuses.count() != 0;
+        if (all and by_status) return invalid("Choose either --all or --status.", .{});
+        const inbox = box == .inbox and !by_status;
         const updated = inbox and args.remove("--updated") != null;
         const limit = try args.listLimit(out, all or box == .inbox);
         try args.done();
         const here = project.id;
-        const filter: Suggestion.ListFilter = .{
-            .box = box,
-            .kind = kind,
-            .all = all,
-            .status = if (status) |v| std.meta.stringToEnum(Suggestion.Status, v) orelse return invalid("Use pending, accepting, accepted, dismissed or withdrawn for suggestion status.", .{}) else null,
-        };
+        var filter: Suggestion.ListFilter = .{ .box = box, .kind = kind };
+        if (by_status) filter.statuses = statuses;
         const client = try Session.from(init, project, args.*);
         defer client.close();
         if (inbox) return listInbox(client, out, .{
@@ -131,18 +132,33 @@ pub fn runList(init: std.process.Init, args: *Args, project: Project, out: Outpu
             .limit = limit,
             .descending = !reverse,
             .updated = updated,
-            .archived_inbox = all,
         });
-        if (try client.shared()) return displaySuggestions(out, .list, try client.queryForOutput(out, .{ .suggestions = .{
-            .box = box,
-            .kind = kind,
-            .all = all,
-            .status = status,
-            .tag = tag,
-            .file = path,
-            .limit = limit,
-            .descending = !reverse,
-        } }));
+        if (try client.shared()) {
+            var request: lorebin.commands.Suggestions = .{
+                .box = box,
+                .kind = kind,
+                .tag = tag,
+                .file = path,
+                .limit = limit,
+                .descending = !reverse,
+            };
+            if (statuses.count() < 2) {
+                var each = statuses.iterator();
+                if (each.next()) |status| request.status = @tagName(status);
+                return displaySuggestions(out, .list, try client.queryForOutput(out, .{ .suggestions = request }));
+            }
+            request.all = true;
+            request.limit = null;
+            const reply = try client.query(.{ .suggestions = request });
+            var rows: std.ArrayList(lorebin.Reply.Suggestion) = .empty;
+            for (reply.suggestions) |row| {
+                const status = std.meta.stringToEnum(Suggestion.Status, row.status) orelse return error.InvalidResponse;
+                if (!statuses.contains(status)) continue;
+                try rows.append(arena, row);
+                if (limit == rows.items.len) break;
+            }
+            return displaySuggestions(out, .list, .{ .suggestions = rows.items });
+        }
         const r = try checkout.registry(init, project, false);
         defer r.close();
         const items = try Suggestion.list(r, here, filter);
@@ -218,7 +234,7 @@ fn listInbox(client: Session, out: Output, options: Overview.Options) !void {
     var local: std.StringHashMapUnmanaged(Suggestion.View) = .empty;
     if (reg) |r| {
         if (view.items.suggestions.len != 0) {
-            const items = try Suggestion.list(r, p.id, .{ .box = .inbox, .kind = options.kind, .all = options.archived_inbox });
+            const items = try Suggestion.list(r, p.id, .{ .box = .inbox, .kind = options.kind });
             for (items) |*item| try local.put(p.arena, item.id, item.view(p.id));
         }
     }

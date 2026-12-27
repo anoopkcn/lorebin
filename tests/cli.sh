@@ -346,13 +346,18 @@ mkdir browse
     test "$("$bin" list --type fact --quiet)" = "$suggestion"
     test "$("$bin" list --records --type fact --quiet)" = "$new"
     "$bin" dismiss "$suggestion" >/dev/null
-    test "$("$bin" list --inbox --all --limit 1 --quiet)" = "$suggestion"
+    test "$("$bin" list --status dismissed)" = "$suggestion  [fact]  Suggested change"
+    test -z "$("$bin" list --status dismissed --type task)"
+    expect_error 2 list --status dismissed --status open
+    expect_error 2 list --status dismissed --all
+    expect_error 2 list --status dismissed --ready
+    expect_error 2 list --status dismissed --needs-me
+    expect_error 2 list --status dismissed --records
     "$bin" list --inbox --json | jq -e --arg first "$first" --arg second "$second" '
         .result | map(.id) == [$second,$first] and map(.status) == ["blocked","ready"]' >/dev/null
-    "$bin" list --all | grep -Fxq "$suggestion  [fact]  Suggested change"
     "$bin" list --json | jq -e '.result | .suggestions == [] and all(.records[]; .type != "task")' >/dev/null
     "$bin" list --all --type fact --json | jq -e --arg old "$old" '
-        .result | .suggestions[0].status == "dismissed" and any(.records[]; .id == $old and .status == "superseded")
+        .result | .suggestions == [] and any(.records[]; .id == $old and .status == "superseded")
     ' >/dev/null
     "$bin" add "Another draft" --draft >/dev/null
     test "$("$bin" list --drafts --limit 1)" = "$draft  [fact]  Updated private change · private-change"
@@ -1230,14 +1235,17 @@ mkdir combined
     "$bin" dismiss "$incoming" >/dev/null
     "$bin" --root ../peer dismiss "$sent" >/dev/null
     "$bin" list --json | jq -e --arg id "$local_id" '[.result.suggestions[].id] == [$id]' >/dev/null
-    "$bin" list --all --updated --json | jq -e '.result.counts.suggestions == 3' >/dev/null
+    "$bin" list --all --updated --json | jq -e --arg id "$local_id" '.result | .counts.suggestions == 1 and .suggestions[0].id == $id' >/dev/null
     test "$("$bin" list --inbox --quiet)" = "$local_id"
     test "$("$bin" list --inbox --status dismissed --quiet)" = "$incoming"
-    "$bin" list --inbox --all --json | jq -e --arg a "$incoming" --arg b "$local_id" '.result | map(.id) == [$a,$b]' >/dev/null
+    "$bin" list --inbox --status pending --status dismissed --json | jq -e --arg a "$incoming" --arg b "$local_id" '.result | map(.id) == [$a,$b]' >/dev/null
+    test "$("$bin" list --inbox --all --quiet)" = "$local_id"
     test -z "$("$bin" list --outbox)"
-    test "$("$bin" list --outbox --all --quiet)" = "$sent"
+    test -z "$("$bin" list --outbox --all)"
+    "$bin" list --status dismissed --json | jq -e --arg in "$incoming" --arg out "$sent" '
+        .result | map([.id, .box, .status]) == [[$in,"inbox","dismissed"],[$out,"outbox","dismissed"]]' >/dev/null
     "$bin" list --outbox --status dismissed --json | jq -e --arg id "$sent" '.result | map(.id) == [$id]' >/dev/null
-    "$bin" list --inbox --all --reverse --limit 1 --json | jq -e --arg id "$local_id" '.result | map(.id) == [$id]' >/dev/null
+    "$bin" list --inbox --status dismissed --status pending --reverse --limit 1 --json | jq -e --arg id "$local_id" '.result | map(.id) == [$id]' >/dev/null
     suggestion=$("$bin" add --to peer "Cache expiry" --type rule --subject cache.ttl --data '{"limit":60}' --rationale "Limit staleness" --source cache --message "Review expiry")
     "$bin" --root ../peer review "$suggestion" --message "Private note" >/dev/null
     "$bin" --root ../peer list --inbox --type rule --json | jq -e --arg id "$suggestion" '.result | map(.id) == [$id]' >/dev/null
@@ -1251,6 +1259,8 @@ mkdir combined
     "$bin" --root ../peer resolve cache.ttl --json | jq -e '.result.data.limit == 60' >/dev/null
     "$bin" resolve cache.ttl --json | jq -e '.result.status == "unknown"' >/dev/null
     "$bin" list --outbox --type rule --status accepted --json | jq -e --arg id "$adopted" '.result[0].record_id == $id' >/dev/null
+    test "$("$bin" list --status accepted --quiet)" = "$suggestion"
+    "$bin" list --status accepted --status dismissed --json | jq -e '.result | map(.status) == ["accepted","dismissed","dismissed"]' >/dev/null
     expect_error 2 recall --broad cache --type fact --status open
     grep -q 'Only a task' err
     expect_error 2 list --records --type fact --status open
@@ -1379,8 +1389,9 @@ $task  [task]  Review cache"
         "$bin" --root "$dir" recall --broad Evidence >/dev/null
         test -z "$(git -C "$dir" status --porcelain)"
     done
-    "$bin" --root sender list --outbox --all --json >sent
-    "$bin" --root receiver list --inbox --all --json | jq -e --slurpfile sent sent '
+    "$bin" --root sender list --outbox --status pending --status accepted --status dismissed --status withdrawn --json >sent
+    jq -e '.result | map(.status) | unique | length > 1' sent >/dev/null
+    "$bin" --root receiver list --inbox --status pending --status accepted --status dismissed --status withdrawn --json | jq -e --slurpfile sent sent '
         (.result | map(select(.box == "inbox")) | map(del(.box))) == ($sent[0].result | map(del(.box)))
         and all($sent[0].result[]; .box == "outbox")' >/dev/null
     "$bin" --root sender list --outbox --status dismissed --json | jq -e '

@@ -81,7 +81,7 @@ test "$("$bin" --root lib list --needs-me --quiet)" = "$sent"
 test "$(outcome)" = completed
 test "$(hook lib)" = "$plain"
 test -z "$("$bin" --root lib list --needs-me --quiet)"
-"$bin" --root lib list --outbox --all --json | jq -e '.result[0].outcome == "completed"' >/dev/null
+"$bin" --root lib list --outbox --status accepted --json | jq -e '.result[0].outcome == "completed"' >/dev/null
 "$bin" --root app show "$sent" --json | jq -e '.result.outcome == null' >/dev/null
 mv app away
 test "$(outcome)" = null

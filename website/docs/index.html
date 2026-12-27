@@ -438,7 +438,7 @@ The first patch dropped row 1,001.</code></pre>
         </tbody>
       </table>
       <p>Use <code>--brief</code> for one main passage per record or <code>--titles</code> for IDs and titles only. Narrow the matches with <code>--type</code>, <code>--tag</code> or a task status such as <code>--status open</code>. Use <code>--full</code> to see broad matches with their passages, paths and reasons.</p>
-      <p>In a terminal, <code>list</code> shows open tasks and incoming suggestions under Inbox, and closed tasks, notes, facts and rules under Records. Piped output contains only the first group. <code>list --records</code> shows notes, facts, rules and closed tasks. Use <code>list --all</code> to include private drafts and archived suggestions too. Narrow the results with <code>--type</code>, <code>--file</code> or <code>--tag</code>.</p>
+      <p>In a terminal, <code>list</code> shows open tasks and incoming suggestions under Inbox, and closed tasks, notes, facts and rules under Records. Piped output contains only the first group. <code>list --records</code> shows notes, facts, rules and closed tasks. Use <code>list --all</code> to include private drafts and sent suggestions too. Narrow the results with <code>--type</code>, <code>--file</code> or <code>--tag</code>.</p>
       <h3 id="expand">Find evidence without a saved link</h3>
       <p>Use <code>lorebin recall --local --expand "QUESTION"</code> to search again using words from the first three matches.</p>
       <p>Look for <strong>Text lead</strong> and the shared words. Open the record to check whether it answers your question. Saved links take priority. Linked memories and text leads together add up to three records.</p>
@@ -645,7 +645,8 @@ The first patch dropped row 1,001.</code></pre>
       <pre class="commands"><code><b>lorebin</b> show <var>SUGGESTION</var> <span class="option">--full</span>
 <b>lorebin</b> recall <span class="option">--similar</span> <span class="option">--id</span> <var>SUGGESTION</var>
 <b>lorebin</b> policy</code></pre>
-      <p>A standalone local suggestion appears only in the inbox. You can edit a pending one with <code>edit SUGGESTION</code>. Use <code>list --outbox</code> for sent proposals and add <code>--all</code> to either list to include archived items.</p>
+      <p>A standalone local suggestion appears only in the inbox. You can edit a pending one with <code>edit SUGGESTION</code>. Use <code>list --outbox</code> for sent proposals.</p>
+      <p>Lists leave out suggestions once they are accepted, dismissed or withdrawn. An accepted one is already saved as a record. Use <code>list --status dismissed</code> to see only dismissed suggestions, and repeat <code>--status</code> to combine statuses, as in <code>list --status accepted --status dismissed</code>. Add <code>--inbox</code> or <code>--outbox</code> to choose a direction.</p>
       <ul>
         <li>Write a private assessment with <code>review SUGGESTION --message TEXT</code>. Add <code>--request</code> to ask the sender for changes. The sender can respond with <code>--reply</code>.</li>
         <li>Approve the sample task with <code>accept SUGGESTION --type task</code>. The new task has its own ID. Use <code>show SUGGESTION --history</code> to find it later.</li>

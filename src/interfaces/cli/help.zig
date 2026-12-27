@@ -642,7 +642,7 @@ pub fn command(cmd: Command) Page {
             .{ "--inbox", "Show all open tasks and incoming suggestions" },
             .{ "--outbox", "Show sent suggestions" },
             .{ "--records", "Show notes, facts, rules and closed tasks" },
-            .{ "--all", "Show all matches, including archived items" },
+            .{ "--all", "Show all matches, including sent suggestions and drafts" },
             .{ "--ready", "Show available tasks" },
             .{ "--mine", "Show tasks you currently hold" },
             .{ "--blocked", "Show tasks waiting for prerequisites" },
@@ -651,7 +651,7 @@ pub fn command(cmd: Command) Page {
             .{ "--tool NAME=VERSION", "Check for tool changes with --needs-me" },
             .{ "--dependency NAME=VERSION", "Check dependencies with --needs-me" },
             .{ "--drafts", "Show private drafts in this checkout" },
-            .{ "--status SUGGESTION_STATUS", "Filter suggestions in --inbox or --outbox" },
+            .{ "--status SUGGESTION_STATUS", "Show only suggestions with this status (repeatable)" },
             .{ "--type TYPE", choices(Record.Kind, ", ") },
             .{ "--tag TAG", "Match a tag" },
             .{ "--file PATH", "Match a project-relative file" },
@@ -665,9 +665,16 @@ pub fn command(cmd: Command) Page {
             \\10 newest items and counts the rest. Pipes, --quiet and --json
             \\return only open tasks and suggestions.
             \\
-            \\Use --all to include sent and archived suggestions, saved records
-            \\and private drafts. Use --records for knowledge and closed tasks.
-            \\Use --records --all to include superseded records.
+            \\Use --all to include sent suggestions, saved records and private
+            \\drafts. Use --records for knowledge and closed tasks. Use
+            \\--records --all to include superseded records.
+            \\
+            \\Accepted, dismissed and withdrawn suggestions stay out of every
+            \\list except --needs-me. An accepted one is already saved as a
+            \\record. Use --status to show only suggestions with that status, and
+            \\repeat it to combine statuses (pending, accepting, accepted,
+            \\dismissed or withdrawn). Add --inbox or --outbox to choose a
+            \\direction.
             \\
             \\In a terminal, each heading includes type counts taken before
             \\--limit, including zeros. With --records, the header counts
@@ -695,16 +702,13 @@ pub fn command(cmd: Command) Page {
             \\Use 'show ID --handoff' to read the next step on an open task.
             \\
             \\Local suggestions appear in the inbox. In shared projects, your
-            \\own suggestions appear in the outbox. Add --all to either view
-            \\to include archived suggestions. Use --status to show only
-            \\suggestions in one state (pending, accepting, accepted, dismissed
-            \\or withdrawn).
+            \\own suggestions appear in the outbox.
             \\
             \\  lorebin list --ready --tag import
             \\  lorebin list --records --type rule
             \\  lorebin list --inbox
             \\  lorebin list --inbox --status pending
-            \\  lorebin list --outbox --all
+            \\  lorebin list --status accepted --status dismissed
         ),
         .timeline => page("Read a timeline, record a decision or manage a plan.", "timeline ID", &.{
             .{ "--assess JUDGMENT", "Record consistent, contrary or inconclusive" },

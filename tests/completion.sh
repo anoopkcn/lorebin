@@ -101,6 +101,7 @@ for shell in bash zsh fish; do
     expect 'markdown' show ID --format
     expect 'open closed' recall --status
     expect 'pending accepting accepted dismissed withdrawn' list --inbox --status
+    expect 'pending accepting accepted dismissed withdrawn' list --status accepted --status
     expect 'succeeded failed' timeline ID --complete ACTION --outcome
     expect 'passed failed' add TITLE --claim CLAIM --check
     expect 'codex claude pi antigravity opencode' skill --agent

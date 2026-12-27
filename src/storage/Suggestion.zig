@@ -155,7 +155,7 @@ pub fn newAnswer(s: *Suggestion, r: Registry, state: State) !?Str {
 
 pub fn countNewAnswers(r: Registry, state: State) !usize {
     var n: usize = 0;
-    for (try list(r, state.project.id, .{ .box = .outbox, .all = true })) |*item| {
+    for (try list(r, state.project.id, .{ .box = .outbox, .statuses = .full })) |*item| {
         if (try item.newAnswer(r, state) != null) n += 1;
     }
     return n;
@@ -168,29 +168,29 @@ pub fn markAnswerSeen(s: Suggestion, p: Project) !void {
     try state.set(try s.answerKey(p.arena), "seen");
 }
 
+pub const Statuses = std.EnumSet(Status);
+
 pub const ListFilter = struct {
-    box: Box,
-    status: ?Status = null,
-    all: bool = false,
+    box: ?Box,
+    statuses: Statuses = .initMany(&.{ .pending, .accepting }),
     kind: ?Record.Kind = null,
     include_body: bool = false,
 };
 
 pub fn list(r: Registry, project: Str, selection: ListFilter) ![]Suggestion {
-    const scope = boxFilter(selection.box);
-    const status: Str = if (selection.status != null)
-        " AND status = ?2"
-    else if (selection.all)
-        ""
-    else
-        " AND " ++ active;
-    const kind: Str = if (selection.kind != null) " AND kind = ?3" else "";
-    const where = try r.arena.print("{s}{s}{s} ORDER BY suggestions.rowid DESC", .{ scope, status, kind });
+    const scope = if (selection.box) |box| boxFilter(box) else either_box;
+    var statuses: std.ArrayList(u8) = .empty;
+    var each = selection.statuses.iterator();
+    while (each.next()) |status| {
+        if (statuses.items.len != 0) try statuses.append(r.arena, ',');
+        try statuses.print(r.arena, "'{t}'", .{status});
+    }
+    const kind: Str = if (selection.kind != null) " AND kind = ?2" else "";
+    const where = try r.arena.print("{s} AND status IN ({s}){s} ORDER BY suggestions.rowid DESC", .{ scope, statuses.items, kind });
     const stmt = try select(r, if (selection.include_body) .full else .summary, where);
     defer _ = sql.sqlite3_finalize(stmt);
     try sqlite.bind(stmt, 1, project);
-    if (selection.status) |v| try sqlite.bind(stmt, 2, @tagName(v));
-    if (selection.kind) |v| try sqlite.bind(stmt, 3, @tagName(v));
+    if (selection.kind) |v| try sqlite.bind(stmt, 2, @tagName(v));
     var rows: std.ArrayList(Suggestion) = .empty;
     while (try sqlite.step(stmt)) try rows.append(r.arena, try read(r, stmt));
     return rows.items;
