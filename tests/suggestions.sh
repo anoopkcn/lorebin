@@ -75,8 +75,35 @@ chmod 644 "app/.lorebin/records/$task/RECORD.md"
 "$bin" --root lib project --disconnect app >/dev/null
 test "$(outcome)" = null
 
+finish_task() {
+    dir=$1
+    shift
+    task=$("$bin" --root "$dir" add "Change $dir" --quiet)
+    claim=$("$bin" --root "$dir" claim "$task" --quiet)
+    "$bin" --root "$dir" finish "$claim" "$@" 2>reminder
+}
+"$bin" --root lib project --connect app >/dev/null
+finish_task lib >/dev/null
+test ! -s reminder
+"$bin" --root app project --connect lib -m "Calls parse" --json | jq -e '.result.uses == "Calls parse"' >/dev/null
+finish_task lib >/dev/null
+grep -Fxq '  app: Calls parse' reminder
+grep -Fq -- '--to PROJECT' reminder
+finish_task lib --quiet >/dev/null
+test ! -s reminder
+finish_task lib --json | jq -e --arg app "$app" '
+    .result.id and (.dependents | length == 1 and .[0].project == $app and .[0].slug == "app" and .[0].provides == "Calls parse")' >/dev/null
+test ! -s reminder
+finish_task app --json | jq -e '.dependents == []' >/dev/null
+"$bin" --root lib project --connections | grep -Eq '^  Provides: +Calls parse$'
+"$bin" --root app project --connections | grep -Eq '^  Uses: +Calls parse$'
 "$bin" --root app project --connect lib >/dev/null
-rejects 4 --root app project --connect lib --read-only
+"$bin" --root app project --connections --json | jq -e '.result.connections[0].uses == "Calls parse"' >/dev/null
+for bad in '' ' ' "$(printf 'two\nlines')" "$(printf '%0201d' 0)"; do
+    rejects 2 --root app project --connect lib --message "$bad"
+done
+rejects 2 --root app project --disconnect lib --message "Calls parse"
+rejects 4 --root app project --connect lib --message "Other" --read-only
 git init -q app
 test -z "$(git -C app status --porcelain -uall .lorebin/connections)"
 cp -R app copy
@@ -85,6 +112,8 @@ cp -R app copy
 "$bin" --root copy project --connections --json | jq -e '.result | (.enabled | length == 1) and .suggested == []' >/dev/null
 echo broken >app/.lorebin/connections
 rejects 2 --root app project --connections
+finish_task lib >/dev/null
+test ! -s reminder
 rm app/.lorebin/connections
 "$bin" project --forget copy >/dev/null
 

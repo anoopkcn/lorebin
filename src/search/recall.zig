@@ -136,8 +136,8 @@ pub const connected = struct {
             const remaining = selected.values()[i];
             if (remaining > 0) {
                 const connections = if (here) try Connections.load(project) else try Connections.loadPeer(project);
-                for (connections.enabled) |target| {
-                    const entry = try selected.getOrPut(arena, target);
+                for (connections.enabled) |connection| {
+                    const entry = try selected.getOrPut(arena, connection.project);
                     if (!entry.found_existing) entry.value_ptr.* = remaining - 1;
                 }
             }

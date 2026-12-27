@@ -622,6 +622,10 @@ The first patch dropped row 1,001.</code></pre>
       <p>The connection goes one way and belongs to this checkout. Lorebin saves it in <code>.lorebin/connections</code>, which Git ignores. Text and file lookups start locally. Use <code>project --scope connected</code> to include direct connections by default or <code>recall --local</code> to check only this checkout. Line, subject and run lookups stay local.</p>
       <p>Use <code>recall --project PROJECT "QUESTION"</code> to limit the search to one project. Use <code>--global</code> to include every registered project. Open a result with <code>lorebin show PROJECT/ID</code>. Check the workload and reproduce important results locally before relying on them.</p>
       <p>Project names come from directory names. For duplicates, Lorebin tries including the parent directory. Use the full project ID to resolve any remaining ambiguity. A connected lookup can skip projects. Check <code>.result.coverage</code> in JSON before treating an empty search as conclusive.</p>
+      <h3 id="uses">Describe a dependency</h3>
+      <p>Say what your project uses from another one, so that people and agents working there know what a change could break. Replace <code>TEXT</code> with one line, such as <code>"Reads the CSV export"</code>.</p>
+      <pre class="commands"><code><b>lorebin</b> project <span class="option">--connect</span> <var>PROJECT</var> <span class="option">--message</span> <span class="string">"TEXT"</span></code></pre>
+      <p>If the other project is connected to yours, its <code>project --connections</code> lists the description under <strong>Provides</strong>. Its <code>finish</code> command repeats it as a reminder to send you a suggestion.</p>
       <h3 id="send">Send a suggestion</h3>
       <p>To ask another project to act, cite a local record and describe how to reproduce the issue. Both standalone projects must use the same local registry. Only the sender needs a direct connection.</p>
       <p>Replace <code>PROJECT</code> with the recipient project's name and <code>ID</code> with your source record's ID. Use <code>TITLE</code> and <code>STEPS</code> for your request and instructions.</p>
@@ -675,6 +679,7 @@ The first patch dropped row 1,001.</code></pre>
       <p>When you change links, <code>edit --json</code> lists them in <code>.links</code>. Each entry gives the <code>operation</code>, <code>relation</code>, <code>target</code> and <code>properties</code>. Its <code>changed</code> field is <code>false</code> if the link already existed. With <code>--dry-run</code>, <code>.dry_run</code> is <code>true</code> and <code>.result</code> still describes the saved record.</p>
       <p>For an overview, <code>list --json</code> returns <code>.result.tasks</code> and <code>.result.suggestions</code>. Use <code>list --quiet</code> for one full ID per line. Piped text lists default to 15 rows. In a terminal, the overview also shows closed tasks, notes, facts and rules, with up to 10 rows in each group. With <code>--inbox</code>, <code>--all</code>, <code>--json</code> or <code>--quiet</code>, you get every match unless you supply <code>--limit</code>.</p>
       <p>All four types accept a JSON object with <code>--data</code>. Editing it replaces the whole object. To <a href="#upgrade">record a measurement</a> in a note, you can use <code>--metric</code> and <code>--unit</code> in place of <code>--data</code>. Use <code>--command</code> to record how you obtained it.</p>
+      <p>In <code>project --connections --json</code>, each entry of <code>.result.connections</code> gives <code>uses</code> and <code>provides</code>, or <code>null</code> where nobody has <a href="#uses">described the dependency</a>. <code>finish --json</code> lists the projects with a <code>provides</code> value in <code>.dependents</code>, beside <code>.result</code>.</p>
       <p>For counts across types, query the local search index.</p>
       <pre class="commands"><code><b>lorebin</b> query <span class="string">"SELECT kind, count(*) FROM records GROUP BY kind"</span></code></pre>
       <h3 id="revisions">Which revision should a script use?</h3>
@@ -699,7 +704,7 @@ The first patch dropped row 1,001.</code></pre>
         <tbody>
           <tr><td><code>records/<wbr><var>ID</var>/<wbr>RECORD.md</code></td><td>One record. Attachments sit beside it.</td><td>Yes</td></tr>
           <tr><td><code>id</code></td><td>The project's ID.</td><td>Yes</td></tr>
-          <tr><td><code>connections</code></td><td>The projects this checkout connects to.</td><td>No</td></tr>
+          <tr><td><code>connections</code></td><td>The projects this checkout connects to and what it uses from them.</td><td>No</td></tr>
           <tr><td><code>cache/</code></td><td>The search index. <code class="nowrap">lorebin sync</code> rebuilds it.</td><td>No</td></tr>
           <tr><td><code>state/</code></td><td>Claims, drafts, saved revisions and access rules.</td><td>No</td></tr>
         </tbody>

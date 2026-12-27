@@ -11,6 +11,7 @@ const Doctor = lorebin.storage.Doctor;
 const Record = lorebin.Record;
 const Output = @import("Output.zig");
 const terminal = Output.terminal;
+const diagnostic = Output.diagnostic;
 const Suggestion = lorebin.storage.Suggestion;
 const spelling = lorebin.search.spelling;
 const Str = []const u8;
@@ -65,17 +66,27 @@ pub fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) 
             const registry = try checkout.registry(init, project, false);
             defer registry.close();
             const connections = try Connections.load(project);
-            if (out.json) return out.result(.{ .suggested = connections.suggested, .enabled = connections.enabled });
-            var list = out.list();
             const names = try registry.slugs();
-            for ([_][]const Str{ connections.suggested, connections.enabled }, 0..) |targets, i| {
-                for (targets) |target| {
-                    const path = try registry.location(target);
-                    try list.item(target, if (i == 0) "suggested" else "enabled", if (i == 0) .yellow else .green, path);
-                    if (names.forCheckout(target, path)) |slug| try list.idField("Slug", slug);
-                }
+            const connected = try describeConnections(registry, names, project, connections.enabled);
+            if (out.json) return out.result(.{ .suggested = connections.suggested, .enabled = try connections.targets(project), .connections = connected });
+            var list = out.list();
+            for (connections.suggested) |target| {
+                const path = try registry.location(target);
+                try list.item(target, "suggested", .yellow, path);
+                if (names.forCheckout(target, path)) |slug| try list.idField("Slug", slug);
+            }
+            for (connected) |entry| {
+                try list.item(entry.project, "enabled", .green, entry.path);
+                if (entry.slug) |slug| try list.idField("Slug", slug);
+                if (entry.uses) |uses| try list.field("Uses", uses);
+                if (entry.provides) |provides| try list.field("Provides", provides);
             }
             return;
+        }
+        const uses: ?Str = if (try args.once("--message")) |text| mem.trim(u8, text, " \t") else null;
+        if (uses) |text| {
+            if (action != .connect) return invalid("Use --message with --connect.", .{});
+            if (!Connections.validUses(text)) return invalid("Say what this project uses in one line of up to {d} characters.", .{Connections.uses_limit});
         }
         const name = try args.one();
         const registry = try checkout.registry(init, project, true);
@@ -91,10 +102,12 @@ pub fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) 
         };
         if (eq(id, target)) return error.InvalidInput;
         const enabled = action == .connect;
-        try Connections.set(project, target, enabled);
-        if (out.json) return out.result(.{ .target = target, .enabled = enabled });
+        const description = try Connections.set(project, target, uses, enabled);
+        if (out.json) return out.result(.{ .target = target, .enabled = enabled, .uses = description });
         var list = out.list();
-        return list.item(target, if (enabled) "enabled" else "disabled", if (enabled) .green else .dim, null);
+        try list.item(target, if (enabled) "enabled" else "disabled", if (enabled) .green else .dim, null);
+        if (description) |text| try list.field("Uses", text);
+        return;
     }
 
     if (root != null) return error.InvalidInput;
@@ -521,11 +534,50 @@ fn taskMutation(c: Session, args: *Args) !lorebin.Command {
     }
 }
 
+const Connected = struct { project: Str, slug: ?Str, path: Str, uses: ?Str, provides: ?Str };
+
+fn describeConnections(registry: Registry, names: Registry.Slugs, p: Project, enabled: []const Connections.Entry) ![]const Connected {
+    const connected = try p.arena.alloc(Connected, enabled.len);
+    for (connected, enabled) |*item, entry| {
+        const path = try registry.location(entry.project);
+        item.* = .{
+            .project = entry.project,
+            .slug = names.forCheckout(entry.project, path),
+            .path = path,
+            .uses = entry.uses,
+            .provides = try Connections.usedBy(registry, entry.project, p.id),
+        };
+    }
+    return connected;
+}
+
+fn loadDependents(c: Session) ![]const Connected {
+    const p = c.state.project;
+    const registry = Registry.openLocal(c.init, p) orelse return &.{};
+    defer registry.close();
+    var dependents: std.ArrayList(Connected) = .empty;
+    for (try describeConnections(registry, try registry.slugs(), p, (try Connections.load(p)).enabled)) |item| {
+        if (item.provides != null) try dependents.append(p.arena, item);
+    }
+    return dependents.items;
+}
+
+fn printFinished(c: Session, out: Output, record: Record.Summary) !void {
+    const dependents = loadDependents(c) catch |err| if (err == error.OutOfMemory) return err else &.{};
+    if (out.json) return out.writeJson(.{ .version = Output.json_version, .result = record, .dependents = dependents });
+    try out.printId(record.id);
+    if (out.quiet or dependents.len == 0) return;
+    diagnostic(.bold, "Connected projects that use this one:", .{});
+    for (dependents) |item| diagnostic(.dim, "  {s}: {s}", .{ item.slug orelse item.project, item.provides.? });
+    diagnostic(.dim, "If you changed any of this, send a suggestion with 'lorebin add TITLE --to PROJECT --source ID --message TEXT'.", .{});
+}
+
 fn runTaskMutation(c: Session, args: *Args, out: Output) !void {
     const command = try taskMutation(c, args);
     const reply = try c.mutate(command);
     switch (command) {
-        .finish, .reopen => return out.saved(reply.record orelse return error.InvalidResponse),
+        .finish => return printFinished(c, out, reply.record orelse return error.InvalidResponse),
+        .reopen => return out.saved(reply.record orelse return error.InvalidResponse),
         .claim, .renew, .release => {},
         else => unreachable,
     }

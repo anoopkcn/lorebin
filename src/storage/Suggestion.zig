@@ -223,7 +223,7 @@ pub fn view(s: *const Suggestion, project: Str) View {
 
 fn checkRecipient(p: Project, recipient: Str) !void {
     if (mem.eql(u8, p.id, recipient)) return;
-    if (!(try Connections.load(p)).has(recipient)) return error.NotConnected;
+    if ((try Connections.load(p)).find(recipient) == null) return error.NotConnected;
 }
 
 pub const Event = enum { submitted, edited, review, changes_requested, follow_up, accepted, dismissed, withdrawn };

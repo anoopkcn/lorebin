@@ -393,7 +393,7 @@ pub fn find(init: std.process.Init, current: ?Project, registry: ?Registry, requ
         const targets: []const Str = switch (mode) {
             .local, .worktrees => &.{},
             .projects => selection.projects.keys(),
-            .connected => (try Connections.load(current.?)).enabled,
+            .connected => try (try Connections.load(current.?)).targets(current.?),
             .global => try r.projectIds(),
         };
         for (targets) |id| {

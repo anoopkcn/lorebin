@@ -397,6 +397,7 @@ const project = page("Show this checkout or choose a project action.", "project"
     .{ "--forget DIR", "Unregister a checkout and preserve its files" },
     .{ "--connections", "List suggested and enabled projects" },
     .{ "--connect PROJECT", "Connect by slug, ID or path such as ./lib" },
+    .{ "-m, --message TEXT", "With --connect, say what this project uses from it" },
     .{ "--disconnect PROJECT", "Disable a direct connection" },
     .{ "--scope [" ++ choices(lorebin.storage.Registry.Scope, "|") ++ "]", "Show or change the default recall scope" },
     .{ "--join URL|unix:PATH", "Join a shared project" },
@@ -413,6 +414,11 @@ const project = page("Show this checkout or choose a project action.", "project"
     \\'recall --similar' checks its worktrees. Connected scope adds
     \\enabled direct connections.
     \\
+    \\Describe a dependency with --message. If the other project is also
+    \\connected to this one, 'finish' reminds agents there to tell you
+    \\when they change it. '--connections' shows what this project uses
+    \\and what it provides.
+    \\
     \\Connections are private to this checkout. Lorebin saves them in
     \\.lorebin/connections and ignores that file in Git. Entries copied
     \\from another checkout are suggestions until you connect them.
@@ -423,6 +429,7 @@ const project = page("Show this checkout or choose a project action.", "project"
     \\  lorebin project --join http://127.0.0.1:7474
     \\  lorebin project --join unix:/tmp/lorebin.sock
     \\  lorebin project --connect date-lib
+    \\  lorebin project --connect date-lib -m "Parses ISO dates"
 );
 
 const similar = page("Find related memories and inbox suggestions.", "recall --similar (TITLE [--file PATH ...] [--type TYPE] | --id ID)", &.{
@@ -598,6 +605,9 @@ fn taskAction(action: commands.Task) Page {
             \\save a passing check on their own claim before finishing.
             \\An editor or owner can cancel their implementation claim without
             \\checks. A cancelled task closes and leaves dependents blocked.
+            \\
+            \\Afterwards, 'finish' lists connected projects that have described
+            \\what they use from this one. With --json, see .dependents.
             \\
             \\  lorebin finish c-0123456789ab --message "The import tests passed."
         ),

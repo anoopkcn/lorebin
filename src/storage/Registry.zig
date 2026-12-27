@@ -766,7 +766,7 @@ test "a renumbered volume keeps a checkout's connections, preference and scope" 
     defer r.close();
     const moved = try Connections.load(here);
     try testing.expectEqual(1, moved.enabled.len);
-    try testing.expectEqualStrings(peer.id, moved.enabled[0]);
+    try testing.expectEqualStrings(peer.id, moved.enabled[0].project);
     try testing.expect(!try Connections.inRegistry(r.db));
     try testing.expectEqual(.connected, try r.searchScope(here, null));
     const checkouts = try r.list();

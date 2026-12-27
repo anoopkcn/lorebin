@@ -60,12 +60,17 @@ Read the full record before editing. Under the Temporal Memory Protocol (TMP), a
 
 When your work breaks or informs another project, check `project --connections`. If that project is enabled, save the finding or follow-up here, then send a suggestion that cites it. The permission above covers sending, because the recipient decides whether to accept. Describe what changed and what the recipient should do. Leave the other project's files alone unless asked to edit them.
 
+`project --connections` shows what each project uses from this one under **Provides**. `finish` prints the same list as a reminder and returns it in `.dependents` with `--json`. Compare your change with each description and send a suggestion where it applies. A project without a description can still be affected.
+
+When your work shows what this project uses from an enabled project, describe it in one line with `project --connect PROJECT --message TEXT`. Agents in that project can then see it. Leave connecting a new project to the user.
+
 The recipient can ask you a question before deciding. `list --needs-me` then shows the suggestion you sent. Read the request with `show ID` and answer it with `review ID --reply`. After the recipient accepts a task, `show ID` reports whether it is open, completed or cancelled.
 
 ```json
 {
   "connections":["lorebin","project","--connections"],
   "tell a project":["lorebin","add","TITLE","--type","task","--to","PROJECT","--source","ID","--message","TEXT"],
+  "describe a dependency":["lorebin","project","--connect","PROJECT","--message","TEXT"],
   "answer a request":["lorebin","review","SUGGESTION","--reply","--message","TEXT"]
 }
 ```

@@ -173,6 +173,7 @@ mkdir "$tmp/reports"
 "$bin" --root "$tmp/reports" project --init >/dev/null
 "$bin" project --connect "$tmp/reports" >/dev/null
 LOREBIN_READ_ONLY=1 example connections | grep -Fq reports
+(LOREBIN_ALLOW_WRITES=project.connect example 'describe a dependency' >/dev/null)
 title='Read files in batches of 99 rows'
 sent=$(id=$fact LOREBIN_ALLOW_WRITES=add.to example 'tell a project')
 test "$sent" = "$("$bin" list --outbox --quiet)"
