@@ -129,7 +129,7 @@ To check a candidate without publishing, run the [Release workflow](.github/work
 
 The verification job collects the five archives, generates `SHA256SUMS` and tests the Linux x86-64 installer. The other [hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) test Linux ARM64, both macOS packages and Windows x64. Review the results for each platform before tagging.
 
-The release workflow looks for a Markdown file named after the tag, such as [`releases/v0.19.0.md`](releases/v0.19.0.md). If the file is absent, GitHub generates the release notes.
+Write a release note for every release, including patch releases, and commit it before you create the tag. The release workflow looks for a Markdown file named after the tag, such as [`releases/v0.19.0.md`](releases/v0.19.0.md). If the file is absent, GitHub only lists the changes and does not explain what users need to do.
 
 Publishing requires a separate tag push. The tag must match the committed version prefixed with `v`. After the package and TMP checks pass, the tag workflow verifies the checksums again and publishes the five archives and `SHA256SUMS` on GitHub Releases.
 
