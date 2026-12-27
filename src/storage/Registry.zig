@@ -168,7 +168,7 @@ pub fn openWritable(arena: mem.Allocator, io: Io, file: [:0]const u8, current: ?
         try sqlite.exec(db.?, "BEGIN IMMEDIATE;");
         const ver = try sqlite.userVersion(db.?);
         if (ver != schema_version) try r.initialize(ver);
-        if (key) |k| try r.write(register_sql, .{ current.?.id, k, current.?.path });
+        if (key) |k| try r.register(current.?.id, k, current.?.path);
         try sqlite.exec(db.?, "COMMIT;");
     }
     return r;
@@ -209,11 +209,46 @@ pub fn stamp(p: Project) !Str {
     }
 }
 
-const register_sql =
-    \\INSERT INTO checkouts(id, stamp, path) VALUES (?, ?, ?)
-    \\ON CONFLICT(stamp) DO UPDATE SET id = excluded.id, path = excluded.path
-    \\WHERE id != excluded.id OR path != excluded.path
-;
+fn withoutDevice(key: Str) Str {
+    const parts: usize = switch (builtin.os.tag) {
+        .macos => 1,
+        .linux => 2,
+        else => 0,
+    };
+    var rest = key;
+    for (0..parts) |_| _, rest = mem.cutScalar(u8, rest, ':') orelse return key;
+    return rest;
+}
+
+pub fn sameCheckout(a: Str, b: Str) bool {
+    return mem.eql(u8, withoutDevice(a), withoutDevice(b));
+}
+
+fn renumbered(r: Registry, id: Str, key: Str, path: Str) !?Str {
+    const stmt = try sqlite.prepare(r.db, "SELECT stamp FROM checkouts WHERE id = ? AND path = ? ORDER BY stamp = ? DESC, rowid DESC");
+    defer _ = sql.sqlite3_finalize(stmt);
+    try sqlite.bindAll(stmt, .{ id, path, key });
+    while (try sqlite.step(stmt)) {
+        const old = try sqlite.copyColumn(r.arena, stmt, 0);
+        if (mem.eql(u8, old, key)) return null;
+        if (sameCheckout(old, key)) return old;
+    }
+    return null;
+}
+
+fn register(r: Registry, id: Str, key: Str, path: Str) !void {
+    const previous = try r.renumbered(id, key, path);
+    try r.write(
+        \\INSERT INTO checkouts(id, stamp, path) VALUES (?, ?, ?)
+        \\ON CONFLICT(stamp) DO UPDATE SET id = excluded.id, path = excluded.path
+        \\WHERE id != excluded.id OR path != excluded.path
+    , .{ id, key, path });
+    const old = previous orelse return;
+    try r.write("UPDATE preferences SET stamp = ?2 WHERE stamp = ?1", .{ old, key });
+    try r.write("UPDATE OR IGNORE connections SET stamp = ?2 WHERE stamp = ?1", .{ old, key });
+    try r.write("UPDATE OR IGNORE search_scope SET stamp = ?2 WHERE stamp = ?1", .{ old, key });
+    try r.write("DELETE FROM checkouts WHERE stamp = ?", .{old});
+}
 
 fn warnRegistration(project: Project, err: anyerror) void {
     switch (err) {
@@ -340,9 +375,9 @@ pub fn forget(r: Registry, dir: Str) !Str {
 pub const Worktree = struct { path: Str, key: Str };
 
 pub fn worktrees(r: Registry, project: Project) ![]const Worktree {
-    const stmt = try sqlite.prepare(r.db, "SELECT path, stamp FROM checkouts WHERE id = ? AND stamp != ? ORDER BY path, stamp");
+    const stmt = try sqlite.prepare(r.db, "SELECT path, stamp, max(rowid) FROM checkouts WHERE id = ? AND stamp != ? AND path != ? GROUP BY path ORDER BY path");
     defer _ = sql.sqlite3_finalize(stmt);
-    try sqlite.bindAll(stmt, .{ project.id, try stamp(project) });
+    try sqlite.bindAll(stmt, .{ project.id, try stamp(project), project.path });
     var found: std.ArrayList(Worktree) = .empty;
     while (try sqlite.step(stmt)) try found.append(r.arena, .{
         .path = try sqlite.copyColumn(r.arena, stmt, 0),
@@ -356,7 +391,7 @@ pub fn checkout(r: Registry, id: Str, path: Str, key: Str) !?Project {
     const p = Project.openWith(r.arena, r.io, path, false, r.access) catch |err|
         if (err == error.OutOfMemory) return err else return null;
     errdefer p.close();
-    if (mem.eql(u8, p.id, id) and mem.eql(u8, try stamp(p), key)) return p;
+    if (mem.eql(u8, p.id, id) and sameCheckout(try stamp(p), key)) return p;
     p.close();
     return null;
 }
@@ -490,6 +525,7 @@ fn resolveMode(r: Registry, id: Str, report: bool) !Project {
         const p = candidate orelse continue;
         if (selected) |first| {
             p.close();
+            if (mem.eql(u8, first.path, p.path)) continue;
             if (!report) return error.Ambiguous;
             if (!ambiguous) {
                 diagnostic(.red, "Ambiguous project {s}. Use 'lorebin project --prefer DIR'.", .{id});
@@ -512,12 +548,16 @@ pub fn list(r: Registry) ![]Checkout {
         const path = try sqlite.copyColumn(r.arena, stmt, 1);
         const project = try r.checkout(id, path, try sqlite.column(stmt, 2));
         if (project) |p| p.close();
-        try found.append(r.arena, .{
-            .id = id,
-            .path = path,
-            .available = project != null,
-            .preferred = sql.sqlite3_column_int(stmt, 3) != 0,
-        });
+        const preferred = sql.sqlite3_column_int(stmt, 3) != 0;
+        if (found.items.len != 0) {
+            const last = &found.items[found.items.len - 1];
+            if (mem.eql(u8, last.id, id) and mem.eql(u8, last.path, path)) {
+                last.available = last.available or project != null;
+                last.preferred = last.preferred.? or preferred;
+                continue;
+            }
+        }
+        try found.append(r.arena, .{ .id = id, .path = path, .available = project != null, .preferred = preferred });
     }
     return found.items;
 }
@@ -566,10 +606,8 @@ pub fn discover(r: Registry, path: Str) ![]Checkout {
     if (entries.items.len == 0) return found;
     try sqlite.exec(r.db, "BEGIN IMMEDIATE;");
     errdefer sqlite.exec(r.db, "ROLLBACK;") catch {};
-    const stmt = try sqlite.prepare(r.db, register_sql);
-    defer _ = sql.sqlite3_finalize(stmt);
     for (entries.items, found) |e, *out| {
-        try sqlite.run(stmt, .{ e.id, e.key, e.path });
+        try r.register(e.id, e.key, e.path);
         out.* = .{ .id = e.id, .path = e.path };
     }
     try sqlite.exec(r.db, "COMMIT;");
@@ -696,3 +734,46 @@ pub const ShortIds = struct {
         return n;
     }
 };
+
+test "a renumbered volume keeps a checkout's connections, preference and scope" {
+    const testing = std.testing;
+    var here_tmp: @import("../TestProject.zig") = undefined;
+    const here = try here_tmp.open();
+    defer here_tmp.close();
+    var peer_tmp: @import("../TestProject.zig") = undefined;
+    const peer = try peer_tmp.open();
+    defer peer_tmp.close();
+    const current = try stamp(here);
+    const old = switch (builtin.os.tag) {
+        .macos => try here.arena.print("9{s}", .{current}),
+        .linux => try here.arena.print("9:9:{s}", .{withoutDevice(current)}),
+        else => return error.SkipZigTest,
+    };
+    try testing.expect(sameCheckout(old, current) and !sameCheckout(old, try stamp(peer)));
+    const file = try here.arena.printSentinel("{s}/registry.sqlite", .{here.path}, 0);
+    {
+        const r = try openWritable(here.arena, here.io, file, null, null);
+        defer r.close();
+        try r.register(here.id, old, here.path);
+        try r.write("INSERT INTO connections VALUES (?, ?, ?)", .{ old, here.id, peer.id });
+        try r.write("INSERT INTO preferences VALUES (?, ?)", .{ here.id, old });
+        try r.write("INSERT INTO search_scope VALUES (?, ?, 'connected')", .{ old, here.id });
+        const p = try r.resolve(here.id);
+        p.close();
+    }
+    const r = try openWritable(here.arena, here.io, file, here, current);
+    defer r.close();
+    const targets = try r.projectIds(here);
+    try testing.expectEqual(1, targets.len);
+    try testing.expectEqualStrings(peer.id, targets[0]);
+    try testing.expectEqual(.connected, try r.searchScope(here, null));
+    const checkouts = try r.list();
+    try testing.expectEqual(1, checkouts.len);
+    try testing.expect(checkouts[0].available and checkouts[0].preferred.?);
+    try r.write("INSERT INTO checkouts(id, stamp, path) VALUES (?, ?, ?)", .{ here.id, old, here.path });
+    try testing.expectEqual(1, (try r.list()).len);
+    try testing.expectEqual(0, (try r.worktrees(here)).len);
+    try r.write("DELETE FROM preferences", .{});
+    const p = try r.resolve(here.id);
+    p.close();
+}

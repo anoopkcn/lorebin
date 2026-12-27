@@ -699,7 +699,7 @@ pub fn accept(r: Registry, state: State, id: Str, options: Acceptance) !Suggesti
             try sqlite.bindAll(stmt, .{ project.id, id });
             if (!try sqlite.step(stmt)) return error.NoSuggestion;
             if (try sqlite.optionalColumn(stmt, 15)) |key| {
-                if (!mem.eql(u8, checkout, key)) return error.WrongCheckout;
+                if (!Registry.sameCheckout(checkout, key)) return error.WrongCheckout;
             }
             merge_revision = try sqlite.copyOptionalColumn(r.arena, stmt, 16);
             source_is_origin = sql.sqlite3_column_int(stmt, 17) != 0;
