@@ -532,7 +532,8 @@ pub fn notice(init: std.process.Init, agent: ?Agent) !Str {
         "Use the lorebin skill for bugs, patch reviews and substantial changes. " ++
             "Run lorebin recall with the reported symptom before reading code. " ++
             "Before changing behavior, run lorebin recall --type rule with the area being changed. " ++
-            "Follow the rules that apply, or ask the user before departing from one. Skip routine edits.",
+            "Follow the rules that apply, or ask the user before departing from one. " ++
+            "Skip these steps only for edits that do not change behavior, such as typos.",
         waiting(init, path) catch "",
     });
     if (!structured) return mem.concat(arena, u8, &.{ text, "\n" });
