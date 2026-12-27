@@ -32,7 +32,7 @@ main {
   scrollbar-color: var(--edge) transparent;
 }
 .contents ul { list-style: none; margin: 0; padding: 0; }
-.contents ul ul { margin: .15rem 0 0 .7rem; border-left: 1px solid var(--edge); padding-left: .35rem; }
+.contents ul ul { margin: .15rem 0 0 1.05rem; }
 .contents nav > ul > li + li { margin-top: 1.75rem; }
 .contents a, .contents p {
   display: block;
