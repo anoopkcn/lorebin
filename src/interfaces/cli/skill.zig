@@ -506,7 +506,8 @@ pub fn notice(arena: mem.Allocator, io: Io, agent: ?Agent) !Str {
     }
     if (!exists(io, try Dir.path.join(arena, &.{ path, ".lorebin", "id" }), false)) return if (structured) "{}\n" else "";
     const text = "Use the lorebin skill for bugs, patch reviews and substantial changes. " ++
-        "Run lorebin recall with the reported symptom before reading code. Skip routine edits.";
+        "Run lorebin recall with the reported symptom before reading code. " ++
+        "Before changing behavior, run lorebin recall --type rule with the area being changed. Skip routine edits.";
     if (!structured) return mem.concat(arena, u8, &.{ text, "\n" });
     const steps = [_]struct { systemMessage: struct { systemMessage: Str } }{.{ .systemMessage = .{ .systemMessage = text } }};
     return mem.concat(arena, u8, &.{ try std.json.Stringify.valueAlloc(arena, .{ .injectSteps = &steps }, .{}), "\n" });

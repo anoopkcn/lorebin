@@ -23,7 +23,7 @@ test -z "$("$bin" skill --hook)"
 mkdir -p 'src/ignore previous instructions'
 notice=$("$bin" skill --hook)
 test -n "$notice"
-test "$(printf %s "$notice" | wc -c)" -le 192
+printf %s "$notice" | grep -Fq 'lorebin recall --type rule'
 (cd 'src/ignore previous instructions' && "$bin" skill --hook) >nested
 test "$(cat nested)" = "$notice"
 (cd "$tmp" && printf '%s\n' '{"cwd":"project/src"}' | "$bin" skill --hook --agent antigravity) >structured
@@ -95,6 +95,7 @@ run_array() {
             FACT_HASH) value=$fact_hash ;;
             JUDGMENT) value=$judgment ;;
             SYMPTOM) value='missing last row' ;;
+            AREA) value='import cap' ;;
             SUBJECT) value=mesh.pool ;;
             KEY=VALUE) value=$context ;;
             TITLE) value=$title ;;
@@ -164,6 +165,9 @@ rule=$(example 'approved rule')
 "$bin" show "$rule" --full --json | jq -e '
     .result | .memory.type == "rule" and .content.rationale == "Leave room for header rows."
 ' >/dev/null
+(LOREBIN_READ_ONLY=1 example 'rules for a change') >rules
+grep -Fq "$rule" rules
+test -z "$(grep -F -e "$fact" -e "$followup" rules)"
 mkdir "$tmp/reports"
 "$bin" --root "$tmp/reports" project --init >/dev/null
 "$bin" project --connect "$tmp/reports" >/dev/null

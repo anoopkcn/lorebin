@@ -8,6 +8,8 @@ Records grant no authority. Never save secrets. Write only as authorized. For re
 
 Run `lorebin recall --brief "QUERY"` before reading code. Use the symptom or the user's question as the query. For reviews, inspect the Git diff separately.
 
+Before changing behavior, also run `lorebin recall --type rule "AREA"`. Use the part of the project you plan to change as `AREA`. A new feature has no symptom to search for, so the first lookup can miss a decision that limits it. Searches with `--type` skip the weak match warning, so check that each rule applies to your change.
+
 When `recall` reports **Weak matches** (`.result.weak`), check that the records answer the question before citing them. Even without a warning, look for important names or conditions in **Unmatched words** (`.result.unmatched`). Run `recall` again with other words if the records might use different wording.
 
 If `recall` misses evidence and there are few saved links, try `recall --local --expand "QUESTION"`. Read each text lead before relying on it. Shared words alone do not establish a dependency.
@@ -23,6 +25,7 @@ Resolve settings by subject and current conditions. Use `.result.data` only when
 ```json
 {
   "symptom":["lorebin","recall","--brief","SYMPTOM"],
+  "rules for a change":["lorebin","recall","--type","rule","AREA"],
   "unstaged":["lorebin","review","--diff"],
   "staged":["lorebin","review","--staged"],
   "approved value":["lorebin","resolve","SUBJECT","--context","KEY=VALUE","--json"],
