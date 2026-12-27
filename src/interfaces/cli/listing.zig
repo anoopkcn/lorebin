@@ -37,7 +37,7 @@ pub fn printOverview(overview: Overview, out: Output, request: Overview.Options)
         if (request.limit) |n| rows.* = rows.*[0..@min(rows.len, n - shown)];
         shown += rows.len;
     }
-    if (shown == 0) return out.term.writer.writeAll(if (request.needs_me) "Nothing needs your attention.\n" else if (request.all) "No matching items in this project.\n" else "No matching tasks or suggestions.\n");
+    if (shown == 0) return out.term.writer.writeAll(if (request.needs_me) "Nothing needs your attention.\n" else "No matching items in this project.\n");
     try printRows(visible, out);
 }
 
@@ -47,7 +47,7 @@ pub fn printGroups(overview: Overview, out: Output, p: Project, registry: ?Regis
     const w = out.term.writer;
     list.key_width = 0;
     for (groups) |group| {
-        for (group.rows) |row| list.measure(rowKey(row, true).text);
+        for (group.rows) |row| list.measure(rowKey(row, out.tty).text);
     }
     var separate = false;
     for (groups) |group| {
@@ -58,7 +58,7 @@ pub fn printGroups(overview: Overview, out: Output, p: Project, registry: ?Regis
             try list.typeCounts(group.heading, counts, group.kinds);
         } else try terminal.line(out.term, .bold, "{s}", .{group.heading});
         list.started = false;
-        for (group.rows) |row| try list.typedRow(rowKey(row, true), row.type, row.title, row.slug);
+        for (group.rows) |row| try list.typedRow(rowKey(row, out.tty), row.type, row.title, row.slug);
         const hidden = group.total - group.rows.len;
         if (hidden != 0) try terminal.line(out.term, .dim, "{d} more", .{hidden});
     }

@@ -274,7 +274,9 @@ mkdir browse
     cd browse
     export XDG_DATA_HOME="$tmp/browse/data"
     "$bin" project --init >/dev/null
-    test "$("$bin" list)" = "No matching tasks or suggestions."
+    printf 'Inbox  0 tasks · 0 notes · 0 facts · 0 rules\n\nRecords  0 tasks · 0 notes · 0 facts · 0 rules\n' >expected
+    "$bin" list | cmp - expected
+    test "$("$bin" list --tag missing)" = "No matching tasks, suggestions or records."
     test "$("$bin" list --all)" = "No matching items in this project."
     test -z "$("$bin" list --mine)"
     test "$("$bin" list --needs-me)" = "Nothing needs your attention."
@@ -291,10 +293,14 @@ mkdir browse
     new=$("$bin" add --type fact "Revised finding" --supersedes "$old")
     decision=$("$bin" add "Selected method" --type rule)
     "$bin" list >summary
-    test "$(wc -l <summary)" -eq 3
-    "$bin" list --limit 1 >limited
-    test "$(wc -l <limited)" -eq 1
-    test "$(awk '{print $1}' limited)" = "$(awk 'NR == 1 {print $1}' summary)"
+    {
+        echo 'Inbox  2 tasks · 0 notes · 1 fact · 0 rules'
+        sed -n '2,4p' summary
+        printf '\nRecords  0 tasks · 0 notes · 1 fact · 1 rule\n'
+        printf '%s    [rule]  Selected method\n%s    [fact]  Revised finding\n' "$decision" "$new"
+    } | cmp - summary
+    "$bin" list --limit 1 | sed '/^[^ ]* *\[/d' >limited
+    printf '%s\n' 'Inbox  2 tasks · 0 notes · 1 fact · 0 rules' '2 more' '' 'Records  0 tasks · 0 notes · 1 fact · 1 rule' '1 more' | cmp - limited
     grep -Fxq "$first    [task]  First task" summary
     grep -Fxq "$second    [task]  Waiting task" summary
     grep -Fxq "$suggestion  [fact]  Suggested change" summary
@@ -2109,15 +2115,17 @@ printf -- '- TAGS: sample, sample\n' >>many/.lorebin/records/000000000398/RECORD
 "$bin" --root many list --type task >many.before
 test -f many/.lorebin/cache/index.sqlite
 test "$(wc -l <many.before)" -eq 15
-for view in 'list --type task' 'list' 'list --all --limit 15' 'list --ready'; do
+for view in 'list --type task' 'list --all --limit 15' 'list --ready'; do
     "$bin" --root many $view | cmp - many.before
 done
 "$bin" --root many list --all >many.all
 test "$(wc -l <many.all)" -eq 300
 "$bin" --root many list --type task --all | cmp - many.all
-"$bin" --root many list --limit 20 >many.more
+"$bin" --root many list --type task --limit 20 >many.more
 test "$(wc -l <many.more)" -eq 20
 head -n 15 many.more | cmp - many.before
+"$bin" --root many list | sed -n '2,11p' >many.more
+head -n 10 many.before | cmp - many.more
 test "$("$bin" --root many list --quiet | wc -l)" -eq 300
 "$bin" --root many list --json | jq -e '.result | .counts.tasks == 300 and (.tasks | length) == 300' >/dev/null
 test -z "$("$bin" --root many recall --broad --titles update)"

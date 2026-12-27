@@ -382,7 +382,7 @@ pub fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) 
     if (cmd == .list) {
         const needs_me = args.remove("--needs-me") != null;
         const all = args.remove("--all") != null;
-        const grouped = out.tty and !out.quiet and !needs_me and !all;
+        const grouped = !out.json and !out.quiet and !needs_me and !all;
         const request: lorebin.commands.Overview = .{
             .kind = try args.recordType(),
             .needs_me = needs_me,

@@ -659,11 +659,11 @@ pub fn command(cmd: Command) Page {
             .{ "--updated", "Sort by last update instead of creation" },
             .{ "--reverse", "Show the oldest items first" },
         },
-            \\In a terminal, the overview has two groups. Inbox lists open
-            \\tasks and pending incoming suggestions. Records lists closed
-            \\tasks and current notes, facts and rules. Each group shows its
-            \\10 newest items and counts the rest. Pipes, --quiet and --json
-            \\return only open tasks and suggestions.
+            \\The overview has two groups. Inbox lists open tasks and pending
+            \\incoming suggestions. Records lists closed tasks and current
+            \\notes, facts and rules. Each group shows its 10 newest items and
+            \\counts the rest. With --quiet or --json, you get only open tasks
+            \\and suggestions.
             \\
             \\Use --all to include sent suggestions, saved records and private
             \\drafts. Use --records for knowledge and closed tasks. Use
@@ -676,10 +676,10 @@ pub fn command(cmd: Command) Page {
             \\dismissed or withdrawn). Add --inbox or --outbox to choose a
             \\direction.
             \\
-            \\In a terminal, each heading includes type counts taken before
-            \\--limit, including zeros. With --records, the header counts
-            \\saved knowledge and closed tasks.
-            \\Filters, pipes, --quiet and --json omit the counts.
+            \\Each overview heading includes type counts taken before --limit,
+            \\including zeros. In a terminal, --records starts with counts of
+            \\saved knowledge and closed tasks. Filters, --quiet and --json
+            \\omit the counts.
             \\
             \\Each row shows the ID, [type], title and optional slug. IDs start
             \\with s- for suggestions and d- for drafts. The terminal shows short
@@ -694,8 +694,8 @@ pub fn command(cmd: Command) Page {
             \\
             \\With --inbox, --all, --json or --quiet, you get every match
             \\unless you set --limit. Other text lists default to 15 rows.
-            \\In the terminal overview and with --json or --quiet, --limit
-            \\applies separately to each group.
+            \\In the overview and with --json or --quiet, --limit applies
+            \\separately to each group.
             \\
             \\Use --type task to inspect the queue. With --json, match each
             \\top-level .claims entry to a task by its ID in .result.
