@@ -83,7 +83,7 @@ const Show = struct {
         try terminal.wrapped(s.term, terminal.titleWidth(title, s.columns), 0, title, terminal.title_color);
         try s.term.writer.writeByte('\n');
         const date = if (created.len != 0 and !s.brief) try s.timestamp(created) else null;
-        try terminal.metadata(s.term, s.columns, .dotted, &.{ id, label, slug, date });
+        try terminal.metadata(s.term, s.columns, .dotted, .{ .text = id }, &.{ label, slug, date });
         if (!s.brief and !eq(created, updated)) {
             try s.line(0, try s.arena.print("Updated {s}", .{try s.timestamp(updated)}), .dim);
         }

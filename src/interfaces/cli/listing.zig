@@ -22,8 +22,9 @@ const Str = []const u8;
 
 const overview_sections = .{ "tasks", "suggestions", "drafts", "records" };
 
-fn rowKey(row: Overview.Row, tty: bool) Str {
-    return if (tty) row.short_id orelse row.id else row.id;
+fn rowKey(row: Overview.Row, tty: bool) terminal.Key {
+    if (tty) if (row.short_id) |id| return .{ .text = id, .unique = row.unique_len };
+    return .{ .text = row.id };
 }
 
 pub fn printOverview(overview: Overview, out: Output, request: Overview.Options) !void {
@@ -46,7 +47,7 @@ pub fn printGroups(overview: Overview, out: Output, p: Project, registry: ?Regis
     const w = out.term.writer;
     list.key_width = 0;
     for (groups) |group| {
-        for (group.rows) |row| list.measure(rowKey(row, true));
+        for (group.rows) |row| list.measure(rowKey(row, true).text);
     }
     var separate = false;
     for (groups) |group| {
@@ -80,7 +81,7 @@ fn printSections(groups: []const []const Overview.Row, out: Output) !void {
     var list = out.list();
     list.key_width = 0;
     for (groups) |rows| {
-        for (rows) |row| list.measure(rowKey(row, out.tty));
+        for (rows) |row| list.measure(rowKey(row, out.tty).text);
     }
     for (groups) |rows| {
         for (rows) |row| try list.typedRow(rowKey(row, out.tty), row.type, row.title, row.slug);
@@ -161,7 +162,7 @@ pub fn runList(init: std.process.Init, args: *Args, project: Project, out: Outpu
         if (out.tty and !out.quiet and filtered.items.len > 0) list.abbreviate(project, r, filtered.items);
         for (filtered.items) |entry| {
             const item = entry.item;
-            if (out.quiet) try out.printId(item.id) else try list.typedRow(item.id, item.type, item.title, item.slug);
+            if (out.quiet) try out.printId(item.id) else try list.typedRow(list.displayKey(item.id), item.type, item.title, item.slug);
         }
         return;
     }
@@ -309,7 +310,7 @@ pub fn displaySuggestions(out: Output, action: enum { list, process }, reply: lo
         if (out.quiet) {
             try out.printId(row.id);
         } else if (action == .list) {
-            try list.typedRow(row.id, row.kind, row.title, null);
+            try list.typedRow(list.displayKey(row.id), row.kind, row.title, null);
         } else try out.term.writer.print("{s}  {s}  {s}  {s}\n", .{ row.id, row.status, row.actor, row.title });
     }
 }
@@ -392,6 +393,8 @@ test "shared lists use distinct short IDs even when the limit hides a matching p
     const out: Output = .{ .term = .{ .writer = &w, .mode = .no_color }, .tty = true, .json = false };
     try printRows(inbox, out);
     try testing.expectEqualStrings("s-12345  [task]  Check the results\n", w.buffered());
+    const wire = try std.json.Stringify.valueAlloc(p.arena, inbox, .{});
+    try testing.expect(mem.find(u8, wire, "\"short_id\":\"s-12345\"") != null and mem.find(u8, wire, "unique_len") == null);
     const ready: lorebin.Query = .{ .list = .{ .ready = true, .compact = true } };
     const tasks = (try editor.query(ready)).overview.?;
     w.end = 0;

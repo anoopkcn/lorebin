@@ -36,6 +36,17 @@ pub const terminal = struct {
         try t.writer.writeByte('\n');
     }
 
+    pub const Key = struct {
+        text: Str,
+        unique: ?usize = null,
+
+        fn write(key: Key, t: Io.Terminal) !void {
+            const end = key.unique orelse key.text.len;
+            try terminal.write(t, id_color, key.text[0..end]);
+            if (end < key.text.len) try terminal.write(t, .dim, key.text[end..]);
+        }
+    };
+
     pub fn idAndTitle(t: Io.Terminal, id: Str, title: Str) !void {
         try write(t, id_color, id);
         try t.writer.writeAll("  ");
@@ -146,13 +157,18 @@ pub const terminal = struct {
         return arena.print("{d}d ago", .{elapsed / 86400});
     }
 
-    pub fn metadata(t: Io.Terminal, columns: usize, after_id: enum { spaced, dotted }, fields: []const ?Str) !void {
+    pub fn metadata(t: Io.Terminal, columns: usize, after_id: enum { spaced, dotted }, id: Key, fields: []const ?Str) !void {
         var used: usize = 0;
+        if (columns != 0 and id.text.len > columns) {
+            try wrapped(t, columns, 0, id.text, id_color);
+        } else {
+            try id.write(t);
+            used = id.text.len;
+        }
         for (fields, 0..) |part, i| {
             const text = part orelse continue;
             if (text.len == 0) continue;
-            const color: Color = if (i == 0) id_color else .dim;
-            const space = i == 1 and after_id == .spaced;
+            const space = i == 0 and after_id == .spaced;
             const gap: usize = if (space) 2 else 3;
             if (used > 0 and columns != 0 and used + gap + text.len > columns) {
                 try t.writer.writeByte('\n');
@@ -162,10 +178,10 @@ pub const terminal = struct {
                 used += gap;
             }
             if (columns != 0 and text.len > columns) {
-                try wrapped(t, columns, 0, text, color);
+                try wrapped(t, columns, 0, text, .dim);
                 used = 0;
             } else {
-                try write(t, color, text);
+                try write(t, .dim, text);
                 used += text.len;
             }
         }
@@ -205,12 +221,13 @@ pub const List = struct {
         for (items) |entry| self.measure(itemId(entry));
     }
 
-    pub fn displayKey(self: List, id: Str) Str {
-        return if (self.short_ids) |ids| ids.shorten(id) else id;
+    pub fn displayKey(self: List, id: Str) terminal.Key {
+        const ids = self.short_ids orelse return .{ .text = id };
+        return .{ .text = ids.shorten(id), .unique = ids.uniqueLen(id) };
     }
 
     pub fn measure(self: *List, id: Str) void {
-        self.key_width = @max(self.key_width, self.displayKey(id).len);
+        self.key_width = @max(self.key_width, self.displayKey(id).text.len);
     }
 
     pub fn recordLabel(kind: Record.Kind, status: ?Str) Str {
@@ -438,7 +455,7 @@ pub const List = struct {
                 .accepted => .{ "accepted", .green },
                 .dismissed, .withdrawn => .{ @tagName(entry.event), .dim },
             };
-            try self.row(.event, entry.timestamp orelse "Time unknown", label, color, entry.project, null);
+            try self.row(.event, .{ .text = entry.timestamp orelse "Time unknown" }, label, color, entry.project, null);
             if (entry.title) |title| try self.field("Title", title);
             if (entry.reviewer) |name| try self.field("Reviewer", name);
             if (entry.record_id) |id| try self.idField("Record", id);
@@ -456,12 +473,12 @@ pub const List = struct {
         try self.row(.item, self.displayKey(id), label, color, title, null);
     }
 
-    pub fn typedRow(self: *List, id: Str, kind: Record.Kind, title: Str, slug: ?Str) !void {
-        try self.row(.listed, self.displayKey(id), @tagName(kind), null, title, slug);
+    pub fn typedRow(self: *List, key: terminal.Key, kind: Record.Kind, title: Str, slug: ?Str) !void {
+        try self.row(.listed, key, @tagName(kind), null, title, slug);
     }
 
     pub fn recordRow(self: *List, s: Record.Summary) !void {
-        const state = s.disposition orelse return self.typedRow(s.id, s.type, s.title, s.slug);
+        const state = s.disposition orelse return self.typedRow(self.displayKey(s.id), s.type, s.title, s.slug);
         var label: [48]u8 = undefined;
         try self.row(.listed, self.displayKey(s.id), try dispositionLabel(&label, s.type, state), .yellow, s.title, s.slug);
     }
@@ -470,19 +487,19 @@ pub const List = struct {
         return self.columns != 0 and self.columns < column + 16;
     }
 
-    fn row(self: *List, kind: enum { item, listed, event }, key: Str, label: Str, color: ?Color, title: ?Str, slug: ?Str) !void {
-        self.key_width = @max(self.key_width, key.len);
+    fn row(self: *List, kind: enum { item, listed, event }, key: terminal.Key, label: Str, color: ?Color, title: ?Str, slug: ?Str) !void {
+        self.key_width = @max(self.key_width, key.text.len);
         const w = self.term.writer;
         const used = self.key_width + 4 + label.len;
         const column = if (kind == .listed) used + 2 else @max(used + 2, self.table_column orelse self.key_width + 4 + label_width);
         const stacked = self.stackTitle(column);
         if (self.started and (self.spaced or stacked)) try w.writeByte('\n');
         self.started = true;
-        try terminal.write(self.term, if (kind == .event) .dim else terminal.id_color, key);
-        const width = if (stacked and kind != .listed) key.len else self.key_width;
+        if (kind == .event) try terminal.write(self.term, .dim, key.text) else try key.write(self.term);
+        const width = if (stacked and kind != .listed) key.text.len else self.key_width;
         const split = self.columns != 0 and width + 4 + label.len > self.columns;
         if (split) try w.writeByte('\n');
-        try w.splatByteAll(' ', if (split) 2 else width - key.len + 2);
+        try w.splatByteAll(' ', if (split) 2 else width - key.text.len + 2);
         try w.writeByte('[');
         try terminal.write(self.term, color, label);
         try w.writeByte(']');
@@ -700,7 +717,7 @@ test "a terminal list aligns slugs and wrapped titles across mixed labels and ID
         mem.zeroInit(Record.Summary, .{ .id = "d56r7", .type = .rule, .title = "Use a cache", .slug = "lru" }),
     };
     for (records) |entry| rows.measure(entry.id);
-    for (records) |entry| try rows.typedRow(entry.id, entry.type, entry.title, entry.slug);
+    for (records) |entry| try rows.typedRow(.{ .text = entry.id }, entry.type, entry.title, entry.slug);
     try std.testing.expectEqualStrings(
         \\zs7s   [fact]  Investigate slow builds
         \\               · slow-builds
@@ -794,6 +811,21 @@ test "show puts values below the labels when the terminal is very narrow" {
         \\  Try again.
         \\
     , w.buffered());
+}
+
+test "short IDs highlight the unique part and dim the rest without changing the columns" {
+    var buf: [256]u8 = undefined;
+    var w = Io.Writer.fixed(&buf);
+    var rows: List = .{ .term = .{ .writer = &w, .mode = .escape_codes }, .key_width = 5 };
+    try rows.typedRow(.{ .text = "k7mx", .unique = 2 }, .fact, "Limit rows", null);
+    try rows.typedRow(.{ .text = "k8mxa", .unique = 5 }, .fact, "Limit files", null);
+    try terminal.metadata(rows.term, 40, .spaced, .{ .text = "k7mx", .unique = 2 }, &.{"fact"});
+    try std.testing.expectEqualStrings(
+        "\x1b[36mk7\x1b[0m\x1b[2mmx\x1b[0m   [fact]  Limit rows\n" ++
+            "\x1b[36mk8mxa\x1b[0m  [fact]  Limit files\n" ++
+            "\x1b[36mk7\x1b[0m\x1b[2mmx\x1b[0m\x1b[2m  \x1b[0m\x1b[2mfact\x1b[0m\n",
+        w.buffered(),
+    );
 }
 
 test "narrow terminals stack plain titles and keep status colors" {

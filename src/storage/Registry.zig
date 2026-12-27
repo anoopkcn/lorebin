@@ -642,15 +642,22 @@ pub const ShortIds = struct {
             if (id.len != Project.id_len and id.len != Project.suggestion_id_len) return error.CorruptIndex;
             try sqlite.bind(stmt, 2, id);
             for (minimum(id.len)..id.len) |n| {
-                const prefix = id[0..n];
-                if (ids.blocked.contains(prefix)) continue;
-                try sqlite.bind(stmt, 1, prefix);
-                const blocked = try sqlite.step(stmt);
-                try sqlite.check(sql.sqlite3_reset(stmt));
-                if (!blocked) break;
-                try ids.blocked.put(arena, prefix, {});
+                if (!try ids.checkPrefix(stmt, arena, id[0..n])) break;
+            }
+            var n = minimum(id.len) - 1;
+            while (n >= shortest(id.len)) : (n -= 1) {
+                if (try ids.checkPrefix(stmt, arena, id[0..n])) break;
             }
         }
+    }
+
+    fn checkPrefix(ids: *ShortIds, stmt: *sql.sqlite3_stmt, arena: mem.Allocator, prefix: Str) !bool {
+        if (ids.blocked.contains(prefix)) return true;
+        try sqlite.bind(stmt, 1, prefix);
+        const blocked = try sqlite.step(stmt);
+        try sqlite.check(sql.sqlite3_reset(stmt));
+        if (blocked) try ids.blocked.put(arena, prefix, {});
+        return blocked;
     }
 
     fn collect(ids: *ShortIds, arena: mem.Allocator, stmt: *sql.sqlite3_stmt, comptime width: usize) !void {
@@ -659,22 +666,33 @@ pub const ShortIds = struct {
             const id = try sqlite.column(stmt, 0);
             if (id.len != width) return error.CorruptIndex;
             const shared = mem.findDiff(u8, &previous, id) orelse return error.CorruptIndex;
-            if (shared >= minimum(width)) {
+            if (shared >= shortest(width)) {
                 const prefix = try arena.dupe(u8, id[0..shared]);
-                for (minimum(width)..shared + 1) |n| try ids.blocked.put(arena, prefix[0..n], {});
+                for (shortest(width)..shared + 1) |n| try ids.blocked.put(arena, prefix[0..n], {});
             }
+            if (width == Project.suggestion_id_len) try ids.blocked.put(arena, "s", {});
             @memcpy(&previous, id);
             if (try sqlite.copyOptionalColumn(arena, stmt, 1)) |slug| try ids.blocked.put(arena, slug, {});
         }
     }
 
+    fn shortest(width: usize) usize {
+        return if (width == Project.suggestion_id_len) "s-".len + 1 else 1;
+    }
+
     fn minimum(width: usize) usize {
-        return if (width == Project.suggestion_id_len) "s-".len + 4 else 4;
+        return shortest(width) + 3;
     }
 
     pub fn shorten(ids: ShortIds, id: Str) Str {
         var n = minimum(id.len);
         while (n < id.len and ids.blocked.contains(id[0..n])) n += 1;
         return id[0..@min(n, id.len)];
+    }
+
+    pub fn uniqueLen(ids: ShortIds, id: Str) usize {
+        var n = ids.shorten(id).len;
+        while (n > shortest(id.len) and !ids.blocked.contains(id[0 .. n - 1])) n -= 1;
+        return n;
     }
 };

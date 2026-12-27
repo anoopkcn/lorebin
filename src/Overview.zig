@@ -21,6 +21,7 @@ const Str = []const u8;
 pub const Row = struct {
     id: Str,
     short_id: ?Str = null,
+    unique_len: ?usize = null,
     title: Str,
     slug: ?Str = null,
     type: Record.Kind,
@@ -37,6 +38,16 @@ pub const Row = struct {
     sender_name: ?Str = null,
     record_id: ?Str = null,
     direction: ?enum { received, sent } = null,
+
+    pub fn jsonStringify(row: Row, writer: *std.json.Stringify) !void {
+        try writer.beginObject();
+        inline for (@typeInfo(Row).@"struct".field_names) |name| {
+            if (comptime mem.eql(u8, name, "unique_len")) continue;
+            try writer.objectField(name);
+            try writer.write(@field(row, name));
+        }
+        try writer.endObject();
+    }
 
     fn newer(_: void, a: Row, b: Row) bool {
         return mem.order(u8, a.timestamp orelse "", b.timestamp orelse "") == .gt;
@@ -80,7 +91,10 @@ fn abbreviate(ids: *ShortIds, project: Project, reg: ?Registry, groups: []const 
     if (n == 0) return;
     ids.includeProject(project, reg, if (n <= keys.len) keys[0..n] else null) catch return;
     for (groups) |group| {
-        for (group) |*row| row.short_id = ids.shorten(row.id);
+        for (group) |*row| {
+            row.short_id = ids.shorten(row.id);
+            row.unique_len = ids.uniqueLen(row.id);
+        }
     }
 }
 

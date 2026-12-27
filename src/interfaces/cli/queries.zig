@@ -140,12 +140,12 @@ const Search = struct {
                 const slug = names.?.forCheckout(p.id, p.root);
                 qualifier = if (out.tty) slug orelse p.id else p.id;
                 if (!out.tty or slug == null) project = slug orelse std.Io.Dir.path.basename(p.root);
-                id = try s.arena.print("{s}/{s}", .{ qualifier.?, record.id });
+                id = .{ .text = try s.arena.print("{s}/{s}", .{ qualifier.?, record.id }) };
             };
             const label = List.recordLabel(record.type, record.status);
             const status = if (record.type == .task) null else record.status;
             const age = try terminal.age(s.arena, s.now, record.updated);
-            try terminal.metadata(s.term, s.columns, .spaced, &.{ id, label, status, age, record.slug, project });
+            try terminal.metadata(s.term, s.columns, .spaced, id, &.{ label, status, age, record.slug, project });
             try s.title(record.title, match.locations);
             if (record.conflicts_with) |other| {
                 const ref = if (qualifier) |q| try s.arena.print("{s}/{s}", .{ q, other }) else other;

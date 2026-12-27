@@ -1115,7 +1115,15 @@ test "short IDs distinguish all records and suggestions including hidden items a
     try testing.expectEqualStrings("s-1234a", ids.shorten(first.id));
     const visible = [_]Str{ "abcd01234567", "k7mx4p9q2v8d", "abcdn1234567", first.id };
     const selected = try Registry.ShortIds.load(p, r, &visible);
-    for (visible) |id| try testing.expectEqualStrings(ids.shorten(id), selected.shorten(id));
+    for (visible) |id| {
+        try testing.expectEqualStrings(ids.shorten(id), selected.shorten(id));
+        try testing.expectEqual(ids.uniqueLen(id), selected.uniqueLen(id));
+    }
+    try testing.expectEqual(1, ids.uniqueLen("k7mx4p9q2v8d"));
+    try testing.expectEqual("abcdn1".len, ids.uniqueLen("abcdn1234567"));
+    try testing.expectEqual("s-1234a".len, ids.uniqueLen(first.id));
+    try testing.expectEqual("s7".len, ids.uniqueLen("s7mx4p9q2v8d"));
+    try testing.expectEqual("s7".len, selected.uniqueLen("s7mx4p9q2v8d"));
     try testing.expectEqualStrings(first.id, (try get(r, p.id, null, ids.shorten(first.id))).id);
     try testing.expectEqualStrings("abcdn1234567", try p.resolve("abcdn1"));
     second.title = "Retry";
