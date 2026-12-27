@@ -80,7 +80,9 @@ test "$(grep -Ec -- '--add-assumes|--remove-dependency|--infer-link|--explain|--
 grep -Fq '  verification: [--verified ' reference
 "$bin" --root missing list --help --json | jq -e '.result | contains("--reverse")' >/dev/null
 expect_error 2 search cache
+grep -Fq "lorebin recall QUERY" err
 expect_error 2 search --help
+grep -Fq "lorebin recall QUERY" err
 test "$(grep -Ec '^  search ' reference)" = 0
 grep -Fq -- '--broad' reference
 grep -Fq -- '--titles' reference
