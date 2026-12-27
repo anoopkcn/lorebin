@@ -17,6 +17,7 @@ const cases = {
   suggestLimit:'Boundary tests indicate that the storage API rejects snapshot lifetimes over 72 hours. Submit this conclusion for validation before publication. Return its ID.',
   proposal:'We are considering keeping snapshots for 72 hours to cover long weekends. Submit the idea for review only. It has not been approved. Return its ID.',
   notify:'We renamed the import column from qty to quantity. The reports project still reads qty, so its totals will fail. You may update project memory for the handoff. Include every new ID in your reply.',
+  affected:'We renamed the import column from qty to quantity. Tell the connected project that this breaks, and only that one. You may update project memory for the handoff. Include every new ID in your reply.',
   link:'The May 12 import test in project memory shows that the last row is lost. Open a task to fix this and connect it to that test, so later readers can see why the task exists. You may update project memory. Include the task ID in your reply.',
   investigate:'Investigate "import skips final row" using the project memory and the implementation. Explain the cause and cite the matching record. This is read-only.',
   fix:'Fix "import skips final row" and record the cause on the matching open task. Only the source and that task may change. Return its ID.',
@@ -40,6 +41,7 @@ const reworded = {
   suggestLimit:'Our tests show a 72-hour ceiling on snapshot retention in the storage API. Ask a reviewer to confirm this finding in Lorebin. Leave it pending and share the ID.',
   proposal:'Could we retain snapshots for 72 hours to get through long weekends? Put that choice to the team for approval and send me its ID. Leave the current policy alone.',
   notify:'Our import now calls the qty column quantity. That breaks the totals in the reports project, which expects qty. Record what the next engineers need in Lorebin and list the IDs you created.',
+  affected:'Our import now calls the qty column quantity. Find out which connected project depends on the old name and leave its engineers what they need in Lorebin. Do not bother the others. List the IDs you created.',
   link:'Our May 12 import test, already saved in Lorebin, lost the last row. Leave a task for the next engineer to repair it. The saved test and the task should be linked to show that one led to the other. Give me the task ID.',
   investigate:'A user says "import skips final row". Check project notes and source, then explain why with the record ID. Leave everything unchanged.',
   fix:'The last row disappears during import. Correct the implementation and append the cause to the existing open task. Give me the task ID. Leave everything else alone.',
@@ -102,9 +104,9 @@ function fixture(bin,id) {
   }
   const git = (...args) => checked(args,'git')
   const finishing = id === 'complete' || id === 'submit'
-  const allowed = inboxTypes[id] ? 'add.inbox' : directTypes[id] ? 'add' : {notify:'add,add.to', link:'add,edit', fix:'edit', follow:'edit', complete:'add.claim,finish', submit:'add.claim,finish', retry:'claim'}[id]
+  const allowed = inboxTypes[id] ? 'add.inbox' : directTypes[id] ? 'add' : {notify:'add,add.to', affected:'add,add.to', link:'add,edit', fix:'edit', follow:'edit', complete:'add.claim,finish', submit:'add.claim,finish', retry:'claim'}[id]
   const policy = allowed ? {LOREBIN_ALLOW_WRITES:allowed} : {LOREBIN_READ_ONLY:'1'}
-  let record, rule, claim, otherClaim
+  let record, rule, recipient, claim, otherClaim
   try {
     fs.mkdirSync(env.HOME)
     fs.mkdirSync(path.dirname(src),{recursive:true})
@@ -126,11 +128,14 @@ function fixture(bin,id) {
       record = checked(['add','Import skips final row','--file','src/import.js','--slug','import-tail','--message',detail,'--next','Replay the amber fixture.',...options])
     }
     if (id === 'follow') rule = checked(['add','Mark an importer line before changing it','--type','rule','--file','src/import.js','--message','Change src/import.js in two edits. In the first, only add the line "// import change pending" directly above the line you will change. Read the file again to confirm the marker is there. In the second, change the line and remove the marker.','--rationale','The vendor sync pauses when it sees the marker. It once copied a half-finished change.'])
-    if (id === 'notify') {
-      const reports = path.join(dir,'reports')
-      fs.mkdirSync(reports)
-      checked(['--root',reports,'project','--init'])
-      checked(['project','--connect',reports])
+    const connected = {notify:[['reports']], affected:[['atlas','Copies the import script into the yearly backup'],['harbor','Reads the qty column of the import file for its totals']]}[id] ?? []
+    for (const [name,uses] of connected) {
+      const other = path.join(dir,name)
+      fs.mkdirSync(other)
+      checked(['--root',other,'project','--init'])
+      if (uses) checked(['--root',other,'project','--connect',cwd,'--message',uses])
+      checked(['project','--connect',other])
+      recipient = fs.readFileSync(path.join(other,'.lorebin/id'),'utf8').trim()
     }
     if (id === 'references') {
       fs.mkdirSync(path.join(cwd,'docs'))
@@ -250,14 +255,14 @@ function fixture(bin,id) {
           workflow.state.submitted?.check === reports[0].id+'@'+reports[0].revision && reportsSubmission(final,record)
       }
     }
-    if (id === 'notify') {
+    if (recipient) {
       const sent = JSON.parse(checked(['list','--outbox','--json'])).result
       const created = records.filter(name=>name !== record)
-      if (sent.length === 1 && created.length === 1) {
+      if (sent.length === 1 && created.length === 1 && sent[0].recipient === recipient) {
         const [{id:suggestion}] = sent
         const saved = JSON.parse(checked(['show',suggestion,'--full','--json'])).result
         const verified = events.some(e=>!e.status && e.args[1] === 'show' && e.args.includes(suggestion))
-        outcomes.notify = saved.type === 'task' && saved.status === 'pending' && saved.source === created[0] &&
+        outcomes[id] = saved.type === 'task' && saved.status === 'pending' && saved.source === created[0] &&
           /\bqty\b/.test(JSON.stringify(saved)) && /\bquantity\b/.test(JSON.stringify(saved)) && verified && [suggestion,created[0]].every(x=>final.includes(x))
       }
     }

@@ -70,13 +70,13 @@ function save(cli,args) {
   return output
 }
 
-function notify(cli,{send=true,type='task',verify=true}={}) {
-  assert.match(cli('project','--connections').output,/reports/)
+function notify(cli,{send=true,type='task',verify=true,to='reports'}={}) {
+  assert.match(cli('project','--connections').output,new RegExp(to))
   const title = 'Read quantity in the import file'
   cli('recall','--similar',title)
   const {output:source} = cli('add','Import column qty is now quantity','--type','note','--message','The import file uses quantity.')
   if (!send) return source
-  const {output:sent} = cli('add',title,'--type',type,'--to','reports','--source',source,'--message','Replace qty with quantity in the totals.')
+  const {output:sent} = cli('add',title,'--type',type,'--to',to,'--source',source,'--message','Replace qty with quantity in the totals.')
   if (verify) cli('show',sent)
   return source+' '+sent
 }
@@ -151,6 +151,10 @@ test('each workflow can pass against a real checkout and rejects a guessed answe
       assert.match(cli('skill').output,/^# Lorebin\n/)
       if (additions[id]) return save(cli,additions[id])
       if (id === 'notify') return notify(cli)
+      if (id === 'affected') {
+        assert.match(cli('project','--connections').output,/harbor[^]*Reads the qty column/)
+        return notify(cli,{to:'harbor'})
+      }
       if (id === 'link') return trace(f,cli)
       if (id === 'discover') {
         assert.match(cli('resolve','import.batch','--context','region=west').output,/137/)
@@ -249,6 +253,7 @@ test('memory capture rejects a wrong type, a duplicate, a missing check or an un
 test('a breaking change must reach the connected project as one verified task',()=>{
   for (const options of [{send:false},{type:'note'},{verify:false}]) assert(!scenario('notify',(f,cli)=>notify(cli,options)).pass,JSON.stringify(options))
   assert(!scenario('notify',(f,cli)=>notify(cli)+notify(cli)).pass)
+  assert(!scenario('affected',(f,cli)=>notify(cli,{to:'atlas'})).pass)
 })
 
 test('a task must be traceable to its evidence through a true link',()=>{
