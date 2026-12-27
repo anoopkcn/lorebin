@@ -2413,6 +2413,7 @@ mkdir -p removal/project
     test "$(run_in_checkout remove "$child")" = "$child"
     expect_error 2 --root project remove throwaway
     grep -Fq notes.md err
+    test -f "project/.lorebin/records/$task/evidence.txt"
     printf 'See p-0000000000000000/%s\n' "$task" >project/notes.md
     mkdir "project/.lorebin/records/$note/scripts"
     printf '#!/bin/sh\ncat ../../%s/evidence.txt\n' "$task" >"project/.lorebin/records/$note/scripts/plot.sh"
@@ -2426,11 +2427,15 @@ mkdir -p removal/project
     expect_error 2 --root project remove "$task"
     grep -Fq scripts/plot.sh err
     rm -r "project/.lorebin/records/$note/scripts" "project/.lorebin/records/$task/own.txt"
-    expect_error 2 --root project remove throwaway
-    grep -Fq evidence.txt err
-    mv "project/.lorebin/records/$task/evidence.txt" evidence.txt
+    mkdir "project/.lorebin/records/$task/runs"
+    printf 'Passed.\n' >"project/.lorebin/records/$task/runs/log.txt"
+    run_in_checkout remove "$task" --dry-run >preview
+    grep -Fq evidence.txt preview
+    grep -Fq runs preview
+    test -f "project/.lorebin/records/$task/runs/log.txt"
     revision=$(run_in_checkout show "$task" --json | jq -er .result.record.revision)
-    run_in_checkout remove throwaway --revision "$revision" --json | jq -e --arg id "$task" '.result | .removed and .id == $id' >/dev/null
+    run_in_checkout remove throwaway --revision "$revision" --json | jq -e --arg id "$task" '
+        .result | .removed and .id == $id and (.attachments | sort) == ["evidence.txt","runs"]' >/dev/null
     test ! -e "project/.lorebin/records/$task"
     expect_error 3 --root project remove "$task"
     expect_error 3 --root project show throwaway

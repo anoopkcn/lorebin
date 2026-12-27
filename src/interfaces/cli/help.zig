@@ -1033,13 +1033,18 @@ pub fn command(cmd: Command) Page {
             \\Use a full ID, a unique prefix or a slug. Use --root DIR to select a checkout.
             \\To discard a draft, use its full ID with no other options.
             \\
-            \\Removal stops if the directory contains attachments or if another local
-            \\record, its attachments or a source file mentions the full record ID.
-            \\Use 'show ID --references' to find those mentions.
+            \\Removal stops if another local record, its attachments or a source file
+            \\mentions the full record ID. Use 'show ID --references' to find those
+            \\mentions.
             \\
             \\Removal also stops if the record replaced another one, because the
             \\older one could become current again. Use 'timeline ID --withdraw' to
             \\retire the replacement, or 'edit ID --unlink OLD' to undo it.
+            \\
+            \\Otherwise removal deletes the record's directory and any attachments in
+            \\it. The project history does not keep attachments, so check the list
+            \\from --dry-run first. In a joined checkout this deletes the host's
+            \\files. Files you added beside a local copy stay there.
             \\
             \\A blocked dry run or removal exits with code 2 and lists the blockers.
             \\Check other projects and checkouts separately. Removal preserves

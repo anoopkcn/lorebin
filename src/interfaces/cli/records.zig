@@ -477,14 +477,17 @@ pub fn runRemove(args: *Args, refs: *Registry.References, out: Output) !void {
                 diagnostic(.yellow, "It is already withdrawn. Keep it so that {s} stays replaced.", .{id});
             } else diagnostic(.yellow, "To retire it, run 'lorebin timeline {s} --withdraw'. To restore {s}, run 'lorebin edit {s} --unlink {s}' and then remove it.", .{ report.id, id, report.id, id });
         }
-        if (report.references.len + report.attachments.len != 0) diagnostic(.red, "Cannot remove {s}. Resolve the following references or attachments first.", .{report.id});
+        if (report.references.len != 0) diagnostic(.red, "Cannot remove {s}. Resolve the following references first.", .{report.id});
         for (report.references) |hit| diagnostic(.yellow, "{s}:{d}", .{ hit.path, hit.line });
-        for (report.attachments) |name| diagnostic(.yellow, "Attachment: {s}", .{name});
     } else if (dry_run) {
         var list = out.list();
         try list.header(report.id, "would remove", .yellow, report.title, null);
         try list.idField("Revision", report.revision);
-    } else try out.printId(report.id);
+        for (report.attachments) |name| try list.warningField("Attachment", name, null);
+    } else {
+        for (report.attachments) |name| diagnostic(.yellow, "Deleted attachment: {s}", .{name});
+        try out.printId(report.id);
+    }
     if (report.blocked()) return error.RemovalBlocked;
 }
 

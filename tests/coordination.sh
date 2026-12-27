@@ -407,7 +407,10 @@ for extra in "$followup" "$found" "$limit"; do
 done
 archived=$(west add --type fact "Shared revision")
 revision=$(reader show "$archived" --history --quiet)
-west remove "$archived" --revision "$revision" >/dev/null
+printf 'Log\n' >"host/.lorebin/records/$archived/log.txt"
+west remove "$archived" --revision "$revision" >/dev/null 2>err
+grep -Fq log.txt err
+test ! -e "host/.lorebin/records/$archived"
 reject 3 reader show "$archived"
 reader show "$archived" --revision "$revision" --format markdown | grep -q 'Shared revision'
 reject 3 reader show "$archived" --revision missing

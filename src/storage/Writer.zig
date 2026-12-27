@@ -33,7 +33,7 @@ pub const Removal = struct {
         replaces: []const Str = &.{},
 
         pub fn blocked(report: Report) bool {
-            return report.references.len != 0 or report.attachments.len != 0 or report.replaces.len != 0;
+            return report.references.len != 0 or report.replaces.len != 0;
         }
     };
 
@@ -113,13 +113,18 @@ pub const Removal = struct {
             try dir.deleteFile(io, "RECORD.md");
         }
         report.removed = true;
-        records.deleteDir(io, id) catch |err| {
-            diagnostic(.yellow, "Removed {s}, but could not delete its directory ({t}).", .{ id, err });
-        };
+        deleteFiles(project, id);
         writer.?.finish(.{ .remove = id }) catch |err| {
             diagnostic(.yellow, "Removed {s}, but the index update failed ({t}). Run 'lorebin sync' to retry.", .{ id, err });
         };
         return report;
+    }
+
+    fn deleteFiles(project: Project, id: Str) void {
+        const records = project.records orelse return;
+        records.deleteTree(project.io, id) catch |err| {
+            diagnostic(.yellow, "Removed {s}, but could not delete everything in .lorebin/records/{s} ({t}).", .{ id, id, err });
+        };
     }
 };
 
@@ -181,7 +186,7 @@ fn materialize(p: Project, registry: ?Registry, pending: Intent) !void {
     const old = try p.readIfPresent(id);
     const effect = try Decision.recover(pending.base, if (old) |r| r.recordRevision() else null, if (target) |r| r.recordRevision() else null);
     switch (effect) {
-        .done => {},
+        .done => if (pending.body == null) Removal.deleteFiles(p, id),
         .create => _ = try p.publish(registry, id, target.?.text),
         .replace => try p.replaceRecord(registry, target.?, pending.base.?.bytes),
         .remove => {
@@ -353,7 +358,7 @@ pub const Inputs = struct {
     }
 };
 
-test "removal rechecks the target, alias, references and attachments after preview" {
+test "removal rechecks the target, alias and references after preview and keeps attachments when blocked" {
     const testing = std.testing;
     const TestProject = @import("../TestProject.zig");
     var tmp: TestProject = undefined;
@@ -385,6 +390,7 @@ test "removal rechecks the target, alias, references and attachments after previ
     try testing.expectEqualStrings(other, blocked.references[0].id.?);
     try testing.expectEqualStrings("new file", blocked.references[1].path);
     try testing.expectEqualStrings("attachment", blocked.attachments[0]);
+    try records.access(io, id ++ "/attachment", .{});
     _ = try project.update(null, id, null, &.{.{ .title = "Later" }});
     try testing.expectError(error.StaleRevision, Removal.run(project, "first", id, preview.revision, false));
     try testing.expect(try project.hasRecord(id));
@@ -414,4 +420,29 @@ test "a pending removal survives a new reference and can be replayed once it cle
     try recover(state, null);
     try testing.expect(!try project.hasRecord(record.id));
     try testing.expect(try state.get("SELECT body FROM intent", .{}) == null);
+}
+
+test "an interrupted removal finishes deleting attachments and leaves symlink targets alone" {
+    const testing = std.testing;
+    var tmp: @import("../TestProject.zig") = undefined;
+    const project = try tmp.open();
+    defer tmp.close();
+    const io = project.io;
+    const record = try project.createRecord(null, "Target", .fact, "");
+    const records = project.records.?;
+    const dir = try records.openDir(io, record.id, .{});
+    defer dir.close(io);
+    try dir.createDirPath(io, "runs");
+    try dir.writeFile(io, .{ .sub_path = "runs/log", .data = "attached" });
+    try project.root.createDirPath(io, "outside");
+    try project.root.writeFile(io, .{ .sub_path = "outside/data", .data = "keep" });
+    if (@import("builtin").os.tag != .windows) try dir.symLink(io, "../../../outside", "link", .{});
+    const state = try State.open(project);
+    defer state.close();
+    const intent = try state.encode(.{ .id = record.id, .base = record.revision, .body = null });
+    try state.write("INSERT INTO intent VALUES(1,?)", .{intent});
+    try dir.deleteFile(io, "RECORD.md");
+    try recover(state, null);
+    try testing.expectError(error.FileNotFound, records.access(io, record.id, .{}));
+    try project.root.access(io, "outside/data", .{});
 }
