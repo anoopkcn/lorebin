@@ -31,6 +31,7 @@ const previous_sha256 = [_]Str{
     "0dbca79abe23ff80bbac8748a3def21bad97340f1f63bb369e2a2a9a0286a03e",
     "32c0a479aa592d4558432269626993e48f0d9393cf285e7c4592579edf52671e",
     "607326dafdfd41763e1ef3d0be4ae74abe7b4737edfb69a2d22717b751785665",
+    "f48506b191c8efead11a31395ea9bc4fe56fd5d506589908d2af01fd9e2813f3",
 };
 
 pub const Agent = enum { codex, claude, pi, antigravity, opencode };
@@ -529,7 +530,8 @@ pub fn notice(init: std.process.Init, agent: ?Agent) !Str {
     const text = try mem.concat(arena, u8, &.{
         "Use the lorebin skill for bugs, patch reviews and substantial changes. " ++
             "Run lorebin recall with the reported symptom before reading code. " ++
-            "Before changing behavior, run lorebin recall --type rule with the area being changed. Skip routine edits.",
+            "Before changing behavior, run lorebin recall --type rule with the area being changed. " ++
+            "Follow the rules that apply, or ask the user before departing from one. Skip routine edits.",
         waiting(init, path) catch "",
     });
     if (!structured) return mem.concat(arena, u8, &.{ text, "\n" });
