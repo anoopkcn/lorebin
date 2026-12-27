@@ -60,10 +60,13 @@ Read the full record before editing. Under the Temporal Memory Protocol (TMP), a
 
 When your work breaks or informs another project, check `project --connections`. If that project is enabled, save the finding or follow-up here, then send a suggestion that cites it. The permission above covers sending, because the recipient decides whether to accept. Describe what changed and what the recipient should do. Leave the other project's files alone unless asked to edit them.
 
+The recipient can ask you a question before deciding. `list --needs-me` then shows the suggestion you sent. Read the request with `show ID` and answer it with `review ID --reply`. After the recipient accepts a task, `show ID` reports whether it is open, completed or cancelled.
+
 ```json
 {
   "connections":["lorebin","project","--connections"],
-  "tell a project":["lorebin","add","TITLE","--type","task","--to","PROJECT","--source","ID","--message","TEXT"]
+  "tell a project":["lorebin","add","TITLE","--type","task","--to","PROJECT","--source","ID","--message","TEXT"],
+  "answer a request":["lorebin","review","SUGGESTION","--reply","--message","TEXT"]
 }
 ```
 

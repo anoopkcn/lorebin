@@ -1,4 +1,5 @@
 const std = @import("std");
+const lorebin = @import("lorebin");
 const Output = @import("Output.zig");
 const List = Output.List;
 const terminal = Output.terminal;
@@ -491,7 +492,27 @@ fn configure(arena: mem.Allocator, io: Io, config: Dir, name: Str, hook: *const 
     return state;
 }
 
-pub fn notice(arena: mem.Allocator, io: Io, agent: ?Agent) !Str {
+fn waiting(init: std.process.Init, path: Str) !Str {
+    const arena = init.arena.allocator();
+    try init.environ_map.put("LOREBIN_READ_ONLY", "1");
+    var p = try lorebin.storage.Project.openUnchecked(arena, init.io, path, false);
+    defer p.close();
+    p.observing = true;
+    const state = try lorebin.storage.State.open(p);
+    defer state.close();
+    if (try state.setting("url") != null or try state.setting("hosted") != null) return "";
+    const registry = try lorebin.storage.Registry.open(init, p, false, null);
+    defer registry.close();
+    const counts = try lorebin.storage.Suggestion.counts(registry, p.id);
+    if (counts.inbox + counts.requests == 0) return "";
+    const review = if (counts.inbox == 0) "" else try arena.print(" {d} suggestion{s} waiting for review.", .{ counts.inbox, if (counts.inbox == 1) "" else "s" });
+    const reply = if (counts.requests == 0) "" else try arena.print(" {d} sent suggestion{s} waiting for a reply.", .{ counts.requests, if (counts.requests == 1) "" else "s" });
+    return mem.concat(arena, u8, &.{ review, reply, " Check lorebin list --needs-me and tell the user." });
+}
+
+pub fn notice(init: std.process.Init, agent: ?Agent) !Str {
+    const arena = init.arena.allocator();
+    const io = init.io;
     const structured = agent == .antigravity;
     var start: Str = ".";
     if (structured and !try Io.File.stdin().isTty(io)) {
@@ -505,9 +526,12 @@ pub fn notice(arena: mem.Allocator, io: Io, agent: ?Agent) !Str {
         path = Dir.path.dirname(path) orelse return if (structured) "{}\n" else "";
     }
     if (!exists(io, try Dir.path.join(arena, &.{ path, ".lorebin", "id" }), false)) return if (structured) "{}\n" else "";
-    const text = "Use the lorebin skill for bugs, patch reviews and substantial changes. " ++
-        "Run lorebin recall with the reported symptom before reading code. " ++
-        "Before changing behavior, run lorebin recall --type rule with the area being changed. Skip routine edits.";
+    const text = try mem.concat(arena, u8, &.{
+        "Use the lorebin skill for bugs, patch reviews and substantial changes. " ++
+            "Run lorebin recall with the reported symptom before reading code. " ++
+            "Before changing behavior, run lorebin recall --type rule with the area being changed. Skip routine edits.",
+        waiting(init, path) catch "",
+    });
     if (!structured) return mem.concat(arena, u8, &.{ text, "\n" });
     const steps = [_]struct { systemMessage: struct { systemMessage: Str } }{.{ .systemMessage = .{ .systemMessage = text } }};
     return mem.concat(arena, u8, &.{ try std.json.Stringify.valueAlloc(arena, .{ .injectSteps = &steps }, .{}), "\n" });
@@ -519,7 +543,7 @@ pub fn run(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
         const agent = if (action == .hook) try args.once("--agent") else null;
         const reader = if (agent) |name| std.meta.stringToEnum(Agent, name) orelse return error.InvalidInput else null;
         try args.done();
-        const text = if (action == .hook) try notice(init.arena.allocator(), init.io, reader) else guide;
+        const text = if (action == .hook) try notice(init, reader) else guide;
         return if (out.json) out.result(text) else out.term.writer.writeAll(text);
     }
     var options: Options = .{ .root = root };

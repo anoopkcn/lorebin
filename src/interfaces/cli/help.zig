@@ -633,7 +633,7 @@ pub fn command(cmd: Command) Page {
             .{ "--ready", "Show available tasks" },
             .{ "--mine", "Show tasks you currently hold" },
             .{ "--blocked", "Show tasks waiting for prerequisites" },
-            .{ "--needs-me", "Show incoming suggestions, reviews and due or ready plans" },
+            .{ "--needs-me", "Show suggestions, reviews and plans awaiting your action" },
             .{ "--context KEY=VALUE", "Check for changed conditions with --needs-me" },
             .{ "--tool NAME=VERSION", "Check for tool changes with --needs-me" },
             .{ "--dependency NAME=VERSION", "Check dependencies with --needs-me" },
@@ -666,6 +666,9 @@ pub fn command(cmd: Command) Page {
             \\IDs. Pipes and --quiet keep full IDs.
             \\Use 'show ID' for details. Use --mine --json for claim IDs (c-).
             \\For planned checks and their action IDs, use --needs-me --json.
+            \\A sent suggestion needs you when its recipient asks for changes.
+            \\Use 'show ID' to read the request or the outcome of an accepted
+            \\task, and 'review ID --reply' to answer.
             \\
             \\With --inbox, --all, --json or --quiet, you get every match
             \\unless you set --limit. Other text lists default to 15 rows.
@@ -1131,7 +1134,9 @@ pub fn command(cmd: Command) Page {
             \\Setup registers 'lorebin skill --hook' for Claude Code, Codex and
             \\Antigravity. Codex requires approval in /hooks. Pi and OpenCode
             \\have no session hook. With --agent antigravity, the hook reads
-            \\cwd from JSON on standard input and returns a JSON object.
+            \\cwd from JSON on standard input and returns a JSON object. In a
+            \\standalone project, the notice also counts suggestions that are
+            \\waiting for a review or a reply.
             \\
             \\  lorebin skill --setup --dry-run
             \\  lorebin skill --status --agent codex

@@ -548,7 +548,7 @@ The first patch dropped row 1,001.</code></pre>
       <pre class="commands"><code><b>lorebin</b> skill <span class="option">--setup</span>
 <b>lorebin</b> skill <span class="option">--status</span></code></pre>
       <p>If the status shows <code>outdated</code>, rerun <code>lorebin skill --setup</code> to update the installed skill or hook. Setup preserves local edits by default.</p>
-      <p>For Claude Code, Codex and Antigravity, setup also registers a session hook that tells the agent when a checkout has records. Approve a new or changed Codex hook with <code>/hooks</code>. Use <code>--no-hook</code> to install only the skill. Pi and OpenCode receive the skill alone.</p>
+      <p>For Claude Code, Codex and Antigravity, setup also registers a session hook that tells the agent when a checkout has records. In a standalone project, it also counts suggestions that are waiting for a review or a reply. Approve a new or changed Codex hook with <code>/hooks</code>. Use <code>--no-hook</code> to install only the skill. Pi and OpenCode receive the skill alone.</p>
       <h3 id="agent-requests">What the agent should save</h3>
       <p>Before handing off substantial work, the guide asks agents to check for duplicates and save useful findings when authorized. If an open task covers the work, add findings there when editing is allowed. A separate record makes sense when someone could use it independently.</p>
       <p>When an agent may propose an item for review, it keeps the memory type and adds <code>--inbox</code>. Set <code>LOREBIN_ALLOW_WRITES=add.inbox</code> in the agent runner to allow only suggestions.</p>
@@ -630,6 +630,7 @@ The first patch dropped row 1,001.</code></pre>
   <span class="option">--message</span> <span class="string">"STEPS"</span>
 <b>lorebin</b> list <span class="option">--outbox</span></code></pre>
       <p>The recipient gets your message, project identity and source reference. The record and its attachments stay in your project. If the recipient accepts, the new record keeps the origin even if your checkout disappears.</p>
+      <p>If the recipient asks for changes, the suggestion appears in <code>list --needs-me</code> until you answer it. While the projects are connected, <code>show SUGGESTION</code> also tells you whether an accepted task is open, completed or cancelled.</p>
 
       <h2 id="suggestions">Review suggestions</h2>
       <p>Use <code>--inbox</code> to propose a local task, note, fact or rule. Use <code>--to</code> for another project. A pending task cannot be claimed, and a pending rule has no effect on <code>resolve</code>.</p>

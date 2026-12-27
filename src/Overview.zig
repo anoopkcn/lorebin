@@ -226,19 +226,23 @@ pub fn load(s: State, registry: ?Registry, actor: Principal, r: Options) !Overvi
 fn localSuggestions(rows: *Rows, reg: Registry, p: Project, r: Options) !void {
     const here = p.id;
     const query = (
-        \\SELECT s.id,s.kind,s.title,s.status,s.recipient,
-        \\  CASE WHEN ?2 THEN max(e.timestamp) ELSE min(e.timestamp) END,m.slug,s.sender,s.sender_name
-        \\FROM suggestions s LEFT JOIN suggestion_events e ON e.suggestion=s.id
+        \\SELECT id,kind,title,status,recipient,
+        \\  CASE WHEN ?2 THEN max(e.timestamp) ELSE min(e.timestamp) END,m.slug,sender,sender_name,
+        \\  CASE WHEN sender!=recipient AND sender=?1 THEN
+    ++ " " ++ Suggestion.open_request ++
+        \\ END AS request
+        \\FROM suggestions LEFT JOIN suggestion_events e ON e.suggestion=id
         \\  AND (e.project=?1 OR e.event!='review')
-        \\LEFT JOIN suggestion_metadata m ON m.suggestion=s.id AND m.project=?1
-        \\WHERE ((?3 AND s.sender=?1) OR (s.recipient=?1 AND (?3 OR ?5 OR s.status IN ('pending','accepting'))))
-        \\  AND (?4 IS NULL OR s.kind=?4)
-        \\GROUP BY s.id ORDER BY s.rowid DESC
+        \\LEFT JOIN suggestion_metadata m ON m.suggestion=id AND m.project=?1
+        \\WHERE ((?3 AND sender=?1) OR (?6 AND request IS NOT NULL)
+        \\  OR (recipient=?1 AND (?3 OR ?5 OR status IN ('pending','accepting'))))
+        \\  AND (?4 IS NULL OR kind=?4)
+        \\GROUP BY id ORDER BY suggestions.rowid DESC
     );
     const q = try sqlite.prepare(reg.db, query);
     defer _ = sql.sqlite3_finalize(q);
     const kind: ?Str = if (r.kind) |k| @tagName(k) else null;
-    try sqlite.bindAll(q, .{ here, @intFromBool(r.updated), @intFromBool(r.all), kind, @intFromBool(r.archived_inbox) });
+    try sqlite.bindAll(q, .{ here, @intFromBool(r.updated), @intFromBool(r.all), kind, @intFromBool(r.archived_inbox), @intFromBool(r.needs_me) });
     while (try sqlite.step(q)) {
         const id = try sqlite.copyColumn(reg.arena, q, 0);
         if (r.tag != null or r.file != null) {
@@ -247,8 +251,11 @@ fn localSuggestions(rows: *Rows, reg: Registry, p: Project, r: Options) !void {
             if (r.tag) |tag| if (!Record.contains(rec.tags, tag) and !Record.contains(item.local_tags, tag)) continue;
             if (r.file) |file| if (!Record.contains(rec.files, file)) continue;
         }
+        const request = try sqlite.copyOptionalColumn(reg.arena, q, 9);
         try rows.append(reg.arena, .{
             .id = id,
+            .action = if (request != null) "reply" else null,
+            .reason = request,
             .type = std.meta.stringToEnum(Record.Kind, try sqlite.column(q, 1)) orelse return error.CorruptIndex,
             .title = try sqlite.copyColumn(reg.arena, q, 2),
             .status = try sqlite.copyColumn(reg.arena, q, 3),

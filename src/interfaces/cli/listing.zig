@@ -146,6 +146,7 @@ pub fn runList(init: std.process.Init, args: *Args, project: Project, out: Outpu
         const r = try checkout.registry(init, project, false);
         defer r.close();
         const items = try Suggestion.list(r, here, filter);
+        if (out.json) for (items) |*item| try item.loadOutcome(r, project);
         var filtered: std.ArrayList(Suggestion.View) = .empty;
         for (0..items.len) |i| {
             const item = &items[if (reverse) items.len - 1 - i else i];

@@ -35,15 +35,17 @@ slug: ?Str = null,
 local_tags: []const Str = &.{},
 evidence: ?[]const Evidence = null,
 request: ?Str = null,
+outcome: ?Str = null,
 
 const Evidence = struct { project: Str, section: Str, text: Str, event: Event };
-const fields = "id, sender, recipient, source, kind, title, status, reason, record_id, properties, slug, tags, " ++
+pub const open_request =
     \\CASE WHEN status = 'pending' THEN (
     \\  SELECT CASE WHEN event = 'changes_requested' THEN body END FROM suggestion_events
     \\  WHERE suggestion = suggestions.id AND (sender = recipient OR event != 'review')
     \\  ORDER BY sequence DESC LIMIT 1
     \\) END
 ;
+const fields = "id, sender, recipient, source, kind, title, status, reason, record_id, properties, slug, tags, " ++ open_request;
 const from = " FROM suggestions LEFT JOIN suggestion_metadata ON suggestion = id AND project = ?1";
 const either_box = "(sender = ?1 OR recipient = ?1)";
 const active = "status IN ('pending','accepting')";
@@ -102,15 +104,35 @@ fn read(r: Registry, stmt: *sql.sqlite3_stmt) !Suggestion {
     };
 }
 
-pub const Counts = struct { inbox: usize, outbox: usize };
+pub const Counts = struct { inbox: usize, outbox: usize, requests: usize = 0 };
 
 pub fn counts(r: Registry, project: Str) !Counts {
     const stmt = try sqlite.prepare(r.db, comptime "SELECT count(*) FILTER (WHERE " ++ boxFilter(.inbox) ++
-        "), count(*) FILTER (WHERE " ++ boxFilter(.outbox) ++ ") FROM suggestions WHERE " ++ either_box ++ " AND " ++ active);
+        "), count(*) FILTER (WHERE " ++ boxFilter(.outbox) ++ "), count(*) FILTER (WHERE " ++ boxFilter(.outbox) ++
+        " AND " ++ open_request ++ " IS NOT NULL) FROM suggestions WHERE " ++ either_box ++ " AND " ++ active);
     defer _ = sql.sqlite3_finalize(stmt);
     try sqlite.bind(stmt, 1, project);
     if (!try sqlite.step(stmt)) return error.CorruptIndex;
-    return .{ .inbox = @intCast(sql.sqlite3_column_int64(stmt, 0)), .outbox = @intCast(sql.sqlite3_column_int64(stmt, 1)) };
+    return .{
+        .inbox = @intCast(sql.sqlite3_column_int64(stmt, 0)),
+        .outbox = @intCast(sql.sqlite3_column_int64(stmt, 1)),
+        .requests = @intCast(sql.sqlite3_column_int64(stmt, 2)),
+    };
+}
+
+pub fn loadOutcome(s: *Suggestion, r: Registry, p: Project) !void {
+    if (s.type != .task or s.state.status != .accepted or s.state.boxFor(p.id) != .outbox) return;
+    s.outcome = s.readOutcome(r, p) catch |err| if (err == error.OutOfMemory) return err else null;
+}
+
+fn readOutcome(s: Suggestion, r: Registry, p: Project) !?Str {
+    try checkRecipient(r, p, s.state.recipient);
+    const id = s.state.record_id orelse return null;
+    const peer = try r.find(s.state.recipient);
+    defer peer.close();
+    if (!try peer.hasRecord(id)) return null;
+    const flow = (try peer.read(id)).workflow orelse return null;
+    return if (flow.result) |result| @tagName(result) else "open";
 }
 
 pub const ListFilter = struct {
@@ -121,7 +143,7 @@ pub const ListFilter = struct {
     include_body: bool = false,
 };
 
-pub fn list(r: Registry, project: Str, selection: ListFilter) ![]const Suggestion {
+pub fn list(r: Registry, project: Str, selection: ListFilter) ![]Suggestion {
     const scope = boxFilter(selection.box);
     const status: Str = if (selection.status != null)
         " AND status = ?2"

@@ -273,7 +273,8 @@ const Show = struct {
             if (suggestion.box == .outbox) try s.reference("To", item.state.recipient);
             try s.section("Request", item.request);
             try s.section("Reason", item.reason);
-            if (item.state.record_id) |id| try s.reference("Record", id);
+            if (item.state.record_id) |id| try s.reference("Record", if (suggestion.box == .outbox) try s.arena.print("{s}/{s}", .{ item.state.recipient, id }) else id);
+            try s.section("Outcome", item.outcome);
         }
         if (rec.summary.type == .task) {
             const flow = rec.workflow.?;
@@ -765,6 +766,7 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
         const here = project.id;
         if (view == .brief and out.json) record.content = record.content.preview(480);
         if (view == .full) try item.loadEvidence(registry.?, here) else item.body = null;
+        try item.loadOutcome(registry.?, project);
         if (out.json) {
             var result = item.view(here);
             result.record = &record;

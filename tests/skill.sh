@@ -110,6 +110,7 @@ run_array() {
             CLAIM) value=$claim ;;
             COMMAND) value=edit ;;
             PROJECT) value=reports ;;
+            SUGGESTION) value=$sent ;;
         esac
         set -- "$@" "$value"
     done <arguments
@@ -179,6 +180,10 @@ test "$sent" = "$("$bin" list --outbox --quiet)"
     .result | .box == "inbox" and .status == "pending" and .type == "task" and .source == $source and
     .body == "Final newline was absent."
 ' >/dev/null
+"$bin" --root "$tmp/reports" review "$sent" --request --message 'Which file?' >/dev/null
+"$bin" list --needs-me --quiet | grep -Fxq "$sent"
+(LOREBIN_ALLOW_WRITES=review.reply example 'answer a request' >/dev/null)
+"$bin" --root "$tmp/reports" show "$sent" --full --json | jq -e '.result.evidence[-1].event == "follow_up"' >/dev/null
 "$bin" list --all --json | jq '.result | [.tasks, .records, .drafts]' >"$tmp/published"
 for kind in task note fact rule; do
     case "$kind" in

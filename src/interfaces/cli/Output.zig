@@ -414,6 +414,7 @@ pub const List = struct {
         if (view != .history or s.state.status == .accepting) {
             if (s.reason) |reason| try self.field("Reason", reason);
             if (s.state.record_id) |id| try self.idField("Record", id);
+            if (s.outcome) |outcome| try self.field("Outcome", outcome);
         }
         if (view == .brief) {
             if (s.request) |text| try self.field("Request", text);

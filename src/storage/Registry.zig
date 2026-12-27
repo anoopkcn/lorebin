@@ -495,8 +495,12 @@ pub fn resolve(r: Registry, id: Str) !Project {
     return r.resolveMode(id, true);
 }
 
+pub fn find(r: Registry, id: Str) !Project {
+    return r.resolveMode(id, false);
+}
+
 pub fn location(r: Registry, id: Str) !Str {
-    const p = r.resolveMode(id, false) catch |err| switch (err) {
+    const p = r.find(id) catch |err| switch (err) {
         error.Ambiguous => return "(ambiguous)",
         error.ProjectUnavailable => return "(unavailable)",
         else => return err,

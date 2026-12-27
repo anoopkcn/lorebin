@@ -1,0 +1,75 @@
+#!/bin/sh
+set -eu
+. "$(dirname "$0")/fixture.sh"
+bin=$(realpath "$1")
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cd "$tmp"
+export XDG_DATA_HOME="$tmp/data"
+
+for dir in lib app; do
+    mkdir "$dir"
+    "$bin" --root "$dir" project --init >/dev/null
+done
+app=$(cat app/.lorebin/id)
+hook() {
+    (cd "$1" && "$bin" skill --hook)
+}
+outcome() {
+    "$bin" --root lib show "$sent" --json | jq -r .result.outcome
+}
+
+plain=$(hook app)
+"$bin" --root lib project --connect app >/dev/null
+source=$("$bin" --root lib add "parse returns null" --type note --message "Changed today.")
+sent=$("$bin" --root lib add "Handle null" --to app --source "$source" --message "Check every caller.")
+test "$(hook app)" = "$plain 1 suggestion waiting for review. Check lorebin list --needs-me and tell the user."
+test "$(hook lib)" = "$plain"
+hook app | grep -Fq 'Handle null' && exit 1
+test "$("$bin" --root lib list --needs-me)" = "Nothing needs your attention."
+
+"$bin" --root app review "$sent" --message "Private" >/dev/null
+test -z "$("$bin" --root lib list --needs-me --quiet)"
+"$bin" --root app review "$sent" --request --message "Which callers?" >/dev/null
+test "$("$bin" --root lib list --needs-me --quiet)" = "$sent"
+test -z "$("$bin" --root lib list --needs-me --type fact --quiet)"
+test -z "$("$bin" --root lib list --quiet)"
+"$bin" --root lib list --needs-me --json | jq -e --arg id "$sent" '
+    .result.suggestions | length == 1 and .[0].id == $id and .[0].direction == "sent"
+    and .[0].action == "reply" and .[0].reason == "Which callers?"' >/dev/null
+"$bin" --root app list --needs-me --json | jq -e '
+    .result.suggestions | length == 1 and .[0].direction == "received" and .[0].action == null' >/dev/null
+test "$(hook lib)" = "$plain 1 sent suggestion waiting for a reply. Check lorebin list --needs-me and tell the user."
+
+"$bin" --root lib review "$sent" --reply --message "All in src." >/dev/null
+test -z "$("$bin" --root lib list --needs-me --quiet)"
+test "$(hook lib)" = "$plain"
+test "$(outcome)" = null
+
+"$bin" --root app review "$sent" --request --message "Any tests?" >/dev/null
+test "$("$bin" --root lib list --needs-me --quiet)" = "$sent"
+task=$("$bin" --root app accept "$sent")
+test -z "$("$bin" --root lib list --needs-me --quiet)"
+test "$(hook app)" = "$plain"
+test "$(outcome)" = open
+"$bin" --root lib show "$sent" | grep -Fxq "  $app/$task"
+claim=$("$bin" --root app claim "$task" --json | jq -r .result.claim.id)
+"$bin" --root app finish "$claim" >/dev/null
+test "$(outcome)" = completed
+"$bin" --root lib list --outbox --all --json | jq -e '.result[0].outcome == "completed"' >/dev/null
+"$bin" --root app show "$sent" --json | jq -e '.result.outcome == null' >/dev/null
+mv app away
+test "$(outcome)" = null
+mv away app
+test "$(outcome)" = completed
+chmod 000 "app/.lorebin/records/$task/RECORD.md"
+test "$(id -u)" = 0 || test "$(outcome)" = null
+chmod 644 "app/.lorebin/records/$task/RECORD.md"
+"$bin" --root lib project --disconnect app >/dev/null
+test "$(outcome)" = null
+
+"$bin" --root app add "Check locally" --inbox >/dev/null
+"$bin" --root app add "Check again" --inbox >/dev/null
+test "$(hook app)" = "$plain 2 suggestions waiting for review. Check lorebin list --needs-me and tell the user."
+(cd app && XDG_DATA_HOME="$tmp/unused" "$bin" skill --hook >/dev/null)
+test ! -e "$tmp/unused"
