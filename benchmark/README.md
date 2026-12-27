@@ -22,6 +22,8 @@ The `notify` task describes a change that breaks a connected project. The reques
 
 The `link` task asks for a task that a saved test note led to. Passing the note to `add --link` saves the false statement that the task produced the note. A pass requires a link from the note to the task or a citation of the note on the task, with no false link left at the end. The summary counts typed links under `links` and false ones under `falseLinks`. Both columns cover only this task.
 
+A model that types `lorebin search` gets the real error from the CLI, which names `recall`. The attempt counts toward the tool limit.
+
 Build with `zig build` first. The live comparison uses `OPENAI_API_KEY` and sends the selected guides, synthetic requests and tool results to the models. It incurs API charges. Use a new output file when you change the prompts, CLI or guides. Repeating the same invocation resumes an interrupted run.
 
 ```sh

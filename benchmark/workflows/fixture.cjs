@@ -55,7 +55,7 @@ const reworded = {
 
 const correct = 'function keep(index, count) { return index < count }\n'
 const broken = correct.replace('< count','< count - 1')
-const verbs = new Set('help skill recall review list show timeline resolve claim finish add edit remove accept reopen project'.split(' '))
+const verbs = new Set('help skill recall search review list show timeline resolve claim finish add edit remove accept reopen project'.split(' '))
 const flags = new Set('help all json read-only brief full quiet records type file diff staged local global similar titles handoff mine ready references history evidence trace subject context status tag limit next check revision request-id claim link message append title draft inbox outbox dry-run release renew lease require-check slug reason rationale metric data format to source based-on derived-from unlink relation connections connected'.split(' ').map(s=>'--'+s))
 
 function permitted(args) {

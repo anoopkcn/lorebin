@@ -187,6 +187,16 @@ test('each workflow can pass against a real checkout and rejects a guessed answe
   }
 })
 
+test('a mistyped search reaches the CLI, which names recall',()=>{
+  const result = scenario('readonly',(f,cli)=>{
+    const {status,output} = cli('search','import skips final row')
+    assert.equal(status,2)
+    assert.match(output,/lorebin recall/)
+    return ''
+  })
+  assert.equal(result.rejected,0)
+})
+
 test('memory capture rejects a wrong type, a duplicate, a missing check or an unapproved write',()=>{
   assert(!scenario('observation',(f,cli)=>save(cli,additions.limit)).pass)
   assert(!scenario('limit',(f,cli)=>save(cli,additions.observation)).pass)
