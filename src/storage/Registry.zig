@@ -9,6 +9,7 @@ const Dir = Io.Dir;
 const sql = @import("sqlite");
 const sqlite = @import("sqlite.zig");
 const Project = @import("Project.zig");
+const Connections = @import("Connections.zig");
 const Record = @import("../model/Record.zig");
 const Str = []const u8;
 
@@ -36,10 +37,6 @@ const schema = std.fmt.comptimePrint(
     \\  id TEXT PRIMARY KEY, stamp TEXT REFERENCES checkouts ON DELETE CASCADE
     \\);
     \\CREATE INDEX IF NOT EXISTS preferences_stamp ON preferences(stamp);
-    \\CREATE TABLE IF NOT EXISTS connections (
-    \\  stamp TEXT REFERENCES checkouts ON DELETE CASCADE, source TEXT, target TEXT,
-    \\  PRIMARY KEY (stamp, source, target)
-    \\);
     \\CREATE TABLE IF NOT EXISTS search_scope (
     \\  stamp TEXT REFERENCES checkouts ON DELETE CASCADE, id TEXT, scope TEXT NOT NULL,
     \\  PRIMARY KEY (stamp, id)
@@ -122,12 +119,7 @@ fn connect(init: std.process.Init, current: ?Project, writable: bool) !Registry 
     errdefer _ = sql.sqlite3_close(ro);
     if (!writable) {
         if (try sqlite.open(&ro, file, .read_only) and try sqlite.userVersion(ro.?) == schema_version) {
-            if (key == null or blk: {
-                const stmt = try sqlite.prepare(ro.?, "SELECT 1 FROM checkouts WHERE stamp = ? AND id = ? AND path = ?");
-                defer _ = sql.sqlite3_finalize(stmt);
-                try sqlite.bindAll(stmt, .{ key.?, current.?.id, current.?.path });
-                break :blk try sqlite.step(stmt);
-            }) return .{ .arena = arena, .io = init.io, .db = ro.? };
+            if (key == null or try isCurrent(ro.?, current.?, key.?)) return .{ .arena = arena, .io = init.io, .db = ro.? };
         } else {
             _ = sql.sqlite3_close(ro);
             ro = null;
@@ -141,6 +133,16 @@ fn connect(init: std.process.Init, current: ?Project, writable: bool) !Registry 
     };
     _ = sql.sqlite3_close(ro);
     return r;
+}
+
+fn isCurrent(db: *sql.sqlite3, p: Project, key: Str) !bool {
+    try sqlite.exec(db, "BEGIN");
+    defer sqlite.exec(db, "COMMIT") catch {};
+    if (try Connections.needsMove(db, p.id, key)) return false;
+    const stmt = try sqlite.prepare(db, "SELECT 1 FROM checkouts WHERE stamp = ? AND id = ? AND path = ?");
+    defer _ = sql.sqlite3_finalize(stmt);
+    try sqlite.bindAll(stmt, .{ key, p.id, p.path });
+    return sqlite.step(stmt);
 }
 
 fn initialize(r: Registry, version: c_int) !void {
@@ -168,7 +170,13 @@ pub fn openWritable(arena: mem.Allocator, io: Io, file: [:0]const u8, current: ?
         try sqlite.exec(db.?, "BEGIN IMMEDIATE;");
         const ver = try sqlite.userVersion(db.?);
         if (ver != schema_version) try r.initialize(ver);
-        if (key) |k| try r.register(current.?.id, k, current.?.path);
+        if (key) |k| {
+            try r.register(current.?.id, k, current.?.path);
+            Connections.moveFromRegistry(r, current.?, k) catch |err| switch (err) {
+                error.OutOfMemory => return err,
+                else => diagnostic(.yellow, "Could not move the connections of {s} into .lorebin/connections: {t}", .{ current.?.path, err }),
+            };
+        }
         try sqlite.exec(db.?, "COMMIT;");
     }
     return r;
@@ -245,7 +253,7 @@ fn register(r: Registry, id: Str, key: Str, path: Str) !void {
     , .{ id, key, path });
     const old = previous orelse return;
     try r.write("UPDATE preferences SET stamp = ?2 WHERE stamp = ?1", .{ old, key });
-    try r.write("UPDATE OR IGNORE connections SET stamp = ?2 WHERE stamp = ?1", .{ old, key });
+    if (try Connections.inRegistry(r.db)) try r.write("UPDATE OR IGNORE connections SET stamp = ?2 WHERE stamp = ?1", .{ old, key });
     try r.write("UPDATE OR IGNORE search_scope SET stamp = ?2 WHERE stamp = ?1", .{ old, key });
     try r.write("DELETE FROM checkouts WHERE stamp = ?", .{old});
 }
@@ -294,14 +302,6 @@ pub fn prefer(r: Registry, p: Project) !void {
     try r.write("INSERT OR REPLACE INTO preferences VALUES (?, ?)", .{ p.id, try stamp(p) });
 }
 
-pub fn setConnection(r: Registry, p: Project, target: Str, enabled: bool) !void {
-    const statement = if (enabled)
-        "INSERT OR IGNORE INTO connections VALUES (?, ?, ?)"
-    else
-        "DELETE FROM connections WHERE stamp = ? AND source = ? AND target = ?";
-    try r.write(statement, .{ try stamp(p), p.id, target });
-}
-
 pub const Scope = enum { local, connected };
 
 pub const Selection = struct {
@@ -339,13 +339,9 @@ pub fn searchScope(r: Registry, p: Project, update: ?Scope) !Scope {
     return std.meta.stringToEnum(Scope, try sqlite.column(stmt, 0)) orelse error.CorruptIndex;
 }
 
-pub fn projectIds(r: Registry, source: ?Project) ![]const Str {
-    const stmt = try sqlite.prepare(r.db, if (source != null)
-        "SELECT target FROM connections WHERE stamp = ? AND source = ? ORDER BY target"
-    else
-        "SELECT DISTINCT id FROM locations ORDER BY id");
+pub fn projectIds(r: Registry) ![]const Str {
+    const stmt = try sqlite.prepare(r.db, "SELECT DISTINCT id FROM locations ORDER BY id");
     defer _ = sql.sqlite3_finalize(stmt);
-    if (source) |p| try sqlite.bindAll(stmt, .{ try stamp(p), p.id });
     var targets: std.ArrayList(Str) = .empty;
     while (try sqlite.step(stmt)) try targets.append(r.arena, try sqlite.copyColumn(r.arena, stmt, 0));
     return targets.items;
@@ -759,6 +755,7 @@ test "a renumbered volume keeps a checkout's connections, preference and scope" 
         const r = try openWritable(here.arena, here.io, file, null, null);
         defer r.close();
         try r.register(here.id, old, here.path);
+        try sqlite.exec(r.db, "CREATE TABLE connections (stamp TEXT REFERENCES checkouts ON DELETE CASCADE, source TEXT, target TEXT, PRIMARY KEY (stamp, source, target))");
         try r.write("INSERT INTO connections VALUES (?, ?, ?)", .{ old, here.id, peer.id });
         try r.write("INSERT INTO preferences VALUES (?, ?)", .{ here.id, old });
         try r.write("INSERT INTO search_scope VALUES (?, ?, 'connected')", .{ old, here.id });
@@ -767,9 +764,10 @@ test "a renumbered volume keeps a checkout's connections, preference and scope" 
     }
     const r = try openWritable(here.arena, here.io, file, here, current);
     defer r.close();
-    const targets = try r.projectIds(here);
-    try testing.expectEqual(1, targets.len);
-    try testing.expectEqualStrings(peer.id, targets[0]);
+    const moved = try Connections.load(here);
+    try testing.expectEqual(1, moved.enabled.len);
+    try testing.expectEqualStrings(peer.id, moved.enabled[0]);
+    try testing.expect(!try Connections.inRegistry(r.db));
     try testing.expectEqual(.connected, try r.searchScope(here, null));
     const checkouts = try r.list();
     try testing.expectEqual(1, checkouts.len);

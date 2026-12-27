@@ -28,6 +28,7 @@ pub const storage = struct {
     pub const Project = @import("storage/Project.zig");
     pub const State = @import("storage/State.zig");
     pub const Registry = @import("storage/Registry.zig");
+    pub const Connections = @import("storage/Connections.zig");
     pub const Catalog = @import("storage/Catalog.zig");
     pub const Doctor = @import("storage/Doctor.zig");
     pub const Policy = State.Policy;
@@ -77,6 +78,7 @@ test {
     _ = storage.State;
     _ = storage.Project;
     _ = storage.Registry;
+    _ = storage.Connections;
     _ = storage.Suggestion;
     _ = storage.Catalog;
     _ = storage.Doctor;

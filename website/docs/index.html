@@ -619,7 +619,7 @@ The first patch dropped row 1,001.</code></pre>
 <b>lorebin</b> project <span class="option">--connect</span> <var>PROJECT</var>
 <b>lorebin</b> project <span class="option">--connections</span>
 <b>lorebin</b> recall <span class="option">--connected</span> <span class="option">--brief</span> <span class="string">"QUESTION"</span></code></pre>
-      <p>The connection goes one way and belongs to this checkout. Text and file lookups start locally. Use <code>project --scope connected</code> to include direct connections by default or <code>recall --local</code> to check only this checkout. Line, subject and run lookups stay local.</p>
+      <p>The connection goes one way and belongs to this checkout. Lorebin saves it in <code>.lorebin/connections</code>, which Git ignores. Text and file lookups start locally. Use <code>project --scope connected</code> to include direct connections by default or <code>recall --local</code> to check only this checkout. Line, subject and run lookups stay local.</p>
       <p>Use <code>recall --project PROJECT "QUESTION"</code> to limit the search to one project. Use <code>--global</code> to include every registered project. Open a result with <code>lorebin show PROJECT/ID</code>. Check the workload and reproduce important results locally before relying on them.</p>
       <p>Project names come from directory names. For duplicates, Lorebin tries including the parent directory. Use the full project ID to resolve any remaining ambiguity. A connected lookup can skip projects. Check <code>.result.coverage</code> in JSON before treating an empty search as conclusive.</p>
       <h3 id="send">Send a suggestion</h3>
@@ -699,11 +699,12 @@ The first patch dropped row 1,001.</code></pre>
         <tbody>
           <tr><td><code>records/<wbr><var>ID</var>/<wbr>RECORD.md</code></td><td>One record. Attachments sit beside it.</td><td>Yes</td></tr>
           <tr><td><code>id</code></td><td>The project's ID.</td><td>Yes</td></tr>
+          <tr><td><code>connections</code></td><td>The projects this checkout connects to.</td><td>No</td></tr>
           <tr><td><code>cache/</code></td><td>The search index. <code class="nowrap">lorebin sync</code> rebuilds it.</td><td>No</td></tr>
           <tr><td><code>state/</code></td><td>Claims, drafts, saved revisions and access rules.</td><td>No</td></tr>
         </tbody>
       </table>
-      <p>Lorebin also keeps a small registry of the projects on your machine, which makes connections and suggestions work. It lives in <code>~/.local/share/lorebin/</code> on macOS and Linux and in <code>%LOCALAPPDATA%\lorebin\</code> on Windows.</p>
+      <p>Lorebin also keeps a small registry of the projects on your machine. It holds their locations and the suggestions sent between them, and it is stored in <code>~/.local/share/lorebin/</code> on macOS and Linux and in <code>%LOCALAPPDATA%\lorebin\</code> on Windows.</p>
       <p>To back up a project, copy the whole <code>.lorebin/</code> directory while nothing is writing to it. Only <code>cache/</code> can be thrown away.</p>
       <h3 id="record-format">Read the Markdown</h3>
       <p>Use <code>lorebin show ID --format markdown</code> to see the file. The header includes the type and creation time. A task records its status and uses the permanent IDs of related records for links.</p>

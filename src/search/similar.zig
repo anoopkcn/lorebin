@@ -4,6 +4,7 @@ const sql = @import("sqlite");
 const sqlite = @import("../storage/sqlite.zig");
 const Project = @import("../storage/Project.zig");
 const Registry = @import("../storage/Registry.zig");
+const Connections = @import("../storage/Connections.zig");
 const Suggestion = @import("../storage/Suggestion.zig");
 const Record = @import("../model/Record.zig");
 const Replacements = @import("../engine/Replacements.zig");
@@ -392,8 +393,8 @@ pub fn find(init: std.process.Init, current: ?Project, registry: ?Registry, requ
         const targets: []const Str = switch (mode) {
             .local, .worktrees => &.{},
             .projects => selection.projects.keys(),
-            .connected => try r.projectIds(current.?),
-            .global => try r.projectIds(null),
+            .connected => (try Connections.load(current.?)).enabled,
+            .global => try r.projectIds(),
         };
         for (targets) |id| {
             if (mem.eql(u8, here orelse "", id)) continue;

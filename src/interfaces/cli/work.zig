@@ -6,6 +6,7 @@ const mem = std.mem;
 const Io = std.Io;
 const Project = lorebin.storage.Project;
 const Registry = lorebin.storage.Registry;
+const Connections = lorebin.storage.Connections;
 const Doctor = lorebin.storage.Doctor;
 const Record = lorebin.Record;
 const Output = @import("Output.zig");
@@ -63,12 +64,11 @@ pub fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) 
             try args.done();
             const registry = try checkout.registry(init, project, false);
             defer registry.close();
-            const suggested = try project.suggestedConnections();
-            const enabled = try registry.projectIds(project);
-            if (out.json) return out.result(.{ .suggested = suggested, .enabled = enabled });
+            const connections = try Connections.load(project);
+            if (out.json) return out.result(.{ .suggested = connections.suggested, .enabled = connections.enabled });
             var list = out.list();
             const names = try registry.slugs();
-            for ([_][]const Str{ suggested, enabled }, 0..) |targets, i| {
+            for ([_][]const Str{ connections.suggested, connections.enabled }, 0..) |targets, i| {
                 for (targets) |target| {
                     const path = try registry.location(target);
                     try list.item(target, if (i == 0) "suggested" else "enabled", if (i == 0) .yellow else .green, path);
@@ -91,7 +91,7 @@ pub fn runProject(init: std.process.Init, args: *Args, root: ?Str, out: Output) 
         };
         if (eq(id, target)) return error.InvalidInput;
         const enabled = action == .connect;
-        try registry.setConnection(project, target, enabled);
+        try Connections.set(project, target, enabled);
         if (out.json) return out.result(.{ .target = target, .enabled = enabled });
         var list = out.list();
         return list.item(target, if (enabled) "enabled" else "disabled", if (enabled) .green else .dim, null);

@@ -413,6 +413,9 @@ const project = page("Show this checkout or choose a project action.", "project"
     \\'recall --similar' checks its worktrees. Connected scope adds
     \\enabled direct connections.
     \\
+    \\Connections are private to this checkout. Lorebin saves them in
+    \\.lorebin/connections and ignores that file in Git. Entries copied
+    \\from another checkout are suggestions until you connect them.
     \\Commit .lorebin/id so checkouts share this identity.
     \\
     \\Examples:

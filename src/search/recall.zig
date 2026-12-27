@@ -3,6 +3,7 @@ const mem = std.mem;
 const Record = @import("../model/Record.zig");
 const Project = @import("../storage/Project.zig");
 const Registry = @import("../storage/Registry.zig");
+const Connections = @import("../storage/Connections.zig");
 const index = @import("Index.zig");
 const ranking = @import("ranking.zig");
 const retrieval = @import("retrieval.zig");
@@ -109,7 +110,7 @@ pub const connected = struct {
             try selected.put(arena, current.?.id, depth);
         } else if (selection.mode == .global) {
             if (current) |p| try selected.put(arena, p.id, 0);
-            for (try registry.projectIds(null)) |id| try selected.put(arena, id, 0);
+            for (try registry.projectIds()) |id| try selected.put(arena, id, 0);
         }
         var groups: std.ArrayList(retrieval.Group) = .empty;
         var skipped: std.ArrayList(Skipped) = .empty;
@@ -134,7 +135,8 @@ pub const connected = struct {
             defer if (!here) project.close();
             const remaining = selected.values()[i];
             if (remaining > 0) {
-                for (try registry.projectIds(project)) |target| {
+                const connections = if (here) try Connections.load(project) else try Connections.loadPeer(project);
+                for (connections.enabled) |target| {
                     const entry = try selected.getOrPut(arena, target);
                     if (!entry.found_existing) entry.value_ptr.* = remaining - 1;
                 }

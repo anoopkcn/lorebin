@@ -1953,6 +1953,7 @@ mkdir connections
 
     printf ' %s \n   \n%s\n' "$b" "$a" >a/.lorebin/connections
     git -C a add .lorebin
+    git -C a add -f .lorebin/connections
     git -C a -c user.name=Tester -c user.email=test@example.org -c commit.gpgsign=false commit -qm "Suggest B"
     test "$("$bin" --root a project --scope)" = local
     test "$("$bin" --root a policy --json | jq -r .result.acceptance)" = manual
@@ -2015,7 +2016,7 @@ mkdir connections
     "$bin" project --list | grep -Fxq "$b  [preferred]       $(realpath alternate)"
     check_scope a "$a $b" --connected --depth 2
     "$bin" project --forget alternate >/dev/null
-    test -z "$(git -C a status --porcelain)"
+    test "$(git -C a status --porcelain)" = " M .lorebin/connections"
     git clone -q a copy
     "$bin" --root copy project --scope --json | jq -e '.result.scope == "local"' >/dev/null
     "$bin" --root copy policy --json | jq -e '.result.acceptance == "manual"' >/dev/null

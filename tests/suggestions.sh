@@ -15,6 +15,13 @@ app=$(cat app/.lorebin/id)
 hook() {
     (cd "$1" && "$bin" skill --hook)
 }
+rejects() {
+    expected=$1
+    shift
+    code=0
+    "$bin" "$@" >/dev/null 2>&1 || code=$?
+    test "$code" = "$expected"
+}
 outcome() {
     "$bin" --root lib show "$sent" --json | jq -r .result.outcome
 }
@@ -67,6 +74,19 @@ test "$(id -u)" = 0 || test "$(outcome)" = null
 chmod 644 "app/.lorebin/records/$task/RECORD.md"
 "$bin" --root lib project --disconnect app >/dev/null
 test "$(outcome)" = null
+
+"$bin" --root app project --connect lib >/dev/null
+rejects 4 --root app project --connect lib --read-only
+git init -q app
+test -z "$(git -C app status --porcelain -uall .lorebin/connections)"
+cp -R app copy
+"$bin" --root copy project --connections --json | jq -e '.result | .enabled == [] and (.suggested | length == 1)' >/dev/null
+"$bin" --root copy project --connect lib >/dev/null
+"$bin" --root copy project --connections --json | jq -e '.result | (.enabled | length == 1) and .suggested == []' >/dev/null
+echo broken >app/.lorebin/connections
+rejects 2 --root app project --connections
+rm app/.lorebin/connections
+"$bin" project --forget copy >/dev/null
 
 "$bin" --root app add "Check locally" --inbox >/dev/null
 "$bin" --root app add "Check again" --inbox >/dev/null

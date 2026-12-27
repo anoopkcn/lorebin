@@ -91,7 +91,7 @@ pub fn openUnchecked(arena: mem.Allocator, io: Io, selected: ?Str, create: bool)
             try meta.createDirPath(io, "records");
             meta.writeFile(io, .{
                 .sub_path = ".gitignore",
-                .data = "/cache/\n",
+                .data = "/cache/\n/connections\n",
                 .flags = .{ .exclusive = true },
             }) catch |err| if (err != error.PathAlreadyExists) return err;
         }
@@ -167,28 +167,6 @@ pub fn readProjectId(p: Project, name: Str) !?Str {
 
 pub fn isProjectRef(value: Str) bool {
     return isProjectId(value) or Record.validSlug(value);
-}
-
-pub fn suggestedConnections(p: Project) ![]const Str {
-    const file = p.meta.openFile(p.io, "connections", .{ .follow_symlinks = false }) catch |err| switch (err) {
-        error.FileNotFound => return &.{},
-        else => return err,
-    };
-    defer file.close(p.io);
-    var buffer: [4096]u8 = undefined;
-    var lines = mem.tokenizeAny(u8, try readAll(p.arena, p.io, file, &buffer), "\r\n");
-    var targets: std.StringArrayHashMapUnmanaged(void) = .empty;
-    while (lines.next()) |raw| {
-        const id = mem.trim(u8, raw, " \t");
-        if (id.len == 0) continue;
-        if (!isProjectId(id)) {
-            diagnostic(.red, "Expected one project ID per line in {s}/.lorebin/connections.", .{p.path});
-            return error.InvalidRecord;
-        }
-        if (mem.eql(u8, p.id, id)) continue;
-        try targets.put(p.arena, id, {});
-    }
-    return targets.keys();
 }
 
 pub fn fork(p: *Project) !void {

@@ -9,6 +9,7 @@ const State = @import("State.zig");
 const Writer = @import("Writer.zig");
 const Record = @import("../model/Record.zig");
 const Registry = @import("Registry.zig");
+const Connections = @import("Connections.zig");
 const Str = []const u8;
 
 const SuggestionState = Record.model.SuggestionState;
@@ -126,7 +127,7 @@ pub fn loadOutcome(s: *Suggestion, r: Registry, p: Project) !void {
 }
 
 fn readOutcome(s: Suggestion, r: Registry, p: Project) !?Str {
-    try checkRecipient(r, p, s.state.recipient);
+    try checkRecipient(p, s.state.recipient);
     const id = s.state.record_id orelse return null;
     const peer = try r.find(s.state.recipient);
     defer peer.close();
@@ -220,12 +221,9 @@ pub fn view(s: *const Suggestion, project: Str) View {
     return .{ .item = s, .box = s.state.boxFor(project) };
 }
 
-fn checkRecipient(r: Registry, p: Project, recipient: Str) !void {
+fn checkRecipient(p: Project, recipient: Str) !void {
     if (mem.eql(u8, p.id, recipient)) return;
-    for (try r.projectIds(p)) |target| {
-        if (mem.eql(u8, target, recipient)) return;
-    }
-    return error.NotConnected;
+    if (!(try Connections.load(p)).has(recipient)) return error.NotConnected;
 }
 
 pub const Event = enum { submitted, edited, review, changes_requested, follow_up, accepted, dismissed, withdrawn };
@@ -354,7 +352,7 @@ pub fn respond(r: Registry, p: Project, ref: Str, event: Event, review: Review) 
     const here = p.id;
     const item = try get(r, here, box, ref);
     if (item.state.status != .pending) return error.NotPending;
-    try checkRecipient(r, p, item.state.recipient);
+    try checkRecipient(p, item.state.recipient);
     try ctx.save(r, item.id, here, event, review);
     return finishEdit(r, here, item.id);
 }
@@ -567,7 +565,7 @@ pub fn send(r: Registry, p: Project, suggestion: Suggestion, resubmit: bool) !Su
     }
     try sqlite.exec(r.db, "BEGIN IMMEDIATE");
     errdefer sqlite.exec(r.db, "ROLLBACK") catch {};
-    try checkRecipient(r, p, suggestion.state.recipient);
+    try checkRecipient(p, suggestion.state.recipient);
 
     if (try matching(r, suggestion.state.sender, fingerprint)) |previous| {
         if (previous.state.status != .withdrawn and !(previous.state.status == .dismissed and resubmit)) {
