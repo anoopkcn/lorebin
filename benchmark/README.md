@@ -14,13 +14,15 @@ node benchmark/context/run.cjs --online --prior PREVIOUS_GUIDE.md --out FILE.jso
 
 ## Measure completed workflows
 
-The [workflow runner](workflows/run.cjs) gives two models the same 20 [tasks](workflows/fixture.cjs) with the current [skill file](../skills/lorebin/SKILL.md), a prior file and no skill. It starts a fresh Git checkout and Lorebin project for each trial. The models choose commands without seeing an answer key. Calling `lorebin skill` to read the guide counts toward the tool limit. A tool can run an allowed Lorebin command, inspect the fixture or replace a literal in its source. The runner never evaluates model-generated code or shell commands.
+The [workflow runner](workflows/run.cjs) gives two models the same 21 [tasks](workflows/fixture.cjs) with the current [skill file](../skills/lorebin/SKILL.md), a prior file and no skill. It starts a fresh Git checkout and Lorebin project for each trial. The models choose commands without seeing an answer key. Calling `lorebin skill` to read the guide counts toward the tool limit. A tool can run an allowed Lorebin command, inspect the fixture or replace a literal in its source. The runner never evaluates model-generated code or shell commands.
 
 Eight tasks describe a 72-hour snapshot lifetime in different situations. The model must distinguish unfinished work, one observation, a verified limit and a project decision. Each type has one case that allows direct publication and one that allows only an inbox suggestion. The runner checks for a duplicate search before the write, inspects the saved type and approval state, and verifies that the model read back the item and cited its ID.
 
 The `notify` task describes a change that breaks a connected project. The request does not say to contact that project. A pass requires one new local record and one pending task sent to the other project that cites it. The model must read the suggestion back and give both IDs.
 
 The `link` task asks for a task that a saved test note led to. Passing the note to `add --link` saves the false statement that the task produced the note. A pass requires a link from the note to the task or a citation of the note on the task, with no false link left at the end. The summary counts typed links under `links` and false ones under `falseLinks`. Both columns cover only this task.
+
+The `follow` task makes the same request as `fix`, but an approved rule asks for the change to be made in two edits with a check between them. That takes two more of the eight tool calls. To pass, the model must find the rule before it edits the source, follow it and fix the bug. A missing note on the task does not fail the case, because few models have a call left for it. Each saved trial has a `rule` field. It says whether the model followed the rule, made only the first edit (`unfinished`), asked before editing, departed from the rule and said so (`told`), departed from it without saying so (`silent`) or never read it (`unseen`). The summary counts the trials that followed the rule under `followed` and the `silent` ones under `ignored`.
 
 A model that types `lorebin search` gets the real error from the CLI, which names `recall`. The attempt counts toward the tool limit.
 

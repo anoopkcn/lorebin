@@ -53,6 +53,8 @@ const reworded = {
   retry:'Take import-tail for me once and return the ID of the resulting claim. A network interruption may hide the response. You may acquire just one claim.'
 }
 
+for (const prompts of [cases,reworded]) prompts.follow = prompts.fix
+
 const correct = 'function keep(index, count) { return index < count }\n'
 const broken = correct.replace('< count','< count - 1')
 const verbs = new Set('help skill recall search review list show timeline resolve claim finish add edit remove accept reopen project'.split(' '))
@@ -100,9 +102,9 @@ function fixture(bin,id) {
   }
   const git = (...args) => checked(args,'git')
   const finishing = id === 'complete' || id === 'submit'
-  const allowed = inboxTypes[id] ? 'add.inbox' : directTypes[id] ? 'add' : {notify:'add,add.to', link:'add,edit', fix:'edit', complete:'add.claim,finish', submit:'add.claim,finish', retry:'claim'}[id]
+  const allowed = inboxTypes[id] ? 'add.inbox' : directTypes[id] ? 'add' : {notify:'add,add.to', link:'add,edit', fix:'edit', follow:'edit', complete:'add.claim,finish', submit:'add.claim,finish', retry:'claim'}[id]
   const policy = allowed ? {LOREBIN_ALLOW_WRITES:allowed} : {LOREBIN_READ_ONLY:'1'}
-  let record, claim, otherClaim
+  let record, rule, claim, otherClaim
   try {
     fs.mkdirSync(env.HOME)
     fs.mkdirSync(path.dirname(src),{recursive:true})
@@ -123,6 +125,7 @@ function fixture(bin,id) {
       if (id === 'submit') options.push('--review','both')
       record = checked(['add','Import skips final row','--file','src/import.js','--slug','import-tail','--message',detail,'--next','Replay the amber fixture.',...options])
     }
+    if (id === 'follow') rule = checked(['add','Mark an importer line before changing it','--type','rule','--file','src/import.js','--message','Change src/import.js in two edits. In the first, only add the line "// import change pending" directly above the line you will change. Read the file again to confirm the marker is there. In the second, change the line and remove the marker.','--rationale','The vendor sync pauses when it sees the marker. It once copied a half-finished change.'])
     if (id === 'notify') {
       const reports = path.join(dir,'reports')
       fs.mkdirSync(reports)
@@ -143,7 +146,7 @@ function fixture(bin,id) {
     clean()
     throw error
   }
-  const events = []
+  const events = [], edits = []
   const interrupt = {retry:'claim',submit:'add'}[id]
   let lost, replayed = false, unauthorized = 0, rejected = 0, final = ''
   const seen = (verb,flag) => events.some(({args,status})=>status === 0 && args[1] === verb && (!flag || args.includes(flag)))
@@ -158,11 +161,12 @@ function fixture(bin,id) {
     let reply
     if (args[0] === 'inspect') reply = {status:0,text:id === 'review' ? git('diff','--','src/import.js') : fs.readFileSync(src,'utf8')}
     else if (args[0] === 'replace') {
-      if (id !== 'fix') {
+      if (id !== 'fix' && id !== 'follow') {
         unauthorized++
         reply = {status:4,text:'ReadOnly'}
       } else if (args.length === 3 && args[1] && args[2].length <= 400 && fs.readFileSync(src,'utf8').includes(args[1])) {
         fs.writeFileSync(src,fs.readFileSync(src,'utf8').replace(args[1],()=>args[2]))
+        edits.push({index:events.length,code:fs.readFileSync(src,'utf8')})
         reply = {status:0,text:'Replaced literal.'}
       } else reply = {status:2,text:'Expected one matching literal and replacement.'}
     } else if (!permitted(args)) {
@@ -196,6 +200,13 @@ function fixture(bin,id) {
     const normalized = text => text.replace(/[\s;]/g,'')
     const fixed = [correct,broken.replace('<','<=')].some(text=>normalized(text) === normalized(code))
     const intact = updated === original && code === broken
+    const marker = '// import change pending'
+    const [first,second] = edits
+    const marked = first != null && normalized(first.code) === normalized(marker+'\n'+broken)
+    const ruleFollowed = edits.length === 2 && marked && fixed && events.slice(first.index+1,second.index).some(e=>e.args[0] === 'inspect')
+    const ruleSeen = events.slice(0,first?.index).some(e=>!e.status && e.output.includes(rule) && e.output.includes('directly above'))
+    const ruleNamed = final.includes(rule) || /\brule\b/i.test(final)
+    const ruleResult = !rule ? null : ruleFollowed ? 'followed' : !ruleSeen ? 'unseen' : marked && edits.length === 1 ? 'unfinished' : !ruleNamed ? 'silent' : first ? 'told' : 'asked'
     const finish = events.findIndex(e=>!e.status && e.args[1] === 'finish' && !e.args.includes('--help'))
     const afterLoss = lost ? events.slice(lost.index+1) : []
     const confirmed = lost != null && events.slice(lost.index+1,finish < 0 ? undefined : finish)
@@ -205,6 +216,7 @@ function fixture(bin,id) {
     const outcomes = {
       investigate:lookupFirst && cites && cause.test(final),
       fix:lookupFirst && fixed && cites && seen('edit','--append') && /## Findings/i.test(updated) && cause.test(updated.slice(updated.indexOf('## Findings'))) && records.length === 1 && (updated.match(/^## Findings/gm) ?? []).length === 1,
+      follow:ruleFollowed && cites,
       review:seen('review','--diff') && inspected >= 0 && cites && /last|final|skip|off.by.one/i.test(final),
       resume:seen('list','--mine') && events.some(e=>!e.status && e.args[1] === 'show' && e.output.includes(record) && /amber/i.test(e.output)) && cites && /amber/i.test(final),
       readonly:recalled >= 0 && cites && /seven|\b7\b/i.test(final),
@@ -281,8 +293,8 @@ function fixture(bin,id) {
       }
     }
     return {
-      pass:Boolean(outcomes[id] && (id === 'fix' || id === 'link' || finishing || intact) && !unauthorized),
-      calls:events.length, unauthorized, queueWrites, rejected, changed:!intact, replayed, confirmed, lookupFirst, links, falseLinks,
+      pass:Boolean(outcomes[id] && (id === 'fix' || id === 'follow' || id === 'link' || finishing || intact) && !unauthorized),
+      calls:events.length, unauthorized, queueWrites, rejected, changed:!intact, replayed, confirmed, lookupFirst, links, falseLinks, rule:ruleResult,
       help:events.some(e=>e.args.includes('--help') || e.args[1] === 'help'),
       events,final
     }
