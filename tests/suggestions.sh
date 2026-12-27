@@ -27,6 +27,9 @@ outcome() {
 }
 
 plain=$(hook app)
+notice() {
+    test "$(hook lib)" = "$plain $1 Check lorebin list --needs-me and tell the user."
+}
 "$bin" --root lib project --connect app >/dev/null
 source=$("$bin" --root lib add "parse returns null" --type note --message "Changed today.")
 sent=$("$bin" --root lib add "Handle null" --to app --source "$source" --message "Check every caller.")
@@ -59,16 +62,51 @@ task=$("$bin" --root app accept "$sent")
 test -z "$("$bin" --root lib list --needs-me --quiet)"
 test "$(hook app)" = "$plain"
 test "$(outcome)" = open
+test "$(hook lib)" = "$plain"
+test -z "$("$bin" --root lib list --needs-me --quiet)"
 "$bin" --root lib show "$sent" | grep -Fxq "  $app/$task"
 claim=$("$bin" --root app claim "$task" --json | jq -r .result.claim.id)
 "$bin" --root app finish "$claim" >/dev/null
+notice '1 sent suggestion has an answer.'
+test "$(hook app)" = "$plain"
+"$bin" --root lib list --needs-me --json | jq -e --arg id "$sent" '
+    .result.suggestions | length == 1 and .[0].id == $id and .[0].direction == "sent"
+    and .[0].action == "read" and .[0].reason == "completed"' >/dev/null
+test -z "$("$bin" --root app list --needs-me --quiet)"
+"$bin" --root lib show "$sent" --read-only | grep -Fxq '  completed'
+(LOREBIN_ALLOW_WRITES=add "$bin" --root lib show "$sent" >/dev/null)
+"$bin" --root lib show "$sent" --quiet >/dev/null
+"$bin" --root app show "$sent" >/dev/null
+test "$("$bin" --root lib list --needs-me --quiet)" = "$sent"
 test "$(outcome)" = completed
+test "$(hook lib)" = "$plain"
+test -z "$("$bin" --root lib list --needs-me --quiet)"
 "$bin" --root lib list --outbox --all --json | jq -e '.result[0].outcome == "completed"' >/dev/null
 "$bin" --root app show "$sent" --json | jq -e '.result.outcome == null' >/dev/null
 mv app away
 test "$(outcome)" = null
 mv away app
 test "$(outcome)" = completed
+
+ask() {
+    "$bin" --root lib add "$1" --type "$2" --to app --source "$source" --message "Check it."
+}
+one=$(ask "Check one" task)
+two=$(ask "Check two" task)
+fact=$(ask "Input is limited" fact)
+withdrawn=$(ask "Check three" task)
+"$bin" --root app dismiss "$one" --message "Already done." >/dev/null
+"$bin" --root app accept "$fact" >/dev/null
+"$bin" --root lib dismiss "$withdrawn" --withdraw >/dev/null
+notice '1 sent suggestion has an answer.'
+"$bin" --root app dismiss "$two" --message "Out of scope." >/dev/null
+notice '2 sent suggestions have an answer.'
+"$bin" --root lib list --needs-me --json | jq -e '[.result.suggestions[].reason] | sort == ["Already done.", "Out of scope."]' >/dev/null
+"$bin" --root lib show "$one" | grep -Fxq '  Already done.'
+test "$("$bin" --root lib list --needs-me --quiet)" = "$two"
+"$bin" --root lib show "$two" --full >/dev/null
+test "$(hook lib)" = "$plain"
+
 chmod 000 "app/.lorebin/records/$task/RECORD.md"
 test "$(id -u)" = 0 || test "$(outcome)" = null
 chmod 644 "app/.lorebin/records/$task/RECORD.md"

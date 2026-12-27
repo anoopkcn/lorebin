@@ -506,10 +506,12 @@ fn waiting(init: std.process.Init, path: Str) !Str {
     const registry = try lorebin.storage.Registry.open(init, p, false, null);
     defer registry.close();
     const counts = try lorebin.storage.Suggestion.counts(registry, p.id);
-    if (counts.inbox + counts.requests == 0) return "";
+    const answers = try lorebin.storage.Suggestion.countNewAnswers(registry, state);
+    if (counts.inbox + counts.requests + answers == 0) return "";
     const review = if (counts.inbox == 0) "" else try arena.print(" {d} suggestion{s} waiting for review.", .{ counts.inbox, if (counts.inbox == 1) "" else "s" });
     const reply = if (counts.requests == 0) "" else try arena.print(" {d} sent suggestion{s} waiting for a reply.", .{ counts.requests, if (counts.requests == 1) "" else "s" });
-    return mem.concat(arena, u8, &.{ review, reply, " Check lorebin list --needs-me and tell the user." });
+    const answered = if (answers == 0) "" else if (answers == 1) " 1 sent suggestion has an answer." else try arena.print(" {d} sent suggestions have an answer.", .{answers});
+    return mem.concat(arena, u8, &.{ review, reply, answered, " Check lorebin list --needs-me and tell the user." });
 }
 
 pub fn notice(init: std.process.Init, agent: ?Agent) !Str {

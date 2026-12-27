@@ -136,6 +136,38 @@ fn readOutcome(s: Suggestion, r: Registry, p: Project) !?Str {
     return if (flow.result) |result| @tagName(result) else "open";
 }
 
+fn answerKey(s: Suggestion, arena: mem.Allocator) !Str {
+    return arena.print("answer:{s}", .{s.id});
+}
+
+fn answer(s: Suggestion) ?Str {
+    if (s.state.status == .dismissed) return s.reason orelse "dismissed";
+    const outcome = s.outcome orelse return null;
+    return if (mem.eql(u8, outcome, "open")) null else outcome;
+}
+
+pub fn newAnswer(s: *Suggestion, r: Registry, state: State) !?Str {
+    const p = state.project;
+    if (s.state.boxFor(p.id) != .outbox or try state.setting(try s.answerKey(p.arena)) != null) return null;
+    try s.loadOutcome(r, p);
+    return s.answer();
+}
+
+pub fn countNewAnswers(r: Registry, state: State) !usize {
+    var n: usize = 0;
+    for (try list(r, state.project.id, .{ .box = .outbox, .all = true })) |*item| {
+        if (try item.newAnswer(r, state) != null) n += 1;
+    }
+    return n;
+}
+
+pub fn markAnswerSeen(s: Suggestion, p: Project) !void {
+    if (p.readOnly() or s.state.boxFor(p.id) != .outbox or s.answer() == null) return;
+    const state = try State.open(p);
+    defer state.close();
+    try state.set(try s.answerKey(p.arena), "seen");
+}
+
 pub const ListFilter = struct {
     box: Box,
     status: ?Status = null,

@@ -206,7 +206,7 @@ pub fn load(s: State, registry: ?Registry, actor: Principal, r: Options) !Overvi
     const hosted = try s.setting("hosted") != null;
     const can_list_suggestions = if (hosted) actor.role != .reader else registry != null;
     if (can_list_suggestions) {
-        if (hosted) try sharedSuggestions(&suggestions, s, actor, r) else try localSuggestions(&suggestions, registry.?, p, r);
+        if (hosted) try sharedSuggestions(&suggestions, s, actor, r) else try localSuggestions(&suggestions, registry.?, s, r);
     }
     if (overview.summary) |*summary| {
         summary.records.set(.task, result.counts.tasks);
@@ -223,7 +223,8 @@ pub fn load(s: State, registry: ?Registry, actor: Principal, r: Options) !Overvi
     return overview;
 }
 
-fn localSuggestions(rows: *Rows, reg: Registry, p: Project, r: Options) !void {
+fn localSuggestions(rows: *Rows, reg: Registry, s: State, r: Options) !void {
+    const p = s.project;
     const here = p.id;
     const query = (
         \\SELECT id,kind,title,status,recipient,
@@ -234,7 +235,7 @@ fn localSuggestions(rows: *Rows, reg: Registry, p: Project, r: Options) !void {
         \\FROM suggestions LEFT JOIN suggestion_events e ON e.suggestion=id
         \\  AND (e.project=?1 OR e.event!='review')
         \\LEFT JOIN suggestion_metadata m ON m.suggestion=id AND m.project=?1
-        \\WHERE ((?3 AND sender=?1) OR (?6 AND request IS NOT NULL)
+        \\WHERE ((?3 AND sender=?1) OR (?6 AND sender=?1 AND sender!=recipient)
         \\  OR (recipient=?1 AND (?3 OR ?5 OR status IN ('pending','accepting'))))
         \\  AND (?4 IS NULL OR kind=?4)
         \\GROUP BY id ORDER BY suggestions.rowid DESC
@@ -252,14 +253,19 @@ fn localSuggestions(rows: *Rows, reg: Registry, p: Project, r: Options) !void {
             if (r.file) |file| if (!Record.contains(rec.files, file)) continue;
         }
         const request = try sqlite.copyOptionalColumn(reg.arena, q, 9);
+        const received = mem.eql(u8, try sqlite.column(q, 4), here);
+        const answer = if (r.needs_me and !received and request == null) answer: {
+            var item = try Suggestion.get(reg, here, .outbox, id);
+            break :answer try item.newAnswer(reg, s) orelse continue;
+        } else null;
         try rows.append(reg.arena, .{
             .id = id,
-            .action = if (request != null) "reply" else null,
-            .reason = request,
+            .action = if (request != null) "reply" else if (answer != null) "read" else null,
+            .reason = request orelse answer,
             .type = std.meta.stringToEnum(Record.Kind, try sqlite.column(q, 1)) orelse return error.CorruptIndex,
             .title = try sqlite.copyColumn(reg.arena, q, 2),
             .status = try sqlite.copyColumn(reg.arena, q, 3),
-            .direction = if (mem.eql(u8, try sqlite.column(q, 4), here)) .received else .sent,
+            .direction = if (received) .received else .sent,
             .timestamp = try sqlite.copyOptionalColumn(reg.arena, q, 5),
             .slug = try sqlite.copyOptionalColumn(reg.arena, q, 6),
             .sender = try sqlite.copyColumn(reg.arena, q, 7),

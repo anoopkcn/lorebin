@@ -68,6 +68,8 @@ When your work shows what this project uses from an enabled project, describe it
 
 The recipient can ask you a question before deciding. `list --needs-me` then shows the suggestion you sent. Read the request with `show ID` and answer it with `review ID --reply`. After the recipient accepts a task, `show ID` reports whether it is open, completed or cancelled.
 
+`list --needs-me` also shows a sent suggestion once its recipient dismisses it or finishes the task. Tell the user the reason or outcome. Reading it with `show ID` removes it from the list. With `--read-only` it stays.
+
 ```json
 {
   "connections":["lorebin","project","--connections"],

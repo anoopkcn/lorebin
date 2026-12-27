@@ -679,9 +679,11 @@ pub fn command(cmd: Command) Page {
             \\IDs. Pipes and --quiet keep full IDs.
             \\Use 'show ID' for details. Use --mine --json for claim IDs (c-).
             \\For planned checks and their action IDs, use --needs-me --json.
-            \\A sent suggestion needs you when its recipient asks for changes.
-            \\Use 'show ID' to read the request or the outcome of an accepted
-            \\task, and 'review ID --reply' to answer.
+            \\A sent suggestion needs you when its recipient asks for changes,
+            \\dismisses it or finishes the task it became. Use 'show ID' to read
+            \\the request, reason or outcome. Reading a reason or an outcome
+            \\clears it from this list. Use 'review ID --reply' to answer a
+            \\request.
             \\
             \\With --inbox, --all, --json or --quiet, you get every match
             \\unless you set --limit. Other text lists default to 15 rows.
@@ -1149,7 +1151,8 @@ pub fn command(cmd: Command) Page {
             \\have no session hook. With --agent antigravity, the hook reads
             \\cwd from JSON on standard input and returns a JSON object. In a
             \\standalone project, the notice also counts suggestions that are
-            \\waiting for a review or a reply.
+            \\waiting for a review or a reply and sent suggestions with an
+            \\answer you have not read.
             \\
             \\  lorebin skill --setup --dry-run
             \\  lorebin skill --status --agent codex

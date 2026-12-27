@@ -771,6 +771,7 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
         if (view == .brief and out.json) record.content = record.content.preview(480);
         if (view == .full) try item.loadEvidence(registry.?, here) else item.body = null;
         try item.loadOutcome(registry.?, project);
+        item.markAnswerSeen(project) catch |err| if (err == error.OutOfMemory) return err;
         if (out.json) {
             var result = item.view(here);
             result.record = &record;

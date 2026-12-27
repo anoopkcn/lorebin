@@ -635,6 +635,7 @@ The first patch dropped row 1,001.</code></pre>
 <b>lorebin</b> list <span class="option">--outbox</span></code></pre>
       <p>The recipient gets your message, project identity and source reference. The record and its attachments stay in your project. If the recipient accepts, the new record keeps the origin even if your checkout disappears.</p>
       <p>If the recipient asks for changes, the suggestion appears in <code>list --needs-me</code> until you answer it. While the projects are connected, <code>show SUGGESTION</code> also tells you whether an accepted task is open, completed or cancelled.</p>
+      <p>A sent suggestion also appears in <code>list --needs-me</code> when the recipient dismisses it or finishes the task. Reading it with <code>show SUGGESTION</code> removes it from the list in this checkout. With <code>--read-only</code> it stays.</p>
 
       <h2 id="suggestions">Review suggestions</h2>
       <p>Use <code>--inbox</code> to propose a local task, note, fact or rule. Use <code>--to</code> for another project. A pending task cannot be claimed, and a pending rule has no effect on <code>resolve</code>.</p>
