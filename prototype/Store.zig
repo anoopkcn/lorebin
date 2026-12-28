@@ -133,19 +133,50 @@ fn replace(s: Store, item: model.Item, question: Str) !void {
     try s.run("INSERT INTO search(rowid,id,title,body,hints) SELECT rowid,id,?2,?3,?4 FROM items WHERE id=?1", .{ item.id, item.title, item.text, hints });
 }
 
-fn validateLinks(s: Store) !void {
+fn checkCycles(s: Store, relation: Str) !void {
+    const Node = struct { incoming: usize = 0, targets: std.ArrayList(usize) = .empty };
+    var graph: std.AutoArrayHashMapUnmanaged(i64, Node) = .empty;
+    const edges = try s.query("SELECT a.rowid,b.rowid FROM links JOIN items a ON src=a.id JOIN items b ON dst=b.id WHERE rel=?", .{relation});
+    defer _ = sql.sqlite3_finalize(edges);
+    while (try db.step(edges)) {
+        const from = (try graph.getOrPutValue(s.arena, sql.sqlite3_column_int64(edges, 0), .{})).index;
+        const to = (try graph.getOrPutValue(s.arena, sql.sqlite3_column_int64(edges, 1), .{})).index;
+        try graph.values()[from].targets.append(s.arena, to);
+        graph.values()[to].incoming += 1;
+    }
+    var ready: std.ArrayList(usize) = try .initCapacity(s.arena, graph.count());
+    for (graph.values(), 0..) |node, i| {
+        if (node.incoming == 0) ready.appendAssumeCapacity(i);
+    }
+    var i: usize = 0;
+    while (i < ready.items.len) : (i += 1) {
+        for (graph.values()[ready.items[i]].targets.items) |next| {
+            const target = &graph.values()[next];
+            target.incoming -= 1;
+            if (target.incoming == 0) ready.appendAssumeCapacity(next);
+        }
+    }
+    if (i != graph.count()) return error.Cycle;
+}
+
+fn validateLinks(s: Store, batch: model.Batch) !void {
     if (try s.number(
         \\SELECT 1 FROM links JOIN items a ON src=a.id LEFT JOIN items b ON dst=b.id
         \\WHERE b.id IS NULL OR (rel='requires' AND (a.kind!='task' OR b.kind!='task'))
         \\ OR (rel='supersedes' AND a.kind!=b.kind)
         \\ OR (rel='evidence' AND (a.kind!='claim' OR b.kind!='observation')) LIMIT 1
     , .{}) != null) return error.InvalidLink;
-    if (try s.number(
-        \\WITH RECURSIVE paths(a,b,rel) AS (
-        \\ SELECT src,dst,rel FROM links WHERE rel IN ('supersedes','requires')
-        \\ UNION SELECT a,dst,l.rel FROM paths p JOIN links l ON b=src AND p.rel=l.rel)
-        \\SELECT 1 FROM paths WHERE a=b LIMIT 1
-    , .{}) != null) return error.Cycle;
+    var requires = false;
+    var supersedes = false;
+    for (batch.items) |item| {
+        for (item.links) |link| switch (link.kind) {
+            .requires => requires = true,
+            .supersedes => supersedes = true,
+            else => {},
+        };
+    }
+    if (requires) try s.checkCycles("requires");
+    if (supersedes) try s.checkCycles("supersedes");
     if (try s.number(
         \\SELECT 1 FROM links JOIN items a ON src=a.id JOIN items b ON dst=b.id
         \\WHERE rel='requires' AND a.data->>'outcome'='completed' AND b.data->>'outcome'!='completed' LIMIT 1
@@ -161,18 +192,18 @@ pub fn record(s: Store, batch: model.Batch) !Str {
         if (try s.number("SELECT 1 FROM writes WHERE request=?", .{batch.request}) != null) return error.RequestReused;
         if (batch.base != s.version) return error.StaleBase;
     }
-    var ids: std.ArrayList(Str) = .empty;
+    var ids: std.StringArrayHashMapUnmanaged(void) = .empty;
+    try ids.ensureTotalCapacity(s.arena, batch.items.len);
     for (batch.items) |item| {
         try item.validate();
-        for (ids.items) |id| if (db.eq(id, item.id)) return error.DuplicateItem;
-        try ids.append(s.arena, item.id);
+        if (ids.getOrPutAssumeCapacity(item.id).found_existing) return error.DuplicateItem;
         if (prior == null) try s.replace(item, batch.question);
     }
     if (prior == null) {
-        try s.validateLinks();
+        try s.validateLinks(batch);
         try s.run("INSERT INTO writes VALUES(?,?,?)", .{ s.version + 1, batch.request, digest });
     }
-    const response = try s.json(.{ .version = prior orelse s.version + 1, .ids = ids.items, .replayed = prior != null });
+    const response = try s.json(.{ .version = prior orelse s.version + 1, .ids = ids.keys(), .replayed = prior != null });
     try db.exec(s.conn, "COMMIT");
     return response;
 }

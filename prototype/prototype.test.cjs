@@ -191,3 +191,13 @@ test("quoted questions stay literal, snippets stay bounded, and rewrites remove 
   assert.deepEqual(ids(context("Zircon").matches),["c0"])
   assert.ok(!ids(context("decoder").matches).includes("c0"))
 })
+
+test("batch cycle checks follow the final graph separately for each relation",t=>{
+  const {record,fails}=fixture(t)
+  const chain=Array.from({length:1000},(_,i)=>task("t"+i,i?[requires("t"+(i-1))]:[]))
+  record({base:0,items:chain})
+  record({base:1,items:[observation("independent")]})
+  fails({base:2,items:[task("t0",[requires("t999")])]},"Cycle")
+  record({base:2,items:[task("t0",[requires("t999")]),task("t500",[supersedes("t0")])]})
+  fails({base:3,items:[task("t0",[supersedes("t500")])]},"Cycle")
+})
