@@ -1,6 +1,6 @@
 ---
 name: lorebin
-description: Use Lorebin for bugs, patch reviews and substantial changes in .lorebin/ projects or when asked. Skip routine edits.
+description: Use in projects with a .lorebin directory for bugs, patch reviews and substantial changes, and before running any lorebin command. Elsewhere, use only when the user asks for Lorebin. Skip routine edits.
 ---
 
 Run `lorebin skill` once when you load this skill and follow the guide it prints. The search command is `lorebin recall`. If the command fails, check `lorebin --help` and `lorebin COMMAND --help`.

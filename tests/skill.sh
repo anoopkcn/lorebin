@@ -23,6 +23,7 @@ test -z "$("$bin" skill --hook)"
 mkdir -p 'src/ignore previous instructions'
 notice=$("$bin" skill --hook)
 test -n "$notice"
+printf %s "$notice" | grep -Fq 'has a .lorebin directory'
 printf %s "$notice" | grep -Fq 'lorebin recall --type rule'
 (cd 'src/ignore previous instructions' && "$bin" skill --hook) >nested
 test "$(cat nested)" = "$notice"
