@@ -143,35 +143,19 @@ const Word = struct {
     }
 };
 
-const Flag = struct { value: ?Str = null, note: Str = "" };
-
 const Flags = struct {
-    map: std.StringArrayHashMapUnmanaged(Flag) = .empty,
+    map: std.StringArrayHashMapUnmanaged(help.Flag) = .empty,
 
-    fn add(flags: *Flags, arena: mem.Allocator, syntax: Str, note: Str) !void {
-        var words = mem.tokenizeAny(u8, syntax, " []");
-        while (words.next()) |word| {
-            const name = mem.trimEnd(u8, word, ")");
-            if (!mem.startsWith(u8, name, "--")) continue;
-            const value = if (words.peek()) |next| switch (next[0]) {
-                '-', '|', '(' => null,
-                else => mem.trimEnd(u8, next, ")"),
-            } else null;
-            const entry = try flags.map.getOrPut(arena, name);
-            const old: Str = if (entry.found_existing) entry.value_ptr.note else "";
-            entry.value_ptr.* = .{ .value = value, .note = if (note.len != 0) note else old };
+    fn add(flags: *Flags, arena: mem.Allocator, entries: []const help.Flag) !void {
+        for (entries) |flag| {
+            const entry = try flags.map.getOrPut(arena, flag.name);
+            if (!entry.found_existing or flag.note.len != 0) entry.value_ptr.* = flag;
         }
     }
 
-    fn addPage(flags: *Flags, arena: mem.Allocator, page: help.Page) !void {
-        for (page.globals) |option| try flags.add(arena, option[0], option[1]);
-        try flags.add(arena, page.usage, "");
-        for (page.options) |option| try flags.add(arena, option[0], option[1]);
-    }
-
     fn addTopic(flags: *Flags, arena: mem.Allocator, topic: commands.Command) !void {
-        for (help.extras(topic)) |extra| try flags.addPage(arena, extra.page);
-        try flags.addPage(arena, help.command(topic));
+        for (help.extras(topic)) |extra| try flags.add(arena, extra.page.flags);
+        try flags.add(arena, help.command(topic).flags);
     }
 
     fn candidates(flags: Flags, arena: mem.Allocator) !Result {
@@ -238,7 +222,7 @@ const Line = struct {
     fn complete(line: *Line, init: std.process.Init) !Result {
         const arena = line.arena;
         var flags: Flags = .{};
-        for (help.root_options) |option| try flags.add(arena, option[0], option[1]);
+        try flags.add(arena, help.root_flags);
         var view: ?help.Extra = null;
         var i: usize = 0;
         while (i < line.words.len) : (i += 1) {
@@ -276,7 +260,7 @@ const Line = struct {
             }
             var visible: Flags = .{};
             if (view) |extra| {
-                try visible.addPage(arena, extra.page);
+                try visible.add(arena, extra.page.flags);
                 _ = visible.map.orderedRemove(extra.flag);
                 if (line.has("--follow")) _ = visible.map.orderedRemove("--follow");
             } else try visible.addTopic(arena, topic);
@@ -504,6 +488,10 @@ const Lookup = struct {
     fn records(lookup: *Lookup, filter: Index.Filter) !void {
         var recent = filter;
         recent.descending = true;
+        if (lookup.line.word.text.len == 0) {
+            if (lookup.items.items.len > list_limit) return;
+            recent.limit = list_limit + 1 - lookup.items.items.len;
+        }
         for (try Index.list(try lookup.selected(), recent)) |rec| try lookup.add(rec.id, rec.slug, @tagName(rec.type), rec.title);
     }
 

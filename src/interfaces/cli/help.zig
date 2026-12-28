@@ -13,7 +13,28 @@ const Command = commands.Command;
 const width_limit = 88;
 const spaces: [width_limit]u8 = @splat(' ');
 const Option = struct { Str, Str };
+pub const Flag = struct { name: Str, value: ?Str, note: Str };
+
+fn describeFlags(comptime options: []const Option) []const Flag {
+    @setEvalBranchQuota(200000);
+    var result: []const Flag = &.{};
+    for (options) |option| {
+        var words = mem.tokenizeAny(u8, option[0], " []");
+        while (words.next()) |word| {
+            const name = mem.trimEnd(u8, word, ")");
+            if (!mem.startsWith(u8, name, "--")) continue;
+            const value = if (words.peek()) |next| switch (next[0]) {
+                '-', '|', '(' => null,
+                else => mem.trimEnd(u8, next, ")"),
+            } else null;
+            result = result ++ [_]Flag{.{ .name = name, .value = value, .note = option[1] }};
+        }
+    }
+    return result;
+}
+
 pub const Page = struct {
+    flags: []const Flag,
     purpose: Str,
     full: Str,
     compact: Str,
@@ -59,6 +80,7 @@ const global_options = [_]Option{
 pub const root_options = global_options ++ [_]Option{
     .{ "--version", "Print the installed version" },
 };
+pub const root_flags = describeFlags(&root_options);
 const menu_options = root_options ++ [_]Option{.{ "--help --all", "Show all commands and options" }};
 
 fn compact(comptime usage: Str, comptime options: []const Option) Str {
@@ -108,6 +130,7 @@ fn sharedPage(comptime sets: []const Shared, comptime summary: Str, comptime usa
             .usage = usage,
             .options = full,
             .globals = globals,
+            .flags = describeFlags(globals ++ [_]Option{.{ usage, "" }} ++ full),
             .compact = compact(usage, short),
             .full = summary ++ "\n\nUsage:\n  lorebin " ++ usage ++ " [flags]\n\n" ++
                 flags ++ (if (details.len == 0) "" else details ++ "\n\n") ++ "Global options:\n" ++ optionList(globals),
