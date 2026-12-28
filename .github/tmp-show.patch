@@ -1,0 +1,10 @@
+--- a/implementations/check-lorebin.cjs
++++ b/implementations/check-lorebin.cjs
+@@ -192,6 +192,6 @@
+     }
+     const notices = read('list', '--needs-me').records
+     assert.equal(notices.some(item => item.action_id === plan && item.ready), row.closed)
+-    assert.equal(read('show', child, '--handoff').unresolved.length === 0, row.satisfied)
++    assert.equal(read('show', child).unresolved.length === 0, row.satisfied)
+   }
+ })

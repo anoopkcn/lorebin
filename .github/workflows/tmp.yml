@@ -31,6 +31,8 @@ jobs:
         with:
           version: 0.17.1
       - run: zig build
+      - name: Use the unresolved field on plain show with TMP 0.2.0
+        run: git -C temporal-memory-protocol apply ../.github/tmp-show.patch
       - name: Check the built CLI against TMP
         env:
           LOREBIN_BIN: ${{ github.workspace }}/zig-out/bin/lorebin

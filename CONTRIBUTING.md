@@ -26,7 +26,7 @@ lorebin --version
 
 For future sessions, copy `lorebin` or `lorebin.exe` from `zig-out/bin/` to a directory on your `PATH`. To prepare for an offline build, run `zig build --fetch` while connected and keep the downloaded sources in `zig-pkg/`.
 
-The [CI workflow](https://github.com/anoopkcn/lorebin/actions/workflows/ci.yml) runs only on tag pushes. To try a tagged Windows build without Zig, sign in to GitHub, open the successful run for that tag and download `lorebin-x86_64-windows` under **Artifacts**. Extract the ZIP and run `lorebin.exe --version`. The release checksums apply only to the files on the corresponding release page.
+The [CI workflow](https://github.com/anoopkcn/lorebin/actions/workflows/ci.yml) runs on pull requests and tag pushes. To try a tagged Windows build without Zig, sign in to GitHub, open the successful run for that tag and download `lorebin-x86_64-windows` under **Artifacts**. Extract the ZIP and run `lorebin.exe --version`. The release checksums apply only to the files on the corresponding release page.
 
 ## Use the Zig library
 
@@ -97,7 +97,12 @@ zig build test
 
 To run one shell test from `tests/`, build Lorebin and pass its path to the script. For example, run `sh tests/rules.sh zig-out/bin/lorebin`.
 
-The [benchmark](benchmark/README.md) compares Lorebin with other ways to search project notes. Build with `zig build` first, then run `node --test benchmark/offline/*.test.cjs` with Node.js 24 or later. These include the workflow checks and require no API key.
+The [benchmark](benchmark/README.md) compares Lorebin with other ways to search project notes. To run the offline checks and the SQLite prototype tests, use Node.js 24 or later in a checkout with the full Git history. These tests require no API key.
+
+```sh
+zig build prototype -Doptimize=ReleaseSafe
+LOREBIN_BIN="$PWD/zig-out/prototype/lorebin" node --test benchmark/offline/*.test.cjs prototype/prototype.test.cjs
+```
 
 On Windows x64, run the CI smoke test from Git Bash. It checks record updates, search, concurrent writes, file paths and project skill installation in a temporary directory.
 
@@ -110,16 +115,19 @@ bash tests/smoke.sh zig-out/bin/lorebin.exe
 
 Lorebin's [timeline tests](tests/temporal.sh) and [relationship tests](tests/relations.sh) run as part of `zig build test`. The [Temporal Memory Protocol (TMP) project](https://github.com/anoopkcn/temporal-memory-protocol) maintains the specification, portable examples and [Lorebin integration checks](https://github.com/anoopkcn/temporal-memory-protocol/blob/f6207767f1bac95f89ac08abc801955f183d7e16/implementations/lorebin.md).
 
-To check the CLI against TMP 0.2.0, use a checkout of [`f620776`](https://github.com/anoopkcn/temporal-memory-protocol/tree/f6207767f1bac95f89ac08abc801955f183d7e16) at `../temporal-memory-protocol`. On Linux or macOS with Node.js installed, run these commands from the Lorebin repository. Setting `LOREBIN_BIN` selects the executable you just built.
+Use a clone of TMP at `../temporal-memory-protocol`. The commands below export [the pinned revision](https://github.com/anoopkcn/temporal-memory-protocol/tree/f6207767f1bac95f89ac08abc801955f183d7e16) to a temporary directory and [adapt the prerequisite check](.github/tmp-show.patch) to read `unresolved` from plain `show`. They leave the TMP checkout untouched. Run them from the Lorebin repository on Linux or macOS with Node.js installed.
 
 ```sh
 zig build
-LOREBIN_BIN="$PWD/zig-out/bin/lorebin" node --test ../temporal-memory-protocol/implementations/check-lorebin.cjs
+tmp=$(mktemp -d)
+git -C ../temporal-memory-protocol archive f6207767f1bac95f89ac08abc801955f183d7e16 | tar -xf - -C "$tmp"
+git -C "$tmp" apply "$PWD/.github/tmp-show.patch"
+LOREBIN_BIN="$PWD/zig-out/bin/lorebin" node --test "$tmp/implementations/check-lorebin.cjs"
 ```
 
 These checks compare selected answers about the current project. They do not establish full conformance. Lorebin does not support TMP queries about the whole project at an earlier point. `lorebin remove` refuses a record that replaced another one, because TMP requires the older one to stay replaced. Running `edit NEW --unlink OLD` undoes the replacement and makes the older record current again.
 
-The [TMP workflow](.github/workflows/tmp.yml) runs the same checks on pull requests, pushes to `main` and release candidates. When adopting a new TMP version, pin its full commit ID in the workflow and update the links in this guide, the [README](README.md) and the [website](website/docs/index.html).
+The [TMP workflow](.github/workflows/tmp.yml) runs the same checks on pull requests, pushes to `main` and release candidates. When adopting a new TMP version, check whether the prerequisite patch is still needed, pin the full commit ID in the workflow and the commands above, and update the links in this guide, the [README](README.md) and the [website](website/docs/index.html).
 
 ## Package a release
 
