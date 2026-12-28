@@ -29,6 +29,10 @@ test "a library client can retry and finish a claim across sessions" {
         const queue = try lorebin.Queue.open(p, null, actor);
         defer queue.close();
         const saved = try queue.submit(create, "create");
+        const options: lorebin.Overview.Options = .{ .limit = 1 };
+        const reply = try queue.query(.{ .overview = options });
+        const inbox = try reply.overview.?.inbox(p.arena, options);
+        try testing.expectEqualStrings(saved.id.?, inbox.rows[0].id);
         const ready: lorebin.Query = .{ .list = .{ .ready = true } };
         const tasks = (try queue.query(ready)).items;
         try testing.expectEqual(1, tasks.len);

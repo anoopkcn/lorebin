@@ -41,6 +41,10 @@ exe.root_module.addImport("lorebin", dep.module("lorebin"));
 
 To read the Inbox, pass `.{ .overview = options }` to `queue.query` and use the same options with `reply.overview.?.inbox(arena, options)`. Set `descending` to `true` for newest first. The returned group combines open tasks and incoming suggestions before applying `limit` to `rows`. Its `total` includes hidden matches. Set `archived_inbox` to include archived incoming suggestions. Set `all` to include pending sent suggestions and saved records.
 
+The overview value is a `lorebin.Overview.Result`. To include local drafts, call `Overview.addDrafts(&overview, state, init, options)` on a mutable copy. To read saved records alongside the Inbox, use `Overview.loadGroups(overview, project, registry, options)`. The latter reads the current index and can fail if the project is unavailable. Pass `null` for the registry when working with a standalone checkout.
+
+Use `storage.Policy.load(state)` to read the current `Policy.Result`. For automatic acceptance, `Policy.loadDelegation(state)` reads the configured criteria. Pass those criteria, the project, the sender and the proposed record to `Policy.allows`. It returns false for ineligible records, likely duplicates and broken references. Read errors propagate to the caller.
+
 Use `project.read(id)` for a published record. If you already have the Markdown, use `Record.parseStored` and pass `null` for the revision to compute it from the bytes. A missing creation action or a task status that disagrees with the timeline returns `InvalidRecord`. Use `Record.parse` for input that may still be awaiting publication.
 
 Use `search.context.collect` with a `search.graph.Context`, an optional pointer to a record and a list of project-relative paths. With a record, it traces prerequisites and effects and checks applicable file rules. With paths alone, it starts from the current records for those files. Supply known conditions in `conditions` and observed versions in `comparison`. The library leaves task selection, text search and claim checks to the caller.
@@ -85,7 +89,7 @@ Use `queue.execute` in place of `Queue.perform`. Pass a typed `lorebin.commands.
 
 ## Check the design
 
-[The import checks](tests/architecture.zig) enforce the boundary between the model, decision functions and storage. [The queue](src/Queue.zig) handles typed actions for both the CLI and the host. [The coordination tests](tests/coordination.sh) exercise the public commands. [The skill tests](tests/skill.sh) run the examples against an isolated project.
+[The import checks](tests/architecture.zig) keep model, decision and protocol types independent of storage and the command line. [The queue](src/Queue.zig) handles typed actions for both the CLI and the host. [The coordination tests](tests/coordination.sh) exercise the public commands. [The skill tests](tests/skill.sh) run the examples against an isolated project.
 
 ## Run the tests
 

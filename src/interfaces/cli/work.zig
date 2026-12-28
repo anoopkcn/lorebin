@@ -397,7 +397,7 @@ pub fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) 
         try args.done();
         if (request.needs_me and request.all) return error.InvalidInput;
         var overview = (try c.query(.{ .overview = request })).overview orelse return error.InvalidResponse;
-        if (request.all) try overview.addDrafts(s, init, request);
+        if (request.all) try lorebin.Overview.addDrafts(&overview, s, init, request);
         if (grouped) {
             const registry = Registry.openLocal(init, p);
             defer if (registry) |r| r.close();
@@ -470,10 +470,10 @@ pub fn runSession(init: std.process.Init, args: *Args, root: ?Str, out: Output) 
         defer reg.close();
         var rows: std.ArrayList(lorebin.Reply.Suggestion) = .empty;
         const here = p.id;
-        const delegation = try lorebin.storage.Policy.Delegation.load(s);
+        const delegation = try lorebin.storage.Policy.loadDelegation(s);
         for (try Suggestion.list(reg, here, .{ .box = .inbox, .include_body = true })) |item| {
             if (item.state.status != .pending or delegation.from == null and !eq(item.state.sender, here)) continue;
-            if (!try delegation.allows(p, item.state.sender, try item.asRecord(p))) continue;
+            if (!try lorebin.storage.Policy.allows(delegation, p, item.state.sender, try item.asRecord(p))) continue;
             const accepted = if (dry) item else try Suggestion.accept(reg, s, item.id, .{ .actor = c.actor, .expected = item.type, .reviewed = item.content() });
             try rows.append(p.arena, .{ .id = item.id, .kind = item.type, .title = item.title, .actor = item.state.sender, .status = @tagName(accepted.state.status), .record = accepted.state.record_id });
         }

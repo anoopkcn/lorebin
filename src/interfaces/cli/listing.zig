@@ -27,7 +27,7 @@ fn rowKey(row: Overview.Row, tty: bool) terminal.Key {
     return .{ .text = row.id };
 }
 
-pub fn printOverview(overview: Overview, out: Output, request: Overview.Options) !void {
+pub fn printOverview(overview: Overview.Result, out: Output, request: Overview.Options) !void {
     if (out.json) return out.result(overview.items);
     if (out.quiet) return printRows(overview, out);
     var visible = overview;
@@ -41,8 +41,8 @@ pub fn printOverview(overview: Overview, out: Output, request: Overview.Options)
     try printRows(visible, out);
 }
 
-pub fn printGroups(overview: Overview, out: Output, p: Project, registry: ?Registry, r: Overview.Options) !void {
-    const groups = try overview.loadGroups(p, registry, r);
+pub fn printGroups(overview: Overview.Result, out: Output, p: Project, registry: ?Registry, r: Overview.Options) !void {
+    const groups = try Overview.loadGroups(overview, p, registry, r);
     var list = out.list();
     const w = out.term.writer;
     list.key_width = 0;
@@ -65,7 +65,7 @@ pub fn printGroups(overview: Overview, out: Output, p: Project, registry: ?Regis
     if (!separate) try w.writeAll("No matching tasks, suggestions or records.\n");
 }
 
-pub fn printRows(overview: Overview, out: Output) !void {
+pub fn printRows(overview: Overview.Result, out: Output) !void {
     var groups: [overview_sections.len][]const Overview.Row = undefined;
     inline for (overview_sections, 0..) |field, i| groups[i] = @field(overview.items, field);
     return printSections(&groups, out);
@@ -91,8 +91,8 @@ fn printSections(groups: []const []const Overview.Row, out: Output) !void {
 pub fn listDrafts(c: Session, out: Output, limit: ?usize) !void {
     const s = c.state;
     if (!out.json and !out.quiet) {
-        var overview: Overview = .{};
-        try overview.addDrafts(s, c.init, .{ .limit = limit });
+        var overview: Overview.Result = .{};
+        try Overview.addDrafts(&overview, s, c.init, .{ .limit = limit });
         return printRows(overview, out);
     }
     const items = try Drafts.list(s, limit);
@@ -378,12 +378,12 @@ test "finishing a task moves it from Inbox to Records in the terminal" {
     const held = try queue.submit(.{ .claim = .{ .id = task.id } }, null);
     const request: Overview.Options = .{ .limit = 10, .descending = true };
     const before = (try queue.query(.{ .overview = request })).overview.?;
-    const open = try before.loadGroups(p, null, request);
+    const open = try Overview.loadGroups(before, p, null, request);
     try testing.expectEqualStrings(task.id, open[0].rows[0].id);
     try testing.expectEqual(0, open[1].total);
     _ = try queue.submit(.{ .finish = .{ .id = held.id.? } }, null);
     const after = (try queue.query(.{ .overview = request })).overview.?;
-    const closed = try after.loadGroups(p, null, request);
+    const closed = try Overview.loadGroups(after, p, null, request);
     try testing.expectEqual(0, closed[0].total);
     try testing.expectEqual(1, closed[1].counts.?.get(.task));
     try testing.expectEqualStrings(task.id, closed[1].rows[0].id);

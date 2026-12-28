@@ -1,14 +1,15 @@
-const Overview = @This();
+pub const Result = @import("results.zig").Overview;
+pub const Row = Result.Row;
+pub const Group = Result.Group;
+pub const Options = Result.Options;
 const std = @import("std");
 const mem = std.mem;
 const sql = @import("sqlite");
 const sqlite = @import("storage/sqlite.zig");
 const Command = @import("engine/Command.zig");
-const Proposals = @import("storage/Drafts.zig").Proposals;
-const Workflow = @import("model/Workflow.zig");
+const Proposals = @import("storage/Proposals.zig");
 const Reply = @import("protocol.zig").Reply;
 const Principal = @import("engine/Eligibility.zig").Principal;
-pub const Options = @import("engine/Command.zig").Overview;
 const index = @import("search/Index.zig");
 const Project = @import("storage/Project.zig");
 const Record = @import("model/Record.zig");
@@ -18,66 +19,7 @@ const State = @import("storage/State.zig");
 const ShortIds = Registry.ShortIds;
 const Str = []const u8;
 
-pub const Row = struct {
-    id: Str,
-    short_id: ?Str = null,
-    unique_len: ?usize = null,
-    title: Str,
-    slug: ?Str = null,
-    type: Record.Kind,
-    timestamp: ?Str,
-    status: ?Str = null,
-    workflow: ?Workflow = null,
-    actor: ?Str = null,
-    action_id: ?Str = null,
-    action: ?Str = null,
-    reason: ?Str = null,
-    instructions: ?Str = null,
-    ready: ?bool = null,
-    sender: ?Str = null,
-    sender_name: ?Str = null,
-    record_id: ?Str = null,
-    direction: ?enum { received, sent } = null,
-
-    pub fn jsonStringify(row: Row, writer: *std.json.Stringify) !void {
-        try writer.beginObject();
-        inline for (@typeInfo(Row).@"struct".field_names) |name| {
-            if (comptime mem.eql(u8, name, "unique_len")) continue;
-            try writer.objectField(name);
-            try writer.write(@field(row, name));
-        }
-        try writer.endObject();
-    }
-
-    fn newer(_: void, a: Row, b: Row) bool {
-        return mem.order(u8, a.timestamp orelse "", b.timestamp orelse "") == .gt;
-    }
-
-    fn inboxOrder(descending: bool, a: Row, b: Row) bool {
-        return switch (mem.order(u8, a.timestamp orelse "", b.timestamp orelse "")) {
-            .lt => !descending,
-            .gt => descending,
-            .eq => !descending and a.direction != null and b.direction == null,
-        };
-    }
-};
-
 const Rows = std.ArrayList(Row);
-
-items: struct {
-    tasks: []const Row = &.{},
-    suggestions: []const Row = &.{},
-    drafts: []const Row = &.{},
-    records: []const Row = &.{},
-    counts: struct { tasks: usize = 0, suggestions: usize = 0, drafts: usize = 0, records: usize = 0 } = .{},
-} = .{},
-summary: ?struct {
-    records: Record.Counts = .initFill(0),
-} = null,
-
-fn limited(rows: []Row, r: Options) []Row {
-    return rows[0..@min(rows.len, r.limit orelse rows.len)];
-}
 
 fn abbreviate(ids: *ShortIds, project: Project, reg: ?Registry, groups: []const []Row) void {
     var keys: [64]Str = undefined;
@@ -98,7 +40,7 @@ fn abbreviate(ids: *ShortIds, project: Project, reg: ?Registry, groups: []const 
     }
 }
 
-pub fn fromList(s: State, registry: ?Registry, actor: Principal, reply: Reply) !Overview {
+pub fn fromList(s: State, registry: ?Registry, actor: Principal, reply: Reply) !Result {
     const arena = s.project.arena;
     const tasks = try arena.alloc(Row, reply.items.len);
     for (tasks, reply.items) |*row, rec| {
@@ -114,9 +56,9 @@ pub fn fromList(s: State, registry: ?Registry, actor: Principal, reply: Reply) !
     return .{ .items = .{ .tasks = tasks, .suggestions = suggestions, .counts = .{ .tasks = tasks.len, .suggestions = suggestions.len } } };
 }
 
-pub fn load(s: State, registry: ?Registry, actor: Principal, r: Options) !Overview {
+pub fn load(s: State, registry: ?Registry, actor: Principal, r: Options) !Result {
     const p = s.project;
-    var overview: Overview = .{};
+    var overview: Result = .{};
     if (!r.all and !r.needs_me and r.kind == null and r.tag == null and r.file == null) overview.summary = .{};
     const result = &overview.items;
     var states: index.ListStates = .empty;
@@ -215,7 +157,7 @@ pub fn load(s: State, registry: ?Registry, actor: Principal, r: Options) !Overvi
     mem.sort(Row, suggestions.items, {}, Row.newer);
     if (!r.descending) mem.reverse(Row, suggestions.items);
     result.counts.suggestions = suggestions.items.len;
-    const visible = limited(suggestions.items, r);
+    const visible = Result.limited(suggestions.items, r);
     result.suggestions = visible;
     var ids: ShortIds = .{};
     if (hosted and visible.len != 0) try ids.includeSuggestions(s, if (actor.role == .worker) actor.name else null);
@@ -308,7 +250,7 @@ fn sharedSuggestions(rows: *Rows, s: State, actor: Principal, r: Options) !void 
     }
 }
 
-pub fn addDrafts(overview: *Overview, s: State, init: std.process.Init, r: Options) !void {
+pub fn addDrafts(overview: *Result, s: State, init: std.process.Init, r: Options) !void {
     const result = &overview.items;
     const arena = s.project.arena;
     const q = try s.prepare("SELECT id,body FROM drafts ORDER BY rowid DESC", .{});
@@ -326,7 +268,7 @@ pub fn addDrafts(overview: *Overview, s: State, init: std.process.Init, r: Optio
     if (r.updated) mem.sort(Row, rows.items, {}, Row.newer);
     if (!r.descending) mem.reverse(Row, rows.items);
     result.counts.drafts = rows.items.len;
-    const visible = limited(rows.items, r);
+    const visible = Result.limited(rows.items, r);
     result.drafts = visible;
     if (visible.len == 0) return;
     const reg = Registry.openLocal(init, s.project);
@@ -334,20 +276,6 @@ pub fn addDrafts(overview: *Overview, s: State, init: std.process.Init, r: Optio
     var ids: ShortIds = .{};
     try ids.includeDrafts(s);
     abbreviate(&ids, s.project, reg, &.{visible});
-}
-
-pub const Group = struct { heading: Str, rows: []Row, total: usize, counts: ?Record.Counts, kinds: []const Record.Kind };
-
-pub fn inbox(overview: Overview, arena: mem.Allocator, r: Options) !Group {
-    const rows = try mem.concat(arena, Row, &.{ overview.items.tasks, overview.items.suggestions });
-    mem.sort(Row, rows, r.descending, Row.inboxOrder);
-    return .{
-        .heading = "Inbox",
-        .rows = limited(rows, r),
-        .total = overview.items.counts.tasks + overview.items.counts.suggestions,
-        .counts = if (overview.summary) |summary| summary.records else null,
-        .kinds = std.enums.values(Record.Kind),
-    };
 }
 
 fn saved(p: Project, registry: ?Registry, r: Options, count: bool) !Group {
@@ -384,7 +312,7 @@ fn saved(p: Project, registry: ?Registry, r: Options, count: bool) !Group {
     return .{ .heading = "Records", .rows = rows, .total = total, .counts = if (count) counts else null, .kinds = kinds };
 }
 
-pub fn loadGroups(overview: Overview, p: Project, registry: ?Registry, r: Options) ![2]Group {
+pub fn loadGroups(overview: Result, p: Project, registry: ?Registry, r: Options) ![2]Group {
     return .{
         try overview.inbox(p.arena, r),
         try saved(p, registry, r, overview.summary != null),

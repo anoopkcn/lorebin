@@ -3,8 +3,7 @@ const Command = @import("engine/Command.zig");
 const Eligibility = @import("engine/Eligibility.zig");
 const Record = @import("model/Record.zig");
 const TaskState = @import("model/Workflow.zig").TaskState;
-const Overview = @import("Overview.zig");
-const Policy = @import("storage/State.zig").Policy;
+const results = @import("results.zig");
 const Str = []const u8;
 
 pub const endpoint = "/v4/project";
@@ -41,9 +40,9 @@ pub const Reply = struct {
     pub const Suggestion = struct { id: Str, actor: Str, status: Str, title: Str, kind: Record.Kind, record: ?Str, body: ?Str = null };
     pub const Event = struct { actor: Str, event: Str, message: ?Str, section: ?Str, created: i64 };
 
-    overview: ?Overview = null,
+    overview: ?results.Overview = null,
     history: []const Event = &.{},
-    policy: ?Policy = null,
+    policy: ?results.Policy = null,
     id: ?Str = null,
     empty: bool = false,
     claim: ?Eligibility.Claim = null,
@@ -62,7 +61,7 @@ pub const Reply = struct {
     actor: ?Str = null,
     request_id: ?Str = null,
     authority: ?Str = null,
-    removal: ?@import("storage/Writer.zig").Removal.Report = null,
+    removal: ?results.Removal = null,
 };
 
 pub const Response = union(enum) {

@@ -20,22 +20,8 @@ pub const Authority = Decision.Authority;
 pub const Intent = struct { id: Str, base: ?Revision, body: ?Str, ref: ?Str = null };
 
 pub const Removal = struct {
-    const Reference = struct { id: ?Str, path: Str, line: usize };
-
-    pub const Report = struct {
-        id: Str,
-        title: Str,
-        revision: Str,
-        dry_run: bool,
-        removed: bool = false,
-        references: []const Reference,
-        attachments: []const Str = &.{},
-        replaces: []const Str = &.{},
-
-        pub fn blocked(report: Report) bool {
-            return report.references.len != 0 or report.replaces.len != 0;
-        }
-    };
+    pub const Report = @import("../results.zig").Removal;
+    const Reference = Report.Reference;
 
     pub fn run(project: Project, ref: Str, id: Str, revision: ?Str, dry_run: bool) !Report {
         const io = project.io;

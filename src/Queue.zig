@@ -11,7 +11,7 @@ const Workflow = @import("model/Workflow.zig");
 const Command = @import("engine/Command.zig");
 const Records = @import("storage/Records.zig");
 const Tasks = @import("storage/Tasks.zig");
-const Proposals = @import("storage/Drafts.zig").Proposals;
+const Proposals = @import("storage/Proposals.zig");
 const Writer = @import("storage/Writer.zig");
 
 pub const Role = Eligibility.Role;
@@ -150,14 +150,15 @@ fn process(queue: Queue, dry_run: bool) !Reply {
     const s = queue.state;
     const actor = queue.actor;
     if (try s.acceptance() != .automatic) return error.AcceptanceDisabled;
-    const delegation = try Policy.Delegation.load(s);
-    const pending = try Proposals.readSuggestions(s, actor, .{});
+    const delegation = try Policy.loadDelegation(s);
+    const pending = try Proposals.select(s, actor, .{}, true);
     var accepted: std.ArrayList(Reply.Suggestion) = .empty;
     for (pending) |item| {
-        const body = try s.get("SELECT body FROM proposals WHERE id=?", .{item.id}) orelse continue;
+        const body = item.body orelse return error.InvalidResponse;
         const rec = try Record.parse(s.project.arena, item.id, body, null);
-        if (!try delegation.allows(s.project, item.actor, rec)) continue;
+        if (!try Policy.allows(delegation, s.project, item.actor, rec)) continue;
         var reviewed = item;
+        reviewed.body = null;
         if (!dry_run) {
             const result = try queue.submit(.{ .accept = .{ .id = item.id } }, item.id);
             reviewed.record = result.id;

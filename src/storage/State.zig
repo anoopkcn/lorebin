@@ -138,7 +138,8 @@ pub fn settingInt(s: State, key: Str) !i64 {
     return std.fmt.parseInt(i64, try s.setting(key) orelse "0", 10) catch return error.InvalidInput;
 }
 
-pub const Acceptance = enum { manual, automatic, disabled };
+const results = @import("../results.zig");
+pub const Acceptance = results.Acceptance;
 
 pub fn acceptance(s: State) !Acceptance {
     const value = try s.setting("acceptance") orelse return .manual;
@@ -267,52 +268,44 @@ pub fn fork(s: State) !void {
 }
 
 pub const Policy = struct {
-    acceptance: Acceptance,
-    checks: Str,
-    offline: Str,
-    delegation: Delegation,
+    pub const Result = results.Policy;
+    pub const Delegation = Result.Delegation;
 
-    pub fn load(s: State) !Policy {
+    pub fn load(s: State) !Result {
         return .{
             .acceptance = try s.acceptance(),
             .checks = try s.setting("checks") orelse "optional",
             .offline = try s.setting("offline") orelse "0",
-            .delegation = try Delegation.load(s),
+            .delegation = try loadDelegation(s),
         };
     }
 
-    pub const Delegation = struct {
-        from: ?Str = null,
-        kind: ?Record.Kind = null,
-        require: enum { none, metric, command, subject } = .none,
+    pub fn loadDelegation(s: State) !Delegation {
+        return s.decode(Delegation, try s.setting("delegation") orelse "{}");
+    }
 
-        pub fn load(s: State) !Delegation {
-            return s.decode(Delegation, try s.setting("delegation") orelse "{}");
+    pub fn allows(rule: Delegation, p: Project, sender: Str, rec: Record) !bool {
+        const similar = @import("../search/similar.zig");
+        const kind = rec.summary.type;
+        if (kind != .task and kind != .note) return false;
+        if (rule.kind) |k| if (kind != k) return false;
+        if (rule.from) |who| if (!eq(sender, who)) return false;
+        switch (rule.require) {
+            .none => {},
+            .subject => if (rec.subject == null) return false,
+            .command => if (kind != .note or rec.content.execution.command == null) return false,
+            .metric => if (kind != .note or !rec.content.data.hasMetric()) return false,
         }
-
-        pub fn allows(rule: Delegation, p: Project, sender: Str, rec: Record) !bool {
-            const similar = @import("../search/similar.zig");
-            const kind = rec.summary.type;
-            if (kind != .task and kind != .note) return false;
-            if (rule.kind) |k| if (kind != k) return false;
-            if (rule.from) |who| if (!eq(sender, who)) return false;
-            switch (rule.require) {
-                .none => {},
-                .subject => if (rec.subject == null) return false,
-                .command => if (kind != .note or rec.content.execution.command == null) return false,
-                .metric => if (kind != .note or !rec.content.data.hasMetric()) return false,
+        if ((try similar.duplicates(p, null, rec.summary.title, kind, rec.files)).len != 0) return false;
+        for (rec.links) |link| {
+            if (!Project.isId(link.target) or !try p.hasRecord(link.target)) return false;
+            if (link.properties.revision != null) {
+                const target = try p.read(link.target);
+                if (!link.matchesVersion(target.summary.revision, target.statement.bytes)) return false;
             }
-            if ((try similar.duplicates(p, null, rec.summary.title, kind, rec.files)).len != 0) return false;
-            for (rec.links) |link| {
-                if (!Project.isId(link.target) or !try p.hasRecord(link.target)) return false;
-                if (link.properties.revision != null) {
-                    const target = try p.read(link.target);
-                    if (!link.matchesVersion(target.summary.revision, target.statement.bytes)) return false;
-                }
-            }
-            return true;
         }
-    };
+        return true;
+    }
 
     fn requireLocal(s: State) !void {
         if (try s.setting("url") != null) return error.AccessDenied;
