@@ -33,6 +33,10 @@ records: ?Dir = null,
 access: ?Access = null,
 observing: bool = false,
 
+pub fn checkout(p: Project) @import("Checkout.zig") {
+    return .{ .arena = p.arena, .io = p.io, .path = p.path, .root = p.root, .meta = p.meta };
+}
+
 pub fn readOnlyEnv(env: *const std.process.Environ.Map) bool {
     const value = env.get("LOREBIN_READ_ONLY") orelse return false;
     return !std.mem.eql(u8, value, "0");

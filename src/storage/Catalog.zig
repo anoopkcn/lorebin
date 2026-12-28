@@ -4,7 +4,8 @@ const Io = std.Io;
 const mem = std.mem;
 const Record = @import("../model/Record.zig");
 const Project = @import("Project.zig");
-const index = @import("../search/Index.zig");
+const index = @import("../search/snapshot.zig");
+pub const lookup = index.lookup;
 const sql = @import("sqlite");
 const sqlite = @import("sqlite.zig");
 const Str = []const u8;
@@ -90,24 +91,11 @@ fn scanIds(project: Project, mode: Mode, ids: []const Str) !Loader {
     var checking: Io.Group = .init;
     for (1..taskCount(ids.len)) |_| checking.concurrent(io, Loader.check, .{ &loader, mode }) catch break;
     if (mode == .catalog and ids.len >= min_cached)
-        loader.cache = index.cached(project, ids);
+        loader.cache = index.cached(project.checkout(), ids);
     loader.check(mode);
     try checking.await(io);
     try loader.checkError();
     return loader;
-}
-
-pub fn lookup(ids: []const Str, id: Str, cursor: *usize) ?usize {
-    const i = if (cursor.* < ids.len and mem.eql(u8, ids[cursor.*], id))
-        cursor.*
-    else
-        std.sort.binarySearch(Str, ids, id, orderIds) orelse return null;
-    cursor.* = i + 1;
-    return i;
-}
-
-fn orderIds(id: Str, item: Str) std.math.Order {
-    return mem.order(u8, id, item);
 }
 
 const max_stamp_len = 128;
@@ -344,7 +332,7 @@ fn validateAcyclic(project: Project, previous: Record, links: []const Record.Lin
 }
 
 fn cachedAcyclic(project: Project, source: Str, target: Str, kind: Cycle) !bool {
-    const db = try index.openSnapshot(project);
+    const db = try index.openSnapshot(project.checkout());
     defer _ = sql.sqlite3_close(db);
     const rows = try sqlite.prepare(db,
         \\WITH RECURSIVE reachable(id) AS (

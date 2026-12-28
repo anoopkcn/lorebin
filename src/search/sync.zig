@@ -11,115 +11,25 @@ const Replacements = @import("../engine/Replacements.zig");
 const ContextQuery = @import("ContextQuery.zig");
 const Str = []const u8;
 
-const schema_version: c_int = 26;
+const snapshot = @import("snapshot.zig");
+pub const Cached = snapshot.Cached;
+pub const Cache = snapshot.Cache;
 
-pub const Cached = struct { stamp: ?Str, revision: Str, text: Str };
-pub const Cache = []const ?Cached;
-
-pub fn cached(project: Project, ids: []const Str) ?Cache {
-    return readCache(project, ids) catch null;
+pub fn cached(p: Project, ids: []const Str) ?Cache {
+    return snapshot.cached(p.checkout(), ids);
 }
 
-pub fn cachePath(project: Project) ![:0]const u8 {
-    const cache = try project.meta.openDir(project.io, "cache", .{ .follow_symlinks = false });
-    defer cache.close(project.io);
-    return indexPath(project, cache);
+pub fn cachePath(p: Project) ![:0]const u8 {
+    return snapshot.cachePath(p.checkout());
 }
 
-fn indexPath(project: Project, cache: Io.Dir) ![:0]const u8 {
-    const dir = try cache.realPathFileAlloc(project.io, ".", project.arena);
-    return try project.arena.printSentinel("{s}/index.sqlite", .{dir}, 0);
+pub fn openSnapshot(p: Project) !*sql.sqlite3 {
+    return snapshot.openSnapshot(p.checkout());
 }
 
-pub fn openSnapshot(project: Project) !*sql.sqlite3 {
-    return begin(try cachePath(project), .read_only);
-}
-
-fn readCache(project: Project, ids: []const Str) !Cache {
-    if (ids.len == 0) return &.{};
-    const db = try openSnapshot(project);
-    defer _ = sql.sqlite3_close(db);
-    const arena = project.arena;
-    const rows = try arena.alloc(?Cached, ids.len);
-    @memset(rows, null);
-    const stmt = try sqlite.prepare(db, "SELECT id, stamp, revision, markdown FROM records LEFT JOIN content USING(doc) WHERE id BETWEEN ?1 AND ?2");
-    defer _ = sql.sqlite3_finalize(stmt);
-    try sqlite.bindAll(stmt, .{ ids[0], ids[ids.len - 1] });
-    var cursor: usize = 0;
-    while (try sqlite.step(stmt)) {
-        const id = try sqlite.column(stmt, 0);
-        const i = Catalog.lookup(ids, id, &cursor) orelse continue;
-        rows[i] = .{
-            .stamp = if (try sqlite.optionalColumn(stmt, 1)) |s| try arena.dupe(u8, s) else null,
-            .revision = try arena.dupe(u8, try sqlite.column(stmt, 2)),
-            .text = try arena.dupe(u8, try sqlite.column(stmt, 3)),
-        };
-    }
-    return rows;
-}
-
-pub fn begin(path: [:0]const u8, mode: sqlite.Mode) !*sql.sqlite3 {
-    return (try open(path, mode)).db;
-}
-
-pub fn open(path: [:0]const u8, mode: sqlite.Mode) !struct { db: *sql.sqlite3, created: bool } {
-    var db: ?*sql.sqlite3 = null;
-    errdefer _ = sql.sqlite3_close(db);
-    if (!try sqlite.open(&db, path, mode)) return error.IndexFailed;
-    const handle = db.?;
-    try sqlite.exec(handle, if (sql.sqlite3_db_readonly(handle, "main") == 1)
-        "BEGIN;"
-    else
-        "PRAGMA synchronous = NORMAL; BEGIN IMMEDIATE;");
-
-    const ver = try sqlite.userVersion(handle);
-    if (ver == schema_version) return .{ .db = handle, .created = false };
-    if (ver == 25) {
-        if (sql.sqlite3_db_readonly(handle, "main") == 0) try addGeneration(handle);
-        return .{ .db = handle, .created = false };
-    }
-    if (mode != .create) return error.IndexFailed;
-    if (ver != 0 or try sqlite.hasSchema(handle)) return error.CorruptIndex;
-    try sqlite.exec(handle,
-        \\CREATE VIRTUAL TABLE docs USING fts5(markdown, id, parts, tokenize='porter', content='', contentless_delete=1);
-        \\CREATE VIRTUAL TABLE spelling USING fts5(words, tokenize='ascii', content='', contentless_delete=1, detail='none');
-        \\CREATE VIRTUAL TABLE vocabulary USING fts5vocab(spelling, 'row');
-        \\CREATE TABLE records(doc INTEGER PRIMARY KEY, id TEXT UNIQUE, revision TEXT, stamp TEXT, title TEXT, kind TEXT, status TEXT, slug TEXT, verified TEXT, created TEXT NOT NULL, updated TEXT NOT NULL, subject TEXT, workflow TEXT, checked_files TEXT, disposition TEXT, statement TEXT NOT NULL);
-        \\CREATE TABLE conditions(doc INTEGER, position INTEGER, name TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(doc, position)) WITHOUT ROWID;
-        \\CREATE TABLE metrics(doc INTEGER, position INTEGER, name TEXT NOT NULL, value REAL NOT NULL, unit TEXT, PRIMARY KEY(doc, position)) WITHOUT ROWID;
-        \\CREATE TABLE plans(doc INTEGER NOT NULL, position INTEGER NOT NULL, watch TEXT, prerequisite TEXT, due TEXT, PRIMARY KEY(doc,position)) WITHOUT ROWID;
-        \\CREATE INDEX plans_watch ON plans(watch,doc);
-        \\CREATE INDEX plans_due ON plans(due,doc) WHERE due IS NOT NULL;
-        \\CREATE TABLE properties(doc INTEGER, name TEXT, value TEXT NOT NULL, PRIMARY KEY(doc, name)) WITHOUT ROWID;
-        \\CREATE VIEW subjects AS SELECT DISTINCT subject AS path FROM records WHERE subject IS NOT NULL;
-        \\CREATE TABLE content(doc INTEGER PRIMARY KEY, markdown TEXT, spans BLOB, updated_key INTEGER);
-        \\CREATE TABLE sections(doc INTEGER, position INTEGER, heading TEXT, level INTEGER, start INTEGER, body INTEGER, end INTEGER, PRIMARY KEY(doc, position)) WITHOUT ROWID;
-        \\CREATE TABLE files(doc INTEGER, position INTEGER, path TEXT, PRIMARY KEY(doc, position)) WITHOUT ROWID;
-        \\CREATE TABLE tags(doc INTEGER, position INTEGER, tag TEXT, PRIMARY KEY(doc, position)) WITHOUT ROWID;
-        \\CREATE TABLE links(doc INTEGER, position INTEGER, kind TEXT, target TEXT, line INTEGER, revision TEXT, supersedes INTEGER, contradicts INTEGER, is_constraint INTEGER, PRIMARY KEY(doc, position)) WITHOUT ROWID;
-        \\CREATE INDEX records_subject ON records(subject, doc) WHERE subject IS NOT NULL;
-        \\CREATE INDEX note_identity ON properties(name,value,doc);
-        \\CREATE INDEX conditions_key ON conditions(name, value, doc);
-        \\CREATE INDEX records_created ON records(created, id);
-        \\CREATE INDEX records_updated ON records(updated, id);
-        \\CREATE INDEX files_path ON files(path, doc);
-        \\CREATE INDEX links_target ON links(target, doc);
-        \\CREATE INDEX links_supersedes ON links(target, doc) WHERE supersedes;
-        \\CREATE INDEX records_slug ON records(slug) WHERE slug IS NOT NULL;
-        \\CREATE INDEX records_kind_status ON records(kind, status);
-        \\CREATE INDEX tags_tag ON tags(tag, doc);
-    );
-    try addGeneration(handle);
-    return .{ .db = handle, .created = true };
-}
-
-fn addGeneration(db: *sql.sqlite3) !void {
-    try sqlite.exec(db, std.fmt.comptimePrint(
-        \\CREATE TABLE generation(token BLOB NOT NULL);
-        \\INSERT INTO generation VALUES(randomblob(16));
-        \\PRAGMA user_version = {d};
-    , .{schema_version}));
-}
+pub const begin = snapshot.begin;
+pub const open = snapshot.open;
+const indexPath = snapshot.indexPath;
 
 pub const metadata = struct {
     const Statement = *sql.sqlite3_stmt;
@@ -658,35 +568,66 @@ pub fn refresh(project: Project, ids: []const Str) !Changes.Summary {
     return reconcile(project, .sync, selected.keys());
 }
 
-pub fn query(comptime T: type, project: Project, comptime read: anytype, args: anytype) !T {
-    return run(T, project, true, read, args) catch |err| {
-        if (project.readOnly()) {
-            switch (err) {
-                error.FileNotFound, error.IndexFailed, error.CorruptIndex => {},
-                else => return err,
-            }
-            const db = try begin(":memory:", .create);
-            defer _ = sql.sqlite3_close(db);
-            _ = try populate(db, project);
-            try sqlite.exec(db, "PRAGMA query_only=ON");
-            return @call(.auto, read, .{db} ++ args);
-        }
-        switch (err) {
-            error.FileNotFound, error.IndexFailed => _ = try reconcile(project, .ensure, &.{}),
-            error.CorruptIndex => _ = try reconcile(project, .rebuild, &.{}),
-            else => return err,
-        }
-        return run(T, project, false, read, args);
-    };
-}
+pub const Read = struct {
+    project: Project,
+    db: ?*sql.sqlite3 = null,
+    replacements: ?Replacements = null,
 
-fn run(comptime T: type, project: Project, check_pending: bool, comptime read: anytype, args: anytype) !T {
-    const cache = try project.meta.openDir(project.io, "cache", .{ .follow_symlinks = false });
-    defer cache.close(project.io);
-    if (check_pending and try exists(project.io, cache, "index.pending")) return error.IndexFailed;
-    const db = try begin(try indexPath(project, cache), .read_only);
-    defer _ = sql.sqlite3_close(db);
-    return @call(.auto, read, .{db} ++ args);
+    pub fn close(self: *Read) void {
+        if (self.db) |db| _ = sql.sqlite3_close(db);
+        self.* = .{ .project = self.project };
+    }
+
+    pub fn history(self: *Read, db: *sql.sqlite3) !Replacements {
+        if (self.replacements == null) self.replacements = try ReplacementRows.read(db, self.project.arena);
+        return self.replacements.?;
+    }
+
+    fn acquire(self: *Read) !*sql.sqlite3 {
+        const p = self.project;
+        const cache = try p.meta.openDir(p.io, "cache", .{ .follow_symlinks = false });
+        defer cache.close(p.io);
+        if (try exists(p.io, cache, "index.pending")) return error.IndexFailed;
+        return begin(try indexPath(p.checkout(), cache), .read_only);
+    }
+
+    fn recoverIndex(self: *Read, err: anyerror) !*sql.sqlite3 {
+        const mode: Mode = switch (err) {
+            error.FileNotFound, error.IndexFailed => .ensure,
+            error.CorruptIndex => .rebuild,
+            else => return err,
+        };
+        const p = self.project;
+        if (!p.readOnly()) {
+            _ = try reconcile(p, mode, &.{});
+            return openSnapshot(p);
+        }
+        const db = try begin(":memory:", .create);
+        errdefer _ = sql.sqlite3_close(db);
+        _ = try populate(db, p);
+        try sqlite.exec(db, "PRAGMA query_only=ON");
+        return db;
+    }
+
+    pub fn run(self: *Read, comptime T: type, comptime read: anytype, args: anytype) !T {
+        if (self.db) |db| return @call(.auto, read, .{db} ++ args);
+        return self.first(T, read, args) catch |err| {
+            self.close();
+            self.db = try self.recoverIndex(err);
+            return @call(.auto, read, .{self.db.?} ++ args);
+        };
+    }
+
+    fn first(self: *Read, comptime T: type, comptime read: anytype, args: anytype) !T {
+        self.db = try self.acquire();
+        return @call(.auto, read, .{self.db.?} ++ args);
+    }
+};
+
+pub fn query(comptime T: type, project: Project, comptime read: anytype, args: anytype) !T {
+    var view: Read = .{ .project = project };
+    defer view.close();
+    return view.run(T, read, args);
 }
 
 const Mode = enum { sync, ensure, rebuild };
@@ -714,7 +655,7 @@ fn update(project: Project, mode: Mode, ids: []const Str) !Changes.Summary {
     }
 
     const pending = try exists(project.io, cache, "index.pending");
-    const path = try indexPath(project, cache);
+    const path = try indexPath(project.checkout(), cache);
     const opened = try open(path, if (lock == null) .read_only else .create);
     const db = opened.db;
     defer _ = sql.sqlite3_close(db);
@@ -804,7 +745,7 @@ pub const Save = struct {
 
     pub fn finish(save: Save, change: Change) !void {
         if (!save.indexed) return;
-        const db = try sync.begin(try indexPath(save.project, save.cache), .existing);
+        const db = try sync.begin(try indexPath(save.project.checkout(), save.cache), .existing);
         defer _ = sql.sqlite3_close(db);
         try updateRecord(db, save.project.arena, change);
         try sqlite.exec(db, "COMMIT");

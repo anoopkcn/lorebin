@@ -138,7 +138,7 @@ fn connect(init: std.process.Init, current: ?Project, writable: bool) !Registry 
 fn isCurrent(db: *sql.sqlite3, p: Project, key: Str) !bool {
     try sqlite.exec(db, "BEGIN");
     defer sqlite.exec(db, "COMMIT") catch {};
-    if (try Connections.needsMove(db, p.id, key)) return false;
+    if (try needsConnectionMove(db, p.id, key)) return false;
     const stmt = try sqlite.prepare(db, "SELECT 1 FROM checkouts WHERE stamp = ? AND id = ? AND path = ?");
     defer _ = sql.sqlite3_finalize(stmt);
     try sqlite.bindAll(stmt, .{ key, p.id, p.path });
@@ -172,7 +172,7 @@ pub fn openWritable(arena: mem.Allocator, io: Io, file: [:0]const u8, current: ?
         if (ver != schema_version) try r.initialize(ver);
         if (key) |k| {
             try r.register(current.?.id, k, current.?.path);
-            Connections.moveFromRegistry(r, current.?, k) catch |err| switch (err) {
+            moveConnections(r, current.?, k) catch |err| switch (err) {
                 error.OutOfMemory => return err,
                 else => diagnostic(.yellow, "Could not move the connections of {s} into .lorebin/connections: {t}", .{ current.?.path, err }),
             };
@@ -200,37 +200,58 @@ pub fn suggestionBySlug(r: Registry, project: Str, slug: Str, except: Str) !?Str
 }
 
 pub fn stamp(p: Project) !Str {
-    switch (builtin.os.tag) {
-        .macos => {
-            var st: std.c.Stat = undefined;
-            if (std.c.fstat(p.meta.handle, &st) != 0) return error.StatFailed;
-            return p.arena.print("{d}:{d}:{d}:{d}", .{ st.dev, st.ino, st.birthtimespec.sec, st.birthtimespec.nsec });
-        },
-        .linux => {
-            const linux = std.os.linux;
-            var st: linux.Statx = undefined;
-            if (linux.statx(p.meta.handle, "", linux.AT.EMPTY_PATH, .{ .INO = true, .BTIME = true }, &st) != 0) return error.StatFailed;
-            if (!st.mask.BTIME) return p.arena.print("{d}:{d}:{d}:{d}", .{ st.dev_major, st.dev_minor, st.ino, (try p.root.stat(p.io)).inode });
-            return p.arena.print("{d}:{d}:{d}:{d}:{d}", .{ st.dev_major, st.dev_minor, st.ino, st.btime.sec, st.btime.nsec });
-        },
-        else => return p.arena.print("{s}:{d}:{d}", .{ Dir.path.diskDesignator(p.path), (try p.root.stat(p.io)).inode, (try p.meta.stat(p.io)).inode }),
+    return p.checkout().stamp();
+}
+
+pub fn usedBy(r: Registry, peer: Str, project: Str) !?Str {
+    const p = r.find(peer) catch |err| return if (err == error.OutOfMemory) err else null;
+    defer p.close();
+    return ((try Connections.loadPeer(p)).find(project) orelse return null).uses;
+}
+
+fn hasLegacyConnections(db: *sql.sqlite3) !bool {
+    const stmt = try sqlite.prepare(db, "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'connections'");
+    defer _ = sql.sqlite3_finalize(stmt);
+    return sqlite.step(stmt);
+}
+
+fn needsConnectionMove(db: *sql.sqlite3, project: Str, key: Str) !bool {
+    if (!try hasLegacyConnections(db)) return false;
+    const stmt = try sqlite.prepare(db, "SELECT 1 FROM connections WHERE source = ? AND stamp = ?");
+    defer _ = sql.sqlite3_finalize(stmt);
+    try sqlite.bindAll(stmt, .{ project, key });
+    return sqlite.step(stmt);
+}
+
+fn moveConnections(r: Registry, p: Project, key: Str) !void {
+    if (!try needsConnectionMove(r.db, p.id, key)) return;
+    const current = try Connections.load(p);
+    var entries: std.ArrayList(Connections.Entry) = .empty;
+    try entries.appendSlice(p.arena, current.enabled);
+    var stamps: std.StringArrayHashMapUnmanaged(void) = .empty;
+    {
+        const stmt = try sqlite.prepare(r.db, "SELECT stamp, target FROM connections WHERE source = ?");
+        defer _ = sql.sqlite3_finalize(stmt);
+        try sqlite.bind(stmt, 1, p.id);
+        while (try sqlite.step(stmt)) {
+            const saved_key = try sqlite.copyColumn(p.arena, stmt, 0);
+            if (!sameCheckout(saved_key, key)) continue;
+            try stamps.put(p.arena, saved_key, {});
+            const target = try sqlite.copyColumn(p.arena, stmt, 1);
+            if (mem.eql(u8, saved_key, key) and current.find(target) == null) try entries.append(p.arena, .{ .project = target });
+        }
     }
-}
-
-fn withoutDevice(key: Str) Str {
-    const parts: usize = switch (builtin.os.tag) {
-        .macos => 1,
-        .linux => 2,
-        else => 0,
+    try current.save(p, entries.items);
+    for (stamps.keys()) |saved_key| try r.write("DELETE FROM connections WHERE source = ? AND stamp = ?", .{ p.id, saved_key });
+    const empty = empty: {
+        const stmt = try sqlite.prepare(r.db, "SELECT 1 FROM connections LIMIT 1");
+        defer _ = sql.sqlite3_finalize(stmt);
+        break :empty !try sqlite.step(stmt);
     };
-    var rest = key;
-    for (0..parts) |_| _, rest = mem.cutScalar(u8, rest, ':') orelse return key;
-    return rest;
+    if (empty) try sqlite.exec(r.db, "DROP TABLE connections");
 }
 
-pub fn sameCheckout(a: Str, b: Str) bool {
-    return mem.eql(u8, withoutDevice(a), withoutDevice(b));
-}
+pub const sameCheckout = @import("Checkout.zig").sameCheckout;
 
 fn renumbered(r: Registry, id: Str, key: Str, path: Str) !?Str {
     const stmt = try sqlite.prepare(r.db, "SELECT stamp FROM checkouts WHERE id = ? AND path = ? ORDER BY stamp = ? DESC, rowid DESC");
@@ -253,7 +274,7 @@ fn register(r: Registry, id: Str, key: Str, path: Str) !void {
     , .{ id, key, path });
     const old = previous orelse return;
     try r.write("UPDATE preferences SET stamp = ?2 WHERE stamp = ?1", .{ old, key });
-    if (try Connections.inRegistry(r.db)) try r.write("UPDATE OR IGNORE connections SET stamp = ?2 WHERE stamp = ?1", .{ old, key });
+    if (try hasLegacyConnections(r.db)) try r.write("UPDATE OR IGNORE connections SET stamp = ?2 WHERE stamp = ?1", .{ old, key });
     try r.write("UPDATE OR IGNORE search_scope SET stamp = ?2 WHERE stamp = ?1", .{ old, key });
     try r.write("DELETE FROM checkouts WHERE stamp = ?", .{old});
 }
@@ -746,7 +767,7 @@ test "a renumbered volume keeps a checkout's connections, preference and scope" 
     const current = try stamp(here);
     const old = switch (builtin.os.tag) {
         .macos => try here.arena.print("9{s}", .{current}),
-        .linux => try here.arena.print("9:9:{s}", .{withoutDevice(current)}),
+        .linux => try here.arena.print("9:9:{s}", .{@import("Checkout.zig").withoutDevice(current)}),
         else => return error.SkipZigTest,
     };
     try testing.expect(sameCheckout(old, current) and !sameCheckout(old, try stamp(peer)));
@@ -767,7 +788,7 @@ test "a renumbered volume keeps a checkout's connections, preference and scope" 
     const moved = try Connections.load(here);
     try testing.expectEqual(1, moved.enabled.len);
     try testing.expectEqualStrings(peer.id, moved.enabled[0].project);
-    try testing.expect(!try Connections.inRegistry(r.db));
+    try testing.expect(!try hasLegacyConnections(r.db));
     try testing.expectEqual(.connected, try r.searchScope(here, null));
     const checkouts = try r.list();
     try testing.expectEqual(1, checkouts.len);

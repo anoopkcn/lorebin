@@ -545,7 +545,7 @@ fn describeConnections(registry: Registry, names: Registry.Slugs, p: Project, en
             .slug = names.forCheckout(entry.project, path),
             .path = path,
             .uses = entry.uses,
-            .provides = try Connections.usedBy(registry, entry.project, p.id),
+            .provides = try registry.usedBy(entry.project, p.id),
         };
     }
     return connected;

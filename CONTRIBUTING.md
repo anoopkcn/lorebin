@@ -45,7 +45,11 @@ The overview value is a `lorebin.Overview.Result`. To include local drafts, call
 
 Use `storage.Policy.load(state)` to read the current `Policy.Result`. For automatic acceptance, `Policy.loadDelegation(state)` reads the configured criteria. Pass those criteria, the project, the sender and the proposed record to `Policy.allows`. It returns false for ineligible records, likely duplicates and broken references. Read errors propagate to the caller.
 
+Use `project.checkout()` to borrow the open directories for filesystem and index operations. The handle is valid until the project closes. To find out how a peer uses the project, call `registry.usedBy(peer_id, project.id)`. It returns the description the peer saved in its private connections file, or `null` if the peer is unavailable or has no description.
+
 Use `project.read(id)` for a published record. If you already have the Markdown, use `Record.parseStored` and pass `null` for the revision to compute it from the bytes. A missing creation action or a task status that disagrees with the timeline returns `InvalidRecord`. Use `Record.parse` for input that may still be awaiting publication.
+
+For several indexed queries on one project, create `var view: lorebin.search.sync.Read = .{ .project = project };` and use `defer view.close();`. The first query opens a snapshot. Later queries reuse it and any replacement history loaded during the read. In read-only mode a missing or pending index is rebuilt in memory. Close the view before writing or checking live claims.
 
 Use `search.context.collect` with a `search.graph.Context`, an optional pointer to a record and a list of project-relative paths. With a record, it traces prerequisites and effects and checks applicable file rules. With paths alone, it starts from the current records for those files. Supply known conditions in `conditions` and observed versions in `comparison`. The library leaves task selection, text search and claim checks to the caller.
 

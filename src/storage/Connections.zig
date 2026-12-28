@@ -2,10 +2,8 @@ const Connections = @This();
 const std = @import("std");
 const diagnostic = @import("../model/diagnostics.zig").diagnostic;
 const mem = std.mem;
-const sql = @import("sqlite");
-const sqlite = @import("sqlite.zig");
 const Project = @import("Project.zig");
-const Registry = @import("Registry.zig");
+const Checkout = @import("Checkout.zig");
 const Str = []const u8;
 
 pub const uses_limit = 200;
@@ -36,7 +34,7 @@ fn readFile(p: Project, name: Str) !?Str {
 }
 
 fn parse(p: Project, text: Str) !Connections {
-    const key = try Registry.stamp(p);
+    const key = try p.checkout().stamp();
     var enabled: std.StringArrayHashMapUnmanaged(?Str) = .empty;
     var suggested: std.StringArrayHashMapUnmanaged(void) = .empty;
     var other: std.ArrayList(u8) = .empty;
@@ -51,7 +49,7 @@ fn parse(p: Project, text: Str) !Connections {
         if (header) {
             var values = mem.tokenizeAny(u8, rest, " \t");
             const id = values.next() orelse "";
-            here = mem.eql(u8, id, p.id) and Registry.sameCheckout(values.next() orelse "", key);
+            here = mem.eql(u8, id, p.id) and Checkout.sameCheckout(values.next() orelse "", key);
         } else if (line.len != 0) {
             if (!Project.isProjectId(first) or (rest.len != 0 and !validUses(rest))) return error.InvalidRecord;
             if (!mem.eql(u8, first, p.id)) {
@@ -107,12 +105,12 @@ fn byProject(_: void, a: Entry, b: Entry) bool {
     return mem.lessThan(u8, a.project, b.project);
 }
 
-fn save(c: Connections, p: Project, entries: []Entry) !void {
+pub fn save(c: Connections, p: Project, entries: []Entry) !void {
     if (try readFile(p, file_name) == null) try ignore(p);
     mem.sort(Entry, entries, {}, byProject);
     var text = std.Io.Writer.Allocating.init(p.arena);
     const w = &text.writer;
-    try w.print("{s}checkout {s} {s}\n", .{ c.other, p.id, try Registry.stamp(p) });
+    try w.print("{s}checkout {s} {s}\n", .{ c.other, p.id, try p.checkout().stamp() });
     for (entries) |entry| {
         try w.writeAll(entry.project);
         if (entry.uses) |uses| try w.print("  {s}", .{uses});
@@ -134,54 +132,6 @@ pub fn set(p: Project, target: Str, uses: ?Str, enabled: bool) !?Str {
     if (enabled) try entries.append(p.arena, .{ .project = target, .uses = description });
     if (enabled or previous != null) try current.save(p, entries.items);
     return if (enabled) description else null;
-}
-
-pub fn usedBy(r: Registry, peer: Str, project: Str) !?Str {
-    const p = r.find(peer) catch |err| return if (err == error.OutOfMemory) err else null;
-    defer p.close();
-    return ((try loadPeer(p)).find(project) orelse return null).uses;
-}
-
-pub fn inRegistry(db: *sql.sqlite3) !bool {
-    const stmt = try sqlite.prepare(db, "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'connections'");
-    defer _ = sql.sqlite3_finalize(stmt);
-    return sqlite.step(stmt);
-}
-
-pub fn needsMove(db: *sql.sqlite3, project: Str, key: Str) !bool {
-    if (!try inRegistry(db)) return false;
-    const stmt = try sqlite.prepare(db, "SELECT 1 FROM connections WHERE source = ? AND stamp = ?");
-    defer _ = sql.sqlite3_finalize(stmt);
-    try sqlite.bindAll(stmt, .{ project, key });
-    return sqlite.step(stmt);
-}
-
-pub fn moveFromRegistry(r: Registry, p: Project, key: Str) !void {
-    if (!try needsMove(r.db, p.id, key)) return;
-    const current = try load(p);
-    var entries: std.ArrayList(Entry) = .empty;
-    try entries.appendSlice(p.arena, current.enabled);
-    var stamps: std.StringArrayHashMapUnmanaged(void) = .empty;
-    {
-        const stmt = try sqlite.prepare(r.db, "SELECT stamp, target FROM connections WHERE source = ?");
-        defer _ = sql.sqlite3_finalize(stmt);
-        try sqlite.bind(stmt, 1, p.id);
-        while (try sqlite.step(stmt)) {
-            const stamp = try sqlite.copyColumn(p.arena, stmt, 0);
-            if (!Registry.sameCheckout(stamp, key)) continue;
-            try stamps.put(p.arena, stamp, {});
-            const target = try sqlite.copyColumn(p.arena, stmt, 1);
-            if (mem.eql(u8, stamp, key) and current.find(target) == null) try entries.append(p.arena, .{ .project = target });
-        }
-    }
-    try current.save(p, entries.items);
-    for (stamps.keys()) |stamp| try r.write("DELETE FROM connections WHERE source = ? AND stamp = ?", .{ p.id, stamp });
-    const empty = empty: {
-        const stmt = try sqlite.prepare(r.db, "SELECT 1 FROM connections LIMIT 1");
-        defer _ = sql.sqlite3_finalize(stmt);
-        break :empty !try sqlite.step(stmt);
-    };
-    if (empty) try sqlite.exec(r.db, "DROP TABLE connections");
 }
 
 test "connections belong to the checkout that wrote them" {

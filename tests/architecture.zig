@@ -3,8 +3,14 @@ const Dir = std.Io.Dir;
 const mem = std.mem;
 const Str = []const u8;
 
+fn isSnapshot(source: Str) bool {
+    return mem.eql(u8, Dir.path.basename(source), "snapshot.zig");
+}
+
 fn permitted(arena: mem.Allocator, source: Str, name: Str) !bool {
     if (mem.eql(u8, name, "std")) return true;
+    if (mem.eql(u8, Dir.path.basename(source), "Checkout.zig")) return mem.eql(u8, name, "builtin");
+    if (isSnapshot(source)) return mem.eql(u8, name, "sqlite") or mem.eql(u8, name, "../storage/sqlite.zig") or mem.eql(u8, name, "../storage/Checkout.zig");
     if (mem.eql(u8, name, "root")) return mem.eql(u8, Dir.path.basename(source), "diagnostics.zig");
     if (!mem.endsWith(u8, name, ".zig")) return false;
     const dest = try Dir.path.resolveAlloc(arena, &.{ Dir.path.dirname(source) orelse ".", name });
@@ -32,7 +38,7 @@ fn check(arena: mem.Allocator, source: Str, bytes: [:0]const u8) !void {
     }
 }
 
-test "model, decision and protocol dependencies stay within their boundaries" {
+test "model, decisions, protocol and snapshot dependencies stay within their boundaries" {
     const io = std.testing.io;
     var dir = try Dir.cwd().openDir(io, "src", .{ .iterate = true });
     defer dir.close(io);
@@ -42,7 +48,8 @@ test "model, decision and protocol dependencies stay within their boundaries" {
         if (entry.kind != .file or !mem.endsWith(u8, entry.path, ".zig")) continue;
         const module = mem.sliceTo(entry.path, Dir.path.sep);
         const values = mem.eql(u8, module, "protocol.zig") or mem.eql(u8, module, "results.zig");
-        if (!values and !mem.eql(u8, module, "model") and !mem.eql(u8, module, "engine")) continue;
+        const files = isSnapshot(entry.path) or mem.eql(u8, entry.basename, "Checkout.zig");
+        if (!values and !files and !mem.eql(u8, module, "model") and !mem.eql(u8, module, "engine")) continue;
         var scratch = std.heap.ArenaAllocator.init(std.testing.allocator);
         defer scratch.deinit();
         const bytes = try entry.dir.readFileAllocOptions(io, entry.basename, scratch.allocator(), .unlimited, .@"1", 0);
@@ -59,4 +66,5 @@ test "a nested path cannot bypass the boundary" {
     try std.testing.expect(!try permitted(arena, "engine/Resolution.zig", "../model/../search/ranking.zig"));
     try std.testing.expect(!try permitted(arena, "engine/Resolution.zig", "sqlite"));
     try std.testing.expect(!try permitted(arena, "protocol.zig", "storage/State.zig"));
+    try std.testing.expect(!try permitted(arena, "search/snapshot.zig", "../storage/Project.zig"));
 }
