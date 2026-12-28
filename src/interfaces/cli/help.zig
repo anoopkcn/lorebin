@@ -1316,7 +1316,11 @@ pub const discovery = struct {
         const modes = try access.modes(arena, e.command);
         const base = std.meta.stringToEnum(access.Write, e.command);
         const coordinated = if (base) |op| op.requestId() else false;
-        const retryable = coordinated or cmd == .add;
+        var supported: std.ArrayList(access.Write) = .empty;
+        for (modes) |op| if (op.retryable()) {
+            try supported.append(arena, op);
+        };
+        const retryable = if (base) |op| op.retryable() else false;
         return out.result(.{
             .command = e.command,
             .purpose = e.purpose,
@@ -1329,7 +1333,8 @@ pub const discovery = struct {
             },
             .write_operations = modes,
             .retryable = retryable,
-            .retry = if (retryable) @as(?Str, "For coordinated writes, reuse --request-id, actor and identical arguments after an uncertain result.") else null,
+            .retryable_operations = supported.items,
+            .retry = if (retryable) @as(?Str, "Repeat the same arguments and input in the same checkout with the same actor and --request-id. Only listed operations support retries. Exclude editors, link edits, drafts and suggestions.") else null,
             .examples = examples.items,
             .related = related(cmd),
             .options = options.items,

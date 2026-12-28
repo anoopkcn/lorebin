@@ -222,6 +222,17 @@ pub const access = struct {
             };
         }
 
+        pub fn preparesCommand(op: Write) bool {
+            return switch (op) {
+                .add, .@"add.claim", .edit, .remove, .finish => true,
+                else => false,
+            };
+        }
+
+        pub fn retryable(op: Write) bool {
+            return op.requestId() or op.preparesCommand();
+        }
+
         pub fn requestId(op: Write) bool {
             return switch (op) {
                 .claim, .@"claim.renew", .@"claim.release", .@"add.claim", .finish, .reopen => true,
@@ -296,16 +307,17 @@ pub const access = struct {
         };
     }
 
-    pub fn check(env: *Map, args: Args) !void {
+    pub fn check(env: *Map, args: Args) !?Write {
         const restricted = env.get("LOREBIN_ALLOW_WRITES") != null;
         const name = operation(args) orelse {
             if (restricted) try env.put("LOREBIN_OBSERVE", "1");
-            return;
+            return null;
         };
         try authorize(env, name);
-        if (!restricted) return;
+        if (!restricted) return name;
         if (name.requestId() and (args.key == null or args.key.?.len == 0)) return error.RequestIdRequired;
         if (name.revision() and args.flagIndex("--revision") == null) return error.RevisionRequired;
+        return name;
     }
 
     pub fn actions(init: std.process.Init, original: lorebin.Eligibility.Actions) !lorebin.Eligibility.Actions {
@@ -340,8 +352,24 @@ pub const Args = struct {
     flag_end: usize,
     agent: ?Str = null,
     key: ?Str = null,
+    retry: union(enum) { none, receipt, prepared: Str } = .none,
+    stdin_body: ?Str = null,
     topic: Command = .help,
     verb: Str = "",
+
+    pub fn identify(args: *Args, init_process: std.process.Init, op: access.Write) !void {
+        const key = args.key orelse return;
+        if (!op.retryable() or args.flagIndex("--edit") != null) return;
+        if (key.len == 0 or key.len > 255) return error.InvalidInput;
+        if (!op.preparesCommand()) {
+            args.retry = .receipt;
+            return;
+        }
+        const arena = init_process.arena.allocator();
+        if (args.flagIndex("--stdin") != null) args.stdin_body = try readStdin(arena, init_process.io);
+        const payload = try std.json.Stringify.valueAlloc(arena, .{ args.topic.path(), args.values.items, args.flag_end, args.stdin_body }, .{});
+        args.retry = .{ .prepared = try Record.revision(arena, payload) };
+    }
 
     pub fn init(arena: mem.Allocator, argv: []const [:0]const u8) !Args {
         var values: std.ArrayList(Str) = .empty;
@@ -648,7 +676,7 @@ pub const input = struct {
         }
 
         pub fn parse(args: *Args) !?Input {
-            if (args.remove("--stdin") != null) return .stdin;
+            if (args.remove("--stdin") != null) return if (args.stdin_body) |body| .{ .message = try checkedBody(body) } else .stdin;
             const message = try args.optionValue("--message") orelse return null;
             return .{ .message = try checkedBody(message) };
         }

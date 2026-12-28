@@ -187,7 +187,7 @@ const Host = struct {
             try s.exec("BEGIN IMMEDIATE");
             errdefer s.rollback();
             try s.set("generation", try s.id("g-"));
-            try s.exec("UPDATE claims SET status='expired' WHERE status='active'; INSERT OR IGNORE INTO retired SELECT actor,key FROM receipts; DELETE FROM receipts; COMMIT");
+            try s.exec("UPDATE claims SET status='expired' WHERE status='active'; INSERT OR IGNORE INTO retired SELECT actor,key FROM receipts; DELETE FROM receipts; DELETE FROM prepared; COMMIT");
         }
     }
 };
@@ -331,7 +331,7 @@ const Mirror = struct {
         try apply(s, originals.items, &.{}, true, null);
         try Project.writeAtomic(p.io, p.meta, "id", try p.arena.print("{s}\n", .{original}), .default_file);
         try s.dir.deleteFile(p.io, "joined");
-        try s.exec("DELETE FROM before_join; DELETE FROM mirror; DELETE FROM settings WHERE key IN ('authority','credential','generation','principal','local_id','grant','sequence','expires','url','fetched')");
+        try s.exec("DELETE FROM before_join; DELETE FROM mirror; DELETE FROM prepared; DELETE FROM settings WHERE key IN ('authority','credential','generation','principal','local_id','grant','sequence','expires','url','fetched')");
     }
 
     fn join(s: State, local: Str, url: Str, token: Str, packet: Snapshot) !void {
@@ -548,7 +548,7 @@ pub fn send(s: State, env: *const Env, url: Str, action: Command.Action, key: ?S
     } };
     const response = fetch(s, url, try credential(s, env), request) catch |err| {
         if (err == error.Offline and key == null and action == .mutation) {
-            @import("../../model/diagnostics.zig").diagnostic(.yellow, "Retry with --request-id {s} to recover the result.", .{request_id});
+            @import("../../model/diagnostics.zig").diagnostic(.yellow, "The host may have received request {s}. Check the record or its history before writing again.", .{request_id});
         }
         return err;
     };

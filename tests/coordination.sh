@@ -327,6 +327,19 @@ reject 4 env LOREBIN_TOKEN="$beta" "$bin" --root local project --join "$url"
 reject 1 reader claim
 reject 4 west add --type fact "Restricted derivation" --source "$(cat local/.lorebin/id)/$begin"
 reject 1 reader add "Direct write"
+east add "Replayed observation" --type note --verified now --unique --request-id observation --json >saved
+east add "Replayed observation" --type note --verified now --unique --request-id observation --json | cmp - saved
+reject 5 east add "Different observation" --type note --verified now --unique --request-id observation
+observation=$(jq -er .result.id saved)
+revision=$(jq -er .result.revision saved)
+west sync >/dev/null
+west edit "$observation" --revision "$revision" --title Revised --request-id revised --json >edited
+west edit "$observation" --revision "$revision" --title Revised --request-id revised --json | cmp - edited
+reject 5 west edit "$observation" --revision "$revision" --title Changed --request-id revised
+west remove "$observation" --request-id removed --json >removed
+west remove "$observation" --request-id removed --json | cmp - removed
+east add "Replayed observation" --type note --verified now --unique --request-id observation --json | cmp - saved
+test ! -e "host/.lorebin/records/$observation"
 for type in task note fact rule; do
     added=$(east add "Worker $type" --type "$type")
     reader show "$added" --full --json | jq -e --arg type "$type" '.result.memory.type == $type' >/dev/null
@@ -387,8 +400,8 @@ mv "host/.lorebin/records/$report" previous-projection
 start
 test -s "host/.lorebin/records/$report/RECORD.md"
 test "$claim" = "$("$winner" claim --request-id "$key")"
-test "$task" = "$("$winner" finish "$claim" --request-id closed)"
-test "$task" = "$("$winner" finish "$claim" --request-id closed)"
+test "$task" = "$("$winner" finish "$claim" --verified now --request-id closed)"
+test "$task" = "$("$winner" finish "$claim" --verified now --request-id closed)"
 reader show "$task" --format markdown | grep -q 'STATUS: CLOSED'
 reader show "$report" --format markdown | grep -Fq -- "- PRODUCER: $actor"
 west edit "$found" --append Findings --message "Eleven rows fail." >/dev/null
@@ -515,11 +528,16 @@ stop
 east show "$task" --format markdown | grep -q 'STATUS: CLOSED'
 reject 1 reader show "$task"
 reject 1 east claim
+reject 1 east add "Offline check" --type note --verified now --request-id offline-check --json
+jq -e '.error | .code=="Offline" and .retryable' err >/dev/null
+reject 1 east add "Offline suggestion" --type note --inbox --request-id offline-suggestion --json
+jq -e '.error | .code=="Offline" and (.retryable | not)' err >/dev/null
 draft=$(east add "Offline draft" --metric offline=1 --draft)
 east edit "$draft" --title "Offline observation" >/dev/null
 reject 1 east add "$draft" --inbox
 test "$draft" = "$(east list --drafts --quiet)"
 start --restore
+reject 5 east add "Replayed observation" --type note --verified now --unique --request-id observation
 reject 5 east claim --request-id a
 east sync >/dev/null
 reject 5 east claim --request-id a

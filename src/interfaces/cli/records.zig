@@ -245,7 +245,36 @@ fn appendLink(arena: mem.Allocator, links: *std.ArrayList(Record.Link), link: Re
     try links.append(arena, link);
 }
 
+fn printClaimed(out: Output, reply: lorebin.Reply) !void {
+    const saved = reply.record orelse return error.InvalidResponse;
+    if (!out.json) return out.saved(saved);
+    const held = reply.claim orelse return error.InvalidResponse;
+    return out.writeJson(.{
+        .version = Output.json_version,
+        .result = saved,
+        .task_at_save = .{
+            .id = held.task,
+            .status = "OPEN",
+            .revision = held.revision,
+            .claim_id = held.id,
+            .context = [_]Str{ "lorebin", "context", held.task, "--json" },
+        },
+    });
+}
+
+fn replay(client: Session, out: Output) !bool {
+    const command = client.previous() orelse return false;
+    const reply = try client.mutate(command);
+    if (command == .create and command.create.claim != null) {
+        try printClaimed(out, reply);
+    } else try out.saved(reply.record orelse return error.InvalidResponse);
+    return true;
+}
+
 pub fn createEntry(init: std.process.Init, args: *Args, project: Project, out: Output) !void {
+    const request = if (args.retry == .prepared) try Session.from(init, project, args.*) else null;
+    defer if (request) |client| client.close();
+    if (request) |client| if (try replay(client, out)) return;
     const arena = project.arena;
     const target = try args.once("--to");
     const inbox = args.remove("--inbox") != null;
@@ -387,25 +416,12 @@ pub fn createEntry(init: std.process.Init, args: *Args, project: Project, out: O
         text = try draft.edited(arena, .{ .new_section = checked.conditions.? });
     }
     if (target == null) spelling.checkNames(project, null, try Record.parse(arena, "", text, "")) catch {};
-    const client = try Session.from(init, project, args.*);
-    defer client.close();
+    const client = request orelse try Session.from(init, project, args.*);
+    defer if (request == null) client.close();
     if (claim) |id| {
         const reply = try client.mutate(.{ .create = .{ .text = text, .claim = .{ .id = id, .revision = lorebin.commands.revision(revision), .passed = passed } } });
-        const saved = reply.record orelse return error.InvalidResponse;
         try describeLinks(&refs, out, kind, title, links.items);
-        if (!out.json) return out.saved(saved);
-        const held = reply.claim orelse return error.InvalidResponse;
-        return out.writeJson(.{
-            .version = Output.json_version,
-            .result = saved,
-            .task_at_save = .{
-                .id = held.task,
-                .status = "OPEN",
-                .revision = held.revision,
-                .claim_id = held.id,
-                .context = [_]Str{ "lorebin", "context", held.task, "--json" },
-            },
-        });
+        return printClaimed(out, reply);
     }
     if (!queued) {
         try client.publish(out, .{ .create = text }, private);
@@ -463,17 +479,22 @@ pub fn runRemove(args: *Args, refs: *Registry.References, out: Output) !void {
         if (Project.isId(ref[2..])) return invalid("Use 'show {s}' to read this draft or 'remove {s}' with no other options to discard it.", .{ ref, ref });
         if (try client.sessionItemId(ref, true)) |id| return invalid("Use the full ID to discard this draft: lorebin remove {s}", .{id});
     }
-    const item = try Session.resolveItem(refs.local, refs.registry, .{ .ref = ref });
-    if (item != .record) return error.RecordOnly;
-    const record = try refs.local.read(item.record);
-    const result = try client.mutate(.{ .remove = .{ .ref = ref, .id = item.record, .revision = lorebin.commands.revision(revision) orelse record.recordRevision(), .dry_run = dry_run } });
-    const report = result.removal.?;
+    const command = client.previous() orelse blk: {
+        const item = try Session.resolveItem(refs.local, refs.registry, .{ .ref = ref });
+        if (item != .record) return error.RecordOnly;
+        const expected = lorebin.commands.revision(revision) orelse (try refs.local.read(item.record)).recordRevision();
+        break :blk lorebin.Command{ .remove = .{ .ref = ref, .id = item.record, .revision = expected, .dry_run = dry_run } };
+    };
+    const result = try client.mutate(command);
+    const report = result.removal orelse return error.InvalidResponse;
     if (out.json) {
         try out.result(report);
     } else if (report.blocked()) {
+        const current = if (report.replaces.len != 0) try refs.local.readIfPresent(report.id) else null;
         for (report.replaces) |id| {
             diagnostic(.red, "Cannot remove {s} because it replaced {s}, which could become current again.", .{ report.id, id });
-            if (record.summary.disposition == .withdrawn) {
+            if (current == null) continue;
+            if (current.?.summary.disposition == .withdrawn) {
                 diagnostic(.yellow, "It is already withdrawn. Keep it so that {s} stays replaced.", .{id});
             } else diagnostic(.yellow, "To retire it, run 'lorebin timeline {s} --withdraw'. To restore {s}, run 'lorebin edit {s} --unlink {s}' and then remove it.", .{ report.id, id, report.id, id });
         }
@@ -523,6 +544,12 @@ pub fn runEdit(args: *Args, refs: *Registry.References, out: Output) !void {
     var edits: std.ArrayList(Record.Edit) = .empty;
     try labelEdits(arena, args, &edits);
     const links = try linkRequests(arena, args);
+    if (links.len != 0) args.retry = .none;
+    if (args.retry == .prepared) {
+        const client = try Session.from(refs.init, p, args.*);
+        defer client.close();
+        if (try replay(client, out)) return;
+    }
     const dry_run = args.remove("--dry-run") != null;
     const title = try args.once("--title");
     const input = try Input.parse(args);
@@ -616,6 +643,7 @@ fn editRecord(args: *Args, refs: *Registry.References, out: Output, id: Str, opt
     var expected = options.revision;
     if (edits.items.len == 0 and options.links.len == 0) {
         if (options.dry_run) return invalid("Name a change to preview with --dry-run.", .{});
+        args.retry = .none;
         const initial = try p.read(id);
         if (expected) |base| if (!eq(base, initial.summary.revision)) return error.StaleRevision;
         expected = initial.summary.revision;
@@ -623,6 +651,7 @@ fn editRecord(args: *Args, refs: *Registry.References, out: Output, id: Str, opt
     }
     const client = if (options.dry_run) null else try Session.from(refs.init, p, args.*);
     defer if (client) |c| c.close();
+    if (client) |c| if (try replay(c, out)) return;
     const record = try p.read(id);
     if (expected) |base| if (!eq(base, record.summary.revision)) return error.StaleRevision;
     const links = try linkEdits(refs, record, options.links, &edits);
@@ -657,6 +686,7 @@ fn editRecord(args: *Args, refs: *Registry.References, out: Output, id: Str, opt
 }
 
 fn runSuggestionEdit(init: std.process.Init, args: *Args, project: Project, out: Output, item: Suggestion, title: ?Str, input: ?Input, labels: []const Record.Edit) !void {
+    args.retry = .none;
     const here = project.id;
     {
         const client = try Session.from(init, project, args.*);

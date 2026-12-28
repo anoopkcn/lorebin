@@ -69,6 +69,7 @@ pub fn build(b: *std.Build) void {
         "tests/skill.sh",
         "tests/suggestions.sh",
         "tests/agents.sh",
+        "tests/retries.sh",
     }) |script| {
         const cli = b.addSystemCommand(&.{ "sh", script });
         cli.setName(script);

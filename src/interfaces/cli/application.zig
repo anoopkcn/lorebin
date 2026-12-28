@@ -53,8 +53,8 @@ pub fn main(init: std.process.Init) !u8 {
                 .code = @errorName(err),
                 .message = if (message.len != 0) message else @errorName(err),
                 .exit_code = code,
-                .retryable = err == error.Offline and args.key != null,
-                .recovery = recovery(err),
+                .retryable = err == error.Offline and args.retry != .none,
+                .recovery = recovery(err, args.retry != .none),
             } }, .{});
             terminal.color_allowed = false;
             diagnostic(.red, "{s}", .{response});
@@ -84,7 +84,7 @@ fn explain(args: *Args, err: anyerror) u8 {
         },
         error.RestrictedEvidence => return fail(4, "A required input is missing, circular or outside the shared project. Check the cited revisions."),
         error.NonemptyProject => return fail(4, "Use an empty checkout or a copy of the same project. Existing records were left intact."),
-        error.Offline => return fail(1, "Service unavailable. Save private changes with --draft. Retry uncertain writes with the same --request-id."),
+        error.Offline => return fail(1, recovery(err, args.retry != .none)),
         error.InvalidResponse => return fail(1, "The service returned an invalid response."),
         error.HostVersion => return fail(1, "The host does not support this version of Lorebin. Install the same version on the host and every joined checkout."),
         error.AddressInUse => return fail(1, "The address is in use. Another server may be running, or the socket path names an existing file."),
@@ -147,7 +147,7 @@ fn explain(args: *Args, err: anyerror) u8 {
     };
 }
 
-fn recovery(err: anyerror) Str {
+fn recovery(err: anyerror, retryable: bool) Str {
     return switch (err) {
         error.ReadOnly, error.UnauthorizedOperation, error.AccessDenied => "Stop. Request authorization before attempting a write.",
         error.RevisionRequired, error.StaleRevision, error.StaleMerge => "Read the current revision, reconcile changes and submit a new request.",
@@ -157,7 +157,7 @@ fn recovery(err: anyerror) Str {
         error.CheckRequired => "Run the check and save its result with 'add TITLE --claim CLAIM --check passed' before finishing.",
         error.RequestIdRequired => "Choose a unique --request-id. Preserve it for identical retries.",
         error.KeyReused => "Check the original outcome. Use a new request ID only for new work.",
-        error.Offline => "Retry an uncertain coordinated write only with the original actor, request ID and arguments.",
+        error.Offline => if (retryable) "Service unavailable. Repeat the same command and input in the same checkout with the same actor and --request-id." else "Service unavailable. Check the current state before writing again.",
         error.StaleClaim, error.NotReady, error.AlreadyClaimed => "Inspect the current task with lorebin timeline TASK --json.",
         error.PendingConflict, error.RefreshRequired => "Ask an authorized writer to reconcile or sync the project.",
         error.MissingRecord, error.PossibleDuplicate, error.Ambiguous => "Use lorebin recall to confirm the record ID.",
@@ -251,7 +251,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     }
     const cmd = args.topic;
     if (cmd == .doctor) try init.environ_map.put("LOREBIN_READ_ONLY", "1");
-    try arguments.access.check(init.environ_map, args.*);
+    if (try arguments.access.check(init.environ_map, args.*)) |op| try args.identify(init, op);
     switch (cmd) {
         .skill => return skill.run(init, args, root, out),
         .version => {

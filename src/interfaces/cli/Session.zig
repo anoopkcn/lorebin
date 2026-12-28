@@ -42,6 +42,12 @@ init: std.process.Init,
 state: State,
 actor: Str,
 key: ?Str,
+request: ?State.Prepared = null,
+
+pub fn previous(c: Session) ?lorebin.Command {
+    const r = c.request orelse return null;
+    return r.previous;
+}
 
 pub fn open(init: std.process.Init, project: Project, agent: ?Str, key: ?Str) !Session {
     const actor = agent orelse init.environ_map.get("LOREBIN_AGENT") orelse init.environ_map.get("USER") orelse "local";
@@ -50,7 +56,12 @@ pub fn open(init: std.process.Init, project: Project, agent: ?Str, key: ?Str) !S
 }
 
 pub fn from(init: std.process.Init, project: Project, args: arguments.Args) !Session {
-    return open(init, project, args.agent, args.key);
+    var c = try open(init, project, args.agent, args.key);
+    errdefer c.close();
+    if (args.retry == .prepared) {
+        c.request = try State.Prepared.load(c.state, c.actor, args.key.?, args.retry.prepared);
+    }
+    return c;
 }
 
 pub fn close(c: Session) void {
@@ -75,7 +86,17 @@ pub fn mutate(c: Session, command: lorebin.Command) !lorebin.Reply {
             else => {},
         }
     }
-    return c.send(.{ .mutation = command });
+    const r = c.request orelse return c.send(.{ .mutation = command });
+    if (r.previous) |prior| return c.send(.{ .mutation = prior });
+    const s = c.state;
+    try r.save(s, command);
+    return c.send(.{ .mutation = command }) catch |err| {
+        switch (err) {
+            error.Offline, error.InvalidResponse, error.PendingConflict, error.IndexFailed => {},
+            else => try r.discard(s),
+        }
+        return err;
+    };
 }
 
 pub fn process(c: Session, dry_run: bool) !lorebin.Reply {

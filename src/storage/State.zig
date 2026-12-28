@@ -1,4 +1,5 @@
 const State = @This();
+const Mutation = @import("../engine/Command.zig").Mutation;
 const std = @import("std");
 const sql = @import("sqlite");
 const sqlite = @import("sqlite.zig");
@@ -24,6 +25,7 @@ const schema =
     \\CREATE TABLE IF NOT EXISTS retired(actor TEXT,key TEXT,PRIMARY KEY(actor,key));
     \\CREATE TABLE IF NOT EXISTS reports(id TEXT PRIMARY KEY,claim TEXT NOT NULL,revision TEXT NOT NULL,passed INTEGER NOT NULL);
     \\CREATE TABLE IF NOT EXISTS receipts(actor TEXT,key TEXT,request TEXT,response TEXT,PRIMARY KEY(actor,key));
+    \\CREATE TABLE IF NOT EXISTS prepared(scope TEXT,key TEXT,input TEXT,command TEXT,PRIMARY KEY(scope,key));
     \\CREATE TABLE IF NOT EXISTS intent(slot INTEGER PRIMARY KEY,body TEXT NOT NULL);
     \\CREATE TABLE IF NOT EXISTS versions(seq INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT NOT NULL,revision TEXT NOT NULL,body TEXT NOT NULL);
     \\CREATE INDEX IF NOT EXISTS by_record ON versions(id,seq);
@@ -173,6 +175,40 @@ pub fn decode(s: State, comptime T: type, body: Str) !T {
     return std.json.parseFromSliceLeaky(T, s.project.arena, body, .{ .allocate = .alloc_always }) catch return error.InvalidInput;
 }
 
+pub const Prepared = struct {
+    scope: Str,
+    key: Str,
+    input: Str,
+    previous: ?Mutation = null,
+
+    pub fn load(s: State, actor: Str, key: Str, input: Str) !Prepared {
+        if (s.project.readOnly()) return error.ReadOnly;
+        const scope = try s.encode(.{
+            s.project.id,
+            try s.generation(),
+            try s.setting("authority"),
+            try s.setting("principal") orelse actor,
+            try s.setting("grant"),
+        });
+        var request: Prepared = .{ .scope = scope, .key = key, .input = input };
+        const q = try s.prepare("SELECT input,command FROM prepared WHERE scope=? AND key=?", .{ scope, key });
+        defer _ = sql.sqlite3_finalize(q);
+        if (try sqlite.step(q)) {
+            if (!eq(input, try sqlite.column(q, 0))) return error.KeyReused;
+            request.previous = try s.decode(Mutation, try sqlite.column(q, 1));
+        }
+        return request;
+    }
+
+    pub fn save(r: Prepared, s: State, command: Mutation) !void {
+        try s.write("INSERT INTO prepared(scope,key,input,command) VALUES(?,?,?,?)", .{ r.scope, r.key, r.input, try s.encode(command) });
+    }
+
+    pub fn discard(r: Prepared, s: State) !void {
+        try s.write("DELETE FROM prepared WHERE scope=? AND key=?", .{ r.scope, r.key });
+    }
+};
+
 pub fn version(s: State, record: Record) !void {
     const r = record.summary;
     const latest = try s.get("SELECT revision FROM versions WHERE id=? ORDER BY seq DESC LIMIT 1", .{r.id});
@@ -264,7 +300,7 @@ pub fn fork(s: State) !void {
     if (try s.setting("url") != null or try s.setting("hosted") != null) return error.AccessDenied;
     try s.exec("BEGIN IMMEDIATE");
     errdefer s.rollback();
-    try s.exec("DELETE FROM settings; DELETE FROM releases; DELETE FROM retired; DELETE FROM grants; DELETE FROM claims; DELETE FROM receipts; DELETE FROM reports; DELETE FROM proposals; DELETE FROM events; DELETE FROM versions; DELETE FROM intent; COMMIT");
+    try s.exec("DELETE FROM settings; DELETE FROM releases; DELETE FROM retired; DELETE FROM grants; DELETE FROM claims; DELETE FROM receipts; DELETE FROM prepared; DELETE FROM reports; DELETE FROM proposals; DELETE FROM events; DELETE FROM versions; DELETE FROM intent; COMMIT");
 }
 
 pub const Policy = struct {

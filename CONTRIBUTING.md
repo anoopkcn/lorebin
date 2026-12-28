@@ -91,7 +91,9 @@ Shared projects now use the `/v4/project` endpoint, and CLI JSON reports version
 
 Opening a writable queue migrates v2 claims, reports and retry receipts. Existing claim IDs stay valid. A read-only session can inspect v2 state without migrating it. Use `Project.fork` to give an initialized checkout a new identity.
 
-Use `queue.execute` in place of `Queue.perform`. Pass a typed `lorebin.commands.Action` and an optional request ID. Repeating a write with the same actor, ID and payload returns the original receipt. Changing the payload returns `KeyReused`. Check the outcome of any pending v1 write before upgrading because the receipt format changed.
+Pass a typed `lorebin.commands.Action` and an optional request ID to `queue.execute`. Repeating a write with the same actor, ID and payload returns the original receipt. Changing the payload returns `KeyReused`. Keep the original command, including its revision and any verification data, until you have the receipt.
+
+The CLI lists supported operations in `lorebin help COMMAND --json` under `.result.retryable_operations`. For a keyed direct add, edit, removal or finish, it saves the prepared command in the checkout's ignored `.lorebin/state` database before dispatch. That data can include record text and file observations. Supply the same arguments and standard input in the same checkout as the same actor. A changed input under a saved key returns `KeyReused`. A host restore retires old receipt keys. If an offline error reports `.error.retryable` as false, inspect the current state before writing again.
 
 ## Check the design
 

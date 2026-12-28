@@ -573,7 +573,7 @@ fn printFinished(c: Session, out: Output, record: Record.Summary) !void {
 }
 
 fn runTaskMutation(c: Session, args: *Args, out: Output) !void {
-    const command = try taskMutation(c, args);
+    const command = c.previous() orelse try taskMutation(c, args);
     const reply = try c.mutate(command);
     switch (command) {
         .finish => return printFinished(c, out, reply.record orelse return error.InvalidResponse),

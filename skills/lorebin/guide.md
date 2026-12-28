@@ -122,7 +122,7 @@ Use `--draft` only when authorized to save privately in this checkout, such as w
 
 Resume known work with `context TASK --json`. An accepted suggestion ID opens its task. Use `context PROJECT/ID` to inspect another checkout. Without a task, `context` selects the only open task or lists the choices. Check `.result.work.id`, `.result.work.checkpoint.next`, `.result.status` and `.result.issues` before proceeding. Match `.result.claim.task` to the requested task and use only its active claim ID for `add` and `finish`. Use `list --mine --json` to find your claims and `list --ready` to find available work.
 
-Save each command and its fresh `KEY` before sending it. After a lost reply, replay the identical command once with the same actor and `--request-id`. A new key can save the record twice. If the result is still uncertain, inspect `show TASK --history --json` before writing again.
+Check `lorebin help COMMAND --json` for `.result.retryable_operations`. For a listed operation, save the arguments, standard input and a fresh `--request-id KEY` before the first attempt. If you lose the reply, repeat the same request once in the same checkout as the same actor. A retry of `--verified now` uses the original observations. A new key can save the record twice. For editor sessions, link edits, drafts, suggestions or an uncertain result, inspect the record and its history before writing again.
 
 The receipt from `add --claim` identifies the new record in `.result.id`. Run `.task_at_save.context` to refresh `.result.commands` for the original task. Use its prepared `finish` command when available. After finishing, verify the task ID and workflow state with `show TASK --json`.
 
