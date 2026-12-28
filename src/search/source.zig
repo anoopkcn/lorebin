@@ -200,6 +200,7 @@ pub fn scan(project: Project, request: Scan) ![]const Hit {
     var ref = request;
     var batches = try Catalog.Batches.init(project);
     defer batches.deinit();
+    batches.reference = ref.id;
     while (try batches.next(.catalog)) |batch| {
         for (batch) |item| try ref.record(project.arena, item.record);
     }
@@ -216,6 +217,9 @@ const records_prefix = ".lorebin" ++ Io.Dir.path.sep_str ++ "records" ++ Io.Dir.
 
 fn scanAttachments(project: Project, ref: *Scan) !void {
     const records = project.records orelse return;
+    const batch = try std.heap.page_allocator.create(DirectoryBatch);
+    defer std.heap.page_allocator.destroy(batch);
+    var prefix: [records_prefix.len + Project.id_len]u8 = undefined;
     for (try project.ids()) |id| {
         if (mem.eql(u8, id, ref.id)) continue;
         const dir = records.openDir(project.io, id, .{ .iterate = true, .follow_symlinks = false }) catch |err| switch (err) {
@@ -223,14 +227,18 @@ fn scanAttachments(project: Project, ref: *Scan) !void {
             else => return err,
         };
         defer dir.close(project.io);
-        try scanDirectory(project, ref, null, dir, try project.arena.print(records_prefix ++ "{s}", .{id}));
+        try scanEntries(project, ref, null, dir, try std.fmt.bufPrint(&prefix, records_prefix ++ "{s}", .{id}), batch);
     }
 }
 
 fn scanDirectory(project: Project, ref: *Scan, visible: ?Visible, dir: Io.Dir, prefix: Str) !void {
-    const io = project.io;
     const batch = try std.heap.page_allocator.create(DirectoryBatch);
     defer std.heap.page_allocator.destroy(batch);
+    return scanEntries(project, ref, visible, dir, prefix, batch);
+}
+
+fn scanEntries(project: Project, ref: *Scan, visible: ?Visible, dir: Io.Dir, prefix: Str, batch: *DirectoryBatch) anyerror!void {
+    const io = project.io;
     var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
     defer scratch.deinit();
     const in_record = prefix.len == records_prefix.len + Project.id_len and mem.startsWith(u8, prefix, records_prefix);
@@ -243,10 +251,10 @@ fn scanDirectory(project: Project, ref: *Scan, visible: ?Visible, dir: Io.Dir, p
         var dirs: usize = batch.paths.len;
         for (batch.entries[0..n]) |entry| {
             if (entry.kind != .file and entry.kind != .directory) continue;
+            if (in_record and entry.kind == .file and mem.eql(u8, entry.name, "RECORD.md")) continue;
             const path = if (prefix.len == 0) entry.name else try Io.Dir.path.join(scratch.allocator(), &.{ prefix, entry.name });
             if (entry.kind == .file) {
                 if (visible) |v| if (!v.files.contains(path)) continue;
-                if (in_record and mem.eql(u8, entry.name, "RECORD.md")) continue;
                 batch.paths[count] = path;
                 count += 1;
             } else {

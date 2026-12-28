@@ -47,6 +47,7 @@ pub const Removal = struct {
         {
             var batches = try Catalog.Batches.init(project);
             defer batches.deinit();
+            if (!alias) batches.reference = id;
             while (try batches.next(.catalog)) |batch| {
                 for (batch) |item| {
                     const s = item.record.summary;

@@ -781,29 +781,46 @@ fn inspect(refs: *Registry.References) !Inspection {
         }
     }
     const marks = try arena.alloc(Visit, records.count());
+    const stack = try arena.alloc(Frame, records.count());
     for (std.enums.values(Catalog.Cycle)) |kind| {
         @memset(marks, .unseen);
         for (marks, 0..) |mark, i| {
-            if (mark == .unseen) try visit(arena, records, i, kind, marks, &issues);
+            if (mark == .unseen) try visit(arena, records, i, kind, marks, stack, &issues);
         }
     }
     return .{ .records = records, .issues = issues, .history = replacements };
 }
 
-fn visit(arena: mem.Allocator, records: Graph, i: usize, kind: Catalog.Cycle, marks: []Visit, issues: *std.ArrayList(Issue)) !void {
-    marks[i] = .visiting;
-    const record = &records.values()[i];
-    for (record.links) |link| {
+const Frame = struct { index: usize, next: usize = 0 };
+
+fn visit(arena: mem.Allocator, records: Graph, root: usize, kind: Catalog.Cycle, marks: []Visit, stack: []Frame, issues: *std.ArrayList(Issue)) !void {
+    var depth: usize = 1;
+    stack[0] = .{ .index = root };
+    marks[root] = .visiting;
+    while (depth != 0) {
+        const frame = &stack[depth - 1];
+        const i = frame.index;
+        const links = records.values()[i].links;
+        if (frame.next == links.len) {
+            marks[i] = .finished;
+            depth -= 1;
+            continue;
+        }
+        const link = links[frame.next];
+        frame.next += 1;
         if (!kind.matches(link)) continue;
         const j = records.getIndex(link.target) orelse continue;
         if (kind == .REQUIRES and records.values()[j].domain.kind != .task) continue;
         switch (marks[j]) {
             .visiting => try issues.append(arena, .{ .kind = .cycle, .id = records.keys()[i], .line = link.line, .target = link.target, .reason = try arena.print("cycle in {s} links", .{kind.verb()}) }),
-            .unseen => try visit(arena, records, j, kind, marks, issues),
+            .unseen => {
+                marks[j] = .visiting;
+                stack[depth] = .{ .index = j };
+                depth += 1;
+            },
             .finished => {},
         }
     }
-    marks[i] = .finished;
 }
 
 const Files = std.StringArrayHashMapUnmanaged(Str);

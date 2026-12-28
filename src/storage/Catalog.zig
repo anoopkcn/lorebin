@@ -37,6 +37,7 @@ pub const Batches = struct {
     project: Project,
     ids: []const Str,
     batch_size: usize = size,
+    reference: ?Str = null,
     scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator),
     problems: ?*std.ArrayList(ParseIssue) = null,
 
@@ -57,6 +58,13 @@ pub const Batches = struct {
         batches.ids = batches.ids[ids.len..];
         var loader = try scanIds(project, mode, ids);
         loader.diagnosing = batches.problems != null;
+        if (batches.reference) |target| {
+            if (loader.cache) |cache| for (cache, ids, 0..) |row, id, i| {
+                const cached = row orelse continue;
+                if (mem.eql(u8, id, target) or mem.find(u8, cached.text, target) != null) continue;
+                if (loader.matches(i, cached.stamp orelse continue)) loader.slots[i] = .missing;
+            };
+        }
         try loader.loadRemaining(null, ids.len);
         var entries: std.ArrayList(Entry) = try .initCapacity(project.arena, ids.len);
         for (0..ids.len) |i| {
