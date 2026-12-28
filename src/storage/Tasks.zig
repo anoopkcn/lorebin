@@ -254,8 +254,7 @@ fn leaseExpiry(s: State, task: Str) !?i64 {
 
 fn blockedByPrerequisites(p: Project, record: Record) !bool {
     for (record.links) |link| if (link.kind == .REQUIRES) {
-        const prerequisite = try p.readIfPresent(link.target) orelse return true;
-        if (!prerequisite.taskCompleted()) return true;
+        if (!try p.prerequisiteCompleted(link.target)) return true;
     };
     return false;
 }

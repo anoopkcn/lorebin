@@ -8,7 +8,6 @@ const Project = @import("../storage/Project.zig");
 const Catalog = @import("../storage/Catalog.zig");
 const Record = @import("../model/Record.zig");
 const Replacements = @import("../engine/Replacements.zig");
-const ReplacementRows = sync.ReplacementRows;
 const Rules = @import("../engine/Resolution.zig");
 const queries = @import("queries.zig");
 const retrieval = @import("retrieval.zig");
@@ -50,9 +49,10 @@ const Subjects = struct {
     path: Str,
     scope: enum { exact, subtree },
 
-    fn load(query: Subjects, project: Project) !Catalog {
+    fn load(query: Subjects, view: *sync.Read) !Catalog {
+        const project = view.project;
         if (!model.validName(query.path)) return error.InvalidInput;
-        return sync.query(Catalog, project, indexed, .{ project.arena, query }) catch |err| {
+        return view.run(Catalog, indexed, .{ project.arena, query }) catch |err| {
             if (!sync.canFallback(err)) return err;
             return query.filter(try Catalog.load(project));
         };
@@ -140,7 +140,8 @@ const Trace = struct {
 
         arena: mem.Allocator,
         query: TraceQuery,
-        found: std.StringArrayHashMapUnmanaged(Step) = .empty,
+        found: std.StringArrayHashMapUnmanaged(void) = .empty,
+        steps: std.ArrayList(Step) = .empty,
         fallbacks: std.ArrayList(Fallback) = .empty,
         has_specific: bool = false,
 
@@ -149,6 +150,12 @@ const Trace = struct {
             queue.has_specific = false;
             try store.expand(queue, id, depth);
             if (queue.has_specific) queue.fallbacks.shrinkRetainingCapacity(first);
+        }
+
+        fn enqueue(queue: *Queue, id: Str, step: Step) !void {
+            if ((try queue.found.getOrPut(queue.arena, id)).found_existing) return;
+            if (queue.query.view == .direct and step.depth == 0) return;
+            if (queue.steps.items.len < queue.query.limit) try queue.steps.append(queue.arena, step);
         }
 
         fn add(queue: *Queue, id: Str, next: Str, link: Record.Link, outgoing: bool, depth: usize) !void {
@@ -160,7 +167,7 @@ const Trace = struct {
             const via = Edge{ .source = if (outgoing) id else neighbor, .relation = link.kind.verb(), .target = if (outgoing) neighbor else id, .properties = link.properties };
             const step = Step{ .depth = depth, .via = via };
             if (fallback) return queue.fallbacks.append(queue.arena, .{ .id = neighbor, .step = step });
-            try queue.found.put(queue.arena, neighbor, step);
+            try queue.enqueue(neighbor, step);
         }
     };
 
@@ -231,18 +238,18 @@ const Trace = struct {
         fn walk(trace: TraceQuery, arena: mem.Allocator, store: anytype, history: Replacements) !TraceResult {
             var queue: Queue = .{ .arena = arena, .query = trace };
             const found = &queue.found;
-            for (trace.starts) |id| try found.put(arena, id, .{ .depth = 0 });
+            for (trace.starts) |id| try queue.enqueue(id, .{ .depth = 0 });
             const skip = if (trace.view == .direct) found.count() else 0;
-            var i: usize = 0;
-            while (i < found.count()) : (i += 1) {
-                const depth = found.values()[i].depth;
-                if (depth >= trace.depth) break;
-                try queue.expand(store, found.keys()[i], depth + 1);
+            var first: usize = 0;
+            var depth: usize = 0;
+            while (first < found.count() and depth < trace.depth) {
+                const end = found.count();
+                depth += 1;
+                while (first < end) : (first += 1) try queue.expand(store, found.keys()[first], depth);
             }
-            for (queue.fallbacks.items) |fallback| _ = try found.getOrPutValue(arena, fallback.id, fallback.step);
-            const matches = try arena.alloc(Match, @min(trace.limit, found.count() - skip));
-            for (matches, skip..) |*match, j| {
-                const step = found.values()[j];
+            for (queue.fallbacks.items) |fallback| try queue.enqueue(fallback.id, fallback.step);
+            const matches = try arena.alloc(Match, queue.steps.items.len);
+            for (matches, queue.steps.items, skip..) |*match, step, j| {
                 match.* = .{
                     .record = try store.read(arena, found.keys()[j]),
                     .depth = step.depth,
@@ -252,18 +259,20 @@ const Trace = struct {
             return .{ .matches = matches, .omitted = found.count() - skip - matches.len, .history = history };
         }
 
-        fn indexed(db: *sql.sqlite3, arena: mem.Allocator, trace: TraceQuery) !TraceResult {
+        fn indexed(db: *sql.sqlite3, view: *sync.Read, trace: TraceQuery) !TraceResult {
+            const arena = view.project.arena;
             const edges = try sqlite.prepare(db, neighbor_query);
             defer _ = sql.sqlite3_finalize(edges);
             const lookup = try sqlite.prepare(db, "SELECT r.id, r.revision, c.markdown FROM records r JOIN content c USING(doc) WHERE r.id = ?");
             defer _ = sql.sqlite3_finalize(lookup);
             const store = Indexed{ .edges = edges, .lookup = lookup };
-            return trace.walk(arena, store, try ReplacementRows.read(db, arena));
+            return trace.walk(arena, store, try view.history(db));
         }
 
-        fn load(trace: TraceQuery, project: Project) !TraceResult {
+        fn load(trace: TraceQuery, view: *sync.Read) !TraceResult {
+            const project = view.project;
             const arena = project.arena;
-            return sync.query(TraceResult, project, indexed, .{ arena, trace }) catch |err| {
+            return view.run(TraceResult, indexed, .{ view, trace }) catch |err| {
                 if (!sync.canFallback(err)) return err;
                 const catalog = try Catalog.load(project);
                 var store = InMemory{ .catalog = catalog };
@@ -291,14 +300,15 @@ pub const Context = struct {
     conditions: []const model.Condition,
     comparison: evidence.Options,
     follow: ?Follow = null,
+    view: ?*sync.Read = null,
 
-    fn present(context: Context, candidates: []const Rules.Candidate, history: Replacements) ![]Node {
+    fn present(context: Context, candidates: []const Rules.Candidate, history: Replacements, scope: enum { subject, project }) ![]Node {
         const arena = context.project.arena;
         const bases = try arena.alloc(evidence.Baseline, candidates.len);
         for (bases, candidates) |*base, candidate| base.* = try .fromRecord(arena, candidate.record.*);
         const checks = try evidence.assess(context.project, context.env, bases, context.comparison);
         const nodes = try arena.alloc(Node, candidates.len);
-        var reader: @import("../storage/Records.zig").AssessmentReader = .{ .project = context.project };
+        var reader: @import("../storage/Records.zig").AssessmentReader = .{ .project = context.project, .history = if (scope == .project) history else null };
         for (nodes, candidates, checks) |*node, candidate, check| {
             node.* = Node.init(candidate, history, check);
             node.assessments = try reader.read(candidate.record.*, context.conditions);
@@ -309,7 +319,9 @@ pub const Context = struct {
 
 pub fn select(project: Project, subject: Str, descendants: bool) !Catalog {
     const query: Subjects = .{ .path = subject, .scope = if (descendants) .subtree else .exact };
-    return query.load(project);
+    var view: sync.Read = .{ .project = project };
+    defer view.close();
+    return query.load(&view);
 }
 
 pub const Node = struct {
@@ -396,7 +408,7 @@ pub const Choice = struct {
 pub fn recall(catalog: Catalog, subject: Str, context: Context, limit: usize) !Result {
     const rules = try Rules.evaluate(catalog.arena, .{ .subject = subject, .conditions = context.conditions }, catalog.records);
     const selected = try selectSubjectCandidates(catalog, rules, context.conditions, limit);
-    const matches = try context.present(selected, rules.history);
+    const matches = try context.present(selected, rules.history, .subject);
     return .{
         .attention = try queries.attention.notices(context.project, context.conditions, subject, null, limit),
         .matches = matches,
@@ -422,7 +434,8 @@ pub const Resolution = struct {
 };
 
 pub fn evaluate(subject: Str, context: Context) !Rules {
-    const catalog = try select(context.project, subject, false);
+    const query: Subjects = .{ .path = subject, .scope = .exact };
+    const catalog = if (context.view) |view| try query.load(view) else try select(context.project, subject, false);
     return Rules.evaluate(catalog.arena, .{ .subject = subject, .conditions = context.conditions }, catalog.records);
 }
 
@@ -434,7 +447,7 @@ pub fn resolve(subject: Str, context: Context) !Resolution {
             if (candidate.relevant(rules.outcome) == relevant) candidates.appendAssumeCapacity(candidate);
         }
     }
-    return .{ .choice = .fromRules(rules), .candidates = try context.present(candidates.items, rules.history) };
+    return .{ .choice = .fromRules(rules), .candidates = try context.present(candidates.items, rules.history, .subject) };
 }
 
 pub fn walk(starts: []const Str, context: Context, view: View, relation: ?Record.LinkField, depth: usize, limit: usize) !Trace.TraceResult {
@@ -446,14 +459,16 @@ pub fn walk(starts: []const Str, context: Context, view: View, relation: ?Record
         .depth = depth,
         .limit = limit,
     };
-    return query.load(context.project);
+    var local: sync.Read = .{ .project = context.project };
+    defer local.close();
+    return query.load(context.view orelse &local);
 }
 
 pub fn traverse(id: Str, context: Context, view: View, relation: ?Record.LinkField, depth: usize, limit: usize) !Result {
     const trace = try walk(&.{id}, context, view, relation, depth, limit);
     const candidates = try context.project.arena.alloc(Rules.Candidate, trace.matches.len);
     for (trace.matches, candidates) |match, *candidate| candidate.* = .assess(match.record, trace.history, context.conditions);
-    const nodes = try context.present(candidates, trace.history);
+    const nodes = try context.present(candidates, trace.history, .project);
     for (trace.matches, nodes) |match, *node| {
         node.depth = match.depth;
         node.via = match.via;

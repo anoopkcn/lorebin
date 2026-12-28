@@ -35,7 +35,7 @@ pub const attention = struct {
             try q.items.append(q.arena, .{ .record = rec, .action = a, .state = state });
         }
 
-        fn indexed(db: *sql.sqlite3, query: Query) ![]const Item {
+        fn indexed(db: *sql.sqlite3, query: Query, view: *sync.Read) ![]const Item {
             var q = query;
             const watched = "p.watch IN (SELECT json_extract(value,'$.name') FROM json_each(?1))";
             const due = "(p.watch IS NULL AND ((p.due IS NULL AND p.prerequisite IS NULL) OR t.status='CLOSED')) OR p.due<=?2";
@@ -53,7 +53,7 @@ pub const attention = struct {
             var history: ?Replacements = null;
             var last: ?*const Record = null;
             while (try sqlite.step(stmt)) {
-                if (history == null) history = try ReplacementRows.readLinks(db, q.arena);
+                if (history == null) history = view.replacements orelse try ReplacementRows.readLinks(db, q.arena);
                 const id = try sqlite.column(stmt, 0);
                 if (history.?.forId(id).len != 0) continue;
                 if (last == null or !std.mem.eql(u8, last.?.summary.id, id)) {
@@ -70,12 +70,15 @@ pub const attention = struct {
     };
 
     pub fn select(p: Project, conditions: []const Condition) ![]const Item {
-        return load(p, conditions, false);
+        var view: sync.Read = .{ .project = p };
+        defer view.close();
+        return load(&view, conditions, false);
     }
 
-    fn load(p: Project, conditions: []const Condition, changes_only: bool) ![]const Item {
+    fn load(view: *sync.Read, conditions: []const Condition, changes_only: bool) ![]const Item {
+        const p = view.project;
         var q = Query{ .arena = p.arena, .now = try Record.timestamp(p.arena, p.io), .context = conditions, .changes_only = changes_only };
-        return sync.query([]const Item, p, Query.indexed, .{q}) catch |err| {
+        return view.run([]const Item, Query.indexed, .{ q, view }) catch |err| {
             if (!sync.canFallback(err)) return err;
             const catalog = try Catalog.load(p);
             const history = try Replacements.fromRecords(catalog.arena, catalog.records);
@@ -103,9 +106,16 @@ pub const attention = struct {
     };
 
     pub fn notices(p: Project, conditions: []const Condition, subject: ?Str, file: ?Str, limit: usize) ![]const Notice {
+        var view: sync.Read = .{ .project = p };
+        defer view.close();
+        return noticesIn(&view, conditions, subject, file, limit);
+    }
+
+    pub fn noticesIn(view: *sync.Read, conditions: []const Condition, subject: ?Str, file: ?Str, limit: usize) ![]const Notice {
         if (conditions.len == 0 or limit == 0) return &.{};
+        const p = view.project;
         var result: std.ArrayList(Notice) = .empty;
-        for (try load(p, conditions, true)) |item| {
+        for (try load(view, conditions, true)) |item| {
             if (!item.state.ready or item.state.current == null) continue;
             const rec = item.record;
             if (subject) |name| if (!Record.model.within(rec.subject orelse "", name)) continue;

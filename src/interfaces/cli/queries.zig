@@ -481,12 +481,6 @@ fn recallBudget(options: memory.Options, outside: bool, expand: bool) retrieval.
     } };
 }
 
-pub fn question(init: std.process.Init, context: graph.Context, text: Str) !memory.Result {
-    const options: memory.Options = .{ .comparison = context.comparison };
-    const results = try connected.local(context.project, .{ .text = text, .budget = recallBudget(options, false, false) });
-    return localResult(init, context, results, null, options, false);
-}
-
 fn localResult(init: std.process.Init, context: graph.Context, results: connected.Result, file: ?Str, options: memory.Options, brief: bool) !memory.Result {
     var result = try memory.recall(init, context.project, results, options, brief);
     if (options.max_bytes != 0)

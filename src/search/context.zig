@@ -4,6 +4,7 @@ const Record = @import("../model/Record.zig");
 const Records = @import("../storage/Records.zig");
 const Rules = @import("../engine/Resolution.zig");
 const evidence = @import("../storage/evidence.zig");
+const sync = @import("sync.zig");
 const Index = @import("Index.zig");
 const graph = @import("graph.zig");
 const recall = @import("recall.zig");
@@ -49,7 +50,34 @@ pub const Result = struct {
     decisions: []const graph.Choice = &.{},
     assessments: []const Assessment = &.{},
     issues: []const Issue = &.{},
+
+    pub fn status(result: Result, search: ?recall.Result) Str {
+        for (result.issues) |issue| if (mem.eql(u8, issue.kind, "blocked")) return "blocked";
+        if (result.issues.len != 0) return "review";
+        if (result.work) |r| {
+            if (r.taskHasStatus("OPEN")) return "resume";
+            return if (r.summary.type == .task) "closed" else "found";
+        }
+        if (result.needs.len != 0 or (search != null and search.?.matches.len != 0)) return "found";
+        return "no_match";
+    }
 };
+
+pub fn question(init: std.process.Init, context: graph.Context, text: Str) !recall.Result {
+    var local: sync.Read = .{ .project = context.project };
+    defer local.close();
+    const view = context.view orelse &local;
+    const options: recall.Options = .{ .comparison = context.comparison };
+    const ranked = try @import("ranking.zig").readQuestion(view, .{ .text = text, .budget = .{ .recall = .{
+        .limit = options.limit,
+        .max_bytes = options.max_bytes,
+        .reuse_ranking = true,
+    } } });
+    const empty = ranked.order.len == 0 and (try Index.listIn(view, .{ .limit = 1 })).len == 0;
+    var result = try recall.recall(init, view.project, .{ .ranked = ranked, .empty_store = empty }, options, false);
+    result.attention = try @import("queries.zig").attention.noticesIn(view, context.conditions, null, null, options.limit);
+    return result;
+}
 
 const Read = struct {
     arena: mem.Allocator,
@@ -134,8 +162,7 @@ const Read = struct {
         if (record.summary.type == .fact) try self.assess(reader, record, pending);
         for (record.links) |link| {
             if (link.kind == .REQUIRES and record.taskHasStatus("OPEN")) {
-                const dependency = try self.context.project.readIfPresent(link.target);
-                if (dependency == null or !dependency.?.taskCompleted()) try self.issue("blocked", id, link.target);
+                if (!try self.context.project.prerequisiteCompleted(link.target)) try self.issue("blocked", id, link.target);
             } else if (link.properties.revision != null and link.kind != .ORIGIN) {
                 const target = try self.context.project.readIfPresent(link.target);
                 if (target == null or !link.matchesVersion(target.?.summary.revision, target.?.statement.bytes))
@@ -193,7 +220,11 @@ const Read = struct {
 pub fn collect(context: graph.Context, root: ?*const Record, files: []const Str) !Result {
     const project = context.project;
     const arena = project.arena;
+    var local: sync.Read = .{ .project = project };
+    defer local.close();
+    const view = context.view orelse &local;
     var read: Read = .{ .arena = arena, .context = context, .root = root };
+    read.context.view = view;
     var pending: Ids = .empty;
     if (root) |record| {
         const id = record.summary.id;
@@ -203,9 +234,11 @@ pub fn collect(context: graph.Context, root: ?*const Record, files: []const Str)
         try read.trace(&.{id}, .reasons, &pending);
     }
     const task_files = if (root != null and root.?.summary.type == .task) root.?.files else &.{};
+    var seen: Ids = .empty;
     for ([_][]const Str{ task_files, files }) |paths| {
         for (paths) |file| {
-            const scoped = try Index.list(project, .{ .file = file, .kind = if (root != null) .rule else null, .current_only = true, .task_status = "OPEN", .descending = true });
+            if ((try seen.getOrPut(arena, file)).found_existing) continue;
+            const scoped = try Index.listIn(view, .{ .file = file, .kind = if (root != null) .rule else null, .current_only = true, .task_status = "OPEN", .descending = true });
             for (scoped) |s| {
                 if (read.items.contains(s.id) or pending.contains(s.id) or Record.isUnapproved(s.status)) continue;
                 if (s.type == .rule) {

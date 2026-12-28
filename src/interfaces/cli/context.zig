@@ -228,7 +228,8 @@ fn referenceFor(value: Str) ?Project.Reference {
     return null;
 }
 
-fn resolve(init: std.process.Init, project: Project, ref: Str) !Str {
+fn resolve(init: std.process.Init, view: *lorebin.search.sync.Read, ref: Str) !Str {
+    const project = view.project;
     if (mem.startsWith(u8, ref, "s-") and (Project.isSuggestionId(ref) or Project.isIdPrefix(ref[2..]))) {
         var observing = project;
         observing.observing = true;
@@ -238,7 +239,7 @@ fn resolve(init: std.process.Init, project: Project, ref: Str) !Str {
         if (work.items.len == 0) return error.MissingItem;
         return work.items[0].id;
     }
-    return project.resolve(ref);
+    return Index.resolve(view, ref);
 }
 
 pub fn run(init: std.process.Init, args: *arguments.Args, root: ?Str, out: Output) !void {
@@ -258,32 +259,38 @@ pub fn run(init: std.process.Init, args: *arguments.Args, root: ?Str, out: Outpu
     }
     const project, const local = try arguments.checkout.select(here, registry, name);
     defer if (!local) project.close();
-    const ctx = try conditions(init, project, request.conditions);
-    var question = request.question;
-    var id: ?Str = null;
-    if (ref) |target| {
-        id = resolve(init, project, target.ref) catch |err| switch (err) {
-            error.MissingRecord => if (structured or target.project != null) return err else null,
-            else => return err,
-        };
-        if (id != null and !structured) question = "";
-    } else if (question.len == 0 and request.files.len == 0) {
-        const open = try Index.list(project, .{ .kind = .task, .task_status = "OPEN", .descending = true, .sort_by = .updated });
-        if (open.len != 1) {
-            const choices: Response = .{ .status = if (open.len == 0) "idle" else "choose", .choices = open };
-            return choices.print(out, arena);
+    var reply: Response = .{ .status = "found", .external = if (local) null else project };
+    {
+        var view: lorebin.search.sync.Read = .{ .project = project };
+        defer view.close();
+        var ctx = try conditions(init, project, request.conditions);
+        ctx.view = &view;
+        var question = request.question;
+        var id: ?Str = null;
+        if (ref) |target| {
+            id = resolve(init, &view, target.ref) catch |err| switch (err) {
+                error.MissingRecord => if (structured or target.project != null) return err else null,
+                else => return err,
+            };
+            if (id != null and !structured) question = "";
+        } else if (question.len == 0 and request.files.len == 0) {
+            const open = try Index.listIn(&view, .{ .kind = .task, .task_status = "OPEN", .descending = true, .sort_by = .updated });
+            if (open.len != 1) {
+                const choices: Response = .{ .status = if (open.len == 0) "idle" else "choose", .choices = open };
+                return choices.print(out, arena);
+            }
+            id = open[0].id;
         }
-        id = open[0].id;
+        const record = if (id) |key| load: {
+            const focus = try arena.create(Record);
+            focus.* = try project.read(key);
+            if (request.task != null and focus.summary.type != .task) return arguments.invalid("Use a task ID for task.", .{});
+            break :load focus;
+        } else null;
+        reply.result = try context.collect(ctx, record, request.files);
+        if (question.len != 0) reply.search = try context.question(init, ctx, question);
     }
-    const record = if (id) |key| blk: {
-        const focus = try arena.create(Record);
-        focus.* = try project.read(key);
-        if (request.task != null and focus.summary.type != .task) return arguments.invalid("Use a task ID for task.", .{});
-        break :blk focus;
-    } else null;
-    var reply: Response = .{ .status = "found", .external = if (local) null else project, .result = try context.collect(ctx, record, request.files) };
-    if (question.len != 0) reply.search = try queries.question(init, ctx, question);
-    if (record) |r| {
+    if (reply.result.work) |r| {
         if (r.taskHasStatus("OPEN")) {
             const live = try browse.taskAccess(init, project, r.summary, args.agent);
             reply.live = live;
@@ -295,14 +302,9 @@ pub fn run(init: std.process.Init, args: *arguments.Args, root: ?Str, out: Outpu
                         try reply.warn(arena, "blocked", try arena.print("Claim held by {s}", .{claim.actor}));
                 }
             }
-            reply.status = "resume";
-        } else if (r.summary.type == .task) reply.status = "closed";
-    } else if (reply.result.needs.len == 0 and (reply.search == null or reply.search.?.matches.len == 0)) reply.status = "no_match";
-    if (reply.result.issues.len != 0) reply.status = "review";
-    for (reply.result.issues) |issue| if (mem.eql(u8, issue.kind, "blocked")) {
-        reply.status = "blocked";
-        break;
-    };
+        }
+    }
+    reply.status = reply.result.status(reply.search);
     return reply.print(out, arena);
 }
 

@@ -859,12 +859,7 @@ fn workContext(project: Project, record: Record, env: *const std.process.Environ
     var unresolved: std.ArrayList(Str) = .empty;
     for (record.links) |link| {
         if (link.kind != .REQUIRES) continue;
-        if (project.read(link.target)) |dependency| {
-            if (dependency.taskCompleted()) continue;
-        } else |err| switch (err) {
-            error.FileNotFound, error.NotDir, error.SymLinkLoop, error.IsDir, error.MissingRecord => {},
-            else => return err,
-        }
+        if (try project.prerequisiteCompleted(link.target)) continue;
         if (!Record.contains(unresolved.items, link.target)) try unresolved.append(arena, link.target);
     }
     return .{ .unresolved = unresolved.items, .changed = try changedInputs(project, record, env) };

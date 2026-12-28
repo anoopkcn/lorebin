@@ -179,6 +179,7 @@ fn shared(left: []const Str, right: []const Str, skip: ?Str) ?Str {
 pub const Candidates = std.StringArrayHashMapUnmanaged(Candidate);
 
 pub const Reader = struct {
+    has_links: bool = true,
     rows: sync.metadata.Reader,
     scorer: *ContextQuery.Scorer,
 };
@@ -235,6 +236,21 @@ pub fn merge(arena: mem.Allocator, groups: []const Group, budget: Budget) !Resul
     }
     if (groups.len > 1) mem.sort(*Candidate, order.items, {}, Candidate.before);
     return assemble(arena, .{ .order = order.items, .omitted = omitted, .correction = correction }, budget);
+}
+
+fn bestPrefix(order: []*Candidate, limit: usize, comptime before: fn (void, *const Candidate, *const Candidate) bool) void {
+    if (limit == 0) return;
+    if (limit >= order.len or limit > 32 or order.len < 128) return mem.sort(*Candidate, order, {}, before);
+    const top = order[0..limit];
+    mem.sort(*Candidate, top, {}, before);
+    for (order[limit..]) |*slot| {
+        if (!before({}, slot.*, top[limit - 1])) continue;
+        const candidate = slot.*;
+        slot.* = top[limit - 1];
+        var i = limit - 1;
+        while (i > 0 and before({}, candidate, top[i - 1])) : (i -= 1) top[i] = top[i - 1];
+        top[i] = candidate;
+    }
 }
 
 pub fn rank(arena: mem.Allocator, entries: Candidates, replacements: Replacements, file: ?Str, budget: Budget, reader: ?Reader, single: bool) !Ranked {
@@ -319,9 +335,16 @@ pub fn rank(arena: mem.Allocator, entries: Candidates, replacements: Replacement
     for (candidates) |*candidate| {
         if (candidate.priority != .none) order.appendAssumeCapacity(candidate);
     }
-    if (budget == .recall) {
-        mem.sort(*Candidate, order.items, {}, Candidate.recallOrder);
-    } else mem.sort(*Candidate, order.items, {}, Candidate.before);
+    switch (budget) {
+        .titles => |n| bestPrefix(order.items, n, Candidate.before),
+        .recall => |options| {
+            if (!options.connected and reader != null and !reader.?.has_links)
+                bestPrefix(order.items, options.limit, Candidate.recallOrder)
+            else
+                mem.sort(*Candidate, order.items, {}, Candidate.recallOrder);
+        },
+        .passage_bytes => mem.sort(*Candidate, order.items, {}, Candidate.before),
+    }
     if (budget == .titles or budget == .recall) {
         const limit = if (budget == .titles) budget.titles else budget.recall.limit;
         if (budget == .recall and budget.recall.connected and order.items.len > limit)
@@ -908,4 +931,34 @@ test "keep the problem and its constraints separate from tool and response instr
     try std.testing.expectEqualStrings("Which changes are staged Use git log to trace retryLimit", try recall_query.normalize(a, tools ++ " Which changes are staged? Use git log to trace retryLimit."));
     try std.testing.expectEqualStrings("Use git log.", try recall_query.normalize(a, "Use git log."));
     try std.testing.expectEqualStrings("Review read-only transactions Use git diff on Linux", try recall_query.normalize(a, "Review read-only transactions. Use git diff on Linux. " ++ format));
+}
+
+test "bounded ranking selects the same prefix as a full sort with ties" {
+    const testing = std.testing;
+    var candidates: [257]Candidate = undefined;
+    var ids: [257][4]u8 = undefined;
+    var order: [257]*Candidate = undefined;
+    for (&candidates, &ids, &order, 0..) |*candidate, *id, *slot, i| {
+        candidate.* = .{
+            .id = try std.fmt.bufPrint(id, "{d}", .{i}),
+            .revision = "",
+            .statement = "",
+            .created = "",
+            .files = &.{},
+            .tags = &.{},
+            .links = &.{},
+            .score = (i * 43) % 31,
+            .source = .{ .pending = .{ .doc = @intCast(i), .estimate = .{}, .kind = if (i % 5 == 0) .task else .note } },
+        };
+        slot.* = candidate;
+    }
+    inline for (.{ Candidate.before, Candidate.recallOrder }) |before| {
+        var expected = order;
+        mem.sort(*Candidate, &expected, {}, before);
+        for ([_]usize{ 0, 1, 3, 16, 32, 33, 257 }) |limit| {
+            var actual = order;
+            bestPrefix(&actual, limit, before);
+            try testing.expectEqualSlices(*Candidate, expected[0..limit], actual[0..limit]);
+        }
+    }
 }

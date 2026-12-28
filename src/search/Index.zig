@@ -86,8 +86,29 @@ fn byTime(filter: Filter, a: Record.Summary, b: Record.Summary) bool {
     return if (filter.descending) order == .gt else order == .lt;
 }
 
+const terminal = @import("../model/diagnostics.zig");
+
+pub fn resolve(view: *sync.Read, ref: Str) !Str {
+    if (Project.isId(ref)) return if (try view.project.hasRecord(ref)) ref else error.MissingRecord;
+    if (Project.isSuggestionId(ref)) return error.MissingRecord;
+    if (!Record.validSlugReference(ref)) return error.InvalidInput;
+    const candidates = try listIn(view, .{ .ref = ref });
+    if (candidates.len == 0) return error.MissingRecord;
+    if (candidates.len == 1) return candidates[0].id;
+    terminal.diagnostic(.red, "ambiguous reference '{s}':", .{ref});
+    for (candidates) |item| terminal.diagnostic(terminal.id_color, "{s}", .{item.id});
+    return error.Ambiguous;
+}
+
 pub fn list(project: Project, filter: Filter) ![]const Record.Summary {
-    return sync.query([]const Record.Summary, project, listRows, .{ project.arena, filter }) catch |err| {
+    var view: sync.Read = .{ .project = project };
+    defer view.close();
+    return listIn(&view, filter);
+}
+
+pub fn listIn(view: *sync.Read, filter: Filter) ![]const Record.Summary {
+    const project = view.project;
+    return view.run([]const Record.Summary, listRows, .{ view, filter }) catch |err| {
         if (!sync.canFallback(err)) return err;
         const catalog = try Catalog.load(project);
         const replacements: Replacements = if (filter.needsReplacements()) try Replacements.fromRecords(catalog.arena, catalog.records) else .{};
@@ -126,8 +147,9 @@ pub fn list(project: Project, filter: Filter) ![]const Record.Summary {
     };
 }
 
-fn listRows(db: *sql.sqlite3, arena: mem.Allocator, filter: Filter) ![]const Record.Summary {
-    const replacements: Replacements = if (filter.needsReplacements()) try ReplacementRows.read(db, arena) else .{};
+fn listRows(db: *sql.sqlite3, view: *sync.Read, filter: Filter) ![]const Record.Summary {
+    const arena = view.project.arena;
+    const replacements: Replacements = if (filter.needsReplacements()) try view.history(db) else .{};
     if (filter.counts_by_kind) |counts| {
         counts.* = .initFill(0);
         const totals = try prepare(db, "SELECT kind, count(*) FROM records WHERE ?1 IS NULL OR kind != 'task' OR status = ?1 GROUP BY kind");
@@ -172,13 +194,14 @@ fn listRows(db: *sql.sqlite3, arena: mem.Allocator, filter: Filter) ![]const Rec
     const direction: Str = if (filter.descending) "DESC" else "ASC";
     const kind: ?Str = if (filter.kind) |k| @tagName(k) else null;
     const by_kind = kind != null and try Selection.probe(db, Selection.by_kind, kind.?) != null;
+    const task_id = if (filter.tasks) |tasks| tasks.id else null;
     const operation = if (filter.tasks) |tasks| tasks.operation else null;
     const show_blocked = filter.needsBlocked() and operation == null;
     const workflow_column = if (filter.needsWorkflow()) ", workflow" else "";
     const query = try arena.printSentinel(
         \\SELECT id, revision, title, kind, status, slug, created, updated, disposition{s}{s} FROM records r
         \\WHERE {s} AND (?2 IS NULL OR kind != 'task' OR status = ?2){s}
-        \\AND {s} AND {s} AND {s}{s}{s}
+        \\AND {s} AND {s} AND {s}{s}{s}{s}
         \\ORDER BY {s} {s}, id {s}
     , .{
         if (show_blocked) ", kind = 'task' AND " ++ blocked else "",
@@ -190,6 +213,7 @@ fn listRows(db: *sql.sqlite3, arena: mem.Allocator, filter: Filter) ![]const Rec
         reference,
         if (filter.knowledge_only) " AND kind != 'task'" else "",
         if (filter.ids != null) " AND id IN (SELECT value FROM json_each(?6))" else "",
+        if (task_id != null) " AND id=?7" else "",
         @tagName(filter.sort_by),
         direction,
         direction,
@@ -197,6 +221,7 @@ fn listRows(db: *sql.sqlite3, arena: mem.Allocator, filter: Filter) ![]const Rec
     const stmt = try prepare(db, query);
     defer _ = sql.sqlite3_finalize(stmt);
     try sqlite.bindAll(stmt, .{ kind, filter.task_status, filter.tag, filter.file, filter.ref });
+    if (task_id) |id| try bind(stmt, 7, id);
     if (filter.ids) |ids| try bind(stmt, 6, try std.json.Stringify.valueAlloc(arena, ids, .{}));
     var results: std.ArrayList(Record.Summary) = .empty;
     const limit = filter.limit orelse std.math.maxInt(usize);
@@ -330,6 +355,12 @@ const Selection = struct {
 };
 
 pub fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool) !retrieval.Ranked {
+    var view: sync.Read = .{ .project = project };
+    return matchesIn(db, &view, request, single);
+}
+
+pub fn matchesIn(db: *sql.sqlite3, view: *sync.Read, request: Query, single: bool) !retrieval.Ranked {
+    const project = view.project;
     const arena = project.arena;
     const query = try arena.create(ContextQuery);
     query.* = try ContextQuery.parse(arena, request.text orelse "");
@@ -485,9 +516,9 @@ pub fn matches(db: *sql.sqlite3, project: Project, request: Query, single: bool)
     if (weighted and !recall_query.weigh(query.*, entries.values(), &term_stats)) return .{ .order = &.{}, .omitted = 0 };
     if (long_query) try addRelevance(db, expression, &entries, bonuses.items);
     const replacements: Replacements = for (entries.values()) |*entry| {
-        if (entry.kind() == .rule) break try ReplacementRows.read(db, arena);
-    } else if (has_links) try ReplacementRows.readLinks(db, arena) else .{};
-    var ranked = try retrieval.rank(arena, entries, replacements, request.file, request.budget, .{ .rows = reader, .scorer = &scorer }, single);
+        if (entry.kind() == .rule) break try view.history(db);
+    } else if (has_links) view.replacements orelse try ReplacementRows.readLinks(db, arena) else .{};
+    var ranked = try retrieval.rank(arena, entries, replacements, request.file, request.budget, .{ .rows = reader, .scorer = &scorer, .has_links = has_links }, single);
     if (long_query and unfiltered and ranked.order.len != 0)
         ranked.unmatched = try recall_query.measureOverlap(query.*, entries.values(), ranked.order, try recordCount(db), term_stats);
     ranked.correction = correction;
@@ -1095,4 +1126,33 @@ test "correction keeps only eligible words from matching records as they change"
     try project.records.?.deleteTree(project.io, second.id);
     _ = try sync.refresh(project, &.{second.id});
     try testing.expect((try search(project, .{ .text = "silverfn" })).correction == null);
+}
+
+test "a read shares one snapshot and history across temporary and disk queries" {
+    const testing = std.testing;
+    var tmp: TestProject = undefined;
+    var project = try tmp.open();
+    defer tmp.close();
+    const old = try project.createRecord(null, "Old", .fact, "");
+    const current = try project.createRecord(null, "New", .fact, try project.arena.print("- QUALIFIES: {s}+supersedes\n- SLUG: active-fact\n", .{old.id}));
+    _ = try sync.refresh(project, &.{});
+    project.observing = true;
+    for (0..3) |mode| {
+        if (mode == 1) try project.meta.writeFile(project.io, .{ .sub_path = "cache/index.pending", .data = "1" });
+        if (mode == 2) try project.meta.deleteTree(project.io, "cache");
+        var view: sync.Read = .{ .project = project };
+        defer view.close();
+        try testing.expectEqualStrings(current.id, try resolve(&view, "active-fact"));
+        const db = view.db.?;
+        try testing.expect(view.replacements == null);
+        const first = try listIn(&view, .{ .current_only = true });
+        try testing.expectEqual(1, first.len);
+        const prior = view.replacements.?.forId(old.id);
+        try testing.expectEqualStrings(current.id, prior[0]);
+        for (0..12) |_| _ = try listIn(&view, .{ .current_only = true, .file = "missing" });
+        try testing.expect(view.db.? == db);
+        try testing.expect(view.replacements.?.forId(old.id).ptr == prior.ptr);
+        if (mode == 1) try project.meta.access(project.io, "cache/index.pending", .{});
+        if (mode == 2) try testing.expectError(error.FileNotFound, project.meta.access(project.io, "cache", .{}));
+    }
 }

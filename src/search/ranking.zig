@@ -124,6 +124,10 @@ pub const linked = struct {
     }
 
     pub fn find(db: *sql.sqlite3, arena: mem.Allocator, ranked: retrieval.Ranked, limit: usize) ![]const Match {
+        return findIn(db, arena, ranked, limit, null);
+    }
+
+    fn findIn(db: *sql.sqlite3, arena: mem.Allocator, ranked: retrieval.Ranked, limit: usize, view: ?*sync.Read) ![]const Match {
         const shown = ranked.order[0..@min(ranked.order.len, limit)];
         const edges = try sqlite.prepare(db, graph.neighbor_query);
         defer _ = sql.sqlite3_finalize(edges);
@@ -137,7 +141,7 @@ pub const linked = struct {
             item.score += rankWeight(i);
         };
         if (found.count() == 0) return &.{};
-        const history = try sync.ReplacementRows.read(db, arena);
+        const history = if (view) |v| try v.history(db) else try sync.ReplacementRows.read(db, arena);
         const Order = struct {
             items: []const Found,
             pub fn lessThan(order: @This(), a: usize, b: usize) bool {
@@ -877,19 +881,20 @@ fn rankSupport(db: *sql.sqlite3, project: Project, order: []*retrieval.Candidate
     return null;
 }
 
-fn expanded(db: *sql.sqlite3, project: Project, request: index.Query) !retrieval.Ranked {
+fn expanded(db: *sql.sqlite3, view: *sync.Read, request: index.Query) !retrieval.Ranked {
+    const project = view.project;
     var query = request;
     query.text = try recall_query.normalize(project.arena, request.text.?);
     const cache = Cache.init(db, project, query) catch null;
     if (cache) |c| if (c.load() catch null) |result| return result;
     query.budget.recall.limit = @max(query.budget.recall.limit, support_limit);
-    var ranked = try index.matches(db, project, query, false);
+    var ranked = try index.matchesIn(db, view, query, false);
     const path = if (mem.findAny(u8, query.text.?, " \t") != null) try rankSupport(db, project, ranked.order, query) else null;
     if (path) |evidence| try promote(project.arena, &ranked, evidence);
     recall_query.refine(&ranked);
     const budget = request.budget.recall;
     if (request.kind == null and request.tag == null and request.status == null and !budget.connected) {
-        ranked.linked = try linked.find(db, project.arena, ranked, budget.limit);
+        ranked.linked = try linked.findIn(db, project.arena, ranked, budget.limit, view);
         if (budget.expand and budget.max_bytes != 0 and ranked.hasOverlap(budget.limit))
             ranked.leads = try leads.find(db, project.arena, ranked, budget);
     }
@@ -897,9 +902,16 @@ fn expanded(db: *sql.sqlite3, project: Project, request: index.Query) !retrieval
     return ranked;
 }
 
+pub fn readQuestion(view: *sync.Read, query: index.Query) !retrieval.Ranked {
+    return view.run(retrieval.Ranked, expanded, .{ view, query });
+}
+
 pub fn collect(project: Project, query: index.Query) !retrieval.Ranked {
-    if (query.budget == .recall and query.file == null and query.text != null)
-        return sync.query(retrieval.Ranked, project, expanded, .{ project, query });
+    if (query.budget == .recall and query.file == null and query.text != null) {
+        var view: sync.Read = .{ .project = project };
+        defer view.close();
+        return readQuestion(&view, query);
+    }
     return index.collect(project, query);
 }
 

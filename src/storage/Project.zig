@@ -374,15 +374,17 @@ pub fn splitReference(value: Str) !Reference {
 }
 
 pub fn resolve(p: Project, ref: Str) !Str {
-    if (isId(ref)) return if (try p.hasRecord(ref)) ref else error.MissingRecord;
-    if (isSuggestionId(ref)) return error.MissingRecord;
-    if (!Record.validSlugReference(ref)) return error.InvalidInput;
-    const matches = try p.byReference(ref);
-    if (matches.len == 0) return error.MissingRecord;
-    if (matches.len == 1) return matches[0].id;
-    diagnostic(.red, "ambiguous reference '{s}':", .{ref});
-    for (matches) |item| diagnostic(terminal.id_color, "{s}", .{item.id});
-    return error.Ambiguous;
+    var view: sync.Read = .{ .project = p };
+    defer view.close();
+    return @import("../search/Index.zig").resolve(&view, ref);
+}
+
+pub fn prerequisiteCompleted(p: Project, id: Str) !bool {
+    const dependency = p.read(id) catch |err| switch (err) {
+        error.FileNotFound, error.MissingRecord, error.NotDir, error.SymLinkLoop, error.IsDir => return false,
+        else => return err,
+    };
+    return dependency.taskCompleted();
 }
 
 pub fn readIfPresent(p: Project, id: Str) !?Record {
