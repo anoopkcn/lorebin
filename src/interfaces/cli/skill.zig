@@ -19,21 +19,6 @@ const owner = "lorebin";
 
 const stub = @embedFile("skill.md");
 pub const guide: Str = @embedFile("guide.md");
-const previous_sha256 = [_]Str{
-    "d9034a41fcb3ee40bb0cd5a61f197a3a2e85380a817867b98dcb9361c91b0db6",
-    "819c3f42c29336448225fc2003b11703e0cb868c38cb08b081e519f8d758c987",
-    "01f4fcb3e8958dbc8cf544fbe4cda0d942f225ef6b6c2dea58e69881118059c0",
-    "d924fd5a3ff60c6fd0037d96c873332855a86c2ca1732e87e04cd1799636db35",
-    "b74e2fc3abd0ecd850baed1dbf1917b856d3f99ffcbb2aec868937a4e299df93",
-    "be72290443a3a51f8ba92b31ae75fd485c705360972be0b25dff50f15a0b61aa",
-    "fc308b8ef8dc90709b1a0bc2e8f308c65574f77cdb514ca728c5f55b66c080c4",
-    "7da2bd0b730534fd0785043313ef69092bc5a7b885bbda66098ce85a8cef32be",
-    "0dbca79abe23ff80bbac8748a3def21bad97340f1f63bb369e2a2a9a0286a03e",
-    "32c0a479aa592d4558432269626993e48f0d9393cf285e7c4592579edf52671e",
-    "607326dafdfd41763e1ef3d0be4ae74abe7b4737edfb69a2d22717b751785665",
-    "f48506b191c8efead11a31395ea9bc4fe56fd5d506589908d2af01fd9e2813f3",
-    "0c6594f237d54c6fe8260585e19b0bebabf5d002649331b8761ad486e081091b",
-};
 
 pub const Agent = enum { codex, claude, pi, antigravity, opencode };
 pub const Action = enum { setup, status, remove };
@@ -42,7 +27,6 @@ pub const Options = struct {
     project: bool = false,
     agents: std.EnumSet(Agent) = .empty,
     dry_run: bool = false,
-    force: bool = false,
     hook: bool = true,
 };
 
@@ -79,8 +63,8 @@ const hooks = [_]Hook{
     .{ .agent = .antigravity, .personal = ".gemini/config", .project = ".agents", .command = "lorebin skill --hook --agent antigravity", .named = true },
 };
 
-const State = enum { missing, current, outdated, unmanaged, unsafe };
-const Change = enum { none, install, upgrade, replace, remove, conflict };
+const State = enum { missing, current, outdated, unsafe };
+const Change = enum { none, install, upgrade, remove, conflict };
 const Step = struct {
     agents: []const Agent,
     path: Str,
@@ -124,13 +108,12 @@ const Report = struct {
             const label: Str, const color: Io.Terminal.Color = switch (step.change) {
                 .none => .{ @tagName(step.state), switch (step.state) {
                     .current => .green,
-                    .missing, .outdated, .unmanaged => .yellow,
+                    .missing, .outdated => .yellow,
                     .unsafe => .red,
                 } },
-                .conflict => .{ if (step.hook) "unsupported file" else if (step.state == .unsafe) "unsafe path" else "unmanaged file", .red },
+                .conflict => .{ if (step.hook) "unsupported file" else "unsafe path", .red },
                 .install => report.changeLabel("install", "installed"),
                 .upgrade => report.changeLabel("upgrade", "upgraded"),
-                .replace => report.changeLabel("replace", "replaced"),
                 .remove => report.changeLabel("remove", "removed"),
             };
             try list.item(name, label, color, step.path);
@@ -232,7 +215,7 @@ pub fn manage(init: std.process.Init, action: Action, options: Options) !Report 
             }
         }
         const state = try probe(arena, init.io, base, path, null);
-        try steps.append(arena, .{ .agents = loc.agents, .path = path, .state = state, .change = decide(action, options.force, state) });
+        try steps.append(arena, .{ .agents = loc.agents, .path = path, .state = state, .change = decide(action, state) });
     }
     if (options.hook and !guessed) for (&hooks) |*hook| {
         if (!agents.contains(hook.agent)) continue;
@@ -241,7 +224,7 @@ pub fn manage(init: std.process.Init, action: Action, options: Options) !Report 
         const config = custom orelse try Dir.path.join(arena, &.{ base orelse return error.MissingHome, directory });
         const path = try Dir.path.join(arena, &.{ config, hook.file });
         const state = try probe(arena, init.io, base, path, hook);
-        try steps.append(arena, .{ .agents = (&hook.agent)[0..1], .path = path, .state = state, .change = decide(action, options.force, state), .hook = true });
+        try steps.append(arena, .{ .agents = (&hook.agent)[0..1], .path = path, .state = state, .change = decide(action, state), .hook = true });
     };
     for (steps.items) |step| {
         if (step.change == .conflict) conflict = true;
@@ -263,20 +246,19 @@ fn probe(arena: mem.Allocator, io: Io, base: ?Str, path: Str, hook: ?*const Hook
     };
 }
 
-fn decide(action: Action, force: bool, state: State) Change {
+fn decide(action: Action, state: State) Change {
     return switch (action) {
         .status => .none,
         .setup => switch (state) {
             .missing => .install,
             .current => .none,
             .outdated => .upgrade,
-            .unmanaged => if (force) .replace else .conflict,
             .unsafe => .conflict,
         },
         .remove => switch (state) {
             .missing => .none,
             .current, .outdated => .remove,
-            .unmanaged, .unsafe => .conflict,
+            .unsafe => .conflict,
         },
     };
 }
@@ -294,18 +276,12 @@ fn inspect(io: Io, dir: Dir) !State {
         else => return err,
     };
     if (stat.kind != .file) return .unsafe;
-    var buf: [@max(stub.len, 32 * 1024) + 1]u8 = undefined;
-    if (stat.size >= buf.len) return .unmanaged;
+    if (stat.size != stub.len) return .outdated;
+    var buf: [stub.len]u8 = undefined;
     const file = try dir.openFile(io, "SKILL.md", .{ .follow_symlinks = false });
     defer file.close(io);
     const n = try file.readPositionalAll(io, &buf, 0);
-    if (n != stat.size) return error.SkillChanged;
-    if (mem.eql(u8, buf[0..n], stub)) return .current;
-    var hash: [32]u8 = undefined;
-    std.crypto.hash.sha2.Sha256.hash(buf[0..n], &hash, .{});
-    const digest = std.fmt.bytesToHex(hash, .lower);
-    for (previous_sha256) |old| if (mem.eql(u8, &digest, old)) return .outdated;
-    return .unmanaged;
+    return if (mem.eql(u8, buf[0..n], stub)) .current else .outdated;
 }
 
 fn openConfig(io: Io, base: ?Str, config: Str, create: bool) !Dir {
@@ -344,22 +320,13 @@ fn visit(arena: mem.Allocator, io: Io, base: ?Str, path: Str, hook: ?*const Hook
     const state = try inspect(io, dir);
     switch (change) {
         .none => return state,
-        .install, .upgrade, .replace => {
-            const expected: State = switch (change) {
-                .install => .missing,
-                .upgrade => .outdated,
-                .replace => .unmanaged,
-                else => unreachable,
-            };
-            if (state != expected) return error.SkillChanged;
-            const replace = change != .install;
-            var file = try dir.createFileAtomic(io, "SKILL.md", .{ .replace = replace });
+        .install, .upgrade => {
+            var file = try dir.createFileAtomic(io, "SKILL.md", .{ .replace = true });
             defer file.deinit(io);
             try file.file.writeStreamingAll(io, stub);
-            if (replace) try file.replace(io) else try file.link(io);
+            try file.replace(io);
         },
         .remove => {
-            if (state != .current and state != .outdated) return error.SkillChanged;
             try dir.deleteFile(io, "SKILL.md");
             parent.deleteDir(io, "lorebin") catch |err| if (err != error.DirNotEmpty) return err;
         },
@@ -368,12 +335,10 @@ fn visit(arena: mem.Allocator, io: Io, base: ?Str, path: Str, hook: ?*const Hook
     return state;
 }
 
-fn runs(entry: Json, command: Str) bool {
-    const value = if (entry == .object) entry.object.get("command") orelse return false else return false;
-    if (value != .string) return false;
-    if (mem.eql(u8, value.string, command)) return true;
-    const suffix = mem.cutPrefix(u8, value.string, "lorebin skill hook") orelse return false;
-    return mem.eql(u8, suffix, mem.cutPrefix(u8, command, "lorebin skill --hook") orelse return false);
+fn runs(entry: Json) bool {
+    const command = if (entry == .object) entry.object.get("command") orelse return false else return false;
+    if (command != .string) return false;
+    return mem.startsWith(u8, command.string, "lorebin skill --hook") or mem.startsWith(u8, command.string, "lorebin skill hook");
 }
 
 fn configure(arena: mem.Allocator, io: Io, config: Dir, name: Str, hook: *const Hook, change: Change) !State {
@@ -407,74 +372,57 @@ fn configure(arena: mem.Allocator, io: Io, config: Dir, name: Str, hook: *const 
         try entry.put(arena, "timeout", .{ .number_string = "5" });
         try entry.put(arena, "statusMessage", .{ .string = message });
     }
-    const wanted: Json = .{ .object = entry };
+    var entries: std.json.Array = .init(arena);
+    try entries.append(.{ .object = entry });
+    var group: std.json.ObjectMap = .empty;
+    try group.put(arena, if (hook.named) "SessionStart" else "hooks", .{ .array = entries });
+    const wanted: Json = .{ .object = if (hook.named) group else entry };
     var found: ?struct { usize, usize } = null;
-    var installed: Json = .null;
+    var installed: ?Json = null;
     if (hook.named) {
-        if (root.object.get(owner)) |owned| {
-            const entries = if (owned == .object) owned.object.get("SessionStart") orelse return .unsafe else return .unsafe;
-            if (entries != .array) return .unsafe;
-            for (entries.array.items, 0..) |item, j| {
-                if (!runs(item, hook.command)) continue;
-                found = .{ 0, j };
-                installed = item;
-            }
-            if (found == null) return .unsafe;
-        }
+        installed = root.object.get(owner);
     } else if (root.object.get("hooks")) |events| {
         if (events != .object) return .unsafe;
         if (events.object.get("SessionStart")) |groups| {
             if (groups != .array) return .unsafe;
-            groups_loop: for (groups.array.items, 0..) |group, i| {
-                const entries = if (group == .object) group.object.get("hooks") orelse continue else continue;
-                if (entries != .array) continue;
-                for (entries.array.items, 0..) |item, j| {
-                    if (!runs(item, hook.command)) continue;
+            groups_loop: for (groups.array.items, 0..) |item, i| {
+                const commands = if (item == .object) item.object.get("hooks") orelse continue else continue;
+                if (commands != .array) continue;
+                for (commands.array.items, 0..) |command, j| {
+                    if (!runs(command)) continue;
                     found = .{ i, j };
-                    installed = item;
+                    installed = command;
                     break :groups_loop;
                 }
             }
         }
     }
-    const state: State = if (found == null)
-        .missing
-    else if (mem.eql(u8, try std.json.Stringify.valueAlloc(arena, installed, .{}), try std.json.Stringify.valueAlloc(arena, wanted, .{})))
-        .current
+    const state: State = if (installed) |value|
+        if (mem.eql(u8, try std.json.Stringify.valueAlloc(arena, value, .{}), try std.json.Stringify.valueAlloc(arena, wanted, .{}))) .current else .outdated
     else
-        .outdated;
+        .missing;
     switch (change) {
         .none => return state,
-        .install => {
-            if (state != .missing) return error.SkillChanged;
-            var entries: std.json.Array = .init(arena);
-            try entries.append(wanted);
-            var group: std.json.ObjectMap = .empty;
-            try group.put(arena, if (hook.named) "SessionStart" else "hooks", .{ .array = entries });
-            if (hook.named) {
-                try root.object.put(arena, owner, .{ .object = group });
-            } else {
-                const events = try root.object.getOrPutValue(arena, "hooks", .{ .object = .empty });
-                const groups = try events.value_ptr.object.getOrPutValue(arena, "SessionStart", .{ .array = .init(arena) });
-                try groups.value_ptr.array.append(.{ .object = group });
-            }
-        },
-        .upgrade => {
-            if (state != .outdated) return error.SkillChanged;
-            const i, const j = found.?;
-            const group = if (hook.named) root.object.getPtr(owner).? else &root.object.getPtr("hooks").?.object.getPtr("SessionStart").?.array.items[i];
-            group.object.getPtr(if (hook.named) "SessionStart" else "hooks").?.array.items[j] = wanted;
+        .install, .upgrade => if (hook.named) {
+            try root.object.put(arena, owner, wanted);
+        } else if (found) |slot| {
+            const i, const j = slot;
+            root.object.getPtr("hooks").?.object.getPtr("SessionStart").?.array.items[i].object.getPtr("hooks").?.array.items[j] = wanted;
+        } else {
+            const events = try root.object.getOrPutValue(arena, "hooks", .{ .object = .empty });
+            const groups = try events.value_ptr.object.getOrPutValue(arena, "SessionStart", .{ .array = .init(arena) });
+            try groups.value_ptr.array.append(.{ .object = group });
         },
         .remove => {
-            const i, const j = found orelse return error.SkillChanged;
             if (hook.named) {
                 _ = root.object.orderedRemove(owner);
             } else {
+                const i, const j = found orelse return error.SkillChanged;
                 const events = &root.object.getPtr("hooks").?.object;
                 const groups = &events.getPtr("SessionStart").?.array;
-                const entries = &groups.items[i].object.getPtr("hooks").?.array;
-                _ = entries.orderedRemove(j);
-                if (entries.items.len == 0) _ = groups.orderedRemove(i);
+                const commands = &groups.items[i].object.getPtr("hooks").?.array;
+                _ = commands.orderedRemove(j);
+                if (commands.items.len == 0) _ = groups.orderedRemove(i);
                 if (groups.items.len == 0) _ = events.orderedRemove("SessionStart");
                 if (events.count() == 0) _ = root.object.orderedRemove("hooks");
             }
@@ -483,7 +431,7 @@ fn configure(arena: mem.Allocator, io: Io, config: Dir, name: Str, hook: *const 
                 return state;
             }
         },
-        .replace, .conflict => unreachable,
+        .conflict => unreachable,
     }
     const text = try std.json.Stringify.valueAlloc(arena, root, .{ .whitespace = .indent_2 });
     var file = try config.createFileAtomic(io, name, .{ .replace = present, .permissions = permissions });
@@ -555,14 +503,12 @@ pub fn run(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
     var options: Options = .{ .root = root };
     options.project = args.remove("--project") != null;
     options.dry_run = args.remove("--dry-run") != null;
-    options.force = args.remove("--force") != null;
     options.hook = args.remove("--no-hook") == null;
     while (try args.option("--agent")) |name| {
         options.agents.insert(std.meta.stringToEnum(Agent, name) orelse return error.InvalidInput);
     }
     try args.done();
-    if ((root != null and !options.project) or (options.force and action != .setup) or
-        (options.dry_run and action == .status)) return error.InvalidInput;
+    if ((root != null and !options.project) or (options.dry_run and action == .status)) return error.InvalidInput;
 
     const report = try manage(init, std.meta.stringToEnum(Action, @tagName(action)).?, options);
     try out.render(init.arena.allocator(), report);

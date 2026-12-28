@@ -47,10 +47,15 @@ for config in .codex/hooks.json .claude/settings.json .agents/hooks.json; do
     jq -e '[.. | objects | .command? | strings | select(startswith("lorebin skill --hook"))] | length == 1' "$config" >/dev/null
 done
 printf 'My local edits\n' >>.agents/skills/lorebin/SKILL.md
-status=0
-setup >/dev/null 2>&1 || status=$?
-test "$status" = 4
-grep -Fxq 'My local edits' .agents/skills/lorebin/SKILL.md
+cp .claude/settings.json installed
+printf '%s\n' '{"model":"opus","hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"lorebin skill --hook","timeout":9}]}]}}' >.claude/settings.json
+cp .agents/hooks.json named
+printf '%s\n' '{"other":{},"lorebin":{"SessionStart":[]}}' >.agents/hooks.json
+setup >/dev/null
+cmp "$stub" .agents/skills/lorebin/SKILL.md
+jq -e --slurpfile installed installed '.model == "opus" and .hooks == $installed[0].hooks' .claude/settings.json >/dev/null
+jq -e --slurpfile named named '.other == {} and .lorebin == $named[0].lorebin' .agents/hooks.json >/dev/null
+rm installed named
 
 git init -q
 printf 'initial\n' >src/import.zig

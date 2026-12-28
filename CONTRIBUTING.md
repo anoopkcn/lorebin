@@ -137,7 +137,7 @@ Publishing requires a separate tag push. The tag must match the committed versio
 
 The website and documentation at [lorebin.io](https://lorebin.io) are the static files in `website/`. The [Pages workflow](.github/workflows/static.yml) publishes them on every push to `main`. The documentation in `website/docs/index.html` is written by hand for people who use Lorebin. It follows one example from start to finish. Detailed syntax belongs in `lorebin --help`.
 
-Edit `skills/lorebin/guide.md` to change the instructions that `lorebin skill` prints. Rebuild the CLI to test them. The installed `skills/lorebin/SKILL.md` tells agents when and how to load that guide. If you change the installed file, add the previous release's SHA-256 digest for that file to `previous_sha256` in `src/interfaces/cli/skill.zig` so setup can recognize unmodified copies.
+Edit `skills/lorebin/guide.md` to change the instructions that `lorebin skill` prints. Rebuild the CLI to test them. The installed `skills/lorebin/SKILL.md` tells agents when and how to load that guide.
 
 The site has a light and a dark theme. Colors in `website/style.css` are `light-dark()` pairs. The favicon follows the system theme instead of the switch on the page. If you change the logo, update both `website/assets/lorebin.svg` and `website/assets/lorebin-dark.svg`.
 

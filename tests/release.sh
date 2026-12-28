@@ -84,11 +84,7 @@ if test "$previous" = v0.18.1; then
     )
 fi
 git show "$previous:skills/lorebin/SKILL.md" >"$tmp/.agents/skills/lorebin/SKILL.md"
-if ! "$bin" --root "$tmp" skill --setup --project --agent codex; then
-    digest=$(shasum -a 256 "$tmp/.agents/skills/lorebin/SKILL.md" | cut -d ' ' -f 1)
-    echo "Setup cannot upgrade the skill from $previous. Add $digest to previous_sha256 in src/interfaces/cli/skill.zig" >&2
-    exit 1
-fi
+"$bin" --root "$tmp" skill --setup --project --agent codex
 cmp skills/lorebin/SKILL.md "$tmp/.agents/skills/lorebin/SKILL.md"
 
 echo previous > "$bin"

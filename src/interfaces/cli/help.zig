@@ -1153,15 +1153,14 @@ pub fn command(cmd: Command) Page {
             \\  lorebin doctor --since HEAD
         ),
         .skill => page("Read the bundled guide or manage the agent skill.", "skill", &.{
-            .{ "--setup", "Install or upgrade the skill for detected or selected agents" },
+            .{ "--setup", "Install or overwrite the skill for detected or selected agents" },
             .{ "--status", "Check installed files and hooks" },
-            .{ "--remove", "Remove unchanged skills and hooks installed by Lorebin" },
+            .{ "--remove", "Remove the skills and hooks installed by Lorebin" },
             .{ "--hook", "Print the session notice inside a Lorebin project" },
             .{ "--agent AGENT", "Select an agent (repeatable for installation)" },
             .{ "--project", "Use the project directory (required with --root)" },
             .{ "--no-hook", "Skip the session hook" },
             .{ "--dry-run", "Preview setup or removal without writing files" },
-            .{ "--force", "Replace a modified or unrecognized file during setup" },
         }, "Agents: " ++ choices(skill.Agent, ", ") ++ "\n\n" ++
             \\With no flags, print the guide bundled with this version of Lorebin.
             \\The installed skill tells agents to run 'lorebin skill' when they
