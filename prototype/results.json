@@ -1,0 +1,869 @@
+{
+  "metadata": {
+    "baseCommit": "37bb706f99a490cfe4e13299e9adbceb7e59337b",
+    "binaries": {
+      "lorebin": "482b69357c4f1dfcfb3d05c4f5d1b058e921f8d16c66044a093fcde3252fdf26",
+      "prototype": "05d15b336b099081b392514a99fffa6a55601375363f7c5300e9410a492467e3",
+      "previous": "b16653aeec67d1fa07cca1179689ce6e04832ad45fa4b6273cd432dd27b208cb"
+    },
+    "snapshot": "3394ea69dba5ff16936c764646b8b3e52f97a74b",
+    "node": "v26.15.1",
+    "platform": "darwin",
+    "arch": "arm64",
+    "cpu": "Apple M6",
+    "zig": "0.17.1",
+    "time": "2026-12-28T09:57:28.040Z"
+  },
+  "handoff": {
+    "context": {
+      "cases": 12,
+      "recovered": 12,
+      "correct": 12,
+      "failed": [],
+      "medianWriteCalls": 3,
+      "medianWriteMs": 20.14,
+      "medianCalls": 1,
+      "medianBytes": 1724,
+      "medianMs": 2.69,
+      "p95Ms": 3.01
+    },
+    "markdown": {
+      "cases": 12,
+      "recovered": 12,
+      "correct": 8,
+      "failed": [
+        "revised",
+        "conflicting",
+        "contrary",
+        "additional"
+      ],
+      "medianWriteCalls": 1,
+      "medianWriteMs": 0.08,
+      "medianCalls": 1,
+      "medianBytes": 364,
+      "medianMs": 0.05,
+      "p95Ms": 0.22
+    },
+    "markdown-updated": {
+      "cases": 12,
+      "recovered": 12,
+      "correct": 12,
+      "failed": [],
+      "medianWriteCalls": 1,
+      "medianWriteMs": 0.07,
+      "medianCalls": 1,
+      "medianBytes": 364,
+      "medianMs": 0.03,
+      "p95Ms": 0.04
+    },
+    "none": {
+      "cases": 12,
+      "recovered": 0,
+      "correct": 0,
+      "failed": [
+        "clean",
+        "unrelated",
+        "edited",
+        "deleted",
+        "driver",
+        "unknown",
+        "prerequisite",
+        "revised",
+        "conflicting",
+        "contrary",
+        "additional",
+        "elsewhere"
+      ],
+      "medianWriteCalls": 0,
+      "medianWriteMs": 0,
+      "medianCalls": 0,
+      "medianBytes": 0,
+      "medianMs": 0,
+      "p95Ms": 0
+    },
+    "previous": {
+      "cases": 12,
+      "recovered": 12,
+      "correct": 6,
+      "failed": [
+        "driver",
+        "unknown",
+        "revised",
+        "conflicting",
+        "contrary",
+        "additional"
+      ],
+      "medianWriteCalls": 3,
+      "medianWriteMs": 20.14,
+      "medianCalls": 1,
+      "medianBytes": 1206,
+      "medianMs": 2.03,
+      "p95Ms": 3.03
+    },
+    "previousExpanded": {
+      "cases": 12,
+      "recovered": 12,
+      "correct": 12,
+      "failed": [],
+      "medianWriteCalls": 3,
+      "medianWriteMs": 20.14,
+      "medianCalls": 4,
+      "medianBytes": 5519,
+      "medianMs": 7.26,
+      "p95Ms": 8
+    },
+    "prototype": {
+      "cases": 12,
+      "recovered": 12,
+      "correct": 12,
+      "failed": [],
+      "medianWriteCalls": 1,
+      "medianWriteMs": 2.3,
+      "medianCalls": 1,
+      "medianBytes": 1013,
+      "medianMs": 1.69,
+      "p95Ms": 1.9
+    }
+  },
+  "open": {
+    "linked": {
+      "brief": {
+        "questions": 66,
+        "complete": 52,
+        "missed": [
+          "clinic-06",
+          "clinic-10",
+          "clinic-13",
+          "clinic-16",
+          "clinic-22",
+          "player-01",
+          "player-07",
+          "player-12",
+          "player-14",
+          "player-16",
+          "player-18",
+          "warehouse-02",
+          "warehouse-04",
+          "warehouse-06"
+        ],
+        "byKind": {
+          "why": [
+            13,
+            18
+          ],
+          "affects": [
+            15,
+            18
+          ],
+          "result": [
+            8,
+            12
+          ],
+          "single": [
+            16,
+            18
+          ]
+        },
+        "extraRecords": 211,
+        "warnedOnComplete": 6,
+        "negatives": 6,
+        "quiet": 0,
+        "warnedOrQuiet": 6,
+        "medianCalls": 1,
+        "medianBytes": 4539,
+        "medianMs": 2.62,
+        "p95Ms": 2.88
+      },
+      "context": {
+        "questions": 66,
+        "complete": 52,
+        "missed": [
+          "clinic-06",
+          "clinic-10",
+          "clinic-13",
+          "clinic-16",
+          "clinic-22",
+          "player-01",
+          "player-07",
+          "player-12",
+          "player-14",
+          "player-16",
+          "player-18",
+          "warehouse-02",
+          "warehouse-04",
+          "warehouse-06"
+        ],
+        "byKind": {
+          "why": [
+            13,
+            18
+          ],
+          "affects": [
+            15,
+            18
+          ],
+          "result": [
+            8,
+            12
+          ],
+          "single": [
+            16,
+            18
+          ]
+        },
+        "extraRecords": 211,
+        "warnedOnComplete": 6,
+        "negatives": 6,
+        "quiet": 0,
+        "warnedOrQuiet": 6,
+        "medianCalls": 1,
+        "medianBytes": 5273,
+        "medianMs": 2.49,
+        "p95Ms": 2.74
+      },
+      "current": {
+        "questions": 66,
+        "complete": 52,
+        "missed": [
+          "clinic-06",
+          "clinic-10",
+          "clinic-13",
+          "clinic-16",
+          "clinic-22",
+          "player-01",
+          "player-07",
+          "player-12",
+          "player-14",
+          "player-16",
+          "player-18",
+          "warehouse-02",
+          "warehouse-04",
+          "warehouse-06"
+        ],
+        "byKind": {
+          "why": [
+            13,
+            18
+          ],
+          "affects": [
+            15,
+            18
+          ],
+          "result": [
+            8,
+            12
+          ],
+          "single": [
+            16,
+            18
+          ]
+        },
+        "extraRecords": 211,
+        "warnedOnComplete": 6,
+        "negatives": 6,
+        "quiet": 0,
+        "warnedOrQuiet": 6,
+        "medianCalls": 1,
+        "medianBytes": 5188,
+        "medianMs": 2.54,
+        "p95Ms": 2.92
+      },
+      "prototype": {
+        "questions": 66,
+        "complete": 48,
+        "missed": [
+          "clinic-02",
+          "clinic-06",
+          "clinic-09",
+          "clinic-10",
+          "clinic-12",
+          "clinic-13",
+          "clinic-16",
+          "clinic-22",
+          "player-01",
+          "player-02",
+          "player-04",
+          "player-07",
+          "player-11",
+          "player-12",
+          "player-18",
+          "warehouse-02",
+          "warehouse-04",
+          "warehouse-11"
+        ],
+        "byKind": {
+          "why": [
+            11,
+            18
+          ],
+          "affects": [
+            11,
+            18
+          ],
+          "result": [
+            10,
+            12
+          ],
+          "single": [
+            16,
+            18
+          ]
+        },
+        "extraRecords": 214,
+        "warnedOnComplete": 40,
+        "negatives": 6,
+        "quiet": 0,
+        "warnedOrQuiet": 6,
+        "medianCalls": 1,
+        "medianBytes": 2346,
+        "medianMs": 1.97,
+        "p95Ms": 2.18
+      },
+      "sparse": {
+        "questions": 66,
+        "complete": 43,
+        "missed": [
+          "clinic-02",
+          "clinic-04",
+          "clinic-06",
+          "clinic-09",
+          "clinic-10",
+          "clinic-16",
+          "clinic-22",
+          "player-01",
+          "player-02",
+          "player-04",
+          "player-05",
+          "player-07",
+          "player-11",
+          "player-12",
+          "player-14",
+          "player-16",
+          "player-18",
+          "warehouse-02",
+          "warehouse-08",
+          "warehouse-09",
+          "warehouse-10",
+          "warehouse-11",
+          "warehouse-16"
+        ],
+        "byKind": {
+          "why": [
+            10,
+            18
+          ],
+          "affects": [
+            9,
+            18
+          ],
+          "result": [
+            8,
+            12
+          ],
+          "single": [
+            16,
+            18
+          ]
+        },
+        "extraRecords": 206,
+        "warnedOnComplete": 35,
+        "negatives": 6,
+        "quiet": 0,
+        "warnedOrQuiet": 6,
+        "medianCalls": 1,
+        "medianBytes": 2314,
+        "medianMs": 1.91,
+        "p95Ms": 2.16
+      },
+      "paired": {
+        "currentOnly": [
+          "clinic-02",
+          "clinic-09",
+          "clinic-12",
+          "player-02",
+          "player-04",
+          "player-11",
+          "warehouse-11"
+        ],
+        "prototypeOnly": [
+          "player-14",
+          "player-16",
+          "warehouse-06"
+        ],
+        "bothMissed": [
+          "clinic-06",
+          "clinic-10",
+          "clinic-13",
+          "clinic-16",
+          "clinic-22",
+          "player-01",
+          "player-07",
+          "player-12",
+          "player-18",
+          "warehouse-02",
+          "warehouse-04"
+        ]
+      }
+    },
+    "project": {
+      "brief": {
+        "questions": 18,
+        "complete": 14,
+        "missed": [
+          "project-07",
+          "project-11",
+          "project-21",
+          "project-25"
+        ],
+        "correctRecord": 17,
+        "correctFirst": 9,
+        "warnedOnComplete": 0,
+        "negatives": 12,
+        "quiet": 4,
+        "warnedOrQuiet": 12,
+        "medianCalls": 1,
+        "medianBytes": 5681,
+        "medianMs": 7.82,
+        "p95Ms": 9.59
+      },
+      "context": {
+        "questions": 18,
+        "complete": 16,
+        "missed": [
+          "project-11",
+          "project-21"
+        ],
+        "correctRecord": 17,
+        "correctFirst": 9,
+        "warnedOnComplete": 0,
+        "negatives": 12,
+        "quiet": 4,
+        "warnedOrQuiet": 12,
+        "medianCalls": 1,
+        "medianBytes": 6578,
+        "medianMs": 7.2,
+        "p95Ms": 8.97
+      },
+      "current": {
+        "questions": 18,
+        "complete": 16,
+        "missed": [
+          "project-11",
+          "project-21"
+        ],
+        "correctRecord": 17,
+        "correctFirst": 9,
+        "warnedOnComplete": 0,
+        "negatives": 12,
+        "quiet": 4,
+        "warnedOrQuiet": 12,
+        "medianCalls": 1,
+        "medianBytes": 6493,
+        "medianMs": 7.41,
+        "p95Ms": 8.67
+      },
+      "prototype": {
+        "questions": 18,
+        "complete": 14,
+        "missed": [
+          "project-11",
+          "project-13",
+          "project-21",
+          "project-23"
+        ],
+        "correctRecord": 16,
+        "correctFirst": 11,
+        "warnedOnComplete": 2,
+        "negatives": 12,
+        "quiet": 0,
+        "warnedOrQuiet": 12,
+        "medianCalls": 1,
+        "medianBytes": 3021,
+        "medianMs": 2.56,
+        "p95Ms": 2.82
+      },
+      "paired": {
+        "currentOnly": [
+          "project-13",
+          "project-23"
+        ],
+        "prototypeOnly": [],
+        "bothMissed": [
+          "project-11",
+          "project-21"
+        ]
+      }
+    }
+  },
+  "held": {
+    "linked": {
+      "brief": {
+        "questions": 44,
+        "complete": 34,
+        "missed": [
+          "game-06",
+          "game-14",
+          "game-16",
+          "payroll-01",
+          "payroll-02",
+          "payroll-05",
+          "payroll-06",
+          "payroll-08",
+          "payroll-13",
+          "payroll-16"
+        ],
+        "byKind": {
+          "why": [
+            7,
+            12
+          ],
+          "affects": [
+            11,
+            12
+          ],
+          "result": [
+            4,
+            8
+          ],
+          "single": [
+            12,
+            12
+          ]
+        },
+        "extraRecords": 133,
+        "warnedOnComplete": 2,
+        "negatives": 4,
+        "quiet": 0,
+        "warnedOrQuiet": 1,
+        "medianCalls": 1,
+        "medianBytes": 4570,
+        "medianMs": 2.57,
+        "p95Ms": 2.81
+      },
+      "context": {
+        "questions": 44,
+        "complete": 34,
+        "missed": [
+          "game-06",
+          "game-14",
+          "game-16",
+          "payroll-01",
+          "payroll-02",
+          "payroll-05",
+          "payroll-06",
+          "payroll-08",
+          "payroll-13",
+          "payroll-16"
+        ],
+        "byKind": {
+          "why": [
+            7,
+            12
+          ],
+          "affects": [
+            11,
+            12
+          ],
+          "result": [
+            4,
+            8
+          ],
+          "single": [
+            12,
+            12
+          ]
+        },
+        "extraRecords": 133,
+        "warnedOnComplete": 2,
+        "negatives": 4,
+        "quiet": 0,
+        "warnedOrQuiet": 1,
+        "medianCalls": 1,
+        "medianBytes": 5316,
+        "medianMs": 2.45,
+        "p95Ms": 2.67
+      },
+      "current": {
+        "questions": 44,
+        "complete": 34,
+        "missed": [
+          "game-06",
+          "game-14",
+          "game-16",
+          "payroll-01",
+          "payroll-02",
+          "payroll-05",
+          "payroll-06",
+          "payroll-08",
+          "payroll-13",
+          "payroll-16"
+        ],
+        "byKind": {
+          "why": [
+            7,
+            12
+          ],
+          "affects": [
+            11,
+            12
+          ],
+          "result": [
+            4,
+            8
+          ],
+          "single": [
+            12,
+            12
+          ]
+        },
+        "extraRecords": 133,
+        "warnedOnComplete": 2,
+        "negatives": 4,
+        "quiet": 0,
+        "warnedOrQuiet": 1,
+        "medianCalls": 1,
+        "medianBytes": 5231,
+        "medianMs": 2.47,
+        "p95Ms": 2.71
+      },
+      "prototype": {
+        "questions": 44,
+        "complete": 31,
+        "missed": [
+          "game-04",
+          "game-06",
+          "game-07",
+          "game-16",
+          "payroll-01",
+          "payroll-02",
+          "payroll-03",
+          "payroll-04",
+          "payroll-05",
+          "payroll-06",
+          "payroll-07",
+          "payroll-08",
+          "payroll-16"
+        ],
+        "byKind": {
+          "why": [
+            4,
+            12
+          ],
+          "affects": [
+            9,
+            12
+          ],
+          "result": [
+            6,
+            8
+          ],
+          "single": [
+            12,
+            12
+          ]
+        },
+        "extraRecords": 129,
+        "warnedOnComplete": 27,
+        "negatives": 4,
+        "quiet": 0,
+        "warnedOrQuiet": 4,
+        "medianCalls": 1,
+        "medianBytes": 2375,
+        "medianMs": 1.97,
+        "p95Ms": 2.12
+      },
+      "sparse": {
+        "questions": 44,
+        "complete": 28,
+        "missed": [
+          "game-01",
+          "game-02",
+          "game-06",
+          "game-07",
+          "game-09",
+          "game-14",
+          "game-16",
+          "payroll-01",
+          "payroll-02",
+          "payroll-03",
+          "payroll-05",
+          "payroll-06",
+          "payroll-07",
+          "payroll-08",
+          "payroll-13",
+          "payroll-16"
+        ],
+        "byKind": {
+          "why": [
+            4,
+            12
+          ],
+          "affects": [
+            8,
+            12
+          ],
+          "result": [
+            4,
+            8
+          ],
+          "single": [
+            12,
+            12
+          ]
+        },
+        "extraRecords": 125,
+        "warnedOnComplete": 24,
+        "negatives": 4,
+        "quiet": 0,
+        "warnedOrQuiet": 4,
+        "medianCalls": 1,
+        "medianBytes": 2355,
+        "medianMs": 1.92,
+        "p95Ms": 2.09
+      },
+      "paired": {
+        "currentOnly": [
+          "game-04",
+          "game-07",
+          "payroll-03",
+          "payroll-04",
+          "payroll-07"
+        ],
+        "prototypeOnly": [
+          "game-14",
+          "payroll-13"
+        ],
+        "bothMissed": [
+          "game-06",
+          "game-16",
+          "payroll-01",
+          "payroll-02",
+          "payroll-05",
+          "payroll-06",
+          "payroll-08",
+          "payroll-16"
+        ]
+      }
+    },
+    "project": {
+      "brief": {
+        "questions": 18,
+        "complete": 6,
+        "missed": [
+          "project-02",
+          "project-06",
+          "project-08",
+          "project-12",
+          "project-16",
+          "project-18",
+          "project-20",
+          "project-22",
+          "project-24",
+          "project-30",
+          "project-34",
+          "project-36"
+        ],
+        "correctRecord": 11,
+        "correctFirst": 7,
+        "warnedOnComplete": 0,
+        "negatives": 12,
+        "quiet": 2,
+        "warnedOrQuiet": 9,
+        "medianCalls": 1,
+        "medianBytes": 5516,
+        "medianMs": 7,
+        "p95Ms": 9.5
+      },
+      "context": {
+        "questions": 18,
+        "complete": 9,
+        "missed": [
+          "project-02",
+          "project-06",
+          "project-12",
+          "project-16",
+          "project-18",
+          "project-24",
+          "project-30",
+          "project-34",
+          "project-36"
+        ],
+        "correctRecord": 11,
+        "correctFirst": 7,
+        "warnedOnComplete": 0,
+        "negatives": 12,
+        "quiet": 2,
+        "warnedOrQuiet": 9,
+        "medianCalls": 1,
+        "medianBytes": 6454,
+        "medianMs": 6.77,
+        "p95Ms": 9.3
+      },
+      "current": {
+        "questions": 18,
+        "complete": 9,
+        "missed": [
+          "project-02",
+          "project-06",
+          "project-12",
+          "project-16",
+          "project-18",
+          "project-24",
+          "project-30",
+          "project-34",
+          "project-36"
+        ],
+        "correctRecord": 11,
+        "correctFirst": 7,
+        "warnedOnComplete": 0,
+        "negatives": 12,
+        "quiet": 2,
+        "warnedOrQuiet": 9,
+        "medianCalls": 1,
+        "medianBytes": 6369,
+        "medianMs": 7.23,
+        "p95Ms": 10.01
+      },
+      "prototype": {
+        "questions": 18,
+        "complete": 9,
+        "missed": [
+          "project-02",
+          "project-06",
+          "project-12",
+          "project-16",
+          "project-18",
+          "project-24",
+          "project-30",
+          "project-34",
+          "project-36"
+        ],
+        "correctRecord": 11,
+        "correctFirst": 8,
+        "warnedOnComplete": 5,
+        "negatives": 12,
+        "quiet": 1,
+        "warnedOrQuiet": 11,
+        "medianCalls": 1,
+        "medianBytes": 3026,
+        "medianMs": 2.74,
+        "p95Ms": 3.11
+      },
+      "paired": {
+        "currentOnly": [],
+        "prototypeOnly": [],
+        "bothMissed": [
+          "project-02",
+          "project-06",
+          "project-12",
+          "project-16",
+          "project-18",
+          "project-24",
+          "project-30",
+          "project-34",
+          "project-36"
+        ]
+      }
+    }
+  }
+}

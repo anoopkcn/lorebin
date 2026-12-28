@@ -7,6 +7,25 @@ pub fn build(b: *std.Build) void {
     const exe = addLorebin(b, library, target, optimize, false);
     b.installArtifact(exe);
 
+    const experiment = b.step("prototype", "Build both CLIs for the context comparison");
+    const prototype = b.createModule(.{
+        .root_source_file = b.path("prototype/main.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    const sqlite = addSqlite(b, prototype, target, optimize);
+    const helpers = b.createModule(.{
+        .root_source_file = b.path("src/storage/sqlite.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    helpers.addImport("sqlite", sqlite);
+    prototype.addImport("db", helpers);
+    const candidate = b.addExecutable(.{ .name = "lorebin-proto", .root_module = prototype });
+    for ([_]*std.Build.Step.Compile{ exe, candidate }) |binary| {
+        experiment.dependOn(&b.addInstallFileWithDir(binary.getEmittedBin(), .{ .custom = "prototype" }, binary.out_filename).step);
+    }
+
     const run = b.addRunArtifact(exe);
     run.addPassthruArgs();
     b.step("run", "Run Lorebin").dependOn(&run.step);
@@ -110,12 +129,6 @@ fn addLorebin(b: *std.Build, library: *std.Build.Module, target: std.Build.Resol
 }
 
 fn addLibrary(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, release: bool) *std.Build.Module {
-    const sqlite = b.dependency("sqlite", .{});
-    const bindings = b.addTranslateC(.{
-        .root_source_file = sqlite.path("sqlite3.h"),
-        .target = target,
-        .optimize = optimize,
-    });
     const config: std.Build.Module.CreateOptions = .{
         .root_source_file = b.path("src/lorebin.zig"),
         .target = target,
@@ -123,10 +136,21 @@ fn addLibrary(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bui
         .strip = if (release) true else null,
     };
     const mod = if (release) b.createModule(config) else b.addModule("lorebin", config);
-    mod.addImport("sqlite", bindings.createModule());
+    _ = addSqlite(b, mod, target, optimize);
+    return mod;
+}
+
+fn addSqlite(b: *std.Build, mod: *std.Build.Module, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
+    const sqlite = b.dependency("sqlite", .{});
+    const bindings = b.addTranslateC(.{
+        .root_source_file = sqlite.path("sqlite3.h"),
+        .target = target,
+        .optimize = optimize,
+    }).createModule();
+    mod.addImport("sqlite", bindings);
     mod.addCSourceFile(.{
         .file = sqlite.path("sqlite3.c"),
         .flags = &.{ "-DSQLITE_ENABLE_FTS5", "-DSQLITE_OMIT_LOAD_EXTENSION" },
     });
-    return mod;
+    return bindings;
 }
