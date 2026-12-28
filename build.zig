@@ -42,6 +42,7 @@ pub fn build(b: *std.Build) void {
         "tests/first-session.sh",
         "tests/memory.sh",
         "tests/graph.sh",
+        "tests/context.sh",
         "tests/relations.sh",
         "tests/checks.sh",
         "tests/doctor.sh",

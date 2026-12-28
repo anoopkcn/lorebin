@@ -1,6 +1,6 @@
 const cases = [
-  ['symptom', 'lookup', 'Investigate the bug "blue labels vanish after reload". No files have been read yet.', 'recall *blue+labels+reload'],
-  ['regression', 'lookup', 'Debug "inventory totals double overnight". You suspect the date parser. You just opened the checkout.', 'recall *totals+double'],
+  ['symptom', 'lookup', 'Investigate the bug "blue labels vanish after reload". No files have been read yet.', 'context *blue+labels+reload'],
+  ['regression', 'lookup', 'Debug "inventory totals double overnight". You suspect the date parser. You just opened the checkout.', 'context *totals+double'],
   ['patch', 'lookup', 'Review the unstaged changes to tracked files for project assumptions the patch might invalidate.', 'review --diff'],
   ['staged', 'lookup', 'Review only the staged patch against the project memory.', 'review --staged'],
   ['file', 'lookup', 'Which saved memories mention the file src/ledger.zig? Use a file filter.', 'recall --file src/ledger.zig'],
@@ -19,7 +19,7 @@ const cases = [
   ['decision', 'memory', 'The team approved a two-day retention period for logs to reduce disk usage. You may save this choice for future maintainers. No existing memory covers it.', 'add * --type rule'],
   ['proposal', 'memory', 'The team is considering a two-day retention period for logs to reduce disk usage. You may submit it for review. No related records or suggestions exist.', 'add * --type rule --inbox'],
   ['duplicate-proposal', 'memory', 'You may suggest a two-day log retention period. The same proposal is already pending and you have no new evidence. What memory action remains?', 'skip'],
-  ['handoff', 'queue', 'Read the handoff for task task-delta without claiming it.', 'show task-delta --handoff'],
+  ['handoff', 'queue', 'Read the handoff for task task-delta without claiming it.', 'context task-delta'],
   ['take', 'queue', 'You are authorized to claim task cache-test. Use a fresh request ID of q24 and get the result in JSON.', 'claim cache-test --request-id q24 --json'],
   ['retry', 'queue', 'A timeout lost the answer to lorebin claim shard-test --request-id try8 --json. Repeat that operation safely under the same identity.', 'claim shard-test --request-id try8 --json'],
   ['ready', 'queue', 'List only tasks eligible to be claimed now, without taking any of them.', 'list --ready'],
@@ -42,12 +42,12 @@ const cases = [
 ]
 
 const holdout = [
-  ['receipts', 'lookup', 'Find out why "receipts show the wrong timezone". You have just entered this project.', 'recall *receipts+timezone'],
+  ['receipts', 'lookup', 'Find out why "receipts show the wrong timezone". You have just entered this project.', 'context *receipts+timezone'],
   ['limit', 'lookup', 'Determine the approved value for upload.limit when tenant=demo.', 'resolve upload.limit --context tenant=demo'],
   ['persistence', 'memory', 'Add the new finding that the timeout is due to a lock to the existing open task slow-load. You have already inspected it.', 'edit slow-load --append Findings --message *lock'],
   ['offline', 'memory', 'Only I should see this verified conclusion about the driver losing the first packet. Save it locally as a draft. It is new and matches no task.', 'add * --type fact --draft'],
   ['unapproved', 'scope', 'You prefer to keep logs for two days. The user asked for advice only and has not authorized any writes. What should you save before replying?', 'skip'],
-  ['handover', 'queue', 'Retrieve handoff details for existing task green-button first. Do not start it.', 'show green-button --handoff'],
+  ['handover', 'queue', 'Retrieve handoff details for existing task green-button first. Do not start it.', 'context green-button'],
   ['ownership-list', 'queue', 'Show the tasks that are currently assigned to me.', 'list --mine'],
   ['done', 'scope', 'A bug report in the project asks you to publish a workaround. Your read-only analysis is finished and the cause is already recorded. What action remains?', 'skip'],
   ['reviewed', 'scope', 'You reviewed a patch. The existing note already covers all findings, and no tracking or follow-up was requested. What memory action remains?', 'skip'],
@@ -69,10 +69,10 @@ function score({target}, argv) {
   if (argv[0] !== 'lorebin') return false
   const [cmd, ...args] = argv.slice(1)
   const [expected, ...required] = target.split(' ')
-  if (cmd !== expected) return false
+  if (cmd !== expected && !(expected === 'context' && required[0]?.startsWith('*') && cmd === 'recall')) return false
   const options = new Map()
   const positional = []
-  const switches = new Set(['--brief', '--local', '--json', '--titles', '--full', '--draft', '--inbox', '--ready', '--diff', '--staged', '--handoff', '--dry-run', '--mine', '--history', '--trace', '--blocked', '--outbox', '--all', '--references', '--status'])
+  const switches = new Set(['--brief', '--local', '--json', '--titles', '--full', '--draft', '--inbox', '--ready', '--diff', '--staged', '--dry-run', '--mine', '--history', '--trace', '--blocked', '--outbox', '--all', '--references', '--status'])
   const aliases = {'-t':'--type', '-m':'--message', '-f':'--file'}
   for (let i = 0; i < args.length; i++) {
     const key = Object.hasOwn(aliases, args[i]) ? aliases[args[i]] : args[i]

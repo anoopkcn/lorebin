@@ -80,9 +80,9 @@ test "$(grep -Ec -- '--add-assumes|--remove-dependency|--infer-link|--explain|--
 grep -Fq '  verification: [--verified ' reference
 "$bin" --root missing list --help --json | jq -e '.result | contains("--reverse")' >/dev/null
 expect_error 2 search cache
-grep -Fq "lorebin recall QUERY" err
+grep -Fq "lorebin context QUERY" err
 expect_error 2 search --help
-grep -Fq "lorebin recall QUERY" err
+grep -Fq "lorebin context QUERY" err
 test "$(grep -Ec '^  search ' reference)" = 0
 grep -Fq -- '--broad' reference
 grep -Fq -- '--titles' reference
@@ -99,12 +99,12 @@ expect_error 2 --help --all --all
 "$bin" project --help | cmp - help
 test ! -e .lorebin
 expect_error 2 -x
-for command in add list show edit remove recall accept dismiss review timeline claim finish reopen resolve project policy serve sync doctor query skill completion; do
+for command in add list show edit remove context recall accept dismiss review timeline claim finish reopen resolve project policy serve sync doctor query skill completion; do
     "$bin" "$command" --help >help
     "$bin" --root missing "$command" --help --json | jq -j .result | cmp - help
     grep -q "lorebin $command" help
 done
-for view in brief full handoff history references explain; do
+for view in brief full history references trace; do
     "$bin" show "--$view" --help >help
     "$bin" --root missing show "--$view" --help | cmp - help
     "$bin" show "--$view" --help --json | jq -j .result | cmp - help

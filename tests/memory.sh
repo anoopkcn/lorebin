@@ -95,7 +95,6 @@ finding=$("$bin" add --type fact 'Third attempt recovered uploads' --slug yield 
     --scope 'During the December incident.' --evidence 'Counted replies in the export.' \
     --recheck 'Measure again after retry changes.' --verified now --input settings --dependency sender=1)
 reject 4 add --type fact 'Third attempt recovered uploads' --unique
-reject 2 show --handoff yield
 "$bin" show yield --full | grep -q '^- TYPE: fact$'
 "$bin" recall --file settings --dependency sender=1 --json | jq -e --arg id "$finding" '
     .result | (.empty_store | not) and .matches[0].record.id == $id and
@@ -156,14 +155,14 @@ work=$("$bin" add 'Retry investigation' --slug retry --requires "$prerequisite" 
 "$bin" edit retry --append Attempts --message 'Purging the cache failed.' >/dev/null
 "$bin" edit retry --append Findings --message 'Only timeouts reproduced.' >/dev/null
 "$bin" list --type task --json | jq -e --arg work "$work" 'any(.result[]; .id == $work)' >/dev/null
-"$bin" show --handoff retry --json | jq -e --arg prerequisite "$prerequisite" '
-    .result | .unresolved == [$prerequisite] and .attempts == "Purging the cache failed." and
-    .progress == "Only timeouts reproduced." and .next_step == "Replay a timeout."
+"$bin" context retry --json | jq -e --arg prerequisite "$prerequisite" '
+    .result | any(.issues[]; .kind == "blocked" and .detail == $prerequisite) and
+    (.work.checkpoint | .attempts == "Purging the cache failed." and
+    .progress == "Only timeouts reproduced." and .next == "Replay a timeout.")
 ' >/dev/null
-"$bin" show --handoff retry | grep -q 'Purging the cache failed.'
+"$bin" context retry | grep -q 'Purging the cache failed.'
 "$bin" finish "$("$bin" claim "$prerequisite")" >/dev/null
 "$bin" finish "$("$bin" claim retry)" >/dev/null
-reject 2 show --handoff retry
 "$bin" list --type task --json | jq -e --arg work "$work" 'all(.result[]; .id != $work)' >/dev/null
 
 probe='The earlier probe at 32 rejected 2007 rows.'

@@ -186,7 +186,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
     if (eq(first, "link")) return invalid("Use 'lorebin edit SOURCE --link TARGET' to connect two memories.", .{});
     if (eq(first, "unlink")) return invalid("Use 'lorebin edit SOURCE --unlink TARGET' to remove a link.", .{});
     if (eq(first, "draft")) return invalid("Use 'lorebin add DRAFT' to publish a draft or 'lorebin remove DRAFT' to discard it.", .{});
-    if (eq(first, "search")) return invalid("Use 'lorebin recall QUERY' to search project memories.", .{});
+    if (eq(first, "search")) return invalid("Use 'lorebin context QUERY' to search this checkout.", .{});
     args.topic = if (eq(first, "--version")) .version else commands.parse(first) orelse
         return invalid("Unknown command '{s}'. Run 'lorebin --help' to see commands.", .{first});
     if (args.topic != .version) args.verb = first;
@@ -222,7 +222,10 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             if (Project.isId(ref[2..])) args.topic = .{ .draft = .discard };
         },
         .list => args.topic = args.listCommand(),
-        .show => args.topic = .{ .show = try args.action(commands.Show, .item) },
+        .show => {
+            const view = try args.action(commands.Show, .item);
+            args.topic = .{ .show = if (view == .item and args.flagIndex("--follow") != null) .trace else view };
+        },
         .task => |action| if (action == .claim) {
             args.topic = .{ .task = switch (try args.action(enum { claim, renew, release }, .claim)) {
                 .claim => .claim,
@@ -265,6 +268,7 @@ fn run(init: std.process.Init, args: *Args, writer: *Io.Writer) !void {
             return if (out.json) out.result(script) else writer.writeAll(script);
         },
         .recall => return queries.runRecall(init, args, root, out),
+        .context => return @import("context.zig").run(init, args, root, out),
         .show => return browse.runShow(init, args, root, out),
         .project => return work.runProject(init, args, root, out),
         .task => return work.runSession(init, args, root, out),

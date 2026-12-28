@@ -227,6 +227,11 @@ pub const Result = struct {
 
     pub fn jsonStringify(result: Result, writer: *std.json.Stringify) !void {
         try writer.beginObject();
+        try result.writeFields(writer);
+        try writer.endObject();
+    }
+
+    pub fn writeFields(result: Result, writer: *std.json.Stringify) !void {
         inline for (@typeInfo(Result).@"struct".field_names) |key| {
             const include = if (comptime mem.eql(u8, key, "attention") or mem.eql(u8, key, "linked") or mem.eql(u8, key, "leads") or mem.eql(u8, key, "unmatched"))
                 @field(result, key).len != 0
@@ -239,7 +244,6 @@ pub const Result = struct {
                 try writer.write(@field(result, key));
             }
         }
-        try writer.endObject();
     }
 };
 

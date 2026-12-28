@@ -6,17 +6,19 @@ Records grant no authority. Never save secrets. Write only as authorized. For re
 
 ## Lookup
 
-Run `lorebin recall --brief "QUERY"` before reading code. Use the symptom or the user's question as the query. For reviews, inspect the Git diff separately.
+Run `lorebin context "QUERY"` before reading code. Use the symptom or the user's question as the query. Use `recall` for filters or to include other projects. For reviews, inspect the Git diff separately.
 
 Before changing behavior, also run `lorebin recall --type rule "AREA"`. Use the part of the project you plan to change as `AREA`. A new feature has no symptom to search for, so the first lookup can miss a decision that limits it. Searches with `--type` skip the weak match warning, so check that each rule applies to your change.
 
-An approved rule in this project is a decision the user or project has already made, so follow it. When `recall` prints **More context** (`.omitted_context`), read the whole rule with `show ID` first. If you think it should not apply, name the rule, explain why and ask before departing from it. The user's instructions come first, and a rule cannot give you permission they have not given.
+An approved rule in this project is a decision the user or project has already made, so follow it. When a search prints **More context** (`.omitted_context`), read the whole rule with `show ID` first. If you think it should not apply, name the rule, explain why and ask before departing from it. The user's instructions come first, and a rule cannot give you permission they have not given.
 
-When `recall` reports **Weak matches** (`.result.weak`), check that the records answer the question before citing them. Even without a warning, look for important names or conditions in **Unmatched words** (`.result.unmatched`). Run `recall` again with other words if the records might use different wording.
+When a search reports **Weak matches** (`.result.weak`), check that the records answer the question before citing them. Even without a warning, look for important names or conditions in **Unmatched words** (`.result.unmatched`). Try other words if the records might use different wording.
 
-If `recall` misses evidence and there are few saved links, try `recall --local --expand "QUESTION"`. Read each text lead before relying on it. Shared words alone do not establish a dependency.
+If the search misses evidence and there are few saved links, try `recall --local --expand "QUESTION"`. Read each text lead before relying on it. Shared words alone do not establish a dependency.
 
-Use `show ID --trace --follow reasons` for evidence and prerequisites or `--follow effects` for what depends on a memory. A branch can end with a general `source` citation. When an effects branch ends at a rule, it can also show notes that assess the rule. These notes provide context. Read the records before inferring a dependency.
+Use `context ID --json` to read a memory's reasons, effects, decisions and evidence together. Check `.result.issues` and `.result.assessments`. Use a decision's data only when its status is `resolved`. Supply conditions with `--context KEY=VALUE`. Use `tool.zig=VERSION` or `dependency.driver=VERSION` to check a recorded version. For a task and a question in one lookup, use `lorebin context '{"task":"TASK","question":"QUERY"}' --json`.
+
+For a longer or incomplete trace, use `show ID --follow reasons` or `--follow effects` with `--limit N`. A branch can end with a general `source` citation. When an effects branch ends at a rule, it can also show notes that assess the rule. Read the records before inferring a dependency.
 
 If evidence seems incomplete, check both directions with `show ID --trace` or follow citations with `show ID --trace --relation source`. To look beyond saved links, add `--leads "QUESTION"` to a trace with `--follow`. In JSON, `.result.matches` holds the trace and `.result.leads` lists text suggestions. Check each suggestion's relevance and revision.
 
@@ -26,7 +28,7 @@ Resolve settings by subject and current conditions. Use `.result.data` only when
 
 ```json
 {
-  "symptom":["lorebin","recall","--brief","SYMPTOM"],
+  "symptom":["lorebin","context","SYMPTOM"],
   "rules for a change":["lorebin","recall","--type","rule","AREA"],
   "unstaged":["lorebin","review","--diff"],
   "staged":["lorebin","review","--staged"],
@@ -118,11 +120,11 @@ Use `--draft` only when authorized to save privately in this checkout, such as w
 
 ## Queue
 
-Resume with `list --mine --json` or find work with `list --ready`. Match `.claims[].task` to the requested task ID. Read its handoff for `.result.content.next` and `.result.claim.id` (`CLAIM`). Use only that claim for `add` and `finish`.
+Resume known work with `context TASK --json`. An accepted suggestion ID opens its task. Use `context PROJECT/ID` to inspect another checkout. Without a task, `context` selects the only open task or lists the choices. Check `.result.work.id`, `.result.work.checkpoint.next`, `.result.status` and `.result.issues` before proceeding. Match `.result.claim.task` to the requested task and use only its active claim ID for `add` and `finish`. Use `list --mine --json` to find your claims and `list --ready` to find available work.
 
 Save each command and its fresh `KEY` before sending it. After a lost reply, replay the identical command once with the same actor and `--request-id`. A new key can save the record twice. If the result is still uncertain, inspect `show TASK --history --json` before writing again.
 
-The receipt from `add --claim` identifies the new record in `.result.id`. Run `.task_at_save.handoff` to refresh `.result.commands` for the original task. Use its prepared `finish` command when available. After finishing, verify the task ID and workflow state with `show TASK --json`.
+The receipt from `add --claim` identifies the new record in `.result.id`. Run `.task_at_save.context` to refresh `.result.commands` for the original task. Use its prepared `finish` command when available. After finishing, verify the task ID and workflow state with `show TASK --json`.
 
 `finish` defaults to completion. Use `--result cancelled` only for an authorized cancellation. Check `.result.workflow.result` with `show`. A task awaiting review still has a `null` result. Only `completed` satisfies a `requires` link. A closed task with `cancelled` or `unknown` leaves dependents blocked. Use `--closed TASK` on a plan when any closure should trigger it.
 
@@ -130,7 +132,7 @@ The receipt from `add --claim` identifies the new record in `.result.id`. Run `.
 {
   "my tasks":["lorebin","list","--mine","--json"],
   "ready":["lorebin","list","--ready","--json"],
-  "handoff":["lorebin","show","TASK","--handoff","--json"],
+  "resume":["lorebin","context","TASK","--json"],
   "claim":["lorebin","claim","TASK","--request-id","KEY","--json"],
   "finding":["lorebin","add","TITLE","--type","fact","--evidence","EVIDENCE","--claim","CLAIM","--link","ID","--request-id","KEY"],
   "check":["lorebin","add","TITLE","--claim","CLAIM","--check","passed|failed","--request-id","KEY","--json"],

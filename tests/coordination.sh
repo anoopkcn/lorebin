@@ -183,7 +183,6 @@ test "$other" = "$(local_bin list --ready --quiet)"
 rev=$(local_bin show "$t" --history --json | jq -er '.result[1].revision')
 local_bin show "$t" --revision "$rev" --format markdown | grep -q 'STATUS: OPEN'
 reject 2 local_bin show "$active" --revision "$rev"
-reject 2 local_bin show --handoff "$t" --quiet
 reject 3 local_bin show "$t" --revision missing
 reject 2 local_bin edit "$t" --reopen
 reject 2 local_bin reopen "$t" --title "Unexpected change"

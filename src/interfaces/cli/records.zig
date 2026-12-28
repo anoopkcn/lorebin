@@ -403,7 +403,7 @@ pub fn createEntry(init: std.process.Init, args: *Args, project: Project, out: O
                 .status = "OPEN",
                 .revision = held.revision,
                 .claim_id = held.id,
-                .handoff = [_]Str{ "lorebin", "show", held.task, "--handoff", "--json" },
+                .context = [_]Str{ "lorebin", "context", held.task, "--json" },
             },
         });
     }

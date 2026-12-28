@@ -345,6 +345,20 @@ pub const TaskSummary = struct {
     attempts: ?Str = null,
 };
 
+pub fn description(record: Record, arena: mem.Allocator) !Str {
+    var summary: Str = "";
+    for (record.sections) |section| {
+        if (try @import("Check.zig").Check.fromSection(arena, section) != null) continue;
+        const heading = section.baseHeading();
+        if (record.summary.type == .rule and (std.ascii.eqlIgnoreCase(heading, "Recheck") or std.ascii.eqlIgnoreCase(heading, "Rationale"))) continue;
+        var paragraphs = section.paragraphs();
+        const text = paragraphs.next() orelse continue;
+        if (summary.len == 0) summary = text;
+        if (std.ascii.eqlIgnoreCase(heading, "Rule") or std.ascii.eqlIgnoreCase(heading, "Findings")) summary = text;
+    }
+    return summary;
+}
+
 pub fn taskSummary(record: Record) TaskSummary {
     var preamble = record.sections[0].paragraphs();
     var work: TaskSummary = .{ .objective = preamble.next() };
@@ -356,8 +370,9 @@ pub fn taskSummary(record: Record) TaskSummary {
             &work.next
         else if (std.ascii.eqlIgnoreCase(heading, "Verification"))
             &work.verification
+        else if (std.ascii.eqlIgnoreCase(heading, "Attempts"))
+            &work.attempts
         else if (std.ascii.eqlIgnoreCase(heading, "Progress") or
-            std.ascii.eqlIgnoreCase(heading, "Attempts") or
             std.ascii.eqlIgnoreCase(heading, "Findings") or
             std.ascii.eqlIgnoreCase(heading, "Resolution"))
             &work.progress
@@ -366,7 +381,6 @@ pub fn taskSummary(record: Record) TaskSummary {
         const text = record.sectionBody(i);
         if (text.len == 0) continue;
         slot.* = text;
-        if (std.ascii.eqlIgnoreCase(heading, "Attempts")) work.attempts = text;
     }
     return work;
 }

@@ -136,8 +136,8 @@ test('only the focused trace uses the given question type to choose a direction'
   const limits = ['--depth', '5', '--limit', '200']
   assert.deepEqual(commands, [
     ['show', 'rule', '--trace', ...limits],
-    ['show', 'rule', '--trace', '--follow', 'reasons', ...limits],
-    ['show', 'rule', '--trace', '--follow', 'effects', ...limits],
+    ['show', 'rule', '--follow', 'reasons', ...limits],
+    ['show', 'rule', '--follow', 'effects', ...limits],
     ['show', 'rule']
   ])
 })

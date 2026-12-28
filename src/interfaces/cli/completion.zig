@@ -247,12 +247,13 @@ const Line = struct {
             if (mem.startsWith(u8, word, "--")) {
                 const value = if (flags.map.get(word)) |flag| flag.value else null;
                 try line.used.put(arena, word, "");
-                if (value == null) {
-                    if (line.topic) |topic| for (help.extras(topic)) |extra| if (eq(extra.flag, word)) {
+                const mode = if (eq(word, "--follow")) "--trace" else if (value == null) word else null;
+                if (mode) |flag| {
+                    if (line.topic) |topic| for (help.extras(topic)) |extra| if (eq(extra.flag, flag)) {
                         view = extra;
                     };
-                    continue;
                 }
+                if (value == null) continue;
                 i += 1;
                 if (i == line.words.len) return line.values(init, word, value.?);
                 try line.used.put(arena, word, line.words[i]);
@@ -277,6 +278,7 @@ const Line = struct {
             if (view) |extra| {
                 try visible.addPage(arena, extra.page);
                 _ = visible.map.orderedRemove(extra.flag);
+                if (line.has("--follow")) _ = visible.map.orderedRemove("--follow");
             } else try visible.addTopic(arena, topic);
             return visible.candidates(arena);
         }
@@ -349,7 +351,7 @@ const Line = struct {
         if (topic == .help and line.args.items.len == 0) return line.topics();
         if (line.args.items.len != 0 and topic != .sync) return .{};
         switch (topic) {
-            .show, .edit, .remove, .timeline, .sync, .resolve, .task => {},
+            .show, .context, .edit, .remove, .timeline, .sync, .resolve, .task => {},
             .suggestion => if (line.has("--automatic")) return .{},
             .review => for ([_]Str{ "--diff", "--staged", "--commit" }) |flag| if (line.has(flag)) return .{},
             .add => if (!mem.startsWith(u8, line.word.text, "d-")) return .{},
@@ -368,7 +370,7 @@ const Line = struct {
                 try lookup.drafts();
                 try lookup.records(.{});
             },
-            .timeline => try lookup.records(.{}),
+            .timeline, .context => try lookup.records(.{}),
             .sync => {
                 lookup.slugs = false;
                 try lookup.records(.{});

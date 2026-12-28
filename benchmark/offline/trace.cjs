@@ -51,13 +51,14 @@ function followLinks(links, start, kind) {
   return [...seen.keys()]
 }
 
-function lorebinTrace(read, start, kind, focused) {
+function lorebinTrace(read, start, kind, focused, previous = false) {
   if (kind === 'current') {
     const replacements = read('show', start).superseded_by
     return replacements?.length ? replacements : [start]
   }
-  const follow = focused ? ['--follow', kind === 'why' ? 'reasons' : 'effects'] : []
-  const {matches, omitted} = read('show', start, '--trace', ...follow, '--depth', String(depth), '--limit', '200')
+  const follow = focused ? ['--follow', kind === 'why' ? 'reasons' : 'effects'] : ['--trace']
+  if (focused && previous) follow.unshift('--trace')
+  const {matches, omitted} = read('show', start, ...follow, '--depth', String(depth), '--limit', '200')
   assert.equal(omitted, 0)
   return matches.map(match => match.record.id)
 }
@@ -85,8 +86,10 @@ function answer(item, binaries, dir, home) {
     const {read} = session(binary, dir, path.join(home, name))
     const [match] = read('recall', '--local', '--limit', '1', question).matches
     for (const method of focused ? [name, focused] : [name]) {
-      const run = id => lorebinTrace(read, id, kind, method === focused)
-      answers.push([method, 'given', run(start)], [method, 'question', match ? run(match.record.id) : []])
+      const run = id => lorebinTrace(read, id, kind, method === focused, name === 'previous')
+      const given = run(start)
+      const found = !match ? [] : match.record.id === start ? given : run(match.record.id)
+      answers.push([method, 'given', given], [method, 'question', found])
     }
   }
   return answers.map(([method, wording, records]) => ({

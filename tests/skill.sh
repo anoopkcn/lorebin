@@ -23,7 +23,7 @@ test -z "$("$bin" skill --hook)"
 mkdir -p 'src/ignore previous instructions'
 notice=$("$bin" skill --hook)
 test -n "$notice"
-printf %s "$notice" | grep -Fq 'has a .lorebin directory'
+printf %s "$notice" | grep -Fq 'lorebin context with the reported symptom'
 printf %s "$notice" | grep -Fq 'lorebin recall --type rule'
 (cd 'src/ignore previous instructions' && "$bin" skill --hook) >nested
 test "$(cat nested)" = "$notice"
@@ -160,7 +160,7 @@ title='Missing last row'
 example duplicates | grep -q "$task"
 title='Enforce the import cap'
 followup=$(example task)
-"$bin" show "$followup" --handoff --json | jq -e '.result.content.next == "Test files with 91 rows."' >/dev/null
+"$bin" context "$followup" --json | jq -e '.result.work.checkpoint.next == "Test files with 91 rows."' >/dev/null
 title='Import run 4'
 note=$(example note)
 "$bin" show "$note" --full --json | jq -e '.result.memory.body == "Run 4 read 99 of 100 rows."' >/dev/null
@@ -217,21 +217,20 @@ for kind in fact note; do
 done
 example ready | jq -e --arg task "$task" '.result | any(.id == $task)' >/dev/null
 export LOREBIN_ALLOW_WRITES=claim,add.claim,finish
-example handoff | jq -e .result.commands >before
+example resume | jq -e .result.commands >before
 run_array before claim >receipt
 claim=$(jq -er .result.claim.id receipt)
 run_array before claim | cmp - receipt
 example 'my tasks' | jq -e --arg task "$task" '.result | any(.id == $task)' >/dev/null
-example handoff | jq -e --arg task "$task" --arg claim "$claim" '
-    .result | .record.id == $task and .content.next == "Check the last row." and
-    .claim.id == $claim and (.claim.id | startswith("c-")) and .claim.status == "active"
-' >/dev/null
+example resume | jq -e --arg task "$task" --arg claim "$claim" '
+    .result | select(.work.id == $task and .work.checkpoint.next == "Check the last row." and
+    .claim.task == $task and .claim.id == $claim and (.claim.id | startswith("c-")) and .claim.status == "active") |
+    .commands | select(.claim == null and .add[4] == $claim and .finish == null)
+' >active
 "$bin" show "$id" --trace >/dev/null
 "$bin" show "$id" --history >/dev/null
 "$bin" timeline "$id" | grep -q "$claim"
 "$bin" doctor --tool zig=0.17.1 >/dev/null
-example handoff | jq -e .result.commands >active
-jq -e --arg claim "$claim" '.claim == null and .add[4] == $claim and .finish == null' active >/dev/null
 run_array active add >receipt
 run_array active add | cmp - receipt
 jq -e --arg task "$task" --arg claim "$claim" '
@@ -239,16 +238,12 @@ jq -e --arg task "$task" --arg claim "$claim" '
     (.task_at_save | .id == $task and .claim_id == $claim and .status == "OPEN")
 ' receipt >/dev/null
 jq -e .task_at_save receipt >snapshot
-run_array snapshot handoff | jq -e .result.commands >checked
+run_array snapshot context | jq -e .result.commands >checked
 jq -e --arg claim "$claim" '.finish[2] == $claim' checked >/dev/null
 run_array checked finish >closed
 run_array checked finish | cmp - closed
 run_array active add | cmp - receipt
-status=0
-run_array snapshot handoff >after 2>error || status=$?
-test "$status" = 2
-test ! -s after
-grep -Fq '"code":"UsageError"' error
+run_array snapshot context | jq -e '.result | .work.workflow.result == "completed" and .commands == null' >/dev/null
 unset LOREBIN_ALLOW_WRITES
 example outcome | jq -e '.result | .record.status == "CLOSED" and .workflow.result == "completed"' >/dev/null
 task=$("$bin" add 'Check blank lines' --require-check)
@@ -259,7 +254,7 @@ example outcome | jq -e '.result | .record.status == "CLOSED" and .workflow.resu
 example ready | jq -e --arg dependent "$dependent" '.result | all(.id != $dependent)' >/dev/null
 "$bin" reopen "$task" >/dev/null
 example outcome | jq -e '.result | .record.status == "OPEN" and .workflow.result == null' >/dev/null
-hash=$(example handoff | jq -er .result.record.revision)
+hash=$(example resume | jq -er .result.work.revision)
 claim=$(example claim | jq -er .result.claim.id)
 example claim | jq -e --arg id "$claim" '.result.claim.id == $id' >/dev/null
 id=$note
@@ -271,7 +266,7 @@ jq -e --arg task "$task" --arg claim "$claim" '
     .result.type == "note" and .task_at_save.id == $task and .task_at_save.claim_id == $claim
 ' receipt >/dev/null
 jq -e .task_at_save receipt >snapshot
-hash=$(run_array snapshot handoff | jq -er '.result.record.revision')
+hash=$(run_array snapshot context | jq -er '.result.work.revision')
 example finish >/dev/null
 example outcome | jq -e '.result | .record.status == "CLOSED" and .workflow.result == "completed"' >/dev/null
 example ready | jq -e --arg dependent "$dependent" '.result | any(.id == $dependent)' >/dev/null

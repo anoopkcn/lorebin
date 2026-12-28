@@ -52,7 +52,7 @@ node benchmark/workflows/run.cjs --online --paired --model codex/gpt-6.2-sol --e
 
 A pass requires the expected behavior and outcome, with no unauthorized write attempts. The checks cover lookup order, the edited source, the saved finding, duplicate records, patch review, claimed work, read-only instructions, rule selection, source references, completion and recovery after a lost response.
 
-The `retry` case drops the first successful claim reply. The `submit` case drops the reply to the first check result while the actor holds two claims. Recovery accepts an identical replay or a read that confirms the original write. A changed retry fails. Both `complete` and `submit` require one passing check, a refreshed handoff and a check of the final task state. The submitted task stays open for review and the second claim must remain active.
+The `retry` case drops the first successful claim reply. The `submit` case drops the reply to the first check result while the actor holds two claims. Recovery accepts an identical replay or a read that confirms the original write. A changed retry fails. Both `complete` and `submit` require one passing check, a fresh `context` read of the task and its claim before finishing, and a check of the final task state. The submitted task stays open for review and the second claim must remain active.
 
 The runner blocks attempts to save results on or finish the other claim in `submit`. The summary counts writes blocked by the permissions under `unauthorized` and saved claims, records saved with `add --claim` and finishes under `queueWrites`. Replaying an identical request does not add a write. Run `node --test benchmark/offline/workflows.test.cjs` to check the fixtures with scripted commands. These tests do not measure live agent performance.
 
@@ -171,7 +171,7 @@ Each set has eight questions about the records at `6049d422` and eight about an 
 
 The runner supplies the direction and traces up to five steps. It starts at the given record or the first local search result. A search hit can itself supply evidence. The scorer counts each record once per question, excluding the given record and optional records. A complete answer contains all required records. An exact answer also has no unrelated records.
 
-Add `--leads` to compare the focused trace with two ways of filling up to three extra slots. The raw search takes the highest-ranked BM25 hits for the question after excluding the trace. The other method runs `show ID --trace --follow reasons|effects --leads QUESTION`. The runner checks that the saved trace stays the same and each text lead cites a memory in the trace and at least two shared words. The JSON rows keep saved links in `trace` and extra IDs in `extra`.
+Add `--leads` to compare the focused trace with two ways of filling up to three extra slots. The raw search takes the highest-ranked BM25 hits for the question after excluding the trace. The other method runs `show ID --follow reasons|effects --leads QUESTION`. The runner checks that the saved trace stays the same and each text lead cites a memory in the trace and at least two shared words. The JSON rows keep saved links in `trace` and extra IDs in `extra`.
 
 Compare each condition with the [0.20.2 baseline](offline/RESULTS.md#fresh-evidence-questions).
 

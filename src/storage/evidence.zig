@@ -505,8 +505,14 @@ const Batch = struct {
 };
 
 pub fn inspect(project: Project, env: Env, base: Baseline, options: Options) !Report {
-    const batch = try Batch.load(project, env, &.{base}, options);
-    return batch.facts.report(project.arena, base);
+    return (try inspectAll(project, env, &.{base}, options))[0];
+}
+
+pub fn inspectAll(project: Project, env: Env, bases: []const Baseline, options: Options) ![]const Report {
+    const batch = try Batch.load(project, env, bases, options);
+    const reports = try project.arena.alloc(Report, bases.len);
+    for (bases, reports) |base, *report| report.* = try batch.facts.report(project.arena, base);
+    return reports;
 }
 
 pub fn assess(project: Project, env: Env, bases: []const Baseline, options: Options) ![]const Assessment {

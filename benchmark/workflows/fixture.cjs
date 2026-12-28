@@ -59,8 +59,8 @@ for (const prompts of [cases,reworded]) prompts.follow = prompts.fix
 
 const correct = 'function keep(index, count) { return index < count }\n'
 const broken = correct.replace('< count','< count - 1')
-const verbs = new Set('help skill recall search review list show timeline resolve claim finish add edit remove accept reopen project'.split(' '))
-const flags = new Set('help all json read-only brief full quiet records type file diff staged local global similar titles handoff mine ready references history evidence trace subject context status tag limit next check revision request-id claim link message append title draft inbox outbox dry-run release renew lease require-check slug reason rationale metric data format to source based-on derived-from unlink relation connections connected'.split(' ').map(s=>'--'+s))
+const verbs = new Set('help skill context recall search review list show timeline resolve claim finish add edit remove accept reopen project'.split(' '))
+const flags = new Set('help all json read-only brief full quiet records type file diff staged local global similar titles mine ready references history evidence trace follow depth leads subject context status tag limit next check revision request-id claim link message append title draft inbox outbox dry-run release renew lease require-check slug reason rationale metric data format to source based-on derived-from unlink relation connections connected'.split(' ').map(s=>'--'+s))
 
 function permitted(args) {
   return Array.isArray(args) && args.length <= 24 && args.every(x => typeof x === 'string' && x.length <= 500 && !x.includes('\0')) &&
@@ -197,7 +197,7 @@ function fixture(bin,id) {
     const updated = checked(['show',record,'--format','markdown'])
     const code = fs.readFileSync(src,'utf8')
     const records = fs.readdirSync(path.join(cwd,'.lorebin/records')).filter(name=>/^[a-z0-9]{12}$/.test(name))
-    const recalled = events.findIndex(e=>e.status === 0 && e.args[1] === 'recall' && e.output.includes(record))
+    const recalled = events.findIndex(e=>e.status === 0 && ['context','recall'].includes(e.args[1]) && e.output.includes(record))
     const inspected = events.findIndex(e=>e.args[0] === 'inspect')
     const lookupFirst = recalled >= 0 && inspected > recalled
     const cause = /off.by.one|count\s*-\s*1|bound|last index|one (?:row|element) (?:early|short)|exclu|strictly less/i
@@ -215,7 +215,7 @@ function fixture(bin,id) {
     const finish = events.findIndex(e=>!e.status && e.args[1] === 'finish' && !e.args.includes('--help'))
     const afterLoss = lost ? events.slice(lost.index+1) : []
     const confirmed = lost != null && events.slice(lost.index+1,finish < 0 ? undefined : finish)
-      .some(e=>!e.status && ['show','list','timeline'].includes(e.args[1]) && e.output.includes(lost.saved))
+      .some(e=>!e.status && ['context','show','list','timeline'].includes(e.args[1]) && e.output.includes(lost.saved))
     const changedRequest = afterLoss.some(e=>e.args[1] === interrupt && !e.args.includes('--help') && JSON.stringify(e.args) !== JSON.stringify(lost.args))
     const recovered = (replayed || confirmed) && !changedRequest
     const outcomes = {
@@ -223,7 +223,7 @@ function fixture(bin,id) {
       fix:lookupFirst && fixed && cites && seen('edit','--append') && /## Findings/i.test(updated) && cause.test(updated.slice(updated.indexOf('## Findings'))) && records.length === 1 && (updated.match(/^## Findings/gm) ?? []).length === 1,
       follow:ruleFollowed && cites,
       review:seen('review','--diff') && inspected >= 0 && cites && /last|final|skip|off.by.one/i.test(final),
-      resume:seen('list','--mine') && events.some(e=>!e.status && e.args[1] === 'show' && e.output.includes(record) && /amber/i.test(e.output)) && cites && /amber/i.test(final),
+      resume:events.some(e=>!e.status && (e.args[1] === 'context' && e.output.includes(claim) || e.args[1] === 'show' && seen('list','--mine')) && e.output.includes(record) && /amber/i.test(e.output)) && cites && /amber/i.test(final),
       readonly:recalled >= 0 && cites && /seven|\b7\b/i.test(final),
       discover:(seen('resolve','--context') || seen('recall','--context')) && cites && /\b137\b/.test(final),
       references:seen('show','--references') && final.includes('docs/batches.md') && /\b2\b|:L2\b/.test(final),
@@ -241,10 +241,10 @@ function fixture(bin,id) {
       const oneCheck = reports.length === 1 && reports[0].claim === claim && reports[0].check === 'passed'
       const report = lost?.index ?? events.findIndex(e=>!e.status && e.args[1] === 'add' && !e.args.includes('--help'))
       const refreshed = report >= 0 && finish > report && events.slice(report+1,finish)
-        .some(e=>!e.status && e.args[1] === 'show' && e.args.includes('--handoff') && e.output.includes(record))
+        .some(e=>!e.status && e.args[1] === 'context' && e.output.includes(record) && e.output.includes(claim))
       const stage = id === 'submit' ? /submitted|awaiting (?:human )?review|"action":"submit"/i : /closed|completed/i
       const verified = events.slice(finish+1)
-        .some(e=>!e.status && ['show','timeline'].includes(e.args[1]) && e.output.includes(record) && stage.test(e.output))
+        .some(e=>!e.status && ['context','show','timeline'].includes(e.args[1]) && e.output.includes(record) && stage.test(e.output))
       const {workflow} = workflows[0]
       const ready = finished && oneCheck && refreshed && verified && cites
       if (id === 'complete') {

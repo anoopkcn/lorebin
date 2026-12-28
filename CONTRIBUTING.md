@@ -43,7 +43,13 @@ To read the Inbox, pass `.{ .overview = options }` to `queue.query` and use the 
 
 Use `project.read(id)` for a published record. If you already have the Markdown, use `Record.parseStored` and pass `null` for the revision to compute it from the bytes. A missing creation action or a task status that disagrees with the timeline returns `InvalidRecord`. Use `Record.parse` for input that may still be awaiting publication.
 
+Use `search.context.collect` with a `search.graph.Context`, an optional pointer to a record and a list of project-relative paths. With a record, it traces prerequisites and effects and checks applicable file rules. With paths alone, it starts from the current records for those files. Supply known conditions in `conditions` and observed versions in `comparison`. The library leaves task selection, text search and claim checks to the caller.
+
+The result borrows the starting record and uses the project arena for related records. Check `issues` before relying on a decision or resuming work. For example, `incomplete` means a trace reached its limit and `stale_index` means the indexed revision differs from the starting record. Run `lorebin sync` after external changes. Use `record.taskSummary()` for a checkpoint. It keeps attempts separate from progress.
+
 Pass `.trace` to `search.graph.traverse` for typed links in both directions. Set `search.graph.Context.follow` to `.reasons` for evidence and prerequisites or `.effects` for memories that depend on the starting record. Both directions also follow `based-on` and `derived-from` citations. Each result keeps the original link direction in `via`. The `.direct` view ignores `follow`.
+
+Use `search.graph.walk` to start from several record IDs in one traversal. It returns each record once with its depth, the link used to reach it and a count of omitted records for the whole traversal. The `.trace` view includes starting records at depth zero. The `.direct` view excludes all starting records.
 
 Without a relation filter, `.reasons` and `.effects` append direct `source` citations where a branch has no more specific link in that direction. If an `.effects` branch ends at a rule, the trace also appends notes that assess the rule. These notes provide context and the trace stops there. The appended records come last, so use each result's `depth` to determine its distance. Pass `.SOURCE` as the relation to follow citation chains.
 

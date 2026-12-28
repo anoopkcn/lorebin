@@ -27,11 +27,12 @@ snapshot() {
 }
 
 no_commands() {
-    "$bin" show "$@" --handoff --json | jq -e '.result.commands | all(. == null)' >/dev/null
+    "$bin" context "$@" --json | jq -e '.result.commands | all(. == null)' >/dev/null
 }
 
 "$bin" help --json >"$tmp/help"
-jq -e '.result.commands | (length == 23 and (map(.command) | unique | length) == 23)
+jq -e '.result.commands | (length == 24 and (map(.command) | unique | length) == 24)
+    and any(.[]; .command == "context" and .effect == "read")
     and all(.[]; .purpose != "" and (.effect == "read" or .effect == "mixed" or .effect == "write"))' "$tmp/help" >/dev/null
 jq -r '.result.commands[].command' "$tmp/help" | while read -r command; do
     "$bin" help "$command" --json | jq -e --arg command "$command" --slurpfile menu "$tmp/help" '
@@ -54,6 +55,7 @@ test ! -e .lorebin
 export XDG_DATA_HOME="$tmp/unused" LOREBIN_READ_ONLY=1
 "$bin" list --json | jq -e '.result.tasks == []' >/dev/null
 "$bin" recall absent --json | jq -e '.result.matches == []' >/dev/null
+"$bin" context --json | jq -e '.result.status == "idle"' >/dev/null
 "$bin" project --list >/dev/null
 test ! -e .lorebin/state
 test ! -e .lorebin/cache
@@ -62,9 +64,6 @@ unset LOREBIN_READ_ONLY
 export XDG_DATA_HOME="$tmp/data"
 task=$("$bin" add 'Replay import' --require-check)
 other=$("$bin" add 'Waiting on import' --requires "$task")
-rev=$("$bin" show "$task" --json | jq -er '.result.record.revision')
-"$bin" show "$task" --handoff --json | jq -e '.result.available_actions == ["claim"]' >/dev/null
-no_commands "$other"
 "$bin" timeline "$other" --json | jq -e '.result | .available_actions == [] and .blocked_actions == [{"action":"claim","reason":"NotReady"}]' >/dev/null
 test ! -e .lorebin/cache/index.sqlite
 snapshot >"$tmp/before"
@@ -86,14 +85,16 @@ failure 4 ReadOnly review "$task" --message no
 failure 4 ReadOnly timeline "$task" --plan test
 failure 4 ReadOnly timeline "$task" --verify
 failure 4 ReadOnly skill --setup
-"$bin" show "$task" --json | jq -e '.result | .available_actions == [] and .blocked_actions[0].reason == "ReadOnly"' >/dev/null
-no_commands "$task"
+"$bin" context "$task" --json | jq -e '.result | .available_actions == [] and .blocked_actions[0].reason == "ReadOnly" and (.commands | all(. == null))' >/dev/null
 "$bin" remove "$other" --dry-run --json | jq -e '.result.dry_run' >/dev/null
 "$bin" recall --local 'Replay import' --json | grep -q "$task"
+"$bin" context "$other" --json | jq -e '.result | .status == "blocked" and (.commands | all(. == null))' >/dev/null
 "$bin" list --ready --json | grep -q "$task"
 test ! -e .lorebin/cache/index.sqlite
 snapshot | cmp - "$tmp/before"
 unset LOREBIN_READ_ONLY
+rev=$("$bin" context "$task" --json | jq -er '.result | select(.available_actions == ["claim"]) | .work.revision')
+no_commands "$other"
 export LOREBIN_ALLOW_WRITES=claim,add.claim,finish,edit
 failure 4 UnauthorizedOperation claim "$task" --release
 failure 4 UnauthorizedOperation add 'Other'
@@ -115,10 +116,9 @@ failure 2 RequestIdRequired add "Check result" --claim "$claim" --check passed
 failure 5 StaleRevision add "Check result" --claim "$claim" --request-id report --revision "$(printf '%064d' 0)" --check passed
 "$bin" add "Check result" --claim "$claim" --check passed --revision "$rev" --request-id report >/dev/null
 "$bin" show "$claim" --json | jq -e '.result.available_actions == ["add","finish"]' >/dev/null
-"$bin" show "$task" --agent bob --json | jq -e '.result | .available_actions == [] and (.blocked_actions | all(.reason=="AccessDenied"))' >/dev/null
+"$bin" context "$task" --agent bob --json | jq -e '.result | .status == "blocked" and .available_actions == [] and (.blocked_actions | all(.reason=="AccessDenied")) and (.commands | all(. == null))' >/dev/null
 no_commands "$task" --read-only
-no_commands "$task" --agent bob
-LOREBIN_ALLOW_WRITES=add.claim "$bin" show "$task" --handoff --json | jq -e --arg claim "$claim" '
+LOREBIN_ALLOW_WRITES=add.claim "$bin" context "$task" --json | jq -e --arg claim "$claim" '
     .result.commands | .add[4] == $claim and .claim == null and .finish == null
 ' >/dev/null
 "$bin" finish "$claim" --request-id finish --revision "$rev" >/dev/null

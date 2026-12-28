@@ -280,7 +280,7 @@ const Search = struct {
     }
 };
 
-fn printRecall(result: memory.Result, arena: mem.Allocator, list: *List) !void {
+pub fn printRecall(result: memory.Result, arena: mem.Allocator, list: *List) !void {
     const w = list.term.writer;
     for (result.attention) |item| try list.notice(arena, item);
     if (result.coverage) |coverage| {
@@ -439,13 +439,7 @@ pub fn runRecall(init: std.process.Init, args: *Args, root: ?Str, out: Output) !
     if (expand and selection.mode != .local) return invalid("Use --local with --expand.", .{});
     const options = lookupOptions(comparison, limit, bytes);
     if (!broad) {
-        query.budget = .{ .recall = .{
-            .limit = options.limit,
-            .max_bytes = options.max_bytes,
-            .connected = selection.mode != .local,
-            .expand = expand,
-            .reuse_ranking = true,
-        } };
+        query.budget = recallBudget(options, selection.mode != .local, expand);
     } else if (view == .titles) {
         query.budget = .{ .titles = limit orelse Search.default_limit };
     } else if (bytes) |n| {
@@ -468,14 +462,36 @@ pub fn runRecall(init: std.process.Init, args: *Args, root: ?Str, out: Output) !
         if (coverage) |*c| c.record_limit_reached = titles.matches.len < results.ranked.order.len + c.deferred;
         return Search.titles(arena, titles, coverage, results.ranked.weak(options.limit), results.ranked.unmatched, out);
     }
-    var result = try memory.recall(init, current, results, options, view == .brief);
-    if (local_context) |context| {
-        if (projects == null and options.max_bytes != 0)
-            result.attention = try lorebin.search.attention.notices(context.project, context.conditions, null, query.file, options.limit);
-    }
+    const result = if (projects == null and local_context != null)
+        try localResult(init, local_context.?, results, query.file, options, view == .brief)
+    else
+        try memory.recall(init, current, results, options, view == .brief);
     if (out.json) return out.result(result);
     var list = out.list();
     return printRecall(result, arena, &list);
+}
+
+fn recallBudget(options: memory.Options, outside: bool, expand: bool) retrieval.Budget {
+    return .{ .recall = .{
+        .limit = options.limit,
+        .max_bytes = options.max_bytes,
+        .connected = outside,
+        .expand = expand,
+        .reuse_ranking = true,
+    } };
+}
+
+pub fn question(init: std.process.Init, context: graph.Context, text: Str) !memory.Result {
+    const options: memory.Options = .{ .comparison = context.comparison };
+    const results = try connected.local(context.project, .{ .text = text, .budget = recallBudget(options, false, false) });
+    return localResult(init, context, results, null, options, false);
+}
+
+fn localResult(init: std.process.Init, context: graph.Context, results: connected.Result, file: ?Str, options: memory.Options, brief: bool) !memory.Result {
+    var result = try memory.recall(init, context.project, results, options, brief);
+    if (options.max_bytes != 0)
+        result.attention = try lorebin.search.attention.notices(context.project, context.conditions, null, file, options.limit);
+    return result;
 }
 
 fn recallLine(init: std.process.Init, project: Project, out: Output, path: Str, digits: Str, options: memory.Options) !void {

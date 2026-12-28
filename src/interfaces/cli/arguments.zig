@@ -14,7 +14,7 @@ const Str = []const u8;
 
 pub const commands = struct {
     pub const Task = enum { list, claim, renew, release, finish, reopen };
-    pub const Show = enum { item, handoff, history, references, evidence, trace };
+    pub const Show = enum { item, history, references, evidence, trace };
     pub const Suggestion = enum { list, history, review, request, reply, accept, dismiss, withdraw, process };
     pub const Draft = enum { list, edit, submit, discard };
     pub const Project = enum { show, init, status, list, join, leave, connections, connect, disconnect, scope, discover, prefer, forget, fork };
@@ -23,6 +23,7 @@ pub const commands = struct {
     pub const Command = union(enum) {
         add,
         recall,
+        context,
         list: enum { overview, records },
         show: Show,
         edit,
@@ -60,6 +61,7 @@ pub const commands = struct {
         .remove,
         .{ .list = .overview },
         .{ .show = .item },
+        .context,
         .recall,
         .timeline,
         .{ .suggestion = .accept },
@@ -144,6 +146,13 @@ pub const checkout = struct {
         var project = try Project.openUnchecked(init.arena.allocator(), init.io, root, create);
         project.access = lorebin.http.access(init.environ_map);
         return project;
+    }
+
+    pub fn select(here: ?Project, db: ?Registry, name: ?Str) !struct { Project, bool } {
+        const key = name orelse return .{ here orelse return error.NoProject, true };
+        const id = if (Project.isProjectId(key)) key else try db.?.projectId(key);
+        if (here) |p| if (eq(p.id, id)) return .{ p, true };
+        return .{ try db.?.resolve(id), false };
     }
 
     pub fn registry(init: std.process.Init, project: ?Project, writable: bool) !Registry {
@@ -240,7 +249,7 @@ pub const access = struct {
     fn operation(args: Args) ?Write {
         const dry = args.flagIndex("--dry-run") != null;
         return switch (args.topic) {
-            .version, .help, .review, .completion, .recall, .list, .show, .resolve, .doctor, .query => null,
+            .version, .help, .review, .completion, .recall, .context, .list, .show, .resolve, .doctor, .query => null,
             .skill => if (dry) null else if (args.flagIndex("--setup") != null) .@"skill.setup" else if (args.flagIndex("--remove") != null) .@"skill.remove" else null,
             .add => if (args.flagIndex("--to") != null) .@"add.to" else if (args.flagIndex("--inbox") != null) .@"add.inbox" else if (args.flagIndex("--draft") != null) .@"add.draft" else if (args.flagIndex("--claim") != null) .@"add.claim" else .add,
             .edit => if (args.flagIndex("--draft") != null) .@"edit.draft" else if (dry) null else .edit,
@@ -551,14 +560,18 @@ pub fn currentConditions(args: *Args, arena: mem.Allocator) ![]const model.Condi
     return conditions.items;
 }
 
+const VersionKind = enum { tool, dependency };
+
+pub fn addVersion(arena: mem.Allocator, options: *evidence.Options, kind: VersionKind, pair: Str) !void {
+    const name, const value = evidence.version(pair) catch return invalid("Use NAME=VERSION for a {t}.", .{kind});
+    const values = if (kind == .tool) &options.tools else &options.dependencies;
+    if (try values.fetchPut(arena, name, value) != null) return invalid("Supply only one {t} version for {s}.", .{ kind, name });
+}
+
 pub fn comparisonOptions(arena: mem.Allocator, args: *Args) !evidence.Options {
     var options: evidence.Options = .{};
-    inline for (.{ "tool", "dependency" }) |kind| {
-        const values = if (comptime eq(kind, "tool")) &options.tools else &options.dependencies;
-        while (try args.option("--" ++ kind)) |pair| {
-            const name, const value = evidence.version(pair) catch return invalid("Use --{s} NAME=VERSION.", .{kind});
-            if (try values.fetchPut(arena, name, value) != null) return invalid("Supply only one --{s} version for {s}.", .{ kind, name });
-        }
+    inline for (std.enums.values(VersionKind)) |kind| {
+        while (try args.option("--" ++ @tagName(kind))) |pair| try addVersion(arena, &options, kind, pair);
     }
     return options;
 }

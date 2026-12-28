@@ -65,6 +65,7 @@ fn compact(comptime usage: Str, comptime options: []const Option) Str {
     var line: Str = "  " ++ usage;
     var text: Str = "";
     for (options) |option| {
+        if (mem.find(u8, usage, option[0]) != null) continue;
         const syntax = "[" ++ option[0] ++ "]";
         if (line.len + 1 + syntax.len > width_limit) {
             text = text ++ line ++ "\n";
@@ -127,6 +128,7 @@ pub const overview =
     \\
     \\  list        Show open tasks and incoming suggestions
     \\  show        Read a memory or find file mentions with --references
+    \\  context     Resume work, check dependencies or search this checkout
     \\  recall      Find memories, evidence and related suggestions
     \\  timeline    View a memory's timeline or manage planned actions
     \\
@@ -145,7 +147,7 @@ pub const overview =
     \\  serve       Share a project with other machines
     \\
     \\Examples:
-    \\  lorebin list
+    \\  lorebin context
     \\  lorebin edit batch-limit --link memory-use
     \\  lorebin list --records
     \\  lorebin list --ready
@@ -227,12 +229,12 @@ fn checkWidth(text: Str) !void {
 
 test "the menu highlights everyday commands and the reference covers every command" {
     @setEvalBranchQuota(500000);
-    try std.testing.expectEqual(23, commands.public_commands.len);
+    try std.testing.expectEqual(24, commands.public_commands.len);
     var last: usize = 0;
     inline for (commands.public_commands) |cmd| {
         const name = comptime cmd.path();
         const featured = switch (cmd) {
-            .add, .list, .show, .edit, .recall, .suggestion, .review, .doctor, .timeline, .task, .remove, .serve => true,
+            .add, .list, .show, .context, .edit, .recall, .suggestion, .review, .doctor, .timeline, .task, .remove, .serve => true,
             else => false,
         };
         try std.testing.expectEqual(@as(usize, @intFromBool(featured)), mem.count(u8, overview, "\n  " ++ name ++ "  "));
@@ -261,7 +263,7 @@ const versions = [_]Option{
     .{ "--dependency NAME=VERSION ...", "Compare dependency versions" },
 };
 const trace_options = [_]Option{
-    .{ "--follow reasons|effects", "With --trace, find reasons or effects" },
+    .{ "--follow reasons|effects", "Trace links in just one direction" },
     .{ "--leads QUESTION", "With --follow, suggest related text separately" },
     .{ "--relation VERB", "List direct links or filter a trace by verb" },
     .{ "--depth N", "Follow at most N links from the starting memory" },
@@ -514,8 +516,8 @@ const trace = page("Follow links from one memory.", "show ID --trace", &([_]Opti
     \\applicability and superseded_by fields.
     \\
     \\  lorebin show memory-budget --trace
-    \\  lorebin show memory-budget --trace --follow reasons
-    \\  lorebin show batch-limit --trace --follow effects
+    \\  lorebin show memory-budget --follow reasons
+    \\  lorebin show batch-limit --follow effects
     \\  lorebin show memory-budget --trace --brief --depth 1
     \\  lorebin show batch-limit --trace --relation extends --depth 3
 );
@@ -553,7 +555,7 @@ fn suggestionAction(action: commands.Suggestion) Page {
             \\
             \\Accepting a task suggestion returns its task ID. Use that ID to
             \\approve a later submission. The suggestion ID still works for claim,
-            \\reopen and show --handoff. Its history links to the task.
+            \\reopen and context. Its history links to the task.
             \\
             \\Omit --into to create a memory of the suggested type. Its local links
             \\must resolve in this checkout. With --into, use the preview revision
@@ -700,7 +702,7 @@ pub fn command(cmd: Command) Page {
             \\
             \\Use --type task to inspect the queue. With --json, match each
             \\top-level .claims entry to a task by its ID in .result.
-            \\Use 'show ID --handoff' to read the next step on an open task.
+            \\Use 'context ID' to check the next step and its prerequisites.
             \\
             \\Local suggestions appear in the inbox. In shared projects, your
             \\own suggestions appear in the outbox.
@@ -812,6 +814,34 @@ pub fn command(cmd: Command) Page {
             \\Matching rules must agree on the whole object. Key order is ignored.
             \\Use --tool NAME=VERSION or --dependency NAME=VERSION to compare checks.
             \\  lorebin resolve sender.batch_size --context driver=2 --context lane=priority
+        ),
+        .context => page("Resume work, check dependencies or search this checkout.", "context [ID|QUESTION]", &.{
+            .{ "--file PATH ...", "Include memories for the given project files" },
+            .{ "--context KEY=VALUE ...", "Supply conditions or versions" },
+        },
+            \\With no arguments, resume the only open task or list the choices.
+            \\An ID or slug shows the checkpoint, reasons, effects and issues.
+            \\Use an accepted suggestion ID to get its task, or PROJECT/ID
+            \\to read another registered checkout without preparing writes.
+            \\A question uses the local recall ranking and passage budget.
+            \\Use --file to inspect affected work and decisions for a path.
+            \\A condition such as driver=2 also checks a dependency named driver.
+            \\Use --context tool.zig=VERSION or --context dependency.driver=VERSION.
+            \\File comparisons use the last saved verification.
+            \\An incomplete issue flags omitted links. Use show ID --trace with
+            \\a larger --limit and --depth to inspect more of the graph.
+            \\For a task, check issues and assessments before taking the next step.
+            \\For local tasks, --json prepares eligible claim, add and finish
+            \\commands in .result.commands. Replace TITLE and passed|failed.
+            \\Save the arguments before running a command. Reuse them on retry.
+            \\A new context request generates new request IDs.
+            \\One JSON argument can combine task, question, files and conditions.
+            \\
+            \\  lorebin context --json
+            \\  lorebin context import-tail --context driver=2
+            \\  lorebin context --file src/import.zig
+            \\  lorebin context "Why did the import fail?"
+            \\  lorebin context '{"task":"import-tail","conditions":["driver=2"]}' --json
         ),
         .recall => page("Find memories, evidence and related suggestions.", "recall [QUERY]", &([_]Option{
             .{ "--expand", "Search again using the top local matches" },
@@ -974,7 +1004,7 @@ pub fn command(cmd: Command) Page {
             \\  lorebin review --commit HEAD
         ),
         .show => page("Read a memory or suggestion. Find source mentions with --references.", "show ID", &([_]Option{
-            .{ "--brief | --full | --handoff", "Select a level of detail or a task handoff" },
+            .{ "--brief | --full", "Select a level of detail" },
             .{ "--revision HASH", "Read an exact record revision" },
             .{ "--format markdown", "Print the stored Markdown" },
             .{ "--history", "List revisions, claims or suggestion events" },
@@ -985,12 +1015,8 @@ pub fn command(cmd: Command) Page {
             \\Read the title and summary first. Use 'timeline ID' to see actions.
             \\Tasks show the next step and any blockers. Notes show metrics
             \\and the recorded command. Use --brief for a short summary, --full for
-            \\the full record or --json for scripts. For an open task, use
-            \\--handoff for attempts, progress, blockers and next steps.
-            \\For a local task, --handoff --json prepares eligible claim, add
-            \\and finish commands in .result.commands. Replace TITLE and
-            \\passed|failed with your result. For retries, reuse the saved
-            \\arguments. Reading a new handoff generates new request IDs.
+            \\the full record or --json for scripts. Use 'context ID' to
+            \\resume a task with its dependencies and current checks.
             \\
             \\Use an ID, unique prefix or slug. Local records and suggestions take
             \\priority over projects. Use PROJECT/ID or PROJECT/SLUG for a registered
@@ -1189,7 +1215,7 @@ pub const discovery = struct {
 
     fn entry(cmd: Command) Entry {
         return .{ .command = cmd.path(), .purpose = command(cmd).purpose, .effect = switch (cmd) {
-            .version, .help, .list, .show, .recall, .resolve, .doctor, .query, .completion => .read,
+            .version, .help, .list, .show, .context, .recall, .resolve, .doctor, .query, .completion => .read,
             .review, .timeline, .skill, .policy, .project => .mixed,
             .task, .add, .edit, .remove, .draft, .suggestion, .sync, .serve => .write,
         } };
@@ -1216,17 +1242,18 @@ pub const discovery = struct {
     fn related(cmd: Command) []const Str {
         return switch (cmd) {
             .task => |op| switch (op) {
-                .claim => &.{ "list", "timeline", "add", "finish" },
-                .finish => &.{ "add", "timeline", "accept" },
+                .claim => &.{ "context", "list", "timeline", "add", "finish" },
+                .finish => &.{ "context", "add", "timeline", "accept" },
                 else => &.{ "claim", "timeline", "finish" },
             },
             .timeline => &.{ "show", "claim", "add" },
             .review, .suggestion => &.{ "list", "show", "add" },
             .project => &.{ "policy", "doctor" },
             .policy, .serve, .sync => &.{ "project", "doctor" },
-            .help, .version, .completion, .skill => &.{ "list", "recall" },
+            .help, .version, .completion, .skill => &.{ "context", "list", "recall" },
+            .context => &.{ "show", "recall", "resolve", "claim" },
             .recall => &.{ "show", "list", "resolve" },
-            .show => &.{ "recall", "timeline" },
+            .show => &.{ "context", "recall", "timeline" },
             else => &.{ "recall", "show", "timeline" },
         };
     }

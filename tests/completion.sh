@@ -133,7 +133,9 @@ check_flags() {
     filters="$verbs source based-on derived-from"
     expect "$filters" show ID --relation
     expect "$common --brief --depth --limit --follow --leads --relation --context --tool --dependency" show ID --trace
-    expect 'reasons effects' show ID --trace --follow
+    expect 'reasons effects' show ID --follow
+    expect "$common --brief --depth --limit --leads --relation --context --tool --dependency" show ID --follow effects
+    expect "$common --file --context" context
     expect "$filters" show --trace ID --brief --depth 1 --relation
     expect "$filters" edit SOURCE --unlink TARGET --relation
     expect '' edit SOURCE --link

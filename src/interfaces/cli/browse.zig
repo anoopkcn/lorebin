@@ -211,7 +211,7 @@ const Show = struct {
         if (details.objective) |text| {
             if (!eq(text, rec.summary.title)) try s.section("Objective", try s.preview(text));
         }
-        if (details.progress) |text| try s.section("Progress", if (s.brief) try excerpt(s.arena, text, 480, .end) else text);
+        if (details.progress orelse details.attempts) |text| try s.section("Progress", if (s.brief) try excerpt(s.arena, text, 480, .end) else text);
         if (info.unresolved.len != 0) {
             try s.heading("Blocked by");
             for (info.unresolved) |id| try s.line(2, id, terminal.id_color);
@@ -466,7 +466,7 @@ fn printTrace(out: Output, arena: mem.Allocator, result: graph.Result, brief: bo
     }
 }
 
-fn printChoice(result: graph.Choice, arena: mem.Allocator, list: *List) !void {
+pub fn printChoice(result: graph.Choice, arena: mem.Allocator, list: *List) !void {
     var heading: List = .{ .term = list.term, .columns = list.columns, .key_width = 0 };
     try heading.item(result.subject, @tagName(result.status), switch (result.status) {
         .resolved => .green,
@@ -533,11 +533,11 @@ pub fn runGraph(init: std.process.Init, args: *Args, project: Project, out: Outp
     const relation = if (try args.once("--relation")) |name| try arguments.parseLinkField(name) else null;
     const view: graph.View = if (args.topic.show == .trace) .trace else .direct;
     if (try args.once("--follow")) |value| {
-        context.follow = std.meta.stringToEnum(graph.Follow, value) orelse return invalid("Use --follow reasons or --follow effects with --trace.", .{});
+        context.follow = std.meta.stringToEnum(graph.Follow, value) orelse return invalid("Use --follow reasons or --follow effects.", .{});
     }
     const question = try args.once("--leads");
     if (question) |value| {
-        if (view != .trace or context.follow == null) return invalid("Use --leads with --trace and --follow reasons or effects.", .{});
+        if (view != .trace or context.follow == null) return invalid("Use --leads with --follow reasons or effects.", .{});
         if (mem.trim(u8, value, " \t\n\r").len == 0) return invalid("Supply a question for --leads.", .{});
         if (out.quiet) return invalid("Omit --quiet to keep text leads separate from saved links.", .{});
     }
@@ -555,7 +555,6 @@ pub fn runGraph(init: std.process.Init, args: *Args, project: Project, out: Outp
 
 const ItemView = union(enum) {
     summary,
-    inspect,
     brief,
     full,
     similar: struct { selection: Registry.Selection, limit: ?usize },
@@ -563,11 +562,9 @@ const ItemView = union(enum) {
 
 pub fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !void {
     const arena = init.arena.allocator();
-    if (args.topic.show != .trace and args.flagIndex("--follow") != null) return invalid("Use --follow with --trace.", .{});
     switch (args.topic.show) {
         .item => if (args.flagIndex("--relation") == null) return showItem(init, args, root, out),
         .history => return records.runHistory(init, args, root, out),
-        .handoff => return runItem(init, root, out, try args.one(), .inspect, .{ .agent = args.agent }),
         else => {},
     }
     const project = try checkout.open(init, root, false);
@@ -592,7 +589,7 @@ pub fn runShow(init: std.process.Init, args: *Args, root: ?Str, out: Output) !vo
                 try out.location(try arguments.displayPath(arena, hit.path), hit.line, null, hit.text);
             }
         },
-        .history, .handoff => unreachable,
+        .history => unreachable,
     }
 }
 
@@ -726,29 +723,13 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
             if (registry) |r| target = try (try r.slugs()).lookup(value);
             if (target == null) return if (current == null) error.NoProject else error.MissingItem;
         }
-    } else if (reference.project) |key| {
-        if (!Project.isProjectId(key)) reference.project = try registry.?.projectId(key);
-        target = reference.project;
     }
-    const local = target == null or (current != null and eq(current.?.id, target.?));
-    const project = if (local) current.? else try registry.?.resolve(target.?);
+    const project, const local = try checkout.select(current, registry, target);
+    if (reference.project != null) reference.project = project.id;
     defer if (!local) project.close();
     if (info or (bare_slug and target != null)) {
         if (view != .summary or options.revision != null or options.markdown) return error.InvalidInput;
         return out.projectInfo(project, registry);
-    }
-    const no_handoff = "Only an open task has a handoff. Use 'lorebin show ID' to read other items.";
-    if (view == .inspect and mem.startsWith(u8, reference.ref, "s-") and
-        (Project.isSuggestionId(reference.ref) or Project.isIdPrefix(reference.ref[2..])))
-    {
-        const client = try Session.open(init, project, null, null);
-        defer client.close();
-        const work = client.query(.{ .list = .{ .id = reference.ref } }) catch |err| switch (err) {
-            error.NotReady => return invalid(no_handoff, .{}),
-            else => return err,
-        };
-        if (work.items.len == 0) return invalid(no_handoff, .{});
-        reference.ref = work.items[0].id;
     }
     var target_item: Item = if (options.revision != null and Project.isId(reference.ref))
         .{ .record = reference.ref }
@@ -762,7 +743,6 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
         } else try project.read(id),
         .suggestion => |item| if (options.revision == null) try item.asRecord(project) else return error.InvalidInput,
     };
-    if (view == .inspect and !record.taskHasStatus("OPEN")) return invalid(no_handoff, .{});
     if (options.markdown) return if (out.json) out.result(record.text) else out.term.writer.writeAll(record.text);
     if (out.quiet) return out.printId(record.summary.id);
     if (view != .similar and record.summary.state == .suggested) {
@@ -791,7 +771,7 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
     if (view == .similar) {
         if (!local and selection.mode == null) {
             selection.mode = .projects;
-            try selection.projects.put(arena, target.?, 0);
+            try selection.projects.put(arena, project.id, 0);
         }
         if (current == null and !selection.allowsNoProject()) return error.NoProject;
         var query: lorebin.search.similar.SimilarQuery = .{ .title = record.summary.title, .files = record.files };
@@ -803,20 +783,10 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
             .query = query,
         }, out);
     }
-    var claim: ?lorebin.Claim = null;
-    const actions: lorebin.Eligibility.Actions = if (out.json and record.summary.type == .task and options.revision == null) blk: {
-        var observing = project;
-        observing.observing = true;
-        const session = try Session.open(init, observing, options.agent, null);
-        defer session.close();
-        const live = session.query(.{ .timeline = .{ .id = record.summary.id } }) catch |err| switch (err) {
-            error.Offline, error.GenerationChanged => break :blk .{},
-            else => return err,
-        };
-        if (!eq(live.record.?.revision, record.summary.revision)) break :blk .{};
-        claim = live.claim;
-        break :blk try arguments.access.actions(init, live.actions);
-    } else .{};
+    const live = if (out.json and record.summary.type == .task and options.revision == null)
+        try taskAccess(init, project, record.summary, options.agent)
+    else
+        TaskAccess{};
     const replacements: ?[]const Str = if (options.revision != null or record.summary.type == .task) null else blk: {
         const history = index.replacementHistory(project) catch |err| {
             diagnostic(.yellow, "Could not check for replacements ({t}).", .{err});
@@ -832,9 +802,9 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
             return out.result(.{
                 .record = record.summary,
                 .memory = try record.memory(arena),
-                .claim = claim,
-                .available_actions = actions.available_actions,
-                .blocked_actions = actions.blocked_actions,
+                .claim = live.claim,
+                .available_actions = live.actions.available_actions,
+                .blocked_actions = live.actions.blocked_actions,
                 .timeline = timeline,
                 .subject = record.subject,
                 .conditions = record.conditions,
@@ -853,16 +823,7 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
     if (record.summary.type != .task) {
         if (!out.json) return Show.init(arena, out, view == .brief).render(record, .{ .replacements = replacements orelse &.{} });
         if (view == .brief) record.content = record.content.preview(480);
-        var summary: Str = "";
-        for (record.sections) |section| {
-            if (try evidence.Check.fromSection(arena, section) != null) continue;
-            const heading = section.baseHeading();
-            if (record.summary.type == .rule and (std.ascii.eqlIgnoreCase(heading, "Recheck") or std.ascii.eqlIgnoreCase(heading, "Rationale"))) continue;
-            var paragraphs = section.paragraphs();
-            const text = paragraphs.next() orelse continue;
-            if (summary.len == 0) summary = text;
-            if (std.ascii.eqlIgnoreCase(heading, "Rule") or std.ascii.eqlIgnoreCase(heading, "Findings")) summary = text;
-        }
+        var summary = try record.description(arena);
         if (view == .brief) {
             summary = try excerpt(arena, summary, 480, .start);
             return out.result(.{ .record = briefRecord(record.summary), .subject = record.subject, .conditions = record.conditions, .content = record.content, .summary = summary, .superseded_by = replacements });
@@ -870,7 +831,7 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
         return out.result(.{ .record = record.summary, .subject = record.subject, .conditions = record.conditions, .content = record.content, .summary = summary, .tags = record.tags, .files = record.files, .links = record.links, .superseded_by = replacements });
     }
     const live_work = if (options.revision == null) try workContext(project, record, init.environ_map) else null;
-    if (!out.json and view != .inspect) {
+    if (!out.json) {
         const owner = if (options.revision == null and record.taskHasStatus("OPEN"))
             Session.workOwner(init, project, record.summary.id) catch |err| blk: {
                 diagnostic(.yellow, "Could not check the current claim ({t}).", .{err});
@@ -885,11 +846,7 @@ pub fn runItem(init: std.process.Init, root: ?Str, out: Output, value: Str, view
         } else .{};
         return Show.init(arena, out, view == .brief).render(record, details);
     }
-    const commands = if (local and view == .inspect and out.json)
-        try HandoffCommands.prepare(project, record.summary, actions, claim)
-    else
-        HandoffCommands{};
-    try printWorkSummary(arena, record, live_work, view, out, actions, claim, commands);
+    try printWorkSummary(arena, record, live_work, view == .brief, out, live);
 }
 
 const WorkContext = struct {
@@ -950,51 +907,40 @@ fn briefRecord(s: Record.Summary) BriefRecord {
     return .{ .id = s.id, .title = s.title, .type = s.type, .state = s.state, .status = s.status, .disposition = s.disposition, .conflicts_with = s.conflicts_with };
 }
 
-const HandoffCommands = struct {
-    claim: ?[6]Str = null,
-    add: ?[12]Str = null,
-    finish: ?[8]Str = null,
-
-    fn prepare(project: Project, task: Record.Summary, actions: lorebin.Eligibility.Actions, claim: ?lorebin.Claim) !HandoffCommands {
-        var result: HandoffCommands = .{};
-        for (actions.available_actions) |action| {
-            switch (action) {
-                .claim => result.claim = .{ "lorebin", "claim", task.id, "--request-id", try key(project, "claim"), "--json" },
-                .add, .finish => {
-                    const active = claim orelse return error.InvalidResponse;
-                    if (!eq(active.task, task.id) or !eq(active.status, "active")) return error.InvalidResponse;
-                    const request = try key(project, @tagName(action));
-                    if (action == .add) {
-                        result.add = .{ "lorebin", "add", "TITLE", "--claim", active.id, "--check", "passed|failed", "--revision", task.revision, "--request-id", request, "--json" };
-                    } else {
-                        result.finish = .{ "lorebin", "finish", active.id, "--revision", task.revision, "--request-id", request, "--json" };
-                    }
-                },
-                else => {},
-            }
-        }
-        return result;
-    }
-
-    fn key(project: Project, verb: Str) !Str {
-        return project.arena.print("{s}-{s}", .{ verb, try Project.newId(project.arena, project.io) });
-    }
+pub const TaskAccess = struct {
+    claim: ?lorebin.Claim = null,
+    actions: lorebin.Eligibility.Actions = .{},
+    available: bool = false,
 };
 
-fn printWorkSummary(arena: mem.Allocator, record: Record, current: ?WorkContext, view: ItemView, out: Output, actions: lorebin.Eligibility.Actions, claim: ?lorebin.Claim, commands: HandoffCommands) !void {
+pub fn taskAccess(init: std.process.Init, project: Project, task: Record.Summary, agent: ?Str) !TaskAccess {
+    var observing = project;
+    observing.observing = true;
+    const session = try Session.open(init, observing, agent, null);
+    defer session.close();
+    const live = session.query(.{ .timeline = .{ .id = task.id } }) catch |err| switch (err) {
+        error.Offline, error.GenerationChanged => return .{},
+        else => return err,
+    };
+    if (!eq(live.record.?.revision, task.revision)) return .{};
+    return .{ .claim = live.claim, .actions = try arguments.access.actions(init, live.actions), .available = true };
+}
+
+fn printWorkSummary(arena: mem.Allocator, record: Record, current: ?WorkContext, brief: bool, out: Output, live: TaskAccess) !void {
     const unresolved = if (current) |context| context.unresolved else null;
     const changed = if (current) |context| context.changed else null;
     const work = record.taskSummary();
     const flow = record.workflow.?;
-    if (view == .brief) {
+    const progress = work.progress orelse work.attempts;
+    if (brief) {
         return out.result(.{
             .record = briefRecord(record.summary),
             .workflow = flow,
-            .claim = claim,
-            .available_actions = actions.available_actions,
-            .blocked_actions = actions.blocked_actions,
+            .claim = live.claim,
+            .available_actions = live.actions.available_actions,
+            .blocked_actions = live.actions.blocked_actions,
             .objective = if (work.objective) |text| try excerpt(arena, text, 240, .start) else null,
-            .progress = if (work.progress) |text| try excerpt(arena, text, 480, .end) else null,
+            .progress = if (progress) |text| try excerpt(arena, text, 480, .end) else null,
             .verification = if (work.verification) |text| try excerpt(arena, text, 320, .end) else null,
             .verified = record.verified,
             .changed_files = changed,
@@ -1002,59 +948,29 @@ fn printWorkSummary(arena: mem.Allocator, record: Record, current: ?WorkContext,
             .next_step = work.next,
         });
     }
-    const handoff = view == .inspect;
-    var progress = work.progress;
-    if (handoff and work.attempts != null and progress != null and eq(work.attempts.?, progress.?)) progress = null;
-    if (out.json) {
-        const format: enum { summary, changed, handoff } = if (handoff) .handoff else if (changed != null and changed.?.len > 0) .changed else .summary;
-        switch (format) {
-            inline else => |mode| return out.result(.{
-                .record = record.summary,
-                .subject = record.subject,
-                .conditions = record.conditions,
-                .content = record.content,
-                .files = record.files,
-                .tags = if (mode == .handoff) {} else record.tags,
-                .links = record.links,
-                .workflow = flow,
-                .claim = claim,
-                .available_actions = actions.available_actions,
-                .blocked_actions = actions.blocked_actions,
-                .commands = if (mode == .handoff) commands else {},
-                .objective = work.objective orelse record.summary.title,
-                .attempts = if (mode == .handoff) work.attempts else {},
-                .progress = progress,
-                .verification = work.verification,
-                .verified = record.verified,
-                .changed_files = if (mode == .summary) {} else changed,
-                .unresolved = unresolved,
-                .next_step = work.next,
-            }),
-        }
+    const format: enum { summary, changed } = if (changed != null and changed.?.len > 0) .changed else .summary;
+    switch (format) {
+        inline else => |mode| return out.result(.{
+            .record = record.summary,
+            .subject = record.subject,
+            .conditions = record.conditions,
+            .content = record.content,
+            .files = record.files,
+            .tags = record.tags,
+            .links = record.links,
+            .workflow = flow,
+            .claim = live.claim,
+            .available_actions = live.actions.available_actions,
+            .blocked_actions = live.actions.blocked_actions,
+            .objective = work.objective orelse record.summary.title,
+            .progress = progress,
+            .verification = work.verification,
+            .verified = record.verified,
+            .changed_files = if (mode == .summary) {} else changed,
+            .unresolved = unresolved,
+            .next_step = work.next,
+        }),
     }
-    var list = out.list();
-    try list.details(arena, record.summary, record);
-    if (flow.review != .none) {
-        try list.field("Review", @tagName(flow.review));
-        try list.field("Stage", @tagName(flow.phase()));
-        if (flow.implementationCheck()) |check| try list.field("Check", check);
-    }
-    if (flow.commit()) |commit| try list.field("Commit", commit);
-    if (record.files.len != 0) try list.field("Files", try mem.join(arena, ", ", record.files));
-    if (work.objective) |text| {
-        if (!eq(text, record.summary.title)) try list.field("Objective", text);
-    }
-    if (work.attempts) |text| try list.field("Attempts", text);
-    if (progress) |text| try list.field("Progress", text);
-    if (work.verification) |text| try list.field("Verification", text);
-    if (record.verified) |date| try list.field("Verified", date);
-    for (changed orelse &.{}) |change| {
-        try list.warningField("Since check", try change.describe(arena), null);
-    }
-    if (unresolved) |ids| {
-        if (ids.len != 0) try list.warningField("Unresolved", try mem.join(arena, ", ", ids), terminal.id_color);
-    }
-    if (work.next) |text| try list.field("Next step", text);
 }
 
 test "brief excerpts prefer whole words and keep UTF-8 intact" {

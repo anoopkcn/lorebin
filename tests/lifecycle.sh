@@ -39,8 +39,8 @@ human=$(local_bin accept "$suggestion")
 claim=$(local_bin claim "$suggestion")
 test "$human" = "$(local_bin finish "$claim" --message "Ready for review")"
 test "$human" = "$(local_bin list --needs-me --quiet)"
-local_bin show "$suggestion" --handoff --json | jq -e --arg id "$human" '
-    .result | .record.id == $id and .available_actions == ["accept","request_changes"] and .workflow.state.submitted.implementer != null' >/dev/null
+local_bin context "$suggestion" --json | jq -e --arg id "$human" '
+    .result | .work.id == $id and .available_actions == ["accept","request_changes"] and .work.workflow.state.submitted.implementer != null' >/dev/null
 test -z "$(local_bin list --records --type task --quiet)"
 reject 4 local_bin claim "$human"
 reject 4 local_bin edit "$human" --title "Switched result"
@@ -243,7 +243,7 @@ prefix=$(host list --needs-me --json | jq -er '.result.suggestions[0].short_id')
 record=$(host accept "$prefix")
 host show "$prefix" --history --json | jq -e --arg id "$record" '.result.record_id == $id' >/dev/null
 reviewer sync >/dev/null
-test "$record" = "$(reviewer show "$suggestion" --handoff --quiet)"
+test "$record" = "$(reviewer context "$suggestion" --quiet)"
 lease=$(reviewer claim "$suggestion")
 test "$record" = "$(reviewer finish "$lease")"
 test "$record" = "$(host reopen "$suggestion")"

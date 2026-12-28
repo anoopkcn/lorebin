@@ -26,12 +26,12 @@ mkdir "$tmp/leads"
     question='Which turbine valves failed?'
     reject show "$start" --leads "$question"
     reject show "$start" --trace --leads "$question"
-    reject show "$start" --trace --follow reasons --leads "$question" --quiet
-    reject show "$start" --trace --follow reasons --leads ' '
+    reject show "$start" --follow reasons --leads "$question" --quiet
+    reject show "$start" --follow reasons --leads ' '
     reasons() {
-        "$bin" show "$start" --trace --follow reasons --leads "$question" "$@"
+        "$bin" show "$start" --follow reasons --leads "$question" "$@"
     }
-    "$bin" show "$start" --trace --follow reasons --json >plain
+    "$bin" show "$start" --follow reasons --json >plain
     reasons --json >expanded
     jq -e --slurpfile plain plain --arg seed "$start" --arg note "$note" '
         del(.result.leads)==$plain[0] and (.result.leads | length==1 and
@@ -44,9 +44,9 @@ mkdir "$tmp/leads"
     if grep -Fq 'Turbine incident' brief; then exit 1; fi
     reasons --brief --json | jq -e '.result.leads[0].passage==null' >/dev/null
     reasons --limit 1 --json | jq -e '.result | (.matches|length)==1 and .leads==[]' >/dev/null
-    "$bin" show "$start" --trace --follow effects --leads "$question" --json | jq -e --arg task "$task" '
+    "$bin" show "$start" --follow effects --leads "$question" --json | jq -e --arg task "$task" '
         .result.leads | map(.record.id)==[$task]' >/dev/null
-    "$bin" show "$start" --trace --follow reasons --leads unrelated --json | jq -e '.result.leads==[]' >/dev/null
+    "$bin" show "$start" --follow reasons --leads unrelated --json | jq -e '.result.leads==[]' >/dev/null
     mv .lorebin/cache "$tmp/leads-cache"
     reasons --read-only --json | cmp - expanded
     test ! -e .lorebin/cache
@@ -75,16 +75,17 @@ mkdir "$tmp/grammar"
         for to in rule task fact note; do
             verb=$("$bin" edit "from-$from" --link "to-$to" --dry-run --json | jq -er '.links[0].relation')
             "$bin" show "from-$from" --full --json | jq -e '.result.links==[]' >/dev/null
-            "$bin" edit "from-$from" --link "to-$to" --json | jq -e --arg v "$verb" '.links[0] | .relation==$v and .changed' >/dev/null
+            target=$("$bin" edit "from-$from" --link "to-$to" --json | jq -er --arg v "$verb" '.links[0] | select(.relation==$v and .changed) | .target')
             "$bin" show "from-$from" --relation "$verb" --json | jq -e --arg slug "to-$to" '.result.matches | map(.record.slug)==[$slug]' >/dev/null
             case "$verb" in
                 requires|extends|assumes|implements|tests|revisits) forward=reasons; reverse=effects ;;
                 supports|informs|produces|mandates|governs|guides|explains|assesses|prompts|qualifies) forward=effects; reverse=reasons ;;
                 *) exit 1 ;;
             esac
-            "$bin" show "from-$from" --trace --follow "$forward" --json | jq -e --arg slug "to-$to" '.result.matches[1].record.slug==$slug' >/dev/null
-            "$bin" show "to-$to" --trace --follow "$reverse" --json | jq -e --arg slug "from-$from" '.result.matches[1].record.slug==$slug' >/dev/null
-            "$bin" show "from-$from" --trace --follow "$reverse" --json | jq -e '.result.matches|length==1' >/dev/null
+            "$bin" context "from-$from" --json | jq -e --arg target "$target" --arg direction "$forward" --arg verb "$verb" '
+                .result | (if $direction=="reasons" then [.needs,.effects] else [.effects,.needs] end) |
+                .[0][0].id==$target and .[0][0].via.relation==$verb and .[1]==[]' >/dev/null
+            "$bin" show "to-$to" --follow "$reverse" --json | jq -e --arg slug "from-$from" '.result.matches[1].record.slug==$slug' >/dev/null
             "$bin" edit "from-$from" --unlink "to-$to" --json | jq -e --arg v "$verb" '.links[0] | .relation==$v and .changed' >/dev/null
         done
         "$bin" show "from-$from" --full --json | jq -e '.result.links==[]' >/dev/null
@@ -122,7 +123,7 @@ mkdir "$tmp/grammar"
         "$bin" show "$id" --trace --json | jq -e '
             .result.matches | length==2 and .[1].via.relation=="qualifies" and .[1].via.properties.contradicts' >/dev/null
         for follow in reasons effects; do
-            "$bin" show "$id" --trace --follow "$follow" --json | jq -e '.result.matches[1].via.properties.contradicts' >/dev/null
+            "$bin" show "$id" --follow "$follow" --json | jq -e '.result.matches[1].via.properties.contradicts' >/dev/null
         done
     done
     "$bin" doctor --json | jq -e '[.result.findings[]|select(.kind=="contradiction")]|length==1' >/dev/null
@@ -200,9 +201,9 @@ mkdir "$tmp/grammar"
     "$bin" show "$old" --trace --json | jq -e '
         .result.matches[1].via | .relation=="qualifies" and .properties=={supersedes:true}' >/dev/null
     "$bin" show "$old" --trace | grep -Fxq "Superseded by: $new"
-    "$bin" show "$old" --trace --follow effects --json | jq -e --arg id "$new" '.result.matches[1].record.id==$id' >/dev/null
-    "$bin" show "$new" --trace --follow reasons --json | jq -e --arg id "$old" '.result.matches[1].record.id==$id' >/dev/null
-    "$bin" show "$new" --trace --follow effects --json | jq -e '.result.matches|length==1' >/dev/null
+    "$bin" show "$old" --follow effects --json | jq -e --arg id "$new" '.result.matches[1].record.id==$id' >/dev/null
+    "$bin" show "$new" --follow reasons --json | jq -e --arg id "$old" '.result.matches[1].record.id==$id' >/dev/null
+    "$bin" show "$new" --follow effects --json | jq -e '.result.matches|length==1' >/dev/null
     reject edit "$old" --supersedes "$new"
     "$bin" edit "$new" --contradicts "$old" >/dev/null
     "$bin" show "$new" --full --json | jq -e '
@@ -307,13 +308,11 @@ reject show peak --infer-link trace
 reject show retained --impact
 reject show retained --explain
 reject show retained --trace --reverse
-reject show retained --follow reasons
-grep -Fq 'Use --follow with --trace.' err
-reject show retained --relation assumes --follow effects
-reject show retained --trace --follow
-reject show retained --trace --follow both
+reject show retained --history --follow reasons
+reject show retained --follow
+reject show retained --follow both
 grep -Fq 'Use --follow reasons or --follow effects' err
-reject show retained --trace --follow reasons --follow effects
+reject show retained --follow reasons --follow effects
 reject add 'Old dependency flag' --depends-on trace
 reject add 'Old rule flag' --type rule --assumes retained
 reject edit batches --add-assumes retained
@@ -433,7 +432,7 @@ citation=$("$bin" add 'Original measurement' --type fact --file src/csv.zig)
 "$bin" edit "$citation" --based-on "repeat@$rev" >/dev/null
 "$bin" recall --broad Original --local --json | jq -e --arg n "$second" '.result.matches | any(.record.id==$n)' >/dev/null
 "$bin" show "$citation" --trace --relation based-on --depth 1 --json | jq -e '.result.matches | length==2' >/dev/null
-"$bin" show "$citation" --trace --follow reasons --depth 1 --json | jq -e --arg rev "$rev" '.result.matches[1].via.properties.revision==$rev' >/dev/null
+"$bin" show "$citation" --follow reasons --depth 1 --json | jq -e --arg rev "$rev" '.result.matches[1].via.properties.revision==$rev' >/dev/null
 "$bin" edit repeat --title 'Corrected measurement' >/dev/null
 latest=$("$bin" show repeat --json | jq -r .result.record.revision)
 "$bin" edit "$citation" --based-on "repeat@$latest" >/dev/null
@@ -441,7 +440,7 @@ reject edit "$citation" --unlink repeat
 "$bin" edit "$citation" --unlink "repeat@$latest" --relation based-on >/dev/null
 "$bin" edit "$citation" --unlink "repeat@$rev" --dry-run | grep -Fq "$second@$rev"
 "$bin" show "$citation" --trace --relation based-on --json >pinned
-"$bin" show "$citation" --trace --follow reasons --json | cmp - pinned
+"$bin" show "$citation" --follow reasons --json | cmp - pinned
 "$bin" show "$citation" --full | grep -Fq "$second@$rev"
 "$bin" recall --broad Original --local --json >results
 "$bin" recall --brief --file src/csv.zig --json >recalled
@@ -454,7 +453,7 @@ jq -e --arg id "$citation" '.result.matches | all(.record.id!=$id)' impact >/dev
 mv .lorebin/cache "$tmp/old-cache"
 : >.lorebin/cache
 "$bin" show "$citation" --trace --relation based-on --json | cmp - pinned
-"$bin" show "$citation" --trace --follow reasons --json | cmp - pinned
+"$bin" show "$citation" --follow reasons --json | cmp - pinned
 "$bin" recall --brief --file src/csv.zig --json | cmp - recalled
 "$bin" show repeat --trace --relation based-on --json | cmp - impact
 mv .lorebin/cache "$tmp/blocked"
@@ -566,26 +565,26 @@ ids() { printf '%s\n' "$@" | jq -R . | jq -sc .; }
 found "$(ids "$root")" "$root" --trace
 found "$(ids "$root" "$near")" "$root" --trace --relation source --depth 1
 found "$(ids "$root" "$near" "$far")" "$root" --trace --relation source
-found "$(ids "$root" "$near")" "$root" --trace --follow effects --depth 5
-found "$(ids "$far" "$near")" "$far" --trace --follow reasons --depth 5
-found "$(ids "$rule" "$near" "$root")" "$rule" --trace --follow reasons
-found "$(ids "$rule" "$near")" "$rule" --trace --follow reasons --relation assumes
-found "$(ids "$rule" "$near")" "$rule" --trace --follow reasons --depth 1
-found "$(ids "$root")" "$root" --trace --follow effects --depth 0
-found "$(ids "$root")" "$root" --trace --follow effects --relation supports
-"$bin" show "$root" --trace --follow effects --json | jq -e --arg r "$root" --arg n "$near" '
+found "$(ids "$root" "$near")" "$root" --follow effects --depth 5
+found "$(ids "$far" "$near")" "$far" --follow reasons --depth 5
+found "$(ids "$rule" "$near" "$root")" "$rule" --follow reasons
+found "$(ids "$rule" "$near")" "$rule" --follow reasons --relation assumes
+found "$(ids "$rule" "$near")" "$rule" --follow reasons --depth 1
+found "$(ids "$root")" "$root" --follow effects --depth 0
+found "$(ids "$root")" "$root" --follow effects --relation supports
+"$bin" show "$root" --follow effects --json | jq -e --arg r "$root" --arg n "$near" '
     .result.matches[1].via=={source:$n,relation:"source",target:$r}' >/dev/null
-found "$(ids "$root" "$near" "$far")" "$root" --trace --follow effects --relation source
-found "$(ids "$root")" "$root" --trace --follow reasons --relation source
+found "$(ids "$root" "$near" "$far")" "$root" --follow effects --relation source
+found "$(ids "$root")" "$root" --follow reasons --relation source
 found "$(ids "$far")" "$far" --trace
 found "$(ids "$far" "$near" "$root")" "$far" --trace --relation source
 found "$(ids "$rule" "$near")" "$rule" --trace
 claim=$("$bin" add 'Loss is confirmed' --type fact)
 "$bin" edit "$root" --link "$claim" >/dev/null
 "$bin" edit "$claim" --link "$near" >/dev/null
-found "$(ids "$root" "$claim")" "$root" --trace --follow effects --depth 1
-found "$(ids "$near" "$claim")" "$near" --trace --follow reasons --depth 1
-found "$(ids "$near" "$rule")" "$near" --trace --follow effects
+found "$(ids "$root" "$claim")" "$root" --follow effects --depth 1
+found "$(ids "$near" "$claim")" "$near" --follow reasons --depth 1
+found "$(ids "$near" "$rule")" "$near" --follow effects
 found "$(ids "$root" "$near" "$claim")" "$root" --trace
 found "$(ids "$root" "$near" "$claim" "$rule")" "$root" --trace --depth 3
 "$bin" show "$root" --trace --depth 3 --json >traced
@@ -600,23 +599,23 @@ limit=$("$bin" add 'Printer loses labels' --type fact)
 rule=$("$bin" add 'Print five labels per batch' --type rule --link "$limit")
 sample=$("$bin" add 'Five labels printed correctly' --type note --link "$rule")
 later=$("$bin" add 'Test another printer' --type note --link "$sample")
-found "$(ids "$rule" "$sample" "$limit")" "$rule" --trace --follow reasons
-found "$(ids "$sample" "$rule" "$later")" "$sample" --trace --follow effects
-found "$(ids "$rule")" "$rule" --trace --follow effects --relation assesses
-found "$(ids "$rule")" "$rule" --trace --follow effects --depth 0
-found "$(ids "$rule" "$sample")" "$rule" --trace --follow effects --depth 4
-"$bin" show "$limit" --trace --follow effects --depth 4 --json >observed
+found "$(ids "$rule" "$sample" "$limit")" "$rule" --follow reasons
+found "$(ids "$sample" "$rule" "$later")" "$sample" --follow effects
+found "$(ids "$rule")" "$rule" --follow effects --relation assesses
+found "$(ids "$rule")" "$rule" --follow effects --depth 0
+found "$(ids "$rule" "$sample")" "$rule" --follow effects --depth 4
+"$bin" show "$limit" --follow effects --depth 4 --json >observed
 jq -e --arg rule "$rule" --arg note "$sample" '
     .result.matches | length==3 and .[2].depth==2 and .[2].record.id==$note and
     .[2].via=={source:$note,relation:"assesses",target:$rule}' observed >/dev/null
 mv .lorebin/cache "$tmp/assessments-index"
 : >.lorebin/cache
-"$bin" show "$limit" --trace --follow effects --depth 4 --json | cmp - observed
+"$bin" show "$limit" --follow effects --depth 4 --json | cmp - observed
 mv .lorebin/cache "$tmp/assessments-blocked"
 summary=$("$bin" add 'Printer review' --type note --source "$rule")
-found "$(ids "$rule" "$sample" "$summary")" "$rule" --trace --follow effects
+found "$(ids "$rule" "$sample" "$summary")" "$rule" --follow effects
 task=$("$bin" add 'Split the print job' --type task --link "$rule")
-found "$(ids "$rule" "$task")" "$rule" --trace --follow effects
+found "$(ids "$rule" "$task")" "$rule" --follow effects
 
 mkdir "$tmp/branches"
 cd "$tmp/branches"
@@ -629,25 +628,25 @@ summary=$("$bin" add 'Summary' --type note --source "$log@$rev" --source "$sampl
 run=$("$bin" add 'Repeat run' --type note --based-on "$sample")
 report=$("$bin" add 'Report' --type note --based-on "$run")
 root=$("$bin" add 'Conclusion' --type fact --based-on "$summary" --based-on "$report")
-"$bin" show "$root" --trace --follow reasons --depth 4 --json >branches
+"$bin" show "$root" --follow reasons --depth 4 --json >branches
 jq -e --arg s "$sample" --arg r "$run" --arg l "$log" --arg rev "$rev" '
     .result.matches | length==6 and map(.depth)==[0,1,1,2,3,2] and
     .[4].record.id==$s and .[4].via=={source:$r,relation:"based-on",target:$s} and
     .[5].record.id==$l and .[5].via.relation=="source" and .[5].via.properties.revision==$rev' branches >/dev/null
-"$bin" show "$root" --trace --follow reasons --depth 4 --brief --limit 5 --json | jq -e --arg s "$sample" '
+"$bin" show "$root" --follow reasons --depth 4 --brief --limit 5 --json | jq -e --arg s "$sample" '
     .result | .omitted==1 and .matches[4].record.id==$s' >/dev/null
-"$bin" show "$root" --trace --follow reasons --depth 4 >tree
+"$bin" show "$root" --follow reasons --depth 4 >tree
 grep -Fq '→ source' tree
 grep -Fq 'Measured sample' tree
 mv .lorebin/cache "$tmp/branches-index"
 : >.lorebin/cache
-"$bin" show "$root" --trace --follow reasons --depth 4 --json | cmp - branches
+"$bin" show "$root" --follow reasons --depth 4 --json | cmp - branches
 mv .lorebin/cache "$tmp/branches-blocked"
 "$bin" edit "$log" --title 'Corrected log' >/dev/null
-found "$(ids "$summary" "$sample")" "$summary" --trace --follow reasons
+found "$(ids "$summary" "$sample")" "$summary" --follow reasons
 mv .lorebin/cache "$tmp/updated-index"
 : >.lorebin/cache
-found "$(ids "$summary" "$sample")" "$summary" --trace --follow reasons
+found "$(ids "$summary" "$sample")" "$summary" --follow reasons
 
 mkdir "$tmp/linked"
 cd "$tmp/linked"
@@ -673,26 +672,26 @@ grep -Fxq "  Via:              $rule assumes $fact" output
 log=$("$bin" add 'Printer log' --type note)
 "$bin" edit "$note" --based-on "$log" >/dev/null
 "$bin" edit "$log" --derived-from "$origin" >/dev/null
-found "$(ids "$rule" "$fact" "$note")" "$rule" --trace --follow reasons
-found "$(ids "$rule")" "$rule" --trace --follow effects
-found "$(ids "$fact" "$rule" "$task")" "$fact" --trace --follow effects
-found "$(ids "$fact" "$note")" "$fact" --trace --follow reasons --depth 1
-found "$(ids "$fact")" "$fact" --trace --follow reasons --relation assumes
-found "$(ids "$fact" "$rule")" "$fact" --trace --follow effects --relation assumes
-found "$(ids "$origin" "$log" "$note")" "$origin" --trace --follow effects
-found "$(ids "$note")" "$note" --trace --follow effects --depth 0
-"$bin" show "$rule" --trace --follow reasons --depth 4 --json >reasons
+found "$(ids "$rule" "$fact" "$note")" "$rule" --follow reasons
+found "$(ids "$rule")" "$rule" --follow effects
+found "$(ids "$fact" "$rule" "$task")" "$fact" --follow effects
+found "$(ids "$fact" "$note")" "$fact" --follow reasons --depth 1
+found "$(ids "$fact")" "$fact" --follow reasons --relation assumes
+found "$(ids "$fact" "$rule")" "$fact" --follow effects --relation assumes
+found "$(ids "$origin" "$log" "$note")" "$origin" --follow effects
+found "$(ids "$note")" "$note" --follow effects --depth 0
+"$bin" show "$rule" --follow reasons --depth 4 --json >reasons
 jq -e --arg rule "$rule" --arg fact "$fact" --arg note "$note" --arg log "$log" --arg origin "$origin" '
     .result.matches | map(.record.id)==[$rule,$fact,$note,$log,$origin] and map(.depth)==[0,1,2,3,4] and
     .[1].via=={source:$rule,relation:"assumes",target:$fact} and
     .[2].via=={source:$note,relation:"supports",target:$fact} and
     .[3].via.relation=="based-on" and .[4].via.relation=="derived-from"' reasons >/dev/null
-"$bin" show "$fact" --trace --follow effects --brief --limit 2 --json >effects
+"$bin" show "$fact" --follow effects --brief --limit 2 --json >effects
 jq -e '.result | .omitted==1 and (.matches|length)==2' effects >/dev/null
 mv .lorebin/cache "$tmp/linked-index"
 : >.lorebin/cache
-"$bin" show "$rule" --trace --follow reasons --depth 4 --json | cmp - reasons
-"$bin" show "$fact" --trace --follow effects --brief --limit 2 --json | cmp - effects
+"$bin" show "$rule" --follow reasons --depth 4 --json | cmp - reasons
+"$bin" show "$fact" --follow effects --brief --limit 2 --json | cmp - effects
 
 mkdir "$tmp/weak"
 cd "$tmp/weak"

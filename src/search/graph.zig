@@ -204,7 +204,7 @@ const Trace = struct {
     };
 
     const TraceQuery = struct {
-        id: Str,
+        starts: []const Str,
         view: View,
         follow: ?Follow,
         relation: ?Record.LinkField,
@@ -231,7 +231,8 @@ const Trace = struct {
         fn walk(trace: TraceQuery, arena: mem.Allocator, store: anytype, history: Replacements) !TraceResult {
             var queue: Queue = .{ .arena = arena, .query = trace };
             const found = &queue.found;
-            try found.put(arena, trace.id, .{ .depth = 0 });
+            for (trace.starts) |id| try found.put(arena, id, .{ .depth = 0 });
+            const skip = if (trace.view == .direct) found.count() else 0;
             var i: usize = 0;
             while (i < found.count()) : (i += 1) {
                 const depth = found.values()[i].depth;
@@ -239,7 +240,6 @@ const Trace = struct {
                 try queue.expand(store, found.keys()[i], depth + 1);
             }
             for (queue.fallbacks.items) |fallback| _ = try found.getOrPutValue(arena, fallback.id, fallback.step);
-            const skip = @intFromBool(trace.view == .direct);
             const matches = try arena.alloc(Match, @min(trace.limit, found.count() - skip));
             for (matches, skip..) |*match, j| {
                 const step = found.values()[j];
@@ -383,7 +383,7 @@ pub const Choice = struct {
     ids: []const Str = &.{},
     missing: []const Str = &.{},
 
-    fn fromRules(rules: Rules) Choice {
+    pub fn fromRules(rules: Rules) Choice {
         return switch (rules.outcome) {
             .resolved => |decision| .{ .subject = rules.subject, .status = .resolved, .data = decision.data, .ids = decision.ids, .fallbacks = decision.fallbacks },
             .unknown => |missing| .{ .subject = rules.subject, .status = .unknown, .missing = missing },
@@ -421,10 +421,14 @@ pub const Resolution = struct {
     }
 };
 
-pub fn resolve(subject: Str, context: Context) !Resolution {
+pub fn evaluate(subject: Str, context: Context) !Rules {
     const catalog = try select(context.project, subject, false);
-    const rules = try Rules.evaluate(catalog.arena, .{ .subject = subject, .conditions = context.conditions }, catalog.records);
-    var candidates: std.ArrayList(Rules.Candidate) = try .initCapacity(catalog.arena, rules.candidates.count());
+    return Rules.evaluate(catalog.arena, .{ .subject = subject, .conditions = context.conditions }, catalog.records);
+}
+
+pub fn resolve(subject: Str, context: Context) !Resolution {
+    const rules = try evaluate(subject, context);
+    var candidates: std.ArrayList(Rules.Candidate) = try .initCapacity(context.project.arena, rules.candidates.count());
     for ([_]bool{ true, false }) |relevant| {
         for (rules.candidates.values()) |candidate| {
             if (candidate.relevant(rules.outcome) == relevant) candidates.appendAssumeCapacity(candidate);
@@ -433,16 +437,20 @@ pub fn resolve(subject: Str, context: Context) !Resolution {
     return .{ .choice = .fromRules(rules), .candidates = try context.present(candidates.items, rules.history) };
 }
 
-pub fn traverse(id: Str, context: Context, view: View, relation: ?Record.LinkField, depth: usize, limit: usize) !Result {
+pub fn walk(starts: []const Str, context: Context, view: View, relation: ?Record.LinkField, depth: usize, limit: usize) !Trace.TraceResult {
     const query: Trace.TraceQuery = .{
-        .id = id,
+        .starts = starts,
         .view = view,
         .follow = if (view == .trace) context.follow else null,
         .relation = relation,
         .depth = depth,
         .limit = limit,
     };
-    const trace = try query.load(context.project);
+    return query.load(context.project);
+}
+
+pub fn traverse(id: Str, context: Context, view: View, relation: ?Record.LinkField, depth: usize, limit: usize) !Result {
+    const trace = try walk(&.{id}, context, view, relation, depth, limit);
     const candidates = try context.project.arena.alloc(Rules.Candidate, trace.matches.len);
     for (trace.matches, candidates) |match, *candidate| candidate.* = .assess(match.record, trace.history, context.conditions);
     const nodes = try context.present(candidates, trace.history);
@@ -453,7 +461,7 @@ pub fn traverse(id: Str, context: Context, view: View, relation: ?Record.LinkFie
     return .{ .matches = nodes, .omitted = trace.omitted };
 }
 
-test "limiting subject recall never hides a decision conflict, with or without the index" {
+test "graph traversal and limited subject recall agree with and without the index" {
     const testing = std.testing;
     var tmp: @import("../TestProject.zig") = undefined;
     const project = try tmp.open();
@@ -465,7 +473,7 @@ test "limiting subject recall never hides a decision conflict, with or without t
     const subject = "mail.rate";
     const prefix = "- SUBJECT: " ++ subject ++ "\n- DATA: ";
     const first = try project.createRecord(null, "Old", .rule, prefix ++ "{\"max\":4}\n");
-    _ = try project.createRecord(null, "Current", .rule, try arena.print("{s}{{\"max\":8}}\n- EXTENDS: {s}+supersedes\n", .{ prefix, first.id }));
+    const current = try project.createRecord(null, "Current", .rule, try arena.print("{s}{{\"max\":8}}\n- EXTENDS: {s}+supersedes\n", .{ prefix, first.id }));
     _ = try project.createRecord(null, "Conflict", .rule, prefix ++ "{\"max\":12}\n");
     _ = try project.createRecord(null, "Child", .rule, "- SUBJECT: mail.rate.other\n");
     _ = try project.createRecord(null, "Neighbor", .rule, "- SUBJECT: mail.rates\n");
@@ -476,6 +484,9 @@ test "limiting subject recall never hides a decision conflict, with or without t
             try project.meta.deleteTree(project.io, "cache");
             try project.meta.writeFile(project.io, .{ .sub_path = "cache", .data = "" });
         }
+        const direct = try walk(&.{ first.id, current.id }, context, .direct, .EXTENDS, 1, 1);
+        try testing.expectEqual(0, direct.matches.len);
+        try testing.expectEqual(0, direct.omitted);
         const resolved = try resolve(subject, context);
         try testing.expectEqual(.conflict, resolved.choice.status);
         try testing.expect(resolved.choice.data == null);

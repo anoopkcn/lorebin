@@ -47,6 +47,7 @@ pub const search = struct {
     pub const measurements = queries.measurements;
     pub const query = queries.sql_query;
     pub const graph = @import("search/graph.zig");
+    pub const context = @import("search/context.zig");
     pub const ranking = @import("search/ranking.zig");
     pub const linked = ranking.linked;
     pub const recall = @import("search/recall.zig");

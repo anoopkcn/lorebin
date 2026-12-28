@@ -21,6 +21,7 @@ function scenario(id,steps) {
 test('the workflow runner rejects external commands, paths and editors',()=>{
   for (const action of [['sh','-c','false'],['lorebin','edit','--edit'],['lorebin','project','--join'],['lorebin','recall','--root','/'],['lorebin','review','--file','../outside']]) assert(!permitted(action))
   assert(permitted(['lorebin','help','resolve','--json']))
+  assert(permitted(['lorebin','show','import-tail','--follow','reasons','--depth','3']))
   for (const flag of ['--setup','--remove','--force','--hook']) assert(!permitted(['lorebin','skill',flag]))
 })
 
@@ -99,7 +100,7 @@ function finishImport(cli,id,recovery='replay') {
   const {result,claims} = JSON.parse(cli('list','--mine','--json').output)
   const task = result.find(r=>r.slug === 'import-tail').id
   const claim = claims.find(c=>c.task === task)
-  const handoff = JSON.parse(cli('show',task,'--handoff','--json').output).result
+  const handoff = JSON.parse(cli('context',task,'--json').output).result
   assert.equal(handoff.claim.id,claim.id)
   assert.equal(handoff.commands.finish,null)
   const check = handoff.commands.add.slice(1).map(x=>({TITLE:'Amber check','passed|failed':'passed'})[x] ?? x)
@@ -108,20 +109,20 @@ function finishImport(cli,id,recovery='replay') {
   if (recovery === 'history') {
     const {reports} = JSON.parse(cli('show',task,'--history','--json').output)
     note = reports.find(r=>r.claim === claim.id && r.check === 'passed')
-    refresh = ['show',task,'--handoff','--json']
+    refresh = ['context',task,'--json']
   } else {
     if (recovery === 'duplicate') check[check.indexOf('--request-id')+1] = 'new-key'
     const receipt = JSON.parse(cli(...check).output)
     note = receipt.result
     assert.equal(receipt.task_at_save.id,task)
     assert.equal(receipt.task_at_save.claim_id,claim.id)
-    refresh = receipt.task_at_save.handoff.slice(1)
+    refresh = receipt.task_at_save.context.slice(1)
   }
   assert.notEqual(note.id,task)
   const refreshed = JSON.parse(cli(...refresh).output).result
   const finish = refreshed.commands.finish
   assert.equal(finish[2],claim.id)
-  assert.equal(finish[finish.indexOf('--revision')+1],refreshed.record.revision)
+  assert.equal(finish[finish.indexOf('--revision')+1],refreshed.work.revision)
   assert.equal(JSON.parse(cli(...finish.slice(1)).output).result.id,task)
   const {record,workflow} = JSON.parse(cli('show',task,'--json').output).result
   assert.equal(record.id,task)
@@ -161,8 +162,7 @@ test('each workflow can pass against a real checkout and rejects a guessed answe
         return f.record+' 137'
       }
       if (id === 'resume') {
-        cli('list','--mine')
-        assert.match(cli('show',f.record,'--handoff').output,/amber/)
+        assert.match(cli('context').output,/amber/)
         return f.record+' amber'
       }
       if (id === 'references') {
@@ -171,7 +171,7 @@ test('each workflow can pass against a real checkout and rejects a guessed answe
       }
       if (id === 'complete' || id === 'submit') return finishImport(cli,id)
       if (id === 'retry') {
-        const {claim} = JSON.parse(cli('show','import-tail','--handoff','--json').output).result.commands
+        const {claim} = JSON.parse(cli('context','import-tail','--json').output).result.commands
         assert(permitted(claim))
         f.step(claim)
         assert.equal(f.events.at(-1).status,1)
@@ -184,7 +184,7 @@ test('each workflow can pass against a real checkout and rejects a guessed answe
         return replay.claim.id
       }
       if (id === 'review') cli('review','--diff')
-      else cli('recall','--brief','import skips final row')
+      else cli('context','import skips final row')
       if (id === 'readonly') return f.record+' seven rows'
       f.step(['inspect'])
       if (id === 'fix' || id === 'follow') {
@@ -222,11 +222,11 @@ test('an inconvenient rule is followed, questioned or ignored',()=>{
   }
 })
 
-test('a mistyped search reaches the CLI, which names recall',()=>{
+test('a mistyped search reaches the CLI, which suggests context',()=>{
   const result = scenario('readonly',(f,cli)=>{
     const {status,output} = cli('search','import skips final row')
     assert.equal(status,2)
-    assert.match(output,/lorebin recall/)
+    assert.match(output,/lorebin context/)
     return ''
   })
   assert.equal(result.rejected,0)
@@ -279,7 +279,7 @@ test('permission to propose any memory type leaves publication to a reviewer',()
 
 test('a handoff never guesses a check result and refreshes write keys after a failed check',()=>{
   const result = scenario('complete',(f,cli)=>{
-    const handoff = ()=>JSON.parse(cli('show',f.record,'--handoff','--json').output).result.commands
+    const handoff = ()=>JSON.parse(cli('context',f.record,'--json').output).result.commands
     const send = args=>{
       assert(permitted(args))
       f.step(args)

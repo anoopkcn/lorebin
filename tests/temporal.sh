@@ -175,7 +175,7 @@ run timeline "$watch" --start "$plan" >/dev/null
 run timeline "$watch" --complete "$plan" >/dev/null
 run sync >/dev/null
 test "$dependent" = "$(run list --blocked --quiet)"
-run show "$dependent" --handoff --json | jq -e --arg task "$task" '.result.unresolved==[$task]' >/dev/null
+run context "$dependent" --json | jq -e --arg task "$task" 'any(.result.issues[]; .kind=="blocked" and .detail==$task)' >/dev/null
 run show "$dependent" --revision "$dependent_revision" --json | jq -e --arg task "$task" '
     .result | .unresolved==null and (.links | any(.target==$task))
 ' >/dev/null

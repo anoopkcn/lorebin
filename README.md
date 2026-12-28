@@ -50,13 +50,19 @@ lorebin add "Split large CSV imports into batches" \
 
 ### Pick up where you left off
 
-Find tasks you can start, search for the memory budget and trace the batch limit back to the test results.
+Run `lorebin context` to resume the only open task. If several tasks are open, choose one with `lorebin context ID`. A memory ID or slug shows what supports the memory and what depends on it. A question searches this checkout. Use `--file PATH` to find work and decisions associated with a file.
 
 ```sh
-lorebin list --ready
-lorebin recall "CSV memory budget"
-lorebin show batch-limit --trace
+lorebin context
+lorebin context batch-limit
+lorebin context "CSV memory budget"
 ```
+
+Pass current conditions such as `--context driver=2` to check the evidence. Use `--context tool.zig=VERSION` or `--context dependency.driver=VERSION` for recorded versions. Only a resolved decision supplies an approved value.
+
+Use `lorebin context ID --json` with a task or accepted suggestion ID. Read `.result.work.checkpoint` for previous attempts, progress and the next step. Check `.result.issues` for blockers or changes since verification. An `incomplete` issue means the trace omitted records. Follow one direction further with `lorebin show ID --follow reasons` or `lorebin show ID --follow effects` and a larger `--limit`.
+
+Reading a task leaves its claim unchanged. The response includes the active claim and prepares eligible commands in `.result.commands`. It never runs those commands. Use `--read-only` to prevent writes, including index updates. Inspecting another registered project with `lorebin context PROJECT/ID` also leaves the write commands empty.
 
 ## Temporal Memory Protocol
 
